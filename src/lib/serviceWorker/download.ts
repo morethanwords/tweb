@@ -2,7 +2,8 @@ import type {ServiceDownloadTaskPayload} from '@lib/serviceWorker/serviceMessage
 import type ServiceMessagePort from '@lib/serviceWorker/serviceMessagePort';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import makeError from '@helpers/makeError';
-import pause from '@helpers/schedulers/pause';
+import withTimeout from '@helpers/schedulers/withTimeout';
+import forgetSettledRequest from '@helpers/forgetSettledRequest';
 import {logger} from '@lib/logger';
 import {invokeVoidAll, log} from '@lib/serviceWorker/index.service';
 
@@ -20,6 +21,10 @@ type DownloadItem = ServiceDownloadTaskPayload & {
   used?: boolean
 };
 const downloadMap: Map<string, DownloadItem> = new Map();
+// * a download is made in the MTProto worker after the tab has heard of its request (downloadRequestReceived): two
+// * threads away and back, and busy ones take longer than any fixed pause. Its request waits for it, up to this
+const DOWNLOAD_WAIT_TIMEOUT = 10e3;
+const downloadWaits: Map<string, CancellablePromise<void>> = new Map();
 const DOWNLOAD_ERROR = makeError('UNKNOWN');
 const DOWNLOAD_TEST = false;
 
@@ -90,6 +95,7 @@ const events: A = {
     };
 
     downloadMap.set(id, item);
+    downloadWaits.get(id)?.resolve();
 
     // return downloadPromise;
     return promise.catch(() => {throw DOWNLOAD_ERROR});
@@ -150,7 +156,7 @@ export default function handleDownload(serviceMessagePort: ServiceMessagePort<fa
 function onDownloadFetch(event: FetchEvent, params: string) {
   invokeVoidAll('downloadRequestReceived', params);
 
-  const promise = pause(100).then(() => {
+  const promise = waitForDownload(params).then(() => {
     const item = downloadMap.get(params);
     if(!item || (item.used && !DOWNLOAD_TEST)) {
       log.warn('no such download', params);
@@ -165,6 +171,21 @@ function onDownloadFetch(event: FetchEvent, params: string) {
   });
 
   event.respondWith(promise);
+}
+
+function waitForDownload(id: string) {
+  if(downloadMap.has(id)) {
+    return Promise.resolve();
+  }
+
+  let wait = downloadWaits.get(id);
+  if(!wait) {
+    downloadWaits.set(id, wait = deferredPromise());
+    forgetSettledRequest(downloadWaits, id, wait);
+    withTimeout(wait, DOWNLOAD_WAIT_TIMEOUT).then(() => wait.resolve());
+  }
+
+  return wait;
 }
 
 function cancelAllDownloads() {

@@ -7,7 +7,7 @@ import {RTMP_UNIFIED_CHANNEL_ID, RTMP_UNIFIED_QUALITY} from '@lib/calls/constant
 import {Fmp4InitChunkInfo, generateFmp4Init, generateFmp4Segment} from '@lib/rtmp/fmp4';
 import {scaleToChunkTime} from '@lib/rtmp/utils';
 import ISOBoxer from '@lib/rtmp/isoboxer';
-import {serviceMessagePort, log, invokeVoidAll} from '@lib/serviceWorker/index.service';
+import {serviceMessagePort, log, invokeVoidAll, getMtprotoMessagePort} from '@lib/serviceWorker/index.service';
 import bigInt from 'big-integer';
 import {IS_SAFARI} from '@environment/userAgent';
 import {OpusDecoder} from '@vendor/opus';
@@ -164,7 +164,7 @@ class RtmpStream {
         video_channel: RTMP_UNIFIED_CHANNEL_ID,
         video_quality: RTMP_UNIFIED_QUALITY
       }
-    });
+    }, undefined, getMtprotoMessagePort());
     const rtt = Date.now() - now;
     this.updateRtt(rtt);
     log(`ended fetch time=${time}, rtt=${rtt}`);

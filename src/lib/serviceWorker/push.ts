@@ -95,15 +95,6 @@ class SomethingGetter<T extends Database<any>, Storage extends Record<string, an
     });
   }
 
-  public getCached<T extends keyof Storage>(key: T) {
-    const value = this.get(key);
-    if(value instanceof Promise) {
-      throw 'no property';
-    }
-
-    return value;
-  }
-
   public async set<T extends keyof Storage>(key: T, value: Storage[T]) {
     const cached = this.cache[key] ?? this.defaults[key];
     if(deepEqual(cached, value)) {
@@ -247,26 +238,25 @@ function onPushEvent(event: PushEvent) {
     return;
   }
 
-  const keysIdsBase64 = getter.getCached('push_keys_ids_base64');
-  const keyIndex = keysIdsBase64?.findIndex((key) => p.startsWith(key)) ?? -1;
-  if(keyIndex === -1) {
-    log('no key');
-    event.waitUntil(handlePushNotificationObject(emptyNotification));
-    return;
-  }
+  // * with no tab open it is the push that starts the worker, and the keys are still being read from the disk then
+  event.waitUntil(Promise.resolve(getter.get('push_keys_ids_base64')).then((keysIdsBase64) => {
+    const keyIndex = keysIdsBase64?.findIndex((key) => p.startsWith(key)) ?? -1;
+    if(keyIndex === -1) {
+      log('no key');
+      return handlePushNotificationObject(emptyNotification);
+    }
 
-  const keyIdBase64 = keysIdsBase64[keyIndex];
-  emptyNotification.accountNumber = keyIndex + 1 as ActiveAccountNumber;
-  emptyNotification.p = p;
-  emptyNotification.keyIdBase64 = keyIdBase64;
-  event.waitUntil(
-    serviceMessagePort.invoke('decryptPush', {p, keyIdBase64}, undefined, undefined, undefined, 1000)
+    const keyIdBase64 = keysIdsBase64[keyIndex];
+    emptyNotification.accountNumber = keyIndex + 1 as ActiveAccountNumber;
+    emptyNotification.p = p;
+    emptyNotification.keyIdBase64 = keyIdBase64;
+    return serviceMessagePort.invoke('decryptPush', {p, keyIdBase64}, undefined, undefined, undefined, 1000)
     .catch((err) => {
       log.error('decryptPush error', err);
       return emptyNotification;
     })
-    .then(handlePushNotificationObject)
-  );
+    .then(handlePushNotificationObject);
+  }));
 }
 
 async function isPasscodeLocked() {

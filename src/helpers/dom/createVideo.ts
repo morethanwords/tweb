@@ -39,9 +39,12 @@ export default function createVideo({
       return originalSrc;
     },
     set: (newValue) => {
-      updateStreamInUse(originalSrc, false, srcAccountNumber);
+      // * the new source is taken before the old one is let go of: a source of the same file (Chromium's mp4 fix)
+      // * keeps its stream, which let go of first would be dropped with its parts on their way
+      const previousAccountNumber = srcAccountNumber;
       srcAccountNumber = getCurrentAccount();
       updateStreamInUse(newValue, true, srcAccountNumber);
+      updateStreamInUse(originalSrc, false, previousAccountNumber);
 
       originalSrc = newValue;
 

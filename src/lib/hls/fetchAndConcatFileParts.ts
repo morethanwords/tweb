@@ -3,7 +3,7 @@ import {ActiveAccountNumber} from '@lib/accounts/types';
 import CacheStorageController from '@lib/files/cacheStorage';
 import {RequestSynchronizer} from '@lib/hls/requestSynchronizer';
 import {StreamFetchingRange} from '@lib/hls/splitRangeForGettingFileParts';
-import {serviceMessagePort} from '@lib/serviceWorker/index.service';
+import {getMtprotoMessagePort, serviceMessagePort} from '@lib/serviceWorker/index.service';
 
 
 type RequestFilePartIdentificationParams = {
@@ -55,10 +55,12 @@ async function fetchFilePart(params: RequestFilePartIdentificationParams, range:
     const bytes = await readBlobAsUint8Array(blob);
     return bytes;
   } catch{
+    // * asked of the MTProto worker connected now: when it goes with the last tab, the request fails instead of
+    // * waiting for an answer that never comes, and a retry asks the next one
     const {bytes} = await serviceMessagePort.invoke('requestFilePart', {
       ...params,
       ...range
-    });
+    }, undefined, getMtprotoMessagePort());
     saveChunkToCache(bytes, params, range);
     return bytes;
   }

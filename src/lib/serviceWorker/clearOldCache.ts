@@ -139,8 +139,14 @@ export async function watchCacheStoragesLifetime(args: ClearOldCacheInWatchedSto
   await pause(warmUpWaitTime); // wait some time for the app to fully initialize
 
   const tick = async() => {
-    await clearOldCacheInWatchedStorages(args);
-    setTimeout(tick, intervalTime);
+    try {
+      await clearOldCacheInWatchedStorages(args);
+    } catch(err) {
+      // * a round that failed (an operation timed out, no window to clear a storage) is not the last one
+      log.error('clearing old cache failed', err);
+    } finally {
+      setTimeout(tick, intervalTime);
+    }
   };
 
   tick();

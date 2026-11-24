@@ -4,7 +4,7 @@ import getClientAccount from '@lib/serviceWorker/clientAccounts';
 import {ActiveAccountNumber} from '@lib/accounts/types';
 import CacheStorageController from '@lib/files/cacheStorage';
 import {get500ErrorResponse} from '@lib/serviceWorker/errors';
-import {serviceMessagePort} from '@lib/serviceWorker/index.service';
+import {getMtprotoMessagePort, serviceMessagePort} from '@lib/serviceWorker/index.service';
 
 import {ctx, swLog} from '@lib/hls/common';
 import {RequestSynchronizer} from '@lib/hls/requestSynchronizer';
@@ -64,7 +64,7 @@ async function getHlsQualityFile(docId: string, accountNumber: ActiveAccountNumb
     return file;
   } catch{
     swLog.info('fetching quality file', docId);
-    const file = await serviceMessagePort.invoke('downloadDoc', {docId, accountNumber});
+    const file = await serviceMessagePort.invoke('downloadDoc', {docId, accountNumber}, undefined, getMtprotoMessagePort());
     cacheStorage.saveFile(getHlsQualityCacheFilename(docId), file);
     return file;
   }
@@ -82,7 +82,7 @@ async function replaceQualityFileWithLocalURLs(fileString: string, accountNumber
 
   if(!targetDocId) throw new Error('Wrong Hls quality file format');
 
-  const doc = await serviceMessagePort.invoke('requestDoc', {docId: targetDocId, accountNumber});
+  const doc = await serviceMessagePort.invoke('requestDoc', {docId: targetDocId, accountNumber}, undefined, getMtprotoMessagePort());
 
   const params: HlsStreamUrlParams = {
     docId: targetDocId,

@@ -10,8 +10,8 @@ const mocks = vi.hoisted(() => ({
   getClientAccount: vi.fn()
 }));
 
-vi.mock('@lib/serviceWorker/index.service', () => ({
-  log: Object.assign(() => {}, {error: () => {}, warn: () => {}}),
+vi.mock('@lib/serviceWorker/index.service', async() => ({
+  log: (await import('@/tests/helpers/silentLogger')).default(),
   serviceMessagePort: {invokeVoid: mocks.invokeVoid}
 }));
 vi.mock('@lib/serviceWorker/clientAccounts', () => ({default: mocks.getClientAccount}));
