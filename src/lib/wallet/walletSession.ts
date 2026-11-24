@@ -29,8 +29,8 @@ import bytesToHex from '@helpers/bytes/bytesToHex';
 import bytesFromHex from '@helpers/bytes/bytesFromHex';
 import base64ToBytes from '@helpers/string/base64ToBytes';
 import {randomLong} from '@helpers/random';
-import {toFriendlyTonAddress} from '@lib/wallet/tonAddress';
-import {getGramTransferFailure, GramTransferDraftContent, isDefiniteTransferRefusal} from '@lib/wallet/transferMessages';
+import {formatTonAddress, parseTonAddress, toFriendlyTonAddress} from '@lib/wallet/tonAddress';
+import {canonicalTonAddress, getGramTransferFailure, GramTransferDraftContent, isDefiniteTransferRefusal} from '@lib/wallet/transferMessages';
 import WalletVault, {WalletCustodyRecord, WalletPendingRotation, WalletVaultLockedError} from '@lib/wallet/vault';
 import {
   breakRotationSignature,
@@ -551,6 +551,13 @@ export default class WalletSession {
       return true;
     }
 
+    // * the forms plain arithmetic reads (tonAddress.ts) are compared without the engine: it is megabytes of
+    // * WebAssembly, and the window asks this as it opens
+    const canonicalA = canonicalTonAddress(a), canonicalB = canonicalTonAddress(b);
+    if(canonicalA && canonicalB) {
+      return canonicalA === canonicalB;
+    }
+
     const engine = await this.getEngine();
     try {
       const [rawA, rawB] = await Promise.all([
@@ -572,6 +579,13 @@ export default class WalletSession {
   }
 
   public async friendlyAddress(address: string, bounceable = false) {
+    // * as the comparison above: the engine only for a form plain arithmetic does not read — a window opening, or a
+    // * send from a chat, must not wait for it to load
+    const parts = parseTonAddress(address);
+    if(parts) {
+      return formatTonAddress({...parts, bounceable, testnet: false});
+    }
+
     const engine = await this.getEngine();
     return engine.convertTonAddress(address, {kind: 'userFriendly', bounceable, testnet: false});
   }

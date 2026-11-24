@@ -165,12 +165,11 @@ function Collapse(props: {open: boolean, class?: string, children: JSX.Element})
   );
 }
 
-/** «Deposit funds ›»: on to Add Funds */
+/** «Deposit funds ›»: on to Add Funds — the arrow is the string's own */
 function DepositLink(props: {onClick: () => void}) {
   return (
     <A11yButton as="span" class={styles.deposit} onClick={props.onClick}>
-      {i18n('WalletDepositFunds')}
-      <IconTsx icon="next" class={styles.depositArrow} />
+      {i18n('Wallet.Send.DepositFunds')}
     </A11yButton>
   );
 }

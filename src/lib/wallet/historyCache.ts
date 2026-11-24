@@ -4,8 +4,9 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-import type {User, WalletNftItem, WalletTransaction} from '@layer';
+import type {User, WalletNftItem, WalletState, WalletTransaction} from '@layer';
 import {canonicalTonAddress, GRAM_TRANSFER_RESOLUTION_TIMEOUT} from '@lib/wallet/transferMessages';
+import bytesCmp from '@helpers/bytes/bytesCmp';
 
 /**
  * What the wallet window showed last, kept for the account by the managers' worker (appWalletManager) and on disk:
@@ -46,6 +47,8 @@ export type WalletListHead<T> = {
 export type WalletHistoryCache = {
   /** the wallet it belongs to: another wallet's lists and rows never show */
   address: string,
+  /** the wallet's state in the server's last answer: a window opening after a reload shows the wallet at once */
+  state?: WalletState.walletState,
   /** the first page of the history */
   history?: WalletListHead<WalletTransaction>,
   /** the first page of the collectibles */
@@ -58,6 +61,7 @@ export type WalletHistoryCache = {
 export type WalletStoredHistory = {
   version: number,
   address: string,
+  state?: WalletState.walletState,
   history?: WalletListHead<WalletTransaction>,
   nfts?: WalletListHead<WalletNftItem>,
   pending: WalletPendingTransfer[],
@@ -86,6 +90,17 @@ export function isSameWalletAddress(a: string, b: string) {
   if(a === b) return true;
   const canonical = canonicalTonAddress(a);
   return !!canonical && canonical === canonicalTonAddress(b);
+}
+
+/** the same state as the server gave it before: nothing to write */
+export function isSameWalletState(a: WalletState.walletState, b: WalletState.walletState) {
+  return !!a && !!b &&
+    a.address === b.address &&
+    String(a.balance) === String(b.balance) &&
+    !!a.pFlags.backup_enabled === !!b.pFlags.backup_enabled &&
+    !!a.pFlags.can_export_phrase === !!b.pFlags.can_export_phrase &&
+    !!a.pFlags.can_enable_backup === !!b.pFlags.can_enable_backup &&
+    bytesCmp(a.public_key, b.public_key);
 }
 
 /** the same page as the server gave it before */
@@ -180,6 +195,7 @@ export function toStoredWalletHistory(cache: WalletHistoryCache, users: User[]):
   return {
     version: STORED_VERSION,
     address: cache.address,
+    state: cache.state,
     history: fitList(cache.history),
     nfts: fitList(cache.nfts),
     pending: cache.pending.slice(0, WALLET_PENDING_LIMIT).map(({comment, ...transfer}) => transfer),
@@ -197,6 +213,28 @@ function isTransaction(value: any): value is WalletTransaction {
     isString(value.peer?._) &&
     !!value.pFlags && typeof(value.pFlags) === 'object' &&
     (isString(value.amount) || Number.isFinite(value.amount));
+}
+
+/**
+ * The state of the cache's own wallet only. A storage written as JSON (the passcode lock's encrypted one) gives its key
+ * back as an object of the bytes
+ */
+function readState(value: any, address: string): WalletState.walletState {
+  if(
+    value?._ !== 'walletState' ||
+    !isString(value.address) ||
+    !isSameWalletAddress(value.address, address) ||
+    !isNanos(value.balance) ||
+    !value.pFlags || typeof(value.pFlags) !== 'object'
+  ) {
+    return;
+  }
+
+  const key = value.public_key;
+  const publicKey = key instanceof Uint8Array ? key : key && typeof(key) === 'object' ?
+    Uint8Array.from(Object.values(key) as number[]) :
+    undefined;
+  return publicKey?.length ? {...value, public_key: publicKey} : undefined;
 }
 
 function isNft(value: any): value is WalletNftItem {
@@ -231,6 +269,7 @@ export function readStoredWalletHistory(value: any, now: number): {cache: Wallet
 
   const cache: WalletHistoryCache = {
     address: value.address,
+    state: readState(value.state, value.address),
     history: readList(value.history, isTransaction),
     nfts: readList(value.nfts, isNft),
     pending: value.pending.filter(isPending).slice(0, WALLET_PENDING_LIMIT)

@@ -536,6 +536,12 @@
   color: var(--secondary-text-color);
 }
 
+// * the app's spinner, centred in the line's room (it stands absolutely, at the middle of what is positioned)
+.loading {
+  position: relative;
+  min-height: 5rem;
+}
+
 // MARK: History
 
 .tabs {

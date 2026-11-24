@@ -21,7 +21,10 @@ export async function passwordPopup<Result>(options: Omit<PopupPeerOptions, 'inp
   let state = await rootScope.managers.passwordManager.getState();
 
   const passwordInputField = new PasswordInputField({
-    labelText: state.hint ?? '',
+    // * named by the password's hint, as text (an emoji drawn as a picture leaves a label no text, which hides it), or
+    // * as a password when it has none
+    label: state.hint ? undefined : 'LoginPassword',
+    labelText: state.hint || undefined,
     onRawInput: () => {
       passwordInputField.setState(InputState.Neutral);
     }

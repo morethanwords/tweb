@@ -109,6 +109,22 @@ async function overlayFeePreview(fee?: string) {
   });
 }
 
+/**
+ * A send to the sandbox's user, open once `settled` says what the story shows is there: the window shows the amount
+ * first, and what is asked over it comes after a few steps of its own (`preload`: the code those load, loaded first)
+ */
+async function openWalletSendToUser(ctx: PopupStoryContext, settled: () => boolean, preload?: () => Promise<unknown>) {
+  const [{default: showWalletPopup}] = await Promise.all([import('@components/wallet'), preload?.()]);
+  await showWalletPopup({send: {userId: ctx.peer('private').toUserId()}});
+  for(let attempt = 0; attempt < 400 && !settled(); ++attempt) await pause(50);
+}
+
+/** The wallet window on its main screen */
+async function openWalletWindow() {
+  const {default: showWalletPopup} = await import('@components/wallet');
+  showWalletPopup();
+}
+
 /** The recipient picker with `query` typed into its search, once the picker is there */
 async function showWalletRecipientQuery(query: string) {
   const {default: showWalletPopup} = await import('@components/wallet');
@@ -247,10 +263,7 @@ defineStories('Wallet', [
     fixtureOnly: true,
     title: 'Wallet',
     managers: walletSandboxManagers(),
-    open: async() => {
-      const {default: showWalletPopup} = await import('@components/wallet');
-      showWalletPopup();
-    }
+    open: openWalletWindow
   },
   // * no Two-Step Verification while the wallet holds something: the notice over the history (tdesktop); with no
   // * history it shows for the balance alone. `window.walletSandboxPassword = true` and a focus of the window turn
@@ -265,10 +278,9 @@ defineStories('Wallet', [
         getState: () => ({_: 'account.password', pFlags: {has_password: (window as any).walletSandboxPassword || undefined}, hint: ''})
       }
     }),
-    open: async() => {
+    open: () => {
       (window as any).walletSandboxPassword = false;
-      const {default: showWalletPopup} = await import('@components/wallet');
-      showWalletPopup();
+      return openWalletWindow();
     }
   })),
   {
@@ -285,20 +297,14 @@ defineStories('Wallet', [
         }
       };
     },
-    open: async() => {
-      const {default: showWalletPopup} = await import('@components/wallet');
-      showWalletPopup();
-    }
+    open: openWalletWindow
   },
   {
     id: 'wallet/empty',
     fixtureOnly: true,
     title: 'Wallet: no transfers yet',
     managers: walletSandboxManagers({balance: '0', empty: true}),
-    open: async() => {
-      const {default: showWalletPopup} = await import('@components/wallet');
-      showWalletPopup();
-    }
+    open: openWalletWindow
   },
   {
     // * no transfer, but collectibles: the history's tab stays empty, no "what the wallet is" rows (Android)
@@ -306,10 +312,7 @@ defineStories('Wallet', [
     fixtureOnly: true,
     title: 'Wallet: no transfers, some collectibles',
     managers: walletSandboxManagers({empty: true, nfts: true}),
-    open: async() => {
-      const {default: showWalletPopup} = await import('@components/wallet');
-      showWalletPopup();
-    }
+    open: openWalletWindow
   },
   {
     // * the provider's stream says a transfer came in, finalized, before the server lists it: it shows at once, and
@@ -364,7 +367,11 @@ defineStories('Wallet', [
           setTimeout(() => {
             this.readyState = 1;
             this.onopen?.();
-            setTimeout(() => this.onmessage?.({data: frame}), 1500);
+            // * the transfer comes a while after the window shows, whenever the stream started (the window waits for
+            // * the wallet's status, the stream may not): what the story shows does not race its own clock
+            const send = () => setTimeout(() => this.readyState === 1 && this.onmessage?.({data: frame}), 1500);
+            const waitShown = () => document.querySelector('.popup.active') ? send() : setTimeout(waitShown, 50);
+            waitShown();
           }, 100);
         }
 
@@ -391,10 +398,43 @@ defineStories('Wallet', [
         getTransactions: () => pause(4000).then(() => managers.appWalletManager.getTransactions())
       }};
     },
-    open: async() => {
-      const {default: showWalletPopup} = await import('@components/wallet');
-      showWalletPopup();
-    }
+    open: openWalletWindow
+  },
+  {
+    // * the first page is a single transfer, shorter than the rows that stood in for it: it fades in and the window
+    // * eases to its height
+    id: 'wallet/history/loadingShort',
+    fixtureOnly: true,
+    title: 'Wallet: a short history loading',
+    managers: (ctx: PopupStoryContext) => {
+      const managers = walletSandboxManagers()(ctx);
+      return {...managers, appWalletManager: {
+        ...managers.appWalletManager,
+        getTransactions: () => pause(2000).then(() => {
+          const page = managers.appWalletManager.getTransactions();
+          return {...page, transactions: page.transactions.slice(0, 1)};
+        })
+      }};
+    },
+    open: openWalletWindow
+  },
+  {
+    // * a wallet never seen on this device: nothing to show before the server answers. The window waits for the
+    // * answer a moment, then shows its spinner, and eases to the wallet's height once it comes
+    id: 'wallet/status/loading',
+    fixtureOnly: true,
+    title: 'Wallet: the first status loading',
+    managers: (ctx: PopupStoryContext) => {
+      const managers = walletSandboxManagers()(ctx);
+      const unknown = {presence: 'unknown', date: 0};
+      return {...managers, appWalletManager: {
+        ...managers.appWalletManager,
+        getCachedStatus: () => unknown,
+        getRememberedStatus: () => unknown,
+        getStatus: () => pause(2500).then(() => managers.appWalletManager.getStatus())
+      }};
+    },
+    open: openWalletWindow
   },
   {
     // * every page holds one transfer worth listing and 49 below the minimum: the few rows do not fill the window,
@@ -437,10 +477,9 @@ defineStories('Wallet', [
         }
       }};
     },
-    open: async() => {
+    open: () => {
       (window as any).walletSandboxDustPages = 0;
-      const {default: showWalletPopup} = await import('@components/wallet');
-      showWalletPopup();
+      return openWalletWindow();
     }
   },
   // * the window opened again: the history and collectibles the last one showed are there at once, the server's
@@ -504,30 +543,21 @@ defineStories('Wallet', [
         })
       }};
     },
-    open: async() => {
-      const {default: showWalletPopup} = await import('@components/wallet');
-      showWalletPopup();
-    }
+    open: openWalletWindow
   })),
   {
     id: 'wallet/provisioning',
     fixtureOnly: true,
     title: 'Wallet: being set up',
     managers: walletSandboxManagers({presence: 'provisioning'}),
-    open: async() => {
-      const {default: showWalletPopup} = await import('@components/wallet');
-      showWalletPopup();
-    }
+    open: openWalletWindow
   },
   {
     id: 'wallet/readOnly',
     fixtureOnly: true,
     title: 'Wallet: view-only device',
     managers: walletSandboxManagers({flags: {}}),
-    open: async() => {
-      const {default: showWalletPopup} = await import('@components/wallet');
-      showWalletPopup();
-    }
+    open: openWalletWindow
   },
   ...(['receive', 'keys', 'restore', 'currency', 'phrase'] as const).map((screen) => ({
     id: `wallet/${screen}`,
@@ -624,10 +654,12 @@ defineStories('Wallet', [
         passwordManager: {getState: () => ({_: 'account.password', pFlags: {has_password: true}, hint: ''})}
       };
     },
-    open: async(ctx) => {
-      const {default: showWalletPopup} = await import('@components/wallet');
-      showWalletPopup({send: {userId: ctx.peer('private').toUserId()}});
-    }
+    // * the password asked over the amount
+    open: (ctx) => openWalletSendToUser(
+      ctx,
+      () => document.querySelectorAll('.popup.active').length > 1,
+      () => import('@components/popups/password')
+    )
   },
   {
     // * and with no backup to restore from: the phrase is typed first, over the amount
@@ -635,10 +667,12 @@ defineStories('Wallet', [
     fixtureOnly: true,
     title: 'Wallet: send to a user, the phrase typed first',
     managers: walletSandboxManagers({flags: {}}),
-    open: async(ctx) => {
-      const {default: showWalletPopup} = await import('@components/wallet');
-      showWalletPopup({send: {userId: ctx.peer('private').toUserId()}});
-    }
+    // * the phrase's screen over the amount
+    open: (ctx) => openWalletSendToUser(
+      ctx,
+      () => !!document.querySelector('.popup.active [data-screen="restore"]:not([hidden])'),
+      () => import('@components/wallet/screens/restore')
+    )
   },
   {
     id: 'wallet/howItWorks',
@@ -1176,10 +1210,7 @@ defineStories('Wallet', [
     fixtureOnly: true,
     title: 'Wallet with collectibles',
     managers: walletSandboxManagers({nfts: true}),
-    open: async() => {
-      const {default: showWalletPopup} = await import('@components/wallet');
-      showWalletPopup();
-    }
+    open: openWalletWindow
   },
   {
     // * the first page of collectibles fails: the list is asked again a few seconds later, not given up on
@@ -1195,10 +1226,7 @@ defineStories('Wallet', [
         getNfts: () => failed ? getNfts() : (failed = true, Promise.reject({type: 'NETWORK_BAD_RESPONSE'}))
       }};
     },
-    open: async() => {
-      const {default: showWalletPopup} = await import('@components/wallet');
-      showWalletPopup();
-    }
+    open: openWalletWindow
   },
   {
     id: 'wallet/collectible',

@@ -44,6 +44,7 @@ import {
   getWalletHistoryUserIds,
   isSameWalletAddress,
   isSameWalletList,
+  isSameWalletState,
   mergeWalletHistoryHead,
   pruneWalletHistory,
   readStoredWalletHistory,
@@ -203,6 +204,22 @@ export default class AppWalletManager extends AppManager {
     return this.status;
   }
 
+  /**
+   * The status — or, while this worker has not heard from the server yet, the state of the account's last answer, from
+   * disk, dated 0. That one is for a window to draw while it asks, never to act on, and never this worker's status: the
+   * wallet may have changed since (on another device, or a change whose write the tab closed before), and what acts on a
+   * wallet — its keys reconciled, an old one dropped, a transfer signed — must see the server's answer.
+   */
+  public async getRememberedStatus(): Promise<WalletStatus> {
+    if(this.status.presence !== 'unknown') {
+      return this.status;
+    }
+
+    await this.loadHistory();
+    const state = this.history?.state;
+    return this.status.presence === 'unknown' && state ? {presence: 'ready', state, date: 0} : this.status;
+  }
+
   public getStatus(force?: boolean): Promise<WalletStatus> {
     if(this.statusPromise) {
       return this.statusPromise;
@@ -319,7 +336,25 @@ export default class AppWalletManager extends AppManager {
   private setStatus(status: WalletStatus) {
     this.status = status;
     this.rootScope.dispatchEvent('wallet_status', status);
+    this.rememberStatus(status);
     return status;
+  }
+
+  /** the state goes to disk with the wallet's lists (`getRememberedStatus`); no wallet now, and none shows from before */
+  private rememberStatus(status: WalletStatus) {
+    const state = status.state;
+    if(status.presence === 'ready' && state) {
+      this.updateHistory(state.address, (cache) => {
+        if(isSameWalletState(cache.state, state)) return false;
+        cache.state = state;
+      });
+    } else if(status.presence === 'missing' || status.presence === 'unavailable' || status.presence === 'provisioning') {
+      this.loadHistory().then(() => {
+        if(!this.history?.state || this.status !== status) return;
+        this.history.state = undefined;
+        this.saveHistory();
+      });
+    }
   }
 
   private onUpdateWalletState = (update: Update.updateWalletState) => {
@@ -447,6 +482,7 @@ export default class AppWalletManager extends AppManager {
       if(!cache) {
         this.history = stored.cache;
       } else if(isSameWalletAddress(cache.address, stored.cache.address)) {
+        cache.state ??= stored.cache.state;
         cache.history ??= stored.cache.history;
         cache.nfts ??= stored.cache.nfts;
         const known = new Set(cache.pending.map((transfer) => transfer.id));

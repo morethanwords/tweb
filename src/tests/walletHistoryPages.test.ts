@@ -14,6 +14,7 @@ const fake = vi.hoisted(() => {
   const wallet = {
     getStatus: async() => ({presence: 'ready', date: Date.now(), state: {_: 'walletState', address: 'EQ-wallet', balance: '5000000000'}}),
     getCachedStatus: async(): Promise<any> => undefined,
+    getRememberedStatus: async(): Promise<any> => undefined,
     getRates: async(): Promise<any> => undefined,
     getHistoryCache: async(): Promise<any> => undefined,
     getTransactions: (offset: string) => new Promise<Page>((resolve) => pages.push({offset, resolve})),
@@ -112,5 +113,64 @@ describe('the wallet window\'s history', () => {
     // * and the next page goes on from the fresh one
     store.history.loadMore();
     expect(fake.pages[2].offset).toBe('new-next');
+  });
+});
+
+describe('the wallet the window draws from disk', () => {
+  it('is drawn while the server is asked, and nothing acts on it until the server\'s status comes', async() => {
+    const getDeviceMode = vi.fn(async() => 'full');
+    const getParkedState = vi.fn(async() => ({wallets: [] as any[]}));
+    const original = {...fake.session}, wallet = {...fake.wallet};
+    Object.assign(fake.session, {getDeviceMode, getParkedState});
+    let answer: (value: any) => void;
+    fake.wallet.getStatus = () => new Promise((resolve) => answer = resolve);
+    fake.wallet.getRememberedStatus = async() => ({presence: 'ready', date: 0, state: {_: 'walletState', address: 'EQ-old', balance: '7000000000'}});
+    fake.wallet.getHistoryCache = async() => ({
+      history: {items: page(['cached'], 1000, '').transactions, nextOffset: '', ended: true}
+    });
+
+    try {
+      let store: WalletStore;
+      dispose = createRoot((dispose) => {
+        store = createWalletStore();
+        return dispose;
+      });
+      await settle();
+
+      // * drawn: the wallet and its cached history; the store's own status is still nobody's
+      expect(store.shownStatus().state.address).toBe('EQ-old');
+      expect(store.shownFriendlyAddress()).toBe('EQ-old');
+      expect(store.status().presence).toBe('unknown');
+      expect(store.friendlyAddress()).toBeUndefined();
+      expect(store.history.transactions().map((transaction) => transaction.id)).toEqual(['cached']);
+      // * no key reconciled for it — an old wallet's key could be dropped by a wallet that is no longer the account's
+      expect(getDeviceMode).not.toHaveBeenCalled();
+      expect(getParkedState).not.toHaveBeenCalled();
+      expect(fake.pages).toEqual([]);
+      let confirmed = false;
+      store.confirmed.then(() => confirmed = true);
+      // * Add Funds or a collectible pressed on the drawn wallet
+      const askedOnOld = store.confirmFor();
+      await settle();
+      expect(confirmed).toBe(false);
+
+      // * the server says the account's wallet is another one: that one is drawn, its history asked for
+      answer({presence: 'ready', date: Date.now(), state: {_: 'walletState', address: 'EQ-new', balance: '0'}});
+      await settle();
+      expect(confirmed).toBe(true);
+      // * what was asked on the drawn wallet does not go on with another one; what is asked now does
+      expect(await askedOnOld).toBe(false);
+      expect(await store.confirmFor()).toBe(true);
+      expect(store.shownStatus().state.address).toBe('EQ-new');
+      expect(store.friendlyAddress()).toBe('EQ-new');
+      expect(store.shownFriendlyAddress()).toBe('EQ-new');
+      expect(store.history.transactions()).toEqual([]);
+      expect(getDeviceMode).toHaveBeenCalledWith(expect.objectContaining({state: expect.objectContaining({address: 'EQ-new'})}));
+      expect(getParkedState).toHaveBeenCalledTimes(1);
+      expect(fake.pages.map((request) => request.offset)).toEqual(['']);
+    } finally {
+      Object.assign(fake.session, original);
+      Object.assign(fake.wallet, wallet);
+    }
   });
 });

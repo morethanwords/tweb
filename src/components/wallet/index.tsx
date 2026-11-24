@@ -4,7 +4,7 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-import {createSignal, lazy, Match, onCleanup, Suspense, Switch} from 'solid-js';
+import {createEffect, createSignal, lazy, Match, onCleanup, Suspense, Switch} from 'solid-js';
 import type {WalletSessionUi} from '@lib/wallet/walletSession';
 import PopupElement, {createPopup, usePopupContext} from '@components/popups/indexTsx';
 import classNames from '@helpers/string/classNames';
@@ -22,6 +22,8 @@ import apiManagerProxy from '@lib/apiManagerProxy';
 import {toastNew} from '@components/toast';
 import styles from '@components/wallet/wallet.module.scss';
 import {isWalletAvailable} from '@lib/wallet/release';
+import withTimeout from '@helpers/schedulers/withTimeout';
+import noop from '@helpers/noop';
 
 const WalletReceiveScreen = lazy(() => import('@components/wallet/screens/receive'));
 const WalletAmountScreen = lazy(() => import('@components/wallet/screens/amount'));
@@ -74,6 +76,12 @@ export type ShowWalletPopupOptions = {
 
 /** after the window opened: its own animation goes first */
 const PRELOAD_DELAY = 600;
+/**
+ * The longest the window waits for a status before it shows: one from before (this worker's, or the account's last on
+ * disk) is there at once, the server's answer for a wallet never seen here takes a request — past this the window
+ * shows its spinner
+ */
+const STATUS_WAIT = 1000;
 
 /** Tall screens keep the window at its full height, like the design's send screens. */
 const TALL_SCREENS: Set<WalletScreenName> = new Set(['amount', 'currency', 'recipient', 'restore']);
@@ -95,7 +103,9 @@ function WalletWindow(props: {options: ShowWalletPopupOptions, handle: WalletWin
   const router = createWalletRouter<WalletScreenName>(
     'main',
     !options.send && options.screen && options.screen !== 'main' ? {name: options.screen, params: options.params} : undefined,
-    (name) => name !== 'main' && LAZY_SCREENS[name].preload(),
+    // * a screen acts on the wallet: it comes once the server said what the wallet is — not on the one drawn from disk —
+    // * and only if that is the wallet it was asked on (an address to receive on, a collectible, a key to save)
+    (name) => name !== 'main' && Promise.all([LAZY_SCREENS[name].preload(), store.confirmFor()]).then(([, confirmed]) => confirmed),
     popup.shown
   );
   const close = () => popup.hide();
@@ -127,16 +137,25 @@ function WalletWindow(props: {options: ShowWalletPopupOptions, handle: WalletWin
 
   const context: WalletContextValue = {store, router, shown: popup.shown, close};
 
+  // * "Send Money" to someone (a chat, a profile): the key comes onto the device before the amount is typed, over the
+  // * window once it shows, as the main screen's Send does — asked before, the question would take the window that is
+  // * not shown yet for one closed, and ask nothing. A link asks at its Send, as iOS and Android do
+  const [keyWanted, setKeyWanted] = createSignal(false);
+  createEffect(() => {
+    if(!keyWanted() || !popup.shown()) return;
+    setKeyWanted(false);
+    prepareWalletSendKey(context);
+  });
+
   // * a send request opens the window on its amount screen, not on the main one sliding over to it
   if(options.send) {
     openSend(options.send).catch(() => false).then((opened) => {
       props.onReady();
-      // * "Send Money" to someone (a chat, a profile): the key comes onto the device before the amount is typed, over
-      // * the window once it shows, as the main screen's Send does. A link asks at its Send, as iOS and Android do
-      if(opened && options.send.userId) prepareWalletSendKey(context);
+      if(opened && options.send.userId) setKeyWanted(true);
     });
   } else {
-    queueMicrotask(props.onReady);
+    // * the window comes with the wallet in it, never empty: what it shows first is known before it shows
+    withTimeout(store.known, STATUS_WAIT).then(props.onReady);
   }
 
   // * what the main screen's buttons open is loaded while the window settles, so it is there on the first click
@@ -168,10 +187,16 @@ function WalletWindow(props: {options: ShowWalletPopupOptions, handle: WalletWin
       return false;
     }
 
+    // * the screen's code and the status are fetched at once, and so is a Telegram user's wallet (a send from their
+    // * chat). A link or a name may need the wallet's own client, which needs the status: it waits for it
+    LAZY_SCREENS.amount.preload().catch(noop);
+    const userLink = request.userId ? resolveSendRequest(store, request) : undefined;
+    // * its failure is said below, once the status said there is a wallet to send from
+    userLink?.catch(noop);
     try {
       const status = await store.refreshStatus();
       if(status.presence !== 'ready') return false;
-      const link = await resolveSendRequest(store, request);
+      const link = await (userLink || resolveSendRequest(store, request));
       // * a link names its recipient: a send to a Telegram user from it ends in their chat (iOS OpenResolvedUrl)
       const openChat = !options.fromChat && (options.openChat ?? !!(request.to || request.tonLink));
       await router.push('amount', {...link, fromChat: options.fromChat, openChat}, {instant: true});

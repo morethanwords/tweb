@@ -752,6 +752,7 @@ export function walletSandboxManagers(options: {
       appWalletManager: {
         getStatus: () => status,
         getCachedStatus: () => status,
+        getRememberedStatus: () => status,
         getTransactions: () => ({_: 'wallet.transactions', pFlags: {}, balance: status.state?.balance, transactions: list, chats: [] as any[], users: [] as any[]}),
         getTransactionsByIds: (ids: string[]) => ({_: 'wallet.transactions', pFlags: {}, transactions: list.filter((item) => ids.includes(item.id)), chats: [] as any[], users: [] as any[]}),
         getTransactionsByMsgHash: () => ({_: 'wallet.transactions', pFlags: {}, transactions: [] as WalletTransaction[], chats: [] as any[], users: [] as any[]}),

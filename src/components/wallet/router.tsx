@@ -15,8 +15,9 @@ import Modes from '@config/modes';
  * The screens inside the wallet window. A new one slides in from the inline end (the right, or the left in a
  * right-to-left layout) while the previous one moves a third towards the start; back is the reverse, and the
  * window's height travels with them. With reduced animations the screens cross-fade instead, the height still
- * following; with none they swap at once. A screen under the top one stays mounted (the main screen keeps its card),
- * only hidden. A screen may guard its leaving (`guardLeave`): back, Escape and closing the window ask it first.
+ * following; with none they swap at once. Between the slides the window eases to the top screen's own new height too.
+ * A screen under the top one stays mounted (the main screen keeps its card), only hidden. A screen may guard its
+ * leaving (`guardLeave`): back, Escape and closing the window ask it first.
  */
 
 const DURATION = 360;
@@ -26,6 +27,11 @@ const FADE_DURATION = 200;
 const FADE_OUT_DURATION = 150;
 /** the longest a screen may hold its entrance for its data (`holdEntrance`) */
 const HOLD_MAX = 1500;
+/** the window easing to the top screen's new height (a list that loaded, a notice that came); shorter when reduced */
+const FOLLOW_DURATION = 250;
+const FOLLOW_REDUCED_DURATION = 200;
+/** a smaller step of the screen's height is one frame of its own animation: the window just follows it */
+const FOLLOW_MIN_STEP = 12;
 
 export type WalletScreenEntry<Name extends string = string> = {
   id: number,
@@ -55,7 +61,7 @@ const WalletScreenContext = createContext<number>();
 /**
  * `above` opens the window straight on a screen over the first one, with no slide: the back step still leads
  * to the first screen. `prepare` loads what a screen needs before it is rendered (its lazy code): a screen measured
- * before it has its content would slide in at the wrong height. `shown` is the window's own: the screens' back
+ * before it has its content would slide in at the wrong height; `false` from it drops the screen. `shown` is the window's own: the screens' back
  * steps go above the window's, so they wait for it to show, and the window closing ends the router.
  */
 export function createWalletRouter<Name extends string>(
@@ -86,6 +92,9 @@ export function createWalletRouter<Name extends string>(
   let alive = true;
   // * the window's own navigation item is there: the screens' ones may go above it
   let navigationReady = !shown || shown();
+  // * the window easing to the top screen's new height, and the screens' heights as last laid out (`followHeight`)
+  let follow: Animation;
+  const heights: Map<HTMLElement, number> = new Map();
 
   const current_ = () => stack()[stack().length - 1];
 
@@ -108,6 +117,9 @@ export function createWalletRouter<Name extends string>(
 
   const slide = (from: HTMLElement, to: HTMLElement, direction: 1 | -1, done: () => void) => {
     settle();
+    // * the slide takes the window's height over from where it stands, an ease to the screen's own height midway
+    const easedHeight = follow?.playState === 'running' && root ? root.offsetHeight : undefined;
+    follow?.cancel();
     if(!from || !to || !root || !liteMode.isAvailable('animations')) {
       if(from) from.hidden = true;
       if(to) to.hidden = false;
@@ -115,7 +127,7 @@ export function createWalletRouter<Name extends string>(
       return;
     }
 
-    const startHeight = root.offsetHeight;
+    const startHeight = easedHeight ?? root.offsetHeight;
     to.hidden = false;
     from.classList.add('is-moving');
     const endHeight = to.offsetHeight;
@@ -162,6 +174,45 @@ export function createWalletRouter<Name extends string>(
       }
     };
   };
+
+  /**
+   * The top screen changed its height by itself — its list loaded, a notice came or went — and the window, sized by
+   * it, would jump: it eases to it from where it stood. A screen that animates its own height moves it by small steps,
+   * one a frame: the window follows those as they are, and goes on easing only when it already was. Read in a resize
+   * observer, after the frame's layout and before its paint: the old height is never drawn twice.
+   */
+  const followHeight = (entries: ResizeObserverEntry[]) => {
+    for(const entry of entries) {
+      const element = entry.target as HTMLElement;
+      const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
+      const previous = heights.get(element);
+      // * a hidden screen has no height: it comes back as a new one
+      if(!height) heights.delete(element);
+      else heights.set(element, height);
+      if(
+        !height ||
+        previous === undefined ||
+        previous === height ||
+        current ||
+        !root ||
+        element !== elements.get(current_().id) ||
+        !liteMode.isAvailable('animations')
+      ) {
+        continue;
+      }
+
+      const following = follow?.playState === 'running';
+      if(!following && Math.abs(height - previous) < FOLLOW_MIN_STEP) continue;
+      const from = following ? root.offsetHeight : previous;
+      follow?.cancel();
+      const motion = liteMode.isAvailable('motion');
+      follow = root.animate([{height: `${from}px`}, {height: `${height}px`}], {
+        duration: motion ? FOLLOW_DURATION : FOLLOW_REDUCED_DURATION,
+        easing: motion ? EASING : 'ease-out'
+      });
+    }
+  };
+  const resizeObserver = new ResizeObserver(followHeight);
 
   /**
    * Escape or the browser's back: the top screen goes. One whose guard asks keeps its item until the answer.
@@ -231,6 +282,8 @@ export function createWalletRouter<Name extends string>(
         const fromElement = elements.get(from.id), toElement = elements.get(entry.id);
         if(instant) {
           settle();
+          // * the screen that goes takes its height ease with it
+          follow?.cancel();
           if(fromElement) fromElement.hidden = true;
           if(toElement) toElement.hidden = false;
           focusScreen(entry);
@@ -255,9 +308,9 @@ export function createWalletRouter<Name extends string>(
       return;
     }
 
-    await prepare?.(name);
+    const prepared = await prepare?.(name);
     // * moved on while the screen loaded, or the window closed: the push is for a screen that is no longer there
-    if(!alive || current_() !== from) {
+    if(!alive || current_() !== from || prepared === false) {
       return;
     }
 
@@ -353,8 +406,8 @@ export function createWalletRouter<Name extends string>(
   const replace = async(name: Name, params?: any) => {
     const from = current_();
     if(!alive) return;
-    await prepare?.(name);
-    if(!alive || current_() !== from) {
+    const prepared = await prepare?.(name);
+    if(!alive || current_() !== from || prepared === false) {
       return;
     }
 
@@ -451,6 +504,8 @@ export function createWalletRouter<Name extends string>(
   onCleanup(() => {
     end();
     settle();
+    resizeObserver.disconnect();
+    follow?.cancel();
   });
 
   const Screens = (props: {
@@ -468,7 +523,12 @@ export function createWalletRouter<Name extends string>(
               <div
                 ref={(element) => {
                   elements.set(entry.id, element);
-                  onCleanup(() => elements.delete(entry.id));
+                  resizeObserver.observe(element);
+                  onCleanup(() => {
+                    elements.delete(entry.id);
+                    resizeObserver.unobserve(element);
+                    heights.delete(element);
+                  });
                 }}
                 class={props.screenClass?.(entry)}
                 hidden={!isInitial}

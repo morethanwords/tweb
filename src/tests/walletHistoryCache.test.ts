@@ -22,11 +22,12 @@ import bytesToHex from '@helpers/bytes/bytesToHex';
 import bytesToBase64 from '@helpers/bytes/bytesToBase64';
 import fixBase64String from '@helpers/fixBase64String';
 import {canonicalTonAddress} from '@lib/wallet/transferMessages';
+import {TON_EXAMPLE_NON_BOUNCEABLE, TON_OTHER_ADDRESS} from '@/tests/helpers/tonAddresses';
 
 // * one account in its friendly and raw spellings, and another one
-const WALLET = 'UQCD39VS5jcptHL8vMjEXrzGaRcCVYto7HUn4bpAOg8xqEBI';
+const WALLET = TON_OTHER_ADDRESS;
 const WALLET_RAW = canonicalTonAddress(WALLET);
-const OTHER = 'UQDKbjIcfM6ezt8KjKJJLshZJJSqX7XOA4ff-W72r5gqPuwA';
+const OTHER = TON_EXAMPLE_NON_BOUNCEABLE;
 const OTHER_RAW = canonicalTonAddress(OTHER);
 
 const clone = <T>(value: T): T => value === undefined ? value : JSON.parse(JSON.stringify(value));
@@ -233,6 +234,42 @@ describe('the manager\'s window cache', () => {
     answer({_: 'walletState', pFlags: {backup_enabled: true}, address: WALLET, public_key: new Uint8Array(32), balance: '5000000000'});
     await fetching;
     expect(manager.getCachedStatus().state.address).toBe('UQ-new');
+  });
+
+  it('shows the wallet\'s last state after a reload at once, dated so the server is still asked', async() => {
+    // * a state is written a second after it came, with the lists' writes
+    vi.useFakeTimers();
+    const disk = {};
+    const first = makeManager(disk);
+    first.invokeApi.mockResolvedValue({_: 'walletState', pFlags: {backup_enabled: true}, address: WALLET, public_key: new Uint8Array(32).fill(3), balance: '7000000000'});
+    await first.manager.getStatus(true);
+    await vi.advanceTimersByTimeAsync(2000);
+
+    // * a new worker: nothing asked yet, the disk has the last answer (as JSON, the passcode lock's storage)
+    const second = makeManager(disk);
+    second.any.status = {presence: 'unknown', date: 0};
+    const remembered = await second.manager.getRememberedStatus();
+    expect(remembered).toMatchObject({presence: 'ready', date: 0, state: {address: WALLET, balance: '7000000000', pFlags: {backup_enabled: true}}});
+    expect(remembered.state.public_key).toEqual(new Uint8Array(32).fill(3));
+    // * for a window to draw only: nothing in the worker acts on it, and a failed request is a failure
+    expect(second.manager.getCachedStatus().presence).toBe('unknown');
+    second.invokeApi.mockRejectedValueOnce({type: 'NETWORK_ERROR'});
+    expect((await second.manager.getStatus(true)).presence).toBe('error');
+
+    // * the wallet is gone: nothing of it shows after the next reload
+    second.invokeApi.mockResolvedValue({_: 'walletStateEmpty', pFlags: {}});
+    await second.manager.getStatus(true);
+    await vi.advanceTimersByTimeAsync(2000);
+    const third = makeManager(disk);
+    third.any.status = {presence: 'unknown', date: 0};
+    expect((await third.manager.getRememberedStatus()).presence).toBe('unknown');
+  });
+
+  it('reads back no state of another wallet than its lists\'', () => {
+    const state = {_: 'walletState', pFlags: {}, address: OTHER, public_key: new Uint8Array(32), balance: '1'} as const;
+    const stored = toStoredWalletHistory({address: WALLET, state, pending: []}, []);
+    expect(readStoredWalletHistory(stored, Date.now()).cache.state).toBeUndefined();
+    expect(readStoredWalletHistory({...stored, state: {...state, address: WALLET_RAW}}, Date.now()).cache.state.address).toBe(WALLET_RAW);
   });
 
   it('keeps a "Sending" row past a reload of the page, until the send\'s window closes', async() => {

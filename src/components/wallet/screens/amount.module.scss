@@ -145,15 +145,11 @@
   }
 }
 
+// * a round icon button (btn-icon's own box); the margins keep the room the chip had at its end
 .chipHelp {
   flex: none;
-  padding-block: .9375rem;
-  padding-inline: .75rem 1rem;
+  margin-inline: .25rem .5rem;
   color: var(--primary-color);
-  display: grid;
-  place-items: center;
-  font-size: 1.5rem;
-  border-radius: 50%;
 }
 
 .chipMatrix {
@@ -475,9 +471,6 @@
 }
 
 .deposit {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
   margin: 0;
   padding: 0;
   border: 0;
@@ -491,10 +484,13 @@
       text-decoration: underline;
     }
   }
-}
 
-.depositArrow {
-  font-size: 1rem;
+  // * the arrow the string ends with: an inline block takes no underline from the text before it
+  :global(.inline-icon) {
+    display: inline-block;
+    margin-inline-start: .1875rem;
+    font-size: 1rem;
+  }
 }
 
 // * over the send button: the balance — or with nothing to send, the deposit link — and the fee

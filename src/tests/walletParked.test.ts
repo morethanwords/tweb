@@ -70,7 +70,7 @@ const fake = vi.hoisted(() => {
   const module = {
     initializeWalletEngine: async() => {},
     // * the made-up addresses are already canonical: two strings are one wallet only when equal
-    convertTonAddress: async(address: string) => address,
+    convertTonAddress: vi.fn(async(address: string) => address),
     BrowserPlatformHost,
     IndexedDbJournalStore: class {},
     WalletLifecycle: {
@@ -119,6 +119,12 @@ import {parseWalletAddressFunds, parseWalletSigningKey} from '@lib/wallet/addres
 import {splitGrams} from '@components/wallet/format';
 import {getWalletErrorLangKey} from '@components/wallet/send';
 import AppWalletManager from '@appManagers/appWalletManager';
+import {
+  TON_EXAMPLE_BOUNCEABLE,
+  TON_EXAMPLE_NON_BOUNCEABLE,
+  TON_EXAMPLE_RAW,
+  TON_OTHER_ADDRESS
+} from '@/tests/helpers/tonAddresses';
 
 const textEncoder = new TextEncoder();
 
@@ -388,5 +394,19 @@ describe('the card\'s balance', () => {
     expect(splitGrams('999999999')).toEqual({whole: '0', fraction: '.99'});
     // * past what nanos fit into a double, still exact to the cent
     expect(splitGrams('98765432109879999999')).toEqual({whole: '98,765,432,109', fraction: '.87'});
+  });
+});
+
+describe('addresses without the engine', () => {
+  it('turns and compares the forms plain arithmetic reads, and asks the engine only for others', async() => {
+    fake.module.convertTonAddress.mockClear();
+    expect(await session.friendlyAddress(TON_EXAMPLE_RAW)).toBe(TON_EXAMPLE_NON_BOUNCEABLE);
+    expect(await session.friendlyAddress(TON_EXAMPLE_NON_BOUNCEABLE, true)).toBe(TON_EXAMPLE_BOUNCEABLE);
+    expect(await session.isSameAddress(TON_EXAMPLE_RAW, TON_EXAMPLE_BOUNCEABLE)).toBe(true);
+    expect(await session.isOtherAddress(TON_EXAMPLE_NON_BOUNCEABLE, TON_OTHER_ADDRESS)).toBe(true);
+    expect(fake.module.convertTonAddress).not.toHaveBeenCalled();
+
+    expect(await session.friendlyAddress('UQ-made-up')).toBe('UQ-made-up');
+    expect(fake.module.convertTonAddress).toHaveBeenCalledTimes(1);
   });
 });

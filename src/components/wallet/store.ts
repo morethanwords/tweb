@@ -12,13 +12,15 @@ import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import WalletSession, {WalletDeviceMode, WalletParkedState} from '@lib/wallet/walletSession';
 import WalletStream, {normalizeWalletHash, WalletStreamEvent} from '@lib/wallet/stream';
-import {isWalletPendingExpired, mergeWalletPending, WalletHistoryCache, WalletPendingTransfer} from '@lib/wallet/historyCache';
+import {isSameWalletAddress, isWalletPendingExpired, mergeWalletPending, WalletHistoryCache, WalletPendingTransfer} from '@lib/wallet/historyCache';
 import {absNanos, compareNanos} from '@components/wallet/format';
 import {readWalletCurrency, writeWalletCurrency} from '@components/wallet/fiat';
 import {waitWalletSendSettled} from '@components/wallet/sendAnimation';
 import {getGramTransferFailure, getUnknownTransferVerdict} from '@lib/wallet/transferMessages';
 import {getAppWindow} from '@helpers/appWindow';
 import noop from '@helpers/noop';
+import deferredPromise from '@helpers/cancellablePromise';
+import {toFriendlyTonAddress} from '@lib/wallet/tonAddress';
 
 /**
  * Everything the wallet window shows, alive while the window is open. It starts from what the last window left (the
@@ -77,7 +79,6 @@ export function createWalletStore() {
     explorerUrl: 'https://tonviewer.com',
     usdPerGram: 0
   });
-  const [friendlyAddress, setFriendlyAddress] = createSignal<string>();
   const [transactions, setTransactions] = createSignal<WalletTransaction[]>([]);
   const [pending, setPending] = createSignal<WalletPendingTransfer[]>([]);
   const [historyLoading, setHistoryLoading] = createSignal(false);
@@ -86,6 +87,34 @@ export function createWalletStore() {
   const [historyLoaded, setHistoryLoaded] = createSignal(false);
   // * transfers in read off the provider's stream (lib/wallet/stream.ts), until the server lists them: by their hash
   const [streamRows, setStreamRows] = createSignal<WalletStreamRow[]>([]);
+
+  // * the state the account's last answer had, from disk, while the server is asked: drawn, never acted on — `status`
+  // * stays the server's, and what reconciles, loads or signs reads that (the wallet may have changed since)
+  const [remembered, setRemembered] = createSignal<WalletStatus>();
+  const shownStatus = () => (status().presence === 'unknown' && remembered()) || status();
+  // * the wallet's address as people read it, of the status it is (no engine: tonAddress.ts); a form that cannot be read
+  // * stays as the server wrote it
+  const friendlyOf = (value: WalletStatus) => {
+    const address = value.state?.address;
+    return address && (toFriendlyTonAddress(address) || address);
+  };
+  const friendlyAddress = createMemo(() => friendlyOf(status()));
+  /**
+   * For an action asked on what the window draws (a screen, a row, Send): true once the server's status is ready and
+   * names the wallet that was drawn when it was asked — never for one from disk the account no longer has
+   */
+  const confirmFor = async() => {
+    const drawn = shownStatus().state?.address;
+    await statusConfirmed;
+    const state = status().presence === 'ready' && status().state;
+    return !!state && (!drawn || isSameWalletAddress(drawn, state.address));
+  };
+  const shownFriendlyAddress = createMemo(() => friendlyOf(shownStatus()));
+  // * the window has something to show (`known`); the server said what the wallet is, or could not (`confirmed`)
+  const statusKnown = deferredPromise<void>();
+  const statusConfirmed = deferredPromise<void>();
+  // * what the cache showed, asked again once the status is the server's
+  let cacheToRecheck: {history: boolean, nfts: boolean};
 
   let offset = '';
   let historyDate = 0;
@@ -167,6 +196,11 @@ export function createWalletStore() {
     if(!value?.presence) return;
     const previous = status();
     setStatus(value);
+    if(value.presence !== 'unknown') {
+      statusKnown.resolve();
+      statusConfirmed.resolve();
+    }
+
     const state = value.state;
     if(!state) {
       setDeviceMode('unknown');
@@ -194,6 +228,7 @@ export function createWalletStore() {
       offset = '';
       nftsOffset = '';
       removedPending.clear();
+      cacheToRecheck = undefined;
     }
 
     historyAddress = state.address;
@@ -201,7 +236,6 @@ export function createWalletStore() {
     session.getDeviceMode(value).then(setDeviceMode, () => setDeviceMode('unknown'));
     // * the chain is asked what the old wallets hold when the window opens and when the wallet changes
     refreshParked(previous.state?.address !== state.address).catch(() => {});
-    session.friendlyAddress(state.address).then(setFriendlyAddress, () => setFriendlyAddress(state.address));
 
     // * the lists start from what the last window left of them: nothing is asked before that is read
     if(!listsRestore) {
@@ -213,7 +247,9 @@ export function createWalletStore() {
 
     const loaded = historyLoaded();
     loadLists();
-    if(loaded && previous.state && previous.state.balance !== state.balance) {
+    if(cacheToRecheck) {
+      recheckCache();
+    } else if(loaded && previous.state && previous.state.balance !== state.balance) {
       refreshHead();
     }
   };
@@ -260,8 +296,16 @@ export function createWalletStore() {
       adoptPending(cache.pending);
     });
 
+    cacheToRecheck = {history: !!history, nfts: !!nfts};
+    // * shown for a remembered status: asked again once the server's comes (`applyStatus`)
+    if(status().presence === 'ready') recheckCache();
+  };
+
+  // * what the cache showed is asked again at once
+  const recheckCache = () => {
+    const {history, nfts} = cacheToRecheck;
+    cacheToRecheck = undefined;
     loadLists();
-    // * what the cache showed is asked again at once
     if(history) refreshHead();
     if(nfts) loadNfts(true);
     // * its first page held nothing but hidden dust: the history goes on to where something shows
@@ -815,13 +859,27 @@ export function createWalletStore() {
 
   // * no rates, no fiat: the lines that show it stay empty
   managers.appWalletManager.getRates().then(setRates, () => {});
-  const cached = managers.appWalletManager.getCachedStatus();
-  cached.then((value) => {
-    if(value?.presence && value.presence !== 'unknown' && !disposed && status().presence === 'unknown') {
+  // * what this worker knows (a status like any other), or what the account's last answer had (kept on disk, dated 0):
+  // * the window draws that one at once, its lists from the cache too, and nothing else happens for it until the
+  // * server's answer replaces it — no key reconciled, nothing loaded or sent
+  managers.appWalletManager.getRememberedStatus().then((value) => {
+    if(!value?.presence || value.presence === 'unknown' || disposed || status().presence !== 'unknown') return;
+    if(value.date || !value.state) {
       applyStatus(value);
+      return;
     }
+
+    const address = value.state.address;
+    setRemembered(value);
+    historyAddress = address;
+    listsRestore ??= restoreLists(address);
+    statusKnown.resolve();
+  }, noop);
+  // * a request that failed outright still ends the waits: the window shows its error, what waited goes on
+  refreshStatus(true).catch(noop).finally(() => {
+    statusKnown.resolve();
+    statusConfirmed.resolve();
   });
-  refreshStatus(true);
 
   const dispose = () => {
     disposed = true;
@@ -840,7 +898,15 @@ export function createWalletStore() {
     managers,
     /** the window is still up: what a closed one asked for (a prompt over it) is not shown after it */
     isOpen: () => !disposed,
+    /** settles once the window has a status to show: the one known before, or the server's answer */
+    known: statusKnown as Promise<void>,
+    /** settles once the status is the server's (or it could not be had) */
+    confirmed: statusConfirmed as Promise<void>,
+    confirmFor,
+    /** the server's status: what acts on the wallet reads this one */
     status,
+    /** what the window draws: the server's status, or while there is none yet the one the account had last */
+    shownStatus,
     deviceMode,
     refreshDeviceMode,
     refreshStatus,
@@ -849,7 +915,10 @@ export function createWalletStore() {
     setCurrency,
     fiatPerGram,
     config,
+    /** the address of the server's status, as people read it */
     friendlyAddress,
+    /** the address the window draws, as people read it (see `shownStatus`) */
+    shownFriendlyAddress,
     history: {
       items,
       transactions,

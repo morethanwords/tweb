@@ -4,8 +4,9 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-import {createSignal, For, JSX} from 'solid-js';
+import {createSignal, For, Show} from 'solid-js';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
+import Section from '@components/section';
 import {InputFieldTsx} from '@components/inputFieldTsx';
 import PasswordInputField from '@components/passwordInputField';
 import {InputState} from '@components/inputField';
@@ -13,7 +14,7 @@ import confirmationPopup from '@components/confirmationPopup';
 import {toastNew} from '@components/toast';
 import deferredPromise from '@helpers/cancellablePromise';
 import shake from '@helpers/dom/shake';
-import {i18n, LangPackKey} from '@lib/langPack';
+import {LangPackKey} from '@lib/langPack';
 import type WalletVault from '@lib/wallet/vault';
 import {WalletVaultExistsError} from '@lib/wallet/vault';
 import type {WalletSessionUi} from '@lib/wallet/walletSession';
@@ -43,8 +44,8 @@ function showPasscodePopup(options: {
   button: LangPackKey,
   danger?: boolean,
   submit: (fields: PasswordInputField[]) => Promise<boolean>,
-  /** under the fields: a way out of the question */
-  footer?: (close: () => void) => JSX.Element
+  /** a way out of the question: a second button under the main one, while `shown` says so */
+  secondary?: {langKey: LangPackKey, shown?: () => boolean, onClick: (close: () => void) => void}
 }): Promise<void> {
   const deferred = deferredPromise<void>();
   const [show, setShow] = createSignal(false);
@@ -88,8 +89,8 @@ function showPasscodePopup(options: {
         <PopupElement.Title title={options.title} />
       </PopupElement.Header>
       <PopupElement.Body>
-        <div class={styles.body}>
-          <div class={styles.text}>{i18n(options.text)}</div>
+        {/* * the fields in one section, what they are for under it (as a popup's input stands) */}
+        <Section caption={options.text}>
           <form
             class={styles.fields}
             onSubmit={(e) => e.preventDefault()}
@@ -109,11 +110,20 @@ function showPasscodePopup(options: {
               />
             )}</For>
           </form>
-          {options.footer?.(close)}
-        </div>
+        </Section>
       </PopupElement.Body>
       <PopupElement.Footer>
         <PopupElement.FooterButton langKey={options.button} color={options.danger ? 'danger' : undefined} callback={submit} />
+        <Show when={options.secondary && (options.secondary.shown?.() ?? true)}>
+          <PopupElement.FooterButton
+            color="secondary"
+            langKey={options.secondary.langKey}
+            callback={() => {
+              options.secondary.onClick(close);
+              return false;
+            }}
+          />
+        </Show>
       </PopupElement.Footer>
     </PopupElement>
   ));
@@ -176,9 +186,7 @@ export function showWalletVaultCreatePopup(vault: WalletVault): Promise<void> {
       });
       return true;
     },
-    footer: (close) => (
-      <button type="button" class={styles.link} onClick={() => skip(close)}>{i18n('Wallet.Vault.SkipPasscode')}</button>
-    )
+    secondary: {langKey: 'Wallet.Vault.SkipPasscode', onClick: skip}
   });
 
   popup.then(() => created.resolve(), (err) => {
@@ -275,9 +283,7 @@ export function showWalletVaultUnlockPopup(vault: WalletVault): Promise<void> {
       setForgot(true);
       return false;
     },
-    footer: (close) => forgot() && (
-      <button type="button" class={styles.link} onClick={() => onForgot(close)}>{i18n('Wallet.Vault.Forgot')}</button>
-    )
+    secondary: {langKey: 'Wallet.Vault.Forgot', shown: forgot, onClick: onForgot}
   });
 }
 

@@ -13,6 +13,7 @@ const fake = vi.hoisted(() => {
   const wallet = {
     getStatus: async() => ({presence: 'ready', date: Date.now(), state: {_: 'walletState', address: 'EQ-wallet', balance: '5000000000'}}),
     getCachedStatus: async(): Promise<any> => undefined,
+    getRememberedStatus: async(): Promise<any> => undefined,
     getRates: async(): Promise<any> => undefined,
     getHistoryCache: async(): Promise<any> => undefined,
     getTransactions: async() => ({transactions: [] as any[], next_offset: ''}),
