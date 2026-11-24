@@ -21,6 +21,7 @@ import debounce from '@helpers/schedulers/debounce';
 import copy from '@helpers/object/copy';
 import noop from '@helpers/noop';
 import pause from '@helpers/schedulers/pause';
+import {getFloodWaitTime} from '@appManagers/utils/getFloodWaitTime';
 
 type UpdatesState = {
   pendingPtsUpdates: (Update & {pts: number, pts_count: number})[],
@@ -60,6 +61,14 @@ const SYNC_DELAY = 6;
  */
 const SYNC_MAX_SILENCE = 10e3;
 
+/**
+ * Seconds before the account's state or difference, refused, is asked for again: doubled each time up to a
+ * minute, and back to the first after one comes (tdesktop's failDifferenceStartTimerFor, tdlib's
+ * schedule_get_difference)
+ */
+const SYNC_RETRY_MIN = 1;
+const SYNC_RETRY_MAX = 64;
+
 class ApiUpdatesManager {
   public updatesState: UpdatesState = {
     pendingPtsUpdates: [],
@@ -75,8 +84,13 @@ class ApiUpdatesManager {
   // * the versions whose message this worker has put in the "Telegram" chat, or is putting there
   private changelogVersions: Set<string> = new Set();
   private initialSync = true;
+  private syncRetryDelay = SYNC_RETRY_MIN;
+  private differenceRetry: number;
 
   private subscriptions: {[channelId: ChatId]: {count: number, interval?: number}} = {};
+
+  // * stars held back for paid sends that went through while the balance was not known
+  private fulfilledReservedStars = 0;
 
   constructor() {
     this._constructor(false);
@@ -304,26 +318,42 @@ class ApiUpdatesManager {
   };
 
   public processPaidMessageUpdate(options: {paidStars: number, wereStarsReserved: boolean}) {
-    const starsStatus = this.appPaymentsManager.getCachedStarsStatus();
+    if(!options.paidStars) {
+      return;
+    }
 
-    if(options.paidStars && starsStatus) {
+    const fulfilledReservedStars = options.wereStarsReserved ? options.paidStars : undefined;
+    const starsStatus = this.appPaymentsManager.getCachedStarsStatus();
+    if(starsStatus) {
       const currentBalance = formatStarsAmount(starsStatus.balance);
       const newBalance = currentBalance - options.paidStars;
 
       this.appPaymentsManager.updateLocalStarsBalance(
         formatStarsAmount(newBalance),
-        options.wereStarsReserved ? options.paidStars : undefined
+        fulfilledReservedStars
       );
-
-      this.debouncedUpdateStarsBalance();
+    } else if(fulfilledReservedStars) {
+      // * the balance is not known yet: the stars held back for this payment are let go with the one the refresh brings
+      this.fulfilledReservedStars += fulfilledReservedStars;
     }
+
+    this.debouncedUpdateStarsBalance();
   }
 
   private debouncedUpdateStarsBalance = debounce(() => {
+    // * taken as the request goes out: its answer already counts these payments
+    const fulfilledReservedStars = this.fulfilledReservedStars;
+    this.fulfilledReservedStars = 0;
+
     const promise = this.appPaymentsManager.getStarsStatus(true);
 
     if(promise instanceof Promise) promise.then((newStarsStatus) => {
-      this.appPaymentsManager.updateLocalStarsBalance(newStarsStatus.balance as StarsAmount.starsAmount);
+      this.appPaymentsManager.updateLocalStarsBalance(
+        newStarsStatus.balance as StarsAmount.starsAmount,
+        fulfilledReservedStars || undefined
+      );
+    }, () => {
+      this.fulfilledReservedStars += fulfilledReservedStars;
     });
   }, 1_000, false, true);
 
@@ -442,6 +472,7 @@ class ApiUpdatesManager {
 
     if(!wasSyncing) {
       this.setDifferencePromise(updatesState, guardedPromise);
+      guardedPromise.catch((error: ApiError) => this.retryDifference(error, first));
     }
 
     return guardedPromise;
@@ -566,10 +597,48 @@ class ApiUpdatesManager {
 
     promise.then(() => {
       state.syncLoading = null;
-      !channelId && this.rootScope.dispatchEvent('state_synchronized');
+      if(!channelId) {
+        this.initialSync = false;
+        this.syncRetryDelay = SYNC_RETRY_MIN;
+        this.clearDifferenceRetry();
+        this.rootScope.dispatchEvent('state_synchronized');
+      }
     }, () => {
       state.syncLoading = null;
     });
+  }
+
+  /**
+   * The account stays behind, and shows it, until a difference comes: a refused one is asked for again rather
+   * than waiting for the next update to find the gap, as it was asked (the first after the start keeps its limit).
+   * The latest refusal decides when: a flood wait or a sign out that came meanwhile replaces the retry already
+   * asked for, and a signed out account asks for nothing
+   */
+  private clearDifferenceRetry() {
+    clearTimeout(this.differenceRetry);
+    this.differenceRetry = undefined;
+  }
+
+  private retryDifference(error: ApiError, first: boolean) {
+    this.clearDifferenceRetry();
+    if(error?.code === 401) {
+      return;
+    }
+
+    this.differenceRetry = ctx.setTimeout(() => {
+      this.differenceRetry = undefined;
+      if(!this.updatesState.syncLoading) {
+        this.getDifference(first);
+      }
+    }, this.nextSyncRetryDelay(error));
+  }
+
+  private nextSyncRetryDelay(error: ApiError) {
+    const delay = this.syncRetryDelay;
+    this.syncRetryDelay = Math.min(delay * 2, SYNC_RETRY_MAX);
+    // * a flood wait is the server's own word on when to ask again
+    const floodWait = getFloodWaitTime(error);
+    return Math.max(delay, floodWait.hasWaitTime ? floodWait.waitTime : 0) * 1000;
   }
 
   public addChannelState(channelId: ChatId, pts: number) {
@@ -1037,24 +1106,22 @@ class ApiUpdatesManager {
       if(!state || !state.pts || !state.date/*  || !state.seq */) { // seq can be undefined because of updates.differenceTooLong
         this.log('will get new state');
 
-        this.updatesState.syncLoading = new Promise((resolve) => {
-          this.apiManager.invokeApi('updates.getState', {}, {noErrorBox: true}).then((stateResult) => {
-            this.updatesState.seq = stateResult.seq;
-            this.updatesState.pts = stateResult.pts;
-            this.updatesState.date = stateResult.date;
-            this.saveUpdatesState();
-            // setTimeout(() => {
-            this.updatesState.syncLoading = null;
-            resolve();
-            // rootScope.broadcast('state_synchronized');
-            // }, 1000);
+        // * no update can be checked without a state, and every one waits for it: a refused one is asked for
+        // * again until it comes (tdlib's on_failed_get_updates_state), but for a signed out account
+        const getState = (): Promise<void> => this.apiManager.invokeApi('updates.getState', {}, {noErrorBox: true}).then((stateResult) => {
+          this.syncRetryDelay = SYNC_RETRY_MIN;
+          this.updatesState.seq = stateResult.seq;
+          this.updatesState.pts = stateResult.pts;
+          this.updatesState.date = stateResult.date;
+          this.saveUpdatesState();
+        }, (error: ApiError) => {
+          if(error?.code !== 401) {
+            return pause(this.nextSyncRetryDelay(error)).then(getState);
+          }
+        });
 
-          // ! for testing
-          // updatesState.seq = 1
-          // updatesState.pts = stateResult.pts - 5000
-          // updatesState.date = 1
-          // getDifference()
-          });
+        this.updatesState.syncLoading = getState().then(() => {
+          this.updatesState.syncLoading = null;
         });
       } else {
         // ! for testing
@@ -1079,11 +1146,11 @@ class ApiUpdatesManager {
       }
 
       // * the first difference replays everything that piled up since the last session,
-      // * which notifications treat differently (see appNotificationsManager.routeNotification)
-      const onInitialSyncEnd = () => {
+      // * which notifications treat differently (see appNotificationsManager.routeNotification);
+      // * a refused one leaves it so for the one asked for again (setDifferencePromise)
+      Promise.resolve(this.updatesState.syncLoading).then(() => {
         this.initialSync = false;
-      };
-      Promise.resolve(this.updatesState.syncLoading).then(onInitialSyncEnd, onInitialSyncEnd);
+      }, noop);
 
       this.apiManager.setUpdatesProcessor(this.processUpdateMessage);
 

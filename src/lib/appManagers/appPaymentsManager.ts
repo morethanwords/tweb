@@ -27,6 +27,7 @@ export default class AppPaymentsManager extends AppManager {
   private premiumPromo: MaybePromise<HelpPremiumPromo>;
   private starsStatus: MaybePromise<PaymentsStarsStatus>;
   private starsStatusTon: MaybePromise<PaymentsStarsStatus>;
+  private starsStatusAsks = {starsStatus: 0, starsStatusTon: 0};
 
   protected after() {
     // * reset premium promo
@@ -331,6 +332,7 @@ export default class AppPaymentsManager extends AppManager {
       return this[key];
     }
 
+    const ask = ++this.starsStatusAsks[key];
     // a request that failed is not the balance: the next one asks again
     return this[key] = forgetFailedRequest(this.apiManager.invokeApiSingleProcess({
       method: 'payments.getStarsStatus',
@@ -339,8 +341,16 @@ export default class AppPaymentsManager extends AppManager {
         ton: key === 'starsStatusTon' || undefined
       },
       processResult: (starsStatus) => {
+        // * an answer to an ask made before a later one is older than it: the later one stands, answered or
+        // * still on its way (the helper does not always see that one)
+        if(ask !== this.starsStatusAsks[key] && this[key]) {
+          return this[key];
+        }
+
         return this[key] = this.saveStarsStatus(starsStatus);
-      }
+      },
+      // * a balance asked for anew is the one after now: never the answer to a request already on its way
+      options: overwrite ? {overwrite} : undefined
     }), () => this[key], () => this[key] = undefined);
   }
 
@@ -450,6 +460,7 @@ export default class AppPaymentsManager extends AppManager {
     this.rootScope.dispatchEvent('stars_balance', {
       // * the tab keeps a TON balance in nanotons, as the server gives it (stores/stars.ts)
       balance: ton ? balance.amount : formatStarsAmount(balance),
+      fulfilledReservedStars,
       ton
     });
   }

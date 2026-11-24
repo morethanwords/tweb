@@ -86,7 +86,6 @@ import isLegacyMessageId from '@appManagers/utils/messageId/isLegacyMessageId';
 import isGlobalHistoryMessageId from '@appManagers/utils/messageId/isGlobalHistoryMessageId';
 import {FullMid, makeFullMid} from '@appManagers/utils/messages/fullMid';
 import {joinDeepPath} from '@helpers/object/setDeepProperty';
-import insertInDescendSortedArray from '@helpers/array/insertInDescendSortedArray';
 import {LOCAL_ENTITIES} from '@lib/richTextProcessor';
 import {isDialog, isSavedDialog, isForumTopic, isMonoforumDialog} from '@appManagers/utils/dialogs/isDialog';
 import getDialogKey from '@appManagers/utils/dialogs/getDialogKey';
@@ -240,7 +239,8 @@ export type HistoryStorage = {
   wasFetched?: boolean;
 
   channelJoinedMid?: number,
-  originalInsertSlice?: SlicedArray<number>['insertSlice'],
+  // * a broadcast channel's history waits for the page that holds the place the account joined it at
+  awaitsChannelJoined?: boolean,
 
   // * for search
   filterMessages?: (messages: MyMessage[]) => MyMessage[],
@@ -10839,7 +10839,12 @@ export class AppMessagesManager extends AppManager {
 
     const {date, slice, newerMessage, olderMessage} = details;
 
-    const mid = this.generateTempMessageId(peerId, olderMessage?.mid || newerMessage.mid - 1);
+    // * at its place in the history, however far below an outgoing message's temporary id that is - and past the ids
+    // * messages still being sent hold there
+    let mid = this.generateTempMessageId(peerId, olderMessage?.mid || newerMessage.mid - 1, true);
+    while(this.getMessageByPeer(peerId, mid)) {
+      mid = this.generateTempMessageId(peerId, mid, true);
+    }
     this.log('will insert channel joined', peerId, mid, newerMessage?.mid, olderMessage?.mid, slice);
 
     const message: Message.messageService = {
@@ -10858,16 +10863,13 @@ export class AppMessagesManager extends AppManager {
     };
     this.saveMessages([message], {isOutgoing: true});
 
-    // const insertSlice = historyStorage.originalInsertSlice || historyStorage.history.insertSlice.bind(historyStorage.history);
-    // insertSlice([newerMessage?.mid, message.mid, olderMessage?.mid].filter(Boolean));
-    insertInDescendSortedArray(slice, mid);
+    // * by splice, which the tab's copy of the slice is told of (a slice's push and unshift are not)
+    const index = slice.findIndex((value) => value < mid);
+    slice.splice(index === -1 ? slice.length : index, 0, mid);
 
     historyStorage._maxId = Math.max(historyStorage.maxId, message.mid);
     historyStorage.channelJoinedMid = message.mid;
-    if(historyStorage.originalInsertSlice) {
-      historyStorage.history.insertSlice = historyStorage.originalInsertSlice;
-      delete historyStorage.originalInsertSlice;
-    }
+    delete historyStorage.awaitsChannelJoined;
 
     const dialog = this.getDialogOnly(peerId);
     if(dialog && dialog.top_message < message.mid) {
@@ -10880,16 +10882,10 @@ export class AppMessagesManager extends AppManager {
   }
 
   private processNewHistoryStorage(peerId: PeerId, historyStorage: HistoryStorage) {
-    if(this.appPeersManager.isBroadcast(peerId) && !historyStorage.originalInsertSlice) {
-      historyStorage.originalInsertSlice = historyStorage.history.insertSlice.bind(historyStorage.history);
-      historyStorage.history.insertSlice = (...args) => {
-        const slice = historyStorage.originalInsertSlice(...args);
-        if(slice) {
-          this.insertChannelJoinedService(peerId, historyStorage, slice);
-        }
-
-        return slice;
-      };
+    // * not by overriding history.insertSlice: the mirror's proxy keeps the method it handed out first, so an override
+    // * is never called from outside (mergeHistoryResult puts it in a page it inserts, after the tab is told of the page)
+    if(this.appPeersManager.isBroadcast(peerId)) {
+      historyStorage.awaitsChannelJoined = true;
     }
 
     return historyStorage;
@@ -14459,6 +14455,11 @@ export class AppMessagesManager extends AppManager {
 
       if(isEnd.isBottomEnd) {
         slice.setEnd(SliceEnd.Bottom);
+      }
+
+      // * "You joined this channel" goes into the page that holds the place the account joined at, between two posts
+      if(historyStorage?.awaitsChannelJoined && slice.length) {
+        this.insertChannelJoinedService(peerId, historyStorage, slice);
       }
     }
 

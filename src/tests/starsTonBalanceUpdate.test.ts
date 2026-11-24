@@ -1,6 +1,6 @@
 import {describe, expect, it, vi} from 'vitest';
 import AppPaymentsManager from '@appManagers/appPaymentsManager';
-import {PaymentsStarsStatus, StarsAmount, Update} from '@layer';
+import {PaymentsStarsStatus, Update} from '@layer';
 import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
 import '@helpers/peerIdPolyfill';
 
@@ -16,16 +16,8 @@ const fake = vi.hoisted(() => ({
 }));
 
 vi.mock('@lib/rootScope', async() => {
-  const {default: EventListenerBase} = await import('@helpers/eventListenerBase');
-  const status = (balance: StarsAmount) => Promise.resolve({balance});
-  fake.rootScope = Object.assign(new EventListenerBase(), {
-    managers: {
-      appPaymentsManager: {
-        getStarsStatus: () => status({_: 'starsAmount', amount: '100', nanos: 0}),
-        getStarsStatusTon: () => status({_: 'starsTonAmount', amount: '1000000000'})
-      }
-    }
-  });
+  const {default: makeStarsRootScope} = await import('@/tests/helpers/starsRootScope');
+  fake.rootScope = makeStarsRootScope({stars: '100', ton: '1000000000'});
   return {default: fake.rootScope};
 });
 

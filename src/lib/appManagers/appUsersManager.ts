@@ -28,6 +28,7 @@ import deepEqual from '@helpers/object/deepEqual';
 import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
 import callbackify from '@helpers/callbackify';
 import forgetFailedRequest from '@helpers/forgetFailedRequest';
+import forgetSettledRequest from '@helpers/forgetSettledRequest';
 import {NULL_PEER_ID, TEST_NO_STORIES} from '@appManagers/constants';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import pause from '@helpers/schedulers/pause';
@@ -1719,6 +1720,7 @@ export class AppUsersManager extends AppManager {
     let promise = this.requirementsToContactPromises.get(userId);
     if(!promise) {
       this.requirementsToContactPromises.set(userId, promise = deferredPromise());
+      forgetSettledRequest(this.requirementsToContactPromises, userId, promise);
     }
 
     this.getRequirementsToContact();
@@ -1748,28 +1750,37 @@ export class AppUsersManager extends AppManager {
     }
 
     this.requirementsToContactProcessing = true;
-    pause(0).then(() => {
-      const userIds = [...this.requirementsToContactPromises.keys()];
-      this.apiManager.invokeApi('users.getRequirementsToContact', {
-        id: userIds.map((userId) => this.getUserInput(userId))
-      }).then((result) => {
-        result.forEach((requirement, index) => {
-          // * not sure if it's needed, but just in case
-          if(requirement._ === 'requirementToContactPremium' && this.rootScope.premium) {
-            requirement = {_: 'requirementToContactEmpty'};
-          }
-
-          const userId = userIds[index];
-          const promise = this.requirementsToContactPromises.get(userId);
-          promise.resolve(requirement);
-          this.requirementsToContactPromises.delete(userId);
-        });
-      }).finally(() => {
-        this.requirementsToContactProcessing = false;
-        if(this.requirementsToContactPromises.size) {
-          this.getRequirementsToContact();
+    const promises = this.requirementsToContactPromises;
+    let batch: [UserId, CancellablePromise<RequirementToContact>][];
+    // * every user asked about gets an answer: one the server did not give (a refusal, a shorter list) reads as
+    // * no requirement, as desktop's finish({}) has it - a send that costs after all is caught by its own refusal.
+    // * Never asked again in a loop
+    const settle = (result: RequirementToContact[]) => {
+      batch.forEach(([, promise], index) => {
+        let requirement = result[index];
+        // * not sure if it's needed, but just in case
+        if(!requirement || (requirement._ === 'requirementToContactPremium' && this.rootScope.premium)) {
+          requirement = {_: 'requirementToContactEmpty'};
         }
+
+        promise.resolve(requirement);
       });
+    };
+
+    pause(0).then(() => {
+      batch = [...promises];
+      return this.apiManager.invokeApi('users.getRequirementsToContact', {
+        id: batch.map(([userId]) => this.getUserInput(userId))
+      });
+    }).then(settle, () => settle([])).finally(() => {
+      if(this.requirementsToContactPromises !== promises) {
+        return;
+      }
+
+      this.requirementsToContactProcessing = false;
+      if(promises.size) {
+        this.getRequirementsToContact();
+      }
     });
   }
 

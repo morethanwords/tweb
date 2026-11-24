@@ -1870,7 +1870,7 @@ export default class DialogsStorage extends AppManager {
         this.rootScope.dispatchEvent('history_reply_markup', {peerId});
       }
 
-      if(historyStorage.originalInsertSlice) {
+      if(historyStorage.awaitsChannelJoined) {
         this.appMessagesManager.insertChannelJoinedService(peerId, historyStorage, historyStorage.history.slice);
       }
     } else if(_isDialog && !wasDialogBefore) {

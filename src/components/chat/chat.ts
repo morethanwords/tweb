@@ -1873,7 +1873,8 @@ export default class Chat extends EventListenerBase<{
           PENDING_PAID_REACTIONS.delete(key);
 
           if(abortController.signal.reason !== PENDING_PAID_REACTION_SENT_ABORT_REASON) {
-            setReservedStars((reservedStars) => reservedStars - pending.count());
+            // * never below none: a payment of another tab of the account lets go of what all of them hold back
+            setReservedStars((reservedStars) => Math.max(0, reservedStars - pending.count()));
           }
 
           rootScope.dispatchEventSingle('messages_reactions', [{

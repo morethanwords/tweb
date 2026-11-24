@@ -62,11 +62,12 @@ function _useStars(ton: boolean) {
 
   return useDynamicCachedValue(() => 'useStars' + (ton ? 'ton' : ''), () => {
     (ton ? fetchTonBalance : fetchStars)();
-    const handler: BroadcastEventsListeners['stars_balance'] = ({balance, fulfilledReservedStars, ton}) => {
+    const handler: BroadcastEventsListeners['stars_balance'] = ({balance, fulfilledReservedStars, ton: isTon}) => {
       batch(() => {
-        (ton ? setTonBalance : setStars)(balance);
-        if(ton) setHasTonTransactions(true);
-        if(fulfilledReservedStars) (ton ? setReservedTonBalance : setReservedStars)(prev => Math.max(0, prev - fulfilledReservedStars));
+        (isTon ? setTonBalance : setStars)(balance);
+        if(isTon) setHasTonTransactions(true);
+        // * both currencies' listeners hear every balance: the held-back amount is let go by its own one, once
+        if(fulfilledReservedStars && isTon === ton) (isTon ? setReservedTonBalance : setReservedStars)(prev => Math.max(0, prev - fulfilledReservedStars));
       });
     }
     rootScope.addEventListener('stars_balance', handler);
