@@ -242,15 +242,24 @@ export async function tryAddCandidate(
     (rtcCandidate.sdpMLineIndex === undefined || rtcCandidate.sdpMLineIndex === null)
   ) {
     const fallbackMLineIndex = getLegacyCandidateMLineIndex(connection);
-    if(fallbackMLineIndex === undefined) {
-      log('drop ICE candidate without media id', {
-        candidate: rtcCandidate,
-        remoteSdpSummary: getRemoteSdpSummary(connection)
-      });
-      return;
-    }
+    if(fallbackMLineIndex !== undefined) {
+      rtcCandidate.sdpMLineIndex = fallbackMLineIndex;
+    } else {
+      // A native peer (tgcalls InstanceV2Impl sendCandidate) sends the candidate
+      // line alone, also when audio and video are both up. The connection is
+      // max-bundle, so every section shares the first bundled one's transport.
+      const remoteSdp = connection.remoteDescription?.sdp;
+      const bundleMid = remoteSdp ? parseBundleMids(remoteSdp)?.[0] : undefined;
+      if(bundleMid === undefined) {
+        log('drop ICE candidate without media id', {
+          candidate: rtcCandidate,
+          remoteSdpSummary: getRemoteSdpSummary(connection)
+        });
+        return;
+      }
 
-    rtcCandidate.sdpMLineIndex = fallbackMLineIndex;
+      rtcCandidate.sdpMid = bundleMid;
+    }
   }
 
   await addIceCandidate(log, connection, rtcCandidate);

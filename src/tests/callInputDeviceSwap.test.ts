@@ -31,6 +31,7 @@ import CallInstanceBase from '@lib/calls/callInstanceBase';
 import CallInstance from '@lib/calls/callInstance';
 import CALL_STATE from '@lib/calls/callState';
 import deferred from './helpers/deferred';
+import {makeSender, makeStream} from '@/tests/helpers/callMedia';
 import createSerializedQueue from '@helpers/createSerializedQueue';
 
 type FakeTrack = MediaStreamTrack & {enabled: boolean, stop: ReturnType<typeof vi.fn>};
@@ -48,12 +49,7 @@ function makeP2pInstance(oldTrack: FakeTrack) {
   const fallbackTrack = makeTrack();
   fallbackTrack.enabled = false;
   const fallbackStream = makeStream(fallbackTrack);
-  const sender = {
-    track: oldTrack as MediaStreamTrack,
-    replaceTrack: vi.fn(async(track: MediaStreamTrack) => {
-      sender.track = track;
-    })
-  };
+  const sender = makeSender(oldTrack);
   const state = {
     senders: {audio: sender},
     silence: fallbackStream,
@@ -79,15 +75,6 @@ function makeP2pInstance(oldTrack: FakeTrack) {
 
   return {instance, sender, state};
 }
-
-function makeStream(track: FakeTrack): MediaStream {
-  return {
-    getAudioTracks: () => track.kind === 'audio' ? [track] : [],
-    getVideoTracks: () => track.kind === 'video' ? [track] : [],
-    getTracks: () => [track]
-  } as unknown as MediaStream;
-}
-
 
 class TestCallInstance extends CallInstanceBase<Record<never, never>> {
   public closing = false;
@@ -1189,15 +1176,6 @@ describe('P2P exclusive video transactions', () => {
     const presentationFallback = makeStream(presentationFallbackTrack);
     const activeVideo = makeStream(activeVideoTrack);
     const activePresentation = makeStream(activePresentationTrack);
-    const makeSender = (initialTrack: FakeTrack) => {
-      const sender = {
-        track: initialTrack as MediaStreamTrack,
-        replaceTrack: vi.fn(async(track: MediaStreamTrack) => {
-          sender.track = track;
-        })
-      };
-      return sender;
-    };
     const videoSender = makeSender(videoFallbackTrack);
     const presentationSender = makeSender(presentationFallbackTrack);
     const videoTransceiver = {

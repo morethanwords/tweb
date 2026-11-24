@@ -1301,7 +1301,16 @@ export default class CallInstance extends CallInstanceBase<{
             this.setLocalVideoTransceiver(streamType, transceiver);
             shouldRenegotiate = true;
           } else {
-            await sender!.replaceTrack(newTrack);
+            // The audio's sender as it is now, and again once the track is on
+            // it: the caller's offer may move the placeholder onto the section
+            // both sides share while the device opens or the track goes on
+            // (bindLocalAudioToSharedRemoteOffer).
+            let target = streamType === 'audio' ? this.getSender('audio') : sender;
+            await target!.replaceTrack(newTrack);
+            while(streamType === 'audio' && this.p2p === initialState && this.getSender('audio') !== target) {
+              target = this.getSender('audio');
+              await target.replaceTrack(newTrack);
+            }
           }
           // stopPhoneCall clears `this.p2p` and only stops streams already
           // registered in its state. If hangup wins while replaceTrack is
@@ -1673,10 +1682,10 @@ export default class CallInstance extends CallInstanceBase<{
       this.attachDataChannel(dataChannel);
     }
 
-    await this.toggleStream('audio', true);
+    await this.startOwnStreamOnJoin('audio');
 
     if(shouldStartVideo) {
-      await this.toggleStream('video', true);
+      await this.startOwnStreamOnJoin('video');
     }
 
     if(this.p2p) {
@@ -1685,6 +1694,22 @@ export default class CallInstance extends CallInstanceBase<{
 
     if(isOutgoing) {
       await this.sendOffer();
+    }
+  }
+
+  // A device that cannot be opened (none there, permission refused, busy)
+  // leaves its stream off, never the call: the call's own buttons turn it on
+  // again and say what failed (Web A's joinPhoneCall ignores these too).
+  private async startOwnStreamOnJoin(streamType: 'audio' | 'video') {
+    const p2p = this.p2p;
+    try {
+      await this.toggleStream(streamType, true);
+    } catch(err) {
+      if(this.p2p !== p2p || this.isClosing) {
+        throw err;
+      }
+
+      this.log.warn(`the call goes on without its ${streamType}`, err);
     }
   }
 
@@ -2324,7 +2349,10 @@ export default class CallInstance extends CallInstanceBase<{
       return false;
     }
 
+    // The silent placeholder of a call that began without a microphone is announced as well: the microphone opened
+    // later takes its place on the same sender (startOwnStreamOnJoin), so the peer has to know that sender already.
     return Boolean(this.hasLocalMicrophone() ||
+      this.p2p.senders.audio?.track?.readyState === 'live' ||
       getStreamTrack(this.p2p.streams.ownVideo)?.enabled ||
       getStreamTrack(this.p2p.streams.ownPresentation)?.enabled);
   }
@@ -2334,9 +2362,11 @@ export default class CallInstance extends CallInstanceBase<{
       return;
     }
 
-    // Muted or not: mute only disables the track, it stays the call's audio.
+    // Muted or not: mute only disables the track, it stays the call's audio. So
+    // does the silent placeholder of a call that started without a microphone:
+    // the one opened later replaces it on this sender (startOwnStreamOnJoin).
     const audioTrack = this.p2p.senders.audio.track;
-    if(!this.hasLocalMicrophone(audioTrack)) {
+    if(!audioTrack || audioTrack.readyState === 'ended') {
       return;
     }
 
@@ -2348,11 +2378,14 @@ export default class CallInstance extends CallInstanceBase<{
       return;
     }
 
-    await transceiver.sender.replaceTrack(audioTrack);
+    // The audio is the shared section's before its track is handed over: a
+    // microphone that finishes opening meanwhile goes onto this sender, after
+    // this track (a sender's replacements run in order; toggleStream).
     transceiver.direction = 'sendrecv';
     this.p2p.transceivers.audio = transceiver;
     this.p2p.senders.audio = transceiver.sender;
     this.p2p.transceivers.remoteAudio = undefined;
+    await transceiver.sender.replaceTrack(audioTrack);
     this.log('bound local audio to shared remote offer transceiver', {
       mid: transceiver.mid,
       track: summarizeTrack(audioTrack),

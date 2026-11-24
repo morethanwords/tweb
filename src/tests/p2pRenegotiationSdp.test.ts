@@ -33,19 +33,12 @@ vi.mock('@stores/appSettings', () => ({appSettings: mocks.appSettings}));
 import CallInstance from '@lib/calls/callInstance';
 import {parseExtmaps, parseSdpSections} from '@lib/calls/p2P/sdpCommon';
 import {P2PMediaContent} from '@lib/calls/types';
+import {REMOTE_SETUP} from '@/tests/helpers/p2pSdp';
 
 const MID_URI = 'urn:ietf:params:rtp-hdrext:sdes:mid';
 const RID_URI = 'urn:ietf:params:rtp-hdrext:sdes:rtp-stream-id';
 const RRID_URI = 'urn:ietf:params:rtp-hdrext:sdes:repaired-rtp-stream-id';
 const TWCC_URI = 'http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01';
-
-const setup = {
-  '@type': 'InitialSetup' as const,
-  ufrag: 'remote',
-  pwd: 'remotepassword',
-  renomination: false,
-  fingerprints: [{hash: 'sha-256', fingerprint: 'CC:DD', setup: 'active'}]
-};
 
 const OPUS = [{id: 111, name: 'opus', clockrate: 48000, channels: 2, parameters: {minptime: 10, useinbandfec: 1}}];
 const VP8 = [{id: 96, name: 'VP8', clockrate: 90000, parameters: {}}, {id: 97, name: 'rtx', clockrate: 90000, parameters: {apt: 96}}];
@@ -103,7 +96,7 @@ describe('P2P RTP header extensions', () => {
     };
     (instance as any).p2p.pendingRemoteContentMids = {'5555': '0'};
 
-    const sdp: string = (instance as any).buildRemoteSdp(setup, [audio], false);
+    const sdp: string = (instance as any).buildRemoteSdp(REMOTE_SETUP, [audio], false);
 
     expect(sdp).toContain(`a=extmap:3 ${TWCC_URI}`);
     expect(sdp).not.toContain(MID_URI);
@@ -210,7 +203,7 @@ describe('P2P remote answer to our renegotiation', () => {
   const getSection = (sdp: string, mid: string) => parseSdpSections(sdp).find((section) => section.mid === mid);
 
   it('keeps the caller\'s audio on the shared section', () => {
-    const sdp: string = (makeRenegotiatingInstance() as any).buildRemoteSdp(setup, accepted, true);
+    const sdp: string = (makeRenegotiatingInstance() as any).buildRemoteSdp(REMOTE_SETUP, accepted, true);
 
     const audio = getSection(sdp, '0');
     expect(audio.direction).toBe('sendrecv');
@@ -218,7 +211,7 @@ describe('P2P remote answer to our renegotiation', () => {
   });
 
   it('keeps the caller\'s camera on the section that receives it', () => {
-    const sdp: string = (makeRenegotiatingInstance() as any).buildRemoteSdp(setup, accepted, true);
+    const sdp: string = (makeRenegotiatingInstance() as any).buildRemoteSdp(REMOTE_SETUP, accepted, true);
 
     const remoteVideo = getSection(sdp, '6666');
     expect(remoteVideo.direction).toBe('sendonly');
@@ -227,7 +220,7 @@ describe('P2P remote answer to our renegotiation', () => {
   });
 
   it('describes our own camera as received only, with none of our SSRCs', () => {
-    const sdp: string = (makeRenegotiatingInstance() as any).buildRemoteSdp(setup, accepted, true);
+    const sdp: string = (makeRenegotiatingInstance() as any).buildRemoteSdp(REMOTE_SETUP, accepted, true);
 
     const ownVideo = getSection(sdp, '4');
     expect(ownVideo.direction).toBe('recvonly');

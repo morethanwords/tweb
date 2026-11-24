@@ -13,6 +13,7 @@ import GroupCallInstance from '@lib/calls/groupCallInstance';
 import CallInstanceBase from '@lib/calls/callInstanceBase';
 import rootScope from '@lib/rootScope';
 import deferred from './helpers/deferred';
+import {makeSender, makeStream} from '@/tests/helpers/callMedia';
 
 class FakeTrack extends EventTarget {
   public enabled = true;
@@ -27,15 +28,6 @@ class FakeTrack extends EventTarget {
     this.readyState = 'ended';
   });
 }
-
-function makeStream(track = new FakeTrack()) {
-  return {
-    getTracks: () => [track],
-    getVideoTracks: () => track.kind === 'video' ? [track] : [],
-    getAudioTracks: () => track.kind === 'audio' ? [track] : []
-  } as unknown as MediaStream;
-}
-
 
 const PRESENTATION_CALL = {
   _: 'inputGroupCall',
@@ -796,12 +788,7 @@ describe('GroupCallInstance runtime media transactions', () => {
     (main.streamManager as any).replaceInputAudio = vi.fn((stream: MediaStream) => {
       currentTrack = stream.getAudioTracks()[0] as unknown as FakeTrack;
     });
-    const sender = {
-      track: oldTrack as unknown as MediaStreamTrack,
-      replaceTrack: vi.fn(async(track: MediaStreamTrack) => {
-        sender.track = track;
-      })
-    };
+    const sender = makeSender(oldTrack as unknown as MediaStreamTrack);
     main.connection.getSenders = () => [sender as unknown as RTCRtpSender];
     mediaMocks.getStream.mockResolvedValue(makeStream(newTrack));
 
@@ -840,12 +827,7 @@ describe('GroupCallInstance runtime media transactions', () => {
     (main.streamManager as any).replaceInputAudio = vi.fn((stream: MediaStream) => {
       currentTrack = stream.getAudioTracks()[0] as unknown as FakeTrack;
     });
-    const sender = {
-      track: oldTrack as unknown as MediaStreamTrack,
-      replaceTrack: vi.fn(async(track: MediaStreamTrack) => {
-        sender.track = track;
-      })
-    };
+    const sender = makeSender(oldTrack as unknown as MediaStreamTrack);
     main.connection.getSenders = () => [sender as unknown as RTCRtpSender];
     mediaMocks.getStream.mockResolvedValue(makeStream(newTrack));
 

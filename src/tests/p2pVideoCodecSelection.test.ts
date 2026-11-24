@@ -30,6 +30,7 @@ import {
   VideoCodecCapability
 } from '@lib/calls/p2P/utils';
 import {P2PMediaContent, P2PPayloadType} from '@lib/calls/types';
+import {REMOTE_SETUP} from '@/tests/helpers/p2pSdp';
 
 const H264_PARAMS = 'level-asymmetry-allowed=1;packetization-mode=';
 
@@ -185,13 +186,6 @@ describe('P2P video codec selection', () => {
 });
 
 describe('P2P remote SDP with a native peer\'s video', () => {
-  const setup = {
-    '@type': 'InitialSetup' as const,
-    ufrag: 'remote',
-    pwd: 'remotepassword',
-    renomination: false,
-    fingerprints: [{hash: 'sha-256', fingerprint: 'CC:DD', setup: 'active'}]
-  };
   const audio: P2PMediaContent = {
     type: 'audio',
     ssrc: '5555',
@@ -230,7 +224,7 @@ describe('P2P remote SDP with a native peer\'s video', () => {
     const instance = makeInstance();
     (instance as any).p2p.pendingRemoteContentMids = {'5555': '0', '6666': '1'};
 
-    const sdp: string = (instance as any).buildRemoteSdp(setup, [audio, video(NATIVE_VIDEO)], false);
+    const sdp: string = (instance as any).buildRemoteSdp(REMOTE_SETUP, [audio, video(NATIVE_VIDEO)], false);
 
     expect(getVideoLine(sdp)).toBe('m=video 9 UDP/TLS/RTP/SAVPF 98 99 100 101 102 103 106 107 108');
     expect(sdp).toContain('a=rtpmap:98 H264/90000');
@@ -306,7 +300,7 @@ describe('P2P remote SDP with a native peer\'s video', () => {
       h264(127, '42e01f')
     ]);
 
-    const sdp: string = (instance as any).buildRemoteSdp(setup, [audio, answerVideo], true);
+    const sdp: string = (instance as any).buildRemoteSdp(REMOTE_SETUP, [audio, answerVideo], true);
 
     expect(getVideoLine(sdp)).toBe('m=video 9 UDP/TLS/RTP/SAVPF 102 103 96 97 116 117 118');
     const log = Object.assign(vi.fn(), {warn: vi.fn(), error: vi.fn()});

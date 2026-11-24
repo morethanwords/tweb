@@ -9,6 +9,7 @@
 import {describe, expect, it} from 'vitest';
 import {isSdpSafeSetup, isSdpSafeString} from '@lib/calls/helpers/sdpSafety';
 import {P2PSdpOptions, SDPBuilder} from '@lib/calls/sdpBuilder';
+import {P2P_MIDS} from '@/tests/helpers/p2pSdp';
 
 const setup = (over: any = {}) => ({
   '@type': 'InitialSetup' as const,
@@ -104,7 +105,7 @@ describe('isSdpSafeSetup', () => {
 describe('SDPBuilder InitialSetup boundary', () => {
   const options = (initialSetup: unknown): P2PSdpOptions => ({
     setup: initialSetup as P2PSdpOptions['setup'],
-    mids: {audio: '0', video: '1', presentation: '2', data: '3'},
+    mids: P2P_MIDS,
     isAnswer: false,
     entries: [],
     audioPayloadTypes: [],

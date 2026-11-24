@@ -34,7 +34,7 @@ vi.mock('@lib/calls/callsController', () => ({default: {dispatchEvent: vi.fn()}}
 vi.mock('@lib/apiManagerProxy', () => ({default: {invokeCrypto: mocks.invokeCrypto}}));
 vi.mock('@stores/appSettings', () => ({appSettings: mocks.appSettings}));
 
-import CallInstance from '@lib/calls/callInstance';
+import makeCallInstance from '@/tests/helpers/callInstance';
 import CALL_STATE from '@lib/calls/callState';
 import {SDPBuilder} from '@lib/calls/sdpBuilder';
 import {
@@ -130,16 +130,7 @@ const remoteSetup = {
 const recoveries: {stop: () => void}[] = [];
 
 function makeCall(options: {isOutgoing: boolean, p2p?: Record<string, unknown>}) {
-  const discardCall = vi.fn(async() => {});
-  const instance = new CallInstance({
-    isOutgoing: options.isOutgoing,
-    interlocutorUserId: 123 as UserId,
-    managers: {appCallsManager: {discardCall, sendSignalingData: vi.fn(async() => {})}} as any
-  });
-  const log = Object.assign(vi.fn(), {error: vi.fn(), warn: vi.fn()});
-  (instance as any).log = log;
-  instance.id = 'call';
-  instance.call = {_: 'phoneCall', id: 'call', access_hash: '42', pFlags: {}} as any;
+  const {instance, discardCall, log} = makeCallInstance({isOutgoing: options.isOutgoing});
   const sent: P2PMessage[] = [];
   (instance as any).sendCallSignalingData = vi.fn(async(message: P2PMessage) => {
     sent.push(message);
