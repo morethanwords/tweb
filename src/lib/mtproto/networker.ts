@@ -255,6 +255,8 @@ export default class MTPNetworker {
   private updatesProcessor?: (obj: any) => void;
   private onConnectionStatus?: (status: ConnectionStatusChange) => void;
   private onServerSalt?: (serverSalt: Uint8Array) => void;
+  // * the server does not know the key this networker talks over, and it is not a temporary one
+  private onAuthKeyNotFound?: () => void;
 
   constructor(options: {
     timeManager: TimeManager,
@@ -272,7 +274,8 @@ export default class MTPNetworker {
     isForcedStopped?: MTPNetworker['isForcedStopped'],
     updatesProcessor?: MTPNetworker['updatesProcessor'],
     onConnectionStatus?: MTPNetworker['onConnectionStatus'],
-    onServerSalt?: MTPNetworker['onServerSalt']
+    onServerSalt?: MTPNetworker['onServerSalt'],
+    onAuthKeyNotFound?: MTPNetworker['onAuthKeyNotFound']
   }) {
     safeAssign(this, options);
     this.tempAuthKeys?.attach(this);
@@ -1592,7 +1595,11 @@ export default class MTPNetworker {
 
     // * the server does not know the key: a temporary one has expired or been
     // * dropped, and a new one takes its place
-    this.tempAuthKeys?.invalidate(this.authKey);
+    if(this.tempAuthKeys) {
+      this.tempAuthKeys.invalidate(this.authKey);
+    } else {
+      this.onAuthKeyNotFound?.();
+    }
   }
 
   public async parseResponse(responseBuffer: Uint8Array) {

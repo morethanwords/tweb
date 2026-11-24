@@ -94,6 +94,8 @@ export class TimeManager {
 
     if(this.timeOffset !== newTimeOffset) {
       this.timeOffset = newTimeOffset;
+      // * kept for the next run, which has nothing else to go by until the server corrects it
+      this.onTimeOffsetChange?.(newTimeOffset);
     }
 
     // console.log('[TimeManager]: Apply server time', serverTime, localTime, newTimeOffset, changed);

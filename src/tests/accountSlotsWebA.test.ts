@@ -1,24 +1,7 @@
 // * Web A (web.telegram.org/a) keeps its accounts in the same slots of localStorage (`account${n}`): switching
 // * between the versions keeps the accounts signed in only while both read what the other one writes there
-const storage = vi.hoisted(() => {
-  const values: Record<string, any> = {};
-  // * as localStorage keeps it: JSON
-  const clone = (value: any) => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
-  return {
-    values,
-    get: vi.fn(async(key: string) => clone(values[key])),
-    set: vi.fn(async(obj: Record<string, any>) => {
-      for(const key in obj) {
-        values[key] = clone(obj[key]);
-      }
-    }),
-    delete: vi.fn(async(key: string) => {
-      delete values[key];
-    })
-  };
-});
+import {storage, clearStorage} from '@/tests/helpers/sessionStorageFake';
 
-vi.mock('@lib/sessionStorage', () => ({default: storage}));
 vi.mock('@lib/passcode/deferredIsUsingPasscode', () => ({default: {isUsingPasscode: async() => false, resolveDeferred: () => {}}}));
 
 import '@helpers/peerIdPolyfill';
@@ -29,10 +12,6 @@ import Modes from '@config/modes';
 import type {User} from '@layer';
 
 const AUTH_KEY = 'ab'.repeat(256);
-
-function clearStorage() {
-  for(const key in storage.values) delete storage.values[key];
-}
 
 describe('account slots shared with Web A', () => {
   beforeEach(clearStorage);

@@ -24,6 +24,9 @@ import bytesFromHex from '@helpers/bytes/bytesFromHex';
 import bytesToHex from '@helpers/bytes/bytesToHex';
 import isObject from '@helpers/object/isObject';
 import pause from '@helpers/schedulers/pause';
+import withTimeout from '@helpers/schedulers/withTimeout';
+import forgetSettledRequest from '@helpers/forgetSettledRequest';
+import getAuthKeyFingerprint from '@lib/accounts/authKeyFingerprint';
 import ApiManagerMethods from '@appManagers/apiManagerMethods';
 import {getEnvironment} from '@environment/utils';
 import tsNow from '@helpers/tsNow';
@@ -50,9 +53,28 @@ import RepayRequestHandler from '@appManagers/utils/repayRequestHandler';
 const PREMIUM_FILE_NETWORKERS_COUNT = 6;
 const REGULAR_FILE_NETWORKERS_COUNT = 3;
 const DESTROY_NETWORKERS = true;
+// * how long the server is given to say whether it knows a permanent key
+const CHECK_PERM_AUTH_KEY_TIMEOUT = 30000;
+
+/** Where an account's data keeps a DC's permanent auth key and its server salt */
+function getPermAuthKeyFields(dcId: DcId) {
+  const ak: DcAuthKey = `dc${dcId}_auth_key` as any;
+  const ss: DcServerSalt = `dc${dcId}_server_salt` as any;
+  return {ak, ss};
+}
+
+/** The account's data that keeps a permanent auth key made for a DC */
+function makePermAuthKeyData(dcId: DcId, permanent: {authKey?: MTAuthKey, serverSalt?: Uint8Array}) {
+  const {ak, ss} = getPermAuthKeyFields(dcId);
+  return {
+    [ak]: bytesToHex(permanent.authKey.key),
+    [ss]: bytesToHex(permanent.serverSalt)
+  };
+}
 
 export class ApiManager extends ApiManagerMethods {
-  private static fillTimeManagerOffsetPromise: Promise<void>;
+  // * every account has a TimeManager of its own, and each takes the offset the device's clock was last found at
+  private fillTimeManagerOffsetPromise: Promise<void>;
 
   private cachedNetworkers: {
     [transportType in TransportType]: {
@@ -65,6 +87,10 @@ export class ApiManager extends ApiManagerMethods {
   private gettingNetworkers: {[dcIdAndType: string]: Promise<MTPNetworker>};
   // * Perfect Forward Secrecy: temporary keys per DC, and per its media cluster
   private tempAuthKeys: {[dcIdAndCluster: string]: TempAuthKeys};
+  // * one check of a DC's permanent key at a time: both of its clusters bind to it
+  private checkingPermAuthKeys: Map<DcId, Promise<void>>;
+  // * the permanent keys made anew for those the server had forgotten
+  private permAuthKeysMadeAnew: Map<DcId, MTAuthKey>;
   private droppedTempAuthKeys: boolean;
   private baseDcId: DcId;
 
@@ -86,6 +112,8 @@ export class ApiManager extends ApiManagerMethods {
     this.cachedNetworkers = {} as any;
     this.gettingNetworkers = {};
     this.tempAuthKeys = {};
+    this.checkingPermAuthKeys = new Map();
+    this.permAuthKeysMadeAnew = new Map();
     this.baseDcId = 0;
     this.afterMessageTempIds = {};
 
@@ -485,11 +513,10 @@ export class ApiManager extends ApiManagerMethods {
       return this.gettingNetworkers[getKey];
     }
 
-    const ak: DcAuthKey = `dc${dcId}_auth_key` as any;
-    const ss: DcServerSalt = `dc${dcId}_server_salt` as any;
+    const {ak, ss} = getPermAuthKeyFields(dcId);
 
-    if(!ApiManager.fillTimeManagerOffsetPromise) {
-      ApiManager.fillTimeManagerOffsetPromise = sessionStorage.get('server_time_offset').then((timeOffset) => {
+    if(!this.fillTimeManagerOffsetPromise) {
+      this.fillTimeManagerOffsetPromise = sessionStorage.get('server_time_offset').then((timeOffset) => {
         if(timeOffset) {
           this.timeManager.timeOffset = timeOffset;
         }
@@ -511,7 +538,7 @@ export class ApiManager extends ApiManagerMethods {
     .get(this.getAccountNumber())
     .then((accountData) => [accountData[ak], accountData[ss]] as const)
     .then(async([authKeyHex, serverSaltHex]) => {
-      await ApiManager.fillTimeManagerOffsetPromise;
+      await this.fillTimeManagerOffsetPromise;
 
       let networker: MTPNetworker, error: any;
       let permanent: {authKey?: MTAuthKey, serverSalt?: Uint8Array};
@@ -527,14 +554,7 @@ export class ApiManager extends ApiManagerMethods {
       } else {
         try { // if no saved state
           permanent = await this.authorizer.auth(dcId);
-
-          authKeyHex = bytesToHex(permanent.authKey.key);
-          serverSaltHex = bytesToHex(permanent.serverSalt);
-
-          AccountController.update(this.getAccountNumber(), {
-            [ak]: authKeyHex,
-            [ss]: serverSaltHex
-          });
+          AccountController.update(this.getAccountNumber(), makePermAuthKeyData(dcId, permanent));
         } catch(_error) {
           error = _error;
         }
@@ -609,8 +629,95 @@ export class ApiManager extends ApiManagerMethods {
         serverSalt: options.authKey.serverSalt
       }),
       load: async() => (await AccountController.get(this.getAccountNumber())).temp_auth_keys?.[key],
-      store: (stored) => this.storeTempAuthKey(key, stored)
+      store: (stored) => this.storeTempAuthKey(key, stored),
+      checkPermAuthKey: (permAuthKey) => {
+        let promise = this.checkingPermAuthKeys.get(dcId);
+        if(!promise) {
+          this.checkingPermAuthKeys.set(dcId, promise = this.checkPermAuthKey(dcId, permAuthKey));
+          forgetSettledRequest(this.checkingPermAuthKeys, dcId, promise);
+        }
+
+        return promise;
+      }
     });
+  }
+
+  /**
+   * Every binding to a permanent key the server has forgotten (it drops keys, of a session ended elsewhere among
+   * them) is refused as unreadable, and nothing goes to the DC until it is made anew. The key is asked over itself
+   * first: a binding can be refused for other reasons, and the account's authorization goes with the key. A
+   * forgotten one answers -404 and is made anew - on the account's own DC the next request gets a 401 and the
+   * account is logged out, as tdlib and tdesktop do; on another one the authorization is imported again.
+   */
+  private async checkPermAuthKey(dcId: DcId, permAuthKey: MTAuthKey) {
+    // * made anew meanwhile, by a check of the other cluster - or before this cluster was set up with the key read
+    // * earlier. Only the one made here is handed over: the slot may keep another account's by now
+    const madeAnew = this.permAuthKeysMadeAnew.get(dcId);
+    if(madeAnew && madeAnew !== permAuthKey) {
+      this.setPermAuthKey(dcId, madeAnew);
+      return;
+    }
+
+    if(this.loggingOut || AccountController.shifting) {
+      return;
+    }
+
+    const {ak, ss} = getPermAuthKeyFields(dcId);
+    const accountData = await AccountController.get(this.getAccountNumber());
+    // * not this account's key anymore
+    if(accountData[ak] !== bytesToHex(permAuthKey.key)) {
+      return;
+    }
+
+    const known = deferredPromise<boolean>();
+    const networker = this.networkerFactory.getHelperNetworker({
+      dcId,
+      permAuthKey,
+      authKey: permAuthKey,
+      serverSalt: accountData[ss]?.length === 16 ? bytesFromHex(accountData[ss]) : new Uint8Array(8),
+      onAuthKeyNotFound: () => known.resolve(false)
+    });
+    networker.changeTransport(this.chooseServer(dcId, 'client', this.getTransportType('client'), false));
+    // * any answer, an error too, comes over a key the server knows
+    networker.wrapApiCall('help.getNearestDc').then(() => known.resolve(true), () => known.resolve(true));
+    const isKnown = await withTimeout(known, CHECK_PERM_AUTH_KEY_TIMEOUT).finally(() => networker.destroy());
+    if(isKnown !== false) {
+      return;
+    }
+
+    this.log.warn('the server has forgotten the permanent auth key of DC', dcId);
+    if(this.loggingOut) {
+      return;
+    }
+
+    const permanent = await this.authorizer.auth(dcId, true);
+    const forgottenHex = bytesToHex(permAuthKey.key);
+    const keyHex = bytesToHex(permanent.authKey.key);
+    let kept = false;
+    await AccountController.update(this.getAccountNumber(), (data) => {
+      // * nothing is written for an account that is logging out, nor into a slot another account has moved to
+      if(this.loggingOut || AccountController.shifting || data[ak] !== forgottenHex) {
+        return;
+      }
+
+      kept = true;
+      return {
+        ...makePermAuthKeyData(dcId, permanent),
+        // * the account's state is kept under this DC's key (loadState's CHANGED_AUTH), and the account is the same
+        ...(dcId === App.baseDcId ? {auth_key_fingerprint: getAuthKeyFingerprint(keyHex)} : undefined)
+      };
+    });
+
+    if(kept) {
+      this.permAuthKeysMadeAnew.set(dcId, permanent.authKey);
+      this.setPermAuthKey(dcId, permanent.authKey);
+    }
+  }
+
+  private setPermAuthKey(dcId: DcId, permAuthKey: MTAuthKey) {
+    for(const key of [`${dcId}`, `${dcId}-media`]) {
+      this.tempAuthKeys[key]?.setPermAuthKey(permAuthKey);
+    }
   }
 
   // * Kept in the account's data next to the permanent keys they are bound to: encrypted with them

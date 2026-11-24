@@ -88,12 +88,12 @@ export class NetworkerFactory extends AppManager {
 
   /**
    * A networker for a single job over a connection of its own — binding a
-   * temporary key. It stays out of the pool: no connection status, no
-   * updates, no salt to keep.
+   * temporary key, or asking the server whether it knows a permanent one. It
+   * stays out of the pool: no connection status, no updates, no salt to keep.
    */
   public getHelperNetworker(options: Pick<
     ConstructorParameters<typeof MTPNetworker>[0],
-    'dcId' | 'permAuthKey' | 'authKey' | 'serverSalt'
+    'dcId' | 'permAuthKey' | 'authKey' | 'serverSalt' | 'onAuthKeyNotFound'
   >) {
     return new MTPNetworker({
       ...options,

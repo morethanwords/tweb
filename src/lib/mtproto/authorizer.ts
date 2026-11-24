@@ -27,6 +27,11 @@ import {randomBytes} from '@helpers/random';
 import {MTAuthKey} from '@lib/mtproto/authKey';
 import safeAssign from '@helpers/object/safeAssign';
 import getTransportError from '@lib/mtproto/transports/getTransportError';
+import withTimeout from '@helpers/schedulers/withTimeout';
+import noop from '@helpers/noop';
+
+// * how long a try at a permanent key made anew, on a connection of its own, waits for the server
+const AUTH_ANEW_ATTEMPT_TIMEOUT = 30e3;
 
 type AuthOptions = {
   dcId: number,
@@ -618,21 +623,40 @@ export class Authorizer {
     });
   };
 
-  private async _auth(dcId: DcId) {
+  private async _auth(dcId: DcId, anew?: boolean) {
     await this.getTransportType();
 
     let error: ApiError;
     let retries = 0;
     while(++retries <= 3) {
+      // * a key made anew goes over a connection of its own: the DC's networkers are on the shared one by then
+      const transport = this.dcConfigurator.chooseServer(dcId, 'client', this.transportType, !anew);
       try {
-        return await this.sendReqPQ({
+        const auth = this.sendReqPQ({
           dcId,
           temp: false,
-          transport: this.dcConfigurator.chooseServer(dcId, 'client', this.transportType),
+          transport,
           media: false
         });
+        if(!anew) {
+          return await auth;
+        }
+
+        // * that connection has no deadline but this one: a handshake that hears nothing is given up, its connection
+        // * closed (below), and tried again - the DC waits for this key
+        auth.catch(noop);
+        const made = await withTimeout(auth, AUTH_ANEW_ATTEMPT_TIMEOUT);
+        if(!made) {
+          throw {type: 'TIMEOUT'} as ApiError;
+        }
+
+        return made;
       } catch(err) {
         error = err as ApiError;
+      } finally {
+        if(anew) {
+          transport.destroy();
+        }
       }
     }
 
@@ -641,9 +665,15 @@ export class Authorizer {
 
   /**
    * The permanent key of a DC, made once and kept.
+   *
+   * @param anew the kept one is no more: the server has forgotten it
    */
-  public auth(dcId: DcId) {
-    return this.cached[dcId] ??= this._auth(dcId).catch((err) => {
+  public auth(dcId: DcId, anew?: boolean) {
+    if(anew) {
+      delete this.cached[dcId];
+    }
+
+    return this.cached[dcId] ??= this._auth(dcId, anew).catch((err) => {
       delete this.cached[dcId];
       throw err;
     });
