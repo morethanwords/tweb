@@ -526,8 +526,9 @@ async function listPreviews() {
   const previews = ports.sort((a, b) => +a - +b).map((port) => {
     try {
       const meta = readKeyValues(join(previewRegistry, port, 'meta'));
-      // start-preview.sh forgets a dead preview only on its next run
-      if(!processAlive(+meta.PID)) return;
+      // start-preview.sh forgets a dead preview only on its next run; a --share one is reached at an
+      // address of its own, not this one's with the port swapped
+      if(!processAlive(+meta.PID) || meta.MODE === 'share') return;
       return {
         port: +port,
         label: readFirstLine(join(meta.REPO, 'tmp/preview-label')),
