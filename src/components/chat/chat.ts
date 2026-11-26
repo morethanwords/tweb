@@ -45,7 +45,7 @@ import {useFullPeer, type PeerFull} from '@stores/fullPeers';
 import {useAppConfig, useAppState} from '@stores/appState';
 import callbackify from '@helpers/callbackify';
 import useIsNightTheme from '@hooks/useIsNightTheme';
-import useStars, {setReservedStars} from '@stores/stars';
+import useStars, {releaseReservedStars, reserveStars} from '@stores/stars';
 import {getPendingPaidReactionKey, PENDING_PAID_REACTION_SENT_ABORT_REASON, PENDING_PAID_REACTIONS} from '@components/chat/reactions';
 import showUndoablePaidTooltip, {paidReactionLangKeys} from '@components/chat/undoablePaidTooltip';
 import namedPromises from '@helpers/namedPromises';
@@ -1897,8 +1897,7 @@ export default class Chat extends EventListenerBase<{
           PENDING_PAID_REACTIONS.delete(key);
 
           if(abortController.signal.reason !== PENDING_PAID_REACTION_SENT_ABORT_REASON) {
-            // * never below none: a payment of another tab of the account lets go of what all of them hold back
-            setReservedStars((reservedStars) => Math.max(0, reservedStars - pending.count()));
+            releaseReservedStars(pending.reservationId);
           }
 
           rootScope.dispatchEventSingle('messages_reactions', [{
@@ -1927,11 +1926,12 @@ export default class Chat extends EventListenerBase<{
         pending.abortController.abort(PENDING_PAID_REACTION_SENT_ABORT_REASON);
         this.managers.appReactionsManager.sendReaction({
           ...options,
-          count
+          count,
+          reservationId: pending.reservationId
         });
       }, SEND_PAID_WITH_STARS_DELAY);
 
-      setReservedStars((reservedStars) => reservedStars + count);
+      pending.reservationId = reserveStars(count, pending.reservationId);
 
       if(!hadPending) {
         showUndoablePaidTooltip({

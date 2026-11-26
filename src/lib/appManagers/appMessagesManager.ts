@@ -3513,7 +3513,7 @@ export class AppMessagesManager extends AppManager {
           this.apiUpdatesManager.processUpdateMessage(updates);
           this.apiUpdatesManager.processPaidMessageUpdate({
             paidStars,
-            wereStarsReserved: options.confirmedPaymentResult?.canUndo
+            reservationId: options.confirmedPaymentResult?.reservationId
           });
         }
 
@@ -3534,7 +3534,7 @@ export class AppMessagesManager extends AppManager {
             })
           },
           paidStars,
-          wereStarsReserved: options.confirmedPaymentResult?.canUndo
+          reservationId: options.confirmedPaymentResult?.reservationId
         });
 
         toggleError(error, repayRequest);
@@ -3979,7 +3979,7 @@ export class AppMessagesManager extends AppManager {
           this.apiUpdatesManager.processUpdateMessage(updates)
           this.apiUpdatesManager.processPaidMessageUpdate({
             paidStars,
-            wereStarsReserved: options.confirmedPaymentResult?.canUndo
+            reservationId: options.confirmedPaymentResult?.reservationId
           });
         });
       };
@@ -4031,7 +4031,7 @@ export class AppMessagesManager extends AppManager {
                   this.releaseTemporaryMediaCache(message.media);
                 });
               },
-              wereStarsReserved: options.confirmedPaymentResult?.canUndo
+              reservationId: options.confirmedPaymentResult?.reservationId
             });
 
             toggleError(error, repayRequest);
@@ -4561,7 +4561,7 @@ export class AppMessagesManager extends AppManager {
             this.apiUpdatesManager.processUpdateMessage(updates);
             this.apiUpdatesManager.processPaidMessageUpdate({
               paidStars,
-              wereStarsReserved: options.confirmedPaymentResult?.canUndo
+              reservationId: options.confirmedPaymentResult?.reservationId
             });
 
             deferred.resolve();
@@ -4576,7 +4576,7 @@ export class AppMessagesManager extends AppManager {
                   results.forEach(({message}) => this.releaseTemporaryMediaCache(message.media));
                 });
               },
-              wereStarsReserved: options.confirmedPaymentResult?.canUndo
+              reservationId: options.confirmedPaymentResult?.reservationId
             });
 
             results.forEach(({message}) => toggleError(message, error, repayRequest));
@@ -4974,7 +4974,7 @@ export class AppMessagesManager extends AppManager {
         this.apiUpdatesManager.processUpdateMessage(updates);
         this.apiUpdatesManager.processPaidMessageUpdate({
           paidStars,
-          wereStarsReserved: options.confirmedPaymentResult?.canUndo
+          reservationId: options.confirmedPaymentResult?.reservationId
         });
         promise.resolve();
       }, (error: ApiError) => {
@@ -4986,7 +4986,7 @@ export class AppMessagesManager extends AppManager {
             this.cancelPendingMessage(message.random_id);
             this.sendOther({...options, ...override});
           },
-          wereStarsReserved: options.confirmedPaymentResult?.canUndo
+          reservationId: options.confirmedPaymentResult?.reservationId
         });
         toggleError(error, repayRequest);
         promise.reject(error);
@@ -6657,7 +6657,7 @@ export class AppMessagesManager extends AppManager {
       this.apiUpdatesManager.processUpdateMessage(updates);
       this.apiUpdatesManager.processPaidMessageUpdate({
         paidStars,
-        wereStarsReserved: options.confirmedPaymentResult?.canUndo
+        reservationId: options.confirmedPaymentResult?.reservationId
       });
     }, (error: ApiError) => {
       const repayRequest = this.repayRequestHandler.tryRegisterRequest({
@@ -6670,7 +6670,7 @@ export class AppMessagesManager extends AppManager {
           });
           this.forwardMessagesInner({...options, mids, ...override});
         },
-        wereStarsReserved: options.confirmedPaymentResult?.canUndo
+        reservationId: options.confirmedPaymentResult?.reservationId
       });
 
       this.onMessagesSendError(newMessages, error, repayRequest);

@@ -1,13 +1,14 @@
 import {createRoot, createSignal} from 'solid-js';
 
-import {setReservedStars} from '@stores/stars';
+import {releaseReservedStars} from '@stores/stars';
 
 
 const createPendingUndoableMessage = () => createRoot(dispose => {
   const [messageCount, setMessageCount] = createSignal(0);
   const [sendTime, setSendTime] = createSignal(0);
 
-  const [reserved, setReserved] = createSignal(0);
+  // * the stars the batch holds back, by reservation
+  let reservations: string[] = [];
 
   let abortController = new AbortController;
 
@@ -18,8 +19,9 @@ const createPendingUndoableMessage = () => createRoot(dispose => {
     setMessageCount,
     sendTime,
     setSendTime,
-    reserved,
-    setReserved,
+    addReservation(reservationId: string) {
+      reservations.push(reservationId);
+    },
 
     abort() {
       abortController.abort();
@@ -38,7 +40,7 @@ const createPendingUndoableMessage = () => createRoot(dispose => {
 
 
     resetGlobalReserved() {
-      setReservedStars(prev => prev - reserved());
+      reservations.forEach((reservationId) => releaseReservedStars(reservationId));
     },
 
     reset() {
@@ -47,7 +49,7 @@ const createPendingUndoableMessage = () => createRoot(dispose => {
       setSendTime(0);
       setMessageCount(0);
 
-      setReserved(0);
+      reservations = [];
     },
 
     dispose

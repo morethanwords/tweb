@@ -1175,7 +1175,7 @@ export class AppPollsManager extends AppManager {
     this.apiUpdatesManager.processUpdateMessage(updates)
     this.apiUpdatesManager.processPaidMessageUpdate({
       paidStars,
-      wereStarsReserved: params.confirmedPaymentResult?.canUndo
+      reservationId: params.confirmedPaymentResult?.reservationId
     });
   }
 
@@ -1260,7 +1260,7 @@ export class AppPollsManager extends AppManager {
           repayCallback: (override) => {
             this.sendPollMessage({...params, ...override}, payload);
           },
-          wereStarsReserved: params.confirmedPaymentResult?.canUndo
+          reservationId: params.confirmedPaymentResult?.reservationId
         });
 
         this.appMessagesManager.toggleError(message, error, repayRequest);

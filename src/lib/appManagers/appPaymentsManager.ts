@@ -12,6 +12,7 @@ import {
   Update
 } from '@layer';
 import {AppManager} from '@appManagers/manager';
+import type {FulfilledReservedStars} from '@lib/rootScope';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
 import isEphemeralMessageId from '@appManagers/utils/messageId/isEphemeralMessageId';
 import formatStarsAmount from '@appManagers/utils/payments/formatStarsAmount';
@@ -452,7 +453,7 @@ export default class AppPaymentsManager extends AppManager {
     return result;
   };
 
-  public updateLocalStarsBalance(balance: StarsAmount, fulfilledReservedStars?: number) {
+  public updateLocalStarsBalance(balance: StarsAmount, fulfilledReservedStars?: FulfilledReservedStars) {
     const ton = balance._ === 'starsTonAmount';
     const starsStatus = balance._ === 'starsTonAmount' ? this.starsStatusTon : this.starsStatus;
 

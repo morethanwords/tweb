@@ -20,7 +20,7 @@ import safeAssign from '@helpers/object/safeAssign';
 import paymentsWrapCurrencyAmount from '@helpers/paymentsWrapCurrencyAmount';
 import ScrollSaver from '@helpers/scrollSaver';
 import tsNow from '@helpers/tsNow';
-import {AccountTmpPassword, Boost, ChatInvite, DocumentAttribute, InputInvoice, InputPaymentCredentials, LabeledPrice, Message, MessageAction, MessageMedia, PaymentRequestedInfo, PaymentSavedCredentials, PaymentsPaymentForm, PaymentsPaymentReceipt, PaymentsValidatedRequestedInfo, PostAddress, ShippingOption, StarsSubscription, StarsTransaction, User, WebDocument} from '@layer';
+import {AccountTmpPassword, Boost, ChatInvite, DocumentAttribute, InputInvoice, LabeledPrice, Message, MessageAction, MessageMedia, PaymentRequestedInfo, PaymentSavedCredentials, PaymentsPaymentForm, PaymentsPaymentReceipt, PaymentsValidatedRequestedInfo, PostAddress, ShippingOption, StarsSubscription, StarsTransaction, User, WebDocument} from '@layer';
 import {i18n, LangPackKey} from '@lib/langPack';
 import {NULL_PEER_ID} from '@appManagers/constants';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
@@ -42,6 +42,7 @@ import showPaymentShippingPopup, {PaymentShippingAddress} from '@components/popu
 import showPaymentShippingMethodsPopup from '@components/popups/paymentShippingMethods';
 import showPaymentVerificationPopup from '@components/popups/paymentVerification';
 import paymentErrorLangKey from '@components/popups/paymentErrorLangKey';
+import getPaymentCredentials from '@components/popups/paymentCredentials';
 import type showStarsPopup from '@components/popups/stars';
 import showStarsPayPopup from '@components/popups/starsPay';
 
@@ -876,21 +877,12 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
       }
 
       return Promise.resolve().then(async() => {
-        const credentials: InputPaymentCredentials = lastTmpPasword ? {
-          _: 'inputPaymentCredentialsSaved',
-          id: savedCredentials.id,
-          tmp_password: lastTmpPasword.tmp_password
-        } : {
-          _: 'inputPaymentCredentials',
-          data: {
-            _: 'dataJSON',
-            // exactly what the card form handed over: a provider's own page may put anything in it
-            data: JSON.stringify(previousToken)
-          },
-          pFlags: {
-            save: previousCardDetails.save || undefined
-          }
-        };
+        const credentials = getPaymentCredentials({
+          card: previousCardDetails,
+          token: previousToken,
+          savedCredentials,
+          tmpPassword: lastTmpPasword
+        });
 
         try {
           result = 'pending';

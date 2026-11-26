@@ -22,6 +22,7 @@ import copy from '@helpers/object/copy';
 import noop from '@helpers/noop';
 import pause from '@helpers/schedulers/pause';
 import {getFloodWaitTime} from '@appManagers/utils/getFloodWaitTime';
+import type {FulfilledReservedStars} from '@lib/rootScope';
 
 type UpdatesState = {
   pendingPtsUpdates: (Update & {pts: number, pts_count: number})[],
@@ -89,8 +90,8 @@ class ApiUpdatesManager {
 
   private subscriptions: {[channelId: ChatId]: {count: number, interval?: number}} = {};
 
-  // * stars held back for paid sends that went through while the balance was not known
-  private fulfilledReservedStars = 0;
+  // * stars held back for paid sends that went through while the balance was not known, by reservation
+  private fulfilledReservedStars: FulfilledReservedStars = {};
 
   constructor() {
     this._constructor(false);
@@ -317,43 +318,53 @@ class ApiUpdatesManager {
     }
   };
 
-  public processPaidMessageUpdate(options: {paidStars: number, wereStarsReserved: boolean}) {
+  /**
+   * @param reservationId the stars held back for the payment in the tab that confirmed it (ConfirmedPaymentResult): only
+   * that tab lets them go, the account's other tabs hear of the payment too
+   */
+  public processPaidMessageUpdate(options: {paidStars: number, reservationId: string}) {
     if(!options.paidStars) {
       return;
     }
 
-    const fulfilledReservedStars = options.wereStarsReserved ? options.paidStars : undefined;
+    const {paidStars, reservationId} = options;
     const starsStatus = this.appPaymentsManager.getCachedStarsStatus();
     if(starsStatus) {
       const currentBalance = formatStarsAmount(starsStatus.balance);
-      const newBalance = currentBalance - options.paidStars;
+      const newBalance = currentBalance - paidStars;
 
       this.appPaymentsManager.updateLocalStarsBalance(
         formatStarsAmount(newBalance),
-        fulfilledReservedStars
+        reservationId ? {[reservationId]: paidStars} : undefined
       );
-    } else if(fulfilledReservedStars) {
+    } else if(reservationId) {
       // * the balance is not known yet: the stars held back for this payment are let go with the one the refresh brings
-      this.fulfilledReservedStars += fulfilledReservedStars;
+      this.addFulfilledReservedStars({[reservationId]: paidStars});
     }
 
     this.debouncedUpdateStarsBalance();
   }
 
+  private addFulfilledReservedStars(fulfilledReservedStars: FulfilledReservedStars) {
+    for(const reservationId in fulfilledReservedStars) {
+      this.fulfilledReservedStars[reservationId] = (this.fulfilledReservedStars[reservationId] || 0) + fulfilledReservedStars[reservationId];
+    }
+  }
+
   private debouncedUpdateStarsBalance = debounce(() => {
     // * taken as the request goes out: its answer already counts these payments
     const fulfilledReservedStars = this.fulfilledReservedStars;
-    this.fulfilledReservedStars = 0;
+    this.fulfilledReservedStars = {};
 
     const promise = this.appPaymentsManager.getStarsStatus(true);
 
     if(promise instanceof Promise) promise.then((newStarsStatus) => {
       this.appPaymentsManager.updateLocalStarsBalance(
         newStarsStatus.balance as StarsAmount.starsAmount,
-        fulfilledReservedStars || undefined
+        Object.keys(fulfilledReservedStars).length ? fulfilledReservedStars : undefined
       );
     }, () => {
-      this.fulfilledReservedStars += fulfilledReservedStars;
+      this.addFulfilledReservedStars(fulfilledReservedStars);
     });
   }, 1_000, false, true);
 

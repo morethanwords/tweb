@@ -1,6 +1,6 @@
 import {SEND_PAID_WITH_STARS_DELAY} from '@appManagers/constants';
 import type {AppManagers} from '@lib/managers';
-import useStars, {setReservedStars} from '@stores/stars';
+import useStars, {reserveStars} from '@stores/stars';
 import {MOUNT_CLASS_TO} from '@config/debug';
 import rootScope from '@lib/rootScope';
 import {i18n} from '@lib/langPack';
@@ -36,6 +36,8 @@ enum UserConfirmationResult {
 export type ConfirmedPaymentResult = {
   starsAmount: number;
   canUndo: boolean;
+  // * the stars held back for it in this tab while it can be undone: what it comes to lets go of them here alone
+  reservationId?: string;
 };
 
 /**
@@ -105,15 +107,16 @@ export default class PaidMessagesInterceptor {
       !!this.pendingUndoableMessage.messageCount() // Allow undo if there's some pending undoable messages already
     );
 
+    let reservationId: string;
     if(canUndo)
     {
-      setReservedStars(prev => prev + totalStarsAmount);
-      this.pendingUndoableMessage.setReserved(prev => prev + totalStarsAmount);
+      reservationId = reserveStars(totalStarsAmount);
+      this.pendingUndoableMessage.addReservation(reservationId);
 
       this.triggerUndoableMessages({peerId, messageCount, starsAmount});
     }
 
-    return {starsAmount, canUndo};
+    return {starsAmount, canUndo, reservationId};
   }
 
   private static canUndoMessageSending(args: {userConfirmation: UserConfirmationResult, messageCount: number, starsAmount: number}) {

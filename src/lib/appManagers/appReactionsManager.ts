@@ -70,7 +70,9 @@ export type SendReactionOptions = {
   onlyLocalWithUpdate?: boolean,
   onlyReturn?: boolean,
   sendAsPeerId?: PeerId,
-  count?: number
+  count?: number,
+  // * a paid reaction's: the stars held back for it in the tab that sends it (stores/stars)
+  reservationId?: string
 };
 
 export type ReactionsContext = Pick<Message.message, 'peerId' | 'mid' | 'reactions'>;
@@ -690,7 +692,8 @@ export class AppReactionsManager extends AppManager {
     onlyLocalWithUpdate,
     onlyReturn,
     sendAsPeerId,
-    count
+    count,
+    reservationId
   }: SendReactionOptions): Promise<MessageReactions> {
     if(this.appMessagesManager.isEphemeralMessage(message)) {
       return message.reactions;
@@ -966,7 +969,7 @@ export class AppReactionsManager extends AppManager {
       this.apiUpdatesManager.processUpdateMessage(updates);
       if(isPaidReaction) this.apiUpdatesManager.processPaidMessageUpdate({
         paidStars: count,
-        wereStarsReserved: true
+        reservationId
       });
     };
 

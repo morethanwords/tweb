@@ -337,7 +337,7 @@ export default async function showBoostsViaGiftsPopup(
         multiSelect: true,
         placeholder: 'SearchPlaceholder',
         titleLangKey: 'AddChannels',
-        initial: peerIds().filter((peerId) => peerId !== peerId),
+        initial: peerIds().filter((channelPeerId) => channelPeerId !== peerId),
         excludePeerIds: new Set([peerId]),
         onCloseAfterTimeout: () => toggle()
       });
@@ -476,24 +476,24 @@ export default async function showBoostsViaGiftsPopup(
           </Section>
         )}
         <Section name="BoostsViaGifts.Channels">
-          <For each={peerIds()}>{(peerId, idx) => {
+          <For each={peerIds()}>{(channelPeerId, idx) => {
             const peerTitle = new PeerTitle();
-            peerTitle.update({peerId});
+            peerTitle.update({peerId: channelPeerId});
             peerTitle.element.classList.add('text-bold');
             let subtitleElement: HTMLSpanElement;
             (
               <span ref={subtitleElement}>
                 {idx() === 0 && i18n('BoostsViaGifts.ChannelSubscription', [boosts()])}
-                {idx() !== 0 && getChatMembersString(peerId.toChatId(), undefined, undefined, true) as HTMLElement}
+                {idx() !== 0 && getChatMembersString(channelPeerId.toChatId(), undefined, undefined, true) as HTMLElement}
               </span>
             );
-            const contextMenu = peerId !== peerId ? {
+            const contextMenu = channelPeerId !== peerId ? {
               buttons: [{
                 icon: 'delete' as Icon,
                 danger: true,
                 text: 'Remove' as LangPackKey,
                 onClick: () => {
-                  setPeerIds((peerIds) => peerIds.filter((_peerId) => _peerId !== peerId));
+                  setPeerIds((peerIds) => peerIds.filter((_peerId) => _peerId !== channelPeerId));
                 }
               }]
             } : undefined;
@@ -501,7 +501,7 @@ export default async function showBoostsViaGiftsPopup(
               <RowTsx class="popup-boosts-channel" contextMenu={contextMenu}>
                 <RowTsx.Title>{peerTitle.element}</RowTsx.Title>
                 <RowTsx.Subtitle>{subtitleElement}</RowTsx.Subtitle>
-                <RowTsx.Media size="abitbigger">{AvatarNew({peerId, size: 42}).node}</RowTsx.Media>
+                <RowTsx.Media size="abitbigger">{AvatarNew({peerId: channelPeerId, size: 42}).node}</RowTsx.Media>
               </RowTsx>
             );
           }}</For>

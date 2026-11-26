@@ -11,7 +11,8 @@ declare global {
 
 /*
  * The invoice checkout: what it shows from saved information, what it says when the payment is
- * refused, and that a shipping option the bot no longer offers is not paid for.
+ * refused, that a shipping option the bot no longer offers is not paid for, and that it pays with
+ * the card chosen last.
  */
 
 const CHECKOUT = '.popup-payment:not(.popup-payment-card):not(.popup-payment-shipping):not(.popup-payment-shipping-methods)';
@@ -19,7 +20,8 @@ const CHECKOUT = '.popup-payment:not(.popup-payment-card):not(.popup-payment-shi
 type FormPatch = {
   invoiceFlags?: PaymentsPaymentForm.paymentsPaymentForm['invoice']['pFlags'],
   savedInfo?: PaymentRequestedInfo | 'fixture',
-  nativeParams?: object
+  nativeParams?: object,
+  savedCredentials?: PaymentsPaymentForm.paymentsPaymentForm['saved_credentials']
 };
 
 /** Opens the checkout on the sandbox's invoice, changed by `patch`, and records how it finishes. */
@@ -34,7 +36,8 @@ async function openCheckout(page: Page, patch: FormPatch = {}) {
         ...paymentForm,
         invoice: patch.invoiceFlags ? {...paymentForm.invoice, pFlags: patch.invoiceFlags} : paymentForm.invoice,
         saved_info: patch.savedInfo === 'fixture' ? savedPaymentInfo : patch.savedInfo,
-        native_params: patch.nativeParams ? {_: 'dataJSON', data: JSON.stringify(patch.nativeParams)} : paymentForm.native_params
+        native_params: patch.nativeParams ? {_: 'dataJSON', data: JSON.stringify(patch.nativeParams)} : paymentForm.native_params,
+        saved_credentials: patch.savedCredentials
       },
       inputInvoice: {_: 'inputInvoiceMessage', peer: {_: 'inputPeerSelf'}, msg_id: 1}
     });
@@ -44,6 +47,18 @@ async function openCheckout(page: Page, patch: FormPatch = {}) {
   const checkout = page.locator(`${CHECKOUT}.active`);
   await expect(checkout).toBeVisible();
   return checkout;
+}
+
+/** Fills in the card form the checkout opened, and waits for it to hand the provider's token over. */
+async function fillCardForm(page: Page) {
+  await page.route('https://api.stripe.com/**', (route) => route.fulfill({json: {id: 'tok_sandbox', type: 'card'}}));
+  const card = page.locator('.popup-payment-card.active');
+  await expect(card).toBeVisible();
+  await card.locator('input[autocomplete="cc-number"]').pressSequentially('4242424242424242');
+  await card.locator('input[autocomplete="cc-exp"]').pressSequentially('1230');
+  await card.locator('input.input-field-input[type="password"]').pressSequentially('123');
+  await card.locator('.popup-footer-button').click();
+  await expect(card).toHaveCount(0);
 }
 
 async function overrideManagers(page: Page, which: 'refusePayment' | 'dropStandardShipping') {
@@ -99,19 +114,12 @@ test('the shipping form opens over a saved address the invoice does not ask for'
 });
 
 test('a payment the server refuses says so, and finishes as failed', async({page}) => {
-  await page.route('https://api.stripe.com/**', (route) => route.fulfill({json: {id: 'tok_sandbox', type: 'card'}}));
   await overrideManagers(page, 'refusePayment');
   const checkout = await openCheckout(page, {invoiceFlags: {}, nativeParams: {publishable_key: 'pk_test_sandbox'}});
 
   // no card yet: Pay asks for one first
   await checkout.locator('.popup-footer-button').click();
-  const card = page.locator('.popup-payment-card.active');
-  await expect(card).toBeVisible();
-  await card.locator('input[autocomplete="cc-number"]').pressSequentially('4242424242424242');
-  await card.locator('input[autocomplete="cc-exp"]').pressSequentially('1230');
-  await card.locator('input.input-field-input[type="password"]').pressSequentially('123');
-  await card.locator('.popup-footer-button').click();
-  await expect(card).toHaveCount(0);
+  await fillCardForm(page);
   await expect(checkout.locator('.payment-item-method-row')).toContainText('4242');
 
   await checkout.locator('.popup-footer-button').click();
@@ -120,6 +128,48 @@ test('a payment the server refuses says so, and finishes as failed', async({page
 
   await page.evaluate(() => window.popupSandbox.closePopups());
   await expect.poll(() => page.evaluate(() => window.paymentResult)).toBe('failed');
+});
+
+test('a card chosen after the saved one was declined is the one paid with', async({page}) => {
+  await overrideManagers(page, 'refusePayment');
+  await page.evaluate(async() => {
+    const {getMockManagers} = await window.e2eImport('/src/components/popupSandbox/environment.ts');
+    getMockManagers().override({passwordManager: {
+      getState: () => ({_: 'account.password', pFlags: {has_password: true}, hint: ''}),
+      getInputCheckPassword: () => ({_: 'inputCheckPasswordEmpty'}),
+      // valid for a minute, as the server gives it: it outlives the declined payment
+      getTmpPassword: () => ({_: 'account.tmpPassword', tmp_password: new Uint8Array([1]), valid_until: Math.floor(Date.now() / 1000) + 60})
+    }});
+  });
+  const checkout = await openCheckout(page, {
+    invoiceFlags: {},
+    nativeParams: {publishable_key: 'pk_test_sandbox'},
+    savedCredentials: [{_: 'paymentSavedCredentialsCard', id: 'sandbox-saved-card', title: 'Visa *1111'}]
+  });
+  const methodRow = checkout.locator('.payment-item-method-row');
+  await expect(methodRow).toContainText('1111');
+
+  // the saved card asks for the password, and its bank declines it
+  await checkout.locator('.popup-footer-button').click();
+  const confirmation = page.locator('.popup-payment-card-confirmation.active');
+  await expect(confirmation).toBeVisible();
+  await confirmation.locator('input.input-field-input[type="password"]').pressSequentially('password');
+  await confirmation.locator('.popup-footer-button').click();
+  const toast = page.locator('.toast');
+  await expect(toast).toContainText('Sorry, the payment was declined.');
+  await expect(confirmation).toHaveCount(0);
+  await expect(toast).toHaveCount(0); // a click while it is up only closes it
+
+  // another card is chosen, and paid with
+  await methodRow.click();
+  await fillCardForm(page);
+  await expect(methodRow).toContainText('4242');
+  await checkout.locator('.popup-footer-button').click();
+
+  const paidWith = () => page.evaluate(() => window.popupSandbox.calls()
+  .filter(({manager, method}) => manager === 'appPaymentsManager' && method === 'sendPaymentForm')
+  .map(({args}) => (args[4] as {_: string})._));
+  await expect.poll(paidWith).toEqual(['inputPaymentCredentialsSaved', 'inputPaymentCredentials']);
 });
 
 test('a shipping option the bot no longer offers for a new address is not kept', async({page}) => {

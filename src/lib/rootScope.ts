@@ -31,6 +31,9 @@ import EventListenerBase, {EventListenerListeners} from '@helpers/eventListenerB
 import {MOUNT_CLASS_TO} from '@config/debug';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 
+// * the stars that payments which went through held back, by reservation (stores/stars)
+export type FulfilledReservedStars = {[reservationId: string]: number};
+
 export type BroadcastEvents = {
   'chat_full_update': ChatId,
   'chat_update': ChatId,
@@ -241,7 +244,7 @@ export type BroadcastEvents = {
   'saved_tags': {savedPeerId: PeerId, tags: SavedReactionTag[]},
   'saved_tags_clear': void,
 
-  'stars_balance': {balance: Long, fulfilledReservedStars?: number, ton: boolean},
+  'stars_balance': {balance: Long, fulfilledReservedStars?: FulfilledReservedStars, ton: boolean},
 
   'wallet_status': WalletStatus,
   'wallet_transfer_sent': WalletSentTransfer,
@@ -282,7 +285,7 @@ export type BroadcastEvents = {
   'saved_music_update': {peerId: PeerId},
   'star_gift_upgrade': {gift: MyStarGift, savedId?: Long, fromMsgId?: number},
 
-  'insufficent_stars_for_message': {messageCount: number, requestId: number, invokeApiArgs: Parameters<ApiManager['invokeApi']>, reservedStars?: number};
+  'insufficent_stars_for_message': {messageCount: number, requestId: number, invokeApiArgs: Parameters<ApiManager['invokeApi']>, reservedStars?: number, reservationId?: string};
 
   'fulfill_repaid_message': {requestId: number},
 

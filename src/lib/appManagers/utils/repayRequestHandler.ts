@@ -23,7 +23,8 @@ type HandleErrorArgs = {
   messageCount: number;
   repayCallback: RepayRequestCallback;
   paidStars: number;
-  wereStarsReserved: boolean;
+  // * the stars held back for it in the tab that confirmed it, if any (ConfirmedPaymentResult)
+  reservationId: string;
 };
 
 export type RepayRequest = {
@@ -59,7 +60,7 @@ export default class RepayRequestHandler {
     };
   }
 
-  public tryRegisterRequest({error, messageCount, repayCallback, paidStars, wereStarsReserved}: HandleErrorArgs) {
+  public tryRegisterRequest({error, messageCount, repayCallback, paidStars, reservationId}: HandleErrorArgs) {
     assumeType<ApiErrorWithInvokeArgs>(error);
 
     if(!RepayRequestHandler.canHandleError(error) || !error.invokeApiArgs) return;
@@ -74,7 +75,8 @@ export default class RepayRequestHandler {
       messageCount,
       requestId,
       invokeApiArgs: error.invokeApiArgs,
-      reservedStars: wereStarsReserved ? paidStars : undefined
+      reservedStars: reservationId ? paidStars : undefined,
+      reservationId
     });
 
     return {

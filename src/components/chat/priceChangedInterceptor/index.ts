@@ -5,7 +5,6 @@ import safeAssign from '@helpers/object/safeAssign';
 import type {InputPeer} from '@layer';
 import type {AppManagers} from '@lib/managers';
 import rootScope from '@lib/rootScope';
-import {setReservedStars} from '@stores/stars';
 
 import type Chat from '@components/chat/chat';
 import {PAYMENT_REJECTED} from '@components/chat/paidMessagesInterceptor';
@@ -62,9 +61,8 @@ class PriceChangedInterceptor {
   }
 
   init() {
-    this.listenerSetter.add(rootScope)('insufficent_stars_for_message', async({requestId, messageCount, invokeApiArgs, reservedStars}) => {
-      reservedStars && setReservedStars(prev => Math.max(0, prev - reservedStars));
-
+    // * what the send held back is let go by the stars store, once per tab
+    this.listenerSetter.add(rootScope)('insufficent_stars_for_message', async({requestId, messageCount, invokeApiArgs}) => {
       const apiCallParams = invokeApiArgs[1];
 
       const peer = 'peer' in apiCallParams ? apiCallParams.peer : 'to_peer' in apiCallParams ? apiCallParams.to_peer : undefined;
