@@ -3,6 +3,7 @@ import type {MessageSendingParams} from '@appManagers/appMessagesManager';
 import {alignDrawnText, getTextOffset} from '@components/chat/messageTextCopy';
 import {extractText, getTextSkip} from '@helpers/dom/textHighlight';
 import clamp from '@helpers/number/clamp';
+import getElementOfNode from '@helpers/dom/getElementOfNode';
 import fixEmoji from '@lib/richTextProcessor/fixEmoji';
 import {
   getRichQuotePage,
@@ -27,10 +28,8 @@ export type RichQuoteSelection = {
   end: RichQuoteBoundary
 };
 
-const getElement = (node: Node) => node.nodeType === node.ELEMENT_NODE ? node as Element : node.parentElement;
-
 /** The rich message a node is drawn in */
-export const getRichQuotePageElement = (node: Node) => getElement(node)?.closest(`[${RICH_QUOTE_PAGE_ATTRIBUTE}]`);
+export const getRichQuotePageElement = (node: Node) => getElementOfNode(node)?.closest(`[${RICH_QUOTE_PAGE_ATTRIBUTE}]`);
 
 /**
  * What a text of a rich message is drawn as (`wrapTelegramRichText`): a picture or a custom emoji with no text of its

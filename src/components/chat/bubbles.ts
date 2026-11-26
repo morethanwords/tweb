@@ -141,6 +141,7 @@ import liteMode from '@helpers/liteMode';
 import getSelectionElementFromTarget from '@components/chat/getSelectionElementFromTarget';
 import getMediaDurationFromMessage from '@appManagers/utils/messages/getMediaDurationFromMessage';
 import getParticipantRank from '@appManagers/utils/chats/getParticipantRank';
+import getChatMembershipAction, {type ChatMembershipAction} from '@appManagers/utils/chats/getChatMembershipAction';
 import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
 import {canHaveMemberTags, getMemberTagRole} from '@appManagers/utils/chats/memberTag';
 import createBubbleNameRank, {BubbleNameRank} from '@components/chat/bubbleParts/bubbleNameRank';
@@ -1062,6 +1063,9 @@ export default class ChatBubbles {
   private reflowAnchor: {element: HTMLElement, offset: number};
   private reflowWasAtEnd = true;
   private reflowWasWidth: number;
+  // * whether the user is in the chat, as the chat was last laid out for it: joining or leaving a channel changes what
+  // * stands in place of its input (Subscribe or Mute) and not what may be sent there
+  private layoutMembership: {peerId: PeerId, action: ChatMembershipAction};
   // * the scrollable's size as the resize observer last saw it: what an opening chat measures by, without a layout read
   private scrollableSize: {width: number, height: number};
   private saveReflowScrollDebounced: DebounceReturnType<ChatBubbles['saveReflowScroll']>;
@@ -2138,7 +2142,7 @@ export default class ChatBubbles {
           if(this.chat.type === ChatType.Pinned ||
             this.chat.selection.isSelecting ||
             isRichMessageTableTarget(e.target) ||
-            !(await this.chat.canSend())) {
+            !(await this.chat.canReplyHere())) {
             return false;
           }
 
@@ -2601,13 +2605,23 @@ export default class ChatBubbles {
       this.chat.input.setUnreadCount();
     });
 
+    // * the latest layout asked for is the one put up: an earlier one, still on its way, was made for what changed since
+    let inputRefreshes = 0;
     const refreshInput = async() => {
-      const callbacks = await Promise.all([
+      const refresh = ++inputRefreshes;
+      // * the peer's, not the list's: a jump to a message within the chat keeps the layout it waits for
+      const middleware = this.chat.middlewareHelper.get(() => refresh === inputRefreshes);
+      // * what this layout is made for, so that a change of it before the layout goes up asks for another
+      this.layoutMembership = {peerId: this.peerId, action: getChatMembershipAction(this.chat.peer)};
+      const [bubblesLayout, inputLayout] = await Promise.all([
         this.finishPeerChange(),
-        this.chat.input.finishPeerChange({peerId: this.peerId, middleware: this.getMiddleware()})
+        this.chat.input.finishPeerChange({peerId: this.peerId, middleware})
       ]);
 
-      callbacks.forEach((callback) => callback());
+      // * the chat went to another peer, or asked for a newer layout, meanwhile: this one does not go over it (the
+      // * input's sees that itself, and still lets go of what it was to replace)
+      if(middleware()) bubblesLayout();
+      inputLayout();
     };
 
     this.listenerSetter.add(rootScope)('user_full_update', async(userId) => {
@@ -2723,6 +2737,8 @@ export default class ChatBubbles {
       const chat = this.chat.peer;
       const hadRights = this.chatInner.classList.contains('has-rights');
       const hadPlainRights = this.chat.input.canSendPlain();
+      const {layoutMembership} = this;
+      const membershipChanged = layoutMembership?.peerId === peerId && layoutMembership.action !== getChatMembershipAction(chat);
       const [hasRights, hasPlainRights, canEmbedLinks] = await Promise.all([
         this.chat.canSend('send_messages'),
         this.chat.canSend('send_plain'),
@@ -2730,7 +2746,7 @@ export default class ChatBubbles {
       ]);
       if(!middleware()) return;
 
-      if(hadRights !== hasRights || hadPlainRights !== hasPlainRights) {
+      if(hadRights !== hasRights || hadPlainRights !== hasPlainRights || membershipChanged) {
         await refreshInput();
       }
 
@@ -7754,6 +7770,7 @@ export default class ChatBubbles {
 
     return () => {
       this.chatInner.classList.toggle('has-rights', canWrite);
+      this.layoutMembership = {peerId: this.peerId, action: getChatMembershipAction(this.chat.peer)};
       this.container.classList.toggle('is-chat-input-hidden', !canWrite && !this.chat.appConfig.freeze_since_date);
 
       const tmpThreadCls = 'is-temporary-thread';

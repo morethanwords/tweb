@@ -231,6 +231,7 @@ import {APP_TABS} from '@lib/appColumns';
 import verifyMenuItem from '@helpers/verifyMenuItem';
 import {isWalletAvailable, isWalletReleased} from '@lib/wallet/release';
 import toastError from '@components/toastError';
+import matchInlineBotQuery from '@components/chat/matchInlineBotQuery';
 
 const HOT_CHAT_INPUTS = import.meta.hot ? [] as ChatInput[] : null;
 let botCommandsListId = 0;
@@ -3357,6 +3358,13 @@ export default class ChatInput {
     }) : undefined;
 
     return () => {
+      // * the chat went to another peer before this layout was put up (one laid anew in place): the new peer's layout
+      // * puts up the rest, and the Send As control made for it then replaces the one made here
+      if(!middleware()) {
+        previousSendAs?.destroy();
+        return;
+      }
+
       const {isMonoforum, canManageDirectMessages, monoforumThreadId} = this.chat;
       // console.warn('[input] finishpeerchange start');
 
@@ -4715,7 +4723,7 @@ export default class ChatInput {
 
     const allowGuestChat = this.canSendGuestChat();
     if(!foundHelper) {
-      const inlineMatch = value.match(/^@([a-zA-Z\\d_]{3,32})\s/);
+      const inlineMatch = matchInlineBotQuery(value);
       // * a leading @guestbot is not an inline query — it's a plain, sendable guest-chat message,
       // * so keep the composer in normal send mode instead of opening the inline results panel
       if(inlineMatch && !(allowGuestChat && this.knownGuestBots.has(inlineMatch[1].toLowerCase()))) {

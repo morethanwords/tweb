@@ -4,6 +4,7 @@ import {TextSelection} from '@tiptap/pm/state';
 import type {PageBlock, RichText} from '@layer';
 import {useChatInputEditorHarness, type TiptapEditorInternals} from '@/tests/helpers/chatInputEditorHarness';
 import {concat, plain} from '@/tests/helpers/richText';
+import {copySelection} from '@/tests/helpers/copyEvent';
 import prepareTextWithEntitiesForCopying from '@helpers/prepareTextWithEntitiesForCopying';
 import {setRichQuotePage, setRichQuoteSource} from '@components/chat/richQuoteSources';
 import {listenRichMessageCopy} from '@components/chat/richMessageCopy';
@@ -33,17 +34,6 @@ function drawPage() {
   return {page, heading, paragraph};
 }
 
-function copy(range: Range) {
-  const selection = document.getSelection();
-  selection.removeAllRanges();
-  selection.addRange(range);
-  const data: Map<string, string> = new Map();
-  const event = new Event('copy', {cancelable: true});
-  Object.defineProperty(event, 'clipboardData', {value: {setData: (type: string, value: string) => data.set(type, value)}});
-  document.dispatchEvent(event);
-  return {copied: event.defaultPrevented, text: data.get('text/plain'), html: data.get('text/html')};
-}
-
 const content = (json: JSONContent) => json.content.filter((node) => node.content || node.type !== 'paragraph');
 
 describe('a selection of a rich message, copied and pasted', () => {
@@ -60,7 +50,7 @@ describe('a selection of a rich message, copied and pasted', () => {
     const range = document.createRange();
     range.setStart(heading, 0);
     range.setEnd(paragraph.firstChild, 9);
-    const {copied, text, html} = copy(range);
+    const {copied, text, html} = copySelection(range);
     expect(copied).toBe(true);
     expect(text).toBe('🎨 A new look\nWeb K got');
 
@@ -84,7 +74,7 @@ describe('a selection of a rich message, copied and pasted', () => {
     const range = document.createRange();
     range.setStart(heading, 0);
     range.setEnd(paragraph.firstChild, 9);
-    const {html} = copy(range);
+    const {html} = copySelection(range);
 
     const {editor, tiptap} = mount(true);
     expect(tiptap.view.pasteHTML(html, new Event('paste') as ClipboardEvent)).toBe(true);
@@ -104,7 +94,7 @@ describe('a selection of a rich message, copied and pasted', () => {
     const range = document.createRange();
     range.setStart(heading, 0);
     range.setEnd(after.firstChild, 7);
-    expect(copy(range).copied).toBe(false);
+    expect(copySelection(range).copied).toBe(false);
   });
 
   it('leaves to the browser a selection that starts in text that is none of the message\'s, a file\'s caption', () => {
@@ -116,11 +106,11 @@ describe('a selection of a rich message, copied and pasted', () => {
     const range = document.createRange();
     range.setStart(fileCaption.firstChild, 2);
     range.setEnd(paragraph.firstChild, 9);
-    expect(copy(range).copied).toBe(false);
+    expect(copySelection(range).copied).toBe(false);
 
     // * past its end the selection is the message's again
     range.setStart(fileCaption.firstChild, 6);
-    expect(copy(range)).toMatchObject({copied: true, text: 'Web K got'});
+    expect(copySelection(range)).toMatchObject({copied: true, text: 'Web K got'});
   });
 
   it('leaves to the browser a selection whose last text is a file\'s caption, though it ends between elements', () => {
@@ -128,13 +118,13 @@ describe('a selection of a rich message, copied and pasted', () => {
     const range = document.createRange();
     range.setStart(heading, 0);
     range.setEnd(page, page.childNodes.length);
-    expect(copy(range)).toMatchObject({copied: true, text: '🎨 A new look\nWeb K got a softer design'});
+    expect(copySelection(range)).toMatchObject({copied: true, text: '🎨 A new look\nWeb K got a softer design'});
 
     const fileCaption = document.createElement('div');
     fileCaption.textContent = 'a file';
     page.append(fileCaption);
     range.setEnd(page, page.childNodes.length);
-    expect(copy(range).copied).toBe(false);
+    expect(copySelection(range).copied).toBe(false);
   });
 
   it('pastes of what any page can write only texts, no pictures and no blocks it cannot read', () => {

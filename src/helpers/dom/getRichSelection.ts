@@ -4,10 +4,26 @@ import {QUOTE_ENTITY_TYPES} from '@lib/richQuote';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import getRichValueWithCaret from '@helpers/dom/getRichValueWithCaret';
 
-export default function getRichSelection(target: HTMLElement) {
-  const selection = target.ownerDocument.defaultView.getSelection();
-  const range = selection.getRangeAt(0);
-  const {startContainer, startOffset, endContainer, endOffset} = range;
+/** `range`: the part of the selection to take, the selection itself if not given */
+export default function getRichSelection(target: HTMLElement, range = target.ownerDocument.defaultView.getSelection().getRangeAt(0)) {
+  // * what reads as a single character — an emoji's image, a custom emoji, whatever it draws inside
+  const isAtom = (node: Node) => !node.hasChildNodes() || !!(node as HTMLElement).dataset?.stickerEmoji;
+  // * a boundary on an element goes into what it stands at, down to the text: a needle put between a block's
+  // * children (the message text's host) would read as a line break of its own and shift what follows it
+  const descend = (node: Node, offset: number, isEnd: boolean): [Node, number] => {
+    // * nor into an atom the boundary stands in (a custom emoji's thumbnail)
+    while(node.nodeType === node.ELEMENT_NODE && !isAtom(node)) {
+      const child = node.childNodes[isEnd ? offset - 1 : offset];
+      if(!child || (child.nodeType !== child.TEXT_NODE && child.nodeType !== child.ELEMENT_NODE) || isAtom(child)) break;
+      node = child;
+      offset = isEnd ? (child.nodeType === child.TEXT_NODE ? child.nodeValue.length : child.childNodes.length) : 0;
+    }
+
+    return [node, offset];
+  };
+
+  const [startContainer, startOffset] = descend(range.startContainer, range.startOffset, false);
+  const [endContainer, endOffset] = descend(range.endContainer, range.endOffset, true);
   const startValue = startContainer.nodeValue;
   const endValue = endContainer.nodeValue;
 
@@ -24,19 +40,23 @@ export default function getRichSelection(target: HTMLElement) {
     }
   }).filter(Boolean);
 
+  // * a boundary left between an element's children (an atom, or nothing, stands there) goes in between
+  // * them; one on an atom, before or after it. The end first: a needle put in at the start would move
+  // * the children's indices the end counts by
+  const insertNeedle = (node: Node, offset: number) => {
+    const needleNode = document.createTextNode(needle);
+    if(!isAtom(node)) node.insertBefore(needleNode, node.childNodes[offset] ?? null);
+    else node.parentNode.insertBefore(needleNode, offset === 0 ? node : node.nextSibling);
+    return needleNode;
+  };
+
   let insertedStartNode: Text, insertedEndNode: Text;
-  if(startValue === null) {
-    startContainer.parentNode.insertBefore(
-      insertedStartNode = document.createTextNode(needle),
-      startOffset === 0 ? startContainer : startContainer.nextSibling
-    );
+  if(endValue === null) {
+    insertedEndNode = insertNeedle(endContainer, endOffset);
   }
 
-  if(endValue === null) {
-    endContainer.parentNode.insertBefore(
-      insertedEndNode = document.createTextNode(needle),
-      endOffset === 0 ? endContainer : endContainer.nextSibling
-    );
+  if(startValue === null) {
+    insertedStartNode = insertNeedle(startContainer, startOffset);
   }
 
   if(startContainer === endContainer && !insertedStartNode) {

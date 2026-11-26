@@ -70,6 +70,7 @@ import InputField from '@components/inputField';
 import getMainGroupedMessage from '@appManagers/utils/messages/getMainGroupedMessage';
 import SolidJSHotReloadGuardProvider, {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import getRichSelection from '@helpers/dom/getRichSelection';
+import {getSingleTextSelection} from '@components/chat/messageTextCopy';
 import cancelSelection from '@helpers/dom/cancelSelection';
 import {getRichQuoteSelection, makeRichQuoteOfSelection} from '@components/chat/richQuoteSelection';
 import {listenRichMessageCopy} from '@components/chat/richMessageCopy';
@@ -269,6 +270,7 @@ export default class ChatContextMenu {
   /** Text selected in the message's widget (getWidgetSelectedText): copied as it is, none of the text actions take it. */
   private isWidgetTextSelected: boolean;
   private isTextFromMultipleMessagesSelected: boolean;
+  private selectedText: ReturnType<typeof getSingleTextSelection>;
   private isAnchorTarget: boolean;
   private isUsernameTarget: boolean;
   private isEmailTarget: boolean;
@@ -575,12 +577,12 @@ export default class ChatContextMenu {
         return;
       }
 
-      if(this.isTextSelected) {
-        const range = getAppWindow().getSelection().getRangeAt(0);
-        this.isTextFromMultipleMessagesSelected = findUpClassName(range.startContainer.parentElement, 'spoilers-container') !== findUpClassName(range.endContainer.parentElement, 'spoilers-container');
-      } else {
-        this.isTextFromMultipleMessagesSelected = false;
-      }
+      // * the message the selected text is of, the selection cut to its text: a triple click puts the
+      // * selection's ends on the elements around a line, not in its text
+      this.selectedText = this.isTextSelected ?
+        getSingleTextSelection(getAppWindow().getSelection().getRangeAt(0), '.spoilers-container') :
+        undefined;
+      this.isTextFromMultipleMessagesSelected = this.isTextSelected && !this.selectedText;
 
       this.sponsoredMessage = isSponsored ? (bubble as any).message.sponsoredMessage : undefined;
 
@@ -712,6 +714,8 @@ export default class ChatContextMenu {
         this.target = null;
         // * the chat outlives its bubbles: a kept bubble stayed in memory after it left the DOM
         this.bubble = undefined;
+        // * the selection's message too: it points into the chat's bubbles as well
+        this.selectedText = undefined;
         this.viewerPeerId = undefined;
         this.canOpenReactedList = undefined;
         cleanup();
@@ -1138,15 +1142,16 @@ export default class ChatContextMenu {
         !isEphemeralMessage(this.message) &&
         !isAnchoredEphemeralMessage(this.message) &&
         !this.message.pFlags.is_outgoing &&
-        !!this.chat.input.messageInput &&
+        this.hasComposer() &&
         !!((this.message as Message.message).message || (this.message as Message.message).rich_message) &&
         this.isTextSelected &&
         !this.isTextFromMultipleMessagesSelected &&
         (!this.chat.peerTranslation.enabled() || this.message.pFlags.out) &&
-        (this.chat.bubbles.canForward(this.message) || this.chat.canSend()) &&
+        // * a reply that cannot be typed here goes to another chat, which a protected message never may
+        (this.chat.bubbles.canForward(this.message) || await this.chat.canReplyHere()) &&
         // * a rich message's quote takes a date or a formula whole by itself
         ((this.message as Message.message).rich_message ? (() => {
-          const selected = getRichQuoteSelection(getAppWindow().getSelection().getRangeAt(0));
+          const selected = getRichQuoteSelection(this.selectedText.range);
           return !!selected && !!makeRichQuoteOfSelection(selected, Infinity);
         })() : (() => {
           const {date} = getMarkupInSelection(['date'], true);
@@ -1161,9 +1166,9 @@ export default class ChatContextMenu {
         !isAnchoredEphemeralMessage(this.message) &&
         // await this.chat.canSend() &&
         !this.message.pFlags.is_outgoing &&
-        !!this.chat.input.messageInput &&
+        this.hasComposer() &&
         this.chat.type !== ChatType.Scheduled &&
-        (this.chat.bubbles.canForward(this.message) || this.chat.canSend())/* ,
+        (this.chat.bubbles.canForward(this.message) || await this.chat.canReplyHere())/* ,
       cancelEvent: true */
     }, {
       icon: 'bubblereply',
@@ -1214,14 +1219,14 @@ export default class ChatContextMenu {
       welcome: true,
       onClick: this.onEditClick,
       verify: async() => (await this.managers.appMessagesManager.canEditMessage(this.message, 'text')) &&
-        !!this.chat.input.messageInput ||
+        this.hasComposer() ||
         (this.message._ === 'message' && this.message.pFlags?.out && this.message.suggested_post && !this.message.suggested_post.pFlags?.accepted && !this.message.suggested_post.pFlags?.rejected)
     }, {
       icon: 'brush',
       text: getEditMediaLangKey(this.message as Message.message),
       onClick: this.onEditMediaClick,
       verify: async() => canEditMessageMediaWithEditor(this.message as Message.message) &&
-        !!this.chat.input.messageInput &&
+        this.hasComposer() &&
         await this.managers.appMessagesManager.canEditMessage(this.message, 'text')
     }, {
       icon: 'plusround',
@@ -1938,9 +1943,9 @@ export default class ChatContextMenu {
     const deletePeriod = this.chat.appConfig.poll_answer_delete_period;
     const canReply = !this.isLegacy &&
       !message.pFlags.is_outgoing &&
-      !!this.chat.input.messageInput &&
+      this.hasComposer() &&
       this.chat.type !== ChatType.Scheduled &&
-      (this.chat.bubbles.canForward(message) || await this.chat.canSend());
+      (this.chat.bubbles.canForward(message) || await this.chat.canReplyHere());
     const canCopyLink = !!this.linkToMessage;
     const canDelete = canDeletePollAnswer({
       poll: message.media.poll,
@@ -2085,6 +2090,14 @@ export default class ChatContextMenu {
   ) {
     return ChatContextMenu.canDownload(message, withTarget, noForwards, container) &&
       canCopyMediaToClipboard(getMediaFromMessage(message, true));
+  }
+
+  /**
+   * Whether the section writes messages: the pinned messages show their bar in the composer's place, and start neither a
+   * reply nor an edit there (tdesktop's Context::Pinned offers neither)
+   */
+  private hasComposer() {
+    return !!this.chat.input.messageInput && this.chat.type !== ChatType.Pinned;
   }
 
   private getMessageWithText() {
@@ -2493,7 +2506,7 @@ export default class ChatContextMenu {
     const {peerId, message} = this;
     const replyTo = this.chat.input.getChatInputReplyToFromMessage(message);
 
-    if(!await this.chat.canSend()) {
+    if(!await this.chat.canReplyHere()) {
       replyTo.replyToPeerId = peerId;
       this.chat.input.createReplyPicker(replyTo);
       return;
@@ -2507,7 +2520,7 @@ export default class ChatContextMenu {
     const replyTo = this.chat.input.getChatInputReplyToFromMessage(message);
     replyTo.replyToPollOption = pollAnswer.option;
 
-    if(!await this.chat.canSend()) {
+    if(!await this.chat.canReplyHere()) {
       replyTo.replyToPeerId = peerId;
       this.chat.input.createReplyPicker(replyTo);
       return;
@@ -2757,14 +2770,14 @@ export default class ChatContextMenu {
   };
 
   private getQuotedText() {
-    return getRichSelection(this.target);
+    return getRichSelection(this.selectedText?.element ?? this.target, this.selectedText?.range);
   }
 
   private onQuoteClick = async() => {
     const messageWithText = this.getMessageWithText();
     if((messageWithText as Message.message).rich_message) {
       // * what the selection takes of the message as it is drawn, read before anything can change either
-      const selected = getRichQuoteSelection(getAppWindow().getSelection().getRangeAt(0));
+      const selected = this.selectedText && getRichQuoteSelection(this.selectedText.range);
       cancelSelection();
       const appConfig = await this.managers.apiManager.getAppConfig();
       const quote = selected && makeRichQuoteOfSelection(selected, appConfig.quote_length_max ?? 1024);
@@ -2806,7 +2819,7 @@ export default class ChatContextMenu {
   private async replyWithQuote(message: MyMessage, quote: ChatInputReplyTo['replyToQuote']) {
     const replyTo = this.chat.input.getChatInputReplyToFromMessage(message, quote);
 
-    if(!await this.chat.canSend()) {
+    if(!await this.chat.canReplyHere()) {
       replyTo.replyToPeerId = message.peerId;
       this.chat.input.createReplyPicker(replyTo);
       return;

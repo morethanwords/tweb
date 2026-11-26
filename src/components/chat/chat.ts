@@ -1706,6 +1706,14 @@ export default class Chat extends EventListenerBase<{
     return this.managers.appMessagesManager.canSendToPeer(this.peerId, this.threadId, action);
   }
 
+  /**
+   * Whether a reply can be typed right here: the right to send is not enough while the input asks to join
+   * first (a group the user is not in) - a reply from such a chat goes to another chat instead
+   */
+  public async canReplyHere() {
+    return !this.input.getJoinButtonType() && await this.canSend();
+  }
+
   public isStartButtonNeeded() {
     return Promise.all([
       this.managers.appPeersManager.isBot(this.peerId),
