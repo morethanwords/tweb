@@ -35,8 +35,10 @@ describe('audioTrailer — pure wrap/unwrap', () => {
     expect(Array.from(wrapped.subarray(0, original.length))).toEqual(Array.from(original));
     // Flag byte (last-but-one): 0x01.
     expect(wrapped[wrapped.length - 2]).toBe(0x01);
-    // Audio level byte (last): placeholder 0x00 (silence, no speech).
-    expect(wrapped[wrapped.length - 1]).toBe(0x00);
+    // Audio level byte (last): silence, no speech. The level is in -dBov, so
+    // silence is 127 (0x7f) and 0 would be the loudest (tgcalls
+    // GroupInstanceCustomImpl updateSsrcAudioLevel).
+    expect(wrapped[wrapped.length - 1]).toBe(0x7f);
   });
 
   it('appendAudioTrailer does not mutate the input', () => {

@@ -1,4 +1,4 @@
-import {Component, onMount} from 'solid-js';
+import {Component, onCleanup, onMount} from 'solid-js';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {canFocus} from '@helpers/dom/canFocus';
 import replaceContent from '@helpers/dom/replaceContent';
@@ -54,9 +54,10 @@ const TwoStepVerificationEnterPassword: Component = () => {
   };
 
   let onContinueClick: (e?: Event) => void;
+  // * the password's state asked again every 10 s while the step is shown, never after it is left
+  let getStateInterval: number;
+  onCleanup(() => clearInterval(getStateInterval));
   if(!isNew) {
-    let getStateInterval: number;
-
     const getState = () => {
       // * just to check session relevance
       if(!getStateInterval) {

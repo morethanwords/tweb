@@ -61,6 +61,13 @@ export class AppCallsManager extends AppManager {
   }
 
   public saveCall(call: PhoneCall) {
+    // * the tab weighs a request's age by the device's clock (CallsController.isIncomingCallRequestPlausible), so its
+    // * date is the device's, as a message's is: by the server's, a clock ahead by more than the ring window dropped
+    // * every incoming call as too old
+    if(call._ === 'phoneCallRequested') {
+      call.date -= this.timeManager.getServerTimeOffset();
+    }
+
     const isDiscarded = call._ === 'phoneCallDiscarded';
     this.log('saveCall', call.id, call._, isDiscarded ? (call as PhoneCall.phoneCallDiscarded).reason?._ : undefined);
     const oldCall = this.calls.get(call.id);

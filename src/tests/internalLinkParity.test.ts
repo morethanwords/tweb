@@ -8,6 +8,9 @@ const mocks = vi.hoisted(() => ({
   op: vi.fn(),
   getChat: vi.fn(),
   showSharingPicker2Popup: vi.fn(),
+  showPickUser3Popup: vi.fn(),
+  toggleBotInAttachMenu: vi.fn(),
+  openWebApp: vi.fn(),
   confirmationPopup: vi.fn(),
   wrapPeerTitle: vi.fn(),
   showPeerPopup: vi.fn(),
@@ -47,7 +50,7 @@ vi.mock('@components/popups/joinChatInvite', () => ({default: vi.fn()}));
 vi.mock('@components/popups/payment', () => ({createPaymentPopup: vi.fn()}));
 vi.mock('@components/popups/peer', () => ({default: mocks.showPeerPopup}));
 vi.mock('@components/popups/pickUser', () => ({
-  showPickUser3Popup: vi.fn(),
+  showPickUser3Popup: mocks.showPickUser3Popup,
   showSharingPicker2Popup: mocks.showSharingPicker2Popup
 }));
 vi.mock('@components/popups/stickers', () => ({default: vi.fn()}));
@@ -60,7 +63,8 @@ vi.mock('@lib/appImManager', () => ({
     joinGroupCall: mocks.joinGroupCall,
     joinCallFromLink: mocks.joinCallFromLink,
     joinLiveStream: mocks.joinLiveStream,
-    chat: {},
+    toggleBotInAttachMenu: mocks.toggleBotInAttachMenu,
+    chat: {openWebApp: mocks.openWebApp},
     getStackFromElement: (): undefined => undefined
   }
 }));
@@ -129,6 +133,9 @@ function click(handler: string, href: string) {
 }
 
 const USER_ID = 42 as UserId;
+const BOT_ID = 7 as BotId;
+// * a group's chat, the one a picker hands back
+const PEER_ID = (100 as ChatId).toPeerId(true);
 
 describe('contact token links', () => {
   test('make the owner of the link a contact and open the chat with them', async() => {
@@ -320,10 +327,32 @@ describe('unknown tg:// links', () => {
   });
 });
 
-describe('game links', () => {
-  const BOT_ID = 7 as BotId;
-  const PEER_ID = (100 as ChatId).toPeerId(true);
+// * `?startattach&choose=users+groups` has the user pick a chat of one of these kinds and opens the bot's mini app
+// * there; the kinds are joined by `+`, which a link's query reads as a space (tdesktop's ParseChooseTypes)
+describe('attach-menu bot links', () => {
+  test.each([
+    ['im', 'https://t.me/somebot?startattach=go&choose=users+groups'],
+    ['tg_resolve', 'tg://resolve?domain=somebot&startattach=go&choose=users+groups']
+  ])('%s: offer every kind %s names that the bot takes, then open the app in the chat picked', async(handler, href) => {
+    mocks.resolveUserByUsername.mockResolvedValue({_: 'user', id: BOT_ID, pFlags: {bot: true, bot_attach_menu: true}});
+    const attachMenuBot = {
+      _: 'attachMenuBot',
+      bot_id: BOT_ID,
+      pFlags: {},
+      peer_types: [{_: 'attachMenuPeerTypePM'}, {_: 'attachMenuPeerTypeChat'}, {_: 'attachMenuPeerTypeBroadcast'}]
+    };
+    mocks.toggleBotInAttachMenu.mockResolvedValue(attachMenuBot);
+    mocks.showPickUser3Popup.mockResolvedValue(PEER_ID);
+    await click(handler, href);
 
+    expect(mocks.resolveUserByUsername).toHaveBeenCalledWith('somebot');
+    expect(mocks.showPickUser3Popup).toHaveBeenCalledWith(['users', 'groups']);
+    expect(mocks.setInnerPeer).toHaveBeenCalledWith({peerId: PEER_ID});
+    expect(mocks.openWebApp).toHaveBeenCalledWith({attachMenuBot, startParam: 'go'});
+  });
+});
+
+describe('game links', () => {
   test('share the game to the chat picked, once confirmed, and open that chat', async() => {
     mocks.resolveUserByUsername.mockResolvedValue({_: 'user', id: BOT_ID, pFlags: {bot: true}});
     mocks.showSharingPicker2Popup.mockResolvedValue({peerId: PEER_ID, threadId: 5});

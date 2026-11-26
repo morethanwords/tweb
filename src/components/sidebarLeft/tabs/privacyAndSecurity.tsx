@@ -128,6 +128,16 @@ const PrivacyAndSecurity: Component = () => {
       {
         let blockedPeerIds: PeerId[];
         let passwordState: AccountPassword;
+        // * the password as it is now, not as when the tab opened: set, removed or its email cancelled meanwhile (here,
+        // * by a step of these screens, or on another device) - the flow two-step verification opens depends on it
+        // * and none once the tab's account session is over (`MIDDLEWARE`): its state is not the account shown now
+        const refreshPasswordState = async() => {
+          const state = await tab.managers.passwordManager.getState().catch((err: ApiError): AccountPassword => {
+            return err?.type === 'MIDDLEWARE' ? undefined : passwordState;
+          });
+          if(state) applyPasswordState(state);
+          return state;
+        };
         let websites: WebAuthorization[];
         let passkeys: Passkey[];
         let setPasskeys: SetStoreFunction<Passkey[]>;
@@ -233,7 +243,17 @@ const PrivacyAndSecurity: Component = () => {
                 <Row.Title>{i18n('PasscodeLock.Item.Title')}</Row.Title>
                 <Row.Subtitle>{passcodeSubtitle()}</Row.Subtitle>
               </Row>
-              <Row clickable={() => !twoFactorFrozen() && hotReloadGuard.tabs.AppTwoStepVerificationTab.openChecked(tab.slider, passwordState)}>
+              <Row clickable={() => {
+                if(twoFactorFrozen()) return;
+                // * until the state is read again: a second press meanwhile would open the flow twice
+                setTwoFactorFrozen(true);
+                refreshPasswordState().then((state) => {
+                  // * Privacy was left, or another of its screens opened, while the state was read: it opens nothing after all
+                  const history = tab.slider.getHistory();
+                  if(!state || history[history.length - 1] !== tab) return;
+                  hotReloadGuard.tabs.AppTwoStepVerificationTab.openChecked(tab.slider, state);
+                });
+              }}>
                 <Row.Icon icon="two_factor_auth_filled" />
                 <Row.Title>{i18n('TwoStepVerification')}</Row.Title>
                 <Row.Subtitle>{twoFactorSubtitle()}</Row.Subtitle>
@@ -298,7 +318,7 @@ const PrivacyAndSecurity: Component = () => {
 
         updateBlocked();
 
-        tab.managers.passwordManager.getState().then((state) => {
+        const applyPasswordState = (state: AccountPassword) => {
           passwordState = state;
           setTwoFactorSubtitle(i18n(state.pFlags.has_password ? 'PrivacyAndSecurity.Item.On' : 'PrivacyAndSecurity.Item.Off'));
           setTwoFactorFrozen(false);
@@ -310,7 +330,9 @@ const PrivacyAndSecurity: Component = () => {
           }
 
           // console.log('password state', state);
-        });
+        };
+
+        tab.managers.passwordManager.getState().then(applyPasswordState);
 
         const setPasscodeEnabledState = (enabled?: boolean) => {
           setPasscodeSubtitle(i18n(enabled ? 'PrivacyAndSecurity.Item.On' : 'PrivacyAndSecurity.Item.Off'));

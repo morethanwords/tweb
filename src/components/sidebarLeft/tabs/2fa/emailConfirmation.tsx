@@ -106,7 +106,13 @@ const TwoStepVerificationEmailConfirmation: Component = () => {
   const onChangeClick = () => {
     freeze(true);
     tab.managers.passwordManager.cancelPasswordEmail().then((value) => {
-      tab.slider.sliceTabsUntilTab(hotReloadGuard.tabs.AppTwoStepVerificationEmailTab, tab);
+      // * back to where the email was entered; opened straight from Privacy (an email left unconfirmed) there is no
+      // * such step, and slicing to it would take Settings away too: the step just closes
+      const {AppTwoStepVerificationEmailTab} = hotReloadGuard.tabs;
+      if(tab.slider.isTabExists(AppTwoStepVerificationEmailTab)) {
+        tab.slider.sliceTabsUntilTab(AppTwoStepVerificationEmailTab, tab);
+      }
+
       tab.close();
     }, () => {
       freeze(false);

@@ -8,7 +8,9 @@
  *
  * Layout of `encodedAudioLevelAndSpeech`:
  *   bit 7 (0x80) — speech detection flag
- *   bits 0..6    — audio level (0..127, signal magnitude)
+ *   bits 0..6    — audio level in -dBov: 0 is the loudest (0 dBov), 127 silence
+ *                  (GroupInstanceCustomImpl updateSsrcAudioLevel). With e2e on,
+ *                  the official clients read the speaker's level from here only.
  *
  * The official clients reject Opus frames that don't carry this trailer, so
  * we MUST emit it for outbound audio. We don't currently have access to the
@@ -23,8 +25,9 @@
  * Video frames don't get the trailer — they're passed through raw.
  */
 
-// Placeholder: silence (level=0) + no-speech (bit 7 clear).
-const AUDIO_LEVEL_BYTE = 0x00;
+// Placeholder: silence (-127 dBov, what tgcalls sends for no level) + no speech
+// (bit 7 clear). 0 here would read as the loudest a voice can be.
+const AUDIO_LEVEL_BYTE = 0x7f;
 
 /**
  * Append the 2-byte libtgcalls audio trailer to `plain`. Use BEFORE the e2e

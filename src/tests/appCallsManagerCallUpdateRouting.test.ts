@@ -17,7 +17,7 @@ vi.mock('@lib/mainWorker/mainMessagePort', () => ({
   default: {getInstance: () => ({invokeVoid: mocks.invokeVoid})}
 }));
 
-import {AppCallsManager} from '@appManagers/appCallsManager';
+import {makeCallsManager} from '@/tests/helpers/callsManagerStand';
 
 const ACCOUNT = 1;
 const CALL_ID = '900';
@@ -34,17 +34,7 @@ const requested = () => ({
   pFlags: {}
 }) as any;
 
-function makeManager() {
-  const dispatchEvent = vi.fn();
-  const manager = new AppCallsManager();
-  Object.assign(manager as any, {
-    calls: new Map(),
-    rootScope: {dispatchEvent},
-    getAccountNumber: () => ACCOUNT,
-    log: Object.assign(vi.fn(), {warn: vi.fn(), error: vi.fn()})
-  });
-  return {dispatchEvent, manager};
-}
+const makeManager = () => makeCallsManager({accountNumber: ACCOUNT});
 
 const TABS = [
   {source: 'idle-tab', state: {accountNumber: ACCOUNT, idleStartTime: 1000}},

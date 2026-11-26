@@ -28,6 +28,7 @@ import callTransitionCoordinator from '@lib/calls/callTransitionCoordinator';
 import {groupCallToInput} from '@lib/calls/helpers/groupCallUpdates';
 import {CALL_PROTOCOL_LIBRARY_VERSIONS} from '@lib/calls/p2P/getCallProtocol';
 import {CALL_REQUEST_TIMEOUT, CALL_WAITING_RING_VOLUME} from '@lib/calls/constants';
+import isCallRequestTooOld from '@lib/calls/helpers/isCallRequestTooOld';
 import {preloadNoiseSuppression} from '@lib/calls/noiseSuppression/noiseSuppression';
 import {CallAccount, captureCallAccount, getCallAccountOf, holdEndedCall} from '@lib/calls/callAccount';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
@@ -348,7 +349,7 @@ export class CallsController extends EventListenerBase<{
       return false;
     }
 
-    if(call.date + CALL_REQUEST_TIMEOUT / 1000 < tsNow(true)) {
+    if(isCallRequestTooOld(call)) {
       this.log.warn('ignoring a call request that is too old', call.id);
       return false;
     }

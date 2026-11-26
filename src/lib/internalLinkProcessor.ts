@@ -72,6 +72,7 @@ import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAcco
 import {isWalletReleased} from '@lib/wallet/release';
 import {tryDecodeURIComponent} from '@helpers/string/parseUriParams';
 import type {AppManagers} from '@lib/managers';
+import splitBotLinkList from '@appManagers/utils/bots/splitBotLinkList';
 
 /**
  * For a lookup whose failure is only a miss: any error is one but MIDDLEWARE, the end of the account
@@ -1711,10 +1712,9 @@ export class InternalLinkProcessor {
     const attachMenuBot = await appImManager.toggleBotInAttachMenu(user.id, true);
 
     if(link.choose) {
-      type ChooseType = typeof link['choose'];
-      const choose = link.choose.split('+') as ChooseType[];
+      const choose = splitBotLinkList(link.choose) as TelegramChoosePeerType[];
       const verifyMap: {
-        [type in ChooseType]: AttachMenuPeerType['_']
+        [type in TelegramChoosePeerType]: AttachMenuPeerType['_']
       } = {
         bots: 'attachMenuPeerTypeBotPM',
         users: 'attachMenuPeerTypePM',

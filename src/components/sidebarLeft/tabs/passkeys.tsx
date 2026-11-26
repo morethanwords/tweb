@@ -13,6 +13,7 @@ import IS_WEB_AUTHN_SUPPORTED from '@environment/webAuthn';
 import Button from '@components/buttonTsx';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import findAndSplice from '@helpers/array/findAndSplice';
+import toastError from '@components/toastError';
 import {useAppConfig} from '@stores/appState';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
@@ -47,12 +48,16 @@ const PasskeyItem = (passkey: Passkey) => {
             });
 
             setDisabled(true);
-            managers.appAccountManager.deletePasskey(passkey.id).finally(() => {
+            // * the row goes once the server has deleted the passkey: a refused deletion leaves it, and says so
+            managers.appAccountManager.deletePasskey(passkey.id).then(() => {
               tab.payload.setPasskeys((passkeys) => {
                 const arr = [...passkeys];
                 findAndSplice(arr, (item) => item.id === passkey.id);
                 return arr;
               });
+            }, (err) => {
+              setDisabled(false);
+              toastError(err, 'deletePasskey');
             });
           },
           danger: true
