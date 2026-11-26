@@ -9,7 +9,9 @@ import bytesToHex from '@helpers/bytes/bytesToHex';
 import EventListenerBase from '@helpers/eventListenerBase';
 import noop from '@helpers/noop';
 import tsNow from '@helpers/tsNow';
-import {InputPhoneCall, PhoneCall, PhoneCallProtocol} from '@layer';
+import forgetFailedRequest from '@helpers/forgetFailedRequest';
+import withTimeout from '@helpers/schedulers/withTimeout';
+import {GroupCall, InputPhoneCall, PhoneCall, PhoneCallProtocol} from '@layer';
 import {CallId} from '@appManagers/appCallsManager';
 import {TabManagers} from '@lib/managers';
 import {logger} from '@lib/logger';
@@ -21,6 +23,8 @@ import CALL_STATE from '@lib/calls/callState';
 import GROUP_CALL_STATE from '@lib/calls/groupCallState';
 import IS_CONFERENCE_CALL_SUPPORTED from '@environment/conferenceCallSupport';
 import groupCallsController from '@lib/calls/groupCallsController';
+import type GroupCallInstance from '@lib/calls/groupCallInstance';
+import extractConferenceSlug from '@lib/calls/helpers/extractConferenceSlug';
 import rtmpCallsController from '@lib/calls/rtmpCallsController';
 import {toastNew} from '@components/toast';
 import getConferenceInviteErrorLangKey from '@lib/calls/conferenceInviteError';
@@ -43,6 +47,44 @@ const ENDED_CALL_DISCARD_WAIT = 60e3;
 /** iOS gives the call screen half a second to go before it asks (`CallController.presentCallRating`). */
 const CALL_RATING_DELAY = 500;
 
+/**
+ * Both sides took the call: the key exchange has begun, or the call is up or reconnecting. What
+ * tdesktop's `Call::handleUpdate` checks before it follows a migration (calls_call.cpp:54).
+ */
+function isCallAccepted(instance: CallInstance) {
+  const state = instance.connectionState;
+  return state === CALL_STATE.EXCHANGING_KEYS ||
+    state === CALL_STATE.CONNECTING ||
+    state === CALL_STATE.CONNECTED;
+}
+
+export type ConferenceUpgrade = {
+  conference: GroupCallInstance,
+  // the conference's invite link, the one whose slug the 1-on-1 was ended with
+  link: string
+};
+
+/**
+ * How long an upgrade whose handoff discard the server refused waits for the server's own discard of
+ * the call: the refusal means the call has ended already, and only that discard says whether the other
+ * side handed it over to a conference of its own first.
+ */
+const HANDOFF_DISCARD_WAIT = 3e3;
+
+/** A 1-on-1 being handed over to a conference of ours, from our discard of it until the upgrade settles. */
+type ConferenceHandoff = {
+  // * the slug of our conference, the one our discard hands the call over with
+  slug: string,
+  // * the server's first word on the call's end: the slug it was handed over with, '' for a plain end
+  discardedWith?: string,
+  onDiscarded?: () => void
+};
+
+type CallMedia = {muted: boolean, video: boolean};
+// * what the user wants of the conference that took the call over: the call's state carried over, and
+// * whatever they pressed in the conference since (`touched`) - whether or not its media could take it yet
+type CallMediaIntent = CallMedia & {touched: {microphone: boolean, camera: boolean}};
+
 type EndedCall = {
   instance: CallInstance,
   inputPhoneCall: InputPhoneCall,
@@ -59,6 +101,9 @@ export class CallsController extends EventListenerBase<{
     instance: CallInstance,
     state: 'started' | 'completed' | 'failed'
   }) => void,
+  // * an upgrade of ours lost to the other side's: the conference of ours shown since the 1-on-1 ended
+  // * gives way to theirs, which is joined next (`conferenceMigration` settles after)
+  conferenceSuperseded: (details: {instance: CallInstance, conference: GroupCallInstance}) => void,
 }> {
   private log: ReturnType<typeof logger>;
   private managers: TabManagers;
@@ -72,6 +117,12 @@ export class CallsController extends EventListenerBase<{
   private sortedInstances: Array<CallInstance>;
   private tempId: number;
   private migratingCalls = new WeakSet<CallInstance>();
+  // Calls the other side has ended with the migrate reason, from the moment the discard is seen:
+  // the migration itself may wait behind a transition (an upgrade of our own) that has to give way.
+  private migratedAwayCalls = new WeakSet<CallInstance>();
+  // Calls our upgrade is handing over, by id: the call leaves `instances` the moment our discard closes
+  // it, and the server's discard that comes meanwhile still decides whose conference both sides go to.
+  private conferenceHandoffs = new Map<CallId, ConferenceHandoff>();
   // Calls that connected and closed here, until the server's phoneCallDiscarded for them comes:
   // a call we hang up ourselves leaves `instances` the moment it closes, and the discarded update
   // that carries `need_rating` only arrives with the answer to phone.discardCall.
@@ -151,10 +202,14 @@ export class CallsController extends EventListenerBase<{
     // ignored, never a reason to hang up.
     switch(call._) {
       case 'phoneCallDiscarded': {
+        this.noteHandoffDiscard(call);
+
         // Read before setPhoneCall: the discarded call carries no access hash, and a rating has to
         // name the call it rates.
         const inputPhoneCall = instance?.getInputPhoneCall();
         if(instance) {
+          // * read before setPhoneCall: the state the call was in when the other side ended it
+          const wasAccepted = isCallAccepted(instance);
           instance.setPhoneCall(call);
           // Server-initiated migration to a conference call: the 1-on-1
           // is being ended specifically so both parties can rejoin via
@@ -162,7 +217,10 @@ export class CallsController extends EventListenerBase<{
           // suppresses the "call ended" audio and preserves media intent)
           // instead of the normal hangUp. The support gate guarantees the
           // browser can attach the per-receiver encryption transforms.
-          if(call.reason?._ === 'phoneCallDiscardReasonMigrateConferenceCall') {
+          // Only a call both sides took is followed (tdesktop calls_call.cpp:54, :909): one still
+          // ringing or being requested just ends, it never puts anyone into a conference.
+          if(call.reason?._ === 'phoneCallDiscardReasonMigrateConferenceCall' && wasAccepted) {
+            this.migratedAwayCalls.add(instance);
             if(IS_CONFERENCE_CALL_SUPPORTED) {
               await this.migrateToConference(instance, call.reason.slug);
             } else {
@@ -714,16 +772,26 @@ export class CallsController extends EventListenerBase<{
     return callTransitionCoordinator.run(() => this.migrateToConferenceInternal(instance, slug));
   }
 
-  private async migrateToConferenceInternal(instance: CallInstance, slug: string): Promise<void> {
+  /**
+   * `media`: the 1-on-1's microphone and camera as the user left them - read before it closes, which
+   * stops its capture. `started`: an upgrade of ours that lost to this migration has announced the
+   * handoff already.
+   */
+  private async migrateToConferenceInternal(
+    instance: CallInstance,
+    slug: string,
+    media: CallMedia = {muted: instance.isMuted, video: instance.isSharingVideo},
+    started?: boolean
+  ): Promise<void> {
     this.log('migrateToConference', instance.id);
-    const wasMuted = instance.isMuted;
-    const wasVideo = instance.isSharingVideo;
 
     // Tear down the 1-on-1 without sending discard or playing audio. The
     // server already discarded the call; instance.hangUp with no reason
     // skips the API call but still walks the state machine to CLOSED.
     this.migratingCalls.add(instance);
-    this.dispatchEvent('conferenceMigration', {instance, state: 'started'});
+    if(!started) {
+      this.dispatchEvent('conferenceMigration', {instance, state: 'started'});
+    }
     let completed = false;
     try {
       await instance.hangUp(undefined, true);
@@ -740,8 +808,8 @@ export class CallsController extends EventListenerBase<{
         expectedCanonicalInput: groupCallToInput(resolved),
         selfUserId: BigInt(instance.myId),
         chatId: NULL_PEER_ID,
-        muted: wasMuted,
-        joinVideo: wasVideo,
+        muted: media.muted,
+        joinVideo: media.video,
         // * the conference goes on on the account of the call it replaces
         account: getCallAccountOf(instance)
       });
@@ -755,6 +823,353 @@ export class CallsController extends EventListenerBase<{
         state: completed ? 'completed' : 'failed'
       });
     }
+  }
+
+  // ===== 1-on-1 → conference upgrade (Add People) =====
+  //
+  // tdesktop `Panel::chooseSourceAndInvite` → `Instance::startOrJoinConferenceCall({migrating})`
+  // (calls_panel.cpp:503, calls_instance.cpp:295): the conference is created and joined with the
+  // 1-on-1's microphone, and only once the server took it is the 1-on-1 ended — with its slug,
+  // so the other side follows (`phoneCallDiscardReasonMigrateConferenceCall`, never an invite).
+  // Until then the 1-on-1 goes on untouched: a failure leaves it as it was. The conference follows
+  // the 1-on-1's microphone meanwhile and takes its camera once it is the call; screen sharing is not
+  // carried over.
+  private conferenceUpgrades = new WeakMap<CallInstance, Promise<ConferenceUpgrade>>();
+
+  /** One upgrade per call: a second press shares the one under way. */
+  public upgradeToConference(instance: CallInstance): Promise<ConferenceUpgrade> {
+    let promise = this.conferenceUpgrades.get(instance);
+    if(promise) {
+      return promise;
+    }
+
+    // * a failed one can be asked for again
+    promise = forgetFailedRequest(
+      callTransitionCoordinator.run(() => this.upgradeToConferenceInternal(instance)),
+      () => this.conferenceUpgrades.get(instance),
+      () => this.conferenceUpgrades.delete(instance)
+    );
+    this.conferenceUpgrades.set(instance, promise);
+    return promise;
+  }
+
+  private async upgradeToConferenceInternal(instance: CallInstance): Promise<ConferenceUpgrade> {
+    this.log('upgradeToConference', instance.id);
+    if(!IS_CONFERENCE_CALL_SUPPORTED) {
+      toastNew({langPackKey: 'ConferenceCall.Unsupported'});
+      throw new Error('CONFERENCE_UNSUPPORTED');
+    }
+
+    // * tdesktop adds people to an established call only (calls_panel.cpp:490)
+    if(this.migratedAwayCalls.has(instance)) {
+      throw new Error('CALL_MIGRATED');
+    }
+
+    if(instance.connectionState !== CALL_STATE.CONNECTED) {
+      throw new Error('CALL_NOT_ESTABLISHED');
+    }
+
+    // * the conference goes on on the account of the call it replaces
+    const account = getCallAccountOf(instance);
+    // * what the join tells the server; the microphone follows the 1-on-1 from here on (`followCallMedia`)
+    const announcedMuted = instance.isMuted;
+    let conference: GroupCallInstance;
+    let link: string;
+    let stopFollowing: () => void;
+    // * the 1-on-1 closing while the conference is prepared takes the conference with it at once - it has no
+    // * control on screen to stop its microphone with - and stops the waits for it and its link: a start
+    // * under way is abandoned (its capture stops there and then, the rest is rolled back by the start itself)
+    let dropping: Promise<void>;
+    let onCallClosed: () => void;
+    const callClosed = new Promise<void>((resolve) => onCallClosed = resolve);
+    const startAbort = new AbortController();
+    const onCallState = () => {
+      if(!instance.isClosing) {
+        return;
+      }
+
+      onCallClosed();
+      startAbort.abort();
+      if(conference && !dropping) {
+        dropping = this.dropUnusedConference(conference);
+      }
+    };
+    instance.addEventListener('state', onCallState);
+    try {
+      // * not shown until it takes over: the 1-on-1 is the call on screen until the commit below. No
+      // * camera before that: it is the 1-on-1's until then, and it goes over with the call
+      const starting = groupCallsController.startConference({
+        selfUserId: BigInt(account.myId),
+        chatId: NULL_PEER_ID,
+        muted: announcedMuted,
+        joinVideo: false,
+        account,
+        unpublished: true,
+        signal: startAbort.signal
+      });
+      conference = await Promise.race([starting, callClosed.then((): GroupCallInstance => undefined)]);
+      if(!conference) {
+        // * given up on: one that comes up all the same goes at once
+        starting.then((late) => this.dropUnusedConference(late), (): void => undefined);
+      } else {
+        // * at once: the start resolves straight from its negotiation, before the connection can send
+        stopFollowing = this.followCallMedia(instance, conference, announcedMuted);
+      }
+      // * closed while the conference was being made
+      onCallState();
+
+      link = (conference.groupCall as GroupCall.groupCall)?.invite_link;
+      if(!link && !instance.isClosing) {
+        link = await Promise.race([
+          account.managers.appGroupCallsManager.exportGroupCallInvite(conference.id),
+          callClosed.then((): string => undefined)
+        ]);
+      }
+    } catch(err) {
+      this.log.error('upgradeToConference: conference start failed', err);
+      // * the start path has left a half-made conference already (its rollback); one abandoned with the
+      // * 1-on-1 ends as the 1-on-1 has, below
+      // * a failure after the other side's own migration was recorded ends below as CALL_MIGRATED, silently
+      if(!conference && !instance.isClosing && !this.migratedAwayCalls.has(instance)) {
+        toastNew({langPackKey: 'Error.AnError'});
+        throw err;
+      }
+    } finally {
+      instance.removeEventListener('state', onCallState);
+    }
+
+    const slug = link && extractConferenceSlug(link);
+    // * nothing to hand the other side over with, or nobody left to hand over - the call has ended, or
+    // * the other side has moved it into a conference of its own, which goes ahead once this gives way:
+    // * the conference was made for nothing, and goes with the 1-on-1 left as it is
+    const migratedAway = this.migratedAwayCalls.has(instance);
+    // * the conference closing while its link was pending leaves nothing to hand over to: the 1-on-1 is not discarded
+    const conferenceGone = !conference || conference.isClosing;
+    if(!slug || instance.isClosing || migratedAway || conferenceGone) {
+      stopFollowing?.();
+      const reason = migratedAway ? 'CALL_MIGRATED' :
+        instance.isClosing ? 'CALL_ENDED' :
+          conferenceGone ? 'CONFERENCE_CLOSED' : 'CONFERENCE_LINK_MISSING';
+      this.log.error('upgradeToConference: not handing over', reason);
+      if(conference) {
+        await (dropping || this.dropUnusedConference(conference));
+      }
+
+      if(reason === 'CONFERENCE_LINK_MISSING' || reason === 'CONFERENCE_CLOSED') {
+        toastNew({langPackKey: 'Error.AnError'});
+      }
+
+      throw new Error(reason);
+    }
+
+    // * the commit: the 1-on-1 ends as a handoff, without its end tone, its "call ended" or a rating,
+    // * and the conference goes on with the microphone and camera as the user left them in it
+    const media: CallMedia = {muted: instance.isMuted, video: instance.isSharingVideo};
+    stopFollowing();
+
+    const callId = instance.id;
+    const handoff: ConferenceHandoff = {slug};
+    this.conferenceHandoffs.set(callId, handoff);
+    this.migratingCalls.add(instance);
+    // * the 1-on-1's account stays held until the hand-off settles, whichever account the tab shows by then:
+    // * a competing migration's discard of it still has to reach us (`hangUp` releases the call's own hold)
+    const releaseAccount = holdEndedCall(instance.accountNumber, callId);
+    try {
+      return await this.commitConferenceUpgrade(instance, conference, link, slug, handoff, media, announcedMuted);
+    } finally {
+      releaseAccount();
+    }
+  }
+
+  private async commitConferenceUpgrade(
+    instance: CallInstance,
+    conference: GroupCallInstance,
+    link: string,
+    slug: string,
+    handoff: ConferenceHandoff,
+    media: CallMedia,
+    announcedMuted: boolean
+  ): Promise<ConferenceUpgrade> {
+    const callId = instance.id;
+    this.dispatchEvent('conferenceMigration', {instance, state: 'started'});
+    // * the conference is the call on screen - its top bar, its panel in place of the 1-on-1's, its
+    // * microphone and camera as the user left them - before the 1-on-1 ends here, so there is a working
+    // * mute and leave at every moment of the hand-off, however long the discard's answer takes (tdesktop
+    // * builds the conference's panel first, calls_instance.cpp:295). The answer only decides whose
+    // * conference stands: a competing one replaces this one below
+    groupCallsController.publishGroupCall(conference);
+    const intent = this.followMediaIntent(conference, media);
+    this.carryCallMediaOver(conference, intent, announcedMuted);
+    try {
+      try {
+        // * closes the 1-on-1 at once (its capture with it), before the request goes out
+        await instance.hangUp({_: 'phoneCallDiscardReasonMigrateConferenceCall', slug});
+      } catch(err) {
+        // * closed here either way. Refused, the call has ended already - perhaps handed over by the
+        // * other side, which only the server's discard of it tells
+        this.log.error('upgradeToConference: discarding the 1-on-1 failed', err);
+        await this.waitForHandoffDiscard(handoff);
+      }
+    } finally {
+      this.conferenceHandoffs.delete(callId);
+    }
+
+    // * both sides handed the call over at once, and the server took the other side's: both go to that
+    // * conference - ours is left and theirs joined, as a migration replaces a call, with nobody invited
+    // * to ours and nothing told about it. Ours is the call on screen by now, so this is a migration of
+    // * it: whatever the user has done in ours meanwhile stands - left, it is followed nowhere; theirs
+    // * takes the microphone and camera as the user wants them in ours
+    const {discardedWith} = handoff;
+    if(discardedWith && discardedWith !== slug) {
+      this.log.warn('upgradeToConference: the other side handed the call over first');
+      if(!groupCallsController.isCurrentGroupCall(conference)) {
+        if(!conference.isClosing) {
+          await this.dropUnusedConference(conference);
+        }
+
+        this.dispatchEvent('conferenceMigration', {instance, state: 'failed'});
+        throw new Error('CALL_MIGRATED');
+      }
+
+      const latest: CallMedia = {muted: intent.muted, video: intent.video};
+      this.dispatchEvent('conferenceSuperseded', {instance, conference});
+      await this.dropUnusedConference(conference);
+      await this.migrateToConferenceInternal(instance, discardedWith, latest, true);
+      throw new Error('CALL_MIGRATED');
+    }
+
+    this.dispatchEvent('conferenceMigration', {instance, state: 'completed'});
+    return {conference, link};
+  }
+
+  private async dropUnusedConference(conference: GroupCallInstance) {
+    try {
+      await conference.hangUp(true);
+    } catch(err) {
+      this.log.error('upgradeToConference: discarding the unused conference failed', err);
+    }
+  }
+
+  /**
+   * The conference an upgrade makes, while it waits to take over, sends nothing the user has turned off
+   * in the 1-on-1: the microphone is cut there the moment it is muted here, never after a round trip,
+   * and opened again only as far as the join announced it - an unmute the server was not told of waits
+   * for the commit (`carryCallMediaOver`). Returns what stops following, after taking the latest state.
+   */
+  private followCallMedia(instance: CallInstance, conference: GroupCallInstance, announcedMuted: boolean) {
+    const follow = () => {
+      if(conference.isClosing || !conference.streamManager) {
+        return;
+      }
+
+      conference.setMuted(instance.isMuted || announcedMuted);
+    };
+
+    follow();
+    instance.addEventListener('muted', follow);
+    instance.addEventListener('mediaState', follow);
+    return () => {
+      follow();
+      instance.removeEventListener('muted', follow);
+      instance.removeEventListener('mediaState', follow);
+    };
+  }
+
+  /**
+   * What the user wants of the conference that took the call over, from the commit on: the call's state,
+   * then each press of the conference's own microphone or camera - read as the press is made, whether
+   * the conference's media can take it yet or not. Each press carries the state it asks for, which is
+   * stored as it is - never worked out from how many presses were made.
+   */
+  private followMediaIntent(conference: GroupCallInstance, media: CallMedia): CallMediaIntent {
+    const intent: CallMediaIntent = {...media, touched: {microphone: false, camera: false}};
+    const onUserAction = (kind: 'microphone' | 'camera', target: boolean) => {
+      if(kind === 'microphone') {
+        intent.muted = target;
+      } else {
+        intent.video = target;
+      }
+
+      intent.touched[kind] = true;
+    };
+    const onState = () => {
+      if(conference.isClosing) {
+        conference.removeEventListener('userMediaAction', onUserAction);
+        conference.removeEventListener('state', onState);
+      }
+    };
+    conference.addEventListener('userMediaAction', onUserAction);
+    conference.addEventListener('state', onState);
+    return intent;
+  }
+
+  /**
+   * After the commit the conference has the 1-on-1's last state: what the join could not announce - an
+   * unmute or a mute that came after it, the camera - is set once the server lists us in it. The user's
+   * own press of the microphone or the camera in the conference before that is newer, and wins: that
+   * part is not set.
+   */
+  private carryCallMediaOver(conference: GroupCallInstance, intent: CallMediaIntent, announcedMuted: boolean) {
+    const {touched} = intent;
+    const media: CallMedia = {muted: intent.muted, video: intent.video};
+    const isSettledByUser = () => touched.microphone && (!media.video || touched.camera);
+    const carry = () => {
+      if(!groupCallsController.isCurrentGroupCall(conference)) {
+        return true;
+      }
+
+      if(!conference.isMediaRuntimeReady) {
+        return false;
+      }
+
+      const report = (err: unknown) => this.log.error('upgradeToConference: carrying the call\'s media over failed', err);
+      const muted = touched.microphone ? undefined : media.muted;
+      if(muted === false && conference.isMuted) {
+        conference.changeUserMuted(NULL_PEER_ID, false).catch(report);
+      } else if(muted && !conference.participant.pFlags.muted) {
+        conference.changeUserMuted(NULL_PEER_ID, true).catch(report);
+      }
+
+      if(media.video && !touched.camera && !conference.isSharingVideo) {
+        conference.startVideoSharing().catch(report);
+      }
+
+      return true;
+    };
+
+    if(media.muted === announcedMuted && !media.video) {
+      return;
+    }
+
+    if(carry()) {
+      return;
+    }
+
+    const onState = () => {
+      if(isSettledByUser() || carry()) {
+        conference.removeEventListener('state', onState);
+      }
+    };
+    conference.addEventListener('state', onState);
+  }
+
+  /** The server's first discard of a call an upgrade of ours is handing over. */
+  private noteHandoffDiscard(call: PhoneCall.phoneCallDiscarded) {
+    const handoff = this.conferenceHandoffs.get(call.id);
+    if(!handoff || handoff.discardedWith !== undefined) {
+      return;
+    }
+
+    handoff.discardedWith = call.reason?._ === 'phoneCallDiscardReasonMigrateConferenceCall' ? call.reason.slug : '';
+    handoff.onDiscarded?.();
+  }
+
+  private async waitForHandoffDiscard(handoff: ConferenceHandoff): Promise<void> {
+    if(handoff.discardedWith !== undefined) {
+      return;
+    }
+
+    await withTimeout(new Promise<void>((resolve) => handoff.onDiscarded = resolve), HANDOFF_DISCARD_WAIT);
   }
 }
 

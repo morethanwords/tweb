@@ -47,7 +47,8 @@ type PopupPickUserSelectedItem = {
 
 export type PopupPickUserOptions = Modify<ConstructorParameters<typeof AppSelectPeers>[0], {
   appendTo?: never,
-  managers?: never,
+  /** the popup's own managers - a call's, of the account it is on; else the account it opens on */
+  managers?: AppManagers,
   onSelect?: (chosen: PopupPickUserSelectedItem[]) => Promise<void> | void,
   onClose?: () => void,
   onCloseAfterTimeout?: () => void,
@@ -604,6 +605,7 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
     return (
       <PopupElement
         class="popup-forward selector-picker"
+        managers={options.managers}
         containerClass={options.autoHeight ? 'popup-forward-auto-height' : undefined}
         containerProps={options.containerProps}
         closable

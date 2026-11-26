@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {createSignal} from 'solid-js';
+import {createSignal, Show} from 'solid-js';
 import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';
 
@@ -65,6 +65,7 @@ import I18n from '@lib/langPack';
 import liteMode from '@helpers/liteMode';
 import CallButton from '@components/call/button';
 import FingerprintBadge from '@components/conferenceCall/fingerprintBadge';
+import EncryptionBadge from '@components/call/encryptionBadge';
 import {emojiFingerprint} from '@lib/calls/e2e/emojiFingerprint';
 import {
   GROUP_CALL_MICROPHONE_BUTTON_STATE,
@@ -266,13 +267,13 @@ describe('conference verification and entry UI', () => {
     const [hash, setHash] = createSignal<Uint8Array>();
     const dispose = render(() => <FingerprintBadge emojiHash={hash()} />, host);
 
-    const card = host.querySelector('.conference-encryption-card') as HTMLElement;
-    const status = host.querySelector('.conference-encryption [role="status"]') as HTMLElement;
+    const card = host.querySelector('.encryption-badge-card') as HTMLElement;
+    const status = host.querySelector('.encryption-badge [role="status"]') as HTMLElement;
     expect(card.getAttribute('aria-label')).toBe('ConferenceEncryptedSyncing');
     expect(card.getAttribute('aria-busy')).toBe('true');
     expect(card.getAttribute('aria-expanded')).toBe('false');
     expect(card.classList.contains('is-syncing')).toBe(true);
-    expect(host.querySelectorAll('.conference-encryption-reel')).toHaveLength(4);
+    expect(host.querySelectorAll('.encryption-badge-reel')).toHaveLength(4);
     expect(status.textContent).toBe('ConferenceEncryptedSyncing');
     expect(status.getAttribute('aria-live')).toBe('polite');
     expect(status.getAttribute('aria-atomic')).toBe('true');
@@ -284,8 +285,8 @@ describe('conference verification and entry UI', () => {
     expect(status.textContent).toBe(label);
     expect(card.classList.contains('is-syncing')).toBe(false);
     expect(card.hasAttribute('aria-busy')).toBe(false);
-    expect(host.querySelectorAll('.conference-encryption-reel')).toHaveLength(0);
-    expect(host.querySelectorAll('.conference-encryption-emoji-value')).toHaveLength(4);
+    expect(host.querySelectorAll('.encryption-badge-reel')).toHaveLength(0);
+    expect(host.querySelectorAll('.encryption-badge-emoji-value')).toHaveLength(4);
     dispose();
   });
 
@@ -296,9 +297,36 @@ describe('conference verification and entry UI', () => {
     document.body.append(host);
     const dispose = render(() => <FingerprintBadge />, host);
 
-    expect(host.querySelectorAll('.conference-encryption-reel')).toHaveLength(0);
-    expect(host.querySelectorAll('.conference-encryption-emoji-pending')).toHaveLength(4);
-    expect(host.querySelector('.conference-encryption-card').textContent).not.toMatch(/\p{Extended_Pictographic}/u);
+    expect(host.querySelectorAll('.encryption-badge-reel')).toHaveLength(0);
+    expect(host.querySelectorAll('.encryption-badge-emoji-pending')).toHaveLength(4);
+    expect(host.querySelector('.encryption-badge-card').textContent).not.toMatch(/\p{Extended_Pictographic}/u);
+    dispose();
+  });
+
+  it('reports an open key card folded when it goes away, whatever takes it', () => {
+    vi.spyOn(liteMode, 'isAvailable').mockReturnValue(false);
+    const host = document.createElement('div');
+    document.body.append(host);
+    const [shown, setShown] = createSignal(true);
+    const expandedChanges: boolean[] = [];
+    const dispose = render(() => (
+      <Show when={shown()}>
+        <EncryptionBadge caption="Encrypted" text="Text" onExpandedChange={(expanded) => expandedChanges.push(expanded)} />
+      </Show>
+    ), host);
+
+    (host.querySelector('.encryption-badge-card') as HTMLElement).click();
+    expect(expandedChanges).toEqual([true]);
+
+    // * the key failed: the open card goes, and what its opening locked is let go
+    setShown(false);
+    expect(expandedChanges).toEqual([true, false]);
+    expect(host.querySelector('.encryption-badge')).toBeNull();
+
+    // * a folded one that goes has nothing to report
+    setShown(true);
+    setShown(false);
+    expect(expandedChanges).toEqual([true, false]);
     dispose();
   });
 

@@ -17,11 +17,9 @@
     &-header {
       width: 100%;
       align-items: center;
-      // Three slots — close (start, auto-added by PopupElement), emojis
-      // (center), action cluster (end). The emoji slot is absolute-centred
-      // (see `.call-emojis` below) so it stays in the geometric middle of
-      // the header even when the close and action clusters have different
-      // widths.
+      // Close (start, auto-added by PopupElement) and the action cluster
+      // (end). The key's pill is not in it: it stands over the header's
+      // middle (`.encryption-badge` below), whatever the two sides' widths.
       justify-content: space-between;
       padding: .25rem .5rem;
     }
@@ -53,7 +51,7 @@
     .popup-header,
     .call-button,
     .call-button-text,
-    .call-emojis,
+    .encryption-badge-track,
     .call-party-state {
       opacity: 1;
     }
@@ -120,21 +118,13 @@
     margin-inline-start: auto;
   }
 
-  // Absolute-centre the emoji slot so unequal close/action cluster widths
-  // don't push the emojis off-axis. The translate keeps the slot anchored to
-  // its midpoint while leaving it out of the flex flow.
-  &-emojis {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%) scale(1.3125);
-    transform-origin: center;
-    pointer-events: none;
-    white-space: nowrap;
-
-    .emoji {
-      margin: 0 .125rem;
-    }
+  // The call's key (_encryptionBadge.scss): a pill in the middle of the header (3.5rem), the
+  // card opening over the whole panel. It never comes nearer the header's buttons than .5rem: a
+  // side's padding (.5rem), the close button or the two at the end (2.5rem each, .25rem apart) and
+  // that air — centred, so the wider side counts twice. A narrow panel shortens its words.
+  .encryption-badge {
+    --encryption-badge-top: .75rem;
+    --encryption-badge-max-width: calc(100% - 2 * (.5rem + 2 * 2.5rem + .25rem + .5rem));
   }
 
   // ===== Avatar / name / duration column =====
@@ -248,7 +238,7 @@
     @include animation-level-transition(opacity var(--transition-standard-in), font-size var(--transition-standard-in));
   }
 
-  &-emojis,
+  .encryption-badge-track,
   .popup-header {
     opacity: 0;
 
@@ -259,11 +249,9 @@
 
   // ===== Bottom button row =====
   //
-  // Positional rules preserved verbatim from the pre-redesign layout — they
-  // assume four .call-button-container children in `.is-first` (the now-gone
-  // settings button was the fourth) and translate the row to keep the visible
-  // three centred. Stripping the translates broke that alignment, so keep
-  // them; only colour rules changed below.
+  // Both rows are centred on their own and moved along the line so that they
+  // read as one: the first row half a step back, the second (end call, with the
+  // hidden accept button after it) right after the first row's last button.
 
   &-buttons {
     display: flex;
@@ -313,13 +301,14 @@
       }
     }
 
+    // stands after the first row: half a step for each button there, and half a step more
     &.is-second {
-      --margin-length: 2;
+      --second-row-steps: 2;
 
       .call-button { // ! fix backdrop-filter transition
         &,
         &-text {
-          transform: /* scale(var(--scale))  */translateX(calc((var(--call-button-size) * 2 + var(--call-button-margin) * var(--margin-length)) * var(--reflect)));
+          transform: /* scale(var(--scale))  */translateX(calc((var(--call-button-size) + var(--call-button-margin)) * var(--second-row-steps) * var(--reflect)));
         }
       }
     }
@@ -327,7 +316,28 @@
 
   &.no-screen {
     .call-buttons.is-second {
-      --margin-length: .656875;
+      --second-row-steps: 1.5;
+    }
+  }
+
+  // Add People makes the first row one longer. Five buttons in a row take shorter steps to stay
+  // inside the narrowest panel, and a name longer than its step is cut (the button keeps it whole).
+  &.has-add-people {
+    .call-buttons.is-second {
+      --second-row-steps: 2.5;
+    }
+
+    .call-button-text {
+      max-width: calc(var(--call-button-size) + var(--call-button-margin));
+      @include text-overflow();
+    }
+
+    &:not(.no-screen) {
+      --call-button-margin: 1.25rem;
+    }
+
+    &.no-screen .call-buttons.is-second {
+      --second-row-steps: 2;
     }
   }
 
@@ -533,7 +543,7 @@
     // the space between the header and the (now two) button rows. 5rem lands
     // it dead-centre at the popup's minimum height (the only height where it's
     // tight — it just gains clearance if resized larger). Safe to push high:
-    // the header centre is empty while ringing (encryption emojis only appear
+    // the header centre is empty while ringing (the key's pill only appears
     // after the key exchange). Only the centred no-video layout is affected —
     // once the call connects `.two-button-rows` is gone and `:not(.no-video)`
     // pins the column to the top instead.

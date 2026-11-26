@@ -141,16 +141,13 @@ vi.mock('@components/peerTitle', () => ({
   }
 }));
 vi.mock('@components/groupCall', () => ({
-  default: mocks.showGroupCallPopup,
-  GROUP_CALL_POPUP_KIND: mocks.GROUP_CALL_POPUP_KIND
+  default: mocks.showGroupCallPopup
+}));
+vi.mock('@components/groupCall/popupKind', () => ({
+  // `popups` holds the kind symbol of every popup the test pretends is open
+  isGroupCallPopupShown: () => mocks.popups.includes(mocks.GROUP_CALL_POPUP_KIND)
 }));
 vi.mock('@components/call', () => ({default: vi.fn()}));
-vi.mock('@components/popups/indexTsx', () => ({
-  // `popups` holds the kind symbol of every popup the test pretends is open
-  default: {
-    getPopups: (kind: symbol): unknown[] => mocks.popups.filter((popup) => popup === kind)
-  }
-}));
 vi.mock('@components/mediaViewer/rtmp', () => ({
   AppMediaViewerRtmp: {closeActivePip: vi.fn()}
 }));

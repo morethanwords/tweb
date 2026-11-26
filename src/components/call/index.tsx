@@ -4,7 +4,6 @@ import {attachClickEvent} from '@helpers/dom/clickEvent';
 import ControlsHover from '@helpers/dom/controlsHover';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import {addFullScreenListener, cancelFullScreen, isFullScreen, requestFullScreen} from '@helpers/dom/fullScreen';
-import replaceContent from '@helpers/dom/replaceContent';
 import safePlay from '@helpers/dom/safePlay';
 import MovablePanel, {IS_MOVABLE_PANEL} from '@helpers/movablePanel';
 import onMediaLoad from '@helpers/onMediaLoad';
@@ -14,8 +13,15 @@ import ListenerSetter from '@helpers/listenerSetter';
 import CallInstance from '@lib/calls/callInstance';
 import ConferenceInviteInstance from '@lib/calls/conferenceInviteInstance';
 import CALL_STATE from '@lib/calls/callState';
-import {i18n, LangPackKey} from '@lib/langPack';
-import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
+import callsController from '@lib/calls/callsController';
+import groupCallsController from '@lib/calls/groupCallsController';
+import type GroupCallInstance from '@lib/calls/groupCallInstance';
+import IS_CONFERENCE_CALL_SUPPORTED from '@environment/conferenceCallSupport';
+import type {PhoneCall} from '@layer';
+import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import addPeopleToCall from '@components/call/addPeopleToCall';
+import {isGroupCallPopupShown} from '@components/groupCall/popupKind';
+import I18n, {i18n, LangPackKey} from '@lib/langPack';
 import {animateValue} from '@helpers/animateValue';
 import animationIntersector from '@components/animationIntersector';
 import {avatarNew} from '@components/avatarNew';
@@ -28,13 +34,14 @@ import StackedAvatars from '@components/stackedAvatars';
 import PopupElement, {createPopup, PopupContext} from '@components/popups/indexTsx';
 import CallButton from '@components/call/button';
 import CallDescriptionElement from '@components/call/description';
+import EncryptionBadge from '@components/call/encryptionBadge';
 import callVideoCanvasBlur from '@components/call/videoCanvasBlur';
 import showCallSettingsPopup from '@components/call/settingsPopup';
 import createCallNotice, {CallNotice} from '@components/call/notice';
 import createCallSignalBars from '@components/call/signalBars';
 import qualityStyles from '@components/call/callQuality.module.scss';
 import {toastNew} from '@components/toast';
-import {createSignal, onCleanup, onMount, untrack, useContext} from 'solid-js';
+import {createSignal, onCleanup, onMount, Show, untrack, useContext} from 'solid-js';
 
 // iOS PrivateCallScreen colour palettes (CallBackgroundLayer.swift).
 // 4 colours per state; ChatBackgroundGradientRenderer expects exactly 4 to
@@ -63,6 +70,51 @@ type AnyCallInstance = CallInstance | ConferenceInviteInstance;
 // One panel per instance: the top bar and the calls controller both ask for a
 // popup for the same call, and neither should end up with two of them.
 const shownInstances = new Set<AnyCallInstance>();
+
+/**
+ * The 1-on-1 a panel showed has started to become a conference: the conference's panel opens as
+ * soon as the conference is there — at once when it was made here first (Add People), once it is
+ * joined when the other side made it. Outlives the 1-on-1's panel, which closes with the call, and
+ * lasts until the migration settles: a conference that replaces the one shown first (the other
+ * side's upgrade won over ours) takes its place too - only while the panel of ours is open: one the
+ * user has closed stays closed.
+ */
+function showConferenceInPlaceOf(instance: CallInstance) {
+  const existing = groupCallsController.groupCall;
+  if(existing && !existing.isClosing) {
+    hotReloadGuard.showOngoingCall?.(existing);
+    return;
+  }
+
+  const listenerSetter = new ListenerSetter();
+  let shown: GroupCallInstance;
+  const show = (conference: GroupCallInstance | undefined) => {
+    // * the one shown already is not opened again: its panel may have been closed since
+    if(conference && conference !== shown && !conference.isClosing) {
+      shown = conference;
+      hotReloadGuard.showOngoingCall?.(conference);
+    }
+  };
+
+  listenerSetter.add(groupCallsController)('instance', (conference, isRecovery) => {
+    if(!isRecovery) {
+      show(conference);
+    }
+  });
+  listenerSetter.add(callsController)('conferenceSuperseded', ({instance: migrating}) => {
+    if(migrating === instance && !isGroupCallPopupShown()) {
+      listenerSetter.removeAll();
+    }
+  });
+  listenerSetter.add(callsController)('conferenceMigration', ({instance: migrating, state}) => {
+    if(migrating === instance && state !== 'started') {
+      listenerSetter.removeAll();
+      if(state === 'completed') {
+        show(groupCallsController.groupCall);
+      }
+    }
+  });
+}
 
 export default function showCallPopup(instance: AnyCallInstance, options: {
   onClose?: () => void
@@ -95,6 +147,8 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
   const [noVideo, setNoVideo] = createSignal(true);
   const [isFull, setIsFull] = createSignal(false);
   const [twoButtonRows, setTwoButtonRows] = createSignal(false);
+  // the call can become a conference here: the server says so and this browser can take part in one
+  const [canAddPeople, setCanAddPeople] = createSignal(false);
 
   let containerEl!: HTMLDivElement;
 
@@ -102,7 +156,6 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
   // DOM-returning helpers (`ButtonIcon`, `avatarNew`), so they stay plain
   // elements; the call buttons (`CallButton`) follow signals of their own.
   let description: CallDescriptionElement;
-  let emojisSubtitle: HTMLElement;
   let microphoneIcon: GroupCallMicrophoneIconMini;
   let btnFullScreen: HTMLButtonElement;
   let btnExitFullScreen: HTMLButtonElement;
@@ -341,10 +394,50 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
 
     description = new CallDescriptionElement(subtitle);
 
-    emojisSubtitle = document.createElement('div');
-    emojisSubtitle.classList.add(className + '-emojis');
-    // The key is a hash: both sides compare it in the same order, whatever their languages.
-    emojisSubtitle.dir = 'ltr';
+    // The call's key, once the two sides have one: a pill in the middle of the header that opens
+    // into a card over the whole panel (EncryptionBadge). Shown from the moment the panel asks for
+    // its emoji — the pending reels covering the moment they take — and never while the call is
+    // still ringing or exchanging keys, which the status line says instead.
+    const [fingerprintShown, setFingerprintShown] = createSignal(false);
+    const [fingerprint, setFingerprint] = createSignal<readonly string[]>();
+    let fingerprintRequested = false, fingerprintFailed = false;
+    // whose screen to compare with, isolated: a name in another direction keeps the sentence's order
+    const fingerprintPeerName = () => {
+      const name = document.createElement('span');
+      name.dir = 'auto';
+      name.append(new PeerTitle({peerId, onlyFirstName: true, accountNumber}).element);
+      return name;
+    };
+    const requestFingerprint = () => {
+      fingerprintRequested = true;
+      const onEmojis = (emojis: readonly string[]) => {
+        if(gradientRenderers) {
+          setFingerprint(emojis);
+        }
+      };
+
+      const onError = (err: unknown) => {
+        fingerprintFailed = true;
+        setFingerprintShown(false);
+        console.error('P2P emoji fingerprint failed', err);
+      };
+
+      let result: ReturnType<CallInstance['getEmojisFingerprint']>;
+      try {
+        result = callInstance.getEmojisFingerprint();
+      } catch(err) {
+        onError(err);
+        return;
+      }
+
+      setFingerprintShown(true);
+      if(result instanceof Promise) {
+        result.then(onEmojis, onError).finally(() => fingerprintRequested = false);
+      } else {
+        fingerprintRequested = false;
+        onEmojis(result);
+      }
+    };
 
     // iOS-style gradient backdrop. Uses the same renderer as chat backgrounds
     // (Telegram "swirl" gradient): 50×50 ImageData blended in JS, stretched
@@ -414,10 +507,9 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       }
     }
 
-    // Two right-side button groups in the header: a slot for the encryption
-    // emojis (center) and an action cluster (settings + fullscreen) so they
-    // stay glued together on the right edge regardless of how many of them
-    // are visible at a time. A ringing invitation has neither a call to
+    // The action cluster at the header's end (settings + fullscreen), glued
+    // together on the end edge regardless of how many of them are visible at
+    // a time; the key's pill stands in the middle, over the header. A ringing invitation has neither a call to
     // configure nor video to expand, so it gets no action cluster at all.
     const headerActions = document.createElement('div');
     headerActions.classList.add(className + '-header-actions');
@@ -513,6 +605,23 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       runControlAction(action, errorKey, () => setMediaBusy(false));
     };
 
+    // * one picker at a time: the press waits for the one it opened
+    const [addPeopleBusy, setAddPeopleBusy] = createSignal(false);
+    const onAddPeopleClick = () => {
+      setAddPeopleBusy(true);
+      runControlAction(() => addPeopleToCall(callInstance), 'Error.AnError', () => setAddPeopleBusy(false));
+    };
+
+    // The call becomes a conference while this panel shows it — Add People here, or the other side's:
+    // the conference's panel takes this one's place (tdesktop moves the call's window over to it).
+    if(callInstance) {
+      listenerSetter.add(callsController)('conferenceMigration', ({instance: migrating, state}) => {
+        if(migrating === callInstance && state === 'started') {
+          showConferenceInPlaceOf(callInstance);
+        }
+      });
+    }
+
     let firstButtonsRow: HTMLElement;
     if(!inviteInstance) {
       microphoneIcon = new GroupCallMicrophoneIconMini(true, true, 36);
@@ -548,6 +657,16 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
           >
             {microphoneIcon.container}
           </CallButton>
+          <Show when={canAddPeople()}>
+            <CallButton
+              class={className}
+              label="ConferenceCall.Invite.Title"
+              icon="addmember_filled"
+              disabled={isClosed()}
+              busy={addPeopleBusy()}
+              onClick={onAddPeopleClick}
+            />
+          </Show>
         </div>
       ) as HTMLElement;
     }
@@ -626,6 +745,13 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       setDeclineLabel(connectionState === CALL_STATE.PENDING ? 'Call.Decline' : 'Call.End');
       setCanAccept(isPendingIncoming);
       setTwoButtonRows(isPendingIncoming);
+      // * tdesktop: shown as the server allows it, but not while the call rings unanswered here
+      // * (calls_call.cpp:1106); a press before the call is up explains itself
+      setCanAddPeople(
+        IS_CONFERENCE_CALL_SUPPORTED &&
+        !isPendingIncoming &&
+        !!(callInstance.call as PhoneCall.phoneCall)?.pFlags?.conference_supported
+      );
 
       const muted = callInstance.isMuted;
       const onFrame = () => setMuteFilled(muted);
@@ -699,25 +825,12 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       setNoVideo(!Object.keys(videoContainers).length);
 
       if(
-        !emojisSubtitle.textContent &&
-        !emojisSubtitle.dataset.hasPromise &&
-        !emojisSubtitle.dataset.fingerprintFailed &&
+        !untrack(fingerprint) &&
+        !fingerprintRequested &&
+        !fingerprintFailed &&
         connectionState < CALL_STATE.EXCHANGING_KEYS
       ) {
-        emojisSubtitle.dataset.hasPromise = '1';
-        void (async() => {
-          try {
-            const emojis = await Promise.resolve(callInstance.getEmojisFingerprint());
-            if(gradientRenderers) {
-              replaceContent(emojisSubtitle, wrapEmojiText(emojis.join('')));
-            }
-          } catch(err) {
-            emojisSubtitle.dataset.fingerprintFailed = '1';
-            console.error('P2P emoji fingerprint failed', err);
-          } finally {
-            delete emojisSubtitle.dataset.hasPromise;
-          }
-        })();
+        requestFingerprint();
       }
 
       description.update(instance);
@@ -746,6 +859,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
             const target = e.target;
             if(findUpClassName(target, 'call-button') ||
               findUpClassName(target, 'btn-icon') ||
+              findUpClassName(target, 'encryption-badge') ||
               isFullScreen()) {
               return false;
             }
@@ -768,7 +882,9 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       controlsHover.setup({
         element: containerEl,
         listenerSetter,
-        showOnLeaveToClassName: 'call-buttons'
+        showOnLeaveToClassName: 'call-buttons',
+        // a tap on the key opens it, and leaves the controls as they are
+        ignoreClickClassName: 'encryption-badge'
       });
       controlsHover.showControls(false);
 
@@ -783,9 +899,24 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       <>
         <PopupElement.Header>
           <PopupElement.CloseButton class={isFull() ? 'hide' : undefined} />
-          {emojisSubtitle}
           {headerActions}
         </PopupElement.Header>
+        <Show when={fingerprintShown()}>
+          <EncryptionBadge
+            emojis={fingerprint()}
+            caption={I18n.format('ConferenceEncrypted', true)}
+            shortCaption={I18n.format('ConferenceEncryptedShort', true)}
+            name={I18n.format('Call.EncryptionKeyTooltip', true)}
+            tooltip={I18n.format('Call.EncryptionKeyTooltip', true)}
+            title={i18n('Call.EncryptedAlertTitle')}
+            text={i18n('Call.EncryptedAlertText', [fingerprintPeerName()])}
+            onExpandedChange={(expanded) => {
+              // the header stays while the card is open over the panel
+              controlsHover.lockControls(expanded ? true : undefined);
+              if(!expanded) controlsHover.showControls();
+            }}
+          />
+        </Show>
         {Object.values(gradientCanvases)}
         {info}
         {partyStates}
@@ -839,7 +970,8 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
         noVideo() && 'no-video',
         !inviteInstance && !IS_SCREEN_SHARING_SUPPORTED && 'no-screen',
         isFull() && 'is-full-screen',
-        twoButtonRows() && 'two-button-rows'
+        twoButtonRows() && 'two-button-rows',
+        canAddPeople() && 'has-add-people'
       )}
       containerProps={{ref: (element) => containerEl = element}}
       onClose={onClose}

@@ -36,6 +36,7 @@ import showStarsRatingPopup from '@components/popups/starsRating';
 import showStarsPopup from '@components/popups/stars';
 import showToggleReadDatePopup from '@components/popups/toggleReadDate';
 import {setQuizHint} from '@components/quizHint';
+import type {showOngoingCall} from '@components/topbarCall';
 import Row from '@components/rowTsx';
 import {AppSidebarLeft} from '@components/sidebarLeft';
 import {openEmojiStatusPicker} from '@components/sidebarLeft/emojiStatusPicker';
@@ -179,6 +180,8 @@ export type SolidJSHotReloadGuardContextValue = {
   createStoriesViewerWithPeer: typeof createStoriesViewerWithPeer;
   createStoriesViewerWithProvider: typeof createStoriesViewerWithProvider;
   openInstantViewInAppBrowser: typeof openInstantViewInAppBrowser;
+  /** the panel of a call the user is in: the call popups open each other through it */
+  showOngoingCall: typeof showOngoingCall;
   /** it closes and reopens the app's screens, so it is the top level too */
   switchAccount: typeof switchAccount;
   /** the sign-in of an account added over the app gives way to what was asked for from outside it */

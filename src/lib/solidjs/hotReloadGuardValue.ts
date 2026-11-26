@@ -37,6 +37,7 @@ import showStarsRatingPopup from '@components/popups/starsRating';
 import showStarsPopup from '@components/popups/stars';
 import showToggleReadDatePopup from '@components/popups/toggleReadDate';
 import {setQuizHint} from '@components/quizHint';
+import {showOngoingCall} from '@components/topbarCall';
 import Row from '@components/rowTsx';
 import appSidebarLeft from '@components/sidebarLeft';
 import {openEmojiStatusPicker} from '@components/sidebarLeft/emojiStatusPicker';
@@ -178,6 +179,7 @@ registerHotReloadGuard({
   createStoriesViewerWithPeer,
   createStoriesViewerWithProvider,
   openInstantViewInAppBrowser,
+  showOngoingCall,
   switchAccount,
   closeAddAccount,
   tabs

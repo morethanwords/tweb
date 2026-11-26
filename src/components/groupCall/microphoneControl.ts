@@ -70,7 +70,7 @@ export function shouldCarryOutMicrophonePress(
     getGroupCallMicrophoneButtonState(participant, muted) !== GROUP_CALL_MICROPHONE_BUTTON_STATE.HAND;
 }
 
-export function performMicrophoneControlAction(instance: MicrophoneCall): Promise<void> {
+export function performMicrophoneControlAction(instance: MicrophoneCall, announced = false): Promise<void> {
   const {participant} = instance;
   if(!participant) return Promise.resolve();
 
@@ -79,5 +79,5 @@ export function performMicrophoneControlAction(instance: MicrophoneCall): Promis
     return instance.changeRaiseHand(true);
   }
 
-  return instance.toggleMuted();
+  return instance.toggleMuted(announced);
 }

@@ -24,8 +24,12 @@ import {ExportedChatInvite} from '@layer';
 import type {AppManagers} from '@lib/managers';
 import shareUrlToPeers from '@components/popups/shareUrl';
 import {showCallAccount} from '@lib/calls/callAccount';
+import rootScope from '@lib/rootScope';
 
 const REJOIN_INTERVAL = 15000;
+
+/** The stream's link, or — for an admin of a private stream with none yet — what makes it. */
+export type RtmpShareUrl = string | (() => Promise<string>);
 
 export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', never> {
   static activeInstance: AppMediaViewerRtmp;
@@ -44,7 +48,9 @@ export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', nev
   private preloaderRtmp: ProgressivePreloader;
   private preloaderTemplate: HTMLElement;
 
-  constructor(private shareUrl: string) {
+  private hasShareMenu = false;
+
+  constructor(private shareUrl: RtmpShareUrl) {
     super(new ListLoader({
       loadMore: async() => {
         return {
@@ -52,7 +58,7 @@ export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', nev
           items: []
         };
       }
-    }), shareUrl ? ['forward'] : []);
+    }), ['forward']);
 
     this.preloaderRtmp = new ProgressivePreloader({
       cancelable: false,
@@ -64,11 +70,7 @@ export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', nev
 
     this.retryTempId = 0;
 
-    if(this.shareUrl) this.setBtnMenuToggle([{
-      icon: 'forward',
-      text: 'Forward',
-      onClick: this.onForward
-    }]);
+    this.updateShareButton();
 
     this.buttons.download.classList.add('hide');
     this.buttons.zoomin.classList.add('hide');
@@ -91,11 +93,37 @@ export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', nev
     });
   }
 
+  // The forward button shows while there is a link to share or one may be made.
+  private updateShareButton() {
+    this.buttons.forward.classList.toggle('hide', !this.shareUrl);
+    if(this.shareUrl && !this.hasShareMenu) {
+      this.hasShareMenu = true;
+      this.setBtnMenuToggle([{
+        icon: 'forward',
+        text: 'Forward',
+        onClick: this.onForward,
+        verify: () => !!this.shareUrl
+      }]);
+    }
+  }
+
   private onForward = async() => {
+    const joinedCall = this.joinedCall;
+    let url: string;
+    try {
+      // * a private stream's first invite link is made only now, by an admin who may
+      url = typeof(this.shareUrl) === 'function' ? await this.shareUrl() : this.shareUrl;
+    } catch(err) {
+      this.log.error('make RTMP share link failed', err);
+      toastNew({langPackKey: 'Error.AnError'});
+      return;
+    }
+
+    if(!url || rtmpCallsController.currentCall !== joinedCall) return;
     // * to the chats of the stream's account
-    await showCallAccount(this.joinedCall.accountNumber);
+    await showCallAccount(joinedCall.accountNumber);
     shareUrlToPeers({
-      url: this.shareUrl,
+      url,
       multiSelect: true,
       toastKey: 'InviteLinkSentSingle',
       toastKeyForMany: 'InviteLinkSentMany'
@@ -127,6 +155,20 @@ export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', nev
     this.peerId = params.peerId;
 
     this.shareUrl = await AppMediaViewerRtmp.getShareUrl(chatId, managers);
+    this.updateShareButton();
+    // * a username or the right to invite given or taken away while it plays
+    let shareUrlGeneration = 0;
+    this.listenerSetter.add(rootScope)('chat_update', (updatedChatId) => {
+      if(updatedChatId !== chatId || rtmpCallsController.currentCall !== joinedCall) return;
+      const generation = ++shareUrlGeneration;
+      AppMediaViewerRtmp.getShareUrl(chatId, managers).then((shareUrl) => {
+        if(generation !== shareUrlGeneration || rtmpCallsController.currentCall !== joinedCall) return;
+        this.shareUrl = shareUrl;
+        this.updateShareButton();
+      }, (err) => {
+        this.log.error('refresh RTMP share link failed', err);
+      });
+    });
 
     this.assertOpeningCall(joinedCall);
 
@@ -543,15 +585,27 @@ export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', nev
   }
 
   // * `managers`: the stream's - the tab may show another account by now, whose mirrors know nothing of it
-  public static async getShareUrl(chatId: ChatId, managers: AppManagers) {
+  // A public stream shares its own link; a private one its chat's invite link, which an admin who may
+  // invite (tdesktop's calls_group_settings.cpp:653) makes on the click when there is none yet.
+  public static async getShareUrl(chatId: ChatId, managers: AppManagers): Promise<RtmpShareUrl | undefined> {
     const chat = await managers.appChatsManager.getChat(chatId);
-    if(!getPeerActiveUsernames(chat)[0]) {
-      const chatFull = await managers.appProfileManager.getChatFull(chatId);
-      return chatFull._ === 'communityFull' ?
-        undefined :
-        (chatFull.exported_invite as ExportedChatInvite.chatInviteExported)?.link;
-    } else {
+    if(getPeerActiveUsernames(chat)[0]) {
       return getRtmpShareUrl(chat);
     }
+
+    const [chatFull, canInvite] = await Promise.all([
+      managers.appProfileManager.getChatFull(chatId),
+      managers.appChatsManager.hasRights(chatId, 'invite_links')
+    ]);
+    if(chatFull._ === 'communityFull') {
+      return;
+    }
+
+    const link = (chatFull.exported_invite as ExportedChatInvite.chatInviteExported)?.link;
+    if(link || !canInvite) {
+      return link;
+    }
+
+    return () => managers.appProfileManager.getChatInviteLink(chatId);
   }
 }

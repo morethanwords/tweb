@@ -13,7 +13,8 @@ const mocks = vi.hoisted(() => ({
   rejoinCall: vi.fn(async() => {}),
   removeAll: vi.fn(),
   revokeObjectURL: vi.fn(),
-  videoToImage: vi.fn()
+  videoToImage: vi.fn(),
+  usernames: ['public-name']
 }));
 
 vi.mock('@components/mediaViewer/base', () => ({
@@ -75,7 +76,7 @@ vi.mock('@lib/calls/rtmpCallsController', () => ({
   }
 }));
 vi.mock('@appManagers/utils/peers/getPeerActiveUsernames', () => ({
-  default: () => ['public-name']
+  default: () => mocks.usernames
 }));
 vi.mock('@lib/rtmp/url', () => ({
   getRtmpShareUrl: () => 'https://t.me/public-name',
@@ -269,5 +270,63 @@ describe('RTMP media viewer call ownership', () => {
       mocks.isCurrentCallDead.mockResolvedValue('alive');
       vi.useRealTimers();
     }
+  });
+});
+
+describe('RTMP stream share link', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.usernames = ['public-name'];
+  });
+
+  function managers(options: {link?: string, canInvite: boolean}) {
+    return {
+      appChatsManager: {
+        getChat: vi.fn(async() => ({_: 'channel'})),
+        hasRights: vi.fn(async() => options.canInvite)
+      },
+      appProfileManager: {
+        getChatFull: vi.fn(async() => ({
+          _: 'channelFull',
+          exported_invite: options.link ? {_: 'chatInviteExported', link: options.link} : undefined
+        })),
+        getChatInviteLink: vi.fn(async() => 'https://t.me/+made')
+      }
+    };
+  }
+
+  it('shares a public stream’s own link', async() => {
+    await expect(AppMediaViewerRtmp.getShareUrl((42).toChatId(), managers({canInvite: false}) as any))
+    .resolves.toBe('https://t.me/public-name');
+  });
+
+  it('shares a private stream’s existing invite link with anyone', async() => {
+    mocks.usernames = [];
+    await expect(AppMediaViewerRtmp.getShareUrl((42).toChatId(), managers({link: 'https://t.me/+old', canInvite: false}) as any))
+    .resolves.toBe('https://t.me/+old');
+  });
+
+  it('lets an admin who may invite make the first link on the click', async() => {
+    mocks.usernames = [];
+    const m = managers({canInvite: true});
+    const shareUrl = await AppMediaViewerRtmp.getShareUrl((42).toChatId(), m as any);
+    expect(typeof(shareUrl)).toBe('function');
+    // * nothing is made before the click
+    expect(m.appProfileManager.getChatInviteLink).not.toHaveBeenCalled();
+    await expect((shareUrl as () => Promise<string>)()).resolves.toBe('https://t.me/+made');
+    expect(m.appProfileManager.getChatInviteLink).toHaveBeenCalledWith((42).toChatId());
+  });
+
+  it('gives nobody else a private stream without a link', async() => {
+    mocks.usernames = [];
+    await expect(AppMediaViewerRtmp.getShareUrl((42).toChatId(), managers({canInvite: false}) as any))
+    .resolves.toBeUndefined();
+  });
+
+  it('hides the forward button while there is nothing to share', () => {
+    const hidden = new AppMediaViewerRtmp(undefined);
+    expect((hidden as any).buttons.forward.classList.contains('hide')).toBe(true);
+    const shown = new AppMediaViewerRtmp(() => Promise.resolve('https://t.me/+made'));
+    expect((shown as any).buttons.forward.classList.contains('hide')).toBe(false);
   });
 });

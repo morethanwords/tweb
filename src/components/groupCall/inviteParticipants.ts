@@ -64,6 +64,8 @@ export async function inviteConferenceParticipants(
   peerIds: PeerId[],
   options: {
     isAlive?: () => boolean,
+    /** The conference the people are called into: never another that has replaced it since */
+    conference?: GroupCallInstance,
     /**
      * Whether each person is called in with video. The New Call screen picks
      * this per person (handset vs camera button); the in-call picker has one
@@ -72,9 +74,9 @@ export async function inviteConferenceParticipants(
     video?: (peerId: PeerId) => boolean
   } = {}
 ): Promise<ConferenceInviteResult> {
-  const {isAlive, video} = options;
+  const {isAlive, video, conference} = options;
   const settled = await Promise.allSettled(peerIds.map((peerId) => {
-    return groupCallsController.inviteConferenceParticipant(peerId.toUserId(), video?.(peerId));
+    return groupCallsController.inviteConferenceParticipant(peerId.toUserId(), video?.(peerId), conference);
   }));
 
   if(isAlive && !isAlive()) {
@@ -207,4 +209,23 @@ export async function showConferenceInviteResultToast(
     // a video chat names no refusal; a batch nobody got into still answers the press
     toastNew({langPackKey: 'Error.AnError'});
   }
+}
+
+/**
+ * Call the picked people into a group call and report the batch in one toast. `isAlive` is the
+ * caller's word on whether the call is still the one they were picked for: nothing goes to, or is
+ * said about, one that has been replaced or closed since.
+ */
+export async function inviteIntoGroupCall(
+  instance: GroupCallInstance,
+  kind: GroupCallInviteKind,
+  peerIds: PeerId[],
+  isAlive: () => boolean
+) {
+  const result = kind === 'conference' ?
+    await inviteConferenceParticipants(peerIds, {isAlive, conference: instance}) :
+    await inviteVideoChatParticipants(instance, peerIds, {isAlive});
+  if(!isAlive()) return;
+
+  await showConferenceInviteResultToast(result, kind);
 }

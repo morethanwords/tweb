@@ -52,7 +52,7 @@ for(const dir of ['ltr', 'rtl'] as const) test(`reopening a wide video chat plac
   await page.evaluate(() => {
     (window as any).encryptionPillSlides = [];
     document.addEventListener('transitionrun', (event: TransitionEvent) => {
-      if((event.target as HTMLElement).classList.contains('conference-encryption-track') && event.propertyName === 'translate') {
+      if((event.target as HTMLElement).classList.contains('encryption-badge-track') && event.propertyName === 'translate') {
         (window as any).encryptionPillSlides.push(event.propertyName);
       }
     });
@@ -61,7 +61,7 @@ for(const dir of ['ltr', 'rtl'] as const) test(`reopening a wide video chat plac
   await expect(panel).toHaveClass(/is-big-layout/);
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   expect(await page.evaluate(() => (window as any).encryptionPillSlides)).toEqual([]);
-  const pill = await page.locator('.conference-encryption-card').boundingBox();
+  const pill = await page.locator('.encryption-badge-card').boundingBox();
   const column = await panel.locator('> .popup-body').boundingBox();
   expect(Math.abs(pill.x + pill.width / 2 - column.x - column.width / 2)).toBeLessThan(2);
 });
@@ -218,8 +218,8 @@ test('the rows under someone who leaves slide up, and the first fill just appear
 test('the encryption key opens into a card and folds back on Escape or a click outside', async({page}) => {
   await preparePopupSandbox(page, false);
   expect(await openStory(page, 'call/conference')).toBeNull();
-  const card = page.locator('.conference-encryption-card');
-  const overlay = page.locator('.conference-encryption-overlay');
+  const card = page.locator('.encryption-badge-card');
+  const overlay = page.locator('.encryption-badge-overlay');
   await expect(card).toHaveAttribute('aria-expanded', 'false');
   await expect(overlay).toBeHidden();
   // where the pill rests once the panel has finished opening
@@ -239,7 +239,7 @@ test('the encryption key opens into a card and folds back on Escape or a click o
   await card.click();
   await expect(card).toHaveAttribute('aria-expanded', 'true');
   await expect(overlay).toBeVisible();
-  await expect(page.locator('.conference-encryption-info')).toBeVisible();
+  await expect(page.locator('.encryption-badge-info')).toBeVisible();
   await expect.poll(centerOffset).toBeLessThan(2);
 
   await page.keyboard.press('Escape');
@@ -267,7 +267,7 @@ for(const dir of ['ltr', 'rtl'] as const) test(`the encryption key's pill sits o
   const panel = page.locator('.group-call');
   await expect(panel).toHaveClass(/is-big-layout/);
   await expect(panel).toHaveClass(/is-right-column-shown/);
-  const card = page.locator('.conference-encryption-card');
+  const card = page.locator('.encryption-badge-card');
   const column = page.locator('.group-call > .popup-body');
   const settled = async() => {
     const before = await card.boundingBox();
@@ -310,8 +310,8 @@ for(const dir of ['ltr', 'rtl'] as const) test(`the encryption key's pill sits o
 
   // folding, the pill is carried back by the morph alone: no transition of the track's own on top
   await page.evaluate(() => {
-    const track = document.querySelector('.conference-encryption-track');
-    track.querySelector('.conference-encryption-card').addEventListener('click', () => setTimeout(() => {
+    const track = document.querySelector('.encryption-badge-track');
+    track.querySelector('.encryption-badge-card').addEventListener('click', () => setTimeout(() => {
       (window as any).groupCallTestTransitions = track.getAnimations()
         .filter((animation) => animation instanceof CSSTransition)
         .map((animation) => (animation as CSSTransition).transitionProperty);
@@ -372,7 +372,7 @@ for(const dir of ['ltr', 'rtl'] as const) test(`the encryption key's pill sits o
 test('a pressed pill opens into the card without growing in the last frame', async({page}) => {
   await preparePopupSandbox(page, false);
   expect(await openStory(page, 'call/conference')).toBeNull();
-  const card = page.locator('.conference-encryption-card');
+  const card = page.locator('.encryption-badge-card');
   await expect.poll(async() => {
     const before = await card.boundingBox();
     await page.waitForTimeout(100);
@@ -382,7 +382,7 @@ test('a pressed pill opens into the card without growing in the last frame', asy
 
   // the morph paused as soon as it starts, the press's own transition with it
   await page.evaluate(() => {
-    document.querySelector('.conference-encryption-card').addEventListener('click', () => setTimeout(() => {
+    document.querySelector('.encryption-badge-card').addEventListener('click', () => setTimeout(() => {
       (window as any).groupCallTestAnimations = document.getAnimations();
       (window as any).groupCallTestAnimations.forEach((animation: Animation) => animation.pause());
     }), {once: true});
@@ -396,9 +396,9 @@ test('a pressed pill opens into the card without growing in the last frame', asy
 
   const surfaceAt = (time: number) => page.evaluate((time) => {
     (window as any).groupCallTestAnimations.forEach((animation: Animation) => animation.currentTime = time);
-    const card = document.querySelector('.conference-encryption-card');
-    const topLeft = card.querySelector('.conference-encryption-surface-tl').getBoundingClientRect();
-    const bottomRight = card.querySelector('.conference-encryption-surface-br').getBoundingClientRect();
+    const card = document.querySelector('.encryption-badge-card');
+    const topLeft = card.querySelector('.encryption-badge-surface-tl').getBoundingClientRect();
+    const bottomRight = card.querySelector('.encryption-badge-surface-br').getBoundingClientRect();
     return {width: bottomRight.right - topLeft.left, height: bottomRight.bottom - topLeft.top};
   }, time);
 

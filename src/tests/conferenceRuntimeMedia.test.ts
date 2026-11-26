@@ -754,6 +754,22 @@ describe('GroupCallInstance runtime media transactions', () => {
     expect(track.enabled).toBe(true);
   });
 
+  it('announces a microphone press once: when made, not again when a queued one is carried out', async() => {
+    const {instance} = makeReadyInstance();
+    instances.push(instance);
+    const seen: string[] = [];
+    instance.addEventListener('userMediaAction', (kind: string) => seen.push(kind));
+
+    instance.announceUserMediaAction('microphone', true);
+    expect(seen).toEqual(['microphone']);
+
+    await instance.toggleMuted(true).catch(() => {});
+    expect(seen).toEqual(['microphone']);
+
+    await instance.toggleMuted().catch(() => {});
+    expect(seen).toEqual(['microphone', 'microphone']);
+  });
+
   it('unmutes disabled capture when the cached participant row already says unmuted', async() => {
     const {instance, managers, main} = makeReadyInstance();
     instances.push(instance);

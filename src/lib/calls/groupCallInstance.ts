@@ -203,7 +203,10 @@ export default class GroupCallInstance extends CallInstanceBase<{
   rejoinRequired: (reason: string) => void,
   // A participant started or stopped actually speaking (audio level, not the
   // mute flag). `peerId` is the participant row's peer, ours included.
-  speaking: (change: {peerId: PeerId, speaking: boolean}) => void
+  speaking: (change: {peerId: PeerId, speaking: boolean}) => void,
+  // The user's own press of the microphone or the camera, before it takes effect: what was set on
+  // their behalf and not done yet gives way to it (see CallsController.carryCallMediaOver).
+  userMediaAction: (kind: 'microphone' | 'camera', target: boolean) => void
 }> {
   private _id: GroupCallId;
   public chatId: ChatId;
@@ -2392,7 +2395,18 @@ export default class GroupCallInstance extends CallInstanceBase<{
     return this.participant ? this.isMuted : !this.isCaptureLive();
   }
 
-  public toggleMuted() {
+  /**
+   * Tells the listeners the user pressed the microphone or the camera, before the press can act.
+   * `target` is the state the press asks for, never a toggle: `muted` for the microphone, `video on`
+   * for the camera - so a press repeated before it acts says the same thing again.
+   */
+  public announceUserMediaAction(kind: 'microphone' | 'camera', target: boolean) {
+    this.dispatchEvent('userMediaAction', kind, target);
+  }
+
+  /** `announced`: the press was already announced when it was queued. */
+  public toggleMuted(announced = false) {
+    if(!announced) this.announceUserMediaAction('microphone', !this.isMicrophoneMuted);
     return this.requestAudioSource(true).then(() => {
       // Decide from the capture-backed state, not only participant.pFlags.
       // A delayed/minimal self row can claim "unmuted" while the local track
@@ -3148,6 +3162,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
   }
 
   public toggleVideoSharing() {
+    this.announceUserMediaAction('camera', !this.isSharingVideo);
     if(this.isSharingVideo) {
       return this.stopVideoSharing();
     } else {

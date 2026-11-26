@@ -94,6 +94,16 @@ type ConferenceStartOptions = {
   muted?: boolean;
   joinVideo?: boolean;
   account?: CallAccount;
+  /**
+   * Made in the background, for a call that takes over from another only if it succeeds (a 1-on-1's Add
+   * People): it is the controller's call, but nothing shows it until `publishGroupCall`.
+   */
+  unpublished?: boolean;
+  /**
+   * Abandons the start: the microphone and camera it took are stopped at once, and whatever it has made
+   * by its next step is rolled back as a failed join is.
+   */
+  signal?: AbortSignal;
 };
 
 class ConferenceTransitionCancelledError extends Error {}
@@ -136,6 +146,11 @@ export class GroupCallsController extends EventListenerBase<{
   private audioAsset: ReturnType<typeof getGroupCallAudioAsset>;
   private log: ReturnType<typeof logger>;
   private currentGroupCall: GroupCallInstance;
+  // * the current call while it is made in the background, before anything shows it (`unpublished`)
+  private unpublishedGroupCall: GroupCallInstance;
+  // * calls made in the background make no sound until they are published: the call on screen, the
+  // * 1-on-1 they are to replace, goes on meanwhile; one dropped unpublished goes without its end tone
+  private silentGroupCalls = new WeakSet<GroupCallInstance>();
   private managers: TabManagers;
   private pendingConferenceJoin: {
     key: string,
@@ -213,8 +228,9 @@ export class GroupCallsController extends EventListenerBase<{
     return {input, source: typeof source === 'number' ? source : 0};
   }
 
+  /** The call in progress as the interface knows it: one started `unpublished` is not, until it is published. */
   get groupCall() {
-    return this.currentGroupCall;
+    return this.currentGroupCall === this.unpublishedGroupCall ? undefined : this.currentGroupCall;
   }
 
   /** Whether `instance` is still the call in progress: what an action started for it checks after each wait. */
@@ -222,11 +238,26 @@ export class GroupCallsController extends EventListenerBase<{
     return this.currentGroupCall === instance && !instance.isClosing;
   }
 
-  public setCurrentGroupCall(groupCall: GroupCallInstance, isRecovery = false) {
+  public setCurrentGroupCall(groupCall: GroupCallInstance, isRecovery = false, publish = true) {
     this.currentGroupCall = groupCall;
+    this.unpublishedGroupCall = publish ? undefined : groupCall;
 
-    if(groupCall) {
+    if(groupCall && publish) {
       this.dispatchEvent('instance', groupCall, isRecovery);
+    }
+  }
+
+  /** Show a call started `unpublished` once it has taken over; nothing if it is no longer the current one. */
+  public publishGroupCall(groupCall: GroupCallInstance) {
+    if(this.isCurrentGroupCall(groupCall) && this.unpublishedGroupCall === groupCall) {
+      this.unpublishedGroupCall = undefined;
+      this.silentGroupCalls.delete(groupCall);
+      // * its join chime, held back while it was made: tdesktop plays group_call_start once the call it
+      // * switched to has joined (GroupCall::checkFirstTimeJoined), so here, or when it first connects
+      if(groupCall.joined) {
+        this.audioAsset.play({name: 'start'});
+      }
+      this.dispatchEvent('instance', groupCall, false);
     }
   }
 
@@ -270,7 +301,11 @@ export class GroupCallsController extends EventListenerBase<{
     void this.recoverConference(pending.instance, pending.reason);
   }
 
-  public startConnectingSound() {
+  public startConnectingSound(instance?: GroupCallInstance) {
+    if(instance && this.silentGroupCalls.has(instance)) {
+      return;
+    }
+
     this.stopConnectingSound();
     this.audioAsset.playWithTimeout({name: 'connect', loop: true}, 2500);
   }
@@ -552,7 +587,7 @@ export class GroupCallsController extends EventListenerBase<{
 
       const {iceConnectionState} = connection;
       if(iceConnectionState === 'disconnected' || iceConnectionState === 'checking' || iceConnectionState === 'new') {
-        this.startConnectingSound();
+        this.startConnectingSound(instance);
       } else {
         this.stopConnectingSound();
       }
@@ -820,7 +855,9 @@ export class GroupCallsController extends EventListenerBase<{
         chatId: opts.chatId,
         muted: opts.muted,
         joinVideo: opts.joinVideo,
-        account: opts.account
+        account: opts.account,
+        unpublished: opts.unpublished,
+        signal: opts.signal
       });
     } catch(err) {
       await worker.terminate().catch((): undefined => undefined);
@@ -828,12 +865,20 @@ export class GroupCallsController extends EventListenerBase<{
     }
   }
 
-  public inviteConferenceParticipant(userId: UserId, video?: boolean): Promise<Updates> {
-    const call = this.currentGroupCall?.toInputGroupCall();
-    if(!call || !this.currentGroupCall.e2e) {
+  /**
+   * `conference`: the call the invite is for - it goes there only while that is still the call in
+   * progress, never into one that has replaced it since.
+   */
+  public inviteConferenceParticipant(
+    userId: UserId,
+    video?: boolean,
+    conference: GroupCallInstance = this.currentGroupCall
+  ): Promise<Updates> {
+    const call = conference && this.isCurrentGroupCall(conference) && conference.e2e && conference.toInputGroupCall();
+    if(!call) {
       return Promise.reject(new Error('No active conference call'));
     }
-    return this.currentGroupCall.managers.appCallsManager.inviteConferenceCallParticipant(call, userId, video);
+    return conference.managers.appCallsManager.inviteConferenceCallParticipant(call, userId, video);
   }
 
   public declineConferenceInvite(messageId: number): Promise<Updates> {
@@ -1003,15 +1048,22 @@ export class GroupCallsController extends EventListenerBase<{
     // re-exposes the private seed to the main thread.
     commitRebuiltBlock?: () => Promise<void>;
     account: CallAccount;
+    unpublished?: boolean;
+    signal?: AbortSignal;
   }): Promise<GroupCallInstance> {
+    // * nothing is captured for a start abandoned while its crypto was made: no microphone (or its prompt) after that
+    this.assertConferenceTransition(opts.transitionGeneration, opts.signal);
     this.audioAsset.createAudio();
     const streamManager = await createMainStreamManager(opts.muted ?? true, opts.joinVideo);
     try {
-      this.assertConferenceTransition(opts.transitionGeneration);
+      this.assertConferenceTransition(opts.transitionGeneration, opts.signal);
     } catch(err) {
       streamManager.stop();
       throw err;
     }
+    // * abandoned: the capture stops at once, the rest goes at the next step (the rollback below)
+    const onAbort = () => streamManager.stop();
+    opts.signal?.addEventListener('abort', onAbort, {once: true});
     if(streamManager.audioInputError) {
       toastNew({langPackKey: 'NoMicrophoneAccess'});
     }
@@ -1038,6 +1090,9 @@ export class GroupCallsController extends EventListenerBase<{
         ...opts.account
       });
       instance = createdInstance;
+      if(opts.unpublished) {
+        this.silentGroupCalls.add(createdInstance);
+      }
       if(opts.outboundMediaRecoveryUsed) {
         this.outboundMediaRecoveryUsed.add(createdInstance);
       }
@@ -1094,7 +1149,7 @@ export class GroupCallsController extends EventListenerBase<{
         if(this.currentGroupCall === instance && state === GROUP_CALL_STATE.CLOSED) {
           this.setCurrentGroupCall(null);
           this.stopConnectingSound();
-          if(joinedSuccessfully && !this.recoveringConferences.has(instance)) {
+          if(joinedSuccessfully && !this.recoveringConferences.has(instance) && !this.silentGroupCalls.has(instance)) {
             this.audioAsset.play({name: 'end'});
           }
           if(joinedSuccessfully) {
@@ -1130,7 +1185,7 @@ export class GroupCallsController extends EventListenerBase<{
         // half-broken "no self info" state. The join chime is the audible
         // "media is live" — not repeated for a recovery replacement.
         onFirstConnected: () => {
-          if(opts.transitionGeneration === undefined) {
+          if(opts.transitionGeneration === undefined && !this.silentGroupCalls.has(instance)) {
             this.audioAsset.play({name: 'start'});
           }
           instance.requestSelfParticipantHydration();
@@ -1172,13 +1227,13 @@ export class GroupCallsController extends EventListenerBase<{
       });
 
       const isRecovery = opts.transitionGeneration !== undefined;
-      this.assertConferenceTransition(opts.transitionGeneration);
+      this.assertConferenceTransition(opts.transitionGeneration, opts.signal);
       if(!isRecovery) {
-        this.setCurrentGroupCall(instance);
+        this.setCurrentGroupCall(instance, false, !opts.unpublished);
       }
-      this.startConnectingSound();
+      this.startConnectingSound(instance);
       await connectionInstance.requestNegotiation();
-      this.assertConferenceTransition(opts.transitionGeneration);
+      this.assertConferenceTransition(opts.transitionGeneration, opts.signal);
       joinedSuccessfully = true;
       if(isRecovery) {
         this.setCurrentGroupCall(instance, true);
@@ -1206,6 +1261,8 @@ export class GroupCallsController extends EventListenerBase<{
       });
       await opts.worker.terminate().catch((): undefined => undefined);
       throw err;
+    } finally {
+      opts.signal?.removeEventListener('abort', onAbort);
     }
   }
 
@@ -1650,9 +1707,12 @@ export class GroupCallsController extends EventListenerBase<{
     return promise;
   }
 
-  private assertConferenceTransition(generation?: number): void {
+  private assertConferenceTransition(generation?: number, signal?: AbortSignal): void {
     if(generation !== undefined && generation !== this.conferenceTransitionGeneration) {
       throw new ConferenceTransitionCancelledError('Conference recovery was superseded');
+    }
+    if(signal?.aborted) {
+      throw new ConferenceTransitionCancelledError('Conference start was abandoned');
     }
   }
 

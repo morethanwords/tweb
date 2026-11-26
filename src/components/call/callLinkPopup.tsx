@@ -20,16 +20,7 @@ import type {GroupCallId} from '@appManagers/appGroupCallsManager';
 import styles from '@components/call/callLinkPopup.module.scss';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
-
-/**
- * The slug a conference invite link carries. tdesktop pulls it out of the link
- * the same way (`ExtractConferenceSlug`, calls_group_common.cpp:528) rather
- * than keeping it beside the link.
- */
-export function extractConferenceSlug(link: string): string | undefined {
-  return /[?&#]slug=([^&#]+)/.exec(link)?.[1] ||
-    /\/call\/([^/?&#]+)/.exec(link)?.[1];
-}
+import extractConferenceSlug from '@lib/calls/helpers/extractConferenceSlug';
 
 export type CallLinkPopupOptions = {
   link: string,

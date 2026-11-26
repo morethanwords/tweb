@@ -126,6 +126,7 @@ vi.mock('@lib/calls/groupCallInstance', () => {
 
 import {GroupCallsController} from '@lib/calls/groupCallsController';
 import rootScope from '@lib/rootScope';
+import GROUP_CALL_STATE from '@lib/calls/groupCallState';
 import type {InputGroupCall} from '@layer';
 import {getCurrentAccount} from '@lib/accounts/getCurrentAccount';
 
@@ -308,7 +309,8 @@ async function joinConferenceFixture(
     input?: InputGroupCall,
     expectedCanonicalInput?: InputGroupCall.inputGroupCall,
     transitionGeneration?: number,
-    outboundMediaRecoveryUsed?: boolean
+    outboundMediaRecoveryUsed?: boolean,
+    unpublished?: boolean
   } = {}
 ) {
   const streamManager = {inputError: undefined as Error | undefined, stop: vi.fn()};
@@ -330,8 +332,21 @@ async function joinConferenceFixture(
     muted: true,
     joinVideo: false,
     transitionGeneration: options.transitionGeneration,
-    outboundMediaRecoveryUsed: options.outboundMediaRecoveryUsed
+    outboundMediaRecoveryUsed: options.outboundMediaRecoveryUsed,
+    unpublished: options.unpublished
   });
+}
+
+/** Sets the main connection's ICE state as the browser would, through the listener the controller installed. */
+function iceStateListener(instance: any) {
+  const connection = instance.connections.main.connection;
+  const onIceState = connection.addEventListener.mock.calls
+  .find(([event]: [string]) => event === 'iceconnectionstatechange')?.[1];
+  if(!onIceState) throw new Error('ICE state listener was not installed');
+  return (state: string) => {
+    connection.iceConnectionState = state;
+    onIceState();
+  };
 }
 
 describe('GroupCallsController conference transactions', () => {
@@ -496,6 +511,91 @@ describe('GroupCallsController conference transactions', () => {
     expect(appGroupCallsManager.discardGroupCall).toHaveBeenCalledTimes(1);
     expect(appGroupCallsManager.discardGroupCall).toHaveBeenCalledWith(INPUT);
     expect(appGroupCallsManager.leaveGroupCall).not.toHaveBeenCalled();
+  });
+
+  it('stops an abandoned start\'s capture at once, and rolls the rest back when the start comes to its next step', async() => {
+    const {appGroupCallsManager, controller} = makeController();
+    const streamManager = {inputError: undefined as Error | undefined, stop: vi.fn()};
+    let initDone: () => void;
+    const worker = {
+      init: vi.fn(() => new Promise<void>((resolve) => initDone = resolve)),
+      terminate: vi.fn(async() => {})
+    };
+    let negotiated: () => void;
+    callMocks.createMainStreamManager.mockResolvedValue(streamManager);
+    callMocks.joinAccepted = true;
+    callMocks.acceptedCallInput = INPUT;
+    const abort = new AbortController();
+
+    const joining = (controller as any).joinConferenceCommon({
+      account: callAccount(),
+      createConference: true,
+      worker,
+      publicKey: new Uint8Array(32),
+      selfUserId: SELF_USER_ID,
+      lastBlockServer: new Uint8Array([1]),
+      muted: false,
+      joinVideo: false,
+      unpublished: true,
+      signal: abort.signal
+    });
+    let settled = false;
+    joining.then(() => settled = true, () => settled = true);
+
+    await vi.waitFor(() => expect(worker.init).toHaveBeenCalled());
+    const connectionInstance = callMocks.instances[0].connections.main;
+    connectionInstance.negotiate = vi.fn(() => new Promise<void>((resolve) => negotiated = resolve));
+    initDone();
+    await vi.waitFor(() => expect(connectionInstance.negotiate).toHaveBeenCalled());
+
+    abort.abort();
+    // * the microphone goes the moment the start is abandoned, not when the join's round trip ends
+    expect(streamManager.stop).toHaveBeenCalled();
+    await flushPromises();
+    expect(settled).toBe(false);
+
+    negotiated();
+    await expect(joining).rejects.toThrow();
+    // * the server join it made goes as a failed one's does
+    expect(appGroupCallsManager.discardGroupCall).toHaveBeenCalledTimes(1);
+    expect(appGroupCallsManager.discardGroupCall).toHaveBeenCalledWith(INPUT);
+    expect(callMocks.instances[0].cleanup).toHaveBeenCalledTimes(1);
+    expect(worker.terminate).toHaveBeenCalled();
+    expect((controller as any).currentGroupCall).toBeNull();
+  });
+
+  it('acquires no media for a start abandoned while its crypto was being made', async() => {
+    const {appGroupCallsManager, controller} = makeController();
+    const worker = {
+      init: vi.fn(async() => {}),
+      createZeroBlock: vi.fn(async() => new Uint8Array([1])),
+      terminate: vi.fn(async() => {})
+    };
+    let cryptoDone: () => void;
+    vi.spyOn(controller as any, 'createConferenceCrypto').mockImplementation(() => new Promise((resolve) => {
+      cryptoDone = () => resolve({publicKey: new Uint8Array(32), selfParticipant: {}, worker});
+    }));
+    const abort = new AbortController();
+
+    const starting = controller.startConference({
+      account: callAccount(),
+      selfUserId: SELF_USER_ID,
+      chatId: 0 as PeerId,
+      muted: false,
+      joinVideo: false,
+      unpublished: true,
+      signal: abort.signal
+    } as any);
+    await vi.waitFor(() => expect(cryptoDone).toBeDefined());
+    abort.abort();
+    cryptoDone();
+
+    await expect(starting).rejects.toThrow('Conference start was abandoned');
+    // * no microphone (nor its prompt) after the start was given up on, and nothing joined
+    expect(callMocks.createMainStreamManager).not.toHaveBeenCalled();
+    expect(callMocks.instances).toHaveLength(0);
+    expect(appGroupCallsManager.discardGroupCall).not.toHaveBeenCalled();
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
   });
 
   it('hydrates the worker without a seed — the signing key never exists on this thread', async() => {
@@ -1031,14 +1131,10 @@ describe('GroupCallsController conference transactions', () => {
     (controller as any).conferenceTransitionGeneration = generation;
 
     const instance = await joinConferenceFixture(controller, {transitionGeneration: generation});
-    const connection = instance.connections.main.connection;
-    const onIceState = connection.addEventListener.mock.calls
-    .find(([event]: [string]) => event === 'iceconnectionstatechange')?.[1];
-    if(!onIceState) throw new Error('ICE state listener was not installed');
+    const setIceState = iceStateListener(instance);
 
     expect(instanceEvents).toEqual([[instance, true]]);
-    connection.iceConnectionState = 'connected';
-    onIceState();
+    setIceState('connected');
 
     expect(audioAsset.play).not.toHaveBeenCalledWith({name: 'start'});
   });
@@ -1603,5 +1699,88 @@ describe('GroupCallsController legacy join rollback', () => {
     expect(appGroupCallsManager.leaveGroupCall).toHaveBeenCalledTimes(1);
     expect(appGroupCallsManager.leaveGroupCall).toHaveBeenCalledWith(INPUT, 777);
     expect(controller.groupCall).toBeFalsy();
+  });
+});
+
+describe('GroupCallsController: a conference made in the background', () => {
+  it('is the current call but not shown until it is published, and only while it is current', () => {
+    const {controller} = makeController();
+    const events: Array<[any, boolean | undefined]> = [];
+    controller.addEventListener('instance', (instance, isRecovery) => {
+      events.push([instance, isRecovery]);
+    });
+    const background = {isClosing: false} as any;
+
+    controller.setCurrentGroupCall(background, false, false);
+    expect(controller.isCurrentGroupCall(background)).toBe(true);
+    expect(controller.groupCall).toBeUndefined();
+    expect(events).toEqual([]);
+
+    controller.publishGroupCall(background);
+    expect(controller.groupCall).toBe(background);
+    expect(events).toEqual([[background, false]]);
+
+    // * once is enough, and one that has been replaced is never shown
+    controller.publishGroupCall(background);
+    const replaced = {isClosing: false} as any;
+    controller.setCurrentGroupCall(replaced, false, false);
+    controller.setCurrentGroupCall(null);
+    controller.publishGroupCall(replaced);
+    expect(events).toEqual([[background, false]]);
+  });
+
+  beforeEach(() => {
+    callMocks.instances.length = 0;
+    callMocks.negotiationError = undefined;
+    callMocks.joinAccepted = false;
+    callMocks.acceptedCallInput = undefined;
+    callMocks.createMainStreamManager.mockReset();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('makes no sound until it is published, then the join chime once it has joined', async() => {
+    const {audioAsset, controller} = makeController();
+    const instance = await joinConferenceFixture(controller, {unpublished: true});
+    const setIceState = iceStateListener(instance);
+
+    // * the 1-on-1 it is to replace goes on meanwhile: no connecting tone, no join chime over it
+    setIceState('checking');
+    setIceState('connected');
+    expect(audioAsset.playWithTimeout).not.toHaveBeenCalled();
+    expect(audioAsset.play).not.toHaveBeenCalled();
+
+    // * the switch: tdesktop's group_call_start, played once, for a call joined already
+    controller.publishGroupCall(instance);
+    expect(audioAsset.play.mock.calls).toEqual([[{name: 'start'}]]);
+
+    // * from here on it is a conference like any other: it is heard reconnecting
+    setIceState('disconnected');
+    expect(audioAsset.playWithTimeout).toHaveBeenCalledTimes(1);
+  });
+
+  it('plays the join chime when it first connects after it was published', async() => {
+    const {audioAsset, controller} = makeController();
+    const instance = await joinConferenceFixture(controller, {unpublished: true});
+    const setIceState = iceStateListener(instance);
+
+    controller.publishGroupCall(instance);
+    expect(audioAsset.play).not.toHaveBeenCalled();
+    setIceState('connected');
+    expect(audioAsset.play.mock.calls).toEqual([[{name: 'start'}]]);
+  });
+
+  it('goes without its end tone when dropped before it was published', async() => {
+    const {audioAsset, controller} = makeController();
+    const instance = await joinConferenceFixture(controller, {unpublished: true});
+    iceStateListener(instance)('connected');
+
+    instance.isClosing = true;
+    instance.dispatchEvent('state', GROUP_CALL_STATE.CLOSED);
+
+    expect(controller.isCurrentGroupCall(instance)).toBe(false);
+    expect(audioAsset.play).not.toHaveBeenCalled();
   });
 });

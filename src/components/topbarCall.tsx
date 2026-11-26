@@ -17,8 +17,8 @@ import CallInstance from '@lib/calls/callInstance';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import {TabManagers} from '@lib/managers';
 import SetTransition from '@components/singleTransition';
-import PopupElement from '@components/popups/indexTsx';
-import showGroupCallPopup, {GROUP_CALL_POPUP_KIND} from '@components/groupCall';
+import showGroupCallPopup from '@components/groupCall';
+import {isGroupCallPopupShown} from '@components/groupCall/popupKind';
 import showCallPopup from '@components/call';
 import PeerTitle from '@components/peerTitle';
 import GroupCallTitleElement from '@components/groupCall/title';
@@ -208,7 +208,7 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
   const onState = () => {
     const inst = instance();
     if(inst instanceof GroupCallInstance && inst.state === GROUP_CALL_STATE.CLOSED) {
-      reopenGroupCallPopupAfterRecovery = !!PopupElement.getPopups(GROUP_CALL_POPUP_KIND).length;
+      reopenGroupCallPopupAfterRecovery = isGroupCallPopupShown();
     }
     updateInstance(inst);
   };

@@ -211,14 +211,19 @@ type CallStoryOptions = {
   isOutgoing?: boolean,
   /** Seconds the call has been up. Only a connected call prints a timer. */
   duration?: number,
-  /** Show the emoji fingerprint, as a call that got past the key exchange does. */
-  fingerprint?: boolean,
+  /**
+   * Show the emoji fingerprint, as a call that got past the key exchange does; `'pending'` while
+   * its emoji are still being worked out.
+   */
+  fingerprint?: boolean | 'pending',
   /** Give the call live audio, and a moving canvas for the two video tiles. */
   media?: 'none' | 'audio' | 'video',
   /** Reception, 0..4, as the engine's stats would report it. */
   signalBars?: number,
   /** The other side says its battery is about to run out. */
-  remoteLowBattery?: boolean
+  remoteLowBattery?: boolean,
+  /** The server lets the call become a conference: Add People is offered. */
+  conferenceSupported?: boolean
 };
 
 /** A 1-on-1 call, freshly constructed: no signaling, no media, no server-side call behind it. */
@@ -247,8 +252,10 @@ async function openCall(options: CallStoryOptions) {
    * the one sandbox-only shortcut here, kept to this single spot.
    */
   const seed = instance as any;
-  if(options.fingerprint) seed.emojisFingerprint = FINGERPRINT;
+  if(options.fingerprint === 'pending') seed.getEmojisFingerprintPromise = new Promise(() => {});
+  else if(options.fingerprint) seed.emojisFingerprint = FINGERPRINT;
   if(media) seed.p2p = {streams: media.streams};
+  if(options.conferenceSupported) seed.call = {_: 'phoneCall', pFlags: {conference_supported: true}};
   if(options.duration) instance.connectedAt = performance.now() - options.duration * 1000;
   instance.signalBars = options.signalBars;
 
@@ -465,7 +472,34 @@ defineStories('Calls', [
       duration: 125,
       fingerprint: true,
       media: 'audio',
-      signalBars: 3
+      signalBars: 3,
+      conferenceSupported: true
+    })
+  },
+  {
+    // The key's pill in the header: a click opens it into a card over the panel.
+    id: 'call/encryptionKey',
+    title: 'Encryption key',
+    open: (ctx) => openCall({
+      peerId: ctx.peer('private'),
+      isOutgoing: true,
+      state: CALL_STATE.CONNECTED,
+      duration: 42,
+      fingerprint: true,
+      media: 'audio',
+      signalBars: 4
+    })
+  },
+  {
+    // Its emoji still being worked out: the reels spin (pending dots at reduced animations).
+    id: 'call/encryptionKeyPending',
+    title: 'Encryption key — on its way',
+    open: (ctx) => openCall({
+      peerId: ctx.peer('private'),
+      isOutgoing: true,
+      state: CALL_STATE.CONNECTING,
+      fingerprint: 'pending',
+      media: 'audio'
     })
   },
   {

@@ -5125,6 +5125,8 @@ const lang = {
   'ConferenceCall.Invite.Title': 'Add People',
   'ConferenceCall.Invite.Button': 'Call',
   'ConferenceCall.Invite.ViaLink': 'Invite via Link',
+  'ConferenceCall.Invite.Limit': 'This is currently the maximum allowed number of participants.',
+  'ConferenceCall.Invite.NotConnected': 'You can add more people once you\'re connected.',
   'ConferenceCall.Invite.Done': 'You\'re calling **%1$@** to join.',
   'ConferenceCall.Invite.DoneMany': {
     'one_value': 'You\'re calling **%d person** to join.',
@@ -5146,8 +5148,12 @@ const lang = {
     'other_value': '**%d people** were removed from the call.'
   },
   'ConferenceEncrypted': 'End-to-End Encrypted',
+  'ConferenceEncryptedShort': 'Encrypted',
   'ConferenceEncryptedSyncing': 'End-to-End Encrypted',
   'ConferenceEncryptedInfo': 'These four emojis represent the call\'s encryption key. They must match for all participants and change when someone joins or leaves.',
+  'Call.EncryptedAlertTitle': 'This call is end-to-end encrypted',
+  'Call.EncryptedAlertText': 'If the emoji on %1$@\'s screen are the same, this call is 100% secure.',
+  'Call.EncryptionKeyTooltip': 'Encryption key of this call',
   'ConferenceCall.New': 'New Group Call',
   'ConferenceCall.Create.Title': 'Start an encrypted group call?',
   'ConferenceCall.Create.Text': 'You will join muted. You can invite people after the conference starts.',

@@ -4,6 +4,7 @@ import type {GroupCall} from '@layer';
 import type GroupCallInstance from '@lib/calls/groupCallInstance';
 import {showCallAccount} from '@lib/calls/callAccount';
 import {getCurrentAccount} from '@lib/accounts/getCurrentAccount';
+import showConferenceLinkBox from '@components/call/showConferenceLinkBox';
 
 /**
  * Export the call's own invite link and hand it to the sharing picker — the
@@ -53,20 +54,9 @@ export default async function shareGroupCallInviteLink(
 
   try {
     if(instance.e2e) {
-      // A conference link is handed over in the Call Link box, not thrown
-      // straight at the sharing picker — tdesktop's own "share the conference
-      // link" goes through `ShowConferenceCallLinkBox`
-      // (calls_group_panel.cpp:1087). The box is what carries copy, share and
-      // the link's own menu; the picker alone offers no way to just take the
-      // link. Imported here because the box reaches back into the call stack.
-      const {default: showCallLinkPopup} = await import('@components/call/callLinkPopup');
-      if(!isStillWanted()) return;
-
-      showCallLinkPopup({
-        link,
-        callId: instance.id,
-        canManage: !!(instance.groupCall as GroupCall.groupCall)?.pFlags?.creator
-      });
+      // A conference link goes to the Call Link box, not straight to the sharing picker, which
+      // offers no way to just take the link.
+      await showConferenceLinkBox(instance, link, isStillWanted);
       return;
     }
 
