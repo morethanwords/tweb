@@ -25,6 +25,10 @@ export type ApiLimitType = 'pin' | 'folderPin' | 'folders' |
   'gifs' | 'folderPeers' | 'uploadFileParts' | 'recommendedChannels' |
   'savedPin';
 
+// * a single-process request overwritten by a newer one with its key answers with the newer one - also once the newer
+// * one is done and gone from the map, or its older reply would be processed after the fresh one
+const SUPERSEDED_BY: WeakMap<Promise<any>, Promise<any>> = new WeakMap();
+
 export default abstract class ApiManagerMethods extends AppManager {
   private afterMessageIdTemp: number;
   private hashes: {[method: string]: HashOptions} = {};
@@ -188,9 +192,11 @@ export default abstract class ApiManagerMethods extends AppManager {
       return oldPromise;
     }
 
+    // * the newest request with this key: one on its way - in the method's map as it is now, which is another one
+    // * once this one emptied and went - else the one that overwrote this one, if that is done already
     const getNewPromise = () => {
-      const promise = map.get(cacheKey);
-      return promise === p ? undefined : promise;
+      const promise = cache[method]?.get(cacheKey);
+      return promise && promise !== p ? promise : SUPERSEDED_BY.get(p);
     };
 
     const originalPromise = this.invokeApi(method, params, options);
@@ -221,6 +227,10 @@ export default abstract class ApiManagerMethods extends AppManager {
     });
 
     map.set(cacheKey, p);
+    if(oldPromise) {
+      SUPERSEDED_BY.set(oldPromise, p);
+    }
+
     return p;
   }
 

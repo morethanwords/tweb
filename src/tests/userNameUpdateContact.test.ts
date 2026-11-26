@@ -2,6 +2,7 @@ import {describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import type {Update, User, Username} from '@layer';
 import {AppUsersManager} from '@appManagers/appUsersManager';
+import startManager from '@/tests/helpers/startManager';
 
 // A contact is shown by the name I saved them under ("Mom"). When they renamed themselves, updateUserName put their
 // own name in its place: the chat list and every title showed it until a fresh copy of the user brought "Mom" back.
@@ -14,28 +15,12 @@ const usernames: Username[] = [{_: 'username', username: 'new_handle', pFlags: {
 function setup(pFlags: User.user['pFlags']) {
   const user = {_: 'user', id: USER_ID, first_name: 'Mom', last_name: '', pFlags} as User.user;
   const saveApiUser = vi.fn();
-  const listeners: Record<string, (update: Update) => void> = {};
-  const never = new Promise<never>(() => {});
   const manager = new AppUsersManager();
-  Object.assign(manager as any, {
-    forceUserOnline: vi.fn(),
-    saveApiUser,
-    rootScope: {addEventListener: vi.fn()},
-    apiUpdatesManager: {addMultipleEventsListeners: (handlers: typeof listeners) => Object.assign(listeners, handlers)},
-    appStateManager: {getState: () => never},
-    appStoragesManager: {loadStorage: () => never}
-  });
-
   // * the manager starts as the worker starts it, and the server's update goes where it registered it
-  vi.useFakeTimers();
-  try {
-    (manager as any).after();
-  } finally {
-    vi.useRealTimers();
-  }
+  const dispatch = startManager(manager, {forceUserOnline: vi.fn(), saveApiUser});
 
   (manager as any).users[USER_ID] = user;
-  listeners.updateUserName({
+  dispatch({
     _: 'updateUserName',
     user_id: USER_ID,
     first_name: 'Anna',

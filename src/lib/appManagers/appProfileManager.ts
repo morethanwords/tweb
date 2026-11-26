@@ -61,6 +61,10 @@ export class AppProfileManager extends AppManager {
   private usersBlocked: Map<UserId, boolean> = new Map();
   private chatsFull: {[id: ChatId]: ChatFull} = {};
   private fullExpiration: {[peerId: PeerId]: number} = {};
+  // * a tick for every change of a user made here (`markUserChanged`), and each user's last one: a full user asked for
+  // * before it holds what the change replaced
+  private userChangeClock = 0;
+  private userChangedAt: Map<UserId, number> = new Map();
   private botCommandsByPeer: State['botCommands'] = {};
   private typingsInPeer: {[key: string]: UserTyping[]};
   private peerSettings: {[peerId: PeerId]: PeerSettings};
@@ -98,8 +102,14 @@ export class AppProfileManager extends AppManager {
 
       updatePeerWallpaper: this.onUpdatePeerWallpaper,
 
-      updateBotCommands: this.onUpdateBotCommands
+      updateBotCommands: this.onUpdateBotCommands,
+
+      updateUser: this.onUpdateUser
     });
+
+    // * the user, or what their full profile holds, changed: a full user asked for before it holds what was replaced
+    this.rootScope.addEventListener('user_update', (userId) => this.markUserChanged(userId));
+    this.rootScope.addEventListener('user_full_update', (userId) => this.markUserChanged(userId));
 
     this.rootScope.addEventListener('chat_update', (chatId) => {
       const fullChat = this.chatsFull[chatId];
@@ -309,12 +319,21 @@ export class AppProfileManager extends AppManager {
     }
 
     const settingsAskedAt = this.appNotificationsManager.getSettingsClock();
+    const changeAskedAt = this.userChangeClock;
     return this.apiManager.invokeApiSingleProcess({
       method: 'users.getFullUser',
       params: {
         id: this.appUsersManager.getUserInput(id)
       },
-      processResult: (usersUserFull) => {
+      // * asked anew, it is not the answer to a request sent before what changed: that one's callers get this one's
+      options: {overwrite: override},
+      processResult: (usersUserFull): MaybePromise<UserFull> => {
+        // * asked before a change of the user made here was done, it would put back what the change replaced (a deleted
+        // * photo, the old name): asked for again instead, its callers get that answer
+        if(this.userChangedAt.get(id) > changeAskedAt) {
+          return this.getProfile(id, true);
+        }
+
         return this.saveFullPeerResult(peerId, usersUserFull, settingsAskedAt) as UserFull;
       }
     });
@@ -564,7 +583,10 @@ export class AppProfileManager extends AppManager {
 
   public modifyCachedFullPeer(peerId: PeerId, modify: (fullPeer: UserFull | ChatFull) => boolean | void) {
     const fullPeer = this.getCachedProfileByPeerId(peerId);
-    if(fullPeer) {
+    if(!fullPeer) {
+      // * nothing here to change, but a full user on its way holds what is no longer so
+      if(peerId.isUser()) this.markUserChanged(peerId.toUserId());
+    } else {
       if(modify(fullPeer) === false) {
         return;
       }
@@ -1289,6 +1311,8 @@ export class AppProfileManager extends AppManager {
       });
 
       const userId = peerId.toUserId();
+      // * before its own updateUser: the profile that asks for is the changed one
+      this.markUserChanged(userId);
       this.apiUpdatesManager.processLocalUpdate({
         _: 'updateUser',
         user_id: userId
@@ -1328,6 +1352,7 @@ export class AppProfileManager extends AppManager {
       this.appUsersManager.saveApiUsers(updateResult.users);
       // Refresh user_full so personal_photo / fallback_photo come through.
       delete this.usersFull[opts.userId];
+      this.markUserChanged(opts.userId);
       this.apiUpdatesManager.processLocalUpdate({
         _: 'updateUser',
         user_id: opts.userId
@@ -1398,6 +1423,7 @@ export class AppProfileManager extends AppManager {
    * @param mainPhotoId the main photo before the change
    */
   private refreshUserPhotos(userId: UserId, mainPhotoId: Photo.photo['id']) {
+    this.markUserChanged(userId);
     this.apiManager.clearCache('photos.getUserPhotos', () => true);
     return this.appUsersManager.getApiUsers([userId]).then((users) => {
       if(this.getMainPhotoId(userId) === mainPhotoId) {
@@ -1821,6 +1847,32 @@ export class AppProfileManager extends AppManager {
     if(hasUser) {
       this.rootScope.dispatchEvent('peer_typings', {peerId, threadId, typings});
     }
+  };
+
+  /**
+   * A user's full profile loaded here, asked anew: the one here stays as it is until the new one comes (desktop's
+   * updateFullForced, for a user it loaded fully). One not loaded is left to whoever asks for it
+   */
+  public reloadCachedFullUser(userId: UserId) {
+    if(!this.usersFull[userId]) {
+      return;
+    }
+
+    Promise.resolve(this.getProfile(userId, true)).catch(noop);
+  }
+
+  /**
+   * The user changed here: a full user asked for before it and answered after it is not saved over it (`getProfile`).
+   * A change of the user (`user_update`, which a save that changes nothing does not send) or of their full profile
+   * here (`user_full_update`) tells it by itself; what changes on the server alone (photos) tells it itself
+   */
+  public markUserChanged(userId: UserId) {
+    this.userChangedAt.set(userId, ++this.userChangeClock);
+  }
+
+  // * what a user's full profile holds changed
+  private onUpdateUser = (update: Update.updateUser) => {
+    this.reloadCachedFullUser(update.user_id);
   };
 
   private onUpdatePeerBlocked = (update: Update.updatePeerBlocked) => {

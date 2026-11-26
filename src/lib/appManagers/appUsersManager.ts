@@ -32,7 +32,6 @@ import forgetSettledRequest from '@helpers/forgetSettledRequest';
 import {NULL_PEER_ID, TEST_NO_STORIES} from '@appManagers/constants';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import pause from '@helpers/schedulers/pause';
-import noop from '@helpers/noop';
 import createSerializedQueue from '@helpers/createSerializedQueue';
 import makeError from '@helpers/makeError';
 import type {State} from '@config/state';
@@ -160,6 +159,19 @@ export class AppUsersManager extends AppManager {
       updateRecentEmojiStatuses: () => {
         this.recentEmojiStatuses = undefined;
         this.getRecentEmojiStatuses();
+      },
+
+      // * a user's new number (desktop's mtpc_updateUserPhone)
+      updateUserPhone: (update) => {
+        const user = this.users[update.user_id];
+        if(!user || user.phone === update.phone) {
+          return;
+        }
+
+        this.saveApiUser({
+          ...user,
+          phone: update.phone
+        }, true);
       }
     });
 
@@ -903,8 +915,8 @@ export class AppUsersManager extends AppManager {
 
       // * it is asked anew and stays as it was until then, as desktop asks again once a price shows up
       // * (MessageMoneyRestrictionsKnown dropped): the price shown and the send are not the old one's
-      if(changedRequirement && this.appProfileManager.getCachedFullUser(userId)) {
-        Promise.resolve(this.appProfileManager.getProfile(userId, true)).catch(noop);
+      if(changedRequirement) {
+        this.appProfileManager.reloadCachedFullUser(userId);
       }
 
       storiesCallback?.();
