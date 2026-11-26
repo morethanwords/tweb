@@ -5,7 +5,8 @@ import ButtonIcon from '@components/buttonIcon';
 import Button from '@components/button';
 import {i18n, LangPackKey, join} from '@lib/langPack';
 import copy from '@helpers/object/copy';
-import forEachReverse from '@helpers/array/forEachReverse';
+import partition from '@helpers/array/partition';
+import applyFolderChatsChoice from '@components/sidebarLeft/tabs/includedChatsChoice';
 import {REAL_FOLDERS} from '@appManagers/constants';
 import rootScope from '@lib/rootScope';
 import {attachClickEvent, simulateClickEvent} from '@helpers/dom/clickEvent';
@@ -30,6 +31,8 @@ const IncludedChats: Component = () => {
   let confirmBtn: HTMLElement;
   let selector: AppSelectPeers;
   let limit: number;
+  // * the chat types the picker offers, by their flags - a shared folder has none
+  let details: {[flag: string]: {ico: Icon, icoFilled?: Icon, text: LangPackKey}};
   const dialogsByFilters: Map<MyDialogFilter, Set<PeerId>> = new Map();
 
   const getSubtitleForElement = async(peerId: PeerId, middleware: Middleware) => {
@@ -54,8 +57,9 @@ const IncludedChats: Component = () => {
     confirmBtn.style.display = type === 'excluded' ? '' : 'none';
     // title is set by the scaffold (function of payload.type)
 
-    let details: {[flag: string]: {ico: Icon, icoFilled?: Icon, text: LangPackKey}};
-    if(type === 'excluded') {
+    if(filter._ === 'dialogFilterChatlist') {
+      details = {};
+    } else if(type === 'excluded') {
       details = {
         exclude_muted: {ico: 'mute', text: 'ChatList.Filter.MutedChats'},
         exclude_archived: {ico: 'archive', icoFilled: 'archive_filled', text: 'ChatList.Filter.Archive'},
@@ -109,7 +113,9 @@ const IncludedChats: Component = () => {
     const _add = selector.add.bind(selector);
     selector.add = ({key, title, scroll}) => {
       const d = details[key];
-      if(selector.selected.size >= limit && addedInitial && !d) {
+      // * the chat types chosen are not chats, and the limit is of chats
+      const chatsCount = selector.getSelected().filter((key) => key.isPeerId()).length;
+      if(chatsCount >= limit && addedInitial && !d) {
         showLimitPopup('folderPeers');
         return false;
       }
@@ -124,7 +130,7 @@ const IncludedChats: Component = () => {
     };
 
     selector.scrollable.append(
-      categoriesSection,
+      ...(categoryButtons.length ? [categoriesSection] : []),
       selector.scrollable.container.lastElementChild
     );
 
@@ -148,66 +154,17 @@ const IncludedChats: Component = () => {
     tab.header.append(confirmBtn);
 
     attachClickEvent(confirmBtn, async() => {
-      const selected = selector.getSelected();
-
-      const pFlags = (filter as DialogFilter.dialogFilter).pFlags;
-      if(type === 'included' && pFlags) {
-        for(const key in pFlags) {
-          if(key.indexOf('exclude_') === 0) {
-            continue;
-          }
-
-          // @ts-ignore
-          delete pFlags[key];
-        }
-      } else if(pFlags) {
-        for(const key in pFlags) {
-          if(key.indexOf('exclude_') !== 0) {
-            continue;
-          }
-
-          // @ts-ignore
-          delete pFlags[key];
-        }
-      }
-
-      const peerIds: PeerId[] = [];
-      for(const key of selected) {
-        if(key.isPeerId()) {
-          peerIds.push(key.toPeerId());
-        } else {
-          // @ts-ignore
-          filter.pFlags[key] = true;
-        }
-      }
-
-      let cmp: (peerId: PeerId) => boolean;
-      if(type === 'included') {
-        cmp = (peerId) => peerIds.includes(peerId);
-      } else {
-        cmp = (peerId) => !peerIds.includes(peerId);
-      }
-
-      forEachReverse(filter.pinnedPeerIds, (peerId, idx) => {
-        if(!cmp(peerId)) {
-          filter.pinnedPeerIds.splice(idx, 1);
-          filter.pinned_peers.splice(idx, 1);
-        }
+      const [peerKeys, flagKeys] = partition(selector.getSelected(), (key) => key.isPeerId());
+      const peerIds = peerKeys.map((key) => key.toPeerId());
+      applyFolderChatsChoice({
+        filter,
+        side: type,
+        offeredFlags: Object.keys(details),
+        chosenFlags: flagKeys as string[],
+        peerIds,
+        inputPeers: await Promise.all(peerIds.map((peerId) => tab.managers.appPeersManager.getInputPeerById(peerId))),
+        myId: rootScope.myId
       });
-
-      const other = type === 'included' ? 'excludePeerIds' : 'includePeerIds';
-      const otherLegacy = type === 'included' ? 'exclude_peers' : 'include_peers';
-      const otherArr = (filter as DialogFilter.dialogFilter)[other];
-      const otherLegacyArr = (filter as DialogFilter.dialogFilter)[otherLegacy];
-      if(otherArr) forEachReverse(otherArr, (peerId, idx) => {
-        if(peerIds.includes(peerId)) {
-          otherArr.splice(idx, 1);
-          otherLegacyArr.splice(idx, 1);
-        }
-      });
-
-      (filter as DialogFilter.dialogFilter)[type === 'included' ? 'includePeerIds' : 'excludePeerIds'] = peerIds;
-      (filter as DialogFilter.dialogFilter)[type === 'included' ? 'include_peers' : 'exclude_peers'] = await Promise.all(peerIds.map((peerId) => tab.managers.appPeersManager.getInputPeerById(peerId)));
 
       onSetFilter(filter);
       tab.close();

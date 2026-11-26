@@ -4,6 +4,7 @@ import type SidebarSlider from '@components/slider';
 import type {SliderSuperTab} from '@components/slider';
 import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
 import type {MyDialogFilter} from '@lib/storages/filters';
+import type {FolderChatsSide} from '@components/sidebarLeft/tabs/includedChatsChoice';
 import {FormatterArgument, LangPackKey} from '@lib/langPack';
 import type {PasscodeActions} from '@lib/passcode/actions';
 import {InstanceOf} from '@types';
@@ -835,7 +836,7 @@ export function openCommunityUserPermissionsTab(
 
 type AppIncludedChatsTabPayload = {
   filter: MyDialogFilter,
-  type: 'included' | 'excluded',
+  type: FolderChatsSide,
   onSetFilter: (filter: MyDialogFilter) => void
 };
 

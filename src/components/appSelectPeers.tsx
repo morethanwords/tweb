@@ -23,7 +23,7 @@ import filterAsync from '@helpers/array/filterAsync';
 import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
 import getChatMembersString from '@components/wrappers/getChatMembersString';
 import getUserStatusString from '@components/wrappers/getUserStatusString';
-import {ChannelParticipant, ChannelParticipantsFilter, ChannelsChannelParticipants, Chat, ChatFull, ChatParticipant, ChatParticipants, User} from '@layer';
+import {ChannelParticipant, ChannelParticipantsFilter, ChannelsChannelParticipants, Chat, ChatFull, ChatParticipant, User} from '@layer';
 import canSendToUser from '@appManagers/utils/users/canSendToUser';
 import hasRights from '@appManagers/utils/chats/hasRights';
 import getDialogIndex from '@appManagers/utils/dialogs/getDialogIndex';
@@ -49,6 +49,7 @@ import {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import {FOLDER_ID_ALL, REAL_FOLDERS} from '@lib/appManagers/constants';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {getChatMembersListChange} from '@components/membersListChanges';
 
 /** A row whose trailing checkbox is painted over it — the lane it takes is reserved in `_selector.scss`. */
 const ROW_WITH_CHECKBOX_CLASS = 'selector-row-with-checkbox';
@@ -565,23 +566,18 @@ export default class AppSelectPeers {
           return;
         }
 
-        const participants = chatFull.participants as ChatParticipants.chatParticipants;
-        const processedPeerIds = new Set<PeerId>();
-        for(const participant of participants.participants) {
-          const peerId = participant.user_id.toPeerId(false);
-          processedPeerIds.add(peerId);
-          onChatParticipant(
-            participant,
-            peerId,
-            undefined
-          );
+        const change = getChatMembersListChange(chatFull.participants, this.participants.keys());
+        if(!change) {
+          return;
         }
 
-        this.participants.forEach((participant, peerId) => {
-          if(!processedPeerIds.has(peerId)) {
-            onChatParticipant(participant, peerId, false);
-          }
-        });
+        for(const participant of change.draw) {
+          onChatParticipant(participant, getParticipantPeerId(participant));
+        }
+
+        for(const peerId of change.remove) {
+          onChatParticipant(this.participants.get(peerId), peerId, false);
+        }
       });
     }
 

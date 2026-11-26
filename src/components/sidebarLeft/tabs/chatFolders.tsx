@@ -53,6 +53,9 @@ const ChatFolders: Component = () => {
   const tagsShown = useFolderTagsShown();
 
   const filtersRendered: {[filterId: number]: FolderRow} = {};
+  // * the folders' order as the storage last gave it: a row is drawn asynchronously, so the order that places a new
+  // * folder can come before its row does
+  let filtersOrder: number[];
   const suggestedRows = new Set<FolderRow>();
   let animation: LottiePlayer;
   let loadAnimationPromise: ReturnType<LottieLoader['waitForFirstFrame']>;
@@ -195,19 +198,22 @@ const ChatFolders: Component = () => {
       row.color[1](getFolderTagColor(filter));
     }
 
-    const div = row.container;
-
     if(append) {
-      const localId = (filter as MyDialogFilter).localId;
-      if(localId !== undefined) {
-        // ! header will be at 0 index
-        positionElementByIndex(div, div.parentElement || container, localId);
-      } else if(container) {
-        container.append(div);
-      }
+      positionFolderRows();
     }
 
     return row;
+  };
+
+  // * the rows in the folders' order; one the order does not name yet stays after them, as the storage puts a new folder last
+  const positionFolderRows = () => {
+    let idx = 0;
+    filtersOrder?.forEach((filterId) => {
+      const row = filtersRendered[filterId];
+      if(row) {
+        positionElementByIndex(row.container, list, idx++);
+      }
+    });
   };
 
   const toggleAllChats = () => {
@@ -314,6 +320,7 @@ const ChatFolders: Component = () => {
 
     const loadPromises: Promise<any>[] = [];
     const renderFiltersPromise = p.filters.then(async(filters) => {
+      filtersOrder ??= filters.map((filter) => filter.id);
       for(const filter of filters) {
         if(filter.id === FOLDER_ID_ARCHIVE) {
           continue;
@@ -341,6 +348,9 @@ const ChatFolders: Component = () => {
     });
 
     tab.listenerSetter.add(rootScope)('filter_delete', (filter) => {
+      // * a folder made later may get the deleted one's id (the storage gives the highest + 1): it is a new folder, last
+      // * until an order names it
+      filtersOrder = filtersOrder?.filter((filterId) => filterId !== filter.id);
       const filterRendered = filtersRendered[filter.id];
       if(filterRendered) {
         getSuggestedFilters();
@@ -354,11 +364,8 @@ const ChatFolders: Component = () => {
     });
 
     tab.listenerSetter.add(rootScope)('filter_order', (order) => {
-      order.filter((filterId) => !!filtersRendered[filterId]).forEach((filterId, idx) => {
-        const filterRendered = filtersRendered[filterId];
-        const container = filterRendered.container;
-        positionElementByIndex(container, container.parentElement, idx + 1); // ! + 1 due to header
-      });
+      filtersOrder = order;
+      positionFolderRows();
     });
 
     tab.listenerSetter.add(rootScope)('premium_toggle', () => {
@@ -392,7 +399,9 @@ const ChatFolders: Component = () => {
           order[idx] = +filterId;
         }
 
-        tab.managers.filtersStorage.updateDialogFiltersOrder(order.filter((filterId) => filterId !== undefined));
+        // * the rows stay where they were dragged to while the order is saved: a row drawn meanwhile is placed by it
+        filtersOrder = order.filter((filterId) => filterId !== undefined);
+        tab.managers.filtersStorage.updateDialogFiltersOrder(filtersOrder);
       },
       scrollable: tab.scrollable
     });

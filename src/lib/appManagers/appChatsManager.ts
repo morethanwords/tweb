@@ -12,7 +12,7 @@ import {MessagesSetChatAvailableReactions, ChannelAdminLogEvent, ChannelParticip
 import {AppManager} from '@appManagers/manager';
 import hasRights, {isSendRight} from '@appManagers/utils/chats/hasRights';
 import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
-import {isBannedParticipant} from '@appManagers/utils/chats/isBannedParticipant';
+import {isMemberParticipant} from '@appManagers/utils/chats/isBannedParticipant';
 import {AppStoragesManager} from '@appManagers/appStoragesManager';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
 import {randomLong} from '@helpers/random';
@@ -1137,9 +1137,7 @@ export class AppChatsManager extends AppManager {
     const rank = isObject(participant) ? (participant as ChannelParticipant.channelParticipant).rank : undefined;
     // * a member let off their restrictions stays one (desktop's applyEditBanned); one who was removed, or one
     // * the caller knew nothing of, is no member
-    const wasMember = isObject(participant) &&
-      participant._ !== 'channelParticipantLeft' &&
-      !isBannedParticipant(participant);
+    const wasMember = isObject(participant) && isMemberParticipant(participant as ChannelParticipant);
     let newParticipant: ChannelParticipant;
     if(Object.keys(bannedRights.pFlags).length) {
       newParticipant = {

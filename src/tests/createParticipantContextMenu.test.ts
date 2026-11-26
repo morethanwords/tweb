@@ -1,5 +1,4 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import type {ChannelParticipant} from '@layer';
 import '@helpers/peerIdPolyfill';
 
 const mocks = vi.hoisted(() => ({
@@ -56,6 +55,7 @@ from '@helpers/dom/createParticipantContextMenu';
 import * as mocked1 from '@components/solidJsTabs/tabs';
 import * as mocked2 from '@lib/appImManager';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import {makeBannedParticipant} from '@/tests/helpers/participants';
 
 // the code under test reads the top level from the registry, not from the modules mocked above
 registerHotReloadGuard({
@@ -66,24 +66,6 @@ registerHotReloadGuard({
 
 const chatId = 10 as ChatId;
 const participantId = (20 as UserId).toPeerId(false);
-
-function makeParticipant(): ChannelParticipant.channelParticipantBanned {
-  return {
-    _: 'channelParticipantBanned',
-    pFlags: {left: true},
-    peer: {
-      _: 'peerUser',
-      user_id: participantId.toUserId()
-    },
-    kicked_by: 1 as UserId,
-    date: 1,
-    banned_rights: {
-      _: 'chatBannedRights',
-      pFlags: {view_messages: true},
-      until_date: 0
-    }
-  };
-}
 
 async function openContextMenu(target: HTMLElement) {
   mocks.contextMenuOptions.findElement({target});
@@ -111,7 +93,7 @@ describe('createParticipantContextMenu', () => {
   });
 
   it('uses the standard menu shell with a Community unban adapter', async() => {
-    const participant = makeParticipant();
+    const participant = makeBannedParticipant(participantId);
     const hasRights = vi.fn().mockResolvedValue(true);
     const unban = vi.fn();
     const target = document.createElement('div');
@@ -146,7 +128,7 @@ describe('createParticipantContextMenu', () => {
   });
 
   it('preserves the normal chat Removed Users actions', async() => {
-    const participant = makeParticipant();
+    const participant = makeBannedParticipant(participantId);
     const target = document.createElement('div');
     target.classList.add('chatlist-chat');
     target.dataset.peerId = '' + participantId;

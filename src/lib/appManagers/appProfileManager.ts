@@ -735,13 +735,20 @@ export class AppProfileManager extends AppManager {
       return chatFull.exported_invite.link;
     }
 
-    return this.apiManager.invokeApi('messages.exportChatInvite', {
-      peer: this.appPeersManager.getInputPeerById(id.toPeerId(true))
+    // * the chat's permanent link, made anew: the one it had stops working (Android's ChatEditTypeActivity.generateLink).
+    // * Without the flag the server only adds one more link, and "Revoke" left the old one working. Asks that overlap
+    // * share one request, or the second would revoke the link the first hands out
+    return this.apiManager.invokeApiSingle('messages.exportChatInvite', {
+      peer: this.appPeersManager.getInputPeerById(id.toPeerId(true)),
+      legacy_revoke_permanent: true
     }).then((exportedInvite) => {
-      const cachedFullChat = this.chatsFull[id];
-      if(cachedFullChat && cachedFullChat._ !== 'communityFull') {
+      this.modifyCachedFullChat(id, (cachedFullChat) => {
+        if(cachedFullChat._ === 'communityFull') {
+          return false;
+        }
+
         cachedFullChat.exported_invite = exportedInvite;
-      }
+      });
 
       return (exportedInvite as ExportedChatInvite.chatInviteExported).link;
     });

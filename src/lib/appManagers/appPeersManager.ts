@@ -9,7 +9,7 @@ import type {Chat, DialogPeer, InputDialogPeer, InputNotifyPeer, InputPeer, Mess
 import type {LangPackKey} from '@lib/langPack';
 import isObject from '@helpers/object/isObject';
 import {AppManager} from '@appManagers/manager';
-import getPeerId from '@appManagers/utils/peers/getPeerId';
+import getPeerId, {getPeerIdWithSelf} from '@appManagers/utils/peers/getPeerId';
 import getChatMigratedTo from '@appManagers/utils/peers/getChatMigratedTo';
 import isUser from '@appManagers/utils/peers/isUser';
 import isAnyChat from '@appManagers/utils/peers/isAnyChat';
@@ -173,7 +173,7 @@ export class AppPeersManager extends AppManager {
   }
 
   public getPeerId(peerId: Parameters<typeof getPeerId>[0]) {
-    return getPeerId(peerId) || (isObject<InputPeer>(peerId) && peerId._ === 'inputPeerSelf' && this.peerId) || NULL_PEER_ID;
+    return getPeerIdWithSelf(peerId, this.peerId);
   }
 
   public getDialogPeer(peerId: PeerId): DialogPeer {

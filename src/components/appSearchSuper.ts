@@ -75,6 +75,7 @@ import hasRights from '@appManagers/utils/chats/hasRights';
 import openEditMemberTag from '@components/memberTag/openEditMemberTag';
 import {FOLDER_ID_ARCHIVE, NULL_PEER_ID} from '@appManagers/constants';
 import createParticipantContextMenu from '@helpers/dom/createParticipantContextMenu';
+import {getChannelMembersListChange, getChatMembersListChange} from '@components/membersListChanges';
 import findAndSpliceAll from '@helpers/array/findAndSpliceAll';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import {children, createEffect, createRoot, For, on} from 'solid-js';
@@ -2309,19 +2310,14 @@ export default class AppSearchSuper {
                 return;
               }
 
-              const participants = chatFull.participants as ChatParticipants.chatParticipants;
-              const processedPeerIds = new Set<PeerId>();
-              for(const participant of participants.participants) {
-                const peerId = participant.user_id.toPeerId(false);
-                processedPeerIds.add(peerId);
-                renderParticipant(participant);
+              const change = getChatMembersListChange(chatFull.participants, membersParticipantMap.keys());
+              if(!change) {
+                return;
               }
 
-              membersParticipantMap.forEach((participant, peerId) => {
-                if(!processedPeerIds.has(peerId)) {
-                  deleteByPeerId(peerId);
-                }
-              });
+              change.remove.forEach(deleteByPeerId);
+              renderParticipants(change.draw);
+              this.setCounter(mediaTab.type, change.count);
             };
             rootScope.addEventListener('chat_full_update', onChatFullUpdate);
             middleware.onClean(() => {
@@ -2348,14 +2344,13 @@ export default class AppSearchSuper {
                 return;
               }
 
-              const peerId = getParticipantPeerId(update.prev_participant || update.new_participant);
-              const wasRendered = membersList.has(peerId);
-              if(wasRendered || (update.new_participant as ChannelParticipant.channelParticipantBanned).pFlags?.left) {
+              const {peerId, remove, draw} = getChannelMembersListChange(update, (peerId) => membersList.has(peerId));
+              if(remove) {
                 deleteByPeerId(peerId);
               }
 
-              if((!update.prev_participant || wasRendered) && update.new_participant) {
-                renderParticipant(update.new_participant);
+              if(draw) {
+                renderParticipant(draw);
               }
             };
             rootScope.addEventListener('chat_participant', onParticipantUpdate);

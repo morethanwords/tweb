@@ -732,12 +732,14 @@ const EditFolder: Component = () => {
       }, {listenerSetter: tab.listenerSetter});
 
       const openChatlistInvite = (chatlistInvite?: ExportedChatlistInvite) => {
-        const row = invitesMap.get(chatlistInvite?.url);
         const sharedTab = tab.slider.createTab(hotReloadGuard.tabs.AppSharedFolderTab);
         sharedTab.eventListener.addEventListener('delete', () => {
           onLinkDeletion(chatlistInvite);
         });
         sharedTab.eventListener.addEventListener('edit', (chatlistInvite) => {
+          // * found when the edit comes: a link just made gets its row only once its tab is open
+          const row = invitesMap.get(chatlistInvite.url);
+          if(!row) return;
           map.set(row.container, chatlistInvite);
           updateLink(row, chatlistInvite);
         });

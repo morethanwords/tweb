@@ -871,11 +871,14 @@ export default class FiltersStorage extends AppManager {
     });
   }
 
-  public editExportedInvite(id: number, slug: string, peerIds: PeerId[], title: string) {
+  /**
+   * The link's chats, and only them: its name stays what it is - one given in another client too, as tdesktop edits
+   * the chats of a link (edit_filter_links.cpp, `f_peers` alone)
+   */
+  public editExportedInvite(id: number, slug: string, peerIds: PeerId[]) {
     return this.apiManager.invokeApi('chatlists.editExportedInvite', {
       chatlist: this.getChatlistInput(id),
       slug,
-      title,
       peers: peerIds.map((peerId) => this.appPeersManager.getInputPeerById(peerId))
     });
   }

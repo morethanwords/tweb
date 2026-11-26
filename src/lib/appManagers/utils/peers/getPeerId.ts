@@ -26,3 +26,8 @@ export default function getPeerId(peerId: {user_id: UserId} | {channel_id: ChatI
 
   return isUser ? peerParams[0].toPeerId() : (peerParams[0] || '').toPeerId(true);
 }
+
+/** `getPeerId`, which also knows `inputPeerSelf` for the account's own peer, `myId` */
+export function getPeerIdWithSelf(peerId: Parameters<typeof getPeerId>[0], myId: PeerId): PeerId {
+  return getPeerId(peerId) || (isObject<InputPeer>(peerId) && peerId._ === 'inputPeerSelf' && myId) || NULL_PEER_ID;
+}
