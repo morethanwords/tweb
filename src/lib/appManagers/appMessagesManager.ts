@@ -463,6 +463,10 @@ export type RequestHistoryOptions = {
   leaveOutEdgeAlbums?: boolean,
   previewOnly?: boolean,                  // ! FOR INNER USE ONLY
   recursion?: boolean,                  // ! FOR INNER USE ONLY
+  // * a list of media of a supergroup made of a group runs on from the supergroup's part into the group's, and does not
+  // * hold the supergroup's message 1, at which its history joins them. For a page of the group, the supergroup's oldest
+  // * message in the list; for the supergroup's oldest page, the group's newest
+  migrationJoinMid?: number,            // ! FOR INNER USE ONLY
   historyType?: HistoryType,            // ! FOR INNER USE ONLY
   searchType?: 'cached' | 'uncached'    // ! FOR INNER USE ONLY
 };
@@ -5828,8 +5832,6 @@ export class AppMessagesManager extends AppManager {
         return true;
       }
 
-      const historyStorage = this.getHistoryStorage(peerId);
-
       const tempMessage = this.getMessageFromStorage(storage, tempId);
 
       if(tempMessage?._ === 'message' && tempMessage?.media?._ === 'messageMediaPoll') {
@@ -5837,15 +5839,25 @@ export class AppMessagesManager extends AppManager {
         this.appPollsManager.runUploadingCancelCallbacksForPoll(pollId);
       }
 
-      this.processLocalDeleteMessages(peerId, [tempId]);
-
-      historyStorage.history.delete(tempId);
+      // * a scheduled message is the scheduled list's: the history never had it. It leaves the list as the server's
+      // * deletion takes one out of it - an album it was in is told what is left of it - and is released there
+      const isScheduled = storage.type === 'scheduled';
+      if(isScheduled) {
+        this.handleDeletedMessages(peerId, storage, [tempId], false, preserveMedia);
+      } else {
+        this.processLocalDeleteMessages(peerId, [tempId]);
+        this.getHistoryStorage(peerId).history.delete(tempId);
+      }
 
       this.rejectPendingMessageCallbacks(peerId, tempId, makeError('UPLOAD_CANCELED'));
-      tempMessage && this.handleReleasingMessage(tempMessage, storage, preserveMedia);
+      tempMessage && !isScheduled && this.handleReleasingMessage(tempMessage, storage, preserveMedia);
       delete this.pendingByRandomId[randomId];
       this.deleteMessageFromStorage(storage, tempId);
       this.deletePendingTopMsg(peerId, tempId);
+
+      if(isScheduled) {
+        this.rootScope.dispatchEvent('scheduled_delete', {peerId, mids: [tempId]});
+      }
 
       return true;
     }
@@ -6799,7 +6811,10 @@ export class AppMessagesManager extends AppManager {
         });
       }
 
-      this.modifyMessage(message, (message) => {
+      // * in the storage the send put it into (a scheduled message is the scheduled list's). One no longer there - its
+      // * send called off while it was going - is gone, and is not put back
+      const storage = this.getMessagesStorage(message.storageKey ?? this.getHistoryMessagesStorage(message.peerId));
+      if(storage.has(message.mid)) this.modifyMessage(message, (message) => {
         if(error) {
           message.error = error;
           message.repayRequest = repayRequest;
@@ -6807,7 +6822,7 @@ export class AppMessagesManager extends AppManager {
           delete message.error;
           delete message.repayRequest;
         }
-      }, undefined, true);
+      }, storage, true);
 
       if(error) {
         this.rootScope.dispatchEvent('message_error', {storageKey: message.storageKey, peerId: message.peerId, tempId: message.mid, error});
@@ -6865,6 +6880,11 @@ export class AppMessagesManager extends AppManager {
   }
 
   public updateMessageContextForInserting(message: MyMessage) {
+    // * a scheduled message is no result of the chat's searches until it is sent
+    if((message as Message.message).pFlags?.is_scheduled) {
+      return;
+    }
+
     const threadId = getMessageThreadId(message);
     const searchStorages = this.searchesStorage[message.peerId];
     if(!searchStorages) {
@@ -14194,6 +14214,17 @@ export class AppMessagesManager extends AppManager {
 
     const willFill = options.fetchIfWasNotFetched && !historyStorage.wasFetched && !isThreadTemporary;
 
+    // * an offset newer than the newest of the slice it falls on, when that slice does not reach the newest of all:
+    // * what lies between them is not known (the slice holds what is older), and is loaded
+    const isOffsetKnown = () => {
+      if(!offsetId || historyStorage.searchHistory) {
+        return true;
+      }
+
+      const found = historyStorage.history.findSliceOffset(offsetId);
+      return !!found && (found.offset > 0 || found.slice.isEnd(SliceEnd.Bottom));
+    };
+
     const haveSlice = getPossibleSlice();
     if(
       !willFill &&
@@ -14201,7 +14232,8 @@ export class AppMessagesManager extends AppManager {
       // * a slice whose total is unknown (never fetched, or invalidated since) is loaded again
       typeof(historyStorage.count) === 'number' &&
       (haveSlice.slice.length === limit || (haveSlice.fulfilled & SliceEnd.Both) === SliceEnd.Both) &&
-      (!needRealOffsetIdOffset || haveSlice.slice.isEnd(SliceEnd.Bottom))
+      (!needRealOffsetIdOffset || haveSlice.slice.isEnd(SliceEnd.Bottom)) &&
+      isOffsetKnown()
     ) {
       return {
         count: historyStorage.count,
@@ -14271,6 +14303,11 @@ export class AppMessagesManager extends AppManager {
         messages: options.isCacheableSearch ? f.map((v) => this.getMessageByPeer(v.split('_')[0].toPeerId(), +v.split('_')[1])) : undefined
       };
     });
+  }
+
+  // * a page that comes without a count (`messages.messages`) is the whole of what was asked for
+  private getHistoryResultCount(historyResult: Exclude<MessagesMessages, MessagesMessages.messagesMessagesNotModified>) {
+    return (historyResult as MessagesMessages.messagesMessagesSlice).count ?? historyResult.messages.length;
   }
 
   /**
@@ -14401,12 +14438,28 @@ export class AppMessagesManager extends AppManager {
     const {count, offsetIdOffset, mids} = isEnd;
     const migration = this.getMigration(peerId);
 
+    // * the group's newest message in a list of media, whose page waits apart for the supergroup's part to reach it
+    let unjoinedMigrationMid: number;
     if(migration && historyStorage && historyStorage.type !== 'replies') {
       if(migration.prev) {
+        if(options.migrationJoinMid && mids.length) {
+          mids.push(options.migrationJoinMid);
+        }
+
         isEnd.isTopEnd = false;
       } else if(migration.next) {
         if(isEnd.isBottomEnd) {
-          mids.unshift(this.appMessagesIdsManager.generateMessageId(1, migration.next.toChatId()));
+          // * the history goes on into the group's after the supergroup's message 1; a list of media, after the
+          // * supergroup's oldest message in it, when its part has been loaded to the end
+          const joinMid = options.migrationJoinMid ?? (options.inputFilter ?
+            undefined :
+            this.appMessagesIdsManager.generateMessageId(1, migration.next.toChatId()));
+          if(joinMid) {
+            mids.unshift(joinMid);
+          } else {
+            unjoinedMigrationMid = mids[0];
+          }
+
           isEnd.isBottomEnd = false;
         }
       }
@@ -14471,7 +14524,7 @@ export class AppMessagesManager extends AppManager {
       }
     }
 
-    return {slice, mids, messages, ...isEnd};
+    return {slice, mids, messages, unjoinedMigrationMid, ...isEnd};
   }
 
   private async fillHistoryStorage(options: RequestHistoryOptions & {
@@ -14552,8 +14605,17 @@ export class AppMessagesManager extends AppManager {
       topWasMeantToLoad,
       bottomWasMeantToLoad,
       topLoaded,
-      bottomLoaded
+      bottomLoaded,
+      unjoinedMigrationMid
     } = mergedResult;
+
+    // * before the other part of a migrated chat adds its messages to the page. A page that came whole has no place
+    // * from the server: it is as many of its messages as are not older than the offset
+    const pageCount = this.getHistoryResultCount(historyResult);
+    const pageOffsetIdOffset = (historyResult as MessagesMessages.messagesMessagesSlice).offset_id_offset ??
+      (offsetId && (historyResult as MessagesMessages.messagesMessagesSlice).count === undefined ?
+        messages.filter((message) => message.mid >= offsetId).length :
+        0);
 
     if(!isRequestingLegacy) {
       historyStorage.count = this.getHistoryStorageCountFromResult(historyStorage, historyResult, options, isTopEnd && isBottomEnd);
@@ -14714,20 +14776,36 @@ export class AppMessagesManager extends AppManager {
     // * if found migrated chat during the load
     migration ??= this.getMigration(peerId);
 
-    if(migration?.prev && topWasMeantToLoad !== topLoaded && !isTopEnd) {
+    // * only a page that came short of the older side ran out of the supergroup's: one given more of the older ones
+    // * than asked (nothing newer to give) holds none of its oldest, and has nothing to take from the group's
+    if(migration?.prev && topLoaded < topWasMeantToLoad && !isTopEnd) {
       const toLoad = topWasMeantToLoad - topLoaded;
+      // * a list of media goes on into the group's after the supergroup's oldest message there: the last of the
+      // * supergroup's in the slice that holds the page (or the message an empty page was asked from) - the slice may
+      // * run on into the group's already
+      let migrationJoinMid: number;
+      if(inputFilter) {
+        const supergroupSlice = messages.length ?
+          slice :
+          (offsetId ? historyStorage.history.findSlice(offsetId)?.slice : undefined);
+        for(let i = (supergroupSlice?.length ?? 0) - 1; i >= 0 && migrationJoinMid === undefined; --i) {
+          if(!isLegacyMessageId(supergroupSlice[i])) migrationJoinMid = supergroupSlice[i];
+        }
+      }
+
       const migratedResult = await this.fillHistoryStorage({
         ...options,
         peerId: migration.prev,
         offsetId: 0,
         limit: toLoad,
-        addOffset: 0
+        addOffset: 0,
+        migrationJoinMid
       });
 
       historyResult.messages.push(...migratedResult.messages);
 
-      const migratedResultCount = (migratedResult as MessagesMessages.messagesMessagesSlice).count ?? migratedResult.messages.length;
-      (historyResult as MessagesMessages.messagesMessagesSlice).count = ((historyResult as MessagesMessages.messagesMessagesSlice).count || 0) + migratedResultCount;
+      const migratedResultCount = this.getHistoryResultCount(migratedResult);
+      (historyResult as MessagesMessages.messagesMessagesSlice).count = pageCount + migratedResultCount;
     }/*  else if(migration?.prev && inputFilter) {
       const migratedResult = await this.requestHistory({
         ...options,
@@ -14747,16 +14825,17 @@ export class AppMessagesManager extends AppManager {
         ...options,
         offsetId: this.appMessagesIdsManager.generateMessageId(1, peerId.toChatId()),
         limit: toLoad,
-        addOffset: -toLoad
+        addOffset: -toLoad,
+        // * the supergroup's oldest page of a list of media, which the group's page waits for
+        migrationJoinMid: unjoinedMigrationMid
       });
 
       historyResult.messages.unshift(...migratedResult.messages);
 
-      const migratedResultCount = (migratedResult as MessagesMessages.messagesMessagesSlice).count ?? migratedResult.messages.length;
-      (historyResult as MessagesMessages.messagesMessagesSlice).count = ((historyResult as MessagesMessages.messagesMessagesSlice).count || 0) + migratedResultCount;
+      const migratedResultCount = this.getHistoryResultCount(migratedResult);
+      (historyResult as MessagesMessages.messagesMessagesSlice).count = pageCount + migratedResultCount;
 
-      const offsetIdOffset = (historyResult as MessagesMessages.messagesMessagesSlice).offset_id_offset || 0;
-      (historyResult as MessagesMessages.messagesMessagesSlice).offset_id_offset = offsetIdOffset + migratedResultCount;
+      (historyResult as MessagesMessages.messagesMessagesSlice).offset_id_offset = pageOffsetIdOffset + migratedResultCount;
     } else if(migration && inputFilter && !recursion) {
       const migratedResult = await this.requestHistory({
         ...options,
@@ -14765,15 +14844,22 @@ export class AppMessagesManager extends AppManager {
         limit: 1
       });
 
-      const migratedResultCount = (migratedResult as MessagesMessages.messagesMessagesSlice).count ?? migratedResult.messages.length;
-      (historyResult as MessagesMessages.messagesMessagesSlice).count = ((historyResult as MessagesMessages.messagesMessagesSlice).count || 0) + migratedResultCount;
+      const migratedResultCount = this.getHistoryResultCount(migratedResult);
+      (historyResult as MessagesMessages.messagesMessagesSlice).count = pageCount + migratedResultCount;
 
-      const offsetIdOffset = (historyResult as MessagesMessages.messagesMessagesSlice).offset_id_offset || 0;
-      (historyResult as MessagesMessages.messagesMessagesSlice).offset_id_offset = offsetIdOffset + migratedResultCount;
+      // * the group's messages are counted from the newest after all of the supergroup's
+      if(isRequestingLegacy) {
+        (historyResult as MessagesMessages.messagesMessagesSlice).offset_id_offset = pageOffsetIdOffset + migratedResultCount;
+      }
     }
 
     if(!middleware()) {
       return;
+    }
+
+    // * a list of media runs through both parts, and is counted through them (the media viewer's places)
+    if(migration && inputFilter && !recursion) {
+      historyStorage.count = (historyResult as MessagesMessages.messagesMessagesSlice).count;
     }
     // * migration end
 
@@ -15548,7 +15634,8 @@ export class AppMessagesManager extends AppManager {
     peerId: PeerId,
     storage: MessagesStorage,
     messages: number[],
-    markAsDeleted = true
+    markAsDeleted = true,
+    preserveMedia = false
   ) {
     // type T = {savedPeerId?: number};
     const history: DeletedMessageCounts & {
@@ -15613,7 +15700,7 @@ export class AppMessagesManager extends AppManager {
         }
       }
 
-      this.handleReleasingMessage(message, storage);
+      this.handleReleasingMessage(message, storage, preserveMedia);
 
       if((message as Message.message).pFlags.pinned) {
         this.resetPinnedMessagesCache(peerId, [mid], false);

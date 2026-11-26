@@ -1,4 +1,4 @@
-import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBubbles';
+import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeChatLogMock} from '@/tests/helpers/chatBubbles';
 import {getMiddleware} from '@helpers/middleware';
 import pause from '@helpers/schedulers/pause';
 import deferred from '@/tests/helpers/deferred';
@@ -35,7 +35,7 @@ function makeHarness() {
       loads.push({top: reverse, fail: reject, succeed: resolve});
       return Promise.resolve({cached: false, promise, waitPromise: promise});
     }),
-    log: Object.assign(vi.fn(), {error: vi.fn(), warn: vi.fn(), bindPrefix: () => vi.fn()})
+    log: makeChatLogMock()
   });
 
   return {harness, loads};

@@ -26,9 +26,14 @@ export function isHistoryMessage(type: ChatType, message: Message.message) {
   return !getNonHistoryStore(type, message);
 }
 
+/** Whether a chat of this type shows only what is not of the chat's history: every id it holds is its own store's */
+export function isNonHistoryChatType(type: ChatType) {
+  return type === ChatType.Scheduled || type === ChatType.Logs || type === ChatType.Static || type === ChatType.Welcome;
+}
+
 /** What a message that is not of the chat's history (isHistoryMessage) is of instead: its ids are that store's own */
 export function getNonHistoryStore(type: ChatType, message: Message.message) {
   if(type === ChatType.Scheduled || message.pFlags.is_scheduled) return ChatType.Scheduled;
-  if(type === ChatType.Logs || type === ChatType.Static || type === ChatType.Welcome) return type;
+  if(isNonHistoryChatType(type)) return type;
   if(isEphemeralMessage(message) || isAnchoredEphemeralMessage(message)) return 'ephemeral';
 }

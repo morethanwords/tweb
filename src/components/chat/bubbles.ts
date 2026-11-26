@@ -8,7 +8,7 @@ import type Chat from '@components/chat/chat';
 import type {BubbleElementAddons} from '@components/chat/types';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import {logger} from '@lib/logger';
-import rootScope from '@lib/rootScope';
+import rootScope, {BroadcastEvents} from '@lib/rootScope';
 import BubbleGroups from '@components/chat/bubbleGroups';
 import createDateBubble from '@components/chat/dateBubble';
 import showDatePickerPopup from '@components/popups/datePicker';
@@ -174,7 +174,7 @@ import shouldDisplayGiftCodeAsGift from '@helpers/shouldDisplayGiftCodeAsGift';
 import anchorCallback from '@helpers/dom/anchorCallback';
 import SimilarChannels from '@components/chat/similarChannels';
 import clearMessageId from '@appManagers/utils/messageId/clearMessageId';
-import {ChatType, getNonHistoryStore, isHistoryMessage} from './chatType';
+import {ChatType, getNonHistoryStore, isHistoryMessage, isNonHistoryChatType} from './chatType';
 import {isSavedDialog} from '@appManagers/utils/dialogs/isDialog';
 import getFwdFromName from '@appManagers/utils/messages/getFwdFromName';
 import isForwardOfForward from '@appManagers/utils/messages/isForwardOfForward';
@@ -1693,29 +1693,9 @@ export default class ChatBubbles {
       });
     });
 
-    this.listenerSetter.add(rootScope)('replies_short_update', (message) => {
-      if(this.peerId !== message.peerId) return;
-      const bubble = this.getBubble(makeFullMid(message));
-      if(!bubble) return;
-      // the count in the time gives way to the new one, the bubble making room for it
-      this.modifyBubble(() => this.setBubbleRepliesCount(bubble, message.replies.replies), bubble, 'meta');
-    });
+    this.listenerSetter.add(rootScope)('replies_short_update', (message) => this.onRepliesShortUpdate(message));
 
-    this.listenerSetter.add(rootScope)('grouped_edit', ({peerId, messages, deletedMids}) => {
-      if(peerId !== this.peerId) return;
-
-      const mids = messages.map(({mid}) => mid);
-      const oldMids = mids.concat(Array.from(deletedMids));
-      const wasMainMid = getMainMidForGrouped(oldMids);
-      const wasFullMid = makeFullMid(peerId, wasMainMid);
-      const bubble = this.getBubble(wasFullMid);
-      if(!bubble) {
-        return;
-      }
-
-      const mainMid = getMainMidForGrouped(mids);
-      this.rerenderGroupedBubble(bubble, wasFullMid, messages.find((message) => message.mid === mainMid));
-    });
+    this.listenerSetter.add(rootScope)('grouped_edit', (event) => this.onGroupedEdit(event));
 
     // this.listenerSetter.add(rootScope)('peer_title_edit', async(peerId) => {
     //   if(peerId.isUser()) {
@@ -2516,7 +2496,7 @@ export default class ChatBubbles {
     });
 
     this.listenerSetter.add(rootScope)('history_multiappend', (message) => {
-      if(this.peerId !== message.peerId || this.chat.type === ChatType.Scheduled || this.chat.type === ChatType.Welcome || this.chat.type === ChatType.Static || this.chat.type === ChatType.Logs || this.chat.type === ChatType.Pinned) return;
+      if(this.peerId !== message.peerId || isNonHistoryChatType(this.chat.type) || this.chat.type === ChatType.Pinned) return;
       const streamedFinal = this.streamedMessageFinals.get(makeFullMid(message));
       if(streamedFinal) {
         window.clearTimeout(streamedFinal.timeout);
@@ -2537,7 +2517,7 @@ export default class ChatBubbles {
     });
 
     this.listenerSetter.add(rootScope)('history_delete', ({peerId, msgs}) => {
-      if((peerId !== this.peerId && !GLOBAL_MIDS) || this.chat.type === ChatType.Scheduled || this.chat.type === ChatType.Welcome || this.chat.type === ChatType.Static || this.chat.type === ChatType.Logs) {
+      if((peerId !== this.peerId && !GLOBAL_MIDS) || isNonHistoryChatType(this.chat.type)) {
         return;
       }
 
@@ -2953,21 +2933,27 @@ export default class ChatBubbles {
   }
 
   private async onHistoryReload() {
-    // welcome templates are not the chat's messages: reloading those says nothing about them, and
-    // their ids would name other messages there
-    if(this.chat.type === ChatType.Welcome) {
+    // scheduled, welcome, admin log and static messages are not the chat's history: reloading it says nothing about
+    // them, and their ids, asked for as the history's, would come back as other messages or as none - put in their
+    // bubbles or deleting them
+    if(isNonHistoryChatType(this.chat.type)) {
       return;
     }
 
+    // * taken before the waits: a chat opened meanwhile is not this one, and its bubbles are not to be reloaded as this one's
+    const middleware = this.getMiddleware();
     const {peerId} = this;
     const wasLikeGroup = this.chat.isLikeGroup;
-    this.chat.isLikeGroup = await this.chat._isLikeGroup(peerId);
-    const finishPeerChange = wasLikeGroup !== this.chat.isLikeGroup &&  await this.finishPeerChange();
+    const isLikeGroup = await this.chat._isLikeGroup(peerId);
+    if(!middleware()) return;
+    this.chat.isLikeGroup = isLikeGroup;
+    // * undefined, not false, when nothing changed: it is called as `finishPeerChange?.()` below
+    const finishPeerChange = wasLikeGroup !== isLikeGroup ? await this.finishPeerChange() : undefined;
+    if(!middleware()) return;
 
     // * filter local and outgoing
     const fullMids = this.getRenderedHistory('desc', true);
     const mids = fullMids.map((fullMid) => splitFullMid(fullMid).mid);
-    const middleware = this.getMiddleware();
     this.managers.appMessagesManager.reloadMessages(peerId, mids).then((messages) => {
       if(!middleware()) return;
 
@@ -5155,6 +5141,45 @@ export default class ChatBubbles {
 
       return this.rerenderGroupedBubble(bubble, fullMid, getMainGroupedMessage(messages));
     }
+  }
+
+  /**
+   * Whether a message of this chat's peer is of the store this chat shows: a scheduled one of the scheduled messages, one
+   * of the history of the history. Their ids are of stores of their own, the same numbers (tdesktop gives the scheduled
+   * ones local ids for that), so a bubble of the other store under the same id is another message; the welcome
+   * messages are of their own store too
+   */
+  private isOfShownStore(message: Message.message) {
+    return !!message?.pFlags.is_scheduled === (this.chat.type === ChatType.Scheduled) &&
+      this.chat.type !== ChatType.Welcome;
+  }
+
+  /** A message's count of comments or replies changed */
+  private onRepliesShortUpdate(message: Message.message) {
+    if(this.peerId !== message.peerId || !this.isOfShownStore(message)) return;
+    const bubble = this.getBubble(makeFullMid(message));
+    if(!bubble) return;
+    // the count in the time gives way to the new one, the bubble making room for it
+    this.modifyBubble(() => this.setBubbleRepliesCount(bubble, message.replies.replies), bubble, 'meta');
+  }
+
+  /** An album changed: one of its messages edited, or deleted */
+  private onGroupedEdit({peerId, messages, deletedMids}: BroadcastEvents['grouped_edit']) {
+    if(peerId !== this.peerId || !this.isOfShownStore(messages[0])) {
+      return;
+    }
+
+    const mids = messages.map(({mid}) => mid);
+    const oldMids = mids.concat(Array.from(deletedMids));
+    const wasMainMid = getMainMidForGrouped(oldMids);
+    const wasFullMid = makeFullMid(peerId, wasMainMid);
+    const bubble = this.getBubble(wasFullMid);
+    if(!bubble) {
+      return;
+    }
+
+    const mainMid = getMainMidForGrouped(mids);
+    this.rerenderGroupedBubble(bubble, wasFullMid, messages.find((message) => message.mid === mainMid));
   }
 
   /**

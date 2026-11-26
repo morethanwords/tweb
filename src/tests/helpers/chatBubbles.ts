@@ -53,6 +53,11 @@ vi.mock('@stores/stars', () => ({default: () => () => 0}));
  */
 export const LOAD_CHAT_BUBBLES_TIMEOUT = 60_000;
 
+/** The chat's log, as a hand-built harness of `ChatBubbles` hands it: a call, its levels and its prefixed copies */
+export function makeChatLogMock() {
+  return Object.assign(vi.fn(), {error: vi.fn(), warn: vi.fn(), bindPrefix: () => vi.fn()});
+}
+
 export {makeMessageBubble} from '@/tests/helpers/messageBubble';
 
 export async function loadChatBubbles() {
