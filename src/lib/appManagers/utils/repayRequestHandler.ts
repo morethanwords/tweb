@@ -90,11 +90,19 @@ export default class RepayRequestHandler {
     this.rootScope.dispatchEvent('fulfill_repaid_message', {requestId});
   }
 
+  /**
+   * Sends the request again, paid as confirmed: once, for the first tab of the account to confirm it. Whether this
+   * confirmation was the one - a tab whose was not lets go of what it held back for it
+   */
   public confirmRepayRequest(requestId: number, confirmedPaymentResult: ConfirmedPaymentResult) {
     const repayCallback = this.repayRequests.get(requestId);
-    this.removeRepayRequest(requestId);
+    if(!repayCallback) {
+      return false;
+    }
 
-    repayCallback?.({confirmedPaymentResult});
+    this.removeRepayRequest(requestId);
+    repayCallback({confirmedPaymentResult});
+    return true;
   }
 
   public cancelRepayRequest(requestId: number) {

@@ -6,6 +6,10 @@ import createDeferredCalls from '@/tests/helpers/deferredCalls';
 import makeApiManagerMethods from '@/tests/helpers/apiManagerMethods';
 import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
 import '@helpers/peerIdPolyfill';
+import RepayRequestHandler from '@appManagers/utils/repayRequestHandler';
+import {SEND_PAID_WITH_STARS_DELAY} from '@appManagers/constants';
+import type {ConfirmedPaymentResult} from '@components/chat/paidMessagesInterceptor';
+import deferredPromise from '@helpers/cancellablePromise';
 
 /**
  * A paid message or a paid reaction that can still be undone holds its stars back in the tab
@@ -22,6 +26,11 @@ import '@helpers/peerIdPolyfill';
 const fake = vi.hoisted(() => ({
   rootScope: undefined as any
 }));
+
+// * what a paid send shows a person, of no matter to what it holds back
+vi.mock('@components/confirmationPopup', () => ({default: vi.fn()}));
+vi.mock('@components/wrappers/peerTitle', () => ({default: vi.fn()}));
+vi.mock('@components/chat/undoablePaidTooltip', () => ({default: vi.fn(), paidMessagesLangKeys: {}}));
 
 vi.mock('@lib/rootScope', async() => {
   const {default: makeStarsRootScope} = await import('@/tests/helpers/starsRootScope');
@@ -257,6 +266,125 @@ describe('Stars held back in one tab of the account', () => {
     batch.resetGlobalReserved();
     expect(a.stars()).toBe(95);
     batch.dispose();
+  });
+
+  // * a tab's paid sends to a chat of 100 Stars a message, without asking (as after "Don't show again"): undoable, they
+  // * hold their stars back in the tab; a repay request's confirmation goes to the worker's `repay`
+  async function openPayingTab(
+    repay: RepayRequestHandler,
+    confirm = (id: number, result: ConfirmedPaymentResult) => Promise.resolve(repay.confirmRepayRequest(id, result))
+  ) {
+    const tab = await openTab();
+    const {default: PaidMessagesInterceptor} = await import('@components/chat/paidMessagesInterceptor');
+    const peerId = (2 as UserId).toPeerId(false);
+    tab.rootScope.managers.appStateManager = {getState: async() => ({dontShowPaidMessageWarningFor: [peerId]})};
+    const sendQueuedPaidMessages = vi.fn();
+    const interceptor = new PaidMessagesInterceptor({peerId, starsAmount: 100} as any, {
+      appMessagesManager: {
+        confirmRepayRequest: confirm,
+        sendQueuedPaidMessages,
+        cancelQueuedPaidMessages: vi.fn()
+      }
+    } as any);
+    return {...tab, interceptor, sendQueuedPaidMessages};
+  }
+
+  function makeRepay() {
+    const repay = new RepayRequestHandler({rootScope: {dispatchEvent: vi.fn()} as any});
+    const repayCallback = vi.fn();
+    const register = (messageCount: number) => repay.tryRegisterRequest({
+      error: {code: 403, type: 'ALLOW_PAYMENT_REQUIRED_100', invokeApiArgs: ['messages.sendMessage', {}]} as any,
+      messageCount,
+      repayCallback,
+      paidStars: 100 * messageCount,
+      reservationId: undefined
+    });
+    return {repay, repayCallback, register};
+  }
+
+  // * a send paid again from two tabs at once: the worker sends it once, for the tab that confirmed it first
+  it('for a send another tab paid again first are let go, its batch ended as it stands', async() => {
+    const {repay, repayCallback, register} = makeRepay();
+    const request = register(1);
+    const a = await openPayingTab(repay);
+    const b = await openPayingTab(repay);
+    vi.useFakeTimers();
+
+    try {
+      const paidA = await a.interceptor.prepareStarsForPayment(1);
+      const paidB = await b.interceptor.prepareStarsForPayment(1);
+      expect([a.stars(), b.stars()]).toEqual([0, 0]);
+
+      await a.interceptor.confirmRepayRequests([request], paidA as ConfirmedPaymentResult);
+      await b.interceptor.confirmRepayRequests([request], paidB as ConfirmedPaymentResult);
+
+      expect(repayCallback).toHaveBeenCalledTimes(1);
+      expect(repayCallback).toHaveBeenCalledWith({confirmedPaymentResult: paidA});
+      expect(a.stars()).toBe(0); // * until the payment goes through
+      expect(b.stars()).toBe(100);
+
+      // * the batch of the tab that came second neither sends nor undoes what is the other tab's
+      await vi.advanceTimersByTimeAsync(SEND_PAID_WITH_STARS_DELAY);
+      expect(a.sendQueuedPaidMessages).toHaveBeenCalledTimes(1);
+      expect(b.sendQueuedPaidMessages).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('for the part of a batch another tab paid again first are let go, the rest still held back', async() => {
+    const {repay, register} = makeRepay();
+    const first = register(1);
+    const second = register(1);
+    const a = await openPayingTab(repay);
+    const b = await openPayingTab(repay);
+    a.rootScope.dispatchEvent('stars_balance', {balance: 300, ton: false});
+    b.rootScope.dispatchEvent('stars_balance', {balance: 300, ton: false});
+    vi.useFakeTimers();
+
+    try {
+      await a.interceptor.confirmRepayRequests([first], await a.interceptor.prepareStarsForPayment(1) as ConfirmedPaymentResult);
+      const paidB = await b.interceptor.prepareStarsForPayment(2);
+      expect(b.stars()).toBe(100);
+
+      await b.interceptor.confirmRepayRequests([first, second], paidB as ConfirmedPaymentResult);
+      expect(b.stars()).toBe(200); // * 300 less the 100 the second send still holds back
+
+      await vi.advanceTimersByTimeAsync(SEND_PAID_WITH_STARS_DELAY);
+      expect(b.sendQueuedPaidMessages).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('for a send another tab paid again first are let go, a later batch left as it is', async() => {
+    const {repay, register} = makeRepay();
+    const request = register(1);
+    const a = await openPayingTab(repay);
+    const late = deferredPromise<boolean>(); // * the worker's word on this tab's confirmation, on its way
+    const b = await openPayingTab(repay, (id, result) => late.then(() => repay.confirmRepayRequest(id, result)));
+    b.rootScope.dispatchEvent('stars_balance', {balance: 300, ton: false});
+    vi.useFakeTimers();
+
+    try {
+      await a.interceptor.confirmRepayRequests([request], await a.interceptor.prepareStarsForPayment(1) as ConfirmedPaymentResult);
+      const confirming = b.interceptor.confirmRepayRequests([request], await b.interceptor.prepareStarsForPayment(1) as ConfirmedPaymentResult);
+
+      // * meanwhile the batch is undone, and a new send starts one of its own
+      (b.interceptor as any).pendingUndoableMessage.abort();
+      expect(b.stars()).toBe(300);
+      await b.interceptor.prepareStarsForPayment(1);
+      expect(b.stars()).toBe(200);
+
+      late.resolve(true);
+      await confirming;
+
+      expect(b.stars()).toBe(200); // * the new send's stars still held back, its batch still going
+      await vi.advanceTimersByTimeAsync(SEND_PAID_WITH_STARS_DELAY);
+      expect(b.sendQueuedPaidMessages).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('of an album are let go part by part, as its parts go through', async() => {

@@ -143,14 +143,14 @@ class PriceChangedInterceptor {
   }
 
   private async confirmResend({pendingRequests}: ConfirmResendArgs) {
-    const managers = bindManagersToSession(this.managers);
     const messageCount = accumulate(pendingRequests.map(r => r.messageCount), 0);
+    const {paidMessageInterceptor} = this.chat.input;
 
-    const preparedPaymentResult = await this.chat.input.paidMessageInterceptor.prepareStarsForPayment(messageCount);
+    const preparedPaymentResult = await paidMessageInterceptor.prepareStarsForPayment(messageCount);
 
     if(preparedPaymentResult === PAYMENT_REJECTED) return;
 
-    await Promise.all(pendingRequests.map(({id}) => managers.appMessagesManager.confirmRepayRequest(id, preparedPaymentResult)));
+    await paidMessageInterceptor.confirmRepayRequests(pendingRequests, preparedPaymentResult);
   }
 
   cleanup() {

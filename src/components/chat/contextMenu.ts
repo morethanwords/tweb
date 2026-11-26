@@ -2892,13 +2892,13 @@ export default class ChatContextMenu {
   private async handleRepay() {
     if(!('repayRequest' in this.message) || !this.message.repayRequest) return;
 
-    const preparedPaymentResult = await this.chat.input.paidMessageInterceptor.prepareStarsForPayment(
-      this.message.repayRequest.messageCount
-    );
+    const {repayRequest} = this.message;
+    const {paidMessageInterceptor} = this.chat.input;
+    const preparedPaymentResult = await paidMessageInterceptor.prepareStarsForPayment(repayRequest.messageCount);
 
     if(preparedPaymentResult === PAYMENT_REJECTED) return;
 
-    this.managers.appMessagesManager.confirmRepayRequest(this.message.repayRequest.id, preparedPaymentResult);
+    paidMessageInterceptor.confirmRepayRequests([repayRequest], preparedPaymentResult);
   }
 
   public static onDownloadClick(messages: MyMessage | MyMessage[], noForwards?: boolean, container?: HTMLElement): DownloadBlob | DownloadBlob[] {

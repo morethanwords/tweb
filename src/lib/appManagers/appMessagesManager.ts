@@ -16465,7 +16465,7 @@ export class AppMessagesManager extends AppManager {
   }
 
   public confirmRepayRequest(requestId: number, confirmedPaymentResult: ConfirmedPaymentResult) {
-    this.repayRequestHandler.confirmRepayRequest(requestId, confirmedPaymentResult);
+    return this.repayRequestHandler.confirmRepayRequest(requestId, confirmedPaymentResult);
   }
 
   public cancelRepayRequest(requestId: number) {

@@ -15,6 +15,8 @@ import type Chat from '@components/chat/chat';
 import {useAppState} from '@stores/appState';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import accumulate from '@helpers/array/accumulate';
+import type {RepayRequest} from '@appManagers/utils/repayRequestHandler';
 
 
 type PassedDownArgs = {
@@ -117,6 +119,23 @@ export default class PaidMessagesInterceptor {
     }
 
     return {starsAmount, canUndo, reservationId};
+  }
+
+  /**
+   * Repay requests (`RepayRequest`) confirmed with the payment prepared for them. The worker sends each once, for the
+   * tab of the account that confirmed it first: what was held back here for one another tab sent is let go
+   */
+  public async confirmRepayRequests(requests: RepayRequest[], preparedPaymentResult: ConfirmedPaymentResult) {
+    const managers = bindManagersToSession(this.managers);
+    const confirmed = await Promise.all(requests.map(({id}) => {
+      return managers.appMessagesManager.confirmRepayRequest(id, preparedPaymentResult);
+    }));
+
+    const unsent = accumulate(requests.map(({messageCount}, i) => confirmed[i] ? 0 : messageCount), 0);
+    const reservationId = preparedPaymentResult?.reservationId;
+    if(unsent && reservationId) {
+      this.pendingUndoableMessage.takeBack(reservationId, unsent, unsent * preparedPaymentResult.starsAmount);
+    }
   }
 
   private static canUndoMessageSending(args: {userConfirmation: UserConfirmationResult, messageCount: number, starsAmount: number}) {
