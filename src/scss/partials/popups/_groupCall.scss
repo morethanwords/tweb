@@ -354,6 +354,24 @@
       pointer-events: none;
     }
 
+    // On the stage both step aside with the controls while the pointer rests, sliding out at the
+    // bottom (tdesktop's wide panel); the tile itself still says whose video it is.
+    &:after,
+    &-info {
+      @include animation-level-transition(opacity var(--transition-standard-in), translate var(--transition-standard-in));
+    }
+
+    .group-call-stage:not(.show-controls) & {
+      &:after,
+      .group-call-video-tile-info {
+        opacity: 0;
+
+        @include animation-level(2) {
+          translate: 0 100%;
+        }
+      }
+    }
+
     &-info,
     &-pin {
       position: absolute;

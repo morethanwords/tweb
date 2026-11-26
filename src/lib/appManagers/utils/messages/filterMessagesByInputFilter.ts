@@ -5,6 +5,18 @@ import matchUrl from '@lib/richTextProcessor/matchUrl';
 import reactionsEqual from '@appManagers/utils/reactions/reactionsEqual';
 import {getMessageMediaOrRich} from '@appManagers/utils/richMessage/getRichMessageMedia';
 
+const CHAT_PHOTO_ACTIONS = new Set<MessageAction['_']>([
+  'messageActionChannelEditPhoto',
+  'messageActionChatEditPhoto',
+  'messageActionChannelEditVideo',
+  'messageActionChatEditVideo'
+]);
+
+/** A service message that set a chat's photo or video: one of the photos its profile pages through */
+export function isChatPhotoMessage(message: MyMessage) {
+  return CHAT_PHOTO_ACTIONS.has((message as Message.messageService)?.action?._);
+}
+
 export default function filterMessagesByInputFilter({
   inputFilter,
   messages,
@@ -150,16 +162,7 @@ export default function filterMessagesByInputFilter({
           return results.some((reactionCount) => reactionsEqual(reactionCount.reaction, reaction));
         }) : false;
       }
-    } else if(
-      neededContents['avatar'] &&
-      message.action &&
-      ([
-        'messageActionChannelEditPhoto' as const,
-        'messageActionChatEditPhoto' as const,
-        'messageActionChannelEditVideo' as const,
-        'messageActionChatEditVideo' as const
-      ] as MessageAction['_'][]).includes(message.action._)
-    ) {
+    } else if(neededContents['avatar'] && isChatPhotoMessage(message)) {
       found = true;
     }
 

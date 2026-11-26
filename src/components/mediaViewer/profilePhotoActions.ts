@@ -50,7 +50,7 @@ export function getProfilePhotoActions(options: {
   fallbackPhotoId?: Photo.photo['id']
 }) {
   const {peerId, photoId, currentPhoto} = options;
-  const isCurrent = (currentPhoto as UserProfilePhoto.userProfilePhoto)?.photo_id === photoId;
+  const isCurrent = isCurrentPhoto(currentPhoto, photoId);
   if(peerId.isUser()) {
     if(peerId === options.myId) {
       return {canSetMain: !isCurrent && photoId !== options.fallbackPhotoId, canReport: false};
@@ -64,12 +64,26 @@ export function getProfilePhotoActions(options: {
   return {canSetMain: canChangeInfo && !isCurrent, canReport: !canChangeInfo};
 }
 
+function isCurrentPhoto(currentPhoto: UserProfilePhoto | ChatPhoto, photoId: Photo.photo['id']) {
+  return (currentPhoto as UserProfilePhoto.userProfilePhoto)?.photo_id === photoId;
+}
+
+/** the photo the peer wears now, as the mirrors know it */
+function getPeerCurrentPhoto(peerId: PeerId) {
+  return getPeerPhoto(apiManagerProxy.getPeer(peerId));
+}
+
+/** Whether the peer wears the photo now, as the mirrors know it */
+export function isPeerCurrentPhoto(peerId: PeerId, photoId: Photo.photo['id']) {
+  return isCurrentPhoto(getPeerCurrentPhoto(peerId), photoId);
+}
+
 /** `getProfilePhotoActions` for a peer as the mirrors know it */
 export function getPeerProfilePhotoActions(options: Omit<Parameters<typeof getProfilePhotoActions>[0], 'myId' | 'currentPhoto'>) {
   return getProfilePhotoActions({
     ...options,
     myId: rootScope.myId,
-    currentPhoto: getPeerPhoto(apiManagerProxy.getPeer(options.peerId))
+    currentPhoto: getPeerCurrentPhoto(options.peerId)
   });
 }
 

@@ -8,7 +8,7 @@
 import type {MyTopPeer} from '@appManagers/appUsersManager';
 import tsNow from '@helpers/tsNow';
 import setBooleanFlag from '@helpers/object/setBooleanFlag';
-import {ChannelParticipantsFilter, ChannelsChannelParticipants, ChannelParticipant, Chat, ChatFull, ChatParticipants, ChatPhoto, ExportedChatInvite, InputChannel, InputFile, InputPhoto, SendMessageAction, Update, UserFull, Photo, PhotoSize, Updates, ChatParticipant, PeerSettings, SendAsPeer, InputGroupCall, Birthday, TextWithEntities, UsersUserFull, MessagesChatFull, ProfileTab, Document, InputCollectible, ReportReason, WallPaper, ShareTheme, ShareThemeBackdropOption, ShareThemeBackdrops} from '@layer';
+import {ChannelParticipantsFilter, ChannelsChannelParticipants, ChannelParticipant, Chat, ChatFull, ChatParticipants, ChatPhoto, ExportedChatInvite, InputChannel, InputFile, InputPhoto, SendMessageAction, Update, UserFull, Photo, PhotoSize, Updates, ChatParticipant, PeerSettings, SendAsPeer, InputGroupCall, Birthday, TextWithEntities, UsersUserFull, MessagesChatFull, ProfileTab, Document, InputCollectible, ReportReason, WallPaper, ShareTheme, ShareThemeBackdropOption, ShareThemeBackdrops, UserProfilePhoto} from '@layer';
 import SearchIndex from '@lib/searchIndex';
 import {AppManager} from '@appManagers/manager';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
@@ -1259,7 +1259,8 @@ export class AppProfileManager extends AppManager {
     }).then((updateResult) => {
       const photo = updateResult.photo as Photo.photo;
       const hasVideo = !!video || !!photo.video_sizes?.length;
-      if(!updateResult.users.length) {
+      // * the public photo is not the one the user wears: the server sends no user for it, nor is one made up here
+      if(!updateResult.users.length && !fallback) {
         const strippedThumb = photo.sizes.find((size) => size._ === 'photoStrippedSize') as PhotoSize.photoStrippedSize;
         updateResult.users.push({
           ...(botId ? this.appUsersManager.getUser(botId) : this.appUsersManager.getSelf()),
@@ -1285,6 +1286,12 @@ export class AppProfileManager extends AppManager {
         _: 'updateUser',
         user_id: userId
       });
+
+      if(fallback) {
+        // * the profile holds it
+        delete this.usersFull[userId];
+        this.rootScope.dispatchEvent('peer_photos_update', {peerId});
+      }
     });
   }
 
@@ -1348,27 +1355,49 @@ export class AppProfileManager extends AppManager {
   }
 
   private setProfilePhoto({id, fallback, botId}: {id: InputPhoto, fallback?: boolean, botId?: BotId}) {
+    const userId = botId || this.rootScope.myId.toUserId();
+    const mainPhotoId = this.getMainPhotoId(userId);
     return this.apiManager.invokeApi('photos.updateProfilePhoto', {
       id,
       fallback: fallback || undefined,
       bot: botId ? this.appUsersManager.getUserInput(botId) : undefined
     }).then(() => {
-      this.apiManager.clearCache('photos.getUserPhotos', () => true);
-      const userId = botId || this.rootScope.myId.toUserId();
       delete this.usersFull[userId];
-      return this.appUsersManager.getApiUsers([userId]);
+      return this.refreshUserPhotos(userId, mainPhotoId);
     });
   }
 
   public deletePhotos(photoIds: string[]) {
+    const userId = this.rootScope.myId.toUserId();
+    const mainPhotoId = this.getMainPhotoId(userId);
     return this.apiManager.invokeApiSingle('photos.deletePhotos', {
       id: photoIds.map((photoId) => {
         const photo = this.appPhotosManager.getPhoto(photoId);
         return getPhotoInput(photo);
       })
     }).then((deletedList) => {
-      this.apiManager.clearCache('photos.getUserPhotos', () => true);
-      return this.appUsersManager.getApiUsers([this.rootScope.myId.toUserId()]).then(() => deletedList);
+      return this.refreshUserPhotos(userId, mainPhotoId).then(() => deletedList);
+    });
+  }
+
+  private getMainPhotoId(userId: UserId) {
+    return (this.appUsersManager.getUser(userId)?.photo as UserProfilePhoto.userProfilePhoto)?.photo_id;
+  }
+
+  /**
+   * Asks for the user anew once their photos changed. A new main photo is told by `avatar_update`; any other
+   * change — one of the others deleted, the public one set or removed — by `peer_photos_update` here, for what
+   * lists them all (the profile's photos).
+   * @param mainPhotoId the main photo before the change
+   */
+  private refreshUserPhotos(userId: UserId, mainPhotoId: Photo.photo['id']) {
+    this.apiManager.clearCache('photos.getUserPhotos', () => true);
+    return this.appUsersManager.getApiUsers([userId]).then((users) => {
+      if(this.getMainPhotoId(userId) === mainPhotoId) {
+        this.rootScope.dispatchEvent('peer_photos_update', {peerId: userId.toPeerId()});
+      }
+
+      return users;
     });
   }
 

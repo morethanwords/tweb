@@ -33,7 +33,8 @@ import Button from '@components/button';
 import onQuoteClick from '@helpers/dom/onQuoteClick';
 import {canCopyMediaToClipboard, canCopyVideoFrameToClipboard} from '@helpers/copyMediaToClipboard';
 import toHHMMSS from '@helpers/string/toHHMMSS';
-import {getPeerProfilePhotoActions, reportProfilePhoto, setMainProfilePhoto} from '@components/mediaViewer/profilePhotoActions';
+import {getPeerProfilePhotoActions, isPeerCurrentPhoto, reportProfilePhoto, setMainProfilePhoto} from '@components/mediaViewer/profilePhotoActions';
+import {isChatPhotoMessage} from '@appManagers/utils/messages/filterMessagesByInputFilter';
 import {setButtonLoader} from '@components/putPreloader';
 import copyMessageMediaWithFeedback from '@components/copyMessageMediaWithFeedback';
 import {canEditMessageMediaWithEditor, getEditMediaLangKey} from '@components/chat/editMessageMedia';
@@ -771,10 +772,9 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     const isSponsored = !!(message as Message.message).pFlags.sponsored || !message.fromId;
     const noAuthor = isSponsored;
     const isServiceMessage = message._ === 'messageService';
-    const action = isServiceMessage ? (message as Message.messageService).action : undefined;
-    const isChatPhotoEdit = !!action &&
-      (action._ === 'messageActionChannelEditPhoto' || action._ === 'messageActionChatEditPhoto') &&
-      message.peerId.isAnyChat();
+    const isChatPhotoEdit = isChatPhotoMessage(message) && message.peerId.isAnyChat();
+    // * the photo the chat wears goes by changing the chat's photo, an earlier one with its message, as in tdesktop
+    const isCurrentChatPhoto = isChatPhotoEdit && isPeerCurrentPhoto(message.peerId, (media as MyPhoto)?.id);
 
     // "edit" reopens the media in the editor and replaces the message with the result,
     // so it needs the composer of the very chat this message lives in (see onEditClick)
@@ -789,14 +789,18 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     // the independent checks settle.
     this.deleteAsChatPhoto = false;
     this.setMessageActionVisibility({cantForward: true, cantCopy: true, cantDownload: true, cantDelete: true, cantEdit: true});
+    const canChangeInfo = isChatPhotoEdit ?
+      this.managers.appChatsManager.hasRights(message.peerId.toChatId(), 'change_info') :
+      Promise.resolve(false);
     const permissionsPromise = Promise.all([
       this.managers.appPeersManager.noForwards(message.peerId),
       isServiceMessage || noAuthor ? Promise.resolve(false) : this.managers.appMessagesManager.canForward(message),
-      isChatPhotoEdit ?
-        this.managers.appChatsManager.hasRights(message.peerId.toChatId(), 'change_info') :
+      isCurrentChatPhoto ?
+        canChangeInfo :
         // * a local message (an Instant View's, a bot's preview) is in no history to be deleted from
         this.local ? Promise.resolve(false) : this.managers.appMessagesManager.canDeleteMessage(message),
-      canOpenEditor ? this.managers.appMessagesManager.canEditMessage(message, 'text') : Promise.resolve(false)
+      canOpenEditor ? this.managers.appMessagesManager.canEditMessage(message, 'text') : Promise.resolve(false),
+      canChangeInfo
     ]);
 
     this.removeTimestamps();
@@ -838,19 +842,19 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
       this.setPositionCounter();
     }
 
-    void permissionsPromise.then(([noForwards, canForward, canDelete, canEdit]) => {
+    void permissionsPromise.then(([noForwards, canForward, canDelete, canEdit, canChangeChatInfo]) => {
       if(this.target?.message !== message) return;
       const cantForward = !canForward;
       const cantDownload = (isServiceMessage ? noForwards : cantForward && !isSponsored) || !canSaveMessageMedia(message, noForwards);
       const copyFrame = canCopyVideoFrameToClipboard(media as MyDocument);
       const cantCopy = cantDownload || !(copyFrame || canCopyMediaToClipboard(media));
       const cantDelete = !canDelete;
-      this.deleteAsChatPhoto = isChatPhotoEdit && !cantDelete;
+      this.deleteAsChatPhoto = isCurrentChatPhoto && !cantDelete;
       // * a chat's photo: the right asked for it is to change the chat's info
       const photoActions = isChatPhotoEdit && (media as MyPhoto)?._ === 'photo' ? getPeerProfilePhotoActions({
         peerId: message.peerId,
         photoId: (media as MyPhoto).id,
-        canChangeInfo: canDelete
+        canChangeInfo: canChangeChatInfo
       }) : undefined;
       // * the message's own video, not a link preview's, as tdesktop has it
       const isOwnVideo = (message as Message.message).media?._ === 'messageMediaDocument' && (media as MyDocument)?.type === 'video';

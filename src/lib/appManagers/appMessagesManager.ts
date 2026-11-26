@@ -50,7 +50,7 @@ import isForceReplyMarkup from '@appManagers/utils/messages/isForceReplyMarkup';
 import resolveEphemeralCommand, {
   EphemeralCommandCandidate
 } from '@appManagers/utils/bots/resolveEphemeralCommand';
-import filterMessagesByInputFilter from '@appManagers/utils/messages/filterMessagesByInputFilter';
+import filterMessagesByInputFilter, {isChatPhotoMessage} from '@appManagers/utils/messages/filterMessagesByInputFilter';
 import ctx from '@environment/ctx';
 import {getEnvironment} from '@environment/utils';
 import getDialogIndex from '@appManagers/utils/dialogs/getDialogIndex';
@@ -12743,6 +12743,10 @@ export class AppMessagesManager extends AppManager {
 
     if(options.clearSearchCounters !== false) this.clearSearchCountersCache(peerId);
 
+    // * one of the chat's earlier photos goes with its message
+    const deletesChatPhoto = peerId.isAnyChat() &&
+      mids.some((mid) => isChatPhotoMessage(this.getMessageByPeer(peerId, mid)));
+
     const historyUpdated = this.handleDeletedMessages(
       peerId,
       this.getHistoryMessagesStorage(peerId),
@@ -12789,6 +12793,10 @@ export class AppMessagesManager extends AppManager {
 
     if(options.dispatchHistoryDelete !== false) {
       this.rootScope.dispatchEvent('history_delete', {peerId, msgs: historyUpdated.msgs});
+    }
+
+    if(deletesChatPhoto) {
+      this.rootScope.dispatchEvent('peer_photos_update', {peerId});
     }
 
     const dialogs: Array<{dialog: AnyDialog, counts: DeletedMessageCounts}> = [

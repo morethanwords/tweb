@@ -23,6 +23,9 @@ import pause from '@helpers/schedulers/pause';
  * Pass `signal: () => boolean` to cancel — useful when the host may be unmounted
  * before it ever attaches (e.g. the user clicks back during enter).
  *
+ * Pass `focus` to focus it some other way: `focus()` puts the caret at the
+ * start of a contenteditable that already has text in it.
+ *
  * Returns a cancel function.
  */
 
@@ -53,7 +56,8 @@ function runningAnimations(el: HTMLElement): Animation[] {
 
 export default function focusWhenSettled(
   el: HTMLElement,
-  signal?: () => boolean
+  signal?: () => boolean,
+  focus = () => el.focus()
 ): () => void {
   let cancelled = false;
   let rafId = 0;
@@ -76,7 +80,7 @@ export default function focusWhenSettled(
       ]);
     }
 
-    if(alive()) el.focus();
+    if(alive()) focus();
   };
 
   const tick = () => {

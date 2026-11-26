@@ -224,7 +224,10 @@ export default function SignInCard(_props: {spec: Spec}) {
     managers.appStateManager.pushToState('authState', {_: 'authStateSignIn'});
 
     if(!IS_TOUCH_SUPPORTED) {
-      cancelFocus = focusWhenSettled(telEl, () => !cancelled);
+      // the country's code may be in the field before the card has settled (the
+      // connection is warm when it comes from the QR card): the caret goes after it
+      // — `focus()` would put it before
+      cancelFocus = focusWhenSettled(telEl, () => !cancelled, () => placeCaretAtEnd(telEl));
     }
 
     tryAgain();

@@ -73,6 +73,7 @@ import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import type {LangPackKey} from '@lib/langPack';
 import type {ChatSetPeerOptions} from '@lib/appImManager';
+import type {BroadcastEvents} from '@lib/rootScope';
 import type SidebarSlider from '@components/slider';
 import type {CallType} from '@lib/calls/types';
 import blockUserWithConfirmation, {unblockUser} from '@components/blockUser';
@@ -344,11 +345,14 @@ PeerProfile.AutoAvatar = () => {
   const context = useContext(PeerProfileContext);
   const {rootScope} = useHotReloadGuard();
   const [needAvatar, setNeedAvatar] = createSignal(true);
-  subscribeOn(rootScope)('avatar_update', (data) => {
+  const rebuild = (data: BroadcastEvents['avatar_update']) => {
     if(context.verifyContext(data.peerId, data.threadId)) {
       setNeedAvatar(!needAvatar());
     }
-  });
+  };
+  subscribeOn(rootScope)('avatar_update', rebuild);
+  // * the photos the header pages through changed besides the main one
+  subscribeOn(rootScope)('peer_photos_update', rebuild);
 
   return (
     <Show when={needAvatar()} fallback={<PeerProfile.Avatar />}><PeerProfile.Avatar /></Show>

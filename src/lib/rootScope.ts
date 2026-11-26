@@ -160,6 +160,9 @@ export type BroadcastEvents = {
 
   'contacts_update': UserId,
   'avatar_update': {peerId: PeerId, threadId?: number},
+  // * the peer's photos changed while its main one did not (`avatar_update` says when it did): one of them was
+  // * deleted (a chat's with its message), the public one set or removed
+  'peer_photos_update': {peerId: PeerId},
   'poll_update': {poll: Poll, results: PollResults},
   'poll_vote_restriction': {pollId: Poll['id'], state?: import('@appManagers/utils/polls/pollVoteRestriction').PollVoteRestrictionState},
   'invalidate_participants': ChatId,
