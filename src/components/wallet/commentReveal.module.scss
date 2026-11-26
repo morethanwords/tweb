@@ -1,0 +1,53 @@
+// * a comment and its cover in one cell (WALLET_COMMENT_CELL_CLASS)
+.cell {
+  display: grid;
+  justify-items: center;
+
+  > * {
+    grid-area: 1 / 1;
+  }
+}
+
+// * the text and its dust in one box: the dust is laid out as the text is, over it
+.reveal {
+  position: relative;
+}
+
+.isCovered .text {
+  opacity: 0;
+}
+
+// * the text shows inside a circle growing from the press, its edge soft, and the dust goes out of it (commentReveal.tsx)
+.isWaving {
+  .text {
+    mask-image: radial-gradient(
+      circle at var(--reveal-x) var(--reveal-y),
+      #000 var(--reveal-inner),
+      transparent var(--reveal-outer)
+    );
+  }
+
+  .dust {
+    mask-image: radial-gradient(
+      circle at var(--reveal-x) var(--reveal-y),
+      transparent var(--reveal-inner),
+      #000 var(--reveal-outer)
+    );
+  }
+}
+
+.dust {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  user-select: none;
+
+  // * in at once: the cover it takes over stays till it shows
+  .bluff {
+    transition: none;
+  }
+}
+
+.letters {
+  visibility: hidden;
+}

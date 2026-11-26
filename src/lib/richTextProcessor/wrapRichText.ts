@@ -173,6 +173,20 @@ export function makeQuoteCollapsable(element: HTMLElement) {
 /**
  * * Expecting correctly sorted nested entities (RichTextProcessor.sortEntities)
  */
+/**
+ * A text spoiler that never opens in place (`noTextFormat`: a chat list's, a reply's): dust drawn over the lines
+ * `content` takes, `content` itself hidden by the caller. The dust's colour is `textColor`, or the text's
+ */
+export function createBluffTextSpoiler(content: Node[], textColor?: WrapRichTextOptions['textColor']) {
+  const element = document.createElement('span');
+  element.className = 'bluff-spoiler';
+  const canvas = document.createElement('canvas');
+  canvas.className = 'bluff-spoiler-canvas';
+  element.append(...content, canvas);
+  DotRenderer.attachBluffTextSpoilerTarget(element, textColor);
+  return element;
+}
+
 export default function wrapRichText(text: string, options: WrapRichTextOptions = {}) {
   const fragment = document.createDocumentFragment();
   if(!text) {
@@ -826,21 +840,13 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
           }
 
           if(!IS_FIREFOX) { // Firefox has very poor performance when drawing on canvas
-            element = document.createElement('span');
-            element.className = 'bluff-spoiler';
-            element.append(...partText.split('').map((encodedLetter) => {
+            element = createBluffTextSpoiler(partText.split('').map((encodedLetter) => {
               const letter = document.createElement('span');
               letter.className = 'bluff-spoiler-letter';
               letter.textContent = encodedLetter;
               return letter;
-            }));
-
-            const canvas = document.createElement('canvas');
-            canvas.className = 'bluff-spoiler-canvas';
-            element.append(canvas);
+            }), options.textColor);
             fragment.append(element);
-
-            DotRenderer.attachBluffTextSpoilerTarget(element, options.textColor);
 
             usedText = true;
           }

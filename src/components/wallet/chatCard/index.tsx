@@ -13,7 +13,6 @@ import type {Middleware} from '@helpers/middleware';
 import {AnimationItemGroup} from '@components/animationIntersector';
 import useAnimationPlaying from '@hooks/useAnimationPlaying';
 import I18n, {i18n, LangPackKey} from '@lib/langPack';
-import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import {toFriendlyTonAddress} from '@lib/wallet/tonAddress';
 import {SERVICE_PEER_ID} from '@appManagers/constants';
 import Modes from '@config/modes';
@@ -26,7 +25,8 @@ import {PeerTitleTsx} from '@components/peerTitleTsx';
 import {absNanos, formatGrams, gramsToNumber, groupAddress} from '@components/wallet/format';
 import {trackWalletCardAngle} from '@components/wallet/chatCard/angle';
 import watchSendingTransfer from '@components/wallet/watchSendingTransfer';
-import {decryptTransferComment, encryptedCommentCoverLength, keepCommentFocus, showCommentDecryptError, wrapCommentCover} from '@components/wallet/transferComment';
+import {decryptTransferComment, encryptedCommentCoverLength, showCommentDecryptError, wrapCommentCover} from '@components/wallet/transferComment';
+import WalletCommentText, {commentPressPoint, createCommentReveal, WALLET_COMMENT_CELL_CLASS} from '@components/wallet/commentReveal';
 import {playWalletCardBurst} from '@components/wallet/chatCard/burst';
 import {liftCardGlyphs, riseAt, takeFreshTransfer} from '@components/wallet/chatCard/arrival';
 import {registerWalletChatCardTarget} from '@components/wallet/chatCard/targets';
@@ -817,27 +817,27 @@ function RollingAmount(props: {sign: string, whole: string, fraction: string, at
 /**
  * The comment under the card. A comment this device typed into a transfer it is still sending is covered but
  * needs no key; one that came encrypted from the server is covered by as many letters as it may hold and opens
- * with the wallet's key: on this device when it holds the key, in the wallet window when it does not.
+ * with the wallet's key: on this device when it holds the key, in the wallet window when it does not. It opens from
+ * under its cover as a message's spoiler does (commentReveal).
  */
 function TransferComment(props: {message: Message.messageService, out: boolean}) {
   const transfer = () => props.message.action as GramTransfer;
   const encrypted = () => !!transfer().pFlags.comment_encrypted;
   const own = () => encrypted() && !!props.message.pFlags.is_outgoing;
-  const [plain, setPlain] = createSignal<string>();
   const [busy, setBusy] = createSignal(false);
   let container: HTMLDivElement;
-  const keepFocus = () => keepCommentFocus(container);
+  const reveal = createCommentReveal(() => container);
 
   const cover = () => {
     const text = own() ? transfer().comment : 'x'.repeat(encryptedCommentCoverLength(transfer().comment));
     return wrapCommentCover(text, 'white');
   };
 
-  const open = async() => {
-    if(busy() || plain() !== undefined) return;
+  const open = async(event?: MouseEvent) => {
+    if(busy() || reveal.text() !== undefined) return;
+    const point = commentPressPoint(event);
     if(own()) {
-      setPlain(transfer().comment);
-      keepFocus();
+      reveal.open(transfer().comment, point);
       return;
     }
 
@@ -845,40 +845,49 @@ function TransferComment(props: {message: Message.messageService, out: boolean})
     try {
       const text = await decryptTransferComment(props.message, props.out);
       if(text !== undefined) {
-        setPlain(text);
-        keepFocus();
+        reveal.open(text, point);
       }
     } catch(err) {
       // * the cover stays: the alert says why, and a tap tries again
       const {isUserCancel} = await import('@components/wallet/send');
-      if(!isUserCancel(err)) showCommentDecryptError(err, open);
+      if(!isUserCancel(err)) showCommentDecryptError(err, () => open());
     } finally {
       setBusy(false);
     }
   };
 
   const content = (): JSX.Element => {
-    if(!encrypted()) return wrapEmojiText(transfer().comment);
-    if(plain() !== undefined) return wrapEmojiText(plain());
+    if(!encrypted()) return <WalletCommentText text={transfer().comment} />;
     // * until the wallet's release the cover stays: decrypting it is the wallet's
     const released = isWalletReleased();
     return (
-      <span
-        class={classNames(styles.cover, !released && styles.isPlain)}
-        role={released ? 'button' : undefined}
-        tabindex={released && Modes.a11y ? 0 : undefined}
-        aria-label={released ? I18n.format('Wallet.Card.DecryptComment', true) : undefined}
-        aria-busy={busy() || undefined}
-        onClick={released ? (e) => {
-          e.stopPropagation();
-          open();
-        } : undefined}
-        onKeyDown={released ? buttonKeyDown : undefined}
-      >
-        {cover()}
-      </span>
+      <>
+        <Show when={reveal.text() !== undefined}>
+          <WalletCommentText text={reveal.text()} textColor="white" from={reveal.from()} onCovered={reveal.uncover} />
+        </Show>
+        <Show when={reveal.covered()}>
+          <span
+            class={classNames(styles.cover, !released && styles.isPlain)}
+            role={released ? 'button' : undefined}
+            tabindex={released && Modes.a11y ? 0 : undefined}
+            aria-label={released ? I18n.format('Wallet.Card.DecryptComment', true) : undefined}
+            aria-busy={busy() || undefined}
+            onClick={released ? (e) => {
+              e.stopPropagation();
+              open(e);
+            } : undefined}
+            onKeyDown={released ? buttonKeyDown : undefined}
+          >
+            {cover()}
+          </span>
+        </Show>
+      </>
     );
   };
 
-  return <div ref={container} class={styles.comment} tabindex={Modes.a11y ? -1 : undefined}>{content()}</div>;
+  return (
+    <div ref={container} class={classNames(WALLET_COMMENT_CELL_CLASS, styles.comment)} tabindex={Modes.a11y ? -1 : undefined}>
+      {content()}
+    </div>
+  );
 }

@@ -47,6 +47,19 @@ export function computeMaxDistToMargin(e: MouseEvent, parentRect: DOMRect, rects
   )));;
 }
 
+/**
+ * How far the farthest corner of a `width` × `height` box is from the point `x`, `y` in it: the radius a reveal
+ * growing from that point needs to cover the whole box
+ */
+export function farthestCornerDistance(x: number, y: number, width: number, height: number) {
+  return Math.max(
+    Math.hypot(x, y),
+    Math.hypot(width - x, y),
+    Math.hypot(x, height - y),
+    Math.hypot(width - x, height - y)
+  );
+}
+
 // * the worker's dust (`dust`) gathers into the letters on the way, which takes longer than the classic reveal of the
 // * legacy path
 const DUST_SLOWDOWN = 1.7;

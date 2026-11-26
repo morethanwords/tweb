@@ -6,7 +6,7 @@
 
 import {createEffect, createMemo, createSignal, JSX, Match, on, onCleanup, onMount, Show, Switch} from 'solid-js';
 import type {Message, MessageAction, WalletTransaction} from '@layer';
-import PopupElement, {createPopup} from '@components/popups/indexTsx';
+import PopupElement, {createPopup, usePopupContext} from '@components/popups/indexTsx';
 import MediaHeader from '@components/mediaHeader';
 import Table, {TableButton, TablePeer, TableRow} from '@components/table';
 import {IconTsx} from '@components/iconTsx';
@@ -23,7 +23,8 @@ import {
 import {copyWalletAddress, isSelfTransfer, WalletTonAmount} from '@components/wallet/parts';
 import watchSendingTransfer from '@components/wallet/watchSendingTransfer';
 import WalletAddressGroups from '@components/wallet/addressGroups';
-import {encryptedCommentCoverLength, keepCommentFocus, showCommentDecryptError, wrapCommentCover} from '@components/wallet/transferComment';
+import {encryptedCommentCoverLength, showCommentDecryptError, wrapCommentCover} from '@components/wallet/transferComment';
+import WalletCommentText, {commentPressPoint, CommentRevealFrom, createCommentReveal, WALLET_COMMENT_CELL_CLASS} from '@components/wallet/commentReveal';
 import {loadWalletFiatRate, readWalletCurrency} from '@components/wallet/fiat';
 import type {WalletPendingTransfer} from '@components/wallet/store';
 import {requestWalletFrame} from '@components/wallet/frameLoop';
@@ -33,7 +34,6 @@ import I18n, {i18n, LangPackKey} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import apiManagerProxy from '@lib/apiManagerProxy';
-import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import {formatTonAddress, parseTonAddress} from '@lib/wallet/tonAddress';
 import {SERVICE_PEER_ID} from '@appManagers/constants';
 import {formatFullSentTime} from '@helpers/date';
@@ -44,28 +44,26 @@ import buttonKeyDown from '@helpers/solid/buttonKeyDown';
 import classNames from '@helpers/string/classNames';
 import pause from '@helpers/schedulers/pause';
 import Animated from '@helpers/solid/animations';
-import {AnimationList} from '@helpers/solid/animationList';
-import {CROSS_FADE_KEYFRAMES} from '@helpers/dom/crossfadeContent';
 import updateScrollRegionFocusable from '@helpers/dom/scrollRegion';
-import {getTransition} from '@config/transitions';
 import Modes from '@config/modes';
 import liteMode from '@helpers/liteMode';
 import styles from '@components/wallet/transactionPopup.module.scss';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import type LottiePlayer from '@lib/lottie/lottiePlayer';
 
 /** a transfer a message names reaches the server's history a moment after the message: asked again a while */
 const LOOKUP_ATTEMPTS = 10;
 const LOOKUP_INTERVAL = 1000;
 /** the Gram animation as the wallet's other popups show it */
 const STICKER_SIZE = 100;
+/** the popup shows once its diamond has drawn, or after this long, ms: a diamond that does not load keeps nothing */
+const STICKER_WAIT = 2500;
 /** iOS: the grey circle of a key update */
 const KEY_CIRCLE_SIZE = 90;
 /** iOS: an amount with at most three decimals, a fee with five, the fee's fiat value with four */
 const AMOUNT_DECIMALS = 3;
 const FEE_DECIMALS = 5;
 const FEE_FIAT_DECIMALS = 4;
-/** iOS: the comment fades in over its cover with a .35 s spring */
-const REVEAL_DURATION = 350;
 const MINUS = '−';
 
 type Status = 'pending' | 'failed';
@@ -248,13 +246,23 @@ export default async function showWalletTransactionPopup(options: WalletTransact
   });
 
   createPopup(() => {
-    const [show, setShow] = createSignal(true);
+    // * it shows once its diamond has drawn, not with an empty place the diamond comes into after
+    const [show, setShow] = createSignal(false);
     // * a chat's transfer: the served record, or the message that replaced the one it was opened with
     const [served, setServed] = createSignal<TransferRecord>();
     const [fee, setFee] = createSignal<'known' | 'loading' | 'failed'>('known');
     const [fiatPerGram, setFiatPerGram] = createSignal(0);
     const currency = readWalletCurrency();
-    const close = () => setShow(false);
+    let closed = false;
+    const close = () => {
+      closed = true;
+      setShow(false);
+    };
+    const ready = () => !closed && setShow(true);
+    const readyTimeout = window.setTimeout(ready, STICKER_WAIT);
+    onCleanup(() => clearTimeout(readyTimeout));
+    // * a collectible's or a key update's picture is there at once
+    const onStickerReady = (player?: LottiePlayer) => player ? player.onFirstFrame(ready) : ready();
     let left = false;
     onCleanup(() => left = true);
 
@@ -369,10 +377,11 @@ export default async function showWalletTransactionPopup(options: WalletTransact
     };
 
     if(options.suggestFirstGrams && initial.transaction.pFlags.incoming && !nft && !initial.transaction.pFlags.key_change) {
-      // * iOS: over the transfer once it is on screen, unless it closed before the server answered
-      import('@components/wallet/firstGrams').then(({showWalletFirstGramsIfPending}) => {
+      // * iOS: over the transfer once it is on screen (it waits for its diamond), unless it closed before the server
+      // * answered
+      createEffect(on(show, (shown) => shown && import('@components/wallet/firstGrams').then(({showWalletFirstGramsIfPending}) => {
         return !left && showWalletFirstGramsIfPending(() => !left && show());
-      });
+      }), {defer: true}));
     }
 
     const AddressValue = (props: {address: string}) => {
@@ -543,6 +552,7 @@ export default async function showWalletTransactionPopup(options: WalletTransact
                   <MediaHeader.Sticker
                     size={WALLET_COLLECTIBLE_MEDIA_SIZE}
                     element={() => <WalletCollectibleMedia item={nft} />}
+                    onReady={onStickerReady}
                   />
                   <WalletCollectibleTitle item={nft} />
                   <WalletCollectibleCollection item={nft} fallback={walletNftKindText(nft)} />
@@ -551,11 +561,12 @@ export default async function showWalletTransactionPopup(options: WalletTransact
                   <MediaHeader.Sticker
                     size={KEY_CIRCLE_SIZE}
                     element={<div class={styles.keyCircle} aria-hidden="true"><IconTsx icon="key_filled" /></div>}
+                    onReady={onStickerReady}
                   />
                   <MediaHeader.Title>{i18n('WalletKeyUpdate')}</MediaHeader.Title>
                 </Match>
                 <Match when={true}>
-                  <MediaHeader.Sticker name="Gram" size={STICKER_SIZE} />
+                  <MediaHeader.Sticker name="Gram" size={STICKER_SIZE} onReady={onStickerReady} />
                   <div
                     class={classNames(
                       styles.amount,
@@ -623,8 +634,8 @@ export default async function showWalletTransactionPopup(options: WalletTransact
 
 /**
  * The comment, as the transfer's description: an encrypted one under a spoiler until a click opens it with the
- * wallet's key (tdesktop's EncryptedCommentLabel). The cover dims while that runs, the text fades in over it, and a
- * failure says why and leaves the cover for another try (iOS).
+ * wallet's key (tdesktop's EncryptedCommentLabel). The cover dims while that runs, the text opens from under it as a
+ * message's spoiler does (commentReveal), and a failure says why and leaves the cover for another try (iOS).
  */
 function TransferComment(props: {
   comment: string,
@@ -633,16 +644,17 @@ function TransferComment(props: {
   decryptOnOpen?: boolean,
   onElsewhere: () => void
 }) {
-  const [plain, setPlain] = createSignal<string>();
   const [busy, setBusy] = createSignal(false);
   let container: HTMLDivElement, disposed = false;
+  const reveal = createCommentReveal(() => container);
   onCleanup(() => disposed = true);
   // * another comment (a sent transfer's text became its served payload) is closed again
-  createEffect(on(() => props.comment, () => setPlain(undefined), {defer: true}));
+  createEffect(on(() => props.comment, reveal.reset, {defer: true}));
 
-  const open = async() => {
-    if(busy() || plain() !== undefined || !props.decrypt) return;
+  const open = async(event?: MouseEvent) => {
+    if(busy() || reveal.text() !== undefined || !props.decrypt) return;
     const comment = props.comment;
+    const point = commentPressPoint(event);
     setBusy(true);
     try {
       const text = await props.decrypt();
@@ -650,51 +662,44 @@ function TransferComment(props: {
       if(text === undefined) {
         props.onElsewhere();
       } else {
-        setPlain(text);
-        keepCommentFocus(container);
+        reveal.open(text, point);
       }
     } catch(err) {
       if(disposed) return;
       const {isUserCancel} = await import('@components/wallet/send');
-      if(!isUserCancel(err)) showCommentDecryptError(err, open);
+      if(!isUserCancel(err)) showCommentDecryptError(err, () => open());
     } finally {
       if(!disposed) setBusy(false);
     }
   };
 
+  // * it opens as the popup does, once that shows: what opening it asks for (a password) comes over it
   if(props.decryptOnOpen && props.encrypted) {
-    onMount(open);
+    const popup = usePopupContext();
+    createEffect(on(popup.shown, (shown) => shown && open()));
   }
 
-  const text = () => props.encrypted ? plain() : props.comment.trim();
+  const text = () => props.encrypted ? reveal.text() : props.comment.trim();
 
   return (
-    <div ref={container} class={styles.comment} tabindex={Modes.a11y ? -1 : undefined}>
-      <AnimationList
-        animationOptions={{duration: REVEAL_DURATION, easing: getTransition('standard').easing}}
-        keyframes={CROSS_FADE_KEYFRAMES}
-        mode="replacement"
-      >
-        <Show
-          when={text() !== undefined}
-          fallback={(
-            <span
-              class={classNames(styles.cover, busy() && styles.coverBusy)}
-              role="button"
-              tabindex={Modes.a11y ? 0 : undefined}
-              aria-label={I18n.format('Wallet.Card.DecryptComment', true)}
-              aria-busy={busy() || undefined}
-              aria-disabled={busy() || undefined}
-              onClick={open}
-              onKeyDown={buttonKeyDown}
-            >
-              {wrapCommentCover('x'.repeat(encryptedCommentCoverLength(props.comment)))}
-            </span>
-          )}
+    <div ref={container} class={WALLET_COMMENT_CELL_CLASS} tabindex={Modes.a11y ? -1 : undefined}>
+      <Show when={text() !== undefined}>
+        <CommentText text={text()} from={reveal.from()} onCovered={reveal.uncover} />
+      </Show>
+      <Show when={props.encrypted && reveal.covered()}>
+        <span
+          class={classNames(styles.cover, busy() && styles.coverBusy)}
+          role="button"
+          tabindex={Modes.a11y ? 0 : undefined}
+          aria-label={I18n.format('Wallet.Card.DecryptComment', true)}
+          aria-busy={busy() || undefined}
+          aria-disabled={busy() || undefined}
+          onClick={open}
+          onKeyDown={buttonKeyDown}
         >
-          <CommentText text={text()} />
-        </Show>
-      </AnimationList>
+          {wrapCommentCover('x'.repeat(encryptedCommentCoverLength(props.comment)))}
+        </span>
+      </Show>
     </div>
   );
 }
@@ -702,7 +707,7 @@ function TransferComment(props: {
 /**
  * A comment's text, selectable: a long one scrolls in its own box, which a keyboard can reach with the a11y layer
  */
-function CommentText(props: {text: string}) {
+function CommentText(props: {text: string, from?: CommentRevealFrom, onCovered?: () => void}) {
   let scrollable: HTMLDivElement;
   onMount(() => {
     if(!Modes.a11y) return;
@@ -716,7 +721,7 @@ function CommentText(props: {text: string}) {
 
   return (
     <Scrollable ref={scrollable} class={styles.commentScroll} withBorders="manual" hideThumb>
-      <div class={styles.commentText} dir="auto">{wrapEmojiText(props.text)}</div>
+      <WalletCommentText class={styles.commentText} text={props.text} from={props.from} onCovered={props.onCovered} />
     </Scrollable>
   );
 }

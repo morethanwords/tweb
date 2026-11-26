@@ -14,7 +14,7 @@ import animationIntersector, {AnimationItemGroup, AnimationItemNested, Animation
 import BluffSpoilerController from '@components/bluffSpoilerController';
 import DotRendererCore, {buildDotRendererConfig, drawClippingCircle, getDefaultParticlesCount, DotRendererConfig, DotRendererShaderURLs} from '@components/dotRendererCore';
 import {drawImageFromSource} from '@components/messageSpoilerOverlay/drawImageFromSource';
-import {adjustSpaceBetweenCloseRects, getInnerCustomRect, toDOMRectArray} from '@components/messageSpoilerOverlay/utils';
+import {adjustSpaceBetweenCloseRects, farthestCornerDistance, getInnerCustomRect, toDOMRectArray} from '@components/messageSpoilerOverlay/utils';
 import {observeResize} from '@components/resizeObserver';
 import {retainSpoilerRenderer, SpoilerRendererConnection} from '@components/spoilerRendererConnection';
 import type {MediaPlacement, MediaRect, SpoilerOverlayRect, SpoilerOverlayUpdate} from '@components/spoilerRenderer.worker';
@@ -313,12 +313,7 @@ export default class DotRenderer implements AnimationItemWrapper {
         transY = bcr.height - rectY;
       }
 
-      const distToMargin = Math.max(
-        Math.hypot(rectX, rectY),
-        Math.hypot(bcr.width - rectX, rectY),
-        Math.hypot(rectX, bcr.height - rectY),
-        Math.hypot(bcr.width - rectX, bcr.height - rectY)
-      );
+      const distToMargin = farthestCornerDistance(rectX, rectY, bcr.width, bcr.height);
       const maxDist = distToMargin * instance.dpr + 50;
 
       revealAnimation = {
@@ -573,12 +568,7 @@ export default class DotRenderer implements AnimationItemWrapper {
       const rectX = event.clientX as number - bcr.left;
       const rectY = event.clientY as number - bcr.top;
 
-      const distToMargin = Math.max(
-        Math.hypot(rectX, rectY),
-        Math.hypot(bcr.width - rectX, rectY),
-        Math.hypot(rectX, bcr.height - rectY),
-        Math.hypot(bcr.width - rectX, bcr.height - rectY)
-      );
+      const distToMargin = farthestCornerDistance(rectX, rectY, bcr.width, bcr.height);
       const maxDist = distToMargin * dpr + 50;
       const dustDuration = Math.max(MEDIA_DUST_MIN_DURATION, (800 + (400 - distToMargin)) * MEDIA_DUST_SLOWDOWN);
       const deferred = deferredPromise<void>();

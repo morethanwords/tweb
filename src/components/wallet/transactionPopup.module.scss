@@ -127,16 +127,6 @@
   font-size: 3.25rem;
 }
 
-// * the comment and its cover in one cell: the cover fades out over the text fading in
-.comment {
-  display: grid;
-  justify-items: center;
-
-  > * {
-    grid-area: 1 / 1;
-  }
-}
-
 // * a long comment scrolls inside its own box (iOS: up to min(150, max(80, a quarter of the screen))), its edges
 // * fading where more of it is hidden
 .commentScroll {

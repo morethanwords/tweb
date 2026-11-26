@@ -8,7 +8,6 @@ import type {Message, MessageAction, MessageEntity, WalletTransaction} from '@la
 import rootScope from '@lib/rootScope';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import base64ToBytes from '@helpers/string/base64ToBytes';
-import Modes from '@config/modes';
 
 type GramTransfer = MessageAction.messageActionGramTransfer;
 
@@ -33,18 +32,6 @@ export function encryptedCommentCoverLength(payload: string) {
 export function wrapCommentCover(text: string, textColor?: string) {
   const entities: MessageEntity[] = [{_: 'messageEntitySpoiler', offset: 0, length: text.length}];
   return wrapRichText(text, {entities, noTextFormat: true, textColor});
-}
-
-/**
- * An encrypted comment just opened in `container` (focusable with the a11y layer): its cover's button went with
- * the cover, so a keyboard's focus left on nothing — or on the cover still fading out — moves to the comment
- */
-export function keepCommentFocus(container: HTMLElement) {
-  if(!Modes.a11y) return;
-  const doc = container.ownerDocument, active = doc.activeElement;
-  if(active === doc.body || (active !== container && container.contains(active))) {
-    container.focus();
-  }
 }
 
 /**

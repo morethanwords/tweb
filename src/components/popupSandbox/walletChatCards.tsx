@@ -65,7 +65,8 @@ export function mountWalletChatCards(options: {
   const payload = btoa(String.fromCharCode(...new Uint8Array(96)));
   // * the whole balance less the quoted fee: the served message says what arrived, the fee the chain took was smaller
   const delivered = make(true, transfer('24996000000', {transaction_id: ''}), {is_outgoing: true}, true);
-  const failing = make(true, transfer('7500000000', {transaction_id: '', comment: 'For the tickets'}), {is_outgoing: true}, true);
+  // * its private comment, as this device typed it: covered, and opened without a key
+  const failing = make(true, transfer('7500000000', {transaction_id: '', comment: 'For the tickets', pFlags: {comment_encrypted: true}}), {is_outgoing: true}, true);
   const all: Message.messageService[] = [
     make(false, transfer('1500000000', {comment: 'For the coffee ☕️'}), {unread: true}),
     make(true, transfer('-120000000000')),
