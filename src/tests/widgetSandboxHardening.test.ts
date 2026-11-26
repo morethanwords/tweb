@@ -9,19 +9,15 @@ import {createGlue} from 'widget-sandbox/host/glue';
 import {LIMIT_DEFAULTS} from 'widget-sandbox/shared/protocol';
 import {layoutBudget, mayAllGrid, mayDisplayGrid, widenSelector} from 'widget-sandbox/shared/layout-policy';
 import isCollected from '@/tests/helpers/collectGarbage';
-import bytesFromWordss from '@helpers/bytes/bytesFromWordss';
 import bytesToBase64 from '@helpers/bytes/bytesToBase64';
 import {WIDGET_FIXTURES, widgetFixtureFiles} from '@/tests/helpers/widgetFixtures';
+import {pngBytes, pngHeader} from '@/tests/fixtures/png';
 
 /** Bytes as a data: URL's body has them percent-encoded. */
 const percentEncoded = (bytes: ArrayLike<number>) => Array.from(bytes, (b) => '%' + b.toString(16).padStart(2, '0')).join('');
-/** The signature and IHDR of a PNG of `width` × `height`: all a decoder reads before it allocates. */
-const pngBytes = (width: number, height: number) => [
-  0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52,
-  ...bytesFromWordss(new Uint32Array([width, height])), 8, 6, 0, 0, 0
-];
-/** A PNG claiming `width` × `height`, as a data: URL. */
-const pngHeader = (width: number, height: number) => 'data:image/png;base64,' + bytesToBase64(pngBytes(width, height));
+/** The data: images a fixture's HTML names, each once. */
+const fixtureImageUrls = (file: string) =>
+  new Set(Array.from(fs.readFileSync(file, 'utf8').matchAll(/data:image\/(?:png|jpe?g|gif|webp)[;,][^"')\s`]+/g), ([url]) => url));
 
 const u16le = (n: number) => [n & 255, n >> 8];
 /** A GIF of a `screen` logical screen whose first frame is `frame` ([left, top, width, height]), after `extensions`. */
@@ -115,7 +111,7 @@ describe('a widget\'s data: images (url-policy.ts)', () => {
     const limits = path.join(WIDGET_FIXTURES, 'conformance', 'auto', '19-limits.html');
     for(const file of widgetFixtureFiles()) {
       if(file.startsWith(attacks) || file === limits) continue;
-      for(const [url] of fs.readFileSync(file, 'utf8').matchAll(/data:image\/(?:png|jpe?g|gif|webp)[;,][^"')\s`]+/g)) urls.add(url);
+      for(const url of fixtureImageUrls(file)) urls.add(url);
     }
     // the conformance set's broken image (auto/02-attributes-images-b), which has to fire error
     urls.delete('data:image/png;base64,AAAA');
@@ -359,6 +355,145 @@ describe('one canvas\'s commands in a send (canvas.ts, validator.ts)', () => {
     const sent = new Map<number, number>();
     flushCanvases(({id, cmds}) => sent.set(id, (sent.get(id) ?? 0) + cmds.length));
     expect(Math.max(...sent.values())).toBe(4000);
+  });
+});
+
+// A decoder holds a bitmap of an image's full size for every image the page paints, whatever size it is drawn at, so the
+// data: images a widget shows count together, each URL once, and new ones on a rate (UPSTREAM.md, item 15)
+describe('a widget\'s data: images together (validator.ts)', () => {
+  const MEGAPIXEL = 1024 * 1024;
+  /** A 1024² PNG of its own (its header, all the validator reads, and a byte that makes the URL another). */
+  const image = (tag: number) => pngHeader(1024, 1024, tag);
+  const img = (id: number, tag: number) => ({op: 'el', id, tag: 'img', attrs: {src: image(tag)}});
+  const backgroundOf = (tag: number) => `background-image: url(${image(tag)})`;
+  const strict = () => {
+    const validator = new Validator(() => {});
+    validator.setPolicy('strict');
+    let now = 0;
+    validator.setClock(() => now);
+    return {validator, wait: (seconds: number) => now += seconds};
+  };
+  const PAST_THE_CAP = `Image limit exceeded: data: images of ${5 * MEGAPIXEL} pixels together (max ${4 * MEGAPIXEL})`;
+
+  it('counts an image once however many elements show it, and stops the widget past 2048² pixels together', () => {
+    const {validator} = strict();
+    const shown = Array.from({length: 12}, (_, i) => img(2 + i, i % 4));
+    expect(validator.processOps(shown)).toHaveLength(12);
+    expect(validator.stopped).toBeNull();
+    // the attack's first batch: the fifth image stops it, and the batch is refused whole
+    expect(validator.processOps([img(20, 4)])).toEqual([]);
+    expect(validator.stopped).toBe(PAST_THE_CAP);
+  });
+
+  it('lets an image go with the element, the attribute, the inline style or the sheet that showed it', () => {
+    const {validator} = strict();
+    validator.processOps([
+      img(2, 0),
+      {op: 'el', id: 3, tag: 'div', attrs: {style: backgroundOf(1)}},
+      {op: 'el', id: 4, tag: 'div'}, {op: 'style', id: 4, name: 'background-image', value: `url(${image(2)})`},
+      {op: 'el', id: 5, tag: 'style'}, {op: 'text', id: 6, data: `p { ${backgroundOf(3)} }`}, {op: 'ins', parent: 5, id: 6, before: null}
+    ]);
+    expect(validator.stopped).toBeNull();
+    validator.processOps([
+      {op: 'rm', id: 2},
+      {op: 'rattr', id: 3, name: 'style'},
+      // the attribute replaces every inline style property in the renderer
+      {op: 'attr', id: 4, name: 'style', value: 'color: red'},
+      {op: 'data', id: 6, data: 'p { color: red }'}
+    ]);
+    expect(validator.processOps([4, 5, 6, 7].map((tag) => img(10 + tag, tag)))).toHaveLength(4);
+    expect(validator.stopped).toBeNull();
+    validator.processOps([{op: 'style', id: 3, name: 'background-image', value: `url(${image(8)})`}]);
+    expect(validator.stopped).toBe(PAST_THE_CAP);
+  });
+
+  it('counts what the renderer gets: a value refused for its text leaves the image the element shows counted', () => {
+    const {validator} = strict();
+    const cjk = (n: number) => '中'.repeat(n);
+    // a 1 × 1 image with more text than the document has room for
+    const refused = `background-image: url(${pngHeader(1, 1, 0)}); content: "${cjk(300)}"`;
+    validator.processOps([
+      {op: 'text', id: 2, data: cjk(8000)},
+      ...[0, 1, 2].map((tag) => ({op: 'el', id: 10 + tag, tag: 'div', attrs: {style: backgroundOf(tag)}})),
+      {op: 'el', id: 13, tag: 'div', attrs: {style: backgroundOf(3), STYLE: refused}}
+    ]);
+    validator.processOps([10, 11, 12].map((id) => ({op: 'attr', id, name: 'style', value: refused})));
+    expect(validator.stopped).toBeNull();
+    validator.processOps([img(20, 4)]);
+    expect(validator.stopped).toBe(PAST_THE_CAP);
+  });
+
+  it('counts a sheet\'s images whenever it shows them, a sheet it showed before and sanitized already too', () => {
+    const {validator} = strict();
+    const sheet = [0, 1, 2, 3].map((tag) => `.i${tag} { ${backgroundOf(tag)} }`).join('\n');
+    validator.processOps([{op: 'el', id: 2, tag: 'style'}, {op: 'text', id: 3, data: sheet}, {op: 'ins', parent: 2, id: 3, before: null}]);
+    validator.processOps([{op: 'data', id: 3, data: 'p { color: red }'}]);
+    validator.processOps([{op: 'data', id: 3, data: sheet}]);
+    expect(validator.stopped).toBeNull();
+    validator.processOps([img(10, 4)]);
+    expect(validator.stopped).toBe(PAST_THE_CAP);
+  });
+
+  it('gives an inline image to the property that shows it, which a script may set again alone', () => {
+    const {validator} = strict();
+    validator.processOps([{op: 'el', id: 2, tag: 'div', attrs: {style: `color: red; ${backgroundOf(0)}`}}, img(3, 1), img(4, 2), img(5, 3)]);
+    // another property: the background stays, and counts
+    validator.processOps([{op: 'style', id: 2, name: 'color', value: 'blue'}]);
+    validator.processOps([img(6, 4)]);
+    expect(validator.stopped).toBe(PAST_THE_CAP);
+
+    const second = strict().validator;
+    second.processOps([{op: 'el', id: 2, tag: 'div', attrs: {style: `color: red; ${backgroundOf(0)}`}}, img(3, 1), img(4, 2), img(5, 3)]);
+    // the script takes away the background the attribute set
+    second.processOps([{op: 'style', id: 2, name: 'background-image', value: ''}]);
+    second.processOps([img(6, 4)]);
+    expect(second.stopped).toBeNull();
+  });
+
+  it('counts a script animation\'s keyframes until it is removed', () => {
+    const anim = (aid: number, tags: number[]) => ({
+      aid, target: 2, composite: 'replace', iterationComposite: 'replace', startTime: 0, holdTime: null as number, playbackRate: 1,
+      timing: {duration: 1000, delay: 0, endDelay: 0, iterations: 1, iterationStart: 0, direction: 'normal', fill: 'none', easing: 'linear'},
+      keyframes: tags.map((tag, i) => ({offset: i / (tags.length - 1), easing: 'linear', composite: null as string, values: {'background-image': `url(${image(tag)})`}}))
+    });
+    const {validator} = strict();
+    validator.processOps([{op: 'el', id: 2, tag: 'div'}, img(3, 0)]);
+    expect(validator.validateAnim([anim(1, [1, 2, 3])])).toHaveLength(1);
+    expect(validator.stopped).toBeNull();
+    expect(validator.validateAnim([{aid: 1, remove: true}])).toEqual([{aid: 1, remove: true}]);
+    validator.processOps([img(4, 4), img(5, 5), img(6, 6)]);
+    expect(validator.stopped).toBeNull();
+    expect(validator.validateAnim([anim(2, [7, 8])])).toEqual([]);
+    expect(validator.stopped).toBe(`Image limit exceeded: data: images of ${6 * MEGAPIXEL} pixels together (max ${4 * MEGAPIXEL})`);
+  });
+
+  it('charges the images new to the document to a rate once it has loaded: 1024² a second, after a burst of the cap', () => {
+    const {validator, wait} = strict();
+    validator.processOps([img(2, 0)]);
+    validator.markLoaded();
+    // an element made again with the image it had (innerHTML) shows nothing new
+    for(let id = 2; id < 40; id++) validator.processOps([{op: 'rm', id}, img(id + 1, 0)]);
+    expect(validator.stopped).toBeNull();
+    const swap = (tag: number) => validator.processOps([{op: 'attr', id: 40, name: 'src', value: image(tag)}]);
+    for(let tag = 1; tag <= 4; tag++) swap(tag);
+    wait(1);
+    swap(5);
+    expect(validator.stopped).toBeNull();
+    // the attack's second phase: another image in the same second
+    expect(swap(6)).toEqual([]);
+    expect(validator.stopped).toBe(`Image limit exceeded: new data: images of more than ${MEGAPIXEL} pixels a second`);
+  });
+
+  it('lets every widget of the fixtures but the attacks show all its images at once', () => {
+    const attacks = path.join(WIDGET_FIXTURES, 'attacks') + path.sep;
+    for(const file of widgetFixtureFiles()) {
+      if(file.startsWith(attacks)) continue;
+      const pixels = [...fixtureImageUrls(file)].filter((url) => checkUrl(url, 'image') === url).reduce((sum, url) => {
+        const [width, height] = dataImageSize(url);
+        return sum + width * height;
+      }, 0);
+      expect(pixels, file).toBeLessThanOrEqual(4 * MEGAPIXEL);
+    }
   });
 });
 

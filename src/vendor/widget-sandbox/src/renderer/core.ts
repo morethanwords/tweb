@@ -566,8 +566,11 @@ function applyOp(op: RenderOp) {
       const held = hostHidden && PLAY_STATE_STYLE.test(op.name);
       if (held) releasePlayState(node as Element);
       if (op.name === 'touch-action') style.removeProperty(TOUCH_ACTION_CLAIM);
-      if (op.value === '') style.removeProperty(op.name);
-      else style.setProperty(op.name, op.value, op.important ? 'important' : '');
+      // tweb: a value the page does not take (setProperty ignores it) leaves the property unset, as one the validator
+      // refuses does (it sends an empty value), never the value before: the validator lets go of what that one showed
+      // (its images, validator.ts holdImages)
+      style.removeProperty(op.name);
+      if (op.value !== '') style.setProperty(op.name, op.value, op.important ? 'important' : '');
       if (op.name === 'touch-action') widenTouchAction(style);
       if (held) holdPlayState(node as Element);
       return;

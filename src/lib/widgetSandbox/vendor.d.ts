@@ -98,7 +98,13 @@ declare module 'widget-sandbox/host/validator' {
   export class Validator {
     constructor(diag: (kind: string, detail: string) => void);
     setPolicy(policy: 'compat' | 'strict'): void;
+    /** The clock the rates are kept by, in seconds. */
+    setClock(clock: () => number): void;
+    /** The loading tasks are over: from now on the rates count. */
+    markLoaded(): void;
     processOps(batch: unknown): unknown[];
+    /** A script's Web Animations records, checked. */
+    validateAnim(list: unknown): unknown[];
     readonly stopped: string | null;
   }
 }

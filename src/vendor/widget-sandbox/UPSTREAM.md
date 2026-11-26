@@ -10,8 +10,8 @@ use-after-free among them, and the parser's failed scope pushes and label alloca
 nor a label is ever read or written below its table); every file matches v0.6.3's `dist.sha256`
 (`emscripten-module.wasm` ded68186…), and the asyncify build is made from it (`scripts/asyncify.mjs`). The
 package's tests, the native packages, the apps, the corpus and the conformance set stay upstream (tweb's fixtures are a
-copy of part of the corpus — all of `corpus/attacks`, `corpus/defaults`, `corpus/interactive` and `corpus/resize` — and
-of the conformance set, in `src/lib/widgetSandbox/fixtures/`; the sandbox's mock bot, `src/lib/widgetSandbox/mockBot.ts`,
+copy of part of the corpus — all of `corpus/attacks` (with one of tweb's own, `attacks/mem-image-flood`, item 15),
+`corpus/defaults`, `corpus/interactive` and `corpus/resize` — and of the conformance set, in `src/lib/widgetSandbox/fixtures/`; the sandbox's mock bot, `src/lib/widgetSandbox/mockBot.ts`,
 follows the dev app's `apps/web/src/mock-bot.ts`).
 Never mix files from two tags.
 
@@ -506,6 +506,46 @@ it could notice, so what the sheet overrode (`filter: none` over 17 boxes) was n
    `render-*` attacks and grids a script nests later in `e2e/popupSandboxWidgets.spec.ts` (every engine).
    Upstream: the web host's renderer is the shared one, and the iframe renderer (`sab`, upstream's web demo) is on
    the page's thread in WebKit too, so the same count belongs there, with the code in the protocol.
+
+15. **A widget's data: images together** (2026-11-24; `host/validator.ts`, `host/url-policy.ts`, the hosts). One data:
+   image may have 1024² (v0.3.0), but nothing summed them, and a decoder holds a bitmap of an image's full size for
+   every image the page paints, whatever size it is drawn at. tweb's `attacks/mem-image-flood` (1800 distinct 1-bit
+   1024² PNGs of ~0.9 KB, drawn a pixel each, then 8 of them given new ones every frame) on the `worker` transport,
+   headless on a development VM, all of a browser's processes together: WebKit (WPE) grew ~4.5 MB an image — 6.5 GB
+   within 5 s, at 5 frames a second — and gave back only part once the widget was gone (200 images held 1.8 GB, 0.75 GB
+   of it still 15 s after); Chromium bounds its decode cache (~0.3 GB of images, all given back) but decodes the images
+   past it again every frame: 2 frames a second and timers 2.3 s late for ~10 s, then 18 frames a second and 2–2.5
+   cores while it churned; Firefox, which decodes to the size drawn, +0.2 GB at 60 frames a second. New images every
+   frame held no more memory in any engine, only kept the decoders busy. Nothing stopped the widget.
+   The validator now counts every data: image the document shows — an attribute (`img`/`input` `src`, SVG `href`,
+   `feImage`), an inline style property, a `<style>`'s sheet, a script animation's keyframes; a URL once however many
+   show it — as `checkUrl` lets it through (`collectImages`), and lets it go with the last that showed it (an element
+   removed, an attribute removed or replaced, a `style` attribute replacing the inline properties, a sheet changed, an
+   animation removed). An inline image belongs to the property that shows it, whether the `style` attribute or a script
+   set it (`noteImagesFor`), so a script's edit of that property alone lets it go; a shorthand set over a longhand, or
+   the other way, leaves the other's image counted till the attribute or the element goes. For that the renderer's
+   `style` op unsets the property before it sets the value (`renderer/core.ts`): a value the page does not take
+   (`background-image: invalid`, which the shim sends as it is) used to leave the old one — and its image — shown while
+   the count had let it go; now it leaves the property unset, as a value the validator refuses (sent empty) always did.
+   The stylesheet cache, which
+   calls `checkUrl` for nothing on a hit, keeps a sheet's images with its text and replays them as it does the
+   diagnostics (`imagesOf`, `noteImages`; the sheets a native host warms too). Strict stops a widget whose images pass 2048² pixels together (16 MB as RGBA, as for its
+   canvases; the corpora's largest image is 40 × 20) at a batch's end, and, once it has loaded, one that starts showing
+   new images faster than 1024² a second after a burst of the cap (`Image limit exceeded: …`): the attack stops at its
+   first batch. An image let go of and shown again in the same batch is no new one (a list made again by `innerHTML`);
+   in a later batch it is, so a widget cycling frames by swapping `src` pays every swap (64² frames at 60 a second are
+   a quarter of the rate). Counted from what `checkUrl` let through, a URL in a declaration dropped for another reason
+   counts too, and an attribute's images count once the renderer gets its value: a value refused for its text (the
+   text budgets) leaves the renderer showing the old one, and the count with it — counted before the refusal, a style
+   with a 1024² image swapped for a 1 × 1 one with too much text left every element showing an uncounted megapixel. `validateAnim` and `setTheme` can stop a widget now, so the hosts act on
+   `stopped` after them as after `processOps` (`engine-worker.ts`, `widget-host.ts`, `renderer/frame-runtime.ts`); the
+   text churn's bucket and this one are one `RateBudget`. What it costs the validator (Node, a development VM, the old
+   and the new one built alike): nothing measurable on attributes without images (2000 styled `div`s ~26 ms either way;
+   the first version wrapped each sanitizing in a closure, ~1.5 µs an attribute, so `checkUrl` notes between two calls
+   now), ~1 µs an image an element shows, ~1.2 µs a `src` changed. Unit tests in `widgetSandboxHardening.test.ts`; the attack and
+   a widget swapping its image every frame in `e2e/popupSandboxWidgets.spec.ts` (every engine).
+   Upstream: the validator's limits are the native hosts' too (`validatorTables` gives `imagePixels` and `imageChurn`),
+   whose decoders hold the same bitmaps, and the attack belongs in the corpus.
 
 Dropped with v0.1.0 (profile 1 has no libraries and canvas 2D only): the library URLs from the host, the bridge's
 `gesture` flag (v0.1.0 numbers gestures itself), and tweb's WebGL / three.js extension. The last state of those is kept

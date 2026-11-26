@@ -47,6 +47,8 @@ const post = (msg: WorkerToHost) => {
     case 'anim': {
       if (!validator) return;
       const anims = validator.validateAnim(msg.anims);
+      // tweb: the images of a script's keyframes count as the document's (validator.ts holdImages)
+      if (validator.stopped) return glue.kill(validator.stopped);
       const now = finiteNumber(msg.now);
       if (anims.length && now !== undefined) core.onMessage({ type: 'anim', now, anims });
       return;
@@ -107,6 +109,8 @@ function fromPage(data: any) {
       validator.setPolicy(resolvePolicy(msg.config.policy));
     } else if (msg.type === 'theme' && validator) {
       const ops = validator.setTheme(msg.theme);
+      // tweb: a sheet's other branch may pass a counted cap (its images)
+      if (validator.stopped) return glue.kill(validator.stopped);
       if (ops.length) core.onMessage({ type: 'ops', ops });
     }
     glue.receive(msg);

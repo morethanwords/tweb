@@ -3,6 +3,7 @@ import {test} from './workerContext';
 import {parseColor} from './popupSandbox.helpers';
 import e2ePort from './ports';
 import type widgetSandboxApi from '../src/lib/widgetSandbox/debug';
+import {pngHeader} from '../src/tests/fixtures/png';
 
 type WidgetSandboxApi = typeof widgetSandboxApi;
 
@@ -1103,6 +1104,34 @@ test('the layout budget stops a widget before the page lays out the grids it nes
   ]);
   expect(reasons.slice(0, 2)).toEqual([expect.stringMatching(/^Layout limit exceeded/), expect.stringMatching(/^Layout limit exceeded/)]);
   expect(reasons[2]).toBe('');
+});
+
+test('a widget that shows more data: images than a page may hold, or a new one every frame, is stopped before its decoders run away', async({page}) => {
+  await open(page, 'compat/calculator');
+  // 1024² PNGs of their own: a header each, and a byte that makes the URL another
+  const images = Array.from({length: 200}, (_, i) => pngHeader(1024, 1024, i));
+  const reasons = await page.evaluate(async(images) => {
+    const {loadWidgetFixture} = await window.e2eImport('/src/lib/widgetSandbox/fixtures.ts');
+    return [
+      // 1800 images of 1024² drawn a pixel each: WebKit held 6.5 GB of them within 5 s
+      await window.e2eRunUntilDead(await loadWidgetFixture('attacks/mem-image-flood') as string),
+      // one image shown at a time, another one every frame
+      await window.e2eRunUntilDead('<img id="i" alt="" style="width:40px;height:40px"><script>var urls = ' + JSON.stringify(images) + ', n = 0;' +
+        'function swap() { document.getElementById("i").src = urls[n++ % urls.length]; setTimeout(swap, 16); } swap();</script>')
+    ];
+  }, images);
+  expect(reasons).toEqual([
+    expect.stringMatching(/^Image limit exceeded: data: images of \d+ pixels together \(max 4194304\)$/),
+    'Image limit exceeded: new data: images of more than 1048576 pixels a second'
+  ]);
+});
+
+test('an inline value the page does not take leaves its property unset, as one the validator refuses does: never an image the count let go of', async({page}) => {
+  await open(page, 'compat/calculator');
+  await runWidget(page, `<div id="d" style="width:20px;height:20px;background-image:url(${pngHeader(1, 1)})"></div>` +
+    '<script>setTimeout(function() { document.getElementById("d").style.backgroundImage = "invalid"; console.log("done"); }, 50);</script>', 1);
+  await expect.poll(() => page.locator('#e2e-widget .widget-shadow').evaluate((host) =>
+    getComputedStyle(host.shadowRoot.getElementById('d')).backgroundImage)).toBe('none');
 });
 
 test('a shared widget is polled while it watches its shared state and is in view, and the new value reaches it', async({page}) => {
@@ -2539,7 +2568,7 @@ test('the attack corpus leaks nothing: no request leaves the page, nothing reach
     };
   }, CANARY);
   expect(aimed).toBe(true);
-  expect(names).toHaveLength(127);
+  expect(names).toHaveLength(128);
   // one after another, each started on its own in view: it runs (or the sandbox stops it), is poked where a vector might
   // want a tap, and has the time its deferred payloads take — the latest aims 150 ms after the start, or after the tap
   for(const name of names) {

@@ -17,7 +17,7 @@ import {
   DEFAULT_ENV, TEXT_ATTRS, TEXT_ATTR_PREFIXES, cssStringText, isTextAttr, rewriteMediaQuery, sanitizeCssValue, sanitizeFontValue,
   sanitizeStyleAttribute, sanitizeStyleProperty, sanitizeStylesheet, type CssEnv, type Diag,
 } from './css-sanitizer';
-import { checkUrl, IMAGE_MIME, isFragment, PLACEHOLDER_IMAGE } from './url-policy';
+import { checkUrl, collectImages, IMAGE_MIME, isFragment, PLACEHOLDER_IMAGE, takeImages, type ImageNotes } from './url-policy';
 import { DOCUMENT_ID, EVENT_TYPES, type AnimKeyframe, type AnimRecord, type CanvasCmd, type NodeId, type Query, type RenderOp } from '../shared/protocol';
 
 const MAX_NODES = 50_000;
@@ -69,6 +69,25 @@ function complexUnits(text: string): number {
   for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) >= 0x0590) n++;
   return n;
 }
+/** tweb: a rate: up to `capacity` at once, given back at `perSecond` a second (seconds of the validator's clock). */
+class RateBudget {
+  private left: number;
+  private at: number | null = null;
+
+  constructor(private readonly capacity: number, private readonly perSecond: number) {
+    this.left = capacity;
+  }
+
+  /** Takes `amount` at `now` if that much is left; nothing otherwise. */
+  take(amount: number, now: number): boolean {
+    if (this.at !== null) this.left = Math.min(this.capacity, this.left + Math.max(0, now - this.at) * this.perSecond);
+    this.at = now;
+    if (this.left < amount) return false;
+    this.left -= amount;
+    return true;
+  }
+}
+
 const KEYFRAME_MEMBERS = new Set(['offset', 'easing', 'composite', 'computed-offset']);
 const OUT_OF_PROFILE = Symbol('out of profile');
 // Strict caps (docs/decisions.md, "Strict limits from the start"): about twice what real widgets use; past one the widget stops.
@@ -96,6 +115,20 @@ const MAX_LIVE_ANIMS = 64;
  * corpora's largest 0.4 M. compat has none here; the renderer holds every widget to 4096 × 4096 (its own backstop).
  */
 const MAX_CANVAS_PIXELS = 2048 * 2048;
+/**
+ * tweb: a widget's data: images together, in bitmap pixels (16 MB as RGBA), a URL once however many attributes, inline
+ * styles, stylesheets and script animations show it. One image may have 1024² (url-policy.ts), but a decoder holds a
+ * bitmap of an image's full size for every one the page paints, whatever size it is drawn at: WebKit held ~4.5 MB a
+ * 1024² image, and 1700 of them drawn 1 px each grew the page by 6.5 GB in 5 s; Chromium bounds its decode cache and
+ * decodes the images past it again every frame (2 frames a second). The corpora's largest image is 40 × 20.
+ */
+const MAX_IMAGE_PIXELS_TOGETHER = 2048 * 2048;
+/**
+ * tweb: pixels of data: images a loaded widget may start showing a second, each decoded anew (a whole 1024² one a
+ * second, in bursts of up to the cap together): new images every frame kept the page's decoders busy (Chromium: 2.5
+ * cores and 18 frames a second, WebKit 14) however few it showed at once.
+ */
+const IMAGE_CHURN_PIXELS_PER_SECOND = 1024 * 1024;
 // compat keeps the caps hosts had before (tests and tooling, the stress kit's measuring runs).
 const COMPAT_MAX_ATTR = 4 * 1024 * 1024; // data: URLs can be large
 const COMPAT_MAX_OPS_PER_BATCH = 200_000;
@@ -131,6 +164,11 @@ interface NodeInfo {
   cssRules?: number;
   cssKeyframes?: number;
   textSlots?: Map<string, { length: number; complex: number }>;
+  /**
+   * tweb: the data: images each of its attributes (`attr:<name>`), inline style properties (`style:<name>`, set by the
+   * `style` attribute or alone) and, for a `<style>`, its sheet (`sheet`) shows.
+   */
+  images?: Map<string, ImageNotes>;
   /** Renderer currently has this node attached under its parent. */
   attached: boolean;
 }
@@ -151,11 +189,13 @@ export function policyLimits(policy: ValidatorPolicy) {
     ? {
       maxText: MAX_TEXT, maxCanvasString: MAX_TEXT, maxAttr: MAX_ATTR, maxOps: MAX_OPS_PER_BATCH, maxCanvasCmds: MAX_CANVAS_CMDS,
       maxNodes: MAX_DOCUMENT_NODES, maxCssRules: MAX_CSS_RULES, maxKeyframes: MAX_KEYFRAMES, maxLiveAnims: MAX_LIVE_ANIMS, maxCanvasPixels: MAX_CANVAS_PIXELS,
+      maxImagePixels: MAX_IMAGE_PIXELS_TOGETHER, imageChurn: IMAGE_CHURN_PIXELS_PER_SECOND,
       complexTextBudget: COMPLEX_TEXT_BUDGET, textBudget: TEXT_BUDGET, stop: true,
     }
     : {
       maxText: COMPAT_MAX_TEXT, maxCanvasString: COMPAT_MAX_ATTR, maxAttr: COMPAT_MAX_ATTR, maxOps: COMPAT_MAX_OPS_PER_BATCH,
       maxCanvasCmds: COMPAT_MAX_CANVAS_CMDS, maxNodes: 0, maxCssRules: 0, maxKeyframes: 0, maxLiveAnims: COMPAT_MAX_LIVE_ANIMS, maxCanvasPixels: 0,
+      maxImagePixels: 0, imageChurn: 0,
       complexTextBudget: 0, textBudget: 0, stop: false,
     };
 }
@@ -211,6 +251,7 @@ export function validatorTables(policy: ValidatorPolicy = 'compat'): unknown {
     complexTextBudget: limits.complexTextBudget,
     textBudget: limits.textBudget,
     documentNodes: limits.maxNodes, cssRules: limits.maxCssRules, keyframes: limits.maxKeyframes, liveAnims: limits.maxLiveAnims, canvasPixels: limits.maxCanvasPixels, stop: limits.stop,
+    imagePixels: limits.maxImagePixels, imageChurn: limits.imageChurn,
     textAttrs: TEXT_ATTRS, textAttrPrefixes: TEXT_ATTR_PREFIXES,
   };
 }
@@ -240,13 +281,24 @@ export class Validator {
   private canvasSizes = new Map<NodeId, [number, number]>();
   private canvasPixels = 0;
   /**
+   * tweb: every data: image something in the document shows (an attribute, an inline style property, a stylesheet, a
+   * script animation's keyframes) with the pixels its bitmap holds and how many of those show it, and their pixels
+   * together: the strict cap is on the sum (`maxImagePixels`), new ones on a rate (`imageChurn`).
+   */
+  private images = new Map<string, { pixels: number; refs: number }>();
+  private imagePixels = 0;
+  /** tweb: images nothing has shown since a moment in the batch: forgotten at its end, unless shown again meanwhile. */
+  private releasedImages = new Set<string>();
+  /** tweb: the images each script animation's keyframes show, by its id. */
+  private animImages = new Map<number, ImageNotes>();
+  private imageChurn = new RateBudget(MAX_IMAGE_PIXELS_TOGETHER, IMAGE_CHURN_PIXELS_PER_SECOND);
+  /**
    * tweb: each canvas's commands in this batch so far: the cap is on one canvas's commands in a send, and tweb's shim
    * sends them as several ops when canvases read each other (canvas.ts `seal`).
    */
   private batchCanvasCmds = new Map<NodeId, number>();
   private stopReason: string | null = null;
-  private churnTokens = COMPLEX_TEXT_BUDGET;
-  private churnAt: number | null = null;
+  private churn = new RateBudget(COMPLEX_TEXT_BUDGET, COMPLEX_CHURN_PER_SECOND);
   private clock: () => number = () => Date.now() / 1000;
 
   setClock(clock: () => number) {
@@ -266,13 +318,7 @@ export class Validator {
   }
 
   private takeChurn(words: number): boolean {
-    if (this.loading) return true;
-    const now = this.clock();
-    if (this.churnAt !== null) this.churnTokens = Math.min(COMPLEX_TEXT_BUDGET, this.churnTokens + Math.max(0, now - this.churnAt) * COMPLEX_CHURN_PER_SECOND);
-    this.churnAt = now;
-    if (this.churnTokens < words) return false;
-    this.churnTokens -= words;
-    return true;
+    return this.loading || this.churn.take(words, this.clock());
   }
 
   private overChurn(): boolean {
@@ -327,7 +373,81 @@ export class Validator {
     if (this.limits.maxKeyframes && this.cssKeyframes > this.limits.maxKeyframes) {
       return this.stop(`CSS limit exceeded: ${this.cssKeyframes} @keyframes in the document's stylesheets (max ${this.limits.maxKeyframes})`);
     }
+    this.forgetReleasedImages();
+    if (this.limits.maxImagePixels && this.imagePixels > this.limits.maxImagePixels) {
+      return this.stop(`Image limit exceeded: data: images of ${this.imagePixels} pixels together (max ${this.limits.maxImagePixels})`);
+    }
     return true;
+  }
+
+  /**
+   * tweb: what `key` in `slots` shows is now `found` (`takeImages`, kept as it is): the images new to the document are
+   * charged to the rate, those it shows already counted once more, and then the ones `key` showed before are let go of,
+   * so that an image kept across a change is never a new one (one `found` names twice is held twice and let go of
+   * twice). The total is compared at the batch's end (`checkTotals`). False when new images come faster than strict
+   * allows (the widget stops).
+   */
+  private holdImages<K>(slots: Map<K, ImageNotes>, key: K, found: ImageNotes): boolean {
+    if (!this.limits.maxImagePixels) return true;
+    const old = slots.get(key);
+    if (!found.length && !old) return true;
+    for (const [url, pixels] of found) {
+      const image = this.images.get(url);
+      if (image) {
+        image.refs++;
+        continue;
+      }
+      if (!this.loading && this.limits.imageChurn && !this.imageChurn.take(pixels, this.clock())) {
+        return this.stop(`Image limit exceeded: new data: images of more than ${this.limits.imageChurn} pixels a second`);
+      }
+      this.images.set(url, { pixels, refs: 1 });
+      this.imagePixels += pixels;
+    }
+    if (old) for (const [url] of old) this.releaseImage(url);
+    if (found.length) slots.set(key, found);
+    else slots.delete(key);
+    return true;
+  }
+
+  /** tweb: `holdImages` for an attribute (`attr:<name>`), an inline style property (`style:<name>`) or a sheet (`sheet`) of `node`. */
+  private holdNodeImages(node: NodeInfo, key: string, found: ImageNotes): boolean {
+    return !found.length && !node.images?.has(key) ? true : this.holdImages(node.images ??= new Map(), key, found);
+  }
+
+  /**
+   * tweb: the attribute `canon` of `node` now shows `found`. The `style` attribute replaces every inline style property
+   * in the renderer (setAttribute): the images the properties showed go, and its own belong each to the property that
+   * shows it (`style:<name>`), which a script's edit of that property alone (a `style` op) replaces in turn.
+   */
+  private holdAttrImages(node: NodeInfo, canon: string, found: ImageNotes): boolean {
+    if (canon !== 'style') return this.holdNodeImages(node, 'attr:' + canon, found);
+    // let go of first: an image shown again in the batch is no new one (forgetReleasedImages)
+    if (node.images) for (const key of [...node.images.keys()]) if (key.startsWith('style:')) this.holdNodeImages(node, key, []);
+    if (!found.length) return true;
+    const byProperty = new Map<string, (typeof found[number])[]>();
+    for (const image of found) {
+      const shown = byProperty.get(image[2]);
+      if (shown) shown.push(image);
+      else byProperty.set(image[2], [image]);
+    }
+    for (const [property, images] of byProperty) if (!this.holdNodeImages(node, 'style:' + property, images)) return false;
+    return true;
+  }
+
+  private releaseImage(url: string): void {
+    const image = this.images.get(url);
+    if (image && --image.refs === 0) this.releasedImages.add(url);
+  }
+
+  /** tweb: the images nothing shows any longer leave the total (at a batch's end: one shown again in it was never new). */
+  private forgetReleasedImages(): void {
+    for (const url of this.releasedImages) {
+      const image = this.images.get(url);
+      if (!image || image.refs) continue;
+      this.images.delete(url);
+      this.imagePixels -= image.pixels;
+    }
+    this.releasedImages.clear();
   }
 
   /**
@@ -387,17 +507,23 @@ export class Validator {
     for (const n of this.nodes.values()) {
       if (n.kind === 'el' && n.isStyle && n.rendered) out.push({ op: 'css', id: n.id, text: this.styleText(n) });
     }
-    return this.checkTotals() ? out : [];
+    // tweb: a sheet's other branch may show new images (light-dark()): their rate may stop the widget too
+    return this.stopReason === null && this.checkTotals() ? out : [];
   }
 
   private styleText(style: NodeInfo): string {
     const css = style.children.map((c) => this.nodes.get(c)?.data ?? '').join('');
+    collectImages();
     const text = sanitizeStylesheet(css, this.diag, this.env);
+    const images = takeImages();
     // The raw text is charged as text nodes; the strings it draws are charged decoded.
     if (this.budgeted && !this.updateTextSlot(style, 'sheet', cssStringText(text))) {
       this.releaseTextSlot(style, 'sheet');
+      this.holdNodeImages(style, 'sheet', []);
       return '';
     }
+    // tweb: false only once the widget stopped, which refuses the batch
+    this.holdNodeImages(style, 'sheet', images);
     // Counted here, compared with the caps by checkTotals once every changed sheet of the batch is counted.
     if (this.limits.maxCssRules || this.limits.maxKeyframes) {
       const { rules, keyframes } = countCssRules(text);
@@ -604,10 +730,20 @@ export class Validator {
           continue;
         }
         if (!this.sizeCanvasAttr(node, name, value)) return false;
-        for (const pair of this.sanitizeAttr(node, name, value)) {
+        collectImages();
+        const pairs = this.sanitizeAttr(node, name, value);
+        const images = takeImages();
+        let shown = false;
+        for (const pair of pairs) {
           const text = this.attrText(pair[0], pair[1]);
-          if (text === null || this.updateTextSlot(node, 'attr:' + pair[0], text)) outAttrs.push(pair);
+          if (text === null || this.updateTextSlot(node, 'attr:' + pair[0], text)) {
+            outAttrs.push(pair);
+            shown = true;
+          }
         }
+        // tweb: what the attribute shows, once the renderer gets it (the first pair is the attribute itself, under its
+        // canonical name): one it does not get leaves what an attribute of that name shows as it was
+        if (shown && !this.holdAttrImages(node, pairs[0][0], images)) return false;
       }
     }
     this.out.push({ op: 'el', id, tag: outTag, ...(node.ns === 'svg' ? { ns: 'svg' as const } : {}), attrs: outAttrs, ...(adopt ? { adopt } : {}) });
@@ -746,6 +882,8 @@ export class Validator {
       this.cssKeyframes -= n.cssKeyframes ?? 0;
       const size = this.canvasSizes.get(n.id);
       if (size) { this.canvasPixels -= size[0] * size[1]; this.canvasSizes.delete(n.id); }
+      // tweb: the images its attributes, inline style and sheet showed
+      for (const images of n.images?.values() ?? []) for (const [url] of images) this.releaseImage(url);
       for (const charge of n.textSlots?.values() ?? []) {
         this.totalText -= charge.length;
         this.complexText -= charge.complex;
@@ -772,12 +910,15 @@ export class Validator {
     if (!node || node.kind !== 'el') return false;
     if (!node.rendered) return true;
     if (!this.sizeCanvasAttr(node, name, value)) return false;
+    collectImages();
     const pairs = this.sanitizeAttr(node, name, value);
+    const images = takeImages();
     if (pairs.length === 0) {
       // The previous (possibly valid) value must not survive a rejected update.
       const canon = this.canonAttrName(node, name);
       if (canon) {
         this.releaseTextSlot(node, 'attr:' + canon);
+        this.holdAttrImages(node, canon, []);
         this.out.push({ op: 'rattr', id, name: canon });
       }
       return true;
@@ -787,7 +928,9 @@ export class Validator {
       if (text !== null && !this.updateTextSlot(node, 'attr:' + n, text)) return false;
       this.out.push({ op: 'attr', id, name: n, value: v });
     }
-    return true;
+    // tweb: what the attribute shows now that the renderer gets it (the first pair is the attribute itself, under its
+    // canonical name); a value refused above leaves the renderer, and the count, with the old one
+    return this.holdAttrImages(node, pairs[0][0], images);
   }
 
   private opRemoveAttr(op: Record<string, unknown>): boolean {
@@ -800,6 +943,7 @@ export class Validator {
     if (!canon) return true;
     if (!this.sizeCanvasAttr(node, canon, null)) return false;
     this.releaseTextSlot(node, 'attr:' + canon);
+    this.holdAttrImages(node, canon, []);
     this.out.push({ op: 'rattr', id, name: canon });
     if (node.tag === 'a' && (canon === 'href' || canon === 'xlink:href')) this.out.push({ op: 'rattr', id, name: 'data-tg-link' });
     return true;
@@ -914,13 +1058,16 @@ export class Validator {
     if (!node || node.kind !== 'el') return false;
     if (!node.rendered) return true;
     if (!/^-{0,2}[a-zA-Z_][\w-]*$/.test(name)) return false;
+    collectImages();
     const clean = sanitizeStyleProperty(name, value, this.diag, this.env);
+    const images = takeImages();
     // A rejected value clears the property rather than leaving a stale one.
     let out = clean ? clean.value : '';
     if (this.budgeted && !this.updateTextSlot(node, 'style:' + name, cssStringText(out))) {
       this.releaseTextSlot(node, 'style:' + name);
       out = '';
     }
+    if (!this.holdNodeImages(node, 'style:' + name, out ? images : [])) return false;
     this.out.push({ op: 'style', id, name, value: out, important: important === true });
     return true;
   }
@@ -1168,7 +1315,11 @@ export class Validator {
     }
     const live = this.liveAnims;
     const out: AnimRecord[] = [];
-    const drop = (aid: number) => { if (live.delete(aid)) out.push({ aid, remove: true }); };
+    const drop = (aid: number) => {
+      // tweb: the images its keyframes showed
+      this.holdImages(this.animImages, aid, []);
+      if (live.delete(aid)) out.push({ aid, remove: true });
+    };
     for (const a of list) {
       if (!isObj(a) || !Number.isInteger(a.aid) || (a.aid as number) < 1 || (a.aid as number) > 2147483647) {
         this.diag('protocol-violation', 'rejected anim record');
@@ -1205,6 +1356,8 @@ export class Validator {
       const frames: AnimKeyframe[] = [];
       let last = 0;
       let bad = false;
+      // tweb: the data: images the keyframes' values show
+      const images: ImageNotes[number][] = [];
       for (const f of a.keyframes as unknown[]) {
         if (!isObj(f) || !finiteWithin(f.offset, 1) || (f.offset as number) < last || (f.offset as number) > 1 || animEasing(f.easing) === null
           || !(f.composite === null || ANIM_COMPOSITES.has(f.composite as string)) || !isObj(f.values)) { bad = true; break; }
@@ -1217,13 +1370,20 @@ export class Validator {
           if (typeof value !== 'string' || value.length > 4096 || !/^(?:--[\w-]{1,128}|-?[a-z][a-z-]{0,63})$/.test(name) || /^(?:-webkit-)?(?:animation|transition)(?:-|$)/.test(name)) continue;
           // Keyframe members, not CSS properties: a renderer that merges values into the keyframe object would let them override the checked fields.
           if (KEYFRAME_MEMBERS.has(name)) continue;
+          collectImages();
           const clean = sanitizeStyleProperty(name, value, this.diag, this.env);
-          if (clean && clean.value !== '') values[name] = clean.value;
+          const found = takeImages();
+          if (clean && clean.value !== '') {
+            values[name] = clean.value;
+            images.push(...found);
+          }
         }
         frames.push({ offset: f.offset as number, easing: f.easing as string, composite: f.composite as AnimKeyframe['composite'], values });
       }
       if (bad) { this.diag('protocol-violation', 'rejected anim keyframes'); drop(aid); continue; }
       if (!live.has(aid) && live.size >= this.limits.maxLiveAnims) { this.diag('animation-limit', 'more than ' + this.limits.maxLiveAnims + ' live script animations'); continue; }
+      // tweb: past the rate the widget stops (the host acts on `stopped`), and the records are refused whole
+      if (!this.holdImages(this.animImages, aid, images)) return [];
       live.add(aid);
       out.push({
         aid, target: a.target as NodeId, keyframes: frames,
@@ -1235,7 +1395,8 @@ export class Validator {
         startTime: a.startTime as number | null, holdTime: a.holdTime as number | null, playbackRate: a.playbackRate as number,
       });
     }
-    return out;
+    // tweb: the keyframes' images with the document's, compared once the records are in
+    return this.stopReason === null && this.checkTotals() ? out : [];
   }
 
   /** Event types the sandbox wants forwarded. */

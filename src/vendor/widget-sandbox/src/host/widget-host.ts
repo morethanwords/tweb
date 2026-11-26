@@ -416,6 +416,8 @@ export class WidgetHost {
     // `worker`: the widget's validator is in the engine worker, which sanitizes its stylesheets again with the theme
     if (!this.channel) {
       const ops = this.validator.setTheme(this.theme);
+      // tweb: a sheet's other branch may pass a counted cap (its images)
+      if (this.validator.stopped) return this.die(this.validator.stopped);
       if (ops.length) this.toRenderer({ type: 'ops', ops });
     }
     this.toWorker({ type: 'theme', theme: this.theme, themeParams: this.widgetTheme.params });
@@ -666,6 +668,8 @@ export class WidgetHost {
         break;
       case 'anim': {
         const anims = this.validator.validateAnim(msg.anims);
+        // tweb: the images of a script's keyframes count as the document's (validator.ts holdImages)
+        if (this.validator.stopped) return this.die(this.validator.stopped);
         const now = finiteNumber(msg.now);
         if (anims.length && now !== undefined) this.toRenderer({ type: 'anim', now, anims });
         break;

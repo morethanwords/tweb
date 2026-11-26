@@ -28,7 +28,7 @@
 //     or `url-blocked`.
 
 import * as csstree from 'css-tree';
-import { checkUrl, type UrlKind } from './url-policy';
+import { checkUrl, imagesOf, noteImages, noteImagesFor, type ImageNotes, type UrlKind } from './url-policy';
 import { PROFILE_TABLES } from '../shared/profile-tables';
 import { SAFE_AREA_ENV_VARIABLES } from '../shared/sdk-policy';
 import {
@@ -282,6 +282,8 @@ function truncate(s: string): string {
 
 function declarationIsSafe(decl: csstree.Declaration, diag: Diag, env: CssEnv): boolean {
   const prop = decl.property.toLowerCase();
+  // tweb: the images its value shows are its own (an inline style's property, which a script may set again alone)
+  noteImagesFor(prop.startsWith('--') ? decl.property : prop);
   if (FORBIDDEN_PROPERTIES.has(prop)) return false;
   if (!cssPropertyInProfile(prop)) {
     diag('profile', `property ${truncate(prop)}`);
@@ -692,7 +694,7 @@ function parse(css: string, context: string): csstree.CssNode {
 // native hosts also warm it while the sandbox boots (`warmStylesheets`).
 const SHEET_CACHE_SIZE = 32;
 const SHEET_CACHE_MAX_TEXT = 262_144;
-const sheetCache = new Map<string, { out: string; diags: [string, string][] }>();
+const sheetCache = new Map<string, { out: string; diags: [string, string][]; images: ImageNotes }>();
 
 export function clearStylesheetCache(): void {
   sheetCache.clear();
@@ -703,13 +705,16 @@ export function sanitizeStylesheet(css: string, diag: Diag, env: CssEnv = DEFAUL
   let hit = sheetCache.get(key);
   if (!hit) {
     const diags: [string, string][] = [];
-    hit = { out: sanitizeStylesheetUncached(css, (k, d) => diags.push([k, d]), env), diags };
+    // tweb: and the data: images it shows, replayed like the diagnostics: the validator counts them (`collectImages`)
+    const [out, images] = imagesOf(() => sanitizeStylesheetUncached(css, (k, d) => diags.push([k, d]), env));
+    hit = { out, diags, images };
     if (css.length < SHEET_CACHE_MAX_TEXT) {
       if (sheetCache.size >= SHEET_CACHE_SIZE) sheetCache.delete(sheetCache.keys().next().value!);
       sheetCache.set(key, hit);
     }
   }
   for (const [k, d] of hit.diags) diag(k, d);
+  noteImages(hit.images);
   return hit.out;
 }
 

@@ -74,6 +74,8 @@ function start(id: number, html: string, config: Extract<PageToEngine, { type: '
       case 'pd': render({ type: 'preventDefault', keys: validator.validatePreventDefault(msg.keys) }); return;
       case 'anim': {
         const anims = validator.validateAnim(msg.anims);
+        // tweb: the images of a script's keyframes count as the document's (validator.ts holdImages)
+        if (validator.stopped) return widget.glue.kill(validator.stopped);
         const now = finiteNumber(msg.now);
         if (anims.length && now !== undefined) render({ type: 'anim', now, anims });
         return;
@@ -156,6 +158,8 @@ function onMessage(e: MessageEvent<PageToEngine>) {
       if (input.type === 'theme') {
         // the host owns the theme: stylesheets are sanitized again against the scheme
         const ops = widget.validator.setTheme(input.theme);
+        // tweb: a sheet's other branch may pass a counted cap (its images)
+        if (widget.validator.stopped) return widget.glue.kill(widget.validator.stopped);
         if (ops.length) toPage({ type: 'render', id: msg.id, msg: { type: 'ops', ops } });
       }
       widget.glue.receive(input.type === 'frame' ? { type: 'frame', time: input.time + clockOffset } : input);
