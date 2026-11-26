@@ -209,6 +209,10 @@ class ApiManagerProxy extends MTProtoMessagePort {
 
   private closeMTProtoWorker = noop;
 
+  // * makes the pool of a type at least so many members, and says how many there are (see `ensureThreadedWorkers`)
+  private threadedWorkerGrowers: {[type in ThreadedWorkerType]?: (workers: number) => number} = {};
+  private threadedWorkersWanted: {[type in ThreadedWorkerType]?: number} = {};
+
   private intervals: Map<number, () => any>;
 
   private serviceWorkerRegistration: ServiceWorkerRegistration;
@@ -536,6 +540,10 @@ class ApiManagerProxy extends MTProtoMessagePort {
         if(callback) {
           callback();
         }
+      },
+
+      growThreadedWorkers: ({type, workers}) => {
+        this.ensureThreadedWorkers(type, workers);
       },
 
       saveEncryptionKey: async(payload) => {
@@ -952,6 +960,16 @@ class ApiManagerProxy extends MTProtoMessagePort {
     });
   }
 
+  /**
+   * Makes the pool of a type at least so many members, no more than it may have, and says how many this tab
+   * has made: one till the pool is registered.
+   */
+  public ensureThreadedWorkers(type: ThreadedWorkerType, workers: number) {
+    // * kept for the pool that is not registered yet
+    this.threadedWorkersWanted[type] = Math.max(this.threadedWorkersWanted[type] ?? 1, workers);
+    return this.threadedWorkerGrowers[type]?.(workers) ?? 1;
+  }
+
   public async registerThreadedWorker({
     type,
     createWorker: _createWorker,
@@ -1010,6 +1028,8 @@ class ApiManagerProxy extends MTProtoMessagePort {
     // every other one. The tab drives its own fallback worker directly; the main worker keeps the
     // shared members it already has.
     const tabLocalPorts = new Set<MessageEventSource>();
+    // * each member's place in the pool, by its port: the main worker keeps one port per member
+    const members = new Map<MessageEventSource, number>();
 
     superMessagePort.addEventListener('port', (payload, source, event) => {
       const port = event.ports[0];
@@ -1018,30 +1038,42 @@ class ApiManagerProxy extends MTProtoMessagePort {
         return;
       }
 
-      this.invokeVoid('threadedPort', type, undefined, [port]);
+      this.invokeVoid('threadedPort', {type, member: members.get(source)}, undefined, [port]);
     });
 
     const firstWorker = createWorker(originalUrl);
-    attachWorkerToPort(firstWorker);
+    members.set(attachWorkerToPort(firstWorker), 0);
 
     const blob = await get(originalUrl);
-    const urlsPromise = await this.invoke('createProxyWorkerURLs', {originalUrl, blob, type});
-    const usableUrls = await Promise.all(
-      urlsPromise.slice(1).map((url) => usableWorkerURL(
-        url,
-        blob,
-        () => this.log.warn(type, 'threaded worker URL is not loadable in this tab, using a local one')
-      ))
-    );
-    usableUrls.forEach((url, index) => {
-      const port = attachWorkerToPort(createWorker(url));
-      if(url !== urlsPromise[index + 1]) {
-        tabLocalPorts.add(port);
+    const urls = await this.invoke('createProxyWorkerURLs', {originalUrl, blob, type});
+    // * probed now, so that a member asked for is made at once: what is routed right after the ask goes to it
+    const usableUrls = await Promise.all(urls.map((url, member) => member ? usableWorkerURL(
+      url,
+      blob,
+      () => this.log.warn(type, 'threaded worker URL is not loadable in this tab, using a local one')
+    ) : url));
+
+    // * The pool's other members come only once its work asks for them (`ensureThreadedWorkers`): each one
+    // * costs the tab a thread, a heap and its own copy of the code - a few MB, busy or not - and most of a
+    // * session needs no more than the first
+    let made = 1;
+    const grow = this.threadedWorkerGrowers[type] = (workers) => {
+      for(; made < Math.min(workers, usableUrls.length); ++made) {
+        const port = attachWorkerToPort(createWorker(usableUrls[made]));
+        members.set(port, made);
+        if(usableUrls[made] !== urls[made]) {
+          tabLocalPorts.add(port);
+        }
       }
-    });
+
+      return made;
+    };
+
+    // * what was asked for before the pool was here
+    grow(this.threadedWorkersWanted[type] ?? 1);
 
     if(DEBUG) {
-      console.log('Workers URLs', type, [originalUrl, ...usableUrls]);
+      console.log('Workers URLs', type, usableUrls);
     }
   }
 

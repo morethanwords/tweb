@@ -15,12 +15,21 @@ type CryptoEvent = {
   memoryStats: (payload: void) => ThreadMemoryStats // see @lib/debug/memoryStats
 } & ThreadedWorkerEvents;
 
+// * More than this many bytes waiting per worker to be encrypted or decrypted asks for one more worker
+// * (`onBusy`): a downloaded file's parts, half a megabyte each, are what fills the pool; the messages of
+// * an ordinary session, small, never do.
+const AES_BYTES_PER_WORKER = 1024 * 1024;
+
 export class CryptoMessagePort<Master extends boolean = false> extends SuperMessagePort<CryptoEvent, CryptoEvent, Master> {
   private lastIndex: number;
+  private aesBytesInFlight: number;
+  /** The workers have more to do than `AES_BYTES_PER_WORKER` each: the only work spread over them. */
+  public onBusy: () => void;
 
   constructor() {
     super('CRYPTO');
     this.lastIndex = -1;
+    this.aesBytesInFlight = 0;
   }
 
   // TODO: Transfer transferables on result tasks?
@@ -44,7 +53,8 @@ export class CryptoMessagePort<Master extends boolean = false> extends SuperMess
       // }
     }
 
-    const sendPortIndex = method === 'aes-encrypt' || method === 'aes-decrypt' ?
+    const isSpread = method === 'aes-encrypt' || method === 'aes-decrypt';
+    const sendPortIndex = isSpread ?
       this.lastIndex = (this.lastIndex + 1) % this.sendPorts.length :
       0;
     const port = this.sendPorts[sendPortIndex];
@@ -58,8 +68,21 @@ export class CryptoMessagePort<Master extends boolean = false> extends SuperMess
       }) as Promise<any>;
     }
 
+    // * read before the call: a transferred buffer is empty after it
+    const aesBytes = isSpread && this.onBusy ? (args[0] as Uint8Array)?.byteLength || 0 : 0;
     // @ts-ignore
-    return this.invoke('invoke', payload, undefined, port, transfer);
+    const promise: Promise<any> = this.invoke('invoke', payload, undefined, port, transfer);
+    if(aesBytes) {
+      this.aesBytesInFlight += aesBytes;
+      if(this.aesBytesInFlight > AES_BYTES_PER_WORKER * this.sendPorts.length) {
+        this.onBusy();
+      }
+
+      const settle = () => this.aesBytesInFlight -= aesBytes;
+      promise.then(settle, settle);
+    }
+
+    return promise;
   }
 
   public invokeCrypto<T extends keyof CryptoMethods>(method: T, ...args: Parameters<CryptoMethods[T]>) {

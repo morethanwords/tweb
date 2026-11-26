@@ -46,7 +46,8 @@ export default class MTProtoMessagePort<Master extends boolean = true> extends S
   mirrorAll: (payload: {accountNumber: ActiveAccountNumber}, source: MessageEventSource) => MaybePromise<void>,
   serviceWorkerOnline: (online: boolean) => void,
   serviceWorkerPort: (payload: void, source: MessageEventSource, event: MessageEvent) => void,
-  threadedPort: (payload: ThreadedWorkerType, source: MessageEventSource, event: MessageEvent) => void,
+  // * `member`: the place in the pool of the member the port is of
+  threadedPort: (payload: {type: ThreadedWorkerType, member: number}, source: MessageEventSource, event: MessageEvent) => void,
   updateObjectURLPins: (
     updates: ObjectURLPinUpdate[],
     source: MessageEventSource
@@ -96,6 +97,8 @@ export default class MTProtoMessagePort<Master extends boolean = true> extends S
   tabsUpdated: (payload: TabState[]) => void,
   callNotification: (payload: CallNotificationPayload) => void,
   intervalCallback: (intervalId: number) => void,
+  // * the pool has more work than its members take: a tab makes it at least this many (see `ensureThreadedWorkers`)
+  growThreadedWorkers: (payload: {type: ThreadedWorkerType, workers: number}) => void,
   toggleLock: (isLocked: boolean) => void,
   saveEncryptionKey: (payload: EncryptionKeyBytes, source: MessageEventSource) => void,
   toggleCacheStorage: (value: boolean, source: MessageEventSource) => void,

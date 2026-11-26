@@ -30,7 +30,8 @@ type StateManagersByAccount = Record<ActiveAccountNumber, AppStateManager>;
 
 type ThreadedSharedWorker = {
   urls: string[],
-  attached: number,
+  // * the members a port of which is attached, by their place in the pool
+  members: Set<number>,
   promise: CancellablePromise<void>,
   superMessagePort?: SuperMessagePort<any, any, any>,
   threads: number
@@ -61,7 +62,7 @@ export class AppManagersManager {
     ) {
       this.threadedSharedWorkers[type] = {
         urls: [],
-        attached: 0,
+        members: new Set(),
         promise: deferredPromise(),
         superMessagePort,
         threads
@@ -115,20 +116,35 @@ export class AppManagersManager {
       });
     });
 
-    port.addEventListener('threadedPort', (type, source, event) => {
+    port.addEventListener('threadedPort', ({type, member}, source, event) => {
       const threadedWorker = this.threadedSharedWorkers[type];
       const port = event.ports[0];
-      // A threaded worker can post its MessagePort before createProxyWorkerURLs
-      // has populated urls, so cap by the configured thread count instead.
-      if(threadedWorker.attached >= threadedWorker.threads) {
+      // * One port per member: every tab connected to a member hands one over, and tabs opened before the
+      // * pool grows all connect to the first. A threaded worker can post its MessagePort before
+      // * createProxyWorkerURLs has populated urls, so cap by the configured thread count too.
+      if(threadedWorker.members.has(member) || threadedWorker.members.size >= threadedWorker.threads) {
         port.close();
         return;
       }
 
-      ++threadedWorker.attached;
+      threadedWorker.members.add(member);
       threadedWorker.superMessagePort.attachPort(port);
       threadedWorker.promise?.resolve();
     });
+
+    // * The tabs make the crypto pool's members past the first only once its work asks for them: one more
+    // * at a time, asked for again only once the one asked for has come
+    let cryptoWorkersAskedFor = 0;
+    cryptoMessagePort.onBusy = () => {
+      const {members, threads} = this.threadedSharedWorkers.crypto;
+      const attached = members.size;
+      if(attached >= threads || cryptoWorkersAskedFor > attached) {
+        return;
+      }
+
+      cryptoWorkersAskedFor = attached + 1;
+      port.invokeVoid('growThreadedWorkers', {type: 'crypto', workers: cryptoWorkersAskedFor});
+    };
 
     port.addEventListener('createProxyWorkerURLs', ({originalUrl, blob, type}) => {
       const {urls, threads} = this.threadedSharedWorkers[type];

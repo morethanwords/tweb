@@ -27,6 +27,9 @@ const TLOTTIE_WASM_URL = new URL(
   location.href
 ).href;
 
+// * a chat with a few stickers is drawn by one worker; the sticker panel's grids by more
+const PLAYERS_PER_WORKER = 24;
+
 export type LottieAssetName =
   | 'BusinessHours'
   | 'BusinessLocation'
@@ -386,6 +389,9 @@ export class LottieLoader {
   }
 
   private initPlayer(el: LottiePlayer['el'], options: LottieOptions) {
+    // * the pool grows with the animations it has to draw, by one worker per so many of them - before the
+    // * player picks its worker, so that the players of a burst spread over the workers made for them
+    apiManagerProxy.ensureThreadedWorkers('lottie', Math.ceil((Object.keys(this.players).length + 1) / PLAYERS_PER_WORKER));
     const player = new LottiePlayer({
       el,
       options
