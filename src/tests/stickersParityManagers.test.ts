@@ -32,6 +32,28 @@ function createStickersManager() {
   return {manager, invokeApi, invokeApiSingleProcess, answers};
 }
 
+/** Gives the manager a cache of sets, as it keeps them now (which a copy the interface holds may be behind of) */
+function keepStickerSets(manager: AppStickersManager) {
+  const cache: {[key: string]: any} = {};
+  const dispatchEvent = vi.fn();
+  Object.assign(manager as any, {
+    storage: {
+      getFromCache: (key: string) => cache[key],
+      set: vi.fn(),
+      delete: vi.fn()
+    },
+    rootScope: {dispatchEvent}
+  });
+
+  const keep = (stickerSet: any, documents: any[] = []) => {
+    const kept = {set: stickerSet, documents, packs: [] as any[], keywords: [] as any[]};
+    cache[(manager as any).getCacheKey(getStickerSetInputByStickerSet(stickerSet))] = kept;
+    return kept;
+  };
+
+  return {keep, dispatchEvent};
+}
+
 describe('trending sets: older pages and read marks', () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -185,22 +207,12 @@ describe('archived sets', () => {
 
   it('takes the server\'s word that a set kept here as installed is archived, so Add restores it', async() => {
     const {manager, invokeApi, answers} = createStickersManager();
-    const cache: {[key: string]: any} = {};
-    const dispatchEvent = vi.fn();
-    Object.assign(manager as any, {
-      storage: {
-        getFromCache: (key: string) => cache[key],
-        set: vi.fn(),
-        delete: vi.fn()
-      },
-      rootScope: {dispatchEvent}
-    });
+    const {keep, dispatchEvent} = keepStickerSets(manager);
 
     // * installed when this device last looked, with its stickers
     const installed = {...set('5'), installed_date: 100};
     const documents = [{_: 'document', id: 'd1'}];
-    const cached = {set: installed, documents, packs: [] as any[], keywords: [] as any[]};
-    cache[(manager as any).getCacheKey(getStickerSetInputByStickerSet(installed))] = cached;
+    const cached = keep(installed, documents);
     answers['messages.getArchivedStickers'] = () => ({
       _: 'messages.archivedStickers',
       count: 1,
@@ -220,6 +232,66 @@ describe('archived sets', () => {
       archived: false
     });
     expect(invokeApi.mock.calls.map((call) => call[0])).not.toContain('messages.uninstallStickerSet');
+  });
+});
+
+// * the footer of a popup of several packs (a message's custom emoji, a photo's stickers) adds the packs the user does
+// * not have - "Add 2 emoji packs" - or, when all of them are added, takes them out; Android's EmojiPacksAlert does the same
+describe('the popup of several packs: one button for all of them', () => {
+  const pack = (id: string, added?: boolean) => ({...set(id), pFlags: {emojis: true}, ...(added ? {installed_date: 100} : {})});
+  const sent = (invokeApi: ReturnType<typeof vi.fn>) => invokeApi.mock.calls.map(([method, params]) => [method, params.stickerset.id]);
+
+  it('Add adds the packs not added yet and keeps the one added already', async() => {
+    const {manager, invokeApi} = createStickersManager();
+    const {keep} = keepStickerSets(manager);
+    const packs = [pack('1'), pack('2', true), pack('3')];
+    packs.forEach((pack) => keep(pack));
+
+    await manager.setStickerSetsAdded(packs, true);
+
+    expect(sent(invokeApi)).toEqual([
+      ['messages.installStickerSet', '1'],
+      ['messages.installStickerSet', '3']
+    ]);
+    expect(packs.map((pack) => !!pack.installed_date)).toEqual([true, true, true]);
+  });
+
+  it('Remove takes out the packs that are added, and only those', async() => {
+    const {manager, invokeApi} = createStickersManager();
+    const {keep} = keepStickerSets(manager);
+    const packs = [pack('1', true), pack('2'), pack('3', true)];
+    packs.forEach((pack) => keep(pack));
+
+    await manager.setStickerSetsAdded(packs, false);
+
+    expect(sent(invokeApi)).toEqual([
+      ['messages.uninstallStickerSet', '1'],
+      ['messages.uninstallStickerSet', '3']
+    ]);
+  });
+
+  it('goes by the packs as they are now, not as the popup got them', async() => {
+    const {manager, invokeApi} = createStickersManager();
+    const {keep} = keepStickerSets(manager);
+    // * the popup's copies say neither is added; the first was added since (by its own button, by another device)
+    keep(pack('1', true));
+    keep(pack('2'));
+
+    await manager.setStickerSetsAdded([pack('1'), pack('2')], true);
+
+    expect(sent(invokeApi)).toEqual([['messages.installStickerSet', '2']]);
+  });
+
+  it('an archived pack counts as not added: Add brings it back', async() => {
+    const {manager, invokeApi} = createStickersManager();
+    const {keep} = keepStickerSets(manager);
+    const archived = {...pack('1', true), pFlags: {emojis: true, archived: true}};
+    keep(archived);
+
+    await manager.setStickerSetsAdded([archived], true);
+
+    expect(sent(invokeApi)).toEqual([['messages.installStickerSet', '1']]);
+    expect(archived.pFlags.archived).toBeUndefined();
   });
 });
 

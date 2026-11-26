@@ -12,6 +12,7 @@ import type {Progress} from '@lib/appDownloadManager';
 import type {CallId} from '@appManagers/appCallsManager';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import type StoriesCacheType from '@appManagers/utils/stories/cacheType';
+import type {StickerSetType} from '@appManagers/utils/stickers/getStickerSetType';
 import type {StoriesListPosition} from '@appManagers/appStoriesManager';
 import type {ArgumentTypes} from '@types';
 import type {RtmpCallInstance} from '@lib/calls/rtmpCallsController';
@@ -150,7 +151,7 @@ export type BroadcastEvents = {
   // * `reverted`: a change of the user's own that the server did not take, put back
   'stickers_updated': {type: 'recent' | 'faved', stickers: MyDocument[], reverted?: boolean},
   'stickers_top': Long,
-  'stickers_order': {type: 'masks' | 'emojis' | 'stickers', order: Long[]},
+  'stickers_order': {type: StickerSetType, order: Long[]},
   'sticker_updated': {type: 'recent' | 'faved', document: MyDocument, faved: boolean, limitReached?: boolean},
 
   // * `reverted`: a change of the user's own that the server did not take, put back

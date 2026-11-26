@@ -17,6 +17,7 @@ import wrapStickerSetThumb from '@components/wrappers/stickerSetThumb';
 import ReactionStickerPreview from '@components/reactionStickerPreview';
 import {useAppSettings} from '@stores/appSettings';
 import {getStickerSetInputById} from '@lib/appManagers/utils/stickers/getStickerSetInput';
+import getStickerSetType from '@lib/appManagers/utils/stickers/getStickerSetType';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {usePromiseCollector} from '@components/solidJsTabs/promiseCollector';
 import {IconTsx} from '@components/iconTsx';
@@ -229,6 +230,11 @@ const StickersAndEmoji: Component = () => {
       promises.push(promise);
 
       tab.listenerSetter.add(rootScope)('stickers_installed', (set) => {
+        // * the list is of sticker sets: a pack of custom emoji or of masks has no place in it, nor in its archive
+        if(getStickerSetType(set) !== 'stickers') {
+          return;
+        }
+
         if(!stickerSets[set.id]) {
           renderStickerSet(set, 'prepend');
         }

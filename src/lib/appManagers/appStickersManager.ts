@@ -25,6 +25,7 @@ import {ReferenceContext} from '@lib/storages/references';
 import {STICKERS_LOCAL_IDS, STICKERS_LOCAL_IDS_SET, STICKER_LOCAL_SET_ID, MyMessagesStickerSet, MyStickerSetInput} from '@lib/appManagers/utils/stickers/constants';
 import {getStickerSetInputByDice, getStickerSetInputById, getStickerSetInputByLocalId, getStickerSetInputByShortName, getStickerSetInputByStickerSet} from '@lib/appManagers/utils/stickers/getStickerSetInput';
 import isStickerSetAdded from '@lib/appManagers/utils/stickers/isStickerSetAdded';
+import getStickerSetType from '@lib/appManagers/utils/stickers/getStickerSetType';
 import filterUnique from '@helpers/array/filterUnique';
 import noop from '@helpers/noop';
 import App from '@config/app';
@@ -141,7 +142,7 @@ export class AppStickersManager extends AppManager {
 
       updateStickerSetsOrder: (update) => {
         this.rootScope.dispatchEvent('stickers_order', {
-          type: update.pFlags.emojis ? 'emojis' : (update.pFlags.masks ? 'masks' : 'stickers'),
+          type: getStickerSetType(update),
           order: update.order
         });
       }
@@ -851,8 +852,13 @@ export class AppStickersManager extends AppManager {
     return cached[0].stickerSet.set;
   }
 
+  /** The set as it is kept here now - a copy from elsewhere (a popup's, a page's) may be behind of it */
+  private getKeptStickerSet(set: StickerSet.stickerSet) {
+    return this.getCachedStickerSets(set)[0]?.stickerSet.set ?? set;
+  }
+
   public async toggleStickerSet(set: StickerSet.stickerSet) {
-    set = this.getCachedStickerSets(set)[0]?.stickerSet.set ?? set;
+    set = this.getKeptStickerSet(set);
     if(!isStickerSetAdded(set)) {
       return this.installStickerSet(set, false);
     }
@@ -923,8 +929,14 @@ export class AppStickersManager extends AppManager {
     this.rootScope.dispatchEvent(name, set);
   }
 
-  public toggleStickerSets(sets: StickerSet.stickerSet[]) {
-    return Promise.all(sets.map((set) => this.toggleStickerSet(set)));
+  /**
+   * Adds the sets that are not among the user's, or takes out those that are, leaving the rest as they are: as Android's
+   * EmojiPacksAlert does with the packs of a message, "Add 2 packs" adds the two and keeps a third added already
+   */
+  public setStickerSetsAdded(sets: StickerSet.stickerSet[], added: boolean) {
+    return Promise.all(sets.map((set) => {
+      return isStickerSetAdded(this.getKeptStickerSet(set)) === added ? false : this.toggleStickerSet(set);
+    }));
   }
 
   public async searchStickerSets(query: string, excludeFeatured = true) {

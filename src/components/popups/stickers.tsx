@@ -375,8 +375,10 @@ export default function showStickersPopup(
             noRipple
             color={isLoaded() ? (isAdd() ? 'primary' : 'danger') : 'secondary'}
             callback={async() => {
-              await managers.appStickersManager.toggleStickerSets(
-                rawSetsRef.map((set) => set.set)
+              // * the button adds what is not added yet, or takes out what is: a set already as asked stays
+              await managers.appStickersManager.setStickerSetsAdded(
+                rawSetsRef.map((set) => set.set),
+                isAdd()
               );
             }}
             disabled={!isLoaded()}

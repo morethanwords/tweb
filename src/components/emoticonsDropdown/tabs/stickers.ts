@@ -31,9 +31,11 @@ import {
 } from '@components/emoticonsDropdown/groupSetSection';
 import Icon from '@components/icon';
 import {getStickerSetInputById} from '@lib/appManagers/utils/stickers/getStickerSetInput';
+import getStickerSetType from '@lib/appManagers/utils/stickers/getStickerSetType';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import createStickersSearch, {StickersSearch} from '@components/emoticonsDropdown/stickersSearch';
 import appendClearRecentButton from '@components/emoticonsDropdown/clearRecentButton';
+import placeCategoryItems, {takeCategoryItem} from '@components/emoticonsDropdown/placeCategoryItems';
 
 type StickersTabItem = {element: HTMLElement, document: Document.document};
 // * `query` is a typed search's: the server is searched for it as well, unlike for a group
@@ -354,8 +356,13 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
       });
 
       this.toggleLocalCategory(category, !!stickers.length);
-      forEachReverse(stickers, (doc, idx) => {
-        this.unshiftSticker(category, doc, true, idx);
+      placeCategoryItems({
+        items: category.items,
+        container: category.elements.items,
+        documents: stickers,
+        make: (doc) => StickersTab.makeStickerItem(this.stickerRenderer, category, doc),
+        // the DOM move blanks a transferred placeholder canvas - re-present
+        onPlaced: (item) => lottieLoader.nudgePresentWithin(item.element)
       });
       this.spliceExceed(category);
       category.elements.container.classList.remove('hide');
@@ -420,7 +427,8 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
       this.repositionGroupSet();
 
       this.listenerSetter.add(rootScope)('stickers_installed', (set) => {
-        if(!this.categories[set.id]) {
+        // * a pack of custom emoji (the emoji tab's) or of masks is not among the stickers
+        if(!this.categories[set.id] && getStickerSetType(set) === 'stickers') {
           StickersTab.renderStickerSet(this, this.stickerRenderer, set, true);
           this.repositionGroupSet();
           // installing the group's own set gives it a category of its own — the group one
@@ -544,30 +552,28 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
     }
   }
 
-  public unshiftSticker(category: StickersTabCategory<StickersTabItem>, doc: MyDocument, batch?: boolean, idx?: number) {
-    if(idx !== undefined) {
-      const i = category.items[idx];
-      if(i && i.document.id === doc.id) {
-        return;
-      }
-    }
+  private static makeStickerItem(
+    stickerRenderer: SuperStickerRenderer,
+    category: StickersTabCategory<StickersTabItem>,
+    document: MyDocument
+  ): StickersTabItem {
+    return {
+      element: stickerRenderer.renderSticker(document, undefined, undefined, category.middlewareHelper.get()),
+      document
+    };
+  }
 
-    let item = findAndSplice(category.items, (item) => item.document.id === doc.id);
-    if(!item) {
-      item = {
-        element: this.stickerRenderer.renderSticker(doc, undefined, undefined, category.middlewareHelper.get()),
-        document: doc
-      };
-    }
-
+  public unshiftSticker(category: StickersTabCategory<StickersTabItem>, doc: MyDocument) {
+    const item = takeCategoryItem(
+      category.items,
+      doc,
+      (doc) => StickersTab.makeStickerItem(this.stickerRenderer, category, doc)
+    );
     category.items.unshift(item);
     category.elements.items.prepend(item.element);
     // the DOM move blanks a transferred placeholder canvas - re-present
     lottieLoader.nudgePresentWithin(item.element);
-
-    if(!batch) {
-      this.spliceExceed(category);
-    }
+    this.spliceExceed(category);
   }
 
   public unshiftRecentSticker(doc: MyDocument) {
@@ -629,9 +635,9 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
           return;
         }
 
-        const element = stickerRenderer.renderSticker(document, undefined, undefined, category.middlewareHelper.get());
-        category.items.push({document, element});
-        return element;
+        const item = StickersTab.makeStickerItem(stickerRenderer, category, document);
+        category.items.push(item);
+        return item.element;
       }).filter(Boolean);
 
       if(isVisible) {
