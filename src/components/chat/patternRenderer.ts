@@ -8,11 +8,20 @@ import IS_IMAGE_BITMAP_SUPPORTED from '@environment/imageBitmapSupport';
 import {IS_FIREFOX} from '@environment/userAgent';
 import {getMiddleware} from '@helpers/middleware';
 import noop from '@helpers/noop';
+import {pinObjectURL} from '@helpers/objectUrl';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import {chooseGiftSymbolIndex, GiftPatternSymbol, parseGiftPatternSymbols} from '@components/chat/giftPatternSymbols';
 
 const SCALE_PATTERN = false;
 const USE_BITMAP = IS_IMAGE_BITMAP_SUPPORTED && IS_FIREFOX;
+// * A pattern is an SVG, and the browser keeps a loaded SVG picture as a whole document of its own:
+// * from a thousand nodes to 24 000 for a cloud theme's pattern, tens of MB each, for as long as the
+// * picture is held. What a canvas shows is drawn once, so the picture is let go this long after the
+// * last drawing - a window resized or a sidebar swiped draws again and again in a row - and loaded
+// * again for the next one
+const PICTURE_KEEP_TIME = 5000;
+
+type PatternSource = HTMLImageElement | ImageBitmap;
 // * as tdesktop draws them
 const GIFT_SYMBOL_ALPHA = .8;
 const GIFT_SYMBOL_SIZE = 128;
@@ -51,9 +60,15 @@ export default class ChatBackgroundPatternRenderer {
   private canvases: Set<HTMLCanvasElement>;
   // private createCanvasPatternPromise: Promise<CanvasPattern>;
   // private exportCanvasPatternToImagePromise: Promise<string>;
-  private renderImageFromUrlPromise: Promise<HTMLImageElement>;
+  // * the picture, only while it is drawn from (see PICTURE_KEEP_TIME)
+  private sourcePromise: Promise<PatternSource>;
   private image: HTMLImageElement;
   private imageBitmap: ImageBitmap;
+  private releaseTimeout: number;
+  // * what each canvas was drawn at, so a resize that changes nothing loads nothing
+  private drawnAt: WeakMap<HTMLCanvasElement, string>;
+  private redrawId = 0;
+  private unpinUrl: () => void;
   private giftSymbolsPromise: Promise<void>;
   private giftSymbols: GiftSymbols;
   private giftSymbolsMiddlewareHelper: ReturnType<typeof getMiddleware>;
@@ -62,6 +77,7 @@ export default class ChatBackgroundPatternRenderer {
   constructor() {
     this.canvases = new Set();
     this.giftAreaListeners = new Map();
+    this.drawnAt = new WeakMap();
   }
 
   public static getInstance(options: ChatBackgroundPatternRendererInitOptions) {
@@ -72,6 +88,8 @@ export default class ChatBackgroundPatternRenderer {
     if(!instance) {
       instance = new ChatBackgroundPatternRenderer();
       instance.init(options);
+      // * the picture is loaded again from this URL long after the first drawing
+      instance.unpinUrl = pinObjectURL(options.url);
       this.INSTANCES.push(instance);
     }
 
@@ -99,8 +117,9 @@ export default class ChatBackgroundPatternRenderer {
     // * the gift's symbols come later, drawn over again once they are here: their download must not
     // * hold up the chat the background belongs to
     this.loadGiftSymbols();
-    return this.renderImageFromUrl(this.options.url).then(() => {
-      return this.fillCanvas(canvas);
+    return this.acquireSource().then((source) => {
+      this.fillCanvas(canvas, source);
+      this.scheduleRelease();
     });
   }
 
@@ -131,25 +150,30 @@ export default class ChatBackgroundPatternRenderer {
       });
     });
 
-    this.giftSymbolsPromise = Promise.all([symbolsPromise, imagePromise, this.renderImageFromUrl(url)]).then(([symbols, image]) => {
+    this.giftSymbolsPromise = Promise.all([symbolsPromise, imagePromise]).then(([symbols, image]) => {
       if(!middleware() || !symbols.length || !image) {
         return;
       }
 
       this.giftSymbols = {symbols, image, giftIndex: chooseGiftSymbolIndex(symbols)};
-      for(const canvas of this.canvases) {
-        // * resizing resets the canvas, so the pattern is drawn anew rather than over itself
-        this.setCanvasDimensions(canvas);
-        this.fillCanvas(canvas);
-      }
+      return this.redrawAll(true);
     }).catch(noop);
   }
 
-  private renderImageFromUrl(url: string) {
-    if(this.renderImageFromUrlPromise) return this.renderImageFromUrlPromise;
+  /** The picture to draw from, loaded again if it was let go; keep it till `scheduleRelease`. */
+  private acquireSource() {
+    clearTimeout(this.releaseTimeout);
+    this.releaseTimeout = undefined;
+    if(this.sourcePromise) return this.sourcePromise;
+
     const img = this.image = document.createElement('img');
     img.crossOrigin = 'anonymous';
-    return this.renderImageFromUrlPromise = renderImageFromUrlPromise(img, url, false).then(() => {
+    const promise: Promise<PatternSource> = this.sourcePromise = renderImageFromUrlPromise(img, this.options.url, false).then(() => {
+      // * it does not throw on a picture that failed to load - and a broken one throws where it is drawn
+      if(!img.naturalWidth) {
+        throw new Error('pattern is not loaded');
+      }
+
       if(!IS_IMAGE_BITMAP_SUPPORTED || !USE_BITMAP) {
         return img;
       }
@@ -158,12 +182,85 @@ export default class ChatBackgroundPatternRenderer {
         resizeWidth: 1440,
         resizeHeight: 2960
       }).then((imageBitmap) => {
+        // * let go while it was made
+        if(this.sourcePromise !== promise) {
+          imageBitmap.close();
+          throw new Error('pattern is let go');
+        }
+
+        // * drawn from the bitmap from now on
         this.imageBitmap = imageBitmap;
-        return img;
+        clearMediaElementSource(img);
+        this.image = undefined;
+        return imageBitmap;
       });
-    }).catch((error) => {
-      clearMediaElementSource(img);
-      throw error;
+    });
+
+    // * the next drawing tries again
+    promise.catch(() => {
+      if(this.sourcePromise === promise) {
+        this.releaseSource();
+      }
+    });
+
+    return promise;
+  }
+
+  /** Lets the picture go once nothing has drawn from it for a while. */
+  private scheduleRelease() {
+    clearTimeout(this.releaseTimeout);
+    this.releaseTimeout = window.setTimeout(() => this.releaseSource(), PICTURE_KEEP_TIME);
+  }
+
+  private releaseSource() {
+    clearTimeout(this.releaseTimeout);
+    this.releaseTimeout = undefined;
+    this.sourcePromise = undefined;
+    this.imageBitmap?.close();
+    this.imageBitmap = undefined;
+    this.image && clearMediaElementSource(this.image);
+    this.image = undefined;
+  }
+
+  private getDevicePixelRatio() {
+    return Math.min(2, window.devicePixelRatio);
+  }
+
+  private getPatternHeight(dpr: number) {
+    // let patternHeight = 1480 * canvas.dpr;
+    // if(+canvas.dataset.originalHeight !== height) patternHeight *= .6875;
+    return (500 + (windowSize.height / 2.5)) * dpr;
+  }
+
+  /** What a canvas drawn now would be drawn at. */
+  private getDrawnAt() {
+    const dpr = this.getDevicePixelRatio();
+    return [this.options.width * dpr, this.options.height * dpr, this.getPatternHeight(dpr)].join(',');
+  }
+
+  /**
+   * Every canvas sized and drawn anew - only once the picture is there: resizing clears a canvas, so
+   * until then it keeps what it shows, stretched to its box.
+   */
+  private redrawAll(force?: boolean) {
+    const drawnAt = this.getDrawnAt();
+    const canvases = [...this.canvases];
+    if(!canvases.length || (!force && canvases.every((canvas) => this.drawnAt.get(canvas) === drawnAt))) {
+      return Promise.resolve();
+    }
+
+    const redrawId = ++this.redrawId;
+    return this.acquireSource().then((source) => {
+      // * a later one draws with what is newer
+      if(redrawId !== this.redrawId) {
+        return;
+      }
+
+      for(const canvas of this.canvases) {
+        this.fillCanvas(canvas, source);
+      }
+
+      this.scheduleRelease();
     });
   }
 
@@ -206,8 +303,8 @@ export default class ChatBackgroundPatternRenderer {
     if(!this.canvases.size) {
       indexOfAndSplice(ChatBackgroundPatternRenderer.INSTANCES, this);
 
-      this.imageBitmap?.close();
-      this.image && clearMediaElementSource(this.image);
+      this.releaseSource();
+      this.unpinUrl?.();
       this.giftSymbolsMiddlewareHelper?.destroy();
       // if(this.objectUrl) {
       //   URL.revokeObjectURL(this.objectUrl);
@@ -215,7 +312,10 @@ export default class ChatBackgroundPatternRenderer {
     }
   }
 
-  public fillCanvas(canvas: HTMLCanvasElement) {
+  /** Sizes the canvas anew - which clears it - and draws the pattern on it. */
+  private fillCanvas(canvas: HTMLCanvasElement, source: PatternSource) {
+    // * sized here, right before drawing: the options may have changed since it was made
+    this.setCanvasDimensions(canvas);
     const context = canvas.getContext('2d');
     const {width, height} = canvas;
     // const perf = performance.now();
@@ -223,12 +323,8 @@ export default class ChatBackgroundPatternRenderer {
     //   context.clearRect(0, 0, width, height);
     // }
 
-    const source = this.imageBitmap || this.image;
-
     let imageWidth = source.width, imageHeight = source.height;
-    // let patternHeight = 1480 * canvas.dpr;
-    // if(+canvas.dataset.originalHeight !== height) patternHeight *= .6875;
-    const patternHeight = (500 + (windowSize.height / 2.5)) * canvas.dpr;
+    const patternHeight = this.getPatternHeight(canvas.dpr);
     const ratio = patternHeight / imageHeight;
     imageWidth *= ratio;
     imageHeight = patternHeight;
@@ -296,6 +392,8 @@ export default class ChatBackgroundPatternRenderer {
     }
 
     this.giftAreaListeners.get(canvas)?.(giftArea);
+    // * sized above, so this is what it was drawn at
+    this.drawnAt.set(canvas, this.getDrawnAt());
 
     // for(let x = 0; x < width; x += imageWidth) {
     //   for(let y = 0; y < height; y += imageHeight) {
@@ -307,8 +405,8 @@ export default class ChatBackgroundPatternRenderer {
     // console.warn('fill canvas time', performance.now() - perf);
   }
 
-  public setCanvasDimensions(canvas: HTMLCanvasElement) {
-    const devicePixelRatio = Math.min(2, window.devicePixelRatio);
+  private setCanvasDimensions(canvas: HTMLCanvasElement) {
+    const devicePixelRatio = this.getDevicePixelRatio();
     const width = this.options.width * devicePixelRatio;
     let height = this.options.height * devicePixelRatio;
 
@@ -333,13 +431,8 @@ export default class ChatBackgroundPatternRenderer {
       height
     });
 
-    const promises: Promise<any>[] = [];
-    for(const canvas of this.canvases) {
-      this.setCanvasDimensions(canvas);
-      promises.push(this.renderToCanvas(canvas));
-    }
-
-    return Promise.all(promises);
+    // * one that cannot load the picture again keeps what it shows
+    return this.redrawAll().catch(noop);
   }
 
   public static resizeInstancesOf(element: HTMLElement) {

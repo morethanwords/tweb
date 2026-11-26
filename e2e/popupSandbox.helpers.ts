@@ -1,4 +1,4 @@
-import {expect, type Page} from '@playwright/test';
+import {expect, type Locator, type Page} from '@playwright/test';
 
 type Story = {id: string, title: string, group: string, surface?: string};
 /** One recorded `rootScope.managers` call — what the sandbox answered, or did not. */
@@ -18,7 +18,7 @@ declare global {
       calls(): ManagerCall[],
       unhandled(): ManagerCall[]
     };
-    /** Where `openStory` parks the outcome for the poller below to pick up. */
+    /** Where `openStory` (or any work started the same way) parks the outcome for `waitForPageOutcome`. */
     popupSandboxOutcome: {error: string} | undefined;
   }
 }
@@ -97,13 +97,31 @@ export async function openStory(page: Page, id: string): Promise<string> {
     );
   }, id);
 
-  const deadline = Date.now() + OPEN_TIMEOUT;
+  return waitForPageOutcome(page);
+}
+
+/**
+ * The message the work a synchronous evaluate started threw with, or null, once it parked its outcome
+ * in `window.popupSandboxOutcome` (cleared before it started) - polled for the reason `openStory` gives.
+ */
+export async function waitForPageOutcome(page: Page, timeout = OPEN_TIMEOUT): Promise<string> {
+  const deadline = Date.now() + timeout;
   for(;;) {
     const outcome = await page.evaluate(() => window.popupSandboxOutcome);
     if(outcome) return outcome.error;
-    if(Date.now() > deadline) return `did not settle within ${OPEN_TIMEOUT}ms`;
+    if(Date.now() > deadline) return `did not settle within ${timeout}ms`;
     await page.waitForTimeout(20);
   }
+}
+
+/** How many of a canvas's pixels are painted: not wholly transparent. */
+export function countPaintedPixels(canvas: Locator) {
+  return canvas.evaluate((canvas: HTMLCanvasElement) => {
+    const {data} = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+    let painted = 0;
+    for(let i = 3; i < data.length; i += 4) if(data[i]) ++painted;
+    return painted;
+  });
 }
 
 /**

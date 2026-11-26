@@ -1,6 +1,6 @@
 import {expect, type Page} from '@playwright/test';
 import {test} from './workerContext';
-import {openStory, preparePopupSandbox} from './popupSandbox.helpers';
+import {countPaintedPixels, openStory, preparePopupSandbox} from './popupSandbox.helpers';
 
 /*
  * The QR screen: a compact panel on a desktop, the whole screen on a phone. It stands where a popup does, so that what
@@ -101,12 +101,7 @@ test('The fee menu stands over the QR screen', async({page}) => {
   await expect(page.locator('.toast.is-visible')).toHaveCount(0);
   // on the minute, the fill burns with sparks flying off it
   const sparks = page.locator('.popup [class*="_sparks_"]');
-  await expect.poll(() => sparks.evaluate((canvas: HTMLCanvasElement) => {
-    const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
-    let lit = 0;
-    for(let i = 3; i < data.length; i += 4) if(data[i]) ++lit;
-    return lit;
-  })).toBeGreaterThan(0);
+  await expect.poll(() => countPaintedPixels(sparks)).toBeGreaterThan(0);
 
   const free = page.locator('.popup button:has-text("Free")');
   await free.click();

@@ -140,6 +140,17 @@ function ChatTipsDeck(props: {page: HTMLElement}) {
   });
   onCleanup(() => animationIntersector.unlockGroup(ANIMATION_GROUP));
 
+  // A waiting card is only faded out, and the intersection observer counts what is on it as on
+  // screen: the trending stickers looped unseen behind the card in front. Nothing under a card
+  // plays until it is the one showing.
+  const holdWhileWaiting = (slot: HTMLElement, i: () => number) => {
+    createEffect(() => {
+      if(i() !== index()) {
+        onCleanup(animationIntersector.holdUnder(slot));
+      }
+    });
+  };
+
   // The pill, the nav pills and the corner toggle are drawn like service messages, so they follow
   // `--message-highlighting-color` — which a chat with a custom theme republishes on the document
   // root, repainting them in that chat's colour the instant it opens. Give each of these root
@@ -200,6 +211,7 @@ function ChatTipsDeck(props: {page: HTMLElement}) {
               // A waiting card is only faded, so `inert` is what takes it out of the tab order
               // and the accessibility tree — with the keyboard layer: it blocks pointer clicks too.
               <div
+                ref={(slot) => holdWhileWaiting(slot, i)}
                 class={classNames(styles.slot, i() === index() && styles.slotActive)}
                 style={{'--tip-slide': offsetOf(i())}}
                 role="group"
