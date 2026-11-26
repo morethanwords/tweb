@@ -129,6 +129,11 @@ type SearchInitResult = {
 // * the key of the search chip that keeps the search inside the archive
 const ARCHIVE_SEARCH_KEY = 'archive';
 
+/** A focus that came from another control by the keyboard (Tab), not from a pointer or from nowhere */
+function isKeyboardFocus(e: FocusEvent) {
+  return !!e.relatedTarget && !isLastInputPointer();
+}
+
 export class AppSidebarLeft extends SidebarSlider {
   // * the column lives as long as the tab, whichever account it shows
   protected declare managers: TabManagers;
@@ -155,6 +160,8 @@ export class AppSidebarLeft extends SidebarSlider {
   }
   // Tabbed into from another control, rather than clicked or summoned by Escape — see the back button.
   private searchEnteredWithKeyboard: boolean;
+  /** Takes back what `armSearchOpening` set up on the closed search's field */
+  private disarmSearchOpening: () => void;
   private searchTriggerWhenCollapsed: HTMLElement;
 
   private updateBtn: HTMLElement;
@@ -246,9 +253,9 @@ export class AppSidebarLeft extends SidebarSlider {
 
     // Ahead of the listener below: the first focus of an open search says how it was entered.
     this.inputSearch.input.addEventListener('focus', (e) => {
-      this.searchEnteredWithKeyboard ??= !!e.relatedTarget && !isLastInputPointer();
+      this.searchEnteredWithKeyboard ??= isKeyboardFocus(e);
     });
-    this.inputSearch.input.addEventListener('focus', () => this.initSearch(), {once: true});
+    this.armSearchOpening();
 
     this.archivedCount = createBadge('span', 24, 'gray');
     this.archivedCount.classList.add('archived-count');
@@ -1188,8 +1195,64 @@ export class AppSidebarLeft extends SidebarSlider {
     });
   }
 
+  /**
+   * The search opens as its field takes the focus - but under the keyboard layer, not for a Tab walking onto it: the
+   * folders and the chat list come after the field, and the search, open, stands between them and the keyboard (Tab
+   * goes on through its results, Escape brings the focus back before the field). Walked onto, the field opens the
+   * search on what is done in it: a character typed, ArrowDown or Enter; walked past, it has opened nothing.
+   */
+  private armSearchOpening() {
+    const input = this.inputSearch.input;
+    this.disarmSearchOpening?.();
+
+    const focusListener = new ListenerSetter();
+    const actionListener = new ListenerSetter();
+    const open = () => {
+      this.disarmSearchOpening();
+      this.initSearch();
+    };
+
+    focusListener.add(input)('focus', (e: FocusEvent) => {
+      if(!Modes.a11y || !isKeyboardFocus(e)) {
+        open();
+        return;
+      }
+
+      actionListener.removeAll();
+      const onAction = (event: Event) => {
+        if(event.type === 'keydown' && !['ArrowDown', 'Enter'].includes((event as KeyboardEvent).key)) {
+          return;
+        }
+
+        // * a click on the field the keyboard is already in opens it as a click always has
+        this.searchEnteredWithKeyboard = event.type !== 'pointerdown';
+        open();
+        // * what was typed before the search was there to take it
+        if(event.type === 'input') {
+          this.inputSearch.onInput();
+        }
+      };
+      const add = actionListener.add(input);
+      add('input', onAction);
+      add('keydown', onAction);
+      add('pointerdown', onAction);
+      // * left without opening: nothing was entered, and the next focus is asked anew
+      add('blur', () => {
+        actionListener.removeAll();
+        this.searchEnteredWithKeyboard = undefined;
+      }, {once: true});
+    });
+
+    this.disarmSearchOpening = () => {
+      focusListener.removeAll();
+      actionListener.removeAll();
+      this.disarmSearchOpening = undefined;
+    };
+  }
+
   public initSearch() {
     if(this.searchInitResult) return this.searchInitResult;
+    this.disarmSearchOpening?.();
 
     const searchContainer = this.sidebarEl.querySelector('#search-container') as HTMLDivElement;
 
@@ -1696,7 +1759,7 @@ export class AppSidebarLeft extends SidebarSlider {
       this.searchInitResult = undefined;
       this.searchSuper = undefined;
 
-      this.inputSearch.input.addEventListener('focus', () => this.initSearch(), {once: true});
+      this.armSearchOpening();
     };
 
     const transition = TransitionSlider({

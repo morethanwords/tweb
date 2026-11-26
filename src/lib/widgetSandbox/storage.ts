@@ -50,6 +50,12 @@ const sending = new Map<string, SendingWidget>();
  * nothing is built again to start from it.)
  */
 const clearedAt = new Map<string, number>();
+/**
+ * The messages this page made a widget's storage for (createMessageWidgetStorage), by key: a deletion of messages marks
+ * only these, the others have no binding made before it to keep from writing — a channel's deletions, told of every
+ * message, widget or not, would pile up in `clearedAt` for good
+ */
+const bound = new Set<string>();
 
 const flushAll = () => [...pendingFlushes].forEach((flush) => flush());
 hotListen(import.meta.hot, document, 'visibilitychange', () => document.hidden && flushAll());
@@ -75,6 +81,8 @@ hotListen(import.meta.hot, rootScope, 'widget_storage_remap', ({accountNumber, p
   const widget = sending.get(from);
   if(!widget) return;
   sending.delete(from);
+  bound.delete(from);
+  bound.add(to);
   widget.mid = mid;
   const session = sessions.get(from), local = unsaved.get(from);
   sessions.delete(from);
@@ -104,13 +112,20 @@ hotListen(import.meta.hot, rootScope, 'widget_storage_delete', ({accountNumber, 
   };
   const now = Date.now();
   if(taken) {
-    if(peerId !== undefined) taken.forEach((mid) => clearedAt.set(getWidgetKey(accountNumber, peerId, mid), now));
+    if(peerId !== undefined) taken.forEach((mid) => {
+      const key = getWidgetKey(accountNumber, peerId, mid);
+      if(bound.has(key)) clearedAt.set(key, now);
+    });
   } else if(maxId === undefined) {
     clearedAt.set(prefix, now);
   }
 
   mapDeleteWhere(unsaved, gone);
   mapDeleteWhere(sessions, gone);
+  // * a message being sent that is called off (its send failed and it was deleted) never gets the server's id
+  mapDeleteWhere(sending, gone);
+  // * what is taken is marked above, by its key or a prefix of it
+  mapDeleteWhere(bound, gone);
   forgetWidgetHeights(gone);
 });
 
@@ -127,6 +142,7 @@ export function createMessageWidgetStorage(chatManagers: AppManagers, peerId: Pe
   const boundAt = Date.now();
   const widget: SendingWidget = Number.isInteger(mid) ? undefined : {managers, boundAt};
   if(widget) sending.set(getWidgetKey(accountNumber, peerId, mid), widget);
+  bound.add(getWidgetKey(accountNumber, peerId, mid));
   /** The message's id now: the server's, once a message being sent has it. */
   const getMid = () => widget?.mid ?? mid;
   const getKey = () => getWidgetKey(accountNumber, peerId, getMid());
@@ -172,6 +188,11 @@ export function createMessageWidgetStorage(chatManagers: AppManagers, peerId: Pe
     },
     flush
   };
+}
+
+/** How many messages the page keeps something of for widgets' storage, by what it keeps: none grows with the chats' deletions */
+export function getWidgetStorageSizes() {
+  return {sending: sending.size, cleared: clearedAt.size, bound: bound.size};
 }
 
 const memoryLocal = new Map<string, Values>();

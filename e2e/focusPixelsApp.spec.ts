@@ -3,6 +3,7 @@ import {mkdir, writeFile} from 'node:fs/promises';
 import {dirname} from 'node:path';
 import {createSweepRecorder} from './focusPixels.helpers';
 import {clickVisible} from './accessibility.helpers';
+import {tabOntoChatListSearch} from './chatList.helpers';
 
 /*
  * The half of the client the popup sandbox cannot reach: the settings screens,
@@ -92,10 +93,9 @@ test.describe('keyboard focus is visible across the signed-in client', () => {
     };
 
     // ---------- the chat list, its search and its menus ----------
-    // Tabbing through the list runs into the search field, and focusing that
-    // field opens the search over the list. That is the app's own behaviour, so
-    // the walk simply carries on into the search — and the list is restored by
-    // reloading before the next section rather than by guessing at a way out.
+    // Tabbing through the column walks past the search field: a Tab onto the
+    // field leaves the search closed (it opens on typing, ArrowDown or Enter), so
+    // the walk goes on through the folders and the chat list.
     await sweep('sidebar:chatlist', '#column-left');
 
     // Closing the search must hand the keyboard to something. It used to drop it
@@ -105,8 +105,13 @@ test.describe('keyboard focus is visible across the signed-in client', () => {
     // it, so the keyboard is put back in the field first: that is where a person
     // closing the search has it. Escape from anywhere else is not this check.
     const searchActive = page.locator('#column-left .is-search-active');
-    await expect(searchActive, 'the walk through the list opened the search').toHaveCount(1);
-    await page.locator('#column-left .sidebar-header .input-search-input').first().focus();
+    await expect(searchActive, 'the walk through the column opened the search').toHaveCount(0);
+    // * opened the way a keyboard user opens it: Tab from the menu button onto the field, then ArrowDown - wherever the
+    // * walk ended, a focus given from nowhere would open the search as a click does
+    await tabOntoChatListSearch(page);
+    await expect(searchActive, 'a Tab onto the search field leaves the search closed').toHaveCount(0);
+    await page.keyboard.press('ArrowDown');
+    await expect(searchActive, 'ArrowDown in the search field opened the search').toHaveCount(1);
     await page.keyboard.press('Escape');
     await expect(searchActive, 'Escape closed the search').toHaveCount(0);
     const focusedElement = () => page.evaluate(() => {

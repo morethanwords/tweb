@@ -1,3 +1,4 @@
+import {readStoredText, storeChoice} from '@helpers/storedChoice';
 import type {AppTheme, AppThemeSettings} from '@config/state';
 import type {AccentPreset} from '@config/themePresets';
 import type {BaseTheme, Theme, ThemeSettings, WallPaper} from '@layer';
@@ -23,6 +24,9 @@ import pause from '@helpers/schedulers/pause';
 import Transitions, {getTransition} from '@config/transitions';
 import {dispatchHeavyAnimationEvent} from '@hooks/useHeavyAnimationCheck';
 import noop from '@helpers/noop';
+
+// * read by the script in index.html's head, which runs before any module: keep the two in step
+export const BOOT_THEME_KEY = 'tweb-boot-theme';
 
 // Hard cap for the theme-switch view transition: how long heavy rendering (videos/stickers/
 // lottie) stays paused, and the deadline after which a stalled transition is force-finished so
@@ -359,6 +363,7 @@ export class ThemeController {
     this.setThemeColor();
     const theme = this.getTheme();
     this.applyTheme(theme);
+    this.saveBootTheme(isNight);
 
     let style = this.styleElement;
     if(!style) {
@@ -375,6 +380,29 @@ export class ThemeController {
     this.applyHighlightingColor();
     !silent && rootScope.dispatchEventSingle('theme_changed');
     _log('end');
+  }
+
+  /**
+   * What the page paints before the app is loaded (the script in index.html's head), so a dark theme opens without a
+   * white frame: the background of the scheme the theme has, and whether it follows the system's - then the script
+   * takes the scheme the system has as the page loads, of those the app has painted in
+   */
+  private saveBootTheme(isNight: boolean) {
+    const scheme = isNight ? 'dark' : 'light';
+    let kept: Record<string, unknown>;
+    try {
+      kept = JSON.parse(readStoredText(BOOT_THEME_KEY, '{}'));
+    } catch(err) {}
+
+    storeChoice(BOOT_THEME_KEY, JSON.stringify({
+      ...(kept && typeof(kept) === 'object' ? kept : {}),
+      scheme,
+      system: useAppSettings()[0].theme === 'system',
+      [scheme]: {
+        background: document.documentElement.style.getPropertyValue('--body-background-color'),
+        themeColor: this.themeColorElem?.getAttribute('content')
+      }
+    }));
   }
 
   public setTheme(coordinates?: {x: number, y: number}) {

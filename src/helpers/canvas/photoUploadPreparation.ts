@@ -10,6 +10,15 @@ export const PHOTO_COMPRESSED_QUALITY = .9;
 // result over this budget is compressed — anything that already fits is left alone.
 export const PHOTO_MAX_BYTES = 6 * 1024 * 1024;
 
+/**
+ * Whether the server takes an image of these sides for a photo or a thumbnail: none of them is 0 or more than 20
+ * times the other (PHOTO_INVALID_DIMENSIONS otherwise), as tdesktop's ValidateThumbDimensions has it. A photo it
+ * does not take goes as a file.
+ */
+export function isValidPhotoDimensions(width: number, height: number) {
+  return width > 0 && height > 0 && width <= 20 * height && height <= 20 * width;
+}
+
 /** Preserve small photos; resize oversized ones and compress heavy lossless uploads. */
 export default function photoUploadPreparation(
   width: number,

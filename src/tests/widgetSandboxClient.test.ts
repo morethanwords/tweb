@@ -15,10 +15,11 @@ import * as mockedAppImManager from '@lib/appImManager';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import type {AppManagers} from '@lib/managers';
 import {handleWidgetAction, interceptWidgetActions} from '@lib/widgetSandbox/actions';
-import {createMessageWidgetStorage} from '@lib/widgetSandbox/storage';
+import {createMessageWidgetStorage, getWidgetStorageSizes} from '@lib/widgetSandbox/storage';
 import {getRememberedWidgetHeight, getWidgetKey, rememberWidgetHeight} from '@lib/widgetSandbox/sizing';
 import {getCurrentAccount, setCurrentAccount} from '@lib/accounts/getCurrentAccount';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
+import {MESSAGE_ID_OFFSET} from '@appManagers/constants';
 
 // the code under test reads the top level from the registry, not from the module mocked above
 registerHotReloadGuard({
@@ -326,5 +327,57 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
 
     // back on it, the bubble built under the server's id starts from it
     expect((await createMessageWidgetStorage(managers, 11 as PeerId, 41).load()).session).toEqual({b: '1'});
+  });
+
+  // * a channel's deleted messages are told of every one, widget or not: the page keeps what it needs of the widgets
+  // * that ran here, not a record of every message ever deleted
+  test('a channel\'s deletions of messages no widget ran for leave nothing kept', () => {
+    const channel = -4000 as PeerId, offset = MESSAGE_ID_OFFSET;
+    const before = getWidgetStorageSizes();
+    for(let i = 0; i < 100; ++i) {
+      listeners.get('widget_storage_delete')({accountNumber: account, peerId: channel, mids: [offset + i * 2, offset + i * 2 + 1]});
+    }
+
+    expect(getWidgetStorageSizes()).toEqual(before);
+  });
+
+  test('every kind of deletion lets go of the messages it takes', () => {
+    widgetsManager.getWidgetStorage.mockResolvedValue(undefined);
+    const channel = -5000 as PeerId, offset = MESSAGE_ID_OFFSET;
+    const before = getWidgetStorageSizes();
+    const bind = (peerId: PeerId, mid: number) => createMessageWidgetStorage(managers, peerId, mid);
+    // * a channel's history up to a message, private chats' messages by their ids, a chat's history, "Clear cache"
+    bind(channel, offset + 1);
+    bind(30 as PeerId, 80);
+    bind(31 as PeerId, 1);
+    vi.advanceTimersByTime(1);
+    listeners.get('widget_storage_delete')({accountNumber: account, peerId: channel, maxId: 1});
+    listeners.get('widget_storage_delete')({accountNumber: account, mids: [80]});
+    listeners.get('widget_storage_delete')({accountNumber: account, peerId: 31});
+    expect(getWidgetStorageSizes().bound).toBe(before.bound);
+
+    bind(32 as PeerId, 1);
+    vi.advanceTimersByTime(1);
+    // * of both accounts: the tests before ran widgets of the other one too
+    listeners.get('widget_storage_delete')({accountNumber: account});
+    listeners.get('widget_storage_delete')({accountNumber: account === 1 ? 2 : 1});
+    expect(getWidgetStorageSizes().bound).toBe(0);
+  });
+
+  test('a widget message being sent that is called off leaves nothing kept', async() => {
+    widgetsManager.getWidgetStorage.mockResolvedValue(undefined);
+    const before = getWidgetStorageSizes();
+    const tempMid = 50.0001;
+    const sending = createMessageWidgetStorage(managers, 12 as PeerId, tempMid);
+    sending.commit('session', {b: '1'});
+    expect(getWidgetStorageSizes().sending).toBe(before.sending + 1);
+
+    // * its send failed and it is deleted: it never gets the server's id
+    vi.advanceTimersByTime(1);
+    listeners.get('widget_storage_delete')({accountNumber: account, peerId: 12, mids: [tempMid]});
+    expect(getWidgetStorageSizes().sending).toBe(before.sending);
+    // * and the widget that ran for it keeps nothing more
+    sending.commit('session', {b: '2'});
+    expect((await createMessageWidgetStorage(managers, 12 as PeerId, tempMid).load()).session).toEqual({});
   });
 });

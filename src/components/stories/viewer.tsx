@@ -3300,6 +3300,11 @@ const Stories = (props: {
     const getAround = 2;
     let promise: Promise<any>;
     const getStoriesViews = async() => {
+      // let's clear after last execution, not before viewer is closed - and even if the one before never ends
+      if(cleaned) {
+        clearInterval(interval);
+      }
+
       if(promise) {
         return;
       }
@@ -3313,14 +3318,10 @@ const Stories = (props: {
 
       const ids = Array.from(viewedStories);
       viewedStories.clear();
-      promise = rootScope.managers.appStoriesManager.getStoriesViews(props.state.peerId, ids).then(() => {
+      // * a request the server refuses leaves the next one to ask again
+      promise = rootScope.managers.appStoriesManager.getStoriesViews(props.state.peerId, ids).catch(noop).finally(() => {
         promise = undefined;
       });
-
-      // let's clear after last execution, not before viewer is closed
-      if(cleaned) {
-        clearInterval(interval);
-      }
     };
     const interval = setInterval(getStoriesViews, 10e3);
 

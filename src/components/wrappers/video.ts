@@ -651,7 +651,8 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
       videoPlayer = new VideoPlayer({
         video,
         container,
-        duration: video.duration,
+        // * the message's: the player takes the video's own once it is known (a stream's is Infinity till its metadata)
+        duration: doc.duration,
         streamable: true,
         listenKeyboardEvents: 'fullscreen',
         useGlobalVolume: 'no-init',

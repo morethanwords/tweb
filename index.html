@@ -20,6 +20,24 @@
     <meta name="msapplication-config" content="browserconfig.xml?v=jw3mK7G9Ry">
     <meta name="theme-color" content="#ffffff">
     <meta name="color-scheme" content="light">
+    <script>
+      // * the last theme's background and color scheme (themeController's saveBootTheme), before anything is painted:
+      // * a dark theme opens without a white frame; the app's theme takes over as it loads. A theme that follows the
+      // * system's takes the scheme the system has now
+      try {
+        var bootTheme = JSON.parse(localStorage.getItem('tweb-boot-theme'));
+        var bootScheme = bootTheme && (bootTheme.system ?
+          (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') :
+          bootTheme.scheme);
+        var bootColors = bootScheme && bootTheme[bootScheme];
+        if(bootColors && bootColors.background) {
+          // * both are the app's from its first theme on: the variable is set again, the meta changed
+          document.documentElement.style.setProperty('--body-background-color', bootColors.background);
+          document.querySelector('meta[name="color-scheme"]').setAttribute('content', bootScheme);
+          bootColors.themeColor && document.querySelector('meta[name="theme-color"]').setAttribute('content', bootColors.themeColor);
+        }
+      } catch(err) {}
+    </script>
     <meta name="google" content="notranslate">
 
     <meta property="og:type" content="website">

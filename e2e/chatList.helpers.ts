@@ -1,4 +1,4 @@
-import {Page} from '@playwright/test';
+import {expect, Page} from '@playwright/test';
 
 /**
  * Opens the signed-in client of an authorized preview and waits for its chat list to show at least
@@ -13,6 +13,16 @@ export async function openChatList(page: Page, {query = '', minRows = 1}: {query
   }, minRows, {timeout: 180_000});
   // * the list renders its rows in batches
   await page.waitForTimeout(3000);
+}
+
+/** the chat list's search field */
+export const CHAT_LIST_SEARCH_FIELD = '#column-left .sidebar-header .input-search-input';
+
+/** puts the keyboard on the chat list's search field the way a person gets there: Tab from the menu button before it */
+export async function tabOntoChatListSearch(page: Page) {
+  await page.locator('#column-left .sidebar-tools-button').first().focus();
+  await page.keyboard.press('Tab');
+  await expect(page.locator(CHAT_LIST_SEARCH_FIELD).first(), 'Tab from the menu button goes to the search field').toBeFocused();
 }
 
 /** opens the chat and waits for it to be on screen */

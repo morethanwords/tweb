@@ -2,6 +2,7 @@ import {expect, Locator, Page} from '@playwright/test';
 import {test} from './workerContext';
 import {preparePopupSandbox} from './popupSandbox.helpers';
 import {trackBrowserErrors} from './accessibility.helpers';
+import {openLocalStories, pauseStory, seedLocalStories} from './storiesViewer.helpers';
 
 type StoryOptions = {
   peer: 'channel' | 'megagroup',
@@ -12,41 +13,15 @@ type StoryOptions = {
 // * a channel's or a group's story in the viewer, on the sandbox's managers: what the heart sends is recorded there
 async function openStory(page: Page, options: StoryOptions) {
   await preparePopupSandbox(page, true, {a11y: true});
-  await page.evaluate(async({peer, replyMode, stealth}) => {
-    const [{storyItem, photo, CHANNEL_PEER_ID, MEGAGROUP_PEER_ID, channelChat, megagroupChat}, {seedMirror}, {getMockManagers}, {createStoriesViewerWithProvider}] = await Promise.all([
-      window.e2eImport('/src/components/popupSandbox/fixtures.ts'),
-      window.e2eImport('/src/components/popupSandbox/bootstrapState.ts'),
-      window.e2eImport('/src/components/popupSandbox/environment.ts'),
-      window.e2eImport('/src/components/stories/viewer.tsx')
-    ]);
-    const canvas = document.createElement('canvas');
-    canvas.width = 640;
-    canvas.height = 960;
-    const painter = canvas.getContext('2d');
-    painter.fillStyle = '#234b73';
-    painter.fillRect(0, 0, canvas.width, canvas.height);
-    const localPhoto = {...photo, id: '9001002', sizes: [{_: 'photoSize', type: 'x', w: 640, h: 960, size: 1000}]};
-    seedMirror('thumbs', 'photo' + localPhoto.id, {x: {type: 'x', downloaded: 1000, url: canvas.toDataURL()}});
-    const peerId = peer === 'channel' ? CHANNEL_PEER_ID : MEGAGROUP_PEER_ID;
-    const stories = [{
-      ...storyItem,
-      pFlags: {public: true},
-      caption: '',
-      media: {_: 'messageMediaPhoto', pFlags: {}, photo: localPhoto}
-    }];
+  await seedLocalStories(page, {peer: options.peer, stories: [{pFlags: {public: true}, caption: ''}], photoId: '9001002'});
+  await page.evaluate(async({replyMode, stealth}) => {
+    const {getMockManagers} = await window.e2eImport('/src/components/popupSandbox/environment.ts');
     getMockManagers().override({
       appStoriesManager: {
         getStealthMode: () => ({
           _: 'storiesStealthMode',
           active_until_date: stealth ? Math.floor(Date.now() / 1000) + 600 : undefined
         }),
-        getPeer: () => peer === 'channel' ? channelChat : megagroupChat,
-        getStoryById: (_peerId: number, id: number) => stories.find((story) => story.id === id),
-        getPeerStories: () => ({stories, peer: {_: 'peerChannel', channel_id: peerId.toChatId()}}),
-        getStoriesById: () => stories,
-        getStoriesViews: (): [] => [],
-        hasRights: () => false,
-        canEditStorySettings: () => false,
         getReplyMode: () => ({mode: replyMode || 'none', boostsNeeded: 3}),
         sendReaction: (): void => undefined
       },
@@ -54,18 +29,10 @@ async function openStory(page: Page, options: StoryOptions) {
         getAvailableReactionsByMessage: () => ({type: 'chatReactionsAll', reactions: [] as any[]})
       }
     });
-    const trigger = document.createElement('button');
-    trigger.textContent = 'Open local stories';
-    document.body.append(trigger);
-    trigger.onclick = () => createStoriesViewerWithProvider({}, {peers: [{peerId, stories, index: 0, count: 1}], index: 0, manualLoad: true});
   }, options);
 
-  await page.getByRole('button', {name: 'Open local stories', exact: true}).press('Enter');
-  const viewer = page.getByRole('dialog', {name: 'Stories', exact: true});
-  await expect(viewer).toBeVisible();
-  // * held still, or the one story plays to its end and the viewer goes
-  await viewer.getByRole('button', {name: 'Pause', exact: true}).click();
-  await expect(viewer.getByRole('button', {name: 'Play', exact: true})).toBeVisible();
+  const viewer = await openLocalStories(page);
+  await pauseStory(viewer);
   return viewer;
 }
 

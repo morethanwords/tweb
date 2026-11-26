@@ -5,6 +5,7 @@ import safePlay from '@helpers/dom/safePlay';
 import setCurrentTime from '@helpers/dom/setCurrentTime';
 import limitSymbols from '@helpers/string/limitSymbols';
 import toHHMMSS from '@helpers/string/toHHMMSS';
+import getKnownDuration from '@helpers/getKnownDuration';
 import appMediaPlaybackController from '@components/appMediaPlaybackController';
 import {VideoTimestamp} from '@components/mediaViewer/base';
 import RangeSelector from '@components/rangeSelector';
@@ -436,9 +437,8 @@ export default class MediaProgressLine extends RangeSelector {
   }
 
   protected setSeekMax(duration?: number) {
-    const realDuration = this.media.duration || 0;
-    if(duration === undefined || realDuration) duration = realDuration;
-    if(this.max = duration) {
+    // * the media's own once known, else the one handed in, if that is one (a caller may hand on a stream's Infinity)
+    if(this.max = getKnownDuration(this.media.duration, duration)) {
       this.seek.setAttribute('max', '' + this.max);
     } else {
       this.media.addEventListener('loadeddata', this.onLoadedData);

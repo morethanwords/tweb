@@ -41,6 +41,50 @@ async function openAiEditorStory(ctx: PopupStoryContext, savedSendStyle?: AiSend
   }, HotReloadGuard);
 }
 
+/** a PNG of two colours running from its top left corner to `end` */
+async function makeGradientPng(width: number, height: number, [x1, y1]: [number, number], [from, to]: [string, string]) {
+  const [{default: canvasToBlob}, {paintBackdrop}] = await Promise.all([
+    import('@helpers/canvas/canvasToBlob'),
+    import('@components/popups/myQrCode/backdrop')
+  ]);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  paintBackdrop(canvas.getContext('2d'), {
+    kind: 'linear',
+    x0: 0,
+    y0: 0,
+    x1,
+    y1,
+    stops: [{offset: 0, color: from}, {offset: 1, color: to}]
+  }, width, height);
+  return canvasToBlob(canvas, 'image/png');
+}
+
+/** an image more than 20 times as wide as it is tall: no photo to the server */
+export async function makePanorama() {
+  return new File([await makeGradientPng(3000, 100, [3000, 0], ['#2ea6ff', '#5b2ee5'])], 'sandbox-panorama.png', {type: 'image/png'});
+}
+
+/**
+ * The chat of `peerId` (the given chat's own by default) whose Send sends, into the mock managers: what the send path
+ * asks of its input, answered as an ordinary chat's would
+ */
+function makeSendingChat(chat: any, peerId: PeerId = chat.peerId) {
+  return {
+    ...chat,
+    peerId,
+    getMessageSendingParams: () => ({...chat.getMessageSendingParams(), peerId}),
+    input: {
+      ...chat.input,
+      verifyEphemeralCommand: () => true,
+      isSendingConfirmed: () => Promise.resolve(true),
+      showSlowModeTooltipIfNeeded: () => Promise.resolve(false),
+      onHelperCancel: () => {}
+    }
+  };
+}
+
 // * a real photo: a real preview size also exercises the edit/spoiler/delete controls
 async function loadSandboxPhoto(name: string) {
   const {CHAT_INPUT_EDITOR_TEST_MEDIA_URL} = await import('@components/chat/inputEditor/testData');
@@ -107,6 +151,28 @@ defineStories('Composer & bots', [
     }
   },
   {
+    // an image more than 20 times as wide as it is tall is no photo to the server: it is shown and sent as a file
+    id: 'newMedia/panorama',
+    fixtureOnly: true,
+    title: 'Attach a photo and a panorama too wide for a photo',
+    open: async(ctx) => {
+      const {default: showNewMediaPopup} = await import('@components/popups/newMedia');
+      showNewMediaPopup(makeSendingChat(ctx.chat()), [await loadSandboxPhoto('sandbox-photo.jpg'), await makePanorama()], 'media');
+    }
+  },
+  {
+    // a photo for a channel's post, which may be put behind a price: an image too wide for a photo added to it takes
+    // the price off, since a file cannot be paid for
+    id: 'newMedia/paidPhoto',
+    fixtureOnly: true,
+    title: 'Attach a photo to a channel post that can be paid for',
+    managers: {appProfileManager: {getChannelFull: () => ({_: 'channelFull', pFlags: {paid_media_allowed: true}})}},
+    open: async(ctx) => {
+      const {default: showNewMediaPopup} = await import('@components/popups/newMedia');
+      showNewMediaPopup(makeSendingChat(ctx.chat(), ctx.peer('channel')), [await loadSandboxPhoto('sandbox-photo.jpg')], 'media');
+    }
+  },
+  {
     // a track is named, and shows its cover, by its own tags
     id: 'newMedia/music',
     fixtureOnly: true,
@@ -114,16 +180,7 @@ defineStories('Composer & bots', [
     open: async(ctx) => {
       const {default: showNewMediaPopup} = await import('@components/popups/newMedia');
       const {makeMp3, id3TextFrame, id3PictureFrame} = await import('@/tests/fixtures/taggedMp3');
-      const {default: canvasToBlob} = await import('@helpers/canvas/canvasToBlob');
-      const canvas = document.createElement('canvas');
-      canvas.width = canvas.height = 64;
-      const context = canvas.getContext('2d');
-      const gradient = context.createLinearGradient(0, 0, 64, 64);
-      gradient.addColorStop(0, '#ff8a00');
-      gradient.addColorStop(1, '#5b2ee5');
-      context.fillStyle = gradient;
-      context.fillRect(0, 0, 64, 64);
-      const cover = await canvasToBlob(canvas, 'image/png');
+      const cover = await makeGradientPng(64, 64, [64, 64], ['#ff8a00', '#5b2ee5']);
       const mp3 = makeMp3([
         // long enough to be cut short before the row's delete button
         id3TextFrame('TIT2', 'Sandbox Song With a Name Too Long for One Row', 1),

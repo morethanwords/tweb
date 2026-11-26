@@ -2703,6 +2703,8 @@ export default class AppMediaViewerBase<
             video,
             play,
             streamable: supportsStreaming,
+            // * shown while the video's own is unknown (a stream's is Infinity till its metadata)
+            duration: isDocument ? (media as MyDocument).duration : undefined,
             live: isLiveStream,
             width: mediaSize?.width,
             height: mediaSize?.height,

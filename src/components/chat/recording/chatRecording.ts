@@ -7,6 +7,7 @@
 // `import type ChatInput` is intentionally TYPE-ONLY to avoid a runtime import
 // cycle (ChatInput constructs this class at runtime).
 
+import getKnownDuration from '@helpers/getKnownDuration';
 import type ChatInput from '../input';
 import {getAppWindow, getOverlayRoot} from '@helpers/appWindow';
 import {POSTING_NOT_ALLOWED_MAP} from '@components/chat/postingNotAllowedMap';
@@ -506,8 +507,7 @@ export default class ChatRecording {
   // already track for progress + seeking math.
   private getVideoPreviewDurationSec() {
     const video = this.videoRecordingPanel?.previewVideo;
-    if(video && video.duration && isFinite(video.duration)) return video.duration;
-    return this.recordAccumulatedMs / 1000;
+    return getKnownDuration(video?.duration) || this.recordAccumulatedMs / 1000;
   }
 
   private startVideoPlaybackFromSnapshot() {

@@ -11,6 +11,7 @@ import {addFullScreenListener, cancelFullScreen, getFullScreenElement, isFullScr
 import {isClientPipOpen} from '@components/clientPip';
 import {toastNew} from '@components/toast';
 import toHHMMSS from '@helpers/string/toHHMMSS';
+import getKnownDuration from '@helpers/getKnownDuration';
 import MediaProgressLine from '@components/mediaProgressLine';
 import VolumeSelector from '@components/volumeSelector';
 import debounce from '@helpers/schedulers/debounce';
@@ -510,11 +511,14 @@ export default class VideoPlayer extends ControlsHover {
     });
 
     if(timeDuration) {
-      if(video.duration || initDuration) {
-        timeDuration.textContent = toHHMMSS(Math.round(video.duration || initDuration));
+      // * the message's duration stands in while the video's is unknown (a stream's is Infinity till its metadata)
+      const getDuration = () => getKnownDuration(video.duration, initDuration);
+      if(getDuration()) {
+        timeDuration.textContent = toHHMMSS(Math.round(getDuration()));
       } else {
         onMediaLoad(video).then(() => {
-          timeDuration.textContent = toHHMMSS(Math.round(video.duration));
+          const duration = getDuration();
+          if(duration) timeDuration.textContent = toHHMMSS(Math.round(duration));
         });
       }
     }

@@ -2,6 +2,7 @@ import type {AttachedImage} from 'mediabunny';
 import {createPosterFromMedia} from '@helpers/createPoster';
 import {renderImageFromUrlPromise} from '@helpers/dom/renderImageFromUrl';
 import {ObjectURLScope} from '@helpers/objectUrlScope';
+import {isValidPhotoDimensions} from '@helpers/canvas/photoUploadPreparation';
 
 // * a document's thumbnail as the server takes it: a JPEG within 320×320 (tdesktop's kThumbnailSize)
 const COVER_MAX_SIZE = 320;
@@ -23,7 +24,7 @@ async function prepareCover({data, mimeType}: AttachedImage) {
     await renderImageFromUrlPromise(image, objectURLs.create(new Blob([data as Uint8Array<ArrayBuffer>], {type: mimeType})));
     const {naturalWidth: width, naturalHeight: height} = image;
     // * what tdesktop takes for a thumbnail: no empty or needle-thin picture
-    if(!width || !height || width > height * 20 || height > width * 20) {
+    if(!isValidPhotoDimensions(width, height)) {
       return;
     }
 
