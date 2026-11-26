@@ -279,6 +279,8 @@ import {getWidgetSource, isWidgetRenderingEnabled, whenWidgetRenderingEnabled} f
 import {getWidgetHeightAtLeast, getWidgetKey, onWidgetHeightRemembered, WIDGET_MIN_WIDTH} from '@lib/widgetSandbox/sizing';
 import {getManagersSession} from '@lib/accounts/getCurrentAccount';
 import {RichMessageBubble, RichMessageBubbleLayout, isRichMessageButtonTarget, isRichMessageTableTarget, isRichMessageTarget} from '@components/chat/bubbles/richMessage';
+import getBubbleFullMid from '@components/chat/getBubbleFullMid';
+import {getQuickReaction} from '@components/chat/quickReaction';
 import {isPagingSlideshowTarget} from '@components/slideshow';
 import {isWidgetHorizontalDragTarget} from '@lib/widgetSandbox/gestures';
 import {keepWidgetHeights} from '@lib/widgetSandbox/heights';
@@ -773,13 +775,6 @@ function cancelWebPageLink(event: Event) {
   if(event.type !== 'click' && event.defaultPrevented && !(event as MouseEvent).button) {
     cancelClickOrNextIfNotClick(event);
   }
-}
-
-function getBubbleFullMid(bubble: HTMLElement) {
-  if(!bubble) return;
-  const mid = bubble.dataset.mid;
-  if(mid === undefined) return;
-  return makeFullMid(bubble.dataset.peerId.toPeerId(), +bubble.dataset.mid);
 }
 
 // * the message a media item of a bubble shows: an item of grouped messages names its own, an item of
@@ -3842,24 +3837,23 @@ export default class ChatBubbles {
 
     content.append(hoverReaction);
 
-    let message = this.chat.getMessage(getBubbleFullMid(bubble));
-    if(message?._ !== 'message' || isEphemeralMessage(message)) {
+    const bubbleMessage = this.chat.getMessage(getBubbleFullMid(bubble));
+    if(bubbleMessage?._ !== 'message' || isEphemeralMessage(bubbleMessage)) {
       this.unhoverPrevious();
       return;
     }
 
-    message = await this.managers.appMessagesManager.getGroupsFirstMessage(message);
-
     Promise.all([
-      this.managers.appReactionsManager.getAvailableReactionsByMessage(message, true),
+      getQuickReaction(this.managers, bubbleMessage),
       apiManagerProxy.getAvailableReactions(),
       pause(400)
-    ]).then(async([{reactions}, availableReactions]) => {
-      const reaction = reactions.find((reaction) => reaction._ !== 'reactionPaid');
-      if(!reaction) {
+    ]).then(async([quickReaction, availableReactions]) => {
+      if(!quickReaction) {
         hoverReaction.remove();
         return;
       }
+
+      const {message, reaction} = quickReaction;
 
       const availableReaction = reaction._ === 'reactionEmoji' ? availableReactions.find((r) => r.reaction === reaction.emoticon) : undefined;
       const doc = availableReaction?.select_animation ?? await this.managers.appEmojiManager.getCustomEmojiDocument((reaction as Reaction.reactionCustomEmoji).document_id);
@@ -10563,6 +10557,8 @@ export default class ChatBubbles {
     const onRichBubbleLayout = (layout: RichMessageBubbleLayout) => {
       richLayout = layout;
       if(!middleware()) return;
+      // * a phone gives such a message the whole width (instantView.module.scss)
+      bubble.classList.toggle('is-rich-full-width', !!layout.fullWidth);
       syncRichTime?.();
       syncRichHeader?.();
     };

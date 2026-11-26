@@ -343,22 +343,34 @@ describe('RichMessageBubble width', () => {
     const [current, setCurrent] = createSignal(page(value));
     const host = document.createElement('div');
     document.body.append(host);
+    const layouts: RichMessageBubbleLayout[] = [];
     const dispose = render(() => (
-      <RichMessageBubble message={message()} richMessage={value} page={current} phase="final" />
+      <RichMessageBubble
+        message={message()}
+        richMessage={value}
+        page={current}
+        phase="final"
+        onBubbleLayout={(layout) => layouts.push(layout)}
+      />
     ), host);
     const wrapper = host.firstElementChild as HTMLElement;
     const isFull = () => [...wrapper.classList].some((name) => /RichMessageWrapperFull/.test(name));
+    // * the bubble is told too: on a phone it takes the whole width with it
+    const isBubbleFull = () => !!layouts[layouts.length - 1]?.fullWidth;
 
     expect(isFull()).toBe(false);
+    expect(isBubbleFull()).toBe(false);
 
     // a bot edits the message in place: a board comes in, and the width follows it
     setCurrent({...page(value), blocks: [...value.blocks, {_: 'pageBlockTable', pFlags: {}, title: {_: 'textEmpty'}, rows: []}]});
     await Promise.resolve();
     expect(isFull()).toBe(true);
+    expect(isBubbleFull()).toBe(true);
 
     setCurrent(page(value));
     await Promise.resolve();
     expect(isFull()).toBe(false);
+    expect(isBubbleFull()).toBe(false);
 
     dispose();
     host.remove();

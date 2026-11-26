@@ -12,6 +12,9 @@ import I18n, {i18n, LangPackKey} from '@lib/langPack';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import getSelectionElementFromTarget from '@components/chat/getSelectionElementFromTarget';
 import attachMessageTap from '@components/chat/messageTap';
+import getBubbleFullMid from '@components/chat/getBubbleFullMid';
+import {canReactToMessage, getQuickReaction, QuickReaction} from '@components/chat/quickReaction';
+import {isRichMessageActionTarget} from '@components/chat/bubbles/richMessageTargets';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {attachClickEvent, simulateClickEvent} from '@helpers/dom/clickEvent';
 import isSelectionEmpty from '@helpers/dom/isSelectionEmpty';
@@ -212,6 +215,43 @@ export function getSponsoredMessageButtons(options: {
     }]
 }
 
+// * what a tap on takes itself, never the message's menu: links, names, replies, media, controls of any kind (a rich
+// * message's buttons and the media its page opens, a checklist's items). What takes a tap elsewhere stops its press
+// * or cancels its click (`attachMessageTap`)
+const MESSAGE_TAP_TAKEN_SELECTOR = [
+  '.name',
+  '.peer-title',
+  '.reply',
+  '.document',
+  '.audio',
+  // 'avatar-element',
+  'a',
+  '.bubble-beside-button',
+  'replies-element',
+  '[data-saved-from]:not(.bubble)',
+  'poll-element',
+  '.attachment',
+  '.reply-markup-button',
+  '.bubble-view-button',
+  '.webpage',
+  '.bubbles-group-avatar',
+  '.bubble-service-button',
+  '.time-widget-network',
+  'reaction-element',
+  '.code-header-button',
+  'button',
+  'input',
+  'label',
+  '[role="button"]',
+  '[role="checkbox"]',
+  // * a poll's answer of one choice
+  '[role="radio"]'
+].join(', ');
+
+function isMessageTapTaken(target: EventTarget) {
+  return !!(target as HTMLElement).closest(MESSAGE_TAP_TAKEN_SELECTOR) || isRichMessageActionTarget(target);
+}
+
 export default class ChatContextMenu {
   private buttons: ChatContextMenuButton[];
   private element: HTMLElement;
@@ -326,40 +366,23 @@ export default class ChatContextMenu {
         listenerOptions: {capture: true}
       });
 
-      attachMessageTap({element, listenerSetter: this.attachListenerSetter, getBubble: (e) => {
-        if(this.chat.selection.isSelecting) {
-          return;
-        }
+      attachMessageTap({
+        element,
+        listenerSetter: this.attachListenerSetter,
+        getBubble: (e) => {
+          if(this.chat.selection.isSelecting || isMessageTapTaken(e.target)) {
+            return;
+          }
 
-        const badSelectors = [
-          '.name',
-          '.peer-title',
-          '.reply',
-          '.document',
-          '.audio',
-          // 'avatar-element',
-          'a',
-          '.bubble-beside-button',
-          'replies-element',
-          '[data-saved-from]:not(.bubble)',
-          'poll-element',
-          '.attachment',
-          '.reply-markup-button',
-          '.bubble-view-button',
-          '.webpage',
-          '.bubbles-group-avatar',
-          '.bubble-service-button',
-          '.time-widget-network',
-          'reaction-element',
-          '.code-header-button'
-        ];
-        const good = !(e.target as HTMLElement).closest(badSelectors.join(', '));
-        if(good) {
           return getSelectionElementFromTarget(e.target);
+        },
+        canDoubleTap: (bubble) => !!this.getQuickReactionMessage(bubble) && this.quickReactions.get(bubble) !== null,
+        onPress: (bubble) => void this.prepareQuickReaction(bubble),
+        onTap: this.onContextMenu,
+        onDoubleTap: (bubble) => {
+          void this.sendQuickReaction(bubble).catch((error) => this.chat.log('quick reaction error', error));
         }
-      }, onTap: this.onContextMenu, onDoubleTap: (bubble) => {
-        void this.sendQuickReaction(bubble).catch((error) => this.chat.log('quick reaction error', error));
-      }});
+      });
     } else attachContextMenuListener({
       element,
       callback: this.onContextMenu,
@@ -409,18 +432,48 @@ export default class ChatContextMenu {
     });
   }
 
+  /**
+   * The message a double tap on a bubble can put a quick reaction on: one the reactions menu reacts to, but not in Saved
+   * Messages, whose reactions are tags (the hover button does not come there either)
+   */
+  private getQuickReactionMessage(bubble: HTMLElement) {
+    const {chat} = this;
+    if(
+      chat.selection.isSelecting ||
+      chat.type === ChatType.Logs ||
+      chat.type === ChatType.Static ||
+      chat.peerId === rootScope.myId
+    ) {
+      return;
+    }
+
+    const message = chat.getMessage(getBubbleFullMid(bubble));
+    return canReactToMessage(message) ? message : undefined;
+  }
+
+  // * the bubbles a double tap has a quick reaction for, or has none for (`null`), looked up anew as every press on them
+  // * begins (the chat's reactions may have changed since): a tap waits for a second one only where it has one, or has
+  // * not heard yet
+  private quickReactions = new WeakMap<HTMLElement, QuickReaction | null>();
+  private quickReactionLookups = new WeakSet<HTMLElement>();
+  private async prepareQuickReaction(bubble: HTMLElement) {
+    const {managers} = this;
+    const message = this.getQuickReactionMessage(bubble);
+    if(!message || this.quickReactionLookups.has(bubble)) return;
+    this.quickReactionLookups.add(bubble);
+    const quickReaction = await getQuickReaction(managers, message).catch(noop);
+    this.quickReactionLookups.delete(bubble);
+    this.quickReactions.set(bubble, quickReaction || null);
+  }
+
   private async sendQuickReaction(bubble: HTMLElement) {
     const {chat, managers} = this;
-    if(chat.selection.isSelecting || chat.type === ChatType.Pinned || chat.type === ChatType.Logs || chat.type === ChatType.Static) return;
+    const message = this.getQuickReactionMessage(bubble);
+    if(!message) return;
     const peerId = chat.peerId;
-    let message = chat.getMessage(makeFullMid(bubble.dataset.peerId.toPeerId(), +bubble.dataset.mid));
-    if(message?._ !== 'message' || message.pFlags.is_outgoing || isEphemeralMessage(message)) return;
-
-    message = await managers.appMessagesManager.getGroupsFirstMessage(message);
-    const {reactions} = await managers.appReactionsManager.getAvailableReactionsByMessage(message, true);
-    const reaction = reactions.find((reaction) => reaction._ !== 'reactionPaid');
-    if(!reaction || chat.peerId !== peerId || !bubble.isConnected || chat.selection.isSelecting) return;
-    chat.sendReaction({message, reaction});
+    const quickReaction = await getQuickReaction(managers, message);
+    if(!quickReaction || chat.peerId !== peerId || !bubble.isConnected || chat.selection.isSelecting) return;
+    chat.sendReaction(quickReaction);
   }
 
   public onContextMenu = (e: MouseEvent | Touch | TouchEvent) => {
@@ -2206,15 +2259,8 @@ export default class ChatContextMenu {
     let reactionsMenuPosition: 'horizontal' | 'vertical';
     if(
       this.chat.type !== ChatType.Logs &&
-      this.message &&
-      (this.message._ === 'message' || (this.message._ === 'messageService' && this.message.pFlags.reactions_are_possible)) &&
+      canReactToMessage(this.message) &&
       !this.chat.selection.isSelecting &&
-      !this.message.pFlags.is_outgoing &&
-      !(this.message._ === 'message' && this.message.pFlags.is_scheduled) &&
-      !this.message.pFlags.local &&
-      !isEphemeralMessage(this.message) &&
-      // a welcome template's id is no message's id: nothing to react to (desktop's `canReact`)
-      !(this.message as Message.message).pFlags.welcome_template &&
       !this.reactionElement
     ) {
       const reactions = this.message.reactions;

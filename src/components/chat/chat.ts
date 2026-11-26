@@ -307,6 +307,7 @@ export default class Chat extends EventListenerBase<{
 
   private chatInputSurplusPx = 0;
   private chatInputKeyboardPx = 0;
+  private chatInputUnderPx = {keyboard: 0, emoticons: 0};
   // * a history on its way with the room under it (`moveBottomRoom`), laid out where it goes by this
   private bottomRoomFinish: {[kind in 'keyboard' | 'panel']?: () => void} = {};
   private inputSurplusPx = 0;
@@ -315,9 +316,9 @@ export default class Chat extends EventListenerBase<{
   private topbarBarsPx = 0;
   private preservePaddingScrollAbort?: () => void;
 
-  public updateChatInputHeight(surplus: number, duration?: number) {
+  public updateChatInputHeight(surplus: number) {
     this.inputSurplusPx = surplus;
-    this.applyChatInputSurplus(duration);
+    this.applyChatInputSurplus();
   }
 
   /**
@@ -328,22 +329,25 @@ export default class Chat extends EventListenerBase<{
   public setBottomPanelHeight(height: number | undefined, duration?: number) {
     this.bottomRoomFinish.panel?.();
     this.bottomPanelSurplusPx = height === undefined ? undefined : height - CHAT_INPUT_BASE_HEIGHT;
-    this.applyChatInputSurplus(duration);
-  }
-
-  private applyChatInputSurplus(duration?: number) {
-    const surplus = this.bottomPanelSurplusPx ?? this.inputSurplusPx;
-    if(this.chatInputSurplusPx === surplus) return;
-    this.bottomRoomFinish.panel?.();
-    if(duration !== undefined) {
-      const delta = surplus - this.chatInputSurplusPx;
-      this.chatInputSurplusPx = surplus;
-      this.moveBottomRoom('panel', delta, () => {
-        this.setChatInputRuleProperty('--chat-input-height-surplus', this.chatInputSurplusPx);
-        this.recomputePaddings(true);
-      }, duration);
+    if(duration === undefined) {
+      this.applyChatInputSurplus();
       return;
     }
+
+    const surplus = this.bottomPanelSurplusPx ?? this.inputSurplusPx;
+    const delta = surplus - this.chatInputSurplusPx;
+    if(!delta) return;
+    this.chatInputSurplusPx = surplus;
+    this.moveBottomRoom('panel', delta, () => {
+      // * as it is once laid out: the composer back meanwhile may have changed it (a reply's helper)
+      this.setChatInputRuleProperty('--chat-input-height-surplus', this.chatInputSurplusPx);
+      this.recomputePaddings(true);
+    }, duration);
+  }
+
+  private applyChatInputSurplus() {
+    const surplus = this.bottomPanelSurplusPx ?? this.inputSurplusPx;
+    if(this.chatInputSurplusPx === surplus) return;
     this.preservePaddingScroll();
     this.chatInputSurplusPx = surplus;
     this.setChatInputRuleProperty('--chat-input-height-surplus', surplus);
@@ -351,16 +355,19 @@ export default class Chat extends EventListenerBase<{
   }
 
   /**
-   * The bot keyboard under the input (`ReplyKeyboard`), with the gap above it: the history leaves that much room
-   * under itself, and the boxes laid out against the input (`--chat-input-keyboard-height`) stand that much
-   * higher. Kept apart from the surplus, which the corner buttons also read - they stand on the input's container
-   * and go with it by themselves.
+   * What stands under the input (the bot keyboard, `ReplyKeyboard`, or the emoji panel on a phone), with the gap above
+   * it: the history leaves that much room under itself, and the boxes laid out against the input
+   * (`--chat-input-keyboard-height`) stand that much higher. Kept apart from the surplus, which the corner buttons also
+   * read - they stand on the input's container and go with it by themselves. Each of the two tells its own height:
+   * one takes the other's place, and comes or goes in its own time.
    *
    * With `duration` (full animations) a history at its end goes up or down with the input, in the keyboard's
    * time and curve, as the input does (`moveBottomRoom`).
    */
-  public setChatInputKeyboardHeight(height: number, duration?: number) {
+  public setChatInputKeyboardHeight(height: number, duration?: number, under: keyof Chat['chatInputUnderPx'] = 'keyboard') {
     this.bottomRoomFinish.keyboard?.();
+    this.chatInputUnderPx[under] = height;
+    height = this.chatInputUnderPx.keyboard + this.chatInputUnderPx.emoticons;
     const delta = height - this.chatInputKeyboardPx;
     if(!delta) return;
     this.chatInputKeyboardPx = height;
@@ -368,6 +375,18 @@ export default class Chat extends EventListenerBase<{
       this.recomputePaddings(true);
       this.setChatInputRuleProperty('--chat-input-keyboard-height', height);
     }, duration);
+  }
+
+  /**
+   * One under the input takes the other's place at once (the emoji panel opened over the bot keyboard, or the keyboard
+   * coming over the panel): the room under the input stays as it is, now `to`'s, for it to grow or shrink from there
+   * in its own time. Returns the room it takes over.
+   */
+  public handOverChatInputRoom(to: keyof Chat['chatInputUnderPx']) {
+    const from = to === 'keyboard' ? 'emoticons' : 'keyboard';
+    const px = this.chatInputUnderPx[to] += this.chatInputUnderPx[from];
+    this.chatInputUnderPx[from] = 0;
+    return px;
   }
 
   /**

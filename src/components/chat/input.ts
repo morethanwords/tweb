@@ -94,8 +94,9 @@ import AutocompleteHelperController from '@components/chat/autocompleteHelperCon
 import AutocompleteHelper from '@components/chat/autocompleteHelper';
 import MentionsHelper from '@components/chat/mentionsHelper';
 import fixSafariStickyInput from '@helpers/dom/fixSafariStickyInput';
-import ReplyKeyboard, {KEYBOARD_DURATION} from '@components/chat/replyKeyboard';
-import {EASING_Y} from '@components/chat/bubbleShape';
+import ReplyKeyboard from '@components/chat/replyKeyboard';
+import {KEYBOARD_DURATION} from '@components/chat/keyboardTiming';
+import {canSlideComposer, slideComposer} from '@components/chat/composerSlide';
 import InlineHelper from '@components/chat/inlineHelper';
 import debounce, {DebounceReturnType} from '@helpers/schedulers/debounce';
 import {putPreloader} from '@components/putPreloader';
@@ -1210,11 +1211,24 @@ export default class ChatInput {
     });
     this.listenerSetter.add(this.replyKeyboard)('open', () => {
       this.btnToggleReplyMarkup.classList.add('active');
+      // * in the place of the emoji panel under the field: the keyboard comes from where the panel has the field
+      if(this.emoticonsUnderHeight) {
+        this.emoticonsUnderHeight = 0;
+        this.replyKeyboard.takeOverRoom();
+      }
+
       if(this.emoticonsDropdown?.isActive()) this.emoticonsDropdown.toggle(false);
       // * one under the field is out of it at once, closed now or still fading (it is no more active then, but laid
       // * out for its time): the two would stand one on another, the field on both
       const element = this.emoticonsDropdown?.getElement();
-      if(element?.classList.contains('is-under') && this.emoticonsDropdown.chatInput === this) element.style.display = 'none';
+      if(element?.classList.contains('is-under') && this.emoticonsDropdown.chatInput === this) {
+        element.style.display = 'none';
+        // * and the field stands on the keyboard now, not on the panel on its way down
+        this.emoticonsClosing = false;
+        this.emoticonsSlide?.cancel();
+        this.emoticonsSlide = undefined;
+        this.updateEmoticonsUnder();
+      }
       this.updateReplyMarkupToggle();
       this.updateKeyboardPlaceholder();
     });
@@ -1912,45 +1926,16 @@ export default class ChatInput {
       this.listenerSetter.add(this.emoticonsDropdown)('close', this.onEmoticonsClose);
 
       if(emoticonsDropdown === this.emoticonsDropdown) {
-        const updateEmoticonsHeight = () => {
-          if(this.emoticonsClosing) return;
-          const panel = this.emoticonsDropdown.getElement();
-          const under = panel.parentElement === this.chatInput && panel.classList.contains('is-under') && panel.offsetHeight > 0;
-          const style = under && getComputedStyle(panel);
-          const height = under ? panel.offsetHeight + parseFloat(style.marginTop) -
-            parseFloat(style.getPropertyValue('--emoticons-bottom-offset')) : 0;
-          this.chatInput.classList.toggle('has-emoticons-under', under);
-          if(this.emoticonsUnderHeight !== height) {
-            const previous = this.emoticonsUnderHeight;
-            this.emoticonsSlide?.cancel();
-            this.emoticonsSlide = undefined;
-            const motion = liteMode.isAvailable('motion') &&
-              this.chatInput.isConnected &&
-              this.chatInput.ownerDocument.visibilityState !== 'hidden' &&
-              (!previous || !height);
-            this.emoticonsUnderHeight = height;
-            this.notifyChatInputHeight(motion ? KEYBOARD_DURATION : undefined);
-            if(motion) {
-              const animation = this.emoticonsSlide = this.chatInput.animate(
-                [{translate: `0 ${height - previous}px`}, {translate: '0 0'}],
-                {duration: KEYBOARD_DURATION, easing: EASING_Y}
-              );
-              animation.finished.then(() => {
-                if(this.emoticonsSlide === animation) this.emoticonsSlide = undefined;
-              }, noop);
-            }
-          }
-        };
-        const observer = new ResizeObserver(updateEmoticonsHeight);
+        const observer = new ResizeObserver(this.updateEmoticonsUnder);
         this.listenerSetter.add(this.emoticonsDropdown)('openAfterLayout', () => {
           this.emoticonsClosing = false;
-          updateEmoticonsHeight();
+          this.updateEmoticonsUnder();
         });
         this.listenerSetter.add(this.emoticonsDropdown)('closed', () => {
           this.emoticonsClosing = false;
           this.emoticonsSlide?.cancel();
           this.emoticonsSlide = undefined;
-          updateEmoticonsHeight();
+          this.updateEmoticonsUnder();
           if(this.emoticonsDropdown.chatInput === this) this.replyKeyboard?.resume();
         });
         observer.observe(this.chatInput);
@@ -2695,22 +2680,66 @@ export default class ChatInput {
    * stands there too, is out of it at once, or the field would stand on both meanwhile
    */
   public onEmoticonsUnder() {
+    // * in the bot keyboard's place, which goes at once: the panel comes from where the keyboard has the field
+    const room = this.chat.handOverChatInputRoom('emoticons');
+    this.emoticonsHandedRoom = room !== this.emoticonsUnderHeight;
+    this.emoticonsUnderHeight = room;
     this.replyKeyboard?.suspend(false);
   }
 
+  private emoticonsUnderHeight = 0;
+  private emoticonsSlide?: Animation;
+  private emoticonsClosing = false;
+  // * the room it has is the bot keyboard's, left to it (`onEmoticonsUnder`): it goes on from there
+  private emoticonsHandedRoom = false;
+
+  /**
+   * The emoji panel under this field (a phone's): the room it takes under the field, as the bot keyboard's
+   * (`Chat.setChatInputKeyboardHeight`) - the corner buttons on the field go up with it already. It comes up or goes down
+   * with the field on it; a change of its size as it stands is at once
+   */
+  private updateEmoticonsUnder = () => {
+    if(this.emoticonsClosing) return;
+    const panel = this.emoticonsDropdown.getElement();
+    const under = panel.parentElement === this.chatInput && panel.classList.contains('is-under') && panel.offsetHeight > 0;
+    const style = under && getComputedStyle(panel);
+    const height = under ? panel.offsetHeight + parseFloat(style.marginTop) -
+      parseFloat(style.getPropertyValue('--emoticons-bottom-offset')) : 0;
+    this.chatInput.classList.toggle('has-emoticons-under', under);
+    const handed = this.emoticonsHandedRoom;
+    if(under) this.emoticonsHandedRoom = false;
+    if(this.emoticonsUnderHeight === height) {
+      return;
+    }
+
+    const previous = this.emoticonsUnderHeight;
+    this.emoticonsSlide?.cancel();
+    this.emoticonsSlide = undefined;
+    const motion = (!previous || !height || handed) && canSlideComposer(this.chatInput);
+    this.emoticonsUnderHeight = height;
+    this.chat.setChatInputKeyboardHeight(height, motion ? KEYBOARD_DURATION : undefined, 'emoticons');
+    if(motion) {
+      const animation = this.emoticonsSlide = slideComposer(this.chatInput, height - previous, 0);
+      animation.finished.then(() => {
+        if(this.emoticonsSlide !== animation) return;
+        this.emoticonsSlide = undefined;
+        animation.cancel();
+      }, noop);
+    }
+  };
+
   private onEmoticonsClose = () => {
     this.onEmoticonsToggle(false);
-    if(this.emoticonsUnderHeight && liteMode.isAvailable('motion') &&
-      this.chatInput.isConnected && this.chatInput.ownerDocument.visibilityState !== 'hidden') {
+    this.emoticonsHandedRoom = false;
+    // * the field goes down with the panel under it, which stays laid out meanwhile (`EmoticonsDropdown.getCloseDelay`)
+    // * and is cancelled once it is gone (`closed`)
+    if(this.emoticonsUnderHeight && canSlideComposer(this.chatInput)) {
       const height = this.emoticonsUnderHeight;
       this.emoticonsClosing = true;
       this.emoticonsSlide?.cancel();
       this.emoticonsUnderHeight = 0;
-      this.notifyChatInputHeight(KEYBOARD_DURATION);
-      this.emoticonsSlide = this.chatInput.animate(
-        [{translate: '0 0'}, {translate: `0 ${height}px`}],
-        {duration: KEYBOARD_DURATION, easing: EASING_Y, fill: 'forwards'}
-      );
+      this.chat.setChatInputKeyboardHeight(0, KEYBOARD_DURATION, 'emoticons');
+      this.emoticonsSlide = slideComposer(this.chatInput, 0, height);
     }
     // * a bot keyboard that came while the user had it open: once it is closed, which it is after the event
     if(this.emoticonsDropdown.chatInput === this && !this.emoticonsClosing) queueMicrotask(() => this.replyKeyboard?.resume());
@@ -3925,16 +3954,12 @@ export default class ChatInput {
     return draftRestored;
   }
 
-  private emoticonsUnderHeight = 0;
-  private emoticonsSlide?: Animation;
-  private emoticonsClosing = false;
-
-  private notifyChatInputHeight(duration?: number) {
+  private notifyChatInputHeight() {
     const baseHeight = CHAT_INPUT_BASE_HEIGHT;
     const helperPx = this.helperVisible ? 48 : 0;
     const collapsedHeight = Math.max(baseHeight, this.messageInputNaturalHeight + 8) + helperPx;
     this.chatInput?.style.setProperty('--message-input-collapsed-height', `${collapsedHeight}px`);
-    this.chat.updateChatInputHeight(collapsedHeight - baseHeight + this.emoticonsUnderHeight, duration);
+    this.chat.updateChatInputHeight(collapsedHeight - baseHeight);
   }
 
   public passEventToInput(e: KeyboardEvent): void {

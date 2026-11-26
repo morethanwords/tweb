@@ -92,6 +92,11 @@ $menu-search-translateY: -#{$menu-height};
       opacity: 1;
     }
 
+    // * closed, it stays a while as it goes down with the field (`EmoticonsDropdown.getCloseDelay`): it takes no press then
+    &:not(.active) {
+      pointer-events: none;
+    }
+
     @include respond-to(handhelds) {
       --emoticons-bottom-offset: var(--page-chats-padding);
       --width: calc(100% + var(--page-chats-padding) * 2);

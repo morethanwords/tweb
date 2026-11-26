@@ -176,7 +176,8 @@
 }
 
 @include respond-to(handhelds) {
-  :global(.bubbles-inner .bubble:not(.service, .is-sponsored)):has(.RichMessageWrapperFull) {
+  // * the bubble of a message as wide as a message gets (`RichMessageBubbleLayout.fullWidth`)
+  :global(.bubbles-inner .bubble.is-rich-full-width:not(.is-sponsored)) {
     width: 100%;
 
     &:not(:global(.with-beside-button)) {
@@ -187,6 +188,12 @@
       // Let flex sizing subtract any avatar margin from the available width.
       flex: 1 1 0;
       min-width: 0;
+    }
+
+    // * the selection's checkbox moves an incoming message aside (`_chat.scss`, `.is-selecting.forwards`): it gives up
+    // * as much of its width meanwhile rather than going past the screen's edge
+    :global(.bubbles.is-selecting.forwards) &:global(.is-in:not(.selection-group-incompatible)) > :global(.bubble-content-wrapper) {
+      margin-inline-end: 2.5rem;
     }
   }
 }

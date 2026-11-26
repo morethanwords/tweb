@@ -15,7 +15,6 @@ import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import {getRichMessageBubbleEdges, isRichMessageFullWidth, isRichMessagePart, richMessageToPage} from '@lib/richMessage';
 import {setRichQuotePage} from '@components/chat/richQuoteSources';
 import cancelEvent from '@helpers/dom/cancelEvent';
-import findUpClassName from '@helpers/dom/findUpClassName';
 import type Chat from '@components/chat/chat';
 import {
   MessageTextLayoutEvent,
@@ -27,22 +26,7 @@ import {
 /** Hydrate a little before the bubble is on screen, so the swap is not visible. */
 const HYDRATION_ROOT_MARGIN = '200px';
 
-/**
- * Whether a click landed inside a rich message's page. The page handles its own media, map and
- * buttons, so the bubble's handlers must leave such a click alone.
- */
-export function isRichMessageTarget(target: EventTarget) {
-  return !!findUpClassName(target, styles.RichMessage);
-}
-
-/** A press inside a button of the page — on its label's custom emoji too — is the button's alone. */
-export function isRichMessageButtonTarget(target: EventTarget) {
-  return !!findUpClassName(target, styles.PageButton);
-}
-
-export function isRichMessageTableTarget(target: EventTarget) {
-  return !!findUpClassName(target, styles.TableWrapper);
-}
+export {isRichMessageTarget, isRichMessageButtonTarget, isRichMessageTableTarget} from '@components/chat/bubbles/richMessageTargets';
 
 /**
  * How a rich message meets its bubble, for the bubble to lay out what is around it: whether it starts with
@@ -52,6 +36,8 @@ export function isRichMessageTableTarget(target: EventTarget) {
  */
 export type RichMessageBubbleLayout = {
   mediaFirst: boolean,
+  // * it takes the whole width there is (a table, a wide block): on a phone the bubble does too
+  fullWidth?: boolean,
   timeSlot?: HTMLElement,
   timeText?: string,
   timeOverMedia?: boolean
@@ -220,6 +206,7 @@ export function RichMessageBubble(props: {
     a.lastMedia === b.lastMedia &&
     a.lastParagraph === b.lastParagraph &&
     a.lastParagraphText === b.lastParagraphText});
+  const isFullWidth = createMemo(() => isRichMessageFullWidth(displayedPage().blocks));
   const [timeSlot, setTimeSlot] = createSignal<{index: number, slot: HTMLElement}>();
   const bubbleEdges: InstantViewBubbleEdges = {
     edges,
@@ -234,6 +221,7 @@ export function RichMessageBubble(props: {
     const report = (layout: RichMessageBubbleLayout) => {
       if(
         reported?.mediaFirst === layout.mediaFirst &&
+        reported.fullWidth === layout.fullWidth &&
         reported.timeSlot === layout.timeSlot &&
         reported.timeText === layout.timeText &&
         reported.timeOverMedia === layout.timeOverMedia
@@ -246,6 +234,7 @@ export function RichMessageBubble(props: {
       const hasSlot = lastParagraph !== -1 && slot?.index === lastParagraph;
       report({
         mediaFirst: firstMedia !== -1,
+        fullWidth: isFullWidth(),
         timeSlot: hasSlot ? slot.slot : undefined,
         timeText: hasSlot ? lastParagraphText : undefined,
         timeOverMedia: lastMedia !== -1
@@ -323,7 +312,7 @@ export function RichMessageBubble(props: {
       }}
       class={styles.RichMessageWrapper}
       classList={{
-        [styles.RichMessageWrapperFull]: isRichMessageFullWidth(displayedPage().blocks),
+        [styles.RichMessageWrapperFull]: isFullWidth(),
         [styles.RichMessageWrapperTextFirst]: edges().firstText !== -1,
         [styles.RichMessageWrapperMediaFirst]: edges().firstMedia !== -1,
         [styles.RichMessageWrapperMediaLast]: edges().lastMedia !== -1
