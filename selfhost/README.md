@@ -15,3 +15,9 @@ Run from fork checkout:
     docker compose --env-file /opt/stacks/.env -f selfhost/compose.yml -p chat-local exec chat-local python backend.py add-room 'Private chat' alice bob
 
 Passwords are prompted; do not pass them on the command line. Database is not end-to-end encrypted. Back up via SQLite online backup rather than copying only the main WAL database file. No automatic stack sync or proxy modification.
+
+## Tests
+Run from the root of the checkout before deployment:
+    docker build --build-arg CHAT_LOCAL_PYTHON_IMAGE=python:3.13-slim -f selfhost/Dockerfile.test .
+
+The test image is separate from runtime and uses disposable SQLite data. Runtime image has no test dependencies. Tests cover login, secure cookies, CSRF origin, membership checks, message idempotence/persistence, WebSocket refresh and static assets.

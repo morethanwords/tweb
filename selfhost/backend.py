@@ -9,6 +9,8 @@ import re
 import secrets
 import sqlite3
 import time
+import threading
+from urllib.parse import urlsplit
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -22,24 +24,29 @@ COOKIE = "__Host-chat_session"
 TTL = 7 * 86400
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 attempts = {}
+attempt_lock = threading.Lock()
 DUMMY = "0" * 32
 
 def settings():
     origin = os.environ["CHAT_LOCAL_ORIGIN"].rstrip("/")
-    if not origin.startswith("https://"):
-        raise RuntimeError("CHAT_LOCAL_ORIGIN must use trusted HTTPS")
+    parsed = urlsplit(origin)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment or not re.fullmatch(r"https://[a-zA-Z0-9.:-]+", origin):
+        raise RuntimeError("CHAT_LOCAL_ORIGIN must be a trusted HTTPS hostname origin")
     return Path(os.environ["CHAT_LOCAL_DB"]), origin
 
 @contextmanager
 def db():
     path, _ = settings()
     path.parent.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(path, timeout=10) as con:
-        con.row_factory = sqlite3.Row
-        con.execute("PRAGMA foreign_keys=ON")
-        con.execute("PRAGMA busy_timeout=10000")
-        yield con
-    con.close()
+    con = sqlite3.connect(path, timeout=10)
+    try:
+        with con:
+            con.row_factory = sqlite3.Row
+            con.execute("PRAGMA foreign_keys=ON")
+            con.execute("PRAGMA busy_timeout=10000")
+            yield con
+    finally:
+        con.close()
 
 def init():
     with db() as con:
@@ -116,16 +123,17 @@ def login(data: Login, request: Request, response: Response):
     name = data.name.strip().lower()
     # Fixed-size, per-account and global throttling. Single process deployment.
     key = name if re.fullmatch(r"[a-z0-9_.-]{1,64}",name) else ""
-    for k in list(attempts):
-        if attempts[k][0] <= now:
-            attempts.pop(k,None)
-    if len(attempts) >= 4096 and key not in attempts:
-        raise HTTPException(429, "Try again later")
-    for k, limit in ((key,8),("*",120)):
-        end,count = attempts.get(k,(now+60,0))
-        if count >= limit:
-            raise HTTPException(429,"Try again later")
-        attempts[k]=(end,count+1)
+    with attempt_lock:
+        for k in list(attempts):
+            if attempts[k][0] <= now:
+                attempts.pop(k,None)
+        if len(attempts) >= 4096 and key not in attempts:
+            raise HTTPException(429, "Try again later")
+        for k, limit in ((key,8),("*",120)):
+            end,count = attempts.get(k,(now+60,0))
+            if count >= limit:
+                raise HTTPException(429,"Try again later")
+            attempts[k]=(end,count+1)
     with db() as con:
         row=con.execute("SELECT * FROM users WHERE name=?", (name,)).fetchone()
         candidate=digest(data.password,row["salt"] if row else DUMMY)
