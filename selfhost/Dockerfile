@@ -12,4 +12,4 @@ COPY public/assets/fonts/tgico.woff assets/tgico.woff
 COPY LICENSE /app/LICENSE
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 USER 1000:1000
-CMD ["python","-m","uvicorn","backend:app","--host","0.0.0.0","--port","8000","--workers","1","--ws-max-size","65536"]
+CMD ["sh", "-ec", "exec \"${PYTHON_BIN:-python}\" -m uvicorn backend:app --host 0.0.0.0 --port 8000 --workers 1 --ws-max-size 65536"]
