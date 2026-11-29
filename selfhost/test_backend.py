@@ -63,7 +63,7 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(rows[0]["body"],payload["body"])
     def test_websocket(self):
         self.login()
-        with self.client.websocket_connect("/ws",headers=HEADERS) as ws:
+        with self.client.websocket_connect("wss://chat-local.test/ws",headers=HEADERS) as ws:
             self.assertEqual(ws.receive_json(),{"type":"refresh"})
             self.client.post("/api/rooms/1/messages",headers=HEADERS,json={"body":"hi","nonce":"c"*16})
             self.assertEqual(ws.receive_json(),{"type":"refresh"})

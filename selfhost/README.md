@@ -21,3 +21,8 @@ Run from the root of the checkout before deployment:
     docker build --build-arg CHAT_LOCAL_PYTHON_IMAGE=python:3.13-slim -f selfhost/Dockerfile.test .
 
 The test image is separate from runtime and uses disposable SQLite data. Runtime image has no test dependencies. Tests cover login, secure cookies, CSRF origin, membership checks, message idempotence/persistence, WebSocket refresh and static assets.
+
+The Compose test profile can build the test image without running a test service:
+    docker compose --env-file /opt/stacks/.env -f selfhost/compose.yml -p chat-local --profile test build chat-local-test
+
+Runtime uses existing Stacks PUID/PGID. Ensure the private data directory belongs to that UID/GID. See Caddyfile.example for a dedicated site using CHAT_LOCAL_ORIGIN and CHAT_LOCAL_UPSTREAM (normally chat-local:8000); pass those two variables explicitly to Caddy, not the whole .env. The parent stack remains unchanged until its own configuration is reviewed and integrated. The standalone Compose variables are not yet part of the parent configuration generator.
