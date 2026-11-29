@@ -5,7 +5,7 @@ GPL-3.0-only. Upstream Web K remains intact. This prototype uses its actual patt
 Features: administrator-provisioned users and private rooms, membership-scoped text history, persistent SQLite WAL, authenticated WebSocket refresh, cookie sessions, same-origin mutation checks, responsive UI. One Uvicorn worker. No file uploads, E2EE, voice/video calls, public registration, or Telegram feature parity. TLS is required. Suitable for controlled LAN evaluation only, not public production deployment.
 
 ## Deployment
-Use the existing Stacks .env (not an additional runtime env file). Set CHAT_LOCAL_ORIGIN=https://chat-local.mini.local, CHAT_LOCAL_DB=/data/chat.sqlite3, CHAT_LOCAL_CONTAINER_DATA_DIR=/data, CHAT_LOCAL_DATA_DIR to a private absolute host directory writable by uid 1000, CHAT_LOCAL_PYTHON_IMAGE=python:3.13-slim, CHAT_LOCAL_IMAGE=local/chat-local:0.1.0, CHAT_LOCAL_NETWORK=stacks_net. The existing Caddy must reverse proxy the configured HTTPS origin to chat-local:8000 on stacks_net. No host port is published. Ensure DNS and trusted Caddy CA. Do not deploy to an untrusted or shared network. Configure TLS and proxy before attempting login.
+Use the existing Stacks .env (not an additional runtime env file). Set CHAT_LOCAL_ORIGIN=https://chat-local.mini.local, CHAT_LOCAL_DB=/data/chat.sqlite3, CHAT_LOCAL_CONTAINER_DATA_DIR=/data, CHAT_LOCAL_DATA_DIR to a private absolute host directory writable by uid 1000, reuse the existing PYTHON_IMAGE, CHAT_LOCAL_IMAGE=local/chat-local:0.1.0, CHAT_LOCAL_NETWORK=stacks_net. The existing Caddy must reverse proxy the configured HTTPS origin to chat-local:8000 on stacks_net. No host port is published. Ensure DNS and trusted Caddy CA. Do not deploy to an untrusted or shared network. Configure TLS and proxy before attempting login.
 
 Run from fork checkout:
     docker compose --env-file /opt/stacks/.env -f selfhost/compose.yml -p chat-local build
@@ -18,7 +18,7 @@ Passwords are prompted; do not pass them on the command line. Database is not en
 
 ## Tests
 Run from the root of the checkout before deployment:
-    docker build --build-arg CHAT_LOCAL_PYTHON_IMAGE=python:3.13-slim -f selfhost/Dockerfile.test .
+    docker compose --env-file /opt/stacks/.env -f selfhost/compose.yml -p chat-local --profile test build chat-local-test
 
 The test image is separate from runtime and uses disposable SQLite data. Runtime image has no test dependencies. Tests cover login, secure cookies, CSRF origin, membership checks, message idempotence/persistence, WebSocket refresh and static assets.
 
