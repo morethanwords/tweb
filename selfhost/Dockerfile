@@ -1,8 +1,10 @@
 ARG PYTHON_IMAGE
 FROM ${PYTHON_IMAGE}
+ARG INSTALL_PYTHON_REQUIREMENTS=1
 WORKDIR /app
 COPY selfhost/requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN if [ "$INSTALL_PYTHON_REQUIREMENTS" = 1 ]; then python -m pip install --no-cache-dir -r requirements.txt; \
+    else echo 'Using shared host Python runtime'; fi
 COPY selfhost/backend.py .
 COPY selfhost/frontend/ frontend/
 COPY public/assets/img/pattern.svg assets/pattern.svg
