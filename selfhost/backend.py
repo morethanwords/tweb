@@ -11,7 +11,7 @@ import sqlite3
 import time
 import threading
 from urllib.parse import urlsplit
-from contextlib import contextmanager
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, Response, WebSocket, WebSocketDisconnect
@@ -22,7 +22,6 @@ from pydantic import BaseModel, Field
 ROOT = Path(__file__).resolve().parent
 COOKIE = "__Host-chat_session"
 TTL = 7 * 86400
-app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 attempts = {}
 attempt_lock = threading.Lock()
 DUMMY = "0" * 32
@@ -62,9 +61,12 @@ def init():
         """)
         con.execute("DELETE FROM sessions WHERE expires <= ?", (int(time.time()),))
 
-@app.on_event("startup")
-def startup():
+@asynccontextmanager
+async def lifespan(app):
     init()
+    yield
+
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
 def digest(password, salt):
     return hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), 600000).hex()
@@ -247,8 +249,10 @@ def cli():
             if not re.fullmatch(r"[a-z0-9_.-]{1,64}",name):
                 parser.error("Invalid username")
             password=getpass.getpass("Password: ")
-            if not 12<=len(password)<=256 or password!=getpass.getpass("Confirm: "):
-                parser.error("Use 12–256 characters and matching passwords")
+            if not 12<=len(password)<=256:
+                parser.error("Password must contain 12–256 characters")
+            if password!=getpass.getpass("Confirm: "):
+                parser.error("Passwords do not match")
             salt=secrets.token_hex(16)
             con.execute("INSERT INTO users(name,salt,password) VALUES(?,?,?)",(name,salt,digest(password,salt)))
         else:

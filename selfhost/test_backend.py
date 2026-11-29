@@ -19,15 +19,13 @@ class ChatTests(unittest.TestCase):
         self.env.start()
         self.addCleanup(self.env.stop)
         b.attempts.clear()
-        b.init()
+        self.client = self.enterContext(TestClient(b.app, base_url=ORIGIN))
         salt = "ab" * 16
         self.password = "test-password-not-real"
         with b.db() as con:
             con.executemany("INSERT INTO users(id,name,salt,password) VALUES(?,?,?,?)", [(i,name,salt,b.digest(self.password,salt)) for i,name in enumerate(("alice","bob","eve"),1)])
             con.execute("INSERT INTO rooms(id,name) VALUES(1,'Private')")
             con.executemany("INSERT INTO members VALUES(1,?)",[(1,),(2,)])
-        self.client = TestClient(b.app, base_url=ORIGIN)
-        self.addCleanup(self.client.close)
     def login(self, name="alice"):
         r = self.client.post("/api/login",headers=HEADERS,json={"name":name,"password":self.password})
         self.assertEqual(r.status_code,200)
