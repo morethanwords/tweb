@@ -1,0 +1,37 @@
+services:
+  chat-local:
+    image: "${CHAT_LOCAL_IMAGE}"
+    build:
+      context: ..
+      dockerfile: selfhost/Dockerfile
+      args: {CHAT_LOCAL_PYTHON_IMAGE: "${CHAT_LOCAL_PYTHON_IMAGE}"}
+    environment:
+      CHAT_LOCAL_ORIGIN: "${CHAT_LOCAL_ORIGIN}"
+      CHAT_LOCAL_DB: "${CHAT_LOCAL_DB}"
+    volumes:
+      - type: bind
+        source: "${CHAT_LOCAL_DATA_DIR}"
+        target: "${CHAT_LOCAL_CONTAINER_DATA_DIR}"
+        bind: {create_host_path: false}
+    user: "${PUID}:${PGID}"
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz',timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    networks: [stacks]
+  chat-local-test:
+    profiles: [test]
+    build:
+      context: ..
+      dockerfile: selfhost/Dockerfile.test
+      args: {CHAT_LOCAL_PYTHON_IMAGE: "${CHAT_LOCAL_PYTHON_IMAGE}"}
+networks:
+  stacks:
+    external: true
+    name: "${CHAT_LOCAL_NETWORK}"

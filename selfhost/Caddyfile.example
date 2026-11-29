@@ -1,0 +1,10 @@
+# Requires the existing local_tls snippet and environment values in Caddy.
+{$CHAT_LOCAL_ORIGIN} {
+    import local_tls
+    encode zstd gzip
+    header {
+        X-Content-Type-Options nosniff
+        Referrer-Policy no-referrer
+    }
+    reverse_proxy {$CHAT_LOCAL_UPSTREAM}
+}
