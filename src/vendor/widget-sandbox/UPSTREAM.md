@@ -5,10 +5,19 @@
 `scripts/sandbox-build.ts`, `scripts/profile-build.ts`, `package.json`, `tsconfig.json`, `README.md`, and the repo's
 `THIRD_PARTY_NOTICES.md`. Its QuickJS build (`packages/quickjs-wasm`: `dist/`, `package.json`, the licence) is next to
 it in `src/vendor/widget-sandbox-quickjs`, linked as `@telegram/widget-sandbox-quickjs` from tweb's package.json —
-v0.6.5's `dist/` (v0.6.4's engine), the QuickJS fork at b526a81 (v0.6.4: five use-after-free and out-of-bounds fixes
-and the `await using` parser refusal, on top of v0.6.1's seven upstream memory-safety fixes and v0.6.3's propagated
-scope pushes and label allocations); every file matches v0.6.5's `dist.sha256` (`emscripten-module.wasm` 8045387b…),
-and the asyncify build is made from it (`scripts/asyncify.mjs`, binaryen 132: `emscripten-module.asyncify.wasm`
+v0.6.5's `dist/` except the engine, which is the QuickJS fork at fbc91d8 (unreleased upstream; first section of the fork's
+`docs/changes.md` at TelegramMessenger/widget-sandbox 733594cd2fd9ada33ae04ae1867f76f2298e2264 (origin/bot-profile): memory corruption reachable from a widget's script — `OP_ret` returning into an
+operand, `new super()` refused by the parser, a 65536-scope limit — and ~40 smaller fixes, on top of v0.6.4's engine).
+It was built here from that commit with upstream's own `packages/quickjs-wasm/build.sh --docker` (emscripten 6.0.12) in a
+v0.6.5 checkout whose `packages/ios/Sources/CQuickJS/quickjs` submodule was moved to
+`fbc91d85432b967d5ad112308e6c752f7b5a9417` (the script stamps `QUICKJS_VERSION` with the first seven hex digits of that
+submodule's `HEAD` unless `QJS_VERSION` is set — here `fbc91d8`, passed as `QJS_VERSION=fbc91d8` since the build ran as
+root; a plain v0.6.5 checkout builds b526a81 instead); the
+same build first reproduced v0.6.5's shipped dist byte for byte. Only `emscripten-module.wasm` (4e63222e…, sha256
+4e63222edf12f86f959bea7062d7293e2826a25d6daf5591d826578d0e220342) and `QUICKJS_VERSION` (`fbc91d8`) differ from v0.6.5's
+`dist.sha256`; every other file matches it. The asyncify build is made from the wasm (`scripts/asyncify.mjs`, binaryen
+132: `emscripten-module.asyncify.wasm` c62fa277…). The next upstream release that carries fbc91d8 (or later) replaces this
+engine with its own dist. Before, v0.6.5's engine was the fork at b526a81 (`emscripten-module.wasm` 8045387b…, asyncify
 b77752dd…). The
 package's tests, the native packages, the apps, the corpus and the conformance set stay upstream (tweb's fixtures are a
 copy of part of the corpus — all of `corpus/attacks` (with two of tweb's own, `attacks/mem-image-flood`, item 15, and
