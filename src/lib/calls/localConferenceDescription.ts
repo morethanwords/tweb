@@ -104,6 +104,12 @@ export default class LocalConferenceDescription implements UpdateGroupCallConnec
   public readonly audio?: AudioCodec;
   public readonly video: VideoCodec;
   public readonly screencast?: VideoCodec;
+  /**
+   * How our own audio is encoded, where it is not the browser's default: Opus
+   * DRED re-encodes the packets of a sender that gets 60 ms packets at 64
+   * kbit/s (lib/calls/opusDred/opusDredCall.ts).
+   */
+  public outgoingAudio?: {packetMs: number, maxAverageBitrate: number};
 
   private maxSeenId: number;
   public readonly entries: ConferenceEntry[];

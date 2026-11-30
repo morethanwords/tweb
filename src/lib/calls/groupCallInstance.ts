@@ -37,6 +37,7 @@ import createSerializedQueue from '@helpers/createSerializedQueue';
 import tsNow from '@helpers/tsNow';
 import notifyAllowedToSpeak from '@components/groupCall/allowedToSpeakCue';
 import {GroupCallPendingInvite, GroupCallPendingInvitesSnapshot, PendingInvitesMirror, toGroupCallPendingInvite} from '@lib/calls/pendingInvites';
+import OpusDredCall from '@lib/calls/opusDred/opusDredCall';
 
 // Screen capture is requested without tab / system audio. There is no in-app
 // "share system audio" toggle yet (tdesktop asks explicitly in its picker), so
@@ -232,6 +233,9 @@ export default class GroupCallInstance extends CallInstanceBase<{
   // the SFU plumbing below stays identical. `selfUserId` identifies us in the
   // e2e group_state (matches our PrivateKey's publicKey).
   public e2e?: EncryptWorkerHost;
+  /** Opus DRED on the call's audio (lib/calls/opusDred), decided as it starts; undefined without it. */
+  public opusDred?: OpusDredCall;
+  private opusDredSetup?: Promise<void>;
   public selfUserId?: bigint;
   // attachE2e wires status/transforms before phone.joinGroupCall, but no chain
   // or broadcast traffic may reach the proposed anchor until the server has
@@ -490,6 +494,12 @@ export default class GroupCallInstance extends CallInstanceBase<{
     this.e2eAllocatedRecvEntries.clear();
     this.e2eSourceResolutions.clear();
     this.e2eSourceResolutionPromise = undefined;
+    // Before the e2e worker goes: its report is that worker's to give.
+    if(this.opusDred) {
+      void this.opusDred.destroy();
+      this.opusDred = undefined;
+    }
+    this.opusDredSetup = undefined;
     // Terminate the e2e worker so its Web Worker thread exits. Best-effort —
     // the controller may have already done so via its own state listener,
     // but a double-terminate is harmless (encryptWorkerHost guards).
@@ -501,6 +511,27 @@ export default class GroupCallInstance extends CallInstanceBase<{
     this.e2eActivating = false;
     this.pendingUnmuteIntentAt = undefined;
     super.cleanup();
+  }
+
+  /**
+   * Decides on Opus DRED for the call before its main connection is made: a
+   * conference's once its encryption worker is attached (attachE2e), which
+   * then runs it. At most iOS's 4 s for the assets on a first call.
+   */
+  public setupOpusDred() {
+    return this.opusDredSetup ??= OpusDredCall.forGroupCall({
+      getAppConfig: () => this.managers.apiManager.getAppConfig(),
+      e2e: this.e2e,
+      log: this.log
+    }).then((opusDred) => {
+      if(this.opusDredSetup && !this.opusDred) {
+        this.opusDred = opusDred;
+      } else {
+        void opusDred?.destroy();
+      }
+    }, (err) => {
+      this.log.error('Opus DRED setup failed', err);
+    });
   }
 
   // ===== E2E (conference) hookup =====
@@ -1723,7 +1754,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
   ): void {
     if(!this.e2e || (receiver as any).transform) return;
     try {
-      receiver.transform = this.e2e.newRtcScriptTransform({direction: 'recv', channelId, kind});
+      receiver.transform = this.e2e.newRtcScriptTransform({direction: 'recv', channelId, kind, opusDred: kind === 'audio'});
     } catch(err) {
       this.failE2eTransform('recv', err);
     }
@@ -1787,11 +1818,13 @@ export default class GroupCallInstance extends CallInstanceBase<{
   public attachE2eSendTransform(
     sender: RTCRtpSender,
     kind: 'audio' | 'video',
-    channelId = 0
+    channelId = 0,
+    // The main connection's microphone: Opus DRED goes on in the same worker.
+    opusDred = false
   ): void {
     if(!this.e2e || (sender as any).transform) return;
     try {
-      sender.transform = this.e2e.newRtcScriptTransform({direction: 'send', channelId, kind});
+      sender.transform = this.e2e.newRtcScriptTransform({direction: 'send', channelId, kind, opusDred: opusDred && kind === 'audio'});
     } catch(err) {
       this.failE2eTransform('send', err);
     }
@@ -3896,6 +3929,11 @@ export default class GroupCallInstance extends CallInstanceBase<{
       // only SSRCs, we mint the m-lines. No-op for legacy voice chats —
       // attachE2eRecvTransform returns early unless `this.e2e` is set.
       this.attachE2eRecvTransform(entry.transceiver.receiver, entry.type === 'video' ? 'video' : 'audio');
+      // A voice chat's audio gets Opus DRED's transform at the same moment;
+      // a conference's runs DRED in its encryption transform above.
+      if(!this.e2e && entry.type === 'audio') {
+        this.opusDred?.attachReceive(entry.transceiver.receiver);
+      }
       // }
 
       modifiedTypes.add(entry.type);

@@ -6953,6 +6953,8 @@ const lang = {
   'Experimental.Pfs.Subtitle': 'Temporary encryption keys, replaced every 24 hours',
   'Experimental.TestServer': 'Test Server',
   'Experimental.TestServer.Subtitle': 'Telegram\'s test servers, with accounts of their own. In this tab only',
+  'Experimental.OpusDred': 'Lost Speech Recovery',
+  'Experimental.OpusDred.Subtitle': 'Calls carry what lets speech a bad network lost be rebuilt (Opus DRED)',
   'Experimental.Engine': 'Engine',
   'Experimental.SharedWorker': 'Shared Connection',
   'Experimental.SharedWorker.Subtitle': 'All tabs share one connection and one cache',

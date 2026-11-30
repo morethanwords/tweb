@@ -121,6 +121,19 @@ export class EncryptWorkerHost extends EventListenerBase<HostEvents> {
     return this.invoke('getStatus');
   }
 
+  /** Opus DRED for the call's audio, run by this worker's transforms (lib/calls/opusDred). */
+  public setupOpusDred(setup: Extract<HostRequest, {kind: 'opusDredSetup'}>['args']): Promise<void> {
+    return this.invoke('opusDredSetup', setup);
+  }
+
+  public updateOpusDred(update: Extract<HostRequest, {kind: 'opusDredUpdate'}>['args']): Promise<void> {
+    return this.invoke('opusDredUpdate', update);
+  }
+
+  public reportOpusDred(): Promise<RequestResultMap['opusDredReport']> {
+    return this.invoke('opusDredReport');
+  }
+
   // Send `destroy` to the worker (wiping the key) then terminate it.
   public terminate(): Promise<void> {
     if(this.terminationPromise) return this.terminationPromise;
@@ -157,6 +170,9 @@ export class EncryptWorkerHost extends EventListenerBase<HostEvents> {
     // encryptWorker.ts (appendAudioTrailer / stripAudioTrailer).
     // Video frames are passed through raw.
     kind?: 'audio' | 'video';
+    // The main connection's audio: the worker runs Opus DRED on it once
+    // setupOpusDred() has been called.
+    opusDred?: boolean;
   }): RTCRtpScriptTransform {
     // RTCRtpScriptTransform may not be in older TS DOM libs; access via
     // globalThis to avoid build-target issues.
@@ -176,7 +192,7 @@ export class EncryptWorkerHost extends EventListenerBase<HostEvents> {
 
   private invoke<K extends RequestKind>(
     kind: K,
-    args?: K extends 'createKey' | 'pullOutbound' | 'getStatus' | 'commitRejoinBlock' | 'destroy' ?
+    args?: K extends 'createKey' | 'pullOutbound' | 'getStatus' | 'commitRejoinBlock' | 'opusDredReport' | 'destroy' ?
       undefined :
       Extract<HostRequest, {kind: K}> extends {args: infer A} ? A : undefined
   ): Promise<RequestResultMap[K]> {

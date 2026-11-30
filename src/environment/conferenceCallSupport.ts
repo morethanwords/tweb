@@ -1,3 +1,5 @@
+import IS_RTP_SCRIPT_TRANSFORM_SUPPORTED from '@environment/rtpScriptTransformSupport';
+
 // TdE2E-encrypted conference calls. The full client-side port lives under
 // src/lib/calls/e2e/ and is byte-compatible with tdlib's reference.
 //
@@ -24,9 +26,6 @@ const IS_CONFERENCE_CALL_ENABLED = true;
 // Before this gate, `newRtcScriptTransform` threw, the attach helper caught and
 // logged, and the call carried on shipping the user's microphone in the clear
 // under an E2E badge.
-const IS_RTC_SCRIPT_TRANSFORM_SUPPORTED =
-  typeof (globalThis as {RTCRtpScriptTransform?: unknown}).RTCRtpScriptTransform === 'function';
-
-const IS_CONFERENCE_CALL_SUPPORTED = IS_CONFERENCE_CALL_ENABLED && IS_RTC_SCRIPT_TRANSFORM_SUPPORTED;
+const IS_CONFERENCE_CALL_SUPPORTED = IS_CONFERENCE_CALL_ENABLED && IS_RTP_SCRIPT_TRANSFORM_SUPPORTED;
 
 export default IS_CONFERENCE_CALL_SUPPORTED;

@@ -100,7 +100,7 @@ function describeCandidate(stat: StatsEntry): P2PStatsCandidate {
   };
 }
 
-function findSelectedCandidatePair(report: RTCStatsReport): StatsEntry | undefined {
+export function findSelectedCandidatePair(report: RTCStatsReport): StatsEntry | undefined {
   let pair: StatsEntry | undefined;
   report.forEach((stat: StatsEntry) => {
     if(!pair && stat.type === 'transport' && stat.selectedCandidatePairId) {
@@ -219,6 +219,8 @@ export default class P2PCallStats {
     /** The camera is being sent: bars are then measured against 600 kbps. */
     hasVideo: () => boolean,
     onSignalBars: (bars: number) => void,
+    /** Every report polled, for whatever else follows the call's stats. */
+    onReport?: (report: RTCStatsReport) => void,
     log: Logger,
     now?: () => number
   }) {
@@ -300,6 +302,7 @@ export default class P2PCallStats {
       const report = await this.options.getStats();
       if(!this.isStopped) {
         this.processReport(report);
+        this.options.onReport?.(report);
       }
     } catch(err) {
       if(!this.hasReportedPollError) {

@@ -441,6 +441,10 @@ const ExperimentalTab = () => {
         <RestartToggle flag="test" title="Experimental.TestServer" subtitle="Experimental.TestServer.Subtitle" />
       </Section>
 
+      <Section name="Calls">
+        <RestartToggle flag="noOpusDred" title="Experimental.OpusDred" subtitle="Experimental.OpusDred.Subtitle" inverted />
+      </Section>
+
       <Show when={TRANSPORTS_AVAILABLE}>
         <Section name="Experimental.Transport">
           <For each={TRANSPORTS}>{(item) => (

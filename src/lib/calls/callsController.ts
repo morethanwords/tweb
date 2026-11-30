@@ -35,7 +35,7 @@ import {groupCallToInput} from '@lib/calls/helpers/groupCallUpdates';
 import {CALL_PROTOCOL_LIBRARY_VERSIONS} from '@lib/calls/p2P/getCallProtocol';
 import {CALL_REQUEST_TIMEOUT, CALL_WAITING_RING_VOLUME} from '@lib/calls/constants';
 import isCallRequestTooOld from '@lib/calls/helpers/isCallRequestTooOld';
-import {preloadNoiseSuppression} from '@lib/calls/noiseSuppression/noiseSuppression';
+import preloadCallAssets from '@lib/calls/helpers/preloadCallAssets';
 import {CallAccount, captureCallAccount, getCallAccountOf, holdEndedCall} from '@lib/calls/callAccount';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
@@ -531,7 +531,7 @@ export class CallsController extends EventListenerBase<{
     account?: CallAccount
   }) {
     // Ringing or dialing: the microphone is not far off.
-    preloadNoiseSuppression();
+    preloadCallAssets();
     const {account = captureCallAccount(this.managers), ...rest} = options;
     const call = new CallInstance({
       ...account,

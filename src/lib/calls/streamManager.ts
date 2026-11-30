@@ -10,6 +10,7 @@ import stopTrack from '@lib/calls/helpers/stopTrack';
 import LocalConferenceDescription from '@lib/calls/localConferenceDescription';
 import {fixMediaLineType, WebRTCLineType} from '@lib/calls/sdpBuilder';
 import {toTelegramSource} from '@lib/calls/utils';
+import getRms from '@helpers/audio/getRms';
 
 export async function waitForMediaTrackReplacements(replacements: Promise<void>[]): Promise<void> {
   const results = await Promise.allSettled(replacements);
@@ -60,12 +61,7 @@ class AudioStreamAnalyser {
 
     const samples = this.samples ??= new Float32Array(analyser.fftSize);
     analyser.getFloatTimeDomainData(samples);
-    let total = 0;
-    for(let i = 0, length = samples.length; i < length; ++i) {
-      total += samples[i] * samples[i];
-    }
-
-    return Math.sqrt(total / samples.length);
+    return getRms(samples);
   }
 
   public disconnect() {

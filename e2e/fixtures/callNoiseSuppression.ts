@@ -6,6 +6,7 @@
  */
 import denoiseMicrophone, {getNoiseSuppressionStatus} from '@lib/calls/noiseSuppression/noiseSuppression';
 import {mixSignals, syntheticSpeech, SYNTHETIC_VOICE_RATE, whiteNoise} from '@/tests/helpers/syntheticVoice';
+import loopingMicrophone from './loopingMicrophone';
 
 const VOICE_LEVEL_DB = -20;
 const NOISE_LEVEL_DB = -40;
@@ -35,20 +36,8 @@ const sentEvents: string[] = [];
 
 const fixture = {
   async start() {
-    const playback = new AudioContext({sampleRate: SYNTHETIC_VOICE_RATE});
     const voice = syntheticSpeech(VOICE_LEVEL_DB);
-    const signal = mixSignals(voice, whiteNoise(voice.length, NOISE_LEVEL_DB));
-    const buffer = playback.createBuffer(1, signal.length, SYNTHETIC_VOICE_RATE);
-    buffer.copyToChannel(signal, 0);
-    const source = playback.createBufferSource();
-    source.buffer = buffer;
-    source.loop = true;
-    const destination = playback.createMediaStreamDestination();
-    source.connect(destination);
-    source.start();
-    await playback.resume();
-
-    microphone = destination.stream.getAudioTracks()[0];
+    microphone = await loopingMicrophone(mixSignals(voice, whiteNoise(voice.length, NOISE_LEVEL_DB)), SYNTHETIC_VOICE_RATE);
     // A generated track is never muted: this one is when the test says so.
     Object.defineProperty(microphone, 'muted', {configurable: true, get: () => microphoneMuted});
     const stream = await denoiseMicrophone(new MediaStream([microphone]));

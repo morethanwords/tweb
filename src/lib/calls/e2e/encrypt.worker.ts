@@ -21,6 +21,7 @@ import {E2eCall} from './call';
 import {ensureCryptoReady, randomBytes} from './crypto';
 import type {CallStatusSnapshot, HostRequest, HostResponse, WorkerEvent} from './encryptWorkerProtocol';
 import {PrivateKey} from './keys';
+import OpusDredStages, {DROP_PACKET, OpusDredStreamMetadata} from '@lib/calls/opusDred/opusDredStages';
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -32,6 +33,9 @@ let privateKey: PrivateKey | undefined;
 // host can only commit this retained proposal after the join RPC accepts it;
 // it cannot substitute arbitrary state in the commit phase.
 let pendingRejoinBlock: Uint8Array | undefined;
+// Opus DRED on the call's audio (lib/calls/opusDred): on a frame before it is
+// encrypted, and after it is decrypted — only authenticated audio reaches it.
+const opusDred = new OpusDredStages();
 
 // ===== Plumbing =====
 
@@ -216,7 +220,20 @@ async function handle(req: HostRequest): Promise<unknown> {
       return undefined;
     }
 
+    case 'opusDredSetup':
+      opusDred.load(req.args.assets);
+      opusDred.configure(req.args.setup);
+      return undefined;
+
+    case 'opusDredUpdate':
+      opusDred.update(req.args);
+      return undefined;
+
+    case 'opusDredReport':
+      return opusDred.report();
+
     case 'destroy': {
+      opusDred.destroy();
       // Epoch keys and the pending verification nonce live in the call, the
       // signing key here — wipe both, not just the key.
       call?.destroy();
@@ -324,6 +341,9 @@ interface TransformOptions {
   // interoperate with the official client (which always expects the
   // trailer on Opus frames).
   kind?: 'audio' | 'video';
+  // The main connection's audio: Opus DRED goes on before encryption and
+  // comes off after decryption (lib/calls/opusDred), once the call sets it up.
+  opusDred?: boolean;
 }
 
 // RTCEncodedFrame's metadata exposes the synchronizationSource (RTP SSRC) of
@@ -331,13 +351,14 @@ interface TransformOptions {
 // participant's Ed25519 key — Telegram's SFU multiplexes many participants
 // onto a single inbound m-line, so a recv transform can't pin to a fixed
 // fromUserId at attach time.
-interface RTCEncodedFrameMetadata {
-  synchronizationSource?: number;
+interface RTCEncodedFrameMetadata extends OpusDredStreamMetadata {
   contributingSources?: number[];
 }
 
 interface RTCEncodedFrameLike {
   data: ArrayBuffer;
+  // The RTP timestamp, where the metadata lacks it (Firefox, Safari).
+  timestamp?: number;
   // RTCEncodedVideoFrame only: 'key' | 'delta' | 'empty'.
   type?: string;
   getMetadata?: () => RTCEncodedFrameMetadata;
@@ -376,11 +397,18 @@ function isVp8KeyFrame(frame: Uint8Array): boolean {
   return frame.length > 0 && (frame[0] & 0x01) === 0; // VP8 payload header P bit: 0 = key frame
 }
 
-async function processSend(opts: TransformOptions, frame: RTCEncodedFrameLike): Promise<RTCEncodedFrameLike | undefined> {
+type OpusDredSendStage = ReturnType<OpusDredStages['createSendStage']>['process'];
+type OpusDredReceiveStage = ReturnType<OpusDredStages['createReceiveStage']>['process'];
+
+async function processSend(opts: TransformOptions, frame: RTCEncodedFrameLike, dredSend?: OpusDredSendStage): Promise<RTCEncodedFrameLike | undefined> {
   if(!call) return undefined;
   try {
-    const input = new Uint8Array(frame.data);
     const kind = opts.kind ?? 'audio';
+    let input: Uint8Array = new Uint8Array(frame.data);
+    if(dredSend) {
+      input = dredSend(input, frame.getMetadata?.()?.mimeType) ?? input;
+    }
+
     // Audio: append the 2-byte level/flag trailer to the plaintext before
     // encryption. Video (VP8): leave the codec header unencrypted via a
     // per-frame plaintext prefix so the SFU + peer decoder can parse the frame.
@@ -402,7 +430,7 @@ async function processSend(opts: TransformOptions, frame: RTCEncodedFrameLike): 
   }
 }
 
-async function processRecv(opts: TransformOptions, frame: RTCEncodedFrameLike): Promise<RTCEncodedFrameLike | undefined> {
+async function processRecv(opts: TransformOptions, frame: RTCEncodedFrameLike, dredReceive?: OpusDredReceiveStage): Promise<RTCEncodedFrameLike | undefined> {
   // Every bail below returns `undefined` (drop). See the fail-closed note above:
   // anything we can't authenticate must not reach the decoder, however benign
   // the cause looks — the relay picks what arrives here.
@@ -426,6 +454,17 @@ async function processRecv(opts: TransformOptions, frame: RTCEncodedFrameLike): 
     const kind = opts.kind ?? 'audio';
     if(kind === 'audio') {
       decrypted = stripAudioTrailer(decrypted);
+      if(dredReceive) {
+        const packet = dredReceive(decrypted, {
+          synchronizationSource: ssrc,
+          sequenceNumber: meta.sequenceNumber,
+          rtpTimestamp: meta.rtpTimestamp ?? frame.timestamp,
+          mimeType: meta.mimeType
+        });
+        // Authenticated, but its audio was rebuilt and is played late already.
+        if(packet === DROP_PACKET) return undefined;
+        decrypted = packet ?? decrypted;
+      }
     }
     frame.data = toFrameData(decrypted);
     // Recovered — let a later error on this SSRC report afresh.
@@ -512,7 +551,12 @@ function createKeyFrameRecovery(transformer: {sendKeyFrameRequest?: () => Promis
 (self as any).onrtctransform = (event: any) => {
   const transformer = event.transformer;
   const options = transformer.options as TransformOptions;
-  const handler = options.direction === 'send' ? processSend : processRecv;
+  const withDred = options.opusDred && (options.kind ?? 'audio') === 'audio';
+  const dredStage = !withDred ? undefined :
+    options.direction === 'send' ? opusDred.createSendStage() : opusDred.createReceiveStage();
+  const handler = (opts: TransformOptions, frame: RTCEncodedFrameLike) => opts.direction === 'send' ?
+    processSend(opts, frame, dredStage?.process as OpusDredSendStage) :
+    processRecv(opts, frame, dredStage?.process as OpusDredReceiveStage);
   const keyFrameRecovery = options.direction === 'recv' && options.kind === 'video' ?
     createKeyFrameRecovery(transformer) :
     undefined;
@@ -543,5 +587,5 @@ function createKeyFrameRecovery(transformer: {sendKeyFrameRequest?: () => Promis
       }
     }
   });
-  transformer.readable.pipeThrough(xform).pipeTo(transformer.writable).catch(() => {});
+  transformer.readable.pipeThrough(xform).pipeTo(transformer.writable).catch(() => {}).finally(() => dredStage?.dispose());
 };

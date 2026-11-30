@@ -589,6 +589,20 @@ const stream = await getStream({video, audio});
 
 For the standard call-tuned video/audio constraints (which already inject the selected device), build them with `getVideoConstraints()` / `getAudioConstraints()` from the same folder; otherwise pass your own constraints and `getStream` handles acquisition + device fallback.
 
+### Opus DRED in calls
+
+Calls carry Opus DRED (Deep REDundancy) as Telegram for iOS does, through frame transforms
+(`src/lib/calls/opusDred`; libopus 1.6.1 with DRED and its weights in `src/vendor/opus-dred`, built
+by `scripts/vendor-opus-dred/build.sh`). The browser's encoder knows nothing of DRED: the call's
+microphone sender re-encodes each of its packets with DRED (`dredSender.ts`), and each incoming
+audio receiver rebuilds lost packets from the DRED of the next one, playing them late in the packets
+that follow (`dredReceiver.ts` — a browser takes no packets from a transform but those it received).
+A voice chat's transforms run in `opusDred.worker.ts`, a conference's in its encryption worker, on
+the plaintext. So a transform goes on a call's audio sender and receivers where the e2e one does:
+before the first frame (`OpusDredCall.attachSend` / `attachReceive`), and a new place that creates
+an audio sender or receiver needs it too. The switches are the server's (`opusDredSettings.ts`);
+the call log has a line of what DRED did every 30 s.
+
 ### Object URLs (`blob:`)
 
 Shared blob URLs (thumbnails, avatars, backgrounds — anything minted by the
@@ -781,7 +795,8 @@ import {Message, Chat, User, InputPeer} from '@layer';
   `components/chat/outgoingGradientUnion`), `test:react:app` a reaction chosen in a
   message's menu flying to its place (`components/chat/reactionFlight`), `test:theme:app` a chat's
   theme picker (`components/chat/themeChooser`), `test:calls` the calls'
-  noise suppressor (`lib/calls/noiseSuppression`), `test:memory:app` what a long
+  noise suppressor (`lib/calls/noiseSuppression`) and Opus DRED (`lib/calls/opusDred`; its call
+  between two peer connections needs the machine's network interfaces), `test:memory:app` what a long
   session leaves in memory (caches, players, registries, the workers), `test:hot:app` (with `test:popups`, and
   `test:calls`, whose worklet runs the registry) the dev server's hot updates (`scripts/hot-*.mjs`,
   `@helpers/hotRegistry`, `@helpers/hotModule`). A change none
@@ -1041,7 +1056,7 @@ pnpm test:edit:app   # an edited message changes where it stands: its background
 pnpm test:react:app  # a reaction picked in a message's menu flies from where it was picked, up over it and down onto its sticker in the message (hidden till it lands), on the very box the sticker is drawn in, moved by the compositor and nothing left after; the reaction plays in its place only as it lands; a pick that takes it off and the reduced level fly nothing (in this tab only: the chat's sendReaction is replaced, nothing reaches Telegram; needs PLAYWRIGHT_BASE_URL)
 pnpm test:send:app   # a sent message flies out of the composer and lands on its bubble, on the very pixels it is drawn on, moved by the compositor (nothing of it restyled while it flies) while the list makes room smoothly; its custom emoji fly with it, drawn where they stand; a sticker or a GIF from the panel and the big emoji fly themselves, held still on the frame they were chosen at; nothing flies at the reduced level (sends to Saved Messages and deletes; needs PLAYWRIGHT_BASE_URL)
 pnpm test:theme:app  # a chat's theme picker previews a theme instead of the composer, Escape puts it back (needs PLAYWRIGHT_BASE_URL)
-pnpm test:calls      # the calls' noise suppressor: RNNoise in its AudioWorklet, in Chromium (~30 s)
+pnpm test:calls      # the calls' noise suppressor (RNNoise in its AudioWorklet) and Opus DRED on a call between two peer connections, in Chromium (~60 s)
 pnpm test:memory:app # a session played several times: no isolate's heap, DOM or renderer allocator keeps growing, idle lottie heaps go back (needs PLAYWRIGHT_BASE_URL of a --static preview; ~7 min)
 pnpm test:hot:app    # every module a signed-in boot loads, run again as a hot update does: no false reload (needs PLAYWRIGHT_BASE_URL)
 ```

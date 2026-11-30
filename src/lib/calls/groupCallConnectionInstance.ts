@@ -23,6 +23,7 @@ import SDPMediaSection from '@lib/calls/sdp/mediaSection';
 import {WebRTCLineType} from '@lib/calls/sdpBuilder';
 import {UpdateGroupCallConnectionData} from '@lib/calls/types';
 import {InputGroupCall} from '@layer';
+import {DRED_SOURCE_BITRATE, GROUP_DRED_PACKET_MS} from '@lib/calls/opusDred/opusDredCall';
 
 // The server decides how many video participants it announces, so what we ask
 // it to forward must not scale with that: no more than this many endpoints get
@@ -284,6 +285,11 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
     }
 
     const description = super.createDescription();
+    // Our microphone re-encoded with Opus DRED: iOS's 60 ms packets, made
+    // from a 64 kbit/s source (OpusDredCall).
+    if(this.type === 'main' && this.groupCall.opusDred?.send) {
+      description.outgoingAudio = {packetMs: GROUP_DRED_PACKET_MS, maxAverageBitrate: DRED_SOURCE_BITRATE};
+    }
 
     /* const perType = 0;
     const types = ['audio' as const, 'video' as const];
@@ -762,7 +768,7 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
       const channelId = this.type === 'presentation' && kind === 'video' ?
         E2E_SCREENCAST_CHANNEL_ID :
         E2E_MAIN_CHANNEL_ID;
-      this.groupCall.attachE2eSendTransform(sender, kind, channelId);
+      this.groupCall.attachE2eSendTransform(sender, kind, channelId, this.type === 'main');
     }, true); // replace sender track and expose browser failures to the transaction
   }
 }

@@ -218,10 +218,19 @@ export class SDPBuilder extends StringFromLineBuilder {
         });
       }
 
+      // What our own microphone is encoded as is set here, in the answer:
+      // WebRTC takes the send codec's settings from the remote description.
+      const outgoingAudio = type === 'audio' && (direction === 'sendonly' || direction === 'sendrecv') && 'outgoingAudio' in data ?
+        data.outgoingAudio :
+        undefined;
       payloadTypes.forEach((type) => {
         add(`a=rtpmap:${type.id} ${type.name}/${type.clockrate}${type.channels && type.channels > 1 ? `/${type.channels}` : ''}`);
 
-        const parameters = type.parameters;
+        let parameters = type.parameters;
+        if(outgoingAudio && type.name.toLowerCase() === 'opus' && !Array.isArray(parameters)) {
+          parameters = {...parameters, maxaveragebitrate: outgoingAudio.maxAverageBitrate};
+        }
+
         if(Array.isArray(parameters)) {
           if(parameters.length) {
             log.error('parameters is array???', parameters);
@@ -241,6 +250,9 @@ export class SDPBuilder extends StringFromLineBuilder {
           });
         }
       });
+      if(outgoingAudio) {
+        add(`a=ptime:${outgoingAudio.packetMs}`);
+      }
     } else {
       add(`a=sctpmap:${payloadTypes[0].id} webrtc-datachannel 256`);
     }

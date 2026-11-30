@@ -85,6 +85,8 @@ import {SDPBuilder} from '@lib/calls/sdpBuilder';
 import StreamManager from '@lib/calls/streamManager';
 import {CallMediaState, DiffieHellmanInfo, P2PMediaContent, P2PMessage} from '@lib/calls/types';
 import {isSdpSafeContents, isSdpSafeSetup, isSdpSafeString} from '@lib/calls/helpers/sdpSafety';
+import OpusDredCall, {DRED_SOURCE_BITRATE} from '@lib/calls/opusDred/opusDredCall';
+import getP2PDredSendUpdate from '@lib/calls/opusDred/p2pDredSendUpdate';
 
 const ICE_CANDIDATE_POOL_SIZE = 10;
 // Native tgcalls' Opus ceiling for 1:1 calls (v2/InstanceV2Impl.cpp).
@@ -177,6 +179,8 @@ type State = {
   recovery: P2PConnectionRecovery;
   stats: P2PCallStats;
   stopWatchingBattery?: () => void;
+  // Opus DRED on the call's audio, both ways (lib/calls/opusDred).
+  opusDred?: OpusDredCall;
 };
 
 // An update emitted by the P2P engine and routed back into the UI.
@@ -1481,8 +1485,11 @@ export default class CallInstance extends CallInstanceBase<{
       presentation?.track?.enabled && updateSenderParameters(presentation, preferScreencastResolution),
       updateSenderParameters(senders?.audio?.track ? senders.audio : undefined, (parameters) => {
         const encoding = parameters.encodings?.[0];
-        if(!encoding || encoding.maxBitrate === P2P_AUDIO_MAX_BITRATE) return false;
-        encoding.maxBitrate = P2P_AUDIO_MAX_BITRATE;
+        // With Opus DRED, what the browser encodes is encoded again and only
+        // that is sent: its own encoder gets the room to lose next to nothing.
+        const maxBitrate = this.p2p?.opusDred?.send ? DRED_SOURCE_BITRATE : P2P_AUDIO_MAX_BITRATE;
+        if(!encoding || encoding.maxBitrate === maxBitrate) return false;
+        encoding.maxBitrate = maxBitrate;
         return true;
       })
     ].map((promise) => Promise.resolve(promise).catch((err) => {
@@ -1518,6 +1525,13 @@ export default class CallInstance extends CallInstanceBase<{
       direction: 'sendrecv',
       streams: [silentStream]
     });
+
+    // Opus DRED, unless the call's parameters say `audio_dred` false: its
+    // transforms go on before the first frame, which a transform set later
+    // lets by.
+    const opusDred = OpusDredCall.forP2PCall({audioDred: this.getCustomParam('audio_dred'), fec: true, log: this.log});
+    opusDred?.attachSend(audioTransceiver.sender);
+    opusDred?.attachReceive(audioTransceiver.receiver);
 
     const dataChannel = isOutgoing ? conn.createDataChannel('data', {
       id: DATA_CHANNEL_ID
@@ -1571,7 +1585,8 @@ export default class CallInstance extends CallInstanceBase<{
       },
       exchangeId: Math.floor(Math.random() * 0xFFFFFFFF),
       recovery: this.createP2pRecovery(conn),
-      stats: this.createP2pStats(conn)
+      stats: this.createP2pStats(conn),
+      opusDred
     };
 
     this.p2p.recovery.start();
@@ -1644,6 +1659,8 @@ export default class CallInstance extends CallInstanceBase<{
         if(event.transceiver !== this.p2p.transceivers.audio) {
           this.p2p.transceivers.remoteAudio = event.transceiver;
         }
+        // A receiver the peer's offer made: nothing if it has its transform already.
+        this.p2p.opusDred?.attachReceive(event.receiver);
         this.p2p.audio.muted = false;
         this.p2p.audio.setAttribute('playsinline', 'true');
         // Same playback as a group call's remote audio: play now, again when
@@ -1762,6 +1779,8 @@ export default class CallInstance extends CallInstanceBase<{
     return new P2PCallStats({
       getStats: () => connection.getStats(),
       hasVideo: () => this.isSharingVideo,
+      // Opus DRED's adaptive sender follows the peer's loss and the estimate.
+      onReport: (report) => this.p2p?.opusDred?.update(getP2PDredSendUpdate(report, this.isSharingVideo)),
       onSignalBars: (bars) => {
         // A reading taken while reconnecting is the broken path's: it would be
         // shown the moment the call reads connected again.
@@ -1827,6 +1846,8 @@ export default class CallInstance extends CallInstanceBase<{
       this.p2p.stats.stop();
       this.callStatsReport = this.p2p.stats.getReport();
     }
+
+    void this.p2p.opusDred?.destroy();
 
     stopStream(this.p2p.streams.ownVideo);
     stopStream(this.p2p.streams.ownPresentation);
@@ -2265,6 +2286,7 @@ export default class CallInstance extends CallInstanceBase<{
       this.p2p.transceivers.audio.direction = 'sendrecv';
     } else if(hasRemoteAudio && !this.setRemoteTransceiverDirection('remoteAudio', 'audio', 'recvonly')) {
       this.p2p.transceivers.remoteAudio = this.p2p.connection.addTransceiver('audio', {direction: 'recvonly'});
+      this.p2p.opusDred?.attachReceive(this.p2p.transceivers.remoteAudio.receiver);
     }
     if(hasRemoteVideo >= 1 && !this.setRemoteTransceiverDirection('remoteVideo', 'video', 'recvonly')) {
       this.p2p.transceivers.remoteVideo = this.p2p.connection.addTransceiver('video', {direction: 'recvonly'});
@@ -2390,6 +2412,8 @@ export default class CallInstance extends CallInstanceBase<{
     this.p2p.transceivers.audio = transceiver;
     this.p2p.senders.audio = transceiver.sender;
     this.p2p.transceivers.remoteAudio = undefined;
+    // Opus DRED's transform goes on before the sender's first frame.
+    this.p2p.opusDred?.attachSend(transceiver.sender);
     await transceiver.sender.replaceTrack(audioTrack);
     this.log('bound local audio to shared remote offer transceiver', {
       mid: transceiver.mid,

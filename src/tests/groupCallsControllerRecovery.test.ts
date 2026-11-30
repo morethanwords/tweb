@@ -33,6 +33,8 @@ vi.mock('@lib/calls/groupCallInstance', () => {
     public onTrack = vi.fn();
     public requestSelfParticipantHydration = vi.fn();
     public attachE2eSendTransform = vi.fn();
+    // A call without Opus DRED: the controller asks before every main connection.
+    public setupOpusDred = vi.fn(async() => {});
     public attachE2eRecvTransformLate = vi.fn();
     public hangUp = vi.fn(async() => {});
     public removeEventListener = vi.fn();

@@ -16,6 +16,8 @@
  */
 
 import type {VerificationStateSnapshot} from './emoji';
+import type {OpusDredReport, OpusDredSendUpdate, OpusDredSetup} from '@lib/calls/opusDred/opusDredStages';
+import type {OpusDredAssets} from '@lib/calls/opusDred/opusDredAssets';
 import type {GroupParticipant, GroupState} from './tlTypes';
 
 // ===== Requests (main → worker) =====
@@ -73,6 +75,11 @@ export type HostRequest =
       // under structured clone.
       entries: Array<[number, bigint]>;
     }}
+  // Opus DRED on the audio around the encryption (lib/calls/opusDred): its
+  // stages run on a frame before it is encrypted and after it is decrypted.
+  | {kind: 'opusDredSetup'; id: number; args: {assets: OpusDredAssets; setup: OpusDredSetup}}
+  | {kind: 'opusDredUpdate'; id: number; args: OpusDredSendUpdate}
+  | {kind: 'opusDredReport'; id: number}
   | {kind: 'destroy'; id: number};
 
 // ===== Responses (worker → main) =====
@@ -150,6 +157,9 @@ export interface RequestResultMap {
   receiveInbound: ReceiveInboundResult;
   getStatus: CallStatusSnapshot;
   setSsrcUsers: void;
+  opusDredSetup: void;
+  opusDredUpdate: void;
+  opusDredReport: OpusDredReport;
   destroy: void;
 }
 

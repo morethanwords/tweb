@@ -32,6 +32,9 @@ export interface MTAppConfig {
   ringtone_saved_count_max?:                 number;
   premium_purchase_blocked?:                 boolean;
   web_widgets_disabled?:                     boolean;
+  // Opus DRED in group calls (lib/calls/opusDred/opusDredSettings.ts).
+  group_call_dred_loss?:                     boolean | number;
+  web_killswitch_disable_group_call_dred_receive?: boolean | number;
   channels_limit_default?:                   number;
   channels_limit_premium?:                   number;
   saved_gifs_limit_default?:                 number;

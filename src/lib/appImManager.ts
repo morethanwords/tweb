@@ -93,7 +93,7 @@ import showConferenceJoinPopup from '@components/call/conferenceJoinPopup';
 import conferenceInvitesController from '@lib/calls/conferenceInvitesController';
 import GROUP_CALL_STATE from '@lib/calls/groupCallState';
 import callsController from '@lib/calls/callsController';
-import {preloadNoiseSuppression} from '@lib/calls/noiseSuppression/noiseSuppression';
+import preloadCallAssets from '@lib/calls/helpers/preloadCallAssets';
 import getConferenceInviteErrorLangKey from '@lib/calls/conferenceInviteError';
 import {groupCallToInput} from '@lib/calls/helpers/groupCallUpdates';
 import sameInputGroupCall from '@lib/calls/helpers/sameInputGroupCall';
@@ -2335,7 +2335,7 @@ export class AppImManager extends EventListenerBase<{
 
   public callUser(userId: UserId, type: CallType): Promise<void> {
     // Loads while the confirmations and the call request go on.
-    preloadNoiseSuppression();
+    preloadCallAssets();
     // * the account the call is placed from: the tab can switch to another while this waits its turn
     const account = captureCallAccount(this.managers);
     return this.callTransitions.run(async() => {
@@ -2477,7 +2477,7 @@ export class AppImManager extends EventListenerBase<{
   }
 
   public joinGroupCall(peerId: PeerId, groupCallId?: GroupCallId): Promise<void> {
-    preloadNoiseSuppression();
+    preloadCallAssets();
     // * the account the call is joined on: the tab can switch to another while this waits its turn
     const account = captureCallAccount(this.managers);
     const {managers} = account;
@@ -2542,7 +2542,7 @@ export class AppImManager extends EventListenerBase<{
    * link/anchor sites stay dumb.
    */
   public joinConference(input: InputGroupCall, options?: JoinConferenceOptions): Promise<void> {
-    preloadNoiseSuppression();
+    preloadCallAssets();
     // * the account it is joined on: the tab can switch to another while this waits its turn
     options = {...options, account: options?.account ?? captureCallAccount(this.managers)};
     return this.callTransitions.run(() => this.joinConferenceInternal(input, options));
@@ -2558,7 +2558,7 @@ export class AppImManager extends EventListenerBase<{
    * only be in the way.
    */
   public createConference(options?: CreateConferenceOptions): Promise<void> {
-    preloadNoiseSuppression();
+    preloadCallAssets();
     // * the account it is started on: the tab can switch to another while this waits its turn
     const account = captureCallAccount(this.managers);
     return this.callTransitions.run(() => this.createConferenceInternal(account, options));
@@ -2839,7 +2839,7 @@ export class AppImManager extends EventListenerBase<{
         return;
       }
 
-      preloadNoiseSuppression();
+      preloadCallAssets();
       // * who to be is asked before the call we are in is left: dismissing the question leaves it be
       const joinAs = await chooseGroupCallJoinAs({account, peerId, hasCall: true, confirm, callTitle: call.title});
       if(joinAs === undefined) {

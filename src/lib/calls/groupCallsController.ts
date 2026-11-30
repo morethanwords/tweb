@@ -492,6 +492,8 @@ export class GroupCallsController extends EventListenerBase<{
   }): Promise<GroupCallConnectionInstance> {
     const log = this.log.bindPrefix('connectMainConnection');
     const type: GroupCallConnectionType = 'main';
+    // Before the description: it sets how our microphone is encoded.
+    await instance.setupOpusDred();
     const connectionInstance = instance.createConnectionInstance({
       streamManager,
       type,
@@ -552,7 +554,11 @@ export class GroupCallsController extends EventListenerBase<{
     connectionInstance.createDescription();
     connectionInstance.createDataChannel();
 
-    await connectionInstance.appendStreamToConference();
+    await connectionInstance.appendStreamToConference((sender) => {
+      if(senderKind(connection, sender) === 'audio') {
+        instance.opusDred?.attachSend(sender);
+      }
+    });
 
     // A hang-up (or a newer rejoin) while the senders were being attached:
     // starting the connect tone now would loop it on after CLOSED. A first
@@ -1121,6 +1127,8 @@ export class GroupCallsController extends EventListenerBase<{
       });
       instance.fixSafariAudio();
       instance.attachE2e(opts.worker, opts.selfUserId, opts.initialOffsets);
+      // Run by the encryption worker; before the description, which it shapes.
+      await instance.setupOpusDred();
 
       connectionInstance = instance.createConnectionInstance({
         streamManager,
@@ -1213,7 +1221,7 @@ export class GroupCallsController extends EventListenerBase<{
       await connectionInstance.appendStreamToConference((sender) => {
         // sender.track isn't bound yet; infer kind from the transceiver's
         // receiver track (see senderKind). Main connection → default channel 0.
-        instance.attachE2eSendTransform(sender, senderKind(connection, sender));
+        instance.attachE2eSendTransform(sender, senderKind(connection, sender), undefined, true);
       }, true);
 
       // Receive-side e2e transforms are attached PER REMOTE SSRC in

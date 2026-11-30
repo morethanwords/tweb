@@ -86,15 +86,16 @@ describe('experimental flags', () => {
 
   test('nor the page\'s own URL flags that only the page reads, while its own ?logs=1 goes on', async() => {
     const initial = location.href;
-    history.replaceState(null, '', '/k/?rtl=1&memoryWatch=1&spoiler2=1&logs=1&noPfs=1');
+    history.replaceState(null, '', '/k/?rtl=1&memoryWatch=1&spoiler2=1&noOpusDred=1&logs=1&noPfs=1');
     try {
       const {workerProxy} = await loadFresh();
       const url = workerProxy.makeWorkerURL('https://web.telegram.org/k/worker.js');
       expect(url.searchParams.get('noPfs')).toBe('1');
       // * a worker of its own, collecting from its start: a tab without the flag never turns it off
       expect(url.searchParams.get('logs')).toBe('1');
-      // * spoiler2 went with its setting, and an address that still carries it shares the others' worker
-      expect(['rtl', 'memoryWatch', 'spoiler2'].filter((flag) => url.searchParams.has(flag))).toEqual([]);
+      // * spoiler2 went with its setting, and an address that still carries it shares the others' worker;
+      // * the calls read noOpusDred in the page
+      expect(['rtl', 'memoryWatch', 'spoiler2', 'noOpusDred'].filter((flag) => url.searchParams.has(flag))).toEqual([]);
     } finally {
       history.replaceState(null, '', initial);
     }

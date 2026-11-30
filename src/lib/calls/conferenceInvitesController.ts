@@ -34,7 +34,7 @@ import GROUP_CALL_STATE from '@lib/calls/groupCallState';
 import {CALL_REQUEST_TIMEOUT} from '@lib/calls/constants';
 import {getConferenceCallState} from '@lib/calls/helpers/conferenceCallAction';
 import sameInputGroupCall from '@lib/calls/helpers/sameInputGroupCall';
-import {preloadNoiseSuppression} from '@lib/calls/noiseSuppression/noiseSuppression';
+import preloadCallAssets from '@lib/calls/helpers/preloadCallAssets';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {CallAccount, captureCallAccount, getCallAccountOf} from '@lib/calls/callAccount';
 import {getCurrentAccount} from '@lib/accounts/getCurrentAccount';
@@ -323,7 +323,7 @@ export class ConferenceInvitesController extends EventListenerBase<{
     }
 
     this.audioAsset.play({name: 'incoming', loop: true});
-    preloadNoiseSuppression();
+    preloadCallAssets();
 
     // * an invitation whose ending the tab may have missed (see missedHistory) rings out on its own
     const ringOut = window.setTimeout(() => {

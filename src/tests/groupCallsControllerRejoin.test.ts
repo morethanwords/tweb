@@ -94,6 +94,8 @@ function makeLegacyInstance() {
     reportMediaTransportStall: vi.fn(),
     beginMainRejoin: vi.fn(),
     finishMainRejoin: vi.fn(async() => {}),
+    // A call without Opus DRED: the controller asks before every main connection.
+    setupOpusDred: vi.fn(async() => {}),
     dispatchEvent: vi.fn(),
     addEventListener: vi.fn((event: string, listener: (payload: any) => void) => {
       listeners.set(event, [...(listeners.get(event) || []), listener]);
