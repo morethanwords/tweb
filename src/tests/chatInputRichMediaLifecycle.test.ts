@@ -5,6 +5,7 @@ import {createImageSource} from '@components/chat/editMessageMedia';
 import type {ChatInputEditor} from '@components/chat/inputEditor/types';
 import ChatInput from '@components/chat/input';
 import deferredPromise from '@helpers/cancellablePromise';
+import idleController from '@helpers/idleController';
 import {getMiddleware} from '@helpers/middleware';
 
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
@@ -213,11 +214,9 @@ for(const stage of ['download', 'source'] as const) test.each([
   }
 });
 
-for(const stage of ['permission', 'picker'] as const) test.each([
-  'none', 'peer', 'thread', 'edit', 'new-editor', 'new-value', 'destroy'
-] as const)(`${stage} file selection respects %s context`, async(interruption) => {
+// a composer whose attach picker opens no dialog: the test plays the dialog's part, with the files it picks
+function mountAttachmentPicker({expanded, permission}: {expanded: boolean, permission: Promise<boolean>}) {
   const middleware = getMiddleware();
-  const permission = deferredPromise<boolean>();
   const input = document.createElement('input');
   input.type = 'file';
   const click = vi.spyOn(input, 'click').mockImplementation(() => {});
@@ -226,7 +225,7 @@ for(const stage of ['permission', 'picker'] as const) test.each([
     editMsgId: undefined,
     inputValueGeneration: 0,
     richMessageInput: {
-      expanded: stage === 'picker',
+      expanded,
       editor: {captureSelection: () => ({revision: 0, from: 1, to: 1, type: 'text'})},
       insertMedia: vi.fn(async() => true)
     },
@@ -236,6 +235,15 @@ for(const stage of ['permission', 'picker'] as const) test.each([
     btnSendContainer: {parentElement: document.body},
     fileInput: input
   });
+  const files = [new File(['photo'], 'photo.jpg', {type: 'image/jpeg'})];
+  return {click, files, host, middleware};
+}
+
+for(const stage of ['permission', 'picker'] as const) test.each([
+  'none', 'peer', 'thread', 'edit', 'new-editor', 'new-value', 'destroy'
+] as const)(`${stage} file selection respects %s context`, async(interruption) => {
+  const permission = deferredPromise<boolean>();
+  const {click, files, host, middleware} = mountAttachmentPicker({expanded: stage === 'picker', permission});
   const task = host.openAttachmentPicker(false, true, false);
   if(stage === 'picker') await task;
   if(interruption === 'peer') host.chat.peerId = 43;
@@ -250,13 +258,39 @@ for(const stage of ['permission', 'picker'] as const) test.each([
     expect(click).toHaveBeenCalledTimes(interruption === 'none' ? 1 : 0);
     host.fileSelectionPromise?.resolve([]);
   } else {
-    const files = [new File(['photo'], 'photo.jpg', {type: 'image/jpeg'})];
     host.handleSelectedFiles(files);
     expect(await host.fileSelectionPromise).toEqual(interruption === 'none' ? files : []);
     expect(host.richMessageInput.insertMedia).toHaveBeenCalledTimes(interruption === 'none' ? 1 : 0);
     expect(host.fileSelectionIsCurrent).toBeUndefined();
   }
   middleware.destroy();
+});
+
+// * the window gets its focus back while the dialog is still open (an app embedding the page refocuses it), or before
+// * the files come: the fallback for a dialog without `cancel` settles the selection's promise, and the files picked
+// * after it still go in
+test.each(['change', 'cancel'] as const)('the window refocused while the picker is open, then %s', async(outcome) => {
+  vi.useFakeTimers();
+  const wasIdle = idleController.isIdle;
+  const {files, host, middleware} = mountAttachmentPicker({expanded: true, permission: Promise.resolve(false)});
+  const settled = vi.fn();
+  host.onFileSelection = (promise: Promise<File[]>) => promise.then(settled);
+  try {
+    await host.openAttachmentPicker(false, true, false);
+    idleController.isIdle = true;
+    idleController.isIdle = false;
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(settled).toHaveBeenCalledWith([]);
+
+    host.handleSelectedFiles(outcome === 'change' ? files : []);
+    expect(host.richMessageInput.insertMedia.mock.calls.map(([inserted]: [File[]]) => inserted))
+    .toEqual(outcome === 'change' ? [files] : []);
+    expect(host.fileSelectionIsCurrent).toBeUndefined();
+  } finally {
+    idleController.isIdle = wasIdle;
+    middleware.destroy();
+    vi.useRealTimers();
+  }
 });
 
 // * a jump within the chat (a pinned message, a reply's quote, a search result not loaded) and a search in it reload

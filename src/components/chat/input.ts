@@ -2353,13 +2353,13 @@ export default class ChatInput {
     this.fileInput.multiple = richMediaItemAction?.action !== 'replace';
     this.fileInput.value = '';
 
-    promise.then(files => {
-      idleController.removeEventListener('change', onIdleChange);
-      if(!files.length && this.fileSelectionPromise === promise && this.fileSelectionIsCurrent) {
-        this.handleSelectedFiles([]);
-      }
-    });
+    promise.then(() => idleController.removeEventListener('change', onIdleChange));
 
+    // * where the dialog has no `cancel` event, the window getting its focus back is the only sign that it closed: that
+    // * settles the promise for those waiting on it (the stories viewer resumes its story), and nothing more. The focus
+    // * can come back while the dialog is still open (an app embedding the page refocuses it), and the files can come
+    // * later than the focus (one that is downloaded first) - the selection stays open for them till `change`, `cancel`
+    // * or the next pick
     const onIdleChange = (idle: boolean) => {
       if(promise !== this.fileSelectionPromise) {
         promise.resolve([]);
