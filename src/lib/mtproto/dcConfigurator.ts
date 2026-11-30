@@ -32,6 +32,8 @@ const TEST_SUFFIX = Modes.test ? '_test' : '';
 const PREMIUM_SUFFIX = '_premium';
 const RETRY_TIMEOUT_CLIENT = 3000;
 const RETRY_TIMEOUT_DOWNLOAD = 3000;
+const transportOrigin = import.meta.env.VITE_MTPROTO_ORIGIN?.replace(/\/+$/, '');
+const socketOrigin = transportOrigin?.replace(/^https:/, 'wss:');
 
 export function getTelegramConnectionSuffix(connectionType: ConnectionType) {
   return connectionType === 'client' ? '' : '-1';
@@ -57,7 +59,9 @@ export function constructTelegramWebSocketUrl(_dcId: DcId, connectionType: Conne
   const dcId = assertValidDcId(_dcId);
   const suffix = getTelegramConnectionSuffix(connectionType);
   const path = connectionType !== 'client' ? 'apiws' + TEST_SUFFIX + (premium ? PREMIUM_SUFFIX : '') : ('apiws' + TEST_SUFFIX);
-  const chosenServer = `wss://${App.suffix.toLowerCase()}ws${dcId}${suffix}.web.telegram.org/${path}`;
+  const chosenServer = socketOrigin ?
+    `${socketOrigin}/${dcId}${suffix}/${path}` :
+    `wss://${App.suffix.toLowerCase()}ws${dcId}${suffix}.web.telegram.org/${path}`;
 
   return chosenServer;
 }
@@ -107,7 +111,11 @@ export class DcConfigurator {
     }
 
     let chosenServer: string;
-    if(Modes.ssl || !Modes.http) {
+    if(transportOrigin) {
+      const suffix = getTelegramConnectionSuffix(connectionType);
+      const path = Modes.test ? 'apiw_test1' : 'apiw1';
+      chosenServer = `${transportOrigin}/${assertValidDcId(dcId)}${suffix}/${path}`;
+    } else if(Modes.ssl || !Modes.http) {
       const suffix = getTelegramConnectionSuffix(connectionType);
       const subdomain = this.sslSubdomains[dcId - 1] + suffix;
       const path = Modes.test ? 'apiw_test1' : 'apiw1';
