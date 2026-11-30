@@ -225,7 +225,7 @@ They have a sandbox of their own on the popup sandbox's panel and mock environme
 running app: Settings → Experimental → Widget Sandbox, `(await widgetSandbox()).show()`.
 It lists every fixture widget (`src/lib/widgetSandbox/fixtures/`, a copy of part of
 upstream's corpus, all of its attack corpus and its conformance set, and tweb's bench
-widgets and one attack of its own) and shows the one picked
+widgets and two attacks of its own) and shows the one picked
 — or, in the **All in a row** view, every listed widget one after another, scrolled
 (filter first: each one starts). The engine (worker / inline / sab / frame), sab's
 renderer and the worker's suspension (JSPI / asyncify) and number of engine workers switch

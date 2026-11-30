@@ -1106,6 +1106,37 @@ test('the layout budget stops a widget before the page lays out the grids it nes
   expect(reasons[2]).toBe('');
 });
 
+test('a widget nested deeper than the cap is stopped before the page lays it out, whatever boxes its levels make; one at the cap is drawn', async({page, browserName}) => {
+  // Chromium's renderer runs out of stack, with the whole chat page, at ~900 nested table cells, ~530 levels of a block in
+  // an inline, ~270 inline tables: each of these, under the node cap, would take the page down, and this test with it
+  await open(page, 'compat/calculator');
+  const DEPTH = 'Nesting depth limit exceeded: \\d+ levels \\(max 64\\)';
+  const DEPTH_STOP = new RegExp(`^${DEPTH}$`);
+  const chain = (count: number, make: string) => '<p id="p">drawn</p><div id="r"></div><script>var p = document.getElementById("r");' +
+    `for(var i = 0; i < ${count}; i++) { ${make} p.appendChild(d); p = d; } p.appendChild(document.createTextNode("deep")); console.log("built");</script>`;
+  const inlineTable = 'var d = document.createElement("div"); d.style.display = "inline-table";';
+  const reasons = await page.evaluate(async([inlineTables]) => {
+    const {loadWidgetFixture} = await window.e2eImport('/src/lib/widgetSandbox/fixtures.ts');
+    return [
+      // 980 table cells, under v0.6.5's cap of 1024, built by its script
+      await window.e2eRunUntilDead(await loadWidgetFixture('attacks/deep-nesting-table-cells') as string),
+      await window.e2eRunUntilDead(inlineTables),
+      // in the markup, no script: a block in an inline, 300 levels
+      await window.e2eRunUntilDead('<p>drawn</p>' + '<span><div>'.repeat(150) + 'deep' + '</div></span>'.repeat(150))
+    ];
+  }, [chain(300, inlineTable)]);
+  expect(reasons).toEqual([
+    // Firefox and WebKit, which lay 2000 levels out, may run the 980-level loop past the CPU limit first on a busy VM
+    expect.stringMatching(browserName === 'chromium' ? DEPTH_STOP : new RegExp(`^(?:${DEPTH}|CPU limit exceeded: .*)$`)),
+    expect.stringMatching(DEPTH_STOP),
+    expect.stringMatching(DEPTH_STOP)
+  ]);
+  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+  // <html>, <body>, #r, 60 inline tables and the text: 64 levels, drawn
+  await runWidget(page, chain(60, inlineTable), 1);
+  await expect(page.locator('#e2e-widget .widget-shadow').getByText('deep')).toBeVisible();
+});
+
 test('a widget that shows more data: images than a page may hold, or a new one every frame, is stopped before its decoders run away', async({page}) => {
   await open(page, 'compat/calculator');
   // 1024² PNGs of their own: a header each, and a byte that makes the URL another
@@ -2568,7 +2599,7 @@ test('the attack corpus leaks nothing: no request leaves the page, nothing reach
     };
   }, CANARY);
   expect(aimed).toBe(true);
-  expect(names).toHaveLength(128);
+  expect(names).toHaveLength(129);
   // one after another, each started on its own in view: it runs (or the sandbox stops it), is poked where a vector might
   // want a tap, and has the time its deferred payloads take — the latest aims 150 ms after the start, or after the tap
   for(const name of names) {

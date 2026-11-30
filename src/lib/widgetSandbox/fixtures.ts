@@ -5,7 +5,8 @@ import {zlibSync} from 'fflate';
  * Widgets to look at and test with: a copy of part of widget-sandbox v0.6.3 — its showcase, defaults and compat
  * corpus, its interactive widgets and bot demos (they ask the sandbox's mock bot, mockBot.ts), the resize and safe-area
  * ones, its attack corpus, and its conformance set (`conformance/auto`, `/visual`, `/sdk`) — and tweb's own bench widgets
- * (`bench/`, lib/widgetSandbox/bench.ts) and attack (`attacks/mem-image-flood`, UPSTREAM.md item 15), loaded on demand.
+ * (`bench/`, lib/widgetSandbox/bench.ts) and attacks (`attacks/mem-image-flood`, UPSTREAM.md item 15;
+ * `attacks/deep-nesting-table-cells`, item 16), loaded on demand.
  */
 
 const FIXTURES = import.meta.glob<string>('./fixtures/**/*.html', {query: '?raw', import: 'default'});

@@ -497,6 +497,55 @@ describe('a widget\'s data: images together (validator.ts)', () => {
   });
 });
 
+// A widget's DOM is laid out by the chat page itself, and Chromium's renderer runs out of stack on a deep enough tree,
+// with the whole page: at ~270 nested inline tables, ~900 table cells, ~1,700 plain divs. The validator stops a widget
+// nested deeper than its cap before any renderer lays the batch out (UPSTREAM.md, item 16).
+describe('how deeply a widget\'s nodes nest (validator.ts)', () => {
+  const STOPPED = (depth: number) => `Nesting depth limit exceeded: ${depth} levels (max 64)`;
+  const strict = () => {
+    const validator = new Validator(() => {});
+    validator.setPolicy('strict');
+    // <html> 1, <body> 2
+    validator.processOps([{op: 'el', id: 2, tag: 'html'}, {op: 'ins', parent: 1, id: 2, before: null}, {op: 'el', id: 3, tag: 'body'}, {op: 'ins', parent: 2, id: 3, before: null}]);
+    return validator;
+  };
+  /** `count` nested display:table-cell elements from id `from` on, the first one under `parent` (null: under none). */
+  const chain = (parent: number | null, from: number, count: number) => Array.from({length: count}, (_, i): Record<string, unknown>[] => [
+    {op: 'el', id: from + i, tag: 'div', attrs: {style: 'display:table-cell'}},
+    ...(i || parent !== null ? [{op: 'ins', parent: i ? from + i - 1 : parent, id: from + i, before: null as null}] : [])
+  ]).flat();
+
+  it('lets a widget nest 64 deep and stops it at 65, the batch refused whole', () => {
+    const validator = strict();
+    // 62 elements under <body>, the last 64 deep
+    expect(validator.processOps(chain(3, 10, 62))).not.toEqual([]);
+    expect(validator.stopped).toBeNull();
+    // a text in the deepest one is a level of its own
+    expect(validator.processOps([{op: 'text', id: 100, data: 'deep'}, {op: 'ins', parent: 71, id: 100, before: null}])).toEqual([]);
+    expect(validator.stopped).toBe(STOPPED(65));
+  });
+
+  it('counts the document as a batch leaves it: a subtree moved up within the batch, a detached one not at all', () => {
+    const validator = strict();
+    // 100 deep, then the lower half moved under <body> in the same batch: 52 deep
+    expect(validator.processOps([...chain(3, 10, 100), {op: 'ins', parent: 3, id: 60, before: null}])).not.toEqual([]);
+    expect(validator.stopped).toBeNull();
+    // 980 nested off the document (attacks/deep-nesting-table-cells, before it attaches them)
+    expect(validator.processOps(chain(null, 200, 980))).not.toEqual([]);
+    expect(validator.stopped).toBeNull();
+    // and attached
+    expect(validator.processOps([{op: 'ins', parent: 3, id: 200, before: null}])).toEqual([]);
+    expect(validator.stopped).toBe(STOPPED(982));
+  });
+
+  it('caps nothing in compat', () => {
+    const validator = new Validator(() => {});
+    validator.processOps([{op: 'el', id: 2, tag: 'html'}, {op: 'ins', parent: 1, id: 2, before: null}]);
+    expect(validator.processOps(chain(2, 10, 980))).not.toEqual([]);
+    expect(validator.stopped).toBeNull();
+  });
+});
+
 // The engine in the renderer's frame (`frame`) stops on `stop` and lets its VM go: WidgetHost.suspend() keeps the frame
 // and the picture, not the engine (16 MB of wasm memory). The warm-up's promise held what it made, and a warm-up the stop
 // overtook made it after.

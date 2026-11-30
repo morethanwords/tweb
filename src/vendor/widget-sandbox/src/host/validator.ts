@@ -102,6 +102,17 @@ const MAX_OPS_PER_BATCH = 10_000;
  */
 const MAX_DOCUMENT_NODES = 2000;
 /**
+ * tweb: the deepest chain of nested nodes (UPSTREAM.md item 16; v0.6.5 has the same cap at 1024). The web renders a
+ * widget through a shadow root in the chat page, with no process of its own, and a layout deep enough runs the page's
+ * renderer out of stack: the whole chat page goes down, and again each time the chat is opened. A level costs what the
+ * boxes the browser makes for it cost, not one element: Chromium (8 MB of stack) dies at ~1,700 nested `div`s, ~900
+ * `display: table-cell` (an anonymous table and row each) or `<details open>`, ~530 levels of a block in an inline and
+ * ~270 `display: inline-table` (~300 `inline-block`s or `<button>`s), all under the 2000-node cap; Firefox and WebKit
+ * lay 2000 of each out. The validator sees no computed `display`, so the cap holds the costliest kind with room to spare
+ * (4×) instead of weighing each kind: ~5× the corpora's deepest widget (13 nested).
+ */
+const MAX_NESTING_DEPTH = 64;
+/**
  * Canvas commands in one `canvas` op (one canvas, one task): outside the projected 3D showcase no widget draws more than
  * 237, and the main-thread window (2 µs a command) already holds 4000 a frame to ~13 fps on every client the stress kit
  * measured (9 510 to ~5 fps); the 3D showcase's meshes stay under 2000 a frame.
@@ -188,13 +199,13 @@ export function policyLimits(policy: ValidatorPolicy) {
   return policy === 'strict'
     ? {
       maxText: MAX_TEXT, maxCanvasString: MAX_TEXT, maxAttr: MAX_ATTR, maxOps: MAX_OPS_PER_BATCH, maxCanvasCmds: MAX_CANVAS_CMDS,
-      maxNodes: MAX_DOCUMENT_NODES, maxCssRules: MAX_CSS_RULES, maxKeyframes: MAX_KEYFRAMES, maxLiveAnims: MAX_LIVE_ANIMS, maxCanvasPixels: MAX_CANVAS_PIXELS,
+      maxNodes: MAX_DOCUMENT_NODES, maxDepth: MAX_NESTING_DEPTH, maxCssRules: MAX_CSS_RULES, maxKeyframes: MAX_KEYFRAMES, maxLiveAnims: MAX_LIVE_ANIMS, maxCanvasPixels: MAX_CANVAS_PIXELS,
       maxImagePixels: MAX_IMAGE_PIXELS_TOGETHER, imageChurn: IMAGE_CHURN_PIXELS_PER_SECOND,
       complexTextBudget: COMPLEX_TEXT_BUDGET, textBudget: TEXT_BUDGET, stop: true,
     }
     : {
       maxText: COMPAT_MAX_TEXT, maxCanvasString: COMPAT_MAX_ATTR, maxAttr: COMPAT_MAX_ATTR, maxOps: COMPAT_MAX_OPS_PER_BATCH,
-      maxCanvasCmds: COMPAT_MAX_CANVAS_CMDS, maxNodes: 0, maxCssRules: 0, maxKeyframes: 0, maxLiveAnims: COMPAT_MAX_LIVE_ANIMS, maxCanvasPixels: 0,
+      maxCanvasCmds: COMPAT_MAX_CANVAS_CMDS, maxNodes: 0, maxDepth: 0, maxCssRules: 0, maxKeyframes: 0, maxLiveAnims: COMPAT_MAX_LIVE_ANIMS, maxCanvasPixels: 0,
       maxImagePixels: 0, imageChurn: 0,
       complexTextBudget: 0, textBudget: 0, stop: false,
     };
@@ -250,7 +261,7 @@ export function validatorTables(policy: ValidatorPolicy = 'compat'): unknown {
     limits: [MAX_NODES, limits.maxText, limits.maxAttr, limits.maxOps, limits.maxCanvasCmds, LIMBO],
     complexTextBudget: limits.complexTextBudget,
     textBudget: limits.textBudget,
-    documentNodes: limits.maxNodes, cssRules: limits.maxCssRules, keyframes: limits.maxKeyframes, liveAnims: limits.maxLiveAnims, canvasPixels: limits.maxCanvasPixels, stop: limits.stop,
+    documentNodes: limits.maxNodes, nestingDepth: limits.maxDepth, cssRules: limits.maxCssRules, keyframes: limits.maxKeyframes, liveAnims: limits.maxLiveAnims, canvasPixels: limits.maxCanvasPixels, stop: limits.stop,
     imagePixels: limits.maxImagePixels, imageChurn: limits.imageChurn,
     textAttrs: TEXT_ATTRS, textAttrPrefixes: TEXT_ATTR_PREFIXES,
   };
@@ -273,6 +284,8 @@ export class Validator {
   private nodes = new Map<NodeId, NodeInfo>();
   private adopted = { html: false, head: false, body: false };
   private dirtyStyles = new Set<NodeId>();
+  /** tweb: a node was inserted since the depth was last counted: only an insertion makes the document deeper (item 16). */
+  private depthUnchecked = false;
   private complexText = 0;
   private totalText = 0;
   private cssRules = 0;
@@ -356,6 +369,26 @@ export class Validator {
   }
 
   /**
+   * tweb (v0.6.5's): the deepest chain of nodes below the document root (`MAX_NESTING_DEPTH`): `<html>` is 1, `<body>` 2,
+   * a node nested N deep is N. An explicit stack, not recursion, so a deep document never overflows the validator's own
+   * stack either. Walks only the attached tree reachable from the root; a detached subtree in limbo is not laid out and
+   * does not count.
+   */
+  private deepestNode(): number {
+    const root = this.nodes.get(DOCUMENT_ID);
+    if (!root) return 0;
+    let max = 0;
+    const stack: [NodeId, number][] = root.children.map((id) => [id, 1]);
+    while (stack.length) {
+      const [id, depth] = stack.pop()!;
+      if (depth > max) max = depth;
+      const n = this.nodes.get(id);
+      if (n) for (const c of n.children) stack.push([c, depth + 1]);
+    }
+    return max;
+  }
+
+  /**
    * The document's counted totals (its text, CSS rules, `@keyframes`) after a whole batch, not op by op: a subtree
    * replaced in one task (`innerHTML`, `replaceChildren`) or two sheets rewritten in one task pass through a sum of the
    * old and the new that the document never holds. False when a total is over its cap (the widget stops).
@@ -363,6 +396,14 @@ export class Validator {
   private checkTotals(): boolean {
     if (this.limits.maxNodes && this.nodes.size - 1 > this.limits.maxNodes) {
       return this.stop(`Node limit exceeded: ${this.nodes.size - 1} nodes in the document (max ${this.limits.maxNodes})`);
+    }
+    // tweb: before the renderer lays the batch out, after a batch that inserted a node (UPSTREAM.md item 16)
+    if (this.limits.maxDepth && this.depthUnchecked) {
+      this.depthUnchecked = false;
+      const depth = this.deepestNode();
+      if (depth > this.limits.maxDepth) {
+        return this.stop(`Nesting depth limit exceeded: ${depth} levels (max ${this.limits.maxDepth})`);
+      }
     }
     if (this.limits.textBudget && this.totalText > this.limits.textBudget) {
       return this.stop(`Text limit exceeded: the document's text is over ${this.limits.textBudget} characters`);
@@ -818,6 +859,7 @@ export class Validator {
     if (ref) p.children.splice(p.children.indexOf(ref.id), 0, id);
     else p.children.push(id);
     if (p.isStyle) this.dirtyStyles.add(p.id);
+    this.depthUnchecked = true;
 
     // Decide whether the renderer should attach it.
     const renderHere = node.rendered && !node.adopted && p.rendered && !p.isStyle && p.kind === 'el';

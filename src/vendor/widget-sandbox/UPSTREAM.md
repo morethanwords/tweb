@@ -10,7 +10,8 @@ use-after-free among them, and the parser's failed scope pushes and label alloca
 nor a label is ever read or written below its table); every file matches v0.6.3's `dist.sha256`
 (`emscripten-module.wasm` ded68186…), and the asyncify build is made from it (`scripts/asyncify.mjs`). The
 package's tests, the native packages, the apps, the corpus and the conformance set stay upstream (tweb's fixtures are a
-copy of part of the corpus — all of `corpus/attacks` (with one of tweb's own, `attacks/mem-image-flood`, item 15),
+copy of part of the corpus — all of `corpus/attacks` (with two of tweb's own, `attacks/mem-image-flood`, item 15, and
+`attacks/deep-nesting-table-cells`, item 16),
 `corpus/defaults`, `corpus/interactive` and `corpus/resize` — and of the conformance set, in `src/lib/widgetSandbox/fixtures/`; the sandbox's mock bot, `src/lib/widgetSandbox/mockBot.ts`,
 follows the dev app's `apps/web/src/mock-bot.ts`).
 Never mix files from two tags.
@@ -546,6 +547,34 @@ it could notice, so what the sheet overrode (`filter: none` over 17 boxes) was n
    a widget swapping its image every frame in `e2e/popupSandboxWidgets.spec.ts` (every engine).
    Upstream: the validator's limits are the native hosts' too (`validatorTables` gives `imagePixels` and `imageChurn`),
    whose decoders hold the same bitmaps, and the attack belongs in the corpus.
+
+16. **How deeply a widget's nodes nest, counted for the costliest boxes** (2026-11-30; `host/validator.ts`). A widget's
+   DOM is laid out by the chat page (a shadow root, no process of its own), and Chromium lays a tree out by recursion: a
+   tree deep enough runs its renderer out of stack and the whole page goes down, again each time the chat is opened,
+   since the widget stays in its history. v0.6.3 caps only the nodes (2000); v0.6.5 caps the depth at 1024, below the
+   ~1,700 plain `div`s Chromium dies at. But a level costs what the boxes the browser makes for it cost, and CSS makes
+   several for one element. Headless Chromium on a development VM (8 MB of stack, the widget under 40 levels of page)
+   died at ~1,735 nested `div`s (with `opacity`, `transform`, `position: relative; z-index`, `list-item` or alternating
+   `writing-mode` alike), ~1,560 with `overflow` or `float`, ~1,220 `grid`s, ~935 `position: absolute` or
+   `table-caption`, ~910 `display: table`, `table-row`, `table-row-group` or `table-cell` and nested `<td>`s (each with
+   the anonymous table boxes it lacks), ~875 `<details open>`, ~530 levels of a block in an inline (`<span><div>…`,
+   `<b><p>…`; ~460 with `<details>` or a table as the block), ~300 `inline-block`s or plain `<button>`s and ~266
+   `inline-table`s (an inline layout and a table's a level); flex, inline-flex, inline-grid and SVG (`<g>`, `<tspan>`)
+   chains took 2000. Accessibility turned on changed none of these; Firefox and WebKit laid 2000 of every kind out. So
+   980 `table-cell`s, under v0.6.5's cap, take the page down in Chromium, and so do 300 `inline-table`s. The validator
+   sees no computed `display` (a class a rule matches sets it), so tweb takes v0.6.5's cap — the deepest chain of nodes
+   below the root after each batch, `<html>` 1 and a text a level, a detached subtree not counted, strict only — at 64
+   instead of 1024: a quarter of the costliest kind measured, ~5× the corpora's deepest widget (13 nested). Past it
+   the widget stops with `Nesting depth limit exceeded: N levels (max 64)` before any renderer sees the batch. What a
+   `<use>` expands is no level the validator counts, but it is SVG, which took 2000. Cost: a walk of the document's
+   nodes after a batch that inserted one (only an insertion makes it deeper; ~0.12 ms at 2000 nodes in Node on a
+   development VM, against ~5 µs for a batch's other checks), none after the others. v0.6.5 walks after every batch.
+   Unit tests in `widgetSandboxHardening.test.ts`; tweb's own attack
+   `attacks/deep-nesting-table-cells` (980 cells, built by its script) in the corpus, and the costliest kinds past the
+   cap and at it in `e2e/popupSandboxWidgets.spec.ts`.
+   Upstream: 1024 does not hold a Chromium page, whichever renderer lays the widget out in it; the cap belongs at the
+   well below the costliest kind's depth (`limit.nesting` in the profile, `corpus/attacks/deep-nesting` past it,
+   `validatorTables` gives `nestingDepth`), or the validator weighs each level by the boxes it may make.
 
 Dropped with v0.1.0 (profile 1 has no libraries and canvas 2D only): the library URLs from the host, the bridge's
 `gesture` flag (v0.1.0 numbers gestures itself), and tweb's WebGL / three.js extension. The last state of those is kept
