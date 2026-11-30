@@ -46,9 +46,10 @@
 # one that review was built on: every commit built here names it in a
 # "Built-by: scripts/codex-review.sh on <sha>" line.
 #
-# The models are tried in order until one answers: CODEX_REVIEW_MODELS (default
-# "gpt-6.1-sol gpt-6-astra"), each at CODEX_REVIEW_EFFORT (default xhigh), each
-# attempt for at most CODEX_REVIEW_TIMEOUT minutes (default 20).
+# The models are tried in order until one answers: CODEX_REVIEW_MODELS (by default
+# the newest sol, then the newest astra, named where the variable is read below),
+# each at CODEX_REVIEW_EFFORT (default xhigh), each attempt for at most
+# CODEX_REVIEW_TIMEOUT minutes (default 20).
 #
 # --fast runs them in Codex's fast mode (the "priority" service tier), which spends
 # more of the plan's limits — only when the user asks for it. It speeds up the
@@ -142,6 +143,7 @@ cd "$ROOT" || die 2 "cannot enter $ROOT"
 # the standalone installer puts it here, and a non-login shell may not have it on PATH
 command -v codex >/dev/null || PATH=$HOME/.local/bin:$PATH
 command -v codex >/dev/null || die 3 "Codex is unavailable: codex is not installed"
+codex_bin=$(command -v codex)
 CODEX_DIR=${CODEX_HOME:-$HOME/.codex}
 [ -d "$CODEX_DIR" ] || die 3 "Codex is unavailable: it was never set up ($CODEX_DIR is missing)"
 probe=$(mktemp "$CODEX_DIR/.codex-review.XXXXXX" 2>/dev/null) ||
@@ -217,10 +219,11 @@ esac
 [ "$mode" = --commit ] && [ -z "$about" ] || what="$what (as ${sha:0:9})"
 title=$(git log -1 --format=%s "$sha")
 
-# why an attempt failed, from its event log: the turn's error, which may wrap the API's JSON answer
+# why an attempt failed, from its event log: the turn's error, which may wrap the API's JSON answer, on one line,
+# and that answer's subreason, if any, on the next
 failure() {
   node -e '
-    let message;
+    let message, subreason;
     for(const line of require("fs").readFileSync(process.argv[1], "utf8").split("\n")) {
       try {
         const event = JSON.parse(line);
@@ -230,13 +233,14 @@ failure() {
     }
     try {
       const inner = JSON.parse(message);
+      subreason = inner.error?.subreason;
       message = inner.error?.message ?? inner.message ?? message;
     } catch{}
-    if(message) console.log(message);
+    if(message) console.log(message.replace(/\n/g, " ") + "\n" + (subreason ?? ""));
   ' "$1" 2>/dev/null
 }
 
-read -r -a models <<< "${CODEX_REVIEW_MODELS:-gpt-6.1-sol gpt-6-astra}"
+read -r -a models <<< "${CODEX_REVIEW_MODELS:-gpt-6.2-sol gpt-6.2-astra}"
 effort=${CODEX_REVIEW_EFFORT:-xhigh}
 minutes=${CODEX_REVIEW_TIMEOUT:-20}
 limit=()
@@ -298,7 +302,7 @@ EOF
 # One pass over the change, the models tried in order until one answers. It leaves its answer in $OUT/<pass>.md, and
 # in $OUT/<pass>.status the lines "ok", the model and how it ran, or "failed" and why each model failed.
 run_pass() {
-  local pass=$1 dir=$scratch/$1 how=$how failures=() model log task input code reason
+  local pass=$1 dir=$scratch/$1 how=$how failures=() model log task input code reason subreason
   mkdir "$dir" || { printf '%s\n' failed "cannot create $dir" > "$OUT/$pass.status"; return; }
   local sandbox=(-c 'default_permissions="tweb_review"' -c "permissions.tweb_review.filesystem={\":root\"=\"read\", \"$dir\"=\"write\"}")
   for model in "${models[@]}"; do
@@ -327,9 +331,12 @@ run_pass() {
     if [ $code -eq 124 ]; then
       reason="no answer in $minutes min"
     else
-      reason=$(failure "$log.jsonl")
+      { IFS= read -r reason; IFS= read -r subreason; } < <(failure "$log.jsonl")
       [ -n "$reason" ] || reason=$(grep -v '^[[:space:]]*$' "$log.stderr" | tail -1)
       [ -n "$reason" ] || reason="exit $code"
+      # the server's list of models depends on the client's version: a model newer than this Codex is refused so too
+      [ "$subreason" = model_not_in_accessible_catalog ] &&
+        reason+=" (the model may be newer than $("$codex_bin" --version 2>/dev/null | tail -1) at $codex_bin, or the account may have no access to it)"
     fi
     say "$model failed ($pass): $reason"
     failures+=("$model: $reason")

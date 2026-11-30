@@ -74,8 +74,8 @@ purpose. Forum topics are left as they are." --paths src/components/foo.tsx src/
 - Do not start a second review of the same change while one runs.
 - **Fast mode only when asked.** Add `--fast` only when the user explicitly asks
   for it ("в fast-режиме", "fast", "быстрый кодекс"). It spends noticeably more of
-  the ChatGPT plan's limits and speeds a review up by only 0–20% on `gpt-6.1-sol`,
-  so never on your own.
+  the ChatGPT plan's limits and speeds a review up by only 0–20% (measured on
+  `gpt-6.1-sol`), so never on your own.
 - **Do not review the change yourself while you wait.** Your part starts when
   Codex answers, and it is checking Codex's findings.
 
@@ -87,10 +87,17 @@ purpose. Forum topics are left as they are." --paths src/components/foo.tsx src/
   duplicated code yourself: for each piece the change adds, search the repo for
   an implementation it already has.
 - **3**: Codex is unavailable. It is not installed, it is signed out, or every
-  model refused or failed the review (by default `gpt-6.1-sol`, then
-  `gpt-6-astra`). Review the change yourself in this session, the way you would
-  without this skill. If the duplicate check answered all the same, its findings
-  are printed: check them as step 5 says. If it did not answer either, the
+  model refused or failed the review (by default the newest sol, then the newest
+  astra: `CODEX_REVIEW_MODELS` in `scripts/codex-review.sh`). A model refused as
+  "not supported when using Codex with a ChatGPT account" may have a wrong name
+  in `CODEX_REVIEW_MODELS`, be newer than the installed Codex, or be one the
+  account has no access to; when the script can tell it is not the name, the
+  reason adds the version and path of the Codex it ran (`<that path> update`
+  brings a newer model in). Do not update Codex yourself: tell the user, and the
+  rest of this item applies.
+  Review the change yourself in this session, the way you would without this
+  skill. If the duplicate check answered all the same, its findings are printed:
+  check them as step 5 says. If it did not answer either, the
   duplication check is yours too. The report says Codex was unavailable and
   gives the printed reason.
 - **4**: the script ran inside the sandbox. Rerun it with the sandbox disabled.
