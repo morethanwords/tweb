@@ -1,0 +1,47 @@
+// Composer styles for the AI translate plugin (moved out of
+// scss/partials/_chat.scss so core stylesheets stay untouched).
+
+.translating-indicator {
+  position: absolute;
+  inset-inline-start: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+  color: var(--secondary-text-color);
+  animation: translating-pulse 1.5s ease-in-out infinite;
+}
+
+.translating-dots span {
+  display: inline;
+  animation: translating-dot-bounce 1.4s ease-in-out infinite;
+
+  &:nth-child(2) {
+    animation-delay: .2s;
+  }
+
+  &:nth-child(3) {
+    animation-delay: .4s;
+  }
+}
+
+@keyframes translating-pulse {
+  0%, 100% {
+    opacity: .7;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes translating-dot-bounce {
+  0%, 80%, 100% {
+    opacity: .3;
+    transform: translateY(0);
+  }
+
+  40% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}

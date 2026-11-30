@@ -1,0 +1,104 @@
+@use "../../../scss/mixins" as *;
+
+.popup {
+  --popup-min-width: 360px;
+  --popup-max-width: 360px;
+}
+
+.container {
+  padding: 0 0 1rem;
+}
+
+.bodyContent {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0 1rem;
+}
+
+.searchInput {
+  width: 100%;
+  padding: .625rem .75rem;
+  border: 1px solid var(--border-color);
+  border-radius: .5rem;
+  background: transparent;
+  color: var(--primary-text-color);
+  font-size: var(--font-size-14);
+  outline: none;
+  box-sizing: border-box;
+
+  &:focus {
+    border-color: var(--primary-color);
+  }
+}
+
+.list {
+  margin-top: .5rem;
+  max-height: 12.5rem;
+  overflow-y: auto;
+  border: 1px solid var(--border-color);
+  border-radius: .5rem;
+}
+
+.listItem {
+  padding: .625rem .75rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--primary-text-color);
+
+  @include hover-global(blue, background-color, true);
+
+  &.selected {
+    color: var(--primary-color);
+    font-weight: var(--font-weight-bold);
+  }
+
+  &.addMore {
+    border-top: 1px solid var(--border-color);
+    color: var(--primary-color);
+    font-weight: var(--font-weight-medium);
+  }
+}
+
+.checkmark {
+  margin-left: auto;
+  color: var(--primary-color);
+}
+
+.buttons {
+  display: flex;
+  gap: .5rem;
+  margin-top: 1rem;
+}
+
+.saveBtn {
+  flex: 1;
+  padding: .625rem;
+  border: none;
+  border-radius: .5rem;
+  background: var(--primary-color);
+  color: #fff;
+  font-size: var(--font-size-14);
+  font-weight: var(--font-weight-bold);
+  cursor: pointer;
+
+  @include hover-global() {
+    opacity: .9;
+  }
+}
+
+.settingsBtn {
+  flex: 1;
+  padding: .625rem;
+  border: 1px solid var(--border-color);
+  border-radius: .5rem;
+  background: transparent;
+  color: var(--primary-text-color);
+  font-size: var(--font-size-14);
+  font-weight: var(--font-weight-medium);
+  cursor: pointer;
+
+  @include hover-global(blue, background-color, true);
+}

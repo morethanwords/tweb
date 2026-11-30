@@ -1,0 +1,10 @@
+export {applyFilter, addFilter, hasFilters, registerSlot, getSlotComponents} from '@/plugins/sdk/hooks';
+export type {FilterMap, FilterName, FilterFn, SlotMap, SlotName, SlotComponent} from '@/plugins/sdk/hooks';
+export {patchMethod, getOriginal, PatchTargetError} from '@/plugins/sdk/patch';
+export type {MethodPatch} from '@/plugins/sdk/patch';
+export {createPluginSettings} from '@/plugins/sdk/settings';
+export type {PluginSettings} from '@/plugins/sdk/settings';
+export {definePlugin, installPlugin, installPlugins, getInstalledPlugins} from '@/plugins/sdk/plugin';
+export type {Plugin, PluginContext, InstalledPlugin} from '@/plugins/sdk/plugin';
+export {openSettingsTab} from '@/plugins/sdk/ui';
+export type {PatchContract} from '@/plugins/sdk/contracts';

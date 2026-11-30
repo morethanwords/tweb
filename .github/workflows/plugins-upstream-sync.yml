@@ -1,0 +1,192 @@
+name: "Plugins: sync upstream"
+
+# Polls morethanwords/tweb (a repo we can't receive push events from) and, when
+# master has new commits, merges them on a branch, has Claude Code adapt the
+# plugin SDK and plugins to them, opens a PR, and hands it to
+# plugins-review.yml — a separate agent that gates the merge.
+#
+# One sync PR at a time: while one is open, later runs wait for it.
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write # dispatch plugins-review.yml (PRs opened with GITHUB_TOKEN trigger no workflows)
+
+concurrency:
+  group: plugins-upstream-sync
+  cancel-in-progress: false
+
+env:
+  SYNC_BRANCH: plugins/upstream-sync
+  UPSTREAM_URL: https://github.com/morethanwords/tweb.git
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # the agent must not be able to read a token from .git/config
+          persist-credentials: false
+
+      - name: Anything new upstream?
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git remote add upstream "$UPSTREAM_URL"
+          git fetch --quiet upstream master
+          sha=$(git rev-parse upstream/master)
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          if git merge-base --is-ancestor "$sha" HEAD; then
+            echo "Up to date with upstream $sha."
+            echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          open=$(gh pr list --head "$SYNC_BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$open" ]; then
+            echo "Sync PR #$open is still open; waiting for it."
+            echo "skip=1" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "count=$(git rev-list --count "HEAD..$sha")" >> "$GITHUB_OUTPUT"
+          # trusted copies, taken from master before upstream code is merged in
+          cp src/plugins/ci/sync-prompt.md "$RUNNER_TEMP/sync-prompt.md"
+
+      - name: Merge upstream
+        if: steps.check.outputs.skip != '1'
+        env:
+          SHA: ${{ steps.check.outputs.sha }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898283+github-actions[bot]@users.noreply.github.com'
+          git checkout -q -b "$SYNC_BRANCH"
+          mkdir -p .plugins-sync && echo '.plugins-sync/' >> .git/info/exclude
+          git log --format='%h %s' "HEAD..$SHA" > .plugins-sync/upstream-log.txt
+          # The fork edits no upstream file, so this merge cannot conflict unless
+          # upstream itself added files under src/plugins/ or .github/workflows/plugins-*.
+          if ! git merge --no-ff --no-commit "$SHA" > .plugins-sync/merge.txt 2>&1; then
+            cat .plugins-sync/merge.txt
+            echo '::error::Merging upstream conflicted: upstream now has files where the fork keeps its own. Needs a human.'; exit 1
+          fi
+          cat .plugins-sync/merge.txt
+
+      - uses: actions/setup-node@v4
+        if: steps.check.outputs.skip != '1'
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        if: steps.check.outputs.skip != '1'
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+
+      - name: Record the state before the agent
+        if: steps.check.outputs.skip != '1'
+        run: |
+          {
+            echo '## typecheck (core patched)'; { node scss-types.js && node src/plugins/ci/typecheck.mjs; } 2>&1 | tail -n 80
+            echo '## lint'; pnpm exec oxlint 2>&1 | tail -n 80
+            echo '## plugin tests'; pnpm exec vitest run src/plugins 2>&1 | tail -n 120
+          } > .plugins-sync/checks-before.txt || true
+          # the merged tree: afterwards the agent may have changed src/plugins/ and nothing else
+          git add -A && git write-tree > "$RUNNER_TEMP/merged-tree"
+          # and of that, not the fork's own automation, whose instructions it would be rewriting
+          git ls-files -z -- src/plugins/ci .github \
+            | xargs -0 sha256sum > "$RUNNER_TEMP/protected.sha256"
+          # Upstream's .claude/ (hooks, permission rules) must not configure our
+          # agent: a headless run would execute its hooks. Put it aside.
+          [ -d .claude ] && mv .claude "$RUNNER_TEMP/dot-claude" || true
+          [ -f .mcp.json ] && mv .mcp.json "$RUNNER_TEMP/mcp.json" || true
+
+      - name: Install Claude Code
+        if: steps.check.outputs.skip != '1'
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Adapt the plugins (agent)
+        id: agent
+        if: steps.check.outputs.skip != '1'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SCHEMA: '{"type":"object","properties":{"status":{"type":"string","enum":["ok","needs_human"]},"summary":{"type":"string"},"changes":{"type":"array","items":{"type":"object","properties":{"file":{"type":"string"},"why":{"type":"string"}},"required":["file","why"]}},"open_issues":{"type":"array","items":{"type":"string"}}},"required":["status","summary","changes","open_issues"]}'
+        run: |
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN$ANTHROPIC_API_KEY" ]; then
+            echo '::error::Set the CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY secret.'; exit 1
+          fi
+          claude -p "$(cat "$RUNNER_TEMP/sync-prompt.md")" \
+            --output-format json --json-schema "$SCHEMA" \
+            --setting-sources user --permission-mode dontAsk \
+            --allowedTools Read Edit Write Glob Grep \
+              'Bash(pnpm run typecheck)' 'Bash(node src/plugins/ci/typecheck.mjs)' 'Bash(pnpm exec oxlint *)' 'Bash(pnpm exec oxlint)' \
+              'Bash(pnpm exec vitest *)' 'Bash(pnpm test *)' \
+              'Bash(git diff *)' 'Bash(git status *)' 'Bash(git status)' 'Bash(git log *)' \
+              'Bash(git show *)' 'Bash(git grep *)' 'Bash(node scripts/import-graph.mjs *)' \
+            --disallowedTools WebFetch WebSearch 'Bash(git push *)' 'Bash(git commit *)' \
+              'Bash(git checkout *)' 'Bash(git reset *)' 'Bash(curl *)' 'Bash(wget *)' \
+            --max-turns 250 > "$RUNNER_TEMP/agent.json" || echo 'agent exited non-zero'
+          jq -c '.structured_output // {"status":"needs_human","summary":"The agent produced no report.","changes":[],"open_issues":["agent run failed or hit its turn limit"]}' \
+            "$RUNNER_TEMP/agent.json" > "$RUNNER_TEMP/report.json"
+          jq . "$RUNNER_TEMP/report.json"
+          echo "status=$(jq -r .status "$RUNNER_TEMP/report.json")" >> "$GITHUB_OUTPUT"
+
+      - name: Commit and push
+        if: steps.check.outputs.skip != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.check.outputs.sha }}
+          COUNT: ${{ steps.check.outputs.count }}
+        run: |
+          [ -d "$RUNNER_TEMP/dot-claude" ] && mv "$RUNNER_TEMP/dot-claude" .claude || true
+          [ -f "$RUNNER_TEMP/mcp.json" ] && mv "$RUNNER_TEMP/mcp.json" .mcp.json || true
+          if ! sha256sum --quiet -c "$RUNNER_TEMP/protected.sha256"; then
+            echo '::error::The agent changed a protected file (see above). Not pushing.'; exit 1
+          fi
+          git add -A
+          outside=$(git diff-index --cached --name-only "$(cat "$RUNNER_TEMP/merged-tree")" | grep -v '^src/plugins/' || true)
+          if [ -n "$outside" ]; then
+            echo "::error::The agent changed files outside src/plugins/: $outside. Not pushing."; exit 1
+          fi
+          git commit -q -m "Merge upstream tweb (${COUNT} commits, to ${SHA:0:9}) and adapt plugins"
+          git push --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$SYNC_BRANCH"
+
+      - name: Open the PR and hand it to review
+        if: steps.check.outputs.skip != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.check.outputs.sha }}
+          COUNT: ${{ steps.check.outputs.count }}
+          STATUS: ${{ steps.agent.outputs.status }}
+        run: |
+          r="$RUNNER_TEMP/report.json"
+          {
+            echo "Merges **${COUNT}** new upstream commits (to [\`${SHA:0:9}\`](https://github.com/morethanwords/tweb/commit/$SHA)) and adapts the plugin SDK and plugins."
+            echo
+            echo "**Sync agent:** \`${STATUS}\` — $(jq -r .summary "$r")"
+            echo
+            echo '### Changes'
+            jq -r '.changes[] | "- `\(.file)`: \(.why)"' "$r"
+            if [ "$(jq '.open_issues | length' "$r")" != 0 ]; then
+              echo; echo '### Open issues'; jq -r '.open_issues[] | "- \(.)"' "$r"
+            fi
+            echo; echo '<details><summary>Upstream commits</summary>'; echo
+            head -n 200 .plugins-sync/upstream-log.txt | sed 's/^/- /'
+            echo; echo '</details>'
+            echo; echo '<!-- plugins-agent-report'; jq -c . "$r"; echo '-->'
+          } > "$RUNNER_TEMP/body.md"
+
+          gh label create needs-human --color B60205 --description 'Automation will not merge this' 2>/dev/null || true
+          url=$(gh pr create --base master --head "$SYNC_BRANCH" \
+            --title "Sync upstream: ${COUNT} commits (to ${SHA:0:9})" --body-file "$RUNNER_TEMP/body.md")
+          num=${url##*/}
+          if [ "$STATUS" != ok ]; then gh pr edit "$num" --add-label needs-human; fi
+          gh workflow run plugins-review.yml -f pr="$num"
+          echo "Opened $url and dispatched review."

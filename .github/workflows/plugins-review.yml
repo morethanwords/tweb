@@ -1,0 +1,194 @@
+name: "Plugins: review and merge sync PR"
+
+# Dispatched by plugins-upstream-sync.yml for each sync PR (or by hand).
+#   gate   — deterministic checks (gate.sh): typecheck, lint, plugin tests,
+#            footprint (only src/plugins/ differs from upstream), full suite compared with upstream.
+#   review — a second Claude Code agent, independent of the one that wrote
+#            the change: read-only tools, plain files, no checkout, no token.
+#   merge  — a script, not an agent: merges only if the gate passed, the
+#            reviewer approved, the PR has no `needs-human` label, and its head
+#            is still the commit that was checked. A merge commit (never
+#            squash) keeps upstream's history, so the next sync merges cleanly.
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Sync PR number
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: plugins-review-${{ inputs.pr }}
+  cancel-in-progress: true
+
+env:
+  PR: ${{ inputs.pr }}
+  SYNC_BRANCH: plugins/upstream-sync
+  UPSTREAM_URL: https://github.com/morethanwords/tweb.git
+
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    outputs:
+      passed: ${{ steps.gate.outputs.passed }}
+      head: ${{ steps.pr.outputs.head }}
+    steps:
+      - name: Which PR
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json headRefName,headRefOid,headRepositoryOwner,baseRefName,state > "$RUNNER_TEMP/pr.json"
+          jq . "$RUNNER_TEMP/pr.json"
+          # only the automation's own sync PRs, from this repo, into master
+          jq -e --arg b "$SYNC_BRANCH" --arg o "${GITHUB_REPOSITORY%/*}" \
+            '.headRefName == $b and .headRepositoryOwner.login == $o and .baseRefName == "master" and .state == "OPEN"' \
+            "$RUNNER_TEMP/pr.json" > /dev/null || { echo '::error::Not an open sync PR.'; exit 1; }
+          echo "head=$(jq -r .headRefOid "$RUNNER_TEMP/pr.json")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.pr.outputs.head }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Find the upstream commit being merged
+        id: up
+        run: |
+          git remote add upstream "$UPSTREAM_URL"
+          git fetch --quiet upstream master
+          echo "upstream=$(git merge-base HEAD upstream/master)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install dependencies
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+
+      - name: Gate
+        id: gate
+        env:
+          UPSTREAM: ${{ steps.up.outputs.upstream }}
+        run: |
+          if bash src/plugins/ci/gate.sh "$UPSTREAM" "$RUNNER_TEMP/gate.txt"; then
+            echo 'passed=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'passed=false' >> "$GITHUB_OUTPUT"
+          fi
+          cat "$RUNNER_TEMP/gate.txt"
+          cp "$RUNNER_TEMP/gate.txt" gate.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gate
+          path: gate.txt
+
+  review:
+    needs: gate
+    if: needs.gate.outputs.passed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      verdict: ${{ steps.review.outputs.verdict }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: gate
+          path: ${{ runner.temp }}/gate
+
+      - name: Write the PR out as plain files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ needs.gate.outputs.head }}
+        run: |
+          git clone --quiet --filter=blob:none --no-checkout "https://github.com/$GITHUB_REPOSITORY.git" "$RUNNER_TEMP/repo"
+          cd "$RUNNER_TEMP/repo"
+          git fetch --quiet origin "$HEAD" master
+          git remote add upstream "$UPSTREAM_URL" && git fetch --quiet upstream master
+          up=$(git merge-base "$HEAD" upstream/master)
+          old_up=$(git merge-base origin/master "$up")
+          out="$GITHUB_WORKSPACE/review"
+          mkdir -p "$out/repo"
+          git diff "$up" "$HEAD" > "$out/fork.diff"
+          git diff "$old_up" origin/master > "$out/fork-before.diff"
+          git diff origin/master "$HEAD" -- src/plugins > "$out/plugins-change.diff"
+          git log --format='%h %s' "$old_up..$up" > "$out/upstream-log.txt"
+          git diff --stat=200 "$old_up" "$up" > "$out/upstream-stat.txt"
+          cp "$RUNNER_TEMP/gate/gate.txt" "$out/gate.txt"
+          # the reviewer's instructions come from master, never from the PR
+          git show origin/master:src/plugins/ci/review-prompt.md > "$RUNNER_TEMP/review-prompt.md"
+          gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json body --jq .body \
+            | sed -n '/<!-- plugins-agent-report/,/-->/p' | sed '1d;$d' > "$out/agent-report.json"
+          # the tree to look things up in, without agent configuration
+          git archive "$HEAD" -- . ':!.claude' ':!.mcp.json' ':!CLAUDE.md' ':!**/CLAUDE.md' | tar -x -C "$out/repo"
+          wc -l "$out"/*.diff "$out"/*.txt
+
+      - name: Install Claude Code
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Review (agent)
+        id: review
+        working-directory: review
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SCHEMA: '{"type":"object","properties":{"verdict":{"type":"string","enum":["approve","request_changes"]},"summary":{"type":"string"},"findings":{"type":"array","items":{"type":"object","properties":{"file":{"type":"string"},"problem":{"type":"string"}},"required":["file","problem"]}}},"required":["verdict","summary","findings"]}'
+        run: |
+          prompt=$(cat "$RUNNER_TEMP/review-prompt.md")
+          claude -p "$prompt" --output-format json --json-schema "$SCHEMA" \
+            --setting-sources user --permission-mode dontAsk \
+            --allowedTools Read Glob Grep \
+            --disallowedTools Bash Edit Write NotebookEdit WebFetch WebSearch Agent \
+            --max-turns 80 > "$RUNNER_TEMP/review.json" || echo 'reviewer exited non-zero'
+          jq -c '.structured_output // {"verdict":"request_changes","summary":"The reviewer produced no verdict.","findings":[]}' \
+            "$RUNNER_TEMP/review.json" > verdict.json
+          jq . verdict.json
+          echo "verdict=$(jq -c . verdict.json)" >> "$GITHUB_OUTPUT"
+
+  merge:
+    needs: [gate, review]
+    # only for a PR the gate accepted as a sync PR (it sets `head` after that check)
+    if: always() && needs.gate.outputs.head != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Merge, or say why not
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD: ${{ needs.gate.outputs.head }}
+          GATE: ${{ needs.gate.outputs.passed }}
+          VERDICT: ${{ needs.review.outputs.verdict }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          V=${VERDICT:-}; [ -n "$V" ] || V='{}'
+          verdict=$(jq -r '.verdict // "none"' <<< "$V")
+          labels=$(gh pr view "$PR" --json labels --jq '[.labels[].name] | join(",")')
+          {
+            echo "### Automated review"
+            echo "- Gate: **${GATE:-not run}** ([run]($RUN_URL))"
+            echo "- Reviewer: **$verdict** — $(jq -r '.summary // "no summary"' <<< "$V")"
+            jq -r '.findings[]? | "  - `\(.file)`: \(.problem)"' <<< "$V"
+          } > comment.md
+
+          if [ "$GATE" = true ] && [ "$verdict" = approve ] && [[ ",$labels," != *",needs-human,"* ]]; then
+            echo "- Merging." >> comment.md
+            gh pr comment "$PR" --body-file comment.md
+            gh pr merge "$PR" --merge --delete-branch --match-head-commit "$HEAD"
+          else
+            echo "- **Not merged** — needs a human." >> comment.md
+            gh pr comment "$PR" --body-file comment.md
+            gh label create needs-human --color B60205 --description 'Automation will not merge this' 2>/dev/null || true
+            gh pr edit "$PR" --add-label needs-human
+          fi
