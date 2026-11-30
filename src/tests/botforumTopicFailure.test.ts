@@ -149,7 +149,8 @@ describe('a pending message called off in a private chat', () => {
     const manager = new AppMessagesManager();
     Object.assign(manager as any, {
       appMessagesIdsManager: {generateMessageId: (id: number) => id},
-      appWidgetsManager: {deleteWidgetStorageByLegacyMids: () => {}}
+      appWidgetsManager: {deleteWidgetStorageByLegacyMids: () => {}},
+      appGroupCallsManager: {onMessagesDeleted: () => {}}
     });
     const findPeerIdByMids = vi.spyOn(manager as any, 'findPeerIdByMids');
     // * found there, it is taken out the short way (as an ephemeral one): the lookup is what is checked

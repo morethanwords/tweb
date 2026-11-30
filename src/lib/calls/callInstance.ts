@@ -534,6 +534,11 @@ export default class CallInstance extends CallInstanceBase<{
     return this.getOwnTrackEnabled('presentation');
   }
 
+  /** The screen being shared, none while it is not (the stream that stands for it then is a placeholder). */
+  public get screenCaptureStream(): MediaStream | undefined {
+    return this.isSharingScreen ? this.getStreams().ownPresentation : undefined;
+  }
+
   public get isMuted() {
     return !this.getOwnTrackEnabled('audio');
   }

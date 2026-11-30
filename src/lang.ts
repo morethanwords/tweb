@@ -5702,6 +5702,11 @@ const lang = {
   'VoiceChat.Status.WantsSpeak': 'wants to speak',
   'VoiceChat.Status.Muted': 'muted',
   'VoiceChat.Status.You': 'This is you',
+  // * an invitation's row in the list of a call's participants (tdesktop lng_group_call_calling_status / _invited_status)
+  'VoiceChat.Status.Calling': 'calling...',
+  'VoiceChat.Status.Invited': 'invited',
+  'VoiceChat.StopCalling': 'Stop calling',
+  'VoiceChat.DiscardInvite': 'Discard invite',
   'VoiceChat.Video.Stream.More': 'more',
   'AccDescr.ResumeRecording': 'Resume recording',
   'AccDescr.SkipToConversation': 'Skip to conversation',
@@ -5791,6 +5796,13 @@ const lang = {
   'VoiceChat.TitleChanged.Channel': 'Live stream title changed to **%1$@**',
   'VoipGroupInviteMember': 'Invite Members',
   'VoiceChat.Invite.Button': 'Invite',
+  // * the sections of a video chat's Invite Members picker (tdesktop lng_group_call_invite_members / _search_results)
+  'VoiceChat.Invite.Members': 'Group members',
+  'VoiceChat.Invite.SearchResults': 'Search results',
+  // * picking people who are not in the group (tdesktop lng_group_call_add_to_group_one / _some / _all)
+  'VoiceChat.Invite.AddToGroup.One': '%1$@ isn\'t a member of «%2$@». Add them to the group?',
+  'VoiceChat.Invite.AddToGroup.Some': 'Some of those users aren\'t members of «%1$@». Add them to the group?',
+  'VoiceChat.Invite.AddToGroup.All': 'Those users aren\'t members of «%1$@». Add them to the group?',
   'VoipGroupInvitedUser': 'You invited **%1$@** to the video chat.',
   'VoiceChat.Invite.DoneMany': {
     'one_value': 'You invited **%d participant** to the video chat.',
@@ -5813,6 +5825,9 @@ const lang = {
   'CallSettings.MicrophoneVolume': 'Microphone volume',
   'CallSettings.NoiseSuppression': 'Noise suppression',
   'CallSettings.ShareInviteLink': 'Share Invite Link',
+  'VoiceChat.InviteLink.CanSpeak': 'Users with this link can speak',
+  'VoiceChat.InviteLink.CopySpeakerLink': 'Copy Speaker Link',
+  'VoiceChat.InviteLink.CopyListenerLink': 'Copy Listener Link',
   'CallSettings.EndVideoChat': 'End Video Chat',
   'CallSettings.EndCall': 'End Call',
   'CallSettings.DeviceDefault': 'Default',

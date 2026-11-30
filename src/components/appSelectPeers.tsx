@@ -27,7 +27,7 @@ import {ChannelParticipant, ChannelParticipantsFilter, ChannelsChannelParticipan
 import canSendToUser from '@appManagers/utils/users/canSendToUser';
 import hasRights from '@appManagers/utils/chats/hasRights';
 import getDialogIndex from '@appManagers/utils/dialogs/getDialogIndex';
-import Section, {appendSectionContent, SectionOptions, SectionParts} from '@components/section';
+import Section, {appendSectionContent, SectionName, SectionOptions, SectionParts} from '@components/section';
 import classNames from '@helpers/string/classNames';
 import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
 import emptyPlaceholder from '@components/emptyPlaceholder';
@@ -55,6 +55,8 @@ import {getChatMembersListChange} from '@components/membersListChanges';
 const ROW_WITH_CHECKBOX_CLASS = 'selector-row-with-checkbox';
 
 export type SelectSearchPeerType = 'contacts' | 'dialogs' | 'channelParticipants' | 'custom';
+/** The title over the rows one source brings, for the query the list is for - none for no title */
+export type SelectStageHeader = (stage: SelectSearchPeerType, query: string) => LangPackKey | undefined;
 export type FilterPeerTypeByFunc = (peer: ReturnType<AppPeersManager['getPeer']>) => MaybePromise<boolean>;
 
 // TODO: правильная сортировка для addMembers, т.е. для peerType: 'contacts', потому что там идут сначала контакты - потом неконтакты, а должно всё сортироваться по имени
@@ -100,7 +102,8 @@ export default class AppSelectPeers {
   private onChange: (length: number, changes: {key: PeerId | string, add: boolean}[]) => void;
   public onSearchChange: (query: string) => void;
   private peerType: SelectSearchPeerType[] = ['dialogs'];
-  public renderResultsFunc: (peerIds: PeerId[], append?: boolean) => void | Promise<void>;
+  /** `stage` is the source the rows come from */
+  public renderResultsFunc: (peerIds: PeerId[], append?: boolean, stage?: SelectSearchPeerType) => void | Promise<void>;
   private additionalDialogParams: (key: PeerId) => Partial<Parameters<AppDialogsManager['addDialogNew']>[0]>;
   private chatRightsActions: ChatRights[];
   public multiSelect: 'enabled' | 'hidden' | 'disabled' = 'enabled';
@@ -178,6 +181,11 @@ export default class AppSelectPeers {
   private onFirstRender: () => void;
   private prependPeerIds: PeerId[];
   private prependedPeerIds = false;
+  // * the chat's members before the contacts and the search, and not after them
+  private channelParticipantsFirst: boolean;
+  private getStageHeader: SelectStageHeader;
+  // * the titles a list holds between its rows, by the source they head
+  private listHeaders: WeakMap<HTMLElement, Map<SelectSearchPeerType, HTMLElement>>;
 
   constructor(options: {
     appendTo: AppSelectPeers['appendTo'],
@@ -222,7 +230,11 @@ export default class AppSelectPeers {
     getPeerIdFromKey?: AppSelectPeers['getPeerIdFromKey'],
     additionalDialogParams?: AppSelectPeers['additionalDialogParams'],
     prependPeerIds?: AppSelectPeers['prependPeerIds'],
-    noInstantLoad?: boolean
+    noInstantLoad?: boolean,
+    /** members (`channelParticipants`) load before the contacts, not after them */
+    channelParticipantsFirst?: AppSelectPeers['channelParticipantsFirst'],
+    /** a title over each source's rows, shown once the source has any */
+    getStageHeader?: AppSelectPeers['getStageHeader']
   }) {
     safeAssign(this, options);
 
@@ -264,7 +276,7 @@ export default class AppSelectPeers {
     this.multiSelectWasHidden = this.multiSelect === 'hidden';
 
     const f = (this.renderResultsFunc || this.renderResults).bind(this);
-    this.renderResultsFunc = async(peerIds, append?: boolean) => {
+    this.renderResultsFunc = async(peerIds, append?: boolean, stage?: SelectSearchPeerType) => {
       const managers = bindManagersToSession(this.managers);
       const middleware = this.middlewareHelperLoader.get();
       if(this.needSwitchList) {
@@ -314,7 +326,7 @@ export default class AppSelectPeers {
         }
       }
 
-      await f(peerIds, append);
+      await f(peerIds, append, stage);
       if(!middleware()) {
         return;
       }
@@ -537,7 +549,7 @@ export default class AppSelectPeers {
       }
 
       if(needAdd) {
-        this.renderResultsFunc([peerId], false);
+        this.renderResultsFunc([peerId], false, 'channelParticipants');
       } else {
         this.deletePeerId(peerId);
       }
@@ -728,7 +740,7 @@ export default class AppSelectPeers {
     // actually previous content to show during the new search. If the previous
     // search was empty, leave the placeholder visible — its query text is
     // updated by processPlaceholderOnResults once the new search resolves.
-    if(this.oldList?.childElementCount) {
+    if(this.oldList && this.getRowCount(this.oldList)) {
       this.emptySearchPlaceholderHideSetter?.(true);
     }
 
@@ -911,7 +923,7 @@ export default class AppSelectPeers {
     // if(this.cachedContacts.length) {
     const pageCount = windowSize.height / 56 * 1.25 | 0;
     const arr = this.cachedContacts.splice(0, pageCount);
-    await this.renderResultsFunc(arr);
+    await this.renderResultsFunc(arr, undefined, 'contacts');
     // }
 
     if(!this.cachedContacts.length) {
@@ -973,15 +985,15 @@ export default class AppSelectPeers {
       this.participants.set(peerId, participant);
       return peerId;
     });
-    const rowsBefore = this.list.childElementCount;
-    await this.renderResultsFunc(peerIds);
+    const rowsBefore = this.getRowCount();
+    await this.renderResultsFunc(peerIds, undefined, 'channelParticipants');
     if(!middleware()) {
       return;
     }
 
     // * a member of the page that got no row still holds its place in the server's list - unless it left
     // * meanwhile (`participants` lets go of it). Looked up only when the page did not all become rows.
-    if(this.list.childElementCount - rowsBefore < peerIds.length) {
+    if(this.getRowCount() - rowsBefore < peerIds.length) {
       const rowPeerIds = new Set(Array.from(this.list.children, (row) => (row as HTMLElement).dataset.peerId));
       for(const peerId of peerIds) {
         if(!rowPeerIds.has('' + peerId) && this.participants.has(peerId)) {
@@ -998,7 +1010,12 @@ export default class AppSelectPeers {
   }
 
   private getChannelParticipantsOffset() {
-    return this.list.childElementCount + this.channelParticipantsSkipped.size;
+    return this.getRowCount() + this.channelParticipantsSkipped.size;
+  }
+
+  /** The rows of a list, without the titles between them */
+  private getRowCount(list: HTMLElement = this.list) {
+    return list.childElementCount - (this.listHeaders?.get(list)?.size || 0);
   }
 
   private async _getMoreCustom() {
@@ -1024,7 +1041,7 @@ export default class AppSelectPeers {
 
     const {result, isEnd} = res;
 
-    await this.renderResultsFunc(result);
+    await this.renderResultsFunc(result, undefined, 'custom');
     // * a search typed meanwhile has a stage of its own to finish
     if(!middleware()) {
       return;
@@ -1046,6 +1063,10 @@ export default class AppSelectPeers {
       .then((): Promise<any> | undefined => this._getMoreResults());
     }
 
+    if(this.channelParticipantsFirst && this.peerType.includes('channelParticipants') && !this.loadedWhat.channelParticipants) {
+      return this.getMoreChannelParticipantsStage();
+    }
+
     if((this.peerType.includes('dialogs')/*  || this.loadedWhat.contacts */) && !this.loadedWhat.archived) { // to load non-contacts
       return this.getMoreSomething('dialogs');
     }
@@ -1055,14 +1076,7 @@ export default class AppSelectPeers {
     }
 
     if(this.peerType.includes('channelParticipants') && !this.loadedWhat.channelParticipants) {
-      // * the next stage starts where the members end, as contacts follow dialogs: a list the members
-      // left empty never scrolls to ask for it
-      const middleware = this.middlewareHelperLoader.get();
-      return this.getMoreSomething('channelParticipants').then(() => {
-        if(middleware() && this.loadedWhat.channelParticipants) {
-          return this._getMoreResults();
-        }
-      });
+      return this.getMoreChannelParticipantsStage();
     }
 
     if(this.peerType.includes('custom') && !this.loadedWhat.custom) {
@@ -1070,8 +1084,19 @@ export default class AppSelectPeers {
     }
   }
 
+  // * the next stage starts where the members end, as contacts follow dialogs: a list the members
+  // * left empty never scrolls to ask for it
+  private getMoreChannelParticipantsStage(): Promise<any> {
+    const middleware = this.middlewareHelperLoader.get();
+    return this.getMoreSomething('channelParticipants').then(() => {
+      if(middleware() && this.loadedWhat.channelParticipants) {
+        return this._getMoreResults();
+      }
+    });
+  }
+
   private processPlaceholderOnResults = () => {
-    const length = this.list.childElementCount;
+    const length = this.getRowCount();
     if(!length) {
       if(!this.emptySearchPlaceholderMiddlewareHelper) {
         this.emptySearchPlaceholderMiddlewareHelper = getMiddleware();
@@ -1149,7 +1174,7 @@ export default class AppSelectPeers {
         const loadedWhatValues = Object.values(this.loadedWhat);
         const loadedAll = loadedWhatValues.every((v) => v);
 
-        const length = this.list.childElementCount;
+        const length = this.getRowCount();
         if(loadedAll && !length) {
           this.dialogsPlaceholder?.detach(length);
           return this.processPlaceholderOnResults();
@@ -1197,7 +1222,7 @@ export default class AppSelectPeers {
     return promise;
   }
 
-  private async renderResults(peerIds: PeerId[], append?: boolean) {
+  private async renderResults(peerIds: PeerId[], append?: boolean, stage?: SelectSearchPeerType) {
     const middleware = this.middlewareHelperLoader.get();
     const list = this.list;
 
@@ -1217,7 +1242,12 @@ export default class AppSelectPeers {
     this.pendingLists.add(container);
     // Concurrent participant updates must keep their insertion order, not their load order.
     const position = document.createComment('');
-    list[append === false ? 'prepend' : 'append'](position);
+    const headerKey = stage && this.getStageHeader?.(stage, this.query);
+    const getHeader = () => headerKey && this.listHeaders?.get(list)?.get(stage);
+    const header = getHeader();
+    // * a row put first goes first under its title
+    if(append === false && header) header.after(position);
+    else list[append === false ? 'prepend' : 'append'](position);
     // * the rows live with their list, and a batch the search has moved on from goes before it is shown
     const rowsMiddleware = this.getRowsMiddleware();
     const cancelled = new Promise<void>((resolve) => middleware.onClean(resolve));
@@ -1313,7 +1343,12 @@ export default class AppSelectPeers {
         input.checked = this.selected.has(key);
       }
 
-      position.replaceWith(...container.children);
+      const rows: Element[] = [...container.children];
+      if(rows.length && headerKey && !getHeader()) {
+        rows.unshift(this.createStageHeader(list, stage, headerKey, rowsMiddleware));
+      }
+
+      position.replaceWith(...rows);
       mounted = true;
     } finally {
       position.remove();
@@ -1322,6 +1357,17 @@ export default class AppSelectPeers {
         dialogElements.forEach((dialogElement) => dialogElement.destroy());
       }
     }
+  }
+
+  private createStageHeader(list: HTMLElement, stage: SelectSearchPeerType, key: LangPackKey, middleware: Middleware) {
+    const header = wrapSolidComponent(() => (
+      <SectionName class="selector-list-header">{i18n(key)}</SectionName>
+    ), middleware);
+    this.listHeaders ??= new WeakMap();
+    let headers = this.listHeaders.get(list);
+    if(!headers) this.listHeaders.set(list, headers = new Map());
+    headers.set(stage, header);
+    return header;
   }
 
   public async wrapSubtitle(peerId: PeerId) {

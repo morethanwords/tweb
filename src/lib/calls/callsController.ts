@@ -24,6 +24,8 @@ import GROUP_CALL_STATE from '@lib/calls/groupCallState';
 import IS_CONFERENCE_CALL_SUPPORTED from '@environment/conferenceCallSupport';
 import groupCallsController from '@lib/calls/groupCallsController';
 import type GroupCallInstance from '@lib/calls/groupCallInstance';
+import type {GroupCallUserMediaKind} from '@lib/calls/groupCallInstance';
+import ScreenCaptureTransfer from '@lib/calls/helpers/screenCaptureTransfer';
 import extractConferenceSlug from '@lib/calls/helpers/extractConferenceSlug';
 import rtmpCallsController from '@lib/calls/rtmpCallsController';
 import {toastNew} from '@components/toast';
@@ -81,9 +83,10 @@ type ConferenceHandoff = {
 };
 
 type CallMedia = {muted: boolean, video: boolean};
-// * what the user wants of the conference that took the call over: the call's state carried over, and
-// * whatever they pressed in the conference since (`touched`) - whether or not its media could take it yet
-type CallMediaIntent = CallMedia & {touched: {microphone: boolean, camera: boolean}};
+// * what the user wants of the conference that took the call over: the call's state carried over, its
+// * screen among it, and whatever they pressed in the conference since (`touched`) - whether or not its
+// * media could take it yet
+type CallMediaIntent = CallMedia & {screen: boolean, touched: Record<GroupCallUserMediaKind, boolean>};
 
 type EndedCall = {
   instance: CallInstance,
@@ -775,13 +778,15 @@ export class CallsController extends EventListenerBase<{
   /**
    * `media`: the 1-on-1's microphone and camera as the user left them - read before it closes, which
    * stops its capture. `started`: an upgrade of ours that lost to this migration has announced the
-   * handoff already.
+   * handoff already. `screen`: the screen the user shares, taken from the 1-on-1 before it closes (or
+   * from the conference of ours that lost), owned here until the conference joined adopts it.
    */
   private async migrateToConferenceInternal(
     instance: CallInstance,
     slug: string,
     media: CallMedia = {muted: instance.isMuted, video: instance.isSharingVideo},
-    started?: boolean
+    started?: boolean,
+    screen: ScreenCaptureTransfer = started ? undefined : ScreenCaptureTransfer.cloneOf(instance.screenCaptureStream)
   ): Promise<void> {
     this.log('migrateToConference', instance.id);
 
@@ -803,7 +808,7 @@ export class CallsController extends EventListenerBase<{
         toastNew({langPackKey: 'InviteExpired'});
         return;
       }
-      await groupCallsController.joinConference({
+      const conference = await groupCallsController.joinConference({
         input: {_: 'inputGroupCallSlug', slug},
         expectedCanonicalInput: groupCallToInput(resolved),
         selfUserId: BigInt(instance.myId),
@@ -811,13 +816,27 @@ export class CallsController extends EventListenerBase<{
         muted: media.muted,
         joinVideo: media.video,
         // * the conference goes on on the account of the call it replaces
-        account: getCallAccountOf(instance)
+        account: getCallAccountOf(instance),
+        // * the screen goes with the conference from the moment it is the call on screen: leaving it while
+        // * its join stalls stops the capture there and then
+        onPublished: (published) => {
+          if(!screen) return;
+          this.carryScreenOver(published, screen, this.followMediaIntent(published, media, true));
+          screen = undefined;
+        }
       });
       completed = true;
+      // * a join already under way for the same conference, which published it without asking
+      if(screen && conference) {
+        this.carryScreenOver(conference, screen, this.followMediaIntent(conference, media, true));
+        screen = undefined;
+      }
     } catch(err) {
       this.log.error('migrateToConference: conference join failed', err);
       toastNew({langPackKey: getConferenceInviteErrorLangKey(err)});
     } finally {
+      // * not taken by a conference: nothing goes on sharing the screen
+      screen?.dispose();
       this.dispatchEvent('conferenceMigration', {
         instance,
         state: completed ? 'completed' : 'failed'
@@ -832,8 +851,8 @@ export class CallsController extends EventListenerBase<{
   // 1-on-1's microphone, and only once the server took it is the 1-on-1 ended — with its slug,
   // so the other side follows (`phoneCallDiscardReasonMigrateConferenceCall`, never an invite).
   // Until then the 1-on-1 goes on untouched: a failure leaves it as it was. The conference follows
-  // the 1-on-1's microphone meanwhile and takes its camera once it is the call; screen sharing is not
-  // carried over.
+  // the 1-on-1's microphone meanwhile and takes its camera once it is the call; a screen being shared
+  // goes on in it from the commit, without asking the browser again (calls_group_call.cpp:717).
   private conferenceUpgrades = new WeakMap<CallInstance, Promise<ConferenceUpgrade>>();
 
   /** One upgrade per call: a second press shares the one under way. */
@@ -997,13 +1016,22 @@ export class CallsController extends EventListenerBase<{
     // * mute and leave at every moment of the hand-off, however long the discard's answer takes (tdesktop
     // * builds the conference's panel first, calls_instance.cpp:295). The answer only decides whose
     // * conference stands: a competing one replaces this one below
+    // * the other side is being called into it from the moment it shows - by the hand-off, not an invitation
+    conference.registerHandoffPendingInvite(instance.interlocutorUserId.toPeerId(false));
+    // * the screen the user shares in the 1-on-1, taken before its capture stops with it
+    const screen = ScreenCaptureTransfer.cloneOf(instance.screenCaptureStream);
     groupCallsController.publishGroupCall(conference);
-    const intent = this.followMediaIntent(conference, media);
+    const intent = this.followMediaIntent(conference, media, !!screen);
     this.carryCallMediaOver(conference, intent, announcedMuted);
+    // * closes the 1-on-1 at once (its capture with it), before the request goes out
+    const discarding = instance.hangUp({_: 'phoneCallDiscardReasonMigrateConferenceCall', slug});
+    // * the screen goes on in the conference only from here, never while the 1-on-1 is the call
+    if(screen) {
+      this.carryScreenOver(conference, screen, intent);
+    }
     try {
       try {
-        // * closes the 1-on-1 at once (its capture with it), before the request goes out
-        await instance.hangUp({_: 'phoneCallDiscardReasonMigrateConferenceCall', slug});
+        await discarding;
       } catch(err) {
         // * closed here either way. Refused, the call has ended already - perhaps handed over by the
         // * other side, which only the server's discard of it tells
@@ -1023,6 +1051,7 @@ export class CallsController extends EventListenerBase<{
     if(discardedWith && discardedWith !== slug) {
       this.log.warn('upgradeToConference: the other side handed the call over first');
       if(!groupCallsController.isCurrentGroupCall(conference)) {
+        screen?.dispose();
         if(!conference.isClosing) {
           await this.dropUnusedConference(conference);
         }
@@ -1032,9 +1061,15 @@ export class CallsController extends EventListenerBase<{
       }
 
       const latest: CallMedia = {muted: intent.muted, video: intent.video};
+      // * the screen as ours shares it now - before it goes, which stops its capture: what it adopted or
+      // * the user started there, or what it has not adopted yet; nothing the user has stopped
+      const latestScreen = intent.touched.screen || !screen?.isLive ?
+        ScreenCaptureTransfer.cloneOf(conference.screenCaptureStream) :
+        screen.pass();
+      screen?.dispose();
       this.dispatchEvent('conferenceSuperseded', {instance, conference});
       await this.dropUnusedConference(conference);
-      await this.migrateToConferenceInternal(instance, discardedWith, latest, true);
+      await this.migrateToConferenceInternal(instance, discardedWith, latest, true, latestScreen);
       throw new Error('CALL_MIGRATED');
     }
 
@@ -1081,13 +1116,19 @@ export class CallsController extends EventListenerBase<{
    * the conference's media can take it yet or not. Each press carries the state it asks for, which is
    * stored as it is - never worked out from how many presses were made.
    */
-  private followMediaIntent(conference: GroupCallInstance, media: CallMedia): CallMediaIntent {
-    const intent: CallMediaIntent = {...media, touched: {microphone: false, camera: false}};
-    const onUserAction = (kind: 'microphone' | 'camera', target: boolean) => {
+  private followMediaIntent(conference: GroupCallInstance, media: CallMedia, screen = false): CallMediaIntent {
+    const intent: CallMediaIntent = {
+      ...media,
+      screen,
+      touched: {microphone: false, camera: false, screen: false}
+    };
+    const onUserAction = (kind: GroupCallUserMediaKind, target: boolean) => {
       if(kind === 'microphone') {
         intent.muted = target;
-      } else {
+      } else if(kind === 'camera') {
         intent.video = target;
+      } else {
+        intent.screen = target;
       }
 
       intent.touched[kind] = true;
@@ -1151,6 +1192,49 @@ export class CallsController extends EventListenerBase<{
       }
     };
     conference.addEventListener('state', onState);
+  }
+
+  /**
+   * The screen a 1-on-1 shared goes on in the conference that took it over: shared through the
+   * conference's own start (its order and its encryption) once the server lists us in it, with the
+   * capture taken from the 1-on-1 - the browser is not asked again. The user's own press of the screen in
+   * the conference before that wins, and so do its closing and another call replacing it: the capture is
+   * stopped then. A share that cannot start says so, and the conference goes on without it.
+   */
+  private carryScreenOver(conference: GroupCallInstance, screen: ScreenCaptureTransfer, intent: CallMediaIntent) {
+    const carry = () => {
+      if(intent.touched.screen || !screen.isLive || conference.isClosing || !groupCallsController.isCurrentGroupCall(conference)) {
+        screen.dispose();
+        return true;
+      }
+
+      if(!conference.isMediaRuntimeReady) {
+        return false;
+      }
+
+      const stream = screen.take();
+      stream && conference.startScreenSharing(stream).catch((err) => {
+        this.log.error('upgradeToConference: carrying the call\'s screen over failed', err);
+        if(!intent.touched.screen && !conference.isClosing) {
+          toastNew({langPackKey: 'ConferenceCall.Media.ScreenError'});
+        }
+      });
+      return true;
+    };
+
+    if(carry()) {
+      return;
+    }
+
+    // * a press of the screen settles it at once (after followMediaIntent has taken it)
+    const onChange = () => {
+      if(carry()) {
+        conference.removeEventListener('state', onChange);
+        conference.removeEventListener('userMediaAction', onChange);
+      }
+    };
+    conference.addEventListener('state', onChange);
+    conference.addEventListener('userMediaAction', onChange);
   }
 
   /** The server's first discard of a call an upgrade of ours is handing over. */

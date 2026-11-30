@@ -331,6 +331,12 @@ export class AppCallsManager extends AppManager {
       call,
       user_id: this.appUsersManager.getUserInput(userId)
     });
+    // * calling them from here, before the answer's updates: a join or an edit among them settles the row
+    try {
+      this.appGroupCallsManager.registerConferenceInvite(call, userId, updates);
+    } catch(error) {
+      this.log.error('invite conference participant registration failed after RPC acceptance', error);
+    }
     try {
       this.apiUpdatesManager.processUpdateMessage(updates);
     } catch(error) {

@@ -5036,6 +5036,10 @@
 "VoiceChat.Status.WantsSpeak" = "wants to speak";
 "VoiceChat.Status.Muted" = "muted";
 "VoiceChat.Status.You" = "This is you";
+"VoiceChat.Status.Calling" = "calling...";
+"VoiceChat.Status.Invited" = "invited";
+"VoiceChat.StopCalling" = "Stop calling";
+"VoiceChat.DiscardInvite" = "Discard invite";
 "VoiceChat.Video.Stream.More" = "more";
 "AccDescr.ResumeRecording" = "Resume recording";
 "AccDescr.SkipToConversation" = "Skip to conversation";
@@ -5123,6 +5127,11 @@
 "VoiceChat.TitleChanged.Channel" = "Live stream title changed to **%1$@**";
 "VoipGroupInviteMember" = "Invite Members";
 "VoiceChat.Invite.Button" = "Invite";
+"VoiceChat.Invite.Members" = "Group members";
+"VoiceChat.Invite.SearchResults" = "Search results";
+"VoiceChat.Invite.AddToGroup.One" = "%1$@ isn't a member of «%2$@». Add them to the group?";
+"VoiceChat.Invite.AddToGroup.Some" = "Some of those users aren't members of «%1$@». Add them to the group?";
+"VoiceChat.Invite.AddToGroup.All" = "Those users aren't members of «%1$@». Add them to the group?";
 "VoipGroupInvitedUser" = "You invited **%1$@** to the video chat.";
 "VoiceChat.Invite.DoneMany_one" = "You invited **%d participant** to the video chat.";
 "VoiceChat.Invite.DoneMany_other" = "You invited **%d participants** to the video chat.";
@@ -5143,6 +5152,9 @@
 "CallSettings.MicrophoneVolume" = "Microphone volume";
 "CallSettings.NoiseSuppression" = "Noise suppression";
 "CallSettings.ShareInviteLink" = "Share Invite Link";
+"VoiceChat.InviteLink.CanSpeak" = "Users with this link can speak";
+"VoiceChat.InviteLink.CopySpeakerLink" = "Copy Speaker Link";
+"VoiceChat.InviteLink.CopyListenerLink" = "Copy Listener Link";
 "CallSettings.EndVideoChat" = "End Video Chat";
 "CallSettings.EndCall" = "End Call";
 "CallSettings.DeviceDefault" = "Default";

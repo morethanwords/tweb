@@ -29,6 +29,7 @@ function setup() {
     appChatsManager: {isForum: () => false, isBotforum: () => false},
     appMessagesIdsManager: new AppMessagesIdsManager(),
     appWidgetsManager: {deleteWidgetStorageByLegacyMids: vi.fn()},
+    appGroupCallsManager: {onMessagesDeleted: vi.fn()},
     appTranslationsManager: {resetMessageTranslations: vi.fn()},
     monoforumDialogsStorage: {getDialogByParent: (): undefined => undefined},
     dialogsStorage: {getAnyDialog: (): undefined => undefined},

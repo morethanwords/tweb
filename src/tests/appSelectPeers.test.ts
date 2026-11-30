@@ -250,6 +250,53 @@ describe('selector dialog readiness', () => {
     listMiddlewareHelper.destroy();
     expect(rowAlive()).toBe(false);
   });
+  it('titles each source\'s rows once, and puts a member joining first under the members\' title', async() => {
+    const renderStage = (ids: PeerId[], append: boolean, stage: string): Promise<void> => (selector as any).renderResults(ids, append, stage);
+    const ready = (ids: number[]) => ids.forEach((id) => {
+      titles.get(peerId(id)).resolve();
+      avatars.get(peerId(id)).resolve();
+    });
+    Object.assign(selector, {
+      query: '',
+      getStageHeader: (stage: string) => stage === 'channelParticipants' ? 'VoiceChat.Invite.Members' : stage === 'contacts' ? 'Contacts' : undefined
+    });
+    const order = () => Array.from(selector.list.children, (child) => {
+      const element = child as HTMLElement;
+      return element.classList.contains('selector-list-header') ? 'header' : element.dataset.peerId;
+    });
+
+    let rendering = renderStage([peerId(1), peerId(2)], undefined, 'channelParticipants');
+    ready([1, 2]);
+    await rendering;
+    rendering = renderStage([peerId(3)], undefined, 'contacts');
+    ready([3]);
+    await rendering;
+    rendering = renderStage([peerId(4)], undefined, 'contacts');
+    ready([4]);
+    await rendering;
+    rendering = renderStage([peerId(5)], false, 'channelParticipants');
+    ready([5]);
+    await rendering;
+
+    expect(order()).toEqual(['header', '5', '1', '2', 'header', '3', '4']);
+    expect((selector as any).getRowCount()).toBe(5);
+  });
+
+  it('loads the members before the contacts when asked to', () => {
+    const stages: string[] = [];
+    Object.assign(selector, {
+      peerType: ['channelParticipants', 'contacts'],
+      channelParticipantsFirst: true,
+      loadedWhat: {channelParticipants: false, contacts: false},
+      folderId: 0,
+      getMoreSomething: (stage: string) => {
+        stages.push(stage);
+        return new Promise(() => {});
+      }
+    });
+    (selector as any)._getMoreResults();
+    expect(stages).toEqual(['channelParticipants']);
+  });
 });
 
 describe('selector channel members paging', () => {

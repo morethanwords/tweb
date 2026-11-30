@@ -219,6 +219,20 @@
       inset-inline-end: .5rem;
     }
 
+    // An invitation's row (participantsList.ts): a still icon where the microphone goes.
+    &-pending-icon {
+      position: absolute;
+      inset-inline-end: .5rem;
+      width: 2rem;
+      height: 2rem;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.5rem;
+      color: var(--secondary-text-color);
+      pointer-events: none;
+    }
+
     // Sliding to a new place (createListGlide): opaque over the rows it passes, as the chat list's
     // moving rows are, and over them when it passes more than one.
     &.is-moving {

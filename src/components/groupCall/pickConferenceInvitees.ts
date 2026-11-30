@@ -19,22 +19,27 @@ export const CONFERENCE_SERVICE_PEER_IDS: PeerId[] = [SERVICE_PEER_ID, VERIFICAT
 /**
  * The people a conference holds: self, its listed participants and the members the e2e chain lets
  * in that the roster does not list — or the server's count when it knows of more than are loaded
- * (iOS's ConferenceAddParticipantSelection).
+ * (iOS's ConferenceAddParticipantSelection) —, and those it is calling in right now, whose place is
+ * kept for them.
  */
 export function countConferenceOccupiedSlots(options: {
   selfPeerId: PeerId,
   participantPeerIds: Iterable<PeerId>,
   memberWithAccessPeerIds: Iterable<PeerId>,
+  /** the pending invitations still ringing */
+  callingPeerIds?: Iterable<PeerId>,
   participantsCount?: number
 }): number {
   const listed = new Set(options.participantPeerIds);
   listed.add(options.selfPeerId);
-  let chainOnly = 0;
-  for(const peerId of options.memberWithAccessPeerIds) {
-    if(!listed.has(peerId)) ++chainOnly;
+  const unlisted = new Set<PeerId>();
+  for(const peerIds of [options.memberWithAccessPeerIds, options.callingPeerIds ?? []]) {
+    for(const peerId of peerIds) {
+      if(!listed.has(peerId)) unlisted.add(peerId);
+    }
   }
 
-  return Math.max(listed.size, options.participantsCount || 0) + chainOnly;
+  return Math.max(listed.size, options.participantsCount || 0) + unlisted.size;
 }
 
 /** How many more people fit: 0 when the call is full. */

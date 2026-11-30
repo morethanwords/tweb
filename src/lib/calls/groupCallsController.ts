@@ -87,6 +87,11 @@ type ConferenceJoinOptions = {
   outboundMediaRecoveryUsed?: boolean;
   /** The account the call is joined on: the tab's when left out, the previous call's for a rejoin. */
   account?: CallAccount;
+  /**
+   * The conference is the call on screen, its join still under way: what has to go with its closing from
+   * here on is attached now. Once per attempt - a retried join publishes a new instance.
+   */
+  onPublished?: (instance: GroupCallInstance) => void;
 };
 type ConferenceStartOptions = {
   chatId?: ChatId;
@@ -195,6 +200,10 @@ export class GroupCallsController extends EventListenerBase<{
       if(currentGroupCall?.id === groupCallId) {
         currentGroupCall.onParticipantUpdate(participant);
       }
+    });
+
+    rootScope.addEventListener('group_call_pending_invites', (snapshot) => {
+      this.currentGroupCall?.applyPendingInvites(snapshot);
     });
 
     // A closed tab used to linger as a ghost participant until the server timed
@@ -1010,7 +1019,8 @@ export class GroupCallsController extends EventListenerBase<{
         joinVideo: opts.joinVideo,
         transitionGeneration: opts.transitionGeneration,
         outboundMediaRecoveryUsed: opts.outboundMediaRecoveryUsed,
-        account: opts.account
+        account: opts.account,
+        onPublished: opts.onPublished
       });
     } catch(e) {
       await worker.terminate().catch((): undefined => undefined);
@@ -1050,6 +1060,7 @@ export class GroupCallsController extends EventListenerBase<{
     account: CallAccount;
     unpublished?: boolean;
     signal?: AbortSignal;
+    onPublished?: ConferenceJoinOptions['onPublished'];
   }): Promise<GroupCallInstance> {
     // * nothing is captured for a start abandoned while its crypto was made: no microphone (or its prompt) after that
     this.assertConferenceTransition(opts.transitionGeneration, opts.signal);
@@ -1230,6 +1241,7 @@ export class GroupCallsController extends EventListenerBase<{
       this.assertConferenceTransition(opts.transitionGeneration, opts.signal);
       if(!isRecovery) {
         this.setCurrentGroupCall(instance, false, !opts.unpublished);
+        if(!opts.unpublished) opts.onPublished?.(instance);
       }
       this.startConnectingSound(instance);
       await connectionInstance.requestNegotiation();

@@ -12,17 +12,29 @@ import wrapPeerTitle from '@components/wrappers/peerTitle';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import apiManagerProxy from '@lib/apiManagerProxy';
+import type {AppManagers} from '@lib/managers';
 import hasRights from '@appManagers/utils/chats/hasRights';
 import getBotAdminRightsForChat from '@appManagers/utils/bots/getBotAdminRightsForChat';
 import confirmationPopup from '@components/confirmationPopup';
 import {openBotAdminEditor} from '@components/popups/addBotToChat';
 
-export async function handleMissingInvitees(chatId: ChatId, missingInvitees: MissingInvitee[]) {
+/**
+ * Offer the chat's link to those the server would not add. `managers` are the account's the members
+ * were added on - a call's, say -, else the tab's account at the call
+ */
+export async function handleMissingInvitees(
+  chatId: ChatId,
+  missingInvitees: MissingInvitee[],
+  managers: AppManagers = bindManagersToSession(rootScope.managers),
+  /** whether whoever asked is still there: when not, nothing is opened or sent */
+  isLive: () => boolean = () => true
+) {
   if(!missingInvitees.length) {
     return;
   }
 
-  const inviteLink = await rootScope.managers.appProfileManager.getChatInviteLink(chatId);
+  const inviteLink = await managers.appProfileManager.getChatInviteLink(chatId);
+  if(!isLive()) return;
   const premiumRequireIds: Set<PeerId> = new Set();
   const canInviteAsPremiumIds: Set<PeerId> = new Set();
   const missingInviteeIds = missingInvitees.map((invitee) => {
@@ -44,6 +56,9 @@ export async function handleMissingInvitees(chatId: ChatId, missingInvitees: Mis
   const length = missingInviteeIds.length;
   const title = length > 1 ? undefined : await getTitle(hasPremiumSection ? [...canInviteAsPremiumIds][0] : missingInviteeIds[0]);
 
+  // * the account may have switched while the link and the titles loaded
+  if(!isLive()) return;
+
   const cantSendMessages = premiumRequireIds.size === missingInviteeIds.length;
 
   const onPremiumClick = () => {
@@ -62,6 +77,7 @@ export async function handleMissingInvitees(chatId: ChatId, missingInvitees: Mis
       getMoreCustom: async() => ({result: missingInviteeIds, isEnd: true}),
       onSelect: async(chosen) => {
         const peerIds = chosen.map((c) => c.peerId);
+        if(!isLive()) return;
         if(cantSendMessages) {
           onPremiumClick();
           return;
@@ -73,7 +89,7 @@ export async function handleMissingInvitees(chatId: ChatId, missingInvitees: Mis
         }
 
         peerIds.forEach((peerId) => {
-          rootScope.managers.appMessagesManager.sendText({
+          managers.appMessagesManager.sendText({
             peerId,
             text: inviteLink
           });
@@ -92,7 +108,8 @@ export async function handleMissingInvitees(chatId: ChatId, missingInvitees: Mis
       noSearch: true,
       footerButtonProps: /* cantSendMessages ? undefined :  */{ref: (element) => footerButton = element},
       chatRightsActions: ['send_messages'],
-      autoHeight: cantSendMessages
+      autoHeight: cantSendMessages,
+      managers
     }
   );
 

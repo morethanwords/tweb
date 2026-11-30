@@ -88,6 +88,7 @@ function getCallEventCallId(name: string, args: any[]): string | number {
     case 'group_call_chain_blocks':
       return payload?.callId;
     case 'group_call_participant':
+    case 'group_call_pending_invites':
       return payload?.groupCallId;
   }
 }

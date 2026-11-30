@@ -758,27 +758,34 @@ export async function showPickUser3Popup(
 export function createCopyLinkFooter(options: {
   confirmLangKey: LangPackKey,
   copy: () => void,
-  confirm: () => void
+  confirm: () => void,
+  /** What the button says while it copies — `CopyLink` when omitted. */
+  copyLangKey?: () => LangPackKey,
+  /** A choice about the link that stands above the button (`popup-forward-footer-option`). */
+  option?: () => JSX.Element
 }): Pick<PopupPickUserOptions, 'footer' | 'onChange'> {
   const [selectedCount, setSelectedCount] = createSignal(0);
 
   return {
     onChange: (length) => setSelectedCount(length),
     footer: () => (
-      <PopupElement.FooterButton
-        confirm
-        langKey={selectedCount() ? options.confirmLangKey : 'CopyLink'}
-        callback={() => {
-          if(selectedCount()) {
-            options.confirm();
-            return;
-          }
+      <>
+        {options.option?.()}
+        <PopupElement.FooterButton
+          confirm
+          langKey={selectedCount() ? options.confirmLangKey : (options.copyLangKey?.() ?? 'CopyLink')}
+          callback={() => {
+            if(selectedCount()) {
+              options.confirm();
+              return;
+            }
 
-          options.copy();
-          // Copying is not done with the picker — a recipient may still follow.
-          return false;
-        }}
-      />
+            options.copy();
+            // Copying is not done with the picker — a recipient may still follow.
+            return false;
+          }}
+        />
+      </>
     )
   };
 }

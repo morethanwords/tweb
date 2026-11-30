@@ -17,7 +17,7 @@ import getScreenStream from '@lib/calls/helpers/getScreenStream';
 import getStream from '@lib/calls/helpers/getStream';
 import getVideoConstraints from '@lib/calls/helpers/getVideoConstraints';
 import {findGroupCallChainUpdate, getUpdatesList, groupCallToInput} from '@lib/calls/helpers/groupCallUpdates';
-import stopTrack from '@lib/calls/helpers/stopTrack';
+import stopTrack, {stopStreamTracks} from '@lib/calls/helpers/stopTrack';
 import localConferenceDescription, {ConferenceEntry} from '@lib/calls/localConferenceDescription';
 import {WebRTCLineType} from '@lib/calls/sdpBuilder';
 import StreamManager, {waitForMediaTrackReplacements} from '@lib/calls/streamManager';
@@ -36,6 +36,7 @@ import {fromTelegramSource, normalizeSsrc} from '@lib/calls/utils';
 import createSerializedQueue from '@helpers/createSerializedQueue';
 import tsNow from '@helpers/tsNow';
 import notifyAllowedToSpeak from '@components/groupCall/allowedToSpeakCue';
+import {GroupCallPendingInvite, GroupCallPendingInvitesSnapshot, PendingInvitesMirror, toGroupCallPendingInvite} from '@lib/calls/pendingInvites';
 
 // Screen capture is requested without tab / system audio. There is no in-app
 // "share system audio" toggle yet (tdesktop asks explicitly in its picker), so
@@ -183,6 +184,8 @@ function mediaCleanupError(message: string, operationError: unknown, cleanupErro
   return error;
 }
 
+export type GroupCallUserMediaKind = 'microphone' | 'camera' | 'screen';
+
 export default class GroupCallInstance extends CallInstanceBase<{
   state: (state: GROUP_CALL_STATE) => void,
   pinned: (source?: GroupCallOutputSource) => void,
@@ -204,9 +207,12 @@ export default class GroupCallInstance extends CallInstanceBase<{
   // A participant started or stopped actually speaking (audio level, not the
   // mute flag). `peerId` is the participant row's peer, ours included.
   speaking: (change: {peerId: PeerId, speaking: boolean}) => void,
-  // The user's own press of the microphone or the camera, before it takes effect: what was set on
-  // their behalf and not done yet gives way to it (see CallsController.carryCallMediaOver).
-  userMediaAction: (kind: 'microphone' | 'camera', target: boolean) => void
+  // The user's own press of the microphone, the camera or the screen (the browser's "Stop sharing"
+  // included), before it takes effect: what was set on their behalf and not done yet gives way to it
+  // (see CallsController.carryCallMediaOver, carryScreenOver).
+  userMediaAction: (kind: GroupCallUserMediaKind, target: boolean) => void,
+  // Who the call has invited and is not in it yet changed (getPendingInvites).
+  pendingInvites: () => void
 }> {
   private _id: GroupCallId;
   public chatId: ChatId;
@@ -310,6 +316,10 @@ export default class GroupCallInstance extends CallInstanceBase<{
   // only after the main join, never concurrently with it.
   private mainRejoining = false;
   private mainJoinGeneration = 0;
+  // Who the call has invited and is not in it yet: the account's store, in appGroupCallsManager
+  private pendingInvites = new PendingInvitesMirror();
+  // The peers the roster lists now: a pending row of one of them is not shown
+  private rosterPeerIds = new Set<PeerId>();
 
   constructor(options: {
     id: GroupCallInstance['id'],
@@ -324,6 +334,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
     safeAssign(this, options);
     this.bindAccount();
     this.heldCall.setId(this.id);
+    this.syncPendingInvites();
 
     if(!this.log) {
       this.log = logger('GROUP-CALL');
@@ -364,8 +375,93 @@ export default class GroupCallInstance extends CallInstanceBase<{
   }
 
   public set id(id: GroupCallId) {
+    const changed = this._id !== id;
     this._id = id;
     this.heldCall?.setId(id);
+    if(changed && this.managers) {
+      this.syncPendingInvites();
+    }
+  }
+
+  // ===== Pending invitations =====
+
+  /** Who the call has invited and is not in it yet, in the order they were invited. */
+  public getPendingInvites(): GroupCallPendingInvite[] {
+    const isConference = this.isConference;
+    return this.pendingInvites.list()
+    .filter(({peerId}) => !this.rosterPeerIds.has(peerId) && !this.membersWithAccess.has(peerId))
+    .map((entry) => toGroupCallPendingInvite(entry, isConference));
+  }
+
+  /** The store's word on the call's rows (the `group_call_pending_invites` event). */
+  public applyPendingInvites(snapshot: GroupCallPendingInvitesSnapshot) {
+    if(this.pendingInvites.apply(snapshot, this.id)) {
+      this.dispatchEvent('pendingInvites');
+    }
+  }
+
+  /** What the store has for this call already: invited before this instance was made, or under another id. */
+  private syncPendingInvites() {
+    const id = this.id;
+    if(id === undefined) {
+      return;
+    }
+
+    Promise.resolve()
+    .then(() => this.managers.appGroupCallsManager.getPendingInvites(id))
+    .then((snapshot) => this.applyPendingInvites(snapshot), (err) => {
+      this.log.warn('pending invites: could not read the store', err);
+    });
+  }
+
+  /**
+   * The 1-on-1's other side, carried into the conference made from it: called, with no invitation message of
+   * ours to stop or discard (tdesktop calls_call.cpp:1633). Shown at once, before the call is.
+   */
+  public registerHandoffPendingInvite(peerId: PeerId) {
+    if(this.pendingInvites.addLocal({peerId, calling: true, outgoingMessageIds: []})) {
+      this.dispatchEvent('pendingInvites');
+    }
+
+    Promise.resolve()
+    .then(() => this.managers.appGroupCallsManager.registerPendingInvite(this.id, peerId, true))
+    .catch((err) => {
+      this.log.warn('pending invites: could not register the hand-off peer', err);
+    })
+    .then(() => {
+      if(this.pendingInvites.forgetLocal(peerId)) {
+        this.dispatchEvent('pendingInvites');
+      }
+
+      this.syncPendingInvites();
+    });
+  }
+
+  /** "Stop calling": a conference's invitation declined for them; the row stays, as invited. */
+  public async stopCallingInvite(peerId: PeerId): Promise<void> {
+    if(!this.isConference) {
+      return;
+    }
+
+    await this.managers.appGroupCallsManager.stopCallingPendingInvite(this.id, peerId);
+  }
+
+  /** "Discard invite": a conference's invitation messages deleted for both sides; the row goes. */
+  public async discardInvite(peerId: PeerId): Promise<void> {
+    if(!this.isConference) {
+      return;
+    }
+
+    await this.managers.appGroupCallsManager.discardPendingInvite(this.id, peerId);
+  }
+
+  private onRosterPeerChange(peerId: PeerId, inRoster: boolean) {
+    const changed = inRoster ? !this.rosterPeerIds.has(peerId) : this.rosterPeerIds.has(peerId);
+    if(inRoster) this.rosterPeerIds.add(peerId);
+    else this.rosterPeerIds.delete(peerId);
+    if(changed && this.pendingInvites.has(peerId)) {
+      this.dispatchEvent('pendingInvites');
+    }
   }
 
   public cleanup(): void {
@@ -384,6 +480,8 @@ export default class GroupCallInstance extends CallInstanceBase<{
       this.chainBlocksListener = undefined;
     }
     this.membersWithAccess.clear();
+    this.pendingInvites.clear();
+    this.rosterPeerIds.clear();
     this.staleSince.clear();
     this.e2eOutboundQueue.length = 0;
     this.e2eOutboundFlushRequested = false;
@@ -966,6 +1064,9 @@ export default class GroupCallInstance extends CallInstanceBase<{
     }
 
     this.membersWithAccess = next;
+    if(!unchanged && [...next.keys(), ...previous].some((peerId) => this.pendingInvites.has(peerId))) {
+      this.dispatchEvent('pendingInvites');
+    }
     // Only announce a genuine change; re-dispatching below is repair, not news.
     if(next.size && !unchanged) {
       this.log.warn(
@@ -2134,6 +2235,11 @@ export default class GroupCallInstance extends CallInstanceBase<{
     return !!this.connections.presentation;
   }
 
+  /** The screen being shared, none while it is not. */
+  get screenCaptureStream(): MediaStream | undefined {
+    return this.connections.presentation?.streamManager.inputStream;
+  }
+
   public get joined(): boolean {
     return this._joined;
   }
@@ -2396,11 +2502,11 @@ export default class GroupCallInstance extends CallInstanceBase<{
   }
 
   /**
-   * Tells the listeners the user pressed the microphone or the camera, before the press can act.
-   * `target` is the state the press asks for, never a toggle: `muted` for the microphone, `video on`
-   * for the camera - so a press repeated before it acts says the same thing again.
+   * Tells the listeners the user pressed the microphone, the camera or the screen, before the press can
+   * act. `target` is the state the press asks for, never a toggle: `muted` for the microphone, `on` for
+   * the camera and the screen - so a press repeated before it acts says the same thing again.
    */
-  public announceUserMediaAction(kind: 'microphone' | 'camera', target: boolean) {
+  public announceUserMediaAction(kind: GroupCallUserMediaKind, target: boolean) {
     this.dispatchEvent('userMediaAction', kind, target);
   }
 
@@ -2936,6 +3042,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
 
       videoTrack.addEventListener('ended', () => {
         if(this.connections.presentation) { // maybe user has stopped screensharing through browser's ui
+          this.announceUserMediaAction('screen', false);
           void this.stopScreenSharing().catch((err) => this.log.error('stop screen sharing after capture ended', err));
         }
       }, {once: true});
@@ -2961,9 +3068,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
       }
       // The failure may precede addInputVideoStream, in which case closing the
       // connection's still-empty StreamManager cannot release the capture.
-      stream?.getTracks().forEach((track) => {
-        if(track.readyState !== 'ended') stopTrack(track);
-      });
+      stopStreamTracks(stream);
       if(cleanupError) {
         throw mediaCleanupError('Screen sharing start and cleanup failed', err, cleanupError);
       }
@@ -2971,10 +3076,21 @@ export default class GroupCallInstance extends CallInstanceBase<{
     }
   }
 
-  public startScreenSharing() {
+  /**
+   * `acquiredStream`: a capture made already (a 1-on-1's screen going on in the conference that took the
+   * call over), shared instead of asking the browser for one. It is this call's from here on: stopped
+   * with the share, or at once when it cannot be shared - a share started or under way already wins.
+   */
+  public startScreenSharing(acquiredStream?: MediaStream) {
+    const releaseAcquired = () => stopStreamTracks(acquiredStream);
     if(this.startScreenSharingPromise &&
        this.startScreenSharingPromiseGeneration === this.screenSharingGeneration) {
+      releaseAcquired();
       return this.startScreenSharingPromise;
+    }
+    if(acquiredStream && this.isSharingScreen) {
+      releaseAcquired();
+      return Promise.resolve();
     }
     const generation = ++this.screenSharingGeneration;
     // Acquire OUTSIDE the presentation transition tail. getDisplayMedia blocks
@@ -2984,8 +3100,13 @@ export default class GroupCallInstance extends CallInstanceBase<{
     // while the picker was open used to leave a dead call (transport already
     // closed, rejoin unable to start) until the picker was dismissed.
     const start = (async() => {
-      this.assertMediaRuntimeReady();
-      const stream = await getScreenStream(getGroupScreenConstraints());
+      try {
+        this.assertMediaRuntimeReady();
+      } catch(err) {
+        releaseAcquired();
+        throw err;
+      }
+      const stream = acquiredStream ?? await getScreenStream(getGroupScreenConstraints());
       return this.enqueuePresentationTransition(() => this.startScreenSharingInternal(generation, stream));
     })();
     const trackedStart = start.finally(() => {
@@ -3017,6 +3138,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
   }
 
   public toggleScreenSharing() {
+    this.announceUserMediaAction('screen', !this.isSharingScreen);
     if(this.isSharingScreen) {
       return this.stopScreenSharing();
     } else {
@@ -3478,6 +3600,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
     const peerId = getPeerId(participant.peer);
     const hasLeft = !!participant.pFlags.left;
     const oldSsrcs = this.participantsSsrcs.get(peerId) || [];
+    this.onRosterPeerChange(peerId, !hasLeft);
 
     this.syncParticipantPins(participant);
 

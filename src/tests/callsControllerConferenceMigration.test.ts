@@ -1,4 +1,5 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
+import '@helpers/peerIdPolyfill';
 
 const mocks = vi.hoisted(() => {
   type Listener = (...args: any[]) => unknown;
@@ -14,6 +15,8 @@ const mocks = vi.hoisted(() => {
     public discardReason: unknown;
     public isMuted = true;
     public isSharingVideo = false;
+    // * the screen it shares, none while it shares none
+    public screenCaptureStream: MediaStream;
     public isOutgoing: boolean;
     public interlocutorUserId: UserId;
     public wasTryingToJoin = false;
@@ -221,6 +224,47 @@ import {CallsController} from '@lib/calls/callsController';
 import createSerializedQueue from '@helpers/createSerializedQueue';
 import deferred from './helpers/deferred';
 
+// * a capture's track: a clone goes on when the original is stopped, and the browser's "Stop sharing" ends both
+class FakeScreenTrack extends EventTarget {
+  public kind = 'video';
+  public enabled = true;
+  public readyState: MediaStreamTrackState = 'live';
+  public clones: FakeScreenTrack[] = [];
+  public stop = vi.fn(() => {
+    this.readyState = 'ended';
+  });
+
+  public clone() {
+    const clone = new FakeScreenTrack();
+    this.clones.push(clone);
+    return clone;
+  }
+
+  public endBySource() {
+    for(const track of [this, ...this.clones]) {
+      track.readyState = 'ended';
+      track.dispatchEvent(new Event('ended'));
+    }
+  }
+}
+
+class FakeMediaStream {
+  constructor(private tracks: FakeScreenTrack[] = []) {}
+  public getTracks() {
+    return this.tracks;
+  }
+
+  public getVideoTracks() {
+    return this.tracks;
+  }
+}
+
+/** A screen being shared: the original track the call holds, in its stream. */
+function shareScreen() {
+  const track = new FakeScreenTrack();
+  return {track, stream: new FakeMediaStream([track]) as unknown as MediaStream};
+}
+
 
 function createMigrationHarness(options: {
   connected: boolean,
@@ -268,6 +312,7 @@ async function dispatchMigration(): Promise<void> {
 }
 
 beforeEach(() => {
+  vi.stubGlobal('MediaStream', FakeMediaStream);
   mocks.rootListeners.clear();
   mocks.createdInstances.length = 0;
   vi.clearAllMocks();
@@ -453,7 +498,8 @@ describe('CallsController P2P to conference migration', () => {
       muted: options.muted,
       joinVideo: options.video,
       // * the conference goes on on the P2P call's account
-      account: {accountNumber: instance.accountNumber, managers: instance.managers, myId: 77}
+      account: {accountNumber: instance.accountNumber, managers: instance.managers, myId: 77},
+      onPublished: expect.any(Function)
     });
     expect(instance.durationReads).toBe(0);
     expect(instance.getEmojisFingerprint).not.toHaveBeenCalled();
@@ -573,6 +619,17 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
       participant: undefined as {pFlags: {muted?: true}},
       changeUserMuted: vi.fn(async() => {}),
       startVideoSharing: vi.fn(async() => {}),
+      // * the screen it shares
+      screenCaptureStream: undefined as MediaStream,
+      startScreenSharing: vi.fn(async(stream: MediaStream) => {
+        conference.screenCaptureStream = stream;
+      }),
+      registerHandoffPendingInvite: vi.fn((peerId: PeerId) => {
+        conference.handoffPendingAtPublish = mocks.publishGroupCall.mock.calls.length;
+        conference.handoffPendingPeerId = peerId;
+      }),
+      handoffPendingAtPublish: undefined as number,
+      handoffPendingPeerId: undefined as PeerId,
       addEventListener: (name: string, listener: (...args: any[]) => void) => {
         if(!listeners.has(name)) listeners.set(name, new Set());
         listeners.get(name).add(listener);
@@ -580,14 +637,19 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
       removeEventListener: (name: string, listener: (...args: any[]) => void) => {
         listeners.get(name)?.delete(listener);
       },
-      // * the user presses the conference's own microphone or camera button
-      press(kind: 'microphone' | 'camera', target: boolean) {
+      // * the user presses the conference's own microphone, camera or screen button
+      press(kind: 'microphone' | 'camera' | 'screen', target: boolean) {
         listeners.get('userMediaAction')?.forEach((listener) => listener(kind, target));
       },
       // * the server lists us in it: what is set after the join can be set now
       becomeReady(participantMuted: boolean) {
         conference.isMediaRuntimeReady = true;
         conference.participant = {pFlags: participantMuted ? {muted: true} : {}};
+        listeners.get('state')?.forEach((listener) => listener());
+      },
+      // * Leave pressed in it
+      leave() {
+        conference.isClosing = true;
         listeners.get('state')?.forEach((listener) => listener());
       }
     };
@@ -782,6 +844,19 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
     expect(migrationStates).toEqual(['started', 'completed']);
   });
 
+  it('shows the 1-on-1\'s other side as called into the conference before the conference is shown', async() => {
+    const {controller, instance} = createMigrationHarness({connected: true, muted: false, video: false});
+    const conference = createConference();
+    mocks.startConference.mockResolvedValue(conference);
+
+    await controller.upgradeToConference(instance as any);
+
+    expect(conference.registerHandoffPendingInvite).toHaveBeenCalledTimes(1);
+    expect(conference.handoffPendingPeerId).toBe((123).toPeerId(false));
+    expect(conference.handoffPendingAtPublish).toBe(0);
+    expect(mocks.publishGroupCall).toHaveBeenCalledWith(conference);
+  });
+
   describe('both sides hand the call over at once', () => {
     function holdDiscard(instance: InstanceType<typeof mocks.FakeCallInstance>) {
       const rpc = Object.assign(deferred<void>(), {publishedAtHangUp: [] as unknown[][]});
@@ -806,8 +881,9 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
       });
     }
 
-    async function startUpgrade(video = false) {
+    async function startUpgrade(video = false, screen?: MediaStream) {
       const harness = createMigrationHarness({connected: true, muted: false, video});
+      harness.instance.screenCaptureStream = screen;
       const rpc = holdDiscard(harness.instance);
       const conference = createConference();
       mocks.startConference.mockResolvedValue(conference);
@@ -960,6 +1036,193 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
 
       await expect(context.upgrade).resolves.toEqual({conference: context.conference, link: 'https://t.me/call/new-slug'});
       expect(mocks.joinConference).not.toHaveBeenCalled();
+    });
+
+    describe('the screen the user shares goes on into theirs', () => {
+      it('as ours had not taken it yet', async() => {
+        const {track, stream} = shareScreen();
+        const context = await startUpgrade(false, stream);
+        const theirs = createConference('https://t.me/call/their-slug');
+        mocks.joinConference.mockResolvedValue(theirs);
+        await discarded('their-slug');
+        context.rpc.resolve();
+
+        await expect(context.upgrade).rejects.toThrow('CALL_MIGRATED');
+        expect(context.conference.startScreenSharing).not.toHaveBeenCalled();
+        theirs.becomeReady(false);
+        expect(theirs.startScreenSharing).toHaveBeenCalledTimes(1);
+        expect(theirs.startScreenSharing.mock.calls[0][0].getVideoTracks()).toEqual(track.clones);
+        expect(track.clones[0].stop).not.toHaveBeenCalled();
+      });
+
+      it('as ours shares it by then', async() => {
+        const {track, stream} = shareScreen();
+        const context = await startUpgrade(false, stream);
+        context.conference.becomeReady(false);
+        expect(context.conference.startScreenSharing).toHaveBeenCalledTimes(1);
+        const theirs = createConference('https://t.me/call/their-slug');
+        mocks.joinConference.mockResolvedValue(theirs);
+        await discarded('their-slug');
+        context.rpc.resolve();
+
+        await expect(context.upgrade).rejects.toThrow('CALL_MIGRATED');
+        theirs.becomeReady(false);
+        expect(theirs.startScreenSharing).toHaveBeenCalledTimes(1);
+        // * taken from ours before it went: a clone of what it shared
+        expect(theirs.startScreenSharing.mock.calls[0][0].getVideoTracks()).toEqual(track.clones[0].clones);
+      });
+
+      it('not once the user has stopped it in ours', async() => {
+        const {track, stream} = shareScreen();
+        const context = await startUpgrade(false, stream);
+        context.conference.press('screen', false);
+        const theirs = createConference('https://t.me/call/their-slug');
+        mocks.joinConference.mockResolvedValue(theirs);
+        await discarded('their-slug');
+        context.rpc.resolve();
+
+        await expect(context.upgrade).rejects.toThrow('CALL_MIGRATED');
+        theirs.becomeReady(false);
+        expect(theirs.startScreenSharing).not.toHaveBeenCalled();
+        expect(track.clones[0].stop).toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('the screen the user shares in the 1-on-1', () => {
+    async function upgradeSharing(stream?: MediaStream, ready = false) {
+      const harness = createMigrationHarness({connected: true, muted: false, video: false});
+      harness.instance.screenCaptureStream = stream;
+      const conference = createConference();
+      conference.isMediaRuntimeReady = ready;
+      conference.participant = ready ? {pFlags: {}} : undefined;
+      // * the 1-on-1's state each time the conference was asked to share a screen
+      const callStateAtShare: number[] = [];
+      conference.startScreenSharing.mockImplementation(async(shared: MediaStream) => {
+        callStateAtShare.push(harness.instance.connectionState);
+        conference.screenCaptureStream = shared;
+      });
+      mocks.startConference.mockResolvedValue(conference);
+      await harness.controller.upgradeToConference(harness.instance as any);
+      return {...harness, conference, callStateAtShare};
+    }
+
+    it('goes on in the conference from the moment it takes over, with the capture the browser gave', async() => {
+      const {track, stream} = shareScreen();
+      const getDisplayMedia = vi.fn();
+      vi.stubGlobal('navigator', {mediaDevices: {getDisplayMedia}});
+      const {conference, callStateAtShare} = await upgradeSharing(stream, true);
+
+      expect(conference.startScreenSharing).toHaveBeenCalledTimes(1);
+      expect(conference.startScreenSharing.mock.calls[0][0].getVideoTracks()).toEqual(track.clones);
+      // * never while the 1-on-1 was the call
+      expect(callStateAtShare).toEqual([CALL_STATE.CLOSED]);
+      expect(getDisplayMedia).not.toHaveBeenCalled();
+      expect(track.clones[0].stop).not.toHaveBeenCalled();
+      expect(mocks.toastNew).not.toHaveBeenCalled();
+    });
+
+    it('waits until the server lists us in the conference', async() => {
+      const {track, stream} = shareScreen();
+      const {conference} = await upgradeSharing(stream);
+
+      expect(conference.startScreenSharing).not.toHaveBeenCalled();
+      conference.becomeReady(false);
+      expect(conference.startScreenSharing).toHaveBeenCalledTimes(1);
+      expect(conference.startScreenSharing.mock.calls[0][0].getVideoTracks()).toEqual(track.clones);
+    });
+
+    it('takes nothing when nothing is shared', async() => {
+      const {conference} = await upgradeSharing(undefined);
+
+      conference.becomeReady(false);
+      expect(conference.startScreenSharing).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      {name: 'the user stops it in the conference', end: (context: any) => context.conference.press('screen', false)},
+      {name: 'the browser\'s "Stop sharing" ends it', end: (_context: any, track: FakeScreenTrack) => track.endBySource()},
+      {name: 'the user leaves the conference', end: (context: any) => context.conference.leave()}
+    ])('is not taken, and its capture stops, when $name before the conference can take it', async({end}) => {
+      const {track, stream} = shareScreen();
+      const context = await upgradeSharing(stream);
+
+      end(context, track);
+      context.conference.becomeReady(false);
+      expect(context.conference.startScreenSharing).not.toHaveBeenCalled();
+      expect(track.clones[0].readyState).toBe('ended');
+    });
+
+    it('says it could not be shared when the conference\'s share fails, and the conference goes on', async() => {
+      const {stream} = shareScreen();
+      const context = await upgradeSharing(stream);
+      context.conference.startScreenSharing.mockRejectedValue(new Error('presentation join failed'));
+
+      context.conference.becomeReady(false);
+      await vi.waitFor(() => expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'ConferenceCall.Media.ScreenError'}));
+      expect(context.conference.hangUp).not.toHaveBeenCalled();
+    });
+
+    it('is not touched when the upgrade fails: the 1-on-1 goes on sharing it', async() => {
+      const {controller, instance} = createMigrationHarness({connected: true, muted: false, video: false});
+      const {track, stream} = shareScreen();
+      instance.screenCaptureStream = stream;
+      mocks.startConference.mockRejectedValue({type: 'GROUPCALL_CREATE_FAILED'});
+
+      await expect(controller.upgradeToConference(instance as any)).rejects.toEqual({type: 'GROUPCALL_CREATE_FAILED'});
+      expect(track.clones).toEqual([]);
+      expect(track.stop).not.toHaveBeenCalled();
+      expect(instance.connectionState).toBe(CALL_STATE.CONNECTED);
+    });
+  });
+
+  describe('the screen the user shares goes on when the other side hands the call over', () => {
+    it('into the conference joined', async() => {
+      const {instance} = createMigrationHarness({connected: true, muted: false, video: false});
+      const {track, stream} = shareScreen();
+      instance.screenCaptureStream = stream;
+      const theirs = createConference('https://t.me/call/conference-slug');
+      mocks.joinConference.mockResolvedValue(theirs);
+
+      await dispatchMigration();
+
+      expect(theirs.startScreenSharing).not.toHaveBeenCalled();
+      theirs.becomeReady(false);
+      expect(theirs.startScreenSharing).toHaveBeenCalledTimes(1);
+      expect(theirs.startScreenSharing.mock.calls[0][0].getVideoTracks()).toEqual(track.clones);
+    });
+
+    it('nowhere once the conference shown is left while its join stalls: its capture stops then', async() => {
+      const {instance} = createMigrationHarness({connected: true, muted: false, video: false});
+      const {track, stream} = shareScreen();
+      instance.screenCaptureStream = stream;
+      const theirs = createConference('https://t.me/call/conference-slug');
+      // * the join publishes the conference, then never finishes negotiating
+      mocks.joinConference.mockImplementation((opts: any) => {
+        opts.onPublished(theirs);
+        return new Promise(() => {});
+      });
+
+      void dispatchMigration();
+      await vi.waitFor(() => expect(mocks.joinConference).toHaveBeenCalledTimes(1));
+
+      expect(track.clones).toHaveLength(1);
+      expect(track.clones[0].readyState).toBe('live');
+      theirs.leave();
+      expect(track.clones[0].readyState).toBe('ended');
+      expect(theirs.startScreenSharing).not.toHaveBeenCalled();
+    });
+
+    it('nowhere when the join fails: its capture stops', async() => {
+      const {instance} = createMigrationHarness({connected: true, muted: false, video: false});
+      const {track, stream} = shareScreen();
+      instance.screenCaptureStream = stream;
+      mocks.joinConference.mockRejectedValue({type: 'GROUPCALL_JOIN_FAILED'});
+
+      await dispatchMigration();
+
+      expect(track.clones).toHaveLength(1);
+      expect(track.clones[0].readyState).toBe('ended');
     });
   });
 

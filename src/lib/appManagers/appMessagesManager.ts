@@ -8253,6 +8253,10 @@ export class AppMessagesManager extends AppManager {
           break;
         }
 
+        case 'messageActionInviteToGroupCall':
+          this.appGroupCallsManager.registerInvitedToGroupCall(action);
+          break;
+
         case 'messageActionChatEditTitle':
           /* if(options.isNew) {
             const chat = appChatsManager.getChat(peerId.toChatId());
@@ -11875,6 +11879,8 @@ export class AppMessagesManager extends AppManager {
     const message = update.message as MyMessage;
     const peerId = this.getMessagePeer(message);
     this.dispatchTonConnectRequest(message);
+    // * a call's outgoing invitation edited, loaded or not: it is no longer ringing
+    this.appGroupCallsManager.onConferenceInviteMessageEdit(message);
     const channelId = this.appPeersManager.isChannel(peerId) ? peerId.toChatId() : undefined;
     const mid = this.appMessagesIdsManager.generateMessageId(message.id, channelId);
     this.invalidateRichMessage(peerId, mid);
@@ -12716,6 +12722,11 @@ export class AppMessagesManager extends AppManager {
       } else {
         this.appWidgetsManager.deleteWidgetStorageByLegacyMids(mids, peerId);
       }
+    }
+
+    // * a call's outgoing invitation deleted, loaded or not: the invitation goes with it
+    if(!channelId) {
+      this.appGroupCallsManager.onMessagesDeleted(mids);
     }
 
     if(!peerId) {

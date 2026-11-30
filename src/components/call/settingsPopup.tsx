@@ -7,6 +7,8 @@ import {i18n} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import {useAppSettings} from '@stores/appSettings';
 import shareGroupCallInviteLink from '@components/call/shareInviteLink';
+import {decideGroupCallShareInvite, GroupCallShareInviteAction} from '@components/call/shareInviteAction';
+import {copyPendingTextToClipboard, copyTextToClipboard} from '@helpers/clipboard';
 import {toastNew} from '@components/toast';
 import {GroupCall} from '@layer';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
@@ -84,8 +86,34 @@ export default function showCallSettingsPopup(options: CallSettingsPopupOptions)
     const [isBroadcast, setIsBroadcast] = createSignal(false);
     // what "Display me as..." offers, once the server said there is a choice (tdesktop showChooseJoinAs)
     const [joinAsOptions, setJoinAsOptions] = createSignal<GroupCallJoinAsOptions>();
+    // What "Share Invite Link" does, by the call's chat (shareInviteAction.ts); a conference has no
+    // chat and always shares its own link. Read from what is cached, the full chat loaded when it is
+    // not — the row waits for it rather than the sheet.
+    const [shareAction, setShareAction] = createSignal<GroupCallShareInviteAction>(
+      groupCallInstance && !isVideoChat ? {kind: 'call'} : undefined
+    );
     if(isVideoChat) {
       const {managers, chatId} = groupCallInstance;
+
+      let shareActionGeneration = 0;
+      const resolveShareAction = async() => {
+        const generation = ++shareActionGeneration;
+        const [chat, cachedChatFull, canCreateInvite] = await Promise.all([
+          managers.appChatsManager.getChat(chatId),
+          managers.appProfileManager.getCachedFullChat(chatId),
+          managers.appChatsManager.hasRights(chatId, 'invite_links')
+        ]);
+        const chatFull = cachedChatFull ?? await managers.appProfileManager.getChatFull(chatId);
+        if(generation !== shareActionGeneration) return;
+        setShareAction(decideGroupCallShareInvite({chat, chatFull, callId: groupCallInstance.id, canCreateInvite}));
+      };
+      const refreshShareAction = () => resolveShareAction().catch((err) => {
+        console.error('group call share invite action failed', err);
+      });
+      refreshShareAction();
+      subscribeOn(rootScope)('chat_full_update', (updatedChatId) => {
+        if(updatedChatId === chatId) refreshShareAction();
+      });
       managers.appChatsManager.isBroadcast(chatId).then(setIsBroadcast, (err) => {
         console.error('group call chat kind failed', err);
       });
@@ -97,6 +125,7 @@ export default function showCallSettingsPopup(options: CallSettingsPopupOptions)
       let manageRightsGeneration = 0;
       subscribeOn(rootScope)('chat_update', (updatedChatId) => {
         if(updatedChatId !== chatId) return;
+        refreshShareAction();
         const generation = ++manageRightsGeneration;
         managers.appChatsManager.hasRights(chatId, 'manage_call').then((value) => {
           if(generation === manageRightsGeneration) setCanManage(value);
@@ -198,12 +227,36 @@ export default function showCallSettingsPopup(options: CallSettingsPopupOptions)
       });
     };
 
+    // * a link made on the click: the clipboard write starts within it, with the link still to come
+    const copyNewChatInvite = async() => {
+      const {managers, chatId} = groupCallInstance;
+      try {
+        await copyPendingTextToClipboard(managers.appProfileManager.getChatInviteLink(chatId));
+      } catch(err) {
+        if(!shareInviteMiddleware()) return;
+        console.error('copy chat invite link failed', err);
+        toastNew({langPackKey: 'Error.AnError'});
+        return;
+      }
+
+      if(shareInviteMiddleware()) toastNew({langPackKey: 'LinkCopied'});
+    };
+
     let shareInvitePromise: Promise<void> | undefined;
     const onShareInviteLink = () => {
-      if(!groupCallInstance || shareInvitePromise || !shareInviteMiddleware()) return;
+      const action = shareAction();
+      if(!groupCallInstance || !action || shareInvitePromise || !shareInviteMiddleware()) return;
+
+      if(action.kind === 'copy') {
+        copyTextToClipboard(action.link);
+        toastNew({langPackKey: 'LinkCopied'});
+        return;
+      }
 
       setShareInviteBusy(true);
-      const operation = shareGroupCallInviteLink(groupCallInstance, {canManage: canManage(), isAlive: shareInviteMiddleware});
+      const operation = action.kind === 'createInvite' ?
+        copyNewChatInvite() :
+        shareGroupCallInviteLink(groupCallInstance, {isAlive: shareInviteMiddleware});
       const tracked = operation.finally(() => {
         if(shareInvitePromise === tracked) shareInvitePromise = undefined;
         if(shareInviteMiddleware()) setShareInviteBusy(false);
@@ -330,7 +383,7 @@ export default function showCallSettingsPopup(options: CallSettingsPopupOptions)
 
             <CallCameraSection settings={callDevices} />
 
-            <Show when={isGroupCall}>
+            <Show when={shareAction()}>
               <Section>
                 <Row
                   clickable={shareInviteBusy() ? false : onShareInviteLink}

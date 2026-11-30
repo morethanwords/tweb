@@ -8,7 +8,7 @@
 import type GroupCallConnectionInstance from '@lib/calls/groupCallConnectionInstance';
 import safeReplaceObject from '@helpers/object/safeReplaceObject';
 import {nextRandomUint} from '@helpers/random';
-import {Chat, ChatFull, DataJSON, GroupCall, GroupCallParticipant, GroupCallParticipantVideoSourceGroup, GroupCallStreamChannel, InputFileLocation, InputGroupCall, InputPeer, Peer, PhoneGroupCall, PhoneGroupParticipants, PhoneJoinGroupCall, PhoneJoinGroupCallPresentation, Update, Updates} from '@layer';
+import {Chat, ChatFull, DataJSON, GroupCall, GroupCallParticipant, GroupCallParticipantVideoSourceGroup, GroupCallStreamChannel, InputFileLocation, InputGroupCall, InputPeer, Message, MessageAction, Peer, PhoneGroupCall, PhoneGroupParticipants, PhoneJoinGroupCall, PhoneJoinGroupCallPresentation, Update, Updates} from '@layer';
 import {FOLDER_ID_ALL, NULL_PEER_ID} from '@appManagers/constants';
 import {AppManager} from '@appManagers/manager';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
@@ -27,6 +27,7 @@ import {toTelegramSource} from '@lib/calls/utils';
 import {CONFERENCE_PREVIEW_PARTICIPANTS_LIMIT, GROUP_CALL_PARTICIPANTS_LOAD_LIMIT} from '@lib/calls/constants';
 import pause from '@helpers/schedulers/pause';
 import filterUnique from '@helpers/array/filterUnique';
+import PendingInvitesStore, {GroupCallPendingInvitesSnapshot} from '@lib/calls/pendingInvites';
 
 export type GroupCallId = GroupCall['id'];
 
@@ -176,6 +177,15 @@ export class AppGroupCallsManager extends AppManager {
   // resyncParticipantsAfterDroppedUpdate).
   private participantsResyncs: Map<GroupCallId, Promise<void>>;
 
+  // Who each call has invited and is not in it yet (see pendingInvites.ts): kept here, where the
+  // outgoing invitation messages' edits and deletions arrive whether or not their chat is loaded.
+  private _pendingInvites: PendingInvitesStore;
+  private get pendingInvites() {
+    return this._pendingInvites ??= new PendingInvitesStore((snapshot) => {
+      this.rootScope.dispatchEvent('group_call_pending_invites', snapshot);
+    });
+  }
+
   protected after() {
     this.name = 'GROUP-CALLS';
 
@@ -200,6 +210,7 @@ export class AppGroupCallsManager extends AppManager {
     this.rootScope.addEventListener('group_call_update', (groupCall) => {
       if(groupCall._ === 'groupCallDiscarded') {
         this.participants.delete(groupCall.id);
+        this.pendingInvites.dropCall(groupCall.id);
       }
     });
   }
@@ -406,6 +417,9 @@ export class AppGroupCallsManager extends AppManager {
     }
     if(hasLeft) {
       participants.delete(peerId);
+    } else {
+      // * in the call now: no longer invited (tdesktop data_group_call.cpp:831)
+      this.pendingInvites.remove(groupCallId, peerId);
     }
 
     this.rootScope.dispatchEvent('group_call_participant', {
@@ -1599,6 +1613,12 @@ export class AppGroupCallsManager extends AppManager {
    */
   public async inviteToGroupCall(id: GroupCallId, userIds: UserId[]): Promise<UserId[]> {
     const call = this.getGroupCallInput(id);
+    // * invited from the moment they are asked for, and still invited if their slice is refused (tdesktop
+    // * GroupCall::inviteUsers registers them before sending)
+    for(const userId of userIds) {
+      this.registerPendingInvite(id, userId.toPeerId(false), false);
+    }
+
     const slices: UserId[][] = [];
     for(let i = 0; i < userIds.length; i += MAX_INVITES_PER_REQUEST) {
       slices.push(userIds.slice(i, i + MAX_INVITES_PER_REQUEST));
@@ -1633,5 +1653,121 @@ export class AppGroupCallsManager extends AppManager {
     });
 
     return result.link;
+  }
+
+  // ===== Pending invitations =====
+
+  public getPendingInvites(id: GroupCallId): GroupCallPendingInvitesSnapshot {
+    return this.pendingInvites.snapshot(id);
+  }
+
+  /**
+   * A row for someone invited (`calling`: a conference ringing them). Someone in the call already is not
+   * registered (tdesktop Session::registerInvitedToCallUser matches by peer).
+   */
+  public registerPendingInvite(id: GroupCallId, peerId: PeerId, calling: boolean, messageIds?: number[]) {
+    if(this.participants.get(id)?.has(peerId)) {
+      return;
+    }
+
+    this.pendingInvites.register(id, peerId, calling, messageIds);
+  }
+
+  /**
+   * phone.inviteConferenceCallParticipant was accepted: the user is called, with the outgoing invitation
+   * messages its answer carries. Before the answer's updates are applied, so a join or an edit among them
+   * settles the row after (tdesktop GroupCall::inviteToConference).
+   */
+  public registerConferenceInvite(call: InputGroupCall, userId: UserId, updates: Updates) {
+    const peerId = userId.toPeerId(false);
+    let callId: GroupCallId = call._ === 'inputGroupCall' ? call.id : undefined;
+    const messageIds: number[] = [];
+    for(const update of getUpdatesList(updates)) {
+      if(update._ !== 'updateNewMessage') {
+        continue;
+      }
+
+      const action = this.getOutgoingConferenceInviteAction(update.message, peerId);
+      if(action && (callId === undefined || '' + action.call_id === '' + callId)) {
+        callId ??= action.call_id;
+        messageIds.push(update.message.id);
+      }
+    }
+
+    if(callId !== undefined) {
+      this.registerPendingInvite(callId, peerId, true, messageIds);
+    }
+  }
+
+  /** A legacy video chat's "invited to the video chat" message names who are invited (tdesktop history_item.cpp:6736). */
+  public registerInvitedToGroupCall(action: MessageAction.messageActionInviteToGroupCall) {
+    if(action.call?._ !== 'inputGroupCall') {
+      return;
+    }
+
+    for(const userId of action.users) {
+      this.registerPendingInvite(action.call.id, userId.toPeerId(false), false);
+    }
+  }
+
+  /**
+   * Any edit of an outgoing invitation stops the calling, whatever the message says now: the invitation was
+   * declined, missed or answered (tdesktop history_item.cpp:2682). Called for edits of messages not loaded too.
+   */
+  public onConferenceInviteMessageEdit(message: Message) {
+    const peerId = this.getOutgoingConferenceInvitePeerId(message);
+    if(peerId) {
+      this.pendingInvites.stopCallingByMessage(peerId, message.id);
+    }
+  }
+
+  /** Private chats' and basic groups' messages deleted, by server id. */
+  public onMessagesDeleted(messageIds: number[]) {
+    this.pendingInvites.removeByMessages(messageIds);
+  }
+
+  /** "Stop calling": the invitation is declined for them (tdesktop Instance::declineOutgoingConferenceInvite). */
+  public async stopCallingPendingInvite(id: GroupCallId, peerId: PeerId): Promise<void> {
+    const entry = this.pendingInvites.get(id, peerId);
+    if(!entry?.calling || !entry.outgoingMessageIds.length) {
+      return;
+    }
+
+    // * stops at once, as tdesktop: the answers' edits only say the same again
+    this.pendingInvites.stopCalling(id, peerId);
+    await Promise.all(entry.outgoingMessageIds.map((messageId) => {
+      return this.appCallsManager.declineConferenceCallInvite(messageId);
+    }));
+  }
+
+  /** "Discard invite": the invitation messages go for both sides, and the row with them. */
+  public async discardPendingInvite(id: GroupCallId, peerId: PeerId): Promise<void> {
+    const entry = this.pendingInvites.get(id, peerId);
+    if(!entry?.outgoingMessageIds.length) {
+      return;
+    }
+
+    this.pendingInvites.remove(id, peerId);
+    await this.appMessagesManager.deleteMessages(peerId, entry.outgoingMessageIds, true);
+  }
+
+  private getOutgoingConferenceInviteAction(message: Message, peerId?: PeerId) {
+    if(message?._ !== 'messageService' ||
+      message.action?._ !== 'messageActionConferenceCall' ||
+      !message.pFlags.out ||
+      message.peer_id?._ !== 'peerUser' ||
+      (peerId !== undefined && message.peer_id.user_id.toPeerId(false) !== peerId)) {
+      return;
+    }
+
+    return message.action;
+  }
+
+  private getOutgoingConferenceInvitePeerId(message: Message): PeerId | undefined {
+    if(!this.getOutgoingConferenceInviteAction(message)) {
+      return;
+    }
+
+    return ((message as Message.messageService).peer_id as Peer.peerUser).user_id.toPeerId(false);
   }
 }

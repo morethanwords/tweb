@@ -361,6 +361,117 @@ describe('GroupCallInstance runtime media transactions', () => {
     expect(managers.appGroupCallsManager.leaveGroupCallPresentation).toHaveBeenCalledWith(PRESENTATION_CALL);
   });
 
+  describe('a capture made already (a 1-on-1\'s screen going on in the conference)', () => {
+    function mockPresentation(instance: GroupCallInstance, negotiate = vi.fn(async() => {})) {
+      const presentation = {
+        joinAccepted: true,
+        acceptedCallInput: PRESENTATION_CALL,
+        streamManager: {inputStream: undefined as MediaStream},
+        connection: new EventTarget(),
+        createPeerConnection: vi.fn(() => presentation.connection),
+        createDescription: vi.fn(),
+        addInputVideoStream: vi.fn(async(stream: MediaStream) => {
+          presentation.streamManager.inputStream = stream;
+        }),
+        negotiate,
+        closeConnectionAndStream: vi.fn()
+      } as any;
+      vi.spyOn(instance, 'createConnectionInstance').mockImplementation(() => {
+        (instance.connections as any).presentation = presentation;
+        return presentation;
+      });
+      return presentation;
+    }
+
+    it('shares it through the presentation\'s own path, without asking the browser', async() => {
+      const {instance} = makeReadyInstance();
+      instances.push(instance);
+      const track = new FakeTrack();
+      const stream = makeStream(track);
+      const presentation = mockPresentation(instance);
+
+      await instance.startScreenSharing(stream);
+
+      expect(mediaMocks.getScreenStream).not.toHaveBeenCalled();
+      expect(presentation.addInputVideoStream).toHaveBeenCalledWith(stream);
+      expect(instance.isSharingScreen).toBe(true);
+      expect(instance.screenCaptureStream).toBe(stream);
+      expect(track.stop).not.toHaveBeenCalled();
+    });
+
+    it('stops it when the conference cannot share yet', async() => {
+      const {instance} = makeReadyInstance();
+      instances.push(instance);
+      instance.joined = false;
+      const track = new FakeTrack();
+
+      await expect(instance.startScreenSharing(makeStream(track))).rejects.toThrow(/not ready/);
+      expect(track.stop).toHaveBeenCalledTimes(1);
+      expect(mediaMocks.getScreenStream).not.toHaveBeenCalled();
+    });
+
+    it('stops it when a share the user started is under way, which wins', async() => {
+      const {instance} = makeReadyInstance();
+      instances.push(instance);
+      const acquisition = deferred<MediaStream>();
+      mediaMocks.getScreenStream.mockReturnValue(acquisition.promise);
+      const own = instance.startScreenSharing();
+      const track = new FakeTrack();
+
+      expect(instance.startScreenSharing(makeStream(track))).toBe(own);
+      expect(track.stop).toHaveBeenCalledTimes(1);
+      instance.stopScreenSharing();
+      acquisition.resolve(makeStream(new FakeTrack()));
+      await own.catch(() => {});
+    });
+
+    it('stops it and rolls the presentation back when its join fails', async() => {
+      const {instance, managers} = makeReadyInstance();
+      instances.push(instance);
+      const track = new FakeTrack();
+      const failure = new Error('presentation join failed');
+      mockPresentation(instance, vi.fn(async() => {
+        throw failure;
+      }));
+
+      await expect(instance.startScreenSharing(makeStream(track))).rejects.toBe(failure);
+      expect(track.stop).toHaveBeenCalledTimes(1);
+      expect(instance.isSharingScreen).toBe(false);
+      expect(managers.appGroupCallsManager.leaveGroupCallPresentation).toHaveBeenCalledWith(PRESENTATION_CALL);
+      expect(mediaMocks.getScreenStream).not.toHaveBeenCalled();
+    });
+  });
+
+  it('announces a screen press with the state it asks for, and the browser\'s "Stop sharing" as a stop', async() => {
+    const {instance} = makeReadyInstance();
+    instances.push(instance);
+    const seen: Array<[string, boolean]> = [];
+    instance.addEventListener('userMediaAction', (kind: string, target: boolean) => seen.push([kind, target]));
+    const track = new FakeTrack();
+    mediaMocks.getScreenStream.mockResolvedValue(makeStream(track));
+    const presentation = {
+      joinAccepted: false,
+      streamManager: {inputStream: undefined as MediaStream},
+      connection: new EventTarget(),
+      createPeerConnection: vi.fn(() => presentation.connection),
+      createDescription: vi.fn(),
+      addInputVideoStream: vi.fn(async() => {}),
+      negotiate: vi.fn(async() => {}),
+      closeConnectionAndStream: vi.fn()
+    } as any;
+    vi.spyOn(instance, 'createConnectionInstance').mockImplementation(() => {
+      (instance.connections as any).presentation = presentation;
+      return presentation;
+    });
+
+    await instance.toggleScreenSharing();
+    expect(seen).toEqual([['screen', true]]);
+
+    track.dispatchEvent(new Event('ended'));
+    expect(seen).toEqual([['screen', true], ['screen', false]]);
+    expect(instance.isSharingScreen).toBe(false);
+  });
+
   it('compensates an initial screen join accepted after stop detached the connection', async() => {
     const {instance, managers} = makeReadyInstance();
     instances.push(instance);

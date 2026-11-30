@@ -6,6 +6,7 @@ import type {UserTyping} from '@appManagers/appProfileManager';
 import type {MyDraftMessage} from '@appManagers/appDraftsManager';
 import type {ConnectionStatusChange} from '@lib/mtproto/connectionStatus';
 import type {GroupCallId} from '@appManagers/appGroupCallsManager';
+import type {GroupCallPendingInvitesSnapshot} from '@lib/calls/pendingInvites';
 import type {TabManagers} from '@lib/managers';
 import type {GlobalNotifySettingsKey, StateSettings} from '@config/state';
 import type {Progress} from '@lib/appDownloadManager';
@@ -218,6 +219,8 @@ export type BroadcastEvents = {
 
   'group_call_update': GroupCall,
   'group_call_participant': {groupCallId: GroupCallId, participant: GroupCallParticipant},
+  // * who a call has invited and is not in it yet, all of them, after every change (lib/calls/pendingInvites.ts)
+  'group_call_pending_invites': GroupCallPendingInvitesSnapshot,
   // 'group_call_video_track_added': {instance: GroupCallInstance}
 
   'call_update': PhoneCall,

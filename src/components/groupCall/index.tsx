@@ -45,10 +45,11 @@ import {
   shouldCarryOutMicrophonePress,
   MicrophonePressBeforeListed
 } from '@components/groupCall/microphoneControl';
-import showPickUserPopup from '@components/popups/pickUser';
 import {copyTextToClipboard} from '@helpers/clipboard';
 import shareGroupCallInviteLink from '@components/call/shareInviteLink';
 import pickConferenceInvitees, {countConferenceOccupiedSlots} from '@components/groupCall/pickConferenceInvitees';
+import pickVideoChatInvitees from '@components/groupCall/pickVideoChatInvitees';
+import {getPendingInvitesExcludedFromPicker} from '@components/groupCall/pendingInvites';
 import {getVideoChatInviteAction, VideoChatInviteRights, watchVideoChatInviteRights} from '@components/groupCall/videoChatInvite';
 import {
   GroupCallInviteKind,
@@ -445,11 +446,9 @@ export default function showGroupCallPopup() {
       return inviteIntoGroupCall(inviteInstance, kind, peerIds, () => isInviteContextCurrent(inviteInstance));
     };
 
-    // The listener link: a conference has no admins, so nobody mints a speaker link, and a video
-    // chat's public link goes to whoever cannot call members in themselves, as tdesktop's Invite
-    // Members does there (calls_group_panel.cpp:1070).
+    // The call's links, with the speaker one for whoever manages the call, as tdesktop's panel
+    // shares them (calls_group_panel.cpp:869); a conference has no admins and only its own link.
     const onShareLinkClick = () => shareGroupCallInviteLink(instance, {
-      canManage: false,
       isAlive: () => isInviteContextCurrent(instance)
     });
 
@@ -476,15 +475,18 @@ export default function showGroupCallPopup() {
       if(!isInviteContextCurrent(instance)) return;
 
       const memberWithAccessPeerIds = instance.memberWithAccessPeerIds;
+      // * those it is calling now are in the call already as far as the picker goes; the invited can be called again
+      const callingPeerIds = getPendingInvitesExcludedFromPicker(instance.getPendingInvites(), 'conference');
       const peerIds = await pickConferenceInvitees({
         managers: instance.managers,
         accountNumber: instance.accountNumber,
-        excludePeerIds: [...participants.keys(), ...memberWithAccessPeerIds],
+        excludePeerIds: [...participants.keys(), ...memberWithAccessPeerIds, ...callingPeerIds],
         occupiedSlots: countConferenceOccupiedSlots({
           // * the tab shows the call's account by now
           selfPeerId: rootScope.myId,
           participantPeerIds: participants.keys(),
           memberWithAccessPeerIds,
+          callingPeerIds,
           participantsCount: (instance.groupCall as GroupCall.groupCall)?.participants_count
         }),
         onInviteViaLink: () => void onShareLinkClick(),
@@ -509,28 +511,18 @@ export default function showGroupCallPopup() {
       const participants = await prepareInvitePicker();
       if(!isInviteContextCurrent(instance)) return;
 
-      await new Promise<void>((resolve) => {
-        showPickUserPopup({
-          titleLangKey: 'VoipGroupInviteMember',
-          peerType: ['channelParticipants'],
-          peerId: instance.chatId.toPeerId(true),
-          footerButtonProps: {langKey: 'VoiceChat.Invite.Button'},
-          placeholder: 'Search',
-          exceptSelf: true,
-          multiSelect: true,
-          excludePeerIds: new Set([
-            ...participants.keys(),
-            ...instance.memberWithAccessPeerIds
-          ]),
-          filterPeerTypeBy: (peer) => peer._ === 'user' && !peer.pFlags.bot && !peer.pFlags.deleted,
-          onSelect: (chosen) => {
-            const peerIds = chosen.map(({peerId}) => peerId);
-            if(!peerIds.length || !isInviteContextCurrent(instance)) return;
-
-            void runInvites(instance, 'videoChat', peerIds);
-          },
-          onClose: resolve
-        });
+      await pickVideoChatInvitees({
+        managers: instance.managers,
+        accountNumber: instance.accountNumber,
+        chatId: instance.chatId,
+        // * everyone invited already, whether their phone still rings or not
+        excludePeerIds: [
+          ...participants.keys(),
+          ...instance.memberWithAccessPeerIds,
+          ...getPendingInvitesExcludedFromPicker(instance.getPendingInvites(), 'videoChat')
+        ],
+        isAlive: () => isInviteContextCurrent(instance),
+        invite: (peerIds) => void runInvites(instance, 'videoChat', peerIds)
       });
     };
 
@@ -538,8 +530,8 @@ export default function showGroupCallPopup() {
     let isPickingInvitees = false;
     /**
      * Who to call in: a conference picks from the account's chats and contacts and offers its link
-     * besides (pickConferenceInvitees), a video chat picks from its chat's members
-     * (InviteController). Both select several, send once the box is confirmed and report the
+     * besides (pickConferenceInvitees), a video chat picks from its chat's members and, for whoever
+     * may add them, the contacts (pickVideoChatInvitees). Both select several, send once the box is confirmed and report the
      * whole batch in one toast.
      */
     function onInviteClick(kind: GroupCallInviteKind) {

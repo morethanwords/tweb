@@ -8,6 +8,7 @@ import {createCopyLinkFooter, PopupPickUserOptions, showSharingPickerPopup} from
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import type {AppManagers} from '@lib/managers';
+import type {JSX} from 'solid-js';
 
 // Shared "send something via the standard sharing picker" helper. Subsumes the
 // near-identical onSelect handlers in giftLink.tsx, appMediaViewerRtmp.ts
@@ -22,7 +23,12 @@ import type {AppManagers} from '@lib/managers';
 // batch (matches the legacy single-peer behavior, which threw — effectively
 // the same: no message sent — but cleaner when multiple peers are queued).
 export type ShareUrlOptions = {
-  url: string,
+  // A function when the link is a choice the picker offers (`option`): read at the copy, and once
+  // at the send, so every recipient of one batch gets the same link.
+  url: string | (() => string),
+  // Multi-select only: what the copy button says (`CopyLink` when omitted) and a choice above it.
+  copyLangKey?: () => LangPackKey,
+  option?: () => JSX.Element,
   // Allow picking multiple recipients. Defaults to single-select.
   multiSelect?: boolean,
   // Single-recipient only: open the chat after sending. Ignored for multi.
@@ -98,15 +104,26 @@ export function shareToPeers(options: ShareToPeersOptions) {
 }
 
 export default function shareUrlToPeers(options: ShareUrlOptions): void {
+  const {url} = options;
+  const readUrl = typeof(url) === 'function' ? url : () => url;
+  // * the link of the batch in flight, taken when Send is pressed
+  let sendingUrl: string;
+
   // Only in multi-select: a single-select picker sends on the row click and has
   // no footer of its own to take over.
   const copyFooter = options.multiSelect && createCopyLinkFooter({
     confirmLangKey: 'Send',
+    copyLangKey: options.copyLangKey,
+    option: options.option,
     copy: () => {
-      copyTextToClipboard(options.url);
+      copyTextToClipboard(readUrl());
       toastNew({langPackKey: 'LinkCopied'});
     },
-    confirm: () => popup.finalize()
+    confirm: () => {
+      if(sendingUrl !== undefined) return;
+      sendingUrl = readUrl();
+      popup.finalize().finally(() => sendingUrl = undefined);
+    }
   });
 
   const popup = shareToPeers({
@@ -116,7 +133,7 @@ export default function shareUrlToPeers(options: ShareUrlOptions): void {
       managers.appMessagesManager.sendText({
         peerId,
         threadId,
-        text: options.url,
+        text: sendingUrl ?? readUrl(),
         replyToMonoforumPeerId: monoforumThreadId,
         confirmedPaymentResult
       });

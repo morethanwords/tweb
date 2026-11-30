@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   currentMenu: undefined as HTMLElement | undefined,
   menuProbe: vi.fn(),
   menus: [] as HTMLElement[],
+  menuTexts: [] as string[][],
   positionMenu: vi.fn(),
   scrollables: [] as Array<{container: HTMLElement, destroy: ReturnType<typeof vi.fn>}>,
   lists: [] as Array<{
@@ -19,7 +20,8 @@ const mocks = vi.hoisted(() => ({
     delete: ReturnType<typeof vi.fn>,
     destroy: ReturnType<typeof vi.fn>,
     has: ReturnType<typeof vi.fn>,
-    update: ReturnType<typeof vi.fn>
+    update: ReturnType<typeof vi.fn>,
+    setPendingInvites: ReturnType<typeof vi.fn>
   }>,
   toastNew: vi.fn()
 }));
@@ -69,10 +71,11 @@ vi.mock('@helpers/positionMenu', () => ({default: mocks.positionMenu}));
 
 vi.mock('@components/buttonMenu', () => ({
   default: async({buttons, listenerSetter}: {
-    buttons: Array<{element?: HTMLElement}>,
+    buttons: Array<{element?: HTMLElement, text?: string}>,
     listenerSetter: ListenerSetter
   }) => {
     mocks.buttonMenuStarted();
+    mocks.menuTexts.push(buttons.map((button) => button.text));
     await mocks.buttonMenuGates.shift();
     const menu = document.createElement('div');
     menu.classList.add('btn-menu');
@@ -134,6 +137,8 @@ vi.mock('@components/groupCall/participantsList', () => ({
     public update = vi.fn();
     public blockGlide = vi.fn().mockReturnValue(() => {});
     public setParticipant = vi.fn();
+    public isPendingRow = vi.fn().mockReturnValue(false);
+    public setPendingInvites = vi.fn().mockResolvedValue(undefined);
 
     constructor() {
       mocks.lists.push(this);
@@ -142,6 +147,7 @@ vi.mock('@components/groupCall/participantsList', () => ({
 }));
 
 import ListenerSetter from '@helpers/listenerSetter';
+import type {GroupCallPendingInvite} from '@lib/calls/pendingInvites';
 import EventListenerBase from '@helpers/eventListenerBase';
 import GroupCallParticipantsElement, {
   GroupCallParticipantContextMenu
@@ -157,8 +163,12 @@ const participant = (userId: number) => ({
 
 function makeInstance(getParticipantByPeerId = vi.fn().mockResolvedValue(participant(1))) {
   return Object.assign(new EventListenerBase<{
-    membersWithAccess: (payload: {current: PeerId[], previous: PeerId[]}) => void
+    membersWithAccess: (payload: {current: PeerId[], previous: PeerId[]}) => void,
+    pendingInvites: () => void
   }>(), {
+    getPendingInvites: vi.fn((): GroupCallPendingInvite[] => []),
+    stopCallingInvite: vi.fn().mockResolvedValue(undefined),
+    discardInvite: vi.fn().mockResolvedValue(undefined),
     chatId: 10 as ChatId,
     id: 20,
     participants: Promise.resolve(new Map()),
@@ -206,6 +216,7 @@ afterEach(() => {
   mocks.currentMenu = undefined;
   mocks.menuProbe.mockClear();
   mocks.menus.length = 0;
+  mocks.menuTexts.length = 0;
   mocks.positionMenu.mockClear();
   mocks.scrollables.length = 0;
   mocks.lists.length = 0;
@@ -482,6 +493,79 @@ describe('group call participant UI teardown', () => {
       expect(consoleError).toHaveBeenCalledWith('refresh group call participant row failed', error);
     });
 
+    element.destroy();
+    listenerSetter.removeAll();
+  });
+
+  describe('an invitation\'s row', () => {
+    const openMenuOn = async(invites: GroupCallPendingInvite[], peerId = 5) => {
+      const instance = makeInstance();
+      instance.getPendingInvites.mockReturnValue(invites);
+      const listenerSetter = new ListenerSetter();
+      const {container, row} = makeContextTarget(peerId);
+      const menu = new GroupCallParticipantContextMenu({
+        listenerSetter,
+        onContextElement: container,
+        managers: makeManagers(),
+        instance: instance as any
+      });
+      const event = new MouseEvent('contextmenu', {bubbles: true});
+      Object.defineProperty(event, 'target', {value: row});
+      await mocks.contextCallback(event);
+      return {instance, menu, listenerSetter};
+    };
+
+    it('offers the profile and a message, and nothing that acts on a participant', async() => {
+      const {instance, menu, listenerSetter} = await openMenuOn([{peerId: 5 as PeerId, calling: false, canStopCalling: false, canDiscard: false}]);
+
+      expect(instance.getParticipantByPeerId).not.toHaveBeenCalled();
+      expect(mocks.menuTexts[0]).toEqual(['VoiceChat.OpenProfile', 'SendMessage']);
+      menu.destroy();
+      listenerSetter.removeAll();
+    });
+
+    it('offers a conference\'s Stop calling and Discard invite first, as the invitation allows', async() => {
+      const calling = await openMenuOn([{peerId: 5 as PeerId, calling: true, canStopCalling: true, canDiscard: true}]);
+      expect(mocks.menuTexts[0]).toEqual(['VoiceChat.StopCalling', 'VoiceChat.DiscardInvite', 'VoiceChat.OpenProfile', 'SendMessage']);
+      calling.menu.destroy();
+      calling.listenerSetter.removeAll();
+
+      const invited = await openMenuOn([{peerId: 5 as PeerId, calling: false, canStopCalling: false, canDiscard: true}]);
+      expect(mocks.menuTexts[1]).toEqual(['VoiceChat.DiscardInvite', 'VoiceChat.OpenProfile', 'SendMessage']);
+      invited.menu.destroy();
+      invited.listenerSetter.removeAll();
+    });
+
+    it('closes once the invitation it is for is gone', async() => {
+      const {instance, menu, listenerSetter} = await openMenuOn([{peerId: 5 as PeerId, calling: true, canStopCalling: true, canDiscard: true}]);
+      expect(mocks.contextOpen).toHaveBeenCalledTimes(1);
+
+      instance.getPendingInvites.mockReturnValue([]);
+      instance.dispatchEvent('pendingInvites');
+      expect(mocks.contextClose).toHaveBeenCalled();
+      menu.destroy();
+      listenerSetter.removeAll();
+    });
+  });
+
+  it('hands the instance\'s invitations to the list, and again when they change', async() => {
+    const invites: GroupCallPendingInvite[] = [{peerId: 5 as PeerId, calling: true, canStopCalling: false, canDiscard: false}];
+    const instance = makeInstance();
+    instance.getPendingInvites.mockReturnValue(invites);
+    const listenerSetter = new ListenerSetter();
+    const element = new GroupCallParticipantsElement({
+      appendTo: document.body,
+      instance: instance as any,
+      listenerSetter,
+      managers: makeManagers()
+    });
+    const list = mocks.lists[0];
+    await vi.waitFor(() => expect(list.setPendingInvites).toHaveBeenCalledWith(invites));
+
+    const next: GroupCallPendingInvite[] = [];
+    instance.getPendingInvites.mockReturnValue(next);
+    instance.dispatchEvent('pendingInvites');
+    expect(list.setPendingInvites).toHaveBeenLastCalledWith(next);
     element.destroy();
     listenerSetter.removeAll();
   });
