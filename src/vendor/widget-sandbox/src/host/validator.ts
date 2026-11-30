@@ -18,7 +18,9 @@ import {
   sanitizeStyleAttribute, sanitizeStyleProperty, sanitizeStylesheet, type CssEnv, type Diag,
 } from './css-sanitizer';
 import { checkUrl, collectImages, IMAGE_MIME, isFragment, PLACEHOLDER_IMAGE, takeImages, type ImageNotes } from './url-policy';
+import { CANVAS_MAX_COLOR_STOPS, CANVAS_MAX_PAINTS, CANVAS_MAX_PATHS, CANVAS_MAX_PATH_SEGMENTS, isCanvasHandle, svgSegments } from '../shared/canvas-policy';
 import { DOCUMENT_ID, EVENT_TYPES, type AnimKeyframe, type AnimRecord, type CanvasCmd, type NodeId, type Query, type RenderOp } from '../shared/protocol';
+import { SVG_USE_BUDGET, svgUseExpansion } from '../shared/svg-use-budget';
 
 const MAX_NODES = 50_000;
 /** Text nodes, string properties and Path2D data; a chat widget has no use for more, and every byte is copied through the renderer. */
@@ -102,16 +104,16 @@ const MAX_OPS_PER_BATCH = 10_000;
  */
 const MAX_DOCUMENT_NODES = 2000;
 /**
- * tweb: the deepest chain of nested nodes (UPSTREAM.md item 16; v0.6.5 has the same cap at 1024). The web renders a
+ * The deepest chain of nested nodes; tweb: v0.6.5's 1024 lowered to 64 (UPSTREAM.md item 16). The web renders a
  * widget through a shadow root in the chat page, with no process of its own, and a layout deep enough runs the page's
  * renderer out of stack: the whole chat page goes down, and again each time the chat is opened. A level costs what the
  * boxes the browser makes for it cost, not one element: Chromium (8 MB of stack) dies at ~1,700 nested `div`s, ~900
  * `display: table-cell` (an anonymous table and row each) or `<details open>`, ~530 levels of a block in an inline and
  * ~270 `display: inline-table` (~300 `inline-block`s or `<button>`s), all under the 2000-node cap; Firefox and WebKit
  * lay 2000 of each out. The validator sees no computed `display`, so the cap holds the costliest kind with room to spare
- * (4×) instead of weighing each kind: ~5× the corpora's deepest widget (13 nested).
+ * (4×) instead of weighing each kind: ~5× the corpora's deepest widget (13 nested). Exported for html-tree.ts.
  */
-const MAX_NESTING_DEPTH = 64;
+export const MAX_NESTING_DEPTH = 64;
 /**
  * Canvas commands in one `canvas` op (one canvas, one task): outside the projected 3D showcase no widget draws more than
  * 237, and the main-thread window (2 µs a command) already holds 4000 a frame to ~13 fps on every client the stress kit
@@ -150,6 +152,8 @@ const MAX_ID = 2 ** 31;
 const LIMBO = 0;
 
 const ATTR_NAME = /^[a-zA-Z_][\w.:\-]*$/;
+/** tweb: roles whose live region announces by default (Web A 1.6; `<output>` is a span here, so no element has one). */
+const LIVE_ROLES = new Set(['alert', 'alertdialog', 'status', 'log']);
 const TAG_NAME = /^[a-zA-Z][\w.\-]*$/;
 const EVENT_TYPE_SET = new Set<string>(EVENT_TYPES);
 const SVG_ANIMATION_TAGS = new Set(['animate', 'animateTransform', 'animateMotion']);
@@ -182,6 +186,10 @@ interface NodeInfo {
   images?: Map<string, ImageNotes>;
   /** Renderer currently has this node attached under its parent. */
   attached: boolean;
+  /** tweb: a rendered element's `id` as the renderer holds it, for the `<use>` expansion budget (UPSTREAM.md item 18). */
+  idAttr?: string;
+  /** tweb: a rendered SVG `<use>`: the id its same-document `href` names (item 18); the validator counts these. */
+  useRef?: string;
 }
 
 /**
@@ -193,7 +201,7 @@ export type ValidatorPolicy = 'compat' | 'strict';
 
 /**
  * `stop`: a counted cap stops the widget (strict) instead of dropping the op with a diagnostic (compat);
- * `maxCssRules` / `maxKeyframes` 0 = no cap.
+ * `maxCssRules` / `maxKeyframes` 0 = no cap. tweb: `maxUseExpansion`, the SVG `<use>` expansion budget (UPSTREAM.md item 18), likewise.
  */
 export function policyLimits(policy: ValidatorPolicy) {
   return policy === 'strict'
@@ -201,12 +209,14 @@ export function policyLimits(policy: ValidatorPolicy) {
       maxText: MAX_TEXT, maxCanvasString: MAX_TEXT, maxAttr: MAX_ATTR, maxOps: MAX_OPS_PER_BATCH, maxCanvasCmds: MAX_CANVAS_CMDS,
       maxNodes: MAX_DOCUMENT_NODES, maxDepth: MAX_NESTING_DEPTH, maxCssRules: MAX_CSS_RULES, maxKeyframes: MAX_KEYFRAMES, maxLiveAnims: MAX_LIVE_ANIMS, maxCanvasPixels: MAX_CANVAS_PIXELS,
       maxImagePixels: MAX_IMAGE_PIXELS_TOGETHER, imageChurn: IMAGE_CHURN_PIXELS_PER_SECOND,
+      maxUseExpansion: SVG_USE_BUDGET, // tweb: the <use> expansion budget (UPSTREAM.md item 18)
       complexTextBudget: COMPLEX_TEXT_BUDGET, textBudget: TEXT_BUDGET, stop: true,
     }
     : {
       maxText: COMPAT_MAX_TEXT, maxCanvasString: COMPAT_MAX_ATTR, maxAttr: COMPAT_MAX_ATTR, maxOps: COMPAT_MAX_OPS_PER_BATCH,
       maxCanvasCmds: COMPAT_MAX_CANVAS_CMDS, maxNodes: 0, maxDepth: 0, maxCssRules: 0, maxKeyframes: 0, maxLiveAnims: COMPAT_MAX_LIVE_ANIMS, maxCanvasPixels: 0,
       maxImagePixels: 0, imageChurn: 0,
+      maxUseExpansion: 0, // tweb: compat has no <use> budget (UPSTREAM.md item 18)
       complexTextBudget: 0, textBudget: 0, stop: false,
     };
 }
@@ -263,6 +273,7 @@ export function validatorTables(policy: ValidatorPolicy = 'compat'): unknown {
     textBudget: limits.textBudget,
     documentNodes: limits.maxNodes, nestingDepth: limits.maxDepth, cssRules: limits.maxCssRules, keyframes: limits.maxKeyframes, liveAnims: limits.maxLiveAnims, canvasPixels: limits.maxCanvasPixels, stop: limits.stop,
     imagePixels: limits.maxImagePixels, imageChurn: limits.imageChurn,
+    useExpansion: limits.maxUseExpansion, // tweb: the <use> expansion budget (UPSTREAM.md item 18)
     textAttrs: TEXT_ATTRS, textAttrPrefixes: TEXT_ATTR_PREFIXES,
   };
 }
@@ -310,7 +321,14 @@ export class Validator {
    * sends them as several ops when canvases read each other (canvas.ts `seal`).
    */
   private batchCanvasCmds = new Map<NodeId, number>();
+  /**
+   * tweb: per canvas, the stops each gradient took and the segments each path holds, counted command by command
+   * (Web A 1.12): a handle outside its pool, a stop or a segment past its cap stops the widget. A new `g` / `pn` resets.
+   */
+  private canvasObjects = new Map<NodeId, { stops: Map<number, number>; segments: Map<number, number> }>();
   private stopReason: string | null = null;
+  /** tweb: the elements holding `useRef` (item 18): the expansion count walks the document only while there is one. */
+  private useRefs = 0;
   private churn = new RateBudget(COMPLEX_TEXT_BUDGET, COMPLEX_CHURN_PER_SECOND);
   private clock: () => number = () => Date.now() / 1000;
 
@@ -369,10 +387,9 @@ export class Validator {
   }
 
   /**
-   * tweb (v0.6.5's): the deepest chain of nodes below the document root (`MAX_NESTING_DEPTH`): `<html>` is 1, `<body>` 2,
-   * a node nested N deep is N. An explicit stack, not recursion, so a deep document never overflows the validator's own
-   * stack either. Walks only the attached tree reachable from the root; a detached subtree in limbo is not laid out and
-   * does not count.
+   * The deepest chain of nodes below the document root (`MAX_NESTING_DEPTH`): `<html>` is 1, `<body>` 2, a node nested N
+   * deep is N. An explicit stack, not recursion, so a deep document never overflows the validator's own stack either.
+   * Walks only the attached tree reachable from the root; a detached subtree in limbo is not laid out and does not count.
    */
   private deepestNode(): number {
     const root = this.nodes.get(DOCUMENT_ID);
@@ -386,6 +403,44 @@ export class Validator {
       if (n) for (const c of n.children) stack.push([c, depth + 1]);
     }
     return max;
+  }
+
+  /**
+   * tweb: the nodes every `<use>` of the attached document makes the browser instantiate (svg-use-budget.ts, UPSTREAM.md
+   * item 18), counted up to just past the budget. The tree the renderer holds: below the root, the children of rendered
+   * elements other than a `<style>` (an unrendered element's children are never attached); a detached subtree does not count.
+   */
+  private useExpansion(): number {
+    const none: readonly NodeId[] = [];
+    return svgUseExpansion<NodeId>({
+      root: DOCUMENT_ID,
+      children: (id) => {
+        const n = this.nodes.get(id);
+        return n && (n.kind === 'doc' || (n.kind === 'el' && n.rendered && !n.isStyle)) ? n.children : none;
+      },
+      id: (id) => this.nodes.get(id)?.idAttr ?? null,
+      href: (id) => this.nodes.get(id)?.useRef ?? null,
+    }, this.limits.maxUseExpansion);
+  }
+
+  /**
+   * tweb: keeps `idAttr` / `useRef` (item 18) as the renderer has them: `canon` is the attribute's canonical name as sent
+   * to the renderer, `value` what it was set to (sanitized), null once removed. O(1).
+   */
+  private trackRef(node: NodeInfo, canon: string, value: string | null): void {
+    if (canon === 'id') {
+      if (value === null) delete node.idAttr;
+      else node.idAttr = value;
+    } else if (canon === 'href' && node.ns === 'svg' && node.tag === 'use') {
+      const had = node.useRef !== undefined;
+      if (value !== null && value.startsWith('#')) {
+        // a fragment names the element by its percent-decoded id, as the browser resolves it
+        let ref = value.slice(1);
+        try { ref = decodeURIComponent(ref); } catch { /* malformed escapes: the raw text */ }
+        node.useRef = ref;
+      } else delete node.useRef;
+      this.useRefs += (node.useRef !== undefined ? 1 : 0) - (had ? 1 : 0);
+    }
   }
 
   /**
@@ -403,6 +458,13 @@ export class Validator {
       const depth = this.deepestNode();
       if (depth > this.limits.maxDepth) {
         return this.stop(`Nesting depth limit exceeded: ${depth} levels (max ${this.limits.maxDepth})`);
+      }
+    }
+    // tweb: the nodes the browser instantiates for the attached `<use>` elements (UPSTREAM.md item 18)
+    if (this.limits.maxUseExpansion && this.useRefs) {
+      const expansion = this.useExpansion();
+      if (expansion > this.limits.maxUseExpansion) {
+        return this.stop(`SVG use expansion limit exceeded: ${expansion} (max ${this.limits.maxUseExpansion})`);
       }
     }
     if (this.limits.textBudget && this.totalText > this.limits.textBudget) {
@@ -544,6 +606,17 @@ export class Validator {
   /** The host theme changed: re-evaluate every stylesheet against it. */
   setTheme(colorScheme: CssEnv['colorScheme']): RenderOp[] {
     this.env = { ...this.env, colorScheme };
+    return this.resanitizeSheets();
+  }
+
+  /** tweb: the host's reduced-motion preference changed: every stylesheet's `prefers-reduced-motion` again (Web A 4.3). */
+  setReducedMotion(reduced: boolean): RenderOp[] {
+    this.env = { ...this.env, reducedMotion: reduced };
+    return this.resanitizeSheets();
+  }
+
+  /** Every stylesheet sanitized again against the current env. */
+  private resanitizeSheets(): RenderOp[] {
     const out: RenderOp[] = [];
     for (const n of this.nodes.values()) {
       if (n.kind === 'el' && n.isStyle && n.rendered) out.push({ op: 'css', id: n.id, text: this.styleText(n) });
@@ -615,7 +688,7 @@ export class Validator {
   get diagnostics(): Diag { return this.diag; }
 
   /** Validated canvas commands, with the same diagnostics as a `canvas` op. */
-  canvasCommands(cmds: unknown): CanvasCmd[] {
+  canvasCommands(cmds: unknown, canvas: NodeId = DOCUMENT_ID): CanvasCmd[] {
     if (!Array.isArray(cmds) || this.stopReason !== null) return [];
     if (cmds.length > this.limits.maxCanvasCmds) {
       this.tooManyCanvasCmds(cmds.length);
@@ -623,7 +696,7 @@ export class Validator {
     }
     const out: CanvasCmd[] = [];
     for (const cmd of cmds) {
-      const clean = this.canvasCmd(cmd);
+      const clean = this.canvasCmd(cmd, canvas);
       if (this.stopReason !== null) return [];
       if (clean === OUT_OF_PROFILE) continue;
       if (clean) out.push(clean);
@@ -753,8 +826,10 @@ export class Validator {
       }
     }
 
+    // tweb: an SVG <style> is an HTML one in the renderer, where the sheet watchers (touch-action widening, paint
+    // limits, item 14's grid detection) see it; the shim's own DOM keeps it SVG (Web A 1.7)
     const node = this.newNode(id, {
-      kind: 'el', tag: outTag ?? '', ns: ns === 'svg' ? 'svg' : 'html', rendered: outTag !== null, isStyle,
+      kind: 'el', tag: outTag ?? '', ns: ns === 'svg' && !isStyle ? 'svg' : 'html', rendered: outTag !== null, isStyle,
       adopted: adopt !== undefined,
     });
     if (!node) return false;
@@ -780,6 +855,7 @@ export class Validator {
           if (text === null || this.updateTextSlot(node, 'attr:' + pair[0], text)) {
             outAttrs.push(pair);
             shown = true;
+            this.trackRef(node, pair[0], pair[1]); // tweb: item 18
           }
         }
         // tweb: what the attribute shows, once the renderer gets it (the first pair is the attribute itself, under its
@@ -926,6 +1002,8 @@ export class Validator {
       if (size) { this.canvasPixels -= size[0] * size[1]; this.canvasSizes.delete(n.id); }
       // tweb: the images its attributes, inline style and sheet showed
       for (const images of n.images?.values() ?? []) for (const [url] of images) this.releaseImage(url);
+      this.canvasObjects.delete(n.id); // tweb: its gradients' stops and paths' segments (Web A 1.12)
+      if (n.useRef !== undefined) this.useRefs--; // tweb: item 18
       for (const charge of n.textSlots?.values() ?? []) {
         this.totalText -= charge.length;
         this.complexText -= charge.complex;
@@ -962,6 +1040,7 @@ export class Validator {
         this.releaseTextSlot(node, 'attr:' + canon);
         this.holdAttrImages(node, canon, []);
         this.out.push({ op: 'rattr', id, name: canon });
+        this.trackRef(node, canon, null); // tweb: item 18
       }
       return true;
     }
@@ -969,6 +1048,7 @@ export class Validator {
       const text = this.attrText(n, v);
       if (text !== null && !this.updateTextSlot(node, 'attr:' + n, text)) return false;
       this.out.push({ op: 'attr', id, name: n, value: v });
+      this.trackRef(node, n, v); // tweb: item 18
     }
     // tweb: what the attribute shows now that the renderer gets it (the first pair is the attribute itself, under its
     // canonical name); a value refused above leaves the renderer, and the count, with the old one
@@ -987,6 +1067,7 @@ export class Validator {
     this.releaseTextSlot(node, 'attr:' + canon);
     this.holdAttrImages(node, canon, []);
     this.out.push({ op: 'rattr', id, name: canon });
+    this.trackRef(node, canon, null); // tweb: item 18
     if (node.tag === 'a' && (canon === 'href' || canon === 'xlink:href')) this.out.push({ op: 'rattr', id, name: 'data-tg-link' });
     return true;
   }
@@ -1015,11 +1096,18 @@ export class Validator {
     if (URL_ATTRS.has(lower)) return this.sanitizeUrlAttr(node, name, lower, value);
 
     if (lower.startsWith('data-tg-')) return []; // reserved for the host
+    // tweb: a live region would have screen readers announce the widget's text as the app's (Web A 1.6): off only
+    if (lower === 'aria-live' && value.trim().toLowerCase() !== 'off') return [];
     if (lower.startsWith('data-') || lower.startsWith('aria-')) return [[lower, value]];
     if (SILENT_DROP_ATTRS.has(lower)) return [];
     if (!(node.ns === 'svg' ? SVG_ALLOWED_ATTRS : HTML_ATTRS).has(lower)) {
       this.diag('attr-dropped', `${tag}[${lower}]`);
       return [];
+    }
+    if (lower === 'role') {
+      // tweb: no role that makes a live region (Web A 1.6); timer and marquee are off by themselves, the rest stays
+      const roles = value.split(/[\t\n\f\r ]+/).filter((r) => r && !LIVE_ROLES.has(r.toLowerCase()));
+      return roles.length ? [[name, roles.join(' ')]] : [];
     }
 
     if (node.ns === 'svg') {
@@ -1036,7 +1124,8 @@ export class Validator {
         }
       }
       if (CSS_VALUE_ATTRS.has(lower)) {
-        const clean = sanitizeCssValue(value, this.diag, `${tag}[${lower}]`, this.env);
+        // tweb (Web A 1.5): the attribute's name, for `cursor`'s keywords-only rule
+        const clean = sanitizeCssValue(value, this.diag, `${tag}[${lower}]`, this.env, lower);
         return clean === null ? [] : [[name, clean]];
       }
       if (lower === 'font-family') {
@@ -1194,7 +1283,7 @@ export class Validator {
     if (!node || node.kind !== 'el' || node.tag !== 'canvas') return false;
     const out: CanvasCmd[] = [];
     for (const cmd of cmds) {
-      const clean = this.canvasCmd(cmd);
+      const clean = this.canvasCmd(cmd, id);
       if (this.stopReason !== null) return false;
       if (clean === OUT_OF_PROFILE) continue;
       if (clean && clean[0] === 'r' && !this.sizeCanvas(id, Math.trunc(Number(clean[1])), Math.trunc(Number(clean[2])))) return false;
@@ -1221,8 +1310,9 @@ export class Validator {
     if (typeof v === 'string') return v.length <= this.limits.maxCanvasString ? v : (this.tooLongText(v.length), undefined);
     if (Array.isArray(v)) return v.length <= 4096 && v.every(isNum) ? v : undefined;
     if (isObj(v)) {
-      if (isNum(v.g) && Number.isInteger(v.g)) return { g: v.g }; // gradient / pattern
-      if (isNum(v.p) && Number.isInteger(v.p)) return { p: v.p }; // Path2D
+      // tweb: a handle of the shim's pools only (Web A 1.12)
+      if (isCanvasHandle(v.g, CANVAS_MAX_PAINTS)) return { g: v.g }; // gradient / pattern
+      if (isCanvasHandle(v.p, CANVAS_MAX_PATHS)) return { p: v.p }; // Path2D
       if (isId(v.n)) {
         // image source: must be a rendered canvas / img / SVG image (no <video>: never rendered)
         const n = this.renderedElement(v.n);
@@ -1249,7 +1339,29 @@ export class Validator {
     return OUT_OF_PROFILE;
   }
 
-  private canvasCmd(cmd: unknown): CanvasCmd | null | typeof OUT_OF_PROFILE {
+  /** tweb: the counters of `canvas`'s gradients and paths (Web A 1.12). */
+  private canvasObjectsOf(canvas: NodeId) {
+    let objects = this.canvasObjects.get(canvas);
+    if (!objects) this.canvasObjects.set(canvas, objects = { stops: new Map(), segments: new Map() });
+    return objects;
+  }
+
+  /** tweb: a canvas object past its pool or cap (Web A 1.12): strict stops the widget, compat rejects the command. */
+  private canvasObjectLimit(reason: string): null {
+    this.stop(`Canvas limit exceeded: ${reason}`);
+    return null;
+  }
+
+  /** tweb: path `pid` of `canvas` holds `segments` from now on (a new one, or `add` more), or null past the cap. */
+  private countSegments(canvas: NodeId, pid: number, add: number, fresh: boolean): true | null {
+    const segments = this.canvasObjectsOf(canvas).segments;
+    const total = (fresh ? 0 : segments.get(pid) ?? 0) + add;
+    if (total > CANVAS_MAX_PATH_SEGMENTS) return this.canvasObjectLimit(`a Path2D of more than ${CANVAS_MAX_PATH_SEGMENTS} segments (max ${CANVAS_MAX_PATH_SEGMENTS})`);
+    segments.set(pid, total);
+    return true;
+  }
+
+  private canvasCmd(cmd: unknown, canvas: NodeId): CanvasCmd | null | typeof OUT_OF_PROFILE {
     if (!Array.isArray(cmd) || cmd.length < 2 || cmd.length > 16) return null;
     const [kind, name, ...rest] = cmd;
     switch (kind) {
@@ -1277,22 +1389,45 @@ export class Validator {
       case 'g': {
         // ['g', gid, 'linear'|'radial'|'conic'|'pattern', ...args]
         if (!isNum(name) || typeof rest[0] !== 'string' || !['linear', 'radial', 'conic', 'pattern'].includes(rest[0])) return null;
+        // tweb: a handle outside the shim's pool stops the widget; a new gradient takes stops afresh (Web A 1.12)
+        if (!isCanvasHandle(name, CANVAS_MAX_PAINTS)) return this.canvasObjectLimit(`a gradient or pattern handle ${name} (max ${CANVAS_MAX_PAINTS})`);
         // A conic gradient or a pattern (outside the profile) is a zero-length linear gradient: it paints nothing.
-        if (!CANVAS_GRADIENTS.has(rest[0])) { this.diag('profile', `canvas ${rest[0]}`); return ['g', name, 'linear', 0, 0, 0, 0]; }
+        if (!CANVAS_GRADIENTS.has(rest[0])) { this.diag('profile', `canvas ${rest[0]}`); this.canvasObjectsOf(canvas).stops.delete(name); return ['g', name, 'linear', 0, 0, 0, 0]; }
         const args = this.canvasArgs(rest.slice(1));
+        if (args) this.canvasObjectsOf(canvas).stops.delete(name);
         return args ? ['g', name, rest[0], ...args] : null;
       }
-      case 'gs':
-        return isNum(name) && isNum(rest[0]) && typeof rest[1] === 'string' && rest[1].length < 256 ? ['gs', name, rest[0], rest[1]] : null;
-      case 'pn':
+      case 'gs': {
+        if (!(isNum(name) && isNum(rest[0]) && typeof rest[1] === 'string' && rest[1].length < 256)) return null;
+        // tweb: the shim sends CANVAS_MAX_COLOR_STOPS stops a gradient at most (Web A 1.12)
+        if (!isCanvasHandle(name, CANVAS_MAX_PAINTS)) return this.canvasObjectLimit(`a gradient handle ${name} (max ${CANVAS_MAX_PAINTS})`);
+        const stops = this.canvasObjectsOf(canvas).stops;
+        const count = (stops.get(name) ?? 0) + 1;
+        if (count > CANVAS_MAX_COLOR_STOPS) return this.canvasObjectLimit(`more than ${CANVAS_MAX_COLOR_STOPS} color stops in a gradient (max ${CANVAS_MAX_COLOR_STOPS})`);
+        stops.set(name, count);
+        return ['gs', name, rest[0], rest[1]];
+      }
+      case 'pn': {
         // ['pn', pid, svgPathData | null]
         if (typeof rest[0] === 'string' && rest[0].length > this.limits.maxText) return this.tooLongText(rest[0].length) || null;
-        return isNum(name) && (rest[0] === null || isStr(rest[0], this.limits.maxText)) ? ['pn', name, rest[0]] : null;
+        if (!(isNum(name) && (rest[0] === null || isStr(rest[0], this.limits.maxText)))) return null;
+        // tweb: a handle of the shim's pool; its SVG data counts toward its segments (Web A 1.12)
+        if (!isCanvasHandle(name, CANVAS_MAX_PATHS)) return this.canvasObjectLimit(`a Path2D handle ${name} (max ${CANVAS_MAX_PATHS})`);
+        return this.countSegments(canvas, name, rest[0] === null ? 0 : svgSegments(rest[0]), true) && ['pn', name, rest[0]];
+      }
       case 'pc': {
         // ['pc', pid, method, ...args]
-        if (!isNum(name) || typeof rest[0] !== 'string' || !CANVAS_PATH_METHODS.has(rest[0])) return null;
+        if (!isNum(name) || typeof rest[0] !== 'string') return null;
+        if (!isCanvasHandle(name, CANVAS_MAX_PATHS)) return this.canvasObjectLimit(`a Path2D handle ${name} (max ${CANVAS_MAX_PATHS})`);
+        if (rest[0] === 'addSvgPath') {
+          // tweb: ['pc', pid, 'addSvgPath', d], the shim's addPath of a path made from SVG data, bounded as `pn`'s (Web A 1.3)
+          if (rest.length !== 2 || typeof rest[1] !== 'string') return null;
+          if (rest[1].length > this.limits.maxText) return this.tooLongText(rest[1].length) || null;
+          return this.countSegments(canvas, name, svgSegments(rest[1]), false) && ['pc', name, 'addSvgPath', rest[1]];
+        }
+        if (!CANVAS_PATH_METHODS.has(rest[0])) return null;
         const args = this.canvasArgs(rest.slice(1));
-        return args ? ['pc', name, rest[0], ...args] : null;
+        return args && this.countSegments(canvas, name, 1, false) && ['pc', name, rest[0], ...args];
       }
       default:
         return null;

@@ -15,7 +15,7 @@ import devChecks from './scripts/dev-checks.mjs';
 import settingsSearchPlugin from './scripts/settings-search-plugin.mjs';
 import watchTransformCache from './scripts/watch-transform-cache.mjs';
 import hotReloadPlugin from './scripts/hot-reload-plugin.mjs';
-import widgetSandboxPlugin, {widgetSandboxQuickjsPlugin} from './scripts/widget-sandbox-plugin.mjs';
+import widgetSandboxPlugin, {widgetSandboxBundlesPlugin, widgetSandboxQuickjsPlugin} from './scripts/widget-sandbox-plugin.mjs';
 import path from 'path';
 import {createRequire} from 'module';
 import {fileURLToPath} from 'url';
@@ -381,8 +381,9 @@ export default defineConfig({
   },
   worker: {
     format: 'es',
-    // a build makes the workers with these alone: the engine worker's QuickJS is this checkout's, as the page's is
-    plugins: () => [widgetSandboxQuickjsPlugin(rootDir)]
+    // a build makes the workers with these alone: the engine worker's QuickJS is this checkout's, as the page's is, and
+    // the workers import the sandbox bundle themselves
+    plugins: () => [widgetSandboxQuickjsPlugin(rootDir), widgetSandboxBundlesPlugin(rootDir)]
   },
   css: {
     devSourcemap: true,

@@ -5,7 +5,6 @@
 // no worker and no frame per widget. Each copy is a runtime of its own in a Memory of its own, so the memory cap, the
 // CPU limits and the isolation between widgets are the same as with a worker each.
 
-import sandboxBundle from 'virtual:sandbox-bundle';
 import wasmUrl from '@telegram/widget-sandbox-quickjs/wasm?url';
 import { copyMaximum, instantiate, restoreVM, takeSnapshot, type RestoredVM, type Snapshot } from './inline-snapshot';
 import { LIMIT_DEFAULTS } from '../shared/protocol';
@@ -41,13 +40,14 @@ function loadAside(): Promise<{ module: WebAssembly.Module; snapshot: Snapshot }
       worker.terminate();
       reject(new Error(e.message));
     };
-    worker.postMessage({ sandboxBundle });
+    worker.postMessage({});
   }).then(
     // an engine that cannot clone a module sends the snapshot alone
     async ({ module, snapshot }) => ({ module: module ?? await compile(), snapshot }),
     async () => {
       const module = await compile();
-      return { module, snapshot: await takeSnapshot(module, sandboxBundle) };
+      // tweb: no worker to import the bundle: the page loads it, only here
+      return { module, snapshot: await takeSnapshot(module, (await import('virtual:sandbox-bundle')).default) };
     },
   );
 }

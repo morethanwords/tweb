@@ -43,9 +43,17 @@ declare module 'widget-sandbox/renderer/core' {
   export function createRenderer(env: RendererEnv): {
     init(send: (msg: unknown) => void): void,
     onMessage(msg: {type: string, [key: string]: unknown}): void,
+    /** The message's protection: protected, a copy or a cut is cancelled and a press starts no selection. */
+    setInteractionPolicy(policy: {isProtected: boolean}): void,
     destroy(): void
   };
+
+  /** The widget's frames at most 60 a second: whether the frame at `time` is delivered, and when the next may be. */
+  export function paceFrame(time: number, next: number): {deliver: boolean, next: number};
 }
+
+/** The `frame` transport's page inside the engine frame: it runs as it is imported, and exports nothing. */
+declare module 'widget-sandbox/renderer/frame-runtime' {}
 
 declare module 'widget-sandbox/host/shadow-renderer' {
   import type {RendererFactory} from 'widget-sandbox/host/renderer';
@@ -96,7 +104,7 @@ declare module 'widget-sandbox/host/validator' {
 
   /** A widget's ops checked against the profile and the caps (`strict`: past a cap the widget stops, `stopped` says why). */
   export class Validator {
-    constructor(diag: (kind: string, detail: string) => void);
+    constructor(diag: (kind: string, detail: string) => void, opts?: {colorScheme?: 'light' | 'dark', scope?: 'document' | 'shadow', reducedMotion?: boolean});
     setPolicy(policy: 'compat' | 'strict'): void;
     /** The clock the rates are kept by, in seconds. */
     setClock(clock: () => number): void;
@@ -105,6 +113,10 @@ declare module 'widget-sandbox/host/validator' {
     processOps(batch: unknown): unknown[];
     /** A script's Web Animations records, checked. */
     validateAnim(list: unknown): unknown[];
+    /** The client's animations are reduced: the ops that make `prefers-reduced-motion` follow it. */
+    setReducedMotion(reduced: boolean): unknown[];
+    /** A `matchMedia` query with its preferences answered (the shadow renderer answers the rest on the widget's box). */
+    rewriteMediaQuery(query: string): string;
     readonly stopped: string | null;
   }
 }
@@ -116,13 +128,17 @@ declare module 'widget-sandbox/host/glue' {
     /** `worker`, `inline`: starts the widget in a VM restored from the snapshot. */
     adopt(restored: unknown, msg: {type: 'start', html: string, config: unknown}): void;
     destroy(): void;
+    /** The widget stops with `reason` (a counted cap its validator saw passed). */
+    kill(reason: string): void;
   }
 
   export function createGlue(env: {
     post(msg: {type: string, [key: string]: unknown}): void,
     query?(queryJson: string): {json: string},
     /** `worker`: the page answers a layout query later, while the widget's code waits. */
-    ask?(query: unknown): Promise<{json: string, hostMs: number}>
+    ask?(query: unknown): Promise<{json: string, hostMs: number}>,
+    /** An HTML parser outside QuickJS (html-tree.ts, html-tree-parse5.ts); '' leaves it to the shim. */
+    parseHTML?(arg: string): string
   }): Glue;
 }
 
@@ -136,7 +152,7 @@ declare module 'widget-sandbox/host/inline-snapshot' {
   export function copyMaximum(snapshot: Snapshot, memoryLimitBytes: number): number;
   /** A fresh QuickJS instance of `module` (one that cannot wait: `inline`) in a Memory of `pages`, growing to `maximum`. */
   export function instantiate(module: WebAssembly.Module, pages: number, maximum: number): Promise<{memory: WebAssembly.Memory, QuickJS: unknown}>;
-  export function restoreVM(QuickJS: unknown, memory: WebAssembly.Memory, snapshot: Snapshot, memoryLimitBytes: number, suspender?: unknown): {pending: {type: string}[]};
+  export function restoreVM(QuickJS: unknown, memory: WebAssembly.Memory, snapshot: Snapshot, memoryLimitBytes: number, suspender?: unknown): {pending: {type: string}[], rt: {setMaxStackSize(bytes: number): void}};
 }
 
 declare module 'widget-sandbox/host/suspend' {
@@ -159,6 +175,17 @@ declare module 'widget-sandbox/shared/protocol' {
 }
 
 declare module 'widget-sandbox/sandbox/canvas' {
+  /** A pool of handles 1…max for objects the shim hands the host by number. */
+  export class HandlePool<T extends object> {
+    constructor(max: number, what: string);
+    [member: string]: any;
+  }
+
+  export class Path2D {
+    constructor(d?: unknown);
+    [member: string]: any;
+  }
+
   /** The shim's recording 2D context of a canvas of the sandbox's DOM. */
   export class Context2D {
     constructor(canvas: unknown);
@@ -167,6 +194,29 @@ declare module 'widget-sandbox/sandbox/canvas' {
 
   /** Hands what the canvases recorded since the last flush over as `canvas` ops, in the order they replay. */
   export function flushCanvases(push: (op: {op: 'canvas', id: number, cmds: unknown[][]}) => void): void;
+}
+
+declare module 'widget-sandbox/shared/canvas-policy' {
+  export const CANVAS_MAX_PATHS: number;
+  export const CANVAS_MAX_PAINTS: number;
+  export const CANVAS_MAX_COLOR_STOPS: number;
+  export const CANVAS_MAX_PATH_SEGMENTS: number;
+  /** The segments SVG path data may add at most, in O(1). */
+  export function svgSegments(d: string): number;
+  /** Is `id` a handle of a pool of `max` (an integer 1…max)? */
+  export function isCanvasHandle(id: unknown, max: number): id is number;
+}
+
+declare module 'widget-sandbox/sandbox/globals' {
+  /** The shim's `matchMedia`, answering by the renderer's evaluator. */
+  export function matchMedia(media: string): any;
+  /** The renderer's answers to media queries may have changed: the shim's lists tell their listeners. */
+  export function mediaChanged(): void;
+}
+
+declare module 'widget-sandbox/sandbox/host' {
+  /** The shim's cached layout answers are stale. */
+  export function invalidateLayout(keepBoxes?: boolean): void;
 }
 
 declare module 'widget-sandbox/sandbox/capture' {
@@ -198,8 +248,54 @@ declare module 'widget-sandbox/sandbox/dom' {
 }
 
 declare module 'widget-sandbox/host/css-sanitizer' {
-  /** One CSS value as the renderer may take it, or null when it must be dropped; `diag` hears why. */
-  export function sanitizeCssValue(value: string, diag: (kind: string, detail: string) => void, where?: string, env?: {colorScheme: 'light' | 'dark'}): string | null;
+  export type CssDiag = (kind: string, detail: string) => void;
+  export type CssEnv = {colorScheme: 'light' | 'dark', scope?: 'document' | 'shadow', strict?: boolean};
+  /** One CSS value as the renderer may take it, or null when it must be dropped; `diag` hears why. `prop` names its declaration. */
+  export function sanitizeCssValue(value: string, diag: CssDiag, where?: string, env?: CssEnv, prop?: string): string | null;
+  /** The fast path's answer for a short value, or undefined when css-tree has to decide. */
+  export function fastStyleValue(name: string, value: string): string | undefined;
+  export function sanitizeStylePropertyFull(name: string, value: string, diag: CssDiag, env?: CssEnv): {name: string, value: string} | null;
+  /** Does a media query list ask only what the profile answers? */
+  export function mediaInProfile(text: string): boolean;
+  /** A media query list with its preferences answered by the client's environment (the query before the size conversion). */
+  export function rewriteMediaQuery(text: string, env: CssEnv): string;
+  export function sanitizeStylesheet(css: string, diag: CssDiag, env?: CssEnv): string;
+  export function sanitizeStyleAttribute(css: string, diag: CssDiag, env?: CssEnv): string;
+  export function sanitizeStyleProperty(name: string, value: string, diag: CssDiag, env?: CssEnv): {name: string, value: string} | null;
+  export function sanitizeFontValue(prop: 'font' | 'font-family', value: string, diag: CssDiag): string | null;
+  export function clearStylesheetCache(): void;
+  /** Turns the short-value fast path on or off (tests compare it with css-tree's path). */
+  export function setCssFastPath(on: boolean): void;
+  /** A media query as the container query it becomes, or null. */
+  export function mediaToContainer(text: string): string | null;
+  export function containerMatches(container: string, width: number, height: number, emPx?: number, remPx?: number): boolean;
+}
+
+declare module 'widget-sandbox/shared/css-supports' {
+  /** How deep CSS may nest `(`, `[` and `{` before it is dropped. */
+  export const CSS_MAX_NESTING: number;
+  export function cssNestingDepth(s: string, stopAbove?: number): number;
+  export function cssTooDeep(s: string): boolean;
+  export function cssSupports(...args: unknown[]): boolean;
+  export function supportsCondition(text: string): boolean;
+  export function supportsDeclaration(property: string, value: string): boolean;
+}
+
+declare module 'widget-sandbox/shared/svg-use-budget' {
+  /** Nodes the browser may instantiate for a widget's `<use>` elements together. */
+  export const SVG_USE_BUDGET: number;
+  /** The widget's tree as the count reads it; `N` is a node handle. */
+  export interface SvgUseTree<N> {
+    root: N;
+    children(node: N): readonly N[];
+    id(node: N): string | null;
+    href(node: N): string | null;
+  }
+  /**
+   * The nodes every `<use>` of the tree makes the browser instantiate, counted to just past `budget`; a cycle closed by two
+   * references or more is over it unless `countCycles`.
+   */
+  export function svgUseExpansion<N>(tree: SvgUseTree<N>, budget?: number, countCycles?: boolean): number;
 }
 
 declare module 'widget-sandbox/host/inline-engine' {
@@ -488,6 +584,10 @@ declare module 'widget-sandbox/host/widget-host' {
     locale?: string;
     /** What the client draws over the widget (the time over its corner), given before the first render; 0 when absent. */
     contentSafeArea?: Partial<ContentSafeArea>;
+    /** The content may not be copied: the renderer cancels copy / cut and starts no selection. */
+    isProtected?: boolean;
+    /** The client's animations are reduced: widgets see `prefers-reduced-motion: reduce`. */
+    reducedMotion?: boolean;
     storage?: WidgetStorage;
     memoryLimitBytes?: number;
     cpuLimitMs?: number;
@@ -566,6 +666,8 @@ declare module 'widget-sandbox/host/widget-host' {
     /** What the client draws over the widget changed with the bubble's layout (never per frame). */
     setContentSafeArea(area: Partial<ContentSafeArea>): void;
     /** Turns the renderer's bubble on or off (`WidgetHostOptions.bubbleGestures`). */
+    setProtected(isProtected: boolean): void;
+    setReducedMotion(reduced: boolean): void;
     setBubbleGestures(mode: WidgetHostOptions['bubbleGestures']): void;
     /** The widget's latest `setResizeAnchor`, `top` until then. */
     readonly resizeAnchor: ResizeAnchor;

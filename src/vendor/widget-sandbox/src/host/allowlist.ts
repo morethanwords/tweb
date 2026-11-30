@@ -106,8 +106,9 @@ export const CANVAS_OUT_OF_PROFILE = new Set(words(`
 /** Gradient kinds in the profile; a conic gradient or a pattern becomes a gradient that paints nothing. */
 export const CANVAS_GRADIENTS = new Set<string>(P.canvas.gradients);
 
+// tweb: no native `addPath`: the shim copies paths itself, and a forged self-add doubles a path each time (Web A 1.2)
 export const CANVAS_PATH_METHODS = new Set(words(`
-  moveTo lineTo bezierCurveTo quadraticCurveTo arc arcTo ellipse rect roundRect closePath addPath
+  moveTo lineTo bezierCurveTo quadraticCurveTo arc arcTo ellipse rect roundRect closePath
 `));
 
 export const SVG_QUERY_METHODS = new Set(words(`

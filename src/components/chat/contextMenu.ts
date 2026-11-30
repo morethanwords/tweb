@@ -119,6 +119,7 @@ import {getStickerSetInputById} from '@appManagers/utils/stickers/getStickerSetI
 import getDocumentNameToCopy from '@appManagers/utils/docs/getDocumentNameToCopy';
 import {copyPhoneNumber} from '@helpers/copyContact';
 import getGiftMessageSendAction from '@appManagers/utils/messages/getGiftMessageSendAction';
+import isContentProtected from '@lib/widgetSandbox/protection';
 import getNoForwardsInfo from '@components/chat/noForwardsInfo';
 import canLookupMessageAuthor from '@appManagers/utils/messages/canLookupMessageAuthor';
 import canDeletePollAnswer from '@appManagers/utils/polls/canDeletePollAnswer';
@@ -2647,16 +2648,7 @@ export default class ChatContextMenu {
    * like any other.
    */
   private get contentNoForwards() {
-    const message = this.message as Message.message;
-    if(message?.pFlags?.welcome_template) {
-      return false;
-    }
-
-    if(isAnchoredEphemeralMessage(message)) {
-      return !!message.pFlags.noforwards || this.chat.noForwards;
-    }
-
-    return this.noForwards;
+    return isContentProtected(this.message, {canForward: !this.noForwards, chatNoForwards: this.chat.noForwards});
   }
 
   private canCopyText() {

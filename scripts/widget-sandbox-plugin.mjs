@@ -60,26 +60,26 @@ export function widgetSandboxQuickjsPlugin(rootDir) {
   };
 }
 
+// the virtual bundles and the esbuild options each is built with
+const VIRTUAL_BUNDLES = {
+  'virtual:sandbox-bundle': sandboxBuildOptions,
+  'virtual:renderer-bundle': rendererBuildOptions,
+  // the engine and the renderer in one frame, for browsers that cannot isolate the page (`frame` transport)
+  'virtual:frame-bundle': frameBuildOptions
+};
+const BUNDLE_IDS = Object.keys(VIRTUAL_BUNDLES);
+
 /**
- * The parts of widget-sandbox's own Vite plugin (src/vendor/widget-sandbox/vite.ts) that tweb needs,
- * without its cross-origin isolation headers: COEP would break third-party frames (mini apps, games,
- * payments). Widgets need no isolation (their engine runs in the page); `?isolate=1` gives a page
- * `Document-Isolation-Policy` for the `sab` debug transport, where the browser has it.
- *
  * `virtual:sandbox-bundle` / `virtual:renderer-bundle` / `virtual:frame-bundle`: the in-sandbox shim, the
  * renderer, and the renderer with the engine for the `frame` transport, built by esbuild from the vendored sources.
  * The engine is widget-sandbox's own QuickJS build (its packages/quickjs-wasm), vendored next to the package and
  * linked as `@telegram/widget-sandbox-quickjs` (package.json).
+ *
+ * A plugin of its own: the workers import the shim themselves (the page never carries it), and a build makes them
+ * with plugins of their own (`worker.plugins`, vite.config.ts); the dev server serves them with the page's.
  */
-export default function widgetSandboxPlugin(rootDir) {
+export function widgetSandboxBundlesPlugin(rootDir) {
   const packageRoot = path.join(rootDir, 'src/vendor/widget-sandbox');
-  const virtualBundles = {
-    'virtual:sandbox-bundle': () => sandboxBuildOptions(packageRoot),
-    'virtual:renderer-bundle': () => rendererBuildOptions(packageRoot),
-    // the engine and the renderer in one frame, for browsers that cannot isolate the page (`frame` transport)
-    'virtual:frame-bundle': () => frameBuildOptions(packageRoot)
-  };
-
   // the esbuild bundles' imports of it (the `frame` transport's engine)
   const esbuildQuickjs = {
     name: 'widget-sandbox-quickjs',
@@ -93,11 +93,41 @@ export default function widgetSandboxPlugin(rootDir) {
     }
   };
 
-  return [widgetSandboxQuickjsPlugin(rootDir), {
-    name: 'widget-sandbox',
+  return {
+    name: 'widget-sandbox-bundles',
     resolveId(id) {
-      if(id in virtualBundles) return '\0' + id;
+      if(BUNDLE_IDS.includes(id)) return '\0' + id;
     },
+
+    async load(id) {
+      if(!id.startsWith('\0')) return;
+      const options = VIRTUAL_BUNDLES[id.slice(1)];
+      if(!options) return;
+      const buildOptions = options(packageRoot);
+      const out = await build({...buildOptions, plugins: [...(buildOptions.plugins ?? []), esbuildQuickjs], metafile: true});
+      // a watched build (a preview's bundle) builds again when a source of the bundle changes; a module of a plugin's
+      // own namespace is no file
+      const cwd = buildOptions.absWorkingDir ?? process.cwd();
+      for(const input of Object.keys(out.metafile.inputs)) {
+        if(!/^[\w-]+:/.test(input)) this.addWatchFile(path.resolve(cwd, input));
+      }
+
+      return `export default ${JSON.stringify(out.outputFiles[0].text)};`;
+    }
+  };
+}
+
+/**
+ * The parts of widget-sandbox's own Vite plugin (src/vendor/widget-sandbox/vite.ts) that tweb needs,
+ * without its cross-origin isolation headers: COEP would break third-party frames (mini apps, games,
+ * payments). Widgets need no isolation (their engine runs in the page); `?isolate=1` gives a page
+ * `Document-Isolation-Policy` for the `sab` debug transport, where the browser has it.
+ */
+export default function widgetSandboxPlugin(rootDir) {
+  const packageRoot = path.join(rootDir, 'src/vendor/widget-sandbox');
+
+  return [widgetSandboxQuickjsPlugin(rootDir), widgetSandboxBundlesPlugin(rootDir), {
+    name: 'widget-sandbox',
     ...(CANARY_PORT && {
       transform: {
         filter: {id: ATTACK_FIXTURE},
@@ -111,24 +141,9 @@ export default function widgetSandboxPlugin(rootDir) {
         }
       }
     }),
-    async load(id) {
-      if(!id.startsWith('\0')) return;
-      const options = virtualBundles[id.slice(1)];
-      if(!options) return;
-      const buildOptions = options();
-      const out = await build({...buildOptions, plugins: [...(buildOptions.plugins ?? []), esbuildQuickjs], metafile: true});
-      // a watched build (a preview's bundle) builds again when a source of the bundle changes; a module of a plugin's
-      // own namespace is no file
-      const cwd = buildOptions.absWorkingDir ?? process.cwd();
-      for(const input of Object.keys(out.metafile.inputs)) {
-        if(!/^[\w-]+:/.test(input)) this.addWatchFile(path.resolve(cwd, input));
-      }
-
-      return `export default ${JSON.stringify(out.outputFiles[0].text)};`;
-    },
     handleHotUpdate({file, server}) {
       if(!file.startsWith(packageRoot) || !/\/src\/(sandbox|renderer|shared|host)\//.test(file)) return;
-      for(const id of Object.keys(virtualBundles)) {
+      for(const id of BUNDLE_IDS) {
         const mod = server.moduleGraph.getModuleById('\0' + id);
         if(mod) server.moduleGraph.invalidateModule(mod);
       }

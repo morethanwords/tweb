@@ -286,6 +286,7 @@ import {isPagingSlideshowTarget} from '@components/slideshow';
 import {isWidgetHorizontalDragTarget} from '@lib/widgetSandbox/gestures';
 import {keepWidgetHeights} from '@lib/widgetSandbox/heights';
 import isEphemeralMessage from '@appManagers/utils/messages/isEphemeralMessage';
+import isContentProtected from '@lib/widgetSandbox/protection';
 import isAnchoredEphemeralMessage from '@appManagers/utils/messages/isAnchoredEphemeralMessage';
 import canReplyToEphemeralMessage from '@appManagers/utils/messages/canReplyToEphemeralMessage';
 import isEphemeralMessageId from '@appManagers/utils/messageId/isEphemeralMessageId';
@@ -12460,6 +12461,7 @@ export default class ChatBubbles {
             // another one once it is sent, an admin log's entry or a preview names a message it is not, and an ephemeral
             // one the server keeps no history of — none is asked through, polled or kept for, beyond the bubble
             const historyEntry = isHistoryMessage(this.chat.type, widgetMessage);
+            const isProtected = () => isContentProtected(widgetMessage, {canForward: this.canForward(widgetMessage), chatNoForwards: this.chat.noForwards});
             this.wrapSomeSolid(() => WidgetBlock({
               get html() {
                 return source();
@@ -12475,6 +12477,10 @@ export default class ChatBubbles {
               context: messageWidget.getWidgetContext(widgetMessage, media, historyEntry),
               onRequest: historyEntry ? messageWidget.createWidgetRequestHandler(this.chat.managers, message.peerId, message.mid) : undefined,
               onCopyText: messageWidget.copyWidgetText,
+              // the copy rule of the context menu; reactive: a private chat's protection arrives with its full peer
+              get isProtected() {
+                return isProtected();
+              },
               publicData: media.widget_id && historyEntry ? {
                 widgetId: '' + media.widget_id,
                 peerId: message.peerId,

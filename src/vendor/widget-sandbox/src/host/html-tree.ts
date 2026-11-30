@@ -12,6 +12,8 @@
 //   document = [htmlAttrs, headAttrs, headChildren, bodyAttrs, bodyChildren]
 //   fragment = node[] (the children the context element gets)
 
+import { MAX_NESTING_DEPTH } from './validator';
+
 const SVG_NS = 'http://www.w3.org/2000/svg';
 /**
  * The longest HTML parsed here, and by parse5 in a worker (html-tree-parse5.ts). Either parse runs to its end outside
@@ -31,7 +33,47 @@ export const MAX_HTML = 16 * 1024;
  */
 const NOSCRIPT = /<noscript/i;
 
-type TreeNode = string | [0, string] | [string, number, string[], TreeNode[]];
+export type TreeNode = string | [0, string] | [string, number, string[], TreeNode[]];
+/** One node as a converter reads it: a text or a comment as it goes out, an element with the node holding its children; null: skipped. */
+export type TreeItem<N> = string | [0, string] | [string, number, string[], N] | null;
+
+/**
+ * tweb: the deepest element (under the converted root: the context of a fragment, a document's head or body) the tree
+ * carries. Past it the parse returns '' and the shim parses the markup itself, where the validator's nesting-depth cap
+ * (validator.ts `MAX_NESTING_DEPTH`, 64: v0.6.5's 1024 lowered by UPSTREAM.md item 16) stops the widget: its JSON is two
+ * arrays a level, and neither this tree nor its serialization and parse should meet an engine's stack before that limit
+ * does. A few levels over the cap, so that a document at the cap still comes from here.
+ */
+export const MAX_TREE_DEPTH = MAX_NESTING_DEPTH + 16;
+
+/**
+ * tweb: the children of `root` in the format above, by a loop over the open levels, not a recursion (deep documents,
+ * v0.6.5): `children` lists a node's children, `item` reads one. Null when elements nest past MAX_TREE_DEPTH.
+ */
+export function treeOf<N>(root: N, children: (n: N) => Iterable<N>, item: (n: N) => TreeItem<N>): TreeNode[] | null {
+  const out: TreeNode[] = [];
+  const stack: [Iterator<N>, TreeNode[]][] = [[children(root)[Symbol.iterator](), out]];
+  while (stack.length) {
+    const [it, list] = stack[stack.length - 1];
+    const next = it.next();
+    if (next.done) {
+      stack.pop();
+      continue;
+    }
+    const t = item(next.value);
+    if (t === null) continue;
+    if (typeof t === 'string' || t[0] === 0) {
+      list.push(t as TreeNode);
+      continue;
+    }
+    // the element is as deep as the open levels
+    if (stack.length > MAX_TREE_DEPTH) return null;
+    const kids: TreeNode[] = [];
+    list.push([t[0], t[1], t[2], kids]);
+    stack.push([children(t[3])[Symbol.iterator](), kids]);
+  }
+  return out;
+}
 
 let inert: Document | null = null;
 /** An inert document to parse fragments in (an element's innerHTML there runs the fragment algorithm with it as context). */
@@ -45,19 +87,22 @@ function attrsOf(el: Element): string[] {
   return out;
 }
 
-function childrenOf(parent: Node): TreeNode[] {
-  const out: TreeNode[] = [];
-  for (let c = parent.firstChild; c; c = c.nextSibling) {
-    if (c.nodeType === 3) out.push((c as Text).data);
-    else if (c.nodeType === 8) out.push([0, (c as Comment).data]);
-    else if (c.nodeType === 1) {
-      const el = c as Element;
-      const name = el.localName;
-      const svg = el.namespaceURI === SVG_NS;
-      out.push([name, svg ? 1 : 0, attrsOf(el), childrenOf(name === 'template' && !svg ? (el as HTMLTemplateElement).content : el)]);
-    }
-  }
-  return out;
+function* kidsOf(parent: Node): Generator<Node> {
+  for (let c = parent.firstChild; c; c = c.nextSibling) yield c;
+}
+
+function itemOf(c: Node): TreeItem<Node> {
+  if (c.nodeType === 3) return (c as Text).data;
+  if (c.nodeType === 8) return [0, (c as Comment).data];
+  if (c.nodeType !== 1) return null;
+  const el = c as Element;
+  const name = el.localName;
+  const svg = el.namespaceURI === SVG_NS;
+  return [name, svg ? 1 : 0, attrsOf(el), name === 'template' && !svg ? (el as HTMLTemplateElement).content : el];
+}
+
+function childrenOf(parent: Node): TreeNode[] | null {
+  return treeOf(parent, kidsOf, itemOf);
 }
 
 /**
@@ -77,11 +122,15 @@ export function parseHtmlTree(arg: string): string {
       return '';
     }
     ctx.innerHTML = req.html;
-    return JSON.stringify(childrenOf(ctx instanceof HTMLTemplateElement ? ctx.content : ctx));
+    const tree = childrenOf(ctx instanceof HTMLTemplateElement ? ctx.content : ctx);
+    return tree ? JSON.stringify(tree) : '';
   }
   const doc = new DOMParser().parseFromString(req.html, 'text/html');
   const html = doc.documentElement, head = doc.head, body = doc.body;
   // a <frameset> document: left to parse5
   if (!html || !head || body?.localName !== 'body') return '';
-  return JSON.stringify([attrsOf(html), attrsOf(head), childrenOf(head), attrsOf(body), childrenOf(body)]);
+  const headTree = childrenOf(head), bodyTree = childrenOf(body);
+  // tweb: nested past MAX_TREE_DEPTH: left to the shim, which the validator's depth cap stops
+  if (!headTree || !bodyTree) return '';
+  return JSON.stringify([attrsOf(html), attrsOf(head), headTree, attrsOf(body), bodyTree]);
 }

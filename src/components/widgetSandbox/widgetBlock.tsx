@@ -42,6 +42,7 @@ import type {AppManagers} from '@lib/managers';
 import {trackWidgetCarrier} from '@lib/widgetSandbox/publicData';
 import type {WidgetStorageBinding} from '@lib/widgetSandbox/storage';
 import {getWidgetTheme, watchChatTheme} from '@lib/widgetSandbox/theme';
+import liteMode from '@helpers/liteMode';
 import {measureContentSafeArea, NO_CONTENT_SAFE_AREA} from '@lib/widgetSandbox/safeArea';
 import themeController from '@helpers/themeController';
 import type {ContentSafeArea, WidgetHost} from 'widget-sandbox/host/widget-host';
@@ -194,6 +195,8 @@ export default function WidgetBlock(props: {
   data?: WidgetData,
   /** The message's flags, the chat's kind and the viewer; `preview`: an inline result, which takes no input. */
   context?: WidgetContext,
+  /** The message's content may not be copied (`isContentProtected`): the widget's text cannot be selected or copied. */
+  isProtected?: boolean,
   /** The widget's requests to the bot (without it the framework refuses them). */
   onRequest?: WidgetHostOptions['onRequest'],
   /** The widget's wallet calls, with `context.wallet` (without it the framework refuses them). */
@@ -275,6 +278,11 @@ export default function WidgetBlock(props: {
   const theme = (from: HTMLElement = element) => getWidgetTheme(from, themeController.isNight() ? 'dark' : 'light');
   const themes = sendChanged<ReturnType<typeof getWidgetTheme>>((target, value) => target.setTheme(value));
   const applyTheme = (target: WidgetHost, from?: HTMLElement) => themes.send(target, theme(from));
+  // what the host may do with the content, and the animation level below full: both follow their source live
+  const isProtected = () => !!props.isProtected;
+  const reducedMotion = () => !liteMode.isAvailable('motion');
+  const protections = sendChanged<boolean>((target, value) => target.setProtected(value));
+  const motions = sendChanged<boolean>((target, value) => target.setReducedMotion(value));
   const showsPlaceholder = () => !supported || state() === 'waiting' || state() === 'starting' || state() === 'crashed' || state() === 'failed';
 
   /** The band and the corner the time takes over the block, as laid out in the document (none before it is there). */
@@ -443,6 +451,8 @@ export default function WidgetBlock(props: {
       theme: initialTheme,
       // before the first render, so the first height already has the band
       contentSafeArea: safeArea,
+      isProtected: untrack(isProtected),
+      reducedMotion: untrack(reducedMotion),
       locale: getWidgetLocale(),
       storage,
       renderer: untrack(widgetRendererKind),
@@ -538,6 +548,8 @@ export default function WidgetBlock(props: {
     });
     themes.remember(created, initialTheme);
     safeAreas.remember(created, safeArea);
+    protections.remember(created, untrack(isProtected));
+    motions.remember(created, untrack(reducedMotion));
 
     // a frame is named by its title, a shadow root by its host (the name stays on with or without ?a11y=1)
     const label = I18n.format('Widget.Title', true);
@@ -777,6 +789,17 @@ export default function WidgetBlock(props: {
   createEffect(on(() => props.data, (data) => {
     host?.setData(data);
     next?.host.setData(data);
+  }, {defer: true}));
+
+  // a chat's protection turned on or off, the animation level changed: every host of the block (the one on screen, a
+  // parked one, the replacement being staged) follows, nothing restarts
+  createEffect(on(isProtected, (value) => {
+    host && protections.send(host, value);
+    next && protections.send(next.host, value);
+  }, {defer: true}));
+  createEffect(on(reducedMotion, (value) => {
+    host && motions.send(host, value);
+    next && motions.send(next.host, value);
   }, {defer: true}));
 
   // the bubble's edge strip (gestures.ts) is on the leading side, which a language switch flips live

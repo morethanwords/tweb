@@ -9,7 +9,11 @@ import {createGlue} from 'widget-sandbox/host/glue';
 import {LIMIT_DEFAULTS} from 'widget-sandbox/shared/protocol';
 import {layoutBudget, mayAllGrid, mayDisplayGrid, widenSelector} from 'widget-sandbox/shared/layout-policy';
 import isCollected from '@/tests/helpers/collectGarbage';
+import {loadShim, shimHost} from '@/tests/helpers/widgetSandboxShim';
+import {ID, limitMessages, renderWidget, type Posted} from '@/tests/helpers/widgetSandboxRenderer';
+import bytesFromWordss from '@helpers/bytes/bytesFromWordss';
 import bytesToBase64 from '@helpers/bytes/bytesToBase64';
+import {skeletonValidator} from '@/tests/helpers/widgetSandboxDepth';
 import {WIDGET_FIXTURES, widgetFixtureFiles} from '@/tests/helpers/widgetFixtures';
 import {pngBytes, pngHeader} from '@/tests/fixtures/png';
 
@@ -305,23 +309,6 @@ describe('the stylesheet caps (validator.ts countCssRules)', () => {
   });
 });
 
-/** What the glue answers the shim's modules, run here outside QuickJS (sandbox/host.ts's `__host`). */
-let onHost: (kind: string, arg?: string) => unknown = () => undefined;
-/** The shim's modules, with the glue's globals they read as they load, and no-op hooks of the sandbox's for its mirror. */
-const loadShim = async() => {
-  const globals = globalThis as any;
-  globals.__host ??= (kind: string, arg?: string) => onHost(kind, arg);
-  globals.__hostBinary ??= (): null => null;
-  const [{Context2D, flushCanvases}, {document}, {setHooks, ensureCreated}, {getComputedStyle}] = await Promise.all([
-    import('widget-sandbox/sandbox/canvas'),
-    import('widget-sandbox/sandbox/dom'),
-    import('widget-sandbox/sandbox/capture'),
-    import('widget-sandbox/sandbox/layout')
-  ]);
-  setHooks({elementCreated() {}, attributeChanged() {}, elementSynced() {}, flushExtra() {}});
-  return {Context2D, flushCanvases, document, ensureCreated, getComputedStyle};
-};
-
 // The cap is on one canvas's commands in a send (4000 under strict), and tweb's shim sends them as several ops when
 // canvases read each other, so that the renderer replays them in the order they were drawn (UPSTREAM.md, item 9).
 describe('one canvas\'s commands in a send (canvas.ts, validator.ts)', () => {
@@ -502,13 +489,7 @@ describe('a widget\'s data: images together (validator.ts)', () => {
 // nested deeper than its cap before any renderer lays the batch out (UPSTREAM.md, item 16).
 describe('how deeply a widget\'s nodes nest (validator.ts)', () => {
   const STOPPED = (depth: number) => `Nesting depth limit exceeded: ${depth} levels (max 64)`;
-  const strict = () => {
-    const validator = new Validator(() => {});
-    validator.setPolicy('strict');
-    // <html> 1, <body> 2
-    validator.processOps([{op: 'el', id: 2, tag: 'html'}, {op: 'ins', parent: 1, id: 2, before: null}, {op: 'el', id: 3, tag: 'body'}, {op: 'ins', parent: 2, id: 3, before: null}]);
-    return validator;
-  };
+  const strict = skeletonValidator;
   /** `count` nested display:table-cell elements from id `from` on, the first one under `parent` (null: under none). */
   const chain = (parent: number | null, from: number, count: number) => Array.from({length: count}, (_, i): Record<string, unknown>[] => [
     {op: 'el', id: from + i, tag: 'div', attrs: {style: 'display:table-cell'}},
@@ -600,7 +581,7 @@ describe('a computed style in the shim (sandbox/layout.ts)', () => {
     const {document, ensureCreated, getComputedStyle} = await loadShim();
     const queries: {prop?: string}[] = [];
     const full: Record<string, string> = {'color': 'red', 'display': 'block', 'touch-action': 'auto'};
-    onHost = (kind, arg) => {
+    shimHost.onHost = (kind, arg) => {
       if(kind !== 'query') return;
       const q = JSON.parse(arg);
       queries.push(q);
@@ -622,12 +603,10 @@ describe('a computed style in the shim (sandbox/layout.ts)', () => {
     // a property read without enumerating: asked for alone, not the some 400 a browser lists
     expect(getComputedStyle(read).color).toBe('red');
     expect(queries.map((q) => q.prop ?? null)).toEqual([null, 'margin', 'color']);
-    onHost = () => undefined;
+    shimHost.onHost = () => undefined;
   });
 });
 
-/** What a renderer posted to its host. */
-type Posted = {type: string, [key: string]: any};
 /** The renderer suites' clean-up: what render() mocked and stubbed goes. */
 const unrender = () => {
   vi.restoreAllMocks();
@@ -635,37 +614,15 @@ const unrender = () => {
 };
 
 /** The renderer core of one widget on a shadow root, as the shadow renderer makes it; its clock is `now`. */
-const ID = {body: 2, p: 3};
 let now = 1000;
 const render = async(origin: () => null = () => null) => {
   vi.spyOn(performance, 'now').mockImplementation(() => now);
-  // one that keeps nothing it is handed (the setup's mock records every call)
-  vi.stubGlobal('ResizeObserver', class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  });
-  const {createRenderer} = await import('widget-sandbox/renderer/core');
-  const host = document.createElement('div');
-  document.body.append(host);
-  const root = host.attachShadow({mode: 'open'});
-  const [html, head, body] = ['div', 'div', 'div'].map((tag) => document.createElement(tag));
-  html.append(head, body);
-  root.append(html);
   // © is an emoji of the client's
   const emoji = (text: string) => {
     const runs = text.split(/(©)/).filter(Boolean).map((part) => part === '©' ? {emoji: part, src: 'data:,'} : part);
     return runs.some((run) => typeof run !== 'string') ? runs : undefined;
   };
-  const renderer = createRenderer({
-    doc: document, root, roots: () => ({html, head, body}), origin, docHeight: () => 0, matchMedia: () => false,
-    viewport: () => ({innerWidth: 300, innerHeight: 300, dpr: 1}), onViewportResize: () => () => {},
-    onColorSchemeChange: () => () => {}, deferSize: true, emoji
-  });
-  const posted: Posted[] = [];
-  renderer.init((msg) => posted.push(msg as typeof posted[number]));
-  const ops = (...list: object[]) => renderer.onMessage({type: 'ops', ops: list});
-  ops({op: 'el', id: ID.body, tag: 'body', attrs: [], adopt: 'body'}, {op: 'el', id: ID.p, tag: 'p', attrs: []}, {op: 'ins', parent: ID.body, id: ID.p, before: null});
+  const {ops, posted, body, renderer} = renderWidget({origin, emoji});
   let nextId = 10;
   const text = (data: string) => {
     const id = nextId++;
@@ -863,7 +820,6 @@ describe('the layout budget (renderer/core.ts)', () => {
   const sheet = (css: string): object[] => [
     {op: 'el', id: 90, tag: 'style', attrs: []}, {op: 'ins', parent: ID.body, id: 90, before: null}, {op: 'css', id: 90, text: css}
   ];
-  const limits = (posted: Posted[]) => posted.filter((msg) => msg.type === 'limit');
   const hidden = (body: HTMLElement) => [...body.querySelectorAll<HTMLElement>('[id^="d"]')]
   .filter((el) => el.style.getPropertyValue('display') === 'none' && el.style.getPropertyPriority('display') === 'important')
   .map((el) => el.id);
@@ -873,7 +829,7 @@ describe('the layout budget (renderer/core.ts)', () => {
     // in a batch with a scroll after them: the scroll is a layout, and it does not come
     ops(...sheet('div{display:grid}'), ...nested(30), {op: 'prop', id: 129, name: 'scrollTop', value: 10},
       {op: 'el', id: 200, tag: 'span', attrs: [['id', 'after']]}, {op: 'ins', parent: ID.p, id: 200, before: null});
-    expect(limits(posted)).toEqual([expect.objectContaining({code: 'layout-limit'})]);
+    expect(limitMessages(posted)).toEqual([expect.objectContaining({code: 'layout-limit'})]);
     // the body (a div: a grid), the <p> and the <style> under it, the 30 divs: 33 nodes, a budget of 101,650 boxes. The
     // body is laid out once, the <p>, the <style> and d0 twice, d(i) 2^(i+1) times: the nodes with at most 15 grids
     // above them come to 2^16 + 3 boxes, with 16 to 2^17 + 3. The grids with 15 above them go: d14, and what it holds.
@@ -883,7 +839,7 @@ describe('the layout budget (renderer/core.ts)', () => {
     // and the widget takes nothing more
     ops({op: 'el', id: 201, tag: 'span', attrs: [['id', 'later']]}, {op: 'ins', parent: ID.p, id: 201, before: null});
     expect(body.querySelector('#later')).toBeNull();
-    expect(limits(posted)).toHaveLength(1);
+    expect(limitMessages(posted)).toHaveLength(1);
   });
 
   it('counts what a user\'s state, a substitution, an inline style or a script\'s keyframes may make a grid', async() => {
@@ -891,29 +847,29 @@ describe('the layout budget (renderer/core.ts)', () => {
       ['a :hover rule', async() => {
         const {ops, posted} = await render();
         ops(...sheet('.never-hovered:hover div{display:grid}'), {op: 'attr', id: ID.p, name: 'class', value: 'never-hovered'}, ...nested(30));
-        expect(limits(posted)).toHaveLength(1);
+        expect(limitMessages(posted)).toHaveLength(1);
       }],
       ['a var() display', async() => {
         const {ops, posted} = await render();
         ops(...sheet('div{display:var(--d,block)}'), ...nested(30));
-        expect(limits(posted)).toHaveLength(1);
+        expect(limitMessages(posted)).toHaveLength(1);
       }],
       ['an inline style', async() => {
         const {ops, posted} = await render();
         ops(...nested(30, [['style', 'display: grid']]));
-        expect(limits(posted)).toHaveLength(1);
+        expect(limitMessages(posted)).toHaveLength(1);
       }],
       ['a script\'s keyframes', async() => {
         const {renderer, ops, posted} = await render();
         ops(...nested(30));
-        expect(limits(posted)).toHaveLength(0);
+        expect(limitMessages(posted)).toHaveLength(0);
         renderer.onMessage({type: 'anim', now: 0, anims: Array.from({length: 30}, (_, i) => displayAnimation(i + 1, 100 + i, 'grid'))});
-        expect(limits(posted)).toHaveLength(1);
+        expect(limitMessages(posted)).toHaveLength(1);
       }],
       ['an animation shorthand that waits for a substitution (its longhands are empty strings until then)', async() => {
         const {ops, posted} = await render();
         ops(...sheet('@keyframes k{from,to{display:grid}}div{--a:k 1s infinite;animation:var(--a)}'), ...nested(30));
-        expect(limits(posted)).toHaveLength(1);
+        expect(limitMessages(posted)).toHaveLength(1);
       }]
     ];
     for(const [name, run] of variants) {
@@ -928,10 +884,10 @@ describe('the layout budget (renderer/core.ts)', () => {
     const {ops, posted} = await render();
     // a plain text before the divs is no element: `* + #d0` matches nothing
     ops(...sheet('* + #d0, * + #d0 div{display:grid}'), {op: 'text', id: 80, data: 'plain'}, {op: 'ins', parent: ID.p, id: 80, before: null}, ...nested(30));
-    expect(limits(posted)).toHaveLength(0);
+    expect(limitMessages(posted)).toHaveLength(0);
     // with an emoji of the client's it stands in a <tw-text> before them, and all 30 are grids
     ops({op: 'data', id: 80, data: 'a©b'});
-    expect(limits(posted)).toHaveLength(1);
+    expect(limitMessages(posted)).toHaveLength(1);
   });
 
   it('forgets a script\'s animation that may make a grid once it is removed or given other keyframes', async() => {
@@ -942,7 +898,7 @@ describe('the layout budget (renderer/core.ts)', () => {
       renderer.onMessage({type: 'anim', now: 0, anims: [displayAnimation(i + 1, 100 + i, 'grid')]});
       renderer.onMessage({type: 'anim', now: 0, anims: i % 2 ? [{aid: i + 1, remove: true}] : [displayAnimation(i + 1, 100 + i, 'block')]});
     }
-    expect(limits(posted)).toHaveLength(0);
+    expect(limitMessages(posted)).toHaveLength(0);
   });
 
   it('counts the widget built out of the page with its sheets, before it is put in', async() => {
@@ -951,7 +907,7 @@ describe('the layout budget (renderer/core.ts)', () => {
       const {ops, posted, body} = await render();
       (body.getRootNode() as ShadowRoot).host.remove();
       ops(...sheet(css), ...nested(30));
-      expect(limits(posted)).toHaveLength(stops);
+      expect(limitMessages(posted)).toHaveLength(stops);
       unrender();
     }
   });
@@ -961,7 +917,7 @@ describe('the layout budget (renderer/core.ts)', () => {
     // the last of the body's children: `:not(:last-child)` matches it once the badge comes after it
     ops(...sheet('.late:not(:last-child) div{display:grid}'), {op: 'el', id: 60, tag: 'div', attrs: [['class', 'late']]},
       {op: 'ins', parent: ID.body, id: 60, before: null}, ...nested(30, [], 60));
-    expect(limits(posted)).toHaveLength(0);
+    expect(limitMessages(posted)).toHaveLength(0);
     renderer.onMessage({type: 'frozen', reason: 'CPU limit exceeded', fatal: true});
     expect(body.querySelector('[data-tw-badge]')).not.toBeNull();
     expect(hidden(body)).toHaveLength(1);
@@ -971,6 +927,6 @@ describe('the layout budget (renderer/core.ts)', () => {
     const {ops, posted} = await render();
     ops(...sheet('.g{display:grid}'), ...nested(3, [['class', 'g']]),
       ...Array.from({length: 1500}, (_, i): object[] => [{op: 'el', id: 1000 + i, tag: 'span', attrs: []}, {op: 'ins', parent: 102, id: 1000 + i, before: null}]).flat());
-    expect(limits(posted)).toHaveLength(0);
+    expect(limitMessages(posted)).toHaveLength(0);
   });
 });

@@ -8,7 +8,6 @@
 // that memory with no widget to show for it. A worker that fails takes its widgets with it; the next widget starts
 // another.
 
-import sandboxBundle from 'virtual:sandbox-bundle';
 import { suspendKind, type SuspendKind } from './suspend';
 import type { EngineToPage, PageToEngine } from '../shared/protocol';
 
@@ -129,7 +128,7 @@ function startEngine(from?: Engine): Engine {
   };
   worker.onerror = (e) => lose('the engine worker failed: ' + (e.message || 'error'));
   const suspend = options.suspend;
-  const boot = (shared?: Extract<EngineToPage, { type: 'shared' }>) => worker.postMessage({ type: 'boot', sandboxBundle, timeOrigin: performance.timeOrigin, shared, suspend } satisfies PageToEngine);
+  const boot = (shared?: Extract<EngineToPage, { type: 'shared' }>) => worker.postMessage({ type: 'boot', timeOrigin: performance.timeOrigin, shared, suspend } satisfies PageToEngine);
   if (from) {
     // the first engine's QuickJS and snapshot: it shares them once it has them; gone or slow, this one warms its own
     let onShared: (e: MessageEvent<EngineToPage>) => void;

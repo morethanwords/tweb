@@ -1,14 +1,15 @@
 # widget-sandbox (vendored)
 
-`packages/core` of TelegramMessenger/widget-sandbox at `v0.6.3` (main's 7a2ec35, a QuickJS hardening release; its
-`src/` is v0.6.0's): `src/`, `vite.ts`, `profile.json`,
+`packages/core` of TelegramMessenger/widget-sandbox at `v0.6.5` (main's 1cde006: the validator's nesting-depth cap,
+1024 — lowered to 64 by item 16 —, and the shim's and the renderer core's tree walks made loops; v0.6.4 was a QuickJS security release): `src/`, `vite.ts`, `profile.json`,
 `scripts/sandbox-build.ts`, `scripts/profile-build.ts`, `package.json`, `tsconfig.json`, `README.md`, and the repo's
 `THIRD_PARTY_NOTICES.md`. Its QuickJS build (`packages/quickjs-wasm`: `dist/`, `package.json`, the licence) is next to
 it in `src/vendor/widget-sandbox-quickjs`, linked as `@telegram/widget-sandbox-quickjs` from tweb's package.json —
-v0.6.3's `dist/`, the QuickJS fork at b02310a (v0.6.1's seven upstream memory-safety fixes, the RegExp-delete
-use-after-free among them, and the parser's failed scope pushes and label allocations propagated, so neither a scope
-nor a label is ever read or written below its table); every file matches v0.6.3's `dist.sha256`
-(`emscripten-module.wasm` ded68186…), and the asyncify build is made from it (`scripts/asyncify.mjs`). The
+v0.6.5's `dist/` (v0.6.4's engine), the QuickJS fork at b526a81 (v0.6.4: five use-after-free and out-of-bounds fixes
+and the `await using` parser refusal, on top of v0.6.1's seven upstream memory-safety fixes and v0.6.3's propagated
+scope pushes and label allocations); every file matches v0.6.5's `dist.sha256` (`emscripten-module.wasm` 8045387b…),
+and the asyncify build is made from it (`scripts/asyncify.mjs`, binaryen 132: `emscripten-module.asyncify.wasm`
+b77752dd…). The
 package's tests, the native packages, the apps, the corpus and the conformance set stay upstream (tweb's fixtures are a
 copy of part of the corpus — all of `corpus/attacks` (with two of tweb's own, `attacks/mem-image-flood`, item 15, and
 `attacks/deep-nesting-table-cells`, item 16),
@@ -156,6 +157,11 @@ it could notice, so what the sheet overrode (`filter: none` over 17 boxes) was n
    (2026-11-06).
    `sandbox/dom.ts` imports `sandbox/host.ts` for that call, so a Node test that imports it outside QuickJS (the
    package's `style.test.ts`) needs a `__host` global.
+   v0.6.5: the shim's `buildTree` (the host tree into its DOM) and both converters (`html-tree.ts` and
+   `html-tree-parse5.ts` `childrenOf`, one loop: `treeOf`) are loops, as upstream's `build`; a tree whose elements nest
+   past `MAX_TREE_DEPTH` (the depth cap, `MAX_NESTING_DEPTH`, plus 16) is not made — the call returns `''` and the shim parses the
+   markup itself, where the validator's cap stops the widget — so neither its nested JSON (two arrays a level) nor its
+   `JSON.stringify` / `JSON.parse` meets an engine's stack first (`widgetSandboxDeepDom.test.ts`).
 6. **Shadow DOM renderer details.** It no longer measures the widget after every batch of ops (a forced layout of the
    page in every frame of an animation): its size observers report before the frame paints, and the host asks for the
    size at once after a widget's first task (`RendererEnv.deferSize`, `Renderer.flushSize`). v0.1.1's canvas
@@ -224,6 +230,10 @@ it could notice, so what the sheet overrode (`filter: none` over 17 boxes) was n
    the haptics hear it). A frame's document keeps its pointer events to itself, so with the renderer in a frame the
    client heard nothing of a press let go over the widget; tweb ends the message selection's hold with it on the debug
    transports that draw in a frame (2026-11-06).
+   v0.6.5: upstream's iterative `forget`, `clearBoxes`, `scanBoxes`, `hiddenAt` and stopped-frame walk (`walkSubtree`)
+   carry tweb's parts: `forget` still drops the observers, held play states, paint and grid sets, canvas pixels, emoji
+   parts and sheet invalidation of every node it passes, and walks through the renderer's own wrappers; the stopped
+   frame keeps its cross-realm transition check and its final `checkLayout(true)`.
 7. **CPU limits on a page's thread** (`inline`; the per-task limit stays upstream's): the host's time handling what a
    task posts (validating, applying, laying out) moves the task's deadline like a layout query and counts toward the
    quota only; one slice covers a whole task however many scripts it runs (each got a fresh one, so twenty 900 ms
@@ -239,7 +249,7 @@ it could notice, so what the sheet overrode (`filter: none` over 17 boxes) was n
 
 8. **`worker` sync transport: every widget's engine in the page's engine worker, off the page's thread.** What tweb
    runs in every browser. One dedicated worker per page (`host/engine-worker.ts`; a second one where QuickJS runs as
-   the asyncify build, past four live widgets, `host/engine-client.ts`) evaluates the sandbox bundle once and takes the
+   the asyncify build, past four live widgets, `host/engine-client.ts`) evaluates the sandbox bundle once (it imports it itself, item 17) and takes the
    snapshot (item 4) itself; each widget is a copy of it there, with its glue and its validator beside it, so a
    widget's code and the checks of what it asks for never run on the page's thread. The page applies the validated
    ops to a Shadow DOM renderer (`WidgetHost` `syncTransport: 'worker'`) and answers the layout queries; the widget's
@@ -287,6 +297,9 @@ it could notice, so what the sheet overrode (`filter: none` over 17 boxes) was n
    `elementFromPoint` is answered with its copy made hit-testable for the call (`WidgetHost` `hitTestable`).
    Cost: a query is a round trip to the page (sub-millisecond when its thread is free); the asyncify build is 1.2 MB
    and ~1.8× slower; a second engine costs ~20 MB, so only the asyncify build gets one.
+   v0.6.5: the asyncify build is made again from v0.6.4's engine (the old one would keep Firefox on the engine without
+   its fixes); the import it unwinds is the same (`a.t`). The worker's parse5 tree is built by a loop with the depth
+   bound of item 5.
 
 9. **What the conformance set found when run in real bubbles** (its auto, visual and client SDK widgets as messages in
    tweb's chat, in Chromium, Firefox and WebKit). Shim, renderer, validator and SDK policy, every transport:
@@ -369,6 +382,8 @@ it could notice, so what the sheet overrode (`filter: none` over 17 boxes) was n
    copies are hidden by clipping, not opacity (WebKit samples a transparent subtree's animations sparsely and the
    first `animationiteration` events were lost). tweb's bench (`lib/widgetSandbox/bench.ts`, the widget sandbox's
    Bench view) measures every transport against the others in the browser it runs in.
+   v0.6.5: the capture walks (`createNode`, `holdsMoved`, `purge`, `walkAll`) are upstream's loops; the textContent
+   steps and the dirty tracking above them are unchanged.
 
 10. **What a security audit of tweb's integration found** (2026-10-28; every transport). Five of its findings went
    upstream and are the library's since v0.3.0, with their Swift and Kotlin copies and tests: `light-dark()`'s branch
@@ -382,6 +397,14 @@ it could notice, so what the sheet overrode (`filter: none` over 17 boxes) was n
      the thread every widget's engine shares — and parse5 is quadratic in the nesting (no depth cap like a browser's
      512): `<div></div>` × 200 000 set as `innerHTML` took 79 s. It parses at most 16 KB (nested `<ul>`s: 0.12 s at
      16 KB on a development VM); longer HTML goes back to the shim's parse5, which the CPU limits stop.
+     The 16 KB bound stays with v0.6.5's depth cap: a validator limit counted after the parse cannot interrupt parse5.
+   - Deep documents (v0.6.5): strict has two caps, 2000 nodes and, apart from it, 1024 levels of nesting (64 in tweb: item 16 lowers it). The depth
+     counts every node reachable from the document root, a text or a comment too (`<html>` is 1, `<body>` 2, a text
+     under an element 64 deep is 65), and leaves out a detached subtree; the node count (`nodes.size - 1`) still
+     counts retained detached nodes. `compat` has no depth cap. `sandbox/morph.ts` still recurses per level, but the web
+     glue never reaches it (`withWebFeatures` takes `morphUpdates` away): it has to become a loop before that changes.
+     Upstream's own comment in `sandbox/dom.ts` called markup 2000 deep legal; the cap no longer allows it (tweb's copy
+     says so). No claim is made here that deep JSON is stack-safe beyond item 5's bound.
    Client side (tweb): a widget's last `localStorage` commit, which comes as its bubble goes, could bring back the
    storage of a message just deleted; a poll of the shared state wrote its answer over a carrier that got a newer
    update of its own meanwhile; a widget sent from inline results kept its temporary message id and the preview's flags.
@@ -463,6 +486,8 @@ it could notice, so what the sheet overrode (`filter: none` over 17 boxes) was n
    element (2026-11-06).
    Upstream: a platform's own emoji is a renderer concern of every client; a hook like this one (or a decision that a
    client's emoji are out of scope) belongs in the shared renderer.
+   v0.6.5: a text's parts leave the emoji budget inside the iterative `forget`, which goes through the `<tw-text>`
+   wrapper (no node of the widget's) to the text in it.
 14. **The layout budget** (2026-11-10, v0.6.3's `render-*` attacks; `shared/layout-policy.ts`, `renderer/core.ts`).
    v0.6.3 says the web lays those widgets out as any page. WebKit does not lay them all out in bounded time: a grid
    container that is an item of a grid is laid out again for each pass of its parent, two a level, so `n` nested grids
@@ -504,7 +529,11 @@ it could notice, so what the sheet overrode (`filter: none` over 17 boxes) was n
    changes nodes, attributes, a display or a sheet — at the node cap (2000, half of them elements matched against the
    rules) 0.7 ms in Chromium and WebKit, 1.1 ms in Firefox. The corpus's widgets have at most 2 grids on a path and 8
    levels of DOM; with 10 grids in a chain WebKit takes 5 ms. Unit tests in `widgetSandboxHardening.test.ts`, the
-   `render-*` attacks and grids a script nests later in `e2e/popupSandboxWidgets.spec.ts` (every engine).
+   `render-*` attacks and grids a script nests later in `e2e/popupSandboxWidgets.spec.ts` (every engine). The timings
+   above are for those attacks; they say nothing of v0.6.5's `render-svg-use-fanout`, whose `<use>` expansion the
+   validator counts (item 18).
+   v0.6.5: the count and the cut walk an explicit stack carrying the grid level (same pruning, same counting, through the
+   renderer's wrappers), as v0.6.5's depth cap let a widget nest 1024 levels (64 since item 16).
    Upstream: the web host's renderer is the shared one, and the iframe renderer (`sab`, upstream's web demo) is on
    the page's thread in WebKit too, so the same count belongs there, with the code in the protocol.
 
@@ -576,11 +605,241 @@ it could notice, so what the sheet overrode (`filter: none` over 17 boxes) was n
    well below the costliest kind's depth (`limit.nesting` in the profile, `corpus/attacks/deep-nesting` past it,
    `validatorTables` gives `nestingDepth`), or the validator weighs each level by the boxes it may make.
 
+17. **Changes taken from Telegram Web A** (2026-11-11). Web A, another web client on v0.6.3, sent the list of its local
+   changes (their patch was not attached; tweb worked from the descriptions, so the code differs and the points where it
+   does are said). Items are numbered as in their list.
+   - **The page's custom properties stop at the host** (1.1). `:host { all: initial }` leaves custom properties alone:
+     the shadow tree inherited every `--*` of the chat page, which a widget could read (`getComputedStyle`), fall into
+     from a `var(--x)` without a fallback, and bring back past a reset of its root with `html { --x: inherit }`.
+     `host/shadow-renderer.ts` keeps a `<style>` in the shadow root, `:host { --name: initial !important; … }` for every
+     name the page hands the host; the widget's own names are not renamed. Unlike Web A, the names come from the
+     computed style of the host's **parent** only: the host is a size container, and its computed style can be a layout
+     in WebKit (item 14). The set is a union (a name once reset stays reset), read at attach, on `setTheme()` and on
+     `rebind()` — tweb moves the host from the staging copy of the bubble into the bubble, whose ancestors hand it other
+     variables — and the sheet is rewritten only when a name was added, never per batch.
+   - **`@media` in the shadow scope is the widget's, or nothing** (1.4). An `@media` that `mediaToContainer()` could not
+     convert stayed `@media`, answered by the page's viewport, and the shadow renderer's `matchMedia` sent anything but
+     `(min|max-width|height: Npx)` to `window.matchMedia`. `host/css-sanitizer.ts` parses a size query once (`SizeQuery`:
+     min/max/exact width and height, aspect-ratio, orientation, range syntax, `and`/`or`/`not` and nesting, `only`/`not`
+     with a media type; px and the absolute units written out as px, em and rem as authored, as upstream keeps them) and writes it as the container query; one it cannot
+     convert is dropped with a `profile` diagnostic. `containerMatches()` evaluates the same parse, and the renderer's
+     `matchMedia` answers through it on the host's box as the size reports last measured it (no layout per call), never
+     the window. em and rem are evaluated at the real size of `font-size: medium` (the host is `all: initial`; a browser's default size
+     is a setting, not 16px), read from a `display: none` probe once per document and after each size report. Beyond Web A: Boolean conditions and `not` convert, and lengths are normalized so that CSS and JS agree.
+     The converter and evaluator are checked by a differential test against v0.6.3's `mediaToContainer` over ~5,800
+     generated queries (`src/tests/widgetSandboxCssIsolation.test.ts`, reference in
+     `src/tests/helpers/widgetSandboxMediaReference.ts`): it converts all of the reference's, plus or/not/nesting, Boolean
+     forms, absolute units and exponents, and every preference form (Boolean `(prefers-color-scheme)` too: true for light and dark, as the other Boolean features; it was dropped, with its rule, before) under both colour schemes and both reduced-motion answers, with `matchMedia` checked against the rule. The profile gate itself (`mediaInProfile`) is upstream's, unchanged: range
+     syntax with units (`(400px <= width)`) stays out of profile 1, a question for the maintainer if wanted.
+   - **Cursors are keywords** (1.5). A `cursor: url(…)` image is drawn unclipped outside the widget with the hotspot the
+     widget picks. `host/css-sanitizer.ts` drops a `cursor` with any function or URL (a substitution too) in
+     declarations, style ops and animation keyframes, on the style op's fast path, and in SVG's `cursor` presentation
+     attribute, which Web A's change missed (`sanitizeCssValue` takes the attribute's name; `host/validator.ts` passes it
+     for `CSS_VALUE_ATTRS`).
+   - **No tap highlight** (2.5). `:host { all: initial }` takes away the page's `-webkit-tap-highlight-color` and the UA
+     layer sets it on `<button>` only, so a tap on another element with a listener flashed the browser's box. `BASE_CSS`
+     sets it transparent on `:host` (inherited; a widget may set its own), beside item 6's `direction: ltr`.
+   - **css-tree without its lexer** (3.3). `import * as csstree from 'css-tree'` brought the lexer and its syntax data
+     into every bundle that sanitizes CSS. `host/css-tree.ts` re-exports `parse`, `walk`, `generate` and `List` from
+     `css-tree/parser`, `/walker`, `/generator`, `/utils`, with every css-tree type; `css-sanitizer.ts` imports it, and
+     `types.d.ts` declares the entry points `@types/css-tree` leaves out. The sanitizer bundled alone, minified:
+     245,051 → 125,431 bytes (gzip 71,957 → 39,189); its output and diagnostics are identical over 5,172 stylesheets
+     and style attributes of the corpus, the conformance set and tweb's fixtures.
+   - **No native `Path2D.addPath` on the wire** (1.2). The shim copies paths itself and never sends `addPath`, but
+     `host/allowlist.ts`'s `CANVAS_PATH_METHODS` let a forged `['pc', p, 'addPath', {p}]` through, where each self-add
+     doubles the path (30 of them: 2^30 segments). `addPath` is out of the list, so the validator refuses it as any other
+     method; the renderer's `replay()` also skips it before resolving any path reference. As Web A.
+   - **`addPath` of a path made from SVG data** (1.3). `new Path2D('M0 0 L10 10')` keeps its data in `_d`, and `addPath`
+     copied only `_cmds`: the added path drew nothing. `sandbox/canvas.ts`'s `addPath(p)` appends `['addSvgPath', p._d]`
+     before `p`'s commands; `host/validator.ts` accepts exactly `['pc', pid, 'addSvgPath', d]` with `d` a string within
+     `maxText`; `renderer/core.ts` replays it as `path.addPath(new Path2D(d))`. tweb takes `p._d` and `p._cmds` before
+     appending, so `p.addPath(p)` adds `p` as it was; a non-`Path2D` argument throws the platform's `TypeError`.
+   - **Canvas object handles and caps** (1.12, adapted). A `Path2D`'s handle came from an ever-growing counter, the
+     renderer kept every path it was sent, a gradient took any number of stops, one path could grow without bound.
+     `shared/canvas-policy.ts` holds the caps the shim, validator and renderer share: 4096 live `Path2D`s and 4096
+     gradients and patterns per widget, 256 stops a gradient, 131 072 segments a path (SVG data counts by its length: every
+     segment takes a character at least, so it never undercounts, in O(1); four times the longest strict data). The shim
+     (`sandbox/canvas.ts`) generalizes upstream's per-canvas gradient reuse into `HandlePool`: handles 1…max, a number
+     reused once its object is collected; all live, `new Path2D()`, `createLinearGradient()` and `createPattern()` throw a
+     `RangeError`, and `addColorStop` past 256 is ignored. The validator stops a strict widget (compat rejects the command)
+     on a handle outside its pool, a 257th stop or a path past the cap; the renderer keeps the same caps as a backstop
+     if the validator has a bug. Unlike Web A there is no FIFO eviction in the renderer: dropping a live path breaks the
+     widget's next `fill(path)` (the shim's `_sent` says the renderer has it), so a live object is never evicted.
+   - **Live regions** (1.6, adapted). `aria-live` and the roles that make a live region have a screen reader announce a
+     widget's text unattributed, as if the app said it. `host/validator.ts` drops `aria-live` unless its value is `off`
+     and takes `alert`, `alertdialog`, `status` and `log` out of a `role` token list, keeping the rest. tweb differs from
+     Web A: `timer` and `marquee` stay (their implicit `aria-live` is `off`), `alertdialog` is in, roles are token lists,
+     and every other ARIA attribute stays (conformance `auto/02-attributes-images-a` selects on them). `<output>`
+     already renders as a `<span>`, so no allowed element is a live region by itself.
+   - **An SVG `<style>` is an HTML `<style>` in the renderer** (1.7). It reached the renderer in the SVG namespace, so
+     the sheet watchers there — the touch-action widening, the paint limits, item 14's grid detection, all of which track
+     `HTMLStyleElement`s — never saw its rules. `host/validator.ts` models and emits it as an HTML `<style>`; the shim's
+     own DOM keeps it SVG. As Web A.
+   - **`matchMedia` change events** (2.3, adapted). Reading `mql.matches` moved the baseline a change is told against,
+     so a read in a callback swallowed the next change, and an `onchange` alone never registered the list.
+     `sandbox/globals.ts`'s `matches` only reads; `mediaChanged()` moves `_last` before it calls back; `onchange`
+     registers the list as a `change` listener does. Beyond Web A: a list left with neither is unregistered (registered
+     lists piled up and spent the task's 128 queries) and re-baselined when it registers again; a list a callback removed
+     is not evaluated; a `once` listener keeps the list registered, which errs toward one evaluation too many.
+   - **Events the page fires without input wait for the quota** (1.8; `host/cpu-budget.ts`, `host/glue.ts`). `load`,
+     `error`, `toggle` and the animation and transition events ran as `event` tasks, which always run: a listener that
+     sets them off again (a `toggle` flipping `open`, an `animationend` restarting the animation) looped at full speed
+     past the quota. They are charged as a deferrable kind of their own, `lifecycle` (`AUTONOMOUS_EVENTS`), and wait like
+     timers; the shim still gets them as events, every field, in order; real input always runs. The classing is in the
+     glue every transport shares, and the queue is bounded: at most 256 wait, the oldest dropped first, reported as
+     `lifecycle-dropped` at most once a second.
+   - **One slice for a task's scripts on every transport** (1.9; `host/glue.ts`). `sab` and `frame` gave each inline
+     script a fresh slice; the whole-task deadline of `inline` and `worker` (items 7, 8, 12) now covers them too. Web
+     A's "loaded after one deferred scripts task" is not taken: it could announce `DOMContentLoaded` before the initial
+     scripts ran. A first task with more than the pump's 1000 scripts stops the widget ("Script limit exceeded"), never
+     announced as loaded half booted.
+   - **A deferred task retried while over the quota went back twice** (1.10; `host/glue.ts`). `runDeferred` put the failed
+     task and the rest back, and `dispatch` had deferred it as well. `dispatch` called from `runDeferred` no longer
+     defers; the loop alone puts it back once, ahead of what came meanwhile, in order.
+   - **The page's real cost of applying a widget's DOM** (1.11; `host/widget-host.ts`, `host/glue.ts`,
+     `shared/protocol.ts`). The main-thread window charged a modelled 25 µs an op; a widget churning large stylesheets
+     cost the page far more. `WidgetHost` times its synchronous handling of what the engine sent — on tweb's path the
+     engine worker's `render` messages (`onEngine`), which an `onWorker`-only measure misses; on `sab` the `ops` / `anim` /
+     `listen` / `pd` branches — and sends it once per macrotask as `{ type: 'hostCost', ms }`. The glue charges only what
+     is past the model of the ops it sent (the model stays the floor, its unmatched credit capped at one window); a
+     non-finite or negative value, one before `loaded` or after stop is dropped. Query time travels as `hostMs`, never in
+     either measure. Layout and paint after the ops are not seen.
+   - **A widget's frames at most 60 a second** (2.1, adapted; `renderer/core.ts` `paceFrame`). `onFrame` delivers the
+     browser's frame only when due: an advancing deadline, `next += 1000/60` per frame given, 2 ms early still due,
+     restarted at a frame more than an interval late; `rebind()` restarts the pace. Web A's `acceptedTime + interval`
+     leaves 37.5 / 45 / 48 Hz on 75 / 90 / 144 Hz displays; this gives 60 ± 1 on each. Only the widget's
+     `requestFrame` is paced; CSS and Web Animations and the renderer's own frames keep the display's rate.
+   - **A destroyed widget's script animations are cancelled** (2.4, adapted; `renderer/core.ts`). `destroy()` cancels
+     every `animations.scripted` entry — those whose target the widget detached too, which a subtree `getAnimations`
+     misses — then clears the animation bookkeeping. Web A's freeze-time pause is not taken: tweb's freeze already
+     pauses them (items 6, 12).
+   - **Protected content** (4.2, adapted; `renderer/core.ts`, `host/widget-host.ts`, `shared/protocol.ts`).
+     `WidgetHostOptions.isProtected` and `setProtected()`; the renderer gets `{ type: 'interactionPolicy', isProtected }`
+     at creation, on every change and after a rebind, whichever renderer (shadow, iframe, `frame`), and calls
+     `setInteractionPolicy`. Protected, `copy` and `cut` inside the widget are cancelled and `mousedown` / `selectstart`
+     too, even on `user-select: text`; turning it on clears a selection made in the widget or reaching into it (Chromium
+     puts the page's selection of a shadow tree around its host, Firefox inside it). Off by default. tweb's client passes
+     the rule its context menu's Copy uses (`src/lib/widgetSandbox/protection.ts`).
+   - **Reduced motion** (4.3; `host/validator.ts`, `host/widget-host.ts`, `host/engine-worker.ts`,
+     `renderer/frame-runtime.ts`). The CSS sanitizer resolves `prefers-reduced-motion` from `CssEnv.reducedMotion`;
+     `WidgetHostOptions.reducedMotion` (and `SandboxConfig.reducedMotion`) now reaches every validator at creation — the
+     page's, the engine worker's and the frame's, where Web A had only the page's. `setReducedMotion()` changes it live:
+     the owning validator re-sanitizes the widget's sheets (`Validator.setReducedMotion`, sharing `resanitizeSheets` with
+     `setTheme()`; `{ type: 'reducedMotion' }` to the engine worker or the frame), then the host sends the theme again,
+     whose route calls the shim's `mediaChanged`, so `matchMedia` lists hear it. No restart. tweb's client passes "animation
+     level below full" (Interface Animations / Motion Effects in Power Saving, the OS preference under its a11y layer).
+   - **Answers sent as a message keep the shared buffer's bound** (3.1, only its size check; `host/widget-host.ts`). An
+     answer to a query sent as a message (`inline`, `worker`) had no bound; it now gets the `sab` route's: UTF-8 JSON plus
+     binary within `SAB_SIZE - SAB_HEADER`, else `{"error":"result too large"}`. The rest of Web A's 3.1 is tweb's item 8.
+   - **The sandbox bundle stays out of the page** (3.2). `widget-host.ts`, `engine-client.ts`, `worker-pool.ts` and
+     `inline-engine.ts` imported `virtual:sandbox-bundle` (~690 KB of linkedom and parse5) into a page chunk and posted it
+     to every worker. `engine-worker.ts` (lazily, only to take a snapshot), `worker.ts` and `snapshot-worker.ts` import it
+     themselves; `boot`, `warm` and the `sab` worker's `init` no longer carry it. The page imports it only by `import()`:
+     for the `frame` transport's `init` (the frame has no module system) and for `inline`'s snapshot when no worker
+     starts. `sandboxBundle?` stays an optional field of `init` / `warm`; a caller that needs the glue to boot and sends
+     none gets a widget stopped with "sandbox bundle missing", never an empty shim. A build makes workers with
+     `worker.plugins` alone, so `scripts/widget-sandbox-plugin.mjs` splits the `virtual:*-bundle` resolve/load into
+     `widgetSandboxBundlesPlugin`, used by the page's plugins and by `worker.plugins` in `vite.config.ts`.
+   - **Deployment guidance** (Web A's section 5). A dedicated worker loaded from a URL runs under its own response's CSP,
+     not the page's. tweb's engine, `sab` and snapshot workers need `script-src 'self' 'wasm-unsafe-eval'` and nothing else
+     of the network; a server or CDN header is the right place for that. A service-worker overlay (Web A's) misses the
+     first load, hard reloads and pages without a service worker. tweb sets no worker CSP today.
+   - **Web A items tweb did not take, and why.** 2.2: item 9 already orders canvas segments more strongly. 4.4: tweb's
+     `suspend()` keeps the shared engine worker running. 4.5: item 13; Web A's `display: contents` wrapper makes split
+     text separate flex and grid items. 4.1: start / end without progress cannot drive a swipe, and tweb's bubble uses
+     native events. 3.4: tweb keeps the release `dist` byte-identical; the maintainer should ship the source maps or strip
+     the comments in `build.sh`. 3.1: tweb's worker transport is item 8, only the answer size bound was missing.
+     `shouldKeepFocus`: an ordinary press already keeps the composer's focus (`swallow` cancels `mousedown` on non-selectable
+     content), and always cancelling it would make selectable text unselectable. The SDK's `copyText` stays allowed in
+     protected content, as in tdesktop (`tgw_bridge.cpp` does not gate it; its selection copy is gated). Selection copy:
+     tweb's `selection.ts` composed-range helper already covers it. `destructive_text_color`: tweb passes `--danger-color`.
+
+18. **Hardening the web needs beyond v0.6.5** (2026-11-13). Two inputs v0.6.5 leaves to the browser, or to a recursion,
+   that the web cannot afford: the widget's DOM is the chat page's, and its validator runs in the engine worker shared
+   by every widget.
+   - **The SVG `<use>` expansion budget** (`shared/svg-use-budget.ts`, `host/validator.ts`). v0.6.4 added
+     `corpus/attacks/render-svg-use-fanout` and says the web draws it as any browser: 51 `<use>` in five levels of ten,
+     each naming the level below, make the browser instantiate 469,071 nodes. No cap counts them: the node cap (2000)
+     and the depth cap (64, item 16) count the elements the widget sends, not the clones a `<use>` makes of what it names, and
+     no browser bounds an acyclic fan-out. Measured on a bare page, headless, every engine alike:
+
+     | rects instantiated | time | memory |
+     |---|---|---|
+     | 10^4 | 0.4–0.7 s | ~0.5–0.9 GB |
+     | 10^5 | 4–7 s | 1.4–2.5 GB |
+     | 10^6 | > 30 s | 6–9 GB |
+
+     In tweb's attack sweep the widget hung the Firefox and WebKit pages. `svgUseExpansion` counts the nodes every
+     `<use>` of the attached document makes the browser instantiate, nested uses included, with explicit stacks (a
+     chain of references can be as long as the node cap); an unknown id costs 0, an id names the first element holding
+     it in tree order, and a fragment is percent-decoded as the browser resolves it. A cycle is counted by the browsers'
+     rule (SVG 2, Blink's `HasCycleUseReferencing`, Gecko's `ScanAncestors`), not as 0: a use is refused — it
+     instantiates only itself — when it names itself or an element that is, or whose clone is, its ancestor on the
+     expansion's way to it; everything before that is cloned. The first count gave every reference inside a strongly
+     connected component of the graph of children and references 0, so a cycle of k groups of ten uses each, which
+     makes the browser clone ~10^(k-1) nodes per use before the cycle closes, went through as 0 (found in the review of
+     Web A's list). The walk now follows the expanded tree depth first, holding the path; a reference outside every
+     cycle cannot reach back to the path, so its expansion is counted once and remembered (an acyclic sprite stays
+     O(nodes)), and one inside a cycle is walked for each path, every step instantiating a node, so the walk ends after
+     at most budget + 1 of them. Measured on a bare page, headless, a rect in each group and a rendered use of the first
+     (nodes by the rule):
+
+     | cycle | nodes | Chromium | WebKit | Firefox |
+     |---|---|---|---|---|
+     | 2 groups × 4 uses | 78 | — | 0.07 s | 0.18 s |
+     | 2 groups × 5 uses | 112 | — | — | 5.7 s, 2 GB |
+     | 2 groups × 6 / × 10 uses | 152 / 372 | — | 0.06 / 0.10 s | > 30 s, 5 GB |
+     | 3 groups × 10 uses | 5,292 | 0.06 s | 0.8 s | > 30 s, 5 GB |
+     | 4 groups × 10 uses | 66,612 | 0.7 s | 10 s, 1.4 GB | > 30 s |
+     | 5 groups × 10 uses | 799,932 | 9.8 s, 2.2 GB | > 30 s, 3.3 GB | > 30 s |
+
+     Chromium and WebKit follow the rule (time in proportion to the count). Firefox goes far past it once two
+     references or more close the cycle — each clone use observes its target and re-clones it as the clones below
+     change it, and its own recursion limit (`svg.use-element.recursive-clone-limit`, 8) applies in the parent process
+     only — while it refuses a cycle that one reference closes as early as the rule (a group of 1000 uses of itself, or
+     a group of 100 uses of its parent reached from outside: under 30 ms). No real drawing holds a cycle (SVG 2 makes
+     it an error), so a strongly connected component whose uses name two elements or more costs the budget and more
+     before any walk; `countCycles` gives the rule's count instead (the unit tests). It stops as soon as the count passes the budget, `SVG_USE_BUDGET` = 2000: the corpora's
+     largest real use instantiates 41 (an icon sprite of 16 uses), an icon of five paths used 300 times still fits,
+     and 2000 is the document node cap again, so a widget never makes the browser hold more than twice the nodes it may
+     send — ~20–30 ms of cloning (~10 µs a node on every engine). Enforced where the depth cap is: the validator's
+     `checkTotals`, strict only (compat has no cap; `policyLimits().maxUseExpansion`, `validatorTables().useExpansion`
+     for native hosts), counted after each batch before any renderer lays the tree out; past it the widget stops with
+     the fatal `limit` diagnostic "SVG use expansion limit exceeded: N (max 2000)", the offending batch not applied. The
+     validator keeps each rendered element's `id` and each SVG `<use>`'s sanitized same-document `href` (`xlink:href`
+     too) on its node, updated in O(1) by `el`, `attr`, `rattr` and `rm` — every path a script, `innerHTML` or the
+     host's HTML parsers take ends in those ops — and counts the uses that hold one: the walk runs only while there is
+     one, over the attached tree the renderer holds (a detached subtree, the children of an unrendered element or a
+     `<style>` do not count). Unit tests in `widgetSandboxSyntaxUseBudget.test.ts`, the attack's stop reason in
+     `e2e/popupSandboxWidgets.spec.ts` (every engine). Upstream: the count belongs in the shared validator, so every
+     client gets it — a native renderer instantiates the same clones; v0.6.4's note that the web draws it as any
+     browser does not hold on these measurements.
+   - **The CSS syntax-depth cap** (`shared/css-supports.ts` `CSS_MAX_NESTING` = 32, `cssNestingDepth`, `cssTooDeep`). A
+     stylesheet a few KB long can nest `(`, `[` or `{` ten thousand deep. css-tree's parser catches its own stack
+     overflow and falls back to a Raw node, but its walker and generator recurse and throw a RangeError somewhere
+     between 10^3 and 10^4 levels, depending on the engine's stack; the size-condition parser of the Web A port
+     (`parseSizeCondition`, `sizeText`, `sizeMatches`; item 17, 1.4), `resolveSupports`, the `@supports` /
+     `CSS.supports` evaluator (`condition`, `inParens`, `tokenize`, `deep`) and the renderer's `widenSelector` (item 14)
+     recurse once a level as well. One linear scan counts the nesting outside strings, comments and escapes (a string
+     ends at a newline, as in the tokenizer); past 32 the text is dropped with a `profile` diagnostic ("…: nested deeper
+     than 32") at every sanitizer entry point — a stylesheet, a style attribute, a style property, a CSS value, a font
+     value — and in the fast path of a style op (it hands a value past the cap to css-tree's path, which drops it), so
+     both paths agree. `CSS.supports` and `@supports` answer false, `mediaToContainer` gives null, `containerMatches`
+     false and `widenSelector` `*` (may match anything: the safe direction for the layout budget). The deepest real CSS
+     nests under 6; a cap ahead of every recursion makes the answer independent of the engine's stack, which a
+     try/catch around a stack overflow does not. Tests in `widgetSandboxSyntaxUseBudget.test.ts`. Not from Web A: found
+     in the v0.6.5 review.
+
 Dropped with v0.1.0 (profile 1 has no libraries and canvas 2D only): the library URLs from the host, the bridge's
 `gesture` flag (v0.1.0 numbers gestures itself), and tweb's WebGL / three.js extension. The last state of those is kept
 outside the tree (`tmp/twidget/archive/` in the worktree that made them).
 
 ## Open upstream questions
+
+- Item 18's two caps, for the maintainer to take into the shared code: the SVG `<use>` expansion budget in the shared
+  validator (strict, 2000 instantiated nodes, the fatal `limit` like the depth cap), since every renderer instantiates
+  the clones and v0.6.4's `render-svg-use-fanout` hangs Firefox and WebKit pages; and the CSS syntax-depth cap (32)
+  ahead of css-tree and of every recursive parser of CSS in the package, whose limit is today the engine's stack.
 
 - v0.6.0's `auto/44-stop-nodes` builds 1900 elements in one task, and in Firefox on a development VM (~2.3× slower than an
   M1) that task's flush passes the CPU limit before the node cap is reached, on every transport: 500 ms on `inline` and
@@ -602,7 +861,7 @@ outside the tree (`tmp/twidget/archive/` in the worktree that made them).
   protected messages climbs from a shadow root to its host. A client with such a guard needs the same.
 
 - `frame` in Firefox wants the engine frame served from a separate site (`frameUrl`), which needs a domain of its own;
-  in WebKit a busy widget still costs the page's main thread. (tweb now uses `inline`.)
+  in WebKit a busy widget still costs the page's main thread. (tweb now uses `worker`.)
 - `inline` runs widget code on the page's main thread; the per-task CPU limit (500 ms) is the worker's. A lower limit
   for in-page engines would be a profile decision, the same on every client. (tweb now runs `worker`.)
 - The asyncify build exists only because Firefox has no JSPI yet: a slice twice as long there is tweb's measure of

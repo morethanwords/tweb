@@ -188,7 +188,12 @@ export type HostToRenderer =
    * but exactly `compat`) the renderer counts heavy boxes (paint-policy.ts) and reports `limit` past them; under `compat`
    * it counts nothing. `paintReports` (tooling: the Node harness): also report the counts on every change (`paint`).
    */
-  | { type: 'policy'; policy: SandboxPolicy; paintReports?: boolean };
+  | { type: 'policy'; policy: SandboxPolicy; paintReports?: boolean }
+  /**
+   * tweb (Web A 4.2): the message's content is protected (`WidgetHostOptions.isProtected`): copying and cutting the
+   * widget's text is cancelled and a press starts no selection. Sent at load and on every change; off until then.
+   */
+  | { type: 'interactionPolicy'; isProtected: boolean };
 
 export type RendererToHost =
   | { type: 'ready' }
@@ -249,6 +254,8 @@ export interface SandboxConfig {
   maxTimers: number;
   /** Initial visibility (see `setVisible`): hidden widgets get no frames and timers at 1 Hz. */
   visible: boolean;
+  /** tweb (Web A 4.3): the client's interface reduces motion: `prefers-reduced-motion: reduce` in the widget's CSS and `matchMedia`. */
+  reducedMotion?: boolean;
   viewport: { innerWidth: number; innerHeight: number; dpr: number };
   theme: 'light' | 'dark';
   /** The chat's palette (docs/sdk-v1.md §2.3), checked by the glue (`checkThemeParams`); missing keys take the scheme's defaults. */
@@ -341,7 +348,7 @@ export type PageToEngine =
    * frame times it sends; `suspend`: how a widget's code waits for a query's answer (`asyncify` even where the engine
    * has JSPI: a debug and bench switch).
    */
-  | { type: 'boot'; sandboxBundle: string; timeOrigin: number; shared?: Extract<EngineToPage, { type: 'shared' }>; suspend?: 'jspi' | 'asyncify' | 'auto' }
+  | { type: 'boot'; timeOrigin: number; shared?: Extract<EngineToPage, { type: 'shared' }>; suspend?: 'jspi' | 'asyncify' | 'auto' }
   /** Send the compiled QuickJS and the snapshot, for another engine to start from. */
   | { type: 'share' }
   | { type: 'start'; id: number; html: string; config: SandboxConfig }
@@ -363,9 +370,9 @@ export type EngineToPage =
 
 export type HostToWorker =
   /** `frame`: no `sab`; the wasm comes as bytes (`wasmBinary`), since the frame can fetch nothing. */
-  | { type: 'init'; html: string; sab?: SharedArrayBuffer; config: SandboxConfig; sandboxBundle: string; transport?: SyncTransport; wasmBinary?: ArrayBuffer }
+  | { type: 'init'; html: string; sab?: SharedArrayBuffer; config: SandboxConfig; /** tweb: `frame` only; every other worker imports the bundle itself (worker.ts) */ sandboxBundle?: string; transport?: SyncTransport; wasmBinary?: ArrayBuffer }
   /** Pool: boot QuickJS and evaluate the sandbox bundle now (`config` is provisional: limits only), the widget comes later with `start`. */
-  | { type: 'warm'; sab?: SharedArrayBuffer; config: SandboxConfig; sandboxBundle: string }
+  | { type: 'warm'; sab?: SharedArrayBuffer; config: SandboxConfig; /** tweb: not sent by the page; worker.ts and takeSnapshot add it for the glue */ sandboxBundle?: string }
   /** Pool: load the widget into a warmed worker (`config` is the real one). */
   | { type: 'start'; html: string; config: SandboxConfig }
   | { type: 'event'; ev: WidgetEvent; gesture?: number }
@@ -379,7 +386,14 @@ export type HostToWorker =
   /** tweb: drop the VM and its timers, keep what the renderer shows (`WidgetHost.suspend`, the `frame` transport). */
   | { type: 'stop' }
   /** Into the widget (the shim's `bridge` dispatch): the bot's data changed, or the answer to a request. */
-  | { type: 'bridge'; event: BridgeEvent };
+  | { type: 'bridge'; event: BridgeEvent }
+  /**
+   * tweb (Web A 1.11): what applying the widget's messages cost the page's thread since the last one (`worker`, `sab`),
+   * ms; the glue charges what is past the modelled cost of its ops to the main-thread window. Runs no widget code.
+   */
+  | { type: 'hostCost'; ms: number }
+  /** tweb (Web A 4.3): the client's reduced motion changed: for the validator beside the glue (`worker`, `frame`), never the glue's. */
+  | { type: 'reducedMotion'; reduced: boolean };
 
 /** The bot's two strings as the widget sees them (checked: null for none, at most 1024 bytes each). */
 export interface WidgetDataState { chatData: string | null; publicData: string | null }

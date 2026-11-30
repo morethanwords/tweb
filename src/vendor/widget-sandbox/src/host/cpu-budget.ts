@@ -20,7 +20,8 @@
 // CpuBudget.swift, CpuBudget.kt, cpu_budget.cpp) feeds it `now` and task durations and acts on
 // the decisions. All four copies are checked against tests/fixtures/cpu-budget.json.
 
-export type TaskKind = 'boot' | 'event' | 'visibility' | 'timer' | 'frame' | 'viewport' | 'resize' | 'theme' | 'bridge';
+// tweb: `lifecycle`, events the page fires without input (AUTONOMOUS_EVENTS), waits for the quota like a timer.
+export type TaskKind = 'boot' | 'event' | 'lifecycle' | 'visibility' | 'timer' | 'frame' | 'viewport' | 'resize' | 'theme' | 'bridge';
 
 export interface CpuBudgetConfig {
   cpuLimitMs: number;
@@ -35,7 +36,19 @@ export type Decision =
 
 export const BUCKETS = 10;
 /** Kinds that may be postponed. `boot`, `event` and `visibility` always run. */
-export const DEFERRABLE: ReadonlySet<string> = new Set(['timer', 'frame', 'viewport', 'resize', 'theme', 'bridge']);
+export const DEFERRABLE: ReadonlySet<string> = new Set(['timer', 'frame', 'viewport', 'resize', 'theme', 'bridge', 'lifecycle']);
+/**
+ * tweb (Web A 1.8): events the page fires without the user's input. A listener can set them off again (a `toggle`
+ * that flips `open`, an `animationend` that restarts the animation), so they are charged as `lifecycle` tasks, which
+ * wait for the quota; the shim still gets them as events. Trusted as the browser marks them, they are no input.
+ */
+export const AUTONOMOUS_EVENTS: ReadonlySet<string> = new Set([
+  'load', 'error', 'toggle',
+  'animationstart', 'animationend', 'animationiteration', 'animationcancel',
+  'transitionstart', 'transitionrun', 'transitionend', 'transitioncancel',
+]);
+/** tweb: lifecycle events a widget may have waiting for the quota; past it the oldest is dropped (`lifecycle-dropped`). */
+export const MAX_DEFERRED_LIFECYCLE = 256;
 /** Layout queries the host may answer in one task (cached answers are free), whatever its slice (boot included). */
 export const QUERY_LIMIT = 128;
 /** What a task's layout queries may block the host in all: the hang guard behind the count. */
