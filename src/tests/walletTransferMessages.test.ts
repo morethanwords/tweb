@@ -5,10 +5,9 @@
  * notification, a reaction, and the fiat its service line is worth in.
  */
 
+import {applyLocalLangPack} from '@/tests/helpers/localLangPack';
 import {beforeAll, describe, expect, it} from 'vitest';
 import type {MessageAction} from '@layer';
-import I18n from '@lib/langPack';
-import lang from '@/lang';
 import {formatTransferGrams, getTransferPublicComment, wrapGramTransferCompactText, wrapGramTransferReactionText} from '@components/wallet/transferText';
 import {pickWalletFiatRate} from '@components/wallet/fiat';
 import GramTransferDrafts, {
@@ -243,7 +242,7 @@ describe('send failures', () => {
 describe('transfer words outside the card', () => {
   beforeAll(() => {
     // * the app's own English strings, as the client applies a language pack
-    I18n.applyLangPack({_: 'langPackDifference', from_version: 0, version: 0, lang_code: undefined, strings: I18n.formatLocalStrings(lang)} as any);
+    applyLocalLangPack();
   });
 
   it('writes an amount with at most three decimals, cut, its unit agreeing with what is written', () => {

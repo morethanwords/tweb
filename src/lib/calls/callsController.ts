@@ -107,6 +107,9 @@ export class CallsController extends EventListenerBase<{
   // * an upgrade of ours lost to the other side's: the conference of ours shown since the 1-on-1 ended
   // * gives way to theirs, which is joined next (`conferenceMigration` settles after)
   conferenceSuperseded: (details: {instance: CallInstance, conference: GroupCallInstance}) => void,
+  // * asked before an incoming call rings: whether something that rang first holds the device (a conference
+  // * invitation, conferenceInvitesController), which makes the call busy
+  isRingingElsewhere: () => boolean
 }> {
   private log: ReturnType<typeof logger>;
   private managers: TabManagers;
@@ -294,6 +297,22 @@ export class CallsController extends EventListenerBase<{
             this.log.error('discarding an incompatible call request failed', err);
           });
           this.dispatchEvent('incompatible', call.admin_id);
+          break;
+        }
+
+        // The first to ring holds the device: a call that comes while a conference invitation rings is busy
+        // (tdesktop makes the invitation the current call, iOS the ringing state). Ended before it rings, it
+        // takes nothing from the invitation - neither its ringtone nor its screen.
+        if(this.dispatchResultableEvent('isRingingElsewhere').some(Boolean)) {
+          this.log('busy: a conference invitation rang first', call.id);
+          void managers.appCallsManager.discardCall(
+            call.id,
+            0,
+            {_: 'phoneCallDiscardReasonBusy'},
+            call.pFlags.video
+          ).catch((err) => {
+            this.log.error('discarding a call request while busy failed', err);
+          });
           break;
         }
 
@@ -723,12 +742,13 @@ export class CallsController extends EventListenerBase<{
       const dh = await managers.appCallsManager.generateDh();
       if(call.isClosing) return;
 
-      call.dh = dh;
-
+      // * `call.dh` is what lets phoneCallAccepted in (handleCallUpdate), so it is set only once the request is
+      // * answered: until then the call has a placeholder id, and an acceptance taken under it would reveal g_a
+      // * before g_b is fixed, the PENDING below rewinding the exchange for a second g_b (tdesktop: no id, no match)
       const phoneCall = await managers.appCallsManager.requestCall(
         userId,
         call.protocol,
-        call.dh.g_a_hash,
+        dh.g_a_hash,
         isVideo && video_calls_available
       );
       if(call.isClosing) {
@@ -746,6 +766,7 @@ export class CallsController extends EventListenerBase<{
         return;
       }
 
+      call.dh = dh;
       call.overrideConnectionState(CALL_STATE.PENDING);
       call.setPhoneCall(phoneCall);
       call.setHangUpTimeout(CALL_REQUEST_TIMEOUT, 'phoneCallDiscardReasonHangup');
@@ -772,7 +793,16 @@ export class CallsController extends EventListenerBase<{
   // controller path as an invite link.
   //
   private migrateToConference(instance: CallInstance, slug: string): Promise<void> {
-    return callTransitionCoordinator.run(() => this.migrateToConferenceInternal(instance, slug));
+    return callTransitionCoordinator.run(async() => {
+      // * the discard does not close the call, and the turn may come after a transition that asked the user
+      // * something ("End call with … ?"): a call left or ended meanwhile has no conversation to go on with
+      if(instance.isClosing) {
+        this.log.warn('migrateToConference: the call ended before its turn, not following it', instance.id);
+        return;
+      }
+
+      return this.migrateToConferenceInternal(instance, slug);
+    });
   }
 
   /**

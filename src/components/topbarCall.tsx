@@ -100,8 +100,6 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
   const [statusAnnouncementsEnabled, setStatusAnnouncementsEnabled] = createSignal(true);
   const [migratingInstance, setMigratingInstance] = createSignal<CallInstance | undefined>();
 
-  // Tracked solely for `toggleUninteruptableActivity` calls.
-  let currentActivityName: string | undefined;
   let reopenGroupCallPopupAfterRecovery = false;
 
   const [avatarPeers, setAvatarPeers] = createSignal<PeerId[]>([]);
@@ -137,10 +135,12 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
     }
   };
 
+  // * the auto-lock waits while the plate shows a call, under one name whichever call it is: the plate goes from
+  // * one call to the next without closing (a 1-on-1 moving into a conference), and a name of each kind of call
+  // * left the first one's on for good
   const toggleActivity = (active: boolean) => {
-    if(!currentActivityName) return;
     apiManagerProxy.invoke('toggleUninteruptableActivity', {
-      activity: currentActivityName,
+      activity: 'InCall',
       active
     });
   };
@@ -290,7 +290,6 @@ export default function createTopbarCall(managers: TabManagers): TopbarCallContr
       return;
     }
 
-    currentActivityName = (inst as Object)?.constructor?.name;
     toggleActivity(true);
 
     setStateClass(state);

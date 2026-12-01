@@ -1,19 +1,11 @@
 import '@helpers/peerIdPolyfill';
-import AppGiftsManager from '@appManagers/appGiftsManager';
+import {makeGiftsManager} from '@/tests/helpers/giftsManager';
 import {Message, MessageAction, StarGift, TextWithEntities} from '@layer';
 
 const MY_ID = 1 as PeerId;
 const OWNER_ID = 2 as PeerId;
 
-function makeManager() {
-  const manager = new AppGiftsManager() as any;
-  Object.assign(manager, {
-    rootScope: {myId: MY_ID},
-    appDocsManager: {saveDoc: (doc: any) => doc},
-    wearingGiftSlug: undefined
-  });
-  return manager;
-}
+const makeManager = () => makeGiftsManager(MY_ID);
 
 function makeUnique(originalMessage?: TextWithEntities): StarGift.starGiftUnique {
   return {

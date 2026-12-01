@@ -34,7 +34,9 @@ export type PendingPaidReaction = {
   sendTimeout: number,
   abortController: AbortController,
   // * the stars held back for it in this tab (stores/stars)
-  reservationId?: string
+  reservationId?: string,
+  // * whom it is sent as: the last one asked for stands until another is (a star's tap asks for none)
+  sendAsPeerId?: PeerId
 };
 
 const PENDING_PAID_REACTIONS: Map<string, PendingPaidReaction> = new Map();

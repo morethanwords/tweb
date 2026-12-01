@@ -6231,6 +6231,8 @@ const lang = {
   'SuggestedPosts.AcceptOfferDescription.ForAdmin': 'Do you want to publish this post from **%s**?',
   'SuggestedPosts.AcceptOfferDescription.ForAdminPaid': 'Do you want to publish this post from **%s**?\nYou will receive **%s** (%d) after the post has been live for **%d hours**.',
   'SuggestedPosts.AcceptOfferDescription.ForSubscriber': 'Do you want to allow publishing this post to **%s**?',
+  'SuggestedPosts.AcceptOfferDescription.ForSubscriberPaid': 'Do you want to allow publishing this post to **%s**?\nYou will pay **%s** for publishing **%s**.',
+  'SuggestedPosts.AcceptOfferDescription.ForSubscriberPaidNow': 'Do you want to allow publishing this post to **%s**?\nYou will pay **%s** for publishing right now.',
   'SuggestedPosts.Reject': 'Reject',
   'SuggestedPosts.RejectOffer': 'Reject Offer',
   'SuggestedPosts.RejectComment.Label': 'Reject with Comment (Optional)',

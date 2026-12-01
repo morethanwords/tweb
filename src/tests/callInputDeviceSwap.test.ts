@@ -1363,6 +1363,52 @@ describe('P2P exclusive video transactions', () => {
     expect(harness.activeVideoTrack.stop).not.toHaveBeenCalled();
   });
 
+  // * the stream is on, and the other side's answer without its section has stopped its transceiver: the browser
+  // * refuses replaceTrack from then on
+  function stopByAnswer(harness: ReturnType<typeof makeHarness>, streamType: 'video' | 'presentation') {
+    const isVideo = streamType === 'video';
+    const sender = isVideo ? harness.videoSender : harness.presentationSender;
+    const activeTrack = isVideo ? harness.activeVideoTrack : harness.activePresentationTrack;
+    harness.state.streams[isVideo ? 'ownVideo' : 'ownPresentation'] = isVideo ? harness.activeVideo : harness.activePresentation;
+    sender.track = activeTrack;
+    (isVideo ? harness.videoTransceiver : harness.presentationTransceiver).currentDirection = 'stopped';
+    sender.replaceTrack.mockRejectedValue(new DOMException('stopped sender', 'InvalidStateError'));
+    return activeTrack;
+  }
+
+  it.each(['video', 'presentation'] as const)(
+    'ends the %s capture when turned off after the other side\'s answer stopped its sender',
+    async(streamType) => {
+      const harness = makeHarness();
+      const activeTrack = stopByAnswer(harness, streamType);
+      const isVideo = streamType === 'video';
+
+      const error = await (harness.instance as any).toggleStream(streamType, false).then((): unknown => undefined, (err: unknown) => err);
+
+      expect(activeTrack.stop).toHaveBeenCalledTimes(1);
+      expect(error).toBeUndefined();
+      expect(harness.state.streams[isVideo ? 'ownVideo' : 'ownPresentation']).toBe(isVideo ? harness.videoFallback : harness.presentationFallback);
+      expect((harness.instance as any).sendLocalMediaState).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it('switches from the camera to the screen after the other side\'s answer stopped the camera\'s sender', async() => {
+    const harness = makeHarness();
+    const newPresentationTrack = makeTrack('video');
+    const newPresentation = makeStream(newPresentationTrack);
+    stopByAnswer(harness, 'video');
+    (harness.instance as any).sendOffer = vi.fn(async() => {});
+    mocks.getUserStream.mockResolvedValueOnce(newPresentation);
+
+    const error = await (harness.instance as any).toggleStream('presentation', true).then((): unknown => undefined, (err: unknown) => err);
+
+    expect(harness.activeVideoTrack.stop).toHaveBeenCalledTimes(1);
+    expect(error).toBeUndefined();
+    expect(harness.state.streams.ownVideo).toBe(harness.videoFallback);
+    expect(harness.state.streams.ownPresentation).toBe(newPresentation);
+    expect(newPresentationTrack.stop).not.toHaveBeenCalled();
+  });
+
   it('keeps a shared screen\'s resolution under congestion', async() => {
     const harness = makeHarness();
     const newPresentationTrack = makeTrack('video');

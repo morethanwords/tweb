@@ -352,8 +352,13 @@ export default class ChatSendAs {
           peers.unshift({peerId: sendAsPeerId});
         }
 
-        // * save AFTER folding in the current peer — for paid reactions the personal account
-        // * isn't part of the server list and is injected above; slicing earlier dropped it from
+        // * the personal account is no part of the server's list for paid reactions: it is always one to choose,
+        // * whatever the default (tdesktop adds the user beside the remembered sender)
+        if(this.forPaidReaction && !peers.some((peer) => peer.peerId === rootScope.myId)) {
+          peers.splice(1, 0, {peerId: rootScope.myId});
+        }
+
+        // * save AFTER folding in the current peer and the personal account; slicing earlier dropped the latter from
         // * the canonical pool, so it vanished on the first re-render triggered by a selection.
         this.sendAsPeers = peers.slice();
 

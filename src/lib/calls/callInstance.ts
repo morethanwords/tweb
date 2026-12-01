@@ -26,6 +26,8 @@ import callsController from '@lib/calls/callsController';
 import CALL_STATE from '@lib/calls/callState';
 import {
   P2P_MAX_PENDING_CANDIDATES,
+  P2P_MAX_REMOTE_CANDIDATES,
+  P2P_REMOTE_CANDIDATES_PERIOD,
   P2P_SIGNALING_MAX_INFLATED_BYTES,
   P2P_SIGNALING_MAX_QUEUED_PACKETS
 } from '@lib/calls/constants';
@@ -44,6 +46,7 @@ import {
   buildSsrc,
   Conference,
   Connection,
+  filterRemoteAudioPayloadTypes,
   filterRemoteVideoPayloadTypes,
   getCandidateUfrag,
   getDefaultAudioPayloadTypes,
@@ -84,7 +87,7 @@ import {
 import {SDPBuilder} from '@lib/calls/sdpBuilder';
 import StreamManager from '@lib/calls/streamManager';
 import {CallMediaState, DiffieHellmanInfo, P2PMediaContent, P2PMessage} from '@lib/calls/types';
-import {isSdpSafeContents, isSdpSafeSetup, isSdpSafeString} from '@lib/calls/helpers/sdpSafety';
+import {isSdpSafeCandidates, isSdpSafeContents, isSdpSafeExchangeId, isSdpSafeSetup} from '@lib/calls/helpers/sdpSafety';
 import OpusDredCall, {DRED_SOURCE_BITRATE} from '@lib/calls/opusDred/opusDredCall';
 import getP2PDredSendUpdate from '@lib/calls/opusDred/p2pDredSendUpdate';
 
@@ -144,6 +147,8 @@ type State = {
   isApplyingRemoteNegotiation?: boolean;
   handledRemoteExchangeIds: Set<string>;
   pendingCandidates: PendingCandidate[];
+  // * how many of the peer's candidates went to the browser since the count started, and its ufrag then
+  addedRemoteCandidates?: {ufrag?: string, count: number, since: number};
   transceivers: {
     audio: RTCRtpTransceiver;
     remoteAudio?: RTCRtpTransceiver;
@@ -367,8 +372,10 @@ export default class CallInstance extends CallInstanceBase<{
     return elements;
   }
 
-  // Serializes data-channel signaling messages so they are processed in order.
-  private dataChannelSignalingMessagePromise: Promise<void>;
+  // Data-channel signaling, still unparsed, that waits for the message before it to be processed: in order, and
+  // bounded like the packets through the server - the peer writes it with no server in between.
+  private dataChannelQueue: string[];
+  private isProcessingDataChannelQueue: boolean;
 
   constructor(options: {
     isOutgoing: boolean,
@@ -394,7 +401,8 @@ export default class CallInstance extends CallInstanceBase<{
     this.joined = false;
     this.decryptQueue = [];
     this.decryptQueuePromise = Promise.resolve();
-    this.dataChannelSignalingMessagePromise = Promise.resolve();
+    this.dataChannelQueue = [];
+    this.isProcessingDataChannelQueue = false;
     this.videoElements = new Map();
     this.streamManager = new StreamManager();
 
@@ -1090,11 +1098,7 @@ export default class CallInstance extends CallInstanceBase<{
 
     // Packets wait here only until the key is derived (and while the previous
     // batch decrypts); the peer must not be able to grow that wait forever.
-    const overflow = this.decryptQueue.length - P2P_SIGNALING_MAX_QUEUED_PACKETS;
-    if(overflow > 0) {
-      this.decryptQueue.splice(0, overflow);
-      this.log.warn('dropping the oldest queued signaling packets', {overflow});
-    }
+    this.dropOldest(this.decryptQueue, P2P_SIGNALING_MAX_QUEUED_PACKETS, 'queued signaling packets');
 
     this.scheduleDecryptQueueProcessing();
   }
@@ -1411,11 +1415,15 @@ export default class CallInstance extends CallInstanceBase<{
         try {
           await sender.replaceTrack(fallbackTrack);
         } catch(err) {
-          this.log('toggle failed replacing stream with fallback', {
-            error: err instanceof Error ? err.message : String(err),
-            streamType
-          });
-          throw err;
+          // * a sender whose section the other side's answer rejected is stopped: it sends nothing and takes no
+          // * track any more, so the capture ends all the same (turning it on again makes a new transceiver)
+          if(this.getTransceiver(streamType)?.currentDirection !== 'stopped') {
+            this.log('toggle failed replacing stream with fallback', {
+              error: err instanceof Error ? err.message : String(err),
+              streamType
+            });
+            throw err;
+          }
         }
 
         stopStream(stream, fallback);
@@ -1905,33 +1913,64 @@ export default class CallInstance extends CallInstanceBase<{
         return;
       }
 
-      let message: P2PMessage;
-      try {
-        message = JSON.parse(event.data);
-      } catch(err) {
-        this.log('data channel message parse failed', {
-          dataLength: event.data.length,
-          dataType: typeof event.data,
-          error: err instanceof Error ? err.message : String(err)
-        });
-        return;
-      }
-
-      this.enqueueDataChannelSignalingMessage(message).catch((err) => {
-        this.log('data channel signaling message failed', {
-          error: err instanceof Error ? err.message : String(err),
-          messageType: message['@type']
-        });
-      });
+      this.enqueueDataChannelSignalingMessage(event.data);
     };
   }
 
-  private enqueueDataChannelSignalingMessage(message: P2PMessage) {
-    this.dataChannelSignalingMessagePromise = this.dataChannelSignalingMessagePromise
-    .catch(() => {})
-    .then(() => this.processSignalingMessage(message));
+  private enqueueDataChannelSignalingMessage(data: string) {
+    // * no signaling message that comes through the server may be longer
+    if(data.length > P2P_SIGNALING_MAX_INFLATED_BYTES) {
+      this.log.warn('dropping a data channel message that is too long', {dataLength: data.length});
+      return;
+    }
 
-    return this.dataChannelSignalingMessagePromise;
+    // Messages wait here while an earlier one is processed (a negotiation takes a while to apply): the peer must
+    // not be able to grow that wait, nor to have it all processed in one go afterwards. Only MediaState travels
+    // here between honest clients, and a newer one stands for the older.
+    this.dataChannelQueue.push(data);
+    this.dropOldest(this.dataChannelQueue, P2P_SIGNALING_MAX_QUEUED_PACKETS, 'queued data channel messages');
+    if(!this.isProcessingDataChannelQueue) {
+      void this.processDataChannelQueue();
+    }
+  }
+
+  private async processDataChannelQueue() {
+    this.isProcessingDataChannelQueue = true;
+    try {
+      while(this.dataChannelQueue.length) {
+        const data = this.dataChannelQueue.shift();
+        let message: P2PMessage;
+        try {
+          message = JSON.parse(data);
+        } catch(err) {
+          this.log('data channel message parse failed', {
+            dataLength: data.length,
+            error: err instanceof Error ? err.message : String(err)
+          });
+          continue;
+        }
+
+        try {
+          await this.processSignalingMessage(message);
+        } catch(err) {
+          this.log('data channel signaling message failed', {
+            error: err instanceof Error ? err.message : String(err),
+            messageType: message?.['@type']
+          });
+        }
+      }
+    } finally {
+      this.isProcessingDataChannelQueue = false;
+    }
+  }
+
+  // * a queue the peer fills: past `max` the oldest entries go, so neither the wait nor what is kept grows with it
+  private dropOldest<T>(queue: T[], max: number, what: string) {
+    const overflow = queue.length - max;
+    if(overflow > 0) {
+      queue.splice(0, overflow);
+      this.log.warn(`dropping the oldest ${what}`, {overflow});
+    }
   }
 
   private sendLocalMediaState() {
@@ -2478,7 +2517,8 @@ export default class CallInstance extends CallInstanceBase<{
       mids,
       isAnswer,
       entries,
-      audioPayloadTypes: audioContent?.payloadTypes?.map(payloadTypeToConference) ||
+      // Every audio codec both ends can use; our own when the peer's list has no voice codec among them.
+      audioPayloadTypes: filterRemoteAudioPayloadTypes(audioContent)?.map(payloadTypeToConference) ||
         localMediaParameters.audioPayloadTypes,
       audioExtensions: audioContent?.rtpExtensions || localMediaParameters.audioExtensions,
       // Every video codec both ends can use, H.264 ahead of VP8; an answer can
@@ -2669,6 +2709,14 @@ export default class CallInstance extends CallInstanceBase<{
         break;
       }
       case 'Candidates': {
+        // Peer-controlled JSON like the two messages below, and what is taken from it stays - a candidate whose
+        // negotiation never comes, for the rest of the call: the queue's bound counts entries, so an entry is
+        // only the fields the engine reads, each of a checked type and length.
+        if(!isSdpSafeCandidates(message)) {
+          this.log.error('Candidates has invalid fields — dropping');
+          break;
+        }
+
         this.log('received ICE candidates', {
           exchangeId: message.exchangeId,
           ufrag: message.ufrag,
@@ -2679,18 +2727,16 @@ export default class CallInstance extends CallInstanceBase<{
         const appliedExchanges = this.p2p.appliedRemoteExchangeIds.size;
         this.p2p.pendingCandidates.push(...message.candidates.map((candidate): PendingCandidate => {
           return {
-            ...candidate,
-            exchangeId: message.exchangeId,
-            ufrag: message.ufrag || candidate.usernameFragment,
+            sdpString: candidate.sdpString,
+            sdpMid: candidate.sdpMid ?? undefined,
+            sdpMLineIndex: candidate.sdpMLineIndex ?? undefined,
+            usernameFragment: candidate.usernameFragment ?? undefined,
+            exchangeId: message.exchangeId ?? undefined,
+            ufrag: message.ufrag || candidate.usernameFragment || undefined,
             appliedExchanges
           };
         }));
-
-        const overflow = this.p2p.pendingCandidates.length - P2P_MAX_PENDING_CANDIDATES;
-        if(overflow > 0) {
-          this.p2p.pendingCandidates.splice(0, overflow);
-          this.log.warn('dropping the oldest pending ICE candidates', {overflow});
-        }
+        this.dropOldest(this.p2p.pendingCandidates, P2P_MAX_PENDING_CANDIDATES, 'pending ICE candidates');
 
         await this.commitPendingIceCandidates();
         break;
@@ -2725,7 +2771,7 @@ export default class CallInstance extends CallInstanceBase<{
         // fmtp, rtcp-fb, extmap URIs, ssrc groups and the ssrcs that double as
         // mids — is interpolated into the SDP by SDPBuilder.addP2p. Rejected
         // the way an unsafe InitialSetup is: dropped, never negotiated.
-        if(!isSdpSafeString(message.exchangeId) || !isSdpSafeContents(message.contents)) {
+        if(!isSdpSafeExchangeId(message.exchangeId) || !isSdpSafeContents(message.contents)) {
           this.log.error('NegotiateChannels has invalid media fields — dropping');
           break;
         }
@@ -2799,6 +2845,27 @@ export default class CallInstance extends CallInstanceBase<{
     });
 
     this.p2p.pendingCandidates = queuedCandidates;
+    if(!candidatesToAdd.length) {
+      return;
+    }
+
+    // The queue's bound says nothing about these: they have just left it, and the next message brings as many
+    // again. The browser cannot give a candidate back, so past the limit it is the newest that are refused. The
+    // count starts with the first one given, under the credentials in force then.
+    const {appliedRemoteUfrag} = this.p2p;
+    const now = performance.now();
+    let added = this.p2p.addedRemoteCandidates;
+    if(!added || (added.ufrag !== appliedRemoteUfrag && now - added.since >= P2P_REMOTE_CANDIDATES_PERIOD)) {
+      added = this.p2p.addedRemoteCandidates = {ufrag: appliedRemoteUfrag, count: 0, since: now};
+    }
+
+    const overflow = added.count + candidatesToAdd.length - P2P_MAX_REMOTE_CANDIDATES;
+    if(overflow > 0) {
+      candidatesToAdd.splice(candidatesToAdd.length - overflow);
+      this.log.warn('dropping ICE candidates over the limit', {overflow});
+    }
+
+    added.count += candidatesToAdd.length;
 
     await Promise.all(candidatesToAdd.map((candidate) => {
       return tryAddCandidate(this.log, connection, candidate);

@@ -1,3 +1,4 @@
+import getPaidReactionSendAsPeerId from '@appManagers/utils/reactions/getPaidReactionSendAsPeerId';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import {i18n} from '@lib/langPack';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
@@ -51,17 +52,18 @@ export default async function showStarReactionPopup(peerId: PeerId, mid: number,
     const [appState] = useAppState();
     const maximumStars = appState.appConfig.stars_paid_reaction_amount_max;
     const [starsSliderValue, setStarsSliderValue] = createSignal<number>(0.1); // 50 stars
-    const [sendAsPeerId, setSendAsPeerId] = createSignal<PeerId>(
-      (!defaultSendAs || defaultSendAs._ === 'paidReactionPrivacyDefault') ? rootScope.myId :
-        defaultSendAs._ === 'paidReactionPrivacyAnonymous' ? SEND_PAID_REACTION_ANONYMOUS_PEER_ID :
-          getPeerId(defaultSendAs.peer)
-    );
     const topSenders = () => {
       return message.reactions?.top_reactors?.slice() ?? [];
     };
 
+    // * whom the user is shown as - the checkbox, the sender menu and what is sent all start from it
     const myReactor = topSenders().find((sender) => sender.pFlags.my);
-    const defaultSendAsPeerId: PeerId = myReactor ? getPeerId(myReactor.peer_id) : rootScope.myId;
+    const initialSendAsPeerId = getPaidReactionSendAsPeerId(myReactor, defaultSendAs, rootScope.myId);
+    const [sendAsPeerId, setSendAsPeerId] = createSignal<PeerId>(initialSendAsPeerId);
+    // * the sender the menu shows, which the checkbox takes when ticked
+    const defaultSendAsPeerId: PeerId = initialSendAsPeerId !== SEND_PAID_REACTION_ANONYMOUS_PEER_ID ?
+      initialSendAsPeerId :
+      (myReactor?.peer_id ? getPeerId(myReactor.peer_id) : rootScope.myId);
 
     const starsCount = () => {
       const value$ = starsSliderValue();
@@ -256,7 +258,7 @@ export default async function showStarReactionPopup(peerId: PeerId, mid: number,
               <Row class="popup-star-reaction-checkbox-row">
                 <Row.CheckboxField>
                   <CheckboxFieldTsx
-                    checked={myReactor ? !myReactor.pFlags.anonymous : defaultSendAs?._ !== 'paidReactionPrivacyAnonymous'}
+                    checked={initialSendAsPeerId !== SEND_PAID_REACTION_ANONYMOUS_PEER_ID}
                     onChange={(checked) => {
                       setSendAsPeerId(checked ? sendAs.getSendAsPeerId() : SEND_PAID_REACTION_ANONYMOUS_PEER_ID);
                     }}

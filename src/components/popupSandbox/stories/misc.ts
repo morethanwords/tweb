@@ -70,7 +70,7 @@ export async function makePanorama() {
  * The chat of `peerId` (the given chat's own by default) whose Send sends, into the mock managers: what the send path
  * asks of its input, answered as an ordinary chat's would
  */
-function makeSendingChat(chat: any, peerId: PeerId = chat.peerId) {
+export function makeSendingChat(chat: any, peerId: PeerId = chat.peerId) {
   return {
     ...chat,
     peerId,

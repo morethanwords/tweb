@@ -13,8 +13,10 @@
 
 import type {GroupCallParticipantVideoSourceGroup} from '@layer';
 import type {GroupCallConnectionTransport, P2PMediaContent, P2PMessage, UpdateGroupCallConnectionData} from '@lib/calls/types';
+import {P2P_MAX_PENDING_CANDIDATES} from '@lib/calls/constants';
 
 type InitialSetup = Extract<P2PMessage, {'@type': 'InitialSetup'}>;
+type Candidates = Extract<P2PMessage, {'@type': 'Candidates'}>;
 
 export function isSdpSafeString(value: unknown): value is string {
   return typeof value === 'string' && !/[\r\n\0]/.test(value);
@@ -86,6 +88,8 @@ const MAX_SSRCS_PER_GROUP = 8;
 const MAX_SERVER_SOURCES = 64;
 const MAX_CANDIDATES = 64;
 const MAX_FINGERPRINTS = 8;
+// An ICE candidate line: the browser keeps what it parses out of it (foundation, hostname) for the call.
+const MAX_ICE_CANDIDATE_LENGTH = 512;
 
 function isSdpToken(value: unknown): value is string {
   return typeof value === 'string' && SDP_TOKEN.test(value);
@@ -234,6 +238,40 @@ export function isSdpSafeContents(contents: unknown): contents is P2PMediaConten
       (content.payloadTypes === undefined || isSdpSafePayloadTypes(content.payloadTypes)) &&
       (content.rtpExtensions === undefined || isSdpSafeRtpExtensions(content.rtpExtensions));
   });
+}
+
+/**
+ * A negotiation's id (1-on-1): kept for the rest of the call once handled, and echoed in our answer. tgcalls
+ * makes it of a uint32, this client of a counter.
+ */
+export function isSdpSafeExchangeId(value: unknown): value is string {
+  return isSdpToken(value);
+}
+
+// * a client that serializes an RTCIceCandidate as it is sends null for what the candidate does not have
+function isAbsent(value: unknown): value is undefined | null {
+  return value === undefined || value === null;
+}
+
+/**
+ * The peer's Candidates (1-on-1). None of it goes into an SDP, but all of it is kept: a candidate waits for the
+ * negotiation it belongs to, and one that belongs to none waits for the rest of the call. So each field the
+ * queue keeps has a type and a length, and a message carries no more candidates than the queue holds.
+ */
+export function isSdpSafeCandidates(message: unknown): message is Candidates {
+  return isRecord(message) &&
+    message['@type'] === 'Candidates' &&
+    (isAbsent(message.exchangeId) || isSdpSafeExchangeId(message.exchangeId)) &&
+    (isAbsent(message.ufrag) || isOptionalSdpToken(message.ufrag)) &&
+    isBoundedArray(message.candidates, P2P_MAX_PENDING_CANDIDATES) &&
+    message.candidates.every((candidate) => {
+      return isRecord(candidate) &&
+        isNonEmptySdpString(candidate.sdpString) &&
+        candidate.sdpString.length <= MAX_ICE_CANDIDATE_LENGTH &&
+        (isAbsent(candidate.sdpMid) || isOptionalSdpToken(candidate.sdpMid)) &&
+        (isAbsent(candidate.sdpMLineIndex) || isSdpInteger(candidate.sdpMLineIndex)) &&
+        (isAbsent(candidate.usernameFragment) || isOptionalSdpToken(candidate.usernameFragment));
+    });
 }
 
 /** A participant's `video` / `presentation` source groups (group calls). */

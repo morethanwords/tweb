@@ -10303,7 +10303,8 @@ export default class ChatBubbles {
               !(action._ === 'messageActionStarGift' && action.pFlags.upgraded) &&
               (gift.isUpgradedBySender || action.pFlags.prepaid_upgrade),
             asPrepaidUpgrade: action._ === 'messageActionStarGift' && action.pFlags.prepaid_upgrade,
-            ownerId: gift.isIncoming ? undefined : message.peerId,
+            // * whom it went to: the chat's other side, or a channel the notice is about (see wrapGiftFromMessage)
+            ownerId: gift.isIncoming ? undefined : gift.ownerId,
             wrapStickerOptions: {
               middleware,
               lazyLoadQueue: this.lazyLoadQueue,

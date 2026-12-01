@@ -1,3 +1,4 @@
+import getPaidReactionSendAsPeerId from '@appManagers/utils/reactions/getPaidReactionSendAsPeerId';
 import {MessagesReactions, type AvailableReaction, type Message, type MessagePeerReaction, type MessagesAvailableReactions, type Reaction, type ReactionCount, type Update, type Updates, ChatReactions, Peer, Document, MessagesSavedReactionTags, SavedReactionTag, AvailableEffect, MessagesAvailableEffects, MessageReactions, PaidReactionPrivacy} from '@layer';
 import findAndSplice from '@helpers/array/findAndSplice';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
@@ -904,20 +905,7 @@ export class AppReactionsManager extends AppManager {
           };
         }
 
-        let myPeerId = sendAsPeerId;
-        if(!myPeerId) {
-          if(topReactor.pFlags.anonymous) {
-            myPeerId = SEND_PAID_REACTION_ANONYMOUS_PEER_ID;
-          } else if(topReactor.peer_id) {
-            myPeerId = this.appPeersManager.getPeerId(topReactor.peer_id);
-          } else if(paidReactionPrivacy._ === 'paidReactionPrivacyPeer') {
-            myPeerId = this.appPeersManager.getPeerId(paidReactionPrivacy.peer);
-          } else if(paidReactionPrivacy._ === 'paidReactionPrivacyDefault') {
-            myPeerId = this.appPeersManager.peerId;
-          } else {
-            myPeerId = SEND_PAID_REACTION_ANONYMOUS_PEER_ID;
-          }
-        }
+        let myPeerId = sendAsPeerId || getPaidReactionSendAsPeerId(topReactor, paidReactionPrivacy, this.appPeersManager.peerId);
 
         delete topReactor.pFlags.anonymous;
         if(sendAsPeerId === SEND_PAID_REACTION_ANONYMOUS_PEER_ID) {

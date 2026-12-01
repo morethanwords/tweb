@@ -14,6 +14,8 @@ import type Chat from '@components/chat/chat';
 import showSuggestedPostAcceptWithTimePopup from '@components/chat/bubbleParts/suggestedPostAcceptWithTimePopup';
 import {useFormattedCommission} from '@components/chat/bubbleParts/suggestedPostAcceptWithTimePopup/useFormattedCommission';
 import showSuggestedPostRejectPopup from '@components/chat/bubbleParts/suggestedPostRejectPopup';
+import wrapStarsAmount from '@components/wrappers/starsAmount';
+import {formatFullSentTime} from '@helpers/date';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 ripple; // keep
 
@@ -49,19 +51,34 @@ const SuggestedPostReplyMarkupContent = defineSolidElement({
         return;
       }
 
+      // * the subscriber is the one who pays: the confirmation says how much and when, as tdesktop's does - the price
+      // * in the message may be far above, out of sight
+      const price = props.message.suggested_post?.price;
+      const pays = !canManageDirectMessages && !!price && +price.amount > 0;
+      // * an element, not the fragment: the text is drawn again when the language changes, and a fragment is emptied
+      // * by the first drawing
+      const publishingDate = pays && scheduleDate ? document.createElement('span') : undefined;
+      publishingDate?.append(formatFullSentTime(scheduleDate));
+
       try {
         await confirmationPopup({
           className: 'suggested-post-popup',
           titleLangKey: 'SuggestedPosts.AcceptOffer',
           descriptionLangKey: canManageDirectMessages ?
             stars ? 'SuggestedPosts.AcceptOfferDescription.ForAdminPaid' : 'SuggestedPosts.AcceptOfferDescription.ForAdmin' :
-            'SuggestedPosts.AcceptOfferDescription.ForSubscriber',
+            pays ?
+              scheduleDate ? 'SuggestedPosts.AcceptOfferDescription.ForSubscriberPaid' : 'SuggestedPosts.AcceptOfferDescription.ForSubscriberPaidNow' :
+              'SuggestedPosts.AcceptOfferDescription.ForSubscriber',
           descriptionLangArgs: [
             await wrapPeerTitle({peerId: props.message.fromId, onlyFirstName: true}),
             ...(canManageDirectMessages && stars ? [
               i18n('Stars', [numberThousandSplitterForStars((stars * commission()).toFixed(2))]),
               formattedCommission(),
               SUGGESTED_POST_WAIT_FOR_REWARD_HOURS
+            ] : []),
+            ...(pays ? [
+              wrapStarsAmount(price),
+              ...(publishingDate ? [publishingDate] : [])
             ] : [])
           ],
           button: {langKey: 'SuggestedPosts.Accept'}

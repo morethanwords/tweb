@@ -1,0 +1,130 @@
+/*
+ * What a suggested post's Accept asks before it approves: the side that pays (the subscriber, when the channel
+ * answers with its own terms) is told how much it pays and when, as Telegram Desktop tells it - the price in the
+ * message may be far above, out of sight.
+ */
+import {applyLocalLangPack} from '@/tests/helpers/localLangPack';
+import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
+import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
+
+const mocks = vi.hoisted(() => ({
+  confirmationPopup: vi.fn(),
+  canManageDirectMessages: vi.fn(),
+  toggleSuggestedPostApproval: vi.fn()
+}));
+
+vi.mock('@lib/solidjs/hotReloadGuard', async(importOriginal) => {
+  const actual = await importOriginal<typeof import('@lib/solidjs/hotReloadGuard')>();
+  return {
+    ...actual,
+    useHotReloadGuard: () => ({
+      rootScope: {
+        managers: {
+          appPeersManager: {canManageDirectMessages: mocks.canManageDirectMessages},
+          monoforumDialogsStorage: {toggleSuggestedPostApproval: mocks.toggleSuggestedPostApproval}
+        }
+      },
+      useAppConfig: () => ({})
+    })
+  };
+});
+vi.mock('@lib/apiManagerProxy', () => ({default: {getState: vi.fn(), getAppConfig: vi.fn(), getCacheContext: vi.fn()}}));
+vi.mock('@lib/accounts/bindManagersToAccount', () => ({bindManagersToSession: (managers: unknown) => managers}));
+vi.mock('@components/confirmationPopup', () => ({default: mocks.confirmationPopup}));
+// * the date as the chat writes it elsewhere; what it looks like is not this test's
+vi.mock('@helpers/date', async(importOriginal) => ({
+  ...(await importOriginal<typeof import('@helpers/date')>()),
+  // * a fragment, as the real one returns
+  formatFullSentTime: () => {
+    const fragment = document.createDocumentFragment();
+    fragment.append('the date');
+    return fragment;
+  }
+}));
+vi.mock('@components/wrappers/peerTitle', () => ({
+  default: async() => Object.assign(document.createElement('span'), {textContent: 'Crypto'})
+}));
+
+import type {StarsAmount} from '@layer';
+import {FormatterArguments, i18n} from '@lib/langPack';
+
+let SuggestedPostReplyMarkupContent: typeof import('@components/chat/bubbleParts/suggestedPostReplyMarkupContent').default;
+
+const SCHEDULE_DATE = 2_000_000_000;
+
+async function accept(price: StarsAmount | undefined, scheduleDate?: number) {
+  const element = new SuggestedPostReplyMarkupContent;
+  element.feedProps({
+    chat: {} as any,
+    message: {
+      _: 'message',
+      mid: 10,
+      peerId: -5 as PeerId,
+      fromId: -6 as PeerId,
+      suggested_post: {_: 'suggestedPost', pFlags: {}, price, schedule_date: scheduleDate}
+    } as any
+  });
+  document.body.append(element);
+  const button = [...element.querySelectorAll('button, .reply-markup-button, [class*="Button"]')]
+  .find((node) => node.textContent.includes('Accept')) as HTMLElement;
+  button.click();
+  await vi.waitFor(() => expect(mocks.confirmationPopup).toHaveBeenCalledTimes(1));
+  const options = mocks.confirmationPopup.mock.calls[0][0];
+  const text = (options.descriptionLangArgs as (Node | string | number)[])
+  .map((arg) => typeof(arg) === 'object' ? arg.textContent : String(arg)).join(' | ');
+  element.remove();
+  return {key: options.descriptionLangKey as string, args: options.descriptionLangArgs as FormatterArguments, text};
+}
+
+describe('a suggested post\'s Accept, by the subscriber who pays', () => {
+  beforeAll(async() => {
+    stubBrowserGlobals();
+    applyLocalLangPack();
+    SuggestedPostReplyMarkupContent = (await import('@components/chat/bubbleParts/suggestedPostReplyMarkupContent')).default;
+  }, 120e3);
+
+  beforeEach(() => {
+    mocks.confirmationPopup.mockReset().mockResolvedValue(undefined);
+    mocks.canManageDirectMessages.mockResolvedValue(false);
+    mocks.toggleSuggestedPostApproval.mockResolvedValue(undefined);
+    vi.spyOn(Date, 'now').mockReturnValue((SCHEDULE_DATE - 3600) * 1000);
+  });
+
+  afterEach(() => {
+    vi.mocked(Date.now).mockRestore();
+  });
+
+  it('names the Stars it pays and when the post goes out', async() => {
+    const {key, text} = await accept({_: 'starsAmount', amount: 100000, nanos: 0}, SCHEDULE_DATE);
+
+    expect(key).toBe('SuggestedPosts.AcceptOfferDescription.ForSubscriberPaid');
+    expect(text.replace(/\D/g, '')).toContain('100000');
+    expect(text).toContain('Stars');
+    expect(text).toContain('the date');
+  });
+
+  it('keeps naming when the post goes out after the language is applied again', async() => {
+    const {key, args} = await accept({_: 'starsAmount', amount: 100000, nanos: 0}, SCHEDULE_DATE);
+    const description = i18n(key as any, args);
+    document.body.append(description);
+    expect(description.textContent).toContain('the date');
+
+    applyLocalLangPack();
+    expect(description.textContent).toContain('the date');
+    description.remove();
+  });
+
+  it('names the TON it pays, for a post that goes out at once', async() => {
+    const {key, text} = await accept({_: 'starsTonAmount', amount: 50_000_000_000});
+
+    expect(key).toBe('SuggestedPosts.AcceptOfferDescription.ForSubscriberPaidNow');
+    expect(text).toContain('50 Grams');
+  });
+
+  it('asks only about publishing when the post is free', async() => {
+    const {key, text} = await accept(undefined);
+
+    expect(key).toBe('SuggestedPosts.AcceptOfferDescription.ForSubscriber');
+    expect(text).toBe('Crypto');
+  });
+});

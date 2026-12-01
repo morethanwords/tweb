@@ -314,12 +314,13 @@ export default function showNewMediaPopup(
   function createStarsState() {
     const [store, set] = createStore({
       hasMessage: false,
-      isGrouped: true,
+      isSplit: false,
       attachedFiles: files.length,
       starsAmount: chat.starsAmount || 0
     });
 
-    const shouldCountMessage = () => +store.hasMessage * +(!store.isGrouped && store.attachedFiles > 1);
+    // * the caption is a message of its own only when the files go out in several batches (see performSend)
+    const shouldCountMessage = () => +store.hasMessage * +store.isSplit;
     const totalMessages = createMemo(() => +shouldCountMessage() + store.attachedFiles);
     const totalStars = createMemo(() => store.starsAmount * totalMessages());
 
@@ -470,6 +471,8 @@ export default function showNewMediaPopup(
       } else if(currentDraft) {
         wasDraft = currentDraft;
         draft = draftTextWithEntities(wasDraft);
+        // * the field takes the draft silently, so onInput below never reports it
+        starsState.set({hasMessage: !!draft.text.trim()});
 
         chat.input.messageInputField.value = '';
       }
@@ -911,7 +914,6 @@ export default function showNewMediaPopup(
   function changeGroup(group: boolean) {
     willAttach.group = group;
     attachFiles();
-    starsState.set({isGrouped: group});
   }
 
   function changeSpoilers(toggle: boolean) {
@@ -1144,8 +1146,11 @@ export default function showNewMediaPopup(
       sendingParams.ephemeralReceiverId = undefined;
     }
 
+    // * counted from what the loop below is about to send, not from what the badge was last told:
+    // * every file is a message, and so is the caption when the files go out in several batches
+    const messageCount = length + +(!!caption.trim() && messagesCount() > 1);
     const preparedPaymentResult = !isEphemeral && !input.editMsgId ?
-      await input.paidMessageInterceptor.prepareStarsForPayment(starsState.totalMessages()) :
+      await input.paidMessageInterceptor.prepareStarsForPayment(messageCount) :
       undefined;
     if(preparedPaymentResult === PAYMENT_REJECTED) return;
     sendingParams.confirmedPaymentResult = preparedPaymentResult;
@@ -2361,7 +2366,7 @@ export default function showNewMediaPopup(
       });
       currentFileSection = undefined;
       const filesLength = gifDocument ? 1 : files.length;
-      starsState.set({attachedFiles: filesLength, isGrouped: willAttach?.group && !hasGif()});
+      starsState.set({attachedFiles: filesLength, isSplit: messagesCount() > 1});
 
       if(!filesLength) {
         return;

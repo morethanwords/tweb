@@ -1,10 +1,15 @@
 /*
- * Which of the peer's video codecs a 1-on-1 call keeps in the remote
- * description it builds (p2P/utils filterRemoteVideoPayloadTypes).
+ * Which of the peer's video and audio codecs a 1-on-1 call keeps in the remote
+ * description it builds (p2P/utils filterRemoteVideoPayloadTypes,
+ * filterRemoteAudioPayloadTypes).
  *
  * Until 2026-10 only VP8 (+ its RTX) survived, so a native peer — which sends
  * H.264 first and encodes it in hardware — was pushed to software VP8, without
  * FEC. Real interop with the Android/iOS apps is not covered here.
+ *
+ * Audio keeps what the browser can both send and receive, and our own list
+ * when no voice codec is left among them: an audio section without one leaves
+ * the microphone's sender with no encoder.
  */
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
@@ -23,6 +28,9 @@ vi.mock('@stores/appSettings', () => ({appSettings: mocks.appSettings}));
 
 import CallInstance from '@lib/calls/callInstance';
 import {
+  AudioCodecCapabilities,
+  AudioCodecCapability,
+  filterRemoteAudioPayloadTypes,
   filterRemoteVideoPayloadTypes,
   getH264Profile,
   validateRemoteAnswerSdp,
@@ -56,6 +64,19 @@ const CHROME: VideoCodecCapabilities = {
   // It can decode H.265 on this machine, but not encode it.
   receive: [...CHROME_CODECS, {mimeType: 'video/H265'}]
 };
+
+// What Chrome reports for audio, both ways.
+const CHROME_AUDIO_CODECS: AudioCodecCapability[] = [
+  {mimeType: 'audio/opus', clockRate: 48000, channels: 2},
+  {mimeType: 'audio/red', clockRate: 48000, channels: 2},
+  {mimeType: 'audio/G722', clockRate: 8000, channels: 1},
+  {mimeType: 'audio/PCMU', clockRate: 8000, channels: 1},
+  {mimeType: 'audio/PCMA', clockRate: 8000, channels: 1},
+  {mimeType: 'audio/CN', clockRate: 8000, channels: 1},
+  {mimeType: 'audio/telephone-event', clockRate: 48000, channels: 1},
+  {mimeType: 'audio/telephone-event', clockRate: 8000, channels: 1}
+];
+const CHROME_AUDIO: AudioCodecCapabilities = {send: CHROME_AUDIO_CODECS, receive: CHROME_AUDIO_CODECS};
 
 const FEEDBACK = [
   {type: 'goog-remb'},
@@ -185,6 +206,28 @@ describe('P2P video codec selection', () => {
   });
 });
 
+function makeInstance(localDescription?: RTCSessionDescriptionInit) {
+  const getCapabilities = (side: VideoCodecCapability[]) => (kind: string) => ({codecs: kind === 'audio' ? CHROME_AUDIO_CODECS : side});
+  vi.stubGlobal('RTCRtpSender', {getCapabilities: getCapabilities(CHROME.send)});
+  vi.stubGlobal('RTCRtpReceiver', {getCapabilities: getCapabilities(CHROME.receive)});
+  const instance = new CallInstance({
+    isOutgoing: true,
+    interlocutorUserId: 123 as UserId,
+    managers: {} as any
+  });
+  const noTrack: MediaStreamTrack | null = null;
+  (instance as any).p2p = {
+    connection: {localDescription: localDescription || null, remoteDescription: null},
+    transceivers: {
+      audio: {mid: '0', sender: {track: noTrack}, receiver: {track: noTrack}},
+      video: {mid: '1'}
+    },
+    streams: {},
+    silence: undefined
+  };
+  return instance;
+}
+
 describe('P2P remote SDP with a native peer\'s video', () => {
   const audio: P2PMediaContent = {
     type: 'audio',
@@ -192,27 +235,6 @@ describe('P2P remote SDP with a native peer\'s video', () => {
     payloadTypes: [{id: 111, name: 'opus', clockrate: 48000, channels: 2, parameters: {minptime: 10, useinbandfec: 1}}],
     rtpExtensions: []
   };
-
-  function makeInstance(localDescription?: RTCSessionDescriptionInit) {
-    vi.stubGlobal('RTCRtpSender', {getCapabilities: () => ({codecs: CHROME.send})});
-    vi.stubGlobal('RTCRtpReceiver', {getCapabilities: () => ({codecs: CHROME.receive})});
-    const instance = new CallInstance({
-      isOutgoing: true,
-      interlocutorUserId: 123 as UserId,
-      managers: {} as any
-    });
-    const noTrack: MediaStreamTrack | null = null;
-    (instance as any).p2p = {
-      connection: {localDescription: localDescription || null, remoteDescription: null},
-      transceivers: {
-        audio: {mid: '0', sender: {track: noTrack}, receiver: {track: noTrack}},
-        video: {mid: '1'}
-      },
-      streams: {},
-      silence: undefined
-    };
-    return instance;
-  }
 
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -307,5 +329,84 @@ describe('P2P remote SDP with a native peer\'s video', () => {
     validateRemoteAnswerSdp(log as any, localOffer, sdp);
     expect(log.warn).not.toHaveBeenCalled();
     expect(log).toHaveBeenCalledWith('remote answer SDP validation passed', expect.anything());
+  });
+});
+
+const audioCodec = (id: number, name: string, clockrate: number, channels?: number): P2PPayloadType => ({
+  id,
+  name,
+  clockrate,
+  ...(channels === undefined ? {} : {channels}),
+  feedbackTypes: [{type: 'transport-cc', subtype: ''}]
+});
+const OPUS = audioCodec(111, 'opus', 48000, 2);
+const DTMF = audioCodec(126, 'telephone-event', 8000);
+
+const audioContent = (payloadTypes?: P2PPayloadType[]): P2PMediaContent => ({
+  type: 'audio',
+  ssrc: '5555',
+  payloadTypes,
+  rtpExtensions: []
+});
+
+describe('P2P audio codec selection', () => {
+  it('keeps the codecs the browser can send and receive', () => {
+    // * a mono codec comes with no channel count from native, with 0 from our own SDP parser
+    const peer = [OPUS, audioCodec(63, 'red', 48000, 2), audioCodec(9, 'G722', 8000, 0), audioCodec(103, 'ISAC', 16000), DTMF];
+
+    expect(ids(filterRemoteAudioPayloadTypes(audioContent(peer), CHROME_AUDIO))).toEqual([111, 63, 9, 126]);
+    expect(ids(filterRemoteAudioPayloadTypes(audioContent([audioCodec(111, 'OPUS', 48000, 2)]), CHROME_AUDIO))).toEqual([111]);
+    expect(ids(filterRemoteAudioPayloadTypes(audioContent(peer), {send: CHROME_AUDIO_CODECS.slice(0, 1), receive: CHROME_AUDIO_CODECS})))
+    .toEqual([111]);
+  });
+
+  it('keeps nothing of a list without a voice codec the browser can send', () => {
+    expect(filterRemoteAudioPayloadTypes(undefined, CHROME_AUDIO)).toBeUndefined();
+    expect(filterRemoteAudioPayloadTypes(audioContent(), CHROME_AUDIO)).toBeUndefined();
+    expect(filterRemoteAudioPayloadTypes(audioContent([]), CHROME_AUDIO)).toBeUndefined();
+    expect(filterRemoteAudioPayloadTypes(audioContent([DTMF]), CHROME_AUDIO)).toBeUndefined();
+    expect(filterRemoteAudioPayloadTypes(audioContent([audioCodec(13, 'CN', 8000), audioCodec(63, 'red', 48000, 2), DTMF]), CHROME_AUDIO))
+    .toBeUndefined();
+    // * not the opus the browser has an encoder for
+    expect(filterRemoteAudioPayloadTypes(audioContent([audioCodec(111, 'opus', 48000), DTMF]), CHROME_AUDIO)).toBeUndefined();
+    expect(filterRemoteAudioPayloadTypes(audioContent([audioCodec(111, 'opus', 16000, 2), DTMF]), CHROME_AUDIO)).toBeUndefined();
+    expect(filterRemoteAudioPayloadTypes(audioContent([audioCodec(100, 'foo', 8000), DTMF]), CHROME_AUDIO)).toBeUndefined();
+  });
+
+  it('keeps the peer\'s list when the browser does not tell its codecs, unless it has no voice codec', () => {
+    const peer = [OPUS, audioCodec(103, 'ISAC', 16000), DTMF];
+    const unknown: AudioCodecCapabilities = {send: [], receive: []};
+
+    expect(filterRemoteAudioPayloadTypes(audioContent(peer), unknown)).toEqual(peer);
+    expect(filterRemoteAudioPayloadTypes(audioContent([DTMF]), unknown)).toBeUndefined();
+  });
+});
+
+describe('P2P remote SDP with the peer\'s audio', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function buildRemoteOffer(payloadTypes: P2PPayloadType[]): string {
+    const instance = makeInstance();
+    (instance as any).p2p.pendingRemoteContentMids = {'5555': '0'};
+    return (instance as any).buildRemoteSdp(REMOTE_SETUP, [audioContent(payloadTypes)], false);
+  }
+
+  const getAudioLine = (sdp: string) => sdp.split('\r\n').find((line) => line.startsWith('m=audio'));
+
+  it('describes the peer\'s voice codec', () => {
+    const sdp = buildRemoteOffer([DTMF, audioCodec(109, 'opus', 48000, 2), audioCodec(103, 'ISAC', 16000)]);
+
+    expect(getAudioLine(sdp)).toBe('m=audio 9 UDP/TLS/RTP/SAVPF 126 109');
+    expect(sdp).toContain('a=rtpmap:109 opus/48000/2');
+  });
+
+  it('describes our own codecs when the peer lists no voice codec', () => {
+    const sdp = buildRemoteOffer([DTMF]);
+
+    expect(getAudioLine(sdp)).toBe('m=audio 9 UDP/TLS/RTP/SAVPF 111');
+    expect(sdp).toContain('a=rtpmap:111 opus/48000/2');
+    expect(sdp).not.toContain('telephone-event');
   });
 });

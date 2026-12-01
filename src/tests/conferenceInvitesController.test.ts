@@ -279,6 +279,20 @@ describe('ConferenceInvitesController', () => {
     expect(rung).toHaveLength(0);
   });
 
+  it('holds the device while it rings: a 1-on-1 call that comes meanwhile is told so', async() => {
+    const isRingingElsewhere = callsControllerMock.addEventListener.mock.calls
+    .find(([name]) => name === 'isRingingElsewhere')?.[1] as () => boolean;
+
+    expect(isRingingElsewhere?.()).toBe(false);
+    await receive(makeInvite());
+    expect(isRingingElsewhere?.()).toBe(true);
+
+    listeners.history_delete({peerId: INVITER_ID.toPeerId(), msgs: new Set([1])});
+    expect(rung[0].connectionState).toBe(CALL_STATE.CLOSED);
+    expect(isRingingElsewhere?.()).toBe(false);
+    expect(declineConferenceCallInvite).not.toHaveBeenCalled();
+  });
+
   it('declines an invitation that is already older than the ring timeout', async() => {
     await receive(makeInvite({date: (now - 60e3) / 1000 | 0}));
 

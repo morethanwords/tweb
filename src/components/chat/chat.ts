@@ -1871,6 +1871,12 @@ export default class Chat extends EventListenerBase<{
       const key = getPendingPaidReactionKey(options.message as Message.message);
       let pending = PENDING_PAID_REACTIONS.get(key);
       const hadPending = !!pending;
+      // * every call's stars leave as one request: a call that does not say whom it is sent as (a tap on the star)
+      // * keeps what an earlier one (the popup) chose, as Telegram Desktop's scheduleSendPaid does
+      if(pending && options.sendAsPeerId === undefined) {
+        options = {...options, sendAsPeerId: pending.sendAsPeerId};
+      }
+
       const requiredStars = (pending ? pending.count() : 0) + count;
       if(+this.stars() < requiredStars) {
         if(pending) {
@@ -1922,6 +1928,7 @@ export default class Chat extends EventListenerBase<{
         clearTimeout(pending.sendTimeout);
       }
 
+      pending.sendAsPeerId = options.sendAsPeerId;
       pending.setCount((_count) => _count + count);
       pending.setSendTime(Date.now() + SEND_PAID_WITH_STARS_DELAY);
       pending.sendTimeout = window.setTimeout(() => {

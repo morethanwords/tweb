@@ -4,6 +4,7 @@ import htmlToSpan from '@helpers/dom/htmlToSpan';
 import setInnerHTML, {setDirection} from '@helpers/dom/setInnerHTML';
 import {wrapCallDuration} from '@components/wrappers/wrapDuration';
 import paymentsWrapCurrencyAmount from '@helpers/paymentsWrapCurrencyAmount';
+import wrapStarsAmount from '@components/wrappers/starsAmount';
 import {absNanos, formatFiat} from '@components/wallet/format';
 import {getWalletFiatRate, loadWalletFiatRate, WalletFiatRate} from '@components/wallet/fiat';
 import {formatTransferGrams, wrapGramTransferCompactText} from '@components/wallet/transferText';
@@ -29,7 +30,6 @@ import shouldDisplayGiftCodeAsGift from '@helpers/shouldDisplayGiftCodeAsGift';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import Icon from '@components/icon';
 import {getPriceChangedActionMessageLangParams, getStarGiftActionLangParams} from '@lib/lang';
-import {numberThousandSplitterForStars} from '@helpers/number/numberThousandSplitter';
 import {getCollectibleName} from '@appManagers/utils/gifts/getCollectibleName';
 import {truncateTextWithEntities} from '@lib/richTextProcessor/truncateTextWithEntities';
 import getCommunityServiceMessageKey, {
@@ -972,7 +972,7 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
       }
       case 'messageActionSuggestedPostSuccess': {
         langPackKey = 'SuggestedPosts.PostSuccess';
-        args = [wrapEmojiText('✅'), i18n('Stars', [numberThousandSplitterForStars(action.price.amount)])];
+        args = [wrapEmojiText('✅'), wrapStarsAmount(action.price)];
         break;
       }
       case 'messageActionSuggestedPostRefund': {
@@ -989,7 +989,7 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
         langPackKey = message.pFlags.out ? 'StarGiftOffer.Outgoing' : 'StarGiftOffer.Incoming';
         args = [
           getNameDivHTML(message.peerId, plain),
-          i18n('Stars', [numberThousandSplitterForStars(action.price.amount)]),
+          wrapStarsAmount(action.price),
           getCollectibleName(action.gift as StarGift.starGiftUnique)
         ];
         break;
@@ -1002,7 +1002,7 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
         }
         args = [
           getNameDivHTML(message.peerId, plain),
-          i18n('Stars', [numberThousandSplitterForStars(action.price.amount)]),
+          wrapStarsAmount(action.price),
           getCollectibleName(action.gift as StarGift.starGiftUnique)
         ];
         break;

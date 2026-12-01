@@ -130,9 +130,11 @@ export class ConferenceInvitesController extends EventListenerBase<{
       }
     });
 
-    // A call that starts while an invitation is ringing takes the device over,
-    // so the invitation cannot stay pending — it is declined, the same way an
-    // invitation that arrives during a call is (calls_instance.cpp:1193).
+    // The first to ring holds the device (calls_instance.cpp:1193): an incoming call that comes while an
+    // invitation rings is busy before it rings (CallsController asks), and an invitation that comes during a call
+    // is declined (`ring`). A call the user places or joins meanwhile takes the device over, so the invitation
+    // cannot stay pending — it is declined.
+    callsController.addEventListener('isRingingElsewhere', () => this.isRinging);
     callsController.addEventListener('instance', () => this.declineWhileBusy());
     groupCallsController.addEventListener('instance', () => this.declineWhileBusy());
   }

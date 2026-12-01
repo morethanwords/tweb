@@ -541,6 +541,45 @@ describe('CallsController P2P to conference migration', () => {
     expect(migrationStates).toEqual(['started', 'completed']);
   });
 
+  it.each([
+    {
+      name: 'follows nothing once the user has left the call meanwhile',
+      left: true,
+      hangUps: [['phoneCallDiscardReasonHangup']],
+      joins: 0,
+      states: [] as string[]
+    },
+    {
+      name: 'follows the call the user stayed in',
+      left: false,
+      hangUps: [[undefined, true]],
+      joins: 1,
+      states: ['started', 'completed']
+    }
+  ])('waiting its turn behind a transition that asks the user something, $name', async({left, hangUps, joins, states}) => {
+    const {controller, instance} = createMigrationHarness({connected: true, muted: false, video: false});
+    const migrationStates: string[] = [];
+    controller.addEventListener('conferenceMigration', ({state}) => migrationStates.push(state));
+    const turn = deferred<void>();
+    mocks.runTransition.mockImplementationOnce(async(callback) => {
+      await turn.promise;
+      return callback();
+    });
+
+    const migration = dispatchMigration();
+    await vi.waitFor(() => expect(mocks.runTransition).toHaveBeenCalledTimes(1));
+    if(left) {
+      await instance.hangUp('phoneCallDiscardReasonHangup');
+    }
+    turn.resolve();
+    await migration;
+    await mocks.runTransition.mock.results[0].value;
+
+    expect(instance.hangUpCalls).toEqual(hangUps);
+    expect(mocks.joinConference).toHaveBeenCalledTimes(joins);
+    expect(migrationStates).toEqual(states);
+  });
+
   it('suppresses the normal CLOSED tone when migration is unsupported', async() => {
     mocks.conferenceSupport.value = false;
     const {instance} = createMigrationHarness({connected: true, muted: false, video: false});

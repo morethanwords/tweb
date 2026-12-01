@@ -3,6 +3,7 @@ import {FormatterArgument, LangPackKey} from '@lib/langPack';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import formatStarsAmount from '@appManagers/utils/payments/formatStarsAmount';
 import getStarGiftMessageTextDetails from '@appManagers/utils/gifts/getStarGiftMessageTextDetails';
+import getStarGiftChannelPeerId from '@appManagers/utils/gifts/getStarGiftChannelPeerId';
 
 type Result = {
   langPackKey: LangPackKey;
@@ -59,8 +60,7 @@ export function getStarGiftActionLangParams(options: {
   const {direction, fromId} = getStarGiftMessageTextDetails(message, action, myId);
   const isMine = direction !== 'incoming';
 
-  const giftPeerId = action.peer ? getPeerId(action.peer) : undefined;
-  const channelId = giftPeerId && !giftPeerId.isUser() ? giftPeerId : undefined;
+  const channelId = getStarGiftChannelPeerId(action);
 
   // * the counted argument always goes first - it picks the plural form
   const sentToChannel = (amount: number, ton?: boolean): StarGiftResult => {

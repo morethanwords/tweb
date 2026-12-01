@@ -1,9 +1,10 @@
 import bigInt from 'big-integer';
-import {InputCheckPasswordSRP, InputSavedStarGift, Message, MessageAction, PaymentsGetSavedStarGifts, PremiumGiftCodeOption, SavedStarGift, StarGift, StarGiftAttribute, StarGiftAttributeId, StarGiftUpgradePrice, StarsAmount, WebPageAttribute} from '@layer';
+import {InputCheckPasswordSRP, InputPeer, InputSavedStarGift, Message, MessageAction, PaymentsGetSavedStarGifts, PremiumGiftCodeOption, SavedStarGift, StarGift, StarGiftAttribute, StarGiftAttributeId, StarGiftUpgradePrice, StarsAmount, WebPageAttribute} from '@layer';
 import {STARS_CURRENCY} from '@appManagers/constants';
 import {MyDocument} from '@appManagers/appDocsManager';
 import {AppManager} from '@appManagers/manager';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
+import getStarGiftChannelPeerId from '@appManagers/utils/gifts/getStarGiftChannelPeerId';
 import {nanotonToJsNumber} from '@helpers/nanoton';
 import {inputStarGiftEquals} from '@appManagers/utils/gifts/inputStarGiftEquals';
 import getUniqueGiftAttributes from '@appManagers/utils/gifts/getUniqueGiftAttributes';
@@ -223,7 +224,13 @@ export default class AppGiftsManager extends AppManager {
     const gift = action.gift;
     const baseWrap = this.wrapGift(action.gift);
 
-    const isIncomingGift = action._ === 'messageActionStarGiftUnique' && action.pFlags.upgrade ? !!message.pFlags.out : !message.pFlags.out;
+    // * a gift to a channel, told to its admin in the chat with Telegram: the action names the sender, the channel and
+    // * the gift's place among the channel's (tdesktop: channelFrom, channelSavedId). It is the channel's gift, as the
+    // * channel's profile lists it - never the user's, nor one from the chat the notice sits in
+    const channelPeerId = getStarGiftChannelPeerId(action);
+    const isChannelGift = !!channelPeerId;
+    const isIncomingGift = isChannelGift ? false :
+      action._ === 'messageActionStarGiftUnique' && action.pFlags.upgrade ? !!message.pFlags.out : !message.pFlags.out;
 
     const saved: SavedStarGift.savedStarGift = {
       _: 'savedStarGift',
@@ -234,7 +241,8 @@ export default class AppGiftsManager extends AppManager {
         // layer 229: the buyer of a resold gift chose not to show their name
         name_hidden: action._ === 'messageActionStarGiftUnique' && action.pFlags.name_hidden ? true : undefined
       },
-      from_id: isIncomingGift ? message.peer_id : {_: 'peerUser', user_id: this.rootScope.myId},
+      from_id: isChannelGift ? action.from_id :
+        isIncomingGift ? message.peer_id : {_: 'peerUser', user_id: this.rootScope.myId},
       date: message.date,
       gift,
       // layer 229 lets a resale carry its own message; otherwise the gift's original one stands
@@ -253,7 +261,7 @@ export default class AppGiftsManager extends AppManager {
     };
 
     if(!baseWrap.ownerId) {
-      baseWrap.ownerId = isIncomingGift ? this.rootScope.myId : message.peerId;
+      baseWrap.ownerId = isChannelGift ? channelPeerId : isIncomingGift ? this.rootScope.myId : message.peerId;
     }
 
     return {
@@ -263,11 +271,18 @@ export default class AppGiftsManager extends AppManager {
       isUpgraded: action._ === 'messageActionStarGiftUnique' || Boolean(action.pFlags.upgraded),
       isUpgradedBySender: action._ === 'messageActionStarGift' && action.upgrade_stars !== undefined,
       saved,
-      input: {
+      input: isChannelGift ? (action.saved_id !== undefined ?
+        this.makeChatGiftInput(this.appPeersManager.getInputPeerById(channelPeerId), action.saved_id) :
+        undefined) : {
         _: 'inputSavedStarGiftUser',
         msg_id: saved.msg_id
       }
     };
+  }
+
+  // * a gift kept by a channel (or a group), as its profile lists it
+  private makeChatGiftInput(peer: InputPeer, savedId: string | number): InputSavedStarGift.inputSavedStarGiftChat {
+    return {_: 'inputSavedStarGiftChat', peer, saved_id: savedId};
   }
 
   public async wrapGiftFromWebPage(attr: WebPageAttribute.webPageAttributeUniqueStarGift) {
@@ -336,11 +351,7 @@ export default class AppGiftsManager extends AppManager {
         input: isUser ? {
           _: 'inputSavedStarGiftUser',
           msg_id: it.msg_id
-        } : {
-          _: 'inputSavedStarGiftChat',
-          peer: inputPeer,
-          saved_id: it.saved_id
-        },
+        } : this.makeChatGiftInput(inputPeer, it.saved_id),
         isIncoming: params.peerId.isUser() && this.rootScope.myId === params.peerId,
         saved: it
       });

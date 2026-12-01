@@ -511,10 +511,10 @@ export type VideoCodecCapabilities = {
   receive: VideoCodecCapability[]
 };
 
-export function getVideoCodecCapabilities(): VideoCodecCapabilities {
+function getCodecCapabilities(kind: 'audio' | 'video') {
   const get = (source: {getCapabilities?: (kind: string) => RTCRtpCapabilities | null} | undefined) => {
     try {
-      return source?.getCapabilities?.('video')?.codecs || [];
+      return source?.getCapabilities?.(kind)?.codecs || [];
     } catch{
       return [];
     }
@@ -524,6 +524,10 @@ export function getVideoCodecCapabilities(): VideoCodecCapabilities {
     send: get(typeof(RTCRtpSender) !== 'undefined' ? RTCRtpSender : undefined),
     receive: get(typeof(RTCRtpReceiver) !== 'undefined' ? RTCRtpReceiver : undefined)
   };
+}
+
+export function getVideoCodecCapabilities(): VideoCodecCapabilities {
+  return getCodecCapabilities('video');
 }
 
 const RTX_CODEC = 'RTX';
@@ -721,6 +725,47 @@ export function filterRemoteVideoPayloadTypes(
   .forEach(pushWithRtx);
 
   return result;
+}
+
+// ===== Audio codec selection =====
+
+// The same for audio, .getCapabilities('audio').
+export type AudioCodecCapability = {mimeType: string, clockRate: number, channels?: number};
+export type AudioCodecCapabilities = {
+  send: AudioCodecCapability[],
+  receive: AudioCodecCapability[]
+};
+
+// Listed beside a voice codec, never the one a voice is sent with.
+const AUXILIARY_AUDIO_CODECS = new Set(['TELEPHONE-EVENT', 'CN', 'RED']);
+
+/**
+ * The peer's audio payload types this browser can both send and receive, for the remote description we build
+ * out of its NegotiateChannels - or nothing when no voice codec is among them, for our own list to be used, as
+ * for video. A codec is matched by name, clock rate and channel count (opus is opus/48000/2 to the browser): a
+ * section negotiated without one leaves the microphone's sender without an encoder, which Chromium does not
+ * survive once that sender, capped by `applySenderParameters`, starts. A browser that does not tell its codecs
+ * keeps the peer's list when it names a voice codec.
+ */
+export function filterRemoteAudioPayloadTypes(
+  content: P2PMediaContent | undefined,
+  capabilities: AudioCodecCapabilities = getCodecCapabilities('audio')
+): P2PPayloadType[] | undefined {
+  const isSupported = (payloadType: P2PPayloadType, codecs: AudioCodecCapability[]) => {
+    return !codecs.length || codecs.some((codec) => {
+      return codec.mimeType.toUpperCase() === `AUDIO/${payloadType.name.toUpperCase()}` &&
+        codec.clockRate === payloadType.clockrate &&
+        (codec.channels || 1) === (payloadType.channels || 1);
+    });
+  };
+
+  const payloadTypes = content?.payloadTypes?.filter((payloadType) => {
+    return isSupported(payloadType, capabilities.send) && isSupported(payloadType, capabilities.receive);
+  });
+
+  return payloadTypes?.some((payloadType) => !AUXILIARY_AUDIO_CODECS.has(payloadType.name.toUpperCase())) ?
+    payloadTypes :
+    undefined;
 }
 
 function summarizeValidationMLine(section: SdpSection, bundleMids: Set<string>) {

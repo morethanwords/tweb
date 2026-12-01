@@ -45,6 +45,14 @@ export const P2P_SIGNALING_INCOMING_COUNTERS_KEPT = 64;
 export const P2P_SIGNALING_MAX_QUEUED_PACKETS = 64;
 export const P2P_MAX_PENDING_CANDIDATES = 256;
 
+// A candidate that need not wait leaves that queue for the browser, which pairs it with every candidate of ours
+// and cannot be made to forget it - closing the connection then waits, on the main thread, for all that work. So
+// what the browser is given is bounded too: this many of the peer's candidates for one set of its ICE
+// credentials (a gathering makes about ten). New credentials make the browser drop the ones it had, but the
+// pairs they made take a while to go, so the count starts again with them at most this often.
+export const P2P_MAX_REMOTE_CANDIDATES = 256;
+export const P2P_REMOTE_CANDIDATES_PERIOD = 30e3;
+
 // A second incoming call rings while another call is up (call waiting) —
 // audible, but quiet enough not to drown the conversation.
 export const CALL_WAITING_RING_VOLUME = 0.3;

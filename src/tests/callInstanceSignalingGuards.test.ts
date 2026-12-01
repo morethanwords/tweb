@@ -7,7 +7,7 @@
  * Candidates and its encrypted packets were queued without a bound, and a
  * redelivered phoneCallAccepted re-ran the key exchange.
  */
-import {beforeEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   appSettings: {callDevices: {speakerId: ''}},
@@ -38,8 +38,15 @@ vi.mock('@stores/appSettings', () => ({appSettings: mocks.appSettings}));
 
 import CallInstance from '@lib/calls/callInstance';
 import CALL_STATE from '@lib/calls/callState';
-import {P2P_MAX_PENDING_CANDIDATES, P2P_SIGNALING_MAX_QUEUED_PACKETS} from '@lib/calls/constants';
+import {
+  P2P_MAX_PENDING_CANDIDATES,
+  P2P_MAX_REMOTE_CANDIDATES,
+  P2P_REMOTE_CANDIDATES_PERIOD,
+  P2P_SIGNALING_MAX_INFLATED_BYTES,
+  P2P_SIGNALING_MAX_QUEUED_PACKETS
+} from '@lib/calls/constants';
 import {SDPBuilder} from '@lib/calls/sdpBuilder';
+import deferred from '@/tests/helpers/deferred';
 
 function makeInstance(managers: Record<string, unknown> = {}) {
   const instance = new CallInstance({
@@ -161,6 +168,19 @@ describe('CallInstance NegotiateChannels', () => {
     expect(fromP2p).not.toHaveBeenCalled();
     expect(log.error).toHaveBeenCalledTimes(2);
   });
+
+  // * an exchange id is kept for the rest of the call once handled, and our answer repeats it
+  it('drops a negotiation whose exchange id is longer than an id can be', async() => {
+    const {instance, log} = makeInstance();
+    const p2p = makeP2p({remoteSetup});
+    (instance as any).p2p = p2p;
+
+    await (instance as any).processSignalingMessage(negotiateChannels('opus', '7'.repeat(2000)));
+
+    expect(fromP2p).not.toHaveBeenCalled();
+    expect(p2p.handledRemoteExchangeIds.size).toBe(0);
+    expect(log.error).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('CallInstance pending ICE candidates', () => {
@@ -182,6 +202,142 @@ describe('CallInstance pending ICE candidates', () => {
     expect((p2p.pendingCandidates[0] as {sdpString: string}).sdpString).toBe('candidate:40');
     expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('ICE candidates'), expect.anything());
     expect(mocks.tryAddCandidate).not.toHaveBeenCalled();
+  });
+
+  it('keeps of a candidate only the fields the engine reads', async() => {
+    const {instance, log} = makeInstance();
+    const p2p = makeP2p();
+    (instance as any).p2p = p2p;
+
+    const message: any = candidates('later', 'candidate:1');
+    message.ufrag = 'abcd';
+    message.candidates[0].usernameFragment = 'abcd';
+    message.candidates[0].padding = new Array(1000).fill({});
+    await (instance as any).processSignalingMessage(message);
+
+    expect(p2p.pendingCandidates).toEqual([{
+      sdpString: 'candidate:1',
+      sdpMid: '0',
+      sdpMLineIndex: 0,
+      usernameFragment: 'abcd',
+      exchangeId: 'later',
+      ufrag: 'abcd',
+      appliedExchanges: 0
+    }]);
+    expect(log.error).not.toHaveBeenCalled();
+  });
+
+  it('takes the candidate of a client that sends null for what it does not have', async() => {
+    const {instance, log} = makeInstance();
+    const p2p = makeP2p();
+    (instance as any).p2p = p2p;
+
+    await (instance as any).processSignalingMessage({
+      '@type': 'Candidates',
+      'exchangeId': null,
+      'ufrag': null,
+      'candidates': [{sdpString: 'candidate:1', sdpMid: null, sdpMLineIndex: null, usernameFragment: null}]
+    });
+
+    expect(p2p.pendingCandidates).toHaveLength(1);
+    expect(log.error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a candidate line too long to be one', (message: any) => message.candidates[0].sdpString = 'candidate:' + '1'.repeat(2000)],
+    ['a candidate line that is not a string', (message: any) => message.candidates[0].sdpString = ['candidate:1']],
+    ['a media id that is not a string', (message: any) => message.candidates[0].sdpMid = new Array(1000).fill({})],
+    ['a media index that is not an integer', (message: any) => message.candidates[0].sdpMLineIndex = {}],
+    ['a username fragment that is too long', (message: any) => message.candidates[0].usernameFragment = 'a'.repeat(2000)],
+    ['an exchange id that is too long', (message: any) => message.exchangeId = '7'.repeat(2000)],
+    ['a ufrag that is not a string', (message: any) => message.ufrag = {}],
+    ['more candidates than the queue holds', (message: any) => {
+      message.candidates = new Array(P2P_MAX_PENDING_CANDIDATES + 1).fill(message.candidates[0]);
+    }],
+    ['candidates that are not a list', (message: any) => message.candidates = {length: 1}]
+  ])('drops a message with %s', async(_name, spoil) => {
+    const {instance, log} = makeInstance();
+    const p2p = makeP2p();
+    (instance as any).p2p = p2p;
+
+    const message: any = candidates('later', 'candidate:1');
+    spoil(message);
+    await (instance as any).processSignalingMessage(message);
+
+    expect(p2p.pendingCandidates).toHaveLength(0);
+    expect(log.error).toHaveBeenCalledWith(expect.stringContaining('Candidates'));
+  });
+
+  describe('given to the browser', () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    // * candidates of the ICE session in force do not wait, so the queue's bound says nothing about how many
+    // * of them there have been
+    it('are only so many for one set of the peer\'s credentials, and refilled only a while after they change', async() => {
+      vi.useFakeTimers({toFake: ['performance']});
+      const {instance, log} = makeInstance();
+      const p2p = makeP2p({appliedRemoteUfrag: 'abcd'});
+      p2p.connection.remoteDescription = {sdp: 'v=0\r\n'};
+      (instance as any).p2p = p2p;
+
+      let next = 0;
+      const send = async(count: number) => {
+        await (instance as any).processSignalingMessage({
+          '@type': 'Candidates',
+          'ufrag': p2p.appliedRemoteUfrag,
+          'candidates': Array.from({length: count}, () => ({sdpString: `candidate:${next++}`, sdpMid: '0'}))
+        });
+      };
+
+      const perPacket = P2P_MAX_REMOTE_CANDIDATES / 2 + 10;
+      for(let i = 0; i < 4; ++i) {
+        await send(perPacket);
+      }
+
+      expect(mocks.tryAddCandidate).toHaveBeenCalledTimes(P2P_MAX_REMOTE_CANDIDATES);
+      expect(mocks.tryAddCandidate.mock.lastCall[2]).toMatchObject({sdpString: `candidate:${P2P_MAX_REMOTE_CANDIDATES - 1}`});
+      expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('over the limit'), expect.anything());
+
+      // * new credentials at once: the browser has not let go of what the old ones made yet
+      p2p.appliedRemoteUfrag = 'efgh';
+      await send(10);
+      expect(mocks.tryAddCandidate).toHaveBeenCalledTimes(P2P_MAX_REMOTE_CANDIDATES);
+
+      vi.advanceTimersByTime(P2P_REMOTE_CANDIDATES_PERIOD);
+      await send(10);
+      expect(mocks.tryAddCandidate).toHaveBeenCalledTimes(P2P_MAX_REMOTE_CANDIDATES + 10);
+    });
+
+    it('counts the candidates given to the browser from the first one given, not from one that had to wait', async() => {
+      vi.useFakeTimers({toFake: ['performance']});
+      const {instance} = makeInstance();
+      const p2p = makeP2p();
+      (instance as any).p2p = p2p;
+      let next = 0;
+      const send = async(count: number) => {
+        await (instance as any).processSignalingMessage({
+          '@type': 'Candidates',
+          'ufrag': 'abcd',
+          'candidates': Array.from({length: count}, () => ({sdpString: `candidate:${next++}`, sdpMid: '0'}))
+        });
+      };
+
+      // * before the remote description: they wait, nothing is given yet
+      await send(1);
+      expect(mocks.tryAddCandidate).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(P2P_REMOTE_CANDIDATES_PERIOD / 2);
+      p2p.connection.remoteDescription = {sdp: 'v=0\r\n'};
+      p2p.appliedRemoteUfrag = 'abcd';
+      await send(P2P_MAX_REMOTE_CANDIDATES);
+      expect(mocks.tryAddCandidate).toHaveBeenCalledTimes(P2P_MAX_REMOTE_CANDIDATES);
+
+      // * the same credentials a period later: no restart, nothing more
+      vi.advanceTimersByTime(P2P_REMOTE_CANDIDATES_PERIOD);
+      await send(10);
+      expect(mocks.tryAddCandidate).toHaveBeenCalledTimes(P2P_MAX_REMOTE_CANDIDATES);
+    });
   });
 
   it('drops a queued candidate whose exchange was superseded', async() => {
@@ -254,6 +410,67 @@ describe('CallInstance.confirmCall', () => {
     await instance.confirmCall();
 
     expect(computeKey).not.toHaveBeenCalled();
+  });
+});
+
+describe('CallInstance data channel signaling', () => {
+  function attach() {
+    const {instance, log} = makeInstance();
+    const p2p = makeP2p();
+    (instance as any).p2p = p2p;
+    const channel: any = {};
+    (instance as any).attachDataChannel(channel);
+    const processed: string[] = [];
+    const process = vi.spyOn(instance as any, 'processSignalingMessage').mockImplementation(async(message: any) => {
+      processed.push(message.n);
+    });
+    const write = (n: unknown) => channel.onmessage({data: JSON.stringify({'@type': 'MediaState', n})});
+    return {instance, log, channel, processed, process, write};
+  }
+
+  it('keeps only the newest messages written while an earlier one is processed, and processes them in order', async() => {
+    const {log, processed, process, write} = attach();
+    const slow = deferred<void>();
+    process.mockImplementationOnce(async(message: any) => {
+      processed.push(message.n);
+      await slow.promise;
+    });
+
+    // * the first one waits (a negotiation takes a while to apply), and the peer goes on writing
+    const total = 1 + P2P_SIGNALING_MAX_QUEUED_PACKETS + 36;
+    for(let n = 0; n < total; ++n) {
+      write(n);
+    }
+
+    expect(processed).toEqual([0]);
+    slow.resolve();
+    await vi.waitFor(() => expect(processed).toHaveLength(1 + P2P_SIGNALING_MAX_QUEUED_PACKETS));
+    expect(processed.slice(0, 3)).toEqual([0, 37, 38]);
+    expect(processed[processed.length - 1]).toBe(total - 1);
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('data channel messages'), expect.anything());
+  });
+
+  it('goes on after a message that cannot be read or processed', async() => {
+    const {channel, processed, process, write} = attach();
+    process.mockImplementationOnce(async() => {
+      throw new Error('failed');
+    });
+
+    write('fails');
+    channel.onmessage({data: '{not json'});
+    write('next');
+
+    await vi.waitFor(() => expect(processed).toEqual(['next']));
+  });
+
+  it('refuses a message longer than any signaling through the server may be', async() => {
+    const {channel, log, process} = attach();
+
+    channel.onmessage({data: JSON.stringify({'@type': 'MediaState', 'pad': 'x'.repeat(P2P_SIGNALING_MAX_INFLATED_BYTES)})});
+    await Promise.resolve();
+
+    expect(process).not.toHaveBeenCalled();
+    expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('too long'), expect.anything());
   });
 });
 

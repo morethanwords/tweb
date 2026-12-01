@@ -1,3 +1,4 @@
+import wrapStarsAmount from '@components/wrappers/starsAmount';
 import type {MyStarGift} from '@appManagers/appGiftsManager';
 import deferredPromise from '@helpers/cancellablePromise';
 import rootScope from '@lib/rootScope';
@@ -84,16 +85,13 @@ export function transferStarGiftConfirmationPopup(options: {
 
   const popupText = () => {
     if(options.fromOffer) {
-      let amount: HTMLElement
+      const amount = wrapStarsAmount(options.fromOffer.price);
       let amountAfterComission: HTMLElement
-
       if(options.fromOffer.price._ === 'starsTonAmount') {
-        amount = i18n('SuggestedPosts.TONAmount', [formatNanoton(options.fromOffer.price.amount, 2)])
         const commission = appConfig.ton_stargift_resale_commission_permille;
         const nanotonAfter = bigInt(options.fromOffer.price.amount as number).multiply(commission).divide(1000).toString()
         amountAfterComission = i18n('SuggestedPosts.TONAmount', [formatNanoton(nanotonAfter, 2)])
       } else {
-        amount = i18n('Stars', [numberThousandSplitterForStars(options.fromOffer.price.amount)])
         const commission = appConfig.stars_stargift_resale_commission_permille;
         amountAfterComission = i18n('Stars', [numberThousandSplitterForStars(Math.floor(
           Number(options.fromOffer.price.amount) * (commission / 1000))
