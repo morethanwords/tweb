@@ -22,7 +22,7 @@ import {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import showDeleteMessagesPopup from '@components/popups/deleteMessages';
 import Scrollable from '@components/scrollable';
 import AppSharedMediaTab from '@components/sidebarRight/tabs/sharedMediaTab';
-import {ChatType} from '@components/chat/chatType';
+import {ChatType, getMessageChatType} from '@components/chat/chatType';
 import getFwdFromName from '@appManagers/utils/messages/getFwdFromName';
 import TranslatableMessage from '@components/translatableMessage';
 import {MAX_FILE_SAVE_SIZE} from '@appManagers/constants';
@@ -322,7 +322,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     showDeleteMessagesPopup(
       target.peerId,
       [target.mid],
-      ChatType.Chat,
+      this.getTargetChatType(target.message),
       () => {
         this.target = {element: this.content.media} as any;
         this.close();
@@ -375,10 +375,12 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
           }
         }
 
+        const type = this.getTargetChatType(message);
         hotReloadGuard.appImManager.setInnerPeer({
           peerId: message.peerId,
           lastMsgId: mid,
-          threadId
+          threadId,
+          type: type === ChatType.Chat ? undefined : type
         });
       });
     }
@@ -547,6 +549,11 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
 
   protected getBottomChromeHeight() {
     return this.albumThumbItems[0]().length > 1 ? getAlbumThumbsHeight() : 0;
+  }
+
+  // * the scheduled chat's and the welcome messages' ids are their own, not the history's
+  private getTargetChatType(message: MyMessage) {
+    return getMessageChatType(message as Message.message, this.searchContext?.isScheduled);
   }
 
   private getTargetMessage(target: Pick<AppMediaViewerTargetType, 'peerId' | 'mid' | 'message'>) {

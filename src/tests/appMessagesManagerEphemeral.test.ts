@@ -100,6 +100,7 @@ function makeManager() {
       isChannel: () => true,
       isForum: () => true,
       isBotforum: () => false,
+      isSavedDialog: () => false,
       canManageDirectMessages: () => false
     },
     appProfileManager: {

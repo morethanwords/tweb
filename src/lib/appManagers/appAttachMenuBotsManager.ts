@@ -240,14 +240,12 @@ export default class AppAttachMenuBotsManager extends AppManager {
   }
 
   // * an app opened in a forum topic or a comments thread answers into it, as a message sent there goes (checkSendOptions):
-  // * with no message to reply to, the thread's root is what reply_to points at - tdesktop's ReplyToForMTP. A saved
-  // * dialog's thread is a peer, no message: an app opened there answers into Saved Messages as it is
+  // * with no message to reply to, the thread's root is what reply_to points at. A saved dialog's thread is a peer, no
+  // * message: an app opened there answers into Saved Messages as it is
   private getWebViewReplyTo(options: MessageSendingParams) {
-    const {peerId, threadId} = options;
-    const isThreadRoot = threadId && !this.appPeersManager.isSavedDialog(peerId, threadId);
     return this.appMessagesManager.getInputReplyTo({
       ...options,
-      replyToMsgId: options.replyToMsgId || (isThreadRoot ? threadId : undefined)
+      replyToMsgId: this.appMessagesManager.getThreadReplyToMsgId(options)
     });
   }
 

@@ -35,5 +35,15 @@ export function isNonHistoryChatType(type: ChatType) {
 export function getNonHistoryStore(type: ChatType, message: Message.message) {
   if(type === ChatType.Scheduled || message.pFlags.is_scheduled) return ChatType.Scheduled;
   if(isNonHistoryChatType(type)) return type;
+  if(message.pFlags.welcome_template) return ChatType.Welcome;
   if(isEphemeralMessage(message) || isAnchoredEphemeralMessage(message)) return 'ephemeral';
+}
+
+/**
+ * The chat to act on a message through when only the message is at hand (the media viewer): a scheduled message's and
+ * a welcome template's ids are their store's own, so deleting or opening one as the history's would take another message
+ */
+export function getMessageChatType(message: Message.message, isScheduled?: boolean) {
+  const store = getNonHistoryStore(isScheduled ? ChatType.Scheduled : ChatType.Chat, message);
+  return store === ChatType.Scheduled || store === ChatType.Welcome ? store : ChatType.Chat;
 }

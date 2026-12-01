@@ -1,7 +1,6 @@
 import {describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import AppAttachMenuBotsManager from '@appManagers/appAttachMenuBotsManager';
-import {AppPeersManager} from '@appManagers/appPeersManager';
 import type {InputReplyTo} from '@layer';
 import {makeReplyInputManager, replyInputPeer} from '@/tests/helpers/replyInput';
 
@@ -16,12 +15,8 @@ function makeManager() {
   const invokeApiSingleProcess = vi.fn((_options: {method: string, params: {reply_to?: InputReplyTo}}) => Promise.resolve());
   const manager = Object.create(AppAttachMenuBotsManager.prototype) as AppAttachMenuBotsManager;
   Object.assign(manager as any, {
-    appMessagesManager: makeReplyInputManager(),
-    appPeersManager: {
-      peerId: MY_ID,
-      getInputPeerById: () => replyInputPeer,
-      isSavedDialog: AppPeersManager.prototype.isSavedDialog
-    },
+    appMessagesManager: makeReplyInputManager(MY_ID),
+    appPeersManager: {getInputPeerById: () => replyInputPeer},
     appUsersManager: {getUserInput: () => ({_: 'inputUser', user_id: BOT_ID, access_hash: '1'})},
     apiManager: {invokeApiSingleProcess, getThemeParams: (): undefined => undefined}
   });

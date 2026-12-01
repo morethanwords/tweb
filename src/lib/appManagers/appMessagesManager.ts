@@ -5068,6 +5068,7 @@ export class AppMessagesManager extends AppManager {
         return;
       }
 
+      const threadRootMsgId = this.getThreadRootMsgId(options);
       return {
         _: 'inputReplyToMessage',
         monoforum_peer_id: this.appPeersManager.canManageDirectMessages(options.peerId) && options.replyToMonoforumPeerId ?
@@ -5075,7 +5076,7 @@ export class AppMessagesManager extends AppManager {
           undefined,
         reply_to_msg_id: getServerMessageId(options.replyToMsgId),
         reply_to_peer_id: options.replyToPeerId && this.appPeersManager.getInputPeerById(options.replyToPeerId),
-        top_msg_id: options.threadId ? getServerMessageId(options.threadId) : undefined,
+        top_msg_id: threadRootMsgId ? getServerMessageId(threadRootMsgId) : undefined,
         poll_option: options.replyToPollOption,
         ...(options.replyToQuote && getInputReplyQuote(options.replyToQuote))
       };
@@ -5128,6 +5129,21 @@ export class AppMessagesManager extends AppManager {
     return false;
   }
 
+  /**
+   * The message a thread grows from, if it is one. A thread of Saved Messages is the peer its messages came from (My
+   * Notes: one's own), no message
+   */
+  private getThreadRootMsgId({peerId, threadId}: Pick<MessageSendingParams, 'peerId' | 'threadId'>) {
+    return threadId && !this.appPeersManager.isSavedDialog(peerId, threadId) ? threadId : undefined;
+  }
+
+  /**
+   * What a message sent in a thread replies to with nothing chosen: the thread's root (tdesktop's ReplyToForMTP)
+   */
+  public getThreadReplyToMsgId({peerId, threadId, replyToMsgId}: Pick<MessageSendingParams, 'peerId' | 'threadId' | 'replyToMsgId'>) {
+    return replyToMsgId || this.getThreadRootMsgId({peerId, threadId});
+  }
+
   public checkSendOptions(options: MessageSendingParams & Partial<{text: string}>) {
     this.stripStaleEphemeralReply(options);
 
@@ -5150,10 +5166,7 @@ export class AppMessagesManager extends AppManager {
       }
     }
 
-    if(options.threadId && !options.replyToMsgId) {
-      options.replyToMsgId = options.threadId;
-    }
-
+    options.replyToMsgId = this.getThreadReplyToMsgId(options);
     options.replyTo ??= this.getInputReplyTo(options);
     // if(options.scheduleDate) {
     //   const minTimestamp = (Date.now() / 1000 | 0) + 10;
@@ -17116,6 +17129,10 @@ export class AppMessagesManager extends AppManager {
   }
 
   public saveLogsMessage(peerId: PeerId, message: MyMessage) {
+    // * a copy the admin log shows is of no album (tdesktop's PrepareLogMessage drops grouped_id too): an album is kept
+    // * by its id across every store, and the copy - an old version, a deleted one - would stand in the chat's album
+    // * for the message it copies
+    delete (message as Message.message)?.grouped_id;
     this.saveMessages([message], {storage: this.getLogsMessagesStorage(peerId)});
     return message;
   }
