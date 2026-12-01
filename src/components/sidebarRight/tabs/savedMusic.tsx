@@ -19,7 +19,7 @@ import getMediaFromMessage from '@appManagers/utils/messages/getMediaFromMessage
 import Sortable from '@helpers/dom/sortable';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
 import {confirmRemoveFromProfileMusic, removeFromProfileMusic} from '@components/savedMusicActions';
-import createFakeAudioMessage from '@components/wrappers/fakeAudioMessage';
+import createFakeAudioMessage, {getSavedMusicFakeMid} from '@components/wrappers/fakeAudioMessage';
 import Icon from '@components/icon';
 import ButtonIcon from '@components/buttonIcon';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
@@ -300,14 +300,14 @@ interface TailEntry {
   doc: MyDocument;
 }
 
-class SavedMusicListLoader extends ListLoader<MediaItem, Message.message> implements MediaListLoader {
+export class SavedMusicListLoader extends ListLoader<MediaItem, Message.message> implements MediaListLoader {
   public onEmptied?: () => void;
   public extraOnLoadedMore?: () => void;
   public onNewDocs?: (docs: MyDocument[]) => void;
   private offset = 0;
   private peerId: PeerId;
-  private fakeMidCounter = 0;
-  private docIdToFakeMid = new Map<DocId, number>();
+  // * the player makes a track again from its message when the row that held it went (the tab closed)
+  private messages = new Map<number, Message.message>();
   private loadingFromEnd = false;
   private loadingMainForward = false;
   private loadingTailPrev = false;
@@ -335,7 +335,7 @@ class SavedMusicListLoader extends ListLoader<MediaItem, Message.message> implem
 
         this.onNewDocs?.(docs);
         const messages: Message.message[] = await Promise.all(
-          docs.map((doc) => createFakeAudioMessage({doc, peerId, mid: this.getFakeMid(doc.id), savedMusic: true}))
+          docs.map((doc) => this.createMessage(doc))
         );
 
         return {count: result.count, items: messages} as ListLoaderResult<Message.message>;
@@ -360,13 +360,18 @@ class SavedMusicListLoader extends ListLoader<MediaItem, Message.message> implem
   }
 
   public getFakeMid(docId: DocId): number {
-    let mid = this.docIdToFakeMid.get(docId);
-    if(mid === undefined) {
-      mid = -(++this.fakeMidCounter);
-      this.docIdToFakeMid.set(docId, mid);
-    }
-    return mid;
+    return getSavedMusicFakeMid(this.peerId, docId);
   };
+
+  private async createMessage(doc: MyDocument) {
+    const message = await createFakeAudioMessage({doc, peerId: this.peerId, mid: this.getFakeMid(doc.id), savedMusic: true});
+    this.messages.set(message.mid, message);
+    return message;
+  }
+
+  public getMessage(item: MediaItem) {
+    return item.peerId === this.peerId ? this.messages.get(item.mid) : undefined;
+  }
 
   private itemMatches(item: MediaItem, mid: number, peerId: PeerId): boolean {
     return item.mid === mid && item.peerId === peerId;
@@ -382,7 +387,7 @@ class SavedMusicListLoader extends ListLoader<MediaItem, Message.message> implem
     const entries: TailEntry[] = [];
 
     for(const doc of docs) {
-      const message = await createFakeAudioMessage({doc, peerId: this.peerId, mid: this.getFakeMid(doc.id), savedMusic: true});
+      const message = await this.createMessage(doc);
       const item = this.processItem ? await this.processItem(message) : {peerId: message.peerId, mid: message.mid};
       if(item) {
         entries.push({item: item as MediaItem, doc});

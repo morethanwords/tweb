@@ -763,6 +763,10 @@ export default async function createAudioElement(options: AudioElementOptions): 
   onLoad = (autoload: boolean) => {
     onLoad = undefined;
 
+    if(el.audio) {
+      appMediaPlaybackController.holdMedia(el.audio, middleware);
+    }
+
     const audio = el.audio ??= appMediaPlaybackController.addMedia({
       message: el.message,
       autoload,
@@ -901,7 +905,7 @@ export default async function createAudioElement(options: AudioElementOptions): 
         return;
       }
 
-      appMediaPlaybackController.resolveWaitingForLoadMedia(el.message.peerId, el.message.mid, el.message.pFlags.is_scheduled, options.mediaSlot);
+      appMediaPlaybackController.resolveWaitingForLoadMedia(el.message.peerId, el.message.mid, el.message.pFlags.is_scheduled, options.mediaSlot, el.audio);
 
       onDownloadInit(shouldPlay);
 

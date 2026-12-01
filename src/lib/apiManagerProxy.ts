@@ -1391,6 +1391,13 @@ class ApiManagerProxy extends MTProtoMessagePort {
     );
   }
 
+  // * of the chat's history, or of its scheduled messages
+  public getMessageByPeerOrScheduled(peerId: PeerId, messageId: number, isScheduled?: boolean) {
+    return isScheduled ?
+      this.getMessageFromStorage(`${peerId}_scheduled`, messageId) :
+      this.getMessageByPeer(peerId, messageId);
+  }
+
   public getPeerForAccount(peerId: PeerId, accountNumber: ActiveAccountNumber) {
     const managers = createProxiedManagersForAccount(accountNumber);
     return managers.appPeersManager.getPeer(peerId);

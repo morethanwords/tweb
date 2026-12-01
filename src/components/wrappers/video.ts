@@ -48,6 +48,7 @@ import overlayCounter from '@helpers/overlayCounter';
 import {ChatAutoDownloadSettings} from '@hooks/useAutoDownloadSettings';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {hotListen} from '@helpers/hotModule';
+import ListenerSetter from '@helpers/listenerSetter';
 
 const MAX_VIDEO_AUTOPLAY_SIZE = 50 * 1024 * 1024; // 50 MB
 export const USE_VIDEO_OBSERVER = false;
@@ -273,16 +274,14 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
         middleware
       }) as HTMLVideoElement;
       onGlobalMedia?.(globalVideo);
+      const listenerSetter = new ListenerSetter();
       const clear = () => {
         (hotReloadGuard.appImManager.chat.setPeerPromise || Promise.resolve()).finally(() => {
           if(isInDOM(globalVideo)) {
             return;
           }
 
-          globalVideo.removeEventListener('play', onPlay);
-          globalVideo.removeEventListener('timeupdate', throttledTimeUpdate);
-          globalVideo.removeEventListener('pause', onPaused);
-          globalVideo.removeEventListener('ended', onEnded);
+          listenerSetter.removeAll();
         });
       };
 
@@ -356,10 +355,14 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
         }
       };
 
-      globalVideo.addEventListener('play', onPlay);
-      globalVideo.addEventListener('timeupdate', throttledTimeUpdate);
-      globalVideo.addEventListener('pause', onPaused);
-      globalVideo.addEventListener('ended', onEnded);
+      listenerSetter.add(globalVideo)('play', onPlay);
+      listenerSetter.add(globalVideo)('timeupdate', throttledTimeUpdate);
+      listenerSetter.add(globalVideo)('pause', onPaused);
+      listenerSetter.add(globalVideo)('ended', onEnded);
+      // * the video is the player's and outlives this row while it plays (the chat opened again, the bubble
+      // * scrolled out and back), in the player's container all the while: `clear` never sees it out of the
+      // * page, so the row takes its listeners with it
+      middleware.onClean(() => listenerSetter.removeAll());
 
       attachClickEvent(canvas, (e) => {
         cancelEvent(e);

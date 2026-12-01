@@ -562,9 +562,7 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     }
 
     // * synchronous: whether the strip is there decides the media's room before the viewer opens
-    return this.searchContext?.isScheduled ?
-      apiManagerProxy.getMessageFromStorage(`${target.peerId}_scheduled`, target.mid) :
-      apiManagerProxy.getMessageByPeer(target.peerId, target.mid);
+    return apiManagerProxy.getMessageByPeerOrScheduled(target.peerId, target.mid, this.searchContext?.isScheduled);
   }
 
   // * an album is the messages of one grouped_id, or the items of one message that carries several (paid

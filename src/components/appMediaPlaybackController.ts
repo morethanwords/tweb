@@ -31,6 +31,8 @@ import createMediaMetadataObjectURLPins from '@helpers/mediaMetadataObjectURLPin
 import type {Middleware} from '@helpers/middleware';
 import ListLoader, {ListLoaderOptions} from '../helpers/listLoader';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import isPlayableDocument from '@appManagers/utils/docs/isPlayableDocument';
+import {ChatType, getMessageChatType} from '@components/chat/chatType';
 
 // TODO: Safari: проверить стрим, включить его и сразу попробовать включить видео или другую песню
 // TODO: Safari: попробовать замаскировать подгрузку последнего чанка
@@ -68,6 +70,14 @@ type MediaDetails = {
   consumers?: Set<Middleware>,
   unpin?: () => void,
   clean?: boolean,
+  /**
+   * An edit put another file in the message: the storage key is the new file's now
+   */
+  replaced?: boolean,
+  /**
+   * Resolved when the track is asked to load (`resolveWaitingForLoadMedia`)
+   */
+  load?: CancellablePromise<void>,
   isScheduled?: boolean,
   isSingle?: boolean
 };
@@ -79,6 +89,10 @@ export type MediaListLoader = ListLoader<MediaItem, Message.message> & {
   cleanup: () => void
   setCurrent: (item: MediaItem) => void
   repositionTo?: (mid: number, peerId: PeerId) => boolean
+  /**
+   * The message of an item, for a list of messages no chat holds (the saved music's are built locally)
+   */
+  getMessage?: (item: MediaItem) => Message.message
 };
 export type MediaListLoaderOptions = Omit<ListLoaderOptions<MediaItem, Message.message>, 'loadMore'> & {
   onEmptied?: () => void,
@@ -424,18 +438,36 @@ export class AppMediaPlaybackController extends EventListenerBase<{
 
     const isScheduled = !!message.pFlags.is_scheduled;
     const s = isScheduled ? this.scheduled : this.media;
+    const doc = docOverride ?? (getMediaFromMessage(message, true) as Document.document);
+    let media = this.getMedia(peerId, storageKey, isScheduled);
+    if(media) {
+      const details = this.mediaDetails.get(media);
+      const editDate = message.edit_date || 0;
+      const knownEditDate = details.message.edit_date || 0;
+      // * another file is the message's after an edit (a song replaced by the right one); a copy of the message
+      // * from before the edit (a search that was under way) does not bring the old file back. An edit that left the
+      // * date as it was (the media edited here, before the server answers; two edits within a second) is told by the
+      // * tab's copy of the message, which takes an edit before the chat hears of it
+      const isOlderCopy = editDate < knownEditDate ||
+        (editDate === knownEditDate && !this.isMessageFile(message, doc, isScheduled));
+      if(!doc || details.docId === doc.id || isOlderCopy) {
+        // * the latest version of the message it has seen, so that an older copy cannot undo a later edit
+        if(editDate > knownEditDate) {
+          details.message = message;
+        }
+
+        this.bindMediaMiddleware(media, middleware);
+        return media;
+      }
+
+      this.replaceMedia(media);
+    }
+
     let storage = s.get(message.peerId);
     if(!storage) {
       s.set(message.peerId, storage = new Map());
     }
 
-    let media = storage.get(storageKey);
-    if(media) {
-      this.bindMediaMiddleware(media, middleware);
-      return media;
-    }
-
-    const doc = docOverride ?? (getMediaFromMessage(message, true) as Document.document);
     storage.set(storageKey, media = document.createElement(doc.type === 'round' || doc.type === 'video' ? 'video' : 'audio'));
     // const source = document.createElement('source');
     // source.type = doc.type === 'voice' && !opusDecodeController.isPlaySupported() ? 'audio/wav' : doc.mime_type;
@@ -500,6 +532,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
       }
 
       waitingStorage.set(storageKey, deferred);
+      details.load = deferred;
     }
 
     deferred.then(() => {
@@ -591,12 +624,45 @@ export class AppMediaPlaybackController extends EventListenerBase<{
         return;
       }
 
-      if(media === this.playingMedia) {
-        details.clean = true;
-      } else {
-        this.removeMedia(media);
-      }
+      this.releaseMedia(media);
     });
+  }
+
+  // * whether the tab's copy of the message holds this file
+  private isMessageFile(message: Message.message, doc: Document.document, isScheduled: boolean) {
+    const current = this.getMirroredMessage(message.peerId, message.mid, message, isScheduled);
+    return (getMediaFromMessage(current, true) as Document.document)?.id === doc.id;
+  }
+
+  /**
+   * The tab's copy of a message by its id, in the store of `like`: a welcome message's ids are its store's own, as a
+   * scheduled one's, and the history's message of the same id is another one
+   */
+  private getMirroredMessage(peerId: PeerId, mid: number, like: Message.message, isScheduled?: boolean) {
+    if(like && getMessageChatType(like, isScheduled) === ChatType.Welcome) {
+      return apiManagerProxy.getMessageFromStorage(`${peerId}_welcome`, mid) as Message.message;
+    }
+
+    return apiManagerProxy.getMessageByPeerOrScheduled(peerId, mid, isScheduled) as Message.message;
+  }
+
+  // * nothing holds it any more: it goes, or once it stops if it plays - or is about to: asked to play (a list went on to
+  // * it), it is the playing one only once the browser says so
+  private releaseMedia(media: HTMLMediaElement) {
+    if(media === this.playingMedia || !media.paused) {
+      this.mediaDetails.get(media).clean = true;
+    } else {
+      this.removeMedia(media);
+    }
+  }
+
+  /**
+   * A row handed a track it did not ask for (the one playing, `globalMedia`) holds it like the rows that asked for theirs
+   */
+  public holdMedia(media: HTMLMediaElement, middleware: Middleware) {
+    if(this.mediaDetails.has(media)) {
+      this.bindMediaMiddleware(media, middleware);
+    }
   }
 
   private removeMedia(media: HTMLMediaElement) {
@@ -608,12 +674,35 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     clearMediaElementSource(media);
     details.unpin?.();
     details.unpin = undefined;
+    if(!details.replaced) {
+      this.forgetStorageKey(details);
+    }
+
+    this.waitingDocumentsForLoad[details.docId]?.delete(media);
+    media.remove();
+    this.mediaDetails.delete(media);
+  }
+
+  /**
+   * An edit put another file in the message: the old file's track is no longer the message's and gives its place
+   * up to the new one's. The rows still showing it (the old bubble until it goes, a list of shared music) keep it
+   * until they go.
+   */
+  private replaceMedia(media: HTMLMediaElement) {
+    const details = this.mediaDetails.get(media);
+    this.forgetStorageKey(details);
+    details.replaced = true;
+    if(!details.consumers?.size) {
+      this.releaseMedia(media);
+    }
+  }
+
+  private forgetStorageKey(details: MediaDetails) {
     const storage = (details.isScheduled ? this.scheduled : this.media).get(details.peerId);
     storage?.delete(details.storageKey);
     if(!storage?.size) {
       (details.isScheduled ? this.scheduled : this.media).delete(details.peerId);
     }
-    this.waitingDocumentsForLoad[details.docId]?.delete(media);
     const waiting = (details.isScheduled ?
       this.waitingScheduledMediaForLoad :
       this.waitingMediaForLoad).get(details.peerId);
@@ -623,8 +712,6 @@ export class AppMediaPlaybackController extends EventListenerBase<{
         this.waitingScheduledMediaForLoad :
         this.waitingMediaForLoad).delete(details.peerId);
     }
-    media.remove();
-    this.mediaDetails.delete(media);
   }
 
   // safari подгрузит последний чанк и песня включится,
@@ -655,7 +742,17 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     }/* , {once: true} */);
   }
 
-  public resolveWaitingForLoadMedia(peerId: PeerId, mid: number, isScheduled?: boolean, slot?: number) {
+  /**
+   * `media`: the track of the row that asks. One an edit replaced has given the message's key up to the new file's,
+   * and the row still showing it loads that one, the file it shows.
+   */
+  public resolveWaitingForLoadMedia(peerId: PeerId, mid: number, isScheduled?: boolean, slot?: number, media?: HTMLMediaElement) {
+    const details = media && this.mediaDetails.get(media);
+    if(details?.replaced) {
+      details.load?.resolve();
+      return;
+    }
+
     const w = isScheduled ? this.waitingScheduledMediaForLoad : this.waitingMediaForLoad;
     const storage = w.get(peerId);
     if(!storage) {
@@ -1071,7 +1168,11 @@ export class AppMediaPlaybackController extends EventListenerBase<{
   public playItem = (item: MediaItem) => {
     const {peerId, mid} = item;
     const isScheduled = this.searchContext.isScheduled;
-    const media = this.getMedia(peerId, mid, isScheduled);
+    const media = this.getMedia(peerId, mid, isScheduled) || this.addMediaOfItem(item, isScheduled);
+    if(!media) { // * nothing left to play there: the list ends
+      this.stop(undefined, true);
+      return;
+    }
 
     /* if(isSafari) {
       media.autoplay = true;
@@ -1080,9 +1181,28 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     media.play();
 
     setTimeout(() => {
-      this.resolveWaitingForLoadMedia(peerId, mid, isScheduled);
+      // * the track it plays: an edit may have given the message's key to another file meanwhile
+      this.resolveWaitingForLoadMedia(peerId, mid, isScheduled, undefined, media);
     }, 0);
   };
+
+  /**
+   * A row lets go of its track as it goes (its chat closed, its bubble scrolled out of the chat), while the
+   * list opened from it still goes on to that track: it is made again from its message, and let go of again
+   * once it stops, unless a row has taken it meanwhile.
+   */
+  private addMediaOfItem({peerId, mid}: MediaItem, isScheduled?: boolean) {
+    // * a list's tracks are of the store of the one it goes on from (the rows of one chat)
+    const message = this.listLoader?.getMessage?.({peerId, mid}) ??
+      this.getMirroredMessage(peerId, mid, this.getMessageByMedia(this.playingMedia), isScheduled);
+    // * what a list plays; an edit may have put a photo or a file there since
+    const doc = getMediaFromMessage(message, true) as MyDocument;
+    if(doc?._ !== 'document' || !isPlayableDocument(doc)) {
+      return;
+    }
+
+    return this.addMedia({message, doc, autoload: false, clean: true});
+  }
 
   public go = (length: number, dispatchJump?: boolean) => {
     const listLoader = this.listLoader;

@@ -5,7 +5,7 @@ import Chat from '@components/chat/chat';
 import SelectorSearch from '@components/selectorSearch';
 import Section from '@components/section';
 import wrapDocument from '@components/wrappers/document';
-import createFakeAudioMessage from '@components/wrappers/fakeAudioMessage';
+import createFakeAudioMessage, {allocateFakeAudioMid} from '@components/wrappers/fakeAudioMessage';
 import LazyLoadQueue from '@components/lazyLoadQueue';
 import type {AudioElement} from '@components/audio';
 import {emptyMediaListLoaderFactory} from '@components/emptyMediaListLoader';
@@ -177,13 +177,12 @@ export default function showMusicSearchPopup(options: MusicSearchPopupOptions): 
 
     // Tracks render as the app's regular audio rows (cover, play button, duration) rather than a
     // bespoke list — same component the profile playlist and shared media use.
-    let fakeMid = 0;
     const TrackRow = (props: {track: Track}) => {
       const [element] = createResource(async() => {
         const message = await createFakeAudioMessage({
           doc: props.track.doc,
           peerId: rootScope.myId,
-          mid: --fakeMid
+          mid: allocateFakeAudioMid()
         });
 
         const audio = await wrapDocument({
