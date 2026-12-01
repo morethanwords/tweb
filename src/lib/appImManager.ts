@@ -67,6 +67,7 @@ import {IS_CHROMIUM, IS_FIREFOX} from '@environment/userAgent';
 import compareVersion from '@helpers/compareVersion';
 import {AppManagers, ReadingManagers, TabManagers} from '@lib/managers';
 import uiNotificationsManager from '@lib/uiNotificationsManager';
+import isNotificationOfOpenChat from '@lib/notifications/isNotificationOfOpenChat';
 import appMediaPlaybackController from '@components/appMediaPlaybackController';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import wrapRichText, {ENTITY_ELEMENT_MAP} from '@lib/richTextProcessor/wrapRichText';
@@ -827,11 +828,10 @@ export class AppImManager extends EventListenerBase<{
         const isForum = await managers.appPeersManager.isForum(options.message.peerId);
         const threadId = getMessageThreadId(options.message, {isForum});
 
-        if(
-          this.chat.peerId === options.message.peerId &&
-          this.chat.threadId === threadId &&
-          !idleController.isIdle
-        ) {
+        if(isNotificationOfOpenChat(
+          {accountNumber, peerId: options.message.peerId, threadId},
+          {accountNumber: getCurrentAccount(), peerId: this.chat.peerId, threadId: this.chat.threadId, idle: idleController.isIdle}
+        )) {
           return;
         }
       }

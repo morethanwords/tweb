@@ -5,6 +5,8 @@
  * https://github.com/zhukov/webogram/blob/master/LICENSE
  */
 
+import forgetFailedRequest from '@helpers/forgetFailedRequest';
+import {getFloodWaitTime} from '@appManagers/utils/getFloodWaitTime';
 import tsNow from '@helpers/tsNow';
 import {Chat, InputChannel, InputNotifyPeer, InputPeerNotifySettings, NotificationSound, NotifyPeer, Peer, PeerNotifySettings, ReactionsNotifySettings, Update, Updates} from '@layer';
 import {MUTE_UNTIL} from '@appManagers/constants';
@@ -49,6 +51,12 @@ const REACTIONS_CLOCK_KEY = getSettingsClockKey('reactions', '');
 
 /** A chat of a type whose own settings make it an exception to the type's (tdesktop's: its own `mute_until`) */
 export type NotifyException = {peerId: PeerId, muted: boolean};
+// * a failed request is asked again only once the server's flood wait is over
+const floodWaitMs = (error: unknown) => {
+  const flood = getFloodWaitTime(error as ApiError);
+  return flood.hasWaitTime ? flood.waitTime * 1000 : 0;
+};
+
 export class AppNotificationsManager extends AppManager {
   private peerSettings = {
     notifyPeer: {} as {[peerId: string]: ImSadAboutIt},
@@ -148,7 +156,7 @@ export class AppNotificationsManager extends AppManager {
       });
     });
 
-    return promise;
+    return forgetFailedRequest(promise, () => container[key], () => delete container[key], floodWaitMs);
   }
 
   public getNotifyPeerTypeSettings() {
@@ -158,7 +166,12 @@ export class AppNotificationsManager extends AppManager {
       return this.getNotifySettings({_: inputKey});
     });
 
-    return this.getNotifyPeerTypePromise = Promise.all(promises);
+    // * dropped at once, whatever the failure: each of its requests keeps its own flood wait
+    return this.getNotifyPeerTypePromise = forgetFailedRequest(
+      Promise.all(promises),
+      () => this.getNotifyPeerTypePromise,
+      () => this.getNotifyPeerTypePromise = undefined
+    );
   }
 
   public generateLocalNotifySettingsUpdate(peer: InputNotifyPeer, settings: InputPeerNotifySettings) {
@@ -515,7 +528,7 @@ export class AppNotificationsManager extends AppManager {
       return this.getContactSignUpNotification();
     });
 
-    return promise;
+    return forgetFailedRequest(promise, () => this.notifyContactsSignUp, () => this.notifyContactsSignUp = undefined, floodWaitMs);
   }
 
   public setContactSignUpNotification(silent: boolean) {
@@ -543,7 +556,7 @@ export class AppNotificationsManager extends AppManager {
       return this.getReactionsNotifySettings();
     });
 
-    return promise;
+    return forgetFailedRequest(promise, () => this.reactionsNotifySettings, () => this.reactionsNotifySettings = undefined, floodWaitMs);
   }
 
   // * whether a reaction to our own story from this peer should be notified about,
