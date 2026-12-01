@@ -4,6 +4,9 @@ import {
 } from '@/tests/helpers/chatInputEditorHarness';
 import {AllSelection, NodeSelection, TextSelection} from '@tiptap/pm/state';
 import getRichValueWithCaret from '@helpers/dom/getRichValueWithCaret';
+import {dispatchPaste} from '@/tests/helpers/chatInputEditor';
+import {richMessageToTiptap} from '@components/chat/inputEditor/richMessage';
+import type {MessageEntity} from '@layer';
 
 describe('Tiptap chat input editor: CustomEmoji', () => {
   const {customEmojiRenderingMocks, mountEditor} = useChatInputEditorHarness();
@@ -227,5 +230,72 @@ describe('Tiptap chat input editor: CustomEmoji', () => {
     shiftClick();
     expect(tiptap.state.selection).toBeInstanceOf(TextSelection);
     expect(tiptap.state.selection.from).toBeGreaterThan(0);
+  });
+});
+
+// the field draws a custom emoji as its picture alone and sends the text it stands for: whatever is pasted, a custom
+// emoji in it stands for one emoji, and any other text is in sight as text
+describe('Tiptap chat input editor: what a custom emoji stands for', () => {
+  const {mountEditor} = useChatInputEditorHarness();
+  const customEmojiTexts = (value: string, entities: MessageEntity[]) => entities
+  .filter((entity) => entity._ === 'messageEntityCustomEmoji')
+  .map((entity) => value.slice(entity.offset, entity.offset + entity.length));
+
+  test.each([
+    {
+      name: 'a picture saying it stands for other text',
+      html: '<p>see <span data-doc-id="5" data-sticker-emoji="https://example.com/ ">🔥</span>nice</p>',
+      value: 'see 🔥nice',
+      customEmoji: []
+    },
+    {
+      name: 'a tg-emoji around a sentence',
+      html: '<p>CODE<tg-emoji emoji-id="5"> write to ann@example.com</tg-emoji></p>',
+      value: 'CODE write to ann@example.com',
+      customEmoji: []
+    },
+    {
+      name: 'attributes named as the custom emoji\'s own',
+      html: '<p>A<span data-doc-id="5" data-sticker-emoji="🔥" emoji="@somebot " documentid="6">🔥</span></p>',
+      value: 'A🔥',
+      customEmoji: ['🔥']
+    },
+    {
+      name: 'a copied message whose custom emoji covers text',
+      html: `<span data-text-with-entities="${JSON.stringify({text: '@somebot ', shape: '🔥', entities: [{_: 'messageEntityCustomEmoji', offset: 0, length: 9, document_id: '5'}]}).replace(/"/g, '&quot;')}">🔥</span>`,
+      value: '@somebot ',
+      customEmoji: []
+    },
+    {
+      name: 'a custom emoji copied from a message',
+      html: '<p>A<span data-doc-id="5" data-sticker-emoji="❤️">❤️</span>B</p>',
+      value: 'A❤️B',
+      customEmoji: ['❤️']
+    },
+    {
+      name: 'a custom emoji whose emoji asks for the emoji look once more',
+      html: '<p>A<span data-doc-id="5" data-sticker-emoji="😀\ufe0f"></span>B</p>',
+      value: 'A😀\ufe0fB',
+      customEmoji: ['😀\ufe0f']
+    }
+  ])('$name', ({html, value, customEmoji}) => {
+    const {editor} = mountEditor();
+    dispatchPaste(editor.input, html, '');
+
+    const pasted = editor.getRichValue(true, false);
+    expect(pasted.value).toBe(value);
+    expect(customEmojiTexts(pasted.value, pasted.entities)).toEqual(customEmoji);
+  });
+
+  test('a rich message\'s custom emoji over text is that text', () => {
+    const doc = richMessageToTiptap({
+      _: 'richMessage',
+      blocks: [{_: 'pageBlockParagraph', text: {_: 'textConcat', texts: [
+        {_: 'textCustomEmoji', document_id: '5', alt: 'hidden words'},
+        {_: 'textCustomEmoji', document_id: '6', alt: '🎨'}
+      ]}}]
+    } as any);
+    expect(JSON.stringify(doc)).not.toContain('"emoji":"hidden words"');
+    expect(doc.content[0].content.map((node) => node.type === 'text' ? node.text : node.attrs.emoji)).toEqual(['hidden words', '🎨']);
   });
 });

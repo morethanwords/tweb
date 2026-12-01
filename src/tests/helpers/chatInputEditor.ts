@@ -29,11 +29,12 @@ export function mountChatInputEditor(options: ChatInputEditorOptions = {}, snaps
   return {editor, input, tiptap};
 }
 
-/** pastes into `input` a clipboard that holds `html`, and `text` as its plain text */
+/** pastes into `input` a clipboard that holds `html`, and `text` as its plain text; gives back the paste's event */
 export function dispatchPaste(input: HTMLElement, html: string, text = '') {
   const event = new Event('paste', {bubbles: true, cancelable: true}) as ClipboardEvent;
   Object.defineProperty(event, 'clipboardData', {value: {
     getData: (type: string) => type === 'text/html' ? html : type === 'text/plain' ? text : ''
   }});
   input.dispatchEvent(event);
+  return event;
 }

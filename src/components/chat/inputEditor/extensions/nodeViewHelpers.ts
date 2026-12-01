@@ -37,6 +37,10 @@ export function renderReadonlyRichText(
     const fragment = DOMSerializer
     .fromSchema(editor.schema)
     .serializeFragment(paragraph.content, {document: element.ownerDocument});
+    // * the field's links are bare anchors, which only editable text keeps from opening: here, outside it, one would
+    // * open at a click, without the question a message asks about a link that hides its address. They act nowhere
+    // * in the field
+    fragment.querySelectorAll('a[href]').forEach((anchor) => anchor.removeAttribute('href'));
     element.replaceChildren(fragment);
   } catch{
     element.textContent = plainText;

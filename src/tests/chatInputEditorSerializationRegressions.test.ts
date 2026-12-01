@@ -2,6 +2,7 @@ import '@/tests/mocks/chatInputEditorEngineUi';
 import {mountChatInputEditor} from '@/tests/helpers/chatInputEditor';
 import {richMessageToTiptap, richTextPlainText, tiptapToRichMessage} from '@components/chat/inputEditor/richMessage';
 import {formatOrderedListMarker} from '@lib/richTextProcessor/orderedList';
+import {instantViewStyles} from '@components/instantViewFormatting';
 import type {JSONContent} from '@tiptap/core';
 import type {PageBlock, PageCaption, RichMessage} from '@layer';
 
@@ -102,4 +103,24 @@ test.each([
   [3999, 'I', 'MMMCMXCIX'], [27, 'a', 'aa'], [52, 'A', 'AZ'], [1, 'unknown', '1']
 ] as const)('formats counter %s with type %s as %s', (value, type, expected) => {
   expect(formatOrderedListMarker(value, type)).toBe(expected);
+});
+
+// the field's links act nowhere in it: one drawn outside its editable text (a credit) would open at a click, without
+// the question a message asks about a link that hides its address
+test.each(['photo', 'map'])('a link in a %s credit is drawn as a link that goes nowhere, and is kept', (kind) => {
+  mounted = mountChatInputEditor();
+  const {editor, input} = mounted;
+  editor.setExpanded(true);
+  const block = media(kind) as PageBlock.pageBlockPhoto;
+  block.caption.credit = {_: 'textUrl', text: {_: 'textPlain', text: 'https://telegram.org'}, url: 'https://example.com/credit', webpage_id: '0'};
+  editor.setRichMessage(message(block));
+
+  const links = [...input.querySelectorAll<HTMLAnchorElement>(`.${instantViewStyles.CaptionCredit} a`)];
+  expect(links.map((link) => link.textContent)).toEqual(['https://telegram.org']);
+  expect(links.filter((link) => link.hasAttribute('href'))).toEqual([]);
+  expect((editor.getRichMessage().input.blocks[0] as PageBlock.pageBlockPhoto).caption.credit).toMatchObject({
+    _: 'textUrl',
+    text: {_: 'textPlain', text: 'https://telegram.org'},
+    url: 'https://example.com/credit'
+  });
 });

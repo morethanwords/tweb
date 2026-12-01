@@ -4,6 +4,7 @@ import type {Schema} from '@tiptap/pm/model';
 import type {MessageEntity} from '@layer';
 import combineSameEntities from '@lib/richTextProcessor/combineSameEntities';
 import sortEntities from '@lib/richTextProcessor/sortEntities';
+import {SINGLE_EMOJI_REG_EXP} from '@lib/richTextProcessor';
 import {
   CHAT_TABLE_TITLE_NODE_NAME,
   CHAT_TABLE_WRAPPER_NODE_NAME
@@ -211,9 +212,11 @@ function inlineContent(
   let offset = start;
   while(offset < end) {
     const customEmoji = customEmojiByOffset.get(offset);
-    if(customEmoji && entityEnd(customEmoji) <= end) {
-      const emojiEnd = entityEnd(customEmoji);
-      const emoji = text.slice(offset, emojiEnd);
+    const emojiEnd = customEmoji && entityEnd(customEmoji);
+    const emoji = customEmoji && emojiEnd <= end && text.slice(offset, emojiEnd);
+    // * the field draws a custom emoji as its picture alone: over anything but one emoji it is not one (nor is it to
+    // * the server), and what it covers stays text, in sight
+    if(emoji && SINGLE_EMOJI_REG_EXP.test(emoji)) {
       content.push({
         type: 'customEmoji',
         attrs: {

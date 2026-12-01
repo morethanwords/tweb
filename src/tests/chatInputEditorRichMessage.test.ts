@@ -854,6 +854,33 @@ describe('Tiptap rich-message conversion', () => {
     expect(JSON.parse(JSON.stringify(sent.pFlags))).toEqual(pFlags);
   });
 
+  test('opens a message\'s table with cells no wider than the field lays out', () => {
+    const restored = richMessageToTiptap(outputMessage([{
+      _: 'pageBlockTable',
+      pFlags: {},
+      title: {_: 'textEmpty'},
+      rows: [{
+        _: 'pageTableRow',
+        cells: [
+          {_: 'pageTableCell', pFlags: {}, text: {_: 'textPlain', text: 'wide'}, colspan: 1000000, rowspan: 1000000},
+          {_: 'pageTableCell', pFlags: {}, text: {_: 'textPlain', text: 'cell'}, colspan: 2},
+          {_: 'pageTableCell', pFlags: {}, text: {_: 'textPlain', text: 'odd'}, colspan: 1.5, rowspan: -1}
+        ]
+      }]
+    }]));
+    const cells: Record<string, unknown>[] = [];
+    const walk = (node: JSONContent) => {
+      if(node.type === 'tableCell' || node.type === 'tableHeader') cells.push(node.attrs);
+      node.content?.forEach(walk);
+    };
+    walk(restored);
+    expect(cells).toMatchObject([
+      {colspan: 100, rowspan: 65534},
+      {colspan: 2, rowspan: 1},
+      {colspan: 1, rowspan: 1}
+    ]);
+  });
+
   test('preserves table alignment and ordered and mixed checkbox list metadata', () => {
     const markedTitle: RichText = {
       _: 'textBold',

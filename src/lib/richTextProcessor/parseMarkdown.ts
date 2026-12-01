@@ -52,7 +52,7 @@ export default function parseMarkdown(raw: string, currentEntities: MessageEntit
     const possibleNextRawOffset = matchIndex + matchValueAfterWhitespace.length;
     const beforeMatch = matchIndexAfterWhitespace > 0 && raw.slice(0, matchIndexAfterWhitespace);
     beforeMatch && newTextParts.push(beforeMatch);
-    const text = match[3] || match[8] || match[11] || match[13];
+    const text = match[3] || match[8] || match[11];
     // rawOffset -= text.length;
     // text = text.replace(/^\s+|\s+$/g, '');
     // rawOffset += text.length;
@@ -134,21 +134,8 @@ export default function parseMarkdown(raw: string, currentEntities: MessageEntit
 
         rawOffset -= symbol.length * 2 + (isSOH ? 2 : 0);
       }
-    } else if(match[11]) { // custom mention
-      entity = {
-        _: 'messageEntityMentionName',
-        user_id: match[10].toUserId(),
-        offset: matchIndex,
-        length: text.length
-      };
-
-      if(pushEntity(entity)) {
-        newTextParts.push(text);
-
-        rawOffset -= matchValueAfterWhitespace.length - text.length;
-      }
-    } else if(match[12]) { // text url
-      const url = match[14];
+    } else if(match[10]) { // text url
+      const url = match[12];
       entity = {
         _: 'messageEntityTextUrl',
         url: url,
@@ -161,7 +148,7 @@ export default function parseMarkdown(raw: string, currentEntities: MessageEntit
       if(pushEntity(entity, adjustOffset, adjustLength)) {
         newTextParts.push(text);
 
-        rawOffset -= match[12].length - text.length;
+        rawOffset -= match[10].length - text.length;
       }
     }
 

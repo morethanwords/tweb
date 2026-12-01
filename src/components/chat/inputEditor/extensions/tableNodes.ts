@@ -8,10 +8,13 @@ import {instantViewStyles} from '@components/instantViewFormatting';
 import {richTextPlainText, richTextToTiptapInlineContent} from '@components/chat/inputEditor/richMessage';
 import {normalizeExternalChatInputTableSelectAll, progressiveSelectAllInChatInputTable} from '@components/chat/inputEditor/tableCommands';
 import {
+  CHAT_TABLE_MAX_COLSPAN,
+  CHAT_TABLE_MAX_ROWSPAN,
   CHAT_TABLE_TITLE_DATA_ATTRIBUTE,
   CHAT_TABLE_TITLE_NODE_NAME,
   CHAT_TABLE_WRAPPER_DATA_ATTRIBUTE,
-  CHAT_TABLE_WRAPPER_NODE_NAME
+  CHAT_TABLE_WRAPPER_NODE_NAME,
+  chatTableCellSpan
 } from '@components/chat/inputEditor/tableSchema';
 import classNames from '@helpers/string/classNames';
 import type {RichText} from '@layer';
@@ -177,14 +180,34 @@ export const ChatTableSelectAll = Extension.create({
   }
 });
 
+// Tiptap's cells take `colspan` and `rowspan` out of pasted HTML as they are written there
+const CELL_SPAN_ATTRIBUTES = {
+  colspan: {
+    default: 1,
+    parseHTML: (element: HTMLElement) => chatTableCellSpan(element.getAttribute('colspan'), CHAT_TABLE_MAX_COLSPAN)
+  },
+  rowspan: {
+    default: 1,
+    parseHTML: (element: HTMLElement) => chatTableCellSpan(element.getAttribute('rowspan'), CHAT_TABLE_MAX_ROWSPAN)
+  }
+};
+
 export const ChatTableCell = TableCell.extend({
-  content: 'paragraph+'
+  content: 'paragraph+',
+
+  addAttributes() {
+    return {...this.parent?.(), ...CELL_SPAN_ATTRIBUTES};
+  }
 }).configure({
   HTMLAttributes: {class: classNames('chat-input-table-cell', genericTableStyles.genericCell)}
 });
 
 export const ChatTableHeader = TableHeader.extend({
-  content: 'paragraph+'
+  content: 'paragraph+',
+
+  addAttributes() {
+    return {...this.parent?.(), ...CELL_SPAN_ATTRIBUTES};
+  }
 }).configure({
   HTMLAttributes: {class: classNames('chat-input-table-header', genericTableStyles.genericHeaderCell)}
 });

@@ -42,6 +42,26 @@ describe('chat input editor link mark', () => {
     expect(html).toContain('rel="noopener noreferrer nofollow"');
   });
 
+  test('a pasted link keeps its address and nothing else of the page\'s', () => {
+    const editor = parse('<p>probe</p>');
+    editor.view.pasteHTML(
+      '<p><a href="https://telegram.org/" class="hide btn-menu-overlay" title="tip" target="_self" rel="opener">probe</a></p>',
+      new Event('paste') as ClipboardEvent
+    );
+
+    const anchor = editor.view.dom.querySelector('a');
+    expect(anchor.getAttributeNames().sort()).toEqual(['href', 'rel', 'target']);
+    expect(anchor.getAttribute('href')).toBe('https://telegram.org/');
+    expect(anchor.getAttribute('target')).toBe('_blank');
+    expect(anchor.getAttribute('rel')).toBe('noopener noreferrer nofollow');
+
+    const marks: Record<string, unknown>[] = [];
+    editor.state.doc.descendants((node) => {
+      node.marks.forEach((mark) => mark.type.name === 'link' && marks.push(mark.attrs));
+    });
+    expect(marks).toEqual([{href: 'https://telegram.org/', richAnchorName: null}]);
+  });
+
   test('does not extend over text typed after the link', () => {
     const editor = parse('<p><a href="https://telegram.org/">probe</a></p>');
     editor.commands.setTextSelection(editor.state.doc.content.size - 1);

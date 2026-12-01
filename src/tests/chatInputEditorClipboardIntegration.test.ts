@@ -7,7 +7,7 @@ import {
 import {dispatchPaste} from '@/tests/helpers/chatInputEditor';
 import type {JSONContent} from '@tiptap/core';
 import {Slice} from '@tiptap/pm/model';
-import {AllSelection, TextSelection} from '@tiptap/pm/state';
+import {AllSelection, Plugin, TextSelection} from '@tiptap/pm/state';
 import {CellSelection} from '@tiptap/pm/tables';
 import {createChatInputEditorTestData} from '@components/chat/inputEditor/testData';
 import {copiedRange} from '@components/chat/inputEditor/selectionSlice';
@@ -35,6 +35,47 @@ describe('Tiptap chat input editor: Clipboard', () => {
     tiptap.commands.setContent(tableDocument([['A', 'B'], ['C', 'D']]));
     tiptap.commands.setTextSelection(4);
     expect(handlePaste?.(tiptap.view, pasteEvent('<p>cell text</p>'), Slice.empty)).toBe(false);
+  });
+
+  test.each([
+    ['HTML', 'transformPastedHTML'],
+    ['plain text', 'transformPastedText']
+  ] as const)('keeps from the browser a paste whose %s could not be read', (_name, hook) => {
+    const {editor, input} = mountEditor();
+    // ProseMirror prevents the default once it has read the clipboard: a reader that throws on the way would
+    // leave the clipboard's HTML to the browser, which puts it into the field as it is
+    (editor as TiptapEditorInternals).editor.registerPlugin(new Plugin({props: {
+      [hook]: () => {
+        throw new Error('unreadable');
+      }
+    }}));
+    const errors: string[] = [];
+    const onError = (event: ErrorEvent) => {
+      errors.push(event.error?.message);
+      event.preventDefault();
+    };
+    window.addEventListener('error', onError);
+    const event = dispatchPaste(input, hook === 'transformPastedHTML' ? '<p>text</p>' : '', 'text');
+    window.removeEventListener('error', onError);
+
+    expect(errors).toEqual(['unreadable']);
+    expect(event.defaultPrevented).toBe(true);
+    expect(editor.getRichValue().value).toBe('');
+  });
+
+  // a field has no forms: a pasted one is the block it is read as, with what is in it and its formatting
+  test.each([
+    ['side by side', (tag: string) => `<${tag}>one</${tag}><${tag}>two</${tag}>`, 'one\ntwo'],
+    ['formatted', (tag: string) => `<p>A</p><${tag} style="font-weight: bold">B</${tag}>`, 'A\nB']
+  ])('pastes forms %s as the blocks they are', (_name, html, text) => {
+    const pasted = (tag: string) => {
+      const {editor, input} = mountEditor();
+      dispatchPaste(input, html(tag), text);
+      const value = editor.getRichValue();
+      editor.destroy();
+      return value;
+    };
+    expect(pasted('form')).toEqual(pasted('div'));
   });
 
   test.each([false, true])('pastes only the HTML clipboard fragment, plainOnly=%s', (plainOnly) => {

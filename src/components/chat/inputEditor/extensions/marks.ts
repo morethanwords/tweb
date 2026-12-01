@@ -263,11 +263,10 @@ export const ChatLink = Mark.create({
 
   addAttributes() {
     return {
-      href: {default: null},
-      target: {default: LINK_HTML_ATTRIBUTES.target},
-      rel: {default: LINK_HTML_ATTRIBUTES.rel},
-      class: {default: null},
-      title: {default: null}
+      // * the address only: Tiptap reads every declared attribute off a pasted `<a>` and puts it back on the one it
+      // * draws, where a page's `class` is styled by the app's sheets (`hide` keeps the text out of sight, and it is
+      // * still sent); `rel` and `target` are the constants `renderHTML` sets
+      href: {default: null}
     };
   },
 

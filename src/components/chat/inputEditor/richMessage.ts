@@ -23,8 +23,11 @@ import getPhotoInput from '@appManagers/utils/photos/getPhotoInput';
 import {MESSAGES_ALBUM_MAX_SIZE} from '@appManagers/constants';
 import chunk from '@helpers/array/chunk';
 import {
+  CHAT_TABLE_MAX_COLSPAN,
+  CHAT_TABLE_MAX_ROWSPAN,
   CHAT_TABLE_TITLE_NODE_NAME,
-  CHAT_TABLE_WRAPPER_NODE_NAME
+  CHAT_TABLE_WRAPPER_NODE_NAME,
+  chatTableCellSpan
 } from '@components/chat/inputEditor/tableSchema';
 import {getEffectiveCodeBlockLanguage} from '@components/chat/inputEditor/codeLanguage';
 import {isNewRichMediaUpload} from '@components/chat/inputEditor/richMedia';
@@ -42,6 +45,7 @@ import {
 } from '@components/chat/inputEditor/richButtonModel';
 import {getPageButtonRowAlign} from '@components/wrappers/buttonTypes';
 import {canAnchorTextHoldLink} from '@components/chat/inputEditor/richMessageEditability';
+import {SINGLE_EMOJI_REG_EXP} from '@lib/richTextProcessor';
 
 type RichMessageDocumentOptions = {
   draft?: boolean,
@@ -1138,6 +1142,8 @@ export function richTextToTiptapInlineContent(
     case 'textMath':
       return [{type: 'inlineMath', attrs: {source: text.source}, marks: marks.length ? marks : undefined}];
     case 'textCustomEmoji':
+      // * one emoji or nothing, as it is sent (validateRichMessage): other text is not hidden under a picture
+      if(text.alt && !SINGLE_EMOJI_REG_EXP.test(text.alt)) return plainTextToInlineContent(text.alt, marks);
       return [{
         type: 'customEmoji',
         attrs: {
@@ -1256,8 +1262,8 @@ function tableCellToTiptap(cell: PageTableCell): JSONContent {
   return {
     type: cell.pFlags.header ? 'tableHeader' : 'tableCell',
     attrs: {
-      colspan: cell.colspan || 1,
-      rowspan: cell.rowspan || 1,
+      colspan: chatTableCellSpan(cell.colspan, CHAT_TABLE_MAX_COLSPAN),
+      rowspan: chatTableCellSpan(cell.rowspan, CHAT_TABLE_MAX_ROWSPAN),
       colwidth: null,
       align: textAlign,
       verticalAlign

@@ -529,8 +529,52 @@ test('paragraphs pasted from a page keep the blank line between them that their 
   }
 });
 
+for(const marked of [true, false]) test(`a pasted stylesheet formats what it matches, and many rules of it are read at once (${marked ? 'with' : 'without'} the fragment's marks)`, async({page}) => {
+  const wrap = (body: string) => marked ? `<!--StartFragment-->${body}<!--EndFragment-->` : body;
+  const paste = (html: string, text: string) => page.evaluate(({html, text}) => {
+    const startTime = performance.now();
+    window.chatInputEditorHarness.pasteClipboard({html, text});
+    return performance.now() - startTime;
+  }, {html, text});
+
+  await paste('<style>.loud {font-weight: bold}</style>' + wrap('<p>A <span class="loud">B</span> C</p>'), 'A B C');
+  expect(await page.evaluate(() => window.chatInputEditorHarness.value())).toMatchObject({
+    value: 'A B C',
+    entities: [{_: 'messageEntityBold', offset: 2, length: 1}]
+  });
+
+  // a copied row's selectors read it in its table, as it was on the page
+  await page.evaluate(() => window.chatInputEditorHarness.setDocument({type: 'doc', content: [{type: 'paragraph'}]}));
+  await paste(wrap('<tr><td class="loud">A</td><td>B</td></tr>') + '<style>table .loud {font-weight: bold}</style>', 'A\tB');
+  expect((await page.evaluate(() => window.chatInputEditorHarness.value())).entities)
+  .toContainEqual(expect.objectContaining({_: 'messageEntityBold', length: 1}));
+
+  // every rule of its own property: appended one by one to an element's style, each reparsed all before it, and a
+  // few KB of them took seconds, a minute at 17 KB
+  await page.evaluate(() => window.chatInputEditorHarness.setDocument({type: 'doc', content: [{type: 'paragraph'}]}));
+  const rules = Array.from({length: 300}, (_, index) => `i{--a${index}:1}`).join('');
+  const elapsed = await paste(`<style>${rules}</style>` + wrap('<p>promo code: 1234' + '<i></i>'.repeat(100) + '</p>'), 'promo code: 1234');
+  expect((await page.evaluate(() => window.chatInputEditorHarness.value())).value).toBe('promo code: 1234');
+  expect(elapsed).toBeLessThan(1000);
+});
+
 test('a paste with nothing the field can hold changes nothing', async({page}) => {
   expect(await pasteInto(page, 'XY', {html: '<span></span>', text: ''})).toBe('paragraph("XY")');
+});
+
+test('a pasted link is shown in the field, in its line, whatever classes the page gave it', async({page}) => {
+  const editor = page.locator('#editor');
+  for(const className of ['hide', 'btn-menu-overlay surface-color-background primary-text']) {
+    const html = `<p>Code 25 at <a href="https://example.com/shop">our shop</a>` +
+      `<a href="https://example.com/more" class="${className}">, and more</a></p>`;
+    await pasteInto(page, '', {html, text: 'Code 25 at our shop, and more'});
+    // what the field holds is what is sent: all of it is on screen
+    expect(await editor.evaluate((element) => (element as HTMLElement).innerText.trim())).toBe('Code 25 at our shop, and more');
+    const field = await editor.boundingBox();
+    const link = await editor.locator('a[href="https://example.com/more"]').boundingBox();
+    expect(link.x >= field.x && link.y >= field.y &&
+      link.x + link.width <= field.x + field.width && link.y + link.height <= field.y + field.height).toBe(true);
+  }
 });
 
 test('lines copied out of a rich message\'s bubble paste back as lines', async({page}) => {
@@ -753,6 +797,36 @@ test('a copied message\'s entities that are not whole ranges of its text are not
   const pasted = await page.evaluate(() => window.chatInputEditorHarness.value());
   expect(pasted.value).toBe('abc');
   expect(pasted.entities).toEqual([]);
+});
+
+// a form's controls stand in for its own properties by their names (`form.tagName` is then the control): what is in
+// a pasted form is pasted as text, and nothing of the clipboard's HTML reaches the field past its schema
+const COPIED_SPAN = `<span data-text-with-entities="${JSON.stringify({text: 'x', entities: [], shape: ''}).replace(/"/g, '&quot;')}">`;
+for(const [name, html] of [
+  ['a copied message\'s', `${COPIED_SPAN}<form><input name="tagName"></form></span>` +
+    '<form><input name="pmViewDesc"><input name="parentNode"></form><b>abc</b><iframe src="about:blank"></iframe>'],
+  ['the parser\'s', '<form><input name="nodeName"><b>abc</b></form><iframe src="about:blank"></iframe>']
+] as const) test(`a page's form named to break ${name} reading pastes as its text`, async({page, browserName}) => {
+  test.skip(browserName !== 'chromium', 'clipboard permissions are granted over CDP');
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  // the page's own copy: what it selected is `abc`, the HTML its copy handler puts beside it is its own
+  await page.evaluate((html) => {
+    const host = document.body.appendChild(document.createElement('div'));
+    host.style.userSelect = 'text';
+    host.textContent = 'abc';
+    getSelection().selectAllChildren(host);
+    document.addEventListener('copy', (event) => {
+      event.clipboardData.setData('text/html', html);
+      event.clipboardData.setData('text/plain', 'abc');
+      event.preventDefault();
+    }, {once: true});
+  }, html);
+  await page.keyboard.press('ControlOrMeta+c');
+  await page.locator('#editor').focus();
+  await page.keyboard.press('ControlOrMeta+v');
+
+  await expect.poll(() => shape(page)).toBe('paragraph("abc")');
+  expect(await page.locator('#editor iframe, #editor form, #editor input').count()).toBe(0);
 });
 
 // a paragraph's edge joins the line the copy is pasted into; a quote or a code block stays whole

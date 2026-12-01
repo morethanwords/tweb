@@ -3,7 +3,7 @@ import {getRichTextFlatText} from '@lib/richMessage';
 import type {InlineButtonType, InputRichMessage, PageBlock, PageCaption, PageTableCell, PageTableRow, RichText} from '@layer';
 import {MESSAGES_ALBUM_MAX_SIZE} from '@appManagers/constants';
 import {TLSerialization} from '@lib/mtproto/tl_utils';
-import emojiRegExp from '@vendor/emoji/regex';
+import {SINGLE_EMOJI_REG_EXP} from '@lib/richTextProcessor';
 import {getOrderedListTypePresentation} from '@lib/richTextProcessor/orderedList';
 import measureTableGrid, {tableSpan} from '@lib/richTextProcessor/tableGrid';
 import {DEFAULT_RICH_MESSAGE_LIMITS, type RichMessageLimits} from '@appManagers/utils/richMessage/richMessageLimits';
@@ -311,7 +311,6 @@ const INPUT_BLOCKS = new Set<PageBlock['_']>([
   'pageBlockButtonRow'
 ]);
 
-const SINGLE_EMOJI_REG_EXP = new RegExp(`^(?:${emojiRegExp})$`);
 const DATE_FORMAT_FLAGS = new Set([
   'relative',
   'short_time',
