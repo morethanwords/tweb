@@ -61,3 +61,26 @@ describe('a story under what covers the viewer', () => {
     dispose();
   });
 });
+
+describe('the time a story has gone', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('follows the clock again once the story plays on after a pause', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1e6);
+    const {store: [state, actions], dispose} = createViewer();
+    actions.play(5500);
+    actions.restart();
+    vi.advanceTimersByTime(2e3);
+    actions.pause();
+    expect(state.elapsedTime).toBe(2e3);
+
+    vi.advanceTimersByTime(5e3);
+    actions.play();
+    vi.advanceTimersByTime(1e3);
+    expect(state.elapsedTime).toBe(3e3);
+    dispose();
+  });
+});

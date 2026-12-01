@@ -473,4 +473,15 @@ describe('the stories pinned to the top', () => {
     expect([...cache.pinnedToTop.entries()]).toEqual([[2, 0], [1, 1], [4, 2]]);
     expect(cache.pinnedStories).toEqual([2, 1, 4, 3]);
   });
+
+  it('names a story that is already pinned once when it is pinned again', async() => {
+    const {manager, cache, control} = withServer({albums: [], stories: {}});
+    [3, 2, 1].forEach((id) => cache.storiesMap.set(id, story(id)));
+    cache.pinnedToTop = new Map([[1, 0], [2, 1]]);
+    cache.pinnedStories = [1, 2, 3];
+    await expect(manager.togglePinnedToTop(self, [2, 3], true)).resolves.not.toThrow();
+    const request = control.sent.find((sent) => sent.method === 'stories.togglePinnedToTop');
+    expect(request.params.id).toEqual([1, 2, 3]);
+    expect([...cache.pinnedToTop.entries()]).toEqual([[1, 0], [2, 1], [3, 2]]);
+  });
 });

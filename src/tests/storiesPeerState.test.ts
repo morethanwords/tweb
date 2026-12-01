@@ -504,3 +504,69 @@ describe('a story changed while the peer\'s active stories are not held', () => 
     expect(manager.getPinnedStoriesCacheSnapshot(stranger).stories.map(({id}) => id)).toEqual([3, 1]);
   });
 });
+
+// * The viewer asks again every minute for the stories it shows: any failed request took every one of them for
+// * deleted, and they were gone from the cache for good
+describe('a failed stories.getStoriesByID', () => {
+  it.each([
+    ['says nothing of a loaded story: it stays, the unknown and the skipped one go', 'INTERNAL_SERVER_ERROR', [2, 3]],
+    ['with no access to the channel any more, its stories go', 'CHANNEL_PRIVATE', [1, 2, 3]],
+    ['with the peer\'s stories gone for good, they go', 'STORIES_NEVER_CREATED', [1, 2, 3]]
+  ])('%s', async(_, type, deletedIds) => {
+    const {manager, dispatchEvent} = withServer(() => Promise.reject({type}));
+    const cache = manager.getPeerStoriesCache(channelPeer);
+    cache.storiesMap.set(1, story(1));
+    // * a placeholder has nothing to show, and the viewer waits on it
+    cache.storiesMap.set(3, {_: 'storyItemSkipped', id: 3, date: 103, expire_date: 2e9, pFlags: {}});
+    cache.stories.push(1, 3);
+
+    const [answer] = await Promise.all([
+      manager.getStoryById(channelPeer, 1, true),
+      manager.getStoryById(channelPeer, 2),
+      manager.getStoryById(channelPeer, 3)
+    ]);
+
+    expect([...cache.deleted]).toEqual(deletedIds);
+    // * the one who asked gets the story that stays
+    expect(answer).toEqual(deletedIds.includes(1) ? undefined : story(1));
+    const storyDeleted = dispatchEvent.mock.calls.some(([name, {id}]) => name === 'story_deleted' && id === 1);
+    expect(storyDeleted).toBe(deletedIds.includes(1));
+    expect(manager.getStoryByIdCached(channelPeer, 1)).toEqual(deletedIds.includes(1) ? undefined : story(1));
+  });
+
+  it('takes a story deleted while it was asked for as gone, though something put it back meanwhile', async() => {
+    const {manager} = withServer(() => Promise.reject({type: 'INTERNAL_SERVER_ERROR'}));
+    const cache = manager.getPeerStoriesCache(channelPeer);
+    cache.storiesMap.set(1, story(1));
+    cache.stories.push(1);
+
+    const answer = manager.getStoryById(channelPeer, 1, true);
+    // * the deletion comes while the request is out, and an older answer writes the story back
+    cache.deleted.add(1);
+
+    expect(await answer).toBeUndefined();
+    expect(cache.storiesMap.has(1)).toBe(false);
+  });
+
+  it('takes an expired story that is not pinned as gone, as before', async() => {
+    const {manager} = withServer(() => Promise.reject({type: 'INTERNAL_SERVER_ERROR'}));
+    const cache = manager.getPeerStoriesCache(channelPeer);
+    cache.storiesMap.set(1, {...story(1), expire_date: 1});
+    cache.storiesMap.set(2, {...story(2, {pinned: true}), expire_date: 1});
+    cache.stories.push(1, 2);
+
+    const [expired, pinned] = await Promise.all([manager.getStoryById(channelPeer, 1, true), manager.getStoryById(channelPeer, 2, true)]);
+    expect(expired).toBeUndefined();
+    expect(pinned).toEqual({...story(2, {pinned: true}), expire_date: 1});
+  });
+
+  it('keeps an expired story of the archive, where it is still shown', async() => {
+    const {manager} = withServer(() => Promise.reject({type: 'INTERNAL_SERVER_ERROR'}));
+    const cache = manager.getPeerStoriesCache(channelPeer);
+    cache.storiesMap.set(1, {...story(1), expire_date: 1});
+    cache.archiveStories.push(1);
+
+    expect(await manager.getStoryById(channelPeer, 1, true)).toEqual({...story(1), expire_date: 1});
+    expect(cache.deleted.has(1)).toBe(false);
+  });
+});

@@ -41,7 +41,6 @@ import emoticonsDropdown from '@components/emoticonsDropdown';
 import showStoryViewersPopup from '@components/popups/storyViewers';
 import ButtonMenuToggle from '@components/buttonMenuToggle';
 import {hideToast, toastNew} from '@components/toast';
-import debounce from '@helpers/schedulers/debounce';
 import appDownloadManager from '@lib/appDownloadManager';
 import getMediaFromMessage from '@appManagers/utils/messages/getMediaFromMessage';
 import confirmationPopup from '@components/confirmationPopup';
@@ -82,6 +81,7 @@ import {IS_MOBILE} from '@environment/userAgent';
 import formatNumber from '@helpers/number/formatNumber';
 import callbackify from '@helpers/callbackify';
 import noop from '@helpers/noop';
+import createReadDebounce from '@components/stories/readDebounce';
 import {dispatchHeavyAnimationEvent} from '@hooks/useHeavyAnimationCheck';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import wrapReply from '@components/wrappers/reply';
@@ -2220,15 +2220,16 @@ const Stories = (props: {
   };
 
   const viewedStories: Set<number> = new Set();
-  const readDebounced = debounce(readStories, 5e3, true, true);
+  const readDebounced = createReadDebounce(readStories);
   createEffect(() => { // read stories
     if(!isActive()) {
       return;
     }
 
-    let lastId: number;
     createEffect(() => {
       const story = currentStory();
+      // * a story still loading (a placeholder) is not shown yet: it is read once it comes
+      if(story?._ !== 'storyItem') return;
       // * read once it can be seen, as a chat's messages are: one that comes up in a window out of focus (the one
       // * before it deleted, or expired) waits for the focus, and is not read if it is gone by then
       const isCleaned = useIsCleaned();
@@ -2238,7 +2239,7 @@ const Stories = (props: {
         }
 
         if(props.pinned && untrack(() => isExpired())) viewedStories.add(story.id);
-        readDebounced(lastId = story.id);
+        readDebounced(story.id);
       });
     });
 
@@ -2248,7 +2249,7 @@ const Stories = (props: {
       }
 
       readDebounced.clearTimeout();
-      readStories(lastId);
+      readStories(readDebounced.getMaxId());
     });
   });
 

@@ -271,7 +271,7 @@ export const createStoriesStore = (props: {
     hasViewer: false,
     startTime: 0,
     get elapsedTime() {
-      return state.elapsedTimeOnPause || Date.now() - state.startTime;
+      return getElapsedTime();
     },
     elapsedTimeOnPause: 0,
     storyDuration: 0,
@@ -401,13 +401,13 @@ export const createStoriesStore = (props: {
 
       if(peerId) {
         if(pinned || archive) {
-          const {peer} = state;
+          const {peer, albumId} = state;
           const offsetId = peer?.stories.length && !reload ? peer.stories[peer.stories.length - 1].id : 0;
           const loadCount = 30;
           let promise: ReturnType<AppStoriesManager['getPinnedStories']> | ReturnType<AppStoriesManager['getStoriesArchive']> | ReturnType<AppStoriesManager['getAlbumStories']>;
           let albumsPromise: ReturnType<AppStoriesManager['getAlbums']>;
-          if(state.albumId !== undefined) {
-            promise = rootScope.managers.appStoriesManager.getAlbumStories(peerId, state.albumId, loadCount, offsetId);
+          if(albumId !== undefined) {
+            promise = rootScope.managers.appStoriesManager.getAlbumStories(peerId, albumId, loadCount, offsetId);
             albumsPromise = !offsetId ? rootScope.managers.appStoriesManager.getAlbums(peerId) : undefined;
           } else if(pinned) {
             promise = rootScope.managers.appStoriesManager.getPinnedStories(peerId, loadCount, offsetId);
@@ -427,6 +427,9 @@ export const createStoriesStore = (props: {
 
               addPeers([peer]);
               setState({ready: true, loaded: storyItems.length < loadCount});
+            } else if(!Object.is(albumId, state.albumId)) {
+              // * the album was switched while this page was on its way: it belongs to the one left
+              return state.loaded;
             } else {
               batch(() => {
                 setState('peers', 0, 'stories', offsetId ? (stories) => [...stories, ...storyItems] : storyItems);
@@ -684,6 +687,8 @@ export const createStoriesStore = (props: {
           setState('peers', 0, 'count', cached.count);
           setState('loaded', cached.loaded);
         });
+        // * the list goes on loading the album shown, not stops where the one left was done
+        props.onLoad?.(cached.loaded);
       } else {
         batch(() => {
           setState('albumId', albumId);
