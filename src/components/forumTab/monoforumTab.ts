@@ -49,7 +49,8 @@ export class MonoforumTab extends ForumTab {
       this.updateDialogsCount();
     });
 
-    this.listenerSetter.add(rootScope)('monoforum_dialogs_drop', () => {
+    this.listenerSetter.add(rootScope)('monoforum_dialogs_drop', ({parentPeerId}) => {
+      if(parentPeerId !== this.peerId) return;
       this.updateDialogsCount();
     });
 
@@ -103,6 +104,7 @@ export class MonoforumTab extends ForumTab {
   private async updateDialogsCount() {
     if(!this.dialogsCountI18nEl) return;
     const {count} = await this.managers.monoforumDialogsStorage.getDialogs({parentPeerId: this.peerId, limit: 1});
-    this.dialogsCountI18nEl.replaceWith(i18n('ChannelDirectMessages.ThreadsCount', [count + '']));
+    // * the element in the subtitle is the new one from now on: a later count replaces it, not the detached old one
+    this.dialogsCountI18nEl.replaceWith(this.dialogsCountI18nEl = i18n('ChannelDirectMessages.ThreadsCount', [count + '']));
   }
 }

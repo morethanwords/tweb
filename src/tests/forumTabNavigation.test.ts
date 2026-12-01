@@ -1,8 +1,6 @@
 import {describe, expect, it} from 'vitest';
 
-vi.mock('@components/forumTab/forumTab', () => ({
-  ForumTab: class ForumTab {}
-}));
+vi.mock('@components/forumTab/forumTab', () => import('@/tests/mocks/forumTab'));
 
 import '@helpers/peerIdPolyfill';
 import findForumTabByPeerId

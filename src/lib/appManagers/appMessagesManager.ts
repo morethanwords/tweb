@@ -11286,7 +11286,9 @@ export class AppMessagesManager extends AppManager {
       peer: this.appPeersManager.getInputPeerById(peerId),
       topic_id: getServerMessageId(topicId),
       title,
-      icon_emoji_id: iconEmojiId,
+      // * the General topic has no icon of its own: renamed, it is sent without one, as every official client does
+      // * (tdesktop EditForumTopicBox, iOS editForumChannelTopic) - an icon of 0 is still an icon to change
+      icon_emoji_id: topicId === GENERAL_TOPIC_ID ? undefined : iconEmojiId,
       closed,
       hidden
     }).then((updates) => {
