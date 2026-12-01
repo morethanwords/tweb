@@ -210,8 +210,10 @@ export default class TcpObfuscated implements MTTransport {
         connection.addEventListener('close', () => {
           connection.removeEventListener('message', this.onMessage);
         }, {once: true});
-        connection.close();
       }
+
+      // * a socket still connecting is closed as well: opened later, nobody would hear it
+      connection.close();
     }
   }
 

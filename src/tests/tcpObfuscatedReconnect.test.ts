@@ -199,3 +199,20 @@ describe('a packet longer than any the server sends', () => {
     transport.destroy();
   });
 });
+
+describe('a socket that is still connecting when the transport lets go of it', () => {
+  // * it would open later with nobody to hear it, and stay open for good
+  test.each([
+    ['is destroyed', (transport: TcpObfuscated) => transport.destroy()],
+    ['reconnects', (transport: TcpObfuscated) => transport.forceReconnect()],
+    ['changes its address', (transport: TcpObfuscated) => transport.changeUrl('wss://other')]
+  ])('is closed when the transport %s', (_, letGo) => {
+    const {transport, first} = makeTransport();
+    const close = vi.spyOn(first, 'close');
+
+    letGo(transport);
+
+    expect(close).toHaveBeenCalledTimes(1);
+    transport.destroy();
+  });
+});

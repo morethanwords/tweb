@@ -2162,6 +2162,13 @@ export default class MTPNetworker {
         log('got msgs_state_info', sentMessage, message);
         if(sentMessage) {
           delete this.sentMessages[sentMessageId];
+
+          // * a msg_resend_req is done with its state: the answers it waited for are not coming
+          sentMessage.resending?.forEach((answerId) => {
+            if(this.sentResendReq.get(answerId) === sentMessage) {
+              this.sentResendReq.delete(answerId);
+            }
+          });
         }
 
         const arr = [
