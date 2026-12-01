@@ -25,7 +25,9 @@ const mocks = vi.hoisted(() => {
     toastNew: vi.fn(),
     sendText: vi.fn(),
     callbackAnswer,
-    callbackButtonClick: vi.fn(async() => callbackAnswer)
+    callbackButtonClick: vi.fn(async() => callbackAnswer),
+    switchInlineQuery: vi.fn(),
+    getPeerMigratedTo: vi.fn(async(_peerId: PeerId): Promise<PeerId> => undefined)
   };
 });
 
@@ -40,7 +42,8 @@ vi.mock('@components/chat/bubbleParts/replyMarkupLayout', () => ({default: {Butt
 vi.mock('@lib/rootScope', () => ({default: {
   managers: {
     appMessagesManager: {sendText: mocks.sendText},
-    appInlineBotsManager: {callbackButtonClick: mocks.callbackButtonClick}
+    appInlineBotsManager: {callbackButtonClick: mocks.callbackButtonClick, switchInlineQuery: mocks.switchInlineQuery},
+    appPeersManager: {getPeerMigratedTo: mocks.getPeerMigratedTo}
   },
   addEventListener: vi.fn(),
   dispatchEvent: vi.fn()
@@ -134,6 +137,53 @@ describe('layer 229 button types that used to fall through to plain text', () =>
   });
 });
 
+// * a search of a hashtag in every chat shows messages of many chats in one: a button under one of them acts on the chat
+// * the message is in, not on the chat the search was opened from
+describe('a button under a message of another chat than the one it is shown in', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  test('asks the bot of the message\'s own chat', () => {
+    const DATA = new Uint8Array([3]);
+    const button: KeyboardInlineButton = {
+      _: 'keyboardInlineButton',
+      text: 'Vote',
+      type: {_: 'inlineButtonTypeCallback', pFlags: {}, data: DATA}
+    };
+    const messagePeerId = (900 as ChatId).toPeerId(true);
+    mountCallbackButton(button, 77, 77, messagePeerId).press();
+
+    expect(mocks.callbackButtonClick).toHaveBeenCalledWith(messagePeerId, 77, DATA);
+  });
+});
+
+// * a basic group's messages from before it became a supergroup stay in the supergroup's history with the group's peer:
+// * an inline switch into the same chat under one of them starts the query in the supergroup, the chat that opens
+describe('an inline switch into the same chat', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  test('under an old message of a basic group, starts the query in the supergroup it became', async() => {
+    const basicGroupPeerId = (600 as ChatId).toPeerId(true);
+    const supergroupPeerId = (700 as ChatId).toPeerId(true);
+    const botPeerId = (42 as UserId).toPeerId(false);
+    mocks.getPeerMigratedTo.mockImplementation(async(peerId) => peerId === basicGroupPeerId ? supergroupPeerId : undefined);
+    const chat = makeChat(undefined, supergroupPeerId);
+    const setInnerPeer = vi.fn(async() => {});
+    Object.assign(chat.appImManager, {setInnerPeer});
+    const button: KeyboardInlineButton = {
+      _: 'keyboardInlineButton',
+      text: 'Search',
+      type: {_: 'inlineButtonTypeSwitchInline', pFlags: {same_peer: true}, query: 'cats'}
+    };
+    const message = {_: 'message', mid: 77, peerId: basicGroupPeerId, fromId: botPeerId, pFlags: {}} as any;
+
+    getKeyboardButtonHandler({button, chat: chat as any, message}).onClick(new MouseEvent('click'));
+
+    await vi.waitFor(() => expect(mocks.switchInlineQuery).toHaveBeenCalled());
+    expect(setInnerPeer).toHaveBeenCalledWith({peerId: supergroupPeerId, threadId: undefined});
+    expect(mocks.switchInlineQuery).toHaveBeenCalledWith(supergroupPeerId, undefined, botPeerId, 'cats');
+  });
+});
+
 describe('a reply keyboard shown in a topic answers in that topic', () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -184,13 +234,14 @@ describe('a reply keyboard shown in a topic answers in that topic', () => {
 
 // * a message sent through an inline bot keeps its bubble when the server confirms it: only the bubble's mid changes,
 // * and a button under it answers for the sent message - never for the one before it, which its temporary id would reach
-/** a callback button under a message of `messageMid`, drawn in a bubble of `bubbleMid` */
-function mountCallbackButton(button: KeyboardInlineButton, messageMid: number, bubbleMid = messageMid) {
+/** a callback button under a message of `messageMid` (of the chat's, or `messagePeerId`), drawn in a bubble of `bubbleMid` */
+function mountCallbackButton(button: KeyboardInlineButton, messageMid: number, bubbleMid = messageMid, messagePeerId?: PeerId) {
   const chat = makeChat();
-  const message = {_: 'message', mid: messageMid, peerId: chat.peerId, pFlags: {}} as any;
+  const peerId = messagePeerId ?? chat.peerId;
+  const message = {_: 'message', mid: messageMid, peerId, pFlags: {}} as any;
   const handler = getKeyboardButtonHandler({button, chat: chat as any, message});
   const buttonEl = document.createElement('button');
-  makeMessageBubble(chat.peerId, bubbleMid).append(buttonEl);
+  makeMessageBubble(peerId, bubbleMid).append(buttonEl);
   handler.refCallbacks.forEach((callback) => callback(buttonEl));
   return {chat, press: () => handler.onClick(new MouseEvent('click'))};
 }

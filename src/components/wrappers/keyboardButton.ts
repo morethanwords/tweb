@@ -93,7 +93,9 @@ function getButtonTypeHandler({
     return result;
   }
 
-  const peerId = chat?.peerId;
+  // * a message's buttons act on its own chat, which the chat it is shown in is not always: a search of a hashtag in every
+  // * chat shows the messages of many (a reply keyboard has no message: the chat's)
+  const peerId = message?.peerId ?? chat?.peerId;
   const messageMedia = message?.media;
   const messageMid = (replyMarkup as ReplyMarkup.replyKeyboardMarkup)?.mid || message?.mid;
   const botId = (replyMarkup as ReplyMarkup.replyKeyboardMarkup)?.fromId || message?.viaBotId || message?.fromId;
@@ -123,7 +125,8 @@ function getButtonTypeHandler({
         cancelEvent(e);
 
         let promise: Promise<PeerId>;
-        if(type.pFlags.same_peer) promise = Promise.resolve(peerId);
+        // * the message's chat as it is now: an old message of a basic group, in its supergroup's history, has the group's
+        if(type.pFlags.same_peer) promise = managers.appPeersManager.getPeerMigratedTo(peerId).then((migratedTo) => migratedTo || peerId);
         else promise = managers.appInlineBotsManager.checkSwitchReturn(botId).then((peerId) => {
           if(peerId) {
             return peerId;
@@ -146,7 +149,8 @@ function getButtonTypeHandler({
         });
 
         promise.then(async(chosenPeerId) => {
-          const threadId = peerId === chosenPeerId ? chat.threadId : undefined;
+          // * the topic open now, for the chat open now (a search's message may be of another)
+          const threadId = chosenPeerId === chat.peerId ? chat.threadId : undefined;
           await chat.appImManager.setInnerPeer({peerId: chosenPeerId, threadId});
           managers.appInlineBotsManager.switchInlineQuery(chosenPeerId, threadId, botId, type.query);
         });
