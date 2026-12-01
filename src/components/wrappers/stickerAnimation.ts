@@ -143,6 +143,9 @@ export default function wrapStickerAnimation({
     return animation;
   });
 
+  // * a load that failed leaves no empty animation and no scroll listener behind
+  stickerPromise.catch(unmountAnimation);
+
   const generateRandomSigned = (max: number) => {
     const r = Math.random() * max * 2;
     return r > max ? -r % max : r;

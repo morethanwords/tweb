@@ -172,14 +172,20 @@ export const fireMessageEffect = ({e, isOut, element, middleware, scrollable, ef
   }
 
   element.dataset.playing = '1';
+  const release = () => {
+    delete element.dataset.playing;
+  };
 
   rootScope.managers.appReactionsManager.getAvailableEffect(effectId).then(async(availableEffect) => {
     const {doc, thumb: fullThumb} = await getDocForEffect(availableEffect);
-    if(!middleware()) return;
+    if(!middleware()) {
+      release();
+      return;
+    }
 
     // * the effect flies from the message's side of the chat toward the middle; RTL swaps the sides
     const isOnRight = !!isOut !== I18n.getIsRTL();
-    const {animationDiv} = wrapStickerAnimation({
+    const {animationDiv, stickerPromise} = wrapStickerAnimation({
       doc,
       middleware,
       side: isOnRight ? 'right' : 'left',
@@ -189,14 +195,19 @@ export const fireMessageEffect = ({e, isOut, element, middleware, scrollable, ef
       scrollable,
       fullThumb: getStickerEffectThumb(doc),
       addOffsetX: 40,
-      onUnmount: () => {
-        delete element.dataset.playing;
-      }
+      onUnmount: release
     });
+
+    // * onUnmount is not called when the animation never loaded
+    stickerPromise.catch(release);
 
     if(isOut !== undefined && !isOnRight) {
       animationDiv.classList.add('reflect-x');
     }
+  }).catch((err) => {
+    // * a failed load must not leave the effect unplayable
+    release();
+    console.error('message effect failed', err);
   });
 
   e && cancelEvent(e);

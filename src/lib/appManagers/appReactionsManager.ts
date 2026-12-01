@@ -290,7 +290,8 @@ export class AppReactionsManager extends AppManager {
       }
 
       if(chatFull._ === 'channelFull' && chatFull.pFlags.paid_reactions_available) {
-        p.reactions.unshift({_: 'reactionPaid'});
+        // * `reactions` may be the shared top reactions cache
+        p.reactions = [{_: 'reactionPaid'} as Reaction].concat(p.reactions);
       }
 
       return p;
@@ -368,6 +369,8 @@ export class AppReactionsManager extends AppManager {
   }
 
   private unshiftQuickReactionInner(peerAvailableReactions: PeerAvailableReactions, quickReaction: Reaction | AvailableReaction) {
+    if(!quickReaction) return peerAvailableReactions;
+
     if(quickReaction._ === 'availableReaction') {
       quickReaction = availableReactionToReaction(quickReaction);
     }
