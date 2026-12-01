@@ -19,6 +19,8 @@ export type ChatGroupCallPlate = TopbarPlateController & {
   setPeerId: (peerId: PeerId) => void
 };
 
+type GroupCallPreview = Awaited<ReturnType<AppManagers['appGroupCallsManager']['getGroupCallPreview']>>;
+
 /** How many faces the avatar stack previews — the same three as every other client. */
 const PREVIEW_AVATARS_COUNT = 3;
 
@@ -51,9 +53,14 @@ function GroupCallPlateBody(props: {
     return (full.call as InputGroupCall.inputGroupCall)?.id;
   });
 
-  const [preview, {refetch}] = createResource(
+  // A failed request leaves the plate as it was (or without one): a resource in the error state throws at every
+  // read of it, through the memos below, and those never come back to life when the next update refetches it.
+  // What stays is the same call's: another call's faces do not stand in for this one's.
+  const [preview, {refetch}] = createResource<GroupCallPreview, ReturnType<typeof callId>>(
     callId,
-    (id) => rootScope.managers.appGroupCallsManager.getGroupCallPreview(id, PREVIEW_AVATARS_COUNT)
+    (id, {value}) => rootScope.managers.appGroupCallsManager.getGroupCallPreview(id, PREVIEW_AVATARS_COUNT).catch(
+      () => String(value?.call.id) === String(id) ? value : undefined
+    )
   );
 
   const groupCall = createMemo(() => {

@@ -154,8 +154,9 @@ export default class SidebarSlider {
       tab.onOpen?.();
 
       setTimeout(() => {
+        // * left before the transition ended: what finishes the opening would act on a tab that is gone
         // @ts-ignore
-        tab.onOpenAfterTimeout?.();
+        this.historyTabIds.includes(id) && tab.onOpenAfterTimeout?.();
         tab.shown.resolve();
       }, TRANSITION_TIME);
     }

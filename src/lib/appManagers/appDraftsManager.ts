@@ -5,7 +5,7 @@
  * https://github.com/zhukov/webogram/blob/master/LICENSE
  */
 
-import {MessageEntity, DraftMessage, MessagesSaveDraft, InputReplyTo, InputRichMessage, Update, Updates} from '@layer';
+import {MessageEntity, DraftMessage, MessagesSaveDraft, InputPeer, InputReplyTo, InputRichMessage, Update, Updates} from '@layer';
 import type {ReferenceContext} from '@lib/storages/references';
 import tsNow from '@helpers/tsNow';
 import assumeType from '@helpers/assumeType';
@@ -407,10 +407,17 @@ export class AppDraftsManager extends AppManager {
 
     const replyTo = draft.reply_to as InputReplyTo.inputReplyToMessage;
     if(replyTo?.reply_to_msg_id) {
+      // * the message is named by its id in the chat it is in (`reply_to_peer_id`), the thread by the draft's chat
       const channelId = this.appPeersManager.isChannel(peerId) ? peerId.toChatId() : undefined;
-      replyTo.reply_to_msg_id = this.appMessagesIdsManager.generateMessageId(replyTo.reply_to_msg_id, channelId);
+      // * by what the peer says it is: the channel may not be known here yet
+      const replyToPeer = replyTo.reply_to_peer_id as InputPeer;
+      const replyToPeerId = replyToPeer && this.appPeersManager.getPeerId(replyToPeer);
+      const replyToChannelId = replyToPeer ?
+        (replyToPeer._ === 'inputPeerChannel' || replyToPeer._ === 'inputPeerChannelFromMessage' ? replyToPeerId.toChatId() : undefined) :
+        channelId;
+      replyTo.reply_to_msg_id = this.appMessagesIdsManager.generateMessageId(replyTo.reply_to_msg_id, replyToChannelId);
       replyTo.top_msg_id &&= this.appMessagesIdsManager.generateMessageId(replyTo.top_msg_id, channelId);
-      replyTo.reply_to_peer_id &&= this.appPeersManager.getPeerId(replyTo.reply_to_peer_id);
+      replyTo.reply_to_peer_id &&= replyToPeerId;
       replyTo.monoforum_peer_id &&= this.appPeersManager.getPeerId(replyTo.monoforum_peer_id);
     }
 
