@@ -316,6 +316,18 @@ describe('ConferenceInvitesController', () => {
     expect(audioAsset.stop).toHaveBeenCalled();
   });
 
+  it('leaves the sound of a 1-on-1 call alone when the invitation it declined stops ringing', async() => {
+    await receive(makeInvite());
+    audioAsset.stop.mockClear();
+
+    // a 1-on-1 call came in (or started) and now plays its own tone on the shared player
+    callsControllerMock.currentCall = {};
+    await rung[0].hangUp();
+
+    expect(rung[0].connectionState).toBe(CALL_STATE.CLOSED);
+    expect(audioAsset.stop).not.toHaveBeenCalled();
+  });
+
   it('stops ringing when the invitation is answered elsewhere or revoked', async() => {
     await receive(makeInvite({mid: 1}));
     listeners.message_edit({message: makeInvite({mid: 1, active: true})});

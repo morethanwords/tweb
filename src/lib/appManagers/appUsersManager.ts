@@ -829,6 +829,15 @@ export class AppUsersManager extends AppManager {
     (userStatus as any).saved = true;
   }
 
+  /**
+   * A status made here is already in this device's time, as a saved one is: marked so that saving the user whole again
+   * does not move it by the server's offset a second time
+   */
+  private makeLocalStatus<T extends UserStatus>(status: T): T {
+    (status as any).saved = true;
+    return status;
+  }
+
   public saveApiUser(user: MTUser, override?: boolean) {
     if(!user || user._ === 'userEmpty') return;
 
@@ -1240,7 +1249,7 @@ export class AppUsersManager extends AppManager {
     if(user.status &&
       user.status._ === 'userStatusOnline' &&
       user.status.expires < timestampNow) {
-      user.status = {_: 'userStatusOffline', was_online: user.status.expires};
+      user.status = this.makeLocalStatus({_: 'userStatusOffline', was_online: user.status.expires});
       this.onUserChanged(user);
     }
   }
@@ -1266,10 +1275,10 @@ export class AppUsersManager extends AppManager {
       user.status._ !== 'userStatusEmpty' &&
       !user.pFlags.support &&
       !user.pFlags.deleted) {
-      user.status = {
+      user.status = this.makeLocalStatus({
         _: 'userStatusOnline',
         expires: timestamp + onlineTimeFor
-      };
+      });
 
       this.onUserChanged(user);
     }
@@ -1613,13 +1622,13 @@ export class AppUsersManager extends AppManager {
 
     const user = this.users[userId];
     if(user) {
-      const status: UserStatus = offline ? {
+      const status: UserStatus = this.makeLocalStatus(offline ? {
         _: 'userStatusOffline',
         was_online: tsNow(true)
       } : {
         _: 'userStatusOnline',
         expires: tsNow(true) + 50
-      };
+      });
 
       user.status = status;
       this.onUserChanged(user);

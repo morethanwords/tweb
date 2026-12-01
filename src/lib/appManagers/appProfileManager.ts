@@ -740,6 +740,8 @@ export class AppProfileManager extends AppManager {
       params: {
         chat_id: id
       },
+      // * asked anew, it is not the answer to a request sent before what changed: that one's callers get this one's
+      options: {overwrite: override},
       processResult: (result) => {
         return this.saveFullPeerResult(peerId, result, settingsAskedAt) as ChatFull.chatFull;
       }

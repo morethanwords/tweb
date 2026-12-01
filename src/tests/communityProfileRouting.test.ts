@@ -31,4 +31,28 @@ describe('Community profile routing', () => {
     expect(manager.getCachedFullChat(communityId)).toBe(full);
     expect(invokeApiSingleProcess).not.toHaveBeenCalled();
   });
+
+  // * a basic group's full chat asked anew after a change must not join the request sent before it
+  it('asks a basic group\'s full chat anew, not by joining the request already in flight, when told to override', async() => {
+    const chatId = 321 as ChatId;
+    const invokeApiSingleProcess = vi.fn(async() => ({_: 'chatFull'}));
+    const manager = new AppProfileManager();
+    Object.assign(manager as any, {
+      chatsFull: {},
+      fullExpiration: {},
+      appChatsManager: {
+        isCommunity: () => false,
+        isChannel: () => false
+      },
+      appNotificationsManager: {getSettingsClock: () => 0},
+      apiManager: {invokeApiSingleProcess}
+    });
+
+    await manager.getChatFull(chatId, true);
+
+    expect(invokeApiSingleProcess).toHaveBeenCalledWith(expect.objectContaining({
+      method: 'messages.getFullChat',
+      options: {overwrite: true}
+    }));
+  });
 });

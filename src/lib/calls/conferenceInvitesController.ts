@@ -351,7 +351,9 @@ export class ConferenceInvitesController extends EventListenerBase<{
         this.ringing.delete(conferenceId);
       }
 
-      if(!this.ringing.size) {
+      // * the tone player is shared with the 1-on-1 call: one that came in or started while this invitation rang
+      // * (and had it declined) owns the sound now
+      if(!this.ringing.size && !callsController.currentCall) {
         this.audioAsset.stop();
       }
     });
