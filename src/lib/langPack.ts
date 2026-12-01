@@ -10,6 +10,7 @@ import rootScope from '@lib/rootScope';
 import {IS_MOBILE} from '@environment/userAgent';
 import deepEqual from '@helpers/object/deepEqual';
 import safeAssign from '@helpers/object/safeAssign';
+import replaceNonNumber from '@helpers/string/replaceNonNumber';
 import capitalizeFirstLetter from '@helpers/string/capitalizeFirstLetter';
 import matchUrlProtocol from '@lib/richTextProcessor/matchUrlProtocol';
 import wrapUrl from '@lib/richTextProcessor/wrapUrl';
@@ -573,6 +574,26 @@ namespace I18n {
     return out;
   }
 
+  const COUNT_EXPONENTS: {[suffix: string]: number} = {K: 3, M: 6, B: 9, T: 12};
+
+  // * a count handed over as text: digits in groups ("1 234", "1,234"), a fraction ("12.50"), a shortened one ("1.5K")
+  function parseFormattedCount(text: string): {value: number, fractionDigits: number} {
+    const match = text.replace(/[\s,]/g, '').match(/^-?(\d+)(?:\.(\d+))?([KMBT])?$/);
+    if(!match) return {value: +replaceNonNumber(text), fractionDigits: 0};
+    // * the scale goes in as a decimal exponent: "8.05T" is exactly 8050000000000
+    const exponent = COUNT_EXPONENTS[match[3]] || 0;
+    return {value: +`${match[1]}.${match[2] || 0}e${exponent}`, fractionDigits: match[3] ? 0 : (match[2] || '').length};
+  }
+
+  function selectPlural(count: number | string) {
+    if(typeof(count) !== 'string') return pluralRules.select(count);
+    const {value, fractionDigits} = parseFormattedCount(count);
+    // * "51.00" is not "one" of anything: the digits shown after the point count
+    // * (the polyfill of a browser with no Intl.PluralRules does not know fractions)
+    const locale = fractionDigits && pluralRules.resolvedOptions?.().locale;
+    return (locale ? new Intl.PluralRules(locale, {minimumFractionDigits: Math.min(fractionDigits, 20)}) : pluralRules).select(value);
+  }
+
   export function format<T extends boolean>(
     key: LangPackKey,
     plain?: T,
@@ -582,9 +603,7 @@ namespace I18n {
     let input: string;
     if(str) {
       if(str._ === 'langPackStringPluralized' && args?.length) {
-        let v = args[0] as number | string;
-        if(typeof(v) === 'string') v = +v.replace(/\D/g, '');
-        const s = pluralRules.select(v);
+        const s = selectPlural(args[0] as number | string);
         // @ts-ignore
         input = str[s + '_value'] || str['other_value'];
       } else if(str._ === 'langPackString') {
@@ -906,8 +925,13 @@ export async function handleUpdateLangPack(update: {difference: LangPackDifferen
   if(difference.strings) {
     const storedStrings = storedLangPack.strings ||= [];
     for(const string of difference.strings) {
-      const existingIndex = storedStrings.findIndex((s) => s.key === string.key);
-      if(existingIndex !== -1) {
+      // * the entry the server sent earlier, not the bundled English one kept beside it: the last entry of a key is the
+      // * one shown, so a replaced English entry would stay under the older server one
+      const existingIndex = storedStrings.findIndex((s) => s.key === string.key && !(s as LocalLangPackString).local);
+      if(string._ === 'langPackStringDeleted') {
+        // the bundled English string shows again
+        if(existingIndex !== -1) storedStrings.splice(existingIndex, 1);
+      } else if(existingIndex !== -1) {
         storedStrings[existingIndex] = string;
       } else {
         storedStrings.push(string);

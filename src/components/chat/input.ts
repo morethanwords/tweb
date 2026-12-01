@@ -38,7 +38,6 @@ import {
   WebPage,
   Message,
   UserFull,
-  AttachMenuPeerType,
   BotMenuButton,
   MessageMedia,
   InputReplyTo,
@@ -142,6 +141,7 @@ import RichInputHandler from '@helpers/dom/richInputHandler';
 import draftsAreEqual from '@appManagers/utils/drafts/draftsAreEqual';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import {ObjectURLScope} from '@helpers/objectUrlScope';
+import attachMenuBotMatchesPeer from '@appManagers/utils/attachMenuBots/attachMenuBotMatchesPeer';
 import getAttachMenuBotIcon from '@appManagers/utils/attachMenuBots/getAttachMenuBotIcon';
 import type {RichMessageValidationResult} from '@appManagers/utils/richMessage/validateRichMessage';
 import forEachReverse from '@helpers/array/forEachReverse';
@@ -1720,29 +1720,7 @@ export default class ChatInput {
               this.chat.openWebApp({attachMenuBot, fromAttachMenu: true});
             },
             iconDoc: icon?.icon as MyDocument,
-            verify: async() => {
-              let found = false;
-
-              const verifyMap: {
-                [type in AttachMenuPeerType['_']]: () => boolean | Promise<boolean>
-              } = {
-                attachMenuPeerTypeSameBotPM: () => this.chat.peerId.toUserId() === attachMenuBot.bot_id,
-                attachMenuPeerTypeBotPM: () => this.chat.isBot,
-                attachMenuPeerTypePM: () => this.chat.peerId.isUser(),
-                attachMenuPeerTypeChat: () => this.chat.isAnyGroup,
-                attachMenuPeerTypeBroadcast: () => this.chat.isBroadcast
-              };
-
-              for(const peerType of attachMenuBot.peer_types) {
-                const verify = verifyMap[peerType._];
-                found = await verify();
-                if(found) {
-                  break;
-                }
-              }
-
-              return found;
-            }
+            verify: async() => attachMenuBotMatchesPeer(attachMenuBot, this.chat)
           };
 
           return button;

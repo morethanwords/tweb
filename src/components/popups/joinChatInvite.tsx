@@ -11,6 +11,9 @@ import {getMiddleware} from '@helpers/middleware';
 import {addCancelButton} from '@components/popups/indexTsx';
 import generateTitleIcons from '@components/generateTitleIcons';
 import {toastNew} from '@components/toast';
+import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import toastError from '@components/toastError';
+import {handleChannelsTooMuch} from '@components/popups/channelsTooMuch';
 import showPeerPopup from '@components/popups/peer';
 import MediaHeader from '@components/mediaHeader';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
@@ -108,7 +111,10 @@ export function openChatFromInvite(chatId: ChatId) {
 }
 
 export function importChatInvite(hash: string, chatTitle?: string) {
-  rootScope.managers.appChatInvitesManager.importChatInvite(hash)
+  // * a full list of channels offers to leave some, then joins again; closing that popup leaves the join undone
+  // * managers of this account: a retry after the limit popup must not join under the account the tab switched to
+  const managers = bindManagersToSession(rootScope.managers);
+  handleChannelsTooMuch(() => managers.appChatInvitesManager.importChatInvite(hash))
   .then((result) => {
     if(typeof(result) === 'object') {
       void hotReloadGuard.appImManager.openJoinChatWebView(result, chatTitle);
@@ -118,9 +124,17 @@ export function importChatInvite(hash: string, chatTitle?: string) {
     if(result) {
       openChatFromInvite(result);
     }
-  }, (error) => {
-    if((error as ApiError).type === 'INVITE_REQUEST_SENT') {
+  }, (error?: ApiError) => {
+    if(!error) {
+      return;
+    }
+
+    if(error.type === 'INVITE_REQUEST_SENT') {
       toastNew({langPackKey: 'RequestToJoinSent'});
+    } else if(error.type === 'INVITE_HASH_EXPIRED') {
+      toastNew({langPackKey: 'InviteExpired'});
+    } else {
+      toastError(error, 'join by invite failed');
     }
   });
 }

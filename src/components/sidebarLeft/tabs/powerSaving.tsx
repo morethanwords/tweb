@@ -108,7 +108,10 @@ const PowerSaving = () => {
       motionField.checkboxField.setValueSilently(!motionHeld && !values.motion);
     };
 
+    // * a change made while an earlier one waits is the later word: the earlier write must not land after it
+    let lastChange = 0;
     tab.listenerSetter.add(formEl)('change', async() => {
+      const change = ++lastChange;
       const values: StateSettings['liteMode'] = {} as any;
       fields.forEach((field) => {
         const checked = field.checkboxField.checked;
@@ -120,6 +123,9 @@ const PowerSaving = () => {
       updateDisability(values);
       if(values.all && !appSettings.liteMode.all) {
         await pause(200);
+        if(change !== lastChange) {
+          return;
+        }
       }
 
       setAppSettings('liteMode', values);

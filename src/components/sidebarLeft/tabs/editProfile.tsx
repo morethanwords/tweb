@@ -316,11 +316,15 @@ const EditProfileForm = (props: {
     }
 
     if(usernameInputField.isValidToChange()) {
-      promises.push(tab.managers.appUsersManager.updateUsername(usernameInputField.value));
+      promises.push(tab.managers.appUsersManager.updateUsername(usernameInputField.value).catch((err: ApiError) => {
+        toastError(err, 'updateUsername error:');
+      }));
     }
 
     if(isPersonalChannelChanged()) {
-      promises.push(tab.managers.appProfileManager.updatePersonalChannel(personalChannelId() || undefined));
+      promises.push(tab.managers.appProfileManager.updatePersonalChannel(personalChannelId() || undefined).catch((err: ApiError) => {
+        toastError(err, 'updatePersonalChannel error:');
+      }));
     }
 
     Promise.race(promises).finally(() => {
