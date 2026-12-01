@@ -9,12 +9,14 @@ import {tabOntoChatListSearch} from './chatList.helpers';
  * The half of the client the popup sandbox cannot reach: the settings screens,
  * the sidebars, the menus and the conversation itself.
  *
- * It needs a signed-in client, so it runs against an authorized preview:
+ * It needs a signed-in client, so it runs against an authorized preview, and only one of an account on the test
+ * servers - AGENTS.md, under test:focus:app, shows how to start one.
  *
- *   bash scripts/start-preview.sh --detach    # prints the URL, say http://localhost:9001
- *   PLAYWRIGHT_BASE_URL=http://localhost:9001 pnpm exec playwright test e2e/focusPixelsApp.spec.ts
- *
- * Without one it skips rather than reporting a clean run it never made.
+ * Without one it skips rather than reporting a clean run it never made. On the production servers it refuses before
+ * it walks anything: it opens every screen of Settings and one level under each, the Privacy ones among them, and
+ * clicks their rows - a switch it presses is the account's setting changed, a privacy screen it leaves may write its
+ * rules back (`setPrivacy`). The page itself says which servers it is on: a test-mode page wears the "Test DC" badge
+ * from its first frame (`mountTestDcBadge` in src/index.ts), before the session is restored.
  *
  * Screens are reached by clicking, the way a person reaches them — with real
  * mouse events, not `element.click()`. The chat list opens a chat on a mouse
@@ -48,6 +50,20 @@ test.describe('keyboard focus is visible across the signed-in client', () => {
     // dedicated worker runs the same code
     const reset = async() => {
       await page.goto('/?noSharedWorker=1&a11y=1');
+      // * a preview still building its bundle for a remote page answers with a page that reloads itself: the app's
+      // * own document has its icons' definitions
+      await page.waitForSelector('#svg-defs', {state: 'attached', timeout: 180_000});
+      await page.waitForLoadState('load');
+      // * the test servers or nothing (see the top of the file), every page anew: the badge is put in as the page's
+      // * document loads, so it is there by the time it has loaded
+      if(!(await page.locator('.test-dc-badge').count())) {
+        throw new Error(
+          'focusPixelsApp refuses to run: ' + page.url() + ' is not on the test servers (no "Test DC" badge). ' +
+          'It opens every Settings screen and presses their rows, Privacy included, which would rewrite a real ' +
+          'account\'s settings. Point PLAYWRIGHT_BASE_URL at a preview of a test-DC account: AGENTS.md, under ' +
+          'test:focus:app, shows how to start one.'
+        );
+      }
       await page.waitForFunction(() => document.querySelectorAll('.chatlist-chat').length > 0,
         null, {timeout: 180_000});
       await page.waitForTimeout(2500);

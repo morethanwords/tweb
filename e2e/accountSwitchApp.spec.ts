@@ -476,7 +476,7 @@ test.describe('switching accounts while the browser is asked', () => {
   test.use({viewport: {width: 1280, height: 800}, permissions: ['geolocation'], geolocation: {latitude: 52.52, longitude: 13.4}});
 
   // * what the page leaves unsent, by the console's word
-  const catchWrites = async(page: Page, method: string) => {
+  const catchWrites = async(page: Page, ...methods: string[]) => {
     const notSent: string[] = [];
     page.on('console', (message) => {
       if(message.type() === 'debug' && message.text().includes('not sent: its account session is over')) {
@@ -484,7 +484,7 @@ test.describe('switching accounts while the browser is asked', () => {
       }
     });
 
-    await page.addInitScript((method) => {
+    await page.addInitScript((methods) => {
       const w = window as any;
       w.__caught = [];
       // * the position comes a while after it is asked for
@@ -499,7 +499,7 @@ test.describe('switching accounts while the browser is asked', () => {
         w.apiManagerProxy.__caught = true;
         const invoke = w.apiManagerProxy.invoke.bind(w.apiManagerProxy);
         w.apiManagerProxy.invoke = (type: string, payload: any, ...rest: any[]) => {
-          if(type === 'manager' && payload?.method === method) {
+          if(type === 'manager' && methods.includes(payload?.method)) {
             w.__caught.push(payload.accountNumber);
             return new Promise(() => {});
           }
@@ -507,7 +507,7 @@ test.describe('switching accounts while the browser is asked', () => {
           return invoke(type, payload, ...rest);
         };
       }, 5);
-    }, method);
+    }, methods);
     return notSent;
   };
 
@@ -564,7 +564,9 @@ test.describe('switching accounts while the browser is asked', () => {
 
   test('a public photo picked as the switch comes opens no editor over the next account and sets nothing', async({page}) => {
     test.setTimeout(5 * 60_000);
-    await catchWrites(page, 'uploadProfilePhoto');
+    // * the photo is picked on a Privacy screen, which the switch closes: one left unchanged writes nothing, and should
+    // * it try, the account's privacy rules are held back here rather than rewritten
+    await catchWrites(page, 'uploadProfilePhoto', 'setPrivacy');
     await open(page);
 
     await page.locator('#column-left .sidebar-tools-button').click();

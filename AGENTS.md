@@ -1047,7 +1047,7 @@ pnpm test:editor:e2e:full  # the same in Firefox and WebKit too (~4 min)
 pnpm test:a11y     # Axe matrix, keyboard interop, contrast, media editor, stories (~2 min)
 pnpm test:a11y:full  # the same, with the story sweep in all four themes (~4 min; always on CI)
 pnpm test:focus    # keyboard focus is VISIBLE — sandbox stories + the sign-in screens (~50 s)
-pnpm test:focus:app  # the same, for the signed-in client (needs PLAYWRIGHT_BASE_URL)
+pnpm test:focus:app  # the same, for the signed-in client (needs PLAYWRIGHT_BASE_URL of a test-DC preview; refuses any other)
 pnpm test:a11y:app   # Axe past the login screen (needs PLAYWRIGHT_BASE_URL)
 pnpm test:idle:app   # the profile sidebar goes idle once open, and slides in with its profile filled (needs PLAYWRIGHT_BASE_URL)
 pnpm test:peek:app   # holding a photo peeks at it: chat, rich message, shared media (needs PLAYWRIGHT_BASE_URL)
@@ -1113,11 +1113,16 @@ painted and invisible. It waits for nothing by the clock: each stop runs the
 transitions it set off to their end and waits for the control to hold still.
 Findings come with cropped before/after screenshots, so judge them by eye
 rather than trusting the heuristic. The signed-in half needs
-an authorized preview:
+an authorized preview, and `test:focus:app` one of an account on the test
+servers (a master seed with `"isTest": 1`, see `scripts/start-preview.sh`): it
+opens every Settings screen and presses their rows, Privacy included, so on any
+other page it refuses before it walks anything:
 
 ```bash
+# test-seed.json: a master seed in tmp/ of an account on the test DCs; focus-test: an id no other account's preview had
+TWEB_MASTER_SEED=test-seed.json bash scripts/start-preview.sh --detach --id focus-test    # prints the URL, say http://localhost:9005
+PLAYWRIGHT_BASE_URL=http://localhost:9005 pnpm test:focus:app    # the URL it printed
 bash scripts/start-preview.sh --detach    # prints the URL, say http://localhost:9001
-PLAYWRIGHT_BASE_URL=http://localhost:9001 pnpm test:focus:app
 PLAYWRIGHT_BASE_URL=http://localhost:9001 pnpm test:a11y:app
 ```
 
