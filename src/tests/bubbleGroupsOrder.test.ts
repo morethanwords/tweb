@@ -4,6 +4,7 @@ import '@helpers/peerIdPolyfill';
 import {getMiddleware} from '@helpers/middleware';
 import {ChatType} from '@components/chat/chatType';
 import {BubbleTimelineKey, compareBubbleTimelineKeys, makeBubbleTimelineKey} from '@components/chat/bubbleTimelineOrder';
+import {NULL_PEER_ID} from '@appManagers/constants';
 
 /**
  * The order and grouping of a chat's bubbles, driven through the code paths the chat uses: a batch of new
@@ -245,6 +246,37 @@ function makeChat(type = ChatType.Chat) {
     }
   };
 }
+
+// * a forward from an account that hides itself has no sender id, only a name (Saved Messages draws it as its sender):
+// * two such forwards are one sender only under one name (tdesktop's IsAttachedToPreviousInSavedMessages)
+describe('forwards from accounts that hide themselves', () => {
+  function hidden(name: string, mid: number, date: number, fromName: string): TestMessage {
+    return {
+      ...incoming(name, mid, date),
+      fromId: NULL_PEER_ID,
+      fwd_from: {_: 'messageFwdHeader', pFlags: {}, from_name: fromName, date: date - 3600}
+    };
+  }
+
+  test('share a group only under one name', () => {
+    const chat = makeChat();
+    chat.render(hidden('a', 100, T, 'Alice'), hidden('b', 101, T, 'Bob'), hidden('c', 102, T, 'Bob'));
+
+    expect(chat.groups()).toEqual([['a'], ['b', 'c']]);
+    chat.expectConsistent();
+  });
+
+  test('leave the group of a name they no longer have', () => {
+    const chat = makeChat();
+    chat.render(hidden('a', 100, T, 'Alice'), hidden('b', 101, T, 'Alice'));
+    expect(chat.groups()).toEqual([['a', 'b']]);
+
+    chat.update(hidden('b', 101, T, 'Bob'));
+
+    expect(chat.groups()).toEqual([['a'], ['b']]);
+    chat.expectConsistent();
+  });
+});
 
 describe('a send the server confirms', () => {
   test('keeps an incoming message that arrives late above the sends that came after it', () => {

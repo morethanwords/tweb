@@ -26,13 +26,15 @@ export function usePollOptionsStore({props, userId}: UsePollOptionsStoreArgs) {
   }
 
   const [pollOptions, setPollOptions] = createStore<PollAnswer.pollAnswer[]>(initialOptions);
+  // * an answer is its bytes: where it stands in the list changes as answers come and go
+  const findOptionIndex = (option: Uint8Array) => pollOptions.findIndex((other) => compareUint8Arrays(other.option, option));
 
   createComputed(() => {
     const filteredOptions = props.poll.answers.filter(answer => answer._ === 'pollAnswer');
 
     // Keep the order after intial shuffle and append new options at the end when the poll was already rendered
     filteredOptions.forEach((option) => {
-      const idx = untrack(() => pollOptions.findIndex(other => compareUint8Arrays(other.option, option.option)));
+      const idx = untrack(() => findOptionIndex(option.option));
       if(idx === -1) setPollOptions(untrack(() => pollOptions.length), option);
       else setPollOptions(idx, reconcile(option));
     });
@@ -43,5 +45,5 @@ export function usePollOptionsStore({props, userId}: UsePollOptionsStoreArgs) {
     );
   });
 
-  return [pollOptions, setPollOptions] as const;
+  return [pollOptions, setPollOptions, findOptionIndex] as const;
 }

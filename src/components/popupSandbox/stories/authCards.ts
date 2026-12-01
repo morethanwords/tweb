@@ -105,6 +105,15 @@ const phoneCardManagers = {
 
 const surface = '#auth-pages';
 
+/** An account with a password, its hint, and a recovery email the server answers a moment later */
+const passwordManager = {
+  getState: () => ({_: 'account.password', pFlags: {has_password: true}, hint: 'hint'}),
+  requestRecovery: async() => {
+    await pause(1000);
+    return {_: 'auth.passwordRecovery', email_pattern: EMAIL_PATTERN};
+  }
+};
+
 defineStories('SIGN IN', [
   {
     // the error shows once a number is typed and sent
@@ -238,6 +247,20 @@ defineStories('SIGN IN', [
     })
   },
   {
+    // the password card on its own, and the way back from it to the number
+    id: 'auth/password',
+    title: 'Password',
+    surface,
+    fixtureOnly: true,
+    managers: {
+      ...managers,
+      appAccountManager: {...managers.appAccountManager, initPasskeyLogin: phoneCardManagers.initPasskeyLogin},
+      apiManager: {getNearestDc: phoneCardManagers.getNearestDc},
+      passwordManager
+    },
+    open: () => mount({_: 'authStatePassword'})
+  },
+  {
     // the whole way from a number to the password, the code answered a moment later, as the server does: how the
     // cards hand over to each other (their stickers among it)
     id: 'auth/phoneToPassword',
@@ -258,9 +281,7 @@ defineStories('SIGN IN', [
       apiManager: {
         getNearestDc: phoneCardManagers.getNearestDc
       },
-      passwordManager: {
-        getState: () => ({_: 'account.password', pFlags: {has_password: true}, hint: 'hint'})
-      }
+      passwordManager
     },
     open: () => mount({_: 'authStateSignIn'})
   }

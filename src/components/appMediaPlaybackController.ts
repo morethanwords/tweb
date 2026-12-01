@@ -501,8 +501,10 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     media.addEventListener('pause', this.onPause);
     media.addEventListener('ended', this.onEnded);
 
+    // * listened once it plays: a seek of a paused one (a link to a moment of it, the progress bar) fires a
+    // * `timeupdate` too, with nothing played
     if(doc.type !== 'audio' && message?.pFlags.media_unread && message.fromId !== rootScope.myId) {
-      media.addEventListener('timeupdate', () => {
+      media.addEventListener('playing', () => {
         this.managers.appMessagesManager.readMessages(peerId, [mid]);
       }, {once: true});
     }

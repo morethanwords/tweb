@@ -2405,6 +2405,8 @@ const lang = {
     'other_value': '%1$d stickers'
   },
   'HidAccount': 'The account was hidden by the user',
+  'ImportedMessage': 'imported',
+  'ImportedInfo': 'This message was imported from another app. It may not be real.',
   'TelegramFeatures': 'Telegram Features',
   'SetColor': 'Set a color',
   'Open': 'Open',

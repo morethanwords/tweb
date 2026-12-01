@@ -81,6 +81,11 @@ export default function PasswordCard(_props: {spec: Spec}) {
       resetLoading = true;
 
       managers.passwordManager.requestRecovery().then((res) => {
+        // * the card left meanwhile (Cancel): the way it went stays
+        if(isGone()) {
+          return;
+        }
+
         navigate({name: 'emailRecover', payload: {email_pattern: res.email_pattern}});
       }).catch(async(err: ApiError) => {
         if(isGone()) {
@@ -332,6 +337,14 @@ export default function PasswordCard(_props: {spec: Spec}) {
           </svg>
         )}
       </Button>
+      {/* * a way back to the number, as tdesktop's Back of its password step: the account asking for a password
+        * may not be the user's (a sign-in a web page handed over), and the card comes back on every start */}
+      <Button
+        class="btn-primary btn-secondary btn-primary-transparent primary"
+        disabled={submitting()}
+        onClick={() => navigate({name: 'signIn'})}
+        text="Login.ResetPassword.Cancel"
+      />
     </AuthCard>
   );
 }

@@ -591,7 +591,7 @@ export default class BubbleGroups {
     if(
       !group ||
       changed.dateTimestamp !== item.dateTimestamp ||
-      changed.fromId !== item.fromId // the group's avatar is the sender's
+      !this.isSameSender(changed, item) // the group's avatar is the sender's
     ) {
       return false;
     }
@@ -641,6 +641,17 @@ export default class BubbleGroups {
     this.changeItemBubble(item, to);
   }
 
+  /**
+   * The group's avatar and name are its sender's. Forwards from accounts that hide themselves have no id: they are
+   * one sender under one name only (tdesktop's IsAttachedToPreviousInSavedMessages compares the hidden senders).
+   */
+  private isSameSender(item1: GroupItem, item2: GroupItem) {
+    return item1.fromId === item2.fromId && (
+      item1.fromId !== NULL_PEER_ID ||
+      getFwdFromName((item1.message as Message.message).fwd_from) === getFwdFromName((item2.message as Message.message).fwd_from)
+    );
+  }
+
   canItemsBeGrouped(item1: GroupItem, item2: GroupItem) {
     if(item1.message?._ === 'channelAdminLogEvent' || item2.message?._ === 'channelAdminLogEvent') return false;
 
@@ -666,7 +677,7 @@ export default class BubbleGroups {
     ) return false;
 
     const isOut1 = this.chat.isOutMessage(item1.message);
-    return item2.fromId === item1.fromId &&
+    return this.isSameSender(item1, item2) &&
       // * keep guest-chat messages from different visitors in separate groups (own avatar + "for <visitor>")
       getGuestChatViaFromId(item1.message) === getGuestChatViaFromId(item2.message) &&
       item1.dateTimestamp === item2.dateTimestamp &&

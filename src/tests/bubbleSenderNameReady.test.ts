@@ -1,4 +1,4 @@
-import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeMessageBubble} from '@/tests/helpers/chatBubbles';
+import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeMessageBubble, makeRenderState} from '@/tests/helpers/chatBubbles';
 import {getMiddleware} from '@helpers/middleware';
 import {ChatType} from '@components/chat/chatType';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
@@ -55,32 +55,7 @@ function makeHarness() {
     getMessage: (): undefined => undefined
   };
 
-  return Object.assign(Object.create(ChatBubbles.prototype), {
-    chat,
-    contexts: new Map(),
-    updateLocalOnEdit: new Map(),
-    solidMessageBodies: new Map(),
-    pendingSolidMessageBodyLayouts: new Set(),
-    laidOutSolidMessageBodies: new WeakSet(),
-    messageLinkPolicyStates: new Set(),
-    hiddenLinksPendingBubbles: new Set(),
-    spoilerOverlayPromises: new WeakMap(),
-    bubbleTextHighlights: new WeakMap(),
-    unreadOut: new Set(),
-    unreaded: new Map(),
-    unreadedContent: new Map(),
-    viewsMids: new Set(),
-    readMetricsBubbles: new Map(),
-    extendedMediaMessages: new Set(),
-    skippedMids: new Set(),
-    sponsoredAfterMids: new Map(),
-    webPageClickCallbacks: new Map(),
-    needUpdate: [],
-    observer: {observe: vi.fn(), unobserve: vi.fn()},
-    sendFlights: {getFlight: (): undefined => undefined},
-    getRenderReadMaxId: () => Promise.resolve(Number.MAX_SAFE_INTEGER),
-    log: Object.assign(vi.fn(), {warn: vi.fn(), error: vi.fn()})
-  });
+  return Object.assign(Object.create(ChatBubbles.prototype), {chat, ...makeRenderState()});
 }
 
 function settled(promise: Promise<unknown>) {

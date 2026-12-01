@@ -317,6 +317,19 @@ export const getDimensions = (): Dimension[] => [{
       };
       message.fwdFromId = context.myId;
     }
+  }, {
+    // * a message of an imported history: a name and a date from the uploaded file, no account
+    id: 'imported',
+    label: 'Imported',
+    apply: (message) => {
+      message.fwd_from = {
+        _: 'messageFwdHeader',
+        pFlags: {imported: true},
+        from_name: 'Alice Carter',
+        date: message.date - 86400 * 365
+      };
+      delete message.fwdFromId;
+    }
   }]
 }, {
   id: 'reply',

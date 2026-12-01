@@ -4536,7 +4536,9 @@ export default class ChatBubbles {
             });
             this.chat.appImManager.clickIfSponsoredMessage((bubble as any).message);
           } else {
-            toastNew({langPackKey: 'HidAccount'});
+            // * the name of an imported message stands for no account: it is what the uploaded file says (tdesktop)
+            const message = this.chat.getMessage(getBubbleFullMid(bubble)) as Message.message;
+            toastNew({langPackKey: message?.fwd_from?.pFlags?.imported ? 'ImportedInfo' : 'HidAccount'});
           }
         }
       }
@@ -6963,21 +6965,33 @@ export default class ChatBubbles {
   // * for a chat that turned out empty, and never a /start sent on the user's behalf, while a start
   // * parameter from a link goes out at once when the chat already has messages. A link to the
   // * chat that is already open (`startAtOnce`) starts it even when it is empty, as every official
-  // * client does — but not a blocked bot (tdesktop): START unblocks it on a tap
+  // * client does — but not a blocked bot (tdesktop): START unblocks it on a tap. Whether it is blocked is
+  // * known for a link's parameter before it goes: a profile that ran out is asked anew (the request the start
+  // * waits for anyway), and one that does not come keeps the block
   private settleBotStart(middleware: () => boolean, startAtOnce?: boolean) {
     if(!this.chat.isBot) {
       return;
     }
 
     const startParam = this.chat.input.startParam;
-    this.chat.isStartButtonNeeded().then((isNeeded) => {
+    const isFromLink = startParam !== undefined && startParam !== BOT_START_PARAM;
+    Promise.all([
+      this.chat.isStartButtonNeeded(),
+      isFromLink ? this.managers.appProfileManager.isUserBlocked(this.chat.peerId.toUserId()).then(
+        (blocked): {blocked: boolean, error?: ApiError} => ({blocked}),
+        (error: ApiError) => ({blocked: true, error})
+      ) : undefined
+    ]).then(([isNeeded, block]) => {
       if(!middleware() || this.chat.input.startParam !== startParam) {
         return;
       }
 
-      if(startParam === undefined || startParam === BOT_START_PARAM) {
+      if(!isFromLink) {
         this.chat.input.setStartParam(isNeeded ? BOT_START_PARAM : undefined);
-      } else if(!isNeeded || (startAtOnce && !this.chat.isUserBlocked)) {
+      } else if(block?.error && !isNeeded) { // * nothing goes, and no START to wait on: said as a start that failed says it
+        this.chat.input.setStartParam(undefined);
+        toastError(block.error, 'start bot error');
+      } else if(!block?.blocked && (!isNeeded || (startAtOnce && !this.chat.isUserBlocked))) {
         this.chat.input.startBot();
       } else { // * the parameter waits for a tap on START, which an empty history only now asks for
         this.chat.input.center(true);
@@ -7670,7 +7684,8 @@ export default class ChatBubbles {
         }
       });
 
-      if(chatType === ChatType.Chat && !this.chat.isForumTopic) {
+      // * a preview reads nothing: the mark stays, and what came after it stays unread
+      if(chatType === ChatType.Chat && !this.chat.isPreview && !this.chat.isForumTopic) {
         const dialog = await m(
           monoforumThreadId ?
             this.managers.monoforumDialogsStorage.getDialogByParent(peerId, monoforumThreadId) :

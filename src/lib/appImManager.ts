@@ -12,7 +12,7 @@ import appSidebarRight from '@components/sidebarRight';
 import mediaSizes, {ScreenSize} from '@helpers/mediaSizes';
 import {bindActiveWindowListener, getAppWindow, getOverlayRoot} from '@helpers/appWindow';
 import {logger, LogTypes} from '@lib/logger';
-import rootScope from '@lib/rootScope';
+import rootScope, {BroadcastEvents} from '@lib/rootScope';
 import Chat, {ChatSearchKeys} from '@components/chat/chat';
 import {ChatType} from '@components/chat/chatType';
 import showNewMediaPopup, {canSendNewMedia, getCurrentNewMediaPopup} from '@components/popups/newMedia';
@@ -307,6 +307,13 @@ function getStatusWording(nodes: Iterable<Node>) {
   return keys.join();
 }
 
+// * another side's taps on a big emoji are played back as tdesktop plays them (`EmojiInteractions`): one at least
+// * 200 ms after the one before (kMinDelay), within the couple of seconds a report of them covers (kMaxDelay); the full
+// * screen effects of one emoji, three at a time
+const EMOJI_INTERACTION_MIN_INTERVAL = 200;
+const EMOJI_INTERACTION_MAX_DELAY = 2000;
+const EMOJI_INTERACTION_MAX_EFFECTS = 3;
+
 export class AppImManager extends EventListenerBase<{
   chat_changing: (details: {from: Chat, to: Chat}) => void,
   peer_changed: (chat: Chat) => void,
@@ -565,40 +572,7 @@ export class AppImManager extends EventListenerBase<{
       }
     });
 
-    rootScope.addEventListener('peer_typings', ({peerId, typings}) => {
-      const chat = this.chat;
-      if(
-        !chat ||
-        chat.peerId !== peerId ||
-        overlayCounter.isOverlayActive || (
-          mediaSizes.activeScreen === ScreenSize.mobile &&
-          this.tabId !== APP_TABS.CHAT
-        )
-      ) {
-        return;
-      }
-
-      const typing = typings.find((typing) => typing.action._ === 'sendMessageEmojiInteraction');
-      if(typing?.action?._ === 'sendMessageEmojiInteraction') {
-        const action = typing.action;
-        const bubble = chat.bubbles.getBubble(peerId, typing.action.msg_id);
-        if(bubble && bubble.classList.contains('emoji-big') && getVisibleRect(bubble, chat.bubbles.scrollable.container)) {
-          const stickerWrapper: HTMLElement = bubble.querySelector('.media-sticker-wrapper:not(.bubble-hover-reaction-sticker):not(.reaction-sticker)');
-
-          const data: SendMessageEmojiInteractionData = JSON.parse(action.interaction.data);
-          data.a.forEach((a) => {
-            setTimeout(() => {
-              simulateClickEvent(stickerWrapper);
-            }, a.t * 1000);
-          });
-
-          this.managers.appMessagesManager.setTyping(peerId, {
-            _: 'sendMessageEmojiInteractionSeen',
-            emoticon: action.emoticon
-          });
-        }
-      }
-    });
+    rootScope.addEventListener('peer_typings', (event) => this.onPeerTypings(event));
 
     rootScope.addEventListener('message_error', ({peerId, error}) => {
       if(error.type.includes('SLOWMODE_WAIT')) {
@@ -4494,6 +4468,67 @@ export class AppImManager extends EventListenerBase<{
     this.setInnerPeer({peerId});
   }
 
+  /**
+   * The other side of the open chat taps a big emoji of it: the taps play here too, and the other side is told the
+   * user is watching - only where the user is: the window has their attention (tdesktop plays them in an active
+   * window), nothing covers the chat, the message is in sight.
+   */
+  public onPeerTypings({peerId, typings}: BroadcastEvents['peer_typings']) {
+    const chat = this.chat;
+    if(
+      !chat ||
+      chat.peerId !== peerId ||
+      idleController.isIdle ||
+      overlayCounter.isOverlayActive || (
+        mediaSizes.activeScreen === ScreenSize.mobile &&
+        this.tabId !== APP_TABS.CHAT
+      )
+    ) {
+      return;
+    }
+
+    const typing = typings.find((typing) => typing.action._ === 'sendMessageEmojiInteraction');
+    if(typing?.action?._ !== 'sendMessageEmojiInteraction') {
+      return;
+    }
+
+    const action = typing.action;
+    const bubble = chat.bubbles.getBubble(peerId, action.msg_id);
+    if(!bubble?.classList.contains('emoji-big') || !getVisibleRect(bubble, chat.bubbles.scrollable.container)) {
+      return;
+    }
+
+    const stickerWrapper: HTMLElement = bubble.querySelector('.media-sticker-wrapper:not(.bubble-hover-reaction-sticker):not(.reaction-sticker)');
+
+    let data: SendMessageEmojiInteractionData;
+    try {
+      data = JSON.parse(action.interaction.data);
+    } catch{}
+
+    let lastDelay = -Infinity;
+    for(const {t} of Array.isArray(data?.a) ? data.a : []) {
+      const delay = Math.round(t * 1000);
+      if(!(delay >= 0 && delay <= EMOJI_INTERACTION_MAX_DELAY && delay - lastDelay >= EMOJI_INTERACTION_MIN_INTERVAL)) {
+        continue;
+      }
+
+      lastDelay = delay;
+      setTimeout(() => {
+        simulateClickEvent(stickerWrapper);
+      }, delay);
+    }
+
+    // * told once something plays, as tdesktop tells it when the first tap starts
+    if(lastDelay < 0) {
+      return;
+    }
+
+    this.managers.appMessagesManager.setTyping(peerId, {
+      _: 'sendMessageEmojiInteractionSeen',
+      emoticon: action.emoticon
+    });
+  }
+
   public onEmojiStickerClick = async({event, container, managers, peerId, middleware}: {
     event: Event,
     container: HTMLElement,
@@ -4557,13 +4592,18 @@ export class AppImManager extends EventListenerBase<{
     }
 
     const activeAnimations: Set<{}> = (container as any).activeAnimations ??= new Set();
-    if(activeAnimations.size >= 3) {
+    if(activeAnimations.size >= EMOJI_INTERACTION_MAX_EFFECTS) {
       return true;
     }
 
     const doc = await managers.appStickersManager.getAnimatedEmojiSticker(emoji, true);
     if(!doc) {
       return false;
+    }
+
+    // * counted again: the presses that came while this one waited for the sticker may have started theirs
+    if(activeAnimations.size >= EMOJI_INTERACTION_MAX_EFFECTS) {
+      return true;
     }
 
     const data: SendMessageEmojiInteractionData = (container as any).emojiData ??= {

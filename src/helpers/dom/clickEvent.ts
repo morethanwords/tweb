@@ -108,6 +108,12 @@ export function attachClickEvent(elem: HTMLElement | Window, callback: (e: /* To
   };
 
   const onPrimaryActivate = (e: MouseEvent) => {
+    // * a touch device presses on mousedown, which every mouse button sends: only the primary one's is a press, as only
+    // * it makes a `click` (one the app makes itself names no button)
+    if(e.type === 'mousedown' && e.button) {
+      return;
+    }
+
     if(CLICK_EVENT_NAME === 'click' && !options.ignoreMove && hasMouseMovedSinceDown(e)) {
       if(options.once) detach();
       return;

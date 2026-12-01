@@ -40,7 +40,8 @@ import {sliceTextWithEntities} from '@lib/richTextProcessor/sliceTextWithEntitie
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import {useAppConfig} from '@stores/appState';
 import {usePeer} from '@stores/peers';
-import {batch, createEffect, createMemo, createSelector, createSignal, createUniqueId, For, Match, on, onCleanup, Show, Switch, untrack} from 'solid-js';
+import {batch, createComputed, createEffect, createMemo, createSelector, createSignal, createUniqueId, For, Match, on, onCleanup, Show, Switch, untrack} from 'solid-js';
+import compareUint8Arrays from '@helpers/bytes/compareUint8Arrays';
 import {createStore, reconcile, unwrap} from 'solid-js/store';
 import {Transition, TransitionGroup} from 'solid-transition-group';
 import {AddOption} from './AddOption';
@@ -116,7 +117,8 @@ export const PollMessageContent =
 
     // ----- Local state -----
     const [explanationToggled, setExplanationToggled] = createSignal(false);
-    const [chosenIndexes, setChosenIndexes] = createSignal<number[]>([]);
+    // * the answers ticked and not yet voted for, by what they are: an answer deleted above one moves it up the list
+    const [chosenOptions, setChosenOptions] = createSignal<Uint8Array[]>([]);
     const [canFooterBeClickable, setCanFooterBeClickable] = createSignal(false);
     const [isAddingNewOptionActive, setIsAddingNewOptionActive] = createSignal(false);
     const [newOption, setNewOption] = createStore<NewOptionValues>({
@@ -209,10 +211,20 @@ export const PollMessageContent =
     });
 
     // ----- Poll options store & derived props -----
-    const [pollOptions] = usePollOptionsStore({
+    const [pollOptions, , findOptionIndex] = usePollOptionsStore({
       props,
       userId: rootScope.myId
     });
+
+    // * an answer that leaves the poll takes its tick with it for good: another one given its bytes later is not ticked
+    createComputed(() => {
+      pollOptions.forEach((answer) => answer.option);
+      setChosenOptions((prev) => {
+        const next = prev.filter((option) => untrack(() => findOptionIndex(option)) !== -1);
+        return next.length === prev.length ? prev : next;
+      });
+    });
+    const chosenIndexes = createMemo(() => chosenOptions().map(findOptionIndex).filter((index) => index !== -1));
 
     const {
       question,
@@ -270,7 +282,7 @@ export const PollMessageContent =
 
     // ----- Mutations -----
     const resetInteractiveState = () => batch(() => {
-      setChosenIndexes([]);
+      setChosenOptions([]);
       setIsAddingNewOptionActive(false);
       setNewOption(reconcile({text: '', entities: []}));
       inputField?.setValueSilently('');
@@ -357,7 +369,13 @@ export const PollMessageContent =
     });
 
     // ----- Event handlers -----
-    const handleToggle = (index: number) => {
+    // * by the answer, not its place: the row of a deleted answer stays while it fades out, over the place another took
+    const handleToggle = (option: Uint8Array) => {
+      const index = findOptionIndex(option);
+      if(index === -1) {
+        return;
+      }
+
       const restriction = activeVoteRestriction();
       if(restriction) {
         showVoteRestriction(restriction);
@@ -369,11 +387,11 @@ export const PollMessageContent =
         return;
       }
 
-      setChosenIndexes(prev => {
-        if(prev.includes(index)) {
-          return prev.filter(i => i !== index);
+      setChosenOptions((prev) => {
+        if(prev.some((chosen) => compareUint8Arrays(chosen, option))) {
+          return prev.filter((chosen) => !compareUint8Arrays(chosen, option));
         } else {
-          return [...prev, index];
+          return [...prev, option];
         }
       });
     };
@@ -606,7 +624,7 @@ export const PollMessageContent =
                     hasCorrectAnswer={hasCorrectAnswer()}
                     checked={isChecked(index())}
                     tabStop={allowMultipleAnswers() || option === optionTabStop()}
-                    onToggle={() => handleToggle(index())}
+                    onToggle={() => handleToggle(option.option)}
                     onFocus={() => setFocusedOption(option)}
                     pollViewerPayload={[mediaViewerPayload().indexes.options.get(initialIdx()), elementByIndexMap]}
                     initialIdx={initialIdx()}
