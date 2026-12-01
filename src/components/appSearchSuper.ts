@@ -2779,6 +2779,7 @@ export default class AppSearchSuper {
     const onAnyUpdate = xd.onAnyUpdate = async() => {
       if(!middleware()) return;
       const count = await getCount();
+      if(!middleware()) return;
       this.setCounter(mediaTab.type, count);
     };
 
@@ -3234,13 +3235,13 @@ export default class AppSearchSuper {
 
       history.push(...messages.map((m) => ({mid: m.mid, peerId: m.peerId})));
 
-      if(!this.counters[type]) {
-        this.setCounter(type, value.count);
-      }
-
       if(!middleware()) {
         // this.log.warn('peer changed');
         return;
+      }
+
+      if(!this.counters[type]) {
+        this.setCounter(type, value.count);
       }
 
       // ! Фикс случая, когда не загружаются документы при открытой панели разработчиков (происходит из-за того, что не совпадают критерии отбора документов в getSearch)

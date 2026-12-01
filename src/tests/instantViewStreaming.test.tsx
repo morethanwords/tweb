@@ -1299,13 +1299,11 @@ describe('InstantViewBlocks streaming updates', () => {
     dispose();
   });
 
-  /** Opens the only photo of a page, under `captionText`, in the media viewer: the message it is shown with */
-  async function openCaptionedPhoto(
-    captionText: RichText,
+  /** Opens photo 1 of `page` in the media viewer: the options the viewer was opened with */
+  async function openPagePhoto(
+    page: Page.page,
     richTextOptions?: Parameters<typeof InstantViewBlocks>[0]['richTextOptions']
   ) {
-    const page = makeMediaPage([1]);
-    (page.blocks[0] as PageBlock.pageBlockPhoto).caption = {_: 'pageCaption', text: captionText, credit: {_: 'textEmpty'}};
     const container = document.createElement('div');
     document.body.append(container);
     const dispose = render(() => (
@@ -1323,15 +1321,31 @@ describe('InstantViewBlocks streaming updates', () => {
       await Promise.resolve();
       (container.querySelector('[data-photo-id="1"]') as HTMLElement).click();
       await vi.waitFor(() => expect(instantViewMocks.openMedia).toHaveBeenCalledOnce());
-      const options = instantViewMocks.openMedia.mock.calls[0][0] as {
+      return instantViewMocks.openMedia.mock.calls[0][0] as {
+        index: number,
         message: {message: string, totalEntities?: Array<{_: string}>}
       };
-      return options.message;
     } finally {
       dispose();
       container.remove();
     }
   }
+
+  /** Opens the only photo of a page, under `captionText`, in the media viewer: the message it is shown with */
+  async function openCaptionedPhoto(
+    captionText: RichText,
+    richTextOptions?: Parameters<typeof InstantViewBlocks>[0]['richTextOptions']
+  ) {
+    const page = makeMediaPage([1]);
+    (page.blocks[0] as PageBlock.pageBlockPhoto).caption = {_: 'pageCaption', text: captionText, credit: {_: 'textEmpty'}};
+    return (await openPagePhoto(page, richTextOptions)).message;
+  }
+
+  test('opens the media viewer when a block of the page names a photo the page does not carry', async() => {
+    const page = makeMediaPage([1]);
+    page.blocks.unshift(photoBlock(2));
+    expect((await openPagePhoto(page)).index).toBe(0);
+  });
 
   test('keeps hidden caption links disabled inside the media viewer', async() => {
     const message = await openCaptionedPhoto({

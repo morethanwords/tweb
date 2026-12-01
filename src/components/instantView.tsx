@@ -33,6 +33,7 @@ import {orderedListCounterStyle, orderedListItemStyle} from '@components/instant
 import {canonicalOrderedListType, getOrderedListTypePresentation, orderedListValues} from '@lib/richTextProcessor/orderedList';
 import wrapRichText, {makeQuoteCollapsable} from '@lib/richTextProcessor/wrapRichText';
 import classNames from '@helpers/string/classNames';
+import {tryDecodeURIComponent} from '@helpers/string/parseUriParams';
 import {isWebPageUrl} from '@lib/richTextProcessor/matchUrlProtocol';
 import {IconTsx} from '@components/iconTsx';
 import GenericTable, {GenericTableCell, GenericTableRow} from '@components/genericTable';
@@ -176,6 +177,16 @@ export type InstantViewBubbleEdges = {
 
 const InstantViewContext = createContext<InstantViewContextValue>();
 
+// a fragment comes percent-encoded from a URL, the anchor's name is as the page wrote it
+function getAnchorElement(anchorPrefix: string, hash: string) {
+  const name = hash.slice(1);
+  const element = document.getElementById(anchorPrefix + name);
+  if(element) return element;
+
+  const decoded = tryDecodeURIComponent(name);
+  return decoded !== name ? document.getElementById(anchorPrefix + decoded) : null;
+}
+
 // Match in-page fragment URLs: `#x` (raw markdown) or `<protocol>://#x`
 // (after wrapUrl prepends the missing scheme to a bare fragment).
 const FRAGMENT_HREF_RE = /^(?:[a-z]+:\/\/)?(#[^#?]+)$/i;
@@ -280,7 +291,7 @@ function onClick(context: InstantViewContextValue, e: MouseEvent) {
     const m = href.match(FRAGMENT_HREF_RE);
     if(m) {
       cancelEvent(e);
-      const target = document.getElementById(context.anchorPrefix + m[1].slice(1));
+      const target = getAnchorElement(context.anchorPrefix, m[1]);
       if(target?.classList.contains('tg-reference')) {
         const textElement = document.createDocumentFragment();
         textElement.append(...Array.from(target.childNodes, (node) => node.cloneNode(true)));
@@ -365,7 +376,7 @@ export function InstantViewBlocks(props: {
         return;
       }
 
-      const element = document.getElementById(value.anchorPrefix + anchor.slice(1)) as HTMLElement;
+      const element = getAnchorElement(value.anchorPrefix, anchor) as HTMLElement;
       if(!element) {
         return;
       }
@@ -486,7 +497,7 @@ export function InstantView(props: {
         return;
       }
 
-      const element = document.getElementById(value.anchorPrefix + anchor.slice(1)) as HTMLElement;
+      const element = getAnchorElement(value.anchorPrefix, anchor) as HTMLElement;
       if(!element) {
         return;
       }
@@ -752,8 +763,9 @@ function prepareMediaForViewer(
   });
 }
 
+// a block may name a photo or a video the page does not carry: there is nothing of it to open
 function getMediaItemsInDomOrder(context: InstantViewContextValue) {
-  return context.media.slice().sort((left, right) => {
+  return context.media.filter((item) => item.media).sort((left, right) => {
     if(left.ref === right.ref) return 0;
     const position = left.ref.compareDocumentPosition(right.ref);
     if(position & Node.DOCUMENT_POSITION_FOLLOWING) return -1;

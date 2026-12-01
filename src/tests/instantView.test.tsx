@@ -498,6 +498,30 @@ describe('Instant View rich rendering', () => {
     expect(scrollToElement).not.toHaveBeenCalled();
   });
 
+  test('finds an anchor with a non-ASCII name by the percent-encoded fragment of a link', () => {
+    const scrollToElement = vi.fn();
+    dispose = render(() => (
+      <InstantViewBlocks
+        webPageId={0}
+        page={page([
+          {
+            _: 'pageBlockParagraph',
+            text: {_: 'textUrl', webpage_id: 0, url: '#' + encodeURIComponent('раздел'), text: text('go')}
+          },
+          {_: 'pageBlockAnchor', name: 'раздел'}
+        ])}
+        openNewPage={() => {}}
+        collapse={() => {}}
+        scrollToElement={scrollToElement}
+      />
+    ), container);
+
+    const link = container.querySelector('a.anchor-url') as HTMLAnchorElement;
+    link.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+
+    expect(scrollToElement).toHaveBeenCalledOnce();
+  });
+
   test('makes details a keyboard-native disclosure with synchronized aria and inert state', () => {
     dispose = render(() => (
       <InstantViewBlocks
