@@ -120,6 +120,33 @@ describe('PopupDeleteMegagroupMessages moderation actions', () => {
     expect(onConfirm).toHaveBeenCalledOnce();
   });
 
+  it('reports each sender with the messages of that sender only', async() => {
+    const reportSpamMessages = vi.fn().mockResolvedValue(undefined);
+    const otherPeerId = uncheckedPeerId;
+    const mixed = [
+      ...messages,
+      {...messages[0], id: 13, mid: 13, fromId: otherPeerId}
+    ] as Message.message[];
+    const popup = {
+      fields: [
+        field('report', selectedPeerId, true),
+        field('report', otherPeerId, true)
+      ],
+      messages: mixed,
+      restricting: false,
+      managers: {
+        appReactionsManager: {},
+        appMessagesManager: {deleteMessages: vi.fn(), doFlushHistory: vi.fn(), reportSpamMessages},
+        appChatsManager: {}
+      }
+    };
+
+    expect(await confirmDeleteMegagroupMessages(popup as any)).toBe(true);
+    expect(reportSpamMessages).toHaveBeenCalledTimes(2);
+    expect(reportSpamMessages).toHaveBeenCalledWith(chatPeerId, selectedPeerId, [11, 12]);
+    expect(reportSpamMessages).toHaveBeenCalledWith(chatPeerId, otherPeerId, [13]);
+  });
+
   it('deletes only the selected participant reaction in reaction mode', async() => {
     const deleteParticipantReaction = vi.fn().mockResolvedValue(undefined);
     const deleteParticipantReactions = vi.fn().mockResolvedValue(undefined);

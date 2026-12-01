@@ -1154,9 +1154,8 @@ export default class ChatRecording {
     if(!this.videoRecorder) return;
     const isAnyChat = this.input.chat.peerId.isAnyChat();
     const isEphemeral = this.input.isEphemeralComposerMode();
-    // Round video notes go through the same restriction set as voice (the
-    // server-side flag is shared; clients gate on `send_voices`).
-    const flag: ChatRights = 'send_voices';
+    // Video messages have a right of their own, apart from the voice messages' one.
+    const flag: ChatRights = 'send_roundvideos';
     if(!isEphemeral && isAnyChat && !(await this.input.chat.canSend(flag))) {
       toastNew({langPackKey: POSTING_NOT_ALLOWED_MAP[flag]});
       return;

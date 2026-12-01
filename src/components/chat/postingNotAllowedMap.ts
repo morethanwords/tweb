@@ -8,6 +8,7 @@ export const POSTING_NOT_ALLOWED_MAP: {[action in ChatRights]?: LangPackKey} = {
   send_photos: 'GlobalAttachPhotoRestricted',
   send_videos: 'GlobalAttachVideoRestricted',
   send_voices: 'GlobalAttachVoiceRestricted',
+  send_roundvideos: 'GlobalAttachRoundRestricted',
   send_stickers: 'GlobalAttachStickersRestricted',
   send_gifs: 'GlobalAttachGifRestricted',
   send_media: 'GlobalAttachMediaRestricted',

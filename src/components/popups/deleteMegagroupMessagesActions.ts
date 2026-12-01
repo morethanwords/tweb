@@ -81,7 +81,9 @@ export async function confirmDeleteMegagroupMessages(ctx: DeleteMegagroupContext
           participantPeerId: fromId
         }));
       } else {
-        promises.push(managers.appMessagesManager.reportSpamMessages(peerId, fromId, mids));
+        // * the server takes the messages of the one it is told about: those of the others are no report on them
+        const fromMids = ctx.messages.length ? ctx.messages.filter((message) => message.fromId === fromId).map(({mid}) => mid) : mids;
+        promises.push(managers.appMessagesManager.reportSpamMessages(peerId, fromId, fromMids));
       }
     }
 

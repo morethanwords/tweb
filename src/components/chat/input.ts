@@ -4820,7 +4820,8 @@ export default class ChatInput {
     const chatId = peerId.toChatId();
     const chat = await managers.appChatsManager.getChat(chatId) as MTChat.channel;
 
-    if(!chat.pFlags.slowmode_enabled) {
+    // * the creator and the admins are not held by slow mode, as on the server and in tdesktop
+    if(!chat.pFlags.slowmode_enabled || chat.pFlags.creator || chat.admin_rights) {
       return false;
     }
 
