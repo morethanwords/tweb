@@ -16,6 +16,8 @@ import StaticUtilityClass from '@lib/staticUtilityClass';
 export default class PasscodeLockScreenController extends StaticUtilityClass {
   private static mountedElement: HTMLDivElement;
   private static dispose?: () => void;
+  // * a lock waiting for the screen's code: another one asked in that time has nothing left to do
+  private static isLocking?: boolean;
 
   private static appStartupDeferred = deferredPromise<void>();
 
@@ -74,7 +76,8 @@ export default class PasscodeLockScreenController extends StaticUtilityClass {
   }
 
   public static async lock(fromLockIcon?: HTMLElement | boolean, onAnimationEnd?: () => void) {
-    if(this.mountedElement) return;
+    if(this.mountedElement || this.isLocking) return;
+    this.isLocking = true;
 
     this.isLocked = true;
 
@@ -87,7 +90,11 @@ export default class PasscodeLockScreenController extends StaticUtilityClass {
 
     const importPasscodeLockScreen = () => import('./passcodeLockScreen');
 
-    await Promise.race([pause(100), importPasscodeLockScreen()]);
+    try {
+      await Promise.race([pause(100), importPasscodeLockScreen()]);
+    } finally {
+      this.isLocking = false;
+    }
 
     this.mountedElement = document.createElement('div');
     this.mountedElement.classList.add('passcode-lock-screen');

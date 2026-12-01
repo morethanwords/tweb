@@ -99,6 +99,8 @@ async function handleAvatarEditorResult(opts: {
   // for ProgressivePreloader.attachPromise); cancelling it aborts the upload.
   onUploadStart?: (progress: CancellablePromise<InputFile>) => void;
   onUploaded?: () => void;
+  // Fired when the server refuses the uploaded photo, so a caller that showed the progress can end it.
+  onUploadFailed?: (err: ApiError) => void;
 }) {
   const {result, managers, mode} = opts;
   // Drop the full-screen preview right away; the encode + upload run in the
@@ -133,25 +135,32 @@ async function handleAvatarEditorResult(opts: {
     return; // cancelled or upload failed
   }
 
-  if(mode === 'self') {
-    await managers.appProfileManager.uploadProfilePhoto({
-      file, video, videoStartTs: payload.videoStartTs
-    });
-  } else if(mode === 'fallback') {
-    await managers.appProfileManager.uploadProfilePhoto({
-      file, video, videoStartTs: payload.videoStartTs, fallback: true
-    });
-  } else {
-    await managers.appProfileManager.uploadContactProfilePhoto({
-      userId: mode.userId,
-      file, video, videoStartTs: payload.videoStartTs,
-      // "Set photo for X" (personal photo, only the current user sees it) needs
-      // save:true for the server to actually apply + persist it. Suggesting only
-      // sends the suggestion message (save stays false). Mirrors the official
-      // clients (Android: set → suggest=F/save=T; suggest → suggest=T/save=F).
-      suggest: mode.suggest || undefined,
-      save: mode.suggest ? undefined : true
-    });
+  try {
+    if(mode === 'self') {
+      await managers.appProfileManager.uploadProfilePhoto({
+        file, video, videoStartTs: payload.videoStartTs
+      });
+    } else if(mode === 'fallback') {
+      await managers.appProfileManager.uploadProfilePhoto({
+        file, video, videoStartTs: payload.videoStartTs, fallback: true
+      });
+    } else {
+      await managers.appProfileManager.uploadContactProfilePhoto({
+        userId: mode.userId,
+        file, video, videoStartTs: payload.videoStartTs,
+        // "Set photo for X" (personal photo, only the current user sees it) needs
+        // save:true for the server to actually apply + persist it. Suggesting only
+        // sends the suggestion message (save stays false). Mirrors the official
+        // clients (Android: set → suggest=F/save=T; suggest → suggest=T/save=F).
+        suggest: mode.suggest || undefined,
+        save: mode.suggest ? undefined : true
+      });
+    }
+  } catch(err) {
+    // without a handler the failure stays what it was: unhandled
+    if(!opts.onUploadFailed) throw err;
+    opts.onUploadFailed(err as ApiError);
+    return;
   }
   opts.onUploaded?.();
 }
@@ -164,6 +173,7 @@ export function pickAvatarAndUpload(opts: {
   mode: 'fallback' | {userId: UserId; suggest?: boolean};
   onUploadStart?: (progress: CancellablePromise<InputFile>) => void;
   onUploaded?: () => void;
+  onUploadFailed?: (err: ApiError) => void;
 }) {
   // * the account session the photo is for: a switch to another account while a file is picked, edited
   // * or uploaded leaves it there
@@ -177,7 +187,8 @@ export function pickAvatarAndUpload(opts: {
       managers,
       mode: opts.mode,
       onUploadStart: opts.onUploadStart,
-      onUploaded: opts.onUploaded
+      onUploaded: opts.onUploaded,
+      onUploadFailed: opts.onUploadFailed
     })
   });
 }

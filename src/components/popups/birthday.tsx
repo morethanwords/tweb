@@ -353,8 +353,8 @@ export default async function showBirthdayPopup(props: {
               langKey="BirthdayPopup.Remove"
               color="secondary"
               callback={async() => {
-                await props.onSave(null);
-                return true;
+                // a refusal (false) keeps the popup and what was typed
+                return props.onSave(null);
               }}
             />
           </Show>
@@ -365,8 +365,8 @@ export default async function showBirthdayPopup(props: {
               props.suggestForPeer ? 'BirthdayPopup.Suggest' : 'Save'}
             callback={async() => {
               if(!day() || !month()) return;
-              await props.onSave({_: 'birthday', day: day(), month: month().value, year: year()});
-              return true;
+              // a refusal (false) keeps the popup and what was typed
+              return props.onSave({_: 'birthday', day: day(), month: month().value, year: year()});
             }}
           />
         </PopupElement.Footer>

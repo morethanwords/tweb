@@ -16,9 +16,10 @@ import Scrollable from '@components/scrollable';
 import Section, {SectionParts} from '@components/section';
 import {SliderSuperTabEventable} from '@components/sliderTab';
 import {hideToast, toastNew} from '@components/toast';
+import toastError from '@components/toastError';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import bindManagersToAccount from '@lib/accounts/bindManagersToAccount';
-import {getCurrentAccount} from '@lib/accounts/getCurrentAccount';
+import {getCurrentAccount, getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import type {AppAddMembersExtraCategory} from '@components/solidJsTabs/tabs';
 
 type PrivacyKey = InputPrivacyKey['_'];
@@ -308,6 +309,7 @@ export default class PrivacySection {
 
   public onTabDestroy = async() => {
     // * a save on the way out reaches the account it was made in, even once the tab is on another one
+    const session = getManagersSession(this.options.managers);
     const managers = bindManagersToAccount(rootScope.managers, getCurrentAccount());
     if(this.isLocked()) {
       return;
@@ -387,7 +389,14 @@ export default class PrivacySection {
       this.options.allowMiniApps ? ['privacyValueAllowBots', 'privacyValueDisallowBots'] : []
     ));
 
-    managers.appPrivacyManager.setPrivacy(this.options.inputKey, rules);
+    // * the screen is gone by now: a refusal (a list too long, ...) is the only place the user learns the change was
+    // * lost. What closes the screen does not wait for the answer, as before
+    Promise.resolve(managers.appPrivacyManager.setPrivacy(this.options.inputKey, rules)).catch((err: ApiError) => {
+      // * not over the account the tab moves to meanwhile, which has nothing to do with it
+      if(!isSessionLeaving(session)) {
+        toastError(err, 'setPrivacy error:');
+      }
+    });
   };
 
   // * what the screen edits - the type and the exceptions - to tell a change from a visit

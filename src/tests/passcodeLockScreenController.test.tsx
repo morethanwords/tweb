@@ -1,0 +1,31 @@
+const mocks = vi.hoisted(() => ({
+  overlay: undefined as HTMLElement,
+  screens: 0
+}));
+
+vi.mock('@helpers/appWindow', () => ({
+  getOverlayRoot: (): HTMLElement => (mocks.overlay ??= document.createElement('div'))
+}));
+vi.mock('@components/appNavigationController', () => ({default: {overrideHash: () => {}}}));
+vi.mock('@config/debug', () => ({MOUNT_CLASS_TO: {}}));
+vi.mock('@lib/apiManagerProxy', () => ({default: {}}));
+vi.mock('@lib/passcode/keyHandoff', () => ({takeEncryptionKeyHandoff: (): any => undefined}));
+vi.mock('@lib/passcode/keyStore', () => ({default: {}, importEncryptionKey: async(): Promise<any> => undefined}));
+vi.mock('@lib/solidjs/lockScreenHotReloadGuardProvider', () => ({
+  default: (props: any) => props.children
+}));
+vi.mock('@helpers/schedulers', () => ({doubleRaf: async(): Promise<void> => {}}));
+vi.mock('@components/passcodeLock/passcodeLockScreen', () => ({default: (): any => ++mocks.screens && null}));
+
+import PasscodeLockScreenController from '@components/passcodeLock/passcodeLockScreenController';
+
+describe('PasscodeLockScreenController.lock', () => {
+  it('puts one lock screen on the page when asked to lock twice in a row', async() => {
+    await Promise.all([
+      PasscodeLockScreenController.lock(),
+      PasscodeLockScreenController.lock()
+    ]);
+
+    expect(mocks.overlay.querySelectorAll('.passcode-lock-screen').length).toBe(1);
+  });
+});

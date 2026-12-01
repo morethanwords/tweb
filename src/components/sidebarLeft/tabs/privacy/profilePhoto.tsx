@@ -5,6 +5,8 @@ import {SliderSuperTabEventable} from '@components/sliderTab';
 import Section from '@components/section';
 import RowTsx from '@components/rowTsx';
 import {pickAvatarAndUpload} from '@components/avatarEdit';
+import toastError from '@components/toastError';
+import {getAccountSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import confirmationPopup from '@components/confirmationPopup';
 import rootScope from '@lib/rootScope';
 import {avatarNew, wrapPhotoToAvatar} from '@components/avatarNew';
@@ -56,6 +58,9 @@ function buildFallbackSection(tab: SliderSuperTabEventable) {
 
     const userFull = await tab.managers.appProfileManager.getProfile(rootScope.myId.toUserId());
     const fallback = (userFull as UserFull.userFull)?.fallback_photo as Photo.photo | undefined;
+    // * an upload started while the profile was being fetched owns the row now
+    if(uploadProgress) return;
+
     const hasFallback = !!fallback;
 
     removeRow.classList.toggle('hide', !hasFallback);
@@ -91,11 +96,27 @@ function buildFallbackSection(tab: SliderSuperTabEventable) {
   };
 
   const onSetFallbackClick = () => {
+    // * an upload that finishes or fails late must not end the progress of a newer one
+    let progress: CancellablePromise<any>;
+    const session = getAccountSession();
+    const endOwnProgress = () => {
+      if(uploadProgress === progress) endUploadProgress();
+    };
+
     pickAvatarAndUpload({
       managers: tab.managers,
       mode: 'fallback',
-      onUploadStart: (progress) => showUploadProgress(progress),
-      onUploaded: () => endUploadProgress()
+      onUploadStart: (_progress) => {
+        progress = _progress;
+        showUploadProgress(progress);
+      },
+      onUploaded: endOwnProgress,
+      onUploadFailed: (err) => {
+        // * the account was switched away from (or is being) meanwhile: the screen is not this one's to touch
+        if(uploadProgress !== progress || err?.type === 'MIDDLEWARE' || isSessionLeaving(session)) return;
+        endOwnProgress();
+        toastError(err, 'public photo upload failed');
+      }
     });
   };
 

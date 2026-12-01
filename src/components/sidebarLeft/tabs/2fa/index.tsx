@@ -5,6 +5,7 @@ import Section from '@components/section';
 import wrapStickerEmoji from '@components/wrappers/stickerEmoji';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import type {AppTwoStepVerificationTab} from '@components/solidJsTabs/tabs';
+import toastError from '@components/toastError';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 const TwoStepVerification: Component = () => {
@@ -31,6 +32,8 @@ const TwoStepVerification: Component = () => {
           tab.managers.passwordManager.updateSettings({currentPassword: plainPassword}).then(() => {
             tab.slider.sliceTabsUntilTab(hotReloadGuard.tabs.AppSettingsTab, tab);
             tab.close();
+          }, (err) => {
+            toastError(err, 'disable password error', tab.managers);
           });
         },
         isDanger: true
