@@ -200,7 +200,8 @@ describe('a reply keyboard shown in a topic answers in that topic', () => {
     expect(mocks.sendText).toHaveBeenCalledWith({
       peerId: chat.peerId,
       threadId: 42,
-      text: 'Hello'
+      text: 'Hello',
+      noMarkdown: true
     });
   });
 
@@ -216,11 +217,12 @@ describe('a reply keyboard shown in a topic answers in that topic', () => {
       peerId: chat.peerId,
       threadId: 42,
       replyToMsgId: 77,
-      text: 'Hello'
+      text: 'Hello',
+      noMarkdown: true
     });
   });
 
-  test('a phone request shares the contact in the topic', () => {
+  test('a phone request shares the contact in the topic, answering the keyboard\'s message', () => {
     const chat = makeChat(42);
     getKeyboardButtonHandler({
       button: replyButton({_: 'buttonTypeRequestPhone'}),
@@ -228,7 +230,7 @@ describe('a reply keyboard shown in a topic answers in that topic', () => {
       replyMarkup
     }).onClick(new MouseEvent('click'));
 
-    expect(chat.appImManager.requestPhone).toHaveBeenCalledWith({peerId: chat.peerId, threadId: 42});
+    expect(chat.appImManager.requestPhone).toHaveBeenCalledWith({peerId: chat.peerId, threadId: 42, replyToMsgId: 77});
   });
 });
 

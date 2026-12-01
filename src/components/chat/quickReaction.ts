@@ -1,6 +1,7 @@
 import {Message, Reaction} from '@layer';
 import type {ReadingManagers} from '@lib/managers';
 import isEphemeralMessage from '@appManagers/utils/messages/isEphemeralMessage';
+import isLocalMessage from '@appManagers/utils/messages/isLocalMessage';
 
 export type QuickReaction = {
   // * the message the reaction goes on: an album's first
@@ -9,13 +10,13 @@ export type QuickReaction = {
 };
 
 /**
- * Whether a message of the history can be reacted to at all: not one still being sent or made here, nor a scheduled
- * message or a welcome template, whose ids are no message's of the history (desktop's `canReact`)
+ * Whether a message of the history can be reacted to at all: not one still being sent, streamed in or made here, nor a
+ * scheduled message or a welcome template, whose ids are no message's of the history (desktop's `canReact`)
  */
 export function canReactToMessage(message: Message): message is Message.message | Message.messageService {
   return !!message &&
     (message._ === 'message' || (message._ === 'messageService' && !!message.pFlags.reactions_are_possible)) &&
-    !message.pFlags.is_outgoing &&
+    !isLocalMessage(message) &&
     !(message._ === 'message' && message.pFlags.is_scheduled) &&
     !message.pFlags.local &&
     !isEphemeralMessage(message) &&

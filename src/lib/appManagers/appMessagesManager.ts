@@ -46,6 +46,8 @@ import isOwnMessage from '@appManagers/utils/messages/isOwnMessage';
 import isEphemeralMessageId from '@appManagers/utils/messageId/isEphemeralMessageId';
 import isEphemeralMessage from '@appManagers/utils/messages/isEphemeralMessage';
 import isAnchoredEphemeralMessage from '@appManagers/utils/messages/isAnchoredEphemeralMessage';
+import isLocalMessage from '@appManagers/utils/messages/isLocalMessage';
+import canReplyToMessage from '@appManagers/utils/messages/canReplyToMessage';
 import canReplyToEphemeralMessage from '@appManagers/utils/messages/canReplyToEphemeralMessage';
 import isForceReplyMarkup from '@appManagers/utils/messages/isForceReplyMarkup';
 import resolveEphemeralCommand, {
@@ -549,6 +551,7 @@ type DoFlushHistoryArgs = {
 type SendContactArgs = {
   peerId: PeerId,
   threadId?: number,
+  replyToMsgId?: number,
   monoforumThreadId?: PeerId,
   contactPeerId: PeerId,
   confirmedPaymentResult?: ConfirmedPaymentResult
@@ -1974,8 +1977,7 @@ export class AppMessagesManager extends AppManager {
       !Number.isInteger(target.mid) ||
       !getServerMessageId(target.mid) ||
       target.grouped_id ||
-      target.pFlags.is_outgoing ||
-      target.pFlags.currentlyTyping ||
+      isLocalMessage(target) ||
       this.isEphemeralMessage(target) ||
       this.hasAnchoredEphemeralAtMid(peerId, mid)
     ) {
@@ -3272,7 +3274,9 @@ export class AppMessagesManager extends AppManager {
         optional: boolean
       }>,
       // * a part of a longer text: text whatever it holds (a part that is a die alone is not sent as one)
-      splitPart: boolean
+      splitPart: boolean,
+      // * text the user did not type (a bot's button label, a command clicked): sent as it is, its Markdown unread
+      noMarkdown: boolean
     }>
   ): Promise<void> {
     let {peerId, text} = options;
@@ -3316,7 +3320,7 @@ export class AppMessagesManager extends AppManager {
 
       const {receiverId, replyTo: ephemeralReplyTo} = ephemeralContext;
       let entities = options.entities;
-      if(!options.viaBotId && !richMessage) {
+      if(!options.viaBotId && !options.noMarkdown && !richMessage) {
         [text, entities] = parseMarkdown(text, entities);
       }
 
@@ -3379,7 +3383,7 @@ export class AppMessagesManager extends AppManager {
       originalEntities;
     // * the part's own entities as they come, to send it again with: parseMarkdown moves the ones it is given
     const partEntities = copy(entities);
-    if(!options.viaBotId && !richMessage) {
+    if(!options.viaBotId && !options.noMarkdown && !richMessage) {
       [text, entities] = parseMarkdown(text, entities);
     }
 
@@ -4712,10 +4716,11 @@ export class AppMessagesManager extends AppManager {
     return inputsPromise.then(sendInputs);
   }
 
-  public sendContact({peerId, threadId, contactPeerId, monoforumThreadId, confirmedPaymentResult}: SendContactArgs) {
+  public sendContact({peerId, threadId, replyToMsgId, contactPeerId, monoforumThreadId, confirmedPaymentResult}: SendContactArgs) {
     return this.sendOther({
       peerId,
       threadId,
+      replyToMsgId,
       inputMedia: this.appUsersManager.getContactMediaInput(contactPeerId),
       replyToMonoforumPeerId: monoforumThreadId,
       confirmedPaymentResult
@@ -8902,17 +8907,19 @@ export class AppMessagesManager extends AppManager {
   public async getFirstMessageToEdit({
     peerId,
     threadId,
+    monoforumThreadId,
     forReply,
     mid,
     up
   }: {
     peerId: PeerId,
     threadId?: number,
+    monoforumThreadId?: PeerId,
     forReply?: boolean,
     mid?: number,
     up?: boolean
   }) {
-    const historyStorage = this.getHistoryStorage(peerId, threadId);
+    const historyStorage = this.getHistoryStorage(peerId, threadId || monoforumThreadId);
     const slice = historyStorage.history.slice;
     if(!slice.isEnd(SliceEnd.Bottom)) {
       return;
@@ -8948,7 +8955,7 @@ export class AppMessagesManager extends AppManager {
     for(const mid of mids) {
       const message = this.getMessageByPeer(peerId, mid);
       const good = forReply ?
-        !message.pFlags.is_outgoing :
+        canReplyToMessage(message) :
         (myPeerId === peerId ? message.fromId === myPeerId : message.pFlags.out);
 
       if(good) {
@@ -9003,10 +9010,11 @@ export class AppMessagesManager extends AppManager {
   }
 
   public reportSpamMessages(peerId: PeerId, participantPeerId: PeerId, mids: number[]) {
-    mids = mids.filter((mid) => (
-      !this.isEphemeralMessageId(mid) &&
-      !this.isEphemeralMessage(this.getMessageByPeer(peerId, mid))
-    ));
+    mids = mids.filter((mid) => {
+      if(this.isEphemeralMessageId(mid)) return false;
+      const message = this.getMessageByPeer(peerId, mid);
+      return !this.isEphemeralMessage(message) && !isLocalMessage(message);
+    });
     if(!mids.length) {
       return Promise.resolve();
     }

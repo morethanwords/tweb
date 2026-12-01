@@ -1,6 +1,7 @@
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
 import ChatInput from '@components/chat/input';
+import {makeAnsweringManagers} from '@/tests/helpers/answeringManagers';
 import {ChatType} from '@components/chat/chatType';
 import apiManagerProxy from '@lib/apiManagerProxy';
 
@@ -16,12 +17,7 @@ vi.mock('@components/wrappers/peerTitle', () => ({default: async() => document.c
 const PEER_ID = (-100).toPeerId();
 
 function prepareInput() {
-  const managerOf = (answer: unknown) => new Proxy({}, {get: () => async() => answer});
-  const managers = new Proxy({}, {
-    get: (_target, key) => key === 'acknowledged' ?
-      new Proxy({}, {get: () => managerOf({cached: true, result: undefined})}) :
-      managerOf(undefined)
-  });
+  const managers = makeAnsweringManagers();
   const shownSendAs = {destroy: vi.fn()};
   const chatInput = document.createElement('div');
   const input = Object.assign(Object.create(ChatInput.prototype), {

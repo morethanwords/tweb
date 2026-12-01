@@ -13,6 +13,7 @@ import BubbleGroups from '@components/chat/bubbleGroups';
 import createDateBubble from '@components/chat/dateBubble';
 import showDatePickerPopup from '@components/popups/datePicker';
 import confirmationPopup from '@components/confirmationPopup';
+import {clearHistoryDaysWithConfirmation} from '@components/clearHistory';
 import showStickersPopup from '@components/popups/stickers';
 import ProgressivePreloader from '@components/preloader';
 import Scrollable, {SliceSides} from '@components/scrollable';
@@ -288,7 +289,7 @@ import {keepWidgetHeights} from '@lib/widgetSandbox/heights';
 import isEphemeralMessage from '@appManagers/utils/messages/isEphemeralMessage';
 import isContentProtected from '@lib/widgetSandbox/protection';
 import isAnchoredEphemeralMessage from '@appManagers/utils/messages/isAnchoredEphemeralMessage';
-import canReplyToEphemeralMessage from '@appManagers/utils/messages/canReplyToEphemeralMessage';
+import canReplyToMessage from '@appManagers/utils/messages/canReplyToMessage';
 import isEphemeralMessageId from '@appManagers/utils/messageId/isEphemeralMessageId';
 import {
   CommunityChangedServiceBubble
@@ -2106,11 +2107,7 @@ export default class ChatBubbles {
 
         if(bubble && !bubble.classList.contains('bubble-first')) {
           const message = this.chat.getMessage(getBubbleFullMid(bubble));
-          if(
-            message.pFlags.is_outgoing ||
-            message.peerId !== this.peerId ||
-            !this.canReplyToBubble(bubble)
-          ) {
+          if(!this.canReplyToBubble(bubble)) {
             return;
           }
 
@@ -2453,10 +2450,8 @@ export default class ChatBubbles {
 
   private canReplyToBubble(bubble: HTMLElement) {
     const message = this.chat.getMessage(getBubbleFullMid(bubble));
-    // a welcome template is replied to by nobody (desktop's welcome section has no Reply)
-    return !!message &&
-      !(isEphemeralMessage(message) && !canReplyToEphemeralMessage(message)) &&
-      !(message as Message.message).pFlags.welcome_template;
+    // * a message of another chat, as a search over other chats finds, is not answered in this one
+    return message?.peerId === this.peerId && canReplyToMessage(message);
   }
 
   public constructPeerHelpers() {
@@ -4166,9 +4161,7 @@ export default class ChatBubbles {
       for(const timestamp in this.dateMessages) {
         const d = this.dateMessages[timestamp];
         if(d.div === bubble) {
-          // Multi-select range only makes sense when the user can actually
-          // delete messages on both sides — otherwise the range pick is a
-          // dead-end UI.
+          // * a range of days is cleared in a private chat's whole history only
           const {peerId, threadId, monoforumThreadId} = this.chat;
           const canDeleteDays = peerId.isUser() && !threadId && !monoforumThreadId;
           showDatePickerPopup({
@@ -4176,29 +4169,16 @@ export default class ChatBubbles {
             onPick: this.onDatePick,
             peerId,
             canMultiSelect: canDeleteDays,
-            // When revoke is allowed, swap the multi-select primary action
-            // to a danger "Clear History" that gates on a confirmation.
+            // * the range's action is a danger "Clear History" behind a confirmation
             multiSelectAction: canDeleteDays ? {
               langKey: 'Calendar.ClearHistory',
               isDanger: true,
-              callback: async(fromTs, toTs) => {
-                const dayCount = Math.round((toTs - fromTs) / 86400);
-                await confirmationPopup({
-                  descriptionLangKey: 'Calendar.ClearHistory.Confirm',
-                  descriptionLangArgs: [
-                    i18n('Calendar.ClearHistory.SelectedDays', [dayCount])
-                  ],
-                  button: {langKey: 'Delete', isDanger: true}
-                });
-
-                this.managers.appMessagesManager.flushHistory({
-                  peerId,
-                  justClear: true,
-                  revoke: true,
-                  minDate: fromTs,
-                  maxDate: toTs
-                });
-              }
+              callback: (fromTs, toTs) => clearHistoryDaysWithConfirmation({
+                peerId,
+                managers: this.managers,
+                minDate: fromTs,
+                maxDate: toTs
+              })
             } : undefined
           });
           break;
@@ -4453,7 +4433,7 @@ export default class ChatBubbles {
         const message = await this.managers.appMessagesManager.getMessageWithReplies(message1 as Message.message);
         const replies = message.replies;
         if(replies) {
-          this.managers.appMessagesManager.getDiscussionMessage(this.peerId, message.mid).then((message) => {
+          this.managers.appMessagesManager.getDiscussionMessage(message.peerId, message.mid).then((message) => {
             if(!message) return;
             this.chat.appImManager.setInnerPeer({
               ...additionalSetPeerProps,
@@ -4656,7 +4636,7 @@ export default class ChatBubbles {
       } else if(target.classList.contains('forward')) {
         const message = this.chat.getMessage(bubbleFullMid);
         hotReloadGuard.showForwardPopup({
-          [this.peerId]: await this.managers.appMessagesManager.getMidsByMessage(message)
+          [message.peerId]: await this.managers.appMessagesManager.getMidsByMessage(message)
         });
         // appSidebarRight.forwardTab.open([mid]);
         return;
@@ -4956,11 +4936,12 @@ export default class ChatBubbles {
               return;
             }
 
+            const documentFullMid = getBubbleFullMid(element);
             targets.push({
               element: element.querySelector('.document-ico'),
               mid: +element.dataset.mid,
-              peerId: this.peerId,
-              fullMid: getBubbleFullMid(element)
+              peerId: splitFullMid(documentFullMid).peerId,
+              fullMid: documentFullMid
             });
           });
         } else {
@@ -4973,10 +4954,11 @@ export default class ChatBubbles {
             if(parents.has(parent)) return;
             parents.add(parent);
             const _fullMid = groupedItemIndex !== -1 ? fullMid : getBubbleFullMid(albumItem || element) || fullMid;
+            const {peerId, mid} = splitFullMid(_fullMid);
             targets.push({
               element,
-              mid: splitFullMid(_fullMid).mid,
-              peerId: this.peerId,
+              mid,
+              peerId,
               fullMid: _fullMid,
               index: albumItem && +(albumItem.dataset.index ?? -1)
             });
@@ -5005,13 +4987,16 @@ export default class ChatBubbles {
         return;
       }
 
+      // * a search over other chats pages through what it found, as a list of no one chat: neither the open chat's
+      // * media around a found message nor what arrives in the open chat meanwhile belong to it
+      const {isOtherChatsSearch} = this.chat;
       new hotReloadGuard.AppMediaViewer(undefined, isSponsored)
       .setSearchContext({
-        threadId: this.chat.threadId,
-        peerId: this.peerId,
-        monoforumThreadId: this.chat.monoforumThreadId,
+        threadId: isOtherChatsSearch ? undefined : this.chat.threadId,
+        peerId: isOtherChatsSearch ? NULL_PEER_ID : this.peerId,
+        monoforumThreadId: isOtherChatsSearch ? undefined : this.chat.monoforumThreadId,
         inputFilter: {_: documentDiv ? 'inputMessagesFilterDocument' : 'inputMessagesFilterPhotoVideo'},
-        useSearch: this.chat.type !== ChatType.Scheduled && !isSingleMedia,
+        useSearch: this.chat.type !== ChatType.Scheduled && !isSingleMedia && !isOtherChatsSearch,
         skipSensitive,
         isScheduled: this.chat.type === ChatType.Scheduled
       })

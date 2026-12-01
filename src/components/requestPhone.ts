@@ -15,6 +15,8 @@ export default async function requestPhone({managers, unblockBot, ...options}: {
   managers: AppManagers,
   peerId: PeerId,
   threadId?: number,
+  // * the message whose keyboard asked: the contact answers it
+  replyToMsgId?: number,
   unblockBot?: boolean
 }) {
   // * the user of the account that asked, even if the tab shows another one by the time they answer

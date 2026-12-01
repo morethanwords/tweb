@@ -37,6 +37,20 @@ export function findDialogListElement(target: EventTarget) {
   return findUpTag(target, DIALOG_LIST_ELEMENT_TAG);
 }
 
+/**
+ * The chat a row of a chat list opens: a row of a channel's direct messages names the subscriber and keeps the channel
+ * in its parent, a topic's row keeps the topic in its thread
+ */
+export function getDialogElementChat(element: HTMLElement) {
+  const peerId = element.dataset.peerId.toPeerId();
+  const monoforumParentPeerId = +element.dataset.monoforumParentPeerId || undefined;
+  return {
+    peerId: monoforumParentPeerId || peerId,
+    monoforumThreadId: monoforumParentPeerId ? peerId : undefined,
+    threadId: +element.dataset.threadId || undefined
+  };
+}
+
 export type DialogDom = {
   avatarEl: ReturnType<typeof avatarNew>,
   captionDiv: HTMLElement,

@@ -194,7 +194,7 @@ export default function showStickersPopup(
 
       const {destroy} = createStickersContextMenu({
         listenTo: scrollableEl,
-        chatInput,
+        getChatInput: () => chatInput,
         isPack: true,
         isEmojis,
         onSend: () => handle.hide()

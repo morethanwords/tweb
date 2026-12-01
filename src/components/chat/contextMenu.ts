@@ -111,7 +111,8 @@ import {findRegisteredMediaPeekElement, getRegisteredMediaPeekSource} from '@com
 import copyMessageMediaWithFeedback from '@components/copyMessageMediaWithFeedback';
 import isEphemeralMessage from '@appManagers/utils/messages/isEphemeralMessage';
 import isAnchoredEphemeralMessage from '@appManagers/utils/messages/isAnchoredEphemeralMessage';
-import canReplyToEphemeralMessage from '@appManagers/utils/messages/canReplyToEphemeralMessage';
+import isLocalMessage from '@appManagers/utils/messages/isLocalMessage';
+import canReplyToMessage from '@appManagers/utils/messages/canReplyToMessage';
 import {flattenRichMessageSummary, isRichMessagePart} from '@lib/richMessage';
 import verifyMenuItem from '@helpers/verifyMenuItem';
 import getStickeredMedia from '@appManagers/utils/stickers/getStickeredMedia';
@@ -1142,7 +1143,7 @@ export default class ChatContextMenu {
       verify: async() => /* await this.chat.canSend() && */
         !isEphemeralMessage(this.message) &&
         !isAnchoredEphemeralMessage(this.message) &&
-        !this.message.pFlags.is_outgoing &&
+        !isLocalMessage(this.message) &&
         this.hasComposer() &&
         !!((this.message as Message.message).message || (this.message as Message.message).rich_message) &&
         this.isTextSelected &&
@@ -1163,10 +1164,8 @@ export default class ChatContextMenu {
       text: 'Reply',
       onClick: this.onReplyClick,
       verify: async() => !this.isLegacy &&
-        !(isEphemeralMessage(this.message) && !canReplyToEphemeralMessage(this.message)) &&
-        !isAnchoredEphemeralMessage(this.message) &&
+        canReplyToMessage(this.message) &&
         // await this.chat.canSend() &&
-        !this.message.pFlags.is_outgoing &&
         this.hasComposer() &&
         this.chat.type !== ChatType.Scheduled &&
         (this.chat.bubbles.canForward(this.message) || await this.chat.canReplyHere())/* ,
@@ -1398,7 +1397,7 @@ export default class ChatContextMenu {
         !this.isLegacy &&
         await this.managers.appPeersManager.isChannel(this.peerId) &&
         !this.chat.isMonoforum &&
-        !this.message.pFlags.is_outgoing
+        !isLocalMessage(this.message)
     }, {
       icon: 'pin',
       text: 'Message.Context.Pin',
@@ -1407,7 +1406,7 @@ export default class ChatContextMenu {
         !isAnchoredEphemeralMessage(this.message) &&
         !this.isLegacy &&
         !this.chat.isMonoforum &&
-        !this.message.pFlags.is_outgoing &&
+        !isLocalMessage(this.message) &&
         this.message._ !== 'messageService' &&
         !this.message.pFlags.pinned &&
         await this.managers.appPeersManager.canPinMessage(this.message.peerId) &&
@@ -1501,7 +1500,7 @@ export default class ChatContextMenu {
       verify: () => !isAnchoredEphemeralMessage(this.message) &&
         !this.noForwards &&
         this.chat.type !== ChatType.Scheduled &&
-        (!this.message.pFlags.is_outgoing || this.message.fromId === SERVICE_PEER_ID) &&
+        (!isLocalMessage(this.message) || this.message.fromId === SERVICE_PEER_ID) &&
         this.message._ !== 'messageService'
     }, {
       icon: 'forward',
@@ -1541,7 +1540,7 @@ export default class ChatContextMenu {
       },
       verify: () => !this.message.pFlags.out &&
         this.message._ === 'message' &&
-        !this.message.pFlags.is_outgoing &&
+        !isLocalMessage(this.message) &&
         (
           isEphemeralMessage(this.message) || isAnchoredEphemeralMessage(this.message) ?
             !this.chat.selection.isSelecting :

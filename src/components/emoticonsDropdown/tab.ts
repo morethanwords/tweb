@@ -509,7 +509,7 @@ export default class EmoticonsTabC<Category extends StickersTabCategory<any, any
     const type: IgnoreMouseOutType = 'menu';
     this.emoticonsDropdown && createStickersContextMenu({
       listenTo: this.content,
-      chatInput: this.emoticonsDropdown.chatInput,
+      getChatInput: () => this.emoticonsDropdown.chatInput,
       verifyRecent,
       isEmojis: !!getTextColor,
       isGif,

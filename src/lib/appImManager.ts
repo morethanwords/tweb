@@ -110,6 +110,7 @@ import {makeMediaSize, MediaSize} from '@helpers/mediaSize';
 import {MiddleEllipsisElement} from '@components/middleEllipsis';
 import parseUriParams from '@helpers/string/parseUriParams';
 import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
+import isLocalMessage from '@appManagers/utils/messages/isLocalMessage';
 import findUpTag from '@helpers/dom/findUpTag';
 import showForwardPopup from '@components/popups/forward';
 import {AppBackgroundTab} from '@components/sidebarLeft/tabs/background';
@@ -176,6 +177,7 @@ import {ButtonMenuItemOptions} from '@components/buttonMenu';
 import {copyTextToClipboard} from '@helpers/clipboard';
 import showDatePickerPopup from '@components/popups/datePicker';
 import noop from '@helpers/noop';
+import {getDialogElementChat} from '@components/dialogElement';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 export type ChatSavedPosition = {
@@ -741,7 +743,7 @@ export class AppImManager extends EventListenerBase<{
 
       const {mid, peerId} = bubble.dataset;
       const message = apiManagerProxy.getMessageByPeer(peerId.toPeerId(), +mid);
-      const canForward = await this.managers.appMessagesManager.canForward(message);
+      const canForward = !isLocalMessage(message) && await this.managers.appMessagesManager.canForward(message);
       const entity = ENTITY_ELEMENT_MAP.get(element);
       const timestamp = (entity as MessageEntity.messageEntityFormattedDate).date;
       const date = new Date(timestamp * 1000);
@@ -1908,7 +1910,7 @@ export class AppImManager extends EventListenerBase<{
 
           const up = key === 'ArrowUp';
           const {replyToMsgId} = this.chat.input;
-          const {peerId, threadId} = this.chat;
+          const {peerId, threadId, monoforumThreadId} = this.chat;
           if((!forReply && !up) || (forReply && !up && !replyToMsgId)) {
             return;
           }
@@ -1926,6 +1928,7 @@ export class AppImManager extends EventListenerBase<{
           managers.appMessagesManager.getFirstMessageToEdit({
             peerId,
             threadId,
+            monoforumThreadId,
             forReply,
             mid: forReply ? replyToMsgId : undefined,
             up
@@ -3442,9 +3445,8 @@ export class AppImManager extends EventListenerBase<{
         if(isSessionLeaving(session)) {
           clearLastDialogElement();
         } else {
-          this.setPeer({
-            peerId: lastDialogElement.dataset.peerId.toPeerId()
-          }).then(() => {
+          // * the chat a click on the row opens
+          this.setPeer(getDialogElementChat(lastDialogElement)).then(() => {
             this.onDocumentPaste(e, undefined, files);
             clearLastDialogElement();
           });
@@ -4441,7 +4443,7 @@ export class AppImManager extends EventListenerBase<{
     });
   }
 
-  public requestPhone(options: {peerId: PeerId, threadId?: number}) {
+  public requestPhone(options: {peerId: PeerId, threadId?: number, replyToMsgId?: number}) {
     return requestPhone({...options, managers: bindManagersToSession(this.managers)});
   }
 

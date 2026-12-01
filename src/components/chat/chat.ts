@@ -1290,6 +1290,12 @@ export default class Chat extends EventListenerBase<{
     this.selection?.cleanup(); // TODO: REFACTOR !!!!!!
   }
 
+  // * a hashtag looked up in "My Messages" or "Public Posts": the list holds other chats' messages, each of its own chat,
+  // * and the open chat's number for one of them is another message, or none
+  public get isOtherChatsSearch() {
+    return !!this.hashtagType && this.hashtagType !== 'this';
+  }
+
   public get requestHistoryOptionsPart(): RequestHistoryOptions {
     const options: RequestHistoryOptions = {
       peerId: this.peerId,
@@ -1302,7 +1308,7 @@ export default class Chat extends EventListenerBase<{
       options[key] = this[key];
     });
 
-    if(this.hashtagType && this.hashtagType !== 'this') {
+    if(this.isOtherChatsSearch) {
       options.peerId = NULL_PEER_ID;
       options.threadId = undefined;
       options.monoforumThreadId = undefined;

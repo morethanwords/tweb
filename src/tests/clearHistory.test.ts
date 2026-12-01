@@ -35,8 +35,12 @@ vi.mock('@lib/rootScope', () => ({
   default: {myId: 777 as PeerId}
 }));
 
+vi.mock('@lib/langPack', () => ({
+  i18n: (key: string, args?: unknown[]) => ({key, args})
+}));
+
 import canClearHistory from '@appManagers/utils/chats/canClearHistory';
-import clearHistoryWithConfirmation from '@components/clearHistory';
+import clearHistoryWithConfirmation, {clearHistoryDaysWithConfirmation} from '@components/clearHistory';
 
 const CHANNEL: Chat.channel = {
   _: 'channel',
@@ -101,14 +105,17 @@ describe('canClearHistory', () => {
   });
 });
 
+// * nothing ticked, nothing failing, the peer's names
+function resetMocks() {
+  vi.clearAllMocks();
+  mocks.confirm.mockResolvedValue(false);
+  mocks.flushHistory.mockResolvedValue(undefined);
+  mocks.getPeerTitle.mockResolvedValue('Alice');
+  mocks.wrapPeerTitle.mockResolvedValue('Alice Smith');
+}
+
 describe('clearHistoryWithConfirmation', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mocks.confirm.mockResolvedValue(false);
-    mocks.flushHistory.mockResolvedValue(undefined);
-    mocks.getPeerTitle.mockResolvedValue('Alice');
-    mocks.wrapPeerTitle.mockResolvedValue('Alice Smith');
-  });
+  beforeEach(resetMocks);
 
   it('offers the both-inboxes checkbox in a plain private chat', async() => {
     mocks.getPeer.mockReturnValue({_: 'user', id: 1 as UserId, pFlags: {}});
@@ -221,5 +228,53 @@ describe('clearHistoryWithConfirmation', () => {
     expect(consoleError).toHaveBeenCalledWith('clear history error', error);
     expect(mocks.toast).toHaveBeenCalledWith({langPackKey: 'Error.AnError'});
     consoleError.mockRestore();
+  });
+});
+
+// * the date picker's range of days: the days go for the other side only if the user ticks it, as the whole chat does
+describe('clearHistoryDaysWithConfirmation', () => {
+  const days = {minDate: 1760400000, maxDate: 1760572799};
+
+  beforeEach(resetMocks);
+
+  it('asks whether to delete them for the other side too, unticked', async() => {
+    mocks.getPeer.mockReturnValue({_: 'user', id: 1 as UserId, pFlags: {}});
+
+    await clearHistoryDaysWithConfirmation({peerId: 1 as PeerId, managers, ...days});
+
+    expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({
+      checkbox: {text: 'DeleteMessagesOptionAlso', textArgs: ['Alice']}
+    }));
+    expect(mocks.flushHistory).toHaveBeenCalledWith({peerId: 1, justClear: true, revoke: false, ...days});
+  });
+
+  it('deletes them for the other side when ticked', async() => {
+    mocks.getPeer.mockReturnValue({_: 'user', id: 1 as UserId, pFlags: {}});
+    mocks.confirm.mockResolvedValue(true);
+
+    await clearHistoryDaysWithConfirmation({peerId: 1 as PeerId, managers, ...days});
+
+    expect(mocks.flushHistory).toHaveBeenCalledWith({peerId: 1, justClear: true, revoke: true, ...days});
+  });
+
+  it('deletes them for the user alone with a bot, a deleted account and in Saved Messages, and asks nothing about it', async() => {
+    for(const peer of [
+      {_: 'user', id: 1 as UserId, pFlags: {bot: true}},
+      {_: 'user', id: 1 as UserId, pFlags: {deleted: true}},
+      {_: 'user', id: 777 as UserId, pFlags: {self: true}}
+    ]) {
+      mocks.getPeer.mockReturnValue(peer);
+      await clearHistoryDaysWithConfirmation({peerId: peer.id as PeerId, managers, ...days});
+      expect(mocks.confirm).toHaveBeenLastCalledWith(expect.objectContaining({checkbox: undefined}));
+      expect(mocks.flushHistory).toHaveBeenLastCalledWith({peerId: peer.id, justClear: true, revoke: false, ...days});
+    }
+  });
+
+  it('deletes nothing after a cancel', async() => {
+    mocks.getPeer.mockReturnValue({_: 'user', id: 1 as UserId, pFlags: {}});
+    mocks.confirm.mockRejectedValue(undefined);
+
+    await expect(clearHistoryDaysWithConfirmation({peerId: 1 as PeerId, managers, ...days})).rejects.toBeUndefined();
+    expect(mocks.flushHistory).not.toHaveBeenCalled();
   });
 });

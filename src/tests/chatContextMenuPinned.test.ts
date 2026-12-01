@@ -1,10 +1,8 @@
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
-import ChatContextMenu from '@components/chat/contextMenu';
+import {makeMessageContextMenuButtons} from '@/tests/helpers/messageContextMenu';
 import {ChatType} from '@components/chat/chatType';
 import type {Message} from '@layer';
-
-type Button = {text?: string, verify: () => boolean | Promise<boolean>};
 
 /**
  * The menu of a message of my own with text, in a section of the given type whose composer exists (the pinned list
@@ -20,29 +18,12 @@ async function verifiedButtons(type: ChatType) {
     pFlags: {out: true, pinned: true}
   } as any as Message.message;
 
-  const chat = {
-    type,
-    peerId: message.peerId,
-    input: {messageInput: document.createElement('div')},
-    selection: {isSelecting: false},
-    bubbles: {canForward: () => true},
-    canSend: () => true,
-    peerTranslation: {enabled: () => false},
-    appConfig: {}
-  };
-
-  const menu = Object.assign(Object.create(ChatContextMenu.prototype), {
-    chat,
-    message,
+  const byText = makeMessageContextMenuButtons(message, {
+    chat: {type},
     isTextSelected: true,
     isTextFromMultipleMessagesSelected: false,
-    managers: {appMessagesManager: {canEditMessage: async() => true}},
-    // * an instance's handler, bound while the buttons are built
-    onFaveStickerClick: () => {}
-  }) as any;
-
-  menu.setButtons();
-  const byText = new Map<string, Button>((menu.buttons as Button[]).filter((button) => button.text).map((button) => [button.text, button]));
+    managers: {appMessagesManager: {canEditMessage: async() => true}}
+  });
   return {
     reply: !!await byText.get('Reply').verify(),
     edit: !!await byText.get('Edit').verify()

@@ -179,8 +179,11 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
       key
     };
 
-    if(adding) selected.push(item);
-    else findAndSplice(selected, (item) => item.key === key);
+    // * one item for a chat, as its list has one tick: a list a selection is handed to (a forum's topics, and back)
+    // * reports every chat of it as added
+    if(adding) {
+      if(!selected.some((item) => item.key === key)) selected.push(item);
+    } else findAndSplice(selected, (item) => item.key === key);
 
     if((sel.multiSelect === 'enabled' && selected.length) || !selected.length) {
       return;

@@ -35,6 +35,7 @@ import {AppManagers, ReadingManagers} from '@lib/managers';
 import {attachContextMenuListener} from '@helpers/dom/attachContextMenuListener';
 import {Message} from '@layer';
 import {makeFullMid} from '@appManagers/utils/messages/fullMid';
+import {isTempId} from '@appManagers/utils/messages/isTempId';
 import flatten from '@helpers/array/flatten';
 import IS_STANDALONE from '@environment/standalone';
 import {toastNew} from '@components/toast';
@@ -911,6 +912,19 @@ export default class ChatSelection extends AppSelection {
     return !!this.reportSelectionData;
   }
 
+  /**
+   * The chat the selected messages are deleted in: the open one, except in a search over other chats, where a found
+   * message is of its own chat (the open chat's number for it is another message) and found messages of several chats
+   * have none in common - the delete popup asks about one chat
+   */
+  private get deletePeerId(): PeerId {
+    if(!this.chat.isOtherChatsSearch) {
+      return this.chat.peerId;
+    }
+
+    return this.selectedMids.size === 1 ? this.selectedMids.keys().next().value : undefined;
+  }
+
   constructor(
     private chat: Chat,
     private bubbles: ChatBubbles,
@@ -1152,6 +1166,9 @@ export default class ChatSelection extends AppSelection {
       // * rules them out of the choose-messages flow too (HistoryItem::suggestReport)
       !(this.isReportSelection && bubble.classList.contains('service')) &&
       !bubble.classList.contains('is-outgoing') &&
+      // * a message with no id on the server yet, as a bot's answer still streamed in: whatever is done to the
+      // * selection names messages to the server
+      !isTempId(+bubble.dataset.mid) &&
       !bubble.classList.contains('is-error') &&
       !bubble.classList.contains('bubble-first') &&
       !bubble.classList.contains('avoid-selection') &&
@@ -1275,8 +1292,13 @@ export default class ChatSelection extends AppSelection {
         // Left slot — delete.
         this.selectionDeleteBtn = ButtonIcon('delete danger selection-container-delete', {ariaLabel: 'Delete'});
         attachClickEvent(this.selectionDeleteBtn, () => {
+          const peerId = this.deletePeerId;
+          if(peerId === undefined) {
+            return;
+          }
+
           showDeleteMessagesPopup(
-            this.chat.peerId,
+            peerId,
             this.getSelectedMids(),
             this.chat.type,
             () => {
@@ -1342,7 +1364,7 @@ export default class ChatSelection extends AppSelection {
 
     this.selectionSendNowBtn?.toggleAttribute('disabled', cantSend);
     this.selectionForwardBtn?.toggleAttribute('disabled', cantForward);
-    this.selectionDeleteBtn?.toggleAttribute('disabled', cantDelete);
+    this.selectionDeleteBtn?.toggleAttribute('disabled', cantDelete || this.deletePeerId === undefined);
     this.selectionReportBtn?.toggleAttribute('disabled', !length);
   };
 

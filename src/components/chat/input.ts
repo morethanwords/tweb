@@ -640,6 +640,8 @@ export default class ChatInput {
   // private activeContainer: HTMLElement;
 
   private sendAs: ChatSendAs;
+  /** the ones `sendAs` took the place of, gone when the next layout is put up */
+  private replacedSendAs: ChatSendAs[];
   public sendAsPeerId: PeerId;
 
   private replyInTopicOverlay: HTMLDivElement;
@@ -3255,9 +3257,13 @@ export default class ChatInput {
       (this.chat.type === ChatType.Chat || this.chat.type === ChatType.Discussion)
     ) {
       let firstChange = true;
-      this.sendAs = new ChatSendAs({
+      // * a replaced one stays on screen with its chat until the next one is put up, and still hears of that chat
+      // * (`peer_full_update`): neither who the composer sends as nor the composer's layout is its to set anymore
+      const isCurrent = () => this.sendAs === sendAs;
+      const sendAs = this.sendAs = new ChatSendAs({
         managers: this.managers,
         onReady: (container, skipAnimation) => {
+          if(!isCurrent()) return;
           let useRafs = 0;
           if(!container.parentElement) {
             this.newMessageWrapper.prepend(container);
@@ -3267,6 +3273,7 @@ export default class ChatInput {
           this.updateOffset('as', true, skipAnimation, useRafs);
         },
         onChange: (sendAsPeerId) => {
+          if(!isCurrent()) return;
           this.sendAsPeerId = sendAsPeerId;
 
           // do not change placeholder earlier than finishPeerChange does
@@ -3287,6 +3294,10 @@ export default class ChatInput {
     return this.sendAs;
   }
 
+  private destroyReplacedSendAs() {
+    this.replacedSendAs?.splice(0).forEach((sendAs) => sendAs.destroy());
+  }
+
   public async finishPeerChange(options: Parameters<Chat['finishPeerChange']>[0]) {
     const {peerId, startParam, middleware} = options;
 
@@ -3304,7 +3315,9 @@ export default class ChatInput {
       attachMenu
     } = this;
 
-    const previousSendAs = this.sendAs;
+    // * kept by the composer, not by this layout: one never put up (the chat was left before its first screen) does not
+    // * run what it returns, and the control it replaced would stay in the composer for good
+    if(this.sendAs) (this.replacedSendAs ??= []).push(this.sendAs);
     const sendAs = this.createSendAs();
     const filteredAttachMenuButtons = this.filterAttachMenuButtons();
 
@@ -3361,7 +3374,7 @@ export default class ChatInput {
       // * the chat went to another peer before this layout was put up (one laid anew in place): the new peer's layout
       // * puts up the rest, and the Send As control made for it then replaces the one made here
       if(!middleware()) {
-        previousSendAs?.destroy();
+        this.destroyReplacedSendAs();
         return;
       }
 
@@ -3417,7 +3430,7 @@ export default class ChatInput {
         }
       }
 
-      previousSendAs?.destroy();
+      this.destroyReplacedSendAs();
       setSendAsCallback?.();
       replyKeyboard?.setPeer(peerId);
       sendMenu?.setPeerParams({peerId, isPaid: !!this.chat.starsAmount});

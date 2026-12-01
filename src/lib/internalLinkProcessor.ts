@@ -218,7 +218,8 @@ export class InternalLinkProcessor {
 
         return this.managers.appMessagesManager.sendText({
           ...sendingParams,
-          text: '/' + command + (bot ? '@' + bot : '')
+          text: '/' + command + (bot ? '@' + bot : ''),
+          noMarkdown: true
         });
       }
     });

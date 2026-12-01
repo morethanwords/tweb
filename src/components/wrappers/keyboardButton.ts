@@ -213,11 +213,13 @@ function getButtonTypeHandler({
       break;
     }
 
+    // * the contact answers the keyboard's message, as the location does (desktop, Android): a keyboard an ephemeral
+    // * message brought then gets it back for its bot alone, as an ephemeral reply
     case 'buttonTypeRequestPhone': {
       result.classNames.push('is-request-phone');
 
       result.onClick = () => {
-        chat.appImManager.requestPhone({peerId, threadId: chat.threadId});
+        chat.appImManager.requestPhone({peerId, threadId: chat.threadId, replyToMsgId: messageMid});
       };
       break;
     }
@@ -404,7 +406,8 @@ function getButtonTypeHandler({
             ...replyToKeyboard,
             peerId,
             threadId: chat.threadId,
-            text: label
+            text: label,
+            noMarkdown: true
           });
         };
       }

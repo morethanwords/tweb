@@ -14,7 +14,7 @@ import {DocumentAttribute, EmojiStatus, InputStickerSet} from '@layer';
 
 export default function createStickersContextMenu({
   listenTo,
-  chatInput,
+  getChatInput,
   isPack,
   verifyRecent,
   appendTo,
@@ -28,7 +28,9 @@ export default function createStickersContextMenu({
   onSend
 }: {
   listenTo: HTMLElement,
-  chatInput?: ChatInput,
+  // * the composer the menu's sends go through, as it is when the menu opens: a menu outlives the chat it was made in
+  // * (the emoji panel's is one for every chat and the stories viewer)
+  getChatInput?: () => ChatInput,
   isPack?: boolean,
   verifyRecent?: (target: HTMLElement) => boolean,
   appendTo?: HTMLElement,
@@ -44,7 +46,7 @@ export default function createStickersContextMenu({
   onClose?: () => any,
   onSend?: () => any
 }) {
-  let target: HTMLElement, doc: MyDocument;
+  let target: HTMLElement, doc: MyDocument, chatInput: ChatInput;
   let contextMenuAddon: {
     cleanup: () => void,
     onMenuOpen?: (menu: HTMLElement) => void
@@ -196,6 +198,7 @@ export default function createStickersContextMenu({
       return target;
     },
     onOpen: async() => {
+      chatInput = getChatInput?.();
       doc = await rootScope.managers.appDocsManager.getDoc(target.dataset.docId);
       return onOpen?.();
     },

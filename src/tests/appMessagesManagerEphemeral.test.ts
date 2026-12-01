@@ -6,6 +6,7 @@ import {AppMessagesManager, HistoryStorage, MessagesStorage} from '@appManagers/
 import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import {EPHEMERAL_MESSAGE_ID_OFFSET} from '@appManagers/constants';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
+import noop from '@helpers/noop';
 import {BotInfo, Document, EphemeralMessage, InputRichMessage, Message, MessageEntity, ReplyMarkup, RichMessage, Updates} from '@layer';
 
 const CHAT_ID = 777 as ChatId;
@@ -671,13 +672,48 @@ describe('AppMessagesManager ephemeral messages', () => {
     expect(errorEvents()).toHaveLength(2);
   });
 
-  it('preserves explicit ephemeral intent when a shortcut replaces the command text', async() => {
-    const {manager} = makeManager();
+  // * an ephemeral send is recorded, an ordinary one throws
+  const watchSendPaths = (manager: ReturnType<typeof makeManager>['manager']) => {
     const sendEphemeralMessage = vi.fn(() => Promise.resolve());
     manager.sendEphemeralMessage = sendEphemeralMessage;
     manager.generateOutgoingMessage = vi.fn(() => {
       throw new Error('public send path reached');
     });
+    return sendEphemeralMessage;
+  };
+
+  it('sends the contact a keyboard of an ephemeral message asked for to its bot alone', async() => {
+    const {baseHistory, manager} = makeManager();
+    const sendEphemeralMessage = watchSendPaths(manager);
+    manager.appUsersManager.getContactMediaInput = (userId: UserId) => ({
+      _: 'inputMediaContact',
+      phone_number: '15550001234',
+      first_name: 'Me',
+      last_name: '',
+      vcard: '',
+      user_id: userId
+    });
+    manager.onUpdateNewEphemeralMessage({_: 'updateNewEphemeralMessage', message: makeEphemeralMessage(45, {
+      reply_markup: {_: 'replyKeyboardMarkup', pFlags: {}, rows: []}
+    })});
+
+    await manager.sendContact({
+      peerId: PEER_ID,
+      replyToMsgId: baseHistory.replyMarkup.mid,
+      contactPeerId: SELF_ID.toPeerId(false)
+    }).catch(noop);
+
+    expect(manager.generateOutgoingMessage).not.toHaveBeenCalled();
+    expect(sendEphemeralMessage).toHaveBeenCalledWith(expect.objectContaining({
+      peerId: PEER_ID,
+      receiverId: BOT_ID,
+      media: expect.objectContaining({_: 'inputMediaContact', phone_number: '15550001234'})
+    }));
+  });
+
+  it('preserves explicit ephemeral intent when a shortcut replaces the command text', async() => {
+    const {manager} = makeManager();
+    const sendEphemeralMessage = watchSendPaths(manager);
 
     await manager.sendOther({
       peerId: PEER_ID,
