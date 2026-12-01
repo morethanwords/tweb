@@ -26,12 +26,14 @@ vi.mock('@components/popups/peer', () => ({default: vi.fn()}));
 vi.mock('@components/chat/giveaway', () => ({DelimiterWithText: vi.fn()}));
 vi.mock('@components/wrappers/peerTitle', () => ({default: vi.fn(async() => document.createElement('span'))}));
 vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({hotReloadGuard: {tabs: {AppAddMembersTab: {}}}}));
-vi.mock('@lib/accounts/bindManagersToAccount', () => ({bindManagersToSession: (managers: any) => managers}));
+vi.mock('@lib/accounts/bindManagersToAccount', () => ({bindManagersToSession: (managers: any) => managers, getSessionOf: (): undefined => undefined}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {getChat: vi.fn(), getUser: vi.fn()}}));
 vi.mock('@lib/rootScope', () => ({
   default: {managers: {}, addEventListener: vi.fn(), removeEventListener: vi.fn(), dispatchEvent: vi.fn()}
 }));
 
+import {toastNew} from '@components/toast';
+import {getCurrentAccount, setAccountSwitchingTo} from '@lib/accounts/getCurrentAccount';
 import {handleMissingInvitees} from '@components/addChatUsers';
 
 const CHAT_ID = 100 as ChatId;
@@ -75,5 +77,38 @@ describe('handleMissingInvitees', () => {
     live = false;
     await mocks.pickers[0].onSelect([{peerId: 8 as PeerId}]);
     expect(mocks.sendText).not.toHaveBeenCalled();
+  });
+
+  // * not an admin: the server will not export the link
+  it.each([
+    {title: 'says so', type: 'CHAT_ADMIN_REQUIRED', live: true, toasts: true},
+    {title: 'says nothing of a link lost to an account switch', type: 'MIDDLEWARE', live: true, toasts: false},
+    {title: 'says nothing once the ask is gone', type: 'CHAT_ADMIN_REQUIRED', live: false, toasts: false}
+  ])('$title when the chat\'s link cannot be had, and does not fail unseen', async({type, live, toasts}) => {
+    vi.mocked(toastNew).mockClear();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.getChatInviteLink.mockImplementationOnce(async() => {
+      throw {type};
+    });
+    await expect(handleMissingInvitees(CHAT_ID, missing, managers, () => live)).resolves.toBeUndefined();
+    expect(mocks.pickers).toHaveLength(0);
+    if(toasts) expect(toastNew).toHaveBeenCalledExactlyOnceWith({langPackKey: 'Error.AnError'});
+    else expect(toastNew).not.toHaveBeenCalled();
+  });
+
+  it('says nothing of a link refused while the account is on its way out', async() => {
+    vi.mocked(toastNew).mockClear();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.getChatInviteLink.mockImplementationOnce(async() => {
+      setAccountSwitchingTo(getCurrentAccount() === 1 ? 2 : 1);
+      throw {type: 'CHAT_ADMIN_REQUIRED'};
+    });
+    try {
+      await handleMissingInvitees(CHAT_ID, missing, managers);
+    } finally {
+      setAccountSwitchingTo(undefined);
+    }
+
+    expect(toastNew).not.toHaveBeenCalled();
   });
 });

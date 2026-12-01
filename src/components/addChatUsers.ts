@@ -8,9 +8,11 @@ import showPeerPopup, {PopupPeerButtonCallbackCheckboxes, PopupPeerCheckboxOptio
 import showPickUserPopup from '@components/popups/pickUser';
 import SidebarSlider from '@components/slider';
 import {toastNew} from '@components/toast';
+import toastError from '@components/toastError';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import type {AppManagers} from '@lib/managers';
 import hasRights from '@appManagers/utils/chats/hasRights';
@@ -33,7 +35,19 @@ export async function handleMissingInvitees(
     return;
   }
 
-  const inviteLink = await managers.appProfileManager.getChatInviteLink(chatId);
+  let inviteLink: string;
+  try {
+    inviteLink = await managers.appProfileManager.getChatInviteLink(chatId);
+  } catch(err) {
+    // * not an admin: the server will not export the link (CHAT_ADMIN_REQUIRED) - nothing to offer, but it is said -
+    // * unless the account is on its way out, where the toast would stand over the next one
+    if(isLive() && !isSessionLeaving(getManagersSession(managers))) {
+      toastError(err as ApiError, 'chat invite link failed');
+    }
+
+    return;
+  }
+
   if(!isLive()) return;
   const premiumRequireIds: Set<PeerId> = new Set();
   const canInviteAsPremiumIds: Set<PeerId> = new Set();
