@@ -12,6 +12,7 @@ import getDownloadMediaDetails from '@appManagers/utils/download/getDownloadMedi
 import getDownloadFileNameFromOptions from '@appManagers/utils/download/getDownloadFileNameFromOptions';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import makeError from '@helpers/makeError';
+import forgetFailedRequest from '@helpers/forgetFailedRequest';
 import createDownloadAnchor from '@helpers/dom/createDownloadAnchor';
 import {getFileNameByLocation} from '@helpers/fileName';
 import getDocumentDownloadOptions from '@appManagers/utils/docs/getDocumentDownloadOptions';
@@ -99,6 +100,8 @@ export class AppDownloadManager {
     const deferred = deferredPromise<T>();
 
     let download = this.downloads[fileName];
+    // * unless the entry has been let go meanwhile (an account switch) and the file asked for anew
+    const isOwnEntry = () => this.downloads[fileName] === download;
     if(!download) {
       download = this.downloads[fileName] = {
         main: deferred as any
@@ -120,8 +123,6 @@ export class AppDownloadManager {
         runCancel();
       };
 
-      // * unless the entry has been let go meanwhile (an account switch) and the file asked for anew
-      const isOwnEntry = () => this.downloads[fileName] === download;
       deferred.catch(() => {
         if(isOwnEntry()) this.clearDownload(fileName, type);
       }).finally(() => {
@@ -138,12 +139,21 @@ export class AppDownloadManager {
         // @ts-ignore
         deferred[key] = main[key].bind(main);
       });
+
+      // * a request of another kind for the file that fails is let go too, as the first one is: kept, every later
+      // * request of its kind would get that failure without asking. A save to disk is let go below, once settled
+      // * (cleared here first, a save retried at once would be the one that clearing takes away)
+      if(type !== 'disc') forgetFailedRequest(
+        deferred,
+        () => isOwnEntry() ? download[type] : undefined,
+        () => this.clearDownload(fileName, type)
+      );
     }
 
     const haveToClear = type === 'disc';
     if(haveToClear) {
       deferred.catch(noop).finally(() => {
-        if(this.downloads[fileName] === download) this.clearDownload(fileName, type);
+        if(isOwnEntry()) this.clearDownload(fileName, type);
       });
     }
 
@@ -315,9 +325,19 @@ export class AppDownloadManager {
       }
 
       if(promiseBefore) {
+        // * called off while it waited (a save while the service worker is asked to take it): nothing is downloaded
+        const download = this.downloads[fileName][type];
+        const checkCancel = () => {
+          if(download.isRejected) {
+            throw makeError('DOWNLOAD_CANCELED');
+          }
+        };
+
         return promiseBefore.then(() => {
+          checkCancel();
           return cb(options);
         }, () => {
+          checkCancel();
           delete options.downloadId;
           const {fileName: plainFileName} = getDownloadMediaDetails(options);
           this.progressAliases[plainFileName] = fileName;

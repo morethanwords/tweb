@@ -65,7 +65,10 @@ export default function blur(dataUri: string, radius: number = RADIUS, iteration
     cache.clear();
   }
 
-  let cached = cache.get(dataUri);
+  // * a blur of the picture at another radius, pass count or size is another picture (a story's thumbnail and the
+  // * backdrop of its viewer share their stripped thumbnail)
+  const key = [dataUri, radius, iterations, maxSize].join('|');
+  let cached = cache.get(key);
   if(!cached) {
     const img = new Image();
     const cacheCanvas = document.createElement('canvas');
@@ -88,12 +91,12 @@ export default function blur(dataUri: string, radius: number = RADIUS, iteration
       canvas: cacheCanvas,
       promise
     };
-    cache.set(dataUri, value);
+    cache.set(key, value);
     promise.then(() => {
       value.ready = true;
     }, () => {
-      if(cache.get(dataUri) === value) {
-        cache.delete(dataUri);
+      if(cache.get(key) === value) {
+        cache.delete(key);
       }
     });
   }

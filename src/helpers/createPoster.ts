@@ -35,7 +35,8 @@ export function createPosterFromVideo(video: HTMLVideoElement): ReturnType<typeo
   return new Promise((resolve, reject) => {
     video.onseeked = () => {
       video.onseeked = () => {
-        createPosterFromMedia(video).then(resolve);
+        // * a "video" with no picture (sound alone in an .mp4) cannot be drawn: that is the poster's answer too
+        createPosterFromMedia(video).then(resolve, reject);
 
         video.onseeked = undefined;
       };

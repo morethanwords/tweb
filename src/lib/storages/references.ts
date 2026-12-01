@@ -225,17 +225,23 @@ export class ReferencesStorage extends AppManager {
   // }
 
   public saveContext(reference: ReferenceBytes, context: ReferenceContext, contexts?: ReferenceContexts) {
-    // if(!context) {
-    //   debugger;
-    // }
-
     [contexts, reference] = this.getContexts(reference);
+    // * nothing to refresh by: kept, it would hold the reference after its last real context is gone. The bytes still
+    // lead to the array the contexts it has keep, as they may have just been renewed in it
+    if(!context && !contexts) {
+      return;
+    }
+
+    this.links[bytesToHex(reference)] = reference;
+    if(!context) {
+      return;
+    }
+
     if(!contexts) {
       contexts = new Set();
       this.contexts.set(reference, contexts);
     }
 
-    this.links[bytesToHex(reference)] = reference;
     for(const _context of contexts) {
       if(deepEqual(_context, context)) {
         return;
@@ -283,6 +289,10 @@ export class ReferencesStorage extends AppManager {
 
   private getRefreshPromise(context: ReferenceContext): any {
     switch(context?.type) {
+      // * an avatar comes with its peer's full profile (its photo, the fallback and the personal one)
+      case 'profilePhoto':
+        return this.appProfileManager.getProfileByPeerId(context.peerId, true);
+
       case 'message': {
         // const message = copy(this.appMessagesManager.getMessageByPeer(context.peerId, context.messageId));
         return this.appMessagesManager.reloadMessage(context.peerId, context.messageId, true);
@@ -350,6 +360,9 @@ export class ReferencesStorage extends AppManager {
       case 'chatInvite':
         return this.appChatInvitesManager.checkChatInvite(context.hash);
 
+      case 'reactions':
+        return this.appReactionsManager.resetAvailableReactions();
+
       case 'effects':
         return this.appReactionsManager.getAvailableEffects(true);
 
@@ -399,7 +412,10 @@ export class ReferencesStorage extends AppManager {
   public refreshReference(reference: ReferenceBytes, context?: ReferenceContext): Promise<Uint8Array | number[]> {
     const log = this.log.bindPrefix('refreshReference');
     log('start', reference.slice(), context);
+    // * the bytes the server refused: a copy of them may stand for a reference refreshed since
+    let usedHex: string;
     if(!context) {
+      usedHex = bytesToHex(reference);
       const c = this.getContext(reference);
       if(!c) {
         log('got no context for reference', reference.slice());
@@ -425,7 +441,8 @@ export class ReferencesStorage extends AppManager {
     const onFinish = () => {
       const newHex = bytesToHex(reference);
       log('refreshed, reference before', hex, 'after', newHex);
-      if(hex !== newHex) {
+      // * the same fresh bytes again for a copy of older ones are no sign the context has lost the media
+      if(hex !== newHex || (usedHex && usedHex !== newHex)) {
         return reference;
       }
 

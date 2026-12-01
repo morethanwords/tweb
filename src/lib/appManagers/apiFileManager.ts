@@ -620,10 +620,11 @@ export class ApiFileManager extends AppManager {
     checkCancel?.();
 
     const isSuperseded = () => key && this.referenceRequestKeys.get(key) !== request;
-    const reference = (context as InvokeApiWithReferenceContext).file_reference;
     const invoke = async(retried?: boolean): Promise<T> => {
       checkCancel?.(); // do not remove async, because checkCancel will throw an error
 
+      // * as the context holds them now: renewed in it since this request was first sent, they are the fresh ones
+      const reference = (context as InvokeApiWithReferenceContext).file_reference;
       const referenceUsedHex = reference ? bytesToHex(reference) : undefined;
       let promise = callback();
       if(reference && !change) {
@@ -650,10 +651,10 @@ export class ApiFileManager extends AppManager {
           //   await pause(1000);
           // }
 
-          return this.refreshReference(
+          return this.putFreshReference(
             context as InvokeApiWithReferenceContext,
-            reference,
-            referenceUsedHex
+            referenceUsedHex,
+            isSuperseded
           ).then(() => {
             if(isSuperseded()) {
               throw err;
@@ -682,12 +683,20 @@ export class ApiFileManager extends AppManager {
    * whether one came - already renewed by another request counts
    */
   public renewReference(context: InvokeApiWithReferenceContext, usedHex: string) {
+    return this.putFreshReference(context, usedHex).then(() => true, () => false);
+  }
+
+  /**
+   * A fresh file reference for `context` in place of the bytes a request was refused with (`usedHex`), put into it
+   * unless the request is over (`isOver`): a copy of the bytes (not the array the media keeps) is renewed elsewhere,
+   * and sent again as it is, it would be refused again
+   */
+  private putFreshReference(context: InvokeApiWithReferenceContext, usedHex: string, isOver?: () => boolean) {
     return this.refreshReference(context, context.file_reference, usedHex).then((refreshed) => {
-      // * a copy of the bytes (not the array the media keeps) is renewed elsewhere: sent again as it is, it would be
-      // * refused again (as invokeApiWithReference takes them)
-      context.file_reference = refreshed;
-      return true;
-    }, () => false);
+      if(!isOver?.()) {
+        context.file_reference = refreshed;
+      }
+    });
   }
 
   /** A change of all that the keys starting with `prefix` stand for (a list cleared) supersedes their requests */

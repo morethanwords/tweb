@@ -743,7 +743,8 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
 
     getCacheContext();
     let loadPromise: Promise<any> = Promise.resolve();
-    if((preloader && !uploadingFileName) || withoutPreloader) {
+    // * no preloader and no upload: it was downloaded when wrapped, and its URL may have been let go since
+    if(!uploadingFileName || withoutPreloader) {
       if(!cacheContext.downloaded && !supportsStreaming) {
         const promise = loadPromise = appDownloadManager.downloadMediaURL({
           media: doc,
