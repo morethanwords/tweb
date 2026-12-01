@@ -1,10 +1,14 @@
 import ctx from '@environment/ctx';
-import tsNow from '@helpers/tsNow';
+import clamp from '@helpers/number/clamp';
 import {Birthday, HelpPromoData} from '@layer';
 import {AppManager} from '@appManagers/manager';
+import {oneHourInSeconds} from '@lib/constants';
 
 const BIRTHDAY_CONTACTS_TODAY_SUGGESTION_KEY = 'BIRTHDAY_CONTACTS_TODAY';
 const PROMO_DATA_RETRY_INTERVAL = 60 * 60 * 1000;
+// * the data is asked for again when it expires, but in no less than 10 s and no more than an hour, as tdesktop does
+// * (topPromotionDelayed): an expiry passed already must not become a request at once, again and again
+const PROMO_DATA_REFETCH_MIN_DELAY = 10;
 
 export interface MyPromoData {
   pendingSuggestions: string[];
@@ -73,7 +77,8 @@ export default class AppPromoManager extends AppManager {
       this.setPromoData(this.promoData);
     }
 
-    if(!force && this.promoData && this.promoData.expires > tsNow(true)) {
+    // * `expires` is the server's time: the device's clock may be hours off it
+    if(!force && this.promoData && this.promoData.expires > this.timeManager.getServerTime()) {
       return this.myPromoData;
     }
 
@@ -94,7 +99,8 @@ export default class AppPromoManager extends AppManager {
         }
         this.setPromoData(promoData);
 
-        this.schedulePromoDataRefetch(promoData.expires * 1000 - tsNow());
+        const expiresIn = promoData.expires - this.timeManager.getServerTime();
+        this.schedulePromoDataRefetch(clamp(expiresIn, PROMO_DATA_REFETCH_MIN_DELAY, oneHourInSeconds) * 1000);
 
         return this.myPromoData;
       }

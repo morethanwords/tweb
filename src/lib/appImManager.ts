@@ -61,7 +61,6 @@ import getVisibleRect from '@helpers/dom/getVisibleRect';
 import {simulateClickEvent} from '@helpers/dom/clickEvent';
 import {attachSkipToContent, setLandmarkLabels} from '@helpers/dom/appLandmarks';
 import showCallPopup from '@components/call';
-import copy from '@helpers/object/copy';
 import numberThousandSplitter from '@helpers/number/numberThousandSplitter';
 import appChatBackground, {AppChatBackground} from '@components/chat/bubbles/chatBackground';
 import {IS_CHROMIUM, IS_FIREFOX} from '@environment/userAgent';
@@ -74,7 +73,6 @@ import wrapRichText, {ENTITY_ELEMENT_MAP} from '@lib/richTextProcessor/wrapRichT
 import wrapUrl from '@lib/richTextProcessor/wrapUrl';
 import getUserStatusString from '@components/wrappers/getUserStatusString';
 import getChatMembersString from '@components/wrappers/getChatMembersString';
-import {SETTINGS_INIT} from '@config/state';
 import {DEFAULT_BACKGROUND_SLUG} from '@config/app';
 import CacheStorageController from '@lib/files/cacheStorage';
 import themeController from '@helpers/themeController';
@@ -2861,10 +2859,8 @@ export class AppImManager extends EventListenerBase<{
 
     const slug = (themeSettings?.wallpaper as WallPaper.wallPaper)?.slug;
     // * the default pattern comes with the app (the chat background draws it from assets/) and is never in the
-    // * cache, so there is nothing to look up for it. The default themes all wear it, so the fall back to one
-    // * below asks no more: a lookup that could fail there would fall back again, without end
+    // * cache, so there is nothing to look up for it
     if(slug && slug !== DEFAULT_BACKGROUND_SLUG) {
-      const defaultTheme = SETTINGS_INIT.themes.find((t) => t.name === theme.name);
       return Promise.resolve(ChatBackgroundStore.getBackground({
         slug,
         managers: this.managers,
@@ -2872,8 +2868,11 @@ export class AppImManager extends EventListenerBase<{
       })).then(() => {
         return this.setBackground(broadcastEvent, skipAnimation);
       }, () => {
-        theme.settings = copy(defaultTheme.settings);
-        return this.setCurrentBackground(true);
+        // * the wallpaper cannot be had now (the cache, the server): the background is put on as it can be, once - the
+        // * chat background keeps the one it has when it cannot load its own. Nothing is written to the theme (the
+        // * settings store's own node: writing to it directly does nothing, and a fall back that called this again
+        // * looked the same wallpaper up without end), so what was chosen stays and is asked for again next time
+        return this.setBackground(true, undefined);
       });
     }
 
