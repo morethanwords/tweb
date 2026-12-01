@@ -50,6 +50,7 @@ import ChatInputPlate from '@components/chat/controlPlate';
 import {isWidgetTarget} from '@lib/widgetSandbox/gestures';
 import isSameMessageSelectionGroup, {getMessageSelectionGroup} from '@components/chat/isSameMessageSelectionGroup';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
 const accumulateMapSet = <T extends {size: number}>(map: Map<any, T>) => {
@@ -785,8 +786,28 @@ export class SearchSelection extends AppSelection {
     replaceContent(this.selectionCountEl, i18n('messages', [length]));
     this.selectionGotoBtn.classList.toggle('hide', length !== 1);
     this.selectionForwardBtn.classList.toggle('hide', cantForward);
-    this.selectionDeleteBtn && this.selectionDeleteBtn.classList.toggle('hide', cantDelete);
+    this.selectionDeleteBtn && this.selectionDeleteBtn.classList.toggle('hide', cantDelete || this.getDeletePeerId() === undefined);
   };
+
+  /**
+   * The chat the selected messages are deleted in. A profile's Saved tab lists Saved Messages from it, whose ids are
+   * not the profile chat's; the other tabs list the profile's chat, with the group a supergroup was made of, whose
+   * ids deleteMessages splits off by itself. A selection outlives a switch of tabs, so it may hold both kinds: then
+   * there is none
+   */
+  private getDeletePeerId() {
+    let deletePeerId: PeerId;
+    for(const peerId of this.selectedMids.keys()) {
+      const chatPeerId = peerId === rootScope.myId ? peerId : this.searchSuper.searchContext.peerId;
+      if(deletePeerId !== undefined && deletePeerId !== chatPeerId) {
+        return;
+      }
+
+      deletePeerId = chatPeerId;
+    }
+
+    return deletePeerId;
+  }
 
   protected onToggleSelection = (forwards: boolean, animate: boolean) => {
     SetTransition({
@@ -859,7 +880,11 @@ export class SearchSelection extends AppSelection {
         if(this.isPrivate) {
           this.selectionDeleteBtn = ButtonIcon(`delete danger ${BASE_CLASS}-delete`, {ariaLabel: 'Delete'});
           attachClickEvent(this.selectionDeleteBtn, () => {
-            const peerId = this.searchSuper.searchContext.peerId;
+            const peerId = this.getDeletePeerId();
+            if(peerId === undefined) {
+              return;
+            }
+
             showDeleteMessagesPopup(
               peerId,
               this.getSelectedMids(),
