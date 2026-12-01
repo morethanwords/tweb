@@ -785,6 +785,48 @@ describe('a transfer whose outcome is unknown', () => {
     expect(made.map((host) => host.closed)).toEqual([true, false]);
   });
 
+  // * a dApp's transfer as the engine takes it, and the engine taking it
+  const intent = (unixTimestamp: number) => ({messages: [], expiration: {kind: 'exact', unixTimestamp}}) as any;
+  const submitted = async(request: any) => ({operationId: request.operationId, phase: 'submitted'});
+
+  it('holds a dApp\'s deadline on the chain, never past a transfer\'s own', async() => {
+    fake.engine.send.mockImplementation(submitted);
+    const session = newSession();
+    // * the year 2100, and a minute from now
+    await session.sendTonConnect(status(OLD_KEY), 'ton-connect:77:5', intent(4_102_444_800));
+    await session.sendTonConnect(status(OLD_KEY), 'ton-connect:77:6', intent(fake.NOW + 60));
+    expect(fake.engine.send.mock.calls.map(([request]: any[]) => request.intent.expiration)).toEqual([
+      {kind: 'exact', unixTimestamp: fake.NOW + 300},
+      {kind: 'exact', unixTimestamp: fake.NOW + 60}
+    ]);
+  });
+
+  it('takes its turn the moment nothing sends, leaving no moment another transfer could take it in', async() => {
+    // * the user's own transfer, once it has the turn, keeps it until the engine is done with it
+    let finishOwn: () => void;
+    fake.engine.send.mockImplementation((request: any) => request.operationId.startsWith('ton-connect') ?
+      submitted(request) :
+      new Promise((resolve) => finishOwn = () => resolve(submitted(request))));
+    // * the server's time comes late: whatever waits for it is overtaken
+    let release: () => void;
+    const late = new Promise<void>((resolve) => release = resolve);
+    fake.managers.timeManager.getServerTime.mockImplementation(async() => {
+      await late;
+      return fake.NOW;
+    });
+    const session = newSession();
+    const dApp = session.sendTonConnect(status(OLD_KEY), 'ton-connect:77:7', intent(fake.NOW + 60)).then(() => 'sent', (err) => err.type);
+    for(let i = 0; i < 10; ++i) await pause(0);
+    // * the user presses Send meanwhile: one of the two goes, the other is refused — never the approved request
+    const own = session.send(status(OLD_KEY), params).then(() => 'sent', (err) => err.type);
+    for(let i = 0; i < 10; ++i) await pause(0);
+    release();
+    for(let i = 0; i < 10; ++i) await pause(0);
+    finishOwn?.();
+    expect(await dApp).toBe('sent');
+    expect(await own).toBe('WALLET_SEND_IN_PROGRESS');
+  });
+
   it('lets a dApp\'s transfer approved while another one sends wait its turn, as long as the request lasts', async() => {
     let release: () => void;
     fake.engine.send
@@ -794,7 +836,6 @@ describe('a transfer whose outcome is unknown', () => {
     const first = session.send(status(OLD_KEY), params);
     await vi.waitFor(() => expect(fake.engine.send).toHaveBeenCalledTimes(1));
 
-    const intent = (unixTimestamp: number) => ({messages: [], expiration: {kind: 'exact', unixTimestamp}}) as any;
     const dApp = session.sendTonConnect(status(OLD_KEY), 'ton-connect:77:3', intent(fake.NOW + 60));
     // * one whose time is up fails at once instead
     await expect(session.sendTonConnect(status(OLD_KEY), 'ton-connect:77:4', intent(fake.NOW))).rejects.toMatchObject({type: 'WALLET_LINK_EXPIRED'});

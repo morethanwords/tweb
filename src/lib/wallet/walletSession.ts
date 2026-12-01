@@ -209,6 +209,8 @@ const PREVIEW_RECORD_ID = 'public-key-only';
 /** the domain of the challenge a wallet's ownership is proven with (iOS: WalletOperations) */
 const OWNERSHIP_PROOF_DOMAIN = 'telegram.org';
 const SEND_VALIDITY_SECONDS = 300;
+/** a deadline from outside — a link's, an app's — holds on the chain, never longer than any transfer of the wallet */
+const capDeadline = (deadline: number, now: number) => Math.min(deadline, now + SEND_VALIDITY_SECONDS);
 /** the emulation's refusal of an external message whose seqno is stale: exit code 133, however the engine words it */
 const PREVIEW_SEQNO_LAG_REGEXP = /(?:not accepted|NotAccepted)[^]*\b133\b(?!\.\d)/i;
 const PREVIEW_SEQNO_RETRY_DELAY = 1e3;
@@ -1680,7 +1682,7 @@ export default class WalletSession {
         throw walletError('WALLET_LINK_EXPIRED');
       }
 
-      expiration = {kind: 'exact', unixTimestamp: Math.min(params.expiresAt, now + SEND_VALIDITY_SECONDS)};
+      expiration = {kind: 'exact', unixTimestamp: capDeadline(params.expiresAt, now)};
     }
 
     return {
@@ -2023,6 +2025,17 @@ export default class WalletSession {
       await Promise.race([this.sendSettled, pause(left * 1000)]);
     }
 
-    return this.submit(status, operationId, {}, (client) => client.send({operationId, intent}));
+    // * the app's deadline holds on the chain as a link's does: a transfer whose submission ended without a clear answer
+    // * holds the next ones until it can no longer land. Read once the turn is this transfer's: a wait before would
+    // * let another one take it
+    return this.submit(status, operationId, {}, async(client) => {
+      const expiration = intent.expiration;
+      if(expiration.kind === 'exact') {
+        const now = await this.managers.timeManager.getServerTime();
+        intent = {...intent, expiration: {kind: 'exact', unixTimestamp: capDeadline(expiration.unixTimestamp, now)}};
+      }
+
+      return client.send({operationId, intent});
+    });
   }
 }
