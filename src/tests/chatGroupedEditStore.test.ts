@@ -1,5 +1,6 @@
 import {constructChatBubbles, loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBubbles';
 import rootScope from '@lib/rootScope';
+import apiManagerProxy from '@lib/apiManagerProxy';
 import {logger, LogTypes} from '@lib/logger';
 import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 import {ChatType} from '@components/chat/chatType';
@@ -22,6 +23,7 @@ const PEER_ID = -100;
 const chat: Record<string, any> = {
   type: ChatType.Chat,
   peerId: PEER_ID,
+  messagesStorageKey: 'storage',
   container: document.createElement('div'),
   log: logger('test', LogTypes.None)
 };
@@ -80,4 +82,18 @@ test.each([
   chat.type = type;
   listeners.replies_short_update({...album(false)[0], replies: {_: 'messageReplies', replies: 3, replies_pts: 1, pFlags: {}}});
   expect(bubbles.modifyBubble).toHaveBeenCalledTimes(times);
+});
+
+test('a sent album with no bubble of it in the chat is passed by, not read', () => {
+  const message = {_: 'message', peerId: PEER_ID, mid: 7, id: 7, grouped_id: '1', pFlags: {out: true}};
+  const tempMessage = {...message, mid: 1, id: 1, pending: true};
+  vi.mocked(apiManagerProxy.getMessagesByGroupedId).mockReturnValue([message] as any);
+
+  expect(() => listeners.message_sent({
+    storageKey: chat.messagesStorageKey,
+    tempId: tempMessage.mid,
+    tempMessage,
+    mid: message.mid,
+    message
+  })).not.toThrow();
 });

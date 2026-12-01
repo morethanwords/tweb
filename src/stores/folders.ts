@@ -167,8 +167,16 @@ const useFoldersStore = createRoot(() => {
 
   let lastHydrationId = 0;
   let listenersInited = false;
+  // * the unread counts a hydration reads are as of its start: the folders whose count changed while it read them
+  // * (all of them, for a flush) are read again once it has written
+  let changedWhileReading = new Set<number>();
+  let allChangedWhileReading = false;
   async function hydrateFilters(filters: MyDialogFilter[]) {
     const hydrationId = ++lastHydrationId;
+    changedWhileReading = new Set();
+    allChangedWhileReading = false;
+    initNotificationListeners();
+
     const folderFilters = filters
     .filter((filter) => filter.id !== FOLDER_ID_ARCHIVE)
     .sort((a, b) => a.localId - b.localId);
@@ -219,6 +227,14 @@ const useFoldersStore = createRoot(() => {
       listenersInited = true;
       initListeners();
     }
+
+    if(allChangedWhileReading) {
+      folderItems.forEach((item) => updateFolderNotifications(item.id));
+    } else {
+      changedWhileReading.forEach((folderId) => {
+        if(getFolderIndex(folderId) !== -1) updateFolderNotifications(folderId);
+      });
+    }
   }
 
   // * the tab goes to another account: these folders are not its, and whatever is still being read for them -
@@ -232,17 +248,26 @@ const useFoldersStore = createRoot(() => {
     _setSelectedFolderId(FOLDER_ID_ALL);
   }
 
-  function initListeners() {
+  // * from the first hydration on, and not later than it: the counts it reads are as of its start
+  let notificationListenersInited = false;
+  function initNotificationListeners() {
+    if(notificationListenersInited) return;
+    notificationListenersInited = true;
+
     rootScope.addEventListener('dialog_flush', ({dialog}) => {
       if(!dialog) return;
+      allChangedWhileReading = true;
       updateAllFolderNotifications();
     });
 
     rootScope.addEventListener('folder_unread', (filter) => {
       if(filter.id < 0) return;
+      changedWhileReading.add(filter.id);
       updateFolderNotifications(filter.id);
     });
+  }
 
+  function initListeners() {
     const onFilterUpsert = (filter: MyDialogFilter) => {
       if(REAL_FOLDERS.has(filter.id)) return;
       return updateOrAddFolder(filter);

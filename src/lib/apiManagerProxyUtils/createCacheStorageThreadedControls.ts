@@ -42,12 +42,16 @@ export function createCacheStorageThreadedControls({apiManagerProxy}: CreateCach
   const clearCacheStoragesByNames = async(names: CacheStorageDbName[]) => {
     log('clearCacheStoragesByNames', names);
 
-    await disableCacheStoragesOnAllThreads(names);
+    try {
+      await disableCacheStoragesOnAllThreads(names);
 
-    await CacheStorageController.clearStoragesByNames(names);
+      await CacheStorageController.clearStoragesByNames(names);
 
-    await resetCacheStoragesOnAllThreads(names);
-    await enableCacheStoragesOnAllThreads(names);
+      await resetCacheStoragesOnAllThreads(names);
+    } finally {
+      // * a clear that failed must not leave the storages off
+      await enableCacheStoragesOnAllThreads(names);
+    }
 
     log('finished clearCacheStoragesByNames', names);
   };

@@ -140,6 +140,42 @@ describe('folders store recovery', () => {
 describe('folders store under a burst of folder events', () => {
   const renamed = (filter: MyDialogFilter, text: string) => ({...filter, title: {...filter.title, text}});
 
+  it('shows the unread count a folder got while its tabs were first being read', async() => {
+    const folder = makeDialogFilter(2, 2);
+    const useFolders = (await import('@stores/folders')).default;
+    const store = useFolders();
+    store.setOnClick(() => vi.fn());
+
+    // * the tabs are read at 0 unread; a message comes in meanwhile, and the worker tells the folder's count changed
+    mocks.hold();
+    const hydrating = store.hydrateFilters([allChats, folder]);
+    await pause(0);
+    mocks.unread.count = 5;
+    await mocks.emit('folder_unread', folder);
+    await mocks.release();
+    await hydrating;
+    await pause(0);
+
+    expect(store.folderItems[1].notifications.count).toBe(5);
+  });
+
+  it('shows the unread count All chats got while the tabs were first being read', async() => {
+    const useFolders = (await import('@stores/folders')).default;
+    const store = useFolders();
+    store.setOnClick(() => vi.fn());
+
+    mocks.hold();
+    const hydrating = store.hydrateFilters([allChats, makeDialogFilter(2, 2)]);
+    await pause(0);
+    mocks.unread.count = 3;
+    await mocks.emit('folder_unread', allChats);
+    await mocks.release();
+    await hydrating;
+    await pause(0);
+
+    expect(store.folderItems[0].notifications.count).toBe(3);
+  });
+
   it('takes a reload that found folders added and removed elsewhere as the worker has it, in its order', async() => {
     const store = await openStore([allChats, makeDialogFilter(2, 2), makeDialogFilter(3, 3)]);
 

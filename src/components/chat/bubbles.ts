@@ -1496,6 +1496,10 @@ export default class ChatBubbles {
         }
 
         _bubble = this.getBubble(message.peerId, getMainMidForGrouped(mids));
+        if(!_bubble) {
+          return;
+        }
+
         tempIds = (Array.from(_bubble.querySelectorAll('.grouped-item')) as HTMLElement[]).map((el) => +el.dataset.mid);
         (_bubble as any).maxBubbleMid = lastMid;
       } else {

@@ -9368,7 +9368,11 @@ export class AppMessagesManager extends AppManager {
     pinned: boolean,
     filterId: number
   }) {
-    const toChange = peerIds.filter((peerId) => this.dialogsStorage.isDialogPinned(peerId, filterId) !== pinned);
+    // * a chat that is gone from the dialogs meanwhile has nothing to pin in a real folder (a chat folder keeps its pins by id)
+    const toChange = peerIds.filter((peerId) => {
+      return (!REAL_FOLDERS.has(filterId) || this.dialogsStorage.getDialogOnly(peerId)) &&
+        this.dialogsStorage.isDialogPinned(peerId, filterId) !== pinned;
+    });
     if(!toChange.length) {
       return;
     }

@@ -1011,7 +1011,9 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
           element.classList.add('quote', 'quote-block');
 
           // * ? because of layer migration
-          if(entity.pFlags?.collapsed/*  || true */) {
+          // * a host with no middleware has nothing to take the resize observer down, and no click on the quote to open
+          // * it: the quote is drawn in full
+          if(entity.pFlags?.collapsed && options.middleware/*  || true */) {
             const dispose = makeQuoteCollapsable(element);
             options.middleware.onClean(dispose);
           }

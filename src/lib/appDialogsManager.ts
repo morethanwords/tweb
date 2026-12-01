@@ -2472,6 +2472,7 @@ export class AppDialogsManager {
     isBatch?: boolean,
     setLastMessagePromise?: Promise<void>
   }) {
+    const managers = bindManagersToSession(this.managers);
     const {dom} = dialogElement;
     if(!dom) {
       // this.log.error('setUnreadMessages no dom!', dialog);
@@ -2497,9 +2498,11 @@ export class AppDialogsManager {
         if(result.cached) {
           return result.result;
         } else {
-          result.result.then(() => {
-            this.setUnreadMessagesN({dialog, dialogElement});
-          });
+          result.result.then(async() => {
+            // * the dialog as it is by now: the one this read began with may have been read since
+            const freshDialog = isSaved || isMonoforumThread ? dialog : await managers.appMessagesManager.getDialogOnly(peerId);
+            this.setUnreadMessagesN({dialog: freshDialog ?? dialog, dialogElement});
+          }).catch(noop);
 
           return {count: 0, hasUnmuted: false};
         }

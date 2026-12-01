@@ -30,7 +30,8 @@ export default async function wrapEmojiStatus({
   container.classList.add('emoji-status');
   const result = await rootScope.managers.acknowledged.appEmojiManager.getCustomEmojiDocument(emojiStatus.document_id);
   const wrap = async(doc: Document.document) => {
-    if(!middleware()) return;
+    // * the server may not know the emoji
+    if(!doc || !middleware()) return;
     const loadPromises: Promise<any>[] = [];
 
     markTextColorEmoji(container, doc);

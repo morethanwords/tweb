@@ -99,3 +99,15 @@ describe('wrapRichText blockquote line boundaries', () => {
     expect([...fragment.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join('')).toBe('first\n\n\nlast');
   });
 });
+
+describe('wrapRichText quotes', () => {
+  test('draws a collapsed quote in full for a text that has no middleware', () => {
+    const text = 'quoted text';
+    const entities: MessageEntity[] = [{_: 'messageEntityBlockquote', offset: 0, length: text.length, pFlags: {collapsed: true}}];
+
+    let wrapped: ReturnType<typeof wrapRichText>;
+    expect(() => wrapped = wrapRichText(text, {entities})).not.toThrow();
+    expect(wrapped.querySelector('blockquote.quote-block')?.textContent).toBe(text);
+    expect(wrapped.querySelector('.quote-like-collapse')).toBeNull();
+  });
+});
