@@ -1,3 +1,5 @@
+import flushTimers from '@/tests/helpers/flushTimers';
+
 /** Collects what node would report unhandled while `run` runs, giving every pending rejection its turn. */
 export default async function collectUnhandledRejections(run: () => Promise<any>) {
   const unhandled: any[] = [];
@@ -5,7 +7,7 @@ export default async function collectUnhandledRejections(run: () => Promise<any>
   process.on('unhandledRejection', onUnhandled);
   try {
     await run();
-    for(let i = 0; i < 5; ++i) await new Promise((resolve) => setTimeout(resolve, 0));
+    await flushTimers();
   } finally {
     process.off('unhandledRejection', onUnhandled);
   }

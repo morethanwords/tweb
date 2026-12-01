@@ -5,12 +5,19 @@
  * https://github.com/zhukov/webogram/blob/master/LICENSE
  */
 
-import {processSearchText, ProcessSearchTextOptions} from '@helpers/cleanSearchText';
+import {OTHER_LAYOUT_SEPARATOR, processSearchText, ProcessSearchTextOptions} from '@helpers/cleanSearchText';
 import flatten from '@helpers/array/flatten';
 
 type SearchIndexOptions = ProcessSearchTextOptions & {
   minChars?: number,
   fullWords?: boolean
+};
+
+// * a word starts the text, follows a space, or starts the text's second half - the same text as typed in the other
+// * keyboard layout (`processSearchText`)
+const isWordStart = (fullText: string, idx: number) => {
+  const previous = fullText[idx - 1];
+  return idx === 0 || previous === ' ' || previous === OTHER_LAYOUT_SEPARATOR;
 };
 
 export default class SearchIndex<SearchWhat> {
@@ -70,13 +77,20 @@ export default class SearchIndex<SearchWhat> {
       // let totalChars = 0;
       for(let i = 0; i < queryWordsLength; ++i) { // * verify that all words are found
         const word = queryWords[i];
-        const idx = fullText.indexOf(word);
         const isLastWord = i === (queryWordsLength - 1);
-        if(
-          idx === -1 ||                                                                         // * if not found at all
-          (this.options.fullWords && !isLastWord && fullText[idx + word.length] !== ' ') ||     // * if not last word, then next char must be space
-          (idx !== 0 && fullText[idx - 1] !== ' '/*  && !badCharsRe.test(fullText[idx - 1]) */) // * search only from word beginning
+        const mustEndWord = this.options.fullWords && !isLastWord;
+        // * the first place it starts a word: it may come inside an earlier word before that ("anna" in "hanna anna")
+        let idx = fullText.indexOf(word);
+        while(
+          idx !== -1 && (
+            !isWordStart(fullText, idx) ||                                                      // * search only from word beginning
+            (mustEndWord && fullText[idx + word.length] !== ' ')                               // * if not last word, then next char must be space
+          )
         ) {
+          idx = fullText.indexOf(word, idx + 1);
+        }
+
+        if(idx === -1) {
           found = false;
           break;
         }
@@ -104,7 +118,7 @@ export default class SearchIndex<SearchWhat> {
   public search(query: string, minChars?: number) {
     query = this.processSearchText(query);
 
-    const queries = query.split('\x01');
+    const queries = query.split(OTHER_LAYOUT_SEPARATOR);
     const results = queries.map((query) => this._search(query, undefined, minChars));
     const newFoundObjs = flatten(results);
 

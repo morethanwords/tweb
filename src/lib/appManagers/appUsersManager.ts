@@ -222,13 +222,7 @@ export class AppUsersManager extends AppManager {
         }
       });
 
-      // * a kept top peers list is served for a day (getTopPeers) out of the peers on disk: they stay there meanwhile,
-      // * as a fresh list's do
-      for(const type in state.topPeersCache) {
-        state.topPeersCache[type as TopPeerType]?.peers?.forEach(({id}) => {
-          this.peersStorage.requestPeer(id, 'topPeer');
-        });
-      }
+      this.holdTopPeers(state.topPeersCache);
 
       this.peersStorage.addEventListener('peerNeeded', (peerId) => {
         if(!this.appPeersManager.isUser(peerId)) {
@@ -1346,11 +1340,7 @@ export class AppUsersManager extends AppManager {
           this.appChatsManager.saveApiChats(result.chats);
 
           if(result.categories.length) {
-            topPeers = result.categories[0].peers.map((topPeer) => {
-              const peerId = getPeerId(topPeer.peer);
-              this.peersStorage.requestPeer(peerId, 'topPeer');
-              return {id: peerId, rating: topPeer.rating};
-            });
+            topPeers = result.categories[0].peers.map((topPeer) => ({id: getPeerId(topPeer.peer), rating: topPeer.rating}));
           }
         }
 
@@ -1359,7 +1349,7 @@ export class AppUsersManager extends AppManager {
           cachedTime: Date.now(),
           disabled: result._ === 'contacts.topPeersDisabled'
         };
-        this.appStateManager.pushToState('topPeersCache', state.topPeersCache);
+        this.saveTopPeersCache(state.topPeersCache);
 
         return topPeers;
       }, (error: ApiError) => {
@@ -1408,9 +1398,29 @@ export class AppUsersManager extends AppManager {
           else cache[type] = {peers: [], cachedTime: Date.now(), disabled: true};
         }
 
-        this.appStateManager.pushToState('topPeersCache', cache);
+        this.saveTopPeersCache(cache);
       });
     }));
+  }
+
+  /**
+   * The peers the kept top peer lists name stay on disk while a list names them: a list is served for a day out of the
+   * peers kept (`getTopPeers`), the one from before while a new one cannot be had. Whenever the lists change, the
+   * peers none of them names any more are let go
+   */
+  private holdTopPeers(cache: State['topPeersCache']) {
+    const peerIds = new Set<PeerId>();
+    for(const type in cache) {
+      cache[type as TopPeerType]?.peers?.forEach(({id}) => peerIds.add(id));
+    }
+
+    this.peersStorage.requestPeersForKey(peerIds, 'topPeer');
+  }
+
+  /** The lists changed: written, and the peers they name held for them */
+  private saveTopPeersCache(cache: State['topPeersCache']) {
+    this.appStateManager.pushToState('topPeersCache', cache);
+    this.holdTopPeers(cache);
   }
 
   /**
@@ -1427,7 +1437,7 @@ export class AppUsersManager extends AppManager {
         const cached = state.topPeersCache[type];
         if(!cached?.peers) return;
         cached.peers = cached.peers.filter((topPeer) => topPeer.id !== peerId);
-        this.appStateManager.pushToState('topPeersCache', state.topPeersCache);
+        this.saveTopPeersCache(state.topPeersCache);
       });
     });
   }

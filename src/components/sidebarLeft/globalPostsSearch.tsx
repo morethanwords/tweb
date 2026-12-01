@@ -62,24 +62,34 @@ export function GlobalPostsSearch(props: {
   const [placeholder, setPlaceholder] = createSignal(true)
   const [loading, setLoading] = createSignal(false)
   const [canShowButtonAfterEmpty, setCanShowButtonAfterEmpty] = createSignal(false)
+  // * the day's quota could not be checked: the Search button is offered instead of a spinner that never ends
+  const [floodFailed, setFloodFailed] = createSignal(false)
   const middleware = createMiddleware()
   const isPremium = usePremium()
 
-  let lastMessage: Message.message | Message.messageService | null = null
-  let nextRate = 0
+  // * the pages of the query shown, each from where the one before ended, until one says there are no more: no rate
+  // * to go on from (Android), or nothing in it (tdesktop). Another query, or its first page asked for again, starts
+  // * anew, and what was asked for before answers no more - even when the same text has been typed again
+  let paging: {lastMessage?: Message.message | Message.messageService, nextRate?: number, ended?: boolean} = {}
   const loadMore = (refetch = false, allowPaid = false) => {
     if(loading() && !refetch) return
     if(!props.query) return
+    // * a scroll only goes on with the pages shown: the first one may spend a free search of the day, so it is the
+    // * user's to ask for, unless the server says the query is free (`loadFlood`)
+    if(refetch) paging = {}
+    else if(!paging.lastMessage || paging.ended) return
     setLoading(true)
 
     // * the first page of a query takes the place of what is shown, which stays until then
     const query = props.query
-    const isFirstPage = !lastMessage
-    const offsetId = lastMessage?.mid || 0
-    const offsetPeerId = lastMessage?.peerId || NULL_PEER_ID
+    const current = paging
+    const isCurrent = () => current === paging
+    const isFirstPage = !current.lastMessage
+    const offsetId = current.lastMessage?.mid || 0
+    const offsetPeerId = current.lastMessage?.peerId || NULL_PEER_ID
     // * no page after all: what the query before found gives way, to what this one offers (a retry for Stars)
     const dropShown = () => {
-      if(isFirstPage && query === props.query) {
+      if(isFirstPage && isCurrent()) {
         batch(() => {
           setResults([])
           setPlaceholder(true)
@@ -92,14 +102,14 @@ export function GlobalPostsSearch(props: {
       inputFilter: {_: 'inputMessagesFilterEmpty'},
       offsetId,
       offsetPeerId,
-      nextRate,
+      nextRate: current.nextRate ?? 0,
       limit: 30,
       isPublicPosts: true,
       query: props.query,
       allowStars: allowPaid ? flood()?.stars_amount : 0
     }).then((res) => {
       // * a query typed since answers for itself
-      if(query !== props.query) return
+      if(!isCurrent()) return
 
       if(allowPaid && !res.flood.pFlags.query_is_free) {
         toastNew({
@@ -115,15 +125,16 @@ export function GlobalPostsSearch(props: {
         setLoading(false);
         return;
       }
-      nextRate = res.nextRate;
-      lastMessage = res.messages[res.messages.length - 1];
+      current.nextRate = res.nextRate;
+      current.lastMessage = res.messages[res.messages.length - 1];
+      current.ended = !res.messages.length || res.nextRate === undefined;
       if(res.flood) setFlood(res.flood);
       renderHistoryResult({
         messages: res.messages,
         query: props.query,
         middleware: middleware.get()
       }).then((doms) => {
-        if(query !== props.query) return
+        if(!isCurrent()) return
 
         batch(() => {
           setPlaceholder(false)
@@ -137,7 +148,7 @@ export function GlobalPostsSearch(props: {
         setLoading(false);
       })
     }).catch((err: ApiError) => {
-      if(query !== props.query) return
+      if(!isCurrent()) return
 
       dropShown()
       const m = (err.type as string ?? '').match(/^FLOOD_WAIT_(\d+)_OR_STARS_(\d+)$/)
@@ -159,8 +170,11 @@ export function GlobalPostsSearch(props: {
 
   const loadFlood = () => {
     const myQuery = props.query
+    // * asked for the paging the query has just started: an answer that comes after the query changed (even when
+    // * the same text has been typed again since) or after its first page was asked for again answers no more
+    const current = paging
     rootScope.managers.appMessagesManager.checkSearchPostsFlood(myQuery).then((res) => {
-      if(myQuery !== props.query) return
+      if(current !== paging) return
       setFlood(res)
       setCanShowButtonAfterEmpty(true)
       if(myQuery) {
@@ -171,6 +185,11 @@ export function GlobalPostsSearch(props: {
           setPlaceholder(true)
         }
       }
+    }, (err: ApiError) => {
+      if(current !== paging) return
+      console.error(err)
+      setFloodFailed(true)
+      setCanShowButtonAfterEmpty(true)
     })
   }
 
@@ -181,8 +200,7 @@ export function GlobalPostsSearch(props: {
       setResults([])
       setPlaceholder(true)
     }
-    lastMessage = null
-    nextRate = 0
+    paging = {}
     // * what the last query was loading answers no more (`loadMore`)
     setLoading(false)
     loadFlood()
@@ -303,7 +321,7 @@ export function GlobalPostsSearch(props: {
               </Section>
             )}
           </Match>
-          <Match when={loading() || !flood()}>
+          <Match when={loading() || (!flood() && !floodFailed())}>
             <PreloaderTsx />
           </Match>
           <Match when={placeholder()}>

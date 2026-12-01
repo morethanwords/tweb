@@ -144,3 +144,21 @@ export function createAllChatsStorage() {
 
   return {storage, dates, save, order};
 }
+
+/**
+ * `createAllChatsStorage` with the storage's own listeners of the app's events, as it is made (`after`): `listeners`
+ * keeps the last one given for each event, for the test to fire
+ */
+export async function createListeningAllChatsStorage() {
+  const chats = createAllChatsStorage();
+  const {storage} = chats;
+  const listeners = new Map<string, (payload?: any) => void>();
+  Object.assign(storage as any, {
+    rootScope: {addEventListener: (name: string, listener: () => void) => listeners.set(name, listener), dispatchEvent: () => {}},
+    appStateManager: {getState: () => Promise.resolve({pinnedOrders: {}}), pushToState: () => {}},
+    appStoragesManager: {loadStorage: () => Promise.resolve({results: [], storage: (storage as any).storage})}
+  });
+  await (storage as any).after();
+
+  return {...chats, listeners};
+}

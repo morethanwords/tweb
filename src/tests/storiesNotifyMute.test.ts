@@ -1,7 +1,7 @@
 import {AppNotificationsManager} from '@appManagers/appNotificationsManager';
-import {AppUsersManager} from '@appManagers/appUsersManager';
 import {PeerNotifySettings} from '@layer';
 import '@helpers/peerIdPolyfill';
+import {makeTopPeersManager} from '@/tests/helpers/contactsManager';
 
 const userPeerId = (100 as UserId).toPeerId(false);
 const channelPeerId = (300 as ChatId).toPeerId(true);
@@ -167,16 +167,10 @@ describe('stories notifications mute', () => {
 
 describe('top peers', () => {
   test('a failed request answers an empty list and is asked again instead of staying cached', async() => {
-    const manager = new AppUsersManager();
-    const invokeApi = vi.fn()
+    const {manager, invokeApi} = makeTopPeersManager();
+    invokeApi
     .mockRejectedValueOnce(new Error('FLOOD_WAIT_X'))
     .mockResolvedValueOnce({_: 'contacts.topPeersDisabled'});
-    Object.assign(manager as any, {
-      getTopPeersPromises: {},
-      topPeersFloods: {},
-      appStateManager: {getState: () => Promise.resolve({topPeersCache: {}}), pushToState: vi.fn()},
-      apiManager: {invokeApi}
-    });
 
     await expect(manager.getTopPeers('correspondents')).resolves.toEqual([]);
     await expect(manager.getTopPeers('correspondents')).resolves.toEqual([]);
@@ -184,17 +178,10 @@ describe('top peers', () => {
   });
 
   const createFloodedManager = (topPeersCache: any) => {
-    const manager = new AppUsersManager();
-    const invokeApi = vi.fn()
+    const {manager, invokeApi} = makeTopPeersManager(topPeersCache);
+    invokeApi
     .mockRejectedValueOnce({code: 420, type: 'FLOOD_WAIT_60'})
     .mockResolvedValueOnce({_: 'contacts.topPeersDisabled'});
-    Object.assign(manager as any, {
-      getTopPeersPromises: {},
-      topPeersFloods: {},
-      appStateManager: {getState: () => Promise.resolve({topPeersCache}), pushToState: vi.fn()},
-      appPeersManager: {getPeer: () => ({})},
-      apiManager: {invokeApi}
-    });
 
     return {manager, invokeApi};
   };

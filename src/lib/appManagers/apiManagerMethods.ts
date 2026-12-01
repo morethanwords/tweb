@@ -7,6 +7,7 @@ import rootScope from '@lib/rootScope';
 import {UserAuth} from '@appManagers/constants';
 import {MTMessage} from '@lib/mtproto/networker';
 import LIMIT_DEFAULTS from '@config/limitDefaults';
+import forgetFailedRequest from '@helpers/forgetFailedRequest';
 
 type HashResult = {
   hash: number,
@@ -287,6 +288,11 @@ export default abstract class ApiManagerMethods extends AppManager {
     }, (error) => {
       item.error = error;
     });
+
+    // * a failure is kept no longer than an answer: with no time to keep it for, the next call asks again
+    if(!timeout) {
+      forgetFailedRequest(promise, () => cache[queryJSON]?.promise, () => delete cache[queryJSON]);
+    }
 
     item = cache[queryJSON] = {
       timestamp: Date.now(),

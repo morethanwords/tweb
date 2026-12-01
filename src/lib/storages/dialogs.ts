@@ -193,6 +193,17 @@ export default class DialogsStorage extends AppManager {
       }
     });
 
+    // * a dialog is saved again only when the server sends it, not when a new message moves it up: a group renamed since,
+    // * or a user's new name or username, would be found by the old words for the rest of the session
+    this.rootScope.addEventListener('peer_title_edit', ({peerId, threadId}) => {
+      const dialog = !threadId && this.getDialogOnly(peerId);
+      if(dialog && !dialog.migratedTo) {
+        this.indexDialogPeer(peerId);
+        // * the chats the last query found are looked up again: the same query asked once more finds it by its new words
+        this.cachedResults.query = '';
+      }
+    });
+
     this.rootScope.addEventListener('chat_toggle_forum', ({chatId, enabled}) => {
       const peerId = chatId.toPeerId(true);
       if(!enabled) {
@@ -286,9 +297,13 @@ export default class DialogsStorage extends AppManager {
     const peerId = this.appUsersManager.getSelf().id.toPeerId(false);
     const dialog = this.getDialogOnly(peerId);
     if(dialog) {
-      const peerText = this.appPeersManager.getPeerSearchText(peerId);
-      this.dialogsIndex.indexObject(peerId, peerText);
+      this.indexDialogPeer(peerId);
     }
+  }
+
+  // * the chat list's search finds a chat by what its peer is called now
+  private indexDialogPeer(peerId: PeerId) {
+    this.dialogsIndex.indexObject(peerId, this.appPeersManager.getPeerSearchText(peerId));
   }
 
   // * the forum's search finds a topic by its title
@@ -1733,8 +1748,7 @@ export default class DialogsStorage extends AppManager {
     if(isTopic) {
       this.indexForumTopic(peerId, topicId, dialog.title);
     } else if(_isDialog && !dialog.migratedTo) {
-      const peerText = this.appPeersManager.getPeerSearchText(peerId);
-      this.dialogsIndex.indexObject(peerId, peerText);
+      this.indexDialogPeer(peerId);
     }
 
     const wasDialogBefore = this.getAnyDialog(peerId, topicId);

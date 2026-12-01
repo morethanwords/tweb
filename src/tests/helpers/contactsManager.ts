@@ -2,6 +2,7 @@ import {vi} from 'vitest';
 import type {User} from '@layer';
 import {AppUsersManager} from '@appManagers/appUsersManager';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
+import PeersStorage from '@lib/storages/peers';
 
 /**
  * A users manager as the contacts see it: its own state, the server behind `invokeApi`, peers kept by a stub
@@ -12,7 +13,7 @@ export function makeContactsManager() {
   Object.assign(manager, {
     apiManager: {invokeApi},
     appStateManager: {pushToState: vi.fn()},
-    peersStorage: {requestPeer: vi.fn(), releasePeer: vi.fn()},
+    peersStorage: {requestPeer: vi.fn(), releasePeer: vi.fn(), requestPeersForKey: vi.fn()},
     rootScope: {myId: (1 as UserId).toPeerId(false)}
   });
   manager.clear(true);
@@ -35,14 +36,37 @@ export function makeUserSavingManager() {
   return {manager, invokeApi, dispatchEvent};
 }
 
-/** A user who is a contact, by their id and first name */
-export function makeContactUser(id: UserId, first_name: string): User.user {
+/**
+ * A users manager as its top peer lists see it: the state keeping `topPeersCache`, the server behind `invokeApi` (each
+ * test gives its answers), the peers the lists name kept by a real peers storage
+ */
+export function makeTopPeersManager(topPeersCache: any = {}) {
+  const state = {topPeersCache};
+  const pushToState = vi.fn();
+  const {manager, invokeApi} = makeContactsManager();
+  Object.assign(manager as any, {
+    appStateManager: {getState: () => Promise.resolve(state), pushToState},
+    appPeersManager: {getPeer: () => ({})},
+    appChatsManager: {saveApiChats: vi.fn()},
+    peersStorage: new PeersStorage()
+  });
+  (manager as any).saveApiUsers = vi.fn();
+
+  return {manager, state, invokeApi, pushToState};
+}
+
+/** A user, by their id and first name */
+export function makeUser(id: UserId, first_name: string): User.user {
   return {
     _: 'user',
     id,
     access_hash: '1',
     first_name,
-    phone: '15550001',
-    pFlags: {contact: true}
+    pFlags: {}
   };
+}
+
+/** A user who is a contact, by their id and first name */
+export function makeContactUser(id: UserId, first_name: string): User.user {
+  return {...makeUser(id, first_name), phone: '15550001', pFlags: {contact: true}};
 }

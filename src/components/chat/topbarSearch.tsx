@@ -135,13 +135,10 @@ export const createSearchLoader = (options: LoadOptions) => {
     rootScope.managers.appMessagesManager.toggleHistoryKeySubscription(key, false);
   });
 
-  let lastMessage: Message.message | Message.messageService, loading = false, nextRate: number;
+  // * one page at a time, and again after one that failed, is the list's own (createLoadableList): a flag of the loader's
+  // * own stayed set after a refused page, and no page came any more until the query changed
+  let lastMessage: Message.message | Message.messageService, nextRate: number;
   const loadMore = async() => {
-    if(loading) {
-      return;
-    }
-    loading = true;
-
     const requestHistoryOptions: RequestHistoryOptions = {
       ...searchOptions,
       offsetId: lastMessage?.mid || 0,
@@ -162,6 +159,10 @@ export const createSearchLoader = (options: LoadOptions) => {
       messages = result.history.map((mid) => apiManagerProxy.getMessageByPeer(peerId, mid)) as Message.message[];
     }
 
+    // * a page with nothing in it is the end: a search of all chats (a hashtag in my messages or in public posts) has
+    // * no offset for the worker to mark its last page by, and the page after it asked from the start again
+    const isPageEmpty = !messages.length;
+
     // * a mid can have no message behind it (deleted, or a synthetic bound), skip such holes
     messages = messages.filter(Boolean);
 
@@ -174,29 +175,24 @@ export const createSearchLoader = (options: LoadOptions) => {
       value.count = result.count;
       value.values.push(...messages);
       lastMessage = messages[messages.length - 1];
-      if(result.isEnd.top) {
+      if(result.isEnd.top || isPageEmpty) {
         value.loadMore = undefined;
       }
 
       value.rendered.push(...rendered);
       return value;
     });
-    loading = false;
   };
 
   const [f, setF] = createLoadableList<Message.message | Message.messageService>({loadMore});
   return f;
 };
 
-const createParticipantsLoader = (options: LoadOptions) => {
+export const createParticipantsLoader = (options: LoadOptions) => {
   const {middleware, rowsMiddleware, peerId, query} = options;
-  let loading = false, offset = 0;
+  // * one page at a time is the list's own, as for the messages above
+  let offset = 0;
   const loadMore = async() => {
-    if(loading) {
-      return;
-    }
-    loading = true;
-
     const result = await rootScope.managers.appProfileManager.getParticipants({
       id: peerId.toChatId(),
       filter: {_: 'channelParticipantsSearch', q: query},
@@ -246,7 +242,6 @@ const createParticipantsLoader = (options: LoadOptions) => {
       value.rendered.push(...rendered);
       return value;
     });
-    loading = false;
   };
 
   const [f, setF] = createLoadableList<PeerId>({loadMore});

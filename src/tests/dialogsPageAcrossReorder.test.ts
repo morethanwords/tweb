@@ -1,25 +1,13 @@
 import {FOLDER_ID_ALL} from '@appManagers/constants';
 import makeDialogFilter from '@/tests/helpers/dialogFilter';
-import {createAllChatsStorage, DIALOG_DATE as DATE} from '@/tests/helpers/dialogsStorage';
+import {createListeningAllChatsStorage, DIALOG_DATE as DATE} from '@/tests/helpers/dialogsStorage';
 
 // * the folders reordered while a page of a list is on its way (the start's sync takes the server's folders, an order
 // * comes from another device, Premium goes): every folder's list is built anew then, and the page is read from the
 // * list as it is when it comes, not from the one there was when it was asked for
 describe('a page of the chat list asked for across a change of the folders', () => {
   // * the storage with its own listeners of the folders' events, as it is made
-  const setup = async() => {
-    const chats = createAllChatsStorage();
-    const {storage} = chats;
-    const listeners = new Map<string, (payload?: any) => void>();
-    Object.assign(storage as any, {
-      rootScope: {addEventListener: (name: string, listener: () => void) => listeners.set(name, listener), dispatchEvent: () => {}},
-      appStateManager: {getState: () => Promise.resolve({pinnedOrders: {}}), pushToState: () => {}},
-      appStoragesManager: {loadStorage: () => Promise.resolve({results: [], storage: (storage as any).storage})}
-    });
-    await (storage as any).after();
-
-    return {...chats, listeners};
-  };
+  const setup = createListeningAllChatsStorage;
 
   test('has the chats the page brought, and ends where the list does', async() => {
     const {storage, save, listeners} = await setup();
