@@ -594,9 +594,13 @@ export default class AppGiftsManager extends AppManager {
     const ret = this.wrapGift(result.gift);
     if(savedResult) {
       this.appPeersManager.saveApiPeers(savedResult);
-      ret.saved = savedResult.gifts[0];
-      if(ret.raw._ === 'starGiftUnique' && !ret.raw.owner_id) {
-        ret.raw.owner_id = {_: 'peerUser', user_id: this.rootScope.myId};
+      // * a saved gift is there only when the gift is among the user's own
+      const saved = savedResult.gifts[0];
+      if(saved) {
+        ret.saved = saved;
+        if(ret.raw._ === 'starGiftUnique' && !ret.raw.owner_id) {
+          ret.raw.owner_id = {_: 'peerUser', user_id: this.rootScope.myId};
+        }
       }
     }
 

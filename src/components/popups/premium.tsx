@@ -1,5 +1,5 @@
 import {createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack, useContext} from 'solid-js';
-import PopupElement, {createPopup, PopupContext} from '@components/popups/indexTsx';
+import PopupElement, {createPopup, PopupContext, usePopupController} from '@components/popups/indexTsx';
 import PromoSlide, {getGiftDetails} from '@components/premium/promoSlide';
 import FeatureSlide from '@components/premium/featureSlide';
 import TransitionSlider from '@components/transition';
@@ -19,6 +19,7 @@ import {ChatSetPeerOptions} from '@lib/appImManager';
 import rootScope from '@lib/rootScope';
 import ListenerSetter from '@helpers/listenerSetter';
 import {applyGiftCode} from '@components/popups/giftLink';
+import toastError from '@components/toastError';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 export type ShowPremiumPopupOptions = {
@@ -131,6 +132,7 @@ export default function showPremiumPopup(options: ShowPremiumPopupOptions = {}):
 
   function Inner() {
     const context = useContext(PopupContext);
+    const controller = usePopupController();
     const middleware = untrack(() => context.middlewareHelper).get();
     const managers = untrack(() => context.managers);
     const listenerSetter = new ListenerSetter();
@@ -190,7 +192,13 @@ export default function showPremiumPopup(options: ShowPremiumPopupOptions = {}):
       if(type !== 'gift') {
         managers.appPaymentsManager.reportPremiumPromoShown(source);
       }
-    })();
+    })().catch((err: ApiError) => {
+      // * the promo never came, so the popup never shows: it goes instead of staying in the page hidden
+      if(!middleware()) return;
+      toastError(err, 'premium promo error');
+      // * it never showed: let it go as such, which leaves the tooltips and overlays of others alone
+      controller.dispose();
+    });
 
     return (
       <Show when={data()}>

@@ -59,6 +59,7 @@ import {showCreateStarGiftOfferPopup} from '@components/popups/createStarGiftOff
 import {getCanManagePeerGifts} from '@components/stargifts/canManageGifts';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {GiftAttributeValue} from '@components/stargifts/giftAttributeValue';
 import toastError from '@components/toastError';
 
@@ -1294,12 +1295,16 @@ export default function showStarGiftInfoPopup(options: {
 
   (async() => {
     const managers = bindManagersToSession(rootScope.managers);
+    // the account the popup was asked in, before anything is waited for
+    const session = getManagersSession(managers);
     const raw = myGift.raw;
     const [value, canManageGifts] = await Promise.all([
-      raw._ === 'starGiftUnique' ? rootScope.managers.appGiftsManager.getGiftValue(raw.slug) : Promise.resolve(null),
+      // the estimate is only an addition: without it the popup opens as it does for a gift with none
+      raw._ === 'starGiftUnique' ? rootScope.managers.appGiftsManager.getGiftValue(raw.slug).catch((): null => null) : Promise.resolve(null),
       myGift.ownerId !== undefined ? getCanManagePeerGifts(myGift.ownerId) : Promise.resolve(false)
     ]);
-    if(cancelled) {
+    // * a value the switch of the account refused is not a failed estimate: the popup is not for this account
+    if(cancelled || isSessionLeaving(session)) {
       return;
     }
 
