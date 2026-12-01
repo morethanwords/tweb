@@ -326,10 +326,12 @@ export async function playRound(page: Page, peers: string[]) {
 }
 
 // * The emoji and sticker panels of the conversation that is open, scrolled through; skipped where
-// * there is no composer to open them from (a channel one cannot post to)
+// * there is no composer to open them from (a channel one cannot post to). Such a channel keeps the button laid out
+// * and visible under its plate (Mute, Join), which takes the press: a trial click tells it, where a plain click
+// * would wait for it till the test's timeout
 async function browsePanels(page: Page) {
   const toggle = page.locator('#column-center .toggle-emoticons').first();
-  if(!await toggle.isVisible().catch(() => false)) {
+  if(!await toggle.click({trial: true, timeout: 2000}).then(() => true, () => false)) {
     return;
   }
 
