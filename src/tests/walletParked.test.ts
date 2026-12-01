@@ -109,7 +109,6 @@ vi.mock('@lib/rootScope', () => ({default: {
   dispatchEvent: () => {}
 }}));
 vi.mock('@lib/wallet/engineHost', () => ({
-  setWalletSubmission: vi.fn(),
   TONCENTER_BASE_URL: 'https://toncenter.com',
   WalletStatuslessHostImpl: class {
     public close() {}

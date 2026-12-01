@@ -109,8 +109,6 @@ export type WalletTransferLink = {
   /** a link's comment goes as it is written: an exchange reads its deposit memo, an encrypted one it cannot (iOS,
    * Android) — unless the link asks for it to be private */
   publicComment?: boolean,
-  /** the link's own message body (BOC, base64): a comment written instead replaces it (iOS) */
-  payload?: string,
   /** the link's deadline, unix seconds: the transfer holds to it on the chain as well */
   expiresAt?: number
 };
@@ -128,7 +126,9 @@ export async function resolveRecipientInput(store: WalletStore, input: WalletRec
 }
 
 /**
- * `ton://transfer/<address>?amount=&text=|bin=&exp=`: Gram transfers only, with a comment or a body of their own
+ * `ton://transfer/<address>?amount=&text=&exp=`: Gram transfers only, with a comment. A link with a message body of
+ * its own (`bin=`) is refused, as tdesktop refuses it: the body may do anything the destination contract does on the
+ * wallet's word (hand over a collectible, tokens), and no screen says what
  */
 export async function resolveTransferLink(store: WalletStore, link: string): Promise<WalletTransferLink> {
   const engine = await store.session.getEngine();
@@ -139,7 +139,7 @@ export async function resolveTransferLink(store: WalletStore, link: string): Pro
     throw walletError('WALLET_ADDRESS_INVALID');
   }
 
-  if(parsed.asset.kind !== 'gram') {
+  if(parsed.asset.kind !== 'gram' || parsed.payload.kind === 'boc') {
     throw walletError('WALLET_LINK_UNSUPPORTED');
   }
 
@@ -155,7 +155,6 @@ export async function resolveTransferLink(store: WalletStore, link: string): Pro
     recipient: await resolveAddressRecipient(store, parsed.recipient),
     nanograms: parsed.amount,
     ...linkComment(parsed.payload.kind === 'text' ? parsed.payload.text : undefined),
-    payload: parsed.payload.kind === 'boc' ? parsed.payload.boc : undefined,
     expiresAt
   };
 }
@@ -170,7 +169,8 @@ export async function getRecentRecipients(store: WalletStore): Promise<PeerId[]>
     if(peerId && !out.includes(peerId) && peerId !== rootScope.myId) out.push(peerId);
   };
 
-  const transactions = store.history.transactions();
+  // * as the history shows them: whoever only sent a transfer it hides would come with no row to say why
+  const transactions = store.history.visible();
   transactions.filter((transaction) => !transaction.pFlags.incoming).forEach((transaction) => {
     if(transaction.peer._ === 'walletTransactionPeerUser') add(transaction.peer.user_id.toPeerId(false));
   });

@@ -4,7 +4,7 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-import PopupElement from '@components/popups/indexTsx';
+import PopupElement, {usePopupContext} from '@components/popups/indexTsx';
 import Section from '@components/section';
 import {createEffect, createMemo, createSignal, For, on, onCleanup, Show} from 'solid-js';
 import Row from '@components/rowTsx';
@@ -72,8 +72,6 @@ export function WalletFeeRow(props: {fee: string | undefined}) {
 export type WalletConfirmParams = WalletSendDraft & {
   /** whether the recipient can read a private comment, as the amount screen found out; asked here when not known */
   canEncrypt?: boolean,
-  /** the link's own body, for when the comment is taken away here again */
-  linkPayload?: string,
   /** a link's or a profile's send: to a Telegram user it ends in their chat */
   openChat?: boolean
 };
@@ -86,6 +84,7 @@ export type WalletConfirmParams = WalletSendDraft & {
  */
 export default function WalletConfirmScreen(props: {params: WalletConfirmParams}) {
   const wallet = useWallet();
+  const popup = usePopupContext();
   const store = wallet.store;
   const draft = props.params;
   const recipient = draft.recipient;
@@ -115,9 +114,7 @@ export default function WalletConfirmScreen(props: {params: WalletConfirmParams}
     return {
       ...draft,
       comment: text || undefined,
-      encryptComment: text ? encrypting() : undefined,
-      // * the link's own body goes when no comment is written (iOS)
-      payload: text ? undefined : draft.payload ?? draft.linkPayload
+      encryptComment: text ? encrypting() : undefined
     };
   };
 
@@ -222,7 +219,8 @@ export default function WalletConfirmScreen(props: {params: WalletConfirmParams}
         <WalletCommentField
           value={comment()}
           onInput={setComment}
-          onEnter={send}
+          // * Enter is Send, unless the window holds its presses (a link opened it): as the button's own press
+          onEnter={() => popup.pressHold?.take() !== false && send()}
           disabled={busy()}
           lock={canEncrypt() === true ? {encrypted: encrypt(), onToggle: () => setEncrypt((value) => !value)} : undefined}
           handleRef={(handle) => commentField = handle}

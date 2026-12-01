@@ -212,12 +212,11 @@ vi.mock('@lib/wallet/vault', async() => ({default: fake.WalletVault, WalletVault
 }));
 vi.mock('@lib/rootScope', () => ({default: {myId: 1, managers: fake.managers}}));
 vi.mock('@lib/wallet/engineHost', () => ({
-  setWalletSubmission: vi.fn(),
   TONCENTER_BASE_URL: 'https://toncenter.com',
   WalletStatuslessHostImpl: class {
     public static made: {closed: boolean}[] = [];
     public closed = false;
-    constructor(public managers?: unknown) {
+    constructor(public managers?: unknown, public submission?: () => unknown) {
       (this.constructor as any).made.push(this);
     }
 
@@ -229,8 +228,12 @@ vi.mock('@lib/wallet/engineHost', () => ({
 
 import WalletSession from '@lib/wallet/walletSession';
 import rootScope from '@lib/rootScope';
-import {setWalletSubmission, WalletStatuslessHostImpl, WalletSubmission} from '@lib/wallet/engineHost';
+import {WalletStatuslessHostImpl, WalletSubmission} from '@lib/wallet/engineHost';
 import pause from '@helpers/schedulers/pause';
+
+/** the engine hosts made so far, and the transfer each would route a broadcast by now */
+const hosts = () => (WalletStatuslessHostImpl as any).made as {closed: boolean, managers: unknown, submission?: () => WalletSubmission}[];
+const routedNow = () => hosts().map((host) => host.submission?.()).filter(Boolean);
 
 const OLD_KEY = bytesToHex(fake.signingOf(fake.OLD_WORDS));
 const NEW_KEY = bytesToHex(fake.signingOf(fake.NEW_WORDS));
@@ -335,9 +338,10 @@ describe('sending the update', () => {
     const session = newSession();
     expect(await prepare(session)).toEqual(fake.NEW_WORDS);
 
-    let atBroadcast: WalletCustodyRecord;
+    let atBroadcast: WalletCustodyRecord, routed: WalletSubmission[];
     fake.engine.sendBoc.mockImplementation(async(request: any, config: any) => {
       atBroadcast = structuredClone(fake.disk.custody);
+      routed = routedNow();
       // * the update goes out on the old record's client, whose journal will hold it
       expect(config.recordId).toBe('record-old');
       expect(request.signedBoc).toBe(fake.SIGNED_ROTATION);
@@ -354,7 +358,7 @@ describe('sending the update', () => {
     expect(atBroadcast.pendingRotation).toMatchObject({newSigningKey: NEW_KEY, validUntil: fake.NOW + 300});
     expect(fake.engine.sendBoc.mock.calls[0][0].operationId).toBe(atBroadcast.pendingRotation.operationId);
     // * an update is no transfer: nothing is routed to wallet.sendTransfer
-    expect(vi.mocked(setWalletSubmission)).toHaveBeenLastCalledWith(undefined);
+    expect(routed).toEqual([]);
 
     // * after: one record, the new phrase and key, the old key answered for until the server catches up
     const record = fake.disk.custody;
@@ -678,8 +682,9 @@ describe('the custody records', () => {
 describe('a transfer whose outcome is unknown', () => {
   const params = {destination: fake.ADDRESS, bounce: false, nanograms: '1000000000'};
   // * what the engine host does with the transfer's broadcast: the server is asked, and answers as it answers
+  let broadcasted: WalletSubmission;
   const broadcast = (answer?: Parameters<WalletSubmission['onAnswer']>[0]) => {
-    const submission = vi.mocked(setWalletSubmission).mock.calls.map(([value]) => value).filter(Boolean).pop();
+    const submission = broadcasted = routedNow().pop();
     submission.rpcStarted = true;
     if(answer) submission.onAnswer(answer);
   };
@@ -723,7 +728,7 @@ describe('a transfer whose outcome is unknown', () => {
     });
 
     const toUser = await newSession().send(status(OLD_KEY), {...params, userId: 5 as UserId});
-    const submission = vi.mocked(setWalletSubmission).mock.calls.map(([value]) => value).filter(Boolean).pop();
+    const submission = broadcasted;
     expect(submission.draft).toBeTruthy();
     expect(toUser.draftRandomId).toBe(submission.randomId);
 
@@ -769,7 +774,7 @@ describe('a transfer whose outcome is unknown', () => {
   });
 
   it('gives each engine client a host of its own, and closes it with its client', async() => {
-    const made = (WalletStatuslessHostImpl as any).made as {closed: boolean}[];
+    const made = hosts();
     made.length = 0;
     const session = newSession();
     await session.getClient(status(OLD_KEY));
@@ -802,9 +807,34 @@ describe('a transfer whose outcome is unknown', () => {
     expect(fake.engine.send).toHaveBeenCalledTimes(2);
   });
 
+  it('goes out with its own recipient and answer while another account of the tab sends', async() => {
+    const made = hosts();
+    made.length = 0;
+    const release: (() => void)[] = [];
+    fake.engine.send.mockImplementation((request: any) => new Promise((resolve) => {
+      release.push(() => resolve({operationId: request.operationId, phase: 'submitted'}));
+    }));
+    // * two accounts of one tab: the first one's transfer is still out when the second one sends
+    const first = new WalletSession(1 as UserId).send(status(OLD_KEY), {...params, userId: 7001 as UserId});
+    await vi.waitFor(() => expect(fake.engine.send).toHaveBeenCalledTimes(1));
+    const second = new WalletSession(2 as UserId).send(status(OLD_KEY), {...params, userId: 7002 as UserId});
+    await vi.waitFor(() => expect(fake.engine.send).toHaveBeenCalledTimes(2));
+
+    // * each engine client's host routes a broadcast by its own account's transfer
+    expect(made).toHaveLength(2);
+    expect(made.map((host) => host.submission?.()?.userId)).toEqual([7001, 7002]);
+    // * the second one ending leaves the first one's in place
+    release[1]();
+    await second;
+    expect(made.map((host) => host.submission?.()?.userId)).toEqual([7001, undefined]);
+    release[0]();
+    await first;
+    expect(made.map((host) => host.submission?.()?.userId)).toEqual([undefined, undefined]);
+  });
+
   it('goes out on the account it was started on, after the tab switched to another', async() => {
     fake.engine.send.mockImplementation(async() => ({operationId: 'op', phase: 'submitted'}));
-    const made = (WalletStatuslessHostImpl as any).made as {managers: unknown}[];
+    const made = hosts();
     made.length = 0;
     const session = newSession();
     const tabManagers = rootScope.managers;

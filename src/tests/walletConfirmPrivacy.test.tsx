@@ -19,7 +19,8 @@ vi.mock('@components/popups/indexTsx', () => {
   PopupElement.FooterButton = (props: any) => (
     <button data-testid="send" disabled={props.disabled} onClick={() => props.callback()} />
   );
-  return {default: PopupElement};
+  // * a window that holds no presses: the send goes when pressed
+  return {default: PopupElement, usePopupContext: () => ({})};
 });
 vi.mock('@components/section', () => ({default: (props: any) => <div>{props.children}</div>}));
 vi.mock('@components/rowTsx', () => {

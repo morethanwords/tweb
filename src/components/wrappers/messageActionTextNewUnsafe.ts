@@ -36,6 +36,7 @@ import getCommunityServiceMessageKey, {
   getCommunityServiceTitle
 } from '@components/wrappers/getCommunityServiceMessageKey';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import sanitizeDappName from '@lib/wallet/dappName';
 
 async function wrapLinkToMessage(options: WrapMessageForReplyOptions) {
   const wrapped = await wrapMessageForReply(options);
@@ -720,7 +721,8 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
 
       case 'messageActionWalletTonConnectRequest': {
         // * a connected app's request (TON Connect): pending until the server marks it answered or it expires
-        const name = action.dapp_name?.replace(/[\u0000-\u001f\u007f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim();
+        // * the app's own name, on one line and no longer than a name: it opens a line the client's words follow
+        const name = sanitizeDappName(action.dapp_name);
         const state = action.pFlags.accepted ? 'Processed' : action.pFlags.declined ? 'Declined' : action.expires <= tsNow(true) ? 'Expired' : 'Pending';
         // * what a pending request asks for, by its method (tdesktop): a transfer unless named otherwise
         const asks = state === 'Pending' && name && (action.topic === 'signData' || action.topic === 'disconnect') ? action.topic : '';

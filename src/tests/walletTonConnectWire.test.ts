@@ -236,6 +236,17 @@ describe('TON Connect requests', () => {
     }
   });
 
+  it('refuses a signData text longer than the sheet lays out at once: it is signed only whole, read to its end', () => {
+    // * 16 384 characters at most, of any script: one in the other direction between each two makes layout the slowest
+    const text = (length: number) => 'אa'.repeat(length / 2);
+    const longest = parseAppRequest(request('signData', [JSON.stringify({type: 'text', text: text(16 * 1024)})]), context);
+    expect(longest.kind === 'signData' && (longest.payload as {text: string}).text.length).toBe(16 * 1024);
+    for(const length of [16 * 1024 + 2, 174_000]) {
+      const parsed = parseAppRequest(request('signData', [JSON.stringify({type: 'text', text: text(length)})]), context);
+      expect(parsed.kind === 'invalid' && parsed.code, String(length)).toBe(TonConnectErrorCode.BAD_REQUEST);
+    }
+  });
+
   it('reads a dApp\'s disconnect', () => {
     expect(parseAppRequest(request('disconnect', []), context)).toEqual({id: '7', method: 'disconnect', kind: 'disconnect'});
   });

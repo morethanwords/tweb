@@ -4,7 +4,7 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-import {createEffect, createSignal, lazy, Match, onCleanup, Suspense, Switch} from 'solid-js';
+import {createEffect, createSignal, lazy, Match, on, onCleanup, Suspense, Switch} from 'solid-js';
 import type {WalletSessionUi} from '@lib/wallet/walletSession';
 import PopupElement, {createPopup, usePopupContext} from '@components/popups/indexTsx';
 import classNames from '@helpers/string/classNames';
@@ -136,6 +136,9 @@ function WalletWindow(props: {options: ShowWalletPopupOptions, handle: WalletWin
   onCleanup(() => delete ui.resolveConflict);
 
   const context: WalletContextValue = {store, router, shown: popup.shown, close};
+  // * a window that holds its presses holds them on every screen it goes on to: Continue and the next screen's Send
+  // * may stand where one press lands
+  createEffect(on(() => router.current().id, () => popup.pressHold?.start(), {defer: true}));
 
   // * "Send Money" to someone (a chat, a profile): the key comes onto the device before the amount is typed, over the
   // * window once it shows, as the main screen's Send does — asked before, the question would take the window that is
@@ -284,6 +287,9 @@ export default async function showWalletPopup(options: ShowWalletPopupOptions = 
       class={styles.popup}
       containerClass={styles.container}
       show={show()}
+      // * a send a link or an address named opens the window by itself: whatever opened the link — a page, a Mini
+      // * App — may have done it under the person's next key or tap, which the window's Send must not take
+      holdPresses={!!(options.send?.to || options.send?.tonLink)}
       closable
       isConfirmationNeededOnClose={() => handle.confirmClose?.()}
       onClose={() => {

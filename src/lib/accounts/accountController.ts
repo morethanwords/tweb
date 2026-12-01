@@ -60,6 +60,13 @@ export class AccountController extends StaticUtilityClass {
     return (await this.getAccounts()).map(([, accountData]) => accountData.userId);
   }
 
+  /** Another signed-in slot of the same account: a second sign-in to it is one, until it is dropped */
+  static async findOtherSlotOf(accountNumber: ActiveAccountNumber, userId: UserId) {
+    return (await this.getAccounts()).find(([otherAccountNumber, accountData]) => {
+      return otherAccountNumber !== accountNumber && accountData.userId === userId;
+    });
+  }
+
   /**
    * The slot a new account goes to: the first one nobody is signed in to here or in Web A
    */

@@ -59,6 +59,19 @@ export function popupSettled(page: Page, selector = '.popup') {
  * `a11y` turns the keyboard and screen-reader layer on (`?a11y=1`) — every accessibility and
  * focus suite asks for it, since it is off by default.
  */
+/**
+ * The wallet's card and gems drawn flat, without WebGL: the software one here takes a third of a second a frame. Before
+ * the page loads.
+ */
+export async function withoutWebGL(page: Page) {
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function(this: HTMLCanvasElement, type: string, ...args: any[]) {
+      return /webgl/.test(type) ? null : getContext.call(this, type, ...args);
+    } as typeof getContext;
+  });
+}
+
 export async function preparePopupSandbox(page: Page, keepPanel = true, {a11y = false}: {a11y?: boolean} = {}) {
   await page.goto(a11y ? '/?popups=1&a11y=1' : '/?popups=1');
   await page.waitForFunction(() => !!window.popupSandbox, null, {timeout: 30_000});

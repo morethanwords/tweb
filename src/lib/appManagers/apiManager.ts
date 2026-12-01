@@ -375,9 +375,10 @@ export class ApiManager extends ApiManagerMethods {
       // * a write still on its way would bring the data back after it is gone
       await AccountController.whenUpdated(accountNumber);
 
-      // * the wallet key never outlives the account on this device
+      // * the wallet key never outlives the account on this device — nor goes before it: a slot signed out while
+      // * another one still holds the account (a second sign-in to it, dropped by appManagersManager) leaves it here
       const userId = accountData.userId;
-      if(userId) {
+      if(userId && !await AccountController.findOtherSlotOf(accountNumber, userId)) {
         await import('@lib/wallet/vault').then(({default: WalletVault}) => new WalletVault(userId).wipe()).catch(noop);
       }
 

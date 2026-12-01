@@ -176,6 +176,8 @@ export default function showTonConnectRequestPopup(options: TonConnectRequestPop
         class={styles.popup}
         show={show()}
         closable
+        // * it comes when the app asks, over whatever the person is pressing then: Sign or Confirm takes no press of it
+        holdPresses
         onClose={() => options.onClose?.()}
       >
         <PopupElement.Header>
@@ -209,6 +211,7 @@ export default function showTonConnectRequestPopup(options: TonConnectRequestPop
           <PopupElement.FooterButton
             color="secondary"
             langKey="WalletDecline"
+            cancel
             disabled={answering()}
             callback={() => answer(options.onDecline)}
           />

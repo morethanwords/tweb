@@ -4,7 +4,7 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-import PopupElement from '@components/popups/indexTsx';
+import PopupElement, {usePopupContext} from '@components/popups/indexTsx';
 import {createEffect, createMemo, createRenderEffect, createSignal, createUniqueId, For, JSX, Match, on, onCleanup, onMount, Show, Switch} from 'solid-js';
 import bigInt from 'big-integer';
 import {i18n} from '@lib/langPack';
@@ -196,6 +196,7 @@ export default function WalletAmountScreen(props: {
   active: () => boolean
 }) {
   const wallet = useWallet();
+  const popup = usePopupContext();
   const store = wallet.store;
   const recipient = props.params.recipient;
   const peerId = recipient.userId ? recipient.userId.toPeerId(false) : undefined;
@@ -598,7 +599,6 @@ export default function WalletAmountScreen(props: {
       nanograms: nanos(),
       comment: text || undefined,
       encryptComment: text ? encrypting() : undefined,
-      payload: text ? undefined : props.params.payload,
       expiresAt: props.params.expiresAt,
       sendAll: sendAll() || undefined
     };
@@ -712,7 +712,6 @@ export default function WalletAmountScreen(props: {
       const params: WalletConfirmParams = {
         ...finalDraft(),
         canEncrypt: canEncrypt(),
-        linkPayload: props.params.payload,
         openChat: props.params.openChat && !props.params.fromChat
       };
       wallet.router.push('confirm', params);
@@ -747,7 +746,9 @@ export default function WalletAmountScreen(props: {
     else if(kind === 'point') typePoint();
     else if(kind === 'text') typeText(data);
     else if(kind === 'erase') erase();
-    else commit();
+    // * Send — its button, Enter in the amount or in the comment — is no press the window holds (a link opened it):
+    // * that one was meant for whatever was there before
+    else if(popup.pressHold?.take() !== false) commit();
   };
 
   // MARK: Fee

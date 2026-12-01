@@ -11,7 +11,7 @@ import overlayCounter from '@helpers/overlayCounter';
 import throttle from '@helpers/schedulers/throttle';
 import clamp from '@helpers/number/clamp';
 import classNames from '@helpers/string/classNames';
-import {BIDI_CONTROLS_REG_EXP} from '@helpers/string/bidiControls';
+import {withoutBidiControls} from '@helpers/string/bidiControls';
 import windowSize from '@helpers/windowSize';
 import {Document, DocumentAttribute, MediaArea, MessageMedia, Reaction, StoryItem, User, Chat as MTChat, AvailableReaction, MessageEntity, StoriesStealthMode} from '@layer';
 import animationIntersector from '@components/animationIntersector';
@@ -760,7 +760,7 @@ const StoryMediaArea = (props: {
     const urlElement = document.createElement('span');
     urlElement.classList.add(styles.ViewerStoryMediaAreaUrl);
     urlElement.dir = 'ltr';
-    urlElement.textContent = url.replace(BIDI_CONTROLS_REG_EXP, '');
+    urlElement.textContent = withoutBidiControls(url);
 
     showNotCenteredTooltip({
       callback: () => {

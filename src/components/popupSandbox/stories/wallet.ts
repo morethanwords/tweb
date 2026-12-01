@@ -26,6 +26,7 @@ import type {PopupStoryContext} from '../context';
 import type {Message, WalletTransaction} from '@layer';
 import type {WalletPendingTransfer} from '@components/wallet/store';
 import type {WalletTransactionLive} from '@components/wallet/transactionPopup';
+import type {ShowWalletPopupOptions} from '@components/wallet';
 import {createSignal} from 'solid-js';
 
 /** Lays `values` over `target`'s own properties; the returned call puts back what was there. */
@@ -36,6 +37,17 @@ function overlay<T extends object>(target: T, values: Partial<T>) {
     if(descriptor) Object.defineProperty(target, key, descriptor);
     else delete target[key as keyof T];
   });
+}
+
+/** the window opened on a send, on a device that can sign: nothing is asked before the amount */
+async function openSignableSend(options: ShowWalletPopupOptions) {
+  const [{default: showWalletPopup}, {default: WalletSession}] = await Promise.all([
+    import('@components/wallet'),
+    import('@lib/wallet/walletSession')
+  ]);
+  const restore = overlay(WalletSession.get(), {getDeviceMode: async() => 'full' as const});
+  showWalletPopup(options);
+  return restore;
 }
 
 /**
@@ -630,16 +642,7 @@ defineStories('Wallet', [
     fixtureOnly: true,
     title: 'Wallet: send to a user',
     managers: walletSandboxManagers(),
-    open: async(ctx) => {
-      const [{default: showWalletPopup}, {default: WalletSession}] = await Promise.all([
-        import('@components/wallet'),
-        import('@lib/wallet/walletSession')
-      ]);
-      // * a device that can sign: nothing is asked before the amount
-      const restore = overlay(WalletSession.get(), {getDeviceMode: async() => 'full' as const});
-      showWalletPopup({send: {userId: ctx.peer('private').toUserId()}});
-      return restore;
-    }
+    open: (ctx) => openSignableSend({send: {userId: ctx.peer('private').toUserId()}})
   },
   {
     // * the same on a device that only views the wallet: Telegram's backup is restored first, the password asked for
@@ -674,6 +677,27 @@ defineStories('Wallet', [
       () => import('@components/wallet/screens/restore')
     )
   },
+  // * a send link with its amount (t.me/sendgrams), the window open on that amount: to a Telegram user its Send pays,
+  // * to an address it leads to the confirmation
+  ...([
+    ['', 'a send link to a user', '@sandbox_friend'],
+    ['/address', 'a send link to an address', walletSandboxOtherAddress]
+  ] as const).map(([suffix, title, to]) => ({
+    id: `wallet/sendLink${suffix}`,
+    fixtureOnly: true,
+    title: `Wallet: ${title}`,
+    managers: (ctx: PopupStoryContext) => {
+      const managers = walletSandboxManagers()(ctx);
+      return {
+        ...managers,
+        appUsersManager: {
+          ...managers.appUsersManager,
+          resolveUserByUsername: () => ({_: 'user', id: ctx.peer('private').toUserId(), pFlags: {}})
+        }
+      };
+    },
+    open: () => openSignableSend({send: {to, amount: '2.5'}})
+  })),
   {
     id: 'wallet/howItWorks',
     fixtureOnly: true,

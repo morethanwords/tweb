@@ -1,6 +1,6 @@
 import {expect, type Page} from '@playwright/test';
 import {test} from './workerContext';
-import {preparePopupSandbox} from './popupSandbox.helpers';
+import {preparePopupSandbox, withoutWebGL} from './popupSandbox.helpers';
 
 // The wallet window is as tall as what it shows. When that changes by itself — the history's first page comes in
 // shorter than the placeholder rows that stood in for it, the wallet itself comes in after a spinner — the window eases
@@ -9,13 +9,7 @@ import {preparePopupSandbox} from './popupSandbox.helpers';
 type HeightAnimation = {from: number, to: number};
 
 async function openStory(page: Page, id: string) {
-  // * the card and the gem have a flat look without WebGL: the software one here takes a third of a second a frame
-  await page.addInitScript(() => {
-    const getContext = HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext = function(this: HTMLCanvasElement, type: string, ...args: any[]) {
-      return /webgl/.test(type) ? null : getContext.call(this, type, ...args);
-    } as typeof getContext;
-  });
+  await withoutWebGL(page);
   await preparePopupSandbox(page, false);
   // * every height animation the window's screens are given from now on
   await page.evaluate(() => {

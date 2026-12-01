@@ -34,6 +34,7 @@ import isKeyboardControl from '@helpers/dom/isKeyboardControl';
 import isTargetAnInput from '@helpers/dom/isTargetAnInput';
 import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
 import updateScrollRegionFocusable from '@helpers/dom/scrollRegion';
+import createPressHold, {PressHold} from '@helpers/dom/pressHold';
 
 export type PopupButton = {
   text?: HTMLElement | DocumentFragment | Text,
@@ -66,6 +67,11 @@ export type PopupOptions = Partial<{
    * nothing else is focused.
    */
   initialFocus?: Accessor<HTMLElement | undefined>,
+  /**
+   * It comes up by itself (a request that arrived, a window a link opened), so under whatever the person is pressing
+   * then: its buttons but the cancelling ones take no press until it has been left alone for a moment (`pressHold`)
+   */
+  holdPresses: boolean,
   old: boolean
 }>;
 
@@ -113,6 +119,8 @@ export type PopupContextValue = {
   container: HTMLElement | undefined,
   kind: symbol | undefined,
   keepOnAccountSwitch: boolean,
+  /** `holdPresses`: what a control of its own that acts asks before acting, and what starts the moment over */
+  pressHold?: PressHold,
   old?: boolean
 };
 
@@ -191,6 +199,7 @@ const PopupElement = (props: {
   const night = overlayCounter.isDarkOverlayActive;
   const confirmShortcutIsSendShortcut = props.confirmShortcutIsSendShortcut || false;
   const isConfirmationNeededOnClose = props.isConfirmationNeededOnClose;
+  const pressHold = props.holdPresses ? createPressHold() : undefined;
 
   let focusTrap: FocusTrap;
   let previouslyFocusedEl: HTMLElement;
@@ -220,6 +229,7 @@ const PopupElement = (props: {
     previouslyFocusedEl = realmDocument.activeElement as HTMLElement;
     tooltipController.closeAll();
     setShown(true);
+    pressHold?.start();
     props.onShow?.();
     const navItem: NavigationItem = {
       type: 'popup',
@@ -421,6 +431,7 @@ const PopupElement = (props: {
     get container() { return containerElement(); },
     kind: props.kind,
     keepOnAccountSwitch: !!props.keepOnAccountSwitch,
+    pressHold,
     old: props.old
   };
 
@@ -772,6 +783,7 @@ PopupElement.Button = (props: {
   langKey?: LangPackKey,
   langArgs?: FormatterArguments,
   danger?: boolean,
+  /** it only says no: a popup that holds presses (`holdPresses`) never holds it */
   cancel?: boolean,
   noRipple?: boolean,
   iconLeft?: Icon,
@@ -792,7 +804,7 @@ PopupElement.Button = (props: {
   const [pending, setPending] = createSignal(false);
 
   const handleClick = async(e: MouseEvent) => {
-    if(context.destroyed) return;
+    if(context.destroyed || (!props.cancel && context.pressHold?.take() === false)) return;
     let result = props.callback?.(e);
     if(result !== undefined && result instanceof Promise) {
       setDisabled(true);

@@ -29,6 +29,11 @@ const MAX_LINK_LENGTH = 256 * 1024;
 const MAX_TRACE_ID_LENGTH = 100;
 const MAX_REQUEST_ID_LENGTH = 100;
 const MAX_PACKET_LENGTH = 1024 * 1024;
+/**
+ * A `signData` text is signed only whole, so its sheet shows all of it at once: a longer one is refused, never laid
+ * out (one of mixed directions takes the page seconds at the packet's length)
+ */
+const MAX_SIGN_TEXT_LENGTH = 16 * 1024;
 const START_PARAM_PREFIX = 'tonconnect-';
 const LINK_FIELDS = ['id', 'v', 'r', 'ret', 'trace_id'];
 
@@ -591,7 +596,7 @@ function parseSignData(object: {[key: string]: unknown}, context: TonConnectRequ
   const type = object.type;
   if(type === 'text') {
     const text = object.text;
-    if(typeof(text) !== 'string') badRequest('text');
+    if(typeof(text) !== 'string' || text.length > MAX_SIGN_TEXT_LENGTH) badRequest('text');
     return {json: {type, text, network, from}, payload: {type, text}};
   }
 

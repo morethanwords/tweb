@@ -23,6 +23,12 @@ const fake = vi.hoisted(() => {
     getTransactionsByMsgHash: async() => ({transactions: [] as any[]})
   };
 
+  // * the one the user talks to most
+  const users = {
+    getTopPeers: async() => [{id: 20, rating: 1}],
+    isRegularUser: async() => true
+  };
+
   const session = {
     getDeviceMode: async() => 'full',
     getParkedState: async() => ({wallets: [] as any[]}),
@@ -30,11 +36,12 @@ const fake = vi.hoisted(() => {
     resolvePendingSend: async(): Promise<any> => undefined
   };
 
-  return {pages, wallet, session};
+  return {pages, wallet, users, session};
 });
 
 vi.mock('@lib/rootScope', () => ({default: {
-  managers: {appWalletManager: fake.wallet},
+  myId: 1,
+  managers: {appWalletManager: fake.wallet, appUsersManager: fake.users},
   addEventListener: () => {},
   removeEventListener: () => {}
 }}));
@@ -50,7 +57,9 @@ vi.mock('@lib/wallet/stream', () => ({
 vi.mock('@components/wallet/fiat', () => ({readWalletCurrency: () => 'USD', writeWalletCurrency: () => {}}));
 vi.mock('@components/wallet/sendAnimation', () => ({waitWalletSendSettled: async() => {}}));
 
+import '@helpers/peerIdPolyfill';
 import {createWalletStore, WalletStore} from '@components/wallet/store';
+import {getRecentRecipients} from '@components/wallet/recipient';
 
 const settle = () => new Promise((resolve) => setTimeout(resolve));
 
@@ -172,5 +181,42 @@ describe('the wallet the window draws from disk', () => {
       Object.assign(fake.session, original);
       Object.assign(fake.wallet, wallet);
     }
+  });
+});
+
+// * The people the Send screen offers first: whom the history shows the user paid, then whom it shows they got from,
+// * then those they talk to most. A transfer the history hides — under the least one it lists — puts nobody there:
+// * the screen would offer a person with no row to say why.
+describe('the people the Send screen offers first', () => {
+  /** a transfer with a Telegram user: paid when the amount is negative */
+  const transfer = (id: string, userId: number, amount: string) => ({
+    ...transaction(id, 1000 - +id),
+    pFlags: amount.startsWith('-') ? {} : {incoming: true},
+    amount,
+    peer: {_: 'walletTransactionPeerUser', user_id: userId, address: 'EQ-' + userId}
+  }) as any as WalletTransaction;
+
+  async function recentFor(transactions: WalletTransaction[]) {
+    let store: WalletStore;
+    dispose?.();
+    dispose = createRoot((dispose) => {
+      store = createWalletStore();
+      return dispose;
+    });
+    await settle();
+    fake.pages.pop().resolve({transactions, next_offset: ''});
+    await settle();
+    return getRecentRecipients(store);
+  }
+
+  it('leave out whoever only sent a transfer the history hides', async() => {
+    // * a nanogram from a stranger (666): no row of the history shows it
+    const dust = transfer('1', 666, '1');
+    expect(await recentFor([dust, transfer('2', 10, '-1000000000')])).toEqual([10, 20]);
+    expect(await recentFor([dust, transfer('2', 10, '3000000000')])).toEqual([10, 20]);
+  });
+
+  it('take in whoever sent a transfer the history shows', async() => {
+    expect(await recentFor([transfer('1', 30, '100000000'), transfer('2', 10, '-1000000000')])).toEqual([10, 30, 20]);
   });
 });

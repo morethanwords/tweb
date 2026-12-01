@@ -922,6 +922,8 @@ export function createWalletStore() {
     history: {
       items,
       transactions,
+      /** the loaded transfers the history shows: not those under the least it lists */
+      visible: visibleTransactions,
       hiddenCount,
       loading: historyLoading,
       loaded: historyLoaded,

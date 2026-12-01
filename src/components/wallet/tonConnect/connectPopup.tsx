@@ -63,6 +63,9 @@ export default function showTonConnectConnectPopup(options: TonConnectConnectPop
         class={styles.popup}
         show={show()}
         closable
+        // * a link opens it, and whatever opened the link may have done it under the person's next press: Connect takes
+        // * no press of it
+        holdPresses
         onClose={() => options.onClose?.()}
       >
         <PopupElement.Header>
@@ -120,14 +123,14 @@ export default function showTonConnectConnectPopup(options: TonConnectConnectPop
         <PopupElement.Footer class={styles.footer}>
           <Switch>
             <Match when={phase() === 'notice'}>
-              <PopupElement.FooterButton langKey="Close" />
+              <PopupElement.FooterButton langKey="Close" cancel />
             </Match>
             <Match when={phase() === 'restore'}>
-              <PopupElement.FooterButton color="secondary" langKey="Cancel" />
+              <PopupElement.FooterButton color="secondary" langKey="Cancel" cancel />
               <PopupElement.FooterButton langKey="Wallet.Connect.RestoreAction" callback={() => options.onRestore?.()} />
             </Match>
             <Match when={true}>
-              <PopupElement.FooterButton color="secondary" langKey="Cancel" />
+              <PopupElement.FooterButton color="secondary" langKey="Cancel" cancel />
               <PopupElement.FooterButton
                 langKey="WalletConnect"
                 disabled={phase() !== 'confirm'}

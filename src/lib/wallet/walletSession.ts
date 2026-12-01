@@ -50,7 +50,7 @@ import {
 } from '@lib/wallet/rotation';
 import pause from '@helpers/schedulers/pause';
 import createSerializedQueue from '@helpers/createSerializedQueue';
-import {setWalletSubmission, TONCENTER_BASE_URL, WalletStatuslessHostImpl, WalletSubmission, WalletSubmissionAnswer} from '@lib/wallet/engineHost';
+import {TONCENTER_BASE_URL, WalletStatuslessHostImpl, WalletSubmission, WalletSubmissionAnswer} from '@lib/wallet/engineHost';
 import {encryptedCommentFeeBody, serverCommentBody} from '@lib/wallet/commentBody';
 import type {WalletAddressFunds} from '@lib/wallet/addressFunds';
 import bigInt from 'big-integer';
@@ -285,6 +285,8 @@ export default class WalletSession {
   private lifecycle: Promise<WalletLifecycle>;
   /** its own host: a client numbers its requests from the start, and a closed one's late answers stay its own */
   private client: {key: string, promise: Promise<WalletClient>, host: WalletStatuslessHostImpl};
+  /** the transfer this account has in flight: its engine clients' hosts route their broadcast by it */
+  private submission: WalletSubmission;
   private clientQueue: Promise<unknown> = Promise.resolve();
   private sending: boolean;
   /** settles once the transfer `sending` stands for is done, either way */
@@ -418,7 +420,7 @@ export default class WalletSession {
       }
     };
 
-    const host = new WalletStatuslessHostImpl(this.managers);
+    const host = new WalletStatuslessHostImpl(this.managers, () => this.submission);
     const promise = this.getPlatformHost().then((platformHost) => {
       return engine.WalletClient.createStatusless(config, {
         platformHost,
@@ -1331,7 +1333,7 @@ export default class WalletSession {
     let verdict: WalletRotationVerdict | 'pending' = 'wait';
     try {
       // * an update is no transfer: it reaches the chain through the provider proxy, never `wallet.sendTransfer`
-      setWalletSubmission(undefined);
+      this.submission = undefined;
       const result = await client.sendBoc({
         operationId: pending.operationId,
         signedBoc: prepared.signedBoc,
@@ -1812,7 +1814,7 @@ export default class WalletSession {
       const draftRandomId = () => submission.rpcStarted && submission.draft ? submission.randomId : undefined;
       try {
         // * only the broadcast is routed by it, and the engine signs everything before that
-        setWalletSubmission(submission);
+        this.submission = submission;
         result = await sign(client, submission);
       } catch(err) {
         // * the server took it: whatever the engine thinks afterwards, the money moved
@@ -1837,7 +1839,7 @@ export default class WalletSession {
 
       return {result, answer, draftRandomId: draftRandomId()};
     } finally {
-      setWalletSubmission(undefined);
+      this.submission = undefined;
       this.sending = false;
       settle();
     }

@@ -169,9 +169,7 @@ export class AppManagersManager {
 
     rootScope.addEventListener('account_logged_in', async({accountNumber, userId}) => {
       // * a new account goes to the first free slot, and Web A leaves gaps: the same one may be after it
-      const existing = (await AccountController.getAccounts()).find(([otherAccountNumber, accountData]) => {
-        return otherAccountNumber !== accountNumber && accountData.userId === userId;
-      });
+      const existing = await AccountController.findOtherSlotOf(accountNumber, userId);
       if(existing) {
         const [otherAccountNumber] = existing;
         const managersByAccount = await this.getManagersByAccount();

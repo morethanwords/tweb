@@ -43,7 +43,9 @@ export type WalletSubmissionAnswer =
   | {outcome: 'uncertain', error: string};
 
 /**
- * What the next `sendBoc` of the engine is part of. Only one transfer can be in flight.
+ * What the next `sendBoc` of an engine client is part of. One transfer of an account's wallet is in flight at a time:
+ * its session keeps it, and the host of that session's client reads it — another account of the tab sending at the
+ * same time has a slot of its own.
  */
 export type WalletSubmission = {
   /** the fee-free alternative signed beside the normal message, if the transfer is gasless */
@@ -58,12 +60,6 @@ export type WalletSubmission = {
   signedBoc?: string,
   onAnswer?: (answer: WalletSubmissionAnswer) => void
 };
-
-let currentSubmission: WalletSubmission;
-
-export function setWalletSubmission(submission: WalletSubmission) {
-  currentSubmission = submission;
-}
 
 function hostFailure(kind: StatuslessHostErrorKind, diagnostic: string): HostFailure {
   return {kind, diagnostic};
@@ -150,8 +146,11 @@ export class WalletStatuslessHostImpl implements WalletStatuslessHost {
   private pending: Map<number, (failure: HostFailure) => void> = new Map();
   private closed: boolean;
 
-  /** `managers`: the wallet's account's, for good — a transfer goes out on the account it was signed for */
-  constructor(private managers: AppManagers) {}
+  /**
+   * `managers`: the wallet's account's, for good — a transfer goes out on the account it was signed for;
+   * `submission`: the transfer that account's session has in flight, if any
+   */
+  constructor(private managers: AppManagers, private submission: () => WalletSubmission | undefined) {}
 
   public executeStatusless = async(request: HttpRequest): Promise<Uint8Array> => {
     const id = request.id.value;
@@ -169,7 +168,7 @@ export class WalletStatuslessHostImpl implements WalletStatuslessHost {
     }
 
     const payload = request.body.length ? textDecoder.decode(new Uint8Array(request.body)) : '';
-    const submission = currentSubmission;
+    const submission = this.submission();
     if(submission && isSendBoc(request, parsed.endpoint, payload)) {
       return this.wrap(id, SEND_TIMEOUT, this.submit(id, submission, payload));
     }

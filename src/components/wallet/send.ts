@@ -42,8 +42,6 @@ export type WalletSendDraft = {
   comment?: string,
   /** private (encrypted) comment */
   encryptComment?: boolean,
-  /** a link's own message body (BOC, base64), sent when no comment is written */
-  payload?: string,
   /** a link's deadline, unix seconds */
   expiresAt?: number,
   /** Telegram pays the fee, as the screen that showed it decided; left out, the send decides */
@@ -295,7 +293,6 @@ export async function quoteFee(store: WalletStore, draft: WalletSendDraft) {
     sendAll: draft.sendAll,
     comment: draft.comment,
     encryptComment: draft.encryptComment,
-    payload: draft.payload,
     expiresAt: draft.expiresAt
   });
 
@@ -389,7 +386,6 @@ export async function submitWalletTransfer(store: WalletStore, draft: WalletSend
     sendAll: draft.sendAll,
     comment: draft.comment,
     encryptComment: draft.encryptComment,
-    payload: draft.payload,
     expiresAt: draft.expiresAt,
     recipientPublicKey: draft.recipient.publicKey,
     userId: draft.recipient.userId,

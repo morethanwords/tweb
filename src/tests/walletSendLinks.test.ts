@@ -60,9 +60,17 @@ describe('send links', () => {
     expect(comment.endsWith('💎')).toBe(true);
   });
 
-  it('keeps a link\'s own body and its deadline, and refuses a link that is past it', async() => {
+  it('refuses a link with a message body of its own: no screen says what that body does', async() => {
+    const link = `ton://transfer/${ADDRESS}?amount=100000000&bin=te6cc`;
+    await expect(resolveTransferLink(store, link)).rejects.toMatchObject({type: 'WALLET_LINK_UNSUPPORTED'});
+    // * clicked (t.me/sendgrams?to=<link>, ton://) or pasted where the recipient goes
+    await expect(resolveSendRequest(store, {tonLink: link})).rejects.toMatchObject({type: 'WALLET_LINK_UNSUPPORTED'});
+    await expect(resolveSendRequest(store, {to: link})).rejects.toMatchObject({type: 'WALLET_LINK_UNSUPPORTED'});
+  });
+
+  it('keeps a link\'s deadline, and refuses a link that is past it', async() => {
     const later = Math.floor(Date.now() / 1000) + 600;
-    expect(await resolveTransferLink(store, `ton://transfer/${ADDRESS}?bin=te6cc&exp=${later}`)).toMatchObject({payload: 'te6cc', expiresAt: later});
+    expect(await resolveTransferLink(store, `ton://transfer/${ADDRESS}?exp=${later}`)).toMatchObject({expiresAt: later});
     await expect(resolveTransferLink(store, `ton://transfer/${ADDRESS}?exp=${later - 1200}`)).rejects.toMatchObject({type: 'WALLET_LINK_EXPIRED'});
     // * a deadline beyond what a number holds is as good as none
     expect((await resolveTransferLink(store, `ton://transfer/${ADDRESS}?exp=18446744073709551615`)).expiresAt).toBeUndefined();

@@ -41,6 +41,7 @@ import bytesFromHex from '@helpers/bytes/bytesFromHex';
 import bytesToBase64 from '@helpers/bytes/bytesToBase64';
 import base64ToBytes from '@helpers/string/base64ToBytes';
 import App from '@config/app';
+import sanitizeDappName from '@lib/wallet/dappName';
 
 /**
  * TON Connect through Telegram's server (iOS WalletTonConnect.swift, tdesktop wallet_ton_connect*.cpp): a dApp's
@@ -173,7 +174,7 @@ export function getTonConnectManifestInfo(session: TonConnectSession): TonConnec
   }
 
   const domain = getTonConnectDomain(manifest.url);
-  const name = manifest.name?.replace(/[\u0000-\u001f\u007f‎‏‪-‮⁦-⁩]/g, '').trim();
+  const name = sanitizeDappName(manifest.name);
   return {name: name || getTonConnectHost(manifest.url), domain, url: manifest.url, icon: manifest.icon};
 }
 
