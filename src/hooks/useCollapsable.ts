@@ -166,7 +166,7 @@ export function useCollapsable(props: {
       cancelEvent: false,
       cursor: '',
       verifyTouchTarget: (e) => {
-        return e instanceof TouchEvent && !props.shouldIgnore?.() && !findUpClassName(e.target, 'folders-tabs-scrollable');
+        return 'touches' in e && !props.shouldIgnore?.() && !findUpClassName(e.target, 'folders-tabs-scrollable');
       }
     });
 

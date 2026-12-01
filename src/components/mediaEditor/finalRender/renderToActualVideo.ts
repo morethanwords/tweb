@@ -1,6 +1,7 @@
 import {createSignal, getOwner, runWithOwner} from 'solid-js';
 import {animate} from '@helpers/animation';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
+import clearMediaElementSource from '@helpers/dom/clearMediaElementSource';
 import ListenerSetter from '@helpers/listenerSetter';
 import {MediaSize} from '@helpers/mediaSize';
 import noop from '@helpers/noop';
@@ -11,17 +12,14 @@ import {supportsAudioEncoding} from '@components/mediaEditor/support';
 import {delay, snapToViewport} from '@components/mediaEditor/utils';
 import {RenderingPayload} from '@components/mediaEditor/webgl/initWebGL';
 import calcCodecAndBitrate, {BITRATE_TARGET_FPS} from '@components/mediaEditor/finalRender/calcCodecAndBitrate';
-import {FRAMES_PER_SECOND, STICKER_SIZE} from '@components/mediaEditor/finalRender/constants';
+import {FRAMES_PER_SECOND} from '@components/mediaEditor/finalRender/constants';
 import {MediaEditorFinalResultPayload} from '@components/mediaEditor/finalRender/createFinalResult';
 import drawStickerLayer from '@components/mediaEditor/finalRender/drawStickerLayer';
 import drawTextLayer from '@components/mediaEditor/finalRender/drawTextLayer';
+import extractAudioFragment from '@components/mediaEditor/finalRender/extractAudioFragment';
 import {generateVideoPreview} from '@components/mediaEditor/finalRender/generateVideoPreview';
 import {ScaledLayersAndLines} from '@components/mediaEditor/finalRender/getScaledLayersAndLines';
-import ImageStickerFrameByFrameRenderer from '@components/mediaEditor/finalRender/imageStickerFrameByFrameRenderer';
-import LottieStickerFrameByFrameRenderer from '@components/mediaEditor/finalRender/lottieStickerFrameByFrameRenderer';
-import {StickerFrameByFrameRenderer} from '@components/mediaEditor/finalRender/types';
-import VideoStickerFrameByFrameRenderer from '@components/mediaEditor/finalRender/videoStickerFrameByFrameRenderer';
-import StickerType from '@config/stickerType';
+import createRenderResources from '@components/mediaEditor/finalRender/renderResources';
 
 
 type Args = {
@@ -87,7 +85,8 @@ export default async function renderToActualVideo({
   const creationProgress = createSignal(0);
   const [progress, setProgress] = creationProgress;
 
-  const renderers = new Map<number, StickerFrameByFrameRenderer>();
+  const resources = createRenderResources();
+  const {renderers} = resources;
 
   const thumbnailCanvas = document.createElement('canvas');
   [thumbnailCanvas.width, thumbnailCanvas.height] = snapToViewport(scaledWidth / scaledHeight, Math.min(scaledWidth, THUMBNAIL_MAX_SIZE), Math.min(scaledHeight, THUMBNAIL_MAX_SIZE));
@@ -197,25 +196,6 @@ export default async function renderToActualVideo({
   function drawToTexture() {
     gl.bindTexture(gl.TEXTURE_2D, renderingPayload.texture);
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, video);
-  }
-
-  async function initStickerRenderers() {
-    await Promise.all(
-      scaledLayers.map(async(layer) => {
-        if(!layer.sticker) return;
-
-        const stickerType = layer.sticker?.sticker;
-        let renderer: StickerFrameByFrameRenderer;
-
-        if(stickerType === StickerType.Static) renderer = new ImageStickerFrameByFrameRenderer();
-        if(stickerType === StickerType.Lottie) renderer = new LottieStickerFrameByFrameRenderer();
-        if(stickerType === StickerType.WebM) renderer = new VideoStickerFrameByFrameRenderer();
-        if(!renderer) return;
-
-        renderers.set(layer.id, renderer);
-        await renderer.init(layer.sticker!, STICKER_SIZE * layer.scale * pixelRatio);
-      })
-    );
   }
 
   enum ThrowReason {
@@ -353,56 +333,34 @@ export default async function renderToActualVideo({
     progressRAF = requestAnimationFrame(() => updateProgress(targetProgress));
   }
 
-  function cleanup(encoder: VideoEncoder) {
-    encoder.close();
-    Array.from(renderers.values()).forEach((renderer) => renderer.destroy());
-    listenerSetter.removeAll();
-    cancelAnimationFrame(progressRAF);
-    video.src = '';
-    video.load();
-  }
-
   setProgress(0);
 
   const preview = dontCreatePreview ? undefined : await runWithOwner(owner, () => generateVideoPreview({scaledWidth, scaledHeight}));
 
+  // * what the render made goes with it, whether it is done, cancelled or failed
+  function release() {
+    try {
+      video.cancelVideoFrameCallback?.(frameCallbackId);
+    } catch{}
+    resources.release();
+    listenerSetter.removeAll();
+    cancelAnimationFrame(progressRAF);
+    clearMediaElementSource(video);
+  }
+
   const resultPromise = new Promise<MediaEditorFinalResultPayload>(async(resolve, reject) => {
-    let encoder: VideoEncoder | undefined;
-
-    const finishCanceled = () => {
-      try {
-        video.cancelVideoFrameCallback?.(frameCallbackId);
-      } catch{}
-      try {
-        video.pause();
-      } catch{}
-      if(encoder) {
-        try {
-          cleanup(encoder);
-        } catch{}
-      } else {
-        Array.from(renderers.values()).forEach((renderer) => {
-          try { renderer.destroy(); } catch{}
-        });
-        listenerSetter.removeAll();
-        cancelAnimationFrame(progressRAF);
-      }
-      reject(ThrowReason.Canceled);
-    };
-
     try {
       const firstFrameSeekDeferred = deferredPromise<void>();
       video.currentTime = video.duration * videoCropStart;
       video.addEventListener('seeked', () => void firstFrameSeekDeferred.resolve(), {once: true});
 
       const initResults = await raceCancel(Promise.all([
-        initMuxerAndEncoder(),
+        initMuxerAndEncoder().then(resources.setEncoder),
         delay(200),
         firstFrameSeekDeferred,
-        initStickerRenderers()
+        Promise.all(scaledLayers.map((layer) => resources.startSticker(layer, pixelRatio)))
       ]));
-      const {output, encoder: createdEncoder, audioBuffer, addAudioChunk, waitForVideoPackets} = initResults[0];
-      encoder = createdEncoder;
+      const {output, encoder, audioBuffer, addAudioChunk, waitForVideoPackets} = initResults[0];
       throwIfCanceled();
 
       let frameNo = 0;
@@ -410,6 +368,8 @@ export default async function renderToActualVideo({
       let done = false;
 
       animate(() => {
+        // * let go of: no focus comes any more to end a pause (its listener went too)
+        if(resources.isReleased()) return false;
         if(encodingPausedDeferred) return true;
         if(canceled) {
           done = true;
@@ -481,7 +441,7 @@ export default async function renderToActualVideo({
       await raceCancel(output.finalize());
       throwIfCanceled();
 
-      cleanup(encoder);
+      release();
 
       const {buffer} = output.target;
 
@@ -498,11 +458,8 @@ export default async function renderToActualVideo({
         }
       });
     } catch(e: unknown) {
-      if(e === ThrowReason.Canceled || canceled) {
-        finishCanceled();
-        return;
-      }
-      reject(e);
+      release();
+      reject(e === ThrowReason.Canceled || canceled ? ThrowReason.Canceled : e);
     }
 
     // alert(JSON.stringify({
@@ -549,28 +506,6 @@ export default async function renderToActualVideo({
   // img.style.maxWidth = '450px'
   // div.append(img)
   // document.body.append(div)
-}
-
-async function extractAudioFragment(blob: Blob, startTime: number, endTime: number) {
-  const audioContext: AudioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
-  const arrayBuffer = await blob.arrayBuffer();
-  const fullAudioBuffer = await audioContext.decodeAudioData(arrayBuffer);
-
-  const sampleRate = fullAudioBuffer.sampleRate;
-  const startSample = Math.floor(startTime * sampleRate);
-  const endSample = Math.floor(endTime * sampleRate);
-  const frameCount = endSample - startSample;
-
-  const numChannels = fullAudioBuffer.numberOfChannels;
-
-  const fragmentBuffer = audioContext.createBuffer(numChannels, frameCount, sampleRate);
-
-  for(let ch = 0; ch < numChannels; ch++) {
-    const fullData = fullAudioBuffer.getChannelData(ch);
-    fragmentBuffer.copyToChannel(fullData.subarray(startSample, endSample), ch);
-  }
-
-  return fragmentBuffer;
 }
 
 async function encodeAndMuxAudio(audioBuffer: AudioBuffer, onChunk: (chunk: EncodedAudioChunk, meta?: EncodedAudioChunkMetadata) => Promise<void>) {

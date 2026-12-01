@@ -77,6 +77,13 @@
     "rules": {"tweb/managers-before-await": "off"}
   }],
   "rules": {
+    "no-restricted-globals": [
+      "error",
+      {
+        "name": "TouchEvent",
+        "message": "Desktop Safari, and Firefox without a touch screen, have no TouchEvent, and the check itself throws there: tell a touch event by `'touches' in e` (it also works for a Document PiP window's events)."
+      }
+    ],
     "jsx-a11y/alt-text": "error",
     "jsx-a11y/anchor-has-content": "error",
     "jsx-a11y/aria-props": "error",

@@ -139,7 +139,9 @@ test.each(['none', 'normal-close', 'peer', 'thread', 'edit', 'new-editor', 'dest
     });
     expect(mediaEditor.open).toHaveBeenCalledOnce();
     const options = mediaEditor.open.mock.calls[0][0];
-    const task = options.onEditFinish({getResult: () => pending});
+    // * the editor's contract: what it made flies over the page as a picture of its own, unless the caller asked for none
+    const animatedPreview = options.dontCreatePreview ? undefined : document.body.appendChild(document.createElement('img'));
+    const task = options.onEditFinish({getResult: () => pending, animatedPreview});
     if(interruption === 'normal-close') options.onClose();
     if(interruption === 'peer') host.chat.peerId = 43;
     if(interruption === 'thread') host.chat.threadId = 2;
@@ -152,7 +154,10 @@ test.each(['none', 'normal-close', 'peer', 'thread', 'edit', 'new-editor', 'dest
       expect(host.insertMedia).toHaveBeenCalledTimes(
         interruption === 'none' || interruption === 'normal-close' ? 1 : 0
       );
+      // * nothing of the editor stays over the composer once it is done
+      expect(animatedPreview?.isConnected ?? false).toBe(false);
     } finally {
+      animatedPreview?.remove();
       options.onClose();
       middleware.destroy();
       source.remove();

@@ -54,7 +54,10 @@ export function MediaEditor(props: MediaEditorProps) {
   let overlay: HTMLDivElement;
   let focusTrap: FocusTrap;
   let isClosing = false;
+  // * also closed from outside (an account switch: `closeAllMediaEditors`)
   let isDestroyed = false;
+  // * what was waited for is for nobody: the editor is going, or gone
+  const isLeaving = () => isClosing || isDestroyed;
 
   let isOverlayCounterCleaned = false;
 
@@ -76,7 +79,7 @@ export function MediaEditor(props: MediaEditorProps) {
       await doubleRaf();
       if(!Modes.a11y) overlay.focus();
 
-      if(isClosing || isDestroyed) return;
+      if(isLeaving()) return;
 
       overlay.classList.remove('media-editor__overlay--hidden');
       overlay.removeAttribute('aria-hidden');
@@ -115,6 +118,8 @@ export function MediaEditor(props: MediaEditorProps) {
   });
 
   async function performClose(hasGif = false) {
+    // * the overlay only fades out and still takes presses meanwhile: a second one closes nothing again
+    if(isClosing) return;
     isClosing = true;
     focusTrap?.deactivate();
     overlay.classList.add('media-editor__overlay--hidden');
@@ -124,6 +129,7 @@ export function MediaEditor(props: MediaEditorProps) {
   }
 
   function handleClose(finished = false, hasGif = false) {
+    if(isClosing) return;
     if(finished || !canFinish()) {
       performClose(hasGif);
       return;
@@ -141,11 +147,6 @@ export function MediaEditor(props: MediaEditorProps) {
   }
 
   let isFinishing = false;
-  // * closed from outside while the result was being made (an account switch): nobody is left to take it
-  let disposed = false;
-  onCleanup(() => {
-    disposed = true;
-  });
 
   return (
     <MediaEditorContext.Provider value={contextValue}>
@@ -162,12 +163,18 @@ export function MediaEditor(props: MediaEditorProps) {
           {(() => {
             // Need to be inside context
             const handleFinish = withCurrentOwner(async() => {
-              if(isFinishing) return;
+              // * once the result is handed over, a press of Done while the editor fades out makes no second one
+              if(isFinishing || isClosing) return;
               isFinishing = true;
 
               const result = await createFinalResult()
-              .finally(() => { isFinishing = false; });
-              if(disposed) {
+              .catch((error) => {
+                isFinishing = false;
+                throw error;
+              });
+              // * closed while it was being made - Discard, Close, or from outside: nobody is left to take it, and what
+              // * the user threw away is not handed over
+              if(isLeaving()) {
                 // * what it made is let go: the preview flying over the screens, a video still encoding
                 result.animatedPreview?.remove();
                 result.cancel?.();

@@ -18,7 +18,7 @@ import useVideoControlsCanvas from '@components/mediaEditor/canvas/useVideoContr
 import styles from '@components/mediaEditor/canvas/videoControls.module.scss';
 
 
-const HANDLE_WIDTH_PX = 9;
+export const HANDLE_WIDTH_PX = 9;
 const MOVE_ACTIVATION_THRESHOLD_PX = 2;
 const VIDEO_AVATAR_MAX_DURATION_SEC = 10;
 
@@ -634,8 +634,9 @@ export const PausePlay: Component<{
   );
 };
 
-function getPositionInCropper(e: PointerEvent | MouseEvent | TouchEvent, cropper: HTMLDivElement) {
-  const clientX = e instanceof TouchEvent ? e.changedTouches[0].clientX : e.clientX;
+export function getPositionInCropper(e: PointerEvent | MouseEvent | TouchEvent, cropper: HTMLDivElement) {
+  // * not `instanceof TouchEvent`: desktop Safari has no TouchEvent, and the check itself would throw there
+  const clientX = 'touches' in e ? e.changedTouches[0].clientX : e.clientX;
 
   const bcr = cropper.getBoundingClientRect();
   const x = clientX - bcr.left - HANDLE_WIDTH_PX;

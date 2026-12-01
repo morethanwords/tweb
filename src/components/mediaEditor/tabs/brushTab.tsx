@@ -45,8 +45,12 @@ export default function BrushTab() {
     skipSaving: (value) => !availableBrushes.includes(value)
   });
 
+  // * Blur is offered for photos only: picked on one, it is still remembered for the next, but a video draws with the default
+  const isBlurOffered = mediaType === 'image';
+  const brushType = () => !isBlurOffered && savedBrush() === 'blur' ? brushDefaults.brush : savedBrush();
+
   createSyncedBrushProp('size', savedSize);
-  createSyncedBrushProp('brush', savedBrush);
+  createSyncedBrushProp('brush', brushType);
 
   function savedBrushSignal(brush: string) {
     return savedBrushColors[brush as keyof typeof savedBrushColors];
@@ -116,7 +120,7 @@ export default function BrushTab() {
         <ColorPicker
           value={editorState.currentBrush.color}
           onChange={setColor}
-          colorKey={savedBrush()}
+          colorKey={brushType()}
           previousColor={savedBrushSignal(editorState.currentBrush.brush)?.[0]().previous}
         />
       </div>
@@ -144,7 +148,7 @@ export default function BrushTab() {
       {brushButton(i18n('MediaEditor.Brushes.Arrow'), <ArrowBrush />, 'arrow')}
       {brushButton(i18n('MediaEditor.Brushes.Brush'), <MarkerBrush />, 'brush')}
       {brushButton(i18n('MediaEditor.Brushes.Neon'), <NeonBrush />, 'neon')}
-      {mediaType === 'image' && brushButton(i18n('MediaEditor.Brushes.Blur'), <BlurBrush />, 'blur')}
+      {isBlurOffered && brushButton(i18n('MediaEditor.Brushes.Blur'), <BlurBrush />, 'blur')}
       {brushButton(i18n('MediaEditor.Brushes.Eraser'), <EraserBrush />, 'eraser')}
     </>
   );

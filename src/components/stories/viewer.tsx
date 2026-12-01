@@ -1390,7 +1390,7 @@ const Stories = (props: {
           cancelEvent(e);
           openLikePicker(button);
           // * the release of the long tap that opened it is no tap, as for a context menu
-          if(e instanceof TouchEvent || (e as PointerEvent).pointerType === 'touch') {
+          if('touches' in e || (e as PointerEvent).pointerType === 'touch') {
             button.addEventListener('touchend', cancelEvent, {once: true});
           }
         },
@@ -4068,7 +4068,7 @@ export default function StoriesViewer(props: {
   const swipeHandler = new SwipeHandler({
     element: div,
     onSwipe: (xDiff, yDiff, e) => {
-      if(!(e instanceof TouchEvent)) {
+      if(!('touches' in e)) {
         return;
       }
 

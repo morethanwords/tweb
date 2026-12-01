@@ -269,23 +269,23 @@ export default function BrushCanvas() {
       }
     }
 
-    canvas.addEventListener('mousedown', (e) => {
-      startSwipe(e.clientX, e.clientY);
-    });
-    canvas.addEventListener('touchstart', (e) => {
-      startSwipe(e.touches[0].clientX, e.touches[0].clientY);
+    // * pointer events, one for a mouse, a finger or a pen alike: a tap is followed by the mouse events it stands
+    // * for, so with both touch and mouse listeners a tap put two dots. Only the first finger draws, as the
+    // * swipe that moves the stroke follows it alone
+    canvas.addEventListener('pointerdown', (e) => {
+      if(e.isPrimary) startSwipe(e.clientX, e.clientY);
     });
 
-    canvas.addEventListener('mouseup', () => {
-      endSwipe();
-    });
-    canvas.addEventListener('touchend', () => {
-      endSwipe();
+    canvas.addEventListener('pointerup', (e) => {
+      if(e.isPrimary) endSwipe();
     });
 
     const swipeHandler = new SwipeHandler({
       element: canvas,
       cursor: '',
+      // * a stroke is begun by the first finger's press on the canvas: a second one, with the first held elsewhere,
+      // * moves nothing
+      verifyTouchTarget: () => !!initialPosition,
       onSwipe: (xDiff, yDiff, _e) => {
         const position: NumberPair = [initialPosition[0] + xDiff, initialPosition[1] + yDiff];
 
