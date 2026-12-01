@@ -7,6 +7,7 @@
 import noop from '@helpers/noop';
 import browserStyles from '@components/browser.module.scss';
 import type {AiSendStyle} from '@components/chat/aiSendStyles';
+import type {BotInlineResult} from '@layer';
 import {defineStories, PopupStory} from '../registry';
 import type {PopupStoryContext} from '../context';
 
@@ -70,6 +71,26 @@ export async function makePanorama() {
  * The chat of `peerId` (the given chat's own by default) whose Send sends, into the mock managers: what the send path
  * asks of its input, answered as an ordinary chat's would
  */
+// * the share popup of a message a mini app prepared, as `messages.getPreparedInlineMessage` returns it
+async function openPreparedMessage(
+  ctx: PopupStoryContext,
+  result: Partial<Pick<BotInlineResult.botInlineResult, 'title' | 'description'>> &
+    Pick<BotInlineResult.botInlineResult, 'send_message'>
+) {
+  const {default: showWebAppPreparedMessagePopup} = await import('@components/popups/webAppPreparedMessage');
+  showWebAppPreparedMessagePopup({
+    botId: ctx.peer('bot').toUserId(),
+    message: {
+      _: 'messages.preparedInlineMessage',
+      query_id: '1',
+      result: {_: 'botInlineResult', id: '1', type: 'article', ...result},
+      peer_types: [{_: 'inlineQueryPeerTypePM'}],
+      cache_time: 300,
+      users: []
+    }
+  });
+}
+
 export function makeSendingChat(chat: any, peerId: PeerId = chat.peerId) {
   return {
     ...chat,
@@ -388,31 +409,43 @@ defineStories('Composer & bots', [
     id: 'webApp/preparedMessage',
     fixtureOnly: true,
     title: 'Mini app wants to share a message',
+    open: (ctx) => openPreparedMessage(ctx, {
+      title: 'A prepared message',
+      description: 'sent on the bot’s behalf',
+      send_message: {
+        _: 'botInlineMessageText',
+        pFlags: {},
+        message: 'Sent from a mini app'
+      }
+    })
+  },
+  {
+    // * a Mini App's own words, titled with the client's name: the head is the bot's, the title opens the text
+    id: 'webApp/alert',
+    title: 'Mini app shows a message of its own',
     open: async(ctx) => {
-      const {default: showWebAppPreparedMessagePopup} = await import('@components/popups/webAppPreparedMessage');
-      showWebAppPreparedMessagePopup({
-        botId: ctx.peer('bot').toUserId(),
-        message: {
-          _: 'messages.preparedInlineMessage',
-          query_id: '1',
-          result: {
-            _: 'botInlineResult',
-            id: '1',
-            type: 'article',
-            title: 'A prepared message',
-            description: 'sent on the bot’s behalf',
-            send_message: {
-              _: 'botInlineMessageText',
-              pFlags: {},
-              message: 'Sent from a mini app'
-            }
-          },
-          peer_types: [{_: 'inlineQueryPeerTypePM'}],
-          cache_time: 300,
-          users: []
-        }
+      const {default: showWebAppAlert} = await import('@components/popups/webAppAlert');
+      showWebAppAlert({
+        botPeerId: ctx.peer('bot'),
+        title: 'Telegram',
+        message: 'Words of the mini app, in a popup of the client.',
+        buttons: [{type: 'ok', id: 'ok', text: ''}, {type: 'cancel', id: 'cancel', text: ''}]
       });
     }
+  },
+  {
+    id: 'webApp/preparedMessageLinkPreview',
+    fixtureOnly: true,
+    title: 'Mini app wants to share a message with a link preview',
+    open: (ctx) => openPreparedMessage(ctx, {
+      title: 'A card',
+      send_message: {
+        _: 'botInlineMessageMediaWebPage',
+        pFlags: {invert_media: true},
+        message: 'Happy birthday!',
+        url: 'https://cards.example/your-card'
+      }
+    })
   },
   {
     id: 'webApp/emojiStatusAccess',

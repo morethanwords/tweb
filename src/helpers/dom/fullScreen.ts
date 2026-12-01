@@ -1,4 +1,5 @@
 import type ListenerSetter from '@helpers/listenerSetter';
+import noop from '@helpers/noop';
 
 export function requestFullScreen(element: HTMLElement) {
   if(element.requestFullscreen) {
@@ -19,8 +20,10 @@ export function requestFullScreen(element: HTMLElement) {
 }
 
 export function cancelFullScreen() {
-  // @ts-ignore
-  if(document.cancelFullScreen) {
+  if(document.exitFullscreen) {
+    document.exitFullscreen().catch(noop);
+    // @ts-ignore
+  } else if(document.cancelFullScreen) {
     // @ts-ignore
     document.cancelFullScreen();
     // @ts-ignore

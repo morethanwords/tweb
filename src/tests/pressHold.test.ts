@@ -30,6 +30,22 @@ describe('a press hold', () => {
     hold.dispose();
   });
 
+  it('starts over when what is in full screen changes while it is up, and not once it is gone', () => {
+    const hold = createPressHold();
+    hold.start();
+    vi.advanceTimersByTime(PRESS_HOLD_DURATION);
+    expect(hold.held()).toBe(false);
+    // * the browser leaves the full screen the surface came up over: only now is it seen
+    document.dispatchEvent(new Event('fullscreenchange'));
+    expect(hold.take()).toBe(false);
+    vi.advanceTimersByTime(PRESS_HOLD_DURATION);
+    expect(hold.take()).toBe(true);
+
+    hold.dispose();
+    document.dispatchEvent(new Event('fullscreenchange'));
+    expect(hold.held()).toBe(false);
+  });
+
   it('starts over at every press in the window while it holds, and at none after', () => {
     const hold = createPressHold();
     hold.start();

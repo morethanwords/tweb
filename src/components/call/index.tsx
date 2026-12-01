@@ -41,7 +41,8 @@ import createCallNotice, {CallNotice} from '@components/call/notice';
 import createCallSignalBars from '@components/call/signalBars';
 import qualityStyles from '@components/call/callQuality.module.scss';
 import {toastNew} from '@components/toast';
-import {createSignal, onCleanup, onMount, Show, untrack, useContext} from 'solid-js';
+import {createEffect, createSignal, on, onCleanup, onMount, Show, untrack, useContext} from 'solid-js';
+import createPressHold from '@helpers/dom/pressHold';
 
 // iOS PrivateCallScreen colour palettes (CallBackgroundLayer.swift).
 // 4 colours per state; ChatBackgroundGradientRenderer expects exactly 4 to
@@ -594,6 +595,10 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
     // What the buttons show; `updateInstance` keeps it in step with the call.
     const [isClosed, setIsClosed] = createSignal(false);
     const [canAccept, setCanAccept] = createSignal(false);
+    // * a ringing call comes up by itself, under whatever is being pressed then (a Mini App, a game): Accept takes
+    // * no press until the panel has been left alone a moment
+    const acceptHold = createPressHold();
+    createEffect(on(canAccept, (can) => can && acceptHold.start()));
     const [declineLabel, setDeclineLabel] = createSignal<LangPackKey>('Call.Decline');
     const [isMuted, setIsMuted] = createSignal(false);
     // follows the microphone icon's animation, a step behind `isMuted`
@@ -694,7 +699,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
           color="green"
           containerClass={canAccept() ? undefined : 'hide-me'}
           disabled={!canAccept()}
-          onClick={() => runControlAction(() => instance.acceptCall(), 'Error.AnError')}
+          onClick={() => acceptHold.take() && runControlAction(() => instance.acceptCall(), 'Error.AnError')}
         />
       </div>
     ) as HTMLElement;

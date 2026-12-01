@@ -82,7 +82,16 @@ export default function createPressHold(): PressHold {
     watch();
   };
 
+  // * what is in full screen changes while the surface is up - the browser leaves the full screen it came up over a
+  // * moment later, and only then is it seen: the moment starts over
+  let unbindFullScreen: () => void;
+  const bindFullScreen = () => {
+    const off = ['fullscreenchange', 'webkitfullscreenchange'].map((type) => bindActiveWindowListener((win) => win.document, type, start));
+    unbindFullScreen = () => off.forEach((callback) => callback());
+  };
+
   const start = () => {
+    if(!unbindFullScreen) bindFullScreen();
     clearTimeout(timer);
     timer = window.setTimeout(release, PRESS_HOLD_DURATION);
     setHeld(true);
@@ -96,6 +105,8 @@ export default function createPressHold(): PressHold {
   };
 
   const dispose = () => {
+    unbindFullScreen?.();
+    unbindFullScreen = undefined;
     begunHeld.clear();
     release();
   };

@@ -9,7 +9,7 @@ import {AttachMenuBot, BotInfo, DataJSON, WebViewResult, Document, MessagesPrepa
 import {InternalLink, INTERNAL_LINK_TYPE} from '@lib/internalLink';
 import {AppManagers} from '@lib/managers';
 import getAttachMenuBotIcon from '@appManagers/utils/attachMenuBots/getAttachMenuBotIcon';
-import I18n, {LangPackKey} from '@lib/langPack';
+import I18n from '@lib/langPack';
 import Modes from '@config/modes';
 import wrapEmojiText, {EmojiTextTsx} from '@lib/richTextProcessor/wrapEmojiText';
 import rootScope from '@lib/rootScope';
@@ -18,7 +18,8 @@ import ButtonTsx from '@components/buttonTsx';
 import {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import confirmationPopup from '@components/confirmationPopup';
 import requestPhone from '@components/requestPhone';
-import showPeerPopup, {PopupPeerHandle, PopupPeerOptions} from '@components/popups/peer';
+import showPeerPopup, {PopupPeerHandle} from '@components/popups/peer';
+import showWebAppAlert from '@components/popups/webAppAlert';
 import {showPickUser3Popup} from '@components/popups/pickUser';
 import selectRequestPeers from '@components/popups/requestPeer';
 import TelegramWebView from '@components/telegramWebView';
@@ -53,6 +54,8 @@ import getWebViewTgLink from '@helpers/getWebViewTgLink';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {fileNameFromUserString} from '@helpers/string/bidiControls';
+import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
+import {cancelFullScreen, getFullScreenElement} from '@helpers/dom/fullScreen';
 
 const SANDBOX_ATTRIBUTES = [
   'allow-scripts',
@@ -151,6 +154,10 @@ export default class WebApp {
   // * requestClose: only a close the user asks for confirms, when the app wants it (web_app_setup_closing_behavior)
   private forceHide: (byApp?: boolean) => void;
   private onBackStatus: (visible: boolean) => void;
+  // * the in-app browser it is a page of: whether that page is on screen (not one in the background, nor in a minimized
+  // * browser), and minimizing the browser. A popup that hosts it is always on screen
+  private isInForeground?: () => boolean;
+  private collapse?: () => void;
 
   private managers: AppManagers;
 
@@ -161,7 +168,9 @@ export default class WebApp {
     title: WebApp['title'],
     body: WebApp['body'],
     forceHide: WebApp['forceHide'],
-    onBackStatus: WebApp['onBackStatus']
+    onBackStatus: WebApp['onBackStatus'],
+    isInForeground?: WebApp['isInForeground'],
+    collapse?: WebApp['collapse']
   }) {
     safeAssign(this, options);
 
@@ -580,9 +589,14 @@ export default class WebApp {
     query,
     chat_types
   }: TelegramWebViewEventMap['web_app_switch_inline_query']) => {
+    // * the query goes into the chat on screen: an app out of sight does not write into one the user is in
+    if(!this.isOnScreen()) {
+      return;
+    }
+
     const managers = bindManagersToSession(this.managers);
     const user = await managers.appUsersManager.getUser(this.webViewOptions.botId);
-    if(user.bot_inline_placeholder === undefined) {
+    if(user.bot_inline_placeholder === undefined || this.destroyed || !this.isOnScreen()) {
       return;
     }
 
@@ -619,52 +633,18 @@ export default class WebApp {
     this.showSettingsButton = is_visible;
   };
 
-  protected openPopup = async({
-    title,
-    message,
-    buttons
-  }: TelegramWebViewEventMap['web_app_open_popup']) => {
-    const buttonLangPackKeysMap: {[type in typeof buttons[0]['type']]?: LangPackKey} = {
-      cancel: 'Cancel',
-      close: 'Close',
-      ok: 'OK'
-    };
-
-    let pressedButtonId: string;
-    let onPopupClose: () => void;
-    showPeerPopup(
-      'popup-confirmation',
-      {
-        onClose: () => onPopupClose(),
-        title: title ? wrapEmojiText(title) : undefined,
-        description: wrapEmojiText(message),
-        buttons: buttons.map(({type, text, id}) => {
-          const langPackKey = buttonLangPackKeysMap[type];
-          const button: PopupPeerOptions['buttons'][0] = {
-            langKey: langPackKey,
-            text: !langPackKey ? wrapEmojiText(text) : undefined,
-            isCancel: true,
-            isDanger: type === 'destructive',
-            callback: () => {
-              pressedButtonId = id;
-            }
-          };
-
-          return button;
-        })
-      }
-    );
-
-    const promise = new Promise<void>((resolve) => {
-      onPopupClose = () => {
-        this.telegramWebView.dispatchWebViewEvent('popup_closed', {
-          ...(pressedButtonId !== undefined ? {button_id: pressedButtonId} : {})
-        });
-        resolve();
-      };
+  protected openPopup = async(popup: TelegramWebViewEventMap['web_app_open_popup']) => {
+    const closed = await showWebAppAlert({
+      ...popup,
+      botPeerId: this.getPeerId(),
+      isGone: () => this.destroyed || isSessionLeaving(getManagersSession(this.managers))
     });
 
-    return promise;
+    if(closed) {
+      this.telegramWebView.dispatchWebViewEvent('popup_closed', {
+        ...(closed.buttonId !== undefined ? {button_id: closed.buttonId} : {})
+      });
+    }
   };
 
   public destroy() {
@@ -1205,8 +1185,14 @@ export default class WebApp {
         })
       },
       web_app_open_tg_link: ({path_full}) => {
+        // * an app out of sight does not take the client elsewhere; one on screen gives way to what its link opens -
+        // * a chat with a draft of its text among them - and the user sees it before any key of theirs reaches it
+        if(!this.isOnScreen()) {
+          return;
+        }
+
+        this.giveWay();
         hotReloadGuard.appImManager.openUrl(getWebViewTgLink(path_full));
-        // this.forceHide();
       },
       web_app_open_invoice: ({slug}) => {
         const link: InternalLink.InternalLinkInvoice = {
@@ -1417,6 +1403,11 @@ export default class WebApp {
           return;
         }
 
+        if(!this.isOnScreen()) {
+          this.telegramWebView.dispatchWebViewEvent('fullscreen_failed', {error: 'UNSUPPORTED'});
+          return;
+        }
+
         this.body.requestFullscreen().catch((err) => {
           console.error(err);
           this.telegramWebView.dispatchWebViewEvent('fullscreen_failed', {error: 'UNSUPPORTED'});
@@ -1504,6 +1495,19 @@ export default class WebApp {
       if(plain) return this.attachMenuBot.short_name;
       else return wrapEmojiText(this.attachMenuBot.short_name);
     }
+  }
+
+  private isOnScreen() {
+    return this.isInForeground?.() ?? true;
+  }
+
+  // * leaves full screen (its own, or its frame's) and minimizes the in-app browser: what is under it is seen
+  private giveWay() {
+    if(this.body.contains(getFullScreenElement())) {
+      cancelFullScreen();
+    }
+
+    this.collapse?.();
   }
 
   public notifyVisible(visible: boolean) {

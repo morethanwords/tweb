@@ -20,6 +20,9 @@ declare global {
     };
     /** Where `openStory` (or any work started the same way) parks the outcome for `waitForPageOutcome`. */
     popupSandboxOutcome: {error: string} | undefined;
+    /** What `addFullScreenTarget` puts in full screen, and what has been in full screen since, `none` for leaving it */
+    fullScreenTarget: HTMLElement;
+    fullScreenEntries: string[];
   }
 }
 
@@ -188,4 +191,37 @@ export function parseColor(value: string) {
   if(srgb) return [+srgb[1], +srgb[2], +srgb[3], srgb[4] === undefined ? 1 : +srgb[4]];
   const rgb = value.match(/rgba?\(([\d.]+), ([\d.]+), ([\d.]+)(?:, ([\d.]+))?\)/);
   return [+rgb[1] / 255, +rgb[2] / 255, +rgb[3] / 255, rgb[4] === undefined ? 1 : +rgb[4]];
+}
+
+// * something of the page that goes full screen on a click (a frame, like a Mini App's own, or a block of the page),
+// * or on the key F, for when a popup is over everything
+export async function addFullScreenTarget(page: Page, kind: 'frame' | 'block') {
+  await page.evaluate((kind) => {
+    const target = document.createElement(kind === 'frame' ? 'iframe' : 'div');
+    if(target instanceof HTMLIFrameElement) {
+      target.allowFullscreen = true;
+      target.srcdoc = '<p>A page of its own</p>';
+    } else {
+      target.textContent = 'A block of the page';
+    }
+
+    const button = document.createElement('button');
+    button.id = 'go-full-screen';
+    button.textContent = 'Full screen';
+    button.style.cssText = 'position: fixed; top: 0; left: 0; z-index: 100000';
+    button.onclick = () => target.requestFullscreen();
+    window.addEventListener('keydown', (e) => e.key === 'f' && target.requestFullscreen(), true);
+
+    window.fullScreenTarget = target;
+    window.fullScreenEntries = [];
+    document.addEventListener('fullscreenchange', () => {
+      window.fullScreenEntries.push(document.fullscreenElement?.tagName ?? 'none');
+    });
+    document.body.append(target, button);
+  }, kind);
+}
+
+export async function goFullScreen(page: Page) {
+  await page.click('#go-full-screen');
+  await page.waitForFunction(() => document.fullscreenElement === window.fullScreenTarget);
 }

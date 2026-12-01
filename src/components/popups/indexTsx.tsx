@@ -13,7 +13,7 @@ import {getMiddleware, MiddlewareHelper} from '@helpers/middleware';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import animationIntersector, {AnimationItemGroup} from '@components/animationIntersector';
 import appNavigationController, {NavigationItem} from '@components/appNavigationController';
-import {addFullScreenListener, getFullScreenElement} from '@helpers/dom/fullScreen';
+import {addFullScreenListener, cancelFullScreen, getFullScreenElement} from '@helpers/dom/fullScreen';
 import ListenerSetter from '@helpers/listenerSetter';
 import {hotEffect} from '@helpers/hotModule';
 import {bindActiveWindowListener, getOverlayRoot} from '@helpers/appWindow';
@@ -141,6 +141,30 @@ const [fullScreenElement, setFullScreenElement] = createSignal<HTMLElement>(null
 
 const onFullScreenChange = () => {
   setFullScreenElement((getFullScreenElement() as HTMLElement) || null);
+  leaveFullScreenUnderPopups();
+};
+
+// * whether anything of an element is drawn: not under `display: none`, nor put into a frame or a video, which draw their
+// * own content instead of their children
+const isRendered = (element: Element) => element.isConnected &&
+  (element.checkVisibility?.() ?? element.getClientRects().length > 0);
+
+// * a popup goes into what is in full screen to stay over it, but nothing is drawn of it in a frame or a video, nor in
+// * an element that is not rendered (a page of the in-app browser hidden in full screen)
+const canHoldPopups = (element: Element) => !/^(IFRAME|VIDEO|OBJECT|EMBED)$/.test(element.tagName) && isRendered(element);
+
+// * so such a full screen is left while a popup is open: the popup would be unseen under it
+function leaveFullScreenUnderPopups() {
+  const element = getFullScreenElement();
+  if(element && !canHoldPopups(element) && PopupElement.POPUPS.some((popup) => popup.shown() && !popup.element?.contains(element))) {
+    cancelFullScreen();
+  }
+}
+
+// * what is in full screen covers the rest of the page: a popup outside of it is not seen
+const isCoveredByFullScreen = (popup: HTMLElement) => {
+  const element = getFullScreenElement();
+  return !!element && element.ownerDocument === popup.ownerDocument && !element.contains(popup) && !popup.contains(element);
 };
 
 hotEffect(import.meta.hot, () => {
@@ -229,6 +253,7 @@ const PopupElement = (props: {
     previouslyFocusedEl = realmDocument.activeElement as HTMLElement;
     tooltipController.closeAll();
     setShown(true);
+    leaveFullScreenUnderPopups();
     pressHold?.start();
     props.onShow?.();
     const navItem: NavigationItem = {
@@ -296,7 +321,10 @@ const PopupElement = (props: {
         // closed already: its listener goes with its fade
         if(destroyed() || (e.defaultPrevented && !isSendShortcutLeft(e)) || e.isComposing || e.repeat || !btnConfirm ||
            (btnConfirm as HTMLButtonElement).disabled ||
-           PopupElement.POPUPS[PopupElement.POPUPS.length - 1] !== value) {
+           PopupElement.POPUPS[PopupElement.POPUPS.length - 1] !== value ||
+           // * only a popup on screen is answered: not one where nothing of it is drawn, nor one covered by what is
+           // * in full screen (leaving it takes the browser a moment)
+           !isRendered(popupElement()) || isCoveredByFullScreen(popupElement())) {
           return;
         }
 
@@ -386,7 +414,7 @@ const PopupElement = (props: {
   // Portal moves only when the place changes: rebuilt in place, it did the same.
   const portalMount = createMemo(() => {
     const element = fullScreenElement();
-    return element && !popupElement()?.contains(element) ? element : capturedRoot;
+    return element && canHoldPopups(element) && !popupElement()?.contains(element) ? element : capturedRoot;
   });
   const [containerElement, setContainerElement] = createSignal<HTMLElement>();
   const [btnConfirmOnEnter, setBtnConfirmOnEnter] = createSignal<HTMLElement>();

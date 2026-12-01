@@ -1,10 +1,12 @@
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 
-// * a mini app's frame bridge: what the app asks for (`listeners`) and what it is answered (`dispatched`)
+// * a mini app's frame bridge: what the app asks for (`listeners`) and what it is answered (`dispatched`, and a test's
+// * own record of the answers, among the other steps it keeps: `onDispatch`)
 // * read by the mock below only once the mini app's component is imported (importWebApp), by when it is made
 export const webAppBridge = {
   listeners: undefined as Record<string, (...args: any[]) => any>,
-  dispatched: [] as Array<{type: string, data: any}>
+  dispatched: [] as Array<{type: string, data: any}>,
+  onDispatch: undefined as (type: string, data: any) => void
 };
 
 vi.mock('@components/telegramWebView', () => ({
@@ -16,6 +18,7 @@ vi.mock('@components/telegramWebView', () => ({
     }
     public dispatchWebViewEvent(type: string, data: any) {
       webAppBridge.dispatched.push({type, data});
+      webAppBridge.onDispatch?.(type, data);
     }
   }
 }));

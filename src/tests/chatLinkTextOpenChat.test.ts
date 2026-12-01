@@ -1,7 +1,8 @@
 /*
  * A link that carries a message to write (`t.me/<user>?text=`, `t.me/+<phone>?text=`, a business chat link `t.me/m/<slug>`
  * with its formatting) puts it into the chat's draft whether or not that chat is the one open, as tdesktop's
- * SetChatLinkDraft does. The input of a chat that opens takes it as it is built (`ChatInput.updateMessageInput`); the
+ * SetChatLinkDraft does - for a private chat only, as tdesktop calls it for users: a group's field keeps what is typed
+ * in it. The input of a chat that opens takes it as it is built (`ChatInput.updateMessageInput`); the
  * input of the chat already open is not built again, so the text reaches it as a draft - written once, as the chat is
  * set, also when there is no message in it to land on and when a narrow window only brings it back into view.
  */
@@ -70,8 +71,8 @@ describe('a link with a message to write', () => {
     expect(host.managers.appDraftsManager.setDraft).toHaveBeenCalledWith(USER_PEER_ID, undefined, 'hello', undefined);
   });
 
-  test('puts it into the draft of the open topic, not of the chat it is in', async() => {
-    const peerId = (77 as ChatId).toPeerId(true);
+  test('puts it into the draft of the open topic (a bot\'s chat with topics), not of the chat it is in', async() => {
+    const peerId = (77 as UserId).toPeerId(false);
     const host = makeHost(peerId, 5);
     await prototype.setPeer.call(host, {peerId, threadId: 5, type: ChatType.Chat, text: 'hello'});
 
@@ -83,6 +84,16 @@ describe('a link with a message to write', () => {
     await prototype.setPeer.call(host, {peerId: USER_PEER_ID, type: ChatType.Chat, text: 'hello'});
 
     expect(host.chat.setPeer).toHaveBeenCalledWith(expect.objectContaining({peerId: USER_PEER_ID, text: 'hello'}));
+    expect(host.managers.appDraftsManager.setDraft).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['group', (100 as ChatId).toPeerId(true)],
+    ['channel', (200 as ChatId).toPeerId(true)]
+  ])('leaves the open %s\'s field as it is', async(_, peerId) => {
+    const host = makeHost(peerId);
+    await prototype.setPeer.call(host, {peerId, type: ChatType.Chat, text: 'hello'});
+
     expect(host.managers.appDraftsManager.setDraft).not.toHaveBeenCalled();
   });
 

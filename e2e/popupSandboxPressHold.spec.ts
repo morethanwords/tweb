@@ -1,6 +1,6 @@
 import {expect, type Page} from '@playwright/test';
 import {test} from './workerContext';
-import {openStory, preparePopupSandbox, withoutWebGL} from './popupSandbox.helpers';
+import {addFullScreenTarget, goFullScreen, openStory, preparePopupSandbox, withoutWebGL} from './popupSandbox.helpers';
 
 // A window that comes up by itself — the wallet opened by a send link, a connected app's request — lands under
 // whatever the person is pressing at that moment, a key or a tap meant for a Mini App. Its acting buttons take no
@@ -113,6 +113,33 @@ test('the wallet a send link opened takes no tap of a run of taps on its Send, a
   expect(await sent(page)).toEqual([]);
 
   await page.waitForTimeout(SETTLED);
+  await page.mouse.click(send.x, send.y);
+  await expect.poll(() => sent(page)).toEqual([LINK_NANOGRAMS]);
+});
+
+// * the window comes up over a frame in full screen, which the browser leaves a moment later: the window is seen only
+// * then, and only then does its moment start
+test('the wallet a send link opened over a full screen takes no tap the moment the full screen is gone', async({page}) => {
+  await prepare(page);
+  const send = await whereItStands(page, 'wallet/sendLink', footerButton('amount'));
+  await addFullScreenTarget(page, 'frame');
+  await goFullScreen(page);
+  // * a browser that takes longer than the moment to leave full screen
+  await page.evaluate((delay) => {
+    const keys = ['exitFullscreen', 'webkitExitFullscreen', 'webkitCancelFullScreen'];
+    const later = () => new Promise<void>((resolve) => setTimeout(() => {
+      for(const key of keys) delete (document as any)[key];
+      resolve(document.exitFullscreen());
+    }, delay));
+    Object.assign(document, Object.fromEntries(keys.map((key) => [key, later])));
+  }, SETTLED * 2);
+
+  expect(await openStory(page, 'wallet/sendLink')).toBeNull();
+  await page.waitForFunction(() => !document.fullscreenElement, null, {timeout: 10_000});
+  await page.mouse.click(send.x, send.y);
+  await page.waitForTimeout(SETTLED);
+  expect(await sent(page)).toEqual([]);
+
   await page.mouse.click(send.x, send.y);
   await expect.poll(() => sent(page)).toEqual([LINK_NANOGRAMS]);
 });

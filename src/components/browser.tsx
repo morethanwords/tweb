@@ -38,7 +38,10 @@ import SearchIndex from '@lib/searchIndex';
 import {useUser} from '@stores/peers';
 import {Game, Message, Page, User} from '@layer';
 import TelegramWebView from '@components/telegramWebView';
-import {getOverlayRoot} from '@helpers/appWindow';
+import {bindActiveWindowListener, getOverlayRoot} from '@helpers/appWindow';
+import {addFullScreenListener, cancelFullScreen, getFullScreenElement} from '@helpers/dom/fullScreen';
+import {isUnderModalPopup} from '@components/popups/indexTsx';
+import overlayCounter from '@helpers/overlayCounter';
 import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
 import {INTERNAL_LINK_TYPE} from '@lib/internalLink';
 import {InstantView} from '@components/instantView';
@@ -500,6 +503,37 @@ function Browser(props: {
     height: height + additionalHeight
   });
 
+  // * a frame the user cannot press - in a page not shown, in the minimized browser, under a popup - holds no keyboard
+  // * focus: the keys typed into the client would go to it. One that takes it by itself (a script can, with no press)
+  // * gives it back to the client's element that had it; one that is put away holding it lets it go
+  let lastFocused: HTMLElement;
+  const canPress = (frame: Element) => !state.collapsed && !!frame.getClientRects().length && !isUnderModalPopup(frame);
+  const takeFocusBack = (restore: boolean) => {
+    const frame = ref?.ownerDocument.activeElement as HTMLElement;
+    if(frame?.tagName !== 'IFRAME' || !ref?.contains(frame) || canPress(frame)) {
+      return;
+    }
+
+    frame.blur();
+    // * nor to an element a popup covers: a field under it would take the keys meant for the popup
+    if(restore && lastFocused?.isConnected && !isUnderModalPopup(lastFocused)) {
+      lastFocused.focus({preventScroll: true});
+    }
+  };
+  const unbindFocusIn = bindActiveWindowListener((win) => win.document, 'focusin', (e) => {
+    if((e.target as HTMLElement).tagName !== 'IFRAME') lastFocused = e.target as HTMLElement;
+  }, {capture: true});
+  // * the focus going into a frame takes it from the window; it is the frame's only after this task
+  const unbindBlur = bindActiveWindowListener((win) => win, 'blur', () => setTimeout(() => takeFocusBack(true), 0));
+  // * (Firefox can move it into a frame without blurring the window: the element that had it blurs all the same)
+  const unbindFocusOut = bindActiveWindowListener((win) => win.document, 'focusout', () => setTimeout(() => takeFocusBack(true), 0));
+  createEffect(on(() => [state.collapsed, state.page], () => setTimeout(() => takeFocusBack(false), 0), {defer: true}));
+  onCleanup(() => {
+    unbindFocusIn();
+    unbindBlur();
+    unbindFocusOut();
+  });
+
   onMount(() => {
     const listenerSetter = new ListenerSetter();
     const movablePanel = new MovablePanel({
@@ -582,11 +616,21 @@ function Browser(props: {
     });
   });
 
-  let ref: HTMLDivElement;
+  let ref: HTMLDivElement, bodyRef: HTMLDivElement;
+  // * minimized, its pages are clipped out of sight, and under a popup's overlay they are covered: nothing in them is to
+  // * be reached then - by Tab, nor by a frame's own script where a frame can take the focus without the window knowing
+  // * (Firefox). Unless the popup is in them: one over a Mini App in full screen is put into its page
+  const [overlaid, setOverlaid] = createSignal(overlayCounter.isOverlayActive);
+  overlayCounter.addEventListener('change', setOverlaid);
+  onCleanup(() => overlayCounter.removeEventListener('change', setOverlaid));
+  createEffect(() => {
+    bodyRef.inert = state.collapsed || (overlaid() && !bodyRef.contains(getFullScreenElement()));
+  });
   const main = (
     <div ref={ref} class={classNames(styles.Browser, state.collapsed && styles.collapsed, 'movable-element')}>
       <BrowserHeader />
       <div
+        ref={bodyRef}
         class={styles.BrowserBody}
         style={{
           'width': movableState().width + 'px',
@@ -595,11 +639,25 @@ function Browser(props: {
         }}
       >
         <For each={state.pages}>{(page) => {
+          let pageRef: HTMLDivElement;
+          const hidden = () => state.page !== page;
+          // * a page that is not shown (another one is, or the browser is minimized) holds no full screen, neither once it
+          // * is put away nor when it asks for it then: the browser keeps a hidden element in full screen, and nothing of
+          // * the client takes a click
+          const leaveFullScreenIfHidden = () => {
+            if((hidden() || state.collapsed) && pageRef.contains(getFullScreenElement())) cancelFullScreen();
+          };
+          createEffect(leaveFullScreenIfHidden);
+          const listenerSetter = new ListenerSetter();
+          addFullScreenListener(document.body, leaveFullScreenIfHidden, listenerSetter);
+          onCleanup(() => listenerSetter.removeAll());
+
           return (
             <div
+              ref={pageRef}
               class={classNames(
                 styles.BrowserPage,
-                state.page !== page && 'hide'
+                hidden() && 'hide'
               )}
             >
               {typeof(page.content) === 'function' ? page.content() : page.content}
@@ -672,6 +730,11 @@ export function openInAppBrowser(page?: BrowserPageProps) {
   });
 }
 
+/** Whether the in-app browser is open and not minimized: it may stand over the chat. */
+export function isInAppBrowserShown() {
+  return !!lastContext && !lastContext[0].destroyed && !lastContext[0].collapsed;
+}
+
 /** Takes the in-app browser down with every page in it, the way its own close button does. */
 export function closeInAppBrowser() {
   lastContext?.[1].destroy();
@@ -693,13 +756,18 @@ export async function openWebAppInAppBrowser(options: WebAppLaunchOptions) {
   const [needBackButton, setNeedBackButton] = createSignal(false);
   // * who closes it: the app's own close asks nothing, and goes ahead even while the user is asked about theirs
   const [destroy, setDestroy] = createSignal<false | 'user' | 'app'>(false);
+  let page: BrowserPageProps;
+  // * its page is the one shown, in a browser not minimized
+  const isPageShown = () => !!page && isInAppBrowserShown() && lastContext[0].page?.id === page.id;
   const webApp = new WebApp({
     ...options,
     header: document.createElement('div'),
     title: document.createElement('div'),
     body: document.createElement('div'),
     forceHide: (byApp) => setDestroy((closing) => byApp ? 'app' : closing || 'user'),
-    onBackStatus: setNeedBackButton
+    onBackStatus: setNeedBackButton,
+    isInForeground: () => isPageShown() && !isUnderModalPopup(webApp.body),
+    collapse: () => lastContext?.[1].toggleCollapsed(true)
   });
 
   const title = await webApp.getTitle(true);
@@ -726,7 +794,7 @@ export async function openWebAppInAppBrowser(options: WebAppLaunchOptions) {
   }
 
   return createRoot((dispose) => {
-    const initialState: BrowserPageProps = {
+    const initialState: BrowserPageProps = page = {
       title,
       icon: avatar.node,
       menuButtons: webApp.getMenuButtons(),
@@ -765,8 +833,8 @@ export async function openWebAppInAppBrowser(options: WebAppLaunchOptions) {
       openInAppBrowser(initialState);
     }
 
-    createEffect(on(() => lastContext[0].collapsed, (collapsed) => {
-      webApp.notifyVisible(!collapsed);
+    createEffect(on(isPageShown, (shown) => {
+      webApp.notifyVisible(shown);
     }))
   });
 }

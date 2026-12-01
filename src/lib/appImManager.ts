@@ -157,7 +157,8 @@ import anchorCallback from '@helpers/dom/anchorCallback';
 import showPremiumPopup from '@components/popups/premium';
 import safeWindowOpen from '@helpers/dom/safeWindowOpen';
 import {createUrlButtonAnchor} from '@components/wrappers/urlButtonAnchor';
-import {openWebAppInAppBrowser, openGameInAppBrowser} from '@components/browser';
+import {openWebAppInAppBrowser, openGameInAppBrowser, isInAppBrowserShown} from '@components/browser';
+import {getFullScreenElement} from '@helpers/dom/fullScreen';
 import {createProxiedManagersForAccount} from '@lib/getProxiedManagers';
 import {getAccountSession, getCurrentAccount, getManagersSession, isSessionLeaving, type AccountSession} from '@lib/accounts/getCurrentAccount';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
@@ -1829,8 +1830,11 @@ export class AppImManager extends EventListenerBase<{
 
       const chat = this.chat;
       if(Modes.a11y && targetIsInput && target !== chat?.input?.messageInput) return;
-      // * the theme picker stands in for the composer while it is up: no key reaches the draft it hides
-      const composerTakesKeys = !chat?.themeChooser;
+      // * the theme picker stands in for the composer while it is up: no key reaches the draft it hides. Nor while
+      // * something may stand over the chat: the in-app browser (a Mini App), or what is in full screen
+      const fullScreen = getFullScreenElement();
+      const composerTakesKeys = !chat?.themeChooser && !isInAppBrowserShown() &&
+        !(fullScreen && !fullScreen.contains(chat?.input?.messageInput));
 
       // Hand keyboard focus to the bubbles scroll container so the browser scrolls it natively.
       // (overflow:auto + outline:none → focus is invisible.)
@@ -3877,8 +3881,10 @@ export class AppImManager extends EventListenerBase<{
     // * a link's message to write (`?text=`, a business chat link with its formatting) for the chat already open goes
     // * into its draft, which the open input takes: that input is not built again (an opening chat's takes the text as it
     // * is built, `updateMessageInput`), and the chat may not even be set again - an empty one has no message to land
-    // * on, a narrow window only brings it back into view. The one place it is written for a chat that is open
-    if(isSamePeer && options.text) {
+    // * on, a narrow window only brings it back into view. The one place it is written for a chat that is open - a
+    // * private one only, as an opening chat's input takes it (tdesktop sets a link's draft for users only): a group's
+    // * field keeps what is typed in it
+    if(isSamePeer && options.text && peerId.isUser()) {
       managers.appDraftsManager.setDraft(peerId, options.threadId, options.text, options.entities);
     }
 

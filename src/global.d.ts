@@ -101,15 +101,21 @@ declare global {
     scroll(): void;
   }
 
+  interface NavigationResult {
+    committed: Promise<NavigationEntry>;
+    finished: Promise<NavigationEntry>;
+  }
+
   interface Navigation {
     entries(): NavigationEntry[];
     currentEntry: NavigationEntry;
-    navigate(url: string | URL, options: NavigationOptions): void;
+    canGoBack: boolean;
+    navigate(url: string | URL, options: NavigationOptions): NavigationResult;
     traverseTo(key: string): void;
     updateCurrentEntry(options: NavigationEntryOptions): void;
     addEventListener(type: 'navigate', listener: (event: NavigationEvent) => void): void;
     removeEventListener(type: 'navigate', listener: (event: NavigationEvent) => void): void;
-    back(): void;
+    back(): NavigationResult;
   }
 
   const navigation: Navigation;
