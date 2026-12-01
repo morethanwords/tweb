@@ -2,6 +2,8 @@ import {copyTextToClipboard} from '@helpers/clipboard';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import toggleDisability from '@helpers/dom/toggleDisability';
+import noop from '@helpers/noop';
+import {wrapAsyncClickHandler} from '@helpers/wrapAsyncClickHandler';
 import {KeyboardButton, KeyboardInlineButton, Message, ReplyMarkup, InlineQueryPeerType} from '@layer';
 import {i18n} from '@lib/langPack';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
@@ -238,12 +240,16 @@ function getButtonTypeHandler({
     }
 
     case 'inlineButtonTypeCallback': {
-      result.onClick = () => {
+      // * one question to the bot at a time: a press before it has answered the last one sends nothing, as tdesktop keeps
+      // * the button's request and drops presses meanwhile (api_bot.cpp SendBotCallbackData); a refusal frees it as an
+      // * answer does
+      result.onClick = wrapAsyncClickHandler(async() => {
         const mid = getSentMessageMid();
         if(!mid) return;
-        rootScope.managers.appInlineBotsManager.callbackButtonClick(peerId, mid, type.data)
+        return rootScope.managers.appInlineBotsManager.callbackButtonClick(peerId, mid, type.data)
         .then((callbackAnswer) => {
-          if(typeof callbackAnswer.message === 'string' && callbackAnswer.message.length) {
+          // * none for an ephemeral message gone meanwhile
+          if(typeof callbackAnswer?.message === 'string' && callbackAnswer.message.length) {
             if(callbackAnswer.pFlags.alert) {
               confirmationPopup({
                 description: wrapRichText(callbackAnswer.message, {noLinks: true}),
@@ -252,11 +258,11 @@ function getButtonTypeHandler({
             } else {
               toast(wrapRichText(callbackAnswer.message, {noLinks: true, noLinebreaks: true}));
             }
-          } else if(typeof callbackAnswer.url === 'string' && callbackAnswer.url.length) {
+          } else if(typeof callbackAnswer?.url === 'string' && callbackAnswer.url.length) {
             chat.appImManager.openUrl(callbackAnswer.url, true);
           }
-        });
-      };
+        }, noop);
+      });
 
       break;
     }

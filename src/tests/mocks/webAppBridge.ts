@@ -1,0 +1,36 @@
+import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
+
+// * a mini app's frame bridge: what the app asks for (`listeners`) and what it is answered (`dispatched`)
+// * read by the mock below only once the mini app's component is imported (importWebApp), by when it is made
+export const webAppBridge = {
+  listeners: undefined as Record<string, (...args: any[]) => any>,
+  dispatched: [] as Array<{type: string, data: any}>
+};
+
+vi.mock('@components/telegramWebView', () => ({
+  default: class {
+    public iframe = document.createElement('iframe');
+    public lastDispatchedWebViewEvent: any;
+    public addMultipleEventsListeners(listeners: typeof webAppBridge.listeners) {
+      webAppBridge.listeners = listeners;
+    }
+    public dispatchWebViewEvent(type: string, data: any) {
+      webAppBridge.dispatched.push({type, data});
+    }
+  }
+}));
+
+export const MINI_APP_BOT_ID = 777 as BotId;
+
+/** The mini app's component, imported once the browser globals its imports touch are there */
+export async function importWebApp() {
+  stubBrowserGlobals();
+  // * what the mini app's imports load on their own (language data, emoji) is not a test's business
+  vi.stubGlobal('fetch', vi.fn(async() => new Response('', {status: 404})));
+  return (await import('@components/webApp')).default;
+}
+
+export function resetWebAppBridge() {
+  webAppBridge.listeners = undefined;
+  webAppBridge.dispatched.length = 0;
+}

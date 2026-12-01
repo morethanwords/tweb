@@ -77,6 +77,33 @@ export type WebAppLaunchOptions = {
   }
 };
 
+/**
+ * What tells one opened app from another (`cacheKey`): the same app asked for again is shown, not opened twice. An app
+ * joining a chat (`joinChatQueryId`) is the one of its join
+ */
+export function getWebAppCacheKey(options: Partial<RequestWebViewOptions>, joinChatQueryId?: Long) {
+  // * an empty start parameter or url (a `?startapp` link) is none, as an omitted one is
+  const parts: (string | number)[] = [options.botId, options.startParam || undefined, options.url || undefined];
+  if(options.fromBotMenu || options.fromSideMenu || options.main) {
+    parts.push('main');
+  } else if(options.isSimpleWebView) {
+    // * a reply keyboard button's app sends its data as that button's press (web_app_data_send), an inline result's
+    // * does not: asked for by the other, it is another app (tdesktop keys them by their source)
+    parts.push(options.fromSwitchWebView ? 'switch' : 'button');
+  } else if(!options.app && joinChatQueryId === undefined) {
+    // * an attach-menu or keyboard app answers into the chat (and topic) it was asked in: requestWebView's peer
+    // * and query_id. Asked from another chat it is another app, or its answer would go to the first chat - tdesktop
+    // * keys them by thread too
+    parts.push('peer', options.peerId, options.threadId);
+  }
+
+  if(joinChatQueryId !== undefined) {
+    parts.push('join', joinChatQueryId);
+  }
+
+  return JSON.stringify(parts); // * a url holds '-' too: joined, it could pass for another key
+}
+
 export default class WebApp {
   private telegramWebView: TelegramWebView;
   private webViewResultUrl: WebViewResult.webViewResultUrl;
@@ -90,6 +117,7 @@ export default class WebApp {
   private showSettingsButton: boolean;
   private readyResult: TelegramWebViewEventMap['iframe_ready'];
   private reloadTimeout: number;
+  private isDataSent: boolean;
   private iconElement: HTMLElement | SVGElement;
   private listenerSetter: ListenerSetter;
   private destroyed: boolean;
@@ -1101,13 +1129,24 @@ export default class WebApp {
       web_app_ready: () => {
         this.showWebViewContent();
       },
+      // * what a mini app sends back reaches its bot as a press of the keyboard button that opened it in the bot's chat,
+      // * once (tdesktop's WebViewInstance::botSendData): an app opened otherwise - from the side menu, a link, an inline
+      // * result's switch - has no such button to send it as
       web_app_data_send: ({data}) => {
-        if(!this.webViewOptions.isSimpleWebView || this.webViewOptions.fromSwitchWebView) {
+        const {isSimpleWebView, fromSwitchWebView, buttonText, botId, peerId} = this.webViewOptions;
+        if(
+          !isSimpleWebView ||
+          fromSwitchWebView ||
+          buttonText === undefined ||
+          peerId !== botId.toPeerId(false) ||
+          this.isDataSent
+        ) {
           return;
         }
 
+        this.isDataSent = true;
         this.forceHide(true);
-        this.managers.appAttachMenuBotsManager.sendWebViewData(this.webViewOptions.botId, this.webViewOptions.buttonText, data);
+        this.managers.appAttachMenuBotsManager.sendWebViewData(botId, buttonText, data);
       },
       web_app_close: () => {
         this.forceHide(true);

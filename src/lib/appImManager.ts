@@ -137,6 +137,7 @@ import safePlay from '@helpers/dom/safePlay';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {RequestWebViewOptions} from '@appManagers/appAttachMenuBotsManager';
 import showWebAppPopup from '@components/popups/webApp';
+import {getWebAppCacheKey} from '@components/webApp';
 import {setMyPeerColor, setPeerColors} from '@appManagers/utils/peers/getPeerColorById';
 import {PENDING_PAID_REACTIONS, savedReactionTags} from '@components/chat/reactions';
 import {setAppState, useAppState} from '@stores/appState';
@@ -156,6 +157,7 @@ import showChatToast from '@components/chat/chatToast';
 import anchorCallback from '@helpers/dom/anchorCallback';
 import showPremiumPopup from '@components/popups/premium';
 import safeWindowOpen from '@helpers/dom/safeWindowOpen';
+import {createUrlButtonAnchor} from '@components/wrappers/urlButtonAnchor';
 import {openWebAppInAppBrowser, openGameInAppBrowser} from '@components/browser';
 import {createProxiedManagersForAccount} from '@lib/getProxiedManagers';
 import {getAccountSession, getCurrentAccount, getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
@@ -1299,22 +1301,7 @@ export class AppImManager extends EventListenerBase<{
     }
 
     try {
-      // * what tells one opened app from another: the same app asked for again is shown, not opened twice
-      // * an empty start parameter or url (a `?startapp` link) is none, as an omitted one is
-      const cacheKeyArr: (string | number)[] = [options.botId, options.startParam || undefined, options.url || undefined];
-      if(options.fromBotMenu || options.fromSideMenu || options.main) {
-        cacheKeyArr.push('main');
-      } else if(!options.isSimpleWebView && !options.app && !joinChat) {
-        // * an attach-menu or keyboard app answers into the chat (and topic) it was asked in: requestWebView's peer
-        // * and query_id. Asked from another chat it is another app, or its answer would go to the first chat - tdesktop
-        // * keys them by thread too
-        cacheKeyArr.push('peer', options.peerId, options.threadId);
-      }
-      if(joinChat) {
-        cacheKeyArr.push('join', joinChat.queryId);
-      }
-
-      const cacheKey = JSON.stringify(cacheKeyArr); // * a url holds '-' too: joined, it could pass for another key
+      const cacheKey = getWebAppCacheKey(options, joinChat?.queryId);
 
       const webViewResultUrl = joinChat ?
         await managers.appChatInvitesManager.requestChatJoinWebView(joinChat.queryId, options.themeParams) :
@@ -1483,10 +1470,25 @@ export class AppImManager extends EventListenerBase<{
       safeWindowOpen(urlAuthResult?._ === 'urlAuthResultAccepted' ? urlAuthResult.url : url);
     };
     // * a request the server refused opens the link all the same, as tdesktop does (but for an account left meanwhile)
-    const onUrlAuthError = (err: ApiError) => {
+    const onRefused = (open: () => void) => (err: ApiError) => {
       if(err?.type !== 'MIDDLEWARE') {
-        openUrlAuthResult();
+        open();
       }
+    };
+    const onUrlAuthError = onRefused(() => openUrlAuthResult());
+    // * no login to offer (the server's default, or its refusal): the button is a link whose address the user has not
+    // * seen, and opens as a link button does - asked about first, unless the server vouches for its host
+    // * (tdesktop's HiddenUrlClickHandler::Open in url_auth_box.cpp). Clicked in the main window's document, where its
+    // * onclick finds the app's link handlers and Electron's external opener listens (even with the client in Document
+    // * PiP, which has neither), and marked as asked about its login already, which the question's copy of it keeps: a
+    // * url_auth domain's link does not go round again (tdesktop's skipBotAutoLogin)
+    const openHiddenUrl = () => {
+      const anchor = createUrlButtonAnchor(url);
+      anchor.dataset.urlAuthAsked = '';
+      anchor.classList.add('hide');
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
     };
 
     const onUrlAuthResult = async(urlAuthResult: UrlAuthResult): Promise<void> => {
@@ -1551,8 +1553,10 @@ export class AppImManager extends EventListenerBase<{
           buttonId,
           allowMessagesChecked
         ).then(openUrlAuthResult, onUrlAuthError);
-      } else {
+      } else if(urlAuthResult._ === 'urlAuthResultAccepted') {
         openUrlAuthResult(urlAuthResult);
+      } else {
+        openHiddenUrl();
       }
     };
 
@@ -1563,7 +1567,7 @@ export class AppImManager extends EventListenerBase<{
       buttonId
     ).then((urlAuthResult) => {
       onUrlAuthResult(urlAuthResult);
-    }, onUrlAuthError);
+    }, onRefused(openHiddenUrl));
   }
 
   private handleAutologinDomains() {
@@ -1594,7 +1598,7 @@ export class AppImManager extends EventListenerBase<{
         return;
       }
 
-      if(appConfig.url_auth_domains?.includes(url.hostname)) {
+      if(appConfig.url_auth_domains?.includes(url.hostname) && element.dataset.urlAuthAsked === undefined) {
         this.handleUrlAuth({url: element.href});
         cancelEvent();
         return;

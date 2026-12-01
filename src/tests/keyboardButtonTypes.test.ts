@@ -5,6 +5,8 @@ import * as mocked1 from '@lib/appImManager';
 import * as mocked2 from '@components/sidebarRight';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {makeMessageBubble} from '@/tests/helpers/messageBubble';
+import deferredPromise from '@helpers/cancellablePromise';
+import pause from '@helpers/schedulers/pause';
 
 // the code under test reads the top level from the registry, not from the modules mocked above
 registerHotReloadGuard({
@@ -13,14 +15,19 @@ registerHotReloadGuard({
 });
 
 
-const mocks = vi.hoisted(() => ({
-  setInnerPeer: vi.fn(),
-  toggleSidebar: vi.fn(),
-  copyTextToClipboard: vi.fn(),
-  toastNew: vi.fn(),
-  sendText: vi.fn(),
-  callbackButtonClick: vi.fn(async() => ({_: 'messages.botCallbackAnswer', pFlags: {}, cache_time: 0}))
-}));
+const mocks = vi.hoisted(() => {
+  // * the bot's answer with nothing to show
+  const callbackAnswer = {_: 'messages.botCallbackAnswer', pFlags: {}, cache_time: 0};
+  return {
+    setInnerPeer: vi.fn(),
+    toggleSidebar: vi.fn(),
+    copyTextToClipboard: vi.fn(),
+    toastNew: vi.fn(),
+    sendText: vi.fn(),
+    callbackAnswer,
+    callbackButtonClick: vi.fn(async() => callbackAnswer)
+  };
+});
 
 vi.mock('@environment/webpSupport', () => ({default: false}));
 vi.mock('@components/popups/pickUser', () => ({showPickUser3Popup: vi.fn()}));
@@ -177,6 +184,17 @@ describe('a reply keyboard shown in a topic answers in that topic', () => {
 
 // * a message sent through an inline bot keeps its bubble when the server confirms it: only the bubble's mid changes,
 // * and a button under it answers for the sent message - never for the one before it, which its temporary id would reach
+/** a callback button under a message of `messageMid`, drawn in a bubble of `bubbleMid` */
+function mountCallbackButton(button: KeyboardInlineButton, messageMid: number, bubbleMid = messageMid) {
+  const chat = makeChat();
+  const message = {_: 'message', mid: messageMid, peerId: chat.peerId, pFlags: {}} as any;
+  const handler = getKeyboardButtonHandler({button, chat: chat as any, message});
+  const buttonEl = document.createElement('button');
+  makeMessageBubble(chat.peerId, bubbleMid).append(buttonEl);
+  handler.refCallbacks.forEach((callback) => callback(buttonEl));
+  return {chat, press: () => handler.onClick(new MouseEvent('click'))};
+}
+
 describe('a callback button under a message sent through an inline bot', () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -188,14 +206,8 @@ describe('a callback button under a message sent through an inline bot', () => {
   };
 
   function pressIn(messageMid: number, bubbleMid: number) {
-    const chat = makeChat();
-    const message = {_: 'message', mid: messageMid, peerId: chat.peerId, pFlags: {}} as any;
-    const handler = getKeyboardButtonHandler({button, chat: chat as any, message});
-    const bubble = makeMessageBubble(chat.peerId, bubbleMid);
-    const buttonEl = document.createElement('button');
-    bubble.append(buttonEl);
-    handler.refCallbacks.forEach((callback) => callback(buttonEl));
-    handler.onClick(new MouseEvent('click'));
+    const {chat, press} = mountCallbackButton(button, messageMid, bubbleMid);
+    press();
     return chat;
   }
 
@@ -212,5 +224,36 @@ describe('a callback button under a message sent through an inline bot', () => {
   test('under a message that came from the server, answers for it', () => {
     const chat = pressIn(77, 77);
     expect(mocks.callbackButtonClick).toHaveBeenCalledWith(chat.peerId, 77, DATA);
+  });
+});
+
+// * a callback button asks its bot one question at a time: a press before the bot has answered the last one sends
+// * nothing (tdesktop's SendBotCallbackData keeps the button's request and drops presses meanwhile); an answer or a
+// * refusal frees it
+describe('a callback button pressed again before its bot answers', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const button: KeyboardInlineButton = {
+    _: 'keyboardInlineButton',
+    text: 'Buy',
+    type: {_: 'inlineButtonTypeCallback', pFlags: {}, data: new Uint8Array([2])}
+  };
+
+  test.each([
+    ['answers', (answer: ReturnType<typeof deferredPromise<any>>) => answer.resolve(mocks.callbackAnswer)],
+    ['refuses', (answer: ReturnType<typeof deferredPromise<any>>) => answer.reject({type: 'BOT_RESPONSE_TIMEOUT'})]
+  ])('asks once until the bot %s', async(_, settle) => {
+    const answer = deferredPromise<any>();
+    mocks.callbackButtonClick.mockReturnValueOnce(answer);
+    const {press} = mountCallbackButton(button, 77);
+
+    press();
+    press();
+    expect(mocks.callbackButtonClick).toHaveBeenCalledTimes(1);
+
+    settle(answer);
+    await pause(0);
+    press();
+    expect(mocks.callbackButtonClick).toHaveBeenCalledTimes(2);
   });
 });

@@ -90,3 +90,93 @@ describe('a login button the user agreed to', () => {
     expect(mocks.safeWindowOpen).not.toHaveBeenCalled();
   });
 });
+
+// * a login button the server has no login to offer for - its default answer, or a refusal - is a link whose address the
+// * user has not seen: it opens as a link button does (createUrlButtonAnchor), asked about first unless the server vouches
+// * for its host (tdesktop's HiddenUrlClickHandler::Open, boxes/url_auth_box.cpp). The anchor it is opened by is looked
+// * at, not followed: its question is the app's handler, which the anchor's onclick reaches only in a browser
+describe('a login button with no login to offer', () => {
+  const clicked: HTMLAnchorElement[] = [];
+  const connected: boolean[] = [];
+  let click: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    clicked.length = connected.length = 0;
+    click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function(this: HTMLAnchorElement) {
+      // * where it is when clicked: in the document, for its listeners
+      clicked.push(this);
+      connected.push(this.isConnected);
+    });
+  });
+  afterEach(() => {
+    click.mockRestore();
+  });
+
+  const press = async(requestUrlAuth: () => Promise<UrlAuthResult>) => {
+    const host = {managers: {appSeamlessLoginManager: {requestUrlAuth: vi.fn(requestUrlAuth)}}};
+    await prototype.handleUrlAuth.call(host, {peerId: PEER_ID, mid: 1, buttonId: 2, url: URL});
+    await pause(0);
+  };
+
+  test.each([
+    ['the server has none for it', async(): Promise<UrlAuthResult> => ({_: 'urlAuthResultDefault'})],
+    ['the server refuses', async(): Promise<UrlAuthResult> => {
+      throw {type: 'URL_INVALID'};
+    }]
+  ])('asks before opening its link when %s', async(_, requestUrlAuth) => {
+    await press(requestUrlAuth);
+
+    expect(clicked).toHaveLength(1);
+    expect(clicked[0].href).toBe(URL);
+    expect(clicked[0].getAttribute('onclick')).toBe('showMaskedAlert(this)');
+    expect(connected).toEqual([true]);
+    expect(clicked[0].isConnected).toBe(false);
+    expect(mocks.safeWindowOpen).not.toHaveBeenCalled();
+  });
+
+  // * the question's Open clicks a copy of the link in the document, where links of url_auth domains are taken for a
+  // * login: one whose login has been asked about opens, not asked about again and again
+  test('opens, once asked about, without its login asked about again', async() => {
+    const {default: apiManagerProxy} = await import('@lib/apiManagerProxy');
+    (apiManagerProxy as any).getAppConfig = vi.fn(async() => ({url_auth_domains: ['example.com']}));
+    const host = {
+      managers: {apiManager: {getConfig: vi.fn(async() => ({}))}},
+      handleUrlAuth: vi.fn(),
+      clickIfSponsoredMessage: vi.fn()
+    };
+    prototype.handleAutologinDomains.call(host);
+    await pause(0);
+
+    await press(async() => ({_: 'urlAuthResultDefault'}));
+    click.mockRestore();
+    const copy = clicked[0].cloneNode(true) as HTMLAnchorElement;
+    copy.removeAttribute('onclick');
+    document.body.append(copy);
+    copy.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+    copy.remove();
+    expect(host.handleUrlAuth).not.toHaveBeenCalled();
+
+    // * a link of the domain nobody asked about yet still is
+    const link = document.createElement('a');
+    link.href = URL;
+    document.body.append(link);
+    link.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+    link.remove();
+    expect(host.handleUrlAuth).toHaveBeenCalledWith({url: URL});
+  });
+
+  test('opens nothing for an account left meanwhile', async() => {
+    await press(async() => {
+      throw {type: 'MIDDLEWARE'};
+    });
+
+    expect(clicked).toHaveLength(0);
+    expect(mocks.safeWindowOpen).not.toHaveBeenCalled();
+  });
+
+  test('opens the link a login it needs no question for gave, as it is', async() => {
+    await press(async() => ({_: 'urlAuthResultAccepted', url: 'https://example.com/logged-in'}));
+
+    expect(mocks.safeWindowOpen).toHaveBeenCalledWith('https://example.com/logged-in');
+    expect(clicked).toHaveLength(0);
+  });
+});
