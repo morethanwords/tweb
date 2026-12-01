@@ -42,3 +42,19 @@ export function normalizeUrlProtocol(url: string) {
 export function isWebPageUrl(url: URL) {
   return url.protocol === 'https:' || url.protocol === 'http:';
 }
+
+/**
+ * The sandbox flags of a frame that loads `href`: `allow-same-origin` is added for another site's page only, which
+ * keeps the page's own cookies and storage. An origin of "null" (`javascript:`, `data:`) is not another site's: such a
+ * frame runs as this one, as does a page of the app itself, and with scripts allowed it would lift its own sandbox.
+ */
+export function addSameOriginForForeignPage(sandbox: string, href: string) {
+  try {
+    const url = new URL(href, location.href);
+    if(isWebPageUrl(url) && url.origin !== location.origin) {
+      return sandbox + ' allow-same-origin';
+    }
+  } catch(err) {}
+
+  return sandbox;
+}

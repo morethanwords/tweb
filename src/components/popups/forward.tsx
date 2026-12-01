@@ -113,7 +113,9 @@ export default async function showForwardPopup(
   onClose?: () => void,
   story?: ForwardPopupStory,
   /** a video's forward starts it at this second for whoever gets it ("Share at 0:42"), as its link does */
-  videoTimestamp?: number
+  videoTimestamp?: number,
+  /** a game's "share score": the forwarded game carries the sender's score */
+  withMyScore?: boolean
 ) {
   const managers = bindManagersToSession(rootScope.managers);
   const chatRightsActions: ChatRights[] = story ? ['send_media'] : peerIdMids ? await resolveChatRightsActions(peerIdMids) : [];
@@ -245,7 +247,7 @@ export default async function showForwardPopup(
     let success: boolean;
     if(openChat) {
       await hotReloadGuard.appImManager.setInnerPeer({peerId, threadId, monoforumThreadId});
-      hotReloadGuard.appImManager.chat.input.initMessagesForward(peerIdMids, videoTimestamp);
+      hotReloadGuard.appImManager.chat.input.initMessagesForward(peerIdMids, videoTimestamp, withMyScore);
     } else {
       const result = await ChatInput.sendMessageWithForward({
         inputField,
@@ -260,7 +262,7 @@ export default async function showForwardPopup(
           scheduleRepeatPeriod: scheduleRepeatPeriod || undefined
         },
         forwarding: peerIdMids,
-        forwardParams: {videoTimestamp},
+        forwardParams: {videoTimestamp, withMyScore: withMyScore || undefined},
         media: storyMedia,
         slowModeParams: {
           peerId,

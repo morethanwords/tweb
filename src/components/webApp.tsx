@@ -2,6 +2,7 @@ import {Accessor, createSignal, Show} from 'solid-js';
 import {hexToRgb, calculateLuminance, getTextColor, calculateOpacity, rgbaToRgb, rgbIntToHex, mixColors, rgbaToHexa} from '@helpers/color';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import safeWindowOpen from '@helpers/dom/safeWindowOpen';
+import {isWebPageUrl} from '@lib/richTextProcessor/matchUrlProtocol';
 import ListenerSetter from '@helpers/listenerSetter';
 import safeAssign from '@helpers/object/safeAssign';
 import themeController from '@helpers/themeController';
@@ -52,6 +53,7 @@ import canReportBot from '@appManagers/utils/bots/canReportBot';
 import {showPeerReport} from '@components/popups/reportAd';
 import getWebViewTgLink from '@helpers/getWebViewTgLink';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import {addSameOriginForForeignPage} from '@lib/richTextProcessor/matchUrlProtocol';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {fileNameFromUserString} from '@helpers/string/bidiControls';
 import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
@@ -59,7 +61,6 @@ import {cancelFullScreen, getFullScreenElement} from '@helpers/dom/fullScreen';
 
 const SANDBOX_ATTRIBUTES = [
   'allow-scripts',
-  'allow-same-origin',
   'allow-popups',
   'allow-forms',
   'allow-modals',
@@ -285,6 +286,7 @@ export default class WebApp {
 
     this.hideWebViewContent();
     iframe.addEventListener('load', this.showWebViewContent, {once: true});
+    iframe.setAttribute('sandbox', addSameOriginForForeignPage(SANDBOX_ATTRIBUTES, url));
     iframe.src = this.getWebViewUrl(url);
   }
 
@@ -563,6 +565,21 @@ export default class WebApp {
       theme_params: this.getThemeParams()
     });
   };
+
+  // * the window has no notch or system bars of its own to keep clear of (tdesktop answers zeros as well)
+  protected sendSafeArea() {
+    this.telegramWebView.dispatchWebViewEvent('safe_area_changed', {top: 0, left: 0, right: 0, bottom: 0});
+  }
+
+  // * the full screen's close and menu buttons lie over the top of the page
+  protected sendContentSafeArea() {
+    this.telegramWebView.dispatchWebViewEvent('content_safe_area_changed', {
+      top: document.fullscreenElement === this.body ? 56 : 0,
+      left: 0,
+      right: 0,
+      bottom: 0
+    });
+  }
 
   protected setHeaderColor = (color: WebApp['lastHeaderColor'] = this.lastHeaderColor) => {
     this.lastHeaderColor = color;
@@ -1132,7 +1149,7 @@ export default class WebApp {
     const telegramWebView = this.telegramWebView = new TelegramWebView({
       url: this.getWebViewUrl(this.webViewResultUrl.url), // fixme
       origin: this.getSameOrigin(),
-      sandbox: SANDBOX_ATTRIBUTES,
+      sandbox: addSameOriginForForeignPage(SANDBOX_ATTRIBUTES, this.webViewResultUrl.url),
       allow: 'camera; microphone; geolocation; accelerometer; gyroscope; magnetometer; device-orientation; clipboard-write;',
       onLoad: () => this.showWebViewContent()
     });
@@ -1196,9 +1213,21 @@ export default class WebApp {
         this.forceHide(true);
       },
       web_app_open_link: ({url}) => {
+        if(!this.isOnScreen()) {
+          return;
+        }
+
         this.managers.apiManager.getAppConfig().then((config) => {
+          // * an app out of sight, or gone out of sight while the list was read, opens nothing
+          if(!this.isOnScreen()) {
+            return;
+          }
+
           const url_ = new URL(url);
-          if(config.web_app_allowed_protocols?.includes(url_.protocol.slice(0, -1))) {
+          // * with no list from the server the web links are allowed, as in tdesktop (a full one: a shorthand
+          // * such as `https:host` is a path of this page to the browser)
+          const allowedProtocols = config.web_app_allowed_protocols;
+          if(allowedProtocols ? allowedProtocols.includes(url_.protocol.slice(0, -1)) : isWebPageUrl(url_) && /^https?:\/\//i.test(url)) {
             safeWindowOpen(url);
           }
         })
@@ -1230,6 +1259,8 @@ export default class WebApp {
         });
       },
       web_app_request_theme: this.sendTheme,
+      web_app_request_safe_area: () => this.sendSafeArea(),
+      web_app_request_content_safe_area: () => this.sendContentSafeArea(),
       web_app_set_background_color: ({color}) => this.setBodyColor(color),
       web_app_set_header_color: this.setHeaderColor,
       web_app_switch_inline_query: this.switchInlineQuery,
@@ -1244,10 +1275,11 @@ export default class WebApp {
       web_app_request_write_access: this.debouncePopupMethod(async() => {
         const managers = bindManagersToSession(this.managers);
         const botId = this.webViewOptions.botId;
-        const canSendMessage = await managers.appBotsManager.canSendMessage(botId);
         const status: TelegramWebViewSendEventMap['write_access_requested'] = {status: 'allowed'};
-        if(!canSendMessage) {
-          try {
+        // * a check that fails is a request that did not go through: the app is answered all the same
+        try {
+          const canSendMessage = await managers.appBotsManager.canSendMessage(botId);
+          if(!canSendMessage) {
             await confirmationPopup({
               titleLangKey: 'WebApp.WriteAccess.Title',
               descriptionLangKey: 'WebApp.WriteAccess.Description',
@@ -1258,9 +1290,9 @@ export default class WebApp {
             });
 
             await managers.appBotsManager.allowSendMessage(botId);
-          } catch(err) {
-            status.status = 'cancelled';
           }
+        } catch(err) {
+          status.status = 'cancelled';
         }
 
         telegramWebView.dispatchWebViewEvent('write_access_requested', status);
@@ -1607,25 +1639,9 @@ export default class WebApp {
     this.listenerSetter.add(this.body)('fullscreenchange', () => {
       const isFullscreen = document.fullscreenElement === this.body;
       this.telegramWebView?.dispatchWebViewEvent('fullscreen_changed', {is_fullscreen: isFullscreen});
-      this.telegramWebView?.dispatchWebViewEvent('content_safe_area_changed', {
-        top: isFullscreen ? 56 : 0,
-        left: 0,
-        right: 0,
-        bottom: 0
-      });
+      this.sendContentSafeArea();
       this.body.classList.toggle('is-fullscreen', isFullscreen);
     });
-
-    if(this.webViewOptions.fullscreen || this.webViewResultUrl?.pFlags.fullscreen) {
-      this.body.requestFullscreen().catch((err) => {
-        if(this.destroyed) {
-          return;
-        }
-
-        console.error(err);
-        this.telegramWebView?.dispatchWebViewEvent('fullscreen_failed', {error: 'UNSUPPORTED'});
-      });
-    }
 
     Promise.resolve(mountCallback()).then(() => {
       if(this.destroyed) {
@@ -1633,6 +1649,19 @@ export default class WebApp {
       }
 
       telegramWebView.onMount();
+
+      // * an element outside the document cannot be shown in full screen: the page is in it once it is mounted
+      if(this.webViewOptions.fullscreen || this.webViewResultUrl?.pFlags.fullscreen) {
+        // * a browser with no full screen for elements answers as one that refuses it
+        Promise.resolve().then(() => this.body.requestFullscreen()).catch((err) => {
+          if(this.destroyed) {
+            return;
+          }
+
+          console.error(err);
+          this.telegramWebView?.dispatchWebViewEvent('fullscreen_failed', {error: 'UNSUPPORTED'});
+        });
+      }
 
       if(!this.joinChat && !this.webViewOptions.isSimpleWebView && (this.webViewResultUrl as WebViewResult.webViewResultUrl).query_id) {
         setTimeout(() => this.prolongWebView(), 50e3);

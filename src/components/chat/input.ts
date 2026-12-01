@@ -497,6 +497,8 @@ export default class ChatInput {
   public forwarding: {[fromPeerId: PeerId]: number[]};
   /** the second the forwarded video starts at ("Share at 0:42") */
   public forwardingVideoTimestamp: number;
+  /** a game's score goes with the forwarded game ("share score") */
+  public forwardingWithMyScore: boolean;
   private forwardingKeepsAuthor = false;
   public replyToMsgId: MessageSendingParams['replyToMsgId'];
   public replyToStoryId: MessageSendingParams['replyToStoryId'];
@@ -5078,6 +5080,7 @@ export default class ChatInput {
 
     const forwarding = copy(this.forwarding);
     const videoTimestamp = this.forwardingVideoTimestamp;
+    const withMyScore = this.forwardingWithMyScore;
     const helperFunc = this.helperFunc;
     this.clearHelper();
     this.updateSendBtn();
@@ -5096,7 +5099,8 @@ export default class ChatInput {
         }
       },
       undefined,
-      videoTimestamp
+      videoTimestamp,
+      withMyScore
     );
   }
 
@@ -5417,7 +5421,7 @@ export default class ChatInput {
     /** media of its own, one message sent after the text: a story shared with a comment */
     media?: InputMedia,
     sendTextParams?: Parameters<AppMessagesManager['sendText']>[0],
-    forwardParams?: Pick<Parameters<AppMessagesManager['forwardMessages']>[0], 'dropAuthor' | 'dropCaptions' | 'videoTimestamp'>,
+    forwardParams?: Pick<Parameters<AppMessagesManager['forwardMessages']>[0], 'dropAuthor' | 'dropCaptions' | 'videoTimestamp' | 'withMyScore'>,
     slowModeParams: Pick<Parameters<typeof ChatInput['showSlowModeTooltipIfNeeded']>[0], 'peerId' | 'managers' | 'element'>,
     paidMessageInterceptor?: PaidMessagesInterceptor,
     ephemeral?: boolean,
@@ -5909,7 +5913,8 @@ export default class ChatInput {
           this.forwardElements &&
           this.forwardElements.hideSender.checkboxField.checked,
         dropCaptions: !this.forwardingKeepsAuthor && this.isDroppingCaptions(),
-        videoTimestamp: this.forwardingVideoTimestamp
+        videoTimestamp: this.forwardingVideoTimestamp,
+        withMyScore: this.forwardingWithMyScore || undefined
       } : undefined,
       sendTextParams: {
         noWebPage: this.noWebPage,
@@ -6377,7 +6382,7 @@ export default class ChatInput {
     }
   }
 
-  public initMessagesForward(fromPeerIdsMids: {[fromPeerId: PeerId]: number[]}, videoTimestamp?: number) {
+  public initMessagesForward(fromPeerIdsMids: {[fromPeerId: PeerId]: number[]}, videoTimestamp?: number, withMyScore?: boolean) {
     // * forwarded into this very chat: the composer the theme picker stands in for is needed
     this.chat.themeChooser?.close();
     const f = async() => {
@@ -6503,6 +6508,7 @@ export default class ChatInput {
       this.setCurrentHover(this.forwardHover, newReply);
       this.forwarding = fromPeerIdsMids;
       this.forwardingVideoTimestamp = videoTimestamp;
+      this.forwardingWithMyScore = withMyScore;
     };
 
     f();
@@ -6714,6 +6720,7 @@ export default class ChatInput {
       this.setReplyTo(undefined);
       this.forwarding = undefined;
       this.forwardingVideoTimestamp = undefined;
+      this.forwardingWithMyScore = undefined;
       this.forwardingKeepsAuthor = false;
     }
 

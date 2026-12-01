@@ -34,7 +34,7 @@ import {canonicalOrderedListType, getOrderedListTypePresentation, orderedListVal
 import wrapRichText, {makeQuoteCollapsable} from '@lib/richTextProcessor/wrapRichText';
 import classNames from '@helpers/string/classNames';
 import {tryDecodeURIComponent} from '@helpers/string/parseUriParams';
-import {isWebPageUrl} from '@lib/richTextProcessor/matchUrlProtocol';
+import {addSameOriginForForeignPage, isWebPageUrl} from '@lib/richTextProcessor/matchUrlProtocol';
 import {IconTsx} from '@components/iconTsx';
 import GenericTable, {GenericTableCell, GenericTableRow} from '@components/genericTable';
 import {SolidJSHotReloadGuardContextValue, useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
@@ -204,10 +204,6 @@ const EMBED_SANDBOX_ATTRIBUTES = [
   'allow-forms'
 ].join(' ');
 
-// A cross-origin `url` embed already loads under the provider's own origin, so keeping it
-// costs nothing here and preserves the provider's cookies and storage.
-const EMBED_URL_SANDBOX_ATTRIBUTES = EMBED_SANDBOX_ATTRIBUTES + ' allow-same-origin';
-
 // A page's anchors are ids in the document, which every rich message of the chat shares: each page
 // prefixes its own with a number no other page has, ended by a `-` a number never holds, so no
 // prefix and name of one page spell another's.
@@ -253,17 +249,10 @@ function getEmbedSandbox(html: string, url: string) {
     return EMBED_SANDBOX_ATTRIBUTES;
   }
 
-  let isCrossOrigin: boolean;
-  try {
-    // * an origin of "null" (`javascript:`, `data:`) is not another site's: such a frame runs as this one
-    const parsed = new URL(url, location.href);
-    isCrossOrigin = isWebPageUrl(parsed) && parsed.origin !== location.origin;
-  } catch(err) {
-    isCrossOrigin = false;
-  }
-
-  // a same-origin frame with allow-same-origin can reach into the parent and lift its own sandbox
-  return isCrossOrigin ? EMBED_URL_SANDBOX_ATTRIBUTES : EMBED_SANDBOX_ATTRIBUTES;
+  // A cross-origin `url` embed already loads under the provider's own origin, so keeping it costs nothing here and
+  // preserves the provider's cookies and storage; a same-origin frame with allow-same-origin can reach into the
+  // parent and lift its own sandbox
+  return addSameOriginForForeignPage(EMBED_SANDBOX_ATTRIBUTES, url);
 }
 
 function hasDisabledNavigation(context: InstantViewContextValue) {

@@ -6,13 +6,20 @@ import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 export const webAppBridge = {
   listeners: undefined as Record<string, (...args: any[]) => any>,
   dispatched: [] as Array<{type: string, data: any}>,
-  onDispatch: undefined as (type: string, data: any) => void
+  onDispatch: undefined as (type: string, data: any) => void,
+  // * what each frame was made with
+  frames: [] as Array<{options: any, iframe: HTMLIFrameElement}>
 };
 
 vi.mock('@components/telegramWebView', () => ({
   default: class {
     public iframe = document.createElement('iframe');
     public lastDispatchedWebViewEvent: any;
+    constructor(options: any) {
+      webAppBridge.frames.push({options, iframe: this.iframe});
+    }
+    public setOrigin() {}
+    public onMount() {}
     public addMultipleEventsListeners(listeners: typeof webAppBridge.listeners) {
       webAppBridge.listeners = listeners;
     }
@@ -36,6 +43,7 @@ export async function importWebApp() {
 export function resetWebAppBridge() {
   webAppBridge.listeners = undefined;
   webAppBridge.dispatched.length = 0;
+  webAppBridge.frames.length = 0;
 }
 
 /**

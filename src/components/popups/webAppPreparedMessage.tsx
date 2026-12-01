@@ -26,6 +26,7 @@ import generateQId from '@appManagers/utils/inlineBots/generateQId';
 import rootScope from '@lib/rootScope';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import canSharePreparedMessageTo from '@appManagers/utils/inlineBots/canSharePreparedMessageTo';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
 export default function showWebAppPreparedMessagePopup(options: {
@@ -48,24 +49,11 @@ export default function showWebAppPreparedMessagePopup(options: {
 
   const onShare = async() => {
     const managers = bindManagersToSession(rootScope.managers);
-    const availableTypes = new Set(message.peer_types.map((it) => it._));
+    const peerTypes = new Set(message.peer_types.map((it) => it._));
 
     const chosenPeerId = await showPickUser2Popup({
       peerType: ['dialogs', 'contacts'],
-      filterPeerTypeBy: (peer) => {
-        if(peer._ === 'user') {
-          if(peer.id === botId && availableTypes.has('inlineQueryPeerTypeSameBotPM')) return true;
-          if(peer.pFlags.bot && availableTypes.has('inlineQueryPeerTypeBotPM')) return true;
-          if(availableTypes.has('inlineQueryPeerTypePM')) return true;
-        }
-        if(peer._ === 'chat' && availableTypes.has('inlineQueryPeerTypeChat')) return true;
-        if(peer._ === 'channel') {
-          if(peer.pFlags.broadcast && availableTypes.has('inlineQueryPeerTypeBroadcast')) return true;
-          if(peer.pFlags.megagroup && availableTypes.has('inlineQueryPeerTypeChat')) return true;
-        }
-
-        return false;
-      },
+      filterPeerTypeBy: (peer) => canSharePreparedMessageTo(peer, botId, peerTypes),
       chatRightsActions: ['send_inline']
     }).catch(() => undefined as PeerId);
 

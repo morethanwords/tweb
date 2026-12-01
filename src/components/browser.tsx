@@ -871,9 +871,15 @@ export async function openGameInAppBrowser(options: {
     }
   }
 
-  const shareMessage = async() => {
-    const mids = await rootScope.managers.appMessagesManager.getMidsByMessage(message);
-    hotReloadGuard.showForwardPopup({[message.peerId]: mids});
+  const shareMessage = async(withMyScore?: boolean) => {
+    // * the game's account shares it: a switch while the message is looked up shares nothing
+    const managers = bindManagersToSession(rootScope.managers);
+    const mids = await managers.appMessagesManager.getMidsByMessage(message);
+    if(isSessionLeaving(session)) {
+      return;
+    }
+
+    hotReloadGuard.showForwardPopup({[message.peerId]: mids}, undefined, undefined, undefined, undefined, undefined, withMyScore);
   };
 
   const body = document.createElement('div');
@@ -893,8 +899,8 @@ export async function openGameInAppBrowser(options: {
   iframe.style.opacity = '0';
   body.append(iframe);
 
-  telegramWebView.addEventListener('share_game', shareMessage);
-  telegramWebView.addEventListener('share_score', shareMessage);
+  telegramWebView.addEventListener('share_game', () => shareMessage());
+  telegramWebView.addEventListener('share_score', () => shareMessage(true));
 
   const botId = message.viaBotId || message.fromId;
   const middlewareHelper = getMiddleware();
@@ -917,7 +923,7 @@ export async function openGameInAppBrowser(options: {
       menuButtons: [{
         icon: 'forward',
         text: 'ShareFile',
-        onClick: shareMessage,
+        onClick: () => shareMessage(),
         verify: () => true
       }],
       dispose,

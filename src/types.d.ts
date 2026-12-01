@@ -278,6 +278,8 @@ export type TelegramWebViewEventMap = {
   web_app_expand: void,
   web_app_request_viewport: void,
   web_app_request_theme: void,
+  web_app_request_safe_area: void,
+  web_app_request_content_safe_area: void,
   web_app_ready: void,
   web_app_setup_main_button: {
     is_visible: boolean,
@@ -512,6 +514,12 @@ export type TelegramWebViewSendEventMap = {
   fullscreen_changed: {is_fullscreen: boolean},
   fullscreen_failed: {error: string},
   visibility_changed: {is_visible: boolean},
+  safe_area_changed: {
+    top: number,
+    left: number,
+    right: number,
+    bottom: number,
+  },
   content_safe_area_changed: {
     top: number,
     left: number,
