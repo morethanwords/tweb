@@ -4,6 +4,8 @@ import deferredPromise from '@helpers/cancellablePromise';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {setEnvironment} from '@environment/utils';
 import {Document, InputPeer, Message, Updates} from '@layer';
+import {logger, LogTypes} from '@lib/logger';
+import type {ApiFileManager} from '@appManagers/apiFileManager';
 
 // An AppMessagesManager that only makes the document of a file to send (makeDocumentAndMetaForSendingFile): no
 // image or video type is known, so no file is a photo or a video, and saveDoc keeps a document as given.
@@ -94,4 +96,25 @@ export function makeMessagesManager() {
   vi.spyOn(manager as any, 'onMessagesSendError').mockImplementation(() => {});
 
   return {invokeApi, invokeApiAfter, manager, optimisticMessages};
+}
+
+// A makeMessagesManager that sends files: `upload` stands for the file manager's, a file's upload starts at once
+// (nothing waits its turn), no send is ephemeral, typing is let through, and `pendingByRandomId` holds the sends on
+// their way.
+export function makeFileSendingManager(
+  upload: (options: Parameters<ApiFileManager['upload']>[0]) => unknown,
+  pendingByRandomId: {[randomId: string]: any} = {}
+) {
+  const sending = makeMessagesManager();
+  Object.assign(sending.manager as any, {
+    log: logger('MESSAGES', LogTypes.None),
+    tempMids: {},
+    pendingByRandomId,
+    uploadFilePromises: {},
+    apiFileManager: {upload},
+    sendSmthLazyLoadQueue: {push: ({load}: {load: () => void}) => load()}
+  });
+  vi.spyOn(sending.manager as any, 'getEphemeralSendContext').mockReturnValue(undefined);
+  vi.spyOn(sending.manager, 'setTyping').mockResolvedValue(true);
+  return sending;
 }

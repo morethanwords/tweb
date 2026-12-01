@@ -3801,13 +3801,17 @@ export class AppMessagesManager extends AppManager {
             sentDeferred.notifyAll({done: 0, total: file.size});
           }
 
-          let thumbUploadPromise: ReturnType<typeof this.uploadThumbAndCover>;
+          let thumbUploadPromise: ReturnType<typeof this.uploadThumbAndCover>,
+            thumbUpload: CancellablePromise<InputFile>;
           if(this.canUploadThumb(attachType) && options.thumb?.blob) {
             thumbUploadPromise = this.uploadThumbAndCover({
               blob: options.thumb.blob,
               isCover: !!options.thumb.isCover,
-              peer: this.appPeersManager.getInputPeerById(peerId)
+              peer: this.appPeersManager.getInputPeerById(peerId),
+              onUploadPromise: (promise) => thumbUpload = promise
             });
+            // * waited for only once the file is up: the file's failure or cancel below calls it off unread
+            thumbUploadPromise.catch(noop);
           }
 
           uploadPromise && uploadPromise.then(async(inputFile) => {
@@ -3846,14 +3850,6 @@ export class AppMessagesManager extends AppManager {
                 };
             }
 
-            if(options.stars && !options.isGroupedItem) {
-              inputMedia = {
-                _: 'inputMediaPaidMedia',
-                extended_media: [inputMedia],
-                stars_amount: '' + options.stars
-              };
-            }
-
             if(thumbUploadPromise) {
               try {
                 const thumbUploadResult = await thumbUploadPromise;
@@ -3866,8 +3862,20 @@ export class AppMessagesManager extends AppManager {
               }
             }
 
+            // * the thumbnail and the cover above are the document's, inside the paid media as in a paid album
+            if(options.stars && !options.isGroupedItem) {
+              inputMedia = {
+                _: 'inputMediaPaidMedia',
+                extended_media: [inputMedia],
+                stars_amount: '' + options.stars
+              };
+            }
+
             sentDeferred.resolve(inputMedia);
           }, (error: ApiError) => {
+            // * the thumbnail (and the cover it makes) goes nowhere without the file: its upload cancelled or failed stops it
+            thumbUpload?.cancel();
+
             if(activeEphemeralContext && error?.type !== 'UPLOAD_CANCELED') {
               this.registerEphemeralRetry(peerId, {
                 type: 'file',
@@ -11960,8 +11968,9 @@ export class AppMessagesManager extends AppManager {
       return newMessage;
     }, false, true);
 
+    // * a channel's ids are its own: another channel's post of the same number has the same mid
     const pendingEdit = this.pendingEditingMessages.get(mid);
-    if(pendingEdit && !pendingEdit.canceled) {
+    if(pendingEdit && !pendingEdit.canceled && pendingEdit.originalMessage.peerId === peerId) {
       const {mediaTempId} = pendingEdit;
       if(message._ === 'message') {
         if(message.media?._ === 'messageMediaPhoto' && message.media.photo?._ === 'photo') {

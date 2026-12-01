@@ -16,6 +16,7 @@ import getParticipantsCount from '@appManagers/utils/chats/getParticipantsCount'
 import {isParticipantAdmin} from '@lib/appManagers/utils/chats/isParticipantAdmin';
 import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
 import AvatarEdit, {AvatarEditPayload} from '@components/avatarEdit';
+import {saveChatAvatar} from '@components/communities/communityEditState';
 import Button from '@components/buttonTsx';
 import CheckboxFieldTsx from '@components/checkboxFieldTsx';
 import {InputFieldTsx} from '@components/inputFieldTsx';
@@ -409,9 +410,7 @@ function EditChatForm(props: {
       promises.push(tab.managers.appChatsManager.editAbout(chatId(), about()));
     }
     if(uploadAvatar) {
-      promises.push(uploadAvatar.file().then((file) => {
-        return tab.managers.appChatsManager.editPhoto(chatId(), file);
-      }));
+      promises.push(saveChatAvatar(tab.managers, chatId(), uploadAvatar));
     }
 
     setSaving(true);

@@ -1,4 +1,7 @@
 import type {CommunityAddMode} from '@appManagers/utils/communities/communityAddMode';
+import type {AvatarEditPayload} from '@components/avatarEdit';
+import type {AppManagers} from '@lib/managers';
+import noop from '@helpers/noop';
 
 export const COMMUNITY_TITLE_MAX_LENGTH = 128;
 
@@ -70,6 +73,18 @@ export async function saveCurrentCommunityAvatar<TFile>(options: {
   if(options.getPayload() === payload) {
     options.clear();
   }
+}
+
+/**
+ * A group's or a channel's avatar as picked, on the screens that create or edit one: a video avatar whole - its
+ * picture, its clip and its cover's moment. The screen keeps its pick
+ */
+export function saveChatAvatar(managers: Pick<AppManagers, 'appChatsManager'>, chatId: ChatId, payload: AvatarEditPayload) {
+  return saveCurrentCommunityAvatar({
+    getPayload: () => payload,
+    save: (upload) => managers.appChatsManager.editPhoto(chatId, upload),
+    clear: noop
+  });
 }
 
 export type CommunityCreateState<TVisibility> = {

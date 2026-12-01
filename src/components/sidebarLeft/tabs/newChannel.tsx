@@ -9,6 +9,7 @@ import addChatUsers from '@components/addChatUsers';
 import {handleChannelsTooMuch} from '@components/popups/channelsTooMuch';
 import type {AppChatsManager} from '@lib/appManagers/appChatsManager';
 import toggleDisability from '@helpers/dom/toggleDisability';
+import {saveChatAvatar} from '@components/communities/communityEditState';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import type {AppNewChannelTab} from '@components/solidJsTabs/tabs';
@@ -51,11 +52,7 @@ const NewChannel = () => {
       };
       handleChannelsTooMuch(() => tab.managers.appChatsManager.createChannel(options))
       .then(async(channelId) => {
-        if(uploadAvatar) {
-          uploadAvatar.file().then((inputFile) => {
-            tab.managers.appChatsManager.editPhoto(channelId, inputFile);
-          });
-        }
+        if(uploadAvatar) saveChatAvatar(tab.managers, channelId, uploadAvatar);
 
         await onCreate?.(channelId);
         if(!openAfter) {

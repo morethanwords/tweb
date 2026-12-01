@@ -230,6 +230,13 @@ export default class ChatRecording {
       this.pinnedEphemeralSendingParams = undefined;
       // * as long as it was recorded, not as long as the questions below kept it waiting
       const duration = this.getRecordingElapsedMs() / 1000 | 0;
+      // * the chat it was recorded in, for as long as the composer shows it (its peer changes at once, the chat goes
+      // * with its account): the decoding below may outlast it. And what a message costs there, as it was recorded
+      const middleware = this.input.chat.middlewareHelper.get();
+      const isPaid = !!this.input.chat.starsAmount;
+      // * what the composer holds as it ends: a draft or a reply begun there while it decodes is the next message's
+      const composerState = () => [this.input.isInputEmpty(), this.input.helperType, this.input.replyToMsgId].join();
+      const recordedWith = composerState();
 
       // * what is not sent lets the decoder go too, as the send does once it is decoded
       if(!(await this.input.isSendingConfirmed())) {
@@ -237,34 +244,51 @@ export default class ChatRecording {
         return;
       }
 
-      if(!isEphemeral) {
+      const dataBlob = new Blob([typedArray as BlobPart], {type: 'audio/ogg'});
+      // тут objectURL ставится уже с audio/wav
+      // * the WAV is only for the sender's own bubble to play before the upload is done: on a failure the message goes
+      // * without it, played as recorded where the browser plays Ogg. Decoded before the payment, whose Undo starts as
+      // * it is prepared: the message has to be queued before that ends, and a decoder gives up only after 10 s
+      const objectURLBlob = await opusDecodeController.decode(typedArray, false).then((result) => result.blob, (err) => {
+        console.error('voice message decode error', err);
+        return opusDecodeController.isPlaySupported() ? dataBlob : undefined;
+      });
+      opusDecodeController.setKeepAlive(false);
+
+      // * the composer left it meanwhile (another chat opened, the account switched): it still goes where it was
+      // * recorded, as it went before it waited for its preview - unless it is to be paid for there: the payment, and
+      // * its Undo, go through the composer of that chat, which now shows another one (or another account's)
+      const isShown = !!middleware();
+      if(!isShown && isPaid && !isEphemeral) {
+        return;
+      }
+
+      if(!isEphemeral && isShown) {
         const preparedPaymentResult = await this.input.paidMessageInterceptor.prepareStarsForPayment(1);
         if(preparedPaymentResult === PAYMENT_REJECTED) {
-          opusDecodeController.setKeepAlive(false);
           return;
         }
 
         sendingParams.confirmedPaymentResult = preparedPaymentResult;
       }
 
-      const dataBlob = new Blob([typedArray as BlobPart], {type: 'audio/ogg'});
-      opusDecodeController.decode(typedArray, false).then((result) => {
-        opusDecodeController.setKeepAlive(false);
-
-        // тут objectURL ставится уже с audio/wav
-        this.input.managers.appMessagesManager.sendFile({
-          ...sendingParams,
-          file: dataBlob,
-          isVoiceMessage: true,
-          isMedia: true,
-          duration,
-          waveform,
-          objectURLBlob: result.blob,
-          clearDraft: true
-        });
-
-        this.input.onMessageSent(false, true, isEphemeral);
+      // * the draft and the reply it went with are cleared, not one begun while it decoded
+      const isUntouched = composerState() === recordedWith;
+      this.input.managers.appMessagesManager.sendFile({
+        ...sendingParams,
+        file: dataBlob,
+        isVoiceMessage: true,
+        isMedia: true,
+        duration,
+        waveform,
+        objectURLBlob,
+        clearDraft: !isShown || isUntouched
       });
+
+      // * the field, the reply and the read mark are the chat's it was sent in, not another one's shown since
+      if(isShown) {
+        this.input.onMessageSent(false, isUntouched, isEphemeral);
+      }
     };
 
     if(this.videoRecorder) {

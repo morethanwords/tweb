@@ -2,6 +2,7 @@ import {Component, onCleanup, onMount} from 'solid-js';
 import {MissingInvitee} from '@layer';
 import InputField from '@components/inputField';
 import AvatarEdit, {AvatarEditPayload} from '@components/avatarEdit';
+import {saveChatAvatar} from '@components/communities/communityEditState';
 import I18n, {i18n} from '@lib/langPack';
 import ButtonCorner from '@components/buttonCorner';
 import getUserStatusString from '@components/wrappers/getUserStatusString';
@@ -133,11 +134,7 @@ const NewGroup: Component = () => {
         };
         promise = handleChannelsTooMuch(() => tab.managers.appChatsManager.createChannel(options))
         .then(async(chatId) => {
-          if(uploadAvatar) {
-            uploadAvatar.file().then((inputFile) => {
-              tab.managers.appChatsManager.editPhoto(chatId, inputFile);
-            });
-          }
+          if(uploadAvatar) saveChatAvatar(tab.managers, chatId, uploadAvatar);
 
           const missingInvitees = peerIds.length ?
             await tab.managers.appChatsManager.inviteToChannel(chatId, peerIds) :
@@ -168,11 +165,7 @@ const NewGroup: Component = () => {
         }
 
         promise = promise.then((result) => {
-          if(uploadAvatar) {
-            uploadAvatar.file().then((inputFile) => {
-              tab.managers.appChatsManager.editPhoto(result.chatId, inputFile);
-            });
-          }
+          if(uploadAvatar) saveChatAvatar(tab.managers, result.chatId, uploadAvatar);
 
           return result;
         });

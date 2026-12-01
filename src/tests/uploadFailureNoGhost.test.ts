@@ -1,28 +1,17 @@
 import '@helpers/peerIdPolyfill';
 import deferredPromise from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
-import {logger, LogTypes} from '@lib/logger';
 import collectUnhandledRejections from '@/tests/helpers/collectUnhandledRejections';
-import {makeMessagesManager, peerId} from '@/tests/helpers/messageSending';
+import {makeFileSendingManager, peerId} from '@/tests/helpers/messageSending';
 
 // A file whose upload stops - cancelled, or failed - takes its message away with it (the upload's own catch calls the
 // send off): nothing marks the message failed after that, which would write it back into the chat's storage, and the
 // tab's copy of it, as a message that is no longer there.
 
 function setup() {
-  const {manager} = makeMessagesManager();
   const upload = Object.assign(deferredPromise<any>(), {addNotifyListener: vi.fn()});
   const pendingByRandomId: {[randomId: string]: any} = {};
-
-  Object.assign(manager as any, {
-    log: logger('MESSAGES', LogTypes.None),
-    tempMids: {},
-    pendingByRandomId,
-    uploadFilePromises: {},
-    apiFileManager: {upload: () => upload},
-    sendSmthLazyLoadQueue: {push: ({load}: {load: () => void}) => load()}
-  });
-  vi.spyOn(manager as any, 'getEphemeralSendContext').mockReturnValue(undefined);
+  const {manager} = makeFileSendingManager(() => upload, pendingByRandomId);
   vi.spyOn(manager, 'makeDocumentAndMetaForSendingFile').mockReturnValue({
     document: {_: 'document', id: '1', mime_type: 'text/plain', attributes: []},
     apiFileName: 'a.txt',
@@ -30,7 +19,6 @@ function setup() {
     attachType: 'document',
     attributes: []
   } as any);
-  vi.spyOn(manager, 'setTyping').mockResolvedValue(true);
   vi.spyOn(manager, 'beforeMessageSending').mockImplementation((message) => {
     pendingByRandomId[message.random_id] = {peerId, tempId: message.mid};
     void message.send();

@@ -1273,11 +1273,12 @@ export class ApiFileManager extends AppManager {
       this.rootScope.dispatchEvent('download_progress', progress);
     };
 
+    // * the failure (a cancel among them) is its owner's to handle: this chain only lets go of the upload
     deferred.finally(() => {
       if(this.uploadPromises[fileName] === deferred) {
         delete this.uploadPromises[fileName];
       }
-    });
+    }).catch(noop);
 
     this.uploadPromises[fileName] = deferred;
 

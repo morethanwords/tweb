@@ -1023,12 +1023,12 @@ export class AppChatsManager extends AppManager {
     this.appProfileManager.applyParticipantRank(id, peerId.toUserId(), rank);
   }
 
-  public editPhoto(id: ChatId, upload?: InputFile | ChatPhotoUpload) {
+  public editPhoto(id: ChatId, upload?: ChatPhotoUpload) {
     const inputChatPhoto: InputChatPhoto = upload ? {
       _: 'inputChatUploadedPhoto',
-      file: 'file' in upload ? upload.file : upload,
-      video: 'file' in upload ? upload.video : undefined,
-      video_start_ts: 'file' in upload ? upload.videoStartTs : undefined
+      file: upload.file,
+      video: upload.video,
+      video_start_ts: upload.videoStartTs
     } : {
       _: 'inputChatPhotoEmpty'
     };

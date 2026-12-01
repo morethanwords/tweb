@@ -1,5 +1,7 @@
 import makeUploadFileManager from '@/tests/helpers/uploadFileManager';
+import collectUnhandledRejections from '@/tests/helpers/collectUnhandledRejections';
 import withTimeout from '@helpers/schedulers/withTimeout';
+import noop from '@helpers/noop';
 
 /*
  * An upload always ends: a file of no bytes has no part to send - the server takes no empty one - so its upload
@@ -29,5 +31,18 @@ describe('ApiFileManager.upload', () => {
     const manager = makeManager();
     const result = await settled(manager.upload({file: new File(['text'], 'text.txt')}));
     expect(result).toMatchObject({resolved: {_: 'inputFile', parts: 1}});
+  });
+
+  // * an upload is called off when its message is (the bubble's cancel, the Undo of a paid send): its owner hears it
+  it('called off, leaves nothing unhandled behind it', async() => {
+    const manager = makeManager();
+    const unhandled = await collectUnhandledRejections(async() => {
+      const upload = manager.upload({file: new File(['text'], 'text.txt')});
+      upload.catch(noop);
+      upload.cancel();
+      expect(await settled(upload)).toMatchObject({rejected: {type: 'UPLOAD_CANCELED'}});
+    });
+
+    expect(unhandled).toEqual([]);
   });
 });
