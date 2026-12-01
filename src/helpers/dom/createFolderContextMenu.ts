@@ -6,6 +6,7 @@ import type {AppDialogsManager} from '@lib/appDialogsManager';
 import {FOLDER_ID_ALL, REAL_FOLDERS} from '@appManagers/constants';
 import createContextMenu from '@helpers/dom/createContextMenu';
 import findUpClassName from '@helpers/dom/findUpClassName';
+import noop from '@helpers/noop';
 import useChatListUnreadOnly from '@stores/chatListUnreadOnly';
 
 export default function createFolderContextMenu({
@@ -82,7 +83,8 @@ export default function createFolderContextMenu({
       className: 'danger',
       text: 'Delete',
       onClick: () => {
-        _AppEditFolderTab.deleteFolder(clickFilterId);
+        // * called off (its confirmation cancelled, a shared folder's popup closed without leaving): nothing to do
+        _AppEditFolderTab.deleteFolder(clickFilterId).catch(noop);
       },
       verify: () => clickFilterId !== FOLDER_ID_ALL
     }],

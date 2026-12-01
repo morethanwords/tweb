@@ -30,6 +30,8 @@ import EditFolderInput from '@components/sidebarLeft/tabs/editFolderInput';
 import getRichValueWithCaret from '@helpers/dom/getRichValueWithCaret';
 import trimRichText from '@lib/richTextProcessor/trimRichText';
 import {deleteFolder} from './editFolderShared';
+import noop from '@helpers/noop';
+import {wrapAsyncClickHandler} from '@helpers/wrapAsyncClickHandler';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {usePromiseCollector} from '@components/solidJsTabs/promiseCollector';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
@@ -287,22 +289,14 @@ const EditFolder: Component = () => {
   showMoreClicked = {};
 
   const confirmBtn = ButtonIcon('check btn-confirm hide blue', {ariaLabel: 'Save'});
-  let deleting = false;
   const deleteFolderButton: ButtonMenuItemOptions = {
     icon: 'delete',
     className: 'danger',
     text: 'FilterMenuDelete',
-    onClick: () => {
-      if(deleting) {
-        return;
-      }
-
-      deleteFolder(filter.id).then(() => {
-        tab.close();
-      }).finally(() => {
-        deleting = false;
-      });
-    }
+    // * one deletion at a time; the screen stays when it is called off
+    onClick: wrapAsyncClickHandler(() => deleteFolder(filter.id).then(() => {
+      tab.slider.closeTabIfOpen(tab);
+    }, noop))
   };
   const menuBtn = ButtonMenuToggle({
     listenerSetter: tab.listenerSetter,
@@ -501,7 +495,7 @@ const EditFolder: Component = () => {
 
     return promise.then((dialogFilter) => {
       if(closeAfter) {
-        tab.close();
+        tab.slider.closeTabIfOpen(tab);
       }
 
       return dialogFilter;

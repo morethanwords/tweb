@@ -79,3 +79,19 @@ describe('SidebarSlider closeTabsUntilTab', () => {
     expect(onCloseTab).not.toHaveBeenCalled();
   });
 });
+
+// * a screen closed once what it waited for is done (a folder deleted, its changes saved) may be closed by then: the
+// * user went back while the request was on its way. Closing it again took the place of another screen
+describe('SidebarSlider closeTabIfOpen', () => {
+  it('closes a tab that is open', () => {
+    const tab = {id: 'edit', close: vi.fn()};
+    createSlider([{id: 'list'}, tab]).slider.closeTabIfOpen(tab as any);
+    expect(tab.close).toHaveBeenCalledOnce();
+  });
+
+  it('leaves a tab closed already as it is', () => {
+    const tab = {id: 'edit', close: vi.fn()};
+    createSlider([{id: 'list'}, {id: 'other'}]).slider.closeTabIfOpen(tab as any);
+    expect(tab.close).not.toHaveBeenCalled();
+  });
+});

@@ -167,6 +167,16 @@ export default class SidebarSlider {
     return true;
   }
 
+  /**
+   * Closes a tab once what it waited for is done, unless it is closed by then (left while the request was on its way):
+   * closing a closed tab again would take another tab's place in the navigation and run its cleanup twice
+   */
+  public closeTabIfOpen(tab: SliderSuperTab) {
+    if(this.historyTabIds.includes(tab)) {
+      tab.close();
+    }
+  }
+
   public removeTabFromHistory(id: number | SliderSuperTab) {
     indexOfAndSplice(this.historyTabIds, id);
     this.onCloseTab(id, undefined);

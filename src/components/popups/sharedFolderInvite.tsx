@@ -24,7 +24,11 @@ export default async function showSharedFolderInvitePopup(options: Partial<{
   slug: string,
   filter: DialogFilter.dialogFilterChatlist,
   deleting: boolean,
-  updating: boolean
+  updating: boolean,
+  /** The folder is being left (its chats chosen with it): the request, whether the popup stays to see it or not */
+  onLeave: (leaving: Promise<void>) => void,
+  /** The popup is closed, left or not */
+  onClose: () => void
 }>) {
   const {chatlistInvite, slug, deleting, updating} = options;
   const managers = bindManagersToSession(rootScope.managers);
@@ -217,7 +221,9 @@ export default async function showSharedFolderInvitePopup(options: Partial<{
         showLimitPopup('folders');
       }
     } else {
-      await managers.filtersStorage.leaveChatlist(filter.id, peerIds);
+      const leaving = managers.filtersStorage.leaveChatlist(filter.id, peerIds);
+      options.onLeave?.(leaving);
+      await leaving;
     }
   };
 
@@ -240,7 +246,7 @@ export default async function showSharedFolderInvitePopup(options: Partial<{
     });
 
     return (
-      <PopupElement managers={managers} class={'popup-forward selector-picker ' + CLASS_NAME} closable show={show()}>
+      <PopupElement managers={managers} class={'popup-forward selector-picker ' + CLASS_NAME} closable show={show()} onClose={options.onClose}>
         <PopupElement.Header>
           <PopupElement.CloseButton />
           <PopupElement.Title>{i18n(titleKey)}</PopupElement.Title>
