@@ -81,6 +81,7 @@ import {createProxiedManagersForAccount} from '@lib/getProxiedManagers';
 import limitSymbols from '@helpers/string/limitSymbols';
 import filterAsync from '@helpers/array/filterAsync';
 import pause from '@helpers/schedulers/pause';
+import closeInsideBefore from '@components/sidebarLeft/closeInsideBefore';
 import showAccountsLimitPopup from '@components/sidebarLeft/accountsLimitPopup';
 import {changeAccount} from '@lib/accounts/changeAccount';
 import switchAccount from '@lib/accounts/switchAccount';
@@ -482,7 +483,8 @@ export class AppSidebarLeft extends SidebarSlider {
 
     const sidebarOverlay = document.querySelector('.sidebar-left-overlay');
     sidebarOverlay.addEventListener('click', () => {
-      this.closeEverythingInside();
+      // * as the back arrow closes it: a tab with unsaved changes asks - once, however many clicks
+      void this.closeTabsBefore(noop);
     });
 
     this.initSidebarResize();
@@ -565,8 +567,7 @@ export class AppSidebarLeft extends SidebarSlider {
   public closeEverythingInside() {
     this.closeSearch();
     appDialogsManager.toggleForumTab();
-
-    return this.closeAllTabs();
+    this.closeAllTabs();
   }
 
   // Like closeEverythingInside, but closes stacked tabs the "natural" way (via
@@ -716,11 +717,7 @@ export class AppSidebarLeft extends SidebarSlider {
   }
 
   public createToolsMenu(mountTo?: HTMLElement, positionPadding?: Parameters<typeof ButtonMenuToggle>[0]['positionPadding']) {
-    const closeTabsBefore = async(clb: () => void) => {
-      this.closeEverythingInside() && await pause(200);
-
-      clb();
-    }
+    const closeTabsBefore = (clb: () => void) => this.closeTabsBefore(clb);
 
     const btnArchive: typeof menuButtons[0] = {
       icon: 'archive',
@@ -1113,12 +1110,10 @@ export class AppSidebarLeft extends SidebarSlider {
   }
 
   private createNewChatsMenuOptions(closeBefore?: boolean, singular?: boolean): ButtonMenuItemOptionsVerifiable[]  {
-    const closeTabsBefore = async(clb: () => void) => {
-      if(closeBefore) {
-        this.closeEverythingInside() && await pause(200);
-      }
-      clb();
-    }
+    const closeTabsBefore = (clb: () => void) => {
+      if(closeBefore) this.closeTabsBefore(clb);
+      else clb();
+    };
 
     const onNewGroupClick = () => {
       closeTabsBefore(() => {
@@ -2017,9 +2012,8 @@ export class AppSidebarLeft extends SidebarSlider {
     }
   }
 
-  public async closeTabsBefore(clb: () => void) {
-    this.closeEverythingInside() && await pause(200);
-    clb();
+  public closeTabsBefore(clb: () => void) {
+    return closeInsideBefore(this, clb);
   }
 
   public openArchiveTab() {

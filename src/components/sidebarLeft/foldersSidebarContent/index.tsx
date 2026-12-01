@@ -209,8 +209,9 @@ export function FoldersSidebarContent(props: {
         aria-label={I18n.format('Filters', true)}
         onClick={() => {
           if(openingChatFolders || appSidebarLeft.getTab(AppChatFoldersTab)) return;
-          openingChatFolders = true;
+          // * a second press while the open screen is closed (or asks) is closeTabsBefore's to drop
           appSidebarLeft.closeTabsBefore(() => {
+            openingChatFolders = true;
             const tab = appSidebarLeft.createTab(AppChatFoldersTab);
             tab.open(AppChatFoldersTab.getInitArgs()).finally(() => {
               openingChatFolders = false;
