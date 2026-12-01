@@ -155,11 +155,26 @@ export class AppPrivacyManager extends AppManager {
   }
 
   public setGlobalPrivacySettings(settings: GlobalPrivacySettings) {
-    return this.globalPrivacySaves.enqueue(() => this.apiManager.invokeApi('account.setGlobalPrivacySettings', {settings}).then((updated) => {
+    return this.globalPrivacySaves.enqueue(() => this.saveGlobalPrivacySettings(settings));
+  }
+
+  /**
+   * One switch of the global settings changed and the rest of them kept as they are: the price of a message, the
+   * gifts refused, what the switch's screen does not show. Read when the save's turn comes, after the saves before it
+   */
+  public setGlobalPrivacyFlags(pFlags: Partial<GlobalPrivacySettings['pFlags']>) {
+    return this.globalPrivacySaves.enqueue(async() => {
+      const settings = await this.getGlobalPrivacySettings();
+      return this.saveGlobalPrivacySettings({...settings, pFlags: {...settings.pFlags, ...pFlags}});
+    });
+  }
+
+  private saveGlobalPrivacySettings(settings: GlobalPrivacySettings) {
+    return this.apiManager.invokeApi('account.setGlobalPrivacySettings', {settings}).then((updated) => {
       this.globalPrivacy = updated;
       this.rootScope.dispatchEvent('global_privacy_update', updated);
       return updated;
-    }));
+    });
   }
 
   public getContentSettings(overwrite?: boolean) {

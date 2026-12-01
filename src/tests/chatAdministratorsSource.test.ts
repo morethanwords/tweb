@@ -4,6 +4,8 @@ import deferredPromise from '@helpers/cancellablePromise';
 import '@helpers/peerIdPolyfill';
 
 const mocks = vi.hoisted(() => ({
+  confirmationPopup: vi.fn(),
+  wrapPeerTitle: vi.fn(),
   contextMenu: vi.fn(),
   createSelector: vi.fn(),
   handleChannelsTooMuch: vi.fn((callback: () => Promise<unknown>) => {
@@ -18,6 +20,14 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@components/toast', () => ({
   toastNew: mocks.toastNew
+}));
+
+vi.mock('@components/confirmationPopup', () => ({
+  default: mocks.confirmationPopup
+}));
+
+vi.mock('@components/wrappers/peerTitle', () => ({
+  default: (options: {peerId: PeerId}) => mocks.wrapPeerTitle(options)
 }));
 
 vi.mock('@appManagers/utils/chats/hasRights', () => ({
@@ -77,6 +87,8 @@ describe('chat administrators source', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.hasRights.mockReturnValue(true);
+    mocks.confirmationPopup.mockResolvedValue(undefined);
+    mocks.wrapPeerTitle.mockImplementation(async({peerId}: {peerId: PeerId}) => 'name of ' + peerId);
     selector = {
       participants: new Map([[participantId, participant]]),
       scrollable: {
@@ -248,6 +260,36 @@ describe('chat administrators source', () => {
     expect(open).toHaveBeenCalledWith(missing);
   });
 
+  // * the picker lists people outside the chat right under its members, row for row alike: promoting one adds them,
+  // * so it is said, with who it is, and asked before their rights open (as adding a member is asked)
+  it.each([
+    ['a channel', undefined, 'AddAdminNotSubscriberConfirm'],
+    ['a supergroup', supergroup, 'AddAdminNotMemberConfirm']
+  ])('asks before promoting someone outside %s, and opens nothing when declined', async(_, chat, descriptionLangKey) => {
+    const userId = (30 as UserId).toPeerId(false);
+    const missing = {_: 'channelParticipant', user_id: userId.toUserId(), date: 1};
+    tab.managers.appProfileManager.getParticipantOrMissing = vi.fn().mockResolvedValue({participant: missing, missing: true});
+
+    const source = await makeSource(chat);
+    const open = vi.fn();
+    source.openAddAdmin(open);
+
+    mocks.confirmationPopup.mockRejectedValueOnce(undefined);
+    await mocks.pickerOptions.onSelect([{peerId: userId}]);
+    expect(mocks.confirmationPopup).toHaveBeenCalledWith(expect.objectContaining({
+      // * the picker's own, of the account it was opened on
+      managers: tab.managers,
+      peerId: userId,
+      descriptionLangKey,
+      descriptionLangArgs: ['name of ' + userId]
+    }));
+    expect(open).not.toHaveBeenCalled();
+
+    await mocks.pickerOptions.onSelect([{peerId: userId}]);
+    expect(mocks.confirmationPopup).toHaveBeenCalledTimes(2);
+    expect(open).toHaveBeenCalledWith(missing);
+  });
+
   it('opens the rights of a found user who is a member already', async() => {
     const memberId = (40 as UserId).toPeerId(false);
     const member = {_: 'channelParticipant', user_id: memberId.toUserId(), date: 1};
@@ -263,6 +305,7 @@ describe('chat administrators source', () => {
     await mocks.pickerOptions.onSelect([{peerId: memberId}]);
     expect(open).toHaveBeenCalledWith(member);
     expect(mocks.toastNew).not.toHaveBeenCalled();
+    expect(mocks.confirmationPopup).not.toHaveBeenCalled();
   });
 
   it('asks the right to add members to promote someone outside a supergroup, bot or not', async() => {
@@ -284,6 +327,32 @@ describe('chat administrators source', () => {
     mocks.hasRights.mockReturnValue(true);
     await mocks.pickerOptions.onSelect([{peerId: botId}]);
     expect(open).toHaveBeenCalledOnce();
+  });
+
+  it('asks nothing once the picker or the tab is gone while the name is made', async() => {
+    const userId = (30 as UserId).toPeerId(false);
+    tab.managers.appProfileManager.getParticipantOrMissing = vi.fn().mockResolvedValue({
+      participant: {_: 'channelParticipant', user_id: userId.toUserId(), date: 1},
+      missing: true
+    });
+    let middlewareAlive = true;
+    const source = await createChatAdministratorsSource({tab, chatId, middleware: (() => middlewareAlive) as any});
+    const open = vi.fn();
+
+    for(const dismiss of [() => mocks.pickerOptions.onClose(), () => middlewareAlive = false]) {
+      const name = deferredPromise<string>();
+      mocks.wrapPeerTitle.mockReturnValueOnce(name);
+      source.openAddAdmin(open);
+      const selecting = mocks.pickerOptions.onSelect([{peerId: userId}]);
+      await vi.waitFor(() => expect(mocks.wrapPeerTitle).toHaveBeenCalled());
+      dismiss();
+      name.resolve('name');
+      await selecting;
+      mocks.wrapPeerTitle.mockClear();
+    }
+
+    expect(mocks.confirmationPopup).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
   });
 
   it('opens nothing once the picker or the tab is gone while the lookup runs', async() => {

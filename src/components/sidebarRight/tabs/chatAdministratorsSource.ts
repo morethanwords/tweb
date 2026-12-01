@@ -8,6 +8,7 @@ import canOpenAdminEditor from '@appManagers/utils/chats/canOpenAdminEditor';
 import {isParticipantAdmin} from '@appManagers/utils/chats/isParticipantAdmin';
 import type {Chat, ChatFull} from '@layer';
 import {toastNew} from '@components/toast';
+import wrapPeerTitle from '@components/wrappers/peerTitle';
 import type {Middleware} from '@helpers/middleware';
 import {createSelectorForParticipants} from './participantsSelector';
 import type {
@@ -105,6 +106,36 @@ export default async function createChatAdministratorsSource(options: {
             if(!canOpenAdminEditor(chat, missing)) {
               toastNew({langPackKey: 'AddAdminErrorNotAMember'});
               return;
+            }
+
+            // * promoting someone outside the chat adds them to it: said, and asked, before the rights (desktop)
+            if(missing) {
+              // * the popup's graph is loaded as it is shown, not with this source of data
+              const [{default: confirmationPopup}, name] = await Promise.all([
+                import('@components/confirmationPopup'),
+                wrapPeerTitle({peerId: userId})
+              ]);
+              // * nothing asked over a picker that is gone, or for an account the tab left
+              if(closed || !middleware()) {
+                return;
+              }
+
+              try {
+                await confirmationPopup({
+                  managers,
+                  peerId: userId,
+                  titleLangKey: 'SetAsAdmin',
+                  descriptionLangKey: isBroadcast ? 'AddAdminNotSubscriberConfirm' : 'AddAdminNotMemberConfirm',
+                  descriptionLangArgs: [name],
+                  button: {langKey: 'Add'}
+                });
+              } catch{
+                return;
+              }
+
+              if(closed || !middleware()) {
+                return;
+              }
             }
           }
 

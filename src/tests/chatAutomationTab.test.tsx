@@ -331,6 +331,41 @@ function makeConnectedBot(
 
 let dispose: () => void;
 
+const botUser = () => ({
+  _: 'user',
+  pFlags: {},
+  id: 42,
+  access_hash: 'hash',
+  first_name: 'Automation',
+  username: 'automation_bot'
+});
+
+// * the tab of a connected bot, rendered: the managers answer as given, the rest with the bot and nothing
+function mountTab(
+  connectedBot: ConnectedBot.connectedBot,
+  managers: {appUsersManager?: object, appBusinessManager?: object} = {},
+  slider: {createTab: (...args: any[]) => unknown} = {createTab: vi.fn()}
+) {
+  const header = document.createElement('div');
+  const container = document.createElement('div');
+  document.body.append(header, container);
+  mocks.tab = {
+    payload: {connectedBot},
+    header,
+    listenerSetter: new ListenerSetter(),
+    middlewareHelper: {get: vi.fn()},
+    managers: {
+      appUsersManager: {getUser: vi.fn().mockResolvedValue(botUser()), ...managers.appUsersManager},
+      appBusinessManager: {searchBusinessBots: vi.fn(), updateConnectedBot: vi.fn(), ...managers.appBusinessManager}
+    },
+    slider,
+    close: vi.fn()
+  };
+
+  dispose = render(() => <ChatAutomationTab />, container);
+  return container;
+}
+
 beforeEach(() => {
   vi.useFakeTimers();
 });
@@ -353,26 +388,10 @@ describe('ChatAutomationTab bot input', () => {
       userIds: [77],
       unsupportedUserId: undefined
     });
-    const header = document.createElement('div');
-    const container = document.createElement('div');
-    document.body.append(header, container);
-    mocks.tab = {
-      payload: {connectedBot: makeConnectedBot()},
-      header,
-      listenerSetter: new ListenerSetter(),
-      middlewareHelper: {get: vi.fn()},
-      managers: {
-        appUsersManager: {getUser},
-        appBusinessManager: {
-          searchBusinessBots,
-          updateConnectedBot: vi.fn()
-        }
-      },
-      slider: {createTab: vi.fn()},
-      close: vi.fn()
-    };
-
-    dispose = render(() => <ChatAutomationTab />, container);
+    const container = mountTab(makeConnectedBot(), {
+      appUsersManager: {getUser},
+      appBusinessManager: {searchBusinessBots}
+    });
     expect(container.querySelector('[data-chat-automation-section="bot"] input')).toBeFalsy();
 
     resolveUser({
@@ -438,42 +457,12 @@ describe('ChatAutomationTab bot input', () => {
   });
 
   it('uses localized recipient kinds instead of generic item counts', () => {
-    const header = document.createElement('div');
-    const container = document.createElement('div');
-    document.body.append(header, container);
-    mocks.tab = {
-      payload: {
-        connectedBot: makeConnectedBot({
-          _: 'businessBotRecipients',
-          pFlags: {},
-          users: [11, 12],
-          exclude_users: [13]
-        })
-      },
-      header,
-      listenerSetter: new ListenerSetter(),
-      middlewareHelper: {get: vi.fn()},
-      managers: {
-        appUsersManager: {
-          getUser: vi.fn().mockResolvedValue({
-            _: 'user',
-            pFlags: {},
-            id: 42,
-            access_hash: 'hash',
-            first_name: 'Automation',
-            username: 'automation_bot'
-          })
-        },
-        appBusinessManager: {
-          searchBusinessBots: vi.fn(),
-          updateConnectedBot: vi.fn()
-        }
-      },
-      slider: {createTab: vi.fn()},
-      close: vi.fn()
-    };
-
-    dispose = render(() => <ChatAutomationTab />, container);
+    const container = mountTab(makeConnectedBot({
+      _: 'businessBotRecipients',
+      pFlags: {},
+      users: [11, 12],
+      exclude_users: [13]
+    }));
 
     const included = container.querySelector<HTMLElement>('[data-chat-automation-section="included-chats"]');
     const excluded = container.querySelector<HTMLElement>('[data-chat-automation-section="excluded-chats"]');
@@ -487,42 +476,47 @@ describe('ChatAutomationTab bot input', () => {
     expect(container.textContent).not.toContain('ChatAutomation.SelectedCount');
   });
 
+  // * each list offers three of the four kinds of chats, but another app can choose the fourth: it is shown in the
+  // * list with the others, and an edit of the list that leaves it ticked keeps it
+  it.each([
+    ['only the chosen', {existing_chats: true}, 'included', 'ChatAutomation.ExistingChats', 'existing_chats'],
+    ['all but the chosen', {exclude_selected: true, new_chats: true}, 'excluded', 'ChatAutomation.NewChats', 'new_chats']
+  ] as const)('shows and keeps a kind of chats another app chose for %s', async(_, pFlags, kind, text, flag) => {
+    const updateConnectedBot = vi.fn().mockResolvedValue(undefined);
+    let picker: any;
+    const container = mountTab(makeConnectedBot({_: 'businessBotRecipients', pFlags: {...pFlags}, users: [11]}), {
+      appBusinessManager: {updateConnectedBot}
+    }, {createTab: vi.fn(() => ({open: (options: any) => picker = options}))});
+
+    const section = container.querySelector<HTMLElement>(`[data-chat-automation-section="${kind}-chats"]`);
+    expect(section.textContent).toContain(text);
+
+    section.querySelector<HTMLElement>('[role="button"]').click();
+    expect(picker.extraCategories.map((category: any) => category.text)).toContain(text);
+    expect([...picker.selectedExtras]).toEqual(expect.arrayContaining([expect.any(String)]));
+
+    // * another user added to the list, the kinds left as they were
+    picker.takeOut([(11).toPeerId(false), (12).toPeerId(false)], new Set(picker.selectedExtras));
+    await vi.advanceTimersByTimeAsync(0);
+    mocks.saveButtonProps.onClick();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(updateConnectedBot).toHaveBeenCalledWith(expect.objectContaining({
+      recipients: expect.objectContaining({
+        pFlags: expect.objectContaining({[flag]: true}),
+        users: [11, 12]
+      })
+    }));
+  });
+
   it('applies grouped permissions atomically and keeps fixed permissions enabled', async() => {
     const connectedBot = makeConnectedBot();
     Object.assign(connectedBot.rights.pFlags, {
       delete_sent_messages: true,
       delete_received_messages: true
     });
-    const header = document.createElement('div');
-    const container = document.createElement('div');
-    document.body.append(header, container);
-    mocks.tab = {
-      payload: {connectedBot},
-      header,
-      listenerSetter: new ListenerSetter(),
-      middlewareHelper: {get: vi.fn()},
-      managers: {
-        appUsersManager: {
-          getUser: vi.fn().mockResolvedValue({
-            _: 'user',
-            pFlags: {},
-            id: 42,
-            access_hash: 'hash',
-            first_name: 'Automation',
-            username: 'automation_bot'
-          })
-        },
-        appBusinessManager: {
-          searchBusinessBots: vi.fn(),
-          updateConnectedBot: vi.fn()
-        }
-      },
-      slider: {createTab: vi.fn()},
-      close: vi.fn()
-    };
     vi.mocked(confirmationPopup).mockRejectedValue(new Error('cancelled'));
-
-    dispose = render(() => <ChatAutomationTab />, container);
+    const container = mountTab(connectedBot);
 
     const groups = container.querySelectorAll<HTMLElement>('.accordion-toggler');
     const messagesGroup = [...groups].find((element) => element.textContent.includes('ManageMessages'));
@@ -567,35 +561,7 @@ describe('ChatAutomationTab bot input', () => {
     const updateConnectedBot = vi.fn()
     .mockImplementationOnce(() => firstSave)
     .mockResolvedValue(undefined);
-    const header = document.createElement('div');
-    const container = document.createElement('div');
-    document.body.append(header, container);
-    mocks.tab = {
-      payload: {connectedBot: makeConnectedBot()},
-      header,
-      listenerSetter: new ListenerSetter(),
-      middlewareHelper: {get: vi.fn()},
-      managers: {
-        appUsersManager: {
-          getUser: vi.fn().mockResolvedValue({
-            _: 'user',
-            pFlags: {},
-            id: 42,
-            access_hash: 'hash',
-            first_name: 'Automation',
-            username: 'automation_bot'
-          })
-        },
-        appBusinessManager: {
-          searchBusinessBots: vi.fn(),
-          updateConnectedBot
-        }
-      },
-      slider: {createTab: vi.fn()},
-      close: vi.fn()
-    };
-
-    dispose = render(() => <ChatAutomationTab />, container);
+    const container = mountTab(makeConnectedBot(), {appBusinessManager: {updateConnectedBot}});
 
     const groups = container.querySelectorAll<HTMLElement>('.accordion-toggler');
     const messagesGroup = [...groups].find((element) => element.textContent.includes('ManageMessages'));

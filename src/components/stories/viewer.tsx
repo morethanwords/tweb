@@ -53,6 +53,7 @@ import {AvatarNew, avatarNew} from '@components/avatarNew';
 import documentFragmentToNodes from '@helpers/dom/documentFragmentToNodes';
 import {SERVICE_PEER_ID} from '@appManagers/constants';
 import idleController from '@helpers/idleController';
+import {useIsCleaned} from '@hooks/useIsCleaned';
 import OverlayClickHandler from '@helpers/overlayClickHandler';
 import getStoryPrivacyType, {StoryPrivacyType} from '@appManagers/utils/stories/privacyType';
 import {STORY_PRIVACY_ICONS} from '@components/stories/privacyIcons';
@@ -2007,13 +2008,14 @@ const Stories = (props: {
         <span>{subtitle()}</span>
       );
 
-      const processStoryPromise = async(promise: Promise<StoryItem.storyItem>, cached: boolean) => {
+      const processStoryPromise = async(promise: Promise<StoryItem.storyItem>) => {
         const storyItem = await promise;
         if(!middleware()) {
           return;
         }
 
-        if(cached && !storyItem.caption) {
+        // * a source deleted comes as no story at all: it is named as one without a caption is
+        if(!storyItem?.caption) {
           setSubtitle(i18n('Story'));
           return;
         }
@@ -2036,7 +2038,7 @@ const Stories = (props: {
         fwdFromPeerId,
         fwdFromStoryId
       ).then(async(ackedResult) => {
-        const promise = processStoryPromise(ackedResult.result, ackedResult.cached);
+        const promise = processStoryPromise(ackedResult.result);
         if(!ackedResult.cached) {
           setSubtitle(i18n('Story'));
           return;
@@ -2226,8 +2228,17 @@ const Stories = (props: {
     let lastId: number;
     createEffect(() => {
       const story = currentStory();
-      if(props.pinned && untrack(() => isExpired())) viewedStories.add(story.id);
-      readDebounced(lastId = story.id);
+      // * read once it can be seen, as a chat's messages are: one that comes up in a window out of focus (the one
+      // * before it deleted, or expired) waits for the focus, and is not read if it is gone by then
+      const isCleaned = useIsCleaned();
+      idleController.getFocusPromise().then(() => {
+        if(isCleaned()) {
+          return;
+        }
+
+        if(props.pinned && untrack(() => isExpired())) viewedStories.add(story.id);
+        readDebounced(lastId = story.id);
+      });
     });
 
     onCleanup(() => {
@@ -2463,7 +2474,8 @@ const Stories = (props: {
         'no-scrollbar',
         styles.ViewerStoryCaption,
         repost() && caption() && styles.hasReply,
-        music() && styles.hasMusic
+        music() && styles.hasMusic,
+        mediaAreas() && !captionOpacity() && styles.overMediaAreas
       )}
       onScroll={onCaptionScroll}
     >
@@ -2862,7 +2874,9 @@ const Stories = (props: {
         containedPacks.then((packs) => {
           const {inputs} = packs[kind];
           if(inputs.length) {
-            showStickersPopup(inputs, kind === 'emoji', undefined, onAnyPopupClose);
+            // * a sticker picked goes as an answer to the story, from its reply field (desktop), never to the chat
+            // * behind the viewer: a story with no reply field sends nothing
+            showStickersPopup(inputs, kind === 'emoji', storyChatInput ?? null, onAnyPopupClose);
           } else {
             onAnyPopupClose();
           }
@@ -3751,11 +3765,13 @@ const Stories = (props: {
         </Transition>
         {/* Media areas are part of the story, not of the interface drawn over it — holding to
           pause fades the interface away and has to leave them where they are (iOS keeps them in
-          the content view for the same reason), so they live outside `hideOnSmall`. */}
+          the content view for the same reason), so they live outside `hideOnSmall` - which the
+          stylesheet stacks over them, so that an area laid over the header or the caption takes no
+          press meant for them. */}
         {mediaAreas() && (
           <div
             class={styles.ViewerStoryMediaAreas}
-            style={captionOpacity() && {'opacity': 1 - captionOpacity() * 0.5, 'z-index': 0}}
+            style={captionOpacity() && {opacity: 1 - captionOpacity() * 0.5}}
           >
             {mediaAreas()}
           </div>
@@ -4491,11 +4507,19 @@ export default function StoriesViewer(props: {
   };
 
   const listenerSetter = createListenerSetter();
-  let wasPlayingBeforeIdle: boolean;
-  listenerSetter.add(idleController)('change', (idle) => {
-    if(idle) {
-      wasPlayingBeforeIdle = !stories.paused;
-      actions.pause();
+  // * what opens over the viewer holds the story, and so does a window that lost the focus: it plays on, if it
+  // * played, once nothing is over it and the window has the focus again. The store holds it - a pause here would
+  // * not: a story deleted or expired meanwhile has the next one asked to play, which has to wait as well. Taken from
+  // * the event rather than `isIdle`, which is also true from the load to the first move of the mouse
+  let idle = false;
+  const checkCovered = () => {
+    actions.setCovered(idle || overlayCounter.overlaysActive > overlaysActive);
+  };
+
+  listenerSetter.add(idleController)('change', (_idle) => {
+    idle = _idle;
+    checkCovered();
+    if(_idle) {
       x.open();
       return;
     }
@@ -4509,16 +4533,9 @@ export default function StoriesViewer(props: {
       document.body.removeEventListener('mousedown', onMouseDown);
       x.close();
     }, 100);
-
-    if(wasPlayingBeforeIdle) {
-      actions.play();
-    }
   });
 
-  // * what opens over the viewer holds the story, and it plays on, if it played, once nothing is over it
-  listenerSetter.add(overlayCounter)('change', () => {
-    actions.setCovered(overlayCounter.overlaysActive > overlaysActive);
-  });
+  listenerSetter.add(overlayCounter)('change', checkCovered);
 
   let deferred: CancellablePromise<void> = deferredPromise<void>();
 

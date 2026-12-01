@@ -178,6 +178,13 @@ export default class AppChatInvitesManager extends AppManager {
       title
     }).then((exportedChatInvite) => {
       this.appUsersManager.saveApiUsers(exportedChatInvite.users);
+
+      // * the chat's link revoked and made anew: what hands out the chat's link (its type screen, its invite
+      // * links, "invite via link") gets the new one rather than the dead one
+      if(exportedChatInvite._ === 'messages.exportedChatInviteReplaced') {
+        this.appProfileManager.setCachedChatInvite(chatId, exportedChatInvite.new_invite, link);
+      }
+
       return exportedChatInvite;
     });
   }

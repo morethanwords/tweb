@@ -3209,6 +3209,8 @@ const lang = {
   'UserRemovedBy': 'Removed by %1$s',
   'AddBannedErrorAdmin': 'You can\'t ban this user because they are an admin in this group and you are not allowed to demote them.',
   'AddAdminErrorNotAMember': 'Sorry, you can\'t add this user as an admin because they are not a member of this group and you are not allowed to add them.',
+  'AddAdminNotMemberConfirm': '**%1$s** is not a member of this group. Add them to the group and promote them to admin?',
+  'AddAdminNotSubscriberConfirm': '**%1$s** is not a subscriber of this channel. Add them to the channel and promote them to admin?',
   'AddToGroup': 'Add to Group',
   'AddToChannel': 'Add to Channel',
   'SetAsAdmin': 'Promote to admin',

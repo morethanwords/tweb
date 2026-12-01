@@ -529,7 +529,7 @@ export default function ChatAutomationTab() {
       store.excludedUserIds :
       store.userIds;
     const selectedExtras = new Set<string>();
-    const categoryKeys = getChatAutomationRecipientCategoryKeys(editIncluded, excludeUsersOnly);
+    const categoryKeys = getChatAutomationRecipientCategoryKeys(editIncluded, excludeUsersOnly, store.categories);
     if(!excludeUsersOnly) {
       categoryKeys.forEach((key) => store.categories[key] && selectedExtras.add(key));
     }
@@ -638,7 +638,7 @@ export default function ChatAutomationTab() {
     const usesPrimarySelection = kind === 'included' || store.excludeSelected;
     const userIds = usesPrimarySelection ? store.userIds : store.excludedUserIds;
     const categoryKeys = usesPrimarySelection ?
-      getChatAutomationRecipientCategoryKeys(!store.excludeSelected) :
+      getChatAutomationRecipientCategoryKeys(!store.excludeSelected, false, store.categories) :
       [];
     const categories = categoryKeys
     .filter((key) => store.categories[key])

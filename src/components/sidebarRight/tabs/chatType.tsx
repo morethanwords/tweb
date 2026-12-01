@@ -172,6 +172,9 @@ const ChatType: Component = () => {
     const {setUsername, element: p} = purchaseUsernameCaption();
 
     const originalValue = placeholder + (getPeerEditableUsername(chat as Chat.channel) || '');
+    // * the type the chat has is known before the switches that depend on it (approval of a public group) load
+    const originalPrivacy = originalValue !== placeholder || getPeerActiveUsernames(chat as Chat.channel).length ? 'public' : 'private';
+    privacySignal[1](originalPrivacy);
 
     inputWrapper.append(linkInputField.container);
 
@@ -411,7 +414,7 @@ const ChatType: Component = () => {
       tab.scrollable.append(section);
     }
 
-    onPrivacyChange(originalValue !== placeholder || getPeerActiveUsernames(chat as Chat.channel).length ? 'public' : 'private');
+    onPrivacyChange(originalPrivacy);
     linkInputField.setOriginalValue(originalValue, true);
   })());
 

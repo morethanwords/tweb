@@ -3,10 +3,12 @@ import {expect, FrameLocator, Locator, Page} from '@playwright/test';
 export type LocalStoriesOptions = {
   /** whose stories: one's own, a channel's or a group's */
   peer: 'self' | 'channel' | 'megagroup',
-  /** each story, over the fixture's: its id, caption, flags */
-  stories: {id?: number, caption?: string, pFlags?: Record<string, true>}[],
+  /** each story, over the fixture's: its id, caption, flags, media areas, the story it reposts */
+  stories: {id?: number, caption?: string, pFlags?: Record<string, true>, media_areas?: object[], fwd_from?: object}[],
   /** the id of the photo drawn for them */
-  photoId: string
+  photoId: string,
+  /** the photo's flags: `has_stickers` for one with stickers put on it */
+  photoFlags?: Record<string, true>
 };
 
 /**
@@ -15,7 +17,7 @@ export type LocalStoriesOptions = {
  * spec answers more, or otherwise, with `getMockManagers().override(...)` after this: the later answer goes first.
  */
 export async function seedLocalStories(page: Page, options: LocalStoriesOptions) {
-  await page.evaluate(async({peer, stories: shapes, photoId}) => {
+  await page.evaluate(async({peer, stories: shapes, photoId, photoFlags}) => {
     const [fixtures, {seedMirror}, {getMockManagers}, {createStoriesViewerWithProvider}] = await Promise.all([
       window.e2eImport('/src/components/popupSandbox/fixtures.ts'),
       window.e2eImport('/src/components/popupSandbox/bootstrapState.ts'),
@@ -28,7 +30,7 @@ export async function seedLocalStories(page: Page, options: LocalStoriesOptions)
     const painter = canvas.getContext('2d');
     painter.fillStyle = '#234b73';
     painter.fillRect(0, 0, canvas.width, canvas.height);
-    const localPhoto = {...fixtures.photo, id: photoId, sizes: [{_: 'photoSize', type: 'x', w: 640, h: 960, size: 1000}]};
+    const localPhoto = {...fixtures.photo, id: photoId, pFlags: {...fixtures.photo.pFlags, ...photoFlags}, sizes: [{_: 'photoSize', type: 'x', w: 640, h: 960, size: 1000}]};
     seedMirror('thumbs', 'photo' + localPhoto.id, {x: {type: 'x', downloaded: 1000, url: canvas.toDataURL()}});
     const stories = shapes.map((shape) => ({
       ...fixtures.storyItem,

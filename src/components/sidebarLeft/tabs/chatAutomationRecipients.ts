@@ -23,10 +23,14 @@ export function getChatAutomationRecipientSectionKinds(
 
 export function getChatAutomationRecipientCategoryKeys(
   editIncluded: boolean,
-  excludeUsersOnly = false
+  excludeUsersOnly = false,
+  // * the categories chosen: one another app chose that this list does not offer is shown with the others, and an
+  // * edit of the list keeps it unless it is unticked (desktop offers all four)
+  categories?: Record<ChatAutomationCategoryKey, boolean>
 ): readonly ChatAutomationCategoryKey[] {
   if(excludeUsersOnly) return [];
-  return editIncluded ? INCLUDED_CATEGORY_KEYS : EXCLUDED_CATEGORY_KEYS;
+  const offered = editIncluded ? INCLUDED_CATEGORY_KEYS : EXCLUDED_CATEGORY_KEYS;
+  return (Object.keys(emptyCategories()) as ChatAutomationCategoryKey[]).filter((key) => offered.includes(key) || categories?.[key]);
 }
 
 export type ChatAutomationRecipientsDraft = {

@@ -764,15 +764,25 @@ export class AppProfileManager extends AppManager {
       peer: this.appPeersManager.getInputPeerById(id.toPeerId(true)),
       legacy_revoke_permanent: true
     }).then((exportedInvite) => {
-      this.modifyCachedFullChat(id, (cachedFullChat) => {
-        if(cachedFullChat._ === 'communityFull') {
-          return false;
-        }
-
-        cachedFullChat.exported_invite = exportedInvite;
-      });
-
+      this.setCachedChatInvite(id, exportedInvite);
       return (exportedInvite as ExportedChatInvite.chatInviteExported).link;
+    });
+  }
+
+  /**
+   * The chat's own invite link, as its cached full chat hands it out from now on; with `replacing`, only in place of
+   * that link (another admin's link revoked leaves the chat's own alone)
+   */
+  public setCachedChatInvite(id: ChatId, exportedInvite: ExportedChatInvite, replacing?: string) {
+    this.modifyCachedFullChat(id, (cachedFullChat) => {
+      if(
+        cachedFullChat._ === 'communityFull' ||
+        (replacing && (cachedFullChat.exported_invite as ExportedChatInvite.chatInviteExported)?.link !== replacing)
+      ) {
+        return false;
+      }
+
+      cachedFullChat.exported_invite = exportedInvite;
     });
   }
 

@@ -552,12 +552,8 @@ const PrivacyAndSecurity: Component = () => {
         tab.eventListener.addEventListener('destroy', async() => {
           destroyed = true;
           if(enabled === undefined || enabled === archiveAndMuteSignal[0]()) return;
-          return tab.managers.appPrivacyManager.setGlobalPrivacySettings({
-            _: 'globalPrivacySettings',
-            pFlags: {
-              ...(await p.globalPrivacy).pFlags,
-              archive_and_mute_new_noncontact_peers: archiveAndMuteSignal[0]() || undefined
-            }
+          return tab.managers.appPrivacyManager.setGlobalPrivacyFlags({
+            archive_and_mute_new_noncontact_peers: archiveAndMuteSignal[0]() || undefined
           });
         }, {once: true});
 

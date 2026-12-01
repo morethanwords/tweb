@@ -35,15 +35,26 @@ beforeAll(async() => {
 
 let dispose: VoidFunction;
 let exportChatInvite: ReturnType<typeof vi.fn>;
+let editExportedChatInvite: ReturnType<typeof vi.fn>;
 
-beforeEach(async() => {
+const unmount = () => {
+  dispose?.();
+  dispose = undefined;
+  mocks.tab?.middlewareHelper.destroy();
+  document.body.replaceChildren();
+};
+
+// * the screen of a new link of a group, or of the link given (`invite`) of a group or a channel
+const mount = async({invite, isBroadcast = false}: {invite?: any, isBroadcast?: boolean} = {}) => {
+  unmount();
   exportChatInvite = vi.fn();
+  editExportedChatInvite = vi.fn().mockResolvedValue({_: 'messages.exportedChatInvite', invite});
   mocks.tab = {
-    payload: {chatId: 100 as ChatId},
+    payload: {chatId: 100 as ChatId, invite},
     managers: {
-      appChatsManager: {isBroadcast: async() => false},
+      appChatsManager: {isBroadcast: async() => isBroadcast},
       apiManager: {getAppConfig: async() => ({})},
-      appChatInvitesManager: {exportChatInvite}
+      appChatInvitesManager: {exportChatInvite, editExportedChatInvite}
     },
     content: document.createElement('div'),
     middlewareHelper: getMiddleware(),
@@ -54,12 +65,12 @@ beforeEach(async() => {
   document.body.append(mocks.tab.content);
   dispose = render(() => <EditChatInviteLink />, mocks.tab.content);
   await mocks.collected;
-});
+};
+
+beforeEach(() => mount());
 
 afterEach(() => {
-  dispose();
-  mocks.tab.middlewareHelper.destroy();
-  document.body.replaceChildren();
+  unmount();
   vi.clearAllMocks();
 });
 
@@ -96,4 +107,36 @@ test('a save its session left is not shown as an error', async() => {
   await vi.waitFor(() => expect(confirmButton().disabled).toBe(false));
   expect(mocks.toastNew).not.toHaveBeenCalled();
   expect(mocks.tab.close).not.toHaveBeenCalled();
+});
+
+// * the switch for admin approval is drawn for a channel's links only, but a group's link can have approval from another
+// * app: an edit of anything else about it must not open the group to everyone holding it
+describe('an edit of a link that asks an admin to approve each join', () => {
+  const invite = {
+    _: 'chatInviteExported',
+    pFlags: {request_needed: true},
+    link: 'https://t.me/+approved',
+    title: 'vetted',
+    admin_id: 1,
+    date: 0
+  };
+
+  test.each([
+    ['a group\'s', false],
+    ['a channel\'s', true]
+  ])('keeps the approval of %s link', async(_, isBroadcast) => {
+    await mount({invite, isBroadcast});
+    simulateClickEvent(confirmButton());
+
+    await vi.waitFor(() => expect(editExportedChatInvite).toHaveBeenCalled());
+    expect(editExportedChatInvite.mock.calls[0][0]).toMatchObject({link: invite.link, requestNeeded: true, usageLimit: 0});
+  });
+
+  test('leaves a group\'s link without approval as it was', async() => {
+    await mount({invite: {...invite, pFlags: {}}});
+    simulateClickEvent(confirmButton());
+
+    await vi.waitFor(() => expect(editExportedChatInvite).toHaveBeenCalled());
+    expect(editExportedChatInvite.mock.calls[0][0].requestNeeded).toBeFalsy();
+  });
 });

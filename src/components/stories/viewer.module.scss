@@ -201,6 +201,20 @@ $color-inactive: rgba(255, 255, 255, .5);
           visibility: hidden;
         }
       }
+
+      // * over media areas the caption's text takes presses by a rule of its own, which gives way here too
+      &.hold .ViewerStoryCaptionText,
+      &.small .ViewerStoryCaptionText {
+        pointer-events: none;
+      }
+    }
+
+    // * the interface is one layer over the story's media areas: where an area lies and how large it is is its
+    // * author's to say, and one laid over the header or the caption takes none of the presses meant for them. A flex
+    // * item takes a z-index without being positioned; set on the block, as while it fades it is a stacking context
+    // * its header and caption would not leave
+    > .hideOnSmall {
+      z-index: 2;
     }
 
     &Container .hideOnSmall,
@@ -718,6 +732,12 @@ $color-inactive: rgba(255, 255, 255, .5);
         padding-top: 182px;
       }
 
+      // * the scroller is far taller than the lines it shows, over the story's media areas: at rest it lets presses
+      // * through to them and only its text takes them. Scrolled, it covers them as before
+      &.overMediaAreas {
+        pointer-events: none;
+      }
+
       &Text {
         width: 100%;
         height: 100%;
@@ -733,6 +753,10 @@ $color-inactive: rgba(255, 255, 255, .5);
           display: table-cell;
           vertical-align: bottom;
           user-select: text;
+        }
+
+        .overMediaAreas > & {
+          pointer-events: auto;
         }
       }
     }

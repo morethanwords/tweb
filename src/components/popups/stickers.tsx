@@ -42,7 +42,9 @@ const TEST_LOADING_DELAY = 0;
 export default function showStickersPopup(
   stickerSetInput: Parameters<AppStickersManager['getStickerSet']>[0] | Parameters<AppStickersManager['getStickerSet']>[0][],
   isEmojisInitial?: boolean,
-  chatInput: ChatInput = hotReloadGuard.appImManager.chat?.input,
+  // * where a sticker or an emoji picked here goes: the chat's field, by default the open chat's; `null` where there is
+  // * none to send to (over what covers the chat, the story viewer of a story with no reply field)
+  chatInput: ChatInput | null = hotReloadGuard.appImManager.chat?.input,
   onClose?: () => void
 ) {
   const [show, setShow] = createSignal(true);
@@ -153,7 +155,7 @@ export default function showStickersPopup(
     };
 
     const onStickersClick = async(e: MouseEvent) => {
-      if(!chatInput.chat.peerId) return;
+      if(!chatInput?.chat.peerId) return;
 
       const target = findUpClassName(e.target, 'sticker-set-sticker') || findUpClassName(e.target, 'custom-emoji');
       if(!target) return;
@@ -167,7 +169,7 @@ export default function showStickersPopup(
 
       const shouldHide = isEmojis ?
         chatInput.onEmojiSelected(emoji, false) :
-        await hotReloadGuard.appImManager.chat.input.sendMessageWithDocument({document: docId, target});
+        await chatInput.sendMessageWithDocument({document: docId, target});
       if(shouldHide) handle.hide();
     };
 

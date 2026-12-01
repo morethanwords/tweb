@@ -1,0 +1,96 @@
+import '@helpers/peerIdPolyfill';
+import type {Chat, ChatBannedRights, ChannelParticipant} from '@layer';
+import ListenerSetter from '@helpers/listenerSetter';
+import {BANNED_RIGHTS_UNTIL_FOREVER} from '@appManagers/constants';
+import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
+import {bannedRights} from '@/tests/helpers/bannedRights';
+import {makeSupergroup} from '@/tests/helpers/supergroup';
+
+const mocks = vi.hoisted(() => ({chat: undefined as Chat.channel}));
+vi.mock('@lib/apiManagerProxy', () => ({default: {getChat: () => mocks.chat, isForum: () => false}}));
+
+let ChatPermissions: typeof import('@components/sidebarRight/tabs/groupPermissions/sharedPermissions')['ChatPermissions'];
+// * the module's graph wants the browser APIs jsdom lacks on import
+beforeAll(async() => {
+  stubBrowserGlobals();
+  ChatPermissions = (await import('@components/sidebarRight/tabs/groupPermissions/sharedPermissions')).ChatPermissions;
+}, 60_000);
+
+afterEach(() => {
+  document.body.replaceChildren();
+});
+
+const UNTIL = 1900000000;
+type Flag = keyof ChatBannedRights['pFlags'];
+const flagsSet = (flags: Flag[]) => Object.fromEntries(flags.map((flag) => [flag, true]));
+
+function open({defaults = [], member}: {
+  defaults?: Flag[],
+  member?: Flag[]
+}) {
+  mocks.chat = makeSupergroup({admin: {ban_users: true, change_info: true}, defaultBanned: flagsSet(defaults)});
+
+  const participant = member && {
+    _: 'channelParticipantBanned',
+    pFlags: {},
+    peer: {_: 'peerUser', user_id: 7},
+    kicked_by: 2,
+    date: 0,
+    banned_rights: bannedRights(flagsSet(member), UNTIL)
+  } as ChannelParticipant.channelParticipantBanned;
+
+  const appendTo = document.body.appendChild(document.createElement('div'));
+  const permissions = new ChatPermissions({
+    chatId: mocks.chat.id as ChatId,
+    listenerSetter: new ListenerSetter(),
+    appendTo,
+    participant,
+    forChat: !member
+  }, undefined);
+
+  return {permissions, appendTo};
+}
+
+const flagsOf = (rights: ChatBannedRights) => Object.keys(rights.pFlags).filter((flag) => (rights.pFlags as any)[flag]).sort();
+
+// * the permissions screen shows a box for most restrictions but not for all of them: a save keeps those it has no
+// * box for as they were, and changes only what the boxes show
+describe('a group\'s permissions, saved', () => {
+  test('keep the group\'s restrictions that have no box', () => {
+    const {permissions} = open({defaults: ['send_games', 'send_inline', 'send_reactions', 'send_polls']});
+    expect(flagsOf(permissions.takeOut())).toEqual(['send_games', 'send_inline', 'send_polls', 'send_reactions']);
+  });
+
+  test('keep a member\'s restrictions that have no box, with the time changed', () => {
+    const {permissions} = open({member: ['send_games', 'send_inline', 'send_reactions', 'send_plain']});
+    permissions.setUntilDate(BANNED_RIGHTS_UNTIL_FOREVER);
+
+    const rights = permissions.takeOut();
+    expect(flagsOf(rights)).toEqual(['send_games', 'send_inline', 'send_plain', 'send_reactions']);
+    expect(rights.until_date).toBe(BANNED_RIGHTS_UNTIL_FOREVER);
+  });
+
+  test('change what a box stands for, and only that', () => {
+    const {permissions, appendTo} = open({defaults: ['send_reactions', 'send_polls']});
+    const box = (checked: boolean) => Array.from(appendTo.querySelectorAll<HTMLInputElement>('input[type=checkbox]'))
+    .find((input) => input.checked === checked);
+    // * the first box allowed: plain messages, forbidden now
+    const plain = box(true);
+    plain.checked = false;
+    plain.dispatchEvent(new Event('change'));
+
+    expect(flagsOf(permissions.takeOut())).toEqual(expect.arrayContaining(['send_reactions', 'send_plain']));
+  });
+
+  // * one box stands for both stickers and GIFs: with one of them forbidden it shows them forbidden, the strictest,
+  // * rather than giving the other back on a save
+  test('keep GIFs forbidden when only they were', () => {
+    const {permissions} = open({defaults: ['send_gifs']});
+    expect(flagsOf(permissions.takeOut())).toEqual(expect.arrayContaining(['send_gifs']));
+  });
+
+  test('never send the old flag that stood for every kind of message', () => {
+    const {permissions} = open({defaults: ['send_messages', 'send_plain']});
+    expect(flagsOf(permissions.takeOut())).not.toContain('send_messages');
+  });
+});

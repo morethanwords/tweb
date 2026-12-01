@@ -33,7 +33,6 @@ export type AdministratorRightsCheckboxFieldsField = CheckboxFieldsField & {
 
 export class ChatPermissions extends CheckboxFields<PermissionsCheckboxFieldsField> {
   protected chat: Chat.chat | Chat.channel;
-  protected rights: ChatBannedRights.chatBannedRights;
   protected defaultBannedRights: ChatBannedRights.chatBannedRights;
   protected untilDate: number;
 
@@ -60,7 +59,7 @@ export class ChatPermissions extends CheckboxFields<PermissionsCheckboxFieldsFie
     const chat = this.chat = apiManagerProxy.getChat(options.chatId) as Chat.chat | Chat.channel;
     const isForum = apiManagerProxy.isForum(peerId);
     const defaultBannedRights = this.defaultBannedRights = chat.default_banned_rights;
-    const rights = this.rights = options.participant ? combineParticipantBannedRights(chat as Chat.channel, options.participant.banned_rights) : defaultBannedRights;
+    const rights = options.participant ? combineParticipantBannedRights(chat as Chat.channel, options.participant.banned_rights) : defaultBannedRights;
     this.untilDate = rights.until_date || BANNED_RIGHTS_UNTIL_FOREVER;
 
     const mediaNested: PermissionsCheckboxFieldsField[] = [
@@ -93,7 +92,8 @@ export class ChatPermissions extends CheckboxFields<PermissionsCheckboxFieldsFie
     v.forEach((info) => {
       const mainFlag = info.flags[0];
       map[mainFlag] = info;
-      info.checked = hasRights(chat, mainFlag, rights);
+      // * a box of several restrictions is off when any of them is on, the strictest (desktop's dependent restrictions)
+      info.checked = info.flags.every((flag) => hasRights(chat, flag, rights));
     });
 
     mediaNested.forEach((info) => info.nestedTo = map.send_media);
@@ -104,7 +104,7 @@ export class ChatPermissions extends CheckboxFields<PermissionsCheckboxFieldsFie
     this.fields = v;
 
     for(const info of this.fields) {
-      if(!options.forChat && defaultBannedRights.pFlags[info.flags[0] as keyof typeof defaultBannedRights['pFlags']]) {
+      if(!options.forChat && info.flags.some((flag) => defaultBannedRights.pFlags[flag as keyof typeof defaultBannedRights['pFlags']])) {
         info.restrictionText = 'UserRestrictionsDisabled';
       } else if(getPeerActiveUsernames(chat as Chat.channel)[0] && (info.flags.includes('pin_messages') || info.flags.includes('change_info'))) {
         info.restrictionText = options.participant ? 'UserRestrictionsDisabled' : 'EditCantEditPermissionsPublic';
@@ -133,33 +133,28 @@ export class ChatPermissions extends CheckboxFields<PermissionsCheckboxFieldsFie
   }
 
   public takeOut() {
+    // * what no box here stands for (reactions, inline bots, games, linked chats…) stays as it was: a save changes
+    // * only what the screen shows. The old umbrella of every kind of message is never sent (desktop)
     const rights: ChatBannedRights = {
       _: 'chatBannedRights',
       until_date: this.untilDate,
-      pFlags: {}
+      pFlags: {...(this.options.participant?.banned_rights ?? this.defaultBannedRights)?.pFlags}
     };
+    delete rights.pFlags.send_messages;
 
     const IGNORE_FLAGS: Set<ChatRights> = new Set([
       'send_media'
     ]);
     for(const info of this.fields) {
       const banned = !info.checkboxField.checked;
-      if(!banned) {
-        continue;
-      }
-
       info.flags.forEach((flag) => {
-        if(IGNORE_FLAGS.has(flag)) {
-          return;
+        const key = flag as keyof ChatBannedRights['pFlags'];
+        if(banned && !IGNORE_FLAGS.has(flag)) {
+          rights.pFlags[key] = true;
+        } else {
+          delete rights.pFlags[key];
         }
-
-        // @ts-ignore
-        rights.pFlags[flag] = true;
       });
-    }
-
-    if(this.rights?.pFlags.manage_linked_peers) {
-      rights.pFlags.manage_linked_peers = true;
     }
 
     return rights;

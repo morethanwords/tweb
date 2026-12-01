@@ -23,6 +23,25 @@ type ScaffoledClass<Payload = void> = new (...args: ConstructorParameters<typeof
   init(payload: Payload, overrideTitle?: LangPackKey): Promise<void>;
 };
 
+/**
+ * A tab's component rendered into `container` as the tab shows it: under the app's top level, the tab itself and a
+ * collector of what it loads first, which `ready` waits for
+ */
+export function renderSolidJSTab(TabComponent: Component, self: SliderSuperTab, container: HTMLElement) {
+  const promiseCollectorHelper = PromiseCollector.createHelper();
+  const dispose = render(() => (
+    <SolidJSHotReloadGuardProvider>
+      <PromiseCollector onCollect={promiseCollectorHelper.onCollect}>
+        <SuperTabProvider self={self}>
+          <TabComponent />
+        </SuperTabProvider>
+      </PromiseCollector>
+    </SolidJSHotReloadGuardProvider>
+  ), container);
+
+  return {dispose, ready: promiseCollectorHelper.await()};
+}
+
 export function scaffoldSolidJSTab<Payload = void>({
   title,
   getComponentModule,
@@ -43,21 +62,12 @@ export function scaffoldSolidJSTab<Payload = void>({
 
       const {default: Component} = await getComponentModule();
 
-      const promiseCollectorHelper = PromiseCollector.createHelper();
-
-      this.dispose = render(() => (
-        <SolidJSHotReloadGuardProvider>
-          <PromiseCollector onCollect={promiseCollectorHelper.onCollect}>
-            <SuperTabProvider self={this}>
-              <Component />
-            </SuperTabProvider>
-          </PromiseCollector>
-        </SolidJSHotReloadGuardProvider>
-      ), div);
+      const {dispose, ready} = renderSolidJSTab(Component, this, div);
+      this.dispose = dispose;
 
       this.scrollable.append(div);
 
-      await promiseCollectorHelper.await();
+      await ready;
     }
 
     protected onClose() {
@@ -113,21 +123,12 @@ export function scaffoldSolidJSTabEventable<Payload = void, Events extends Event
 
       const {default: Component} = await getComponentModule();
 
-      const promiseCollectorHelper = PromiseCollector.createHelper();
-
-      this.dispose = render(() => (
-        <SolidJSHotReloadGuardProvider>
-          <PromiseCollector onCollect={promiseCollectorHelper.onCollect}>
-            <SuperTabProvider self={this}>
-              <Component />
-            </SuperTabProvider>
-          </PromiseCollector>
-        </SolidJSHotReloadGuardProvider>
-      ), div);
+      const {dispose, ready} = renderSolidJSTab(Component, this, div);
+      this.dispose = dispose;
 
       this.scrollable.append(div);
 
-      await promiseCollectorHelper.await();
+      await ready;
     }
 
     public onCloseAfterTimeout() {

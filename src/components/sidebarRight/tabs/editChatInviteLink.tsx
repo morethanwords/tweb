@@ -325,7 +325,8 @@ const EditChatInviteLink: Component = () => {
       });
     }
 
-    if(isBroadcastChat && invite) {
+    // * a link keeps its admin approval through an edit: a group's link has it from another app, with no switch here
+    if(invite) {
       const value = !!invite.pFlags?.request_needed;
       setApproveNewMembers(value);
       setUsersLimitHidden(value);

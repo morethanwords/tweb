@@ -3,19 +3,53 @@ import {test} from './workerContext';
 import {preparePopupSandbox} from './popupSandbox.helpers';
 import {trackBrowserErrors} from './accessibility.helpers';
 import {openLocalStories, pauseStory, seedLocalStories} from './storiesViewer.helpers';
+import createEmojiReaction from '../src/lib/appManagers/utils/reactions/createEmojiReaction';
 
 type StoryOptions = {
   peer: 'channel' | 'megagroup',
   replyMode?: 'none' | 'boost',
-  stealth?: boolean
+  stealth?: boolean,
+  // * a reaction area its author drew on the story: where and how large, in percents of the story
+  reactionArea?: {x: number, y: number, w: number, h: number, radius?: number}
 };
+
+const AREA_REACTION = createEmojiReaction('🔥');
 
 // * a channel's or a group's story in the viewer, on the sandbox's managers: what the heart sends is recorded there
 async function openStory(page: Page, options: StoryOptions) {
   await preparePopupSandbox(page, true, {a11y: true});
-  await seedLocalStories(page, {peer: options.peer, stories: [{pFlags: {public: true}, caption: ''}], photoId: '9001002'});
-  await page.evaluate(async({replyMode, stealth}) => {
-    const {getMockManagers} = await window.e2eImport('/src/components/popupSandbox/environment.ts');
+  const {reactionArea} = options;
+  await seedLocalStories(page, {peer: options.peer, stories: [{
+    pFlags: {public: true},
+    caption: reactionArea ? 'A caption' : '',
+    media_areas: reactionArea && [{
+      _: 'mediaAreaSuggestedReaction',
+      pFlags: {},
+      coordinates: {_: 'mediaAreaCoordinates', rotation: 0, ...reactionArea},
+      reaction: AREA_REACTION
+    }]
+  }], photoId: '9001002'});
+  await page.evaluate(async({replyMode, stealth, reactionArea, areaReaction}) => {
+    const [{getMockManagers}, {stickerDocument}, {default: apiManagerProxy}] = await Promise.all([
+      window.e2eImport('/src/components/popupSandbox/environment.ts'),
+      window.e2eImport('/src/components/popupSandbox/fixtures.ts'),
+      window.e2eImport('/src/lib/apiManagerProxy.ts')
+    ]);
+    // * an area is drawn once its reaction is among the available ones
+    if(reactionArea) {
+      apiManagerProxy.mirrors.availableReactions = [{
+        _: 'availableReaction',
+        pFlags: {},
+        reaction: areaReaction.emoticon,
+        title: 'Fire',
+        static_icon: stickerDocument,
+        appear_animation: stickerDocument,
+        select_animation: stickerDocument,
+        activate_animation: stickerDocument,
+        effect_animation: stickerDocument
+      }];
+    }
+
     getMockManagers().override({
       appStoriesManager: {
         getStealthMode: () => ({
@@ -29,12 +63,24 @@ async function openStory(page: Page, options: StoryOptions) {
         getAvailableReactionsByMessage: () => ({type: 'chatReactionsAll', reactions: [] as any[]})
       }
     });
-  }, options);
+  }, {...options, areaReaction: AREA_REACTION});
 
   const viewer = await openLocalStories(page);
+  if(reactionArea) {
+    // * held still by its test: a press of Pause is what it checks
+    await expect(getReactionArea(viewer)).toBeVisible();
+    return viewer;
+  }
+
   await pauseStory(viewer);
   return viewer;
 }
+
+const getReactionArea = (viewer: Locator) => viewer.locator('[class*="ViewerStoryMediaAreaReaction"][role="button"]');
+
+// * a press of the pointer at the middle of what is given, taken by whatever lies on top there: `force` skips the check
+// * that the element itself would get it
+const pressMiddle = (target: Locator) => target.click({force: true});
 
 const getSentReactions = (page: Page) => page.evaluate(async() => {
   const {getMockManagers} = await window.e2eImport('/src/components/popupSandbox/environment.ts');
@@ -175,4 +221,26 @@ test('a popup the boost popup hands over to keeps the story still till it closes
   await page.keyboard.press('Escape');
   await expect(reassign).toHaveCount(0);
   await expect(viewer.getByRole('button', {name: 'Pause', exact: true})).toBeVisible();
+});
+
+// * where an area lies, how large and how round, is its author's to say: one drawn over the whole story takes none of
+// * the presses meant for the viewer's own header and the caption
+test('a reaction area drawn over the whole story takes no press meant for the header or the caption', async({page}) => {
+  const viewer = await openStory(page, {peer: 'channel', reactionArea: {x: 50, y: 50, w: 100, h: 100, radius: 0}});
+  await pressMiddle(viewer.getByRole('button', {name: 'Pause', exact: true}));
+  await expect(viewer.getByRole('button', {name: 'Play', exact: true})).toBeVisible();
+  expect(await getSentReactions(page)).toEqual([]);
+
+  await pressMiddle(viewer.locator('[class*="ViewerStoryCaptionTextCell"]'));
+  await pressMiddle(viewer.locator('[class*="ViewerStoryHeaderLeft"] .peer-title'));
+  // * the name in the header leads to the author and closes the viewer: nothing was sent on the way
+  await expect(viewer).toHaveCount(0);
+  expect(await getSentReactions(page)).toEqual([]);
+});
+
+test('a reaction area under the caption\'s empty part, clear of its text, still sends its reaction', async({page}) => {
+  const viewer = await openStory(page, {peer: 'channel', reactionArea: {x: 50, y: 70, w: 30, h: 17}});
+  await pauseStory(viewer);
+  await pressMiddle(getReactionArea(viewer));
+  await expect.poll(() => getSentReactions(page)).toEqual([AREA_REACTION]);
 });
