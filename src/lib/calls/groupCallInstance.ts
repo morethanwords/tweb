@@ -1,5 +1,4 @@
 import type {AppGroupCallsManager, GroupCallConnectionType, GroupCallId, GroupCallOutputSource} from '@appManagers/appGroupCallsManager';
-import {IS_SAFARI} from '@environment/userAgent';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import safeAssign from '@helpers/object/safeAssign';
 import pause from '@helpers/schedulers/pause';
@@ -2410,7 +2409,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
     const {connectionState} = this;
     if(connectionState === 'closed') {
       return this.conferenceRejoin ? GROUP_CALL_STATE.CONNECTING : GROUP_CALL_STATE.CLOSED;
-    } else if(connectionState !== 'connected' && (!IS_SAFARI || connectionState !== 'completed')) {
+    } else if(connectionState !== 'connected' && connectionState !== 'completed') {
       return GROUP_CALL_STATE.CONNECTING;
     } else {
       const {participant} = this;

@@ -614,7 +614,7 @@ export class GroupCallsController extends EventListenerBase<{
         this.stopConnectingSound();
       }
 
-      if(iceConnectionState === 'connected' && !instance.joined) {
+      if((iceConnectionState === 'connected' || iceConnectionState === 'completed') && !instance.joined) {
         instance.joined = true;
         options.onFirstConnected();
       }
