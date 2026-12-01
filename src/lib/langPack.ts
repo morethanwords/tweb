@@ -268,12 +268,12 @@ namespace I18n {
   }
 
   export function getLangPackAndApply(langCode: string, web?: boolean, ignoreCache?: boolean) {
-    const previousLangCode = lastRequestedLangCode;
     setLangCode(langCode);
     return loadLangPack(langCode, web, ignoreCache).catch((err) => {
-      // * roll back so date formatters aren't built from a language that was never applied
-      if(previousLangCode && lastRequestedLangCode === langCode) {
-        setLangCode(previousLangCode);
+      // * roll back to the language shown, so date formatters aren't built from a language that was never applied - not
+      // * to the one picked before, whose pack, come meanwhile, was dropped as no longer the one asked for
+      if(lastAppliedLangCode && lastRequestedLangCode === langCode) {
+        setLangCode(lastAppliedLangCode);
       }
 
       throw err;
@@ -295,7 +295,9 @@ namespace I18n {
       langPack1.countries = countries;
       langPack1.localVersion = localVersion;
       if(language) langPack1.rtl = !!language.pFlags.rtl;
-      return saveLangPack(langPack1, true);
+      // * the pack of a language another one was picked after is neither kept nor applied: kept, it would be the
+      // * language of the next start, though the one picked last is shown (applyLangPack leaves it be too)
+      return saveLangPack(langPack1, lastRequestedLangCode === langCode);
     });
   }
 

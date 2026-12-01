@@ -110,13 +110,16 @@ const LanguageListSection = () => {
       return true;
     }));
 
-    const langPack = await I18n.getCacheLangPackAndApply();
-    if(!rendered.has(langPack.lang_code)) {
-      console.error('no language row', langPack);
+    // * the language asked for last, its pack maybe still on its way: the list shows it, and leaves it the one asked
+    // * for - reading the kept pack (getCacheLangPackAndApply) would ask for the kept language again, and the pick
+    // * would be dropped as its pack came
+    const langCode = I18n.getLastRequestedLangCode();
+    if(!rendered.has(langCode)) {
+      console.error('no language row', langCode);
       return;
     }
 
-    setSelectedLanguage(langPack.lang_code);
+    setSelectedLanguage(langCode);
   })());
 
   return (
