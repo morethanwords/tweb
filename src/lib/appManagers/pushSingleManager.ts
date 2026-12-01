@@ -1,5 +1,6 @@
 import {MOUNT_CLASS_TO} from '@config/debug';
 import deepEqual from '@helpers/object/deepEqual';
+import forgetFailedRequest from '@helpers/forgetFailedRequest';
 import base64ToBytes from '@helpers/string/base64ToBytes';
 import {AccountRegisterDevice, AccountUnregisterDevice} from '@layer';
 import appManagersManager from '@appManagers/appManagersManager';
@@ -41,14 +42,14 @@ export class PushSingleManager {
   }
 
   private getKeys(): Promise<PushKey[]> {
-    return this.keys ??= Promise.all([
+    return this.keys ??= forgetFailedRequest(Promise.all([
       DeferredIsUsingPasscode.isUsingPasscode(),
       this.getLoggedInAccounts()
     ]).then(([isUsingPasscode, accounts]) => {
       return Promise.all(accounts.map(({accountNumber}) => {
         return this.getKeyForAccountNumber(accountNumber, isUsingPasscode);
       }));
-    });
+    }), () => this.keys, () => this.keys = undefined);
   }
 
   private async getKeyForAccountNumber(accountNumber: ActiveAccountNumber, isUsingPasscode: boolean): Promise<PushKey> {

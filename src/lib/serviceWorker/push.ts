@@ -62,6 +62,10 @@ export type PushNotificationObject = {
 class SomethingGetter<T extends Database<any>, Storage extends Record<string, any>> {
   private cache: Partial<Storage> = {};
   private storage: IDBStorage<T>;
+  private latestWrite = new Map<keyof Storage, number>();
+  // * keys whose value the storage did not take (a failed write) or whose stored value is unknown (a failed read)
+  private unstored = new Set<keyof Storage>();
+  private writes = 0;
 
   constructor(
     db: T,
@@ -84,10 +88,17 @@ class SomethingGetter<T extends Database<any>, Storage extends Record<string, an
     }
 
     const promise = this.storage.get(key as string) as Promise<Storage[T]>;
-    return promise.then((value) => value, () => undefined as Storage[T]).then((value) => {
+    let failed = false;
+    return promise.then((value) => value, () => {
+      failed = true;
+      return undefined as Storage[T];
+    }).then((value) => {
       if(this.cache.hasOwnProperty(key)) {
         return this.cache[key];
       }
+
+      // * a fallback of a failed read says nothing about what is stored: the next set writes
+      failed && this.unstored.add(key);
 
       value ??= this.getDefault(key);
 
@@ -96,17 +107,22 @@ class SomethingGetter<T extends Database<any>, Storage extends Record<string, an
   }
 
   public async set<T extends keyof Storage>(key: T, value: Storage[T]) {
-    const cached = this.cache[key] ?? this.defaults[key];
-    if(deepEqual(cached, value)) {
+    // * what is stored is unknown until the first read answers: the default says nothing about it.
+    // * a value on its way to the storage is not written twice
+    if(this.cache.hasOwnProperty(key) && !this.unstored.has(key) && deepEqual(this.cache[key], value)) {
       return;
     }
 
     this.cache[key] = value;
+    this.unstored.delete(key);
+    const write = ++this.writes;
+    this.latestWrite.set(key, write);
 
     try {
-      this.storage.save(key as string, value);
+      await this.storage.save(key as string, value);
     } catch(err) {
-
+      // * stays in the cache for the worker, and the same value writes again (unless a newer write is on its way)
+      this.latestWrite.get(key) === write && this.unstored.add(key);
     }
   }
 }
@@ -280,7 +296,8 @@ function onNotificationClick(event: NotificationEvent) {
   const action = event.action as PushNotificationObject['action'];
   if(action === 'mute1d' && userInvisibleIsSupported()) {
     log('[SW] mute for 1d');
-    getter.set('push_mute_until', Date.now() + 86400e3);
+    // * the worker is stopped when the event is done: it waits for the write
+    event.waitUntil(getter.set('push_mute_until', Date.now() + 86400e3));
     return;
   }
 

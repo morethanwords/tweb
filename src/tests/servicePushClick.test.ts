@@ -4,10 +4,20 @@
  * not take the click as a pending one, nor leave the right tab with nothing.
  */
 import {describe, expect, test, vi} from 'vitest';
+import pause from '@helpers/schedulers/pause';
 
 const mocks = vi.hoisted(() => ({
   invokeVoid: vi.fn(),
-  getClientAccount: vi.fn()
+  getClientAccount: vi.fn(),
+  save: vi.fn(),
+  isFirefox: false
+}));
+
+vi.mock('@environment/userAgent', async(importOriginal) => ({
+  ...(await importOriginal<typeof import('@environment/userAgent')>()),
+  get IS_FIREFOX() {
+    return mocks.isFirefox;
+  }
 }));
 
 vi.mock('@lib/serviceWorker/index.service', async() => ({
@@ -23,7 +33,9 @@ vi.mock('@lib/files/idb', () => ({
       return Promise.reject();
     }
 
-    save() {}
+    save(...args: any[]) {
+      return mocks.save(...args);
+    }
   }
 }));
 
@@ -142,5 +154,28 @@ describe('a notification click', () => {
     // * decrypted, a push says its account by its key
     await click({accountNumber: 3, custom: {msg_id: '2'}});
     expect(openedOn()).toBe('3');
+  });
+
+  test('the mute button keeps the worker alive until the mute is stored', async() => {
+    mocks.isFirefox = true;
+    let stored: () => void;
+    mocks.save.mockReturnValue(new Promise<void>((resolve) => stored = resolve));
+    let handled: Promise<any>;
+    window.dispatchEvent(Object.assign(new Event('notificationclick'), {
+      notification: {close: () => {}, data: {user_id: 200}},
+      action: 'mute1d',
+      waitUntil: (promise: Promise<any>) => handled = promise
+    }));
+    mocks.isFirefox = false;
+
+    expect(handled, 'the event does not wait').toBeInstanceOf(Promise);
+    const settled = vi.fn();
+    handled.then(settled);
+    await pause(0);
+    expect(settled, 'the event ends before the write does').not.toHaveBeenCalled();
+
+    stored();
+    await handled;
+    expect(mocks.save).toHaveBeenCalledWith('push_mute_until', expect.any(Number));
   });
 });

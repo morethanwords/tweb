@@ -4,11 +4,16 @@
 // already on its way when the next started — the two at the app's start, a burst of settings changes (a slider
 // dragged) — went on as a loop of its own, for as long as the tab lived.
 
+const mocks = vi.hoisted(() => ({
+  getKeysIdsBase64: vi.fn((): Promise<string[]> => Promise.resolve([])),
+  getAccounts: vi.fn((): Promise<any[]> => Promise.resolve([]))
+}));
+
 vi.mock('@lib/apiManagerProxy', () => ({
-  default: {pushSingleManager: {getKeysIdsBase64: () => Promise.resolve([])}}
+  default: {pushSingleManager: {getKeysIdsBase64: mocks.getKeysIdsBase64}}
 }));
 vi.mock('@lib/accounts/accountController', () => ({
-  default: {getAccounts: () => Promise.resolve([])}
+  default: {getAccounts: mocks.getAccounts}
 }));
 vi.mock('@components/appNavigationController', () => ({default: {}}));
 
@@ -38,6 +43,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  mocks.getKeysIdsBase64.mockReset();
+  mocks.getAccounts.mockReset().mockImplementation(() => Promise.resolve([]));
   vi.useRealTimers();
 });
 
@@ -59,5 +66,28 @@ describe('the push ping', () => {
     }
 
     await expectOnePingEvery10s(pings);
+  });
+
+  test('a failed read of the accounts does not stop the pings', async() => {
+    const {manager, pings} = setup();
+    mocks.getKeysIdsBase64.mockImplementationOnce(() => Promise.reject(new Error('storage')));
+
+    manager.isAliveNotify();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(pings()).toBe(0);
+
+    await vi.advanceTimersByTimeAsync(30e3);
+    expect(pings()).toBeGreaterThanOrEqual(2);
+  });
+
+  test('a read that is still out is not asked again while the other one fails', async() => {
+    mocks.getAccounts.mockImplementation(() => Promise.reject(new Error('storage')));
+    // * the tab's worker does not answer
+    mocks.getKeysIdsBase64.mockImplementation(() => new Promise(() => {}));
+    const {manager} = setup();
+
+    manager.isAliveNotify();
+    await vi.advanceTimersByTimeAsync(30e3);
+    expect(mocks.getKeysIdsBase64).toHaveBeenCalledTimes(1);
   });
 });
