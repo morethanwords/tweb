@@ -32,7 +32,8 @@ export function averageColorFromImageSource(imageSource: CanvasImageSource, widt
     canvas.height = canvas.width / ratio;
   } else if(ratio > 1) {
     canvas.height = DIMENSIONS;
-    canvas.width = canvas.height / ratio;
+    // * a pixel at least: a canvas of no width has nothing to read
+    canvas.width = Math.max(1, canvas.height / ratio);
   } else {
     canvas.width = canvas.height = DIMENSIONS;
   }

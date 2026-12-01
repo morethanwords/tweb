@@ -162,7 +162,8 @@ export default async function wrapDocument({
   const extSplitted = doc.file_name ? doc.file_name.split('.') : '';
   let ext = '';
   ext = extSplitted.length > 1 && Array.isArray(extSplitted) ?
-    clearBadCharsAndTrim(extSplitted.pop().split(' ', 1)[0].toLowerCase()) :
+    // * up to the first white space of any kind: a class name holds none, a tab or a line break included
+    clearBadCharsAndTrim(extSplitted.pop().split(/\s/, 1)[0].toLowerCase()) :
     'file';
 
   const docDiv = document.createElement('div');

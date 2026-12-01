@@ -1,10 +1,8 @@
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
-import makeError from '@helpers/makeError';
-import noop from '@helpers/noop';
 import pause from '@helpers/schedulers/pause';
 import readBlobAsUint8Array from '@helpers/blob/readBlobAsUint8Array';
-import {ApiFileManager, MyUploadFile} from '@appManagers/apiFileManager';
-import MemoryWriter from '@lib/files/memoryWriter';
+import {MyUploadFile} from '@appManagers/apiFileManager';
+import makeDownloadingFileManager from '@/tests/helpers/downloadingFileManager';
 
 // the part size the downloads below ask for (the manager's own for any file below 512 MB)
 const PART = 64 * 1024;
@@ -24,20 +22,7 @@ function fileBytes(size: number) {
 async function startDownload(actual: number, reported = actual) {
   const file = fileBytes(actual);
   const requests: PartRequest[] = [];
-  const manager = Object.create(ApiFileManager.prototype) as ApiFileManager;
-  const log: any = Object.assign(noop, {error: noop, warn: noop, bindPrefix: () => log});
-  Object.assign(manager as any, {
-    log,
-    tempId: 0,
-    downloadPromises: {},
-    rootScope: {dispatchEvent: noop},
-    cacheStorage: {
-      getFile: () => Promise.reject(makeError('NO_ENTRY_FOUND')),
-      prepareWriting: (fileName: string, size: number, mimeType: string) => ({
-        deferred: deferredPromise<Blob>(),
-        getWriter: () => new MemoryWriter(mimeType, size)
-      })
-    },
+  const manager = makeDownloadingFileManager({
     requestFilePart: ({offset, limit}: {offset: number, limit: number}) => {
       const deferred = deferredPromise<MyUploadFile>();
       requests.push({offset, limit, deferred});

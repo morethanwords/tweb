@@ -11,6 +11,7 @@ import noop from '@helpers/noop';
 import {pinObjectURL} from '@helpers/objectUrl';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import {chooseGiftSymbolIndex, GiftPatternSymbol, parseGiftPatternSymbols} from '@components/chat/giftPatternSymbols';
+import {WALLPAPER_MAX_ASPECT} from '@helpers/files/prepareWallPaperImage';
 
 const SCALE_PATTERN = false;
 const USE_BITMAP = IS_IMAGE_BITMAP_SUPPORTED && IS_FIREFOX;
@@ -326,7 +327,9 @@ export default class ChatBackgroundPatternRenderer {
     let imageWidth = source.width, imageHeight = source.height;
     const patternHeight = this.getPatternHeight(canvas.dpr);
     const ratio = patternHeight / imageHeight;
-    imageWidth *= ratio;
+    // * a row is filled tile by tile, so a tile is never narrower than a wallpaper's picture may be: a pattern of
+    // * no width would never fill one
+    imageWidth = Math.max(imageWidth * ratio, patternHeight / WALLPAPER_MAX_ASPECT);
     imageHeight = patternHeight;
 
     if(this.options.mask) {

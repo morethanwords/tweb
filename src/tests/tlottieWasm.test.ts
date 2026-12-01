@@ -499,4 +499,34 @@ describe('tlottie memory', () => {
     expect(tlottie.stats).toMatchObject({awake: 0, wakes: 0});
     expect(hashFrames(tlottie, fine.handle, fine.frameCount)).toEqual(before);
   });
+
+  // * Trim Paths over a coordinate no 32-bit float holds: tlottie panics in the first frame
+  const TRAPPING_ANIMATION = JSON.stringify({fr: 60, ip: 0, op: 180, w: 512, h: 512, layers: [{ty: 4, shapes: [{ty: 'gr', it: [
+    {ty: 'rc', s: {k: [100]}, p: {k: [0]}},
+    {ty: 'tm', s: {k: 10}, m: 2},
+    {ty: 'tr', a: {k: [1e300]}}
+  ]}]}]});
+
+  test('an animation that breaks tlottie, however many times, leaves every other one drawing', () => {
+    const fine = tlottie.createAnimation(readAsset('Cake.json'));
+    const before = hashFrames(tlottie, fine.handle, fine.frameCount);
+
+    let failed = 0;
+    for(let i = 0; i < 600; ++i) {
+      try {
+        const {handle} = tlottie.createAnimation(TRAPPING_ANIMATION);
+        tlottie.render(handle, 0, 96, 96);
+      } catch(err) {
+        ++failed;
+      }
+    }
+
+    expect(failed).toBe(600);
+    let after: string[];
+    expect(() => after = hashFrames(tlottie, fine.handle, fine.frameCount)).not.toThrow();
+    expect(after).toEqual(before);
+    let other: ReturnType<TLottieWasm['createAnimation']>;
+    expect(() => other = tlottie.createAnimation(readAsset('Diamond.json'))).not.toThrow();
+    expect(() => tlottie.render(other.handle, 0, 96, 96)).not.toThrow();
+  });
 });

@@ -1,8 +1,7 @@
 import assumeType from '@helpers/assumeType';
 import {Document} from '@layer';
 import {logger} from '@lib/logger';
-
-export const QUALITY_FILE_MIME_TYPE = 'application/x-mpegurl';
+import {QUALITY_FILE_MIME_TYPE} from '@appManagers/constants';
 
 export const ctx = self as any as ServiceWorkerGlobalScope;
 export const log = logger('HLS');

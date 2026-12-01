@@ -1466,7 +1466,8 @@ export class AppGroupCallsManager extends AppManager {
     dcId ??= full.stream_dc_id || await this.apiManager.getBaseDcId();
 
     try {
-      const res = await this.apiManager.invokeApi('phone.getGroupCallStreamChannels', {call}, {dcId});
+      // * the call as the app has it (see fetchRtmpState)
+      const res = await this.apiManager.invokeApi('phone.getGroupCallStreamChannels', {call: groupCallToInput(full)}, {dcId});
       return {
         channels: res.channels,
         dcId,
@@ -1496,6 +1497,11 @@ export class AppGroupCallsManager extends AppManager {
     }
   }
 
+  /**
+   * The service worker asks for a live stream by the call in its URL, which a page or a file being played can name
+   * as well: the call is one the app has, by its id, and what goes to the server is made from it - never the object
+   * the URL had in its place
+   */
   public fetchRtmpState(call: InputGroupCall.inputGroupCall, overwrite?: boolean) {
     const callId = call.id;
     const cached = this.cachedStreamChannels.get(callId);
@@ -1515,23 +1521,23 @@ export class AppGroupCallsManager extends AppManager {
     return promise;
   }
 
-  public fetchRtmpPart(location: InputFileLocation.inputGroupCallStream, dcId: number) {
+  public async fetchRtmpPart(location: InputFileLocation.inputGroupCallStream, dcId: number) {
     // return Promise.reject(makeError('TIME_TOO_BIG'));
-    return this.apiFileManager.requestFilePart({
+    const result = await this.apiFileManager.requestFilePart({
       dcId,
-      location,
+      // * the call as the app has it, like fetchRtmpState's
+      location: {...location, call: this.getGroupCallInput((location.call as InputGroupCall.inputGroupCall).id)},
       offset: 0,
       limit: 512 * 1024,
       priority: 32,
       floodMaxTimeout: 0
-    }).then((result) => {
-      if(!result.bytes.length) {
-        return;
-      }
-
-      const info = parseVideoStreamInfo(result.bytes);
-      return info;
     });
+
+    if(!result.bytes.length) {
+      return;
+    }
+
+    return parseVideoStreamInfo(result.bytes);
   }
 
   public fetchRtmpUrl(peerId: PeerId, revoke = false) {

@@ -54,7 +54,9 @@ export type DownloadOptions = {
   queueId?: number,
   onlyCache?: boolean,
   downloadId?: string,
-  accountNumber?: ActiveAccountNumber
+  accountNumber?: ActiveAccountNumber,
+  /** The file is a wallpaper's, drawn as the chat's background: a pattern (.tgv) is unpacked into its picture */
+  wallPaper?: boolean
   // getFileMethod: Parameters<CacheStorageController['getFile']>[1]
 };
 
@@ -69,7 +71,9 @@ export type DownloadMediaOptions = {
    * Join the transfer of this file already on its way, never start one: with nothing downloading it the promise
    * rejects with `NO_ENTRY_FOUND`. For a place that only shows a download started elsewhere
    */
-  onlyAttach?: boolean
+  onlyAttach?: boolean,
+  /** The document is a wallpaper's, asked for to draw the background: see `DownloadOptions.wallPaper` */
+  wallPaper?: boolean
 };
 
 type DownloadPromise = CancellablePromise<Blob>;
@@ -751,11 +755,15 @@ export class ApiFileManager extends AppManager {
     return this.uploadPromises[fileName];
   }
 
-  private getConvertMethod(mimeType: MTMimeType) {
+  private getConvertMethod(mimeType: MTMimeType, wallPaper?: boolean) {
     let process: ApiFileManager['uncompressTGS'] | ApiFileManager['convertWebp'];
-    if(mimeType === 'application/x-tgwallpattern') {
+    if(mimeType === 'application/x-tgwallpattern' && wallPaper) {
       process = this.uncompressTGV;
       mimeType = 'image/svg+xml';
+    } else if(mimeType === 'image/svg+xml' || mimeType === 'application/x-tgwallpattern') {
+      // * an SVG is a page of this origin to a tab that opens it, script and all: what someone sent is never handed
+      // * out as one, and only a wallpaper's pattern is unpacked into a picture (tdesktop's WallPaperDocument)
+      mimeType = 'application/octet-stream';
     } else if(mimeType === 'image/webp' && !getEnvironment().IS_WEBP_SUPPORTED) {
       process = this.convertWebp;
       mimeType = 'image/png';
@@ -789,7 +797,7 @@ export class ApiFileManager extends AppManager {
     }
 
     const originalMimeType = options.mimeType;
-    const convertMethod = this.getConvertMethod(originalMimeType);
+    const convertMethod = this.getConvertMethod(originalMimeType, options.wallPaper);
     const {process} = convertMethod;
     options.mimeType = convertMethod.mimeType || 'image/jpeg';
 
@@ -922,6 +930,11 @@ export class ApiFileManager extends AppManager {
 
     getFile(cacheFileName).then(async(blob: Blob) => {
       checkCancel();
+
+      // * kept before a file someone sent stopped being handed out as an SVG
+      if(blob.type === 'image/svg+xml' && options.mimeType !== blob.type) {
+        blob = blob.slice(0, blob.size, options.mimeType);
+      }
 
       // if(blob.size < size) {
       //   if(!options.onlyCache) {
@@ -1062,14 +1075,15 @@ export class ApiFileManager extends AppManager {
           writeDeferred.resolve();
 
           if(isFinal) {
-            const saveToStorage = done <= MAX_FILE_SAVE_SIZE;
             prepared.forEach((item) => {
               const {deferred, writer} = item;
               if(deferred.isFulfilled || deferred.isRejected || !writer) {
                 return;
               }
 
-              const result = writer.finalize(saveToStorage);
+              // * what is kept is what the file was turned into, which can be many times the bytes downloaded
+              const size = (process && writer.getParts?.().byteLength) || done;
+              const result = writer.finalize(size <= MAX_FILE_SAVE_SIZE);
               deferred.resolve(result);
             });
           }
@@ -1087,6 +1101,12 @@ export class ApiFileManager extends AppManager {
     const checkCancel = () => {
       if(getErrorsCount() === prepared.length) {
         throw prepared[0].error;
+      }
+
+      // * the file is whole: a part still waiting to be asked for is past its end (the size it was said to have was
+      // * more than it has), and is not asked for
+      if(prepared.every((item) => item.deferred.isFulfilled)) {
+        throw makeError('DOWNLOAD_CANCELED');
       }
     };
 

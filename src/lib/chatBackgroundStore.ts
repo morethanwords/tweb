@@ -172,7 +172,8 @@ class ChatBackgroundStore extends StaticUtilityClass {
 
       const wallPaper = await managers.appThemesManager.getWallPaperBySlug(slug);
       let url = await appDownloadManager.downloadMediaURL({
-        media: (wallPaper as WallPaper.wallPaper).document as Document.document
+        media: (wallPaper as WallPaper.wallPaper).document as Document.document,
+        wallPaper: true
       });
 
       if(blur) {
@@ -273,7 +274,7 @@ class ChatBackgroundStore extends StaticUtilityClass {
       }
 
       // fire-and-forget: warm all wallpapers in parallel
-      Promise.resolve(appDownloadManager.downloadMediaVoid({media: document as Document.document})).catch(() => {});
+      Promise.resolve(appDownloadManager.downloadMediaVoid({media: document as Document.document, wallPaper: true})).catch(() => {});
     }
   }
 }

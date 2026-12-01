@@ -18,7 +18,7 @@ import telegramMeWebManager from '@lib/telegramMeWebManager';
 import pause from '@helpers/schedulers/pause';
 import ENVIRONMENT from '@environment/index';
 import loadStateForAllAccountsOnce from '@appManagers/utils/state/loadState';
-import opusDecodeController from '@lib/opusDecodeController';
+import opusDecodeController, {getReceivedOpusMaxSize} from '@lib/opusDecodeController';
 import MTProtoMessagePort, {ThreadedWorkerEvents} from '@lib/mainWorker/mainMessagePort';
 import cryptoMessagePort from '@lib/crypto/cryptoMessagePort';
 import SuperMessagePort from '@lib/superMessagePort';
@@ -480,7 +480,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
       },
 
       convertOpus: ({fileName, bytes}) => {
-        return opusDecodeController.pushDecodeTask(bytes, false).then((result) => result.bytes);
+        return opusDecodeController.pushDecodeTask(bytes, false, getReceivedOpusMaxSize(bytes.length)).then((result) => result.bytes);
       },
 
       event: ({name, args, accountNumber}) => {

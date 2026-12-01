@@ -15,8 +15,20 @@ type Task = {
   withWaveform: boolean,
   waveform?: Uint8Array,
   callback: {resolve: (result: Result) => void, reject: (err: any) => void},
-  timeout: number
+  timeout: number,
+  // * the most bytes of WAV the task may make, and how many it has made
+  maxSize?: number,
+  size: number
 };
+
+/**
+ * The most a received voice message is decoded to. Opus says in a byte that a packet plays for 120 ms, so a few
+ * kilobytes can be minutes of sound: what someone sent makes no more WAV than the app's own recorders make of a
+ * muted microphone (about 410 and 470 times their size), and 8 MB at least
+ */
+export function getReceivedOpusMaxSize(size: number) {
+  return Math.max(8 * 1024 * 1024, size * 512);
+}
 
 export interface ConvertOpusTask extends Modify<ConvertWebPTask, {type: 'convertOpus'}> {
   type: 'convertOpus'
@@ -65,6 +77,15 @@ export class OpusDecodeController {
           this.tasks[0].waveform = data.waveform;
         }
       } else { // e.data contains decoded buffers as float32 values
+        // * 16 bits a sample in the WAV
+        const task = this.tasks[0];
+        task.size += (data as Float32Array[]).reduce((size, buffer) => size + buffer.length * 2, 0);
+        if(task.maxSize && task.size > task.maxSize) {
+          this.log.error('decoded past its limit');
+          this.abortTask();
+          return;
+        }
+
         // this.log('[DECODER] send encode to wav');
         this.wavWorker.postMessage({
           command: 'encode',
@@ -138,24 +159,31 @@ export class OpusDecodeController {
 
     task.timeout = window.setTimeout(() => {
       this.log.error('decode timeout'/* , task */);
-
-      this.terminateWorkers(true);
-      if(this.tasks.length) {
-        this.loadWorker();
-        this.loadWavWorker();
-      }
-
-      this.onTaskEnd(this.tasks.shift());
+      this.abortTask();
     }, 10e3);
   }
 
-  public pushDecodeTask(pages: Uint8Array, withWaveform: boolean) {
+  /** Ends the running task with nothing: its workers are stopped, and the next task gets new ones. */
+  private abortTask() {
+    clearTimeout(this.tasks[0].timeout);
+    this.terminateWorkers(true);
+    if(this.tasks.length) {
+      this.loadWorker();
+      this.loadWavWorker();
+    }
+
+    this.onTaskEnd(this.tasks.shift());
+  }
+
+  public pushDecodeTask(pages: Uint8Array, withWaveform: boolean, maxSize?: number) {
     return new Promise<Result>((resolve, reject) => {
-      const task = {
+      const task: Task = {
         pages,
         withWaveform,
         callback: {resolve, reject},
-        timeout: 0
+        timeout: 0,
+        maxSize,
+        size: 0
       };
 
       this.loadWorker();

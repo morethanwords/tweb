@@ -17,7 +17,9 @@ export default function getDocumentNameToCopy(doc: MyDocument) {
       return;
   }
 
-  const fileName = (doc?.attributes?.find((attribute) => attribute._ === 'documentAttributeFilename') as DocumentAttribute.documentAttributeFilename)?.file_name;
+  // * the name it is saved under: a track's or a picture's ends in an extension of its kind (AppDocsManager.saveDoc)
+  const fileName = doc?.file_name ||
+    (doc?.attributes?.find((attribute) => attribute._ === 'documentAttributeFilename') as DocumentAttribute.documentAttributeFilename)?.file_name;
   if(doc?.type === 'audio') {
     const attribute = getAudioAttribute(doc);
     const title = attribute?.title || (attribute?.performer ? undefined : fileName);

@@ -5,7 +5,7 @@
  * https://github.com/zhukov/webogram/blob/master/LICENSE
  */
 
-import {Document, DocumentAttribute, PhotoSize, WallPaper, WallPaperSettings} from '@layer';
+import {Document, PhotoSize, WallPaper, WallPaperSettings} from '@layer';
 import {ReferenceContext} from '@lib/storages/references';
 import {getFullDate} from '@helpers/date/getFullDate';
 import isObject from '@helpers/object/isObject';
@@ -18,8 +18,8 @@ import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import getDocumentInputFileLocation from '@appManagers/utils/docs/getDocumentInputFileLocation';
 import getDocumentURL from '@appManagers/utils/docs/getDocumentURL';
 import makeError from '@helpers/makeError';
-import {EXTENSION_MIME_TYPE_MAP} from '@environment/mimeTypeMap';
-import {THUMB_TYPE_FULL} from '@appManagers/constants';
+import {EXTENSION_MIME_TYPE_MAP, MIME_TYPE_ALIASES, MIME_TYPE_EXTENSION_MAP} from '@environment/mimeTypeMap';
+import {QUALITY_FILE_MIME_TYPE, THUMB_TYPE_FULL} from '@appManagers/constants';
 import tsNow from '@helpers/tsNow';
 import appManagersManager from '@appManagers/appManagersManager';
 import tryPatchMp4 from '@helpers/fixChromiumMp4';
@@ -35,12 +35,48 @@ type WallPaperId = WallPaper.wallPaper['id'];
 
 let uploadWallPaperTempId = 0;
 const FIXED_CHROMIUM_MP4_CACHE_LIMIT = 2;
+// * a quality file lists a video's segments: some hundred bytes a minute
+const HLS_QUALITY_FILE_MAX_SIZE = 8 * 1024 * 1024;
 const FIXED_CHROMIUM_MP4_CACHE_BYTES_LIMIT = 32 * 1024 * 1024;
 
 type FixedChromiumMp4CacheEntry = {
   promise: Promise<string>,
   url?: string
 };
+
+// * the extensions of each kind of document, as tdesktop's Core::DetectNameType has them, the kind's own first
+const VIDEO_EXTENSIONS = 'mp4 3g2 3gp 3gpp avi flv gif h264 m4s m4v mkv mov mpeg mpg ogv vob webm wmv';
+const AUDIO_EXTENSIONS = 'mp3 aac ac3 aif aiff amr caf flac m4a m4b mid midi oga ogg opus wav wma';
+const KIND_EXTENSIONS: {[type in MyDocument['type']]?: string[]} = Object.fromEntries(Object.entries({
+  video: VIDEO_EXTENSIONS,
+  gif: VIDEO_EXTENSIONS,
+  round: VIDEO_EXTENSIONS,
+  audio: AUDIO_EXTENSIONS,
+  voice: 'ogg ' + AUDIO_EXTENSIONS,
+  photo: 'jpg avif bmp gif heic heif jfif jpeg jxl png svg tif tiff webp',
+  sticker: 'webp tgs webm'
+}).map(([type, extensions]) => [type, extensions.split(' ')]));
+
+function getFileNameExtension(fileName: string) {
+  const dot = fileName.lastIndexOf('.');
+  return dot === -1 ? '' : fileName.slice(dot + 1).toLowerCase();
+}
+
+/**
+ * A document shown as what it is - a video, a GIF, a round or voice message, a track, a picture, a sticker - prints
+ * no name of its own, yet is saved under the one its sender gave it, which the sender sets apart from what makes it
+ * one. So its name ends in an extension of its kind, as tdesktop's DocumentData::enforceNameType has it: its MIME
+ * type's when that is one, the kind's own otherwise. What the document is shown as stays as it is
+ */
+function enforceDocumentNameType(doc: MyDocument) {
+  const extensions = doc.file_name && KIND_EXTENSIONS[doc.type];
+  if(!extensions || extensions.includes(getFileNameExtension(doc.file_name))) {
+    return;
+  }
+
+  const extension = MIME_TYPE_EXTENSION_MAP[MIME_TYPE_ALIASES[doc.mime_type] || doc.mime_type];
+  doc.file_name += '.' + (extensions.includes(extension) ? extension : extensions[0]);
+}
 
 // let TEST_FILE_REFERENCE = '5436366378309293244', TEST_FILE_REFERENCE_TIMES = 3;
 
@@ -274,10 +310,11 @@ export class AppDocsManager extends AppManager {
       doc.sticker = StickerType.Lottie;
     }
 
+    enforceDocumentNameType(doc);
+
     if(doc.type === 'voice' || doc.type === 'round') {
-      // browser will identify extension
-      const attribute = doc.attributes.find((attribute) => attribute._ === 'documentAttributeFilename') as DocumentAttribute.documentAttributeFilename;
-      const ext = attribute && attribute.file_name.split('.').pop();
+      // * the extension of the name it was sent with, which is one of its kind by now
+      const ext = doc.file_name?.split('.').pop();
       const date = getFullDate(new Date(doc.date * 1000), {monthAsNumber: true, leadingZero: true}).replace(/[:\.]/g, '-').replace(', ', '_');
       doc.file_name = `${doc.type}_${date}${ext ? '.' + ext : ''}`;
     }
@@ -325,6 +362,26 @@ export class AppDocsManager extends AppManager {
 
   public getDoc(docId: DocId | MyDocument): MyDocument {
     return isObject<MyDocument>(docId) ? docId : this.docs[docId];
+  }
+
+  /**
+   * A document the service worker asks for by an id out of a URL, which a page or a file being played can name as
+   * well: only one the app has, by its id - never an object put in its place
+   */
+  public getDocById(docId: DocId): MyDocument {
+    if((typeof(docId) === 'string' || typeof(docId) === 'number') && Object.prototype.hasOwnProperty.call(this.docs, docId)) {
+      return this.docs[docId];
+    }
+  }
+
+  /** A video's quality file (an HLS playlist of a few kilobytes) the service worker turns into one of its own */
+  public downloadHlsQualityFile(docId: DocId) {
+    const doc = this.getDocById(docId);
+    if(doc?.mime_type !== QUALITY_FILE_MIME_TYPE || doc.size > HLS_QUALITY_FILE_MAX_SIZE) {
+      return Promise.reject(makeError('NO_DOC'));
+    }
+
+    return this.downloadDoc(doc);
   }
 
   public downloadDoc(doc: MyDocument, queueId?: number, onlyCache?: boolean) {
@@ -440,7 +497,7 @@ export class AppDocsManager extends AppManager {
   }
 
   public requestDocPart(docId: DocId, dcId: number, offset: number, limit: number) {
-    const doc = this.getDoc(docId);
+    const doc = this.getDocById(docId);
     if(!doc) {
       return Promise.reject(makeError('NO_DOC'));
     }
@@ -526,6 +583,7 @@ export class AppDocsManager extends AppManager {
   }
 
   public getAltDocsByDocument(docId: DocId) {
-    return this.altDocsByMainMediaDocument[docId];
+    const doc = this.getDocById(docId);
+    return doc && this.altDocsByMainMediaDocument[doc.id];
   }
 }

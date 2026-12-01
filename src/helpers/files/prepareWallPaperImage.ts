@@ -9,7 +9,7 @@ import {ObjectURLScope} from '@helpers/objectUrl';
 // * (Ui::PreprocessBackgroundImage + PrepareWallPaper): a side longer than 40× the other is cut
 // * down around the centre, the result is fitted into 2960×2960 and re-encoded as a JPEG.
 const WALLPAPER_MAX_SIDE = 2960;
-const WALLPAPER_MAX_ASPECT = 40;
+export const WALLPAPER_MAX_ASPECT = 40;
 const WALLPAPER_JPEG_QUALITY = 0.87;
 
 export function getWallPaperImageGeometry(width: number, height: number) {

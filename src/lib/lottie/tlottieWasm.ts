@@ -145,12 +145,11 @@ const newAnimationPointer = (
     throw new Error('tlottie input allocation failed');
   }
 
-  try {
-    new Uint8Array(exports.memory.buffer, pointer, bytes.length).set(bytes);
-    return exports.tlottie_new_with_options(pointer, bytes.length, fitzModifier, 0, 0);
-  } finally {
-    exports.tlottie_free(pointer, bytes.length);
-  }
+  new Uint8Array(exports.memory.buffer, pointer, bytes.length).set(bytes);
+  // * not freed after a trap: an instance that trapped is called no more (TLottieWasm.guard)
+  const animation = exports.tlottie_new_with_options(pointer, bytes.length, fitzModifier, 0, 0);
+  exports.tlottie_free(pointer, bytes.length);
+  return animation;
 };
 
 export class TLottieWasm {
@@ -270,7 +269,7 @@ export class TLottieWasm {
     }
 
     const rendererFrame = this.staticAnimations.has(handle) ? 0 : frame;
-    const pointer = this.exports.tlottie_render(animation.pointer, rendererFrame, width, height, 1);
+    const pointer = this.guard(() => this.exports.tlottie_render(animation.pointer, rendererFrame, width, height, 1));
     if(!pointer) {
       throw new Error('tlottie frame render failed');
     }
@@ -306,8 +305,26 @@ export class TLottieWasm {
     return true;
   }
 
+  /**
+   * A call into tlottie. A trap (a panic of the animation's own making) ends the call without putting back the
+   * instance's stack, which every animation of the worker shares, so each one would leave less of it until nothing
+   * parses or draws any more. The instance that trapped is not called again: a fresh one takes its place, and the
+   * others wake in it on their next render. The call fails as it did
+   */
+  private guard<T>(call: () => T): T {
+    try {
+      return call();
+    } catch(err) {
+      if(err instanceof WebAssembly.RuntimeError) {
+        this.recycle();
+      }
+
+      throw err;
+    }
+  }
+
   private newPointer(json: string, fitzModifier: TLottieFitzModifier) {
-    const pointer = newAnimationPointer(this.exports, this.encoder.encode(json), fitzModifier);
+    const pointer = this.guard(() => newAnimationPointer(this.exports, this.encoder.encode(json), fitzModifier));
     if(!pointer) {
       throw new Error('tlottie rejected the animation');
     }
@@ -340,7 +357,13 @@ export class TLottieWasm {
 
     this.awakeBytes -= estimateBytes(animation);
     --this.awake;
-    this.exports.tlottie_drop(animation.pointer);
+    try {
+      this.guard(() => this.exports.tlottie_drop(animation.pointer));
+    } catch(err) {
+      // * the instance is a fresh one by now, and what was dropped went with the old
+      console.error('tlottie: drop failed:', err);
+    }
+
     animation.pointer = 0;
   }
 

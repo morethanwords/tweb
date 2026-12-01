@@ -217,3 +217,30 @@ describe('ChatBackgroundStore object URL ownership', () => {
     expect(ChatBackgroundStore.getCachedWallPapers()).toBe(wallPapers);
   });
 });
+
+// * a wallpaper's pattern is unpacked into its picture only when the download says it is a wallpaper's, and the file
+// * is kept by its document: every way a wallpaper is downloaded says so, or the first one keeps the raw file for all
+describe('ChatBackgroundStore wallpaper downloads', () => {
+  const document = {_: 'document', id: '7', mime_type: 'application/x-tgwallpattern'};
+  const wallPaper = {_: 'wallPaper', id: '1', slug: 'pattern-slug', document, pFlags: {pattern: true}};
+
+  it('asks for the picture of a wallpaper it draws', async() => {
+    mocks.getFile.mockRejectedValue({type: 'NO_ENTRY_FOUND'});
+    mocks.save.mockResolvedValue(undefined);
+    const downloadMediaURL = vi.fn(async() => 'blob:pattern');
+    const managers = {appThemesManager: {getWallPaperBySlug: async() => wallPaper}};
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('<svg/>'));
+
+    await ChatBackgroundStore.getBackground({slug: 'pattern-slug', canDownload: true, managers, appDownloadManager: {downloadMediaURL}} as any);
+    expect(downloadMediaURL).toHaveBeenCalledWith(expect.objectContaining({media: document, wallPaper: true}));
+    ChatBackgroundStore.deleteBackgroundUrlFromCache({slug: 'pattern-slug'});
+  });
+
+  it('asks for the pictures of the wallpapers it fetches ahead', async() => {
+    const downloadMediaVoid = vi.fn(async() => {});
+    const managers = {appThemesManager: {getWallPapers: async() => [wallPaper]}};
+
+    await ChatBackgroundStore.preloadWallPapers(managers as any, {downloadMediaVoid} as any);
+    expect(downloadMediaVoid).toHaveBeenCalledWith(expect.objectContaining({media: document, wallPaper: true}));
+  });
+});

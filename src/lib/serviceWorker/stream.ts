@@ -47,8 +47,10 @@ type StreamId = `${ActiveAccountNumber}-${DocId}`;
 // the browser as an opaque download instead.
 const STREAMABLE_MIME_TYPE = /^(?:video|audio|image)\/[\w.+-]+$/;
 
-function safeContentType(mimeType: string) {
-  return STREAMABLE_MIME_TYPE.test(mimeType) ? mimeType : 'application/octet-stream';
+/** The type of a media response: of a medium, or none the browser would render, and never sniffed into another */
+export function setMediaContentType(headers: Record<string, string>, mimeType: string) {
+  headers['Content-Type'] = STREAMABLE_MIME_TYPE.test(mimeType) ? mimeType : 'application/octet-stream';
+  headers['X-Content-Type-Options'] = 'nosniff';
 }
 
 const streams: Map<StreamId, Stream> = new Map();
@@ -275,8 +277,7 @@ class Stream {
       };
 
       if(this.info.mimeType) {
-        headers['Content-Type'] = safeContentType(this.info.mimeType);
-        headers['X-Content-Type-Options'] = 'nosniff';
+        setMediaContentType(headers, this.info.mimeType);
       }
 
       // simulate slow connection
@@ -319,12 +320,21 @@ function parseInfo(params: string) {
   return JSON.parse(decodeURIComponent(params)) as DownloadOptions;
 }
 
+/**
+ * Media elements fetch with mode 'cors'/'no-cors'; a navigation or an iframe from another origin is never a
+ * legitimate way into a media endpoint, and it is the only way its response could be rendered as a document.
+ */
+export function refuseNavigation(event: FetchEvent) {
+  if(event.request.mode !== 'navigate') {
+    return false;
+  }
+
+  event.respondWith(new Response('', {status: 403, statusText: 'Forbidden'}));
+  return true;
+}
+
 export default function onStreamFetch(event: FetchEvent, params: string, search: string) {
-  // Media elements fetch with mode 'cors'/'no-cors'; a navigation or an iframe from
-  // another origin is never a legitimate way into this endpoint, and it is the only
-  // way its response could be rendered as a document.
-  if(event.request.mode === 'navigate') {
-    event.respondWith(new Response('', {status: 403, statusText: 'Forbidden'}));
+  if(refuseNavigation(event)) {
     return;
   }
 

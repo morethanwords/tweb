@@ -310,7 +310,7 @@ function checkElementForEntity(
       if(originalText) { // * fix the text
         entity.length = originalText.length + value.length - fakeText.length; // * can have \x02 (quoting), calculating the difference
         offset.offset += originalText.length - fakeText.length;
-        line[line.length - 1] = line[line.length - 1].replace(fakeText, originalText);
+        line[line.length - 1] = line[line.length - 1].replace(fakeText, () => originalText); // * a function: the text is the message's own, `$&` and all
       }
       entities.push(entity);
     } /*  else if(tag.entityName === 'messageEntityCustomEmoji') {

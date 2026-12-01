@@ -208,6 +208,7 @@ export class AppBackgroundTab {
     let download: Promise<void> | ReturnType<AppDownloadManager['downloadMediaURL']>;
     const downloadWallPaper = () => appDownloadManager.downloadMediaURL({
       media: doc,
+      wallPaper: true,
       queueId: hotReloadGuard.appImManager.chat.bubbles ? hotReloadGuard.appImManager.chat.bubbles.lazyLoadQueue.queueId : 0
     });
     if(doc) {

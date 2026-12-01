@@ -278,15 +278,13 @@ export class AppManagersManager {
         requestDoc(payload) {
           return callbackify(appManagersManager.getManagersByAccount(), (managersByAccount) => {
             const {docId, accountNumber} = payload;
-            return managersByAccount[accountNumber].appDocsManager.getDoc(docId);
+            return managersByAccount[accountNumber].appDocsManager.getDocById(docId);
           });
         },
         downloadDoc(payload) {
           return callbackify(appManagersManager.getManagersByAccount(), (managersByAccount) => {
             const {docId, accountNumber} = payload;
-            const appDocsManager = managersByAccount[accountNumber].appDocsManager;
-            const doc = appDocsManager.getDoc(docId);
-            return appDocsManager.downloadDoc(doc);
+            return managersByAccount[accountNumber].appDocsManager.downloadHlsQualityFile(docId);
           });
         },
         requestAltDocsByDoc(payload) {

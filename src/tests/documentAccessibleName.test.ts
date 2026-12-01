@@ -1,8 +1,7 @@
 import {afterEach, beforeAll, describe, expect, test, vi} from 'vitest';
 import '@/tests/helpers/a11yLayer';
-import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
+import {fileInMessage, loadWrapDocument} from '@/tests/helpers/wrapDocumentFixture';
 import I18n from '@lib/langPack';
-import {getMiddleware} from '@helpers/middleware';
 import type {MyDocument} from '@appManagers/appDocsManager';
 
 /*
@@ -20,18 +19,12 @@ const thumbs = [{_: 'photoSize', type: 'm', w: 90, h: 90, size: 1000}];
 let wrapDocument: typeof import('@components/wrappers/document').default;
 
 beforeAll(async() => {
-  stubBrowserGlobals();
-  wrapDocument = (await import('@components/wrappers/document')).default;
+  wrapDocument = await loadWrapDocument();
 });
 
 async function nameOf(doc: Omit<Partial<MyDocument>, 'mime_type'> & {mime_type: string}) {
-  const element = await wrapDocument({
-    message: {_: 'message', mid: 1, peerId: 1, date: 0, pFlags: {}, media: {_: 'messageMediaDocument', document: doc}} as any,
-    middleware: getMiddleware().get(),
-    // * as a file already in the cache: nothing to download before the click
-    cacheContext: {downloaded: doc.size, url: 'blob:test', type: 'full'} as any,
-    managers: {apiFileManager: {isDownloading: async() => false}} as any
-  });
+  // * as a file already in the cache: nothing to download before the click
+  const element = await wrapDocument(fileInMessage(doc));
   document.body.append(element);
   return element.querySelector('.document-ico').getAttribute('aria-label');
 }

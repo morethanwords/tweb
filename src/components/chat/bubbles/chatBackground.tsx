@@ -379,7 +379,10 @@ function buildContent(
 
   const readyPromise = new Promise<void>((resolve) => {
     if(patternRenderer && patternCanvas) {
-      patternRenderer.renderToCanvas(patternCanvas).then(() => resolve());
+      // * a pattern that cannot be drawn is done too, as a picture that cannot be loaded is below
+      patternRenderer.renderToCanvas(patternCanvas).catch((err) => {
+        log.warn('pattern render failed', err);
+      }).then(() => resolve());
     } else if(image && url) {
       renderImageFromUrl(image, url, () => resolve(), false);
     } else {
@@ -472,8 +475,14 @@ function resolveTransition(
 
 function computeHighlightingHsla(built: BuiltContent): string | undefined {
   if(!built.gradientCanvas && !built.image) return;
-  const pixel = built.image ? averageColorFromImage(built.image) : averageColorFromCanvas(built.gradientCanvas!);
-  return highlightingColor(Array.from(pixel) as any);
+  // * only a colour, and the chat waits for the background that is being put up: a picture that cannot be read
+  // * (one that does not decode) leaves the colour as it was
+  try {
+    const pixel = built.image ? averageColorFromImage(built.image) : averageColorFromCanvas(built.gradientCanvas!);
+    return highlightingColor(Array.from(pixel) as any);
+  } catch(err) {
+    log.warn('highlighting color failed', err);
+  }
 }
 
 function createSlotEl(): HTMLDivElement {

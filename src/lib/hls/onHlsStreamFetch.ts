@@ -2,7 +2,7 @@ import deferredPromise from '@helpers/cancellablePromise';
 
 import getClientAccount from '@lib/serviceWorker/clientAccounts';
 import {get500ErrorResponse} from '@lib/serviceWorker/errors';
-import {parseRange} from '@lib/serviceWorker/stream';
+import {parseRange, refuseNavigation, setMediaContentType} from '@lib/serviceWorker/stream';
 
 import {fetchAndConcatFileParts} from '@lib/hls/fetchAndConcatFileParts';
 import {HlsStreamUrlParams} from '@lib/hls/onHlsQualityFileFetch';
@@ -12,6 +12,11 @@ import {splitRangeForGettingFileParts} from '@lib/hls/splitRangeForGettingFilePa
 const ctx = self as any as ServiceWorkerGlobalScope;
 
 export async function onHlsStreamFetch(event: FetchEvent, inParams: string, search: string) {
+  // * the URL is the one the app made for a video's segment, but a page can name it too, with any type it likes
+  if(refuseNavigation(event)) {
+    return;
+  }
+
   const deferred = deferredPromise<Response>();
   event.respondWith(deferred);
 
@@ -34,7 +39,7 @@ export async function onHlsStreamFetch(event: FetchEvent, inParams: string, sear
       'Content-Length': `${upperBound - lowerBound + 1}`
     };
 
-    headers['Content-Type'] = mimeType;
+    setMediaContentType(headers, mimeType);
 
     const resultingBuffer = filePart.slice(lowerBound - alignedLowerBound, upperBound - alignedLowerBound + 1);
 

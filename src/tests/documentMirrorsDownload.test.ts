@@ -1,6 +1,5 @@
 import {afterEach, beforeAll, describe, expect, test, vi} from 'vitest';
-import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
-import {getMiddleware} from '@helpers/middleware';
+import {fileInMessage, loadWrapDocument} from '@/tests/helpers/wrapDocumentFixture';
 import deferredPromise from '@helpers/cancellablePromise';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
@@ -19,8 +18,7 @@ let rootScope: typeof import('@lib/rootScope').default;
 const downloadMedia = vi.fn((_options: any) => deferredPromise<Blob>());
 
 beforeAll(async() => {
-  stubBrowserGlobals();
-  wrapDocument = (await import('@components/wrappers/document')).default;
+  wrapDocument = await loadWrapDocument();
   rootScope = (await import('@lib/rootScope')).default;
   const appDownloadManager = (await import('@lib/appDownloadManager')).default;
   appDownloadManager.construct({apiFileManager: {downloadMedia, cancelDownload: vi.fn()}} as any);
@@ -29,13 +27,11 @@ beforeAll(async() => {
 
 async function renderRow(id: string, options: {isDownloading?: boolean, autoDownloadSize?: number} = {}) {
   const doc = {_: 'document', id, file_name: 'archive.zip', mime_type: 'application/zip', size: 30 * 1024 * 1024};
-  const element = await wrapDocument({
-    message: {_: 'message', mid: 1, peerId: 1, date: 0, pFlags: {}, media: {_: 'messageMediaDocument', document: doc}} as any,
-    middleware: getMiddleware().get(),
+  const element = await wrapDocument(fileInMessage(doc, {
     cacheContext: {downloaded: 0, url: '', type: 'full'} as any,
     autoDownloadSize: options.autoDownloadSize,
     managers: {apiFileManager: {isDownloading: async() => !!options.isDownloading}} as any
-  });
+  }));
   document.body.append(element);
   return element;
 }

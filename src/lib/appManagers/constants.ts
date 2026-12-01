@@ -17,6 +17,8 @@ export const BANNED_RIGHTS_UNTIL_FOREVER = 0x7FFFFFFF;
 export const BOT_START_PARAM = '';
 export const MAX_FILE_SAVE_SIZE = 20 * 1024 * 1024;
 export const THUMB_TYPE_FULL = '';
+// * the type of a video's HLS quality file, a playlist of its segments
+export const QUALITY_FILE_MIME_TYPE = 'application/x-mpegurl';
 export const TOPIC_COLORS = [0x6FB9F0, 0xFFD67E, 0xCB86DB, 0x8EEE98, 0xFF93B2, 0xFB6F5F];
 export const ATTACH_MENU_BOT_ICON_NAME = 'default_static';
 export const MESSAGES_ALBUM_MAX_SIZE = 10;
