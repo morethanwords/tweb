@@ -3,7 +3,9 @@ import {AppDraftsManager} from '@appManagers/appDraftsManager';
 import {AppDocsManager} from '@appManagers/appDocsManager';
 import {AppPhotosManager} from '@appManagers/appPhotosManager';
 import {ReferencesStorage} from '@lib/storages/references';
-import type {Document, DraftMessage, Photo, RichMessage, Update, Updates} from '@layer';
+import referencePhoto from '@/tests/helpers/referencePhoto';
+import makeSpyLogger from '@/tests/helpers/spyLogger';
+import type {Document, DraftMessage, RichMessage, Update, Updates} from '@layer';
 
 // A draft lives long, and comes back from storage after a reload: the file references of its media
 // expire, and a file that cannot be downloaded can be neither played, nor shown, nor saved. They are
@@ -32,10 +34,7 @@ const MEDIA = {
   }),
   photo: (reference: number[]): Pick<RichMessage, 'documents' | 'photos' | 'blocks'> => ({
     documents: [],
-    photos: [{
-      _: 'photo', pFlags: {}, id: MEDIA_ID, access_hash: '1', file_reference: reference, date: 0, dc_id: 2,
-      sizes: [{_: 'photoSize', type: 'x', w: 800, h: 600, size: 1000}]
-    } as Photo.photo],
+    photos: [referencePhoto(MEDIA_ID, reference)],
     blocks: [{_: 'pageBlockPhoto', pFlags: {}, photo_id: MEDIA_ID, caption: CAPTION}]
   })
 };
@@ -57,8 +56,7 @@ async function setup(kind: Kind, source: 'received' | 'restored') {
   const docs = new AppDocsManager();
   const photos = new AppPhotosManager();
   const drafts = new AppDraftsManager();
-  const log: any = Object.assign(vi.fn(), {error: vi.fn(), warn: vi.fn(), debug: vi.fn()});
-  log.bindPrefix = () => log;
+  const log = makeSpyLogger();
   const dispatchEvent = vi.fn();
   // what the server holds now: the same draft, its media with a fresh reference
   const allDrafts: Updates.updates = {

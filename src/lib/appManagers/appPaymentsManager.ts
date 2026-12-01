@@ -280,7 +280,15 @@ export default class AppPaymentsManager extends AppManager {
           this.appMessagesManager.saveMessageMedia(
             m,
             'media',
-            {type: 'starsTransaction', peerId, mid: transaction.msg_id}
+            {
+              type: 'starsTransaction',
+              peerId,
+              mid: transaction.msg_id,
+              ownerPeerId,
+              transactionId: transaction.id,
+              refund: transaction.pFlags.refund,
+              ton: transaction.amount._ === 'starsTonAmount' || undefined
+            }
           );
 
           if(m.media) {

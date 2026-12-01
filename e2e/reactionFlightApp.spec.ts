@@ -9,6 +9,10 @@ import {openChatList} from './chatList.helpers';
  * reaction plays in its place only as it lands, and nothing of the flight is left. A pick that takes the reaction off
  * flies nothing, and at the reduced animation level nothing flies at all.
  *
+ * Where it goes is read on the flight's own clock, moment by moment (its animations held still and stepped through,
+ * then let go from their start): the frames a busy machine draws are few and uneven - its clock was seen to jump
+ * 200 ms in one frame and stand for the next 300 - and miss the top of its arc and its last moments.
+ *
  * Nothing reaches Telegram: the chat's `sendReaction` is replaced, for the test, by what the worker hands the tab for a
  * reaction set or taken off (a `messages_reactions` event, in this tab only), and the message's reactions are put back
  * after. It reacts to a message of the account's service notifications (777000), which every account has. Like the
@@ -131,17 +135,50 @@ test.describe('a reaction chosen for a message', () => {
     return reaction.boundingBox();
   }
 
-  /** picks the reaction at `point` and returns every frame from then until it is all over */
+  /**
+   * picks the reaction at `point` and returns every frame from then until it is all over, and the way the flight
+   * takes: where it is at each moment of its own clock, 5 ms apart
+   */
   async function pick(page: Page, mid: number, point: {x: number, y: number}) {
     await page.evaluate((mid) => {
       const w = window as any;
       w.__keepReactions();
       const frames: Frame[] = w.__reactionFrames = [];
+      const way: Rect[] = w.__reactionWay = [];
       const toRect = (element: Element): Rect => {
         if(!element) return null;
         const rect = element.getBoundingClientRect();
         return {left: rect.left, top: rect.top, width: rect.width, height: rect.height};
       };
+
+      // * the flight's animations, as they are made (all at once, as it is launched): held still once they all are,
+      // * stepped through, and let go from their start
+      const animate = Element.prototype.animate;
+      const caught: Animation[] = [];
+      Element.prototype.animate = function(this: Element, ...args: Parameters<Element['animate']>) {
+        const animation = animate.apply(this, args);
+        const flight = this.closest('[class*="_flight_"]');
+        if(!flight) return animation;
+        if(!caught.length) queueMicrotask(() => {
+          Element.prototype.animate = animate;
+          const path = flight.querySelector('[class*="_path_"]');
+          const end = Math.max(...caught.map((animation) => +animation.effect.getTiming().duration));
+          caught.forEach((animation) => animation.pause());
+          for(let time = 0; time <= end; time += 5) {
+            caught.forEach((animation) => animation.currentTime = time);
+            way.push(toRect(path));
+          }
+
+          caught.forEach((animation) => {
+            animation.currentTime = 0;
+            animation.play();
+          });
+        });
+        caught.push(animation);
+        return animation;
+      };
+      w.__restoreAnimate = () => Element.prototype.animate = animate;
+
       const started = performance.now();
       const record = () => {
         const flight = document.querySelector('[class*="_flight_"]');
@@ -160,10 +197,15 @@ test.describe('a reaction chosen for a message', () => {
     }, mid);
     await page.mouse.click(point.x, point.y);
     await page.waitForTimeout(2200);
-    return page.evaluate(() => ({
-      frames: (window as any).__reactionFrames as Frame[],
-      left: document.querySelectorAll('[class*="_flight_"]').length
-    }));
+    return page.evaluate(() => {
+      const w = window as any;
+      w.__restoreAnimate();
+      return {
+        frames: w.__reactionFrames as Frame[],
+        way: w.__reactionWay as Rect[],
+        left: document.querySelectorAll('[class*="_flight_"]').length
+      };
+    });
   }
 
   const center = (rect: Rect) => ({x: rect.left + rect.width / 2, y: rect.top + rect.height / 2});
@@ -179,16 +221,18 @@ test.describe('a reaction chosen for a message', () => {
     };
 
     await test.step('flies to its sticker', async() => {
-      const {point, frames, left} = await pickFirst();
+      const {point, frames, way, left} = await pickFirst();
       const flying = frames.filter((frame) => frame.flight);
-      expect(flying.length, 'it flew').toBeGreaterThan(5);
-      const [first] = flying;
+      expect(flying.length, 'it flew').toBeGreaterThan(0);
+      expect(way.length, 'its way was read').toBeGreaterThan(5);
       const last = flying[flying.length - 1];
       const ended = frames[frames.indexOf(last) + 1];
       expect(ended, 'it landed').toBeTruthy();
+      // * where the sticker stands once all has settled
+      const settled = frames[frames.length - 1].sticker;
 
       // * it starts where it was picked, on the picked emoji
-      const start = center(first.flight);
+      const start = center(way[0]);
       expect(Math.abs(start.x - point.x), 'starts on the picked reaction').toBeLessThan(8);
       expect(Math.abs(start.y - point.y), 'starts on the picked reaction').toBeLessThan(8);
 
@@ -196,21 +240,22 @@ test.describe('a reaction chosen for a message', () => {
       expect(new Set(flying.map((frame) => frame.written)).size, 'no script wrote on it while it flew').toBe(1);
 
       // * tossed: up over where it starts first, unless it goes far up anyway
-      const target = center(ended.sticker);
+      const target = center(settled);
       if(target.y - start.y > -100) {
-        const highest = Math.min(...flying.map((frame) => center(frame.flight).y));
+        const highest = Math.min(...way.map((rect) => center(rect).y));
         expect(highest, 'it went up over where it started').toBeLessThan(start.y - 10);
       }
 
       // * it comes ever nearer its sticker as it ends, and lands on the box the sticker is drawn in
-      const distances = flying.map((frame) => Math.hypot(center(frame.flight).x - target.x, center(frame.flight).y - target.y));
+      const distances = way.map((rect) => Math.hypot(center(rect).x - target.x, center(rect).y - target.y));
       const closing = distances.slice(Math.floor(distances.length * .6));
       closing.forEach((distance, index) => {
-        if(index) expect(distance, 'nearer every frame at its end').toBeLessThanOrEqual(closing[index - 1] + .5);
+        if(index) expect(distance, 'nearer every moment at its end').toBeLessThanOrEqual(closing[index - 1] + .5);
       });
-      expect(Math.abs(last.flight.left - ended.sticker.left), 'lands on the sticker').toBeLessThan(3);
-      expect(Math.abs(last.flight.top - ended.sticker.top), 'lands on the sticker').toBeLessThan(3);
-      expect(Math.abs(last.flight.width - ended.sticker.width), 'as big as the sticker').toBeLessThan(2);
+      const end = way[way.length - 1];
+      expect(Math.abs(end.left - settled.left), 'lands on the sticker').toBeLessThan(3);
+      expect(Math.abs(end.top - settled.top), 'lands on the sticker').toBeLessThan(3);
+      expect(Math.abs(end.width - settled.width), 'as big as the sticker').toBeLessThan(2);
 
       // * the reaction in the message stays hidden till it lands, and plays in its place only then
       expect(flying.every((frame) => !frame.stickerVisible), 'the sticker is hidden while it flies').toBe(true);

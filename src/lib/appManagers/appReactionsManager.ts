@@ -6,6 +6,7 @@ import callbackify from '@helpers/callbackify';
 import callbackifyAll from '@helpers/callbackifyAll';
 import noop from '@helpers/noop';
 import copy from '@helpers/object/copy';
+import deepEqual from '@helpers/object/deepEqual';
 import pause from '@helpers/schedulers/pause';
 import tsNow from '@helpers/tsNow';
 import {ReferenceContext} from '@lib/storages/references';
@@ -49,6 +50,8 @@ const AVAILABLE_EFFECTS_REFERENCE_CONTEXT: ReferenceContext = {
 
 const REFRESH_TAGS_INTERVAL = 10 * 60e3;
 const DELETE_PARTICIPANT_REACTIONS_REFRESH_LIMIT = 100;
+// * the messages messages.getMessagesReactions answers for at once (tdlib's MAX_MESSAGE_IDS, a server limit)
+const GET_MESSAGES_REACTIONS_LIMIT = 100;
 // const REFRESH_TAGS_INTERVAL = 15e3;
 
 export type PeerAvailableReactions = {
@@ -488,6 +491,19 @@ export class AppReactionsManager extends AppManager {
       return Promise.resolve();
     }
 
+    if(mids.length > GET_MESSAGES_REACTIONS_LIMIT) {
+      const parts: Promise<unknown>[] = [];
+      for(let i = 0; i < mids.length; i += GET_MESSAGES_REACTIONS_LIMIT) {
+        parts.push(this.getMessagesReactions(peerId, mids.slice(i, i + GET_MESSAGES_REACTIONS_LIMIT)));
+      }
+
+      return Promise.all(parts).then(noop);
+    }
+
+    const getMessage = (mid: number) => this.appMessagesManager.getMessageByPeer(peerId, mid) as Message.message;
+    // * the reactions each message had when they were asked for: one an update changed meanwhile is newer than the answer
+    const askedReactions = new Map(mids.map((mid) => [mid, copy(getMessage(mid)?.reactions)]));
+
     return this.apiManager.invokeApiSingleProcess({
       method: 'messages.getMessagesReactions',
       params: {
@@ -495,10 +511,35 @@ export class AppReactionsManager extends AppManager {
         peer: this.appPeersManager.getInputPeerById(peerId)
       },
       processResult: (updates) => {
-        this.apiUpdatesManager.processUpdateMessage(updates);
+        // * a message with no reactions left is not in the answer: it has none now, as tdlib and tdesktop take it - but
+        // * for one with a reaction of ours, which may be on its way still: the answer was asked for before it
+        const list = (updates as Updates.updates).updates;
+        if(list) {
+          const answered = new Set(list.map((update) => {
+            return update._ === 'updateMessageReactions' && this.appPeersManager.getPeerId(update.peer) === peerId ?
+              update.msg_id :
+              undefined;
+          }));
 
-        // const update = (updates as Updates.updates).updates.find((update) => update._ === 'updateMessageReactions') as Update.updateMessageReactions;
-        // return update.reactions;
+          for(const mid of mids) {
+            const message = getMessage(mid);
+            const reactions = message?.reactions;
+            if(
+              answered.has(getServerMessageId(mid)) ||
+              !reactions?.results.length ||
+              !deepEqual(reactions, askedReactions.get(mid)) ||
+              reactions.results.some((reactionCount) => reactionCount.chosen_order !== undefined) ||
+              reactions.top_reactors?.some((reactor) => reactor.pFlags.my)
+            ) {
+              continue;
+            }
+
+            // * as the server sends a message's last reaction taken off
+            list.push(this.makeMessageReactionsUpdate(peerId, message, {_: 'messageReactions', pFlags: {}, results: []}));
+          }
+        }
+
+        this.apiUpdatesManager.processUpdateMessage(updates);
       }
     });
   }
@@ -548,6 +589,25 @@ export class AppReactionsManager extends AppManager {
     });
   }
 
+  /** An update of a message's reactions, with the topic and the direct messages' chat the message is in */
+  private makeMessageReactionsUpdate(
+    peerId: PeerId,
+    message: Message.message,
+    reactions: MessageReactions
+  ): Update.updateMessageReactions {
+    const isForum = this.appPeersManager.isForum(peerId);
+    const isBotforum = this.appPeersManager.isBotforum(peerId);
+    const threadId = (isForum || isBotforum) ? getMessageThreadId(message, {isForum, isBotforum}) : undefined;
+    return {
+      _: 'updateMessageReactions',
+      peer: this.appPeersManager.getOutputPeer(peerId),
+      msg_id: getServerMessageId(message.mid),
+      top_msg_id: threadId ? getServerMessageId(threadId) : undefined,
+      saved_peer_id: message.saved_peer_id,
+      reactions
+    };
+  }
+
   private removeParticipantReactionsLocally({
     peerId,
     participantPeerId,
@@ -563,8 +623,6 @@ export class AppReactionsManager extends AppManager {
   }): number[] {
     const storage = this.appMessagesManager.getHistoryMessagesStorage(peerId);
     const messages = mid !== undefined ? [storage.get(mid)] : Array.from(storage.values());
-    const isForum = this.appPeersManager.isForum(peerId);
-    const isBotforum = this.appPeersManager.isBotforum(peerId);
     const reactionMids: number[] = [];
 
     for(const message of messages) {
@@ -585,14 +643,8 @@ export class AppReactionsManager extends AppManager {
         continue;
       }
 
-      const threadId = (isForum || isBotforum) ? getMessageThreadId(message as Message.message, {isForum, isBotforum}) : undefined;
       this.apiUpdatesManager.processLocalUpdate({
-        _: 'updateMessageReactions',
-        peer: this.appPeersManager.getOutputPeer(peerId),
-        msg_id: getServerMessageId(message.mid),
-        top_msg_id: threadId ? getServerMessageId(threadId) : undefined,
-        saved_peer_id: (message as Message.message).saved_peer_id,
-        reactions,
+        ...this.makeMessageReactionsUpdate(peerId, message as Message.message, reactions),
         local: true
       });
     }

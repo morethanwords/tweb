@@ -134,7 +134,12 @@ export namespace ReferenceContext {
   export type referenceContextStarsTransaction = {
     type: 'starsTransaction',
     peerId: PeerId,
-    mid: number
+    mid: number,
+    // * whose balance it is of, and what payments.getStarsTransactionsByID finds it by (tdlib's fileSourceStarTransaction)
+    ownerPeerId: PeerId,
+    transactionId: string,
+    refund?: boolean,
+    ton?: boolean
   };
 
   export type referenceContextSavedGifs = {
@@ -324,6 +329,14 @@ export class ReferencesStorage extends AppManager {
 
       case 'premiumPromo':
         return this.appPaymentsManager.getPremiumPromo(true);
+
+      case 'starsTransaction':
+        return this.appPaymentsManager.getStarsTransactionsByID(
+          context.transactionId,
+          context.ton,
+          context.refund,
+          context.ownerPeerId
+        );
 
       case 'webPage':
         return this.appWebPagesManager.getWebPage(context.url);

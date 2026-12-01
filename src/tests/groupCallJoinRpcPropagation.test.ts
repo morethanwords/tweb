@@ -19,6 +19,7 @@ import GroupCallConnectionInstance from '@lib/calls/groupCallConnectionInstance'
 import type {GroupCall, Update} from '@layer';
 import mockConnectionData from '@/mock/webrtc/data';
 import deferred from './helpers/deferred';
+import makeSpyLogger from '@/tests/helpers/spyLogger';
 
 // The SFU answer is validated before it reaches the SDP (sdpSafety), so a
 // placeholder `{}` no longer passes — use the real shape.
@@ -206,13 +207,7 @@ describe('GroupCallConnectionInstance join error propagation', () => {
       setLocalDescription: vi.fn(async() => {}),
       setRemoteDescription: vi.fn(async() => {})
     } as any;
-    const log = Object.assign(vi.fn(), {
-      warn: vi.fn(),
-      error: vi.fn(),
-      info: vi.fn(),
-      debug: vi.fn()
-    }) as any;
-    log.bindPrefix = () => log;
+    const log = Object.assign(makeSpyLogger(), {info: vi.fn()});
     const instance = new GroupCallConnectionInstance({
       connection,
       streamManager: {} as any,

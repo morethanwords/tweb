@@ -92,7 +92,11 @@ describe('Stars and Gram transaction normalization', () => {
     expect(h.wrapGift).toHaveBeenCalledWith(entry.stargift);
     expect((entry.stargift as {sticker: {id: string}}).sticker.id).toBe('cached-sticker');
     expect(h.saveMessageMedia).toHaveBeenCalledWith(
-      {media: photo}, 'media', {type: 'starsTransaction', peerId: CHANNEL, mid: entry.msg_id}
+      {media: photo}, 'media', {
+        type: 'starsTransaction', peerId: CHANNEL, mid: entry.msg_id,
+        // * what renews its file reference: the transaction asked for again in our own balance
+        ownerPeerId: SELF, transactionId: 'transaction', refund: undefined, ton: undefined
+      }
     );
   });
 
@@ -113,7 +117,11 @@ describe('Stars and Gram transaction normalization', () => {
     expect(entry.peer).toBe(peer);
     expect(entry.msg_id).toBe(h.ids.generateMessageId(10, CHANNEL.toChatId()));
     expect(h.saveMessageMedia).toHaveBeenCalledWith(
-      expect.anything(), 'media', {type: 'starsTransaction', peerId: CHANNEL, mid: entry.msg_id}
+      expect.anything(), 'media', {
+        type: 'starsTransaction', peerId: CHANNEL, mid: entry.msg_id,
+        // * in the channel's balance, which it is of
+        ownerPeerId: CHANNEL, transactionId: 'transaction', refund: undefined, ton: undefined
+      }
     );
   });
 

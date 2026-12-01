@@ -3,6 +3,8 @@ import {AppMessagesManager, MessagesStorage} from '@appManagers/appMessagesManag
 import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import {AppPhotosManager} from '@appManagers/appPhotosManager';
 import {ReferencesStorage} from '@lib/storages/references';
+import photo from '@/tests/helpers/referencePhoto';
+import makeSpyLogger from '@/tests/helpers/spyLogger';
 import type {Message, MessagesMessages, Peer, Photo} from '@layer';
 
 // A scheduled message has ids of its own: `messages.getMessages` takes one of them for another
@@ -13,11 +15,6 @@ const PEER: Peer = {_: 'peerUser', user_id: 42};
 const PEER_ID = (42 as UserId).toPeerId(false);
 const ID = 7;
 
-const photo = (id: string, reference: number[]): Photo.photo => ({
-  _: 'photo', pFlags: {}, id, access_hash: '1', file_reference: reference, date: 0, dc_id: 2,
-  sizes: [{_: 'photoSize', type: 'x', w: 800, h: 600, size: 1000}]
-});
-
 const message = (media: Photo.photo): Message.message => ({
   _: 'message', pFlags: {}, id: ID, peer_id: PEER, date: 0, message: '',
   media: {_: 'messageMediaPhoto', pFlags: {}, photo: media}
@@ -27,8 +24,7 @@ function setup() {
   const manager = new AppMessagesManager();
   const references = new ReferencesStorage();
   const photos = new AppPhotosManager();
-  const log: any = Object.assign(vi.fn(), {error: vi.fn(), warn: vi.fn(), debug: vi.fn()});
-  log.bindPrefix = () => log;
+  const log = makeSpyLogger();
 
   // what the server holds now: the scheduled message, its photo with a fresh reference
   const scheduledNow: MessagesMessages = {

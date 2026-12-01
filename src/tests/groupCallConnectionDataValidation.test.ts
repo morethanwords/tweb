@@ -20,6 +20,7 @@ import GroupCallConnectionInstance from '@lib/calls/groupCallConnectionInstance'
 import {isSdpSafeConnectionData} from '@lib/calls/helpers/sdpSafety';
 import type {UpdateGroupCallConnectionData} from '@lib/calls/types';
 import mockConnectionData from '@/mock/webrtc/data';
+import makeSpyLogger from '@/tests/helpers/spyLogger';
 
 function answer(): UpdateGroupCallConnectionData {
   return JSON.parse(JSON.stringify(mockConnectionData));
@@ -35,13 +36,7 @@ function makeInstance(rawAnswer: string) {
     setLocalDescription: vi.fn(async() => {}),
     setRemoteDescription: vi.fn(async() => {})
   } as any;
-  const log = Object.assign(vi.fn(), {
-    warn: vi.fn(),
-    error: vi.fn(),
-    info: vi.fn(),
-    debug: vi.fn()
-  }) as any;
-  log.bindPrefix = () => log;
+  const log = Object.assign(makeSpyLogger(), {info: vi.fn()});
   const joinGroupCall = vi.fn(async() => ({
     _: 'updateGroupCallConnection',
     pFlags: {},
