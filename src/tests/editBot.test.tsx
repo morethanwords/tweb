@@ -1,6 +1,7 @@
 import {render} from 'solid-js/web';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
+import ListenerSetter from '@helpers/listenerSetter';
 
 const mocks = vi.hoisted(() => ({
   collected: undefined as Promise<void> | undefined,
@@ -51,7 +52,10 @@ vi.mock('@components/inputFieldTsx', () => ({
   InputFieldTsx: (props: any) => {
     const input = document.createElement('input');
     input.dataset.name = props.name;
+    input.readOnly = props.canBeEdited === false;
     input.value = props.value || '';
+    // As a real field with a value and no original value would answer
+    props.instanceRef?.({input, value: input.value, isValidToChange: () => true});
     input.addEventListener('input', () => props.onRawInput?.(input.value));
     return input;
   }
@@ -121,7 +125,7 @@ describe('EditBot', () => {
       close: vi.fn(),
       container: document.createElement('div'),
       content,
-      listenerSetter: {},
+      listenerSetter: new ListenerSetter(),
       managers: {
         apiManager: {
           getLimit: vi.fn().mockResolvedValue(70)
@@ -163,6 +167,11 @@ describe('EditBot', () => {
     dispose = render(() => <EditBot />, container);
     await mocks.collected;
 
+    // The bot's username is changed in @BotFather ("This username cannot be
+    // edited."); account.updateUsername would rename the user, not the bot.
+    const username = container.querySelector<HTMLInputElement>('input[data-name="username"], input[name="username"]');
+    expect(username?.readOnly).toBe(true);
+
     const firstName = container.querySelector<HTMLInputElement>(
       '[data-name="first-name"]'
     );
@@ -185,5 +194,6 @@ describe('EditBot', () => {
       );
       expect(mocks.tab.close).toHaveBeenCalledOnce();
     });
+    expect(mocks.tab.managers.appUsersManager.updateUsername).not.toHaveBeenCalled();
   });
 });

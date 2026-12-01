@@ -14,6 +14,7 @@ import {AvatarNewTsx} from '@components/avatarNew';
 import Button from '@components/buttonTsx';
 import EditBotCommunitySection
 from '@components/communities/editBotCommunitySection';
+import type InputField from '@components/inputField';
 import {InputFieldTsx} from '@components/inputFieldTsx';
 import Section from '@components/section';
 import TransactionHistorySection from '@components/stars/transactionHistory';
@@ -21,11 +22,7 @@ import {usePromiseCollector} from '@components/solidJsTabs/promiseCollector';
 import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import type {AppEditBotTab} from '@components/solidJsTabs/tabs';
 import {toastNew} from '@components/toast';
-import UsernameInputFieldTsx from '@components/usernameInputFieldTsx';
-import type {UsernameInputField} from '@components/usernameInputField';
 import UsernamesSection from '@components/usernamesSection';
-import {purchaseUsernameCaption}
-from '@components/sidebarLeft/tabs/purchaseUsernameCaption';
 import type {User} from '@layer';
 import {i18n, LangPackKey} from '@lib/langPack';
 import wrapUrl from '@lib/richTextProcessor/wrapUrl';
@@ -79,13 +76,9 @@ function EditBotForm(props: {data: EditBotData}) {
   const initialUsername = getPeerEditableUsername(props.data.user);
   const [firstName, setFirstName] = createSignal(props.data.user.first_name);
   const [about, setAbout] = createSignal(props.data.botInfo.about || '');
-  const [username, setUsername] = createSignal(initialUsername);
-  const [usernameStateVersion, setUsernameStateVersion] = createSignal(0);
-  const [usernameField, setUsernameField] =
-    createSignal<UsernameInputField>();
+  const [usernameField, setUsernameField] = createSignal<InputField>();
   const [hasAvatarPreview, setHasAvatarPreview] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
-  const purchaseCaption = purchaseUsernameCaption();
   let uploadAvatar: AvatarEditPayload;
 
   const avatarEdit = new AvatarEdit((payload) => {
@@ -96,12 +89,7 @@ function EditBotForm(props: {data: EditBotData}) {
     return firstName() !== props.data.user.first_name ||
       about() !== (props.data.botInfo.about || '');
   };
-  const isDirty = createMemo(() => {
-    usernameStateVersion();
-    return profileChanged() ||
-      hasAvatarPreview() ||
-      !!usernameField()?.isValidToChange();
-  });
+  const isDirty = createMemo(() => profileChanged() || hasAvatarPreview());
   const canSave = () => isDirty() && !saving();
 
   onCleanup(() => {
@@ -133,11 +121,6 @@ function EditBotForm(props: {data: EditBotData}) {
           });
         }
       ));
-    }
-    if(usernameField()?.isValidToChange()) {
-      promises.push(
-        tab.managers.appUsersManager.updateUsername(username())
-      );
     }
 
     setSaving(true);
@@ -232,38 +215,17 @@ function EditBotForm(props: {data: EditBotData}) {
 
       <Section
         name="EditAccount.Username"
-        caption={(
-          <>
-            {i18n('EditBot.Username.Caption')}
-            {purchaseCaption.element}
-          </>
-        )}
+        caption="EditBot.Username.Caption"
       >
         <div class="input-wrapper">
-          <UsernameInputFieldTsx
-            managers={tab.managers}
+          <InputFieldTsx
             instanceRef={setUsernameField}
-            originalValue={initialUsername}
-            containerClass="disable-hover"
+            value={initialUsername}
+            class="disable-hover"
             label="Username"
             name="username"
             plainText
-            listenerSetter={tab.listenerSetter}
-            onChange={() => {
-              const field = usernameField();
-              if(field) {
-                setUsername(field.value);
-                setUsernameStateVersion((value) => value + 1);
-                purchaseCaption.setUsername(
-                  field.error?.type === 'USERNAME_PURCHASE_AVAILABLE' ?
-                    field.value :
-                    undefined
-                );
-              }
-            }}
-            availableText="EditProfile.Username.Available"
-            takenText="EditProfile.Username.Taken"
-            invalidText="EditProfile.Username.Invalid"
+            canBeEdited={false}
           />
         </div>
       </Section>
