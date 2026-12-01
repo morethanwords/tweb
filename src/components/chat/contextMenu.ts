@@ -1880,7 +1880,10 @@ export default class ChatContextMenu {
       {
         icon: completion ? 'checklist_undone' : 'checklist_done',
         text: completion ? 'ChecklistUncheck' : 'ChecklistCheck',
-        verify: () => message.media.todo.pFlags.others_can_complete || message.fromId === this.managers.rootScope.myId,
+        // * as the checklist's bubble takes it: not a forward of someone's, not yet delivered, not scheduled - and one's
+        // * own checklist unless others may complete it too
+        verify: () => !message.fwd_from && !message.pFlags.is_outgoing && !(message as Message.message).pFlags.is_scheduled &&
+          (message.media.todo.pFlags.others_can_complete || this.chat.isOurMessage(message)),
         onClick: () => {
           this.managers.appMessagesManager.updateTodo({
             peerId: message.peerId,

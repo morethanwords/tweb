@@ -85,6 +85,21 @@ describe('a hidden link', () => {
   });
 });
 
+// a link that reads as its own address but spells a host with look-alike letters is not what it reads
+describe('a link written as its own address', () => {
+  test.each([
+    'https://aррle.com/login', // latin and cyrillic letters in one label
+    'https://пօчта.рф'
+  ])('on the look-alike host %s asks, as a plain address does', (url) => {
+    expect(wrapHiddenLink(url, url).getAttribute('onclick')).toBe('showMaskedAlert(this)');
+  });
+
+  test('on an honest host opens without asking', () => {
+    const url = 'https://example.com/login';
+    expect(wrapHiddenLink(url, url).getAttribute('onclick')).toBeNull();
+  });
+});
+
 // the same list keeps a non-Premium profile's description to links on the hosts it names
 describe('the whitelistedDomains option', () => {
   function wrapUrlLink(url: string) {

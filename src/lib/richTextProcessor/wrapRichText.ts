@@ -741,8 +741,11 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
             }
 
             // a host the server vouches for opens at once, whatever text it hides under
-            if(url !== fullEntityText && !isMaskedUrlTrusted(url)) {
-              masked = true;
+            if(url !== fullEntityText) {
+              masked = !isMaskedUrlTrusted(url);
+            } else {
+              // the text is the address: it is not what it reads if the host is spelled with look-alike letters
+              masked = isSuspiciousUrl(url);
             }
 
             // * one that reads as its address is isolated left to right as a plain link is: the direction of the text
