@@ -13,7 +13,7 @@ import AppTranslationsManager from '@appManagers/appTranslationsManager';
 import {MESSAGE_ID_OFFSET} from '@appManagers/constants';
 import DialogsStorage, {FilterType} from '@lib/storages/dialogs';
 import {ReferencesStorage} from '@lib/storages/references';
-import MonoforumDialogsStorage from '@lib/storages/monoforumDialogs';
+import {makeMonoforumDialog, makeMonoforumDialogsStorage, makeSavedDialogsResult} from '@/tests/helpers/monoforumDialogs';
 import SlicedArray from '@helpers/slicedArray';
 import '@helpers/peerIdPolyfill';
 
@@ -1908,7 +1908,6 @@ describe('manager cache race guards', () => {
     });
 
     test('monoforum list and by-id snapshots retry before saving and accept fresh metadata-only tops', async() => {
-      const storage = new MonoforumDialogsStorage() as any;
       const parentChannelId = 58 as ChatId;
       const parentPeerId = parentChannelId.toPeerId(true);
       const firstChildPeerId = 700 as PeerId;
@@ -1917,14 +1916,13 @@ describe('manager cache race guards', () => {
       const saveApiResult = vi.fn();
       const dispatchEvent = vi.fn();
       let generation = 0;
-      Object.assign(storage, {
+      const storage = makeMonoforumDialogsStorage({
         apiManager: {invokeApiSingleProcess},
         appPeersManager: {
           getInputPeerById: () => ({_: 'inputPeerEmpty'}),
           isChannel: (value: PeerId) => value === parentPeerId
         },
         appMessagesManager: {
-          getMessageByPeer: (): undefined => undefined,
           getChannelAvailableMinIdGeneration: () => generation,
           saveApiResult
         },
@@ -1932,36 +1930,19 @@ describe('manager cache race guards', () => {
           generateMessageId: (id: number) => id >= MESSAGE_ID_OFFSET ? id : MESSAGE_ID_OFFSET + id
         },
         rootScope: {dispatchEvent}
-      });
-      const makeDialog = (childPeerId: PeerId, topMessage: number) => ({
-        _: 'monoForumDialog',
-        pFlags: {},
-        peer: {_: 'peerUser', user_id: childPeerId as UserId},
-        top_message: topMessage,
-        read_inbox_max_id: 0,
-        read_outbox_max_id: 0,
-        unread_count: 0,
-        unread_reactions_count: 0
-      });
-      const makeResult = (dialog: ReturnType<typeof makeDialog>): any => ({
-        _: 'messages.savedDialogs',
-        dialogs: [dialog],
-        messages: [],
-        chats: [],
-        users: []
-      });
+      }) as any;
 
       const firstList = storage.fetchAndSaveDialogs({parentPeerId, limit: 10});
       const secondList = storage.fetchAndSaveDialogs({parentPeerId, limit: 10});
       expect(requests).toHaveLength(1);
       ++generation;
-      requests[0].transport.resolve(makeResult(makeDialog(firstChildPeerId, 1)));
+      requests[0].transport.resolve(makeSavedDialogsResult([makeMonoforumDialog(firstChildPeerId, 1)]));
       await Promise.resolve();
       await Promise.resolve();
       expect(requests).toHaveLength(2);
       expect(saveApiResult).not.toHaveBeenCalled();
 
-      const freshListResult = makeResult(makeDialog(firstChildPeerId, 1));
+      const freshListResult = makeSavedDialogsResult([makeMonoforumDialog(firstChildPeerId, 1)]);
       requests[1].transport.resolve(freshListResult);
       await Promise.all([firstList, secondList]);
       expect(saveApiResult).toHaveBeenCalledWith(freshListResult);
@@ -1972,13 +1953,13 @@ describe('manager cache race guards', () => {
       const secondById = storage.fetchAndSaveDialogsById({parentPeerId, ids: [secondChildPeerId]});
       expect(requests).toHaveLength(3);
       ++generation;
-      requests[2].transport.resolve(makeResult(makeDialog(secondChildPeerId, 2)));
+      requests[2].transport.resolve(makeSavedDialogsResult([makeMonoforumDialog(secondChildPeerId, 2)]));
       await Promise.resolve();
       await Promise.resolve();
       expect(requests).toHaveLength(4);
       expect(saveApiResult).toHaveBeenCalledTimes(1);
 
-      const freshByIdResult = makeResult(makeDialog(secondChildPeerId, 2));
+      const freshByIdResult = makeSavedDialogsResult([makeMonoforumDialog(secondChildPeerId, 2)]);
       requests[3].transport.resolve(freshByIdResult);
       await Promise.all([firstById, secondById]);
       expect(saveApiResult).toHaveBeenCalledTimes(2);

@@ -291,6 +291,11 @@ export default class DialogsStorage extends AppManager {
     }
   }
 
+  // * the forum's search finds a topic by its title
+  private indexForumTopic(peerId: PeerId, topicId: number, title: string) {
+    this.getForumTopicsCache(peerId).index.indexObject(topicId, title);
+  }
+
   private setDialogsFromState(dialogs: Dialog[]) {
     for(let i = 0, length = dialogs.length; i < length; ++i) {
       const dialog = dialogs[i];
@@ -1726,8 +1731,7 @@ export default class DialogsStorage extends AppManager {
     }
 
     if(isTopic) {
-      const cache = this.getForumTopicsCache(peerId);
-      cache.index.indexObject(topicId, dialog.title);
+      this.indexForumTopic(peerId, topicId, dialog.title);
     } else if(_isDialog && !dialog.migratedTo) {
       const peerText = this.appPeersManager.getPeerSearchText(peerId);
       this.dialogsIndex.indexObject(peerId, peerText);
@@ -1929,6 +1933,16 @@ export default class DialogsStorage extends AppManager {
 
     if(isIconChanged) {
       this.rootScope.dispatchEvent('avatar_update', {peerId, threadId});
+    }
+
+    // * the forum's search finds a topic by the title it has now: saveDialog indexes a topic it saves, but an edit
+    // * changes the title in place (applyForumTopicEdit), and with every topic loaded the search asks nobody else
+    if(isTitleChanged) {
+      this.indexForumTopic(peerId, threadId, topic.title);
+      // * and the forum's last search is looked up again: the same query asked once more finds it by its new title
+      if(this.cachedResults.folderId === this.getFilterIdForForum(topic)) {
+        this.cachedResults.query = '';
+      }
     }
 
     if(isChanged) {

@@ -111,8 +111,10 @@ class BatchQueue {
 
     while((entries = Array.from(this.map.entries())).length) {
       this.map.clear();
-      await Promise.all(
-        entries.map(([parentPeerId, ids]) => this.actionOnBatch({parentPeerId, ids: filterUnique(ids)}))
+      // * a batch that fails (the request refused, the network gone) loses only its own refresh: one rejection
+      // * here would leave `isProcessing` set for good, and every later batch would wait in the map forever
+      await Promise.allSettled(
+        entries.map(async([parentPeerId, ids]) => this.actionOnBatch({parentPeerId, ids: filterUnique(ids)}))
       );
     }
 
@@ -121,6 +123,7 @@ class BatchQueue {
 }
 
 const DEBUG = false;
+const INDEX_TIE_RANGE = 2 ** 21;
 
 class MonoforumDialogsStorage extends AppManager {
   private collectionsByPeerId: Record<PeerId, MonoforumDialogsStorage.DialogCollection> = {};
@@ -365,19 +368,29 @@ class MonoforumDialogsStorage extends AppManager {
       sortDate = message?.date;
     }
 
-    dialog.index_0 = sortDate;
+    // * a second does not tell threads apart: two of one second stood on one index, and a page of the list that ended
+    // * on one of them skipped the other (`getPositionForOffsetIndex` goes past every index >= the page's last). The
+    // * top message's id breaks the tie, as the server orders them. Its whole range does not fit a double beside the
+    // * date, so its low 21 bits do: the date stays exact up to 2^32, and the order of two threads of one second turns
+    // * only when their top messages stand across a multiple of 2^21 - the way dialogs keep a 16-bit counter
+    // * (`generateDialogIndex`)
+    dialog.index_0 = sortDate && sortDate * INDEX_TIE_RANGE + getServerMessageId(dialog.top_message) % INDEX_TIE_RANGE;
     dialog.stableIndex = message?.date;
 
-    if(!resort || this.isResortingQueued) return;
+    if(!resort) return;
 
-    this.isResortingQueued = true;
+    // * a resort queued for each channel: one flag for them all left a second channel changed in the same tick unsorted
+    const {parentPeerId} = dialog;
+    if(this.resortQueued.has(parentPeerId)) return;
+
+    this.resortQueued.add(parentPeerId);
     queueMicrotask(() => {
-      this.isResortingQueued = false;
-      this.resortDialogs(dialog.parentPeerId);
+      this.resortQueued.delete(parentPeerId);
+      this.resortDialogs(parentPeerId);
     });
   }
 
-  private isResortingQueued = false;
+  private resortQueued = new Set<PeerId>();
   /**
    * Resorting the dialogs when only a few items changed their index will be almost instant even for tens of thousands of dialogs.
    */
@@ -471,7 +484,9 @@ class MonoforumDialogsStorage extends AppManager {
   }
 
   public async updateDialogUnreadMark({parentPeerId, peerId, unread}: MonoforumDialogsStorage.UpdateDialogUnreadMarkArgs) {
-    const dialog = this.getDialogByParent(parentPeerId, peerId);
+    // * a list never opened stays without a collection: one made here would have every new message after it ask for
+    // * its thread (checkLastMessageForExistingDialog)
+    const dialog = this.getDialogsByParentIfExists(parentPeerId)?.get(peerId);
     if(!dialog) return;
 
     if(!unread) {

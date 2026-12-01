@@ -11874,13 +11874,17 @@ export class AppMessagesManager extends AppManager {
 
     if(!dialog) {
       this.scheduleHandleNewDialogs(peerId);
-    } else if(monoforumThreadId) {
+    }
+
+    // * a thread of a channel's direct messages keeps its mark itself: the channel's own dialog may not be loaded
+    // * while its threads are (opened from the channel, far down the chat list)
+    if(monoforumThreadId) {
       this.monoforumDialogsStorage.updateDialogUnreadMark({
         parentPeerId: peerId,
         peerId: monoforumThreadId,
         unread: !!update?.pFlags?.unread
       });
-    } else {
+    } else if(dialog) {
       const releaseUnreadCount = this.dialogsStorage.prepareDialogUnreadCountModifying(dialog);
 
       if(!update.pFlags.unread) {
