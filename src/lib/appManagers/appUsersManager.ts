@@ -75,6 +75,8 @@ export class AppUsersManager extends AppManager {
   private contactsFillPromise: CancellablePromise<AppUsersManager['contactsList']>;
   private contactsList: Set<UserId>;
   private updatedContactsList: boolean;
+  // * the contacts made while the list is on its way from the server (fillContacts): its answer is older than them
+  private contactsAddedWhileFilling: Set<UserId>;
   // * the list is the server's, or the one kept from it - not what a failed request left to go on with
   private contactsKnown: boolean;
 
@@ -276,6 +278,7 @@ export class AppUsersManager extends AppManager {
     this.contactsFillPromise = undefined;
     this.contactsList = new Set();
     this.updatedContactsList = false;
+    this.contactsAddedWhileFilling = undefined;
     this.contactsKnown = false;
   };
 
@@ -366,8 +369,16 @@ export class AppUsersManager extends AppManager {
 
     this.updatedContactsList = true;
 
+    // * the list as it is when asked: by the answer only those may have stopped being contacts - one added while it is
+    // * on its way is newer than it, and stays
+    const asked = new Set(this.contactsList);
+    const added = this.contactsAddedWhileFilling = new Set();
+    const answered = () => {
+      if(this.contactsAddedWhileFilling === added) this.contactsAddedWhileFilling = undefined;
+    };
     const promise = deferredPromise<Set<UserId>>();
     this.apiManager.invokeApi('contacts.getContacts').then((result) => {
+      answered();
       if(result._ === 'contacts.contacts') {
         this.contactsList.clear();
 
@@ -375,7 +386,23 @@ export class AppUsersManager extends AppManager {
 
         result.contacts.forEach((contact) => {
           this.pushContact(contact.user_id);
+          asked.delete(contact.user_id);
         });
+
+        added.forEach((userId) => this.pushContact(userId));
+
+        // * one who stopped being a contact while this client was away is still one in the users kept from the last
+        // * time (and so in the list made of them): the server's list says otherwise, and the views showing it hear so
+        for(const userId of asked) {
+          if(userId === this.userId || added.has(userId)) continue;
+          const user = this.users[userId];
+          if(user?.pFlags.contact) {
+            // * the user saved without the flag tells the list and the views (onContactUpdated)
+            this.saveApiUser({...user, pFlags: {...user.pFlags, contact: undefined, mutual_contact: undefined}});
+          } else {
+            this.onContactUpdated(userId, false, true);
+          }
+        }
 
         this.onContactsModified(true);
 
@@ -385,6 +412,7 @@ export class AppUsersManager extends AppManager {
 
       promise.resolve(this.contactsList);
     }, () => {
+      answered();
       this.updatedContactsList = false;
       // * a custom folder's dialogs wait for it: they go on with the contacts known - the same set the next answer
       // * fills - and the next call asks again without making them wait once more
@@ -1554,6 +1582,9 @@ export class AppUsersManager extends AppManager {
   }
 
   private onContactUpdated(userId: UserId, isContact: boolean, curIsContact = this.isContact(userId)) {
+    if(isContact) this.contactsAddedWhileFilling?.add(userId);
+    else this.contactsAddedWhileFilling?.delete(userId);
+
     if(isContact !== curIsContact) {
       if(isContact) {
         this.pushContact(userId);

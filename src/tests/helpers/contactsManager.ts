@@ -1,5 +1,5 @@
 import {vi} from 'vitest';
-import type {User} from '@layer';
+import type {ContactsContacts, User} from '@layer';
 import {AppUsersManager} from '@appManagers/appUsersManager';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import PeersStorage from '@lib/storages/peers';
@@ -69,4 +69,14 @@ export function makeUser(id: UserId, first_name: string): User.user {
 /** A user who is a contact, by their id and first name */
 export function makeContactUser(id: UserId, first_name: string): User.user {
   return {...makeUser(id, first_name), phone: '15550001', pFlags: {contact: true}};
+}
+
+/** The server's list of contacts (contacts.getContacts): the ids it names, with the users it hands along */
+export function makeContactsAnswer(contacts: UserId[], users: User.user[] = []): ContactsContacts.contactsContacts {
+  return {
+    _: 'contacts.contacts',
+    contacts: contacts.map((id) => ({_: 'contact', user_id: id, mutual: false})),
+    saved_count: 0,
+    users
+  };
 }
