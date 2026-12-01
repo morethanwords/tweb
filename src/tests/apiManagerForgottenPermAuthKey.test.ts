@@ -18,7 +18,7 @@ vi.mock('@lib/accounts/accountController', () => ({
 import '../lib/crypto/crypto.worker';
 import bytesToHex from '@helpers/bytes/bytesToHex';
 import getAuthKeyFingerprint from '@lib/accounts/authKeyFingerprint';
-import makeError from '@helpers/makeError';
+import apiError from '@/tests/helpers/apiError';
 import pause from '@helpers/schedulers/pause';
 import {randomBytes} from '@helpers/random';
 import {logger} from '@lib/logger';
@@ -57,7 +57,7 @@ function makeServer(knownPermAuthKeys: MTAuthKey[], refusedBindings = 0) {
       destroy: () => {},
       bindTempAuthKey: () => answer(async() => {
         if(!isKnown(options.permAuthKey) || server.refusedBindings-- > 0) {
-          throw Object.assign(makeError('ENCRYPTED_MESSAGE_INVALID'), {code: 400});
+          throw apiError('ENCRYPTED_MESSAGE_INVALID');
         }
 
         server.boundTo = options.permAuthKey;

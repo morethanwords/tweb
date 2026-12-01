@@ -1,4 +1,4 @@
-import makeError from '@helpers/makeError';
+import apiError from '@/tests/helpers/apiError';
 import pause from '@helpers/schedulers/pause';
 import deferred from './helpers/deferred';
 import {logger} from '@lib/logger';
@@ -44,12 +44,22 @@ async function makeApiManager(answer: Parameters<typeof makeAccount>[0]) {
   return {apiManager, calls};
 }
 
-const apiError = (type: string, code = 400) => Object.assign(makeError(type as ErrorType), {code});
+// * how the server answers a text: refused for the one before it when sent after one that failed, else taken
+function answerText(call: Call) {
+  if(call.afterMessageId) throw apiError('MSG_WAIT_FAILED');
+  return {_: 'updates', sent: call.params.message};
+}
 
-// * `first` sent, and `second` right after it, while it is on its way
-function sendOneAfterAnother(apiManager: Awaited<ReturnType<typeof makeApiManager>>['apiManager'], first: string, second: string) {
-  const firstOptions: InvokeApiOptions = {noErrorBox: true};
-  const firstSent = apiManager.invokeApiAfter('messages.sendMessage', {message: first} as any, firstOptions);
+// * `first` sent - a text, or a request of its own - and the text `second` right after it, while it is on its way
+function sendOneAfterAnother(
+  apiManager: Awaited<ReturnType<typeof makeApiManager>>['apiManager'],
+  first: string | {method: 'messages.sendMedia', params: object, options: InvokeApiOptions},
+  second: string
+) {
+  const firstOptions: InvokeApiOptions = {noErrorBox: true, ...(typeof(first) === 'string' ? {} : first.options)};
+  const firstSent = typeof(first) === 'string' ?
+    apiManager.invokeApiAfter('messages.sendMessage', {message: first} as any, firstOptions) :
+    apiManager.invokeApiAfter(first.method, first.params as any, firstOptions);
   const secondSent = apiManager.invokeApiAfter('messages.sendMessage', {message: second} as any, {
     noErrorBox: true,
     afterMessageId: (firstOptions as any).messageId
@@ -62,8 +72,7 @@ describe('a send after another', () => {
   test('goes on its own once the one before it has failed, and is not failed with its error', async() => {
     const {apiManager, calls} = await makeApiManager(async(call) => {
       if(call.params.message === 'sticker') throw apiError('CHAT_SEND_STICKERS_FORBIDDEN', 403);
-      if(call.afterMessageId) throw apiError('MSG_WAIT_FAILED');
-      return {_: 'updates', sent: call.params.message};
+      return answerText(call);
     });
 
     const [sticker, text] = sendOneAfterAnother(apiManager, 'sticker', 'text');
@@ -101,5 +110,60 @@ describe('a send after another', () => {
     expect(await slow).toEqual({_: 'updates', sent: 'slow'});
     expect(await next).toEqual({_: 'updates', sent: 'next'});
     expect(calls.map(({params}) => params.message)).toEqual(['slow', 'next', 'next']);
+  });
+});
+
+// * A file reference the server refuses is renewed and the request sent once more within the same call
+// (renewFileReference, as tdesktop's SendExistingMedia): a send after it keeps waiting for it, and comes after it
+describe('a send whose file reference is refused', () => {
+  // * a track whose reference [1] has expired, the fresh one [2], and a text sent right after it
+  async function sendTrackThenText(renew: (params: {reference: number[]}) => Promise<boolean>) {
+    const {apiManager, calls} = await makeApiManager(async(call) => {
+      if(call.params.message === 'track') {
+        if(call.params.reference[0] === 1) throw apiError('FILE_REFERENCE_EXPIRED');
+        return {_: 'updates', sent: 'track'};
+      }
+
+      return answerText(call);
+    });
+
+    const params = {message: 'track', reference: [1]};
+    const renewFileReference = vi.fn(() => renew(params));
+    const [track, text] = sendOneAfterAnother(apiManager, {method: 'messages.sendMedia', params, options: {renewFileReference}}, 'text');
+
+    const sentInOrder = () => calls.map(({params, afterMessageId}) => [params.message, !!afterMessageId]);
+    return {track, text, renewFileReference, sentInOrder};
+  }
+
+  test('goes again with a renewed one first, and the one after it waits for that', async() => {
+    const renewed = deferred<void>();
+    const {track, text, renewFileReference, sentInOrder} = await sendTrackThenText(async(params) => {
+      await renewed.promise;
+      params.reference[0] = 2;
+      return true;
+    });
+
+    await vi.waitFor(() => expect(renewFileReference).toHaveBeenCalledOnce());
+    await pause(10);
+    // * the text, refused for the track's failure, is not sent again while the track is being renewed
+    expect(sentInOrder()).toEqual([['track', false], ['text', true]]);
+
+    renewed.resolve();
+    expect(await track).toEqual({_: 'updates', sent: 'track'});
+    expect(await text).toEqual({_: 'updates', sent: 'text'});
+    expect(sentInOrder()).toEqual([['track', false], ['text', true], ['track', false], ['text', false]]);
+  });
+
+  test('fails with its error when no fresh one comes, and goes no third time; the one after it goes on its own', async() => {
+    const refused = await sendTrackThenText(async() => false);
+    await expect(refused.track).rejects.toMatchObject({type: 'FILE_REFERENCE_EXPIRED'});
+    expect(await refused.text).toEqual({_: 'updates', sent: 'text'});
+    expect(refused.sentInOrder()).toEqual([['track', false], ['text', true], ['text', false]]);
+
+    // * renewed, and refused again: the server's last word
+    const again = await sendTrackThenText(async() => true);
+    await expect(again.track).rejects.toMatchObject({type: 'FILE_REFERENCE_EXPIRED'});
+    expect(again.renewFileReference).toHaveBeenCalledOnce();
+    expect(again.sentInOrder().filter(([message]) => message === 'track')).toHaveLength(2);
   });
 });

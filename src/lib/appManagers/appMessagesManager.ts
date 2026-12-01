@@ -13,6 +13,7 @@ import type {Mirrors} from '@lib/apiManagerProxy';
 import LazyLoadQueueBase from '@components/lazyLoadQueueBase';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import tsNow from '@helpers/tsNow';
+import bytesToHex from '@helpers/bytes/bytesToHex';
 import {nextRandomUint, randomLong} from '@helpers/random';
 import {BotCommand, Chat, ChatFull, Dialog as MTDialog, DocumentAttribute, EphemeralMessage, EphemeralSendMessage, InputMedia, InputMessage, InputMessageReadMetric, InputSingleMedia, Message, MessageAction, MessageEntity, MessageFwdHeader, MessageMedia, MessageReplies, MessageReplyHeader, MessagesBotCallbackAnswer, MessagesDialogs, MessagesFilter, MessagesMessages, MethodDeclMap, PageBlock, PeerNotifySettings, PhotoSize, SendMessageAction, Update, Photo, Updates, ReplyMarkup, InputPeer, InputPhoto, InputDocument, WebPage, GeoPoint, InputChannel, InputDialogPeer, ReactionCount, MessagePeerReaction, MessagesSearchCounter, Peer, MessageReactions, Document, InputFile, Reaction, ForumTopic as MTForumTopic, MessagesForumTopics, MessagesGetReplies, MessagesGetHistory, MessagesAffectedHistory, MessagesAffectedMessages, MessagesTranscribedAudio, ReadParticipantDate, WebDocument, MessagesSearch, MessagesSearchGlobal, InputReplyTo, MessagesSendMessage, MessagesSendMedia, MessagesGetSavedHistory, MessagesSavedDialogs, SavedDialog as MTSavedDialog, User, MissingInvitee, TextWithEntities, ChannelsSearchPosts, FactCheck, MessageExtendedMedia, SponsoredMessage, MessagesSponsoredMessages, InputGroupCall, TodoItem, TodoCompletion, SearchPostsFlood, MessagesDeleteSavedHistory, ChannelsDeleteParticipantHistory, MessagesDeleteHistory, MessagesDeleteTopicHistory, RichMessage, RichText} from '@layer';
 import type {InputRichMessage} from '@layer';
@@ -3455,12 +3456,17 @@ export class AppMessagesManager extends AppManager {
           } : webPageSend)
         };
 
-        const invoke = () => this.apiManager.invokeApiAfter(
+        // * an expired reference of its media is renewed and it goes once more within the same request, which a send
+        // * after it in the chat waits for (InvokeApiOptions.renewFileReference)
+        if(inputRichMessage?._ === 'inputRichMessage') {
+          sentRequestOptions.renewFileReference = () => this.refreshInputRichMessageReferences(inputRichMessage);
+        }
+
+        apiPromise = this.apiManager.invokeApiAfter(
           richMessage || (!options.webPage && !media) ? 'messages.sendMessage' : 'messages.sendMedia',
           mergedOptions,
           sentRequestOptions
         );
-        apiPromise = this.invokeWithRichMessageReferenceRetry(inputRichMessage, invoke);
       }
 
       this.pendingAfterMsgs[peerId] = sentRequestOptions;
@@ -4943,6 +4949,23 @@ export class AppMessagesManager extends AppManager {
           allow_paid_stars: paidStars
         }, sentRequestOptions);
       } else {
+        // * a file the server has (a saved track, a picked one) goes with its file reference: an expired one is renewed
+        // * and the media sent once more, as tdesktop sends existing media (api_sending.cpp) - within the same request,
+        // * which a send after it in the chat waits for
+        const inputFile = inputMedia._ === 'inputMediaDocument' || inputMedia._ === 'inputMediaPhoto' ? inputMedia.id : undefined;
+        if(inputFile?._ === 'inputDocument' || inputFile?._ === 'inputPhoto') {
+          // * the bytes kept here, which a refresh renews in place: the tab's copy of them would go again as it was
+          const kept = inputFile._ === 'inputDocument' ?
+            this.appDocsManager.getDoc(inputFile.id) :
+            this.appPhotosManager.getPhoto(inputFile.id);
+          if(kept?.file_reference) {
+            inputFile.file_reference = kept.file_reference;
+          }
+
+          const usedHex = bytesToHex(inputFile.file_reference);
+          sentRequestOptions.renewFileReference = () => this.apiFileManager.renewReference(inputFile, usedHex);
+        }
+
         apiPromise = this.apiManager.invokeApiAfter('messages.sendMedia', {
           peer: this.appPeersManager.getInputPeerById(peerId),
           media: inputMedia as InputMedia,

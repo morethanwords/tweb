@@ -1,12 +1,11 @@
 import '@lib/polyfill';
 import {createCipheriv, createDecipheriv} from 'node:crypto';
-import EventListenerBase from '@helpers/eventListenerBase';
 import deferredPromise from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
 import cryptoMessagePort from '@lib/crypto/cryptoMessagePort';
 import abridgedPacketCodec from '@lib/mtproto/transports/abridged';
 import TcpObfuscated from '@lib/mtproto/transports/tcpObfuscated';
-import {MTConnection, MTConnectionEvents} from '@lib/mtproto/transports/transport';
+import FakeConnection from '@/tests/helpers/fakeConnection';
 import {registerInlineCrypto} from './api/inlineCrypto';
 
 // A socket is obfuscated with a stream cipher whose keys are made anew for
@@ -22,24 +21,6 @@ registerInlineCrypto();
 vi.mock('@lib/mtproto/transports/controller', () => ({
   default: {setTransportOpened: () => {}, setTransportClosed: () => {}}
 }));
-
-class FakeConnection extends EventListenerBase<MTConnectionEvents> implements MTConnection {
-  public static instances: FakeConnection[] = [];
-  public sent: Uint8Array[] = [];
-
-  constructor() {
-    super();
-    FakeConnection.instances.push(this);
-  }
-
-  public send = (body: Uint8Array) => {
-    this.sent.push(body.slice());
-  };
-
-  public close = () => {
-    this.dispatchEvent('close');
-  };
-}
 
 // * the server's side of one connection: it takes its keys out of the opening 64 bytes
 function serverOf(connection: FakeConnection) {

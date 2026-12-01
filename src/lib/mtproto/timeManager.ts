@@ -7,7 +7,7 @@
 
 import {nextRandomUint} from '@helpers/random';
 import ulongFromInts from '@helpers/long/ulongFromInts';
-import tsNow from '@helpers/tsNow';
+import {serverNow} from '@helpers/tsNow';
 
 /*
 let lol: any = {};
@@ -57,7 +57,7 @@ export class TimeManager {
    * Now by the server's clock, in seconds
    */
   public getServerTime() {
-    return tsNow(true) + this.timeOffset;
+    return serverNow(this.timeOffset);
   }
 
   public generateId(): string {

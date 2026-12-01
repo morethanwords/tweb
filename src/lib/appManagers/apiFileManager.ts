@@ -677,6 +677,19 @@ export class ApiFileManager extends AppManager {
     return request;
   }
 
+  /**
+   * A fresh file reference for `context` in place of the bytes a request was refused with (`usedHex`), put into it:
+   * whether one came - already renewed by another request counts
+   */
+  public renewReference(context: InvokeApiWithReferenceContext, usedHex: string) {
+    return this.refreshReference(context, context.file_reference, usedHex).then((refreshed) => {
+      // * a copy of the bytes (not the array the media keeps) is renewed elsewhere: sent again as it is, it would be
+      // * refused again (as invokeApiWithReference takes them)
+      context.file_reference = refreshed;
+      return true;
+    }, () => false);
+  }
+
   /** A change of all that the keys starting with `prefix` stand for (a list cleared) supersedes their requests */
   public supersedeReferenceRequests(prefix: string) {
     for(const key of this.referenceRequestKeys.keys()) {

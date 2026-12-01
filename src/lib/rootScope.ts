@@ -175,6 +175,8 @@ export type BroadcastEvents = {
   'webpage_updated': {id: WebPage.webPage['id'], msgs: {peerId: PeerId, mid: number, isScheduled: boolean}[]},
 
   'connection_status_change': ConnectionStatusChange,
+  // * the server's clock less this device's, in seconds, once it changes
+  'server_time_offset': number,
   'settings_updated': {key: string, value: any, settings: StateSettings},
   'draft_updated': {peerId: PeerId, threadId?: number, monoforumThreadId?: PeerId, draft: MyDraftMessage | undefined, force?: boolean},
 

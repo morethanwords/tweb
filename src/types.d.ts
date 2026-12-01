@@ -32,7 +32,12 @@ export type InvokeApiOptions = Partial<{
    * The request must never run twice: an answer that may hide an executed request (a 5xx, an unparsable error)
    * is thrown instead of resent with the same body
    */
-  noRetry: true
+  noRetry: true,
+  /**
+   * A file reference the request carries, refused (FILE_REFERENCE_*): renews it in place and says whether it did, and
+   * the request goes once more within the same call - so a send after it in the chat (invokeAfterMsg) keeps waiting
+   */
+  renewFileReference: () => Promise<boolean>
 }>;
 
 export type WorkerTaskTemplate = {

@@ -1,5 +1,6 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import AppStoriesManager from '@appManagers/appStoriesManager';
+import {TimeManager} from '@lib/mtproto/timeManager';
 import ApiManagerMethods from '@appManagers/apiManagerMethods';
 import {canCopyStoryLink} from '@appManagers/utils/stories/storyLink';
 import {copyPendingTextToClipboard} from '@helpers/clipboard';
@@ -70,7 +71,8 @@ function withServer(answer: (method: string, params: any) => any) {
     appChatsManager: {isBroadcast: () => true, isMegagroup: () => false, isInChat: () => false, saveApiChats: vi.fn((chats: Chat.channel[]) => chats.forEach(savePeer))},
     appMessagesManager: {saveMessageMedia: vi.fn()},
     appDocsManager: {saveDoc: (doc: any) => doc},
-    appMessagesIdsManager: {generateMessageId: (id: number) => id}
+    appMessagesIdsManager: {generateMessageId: (id: number) => id},
+    timeManager: new TimeManager()
   });
 
   return {manager, sent, dispatchEvent, peers, apiManager, sync};

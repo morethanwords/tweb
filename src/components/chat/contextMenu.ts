@@ -123,7 +123,7 @@ import isContentProtected from '@lib/widgetSandbox/protection';
 import getNoForwardsInfo from '@components/chat/noForwardsInfo';
 import canLookupMessageAuthor from '@appManagers/utils/messages/canLookupMessageAuthor';
 import canDeletePollAnswer from '@appManagers/utils/polls/canDeletePollAnswer';
-import tsNow from '@helpers/tsNow';
+import {serverNow} from '@helpers/tsNow';
 import blockUserWithConfirmation from '@components/blockUser';
 import {isWalletAvailable, isWalletReleased} from '@lib/wallet/release';
 
@@ -1952,7 +1952,7 @@ export default class ChatContextMenu {
       poll: message.media.poll,
       answer: pollAnswer,
       myId: rootScope.myId,
-      now: tsNow(true) + await managers.timeManager.getServerTimeOffset(),
+      now: serverNow(await managers.timeManager.getServerTimeOffset()),
       deletePeriod
     });
     const addedByPeerId = pollAnswer?.added_by && getPeerId(pollAnswer.added_by);

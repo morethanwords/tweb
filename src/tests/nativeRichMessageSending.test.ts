@@ -205,19 +205,23 @@ describe('native rich-message manager plumbing', () => {
       },
       referencesStorage
     });
-    invokeApiAfter.mockImplementation((_method, params) => {
-      sentReferences.push([
+    // * what ApiManager.invokeApi does with a refused reference (apiManagerInvokeAfter.test): renews it, then the same
+    // * request goes once more - within the same call, which the sends after it in the chat wait for
+    invokeApiAfter.mockImplementation(async(_method, params, options) => {
+      const sent = () => sentReferences.push([
         params.rich_message.documents[0].file_reference[0],
         params.rich_message.photos[0].file_reference[0]
       ]);
-      return sentReferences.length === 1 ?
-        Promise.reject({type: 'FILE_REFERENCE_0_EXPIRED'}) :
-        Promise.resolve(makeUpdates());
+      sent();
+      expect(options.renewFileReference).toBeTypeOf('function');
+      expect(await options.renewFileReference()).toBe(true);
+      sent();
+      return makeUpdates();
     });
 
     await manager.sendText({peerId, richMessage});
 
-    expect(invokeApiAfter).toHaveBeenCalledTimes(2);
+    expect(invokeApiAfter).toHaveBeenCalledOnce();
     expect(referencesStorage.refreshReference).toHaveBeenCalledTimes(2);
     expect(sentReferences).toEqual([[1, 2], [11, 12]]);
   });

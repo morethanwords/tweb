@@ -1,15 +1,6 @@
-vi.mock('@lib/rootScope', async() => {
-  const {default: EventListenerBase} = await import('@helpers/eventListenerBase');
-  const rootScope: any = new EventListenerBase();
-  rootScope.managers = {
-    appStoriesManager: {
-      searchStories: vi.fn(),
-      getStealthMode: () => Promise.resolve({_: 'storiesStealthMode'}),
-      getListPositions: () => Promise.resolve({})
-    }
-  };
-  return {default: rootScope};
-});
+vi.mock('@lib/rootScope', async() => ({
+  default: (await import('@/tests/helpers/storiesRootScope')).default({appStoriesManager: {searchStories: vi.fn()}})
+}));
 
 import {createRoot} from 'solid-js';
 import rootScope from '@lib/rootScope';

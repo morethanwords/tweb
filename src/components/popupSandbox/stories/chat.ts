@@ -5,6 +5,8 @@
  */
 
 import noop from '@helpers/noop';
+import tsNow from '@helpers/tsNow';
+import setSandboxPremium from '@components/popupSandbox/premium';
 import {defineStories} from '../registry';
 import {NOW, botUser} from '../fixtures';
 import type {PopupStoryContext} from '@components/popupSandbox/context';
@@ -59,6 +61,12 @@ const openOwnQrCode = async(ctx: PopupStoryContext) => {
   const {default: showMyQrCodePopup} = await import('@components/popups/myQrCode');
   await showMyQrCodePopup(ctx.peer('self'));
 };
+
+/** `premium`: the popup of an account with Premium (the sandbox's own one may have none), given back as it closes */
+async function openStoriesStealthMode(premium?: boolean) {
+  const {default: showStoriesStealthModePopup} = await import('@components/popups/storiesStealthMode');
+  await showStoriesStealthModePopup({onClose: premium ? setSandboxPremium(true) : undefined});
+}
 
 defineStories('Chat & moderation', [
   {
@@ -425,10 +433,17 @@ defineStories('Chat & moderation', [
     managers: {
       appStoriesManager: {getStealthMode: () => ({_: 'storiesStealthMode', pFlags: {}})}
     },
-    open: async(ctx) => {
-      const {default: showStoriesStealthModePopup} = await import('@components/popups/storiesStealthMode');
-      await showStoriesStealthModePopup();
-    }
+    open: () => openStoriesStealthMode()
+  },
+  {
+    id: 'storiesStealthMode/cooldown',
+    title: 'Stories stealth mode — used, available again in an hour',
+    managers: {
+      appStoriesManager: {
+        getStealthMode: () => ({_: 'storiesStealthMode', pFlags: {}, cooldown_until_date: tsNow(true) + 3600})
+      }
+    },
+    open: () => openStoriesStealthMode(true)
   }
 ]);
 

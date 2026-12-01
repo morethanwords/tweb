@@ -26,7 +26,7 @@ function startWorker() {
 /** An account's ApiManager with no network */
 async function startAccount(accountNumber: number) {
   const {apiManager, timeManager} = await makeAccountApiManager(accountNumber, {
-    rootScope: {premium: false},
+    rootScope: {premium: false, dispatchEvent: vi.fn()},
     // * no key on this DC and none to be made: getNetworker goes as far as the clock and stops
     authorizer: {auth: () => Promise.reject(makeError('NO_NETWORK' as ErrorType))}
   });

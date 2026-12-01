@@ -12,9 +12,9 @@ import {
 } from '@components/popupSandbox/fixtures';
 import type {StoryInteraction, StoryInteractionsList} from '@appManagers/appStoriesManager';
 import type {Chat, Reaction, StoryItem, User} from '@layer';
-import rootScope from '@lib/rootScope';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import tsNow from '@helpers/tsNow';
+import setSandboxPremium from '@components/popupSandbox/premium';
 import noop from '@helpers/noop';
 
 // * one's own story, seen by more people than the fixtures hold: the rest are made here
@@ -156,10 +156,7 @@ function storyViewersStory(options: {
     open: async(ctx) => {
       MORE_VIEWERS.forEach((user) => seedMirror('peers', '' + user.id.toPeerId(false), user));
       // * the stub an account without Premium meets, with the Premium the sandbox's own account has given back after
-      const premium = rootScope.premium;
-      if(options.premium === false) {
-        rootScope.dispatchEvent('premium_toggle', false);
-      }
+      const restorePremium = options.premium === false ? setSandboxPremium(false) : undefined;
 
       const {default: showStoryViewersPopup} = await import('@components/popups/storyViewers');
       await showStoryViewersPopup({
@@ -168,11 +165,7 @@ function storyViewersStory(options: {
         onOpenPeer: noop,
         onOpenStory: noop,
         onOpenMessage: noop,
-        onClose: () => {
-          if(options.premium === false) {
-            rootScope.dispatchEvent('premium_toggle', premium);
-          }
-        }
+        onClose: restorePremium
       });
     }
   };

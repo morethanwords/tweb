@@ -235,13 +235,19 @@ export default class TcpObfuscated implements MTTransport {
     this.connection.addEventListener('message', this.onMessage);
   }
 
+  /**
+   * The address it connects to from now on: a connection open now is made anew there, one closed takes it when it
+   * connects again
+   */
   public changeUrl(url: string) {
     if(this.url === url) {
       return;
     }
 
     this.url = url;
-    this.forceReconnect();
+    if(this.connection) {
+      this.forceReconnect();
+    }
   }
 
   private encodeBody(body: Uint8Array) {

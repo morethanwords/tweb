@@ -155,16 +155,22 @@ export class ApiManager extends ApiManagerMethods {
           return;
         }
 
-        const transport = networker.transport;
+        const transport = networker.transport as TcpObfuscated;
         if(!transport) {
           this.log.error('wow what, no transport?', networker);
           return;
         }
 
-        if((transport as TcpObfuscated).connection) {
-          const url = constructTelegramWebSocketUrl(dcId, connectionType, isPremium);
-          (transport as TcpObfuscated).changeUrl(url);
+        // * the list a networker is in is the transport the account is on, not necessarily its own: Safari's uploads go
+        // * over HTTP (VITE_MTPROTO_HTTP_UPLOAD), which has no socket address to move
+        if(!transport.changeUrl) {
+          return;
         }
+
+        // * one waiting to connect again too: on the old address it would be turned away once Premium is over
+        // * (MTPROTO_CLUSTER_INVALID), and asked again for good
+        const url = constructTelegramWebSocketUrl(dcId, connectionType, isPremium);
+        transport.changeUrl(url);
       });
     });
 
@@ -526,6 +532,7 @@ export class ApiManager extends ApiManagerMethods {
         sessionStorage.set({
           server_time_offset: timeOffset
         });
+        this.rootScope.dispatchEvent('server_time_offset', timeOffset);
       };
     }
 
@@ -1005,6 +1012,18 @@ export class ApiManager extends ApiManagerMethods {
         } else if((error.type === 'UNKNOWN' && !options.noRetry) || error.type === 'MTPROTO_CLUSTER_INVALID') { // cluster invalid - request from regular user to premium endpoint
           return pause(1000).then(() => performRequest());
         } else {
+          // * taken once: a reference refused fresh as well is the server's last word. Where the request ends here, the
+          // * callback does not go on with its error either (the tabs get a refused paid send's options:
+          // * insufficent_stars_for_message)
+          const renew = options.renewFileReference;
+          delete options.renewFileReference;
+          if(renew && /^FILE_REFERENCE_/.test(error.type)) {
+            return renew().then((renewed) => {
+              if(!renewed) throw error;
+              return performRequest();
+            });
+          }
+
           if(RepayRequestHandler.canHandleError(error))
             error = RepayRequestHandler.attachInvokeArgsToError(error, [method, params, options]);
 

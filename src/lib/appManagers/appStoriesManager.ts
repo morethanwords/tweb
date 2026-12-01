@@ -12,7 +12,6 @@ import makeError from '@helpers/makeError';
 import deepEqual from '@helpers/object/deepEqual';
 import safeReplaceObject from '@helpers/object/safeReplaceObject';
 import pause from '@helpers/schedulers/pause';
-import tsNow from '@helpers/tsNow';
 import {Reaction, ReportReason, StoriesAllStories, StoriesStories, StoryItem, Update, PeerStories, User, Chat, ChatFull, StoryView, StoryReaction, Message, MediaArea, StoryAlbum, StoriesStealthMode, InputPrivacyRule, RecentStory} from '@layer';
 import getPrivacyRulesDetails from '@appManagers/utils/privacy/getPrivacyRulesDetails';
 import getStoryPrivacyType from '@appManagers/utils/stories/privacyType';
@@ -254,7 +253,8 @@ export default class AppStoriesManager extends AppManager {
   }
 
   private checkExpired() {
-    const now = tsNow(true);
+    // * a story's expire_date is the server's: compared with now by the server's clock, not this device's
+    const now = this.timeManager.getServerTime();
     let item: ExpiringItem;
     while(item = this.expiring[0]) {
       if(item.timestamp > now) {
@@ -477,7 +477,7 @@ export default class AppStoriesManager extends AppManager {
   /** an active story leaves the list when it expires (`checkExpired`) */
   private registerExpiring(peerId: PeerId, storyItem: StoryItem.storyItem | StoryItem.storyItemSkipped) {
     if(TEST_EXPIRING) {
-      storyItem.expire_date = tsNow(true) + TEST_EXPIRING;
+      storyItem.expire_date = this.timeManager.getServerTime() + TEST_EXPIRING;
     }
 
     const pos = this.expiring.findIndex((item) => item.peerId === peerId && item.id === storyItem.id);
@@ -2272,7 +2272,7 @@ export default class AppStoriesManager extends AppManager {
   }
 
   public isStoryExpired(story: StoryItem.storyItemSkipped | StoryItem.storyItem) {
-    return story.expire_date <= tsNow(true);
+    return story.expire_date <= this.timeManager.getServerTime();
   }
 
   public hasRights(peerId: PeerId, storyId: number, right: 'send' | 'edit' | 'delete' | 'archive' | 'pin') {

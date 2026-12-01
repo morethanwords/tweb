@@ -25,7 +25,6 @@ import rootScope from '@lib/rootScope';
 import {Middleware, MiddlewareHelper, getMiddleware} from '@helpers/middleware';
 import wrapRichText, {WrapRichTextOptions} from '@lib/richTextProcessor/wrapRichText';
 import wrapMessageEntities from '@lib/richTextProcessor/wrapMessageEntities';
-import tsNow from '@helpers/tsNow';
 import I18n, {LangPackKey, i18n, joinElementsWith} from '@lib/langPack';
 import buttonKeyDown from '@helpers/solid/buttonKeyDown';
 import Modes from '@config/modes';
@@ -518,6 +517,7 @@ const StoryInput = (props: {
       createEffect(async() => {
         JSON.stringify(stories.stealthMode); // * track every key change
         chat.stealthMode = stories.stealthMode;
+        chat.serverTimeOffset = stories.serverTimeOffset;
         input.updateMessageInputPlaceholder(await input.getPlaceholderParams());
       });
     });
@@ -1135,7 +1135,7 @@ const Stories = (props: {
     const story = currentStory();
     const expireDate = (story as StoryItem.storyItem).expire_date;
     if(!expireDate) return false;
-    return expireDate <= tsNow(true);
+    return expireDate <= stories.serverNow;
   });
   const isActive = createMemo(() => stories.peer === props.state);
   const [forceReaction, setForceReaction] = createSignal(false, {equals: false});
@@ -1184,7 +1184,7 @@ const Stories = (props: {
   // * before the first of them (iOS)
   const confirmStealthReply = async() => {
     if(
-      !((stories.stealthMode?.active_until_date || 0) > tsNow(true)) ||
+      !((stories.stealthMode?.active_until_date || 0) > stories.serverNow) ||
       appSettings.seenTooltips.storyStealthReply
     ) {
       return true;
@@ -2500,7 +2500,8 @@ const Stories = (props: {
       return;
     }
 
-    const elapsedTime = tsNow(true) - timestamp;
+    // * none past now: a story is not posted in what is still to come, whatever the clocks say
+    const elapsedTime = Math.max(0, stories.serverNow - timestamp);
     const formatted = formatDuration(elapsedTime);
     const map: {[type in DurationType]?: LangPackKey} = {
       [DurationType.Seconds]: 'StoryJustNow',
@@ -3009,7 +3010,7 @@ const Stories = (props: {
         const onAnyPopupClose = bindOnAnyPopupClose(wasPlaying);
         const stealthMode = await managers.appStoriesManager.getStealthMode();
         // * already on: for how much longer, instead of the window that turns it on
-        const activeFor = (stealthMode?.active_until_date || 0) - tsNow(true);
+        const activeFor = (stealthMode?.active_until_date || 0) - stories.serverNow;
         if(activeFor > 0) {
           setQuizHint({
             title: i18n('Story.ToastStealthModeActiveTitle'),
@@ -3235,7 +3236,7 @@ const Stories = (props: {
 
     const viewsCount = story.views?.views_count ?? 0;
     if(!viewsCount) {
-      const isExpired = story.expire_date <= tsNow(true);
+      const isExpired = story.expire_date <= stories.serverNow;
       if(isExpired) {
         return i18n('NobodyViewsArchived');
       } else {

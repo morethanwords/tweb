@@ -1,4 +1,4 @@
-import makeError from '@helpers/makeError';
+import apiError from '@/tests/helpers/apiError';
 import pause from '@helpers/schedulers/pause';
 import {logger} from '@lib/logger';
 
@@ -21,10 +21,6 @@ type Server = {
   calls: string[]
 };
 
-function apiError(code: number, type: string) {
-  return Object.assign(makeError(type as ErrorType), {code});
-}
-
 function countOf(server: Server, call: string) {
   return server.calls.filter((c) => c === call).length;
 }
@@ -33,7 +29,7 @@ function makeNetworker(server: Server, dcId: number) {
   const answer = (method: string): Promise<any> => {
     server.calls.push(`${dcId}:${method}`);
     if(server.calls.length > MAX_CALLS) {
-      return Promise.reject(apiError(999, 'ROUND_IN_CIRCLES'));
+      return Promise.reject(apiError('ROUND_IN_CIRCLES', 999));
     }
 
     if(dcId === HOME_DC && method === 'auth.exportAuthorization') {
@@ -43,7 +39,7 @@ function makeNetworker(server: Server, dcId: number) {
     if(dcId === FILE_DC && method === 'auth.importAuthorization') {
       if(server.failingImports) {
         --server.failingImports;
-        return Promise.reject(apiError(400, 'AUTH_BYTES_INVALID'));
+        return Promise.reject(apiError('AUTH_BYTES_INVALID', 400));
       }
 
       server.authorized = true;
@@ -53,10 +49,10 @@ function makeNetworker(server: Server, dcId: number) {
     if(dcId === FILE_DC && method === 'upload.getFile') {
       return server.authorized ?
         Promise.resolve({_: 'upload.file'}) :
-        Promise.reject(apiError(401, 'AUTH_KEY_UNREGISTERED'));
+        Promise.reject(apiError('AUTH_KEY_UNREGISTERED', 401));
     }
 
-    return Promise.reject(apiError(400, 'METHOD_NOT_EXPECTED'));
+    return Promise.reject(apiError('METHOD_NOT_EXPECTED', 400));
   };
 
   return {

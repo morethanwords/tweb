@@ -62,7 +62,7 @@ import showScheduleSendingPopup, {refuseScheduleTimeInPast} from '@components/po
 import SendMenu from '@components/chat/sendContextMenu';
 import rootScope from '@lib/rootScope';
 import showPinMessagePopup from '@components/popups/unpinMessage';
-import tsNow from '@helpers/tsNow';
+import tsNow, {serverNow} from '@helpers/tsNow';
 import noop from '@helpers/noop';
 import mediaSizes from '@helpers/mediaSizes';
 import appNavigationController, {NavigationItem} from '@components/appNavigationController';
@@ -3796,8 +3796,10 @@ export default class ChatInput {
       // * a reply that costs Stars shows its price below instead, over the stealth mode countdown too:
       // * as Android has it, what a message costs is said before it is sent
       const stealthModeActiveUntilDate = this.chat.stealthMode?.active_until_date || 0;
-      if(stealthModeActiveUntilDate > tsNow(true)) {
-        const {element, dispose} = slowModeTimer(() => stealthModeActiveUntilDate - tsNow(true));
+      // * the date is the server's: what is left of it is told by the server's clock, as it is at each tick
+      const getStealthModeLeft = () => stealthModeActiveUntilDate - serverNow(this.chat.serverTimeOffset);
+      if(getStealthModeLeft() > 0) {
+        const {element, dispose} = slowModeTimer(getStealthModeLeft);
         key = 'Stories.StealthMode.Placeholder';
         args = [element];
         this.placeholderParamsMiddlewareHelper.get().onClean(dispose);
