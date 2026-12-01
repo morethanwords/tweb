@@ -21,6 +21,8 @@ import {
 import type {ChatInputEditor} from '@components/chat/inputEditor/types';
 import type {RichMessage} from '@layer';
 import I18n from '@lib/langPack';
+import Modes from '@config/modes';
+import {getEnabledMenuItems, handleMenuKeyDown} from '@helpers/dom/menuKeyboard';
 
 
 const clipboardSchema = new Schema({
@@ -949,5 +951,45 @@ describe('telegram-tt final table parity', () => {
     addColumn.click();
     await flushTableChrome();
     expect(tableData(tiptap).map.width).toBe(3);
+  });
+
+  test('a key the menu controller already handled is not handled again by the table menu', async() => {
+    const {editor, input, tiptap} = mountEditor();
+    expect(editor.setDocument(tableDocument([
+      ['A1', 'A2'],
+      ['B1', 'B2']
+    ]))).toBe(true);
+    const {positions} = tableData(tiptap);
+    tiptap.view.dispatch(tiptap.state.tr.setSelection(
+      CellSelection.create(tiptap.state.doc, positions[0], positions[1])
+    ));
+    await flushTableChrome();
+
+    const {menu} = openGripMenu(input, 81);
+    await flushTableChrome();
+    const items = getEnabledMenuItems(menu);
+    expect(items.length).toBeGreaterThan(3);
+    const borderless = menuButton(menu, 'Chat.Input.Editor.Toolbar.TableBorderless')!;
+    expect(items).toContain(borderless);
+
+    // * with the keyboard layer the menu controller listens on the document first, and `handleMenuKeyDown` moves the
+    // * focus or activates the item and cancels the key (the controller of this file's mock does not listen)
+    const controller = (event: KeyboardEvent) => handleMenuKeyDown(event, menu);
+    document.addEventListener('keydown', controller, true);
+    Modes.a11y = true;
+    try {
+      items[0].focus();
+      pressKey(items[0], 'ArrowDown');
+      expect(document.activeElement).toBe(items[1]);
+
+      let clicks = 0;
+      borderless.addEventListener('click', () => ++clicks);
+      borderless.focus();
+      pressKey(borderless, 'Enter');
+      expect(clicks).toBe(1);
+    } finally {
+      Modes.a11y = false;
+      document.removeEventListener('keydown', controller, true);
+    }
   });
 });

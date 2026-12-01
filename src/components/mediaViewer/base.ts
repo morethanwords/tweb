@@ -1235,6 +1235,15 @@ export default class AppMediaViewerBase<
     const key = e.key;
 
     const inlineKeys = getInlineArrowKeys();
+    // * with the layer a focused slider (the seek bar, the volume, the zoom) steps by the arrows, which are not paging
+    if(
+      Modes.a11y &&
+      (key === inlineKeys.next || key === inlineKeys.previous) &&
+      (e.target as HTMLElement).closest?.('input[type="range"], [role="slider"]')
+    ) {
+      return;
+    }
+
     let good = true;
     if(key === inlineKeys.next) {
       !this.isZooming && this.buttons.next.click();

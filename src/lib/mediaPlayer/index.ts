@@ -394,7 +394,12 @@ export default class VideoPlayer extends ControlsHover {
           if(
             overlayCounter.overlaysActive > 1 ||
             // * with the a11y layer a key a focused control or an open menu took is theirs, not the player's
-            (Modes.a11y && (e.defaultPrevented || contextMenuController.isOpened())) ||
+            // * and Space on a focused button is a click, which cancelling the key would eat (the big play button
+            // * has no click of its own: its Space is the player's; a link opens with Enter, so its Space is too)
+            (Modes.a11y && (e.defaultPrevented || contextMenuController.isOpened() || (
+              e.code === 'Space' && e.target !== this.mainToggle &&
+              (e.target as HTMLElement).closest?.('button, select, textarea, input:not([type="range"])')
+            ))) ||
             getAppWindow().document.pictureInPictureElement === video ||
             (this.listenKeyboardEvents === 'fullscreen' && !this.isFullScreen())
           ) { // forward popup is active, etc

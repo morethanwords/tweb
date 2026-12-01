@@ -502,6 +502,8 @@ class ChatTableView extends TableView {
   };
 
   private navigateStandardMenu(menu: HTMLElement, event: KeyboardEvent) {
+    // * the menu controller (keyboard layer) listens first and moves or activates by itself: not twice
+    if(event.defaultPrevented) return false;
     const target = (event.target as HTMLElement)?.closest?.<HTMLElement>(
       '.btn-menu-item'
     );
