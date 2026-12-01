@@ -7245,12 +7245,21 @@ export class AppMessagesManager extends AppManager {
     return {cantForward, cantDelete};
   }
 
+  // * the counts of a chat, or of a topic of its forum together with the forum's, which sums its topics' up. A thread
+  // * of comments has none of its own: its chat's are asked for
   public reloadConversationOrTopic(peerId: PeerId, threadId?: number) {
-    if(threadId) {
-      this.dialogsStorage.getForumTopicById(peerId, threadId);
-    } else {
-      this.reloadConversation(peerId);
+    const topicId = this.getForumThreadId(peerId, threadId);
+    if(topicId) {
+      this.dialogsStorage.getForumTopicById(peerId, topicId).catch(noop);
     }
+
+    this.reloadConversation(peerId);
+  }
+
+  // * the counts a thread's unread mention, reaction or vote is in: its forum topic's, or - for a topic not loaded here
+  // * and a thread of comments - its chat's
+  private getThreadCountsDialog(peerId: PeerId, threadId?: number) {
+    return (this.dialogsStorage.getAnyDialog(peerId, threadId) ?? this.dialogsStorage.getAnyDialog(peerId)) as Dialog | ForumTopic;
   }
 
   public reloadConversation(inputPeer?: PeerId | InputPeer): CancellablePromise<Dialog>;
@@ -10421,9 +10430,9 @@ export class AppMessagesManager extends AppManager {
   }
 
   private fixDialogUnreadMentionsIfNoMessage({peerId, threadId, isReaction, isPollVote, force}: GetUnreadMentionsOptions & {force?: boolean}) {
-    const dialog = this.dialogsStorage.getAnyDialog(peerId, threadId) as Dialog | ForumTopic;
+    const dialog = this.getThreadCountsDialog(peerId, threadId);
     if(force || this.getDialogUnreadMentions(dialog, isReaction, isPollVote)) {
-      this.reloadConversationOrTopic(peerId);
+      this.reloadConversationOrTopic(peerId, threadId);
     }
   }
 
@@ -10483,9 +10492,9 @@ export class AppMessagesManager extends AppManager {
   }
 
   private fixUnreadMentionsCountIfNeeded({peerId, threadId, slicedArray, isReaction, isPollVote}: GetUnreadMentionsOptions & {slicedArray: SlicedArray<number>}) {
-    const dialog = this.dialogsStorage.getAnyDialog(peerId, threadId) as Dialog | ForumTopic;
+    const dialog = this.getThreadCountsDialog(peerId, threadId);
     if(!slicedArray.length && this.getDialogUnreadMentions(dialog, isReaction, isPollVote)) {
-      this.reloadConversationOrTopic(peerId);
+      this.reloadConversationOrTopic(peerId, threadId);
     }
   }
 
@@ -15482,8 +15491,9 @@ export class AppMessagesManager extends AppManager {
     return threadId ? `${peerId}_${threadId}` : peerId;
   }
 
-  // * a thread's action goes to the chat itself unless the chat has topics
-  private getTypingThreadId(peerId: PeerId, threadId?: number) {
+  // * a thread that is a topic of its chat's own (a forum's, a bot's): a thread of comments is its chat's - a thread's
+  // * action goes to the chat itself, its counts are the chat's
+  private getForumThreadId(peerId: PeerId, threadId?: number) {
     return threadId && (this.appPeersManager.isForum(peerId) || this.appPeersManager.isBotforum(peerId)) ?
       threadId :
       undefined;
@@ -15493,7 +15503,7 @@ export class AppMessagesManager extends AppManager {
   // * does (every part of every file uploading there reports, and an album's photos and videos interleave), and then
   // * it goes for sure: the other side shows it for 6 s, past setTyping's own wait for a repeat
   private sendUploadAction(peerId: PeerId, threadId: number, action: SendMessageAction) {
-    threadId = this.getTypingThreadId(peerId, threadId);
+    threadId = this.getForumThreadId(peerId, threadId);
     const key = this.getTypingKey(peerId, threadId) + '_' + action._;
     const now = Date.now();
     if(now - (this.uploadActionsSentAt.get(key) ?? -Infinity) < 5000) {
@@ -15510,7 +15520,7 @@ export class AppMessagesManager extends AppManager {
     force?: boolean,
     threadId?: number
   ): Promise<boolean> {
-    threadId = this.getTypingThreadId(peerId, threadId);
+    threadId = this.getForumThreadId(peerId, threadId);
 
     const key = this.getTypingKey(peerId, threadId);
     let typing = this.typings[key];

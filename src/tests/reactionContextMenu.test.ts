@@ -71,10 +71,8 @@ vi.mock('@lib/langPack', () => ({
 }));
 vi.mock('@lib/richTextProcessor/wrapEmojiText', () => ({default: (value: string) => value}));
 vi.mock('@components/popups/stickers', () => ({default: vi.fn()}));
-vi.mock('@helpers/dom/clickEvent', () => ({
-  attachClickEvent: (element: HTMLElement, callback: EventListener) => {
-    element.addEventListener('click', callback);
-  }
+vi.mock('@helpers/dom/clickEvent', async() => ({
+  attachClickEvent: (await import('@/tests/helpers/domMocks')).attachPlainClickEvent
 }));
 vi.mock('@helpers/dom/attachContextMenuListener', () => ({
   attachContextMenuListener: vi.fn()

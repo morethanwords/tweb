@@ -217,8 +217,9 @@ const EditFolder: Component = () => {
     });
   };
 
-  const setFilter = (_filter: MyDialogFilter, firstTime: boolean) => {
-    if(firstTime) {
+  // * `saved`: the folder as it is saved - the edits are told from it, and made to a copy of it
+  const setFilter = (_filter: MyDialogFilter, firstTime: boolean, saved = firstTime) => {
+    if(saved) {
       originalFilter = _filter;
       filter = copy(_filter);
     } else {
@@ -258,8 +259,10 @@ const EditFolder: Component = () => {
     }
   };
 
+  // * the folder as it is saved now: a save of this screen's, or a change made elsewhere (a link made turns it into a
+  // * shared one)
   const updateFilter = (_filter: DialogFilter.dialogFilterChatlist | DialogFilter.dialogFilter) => {
-    setFilter(_filter, false);
+    setFilter(_filter, false, true);
   };
 
   (tab as any)._onOpenAfterTimeout = () => {
@@ -701,7 +704,6 @@ const EditFolder: Component = () => {
           const f = await result as DialogFilter.dialogFilter;
           updateFilter(f);
           type = 'edit';
-          originalFilter = f;
           editCheckForChange();
         } catch(err) {
           toggle();

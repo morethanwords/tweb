@@ -99,10 +99,8 @@ vi.mock('@components/addChatUsers', () => ({
   default: vi.fn()
 }));
 
-vi.mock('@helpers/dom/clickEvent', () => ({
-  attachClickEvent: (element: HTMLElement, callback: EventListener) => {
-    element.addEventListener('click', callback);
-  }
+vi.mock('@helpers/dom/clickEvent', async() => ({
+  attachClickEvent: (await import('@/tests/helpers/domMocks')).attachPlainClickEvent
 }));
 
 vi.mock('@components/buttonCorner', () => ({

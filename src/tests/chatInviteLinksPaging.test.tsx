@@ -24,12 +24,8 @@ vi.mock('@lib/lottie/lottieLoader', () => ({
 }));
 vi.mock('@lib/rootScope', () => ({default: {managers: {}, myId: 0, addEventListener: vi.fn(), removeEventListener: vi.fn()}}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {getChat: vi.fn()}}));
-vi.mock('@lib/langPack', () => ({
-  i18n: (key: string) => {
-    const span = document.createElement('span');
-    span.textContent = key;
-    return span;
-  },
+vi.mock('@lib/langPack', async() => ({
+  i18n: (await import('@/tests/helpers/domMocks')).i18nKeySpan,
   joinElementsWith: (elements: Node[]) => elements
 }));
 vi.mock('@lib/richTextProcessor/wrapEmojiText', () => ({default: (text: string) => text}));

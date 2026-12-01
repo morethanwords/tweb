@@ -42,13 +42,9 @@ vi.mock('@components/toast', () => ({toastNew: mocks.toastNew}));
 vi.mock('@components/button', () => ({default: () => document.createElement('button')}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {getState: vi.fn()}}));
 vi.mock('@lib/rootScope', () => ({default: {managers: {}, addEventListener: vi.fn(), removeEventListener: vi.fn()}}));
-vi.mock('@lib/langPack', () => ({
+vi.mock('@lib/langPack', async() => ({
   default: {format: (key: string) => key},
-  i18n: (key: string) => {
-    const span = document.createElement('span');
-    span.textContent = key;
-    return span;
-  }
+  i18n: (await import('@/tests/helpers/domMocks')).i18nKeySpan
 }));
 
 let ChatRequests: typeof import('@components/sidebarRight/tabs/chatRequests')['default'];
