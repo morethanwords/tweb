@@ -812,6 +812,14 @@ import {Message, Chat, User, InputPeer} from '@layer';
   `bash scripts/test-queue.sh`. A Playwright run narrowed to some files or
   tests gets at most 4 workers unless `--workers` says otherwise, so a few of
   them share the machine; vitest on a few files does not queue at all.
+  Such a small run may also start out of turn, beside the budget, while the
+  run at the head of the queue could not start anyway and the machine is
+  measured idle — CPUs and memory alike: a full run holds its workers for its
+  whole life, and most of it leaves them idle. The head still starts as soon as
+  the runs in the budget leave it room, beside the small ones
+  (`TWEB_TEST_QUEUE_BACKFILL=0` keeps a run in its turn).
+  Trying the queue itself out goes on a queue of its own
+  (`TWEB_TEST_QUEUE_DIR`), never on the machine's.
   The full run of a release build (`node build.js`) goes ahead of every
   waiting run, though never ahead of a running one
   (`TWEB_TEST_QUEUE_PRIORITY=1` — that build's alone, never set it for a

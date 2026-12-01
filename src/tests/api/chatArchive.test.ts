@@ -31,12 +31,13 @@
  *   TG_ARCHIVE_DRY   1 = only resolve the peer and print what would be archived
  */
 
-import {existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync} from 'fs';
+import {existsSync, mkdirSync, readFileSync, readdirSync} from 'fs';
 import {homedir} from 'os';
 import {join, resolve as resolvePath} from 'path';
 import type {Chat, Dialog, InputPeer, Message, MessagesDialogs, MessagesMessages, Peer, User} from '@layer';
 import {createTestClient, AccountSeed} from './harness';
 import {installNodeEnv} from './nodeEnv';
+import writeAtomic from '@/tests/helpers/writeAtomic';
 import {
   ArchiveContext,
   ArchivedMessage,
@@ -137,11 +138,6 @@ const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 
 function readJson<T>(path: string): T {
   return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : undefined;
-}
-
-function writeAtomic(path: string, data: string) {
-  writeFileSync(path + '.tmp', data);
-  renameSync(path + '.tmp', path);
 }
 
 function readMetas() {

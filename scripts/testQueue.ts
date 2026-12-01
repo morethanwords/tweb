@@ -14,8 +14,6 @@ import os from 'os';
 import path from 'path';
 
 const SCRIPT = path.resolve('scripts/test-queue.sh');
-// what a run narrowed to some files or tests asks for, so that a few of them share the machine
-const NARROWED = Number(process.env.TWEB_TEST_QUEUE_NARROWED) || 4;
 
 // how a command line's flags take values, to tell them from the file filters
 type ArgSpec = {
@@ -50,18 +48,22 @@ const VITEST_ARGS: ArgSpec = {
 };
 const VITEST_COMMANDS = new Set(['run', 'watch', 'dev', 'bench']);
 
-// workers for the whole machine, as the queue counts them; 0 when the queue cannot run here
-let budgetCache: number;
-function budget() {
-  if(budgetCache === undefined) {
+// The queue's numbers: `budget`, the workers for the whole machine (0 when the queue cannot run here), and
+// `narrowed`, what a run narrowed to some files or tests asks for, so that a few of them share the machine — which
+// is also what a run may be to start beside the budget (TWEB_TEST_QUEUE_NARROWED, 4 by default).
+let limitsCache: {budget: number, narrowed: number};
+function limits() {
+  if(limitsCache === undefined) {
+    let out = '';
     try {
-      budgetCache = Number(execFileSync('bash', [SCRIPT, 'budget'], {stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8'})) || 0;
-    } catch{
-      budgetCache = 0;
-    }
+      out = execFileSync('bash', [SCRIPT, 'limits'], {stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8'});
+    } catch{}
+    const [budget, narrowed] = out.trim().split(' ').map(Number);
+    limitsCache = {budget: budget || 0, narrowed: narrowed || 1};
   }
-  return budgetCache;
+  return limitsCache;
 }
+const budget = () => limits().budget;
 
 function enabled() {
   return !process.env.CI && process.env.TWEB_TEST_QUEUE !== '0' && existsSync(SCRIPT) && budget() > 0;
@@ -107,14 +109,16 @@ function toCount(workers: number | string) {
   return Math.max(1, Number(workers) || 1);
 }
 
-// Waits for `need` workers and returns how many the run got — or nothing, when it runs without the queue.
-function take(label: string, need: number) {
+// Waits for `need` workers and returns how many the run got — or nothing, when it runs without the queue. A run of
+// few enough workers may start beside the budget while the machine is idle, unless `mayBackfill` is false.
+function take(label: string, need: number, mayBackfill = true) {
   // Taken once per process tree: a second ticket of a run that already holds its workers would wait for them
   // forever.
   if(process.env.TWEB_TEST_QUEUE_HELD) return;
   // pids repeat across the sandboxes' pid namespaces
   const id = `${process.pid}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-  const holder = spawn('bash', [SCRIPT, 'hold', id, String(process.pid), String(need), label], {detached: true, stdio: 'ignore'});
+  const env = mayBackfill ? process.env : {...process.env, TWEB_TEST_QUEUE_BACKFILL: '0'};
+  const holder = spawn('bash', [SCRIPT, 'hold', id, String(process.pid), String(need), label], {detached: true, stdio: 'ignore', env});
   holder.on('error', () => {}); // the wait below gives up on a holder that never came up
   holder.unref();
   try {
@@ -144,14 +148,16 @@ export function playwrightWorkers(workers: number | string): number | string {
   if(process.env.TEST_WORKER_INDEX !== undefined || !playwrightTestRun() || !enabled()) return workers;
   const {filters, flags} = parseArgs(process.argv.slice(3), PLAYWRIGHT_ARGS);
   const narrowed = filters.length > 0 || PLAYWRIGHT_NARROWING_FLAGS.some((flag) => flags.has(flag));
-  return Math.min(toCount(workers), narrowed ? NARROWED : Infinity, budget());
+  return Math.min(toCount(workers), narrowed ? limits().narrowed : Infinity, budget());
 }
 
 // globalSetup of the Playwright configs: wait until the run's workers are free
 export default function waitForTestQueue(config: FullConfig) {
   if(!playwrightTestRun() || !enabled()) return;
   const label = path.basename(config.configFile || 'playwright.config.ts').replace(/^playwright\.|\.?config\.[cm]?[jt]s$/g, '') || 'e2e';
-  take(label, Math.min(config.workers, budget()));
+  // all the workers it runs — as many slots as Playwright makes of a fraction: the queue cuts them to the budget,
+  // and tells a small run by them
+  take(label, Math.ceil(config.workers));
 }
 
 /**
@@ -167,5 +173,7 @@ export function vitestWorkers(): number | undefined {
   const watch = flags.has('--run') ? false :
     flags.has('--watch') || flags.has('-w') || command === 'watch' || command === 'dev' || (command !== 'run' && !!process.stdin.isTTY);
   if(watch || command === 'bench' || filters.length || flags.has('-t') || flags.has('--testNamePattern') || flags.has('--changed')) return;
-  return take('vitest', budget());
+  // A full run, so never one to go beside the budget, whatever --maxWorkers or VITEST_MAX_WORKERS make of its
+  // workers past the config's.
+  return take('vitest', budget(), false);
 }
