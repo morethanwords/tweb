@@ -176,6 +176,7 @@ export default class LocalStorageController<Storage extends Record<string, any>>
 
   private encryptableKeys: Set<keyof Storage>;
   private encryptionDeferred: CancellablePromise<void>;
+  private encryptions = 0;
 
   constructor(encryptableKeys: (keyof Storage)[] = []) {
     LocalStorageController.STORAGES.push(this);
@@ -276,6 +277,24 @@ export default class LocalStorageController<Storage extends Record<string, any>>
     if(this.encryptionDeferred) await this.encryptionDeferred;
   }
 
+  /**
+   * Re-writes the encrypted part while every read and write waits for it - and lets them go however it ends: one that
+   * failed half way would otherwise leave them waiting for good, the accounts' slots among them. They wait for every
+   * one under way (the passcode turned off in one tab while changed in another), not only for the first to end
+   */
+  private async whileEncrypting(callback: () => Promise<void>) {
+    const deferred = this.encryptionDeferred ??= deferredPromise();
+    ++this.encryptions;
+    try {
+      await callback();
+    } finally {
+      if(!--this.encryptions) {
+        this.encryptionDeferred = undefined;
+        deferred.resolve();
+      }
+    }
+  }
+
 
   public async get<Key extends keyof Storage>(key: StringKey<Key>, useCache?: boolean) {
     await this.waitEncryptionToFinish();
@@ -340,29 +359,26 @@ export default class LocalStorageController<Storage extends Record<string, any>>
   public async encryptEncryptable() {
     if(this.warnAboutEncrypting('encryptEncryptable')) return;
 
-    this.encryptionDeferred = deferredPromise();
+    await this.whileEncrypting(async() => {
+      const encryptableKeys = Array.from(this.encryptableKeys.values());
+      const values = await Promise.all(encryptableKeys.map((key) => this.localStorageProxy('get', key)));
 
-    const encryptableKeys = Array.from(this.encryptableKeys.values());
-    const values = await Promise.all(encryptableKeys.map((key) => this.localStorageProxy('get', key)));
+      const filteredEntries = encryptableKeys
+      /*                    */.map((key, idx) => [key, values[idx]])
+      /*                    */.filter((entry) => entry[1]);
 
-    const filteredEntries = encryptableKeys
-    /*                    */.map((key, idx) => [key, values[idx]])
-    /*                    */.filter((entry) => entry[1]);
+      const data = Object.fromEntries(filteredEntries);
 
-    const data = Object.fromEntries(filteredEntries);
+      this.encryptedStorage = EncryptedStorageLayer.getInstance(
+        LocalStorageController.ENCRYPTION_DB, LocalStorageController.ENCRYPTION_DB_STORE_NAME
+      );
+      await this.encryptedStorage.loadDecrypted(data);
 
-    this.encryptedStorage = EncryptedStorageLayer.getInstance(
-      LocalStorageController.ENCRYPTION_DB, LocalStorageController.ENCRYPTION_DB_STORE_NAME
-    );
-    await this.encryptedStorage.loadDecrypted(data);
+      // Let window clients have the values in cache while we delete them, they might not have the values yet tho
+      await Promise.all(filteredEntries.map(([key]) => this.localStorageProxy('set', key, /* onlyLocal = */true)));
 
-    // Let window clients have the values in cache while we delete them, they might not have the values yet tho
-    await Promise.all(filteredEntries.map(([key]) => this.localStorageProxy('set', key, /* onlyLocal = */true)));
-
-    await Promise.all(filteredEntries.map(([key]) => this.localStorageProxy('delete', key)));
-
-    this.encryptionDeferred?.resolve();
-    this.encryptionDeferred = undefined;
+      await Promise.all(filteredEntries.map(([key]) => this.localStorageProxy('delete', key)));
+    });
   }
 
   /**
@@ -378,31 +394,25 @@ export default class LocalStorageController<Storage extends Record<string, any>>
   public async reEncryptEncryptable() {
     if(this.warnAboutEncrypting('reEncryptEncryptable')) return;
 
-    this.encryptionDeferred = deferredPromise();
-
-    const encryptedStorage = await this.getEncryptedStorage();
-    await encryptedStorage.reEncrypt();
-
-    this.encryptionDeferred?.resolve();
-    this.encryptionDeferred = undefined;
+    await this.whileEncrypting(async() => {
+      const encryptedStorage = await this.getEncryptedStorage();
+      await encryptedStorage.reEncrypt();
+    });
   }
 
   public async decryptEncryptable() {
     if(this.warnAboutEncrypting('decryptEncryptable')) return;
 
-    this.encryptionDeferred = deferredPromise();
+    await this.whileEncrypting(async() => {
+      const encryptedStorage = await this.getEncryptedStorage();
 
-    const encryptedStorage = await this.getEncryptedStorage();
+      const entries = await encryptedStorage.getAllEntries();
+      const filteredEntries = entries.filter((entry) => this.encryptableKeys.has(entry[0] as any)); // just in case
 
-    const entries = await encryptedStorage.getAllEntries();
-    const filteredEntries = entries.filter((entry) => this.encryptableKeys.has(entry[0] as any)); // just in case
+      const data = Object.fromEntries(filteredEntries);
 
-    const data = Object.fromEntries(filteredEntries);
-
-    await this.localStorageProxy('set', data);
-    await encryptedStorage.clear();
-
-    this.encryptionDeferred?.resolve();
-    this.encryptionDeferred = undefined;
+      await this.localStorageProxy('set', data);
+      await encryptedStorage.clear();
+    });
   }
 }

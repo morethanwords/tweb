@@ -9,6 +9,8 @@
 import {IDBFactory} from 'fake-indexeddb';
 import type {LocalStorage} from '@lib/localStorage';
 import {decryptForTest, encryptForTest, fakeEncryptionKey, setUpFakeIndexedDB} from '@/tests/helpers/fakeLocalEncryption';
+import withTimeout from '@helpers/schedulers/withTimeout';
+import deferred from '@/tests/helpers/deferred';
 
 const tab = vi.hoisted(() => ({
   storage: undefined as LocalStorage<any>,
@@ -141,5 +143,65 @@ describe('the first open of the encrypted localStorage with the passcode on', ()
     await storage.get('account1');
     expect(plainValues()).toEqual({account1: ACCOUNT});
     expect(await readEncrypted(ANOTHER_KEY)).toEqual({account1: ACCOUNT, user_auth: USER_AUTH});
+  });
+});
+
+// * every read and write of the worker's localStorage waits while the passcode is turned on, off or changed: one that
+// * failed half way must still let them go, or the worker is without its auth keys until the page reloads
+describe('the worker\'s localStorage after turning the passcode on or changing it failed half way', () => {
+  // * what a read gives, or 'waits' when it does not come within a moment
+  const readSoon = (promise: Promise<unknown>) => withTimeout(promise, 200, 'waits' as const);
+
+  test('is read once a passcode change failed', async() => {
+    const {storage} = await start({plain: {account1: ACCOUNT}});
+    await storage.encryptEncryptable();
+    const {default: EncryptedStorageLayer} = await import('@lib/encryptedStorageLayer');
+
+    vi.spyOn(EncryptedStorageLayer.prototype, 'reEncrypt').mockRejectedValueOnce(new Error('the crypto worker failed'));
+    await expect(storage.reEncryptEncryptable()).rejects.toThrow('the crypto worker failed');
+
+    expect(await readSoon(storage.get('account1'))).toEqual(ACCOUNT);
+  });
+
+  // * a passcode change that fails while the passcode is being turned off (in another tab): reads still wait until the
+  // * accounts are back in the clear
+  test('is read once the passcode is off, though a change failed meanwhile', async() => {
+    const {storage} = await start({plain: {account1: ACCOUNT}});
+    await storage.encryptEncryptable();
+    const [{default: EncryptedStorageLayer}, {default: DeferredIsUsingPasscode}] = await Promise.all([
+      import('@lib/encryptedStorageLayer'),
+      import('@lib/passcode/deferredIsUsingPasscode')
+    ]);
+
+    const changeFails = deferred();
+    vi.spyOn(EncryptedStorageLayer.prototype, 'reEncrypt').mockReturnValueOnce(changeFails.promise);
+    // * the turn-off still reads what to copy back
+    const readKept = deferred();
+    const getAllEntries = EncryptedStorageLayer.prototype.getAllEntries;
+    vi.spyOn(EncryptedStorageLayer.prototype, 'getAllEntries').mockImplementationOnce(async function(this: any) {
+      await readKept.promise;
+      return getAllEntries.call(this);
+    });
+
+    const changing = storage.reEncryptEncryptable();
+    DeferredIsUsingPasscode.resolveDeferred(false);
+    const turningOff = storage.decryptEncryptable();
+    changeFails.reject(new Error('the crypto worker failed'));
+    await expect(changing).rejects.toThrow('the crypto worker failed');
+
+    const account = storage.get('account1');
+    readKept.resolve();
+    await turningOff;
+    expect(await account).toEqual(ACCOUNT);
+  });
+
+  test('is read once a write refused while turning the passcode on', async() => {
+    const {storage} = await start({plain: {account1: ACCOUNT}});
+    const {default: IDBStorage} = await import('@lib/files/idb');
+
+    vi.spyOn(IDBStorage.prototype, 'save').mockRejectedValueOnce(new DOMException('The disk is full', 'QuotaExceededError'));
+    await expect(storage.encryptEncryptable()).rejects.toThrow('The disk is full');
+
+    expect(await readSoon(storage.get('account1'))).toEqual(ACCOUNT);
   });
 });

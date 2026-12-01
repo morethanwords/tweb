@@ -483,13 +483,18 @@ export default class AppStorage<
       this.storage = encryptedStorage;
     } else {
       await encryptedStorage.ensureLoaded();
-      const entries = await encryptedStorage.getAllEntries();
+      // * a store that cannot be read even now (`getAllEntries` refuses to pass it for an empty one) is left alone
+      // * rather than wiped, and the store goes on in the clear all the same: what is written from now on is kept
+      const entries = await encryptedStorage.getAllEntries().catch((err) => {
+        this.log.error('toggle decrypted read error', err);
+        return undefined as IDBStorage.Entries;
+      });
 
-      if(entries.length) {
+      if(entries?.length) {
         await plainStorage.save(entries.map((entry) => entry[0] as string), entries.map((entry) => entry[1]));
       }
 
-      await encryptedStorage.clear();
+      if(entries) await encryptedStorage.clear();
 
       this.storage = plainStorage;
     }
