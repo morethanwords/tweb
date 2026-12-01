@@ -4,18 +4,19 @@ import ListenerSetter from '@helpers/listenerSetter';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import makeDialogFilter from '@/tests/helpers/dialogFilter';
 import deferred from '@/tests/helpers/deferred';
+import createDeferredCalls, {type DeferredCall} from '@/tests/helpers/deferredCalls';
+import pause from '@helpers/schedulers/pause';
+import {FOLDER_ID_ARCHIVE} from '@appManagers/constants';
+import type {DialogFilterSuggested} from '@layer';
 
 const mocks = vi.hoisted(() => ({
   listeners: new Map<string, (...args: any[]) => any>(),
   // * holds the titles back while set: a folder's row is drawn only once its title is
   titleGate: undefined as Promise<void> | undefined,
+  // * a title that fails to be drawn
+  failingTitle: undefined as string | undefined,
   tab: undefined as any,
-  sortable: undefined as {onSort: VoidFunction},
-  textSpan: (text: string) => {
-    const span = document.createElement('span');
-    span.textContent = text;
-    return span;
-  }
+  sortable: undefined as {onSort: VoidFunction}
 }));
 
 vi.mock('@lib/rootScope', () => ({
@@ -38,14 +39,18 @@ vi.mock('@lib/solidjs/hotReloadGuard', () => ({
     usePremium: () => () => false
   })
 }));
-vi.mock('@components/wrappers/folderTitle', () => ({
-  default: async(text: {text: string}) => {
-    await mocks.titleGate;
-    return mocks.textSpan(text.text);
-  }
-}));
-vi.mock('@lib/langPack', () => ({
-  i18n: (key: string) => mocks.textSpan(key),
+vi.mock('@components/wrappers/folderTitle', async() => {
+  const {textSpan} = await import('@/tests/helpers/domMocks');
+  return {
+    default: async(text: {text: string}) => {
+      await mocks.titleGate;
+      if(text.text === mocks.failingTitle) throw new Error('title');
+      return textSpan(text.text);
+    }
+  };
+});
+vi.mock('@lib/langPack', async() => ({
+  i18n: (await import('@/tests/helpers/domMocks')).textSpan,
   join: (elements: HTMLElement[]) => elements
 }));
 vi.mock('@lib/apiManagerProxy', () => ({default: {}}));
@@ -92,6 +97,7 @@ let dispose: VoidFunction;
 
 beforeEach(async() => {
   mocks.titleGate = undefined;
+  mocks.failingTitle = undefined;
   mocks.tab = {
     payload: {filters: Promise.resolve(structuredClone(FILTERS)), animationData: new Promise(() => {})},
     managers: {
@@ -156,4 +162,70 @@ test('a row drawn while a drag is being saved leaves the dragged rows where they
   emit('filter_update', folder(6, 8, 'New'));
   await vi.waitFor(() => expect(rowTitles()).toHaveLength(6));
   expect(rowTitles()).toEqual(['FilterAllChats', 'D', 'A', 'B', 'C', 'New']);
+});
+
+// Settings -> Folders asks the server for the recommended folders on every change of a folder, and draws an answer one
+// row at a time (each row waits for its title). The section lists one answer whole: one that comes while another is
+// being drawn is not drawn beside it, and the rows shown stay until the answer to the newest ask is drawn.
+describe('the recommended folders', () => {
+  const suggested = (id: number): DialogFilterSuggested => ({
+    _: 'dialogFilterSuggested',
+    filter: makeDialogFilter(id, undefined) as DialogFilterSuggested['filter'],
+    description: 'Recommended ' + id
+  });
+  const shown = () => document.body.textContent.match(/Recommended \d+/g) ?? [];
+  // * a change of the archive folder, which has no row to draw: asked again at once
+  const askAgain = () => emit('filter_update', makeDialogFilter(FOLDER_ID_ARCHIVE, 3));
+
+  let answers: DeferredCall[];
+  beforeEach(() => {
+    const {calls, invokeApi} = createDeferredCalls();
+    answers = calls;
+    mocks.tab.managers.filtersStorage.getSuggestedDialogsFilters = () => invokeApi('messages.getSuggestedDialogFilters');
+  });
+
+  test('are listed once when the answers to two asks come while the first is being drawn', async() => {
+    const titles = deferred();
+    mocks.titleGate = titles.promise;
+    askAgain();
+    askAgain();
+
+    const list = [suggested(10), suggested(11)];
+    answers[0].deferred.resolve(list);
+    await Promise.resolve();
+    answers[1].deferred.resolve(list);
+    await Promise.resolve();
+    titles.resolve();
+
+    await vi.waitFor(() => expect(shown()).toHaveLength(2));
+    await pause(0);
+    expect(shown()).toEqual(['Recommended 10', 'Recommended 11']);
+  });
+
+  test('stay as they are while an answer overtaken by a newer ask is drawn, until the newer one is', async() => {
+    askAgain();
+    answers[0].deferred.resolve([suggested(10), suggested(11)]);
+    await vi.waitFor(() => expect(shown()).toEqual(['Recommended 10', 'Recommended 11']));
+
+    const titles = deferred();
+    mocks.titleGate = titles.promise;
+    askAgain();
+    answers[1].deferred.resolve([suggested(12), suggested(13)]);
+    await pause(0);
+    // * asked again while that answer waits for its first title; this answer is late
+    askAgain();
+    titles.resolve();
+    await pause(0);
+    expect(shown()).toEqual(['Recommended 10', 'Recommended 11']);
+
+    answers[2].deferred.resolve([suggested(14)]);
+    await vi.waitFor(() => expect(shown()).toEqual(['Recommended 14']));
+  });
+
+  test('leave out one whose title cannot be drawn, and list the others', async() => {
+    mocks.failingTitle = 'Folder 11';
+    askAgain();
+    answers[0].deferred.resolve([suggested(10), suggested(11), suggested(12)]);
+    await vi.waitFor(() => expect(shown()).toEqual(['Recommended 10', 'Recommended 12']));
+  });
 });

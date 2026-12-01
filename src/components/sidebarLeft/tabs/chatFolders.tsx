@@ -68,7 +68,7 @@ const ChatFolders: Component = () => {
 
   const renderFolder = async(
     dialogFilter: DialogFilterSuggested | MyDialogFilter,
-    container?: HTMLElement,
+    container?: HTMLElement | DocumentFragment,
     row?: FolderRow,
     append?: boolean
   ) => {
@@ -165,7 +165,7 @@ const ChatFolders: Component = () => {
         }
       }
 
-      (container || (isSuggested ? suggestedContent : list)).append(rowContainer);
+      container.append(rowContainer);
       row = {
         container: rowContainer,
         title,
@@ -231,18 +231,36 @@ const ChatFolders: Component = () => {
     return filtersLength < limit;
   };
 
-  const getSuggestedFilters = () => {
-    return tab.managers.filtersStorage.getSuggestedDialogsFilters().then(async(suggestedFilters) => {
-      setSuggestedHidden(!suggestedFilters.length);
-      suggestedRows.forEach((row) => {
-        row.dispose();
-        row.container.remove();
-      });
-      suggestedRows.clear();
+  const removeRow = (row: FolderRow) => {
+    row.dispose();
+    row.container.remove();
+  };
 
+  // * asked again on every change of a folder. An answer is drawn aside and takes the place of the rows shown once it is
+  // * drawn whole: one that a newer ask overtakes meanwhile is dropped, and the rows shown stay until the newer is drawn
+  const suggestedAsks = tab.middlewareHelper.get().create();
+  const getSuggestedFilters = () => {
+    suggestedAsks.clean();
+    const middleware = suggestedAsks.get();
+    return tab.managers.filtersStorage.getSuggestedDialogsFilters().then(async(suggestedFilters) => {
+      if(!middleware()) {
+        return;
+      }
+
+      const drawn = document.createDocumentFragment();
+      const rows: FolderRow[] = [];
       for(const filter of suggestedFilters) {
-        const row = await renderFolder(filter);
-        suggestedRows.add(row);
+        // * one whose title cannot be drawn is left out (renderFolder has let go of it), and the others are shown
+        const row = await renderFolder(filter, drawn).catch((): FolderRow => undefined);
+        if(row) rows.push(row);
+        if(!middleware()) {
+          rows.forEach(removeRow);
+          return;
+        }
+
+        if(!row) {
+          continue;
+        }
 
         const button = row.buttonRight;
         attachClickEvent(button, async(e) => {
@@ -262,14 +280,19 @@ const ChatFolders: Component = () => {
 
           tab.managers.filtersStorage.createDialogFilter(f, true).then(() => {
             suggestedRows.delete(row);
-            row.dispose();
-            row.container.remove();
+            removeRow(row);
             setSuggestedHidden(suggestedContent.childElementCount === 1);
           }).finally(() => {
             button.removeAttribute('disabled');
           });
         }, {listenerSetter: row.listenerSetter});
       }
+
+      setSuggestedHidden(!rows.length);
+      suggestedRows.forEach(removeRow);
+      suggestedRows.clear();
+      rows.forEach((row) => suggestedRows.add(row));
+      suggestedContent.append(drawn);
     });
   };
 
@@ -355,8 +378,7 @@ const ChatFolders: Component = () => {
       if(filterRendered) {
         getSuggestedFilters();
 
-        filterRendered.dispose();
-        filterRendered.container.remove();
+        removeRow(filterRendered);
         delete filtersRendered[filter.id];
       }
 

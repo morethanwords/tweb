@@ -20,13 +20,9 @@ vi.mock('@components/solidJsTabs/superTabProvider', () => ({
 vi.mock('@components/toast', () => ({toastNew: mocks.toastNew}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {getState: vi.fn(), getAppConfig: vi.fn(), getCacheContext: vi.fn()}}));
 vi.mock('@lib/rootScope', () => ({default: {managers: {}, addEventListener: vi.fn(), removeEventListener: vi.fn()}}));
-vi.mock('@lib/langPack', () => ({
+vi.mock('@lib/langPack', async() => ({
   default: {format: (key: string) => key},
-  i18n: (key: string) => {
-    const span = document.createElement('span');
-    span.textContent = key;
-    return span;
-  },
+  i18n: (await import('@/tests/helpers/domMocks')).textSpan,
   join: (elements: any[]) => elements
 }));
 

@@ -66,7 +66,7 @@ vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({
 }));
 vi.mock('@lib/langPack', async() => ({
   default: {format: (key: string) => key, isRTL: () => false, getIsRTL: () => false},
-  i18n: (await import('@/tests/helpers/domMocks')).i18nKeySpan
+  i18n: (await import('@/tests/helpers/domMocks')).textSpan
 }));
 
 let EditFolder: typeof import('@components/sidebarLeft/tabs/editFolder')['default'];

@@ -1,7 +1,7 @@
-/** What a mocked `i18n` gives: its key, as the text of a span */
-export function i18nKeySpan(key: string) {
+/** A span of this text: what a mocked `i18n` gives for its key, or a mocked title wrapper for its text */
+export function textSpan(text: string) {
   const span = document.createElement('span');
-  span.textContent = key;
+  span.textContent = text;
   return span;
 }
 

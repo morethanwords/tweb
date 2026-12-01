@@ -44,7 +44,7 @@ vi.mock('@lib/apiManagerProxy', () => ({default: {getState: vi.fn()}}));
 vi.mock('@lib/rootScope', () => ({default: {managers: {}, addEventListener: vi.fn(), removeEventListener: vi.fn()}}));
 vi.mock('@lib/langPack', async() => ({
   default: {format: (key: string) => key},
-  i18n: (await import('@/tests/helpers/domMocks')).i18nKeySpan
+  i18n: (await import('@/tests/helpers/domMocks')).textSpan
 }));
 
 let ChatRequests: typeof import('@components/sidebarRight/tabs/chatRequests')['default'];

@@ -102,13 +102,9 @@ vi.mock('@components/wallet/tonConnect/parts', () => ({
     return null;
   }
 }));
-vi.mock('@lib/langPack', () => ({
+vi.mock('@lib/langPack', async() => ({
   default: {format: (key: string) => key},
-  i18n: (key: string) => {
-    const element = document.createElement('span');
-    element.textContent = key;
-    return element;
-  }
+  i18n: (await import('@/tests/helpers/domMocks')).textSpan
 }));
 vi.mock('@components/mediaHeader', () => {
   const MediaHeader = (props: any) => <div>{props.children}</div>;

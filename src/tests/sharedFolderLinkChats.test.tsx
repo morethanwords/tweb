@@ -19,13 +19,13 @@ vi.mock('@lib/rootScope', () => ({default: {managers: {}, addEventListener: () =
 // * the tab's proxy to the workers, which would start them
 vi.mock('@lib/apiManagerProxy', () => ({default: {getChat: vi.fn()}}));
 vi.mock('@lib/langPack', async() => {
-  const {i18nKeySpan} = await import('@/tests/helpers/domMocks');
+  const {textSpan} = await import('@/tests/helpers/domMocks');
   class IntlElement {
     public element = document.createElement('span');
     public update() {}
     public compareAndUpdate() {}
   }
-  return {default: {IntlElement}, i18n: i18nKeySpan};
+  return {default: {IntlElement}, i18n: textSpan};
 });
 vi.mock('@helpers/dom/clickEvent', async() => ({
   attachClickEvent: (await import('@/tests/helpers/domMocks')).attachPlainClickEvent

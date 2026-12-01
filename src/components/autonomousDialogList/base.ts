@@ -327,7 +327,11 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
       return this.sortedList.createItemForKey(key);
     }));
 
-    if(!canFinish()) throw new Error();
+    if(!canFinish()) {
+      // * the page is not wanted any more (the list was cleared or shrank meanwhile): the rows built for it go with it
+      this.sortedList.discardItems(items);
+      throw new Error();
+    }
 
     this.loadedDialogsAtLeastOnce = true;
     this.hasReachedTheEnd = !!result.isEnd;

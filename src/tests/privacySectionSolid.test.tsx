@@ -39,12 +39,8 @@ vi.mock('@lib/rootScope', () => ({
     premium: false
   }
 }));
-vi.mock('@lib/langPack', () => {
-  const i18n = (key: string) => {
-    const element = document.createElement('span');
-    element.textContent = key;
-    return element;
-  };
+vi.mock('@lib/langPack', async() => {
+  const {textSpan: i18n} = await import('@/tests/helpers/domMocks');
 
   return {
     _i18n: (element: HTMLElement, key: string) => element.replaceChildren(i18n(key)),

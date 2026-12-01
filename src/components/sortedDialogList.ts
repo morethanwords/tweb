@@ -125,12 +125,7 @@ export default class SortedDialogList {
       // * trimmed row leaked its renderer, and the compositor worker kept its OffscreenCanvas forever.
       // * Only 'dialog' items are ours to destroy: the custom ones are the caller's own objects,
       // * handed in as the key, and may be re-added later.
-      onItemDiscard: (item) => {
-        if(item.type === 'dialog') {
-          this.unmountedDialogElements.delete(item.value);
-          item.value.destroy();
-        }
-      },
+      onItemDiscard: (item) => this.discardItem(item),
       // * a row comes into the list in the state the selection has it in: one built while rows are
       // * being selected (loaded as the list is scrolled) never had a checkbox, and one remounted
       // * may still carry the one it had when it went out of view, from a mode that has since ended
@@ -307,11 +302,28 @@ export default class SortedDialogList {
   public async add(key: any, canFinish: () => boolean = () => true) {
     const item = await this.createItemForKey(key);
     if(!canFinish()) {
+      this.discardItem(item.value);
       return;
     }
 
     this.virtualList.addItems([item]);
     // this.virtualList.setTotalCount(prev => prev + 1);
+  }
+
+  /**
+   * Lets go of rows built for the list that never went into it - a page, or a row, whose load was called off (the list
+   * cleared or shrunk meanwhile): like a row the list discards, each has its DialogElement destroyed, or it keeps what
+   * it rendered (emoji status, its players, custom emoji) for good
+   */
+  public discardItems(items: DeferredSortedVirtualListItem<SortedDialogListItem>[]) {
+    items.forEach((item) => this.discardItem(item.value));
+  }
+
+  private discardItem(item: SortedDialogListItem) {
+    if(item.type === 'dialog') {
+      this.unmountedDialogElements.delete(item.value);
+      item.value.destroy();
+    }
   }
 
   public async addPinned(key: any) {
