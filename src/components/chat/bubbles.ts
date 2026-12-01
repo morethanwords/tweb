@@ -315,6 +315,7 @@ import captureBubbleTransition, {
   followGrowth,
   noteGrowth
 } from '@components/chat/bubbleTransitions';
+import {fromOrigin, layOut} from '@components/chat/bubbleShape';
 
 // TODO: fix new message won't be rendered if an old one is rendering in the moment
 
@@ -1038,7 +1039,8 @@ export default class ChatBubbles {
   private updateReadMetricsBatchScheduled: boolean;
   private lastReadMetricsActivity = 0;
 
-  private isTopPaddingSet = false;
+  // * how many are on their way in the room above a short history (setTopPadding)
+  private topPaddingHolds = 0;
 
   private getSponsoredMessagePromise: Promise<void>;
   private ephemeralHistoryPromise: Promise<MyEphemeralMessage[]>;
@@ -5790,6 +5792,7 @@ export default class ChatBubbles {
       previousElement?: HTMLElement,
       previousSameKindElement?: HTMLElement
     }[], wasScrollSize: number, padding: ReturnType<ChatBubbles['setTopPadding']>;
+    let historyTop: HTMLElement, wasHistoryTop: number;
     if(animate && bubble.isConnected) {
       const goodSelectors: string[] = ['.bubbles-date-group', '.bubbles-group', '.bubble'];
       canBeDeleted = [bubble, ...getParents(bubble, goodSelectors[0])].map((element, idx, arr) => {
@@ -5810,6 +5813,8 @@ export default class ChatBubbles {
 
       padding = this.setTopPadding();
       wasScrollSize = this.scrollable.scrollSize;
+      historyTop = this.chatInner.querySelector<HTMLElement>(':scope > .bubbles-date-group');
+      wasHistoryTop = historyTop && historyTop.getBoundingClientRect().top + this.scrollable.scrollPosition;
       placeholder = document.createElement('div');
       placeholder.classList.add('bubble-delete-placeholder');
     }
@@ -5849,7 +5854,14 @@ export default class ChatBubbles {
         }
       });
 
-      const height = wasScrollSize - this.scrollable.scrollSize;
+      // * the room it leaves: a history shorter than the screen stands at the list's end (its least height), and what
+      // * goes out of it moves what is above it down instead of making the list shorter - without that the placeholder
+      // * had no height, and the history above jumped down at once
+      const scrollSize = this.scrollable.scrollSize;
+      const historyTopMoved = historyTop?.parentElement ?
+        historyTop.getBoundingClientRect().top + this.scrollable.scrollPosition - wasHistoryTop :
+        0;
+      const height = wasScrollSize - scrollSize + historyTopMoved;
       const isDeletingOnlyBubble = deletingItem === canBeDeleted[0];
       const isGroupLastBubble = bubble.classList.contains('is-group-last');
       const isGroupFirstBubble = bubble.classList.contains('is-group-first');
@@ -5951,12 +5963,14 @@ export default class ChatBubbles {
     const indexes: Record<FullMid, number> = {};
     rendered.forEach((mid, idx) => indexes[mid] = idx);
 
+    const animate = permanent && liteMode.isAvailable('animations');
+    const showRegroup = animate ? this.captureRegroup(fullMids.map((fullMid) => this.getBubble(fullMid))) : undefined;
     fullMids
     .slice()
     .sort((a, b) => (indexes[a] ?? 0) - (indexes[b] ?? 0))
     .forEach((fullMid) => {
       const bubble = this.getBubble(fullMid);
-      this.destroyBubble(bubble, permanent && liteMode.isAvailable('animations'));
+      this.destroyBubble(bubble, animate);
     });
 
     this.scrollable.ignoreNextScrollEvent();
@@ -5971,11 +5985,113 @@ export default class ChatBubbles {
 
     animationIntersector.checkAnimations(false, this.chat.animationGroup);
     this.deleteEmptyDateGroups();
+    // * from where they were, the room of those deleted held by their placeholders
+    showRegroup?.();
 
     if(!ignoreOnScroll) {
       this.scrollable.onScroll();
       // this.onScroll();
     }
+  }
+
+  /**
+   * The messages beside those about to be deleted: a group the deletion joins, ends or starts changes them (a name
+   * shown first in a group only, a tail, the room under a group), shown changing as an edit is (`bubbleTransitions`)
+   * rather than at once; and the avatar of a group joined to the next one goes to the one the joined group keeps.
+   * Returns what shows it, once the messages are deleted
+   */
+  private captureRegroup(deleting: HTMLElement[]) {
+    const deleted = new Set(deleting);
+    const bubbles = Array.from(this.chatInner.querySelectorAll<HTMLElement>('.bubble[data-mid]'));
+    const beside = new Set<HTMLElement>();
+    const addFirst = (from: number, step: 1 | -1) => {
+      for(let index = from + step; index >= 0 && index < bubbles.length; index += step) {
+        if(!deleted.has(bubbles[index])) {
+          beside.add(bubbles[index]);
+          return;
+        }
+      }
+    };
+
+    for(const bubble of deleting) {
+      const index = bubbles.indexOf(bubble);
+      if(index !== -1) {
+        addFirst(index, -1);
+        addFirst(index, 1);
+      }
+    }
+
+    if(!beside.size) {
+      return;
+    }
+
+    // * a change being shown goes to its end first (`modifyBubble`): this one just changes
+    const transition = this.bubbleTransitionPromise ? undefined : captureBubbleTransition({
+      bubbles: beside,
+      container: this.scrollable.container,
+      busy: (bubble) => !!this.sendFlights?.whenLanded(bubble),
+      textOf: () => false,
+      regrouping: true
+    });
+    const measureAvatars = transition ? this.captureGroupAvatars(beside) : undefined;
+    return () => {
+      // * all of it read before anything is put in the page
+      const putAvatars = measureAvatars?.();
+      this.showBubbleTransition(transition);
+      putAvatars?.();
+    };
+  }
+
+  /**
+   * Two groups of one sender joined have one avatar, by the last message: the other one goes down to it with the end of
+   * its group, fading (as Telegram for Android has a group's avatar go with its last message), rather than at once
+   */
+  private captureGroupAvatars(beside: Iterable<HTMLElement>) {
+    const getAvatar = (bubble: HTMLElement) => {
+      return bubble.parentElement?.querySelector<HTMLElement>(':scope > .bubbles-group-avatar-container > .bubbles-group-avatar');
+    };
+
+    const avatars: {avatar: HTMLElement, bubble: HTMLElement, rect: DOMRect}[] = [];
+    for(const bubble of beside) {
+      const avatar = getAvatar(bubble);
+      if(avatar && !avatars.some((item) => item.avatar === avatar)) {
+        avatars.push({avatar, bubble, rect: avatar.getBoundingClientRect()});
+      }
+    }
+
+    // * measured once the messages are deleted; returns what puts the avatars that went on their way
+    return () => {
+      const gone = avatars.filter(({avatar}) => !avatar.isConnected);
+      if(!gone.length) {
+        return;
+      }
+
+      // * the box they are put in, in the middle of its own (`.bubbles-remover`)
+      const removerRect = this.remover.getBoundingClientRect();
+      const ways = gone.map(({avatar, bubble, rect}) => {
+        const kept = bubble.isConnected ? getAvatar(bubble) : undefined;
+        return {avatar, rect, way: kept ? kept.getBoundingClientRect().top - rect.top : 0};
+      });
+
+      return () => {
+        const {duration, easing} = getTransition('standard');
+        const motion = liteMode.isAvailable('motion');
+        for(const {avatar, rect, way} of ways) {
+          // * in a box of its size: the avatar sticks to the screen's edges where it is (`position: sticky`)
+          const holder = document.createElement('div');
+          holder.style.cssText = 'position: absolute; z-index: 1;';
+          layOut(holder, fromOrigin(rect, {x: removerRect.left, y: removerRect.top}));
+          holder.append(avatar);
+          this.remover.append(holder);
+          const animation = holder.animate([
+            {opacity: 1, transform: 'none'},
+            {opacity: 0, transform: motion ? `translateY(${way}px)` : 'none'}
+          ], {duration, easing, fill: 'forwards'});
+          const remove = () => holder.remove();
+          animation.finished.then(remove, remove);
+        }
+      };
+    };
   }
 
   private pollExtendedMediaMessages() {
@@ -6012,10 +6128,19 @@ export default class ChatBubbles {
     });
   }
 
+  /**
+   * Room above a history too short to scroll, for the list to scroll to its end in as it changes there. It stays for as
+   * long as anything that asked for it is still on its way: a message that comes while the list scrolls to the one
+   * before it scrolls in it too, and the room taken back as the first scroll ends left the second with nothing to
+   * scroll, the history jumping up by the new message's height
+   */
   private setTopPadding(middleware = this.getMiddleware()) {
+    if(this.topPaddingHolds) {
+      return this.holdTopPadding(middleware);
+    }
+
     let isPaddingNeeded = false;
-    let setPaddingTo: HTMLElement;
-    if(!this.isTopPaddingSet && this.chat.type !== ChatType.Scheduled) {
+    if(this.chat.type !== ChatType.Scheduled) {
       const {clientHeight, scrollHeight} = this.scrollable.container;
       isPaddingNeeded = clientHeight === scrollHeight;
       /* const firstEl = this.chatInner.firstElementChild as HTMLElement;
@@ -6032,23 +6157,31 @@ export default class ChatBubbles {
         this.scrollable.scrollTop += add; */
         // * on top of the list's least height (`.bubbles-inner` is `content-box`): what fills the list, the
         // * unknown user's card, keeps its height
-        setPaddingTo = this.chatInner;
-        setPaddingTo.style.paddingTop = clientHeight + 'px';
+        this.chatInner.style.paddingTop = clientHeight + 'px';
         this.scrollable.setScrollPositionSilently(scrollHeight);
-        this.isTopPaddingSet = true;
+        return this.holdTopPadding(middleware);
       }
     }
 
+    return {isPaddingNeeded, unsetPadding: undefined as () => void};
+  }
+
+  // * the room is taken back by the last of those holding it to let go, each of them once
+  private holdTopPadding(middleware: Middleware) {
+    ++this.topPaddingHolds;
+    let released = false;
     return {
-      isPaddingNeeded,
-      unsetPadding: isPaddingNeeded ? () => {
-        if(!middleware()) {
+      isPaddingNeeded: true,
+      unsetPadding: () => {
+        if(released || !middleware()) {
           return;
         }
 
-        setPaddingTo.style.paddingTop = '';
-        this.isTopPaddingSet = false;
-      } : undefined
+        released = true;
+        if(!--this.topPaddingHolds) {
+          this.chatInner.style.paddingTop = '';
+        }
+      }
     };
   }
 
@@ -6819,7 +6952,7 @@ export default class ChatBubbles {
     this.scrollingToBubble = undefined;
     // //console.timeEnd('appImManager cleanup');
 
-    this.isTopPaddingSet = false;
+    this.topPaddingHolds = 0;
 
     this.renderingMessages.clear();
     this.bubblesToReplace.clear();

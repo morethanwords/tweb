@@ -477,6 +477,7 @@ function isSeen(container: HTMLElement) {
 /**
  * @param replacing it is to be rendered anew: any of its parts can be gone, and has a picture taken
  * @param textOf its text may change: a picture of it is taken
+ * @param regrouping it may join a group or leave one: its name, shown first in a group only, has a picture taken
  */
 function captureBubble(
   bubble: HTMLElement,
@@ -484,7 +485,8 @@ function captureBubble(
   rect: DOMRect,
   motion: boolean,
   replacing: boolean,
-  textOf: boolean
+  textOf: boolean,
+  regrouping: boolean
 ): BubbleCapture {
   const style = getComputedStyle(content);
   const capture: BubbleCapture = {
@@ -536,9 +538,16 @@ function captureBubble(
     const anchor = getAnchor(element, rect);
     const box = toBox(element.getBoundingClientRect());
     const copies: CopyPairs = new Map();
-    const copy = replacing || isSwapped(element) ? makeCopy(element, [styles.copy], copies) : undefined;
+    const isName = regrouping && element.classList.contains('name');
+    const copy = replacing || isSwapped(element) || isName ? makeCopy(element, [styles.copy], copies) : undefined;
     if(copy) {
       copyCustomEmoji(element, copies);
+    }
+
+    // * shown first in a group only (`.bubble:not(.is-group-first) .name`): its picture, in the bubble, keeps showing
+    // * once the bubble is not
+    if(isName) {
+      keepStyle(element, copy, ['display']);
     }
 
     capture.parts.push({
@@ -1586,13 +1595,15 @@ export function finishGrowth() {
  * @param busy a bubble something else animates (a message still flying in): it just changes
  * @param replacing the bubbles are to be rendered anew (`BubbleTransition.replace`)
  * @param textOf whether a bubble's text may change (`BubbleChange`): none, it may
+ * @param regrouping the bubbles may join a group or leave one (one beside them deleted): their name may go or come
  */
-export default function captureBubbleTransition({bubbles, container, busy, replacing = false, textOf}: {
+export default function captureBubbleTransition({bubbles, container, busy, replacing = false, textOf, regrouping = false}: {
   bubbles: Iterable<HTMLElement>,
   container: HTMLElement,
   busy?: (bubble: HTMLElement) => boolean,
   replacing?: boolean,
-  textOf?: (bubble: HTMLElement) => boolean
+  textOf?: (bubble: HTMLElement) => boolean,
+  regrouping?: boolean
 }) {
   // a bubble changed this way is no longer followed as it grows (`followGrowth`): the batch keeps the view in place
   bubbles = Array.from(bubbles);
@@ -1625,7 +1636,7 @@ export default function captureBubbleTransition({bubbles, container, busy, repla
 
     // a change is shown at best: one that cannot be read (a picture that cannot be taken) is just made
     try {
-      captures.push(captureBubble(bubble, content, rect, motion, replacing, textOf?.(bubble) ?? true));
+      captures.push(captureBubble(bubble, content, rect, motion, replacing, textOf?.(bubble) ?? true, regrouping));
     } catch{}
   }
 
