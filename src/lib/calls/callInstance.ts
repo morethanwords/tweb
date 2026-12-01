@@ -333,9 +333,10 @@ export default class CallInstance extends CallInstanceBase<{
         const oldStream = kind === 'audio' ? state.streams.ownAudio : state.streams.ownVideo;
         const fallback = kind === 'audio' ? state.silence : state.blackVideo;
         stopStream(oldStream, fallback);
+        // * a device unplugged after the swap is turned off as the first one would be
+        this.releaseOnTrackEnded(kind, newTrack);
         if(kind === 'audio') {
           state.streams.ownAudio = newStream;
-          this.releaseOnTrackEnded('audio', newTrack);
         } else {
           state.streams.ownVideo = newStream;
           const inputElement = this.videoElements.get('input');
@@ -1214,6 +1215,7 @@ export default class CallInstance extends CallInstanceBase<{
       await sender.replaceTrack(newTrack);
       this.p2p.facingMode = nextFacingMode;
       this.p2p.streams.ownVideo = newStream;
+      this.releaseOnTrackEnded('video', newTrack);
       stopStream(oldStream, this.p2p.blackVideo);
       this.updateStreams();
       this.sendLocalMediaState();
@@ -1460,9 +1462,18 @@ export default class CallInstance extends CallInstanceBase<{
   // A capture the browser ends on its own (device unplugged, permission
   // revoked, sharing stopped from the browser's own UI) is turned off the
   // regular way.
+  // A camera's end waits for a camera swap in flight (they share a queue),
+  // and turns nothing off once the swap has put another camera in its place.
   private releaseOnTrackEnded(streamType: StreamType, track: MediaStreamTrack) {
     track.onended = () => {
-      void this.toggleStream(streamType, false).catch((err) => {
+      const release = streamType === 'video' ?
+        this.serializeMediaDeviceChange('video', async() => {
+          if(getStreamTrack(this.getOwnStream('video')) === track) {
+            await this.toggleStream('video', false);
+          }
+        }) :
+        this.toggleStream(streamType, false);
+      void release.catch((err) => {
         this.log('track-ended toggle failed', {streamType, error: err});
       });
     };

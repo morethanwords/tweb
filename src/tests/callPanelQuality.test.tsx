@@ -6,7 +6,8 @@
  *   `Calls::SignalBars`, Android `VoIPTimerView` — counted in words for a screen reader;
  * - at no bars, iOS's weak-signal state: the "Weak network signal" pill and the warm palette
  *   (`PrivateCallScreen`: `quality <= 0.2`);
- * - "<name>'s battery is low" when the other side says so (tdesktop `createRemoteLowBattery`).
+ * - "<name>'s battery is low" when the other side says so (tdesktop `createRemoteLowBattery`);
+ * - and, closed while the call goes on, nothing of it keeps running: the duration's timer, the icons' animations.
  *
  * The pills never leave the DOM, so they stay hidden from assistive technology and announce
  * themselves through a status region while shown. How any of it looks is the sandbox stories'
@@ -20,7 +21,10 @@ import '@helpers/peerIdPolyfill';
 const mocks = vi.hoisted(() => ({
   dispose: undefined as (() => void) | undefined,
   hide: undefined as ReturnType<typeof import('vitest').vi.fn> | undefined,
-  groupCallPopupShown: false
+  groupCallPopupShown: false,
+  // * what the popup runs as it closes
+  onClose: undefined as (() => void) | undefined,
+  icons: [] as {destroyed: boolean}[]
 }));
 
 vi.mock('@components/groupCall/popupKind', () => ({
@@ -34,6 +38,7 @@ vi.mock('@components/popups/indexTsx', async() => {
   const PopupContext = createContext<any>();
 
   const PopupElement = (props: any) => {
+    mocks.onClose = props.onClose;
     const context = {
       middlewareHelper: getMiddleware(),
       hide: mocks.hide,
@@ -84,6 +89,11 @@ vi.mock('@helpers/animateValue', () => ({animateValue: () => () => {}}));
 vi.mock('@components/groupCall/microphoneIconMini', () => ({
   default: class GroupCallMicrophoneIconMini {
     public container = document.createElement('div');
+    public destroyed = false;
+    constructor() {
+      mocks.icons.push(this);
+    }
+
     public setState(_on?: boolean, _active?: boolean, onFrame?: () => void) {
       onFrame?.();
     }
@@ -92,7 +102,9 @@ vi.mock('@components/groupCall/microphoneIconMini', () => ({
       return {player: undefined as unknown};
     }
 
-    public destroy() {}
+    public destroy() {
+      this.destroyed = true;
+    }
   }
 }));
 
@@ -171,6 +183,7 @@ import I18n from '@lib/langPack';
 import CALL_STATE from '@lib/calls/callState';
 import {CallMediaState} from '@lib/calls/types';
 import showCallPopup from '@components/call';
+import CallDescriptionElement from '@components/call/description';
 import addPeopleToCall from '@components/call/addPeopleToCall';
 import callsController from '@lib/calls/callsController';
 import groupCallsController from '@lib/calls/groupCallsController';
@@ -288,6 +301,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  mocks.icons.length = 0;
   mocks.dispose?.();
   mocks.dispose = undefined;
   document.body.replaceChildren();
@@ -451,5 +465,46 @@ describe('call panel becoming a conference', () => {
     upgradeLosingToTheirs(false);
     expect(showOngoingCall).not.toHaveBeenCalledWith(theirs);
     expect(showOngoingCall).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('call panel closing', () => {
+  it('stops the duration ticking and lets the icons go, the call going on', () => {
+    const detach = vi.spyOn(CallDescriptionElement.prototype, 'detach');
+    open();
+    expect(mocks.icons.length).toBeGreaterThan(0);
+
+    mocks.onClose();
+    mocks.dispose();
+    mocks.dispose = undefined;
+    // * nothing updates a closed panel's description: its timer would tick for good, one more for every opening
+    expect(detach).toHaveBeenCalled();
+    expect(mocks.icons.every((icon) => icon.destroyed)).toBe(true);
+    detach.mockRestore();
+  });
+
+  it('leaves no duration ticking when the call changes while the panel fades out', () => {
+    // * the intervals started and not stopped
+    const ticking = new Set<number>();
+    const {setInterval, clearInterval} = window;
+    vi.spyOn(window, 'setInterval').mockImplementation(((...args: Parameters<typeof setInterval>) => {
+      const id = setInterval(...args);
+      ticking.add(id);
+      return id;
+    }) as typeof setInterval);
+    vi.spyOn(window, 'clearInterval').mockImplementation((id) => {
+      ticking.delete(id as number);
+      clearInterval(id);
+    });
+    open();
+
+    mocks.onClose();
+    // * the popup takes its content away a moment after it closes; the call goes on meanwhile
+    instance.setRemoteMediaState({muted: true});
+    mocks.dispose();
+    mocks.dispose = undefined;
+
+    expect(ticking.size).toBe(0);
+    vi.restoreAllMocks();
   });
 });

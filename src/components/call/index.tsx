@@ -157,6 +157,8 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
   // elements; the call buttons (`CallButton`) follow signals of their own.
   let description: CallDescriptionElement;
   let microphoneIcon: GroupCallMicrophoneIconMini;
+  // * the peer's "microphone is off" notice's icon
+  let mutedIcon: GroupCallMicrophoneIconMini;
   let btnFullScreen: HTMLButtonElement;
   let btnExitFullScreen: HTMLButtonElement;
 
@@ -564,7 +566,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
 
       const peerName = () => new PeerTitle({peerId, onlyFirstName: true, limitSymbols: 18, accountNumber}).element;
 
-      const mutedIcon = new GroupCallMicrophoneIconMini(false, true, 36);
+      mutedIcon = new GroupCallMicrophoneIconMini(false, true, 36);
       mutedIcon.setState(false, false);
       mutedNotice = createCallNotice({
         text: () => i18n('VoipUserMicrophoneIsOff', [peerName()]),
@@ -893,6 +895,9 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
 
     onCleanup(() => {
       listenerSetter.removeAll();
+      // * the duration ticks no more, the call going on: detached with the listeners gone, as an update in the
+      // * popup's fade-out would start it again
+      description.detach();
     });
 
     return (
@@ -935,6 +940,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
     }
 
     microphoneIcon?.destroy();
+    mutedIcon?.destroy();
 
     // Stop every state's rAF loop and tear down the renderers. Nulling
     // `gradientRenderers` first stops any late `tickGradient` from

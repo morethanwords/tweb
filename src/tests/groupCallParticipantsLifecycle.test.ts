@@ -148,6 +148,10 @@ vi.mock('@components/groupCall/participantsList', () => ({
 
 import ListenerSetter from '@helpers/listenerSetter';
 import type {GroupCallPendingInvite} from '@lib/calls/pendingInvites';
+import rootScope from '@lib/rootScope';
+import contextMenuController from '@helpers/contextMenuController';
+import deferred from '@/tests/helpers/deferred';
+import pause from '@helpers/schedulers/pause';
 import EventListenerBase from '@helpers/eventListenerBase';
 import GroupCallParticipantsElement, {
   GroupCallParticipantContextMenu
@@ -206,7 +210,64 @@ function makeContextTarget(peerId: number) {
   return {container, row};
 }
 
+// * the menus a test opened, taken down after it whatever it came to: one left listening hears the next test's updates
+const openedMenus: VoidFunction[] = [];
+
+// * a participant's menu opened on their row (an invitation's, with `invites`), and the call's updates of them
+async function openParticipantMenu({getParticipantByPeerId, videoGrid, invites, peerId = 1}: {
+  getParticipantByPeerId?: Parameters<typeof makeInstance>[0],
+  videoGrid?: object,
+  invites?: GroupCallPendingInvite[],
+  peerId?: number
+} = {}) {
+  const instance = makeInstance(getParticipantByPeerId);
+  if(invites) instance.getPendingInvites.mockReturnValue(invites);
+  const managers = makeManagers();
+  const listenerSetter = new ListenerSetter();
+  const {container, row} = makeContextTarget(peerId);
+  const menu = new GroupCallParticipantContextMenu({
+    listenerSetter,
+    onContextElement: container,
+    managers,
+    instance: instance as any,
+    videoGrid: videoGrid as any
+  });
+
+  const close = () => {
+    menu.destroy();
+    listenerSetter.removeAll();
+  };
+  openedMenus.push(close);
+
+  // * on their row, or on what else carries their peer id (a video tile)
+  const open = (target: HTMLElement = row) => {
+    const event = new MouseEvent('contextmenu', {bubbles: true});
+    Object.defineProperty(event, 'target', {value: target});
+    return mocks.contextCallback(event);
+  };
+  await open();
+
+  return {
+    instance,
+    menu,
+    managers,
+    open,
+    // * taken down before the test ends (it is anyway after it)
+    close,
+    // * rootScope is an EventTarget here: the listener takes the event itself for the payload. The menu looks at an
+    // * update once it has read the rights again
+    update: async(fields: object) => {
+      (rootScope as unknown as EventTarget).dispatchEvent(Object.assign(new Event('group_call_participant'), {
+        groupCallId: instance.id,
+        participant: {...participant(1), ...fields}
+      }));
+      await pause(0);
+    }
+  };
+}
+
 afterEach(() => {
+  openedMenus.splice(0).forEach((close) => close());
   mocks.buttonMenuGates.length = 0;
   mocks.buttonMenuStarted.mockClear();
   mocks.contextCallback = undefined;
@@ -359,19 +420,7 @@ describe('group call participant UI teardown', () => {
   });
 
   it('closes participant actions when the target becomes chain-only', async() => {
-    const instance = makeInstance();
-    const listenerSetter = new ListenerSetter();
-    const {container, row} = makeContextTarget(1);
-    const menu = new GroupCallParticipantContextMenu({
-      listenerSetter,
-      onContextElement: container,
-      managers: makeManagers(),
-      instance: instance as any
-    });
-
-    const event = new MouseEvent('contextmenu', {bubbles: true});
-    Object.defineProperty(event, 'target', {value: row});
-    await mocks.contextCallback(event);
+    const {instance} = await openParticipantMenu();
     expect(mocks.contextOpen).toHaveBeenCalledTimes(1);
 
     instance.dispatchEvent('membersWithAccess', {
@@ -381,8 +430,156 @@ describe('group call participant UI teardown', () => {
 
     expect(mocks.contextClose).toHaveBeenCalledTimes(1);
     expect(mocks.currentMenu).toBeUndefined();
-    menu.destroy();
-    listenerSetter.removeAll();
+  });
+
+  describe('an update of the participant whose menu is open', () => {
+    it('leaves the menu open when none of its items change', async() => {
+      const {update} = await openParticipantMenu();
+      // * as a roster poll saves the row again, a speaker's activity, and a hand raised by someone else: the menu has
+      // * nothing to show of that
+      await update({});
+      await update({date: 2, active_date: 3, volume: 5000});
+      await update({raise_hand_rating: '1'});
+
+      expect(mocks.contextClose).not.toHaveBeenCalled();
+      expect(mocks.currentMenu).toBeDefined();
+    });
+
+    it.each([
+      ['muted by an admin', {pFlags: {muted: true}}],
+      ['muted for me', {pFlags: {can_self_unmute: true, muted_by_you: true}}],
+      ['gone', {pFlags: {left: true}}]
+    ])('closes it when they are %s', async(_, fields) => {
+      const {update} = await openParticipantMenu();
+      await update(fields);
+
+      expect(mocks.contextClose).toHaveBeenCalledTimes(1);
+      expect(mocks.currentMenu).toBeUndefined();
+    });
+
+    it('closes it when what one may do to them changed meanwhile', async() => {
+      const {managers, update} = await openParticipantMenu();
+      // * no longer an admin of the call's chat
+      managers.appChatsManager.hasRights.mockResolvedValue(false);
+      await update({});
+
+      expect(mocks.contextClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks nothing once the menu has gone', async() => {
+      const {managers, update} = await openParticipantMenu();
+      contextMenuController.close();
+      managers.appChatsManager.hasRights.mockClear();
+      await update({});
+
+      expect(managers.appChatsManager.hasRights).not.toHaveBeenCalled();
+    });
+
+    it('keeps a menu up whose older opening, given up, settles after it', async() => {
+      const older = deferred<ReturnType<typeof participant>>();
+      const {open, update} = await openParticipantMenu({
+        getParticipantByPeerId: vi.fn()
+        .mockResolvedValueOnce(participant(1))
+        .mockReturnValueOnce(older.promise)
+        .mockResolvedValueOnce(participant(1))
+      });
+      contextMenuController.close();
+
+      const givenUp = open();
+      await open();
+      older.resolve(participant(1));
+      await givenUp;
+      await update({});
+
+      expect(mocks.contextOpen).toHaveBeenCalledTimes(2);
+      expect(mocks.contextClose).toHaveBeenCalledTimes(1);
+      expect(mocks.currentMenu).toBeDefined();
+    });
+
+    it('closes it when a tile of theirs comes, though after the menu heard of it', async() => {
+      const tiles = new Map<string, object>();
+      const {update} = await openParticipantMenu({
+        videoGrid: {count: 2, pinnedTile: undefined, getPeerTiles: () => tiles}
+      });
+      // * as the video grid makes the screen's tile in its own listener, once its track is there
+      const makeTile = () => tiles.set('presentation', {});
+      (rootScope as unknown as EventTarget).addEventListener('group_call_participant', makeTile);
+      await update({presentation: {_: 'groupCallParticipantVideo', endpoint: 'e', source_groups: []}});
+      (rootScope as unknown as EventTarget).removeEventListener('group_call_participant', makeTile);
+
+      expect(mocks.contextClose).toHaveBeenCalledTimes(1);
+    });
+
+    it('closes one opened on their video tile once the tile goes, they staying in the call', async() => {
+      const tile = document.createElement('div');
+      tile.classList.add('group-call-video-tile');
+      tile.dataset.peerId = '1';
+      // * the call's only video: a lone tile has nothing to pin, so the items do not change as it goes
+      const tiles = new Map<string, object>([['video', {element: tile}]]);
+      const {open, update} = await openParticipantMenu({
+        videoGrid: {count: 1, pinnedTile: undefined, getPeerTiles: () => tiles}
+      });
+      contextMenuController.close();
+      await open(tile);
+      mocks.contextClose.mockClear();
+
+      // * their camera turned off: the video grid takes the tile away in its own listener
+      const takeTile = () => tiles.delete('video');
+      (rootScope as unknown as EventTarget).addEventListener('group_call_participant', takeTile);
+      await update({});
+      (rootScope as unknown as EventTarget).removeEventListener('group_call_participant', takeTile);
+
+      expect(mocks.contextClose).toHaveBeenCalledTimes(1);
+      expect(mocks.currentMenu).toBeUndefined();
+    });
+
+    it('lets their pinned camera go from Unpin Video though the other videos have gone meanwhile', async() => {
+      const camera = {source: 'camera'};
+      const tiles = new Map<string, object>([['video', camera]]);
+      const videoGrid = {count: 2, pinnedTile: camera as object, getPeerTiles: () => tiles};
+      const {instance, menu} = await openParticipantMenu({videoGrid});
+      const unpinAll = vi.fn();
+      Object.assign(instance, {pinSource: vi.fn(), unpinAll});
+      // * someone else's camera turned off: theirs is the only video left, still pinned, the menu still up
+      videoGrid.count = 1;
+      (menu as any).buttons.find((button: {text: string}) => button.text === 'VoiceChat.UnpinVideo').onClick();
+
+      expect(unpinAll).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not pin their camera from Unpin Video once their screen has taken the pin', async() => {
+      const camera = {source: 'camera'};
+      const screen = {source: 'screen'};
+      const tiles = new Map<string, object>([['video', camera]]);
+      const videoGrid = {count: 2, pinnedTile: camera as object, getPeerTiles: () => tiles};
+      const {instance, menu} = await openParticipantMenu({videoGrid});
+      const pinSource = vi.fn();
+      const unpinAll = vi.fn();
+      Object.assign(instance, {pinSource, unpinAll});
+      // * the screen they began sharing, pinned over the camera while the menu is still up
+      tiles.set('presentation', screen);
+      videoGrid.pinnedTile = screen;
+      (menu as any).buttons.find((button: {text: string}) => button.text === 'VoiceChat.UnpinVideo').onClick();
+
+      expect(pinSource).not.toHaveBeenCalled();
+      expect(unpinAll).not.toHaveBeenCalled();
+    });
+
+    it('drops a menu opened again for them while it reads them, whatever an older reading said', async() => {
+      const reading = deferred<ReturnType<typeof participant>>();
+      const {open, update} = await openParticipantMenu({
+        getParticipantByPeerId: vi.fn().mockResolvedValueOnce(participant(1)).mockReturnValueOnce(reading.promise)
+      });
+      contextMenuController.close();
+
+      const reopened = open();
+      // * the same as the first reading: compared with it, nothing would have changed
+      await update({});
+      reading.resolve({...participant(1), pFlags: {muted: true}});
+      await reopened;
+
+      expect(mocks.contextOpen).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('handles initial participant loading and row mutations rejecting', async() => {
@@ -498,53 +695,31 @@ describe('group call participant UI teardown', () => {
   });
 
   describe('an invitation\'s row', () => {
-    const openMenuOn = async(invites: GroupCallPendingInvite[], peerId = 5) => {
-      const instance = makeInstance();
-      instance.getPendingInvites.mockReturnValue(invites);
-      const listenerSetter = new ListenerSetter();
-      const {container, row} = makeContextTarget(peerId);
-      const menu = new GroupCallParticipantContextMenu({
-        listenerSetter,
-        onContextElement: container,
-        managers: makeManagers(),
-        instance: instance as any
-      });
-      const event = new MouseEvent('contextmenu', {bubbles: true});
-      Object.defineProperty(event, 'target', {value: row});
-      await mocks.contextCallback(event);
-      return {instance, menu, listenerSetter};
-    };
+    const openMenuOn = (invites: GroupCallPendingInvite[], peerId = 5) => openParticipantMenu({invites, peerId});
 
     it('offers the profile and a message, and nothing that acts on a participant', async() => {
-      const {instance, menu, listenerSetter} = await openMenuOn([{peerId: 5 as PeerId, calling: false, canStopCalling: false, canDiscard: false}]);
+      const {instance} = await openMenuOn([{peerId: 5 as PeerId, calling: false, canStopCalling: false, canDiscard: false}]);
 
       expect(instance.getParticipantByPeerId).not.toHaveBeenCalled();
       expect(mocks.menuTexts[0]).toEqual(['VoiceChat.OpenProfile', 'SendMessage']);
-      menu.destroy();
-      listenerSetter.removeAll();
     });
 
     it('offers a conference\'s Stop calling and Discard invite first, as the invitation allows', async() => {
       const calling = await openMenuOn([{peerId: 5 as PeerId, calling: true, canStopCalling: true, canDiscard: true}]);
       expect(mocks.menuTexts[0]).toEqual(['VoiceChat.StopCalling', 'VoiceChat.DiscardInvite', 'VoiceChat.OpenProfile', 'SendMessage']);
-      calling.menu.destroy();
-      calling.listenerSetter.removeAll();
+      calling.close();
 
-      const invited = await openMenuOn([{peerId: 5 as PeerId, calling: false, canStopCalling: false, canDiscard: true}]);
+      await openMenuOn([{peerId: 5 as PeerId, calling: false, canStopCalling: false, canDiscard: true}]);
       expect(mocks.menuTexts[1]).toEqual(['VoiceChat.DiscardInvite', 'VoiceChat.OpenProfile', 'SendMessage']);
-      invited.menu.destroy();
-      invited.listenerSetter.removeAll();
     });
 
     it('closes once the invitation it is for is gone', async() => {
-      const {instance, menu, listenerSetter} = await openMenuOn([{peerId: 5 as PeerId, calling: true, canStopCalling: true, canDiscard: true}]);
+      const {instance} = await openMenuOn([{peerId: 5 as PeerId, calling: true, canStopCalling: true, canDiscard: true}]);
       expect(mocks.contextOpen).toHaveBeenCalledTimes(1);
 
       instance.getPendingInvites.mockReturnValue([]);
       instance.dispatchEvent('pendingInvites');
       expect(mocks.contextClose).toHaveBeenCalled();
-      menu.destroy();
-      listenerSetter.removeAll();
     });
   });
 

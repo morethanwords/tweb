@@ -16,10 +16,16 @@ vi.mock('@lib/rootScope', () => ({
   default: {addEventListener: vi.fn()}
 }));
 
-import {RtmpCallsController} from '@lib/calls/rtmpCallsController';
+import {createRoot} from 'solid-js';
+import rtmpCallsController, {RtmpCallsController} from '@lib/calls/rtmpCallsController';
+import {useCurrentRtmpCall} from '@components/rtmp/hooks';
+import {NULL_PEER_ID} from '@appManagers/constants';
 import type {DataJSON, Update} from '@layer';
 import deferred from './helpers/deferred';
 
+
+// * the channel whose stream is joined
+const CHAT_ID = 7 as ChatId;
 
 const INPUT_CALL = {
   _: 'inputGroupCall',
@@ -52,7 +58,7 @@ function makeController(
         getChatFull: vi.fn(async() => ({
           _: 'channelFull',
           pFlags: {},
-          id: 7,
+          id: CHAT_ID,
           about: '',
           read_inbox_max_id: 0,
           read_outbox_max_id: 0,
@@ -88,7 +94,7 @@ describe('RtmpCallsController recovery serialization', () => {
   it('leaves only the viewer-owned call when a close completes after replacement', async() => {
     const joinGroupCall = vi.fn().mockResolvedValue(joinUpdate());
     const {controller, hangUp} = makeController(joinGroupCall);
-    await controller.joinCall(7 as ChatId);
+    await controller.joinCall(CHAT_ID);
     const viewerCall = controller.currentCall;
 
     const replacement = {...viewerCall, cleanup: vi.fn()} as any;
@@ -109,7 +115,7 @@ describe('RtmpCallsController recovery serialization', () => {
     .mockReturnValueOnce(rejoinRpc.promise);
     const {controller, hangUp, leaveGroupCall} = makeController(joinGroupCall);
 
-    await controller.joinCall(7 as ChatId);
+    await controller.joinCall(CHAT_ID);
     const oldSsrc = controller.currentCall.ssrc;
     const firstRejoin = controller.rejoinCall();
     const secondRejoin = controller.rejoinCall();
@@ -136,7 +142,7 @@ describe('RtmpCallsController recovery serialization', () => {
     const joinGroupCall = vi.fn(async(_callId: unknown, _data: DataJSON) => joinUpdate(responseData));
     const {controller, leaveGroupCall} = makeController(joinGroupCall);
 
-    await expect(controller.joinCall(7 as ChatId)).rejects.toBeInstanceOf(Error);
+    await expect(controller.joinCall(CHAT_ID)).rejects.toBeInstanceOf(Error);
 
     const requestData = JSON.parse(joinGroupCall.mock.calls[0][1].data);
     expect(leaveGroupCall).toHaveBeenCalledTimes(1);
@@ -151,7 +157,7 @@ describe('RtmpCallsController joining the stream asked for', () => {
     const joinGroupCall = vi.fn().mockResolvedValue(joinUpdate());
     const {controller} = makeController(joinGroupCall);
 
-    await controller.joinCall(7 as ChatId, undefined, INPUT_CALL.id);
+    await controller.joinCall(CHAT_ID, undefined, INPUT_CALL.id);
 
     expect(joinGroupCall).toHaveBeenCalledTimes(1);
     expect(joinGroupCall.mock.calls[0][0]).toBe(INPUT_CALL.id);
@@ -161,7 +167,7 @@ describe('RtmpCallsController joining the stream asked for', () => {
     const joinGroupCall = vi.fn().mockResolvedValue(joinUpdate());
     const {controller} = makeController(joinGroupCall);
 
-    await expect(controller.joinCall(7 as ChatId, undefined, 'an-ended-call')).rejects.toBeInstanceOf(Error);
+    await expect(controller.joinCall(CHAT_ID, undefined, 'an-ended-call')).rejects.toBeInstanceOf(Error);
 
     expect(joinGroupCall).not.toHaveBeenCalled();
     expect(controller.currentCall).toBeUndefined();
@@ -176,7 +182,45 @@ describe('RtmpCallsController stream management', () => {
     ['keeps a viewer without that right a viewer', false]
   ])('%s', async(_title, canManageCalls) => {
     const {controller} = makeController(vi.fn().mockResolvedValue(joinUpdate()), canManageCalls);
-    await controller.joinCall(7 as ChatId);
+    await controller.joinCall(CHAT_ID);
     expect(controller.currentCall.admin).toBe(canManageCalls);
+  });
+});
+
+// * While a channel's stream is being joined, its plate over the chat ("watch") and its profile's action step aside
+// * (useCurrentRtmpCall's peerId). A join that does not get in - the stream is over, the network failed - gives them
+// * back: before, they stayed hidden for that channel until another stream was joined.
+describe('joining a channel\'s stream', () => {
+  // * the hook as the plate and the profile use it, and the channel's stream joined with its full chat from `getChatFull`
+  function startJoin(getChatFull: () => Promise<any>) {
+    const managers: any = {appProfileManager: {getChatFull}};
+    Object.assign(rtmpCallsController as any, {managers});
+    return createRoot((dispose) => ({
+      current: useCurrentRtmpCall(),
+      joining: rtmpCallsController.joinCall(CHAT_ID, {accountNumber: 1, managers, myId: 1 as PeerId}),
+      dispose
+    }));
+  }
+
+  it('gives the channel its plate and profile action back when the join does not get in', async() => {
+    const chatFull = deferred<any>();
+    const {current, joining, dispose} = startJoin(() => chatFull.promise);
+    // * while it is joined, the channel's plate steps aside
+    expect(current.peerId()).toBe(CHAT_ID.toPeerId(true));
+
+    chatFull.reject(new Error('network'));
+    await expect(joining).rejects.toThrow('network');
+    expect(current.peerId()).toBe(NULL_PEER_ID);
+    dispose();
+  });
+
+  it('leaves another channel being joined meanwhile as it is', async() => {
+    const {current, joining, dispose} = startJoin(() => Promise.reject(new Error('over')));
+    // * the user asked for another channel's stream before the first answered
+    const nextPeerId = (8 as ChatId).toPeerId(true);
+    (rtmpCallsController as any).dispatchEvent('startedJoining', nextPeerId);
+    await expect(joining).rejects.toThrow('over');
+    expect(current.peerId()).toBe(nextPeerId);
+    dispose();
   });
 });

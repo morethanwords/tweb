@@ -16,5 +16,10 @@ export function useCurrentRtmpCall() {
     setPeerId(peerId);
   });
 
+  // * the stream is not being joined any more: its channel is the current call's no longer
+  subscribeOn(rtmpCallsController)('joinFailed', (failedPeerId) => {
+    if(peerId() === failedPeerId) setPeerId(call()?.peerId ?? NULL_PEER_ID);
+  });
+
   return {call, peerId};
 }

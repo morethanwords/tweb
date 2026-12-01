@@ -212,6 +212,44 @@ test('the rows under someone who leaves slide up, and the first fill just appear
   await expect.poll(() => glidesBut(inView.left)).toEqual(inView.below);
 });
 
+// A participant's menu shows what can be done to them by their mute flags, a raised hand and their video. The call
+// hears of every participant again and again - a roster poll saves each row anew, a speaker's activity - and the
+// menu went with each of those, under the cursor within seconds.
+test('a participant\'s menu stays open through updates that change nothing it shows, and goes on one that does', async({page}) => {
+  await preparePopupSandbox(page, false);
+  expect(await openStory(page, 'call/groupCallCrowd')).toBeNull();
+  await page.waitForSelector('.group-call-participant .dialog-avatar');
+
+  const peerId = await page.evaluate(async() => {
+    const instance = window.groupCallController.groupCall;
+    for(const row of document.querySelectorAll<HTMLElement>('.group-call-participant')) {
+      const participant = await instance.getParticipantByPeerId(+row.dataset.peerId);
+      if(!participant.pFlags.self) return row.dataset.peerId;
+    }
+  });
+  await page.locator(`.group-call-participant[data-peer-id="${peerId}"]`).click({button: 'right'});
+  const menu = page.locator('.group-call-participant-menu.active');
+  await expect(menu).toBeVisible();
+
+  const update = (fields: {pFlags?: object, [key: string]: unknown}) => page.evaluate(async({peerId, fields}) => {
+    const instance = window.groupCallController.groupCall;
+    const participant = await instance.getParticipantByPeerId(+peerId);
+    (window as any).rootScope.dispatchEvent('group_call_participant', {
+      groupCallId: instance.id,
+      participant: {...participant, ...fields, pFlags: {...participant.pFlags, ...fields.pFlags}}
+    });
+    const {doubleRaf} = await window.e2eImport('/src/helpers/schedulers.ts');
+    await doubleRaf();
+  }, {peerId, fields});
+
+  await update({});
+  await update({active_date: 1, volume: 5000});
+  await expect(menu).toBeVisible();
+
+  await update({pFlags: {muted_by_you: true}});
+  await expect(menu).toBeHidden();
+});
+
 // The call's key opens into a card in the middle of the dimmed panel (fingerprintBadge.tsx), a
 // narrow one here, and folds back into its pill on Escape, which leaves the panel open, or on a
 // click on the dim.

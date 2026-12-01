@@ -33,6 +33,7 @@ import CALL_STATE from '@lib/calls/callState';
 import deferred from './helpers/deferred';
 import {makeSender, makeStream} from '@/tests/helpers/callMedia';
 import createSerializedQueue from '@helpers/createSerializedQueue';
+import pause from '@helpers/schedulers/pause';
 
 type FakeTrack = MediaStreamTrack & {enabled: boolean, stop: ReturnType<typeof vi.fn>};
 
@@ -539,6 +540,80 @@ describe('mid-call camera device swap', () => {
     expect(getCurrentTrack()).toBe(trackB);
     expect(trackA.stop).toHaveBeenCalledTimes(1);
     instance.cleanup();
+  });
+});
+
+describe('P2P camera swap', () => {
+  // * a call with the camera on (its sender and stream, and the black frame that stands in for it), and the camera that
+  // * is to replace it
+  function makeP2pCameraInstance() {
+    const oldTrack = makeTrack('video');
+    const newTrack = makeTrack('video');
+    const {instance, state: audioState} = makeP2pInstance(makeTrack());
+    const sender = makeSender(oldTrack);
+    const blackTrack = makeTrack('video');
+    blackTrack.enabled = false;
+    const state = Object.assign(audioState, {
+      senders: {...audioState.senders, video: sender},
+      streams: {...audioState.streams, ownVideo: makeStream(oldTrack)},
+      blackVideo: makeStream(blackTrack),
+      facingMode: 'user'
+    });
+    return {instance, sender, newTrack, state};
+  }
+
+  // * the browser ends a capture on its own (the camera unplugged): it is turned off the regular way
+  async function expectTurnedOffWhenEnded(instance: CallInstance, track: FakeTrack) {
+    const toggleStream = vi.fn(async() => {});
+    (instance as any).toggleStream = toggleStream;
+    expect(track.onended).toBeTypeOf('function');
+    (track.onended as () => void).call(track);
+    await vi.waitFor(() => expect(toggleStream).toHaveBeenCalledWith('video', false));
+  }
+
+  it('turns a camera picked mid-call off when it is unplugged, as the first one', async() => {
+    const {instance, sender, newTrack} = makeP2pCameraInstance();
+    mocks.getStream.mockResolvedValue(makeStream(newTrack));
+
+    await expect(instance.setInputVideoDeviceId('camera-b')).resolves.toBe(true);
+    expect(sender.replaceTrack).toHaveBeenCalledWith(newTrack);
+    await expectTurnedOffWhenEnded(instance, newTrack);
+  });
+
+  it('keeps a camera picked while the one it replaces is unplugged', async() => {
+    const {instance, sender, newTrack: pickedBefore, state} = makeP2pCameraInstance();
+    mocks.getStream.mockResolvedValue(makeStream(pickedBefore));
+    await instance.setInputVideoDeviceId('camera-b');
+
+    // * the sender takes its tracks in turn, as a peer connection's operations chain does; the new camera's is slow
+    const picked = makeTrack('video');
+    mocks.getStream.mockResolvedValue(makeStream(picked));
+    const slow = deferred();
+    const operations = createSerializedQueue();
+    sender.replaceTrack.mockImplementation((track: MediaStreamTrack) => operations.enqueue(async() => {
+      if(track === picked) await slow.promise;
+      sender.track = track;
+    }));
+
+    const picking = instance.setInputVideoDeviceId('camera-c');
+    await vi.waitFor(() => expect(sender.replaceTrack).toHaveBeenCalledWith(picked));
+    (pickedBefore.onended as () => void).call(pickedBefore);
+    slow.resolve();
+    await expect(picking).resolves.toBe(true);
+    await pause(0);
+
+    expect(state.streams.ownVideo.getVideoTracks()).toEqual([picked]);
+    expect(sender.track).toBe(picked);
+    expect(picked.stop).not.toHaveBeenCalled();
+  });
+
+  it('turns a camera switched to (front / back) off when it is unplugged', async() => {
+    const {instance, sender, newTrack} = makeP2pCameraInstance();
+    mocks.getUserStream.mockResolvedValue(makeStream(newTrack));
+
+    await instance.switchCameraInput();
+    expect(sender.replaceTrack).toHaveBeenCalledWith(newTrack);
+    await expectTurnedOffWhenEnded(instance, newTrack);
   });
 });
 
