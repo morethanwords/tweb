@@ -43,6 +43,7 @@ import showPaymentShippingMethodsPopup from '@components/popups/paymentShippingM
 import showPaymentVerificationPopup from '@components/popups/paymentVerification';
 import paymentErrorLangKey from '@components/popups/paymentErrorLangKey';
 import getPaymentCredentials from '@components/popups/paymentCredentials';
+import createPressHold from '@helpers/dom/pressHold';
 import type showStarsPopup from '@components/popups/stars';
 import showStarsPayPopup from '@components/popups/starsPay';
 
@@ -579,10 +580,12 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
       assumeType<PaymentsPaymentForm.paymentsPaymentForm>(paymentForm);
 
       // whichever popup takes the card details answers the same way
-      const onFinish = ({token, card}: {token: PaymentsCredentialsToken, card: PaymentCardDetailsResult}) => {
+      const onFinish = ({token, card, fromPage}: {token: PaymentsCredentialsToken, card: PaymentCardDetailsResult, fromPage?: boolean}) => {
         previousToken = token, previousCardDetails = card;
 
         setCardSubtitle(card);
+        // * the provider's page uncovers Pay when it likes: right under a press it asked the user for
+        if(fromPage) payHold.start();
       };
 
       if(paymentForm.additional_methods) {
@@ -604,6 +607,9 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
 
     let previousCardDetails: PaymentCardDetailsResult, previousToken: PaymentsCredentialsToken;
     const methodRow = createPaymentRowState();
+
+    const payHold = createPressHold();
+    middlewareHelper.onDestroy(payHold.dispose);
 
     if(savedCredentials) {
       setCardSubtitle(savedCredentials);
@@ -643,11 +649,16 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
     };
 
     // A validation brings the bot's shipping options for that address: the chosen one stays only while
-    // the bot still offers it, and at the price it asks now.
+    // the bot still offers it, and at the price it asks now. The payment names the validation, so an
+    // option is always taken from it, by its id.
+    const chooseShippingOption = (id: ShippingOption['id']) => {
+      setShippingOption(lastRequestedInfo.shipping_options?.find((option) => option.id === id));
+    };
+
     const setRequestedInfo = (requestedInfo: PaymentsValidatedRequestedInfo) => {
       lastRequestedInfo = requestedInfo;
       if(lastShippingOption) {
-        setShippingOption(requestedInfo.shipping_options?.find(({id}) => id === lastShippingOption.id));
+        chooseShippingOption(lastShippingOption.id);
       }
     };
 
@@ -690,9 +701,8 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
           paymentForm: paymentForm as PaymentsPaymentForm,
           requestedInfo: lastRequestedInfo,
           shippingOption: lastShippingOption,
-          onFinish: (shippingOption) => {
-            setShippingOption(shippingOption);
-          }
+          // * the list offers the options it was opened with
+          onFinish: (shippingOption) => chooseShippingOption(shippingOption.id)
         });
       };
 
@@ -795,7 +805,16 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
       const since = interactions;
       let requestedInfo: PaymentsValidatedRequestedInfo;
       try {
-        requestedInfo = await rootScope.managers.appPaymentsManager.validateRequestedInfo(inputInvoice, info);
+        // * what the press agrees to hand over is what the checkout shows: the fields the invoice asks for,
+        // * not all that was saved for other orders (Android's checkout sends them the same way)
+        const {pFlags} = invoice;
+        requestedInfo = await rootScope.managers.appPaymentsManager.validateRequestedInfo(inputInvoice, {
+          _: 'paymentRequestedInfo',
+          name: pFlags.name_requested ? info.name : undefined,
+          phone: pFlags.phone_requested ? info.phone : undefined,
+          email: pFlags.email_requested ? info.email : undefined,
+          shipping_address: pFlags.shipping_address_requested ? info.shipping_address : undefined
+        });
       } catch(err) {
         // not the information itself: a name, an address and a phone have no business in the logs
         console.error('validateRequestedInfo', err);
@@ -948,6 +967,10 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
       setPayButton({
         // the missing-info branches open a sub-popup rather than pay, and checkout has to stay up
         callback: () => {
+          if(!payHold.take()) {
+            return false;
+          }
+
           const result = onClick();
           return result instanceof Promise ? result : false;
         },

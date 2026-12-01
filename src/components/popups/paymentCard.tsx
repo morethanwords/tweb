@@ -7,6 +7,8 @@ import {validateAnyIncomplete, validateCardExpiry, validateCardNumber} from '@he
 import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
 import {renderImageFromUrlPromise} from '@helpers/dom/renderImageFromUrl';
 import noop from '@helpers/noop';
+import isObject from '@helpers/object/isObject';
+import limitSymbols from '@helpers/string/limitSymbols';
 import {PaymentFormMethod, PaymentsPaymentForm, User} from '@layer';
 import {LangPackKey, _i18n} from '@lib/langPack';
 import confirmationPopup from '@components/confirmationPopup';
@@ -224,6 +226,9 @@ import {Component, createSignal, onCleanup, onMount, Show} from 'solid-js';
 import {Dynamic} from 'solid-js/web';
 import rootScope from '@lib/rootScope';
 
+// * longer than any payment method's name
+const PAGE_TITLE_MAX_LENGTH = 64;
+
 const NATIVE_SUPPORTED = (paymentForm: PaymentsPaymentForm.paymentsPaymentForm, method?: PaymentFormMethod) =>
   SUPPORTED_NATIVE_PROVIDERS.has(paymentForm.native_provider as PaymentsNativeProvider) && !method;
 
@@ -232,7 +237,8 @@ export default function showPaymentCardPopup(options: {
   user: User.user,
   savedCard?: PaymentCardDetails,
   method?: PaymentFormMethod,
-  onFinish?: (obj: {token: any, card: PaymentCardDetailsResult}) => void
+  /** `fromPage`: the provider's page answered, at a moment of its own choosing rather than on a press of a button here */
+  onFinish?: (obj: {token: any, card: PaymentCardDetailsResult, fromPage?: boolean}) => void
 }) {
   const {paymentForm, user, savedCard, method} = options;
   const [show, setShow] = createSignal(false);
@@ -245,6 +251,10 @@ export default function showPaymentCardPopup(options: {
   // * the card number, unless the saved card fills it in
   let focusField: HTMLElement;
 
+  // * an answer that comes to a closed popup — a card tokenized, a provider's page submitting — is not the user's
+  // * choice any more: closing it is how they take it back
+  let closed = false;
+
   let telegramWebView: TelegramWebView;
   if(!isNative) {
     telegramWebView = createVerificationIframe({
@@ -252,10 +262,18 @@ export default function showPaymentCardPopup(options: {
     });
 
     telegramWebView.addEventListener('payment_form_submit', (data) => {
-      const cardOut = {title: data.title, save: false} as any as PaymentCardDetails;
+      // * the page's own JSON: the method is shown by its title on one line, so credentials with no title to
+      // * show for them do not become the method, and a title is never longer than a method's name
+      const title = typeof(data?.title) === 'string' ? limitSymbols(data.title, PAGE_TITLE_MAX_LENGTH) : '';
+      if(closed || !title || !isObject(data.credentials)) {
+        return;
+      }
+
+      const cardOut = {title, save: false} as any as PaymentCardDetails;
       options.onFinish?.({
         token: data.credentials,
-        card: cardOut
+        card: cardOut,
+        fromPage: true
       });
 
       setShow(false);
@@ -585,6 +603,10 @@ export default function showPaymentCardPopup(options: {
         out = {type: 'card', token};
       }
 
+      if(closed) {
+        return;
+      }
+
       options.onFinish?.({token: out, card: data});
     };
 
@@ -626,6 +648,7 @@ export default function showPaymentCardPopup(options: {
         closable
         show={show()}
         initialFocus={() => focusField}
+        onClose={() => closed = true}
       >
         <PopupElement.Header>
           <PopupElement.CloseButton />

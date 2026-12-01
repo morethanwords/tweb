@@ -310,7 +310,9 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
           middleware,
           size: 90,
           paidMedia,
-          paidMediaPeerId: message ? message.fwdFromId || message.fromId : peerId,
+          // * paid media is sold where it was posted; an invoice is sold by its form's bot, whoever sent or
+          // * forwarded the message (tdesktop: `SendCreditsConfirmText`)
+          paidMediaPeerId: paidMedia && message ? message.fwdFromId || message.fromId : peerId,
           chatInvite,
           subscription,
           photo: form?._ === 'payments.paymentFormStarGift' ? undefined : form?.photo as WebDocument.webDocument

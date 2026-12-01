@@ -92,6 +92,9 @@ export default function showPaymentShippingPopup(options: {
     />
   );
 
+  // * for a flexible invoice the bot decides how long Done takes: the answer to a form the user has
+  // * closed meanwhile is no longer theirs, and must not change what the checkout pays for
+  let closed = false;
   const onDone = async() => {
     const selectedCountry = countryInputField && countryInputField.getSelected().country;
     const data: PaymentShippingAddress = {
@@ -113,6 +116,9 @@ export default function showPaymentShippingPopup(options: {
 
     try {
       const requestedInfo = await rootScope.managers.appPaymentsManager.validateRequestedInfo(inputInvoice, data, savePaymentInformation);
+      if(closed) {
+        return;
+      }
 
       options.onFinish?.({
         shippingAddress: data,
@@ -199,6 +205,7 @@ export default function showPaymentShippingPopup(options: {
       closable
       show
       initialFocus={() => focusField?.input}
+      onClose={() => closed = true}
     >
       <PopupElement.Header>
         <PopupElement.CloseButton />

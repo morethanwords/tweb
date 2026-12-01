@@ -76,3 +76,21 @@ test('a popup closed while the payment is on its way reports how the payment end
   await page.evaluate(() => window.releaseStarsPayment());
   await expect.poll(() => page.evaluate(() => window.paymentResult)).toBe('paid');
 });
+
+test('a Stars invoice is bought from its bot, whoever sent the message it came in', async({page}) => {
+  await page.evaluate(async() => {
+    const {starsPaymentForm, makeMessage} = await window.e2eImport('/src/components/popupSandbox/fixtures.ts');
+    const {createPaymentPopup} = await window.e2eImport('/src/components/popups/payment.tsx');
+    // a contact sent the bot's invoice through its inline mode
+    await createPaymentPopup({
+      paymentForm: starsPaymentForm,
+      inputInvoice: {_: 'inputInvoiceMessage', peer: {_: 'inputPeerSelf'}, msg_id: 1},
+      message: makeMessage({mid: 1})
+    });
+  });
+
+  const popup = page.locator('.popup-stars-pay.active');
+  await expect(popup).toContainText('Sandbox sticker pack');
+  await expect(popup).toContainText('Sandbox Bot');
+  await expect(popup).not.toContainText('Alice');
+});
