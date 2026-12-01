@@ -203,10 +203,7 @@ export default class ChatRecording {
     };
 
     this.recorder.ondataavailable = async(typedArray: Uint8Array) => {
-      if(this.releaseMediaPlayback) {
-        this.releaseMediaPlayback();
-        this.releaseMediaPlayback = undefined;
-      }
+      this.handMediaPlaybackBack();
 
       if(this.recordingOverlayListener) {
         this.input.listenerSetter.remove(this.recordingOverlayListener);
@@ -294,10 +291,7 @@ export default class ChatRecording {
       };
 
       this.videoRecorder.ondataavailable = async(blob: Blob) => {
-        if(this.releaseMediaPlayback) {
-          this.releaseMediaPlayback();
-          this.releaseMediaPlayback = undefined;
-        }
+        this.handMediaPlaybackBack();
 
         if(this.recordingOverlayListener) {
           this.input.listenerSetter.remove(this.recordingOverlayListener);
@@ -373,6 +367,12 @@ export default class ChatRecording {
       opusDecodeController.setKeepAlive(false);
     }
   };
+
+  // * the media player, held while recording, is handed back once
+  private handMediaPlaybackBack() {
+    this.releaseMediaPlayback?.();
+    this.releaseMediaPlayback = undefined;
+  }
 
   private getRecordingElapsedMs() {
     if(this.recordPaused) return this.recordAccumulatedMs;
@@ -1355,6 +1355,10 @@ export default class ChatRecording {
     if(this.active) {
       this.onCancelRecordClick();
     }
+
+    // * the recording's result hands the media player back, but a round video's never comes now: its recorder's stop
+    // * event is unhooked by the release of its camera below
+    this.handMediaPlaybackBack();
 
     // The round-preview element lives on <body>, outside the input subtree, so
     // tear it down explicitly. Also release the camera in case a recording (or

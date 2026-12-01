@@ -79,6 +79,7 @@ export default class NativeVoiceRecorder {
   private writer: OggOpusWriter;
   private encoderTimestampUs = 0;
   private opusHeadCaptured = false;
+  private startPromise: Promise<void>;
   public notifySamples: (samples: Float32Array) => void;
 
   static isSupported = isNativeVoiceRecorderSupported;
@@ -100,7 +101,16 @@ export default class NativeVoiceRecorder {
     this.config.mediaTrackConstraints = microphoneId ? {deviceId: {exact: microphoneId}} : true;
   }
 
-  public async start(): Promise<void> {
+  // * one start at a time: asked again while the microphone and the graph are being set up (a second press of
+  // * Record), it waits for that start - its own would take the fields this one fills, and the cleanup of a failed
+  // * one would let go of the other's microphone, leaving its own on
+  public start(): Promise<void> {
+    return this.startPromise ??= this.startOnce().finally(() => {
+      this.startPromise = undefined;
+    });
+  }
+
+  private async startOnce(): Promise<void> {
     if(this.state !== 'inactive') return;
 
     // Reuse the call stack's getUserMedia chokepoint: if the selected mic is
@@ -108,47 +118,55 @@ export default class NativeVoiceRecorder {
     // microphoneId and retries on the OS default — same self-healing as calls.
     this.stream = await getStream({audio: this.config.mediaTrackConstraints});
 
-    this.audioContext = new AudioContext({sampleRate: this.config.encoderSampleRate});
-    this.sourceNode = this.audioContext.createMediaStreamSource(this.stream);
-
-    const blob = new Blob([WORKLET_SOURCE], {type: 'application/javascript'});
-    const workletUrl = URL.createObjectURL(blob);
     try {
-      await this.audioContext.audioWorklet.addModule(workletUrl);
-    } finally {
-      URL.revokeObjectURL(workletUrl);
+      this.audioContext = new AudioContext({sampleRate: this.config.encoderSampleRate});
+      this.sourceNode = this.audioContext.createMediaStreamSource(this.stream);
+
+      const blob = new Blob([WORKLET_SOURCE], {type: 'application/javascript'});
+      const workletUrl = URL.createObjectURL(blob);
+      try {
+        await this.audioContext.audioWorklet.addModule(workletUrl);
+      } finally {
+        URL.revokeObjectURL(workletUrl);
+      }
+
+      this.workletNode = new AudioWorkletNode(this.audioContext, WORKLET_PROCESSOR_NAME, {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [this.config.numberOfChannels],
+        processorOptions: {bufferSize: WORKLET_BUFFER_SIZE}
+      });
+
+      this.writer = new OggOpusWriter({
+        channels: this.config.numberOfChannels,
+        inputSampleRate: this.config.encoderSampleRate
+      });
+
+      this.encoder = new AudioEncoder({
+        output: (chunk, metadata) => this.onEncoderChunk(chunk, metadata),
+        error: (err) => console.error('[NativeVoiceRecorder] encoder error:', err)
+      });
+
+      this.encoder.configure({
+        codec: 'opus',
+        sampleRate: this.config.encoderSampleRate,
+        numberOfChannels: this.config.numberOfChannels,
+        bitrate: this.config.encoderBitRate
+      });
+
+      this.workletNode.port.onmessage = (e: MessageEvent<Float32Array>) => this.onWorkletMessage(e.data);
+
+      this.sourceNode.connect(this.workletNode);
+      // AudioWorkletNode needs a downstream consumer for process() to be called;
+      // outputs are silent (we never write to them).
+      this.workletNode.connect(this.audioContext.destination);
+    } catch(err) {
+      // * the microphone was given but nothing records: it is let go of, as stop() does nothing while inactive
+      this.releaseInput();
+      this.closeEncoder();
+      await this.closeContext();
+      throw err;
     }
-
-    this.workletNode = new AudioWorkletNode(this.audioContext, WORKLET_PROCESSOR_NAME, {
-      numberOfInputs: 1,
-      numberOfOutputs: 1,
-      outputChannelCount: [this.config.numberOfChannels],
-      processorOptions: {bufferSize: WORKLET_BUFFER_SIZE}
-    });
-
-    this.writer = new OggOpusWriter({
-      channels: this.config.numberOfChannels,
-      inputSampleRate: this.config.encoderSampleRate
-    });
-
-    this.encoder = new AudioEncoder({
-      output: (chunk, metadata) => this.onEncoderChunk(chunk, metadata),
-      error: (err) => console.error('[NativeVoiceRecorder] encoder error:', err)
-    });
-
-    this.encoder.configure({
-      codec: 'opus',
-      sampleRate: this.config.encoderSampleRate,
-      numberOfChannels: this.config.numberOfChannels,
-      bitrate: this.config.encoderBitRate
-    });
-
-    this.workletNode.port.onmessage = (e: MessageEvent<Float32Array>) => this.onWorkletMessage(e.data);
-
-    this.sourceNode.connect(this.workletNode);
-    // AudioWorkletNode needs a downstream consumer for process() to be called;
-    // outputs are silent (we never write to them).
-    this.workletNode.connect(this.audioContext.destination);
 
     this.state = 'recording';
     this.encoderTimestampUs = 0;
@@ -228,6 +246,27 @@ export default class NativeVoiceRecorder {
     if(this.state === 'inactive') return;
     this.state = 'inactive';
 
+    this.releaseInput();
+
+    if(this.encoder && this.encoder.state !== 'closed') {
+      try {
+        await this.encoder.flush();
+      } catch(e) {
+        console.error('[NativeVoiceRecorder] flush error:', e);
+      }
+    }
+    this.closeEncoder();
+
+    const ogg = this.writer ? this.writer.finalize() : new Uint8Array(0);
+
+    await this.closeContext();
+
+    this.ondataavailable(ogg);
+    this.onstop();
+  }
+
+  // * the microphone and the graph it feeds
+  private releaseInput() {
     try {
       this.sourceNode?.disconnect();
     } catch(e) {}
@@ -241,27 +280,21 @@ export default class NativeVoiceRecorder {
     if(this.stream) {
       this.stream.getTracks().forEach((t) => t.stop());
     }
+  }
 
+  private closeEncoder() {
     if(this.encoder && this.encoder.state !== 'closed') {
-      try {
-        await this.encoder.flush();
-      } catch(e) {
-        console.error('[NativeVoiceRecorder] flush error:', e);
-      }
       try {
         this.encoder.close();
       } catch(e) {}
     }
+  }
 
-    const ogg = this.writer ? this.writer.finalize() : new Uint8Array(0);
-
+  private async closeContext() {
     if(this.audioContext && this.audioContext.state !== 'closed') {
       try {
         await this.audioContext.close();
       } catch(e) {}
     }
-
-    this.ondataavailable(ogg);
-    this.onstop();
   }
 }

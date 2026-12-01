@@ -29,6 +29,8 @@ import {i18n} from '@lib/langPack';
 import iconButtonLabel from '@helpers/dom/iconButtonLabel';
 import {numberThousandSplitterForWatching} from '@helpers/number/numberThousandSplitter';
 import createCanvasStream from '@helpers/canvas/createCanvasStream';
+import clearMediaElementSource from '@helpers/dom/clearMediaElementSource';
+import {stopStreamTracks} from '@lib/calls/helpers/stopTrack';
 import simulateEvent from '@helpers/dom/dispatchEvent';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import {VideoTimestamp} from '@components/mediaViewer/base';
@@ -400,12 +402,14 @@ export default class VideoPlayer extends ControlsHover {
           }
 
           const {key, code} = e;
+          // * F and M are the player's alone: held with Ctrl, Cmd or Alt they are the app's search (Ctrl/Cmd/Alt+F) or
+          // * the system's (the window's full screen and minimizing on a Mac), and Option types a character
+          const isAlone = !e.ctrlKey && !e.metaKey && !e.altKey;
 
           let good = true;
-          if(code === 'KeyF') {
+          if(code === 'KeyF' && isAlone) {
             this.toggleFullScreen();
-          // * M alone: held with Cmd it minimizes the window on a Mac, with Option it types a character
-          } else if(code === 'KeyM' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+          } else if(code === 'KeyM' && isAlone) {
             appMediaPlaybackController.muted = !appMediaPlaybackController.muted;
           } else if(code === 'Space' && this.canPause) {
             this.togglePlay();
@@ -598,8 +602,11 @@ export default class VideoPlayer extends ControlsHover {
       this.addPipListeners(this.emptyPipVideo);
     }
 
-    await onMediaLoad(this.emptyPipVideo);
-    this.emptyPipVideo.requestPictureInPicture();
+    const emptyPipVideo = this.emptyPipVideo;
+    const loaded = await onMediaLoad(emptyPipVideo).then(() => true, () => false);
+    // * the player went while its stand-in was loading (and the stand-in with it), or it did not load
+    if(!loaded || this.emptyPipVideo !== emptyPipVideo) return;
+    emptyPipVideo.requestPictureInPicture();
 
     onMediaLoad(this.video).then(() => {
       if(getAppWindow().document.pictureInPictureElement === this.emptyPipVideo) {
@@ -750,6 +757,14 @@ export default class VideoPlayer extends ControlsHover {
       undefined;
 
     this.progress?.cleanup();
+
+    // * the picture-in-picture stand-in (made before the video loaded) goes with the player, with its canvas stream
+    if(this.emptyPipVideo) {
+      stopStreamTracks(this.emptyPipVideo.srcObject as MediaStream);
+      clearMediaElementSource(this.emptyPipVideo);
+      this.emptyPipVideo.remove();
+      this.emptyPipVideo = undefined;
+    }
 
     this.toggleActivity(false);
   }
