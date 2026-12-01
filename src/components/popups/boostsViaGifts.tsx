@@ -40,7 +40,8 @@ import paymentsWrapCurrencyAmount from '@helpers/paymentsWrapCurrencyAmount';
 import flatten from '@helpers/array/flatten';
 import isGiveawayUntilDateValid from '@helpers/giveaway/isGiveawayUntilDateValid';
 import showPickCountryPopup from '@components/popups/pickCountry';
-import createBoostsViaGiftsState, {findPrepaidPremiumOption} from '@components/popups/boostsViaGiftsState';
+import createBoostsViaGiftsState, {findPrepaidPremiumOption, getStarsGiveawayPrize} from '@components/popups/boostsViaGiftsState';
+import pickKeys from '@helpers/object/pickKeys';
 
 export const BoostsBadge = (props: {boosts: number}) => {
   return (
@@ -117,8 +118,9 @@ export default async function showBoostsViaGiftsPopup(
     const [additionalPrize, setAdditionalPrize] = createSignal('');
     const [showPrizes, setShowPrizes] = createSignal(true);
     const isPrepaid = createMemo(() => !!prepaidGiveaway);
-    const count = createMemo(() => stars() ? starsWinner().users : subscriptionsCount());
-    const boosts = createMemo(() => stars() ? starsOption().yearly_boosts : count() * (appConfig.giveaway_boosts_per_premium ?? 1));
+    const starsPrize = createMemo(() => stars() ? getStarsGiveawayPrize(prepaidGiveaway, starsOption(), starsWinner()) : undefined);
+    const count = createMemo(() => starsPrize()?.users ?? subscriptionsCount());
+    const boosts = createMemo(() => starsPrize()?.boosts ?? count() * (appConfig.giveaway_boosts_per_premium ?? 1));
 
     let range: RangeStepsSelector<number>;
     if(!isPrepaid()) {
@@ -564,7 +566,7 @@ export default async function showBoostsViaGiftsPopup(
           captionArgs={additionalPrizes() ? (stars () ? [
             i18n(
               additionalPrize() ? 'BoostsViaGifts.AdditionalStarsPrizesDetailedWith' : 'BoostsViaGifts.AdditionalStarsPrizesDetailed',
-              [starsOption().stars, count(), additionalPrize()].filter(Boolean)
+              [starsPrize().stars, count(), additionalPrize()].filter(Boolean)
             )
           ] : [
             i18n(
@@ -653,10 +655,9 @@ export default async function showBoostsViaGiftsPopup(
 
       if(stars()) {
         return {
-          ...starsOption(),
           ...common,
-          _: 'inputStorePaymentStarsGiveaway',
-          users: starsWinner().users
+          ...pickKeys(starsPrize(), ['stars', 'users', 'currency', 'amount']),
+          _: 'inputStorePaymentStarsGiveaway'
         };
       }
 

@@ -1883,8 +1883,8 @@ export default class Chat extends EventListenerBase<{
         options = {...options, sendAsPeerId: pending.sendAsPeerId};
       }
 
-      const requiredStars = (pending ? pending.count() : 0) + count;
-      if(+this.stars() < requiredStars) {
+      // * the taps waiting to be sent are held back already: stars() is the balance less them
+      if(+this.stars() < count) {
         if(pending) {
           pending.abortController.abort();
         }
