@@ -1546,6 +1546,13 @@ export default class DialogsStorage extends AppManager {
         }
       } else {
         this.dropDialogWithEvent(peerId, dialogKey);
+
+        // * the chat has no message: the new ones that waited for it, asked for before this answer was, are gone,
+        // * and replayed they would wait for it again and it would be asked for again, for ever. One that came
+        // * after has asked for the chat again: a newer answer is yet to come, and decides then
+        if(isDialog && !this.appMessagesManager.isReloadingConversation(peerId)) {
+          delete this.appMessagesManager.newUpdatesAfterReloadToHandle[this.appMessagesManager.getUpdateAfterReloadKey(peerId)];
+        }
       }
 
       const key = this.appMessagesManager.getUpdateAfterReloadKey(peerId, dialogKey);

@@ -169,7 +169,7 @@ export class Authorizer {
           throw errorCode;
         }
 
-        const deserializer = new TLDeserialization<MTLong>(result, {mtproto: true});
+        const deserializer = new TLDeserialization<MTLong>(result, {mtproto: true, plain: true});
 
         const auth_key_id = deserializer.fetchLong('auth_key_id');
         if(auth_key_id !== '0') this.log.error('auth_key_id !== 0', auth_key_id);

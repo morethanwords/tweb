@@ -738,7 +738,8 @@ export class AppMessagesManager extends AppManager {
   private pendingByRandomId: {
     [randomId: string]: PendingMessageDetails
   } = {};
-  private pendingByMessageId: {[mid: string]: Long} = {};
+  // * by the chat as well: a channel's mid is its bare id, the same in every channel
+  private pendingByMessageId: {[fullMid: FullMid]: Long} = {};
   private pendingAfterMsgs: {[peerId: PeerId]: PendingAfterMsg} = {};
   public pendingTopMsgs: {[peerId in PeerId | `${PeerId}_${number}`]: number} = {};
   private fillConversationsPromises: {[folderId: string]: Promise<void>} = {};
@@ -872,7 +873,7 @@ export class AppMessagesManager extends AppManager {
 
   private gramTransferDrafts = new GramTransferDrafts();
 
-  private pendingEditingMessages: Map<number, {
+  private pendingEditingMessages: Map<FullMid, {
     canceled?: boolean;
     mediaTempId: number;
     originalMessage: Message.message;
@@ -2790,7 +2791,7 @@ export class AppMessagesManager extends AppManager {
     this.runTempUpdateForMessageEdit(message);
 
     // Needs to be after the updateEditMessage event
-    this.pendingEditingMessages.set(message.mid, {
+    this.pendingEditingMessages.set(makeFullMid(message), {
       originalMessage,
       mediaTempId
     });
@@ -2799,7 +2800,7 @@ export class AppMessagesManager extends AppManager {
     try {
       inputMedia = await sentDeferred;
     } catch(error) {
-      this.revertMessageEdit(message.mid);
+      this.revertMessageEdit(message);
       throw error;
     }
     MTProtoMessagePort.getInstance<false>().invoke('log', {m: 'my-debug', inputMedia});
@@ -3129,7 +3130,7 @@ export class AppMessagesManager extends AppManager {
     }, (error: ApiError) => {
       this.log.error('editMessage error:', error);
 
-      this.revertMessageEdit(message.mid);
+      this.revertMessageEdit(message);
 
       if(error?.type === 'MESSAGE_NOT_MODIFIED') {
         error.handled = true;
@@ -3142,23 +3143,24 @@ export class AppMessagesManager extends AppManager {
 
       throw error;
     }).finally(() => {
-      this.pendingEditingMessages.delete(message.mid);
+      this.pendingEditingMessages.delete(makeFullMid(message));
     });
   }
 
-  private revertMessageEdit(mid: number) {
-    const pending = this.pendingEditingMessages.get(mid);
+  private revertMessageEdit(message: Message.message) {
+    const key = makeFullMid(message);
+    const pending = this.pendingEditingMessages.get(key);
     if(!pending) return;
 
     pending.canceled = true;
-    const pendingMessage = this.getMessageByPeer(pending.originalMessage.peerId, mid);
+    const pendingMessage = this.getMessageByPeer(message.peerId, message.mid);
     if(pendingMessage?._ === 'message') {
       this.releaseTemporaryMediaCache(pendingMessage.media);
     }
 
     this.runTempUpdateForMessageEdit(pending.originalMessage);
 
-    this.pendingEditingMessages.delete(mid);
+    this.pendingEditingMessages.delete(key);
   }
 
   public async transcribeAudio(message: Message.message, noPending?: boolean): Promise<MessagesTranscribedAudio> {
@@ -3360,7 +3362,8 @@ export class AppMessagesManager extends AppManager {
     }
 
     const MAX_LENGTH = config.message_length_max;
-    const splitted = richMessage ? [text] : splitStringByLength(text, MAX_LENGTH);
+    // * a bot's result goes by its id, whole: each part of it would ask for all of it again
+    const splitted = richMessage || options.viaBotId ? [text] : splitStringByLength(text, MAX_LENGTH);
     text = splitted[0];
     if(splitted.length > 1) {
       if(options.webPage?._ === 'webPage' && !text.includes(options.webPage.url)) {
@@ -7305,6 +7308,12 @@ export class AppMessagesManager extends AppManager {
   // * and a thread of comments - its chat's
   private getThreadCountsDialog(peerId: PeerId, threadId?: number) {
     return (this.dialogsStorage.getAnyDialog(peerId, threadId) ?? this.dialogsStorage.getAnyDialog(peerId)) as Dialog | ForumTopic;
+  }
+
+  /** Whether the chat is yet to be asked for (scheduleHandleNewDialogs), or its request yet to be answered */
+  public isReloadingConversation(peerId: PeerId) {
+    const scheduled = this.newDialogsToHandle.get(peerId);
+    return this.reloadConversationsPeers.has(peerId) || (!!scheduled && 'dialog' in scheduled && !scheduled.dialog);
   }
 
   public reloadConversation(inputPeer?: PeerId | InputPeer): CancellablePromise<Dialog>;
@@ -11484,7 +11493,7 @@ export class AppMessagesManager extends AppManager {
       return;
     }
 
-    this.pendingByMessageId[mid] = randomId;
+    this.pendingByMessageId[makeFullMid(peerId, mid)] = randomId;
     // const {storage} = pendingData;
     // const message = this.getMessageFromStorage(storage, mid);
     // if(message) { // if message somehow already exists
@@ -11972,8 +11981,8 @@ export class AppMessagesManager extends AppManager {
     }, false, true);
 
     // * a channel's ids are its own: another channel's post of the same number has the same mid
-    const pendingEdit = this.pendingEditingMessages.get(mid);
-    if(pendingEdit && !pendingEdit.canceled && pendingEdit.originalMessage.peerId === peerId) {
+    const pendingEdit = this.pendingEditingMessages.get(makeFullMid(peerId, mid));
+    if(pendingEdit && !pendingEdit.canceled) {
       const {mediaTempId} = pendingEdit;
       if(message._ === 'message') {
         if(message.media?._ === 'messageMediaPhoto' && message.media.photo?._ === 'photo') {
@@ -12004,8 +12013,16 @@ export class AppMessagesManager extends AppManager {
     }
 
     let dispatchEditEvent = true;
-    // no sense in dispatching message_edit since only reactions have changed
     if(oldMessage && !deepEqual(oldMessage.reactions, (newMessage as Message.message | Message.messageService).reactions)) {
+      // * no sense in dispatching message_edit if only reactions have changed - along with an edit date hidden from
+      // * view, which moves with them. A rich message that came in part is drawn anew all the same: the rest of it,
+      // * fetched apart, may have changed without the part
+      dispatchEditEvent = !!(newMessage as Message.message).rich_message?.pFlags.part || !deepEqual<any>(
+        oldMessage,
+        newMessage,
+        (newMessage as Message.message).pFlags?.edit_hide ? ['reactions', 'edit_date'] : ['reactions']
+      );
+
       const newReactions = (newMessage as Message.message | Message.messageService).reactions;
       (newMessage as Message.message | Message.messageService).reactions = oldMessage.reactions;
       this.apiUpdatesManager.processLocalUpdate({
@@ -12014,8 +12031,6 @@ export class AppMessagesManager extends AppManager {
         msg_id: message.id,
         reactions: newReactions
       });
-
-      dispatchEditEvent = false;
     }
 
     dispatchEditEvent && this.rootScope.dispatchEvent('message_edit', {
@@ -13406,7 +13421,8 @@ export class AppMessagesManager extends AppManager {
   }
 
   private checkPendingMessage(message: MyMessage, isRepeatedDelivery?: boolean) {
-    const randomId = this.pendingByMessageId[message.mid] ?? this.adoptGramTransferDraft(message);
+    const fullMid = makeFullMid(message);
+    const randomId = this.pendingByMessageId[fullMid] ?? this.adoptGramTransferDraft(message);
 
     let pendingMessage: ReturnType<AppMessagesManager['finalizePendingMessage']>;
     if(randomId) {
@@ -13421,7 +13437,7 @@ export class AppMessagesManager extends AppManager {
       }
 
       this.gramTransferDrafts.settle(randomId, message.mid);
-      delete this.pendingByMessageId[message.mid];
+      delete this.pendingByMessageId[fullMid];
     }
 
     if(!isRepeatedDelivery) {

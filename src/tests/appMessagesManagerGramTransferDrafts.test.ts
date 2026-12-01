@@ -10,6 +10,7 @@ import {TimeManager} from '@lib/mtproto/timeManager';
 import {AppMessagesManager, MessagesStorage} from '@appManagers/appMessagesManager';
 import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import createHistoryStorage from '@appManagers/utils/messages/createHistoryStorage';
+import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 import type {Message, MessageAction} from '@layer';
 import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
 
@@ -203,6 +204,6 @@ describe('Gram transfer drafts in the messages manager', () => {
     context.manager.onUpdateMessageId({_: 'updateMessageID', id: 101, random_id: '111'});
 
     expect(context.storage.has(tempId)).toBe(false);
-    expect(context.manager.pendingByMessageId[101]).toBeUndefined();
+    expect(context.manager.pendingByMessageId[makeFullMid(PEER_ID, 101)]).toBeUndefined();
   });
 });

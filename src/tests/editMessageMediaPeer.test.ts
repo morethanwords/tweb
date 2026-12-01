@@ -1,5 +1,6 @@
 import '@helpers/peerIdPolyfill';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
+import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 import {logger, LogTypes} from '@lib/logger';
 import {makeChannelIds} from '@/tests/helpers/channelIds';
 import {stubModifyMessage} from '@/tests/helpers/modifyMessageStub';
@@ -42,7 +43,7 @@ function setup() {
   });
   stubModifyMessage(manager);
   // * this channel's post 7 is having its media replaced, its new picture uploaded under temporary id 5
-  manager.pendingEditingMessages.set(mid, {originalMessage: editedPost, mediaTempId: 5});
+  manager.pendingEditingMessages.set(makeFullMid(channel, mid), {originalMessage: editedPost, mediaTempId: 5});
 
   const editOf = (peerId: PeerId): any => ({
     _: 'updateEditChannelMessage',

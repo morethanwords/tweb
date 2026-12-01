@@ -24,10 +24,10 @@ class AbridgedPacketCodec implements Codec {
     if(length >= 127) { // 0x7f
       length = data[1] | (data[2] << 8) | (data[3] << 16);
 
-      return data.slice(4, length << 2 + 1); // need +1
+      return data.slice(4, 4 + (length << 2));
     }
 
-    return data.slice(1, length << 2 + 1); // need +1
+    return data.slice(1, 1 + (length << 2));
   }
 }
 

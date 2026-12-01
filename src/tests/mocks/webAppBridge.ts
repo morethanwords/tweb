@@ -34,3 +34,25 @@ export function resetWebAppBridge() {
   webAppBridge.listeners = undefined;
   webAppBridge.dispatched.length = 0;
 }
+
+/**
+ * A bot's mini app, open, that reaches the worker through `managers`: opened as `webViewOptions` say, with the rest of
+ * `fields` standing in for what of the window a test looks at (`forceHide`)
+ */
+export function openWebApp(
+  WebApp: typeof import('@components/webApp')['default'],
+  botId: BotId,
+  managers: Record<string, any>,
+  {webViewOptions, ...fields}: {webViewOptions?: object, [field: string]: any} = {}
+) {
+  resetWebAppBridge();
+
+  const webApp = Object.assign(Object.create(WebApp.prototype), {
+    webViewResultUrl: {_: 'webViewResultUrl', url: 'https://bot.example/', pFlags: {}},
+    webViewOptions: {botId, ...webViewOptions},
+    managers,
+    ...fields
+  });
+  webApp.createWebView();
+  return webApp;
+}

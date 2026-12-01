@@ -164,3 +164,44 @@ describe('pending messages of two chats with the same temporary id', () => {
     expect(edit).toHaveBeenCalledWith(sent, 'edited in the private chat', {});
   });
 });
+
+// A channel's or supergroup's mid is its bare server id, the same in every one of them: a send that waits for its
+// message once the server has told its id is finished by that message of its own chat, never by the message with that
+// id of another channel.
+describe('a send waiting for its message in a supergroup', () => {
+  const groupId = 50 as ChatId, channelId = 60 as ChatId;
+  const supergroupPeerId = groupId.toPeerId(true), channelPeerId = channelId.toPeerId(true);
+
+  function sendWaiting() {
+    const context = setup();
+    const {manager, pend} = context;
+    Object.assign(manager as any, {
+      appPeersManager: {isChannel: (peerId: PeerId) => peerId === supergroupPeerId || peerId === channelPeerId}
+    });
+    vi.spyOn(manager as any, 'adoptStreamedMessageDraft').mockImplementation(() => {});
+    const pending = pend(supergroupPeerId, '3');
+    (manager as any).onUpdateMessageId({_: 'updateMessageID', id: 31, random_id: '3'});
+
+    const ids = (manager as any).appMessagesIdsManager;
+    const mid = ids.generateMessageId(31, groupId);
+    // * the premise: the two chats' messages 31 have one mid
+    expect(ids.generateMessageId(31, channelId)).toBe(mid);
+    const message = (peerId: PeerId) => ({...served(peerId, 31), mid});
+    return {...context, pending, message};
+  }
+
+  test('is not finished by the message with its id in another channel', () => {
+    const {manager, message} = sendWaiting();
+
+    expect((manager as any).checkPendingMessage(message(channelPeerId))).toBeUndefined();
+    expect(manager.getMessageByPeer(supergroupPeerId, TEMP_ID)).toMatchObject({pending: true});
+  });
+
+  test('is finished by its own message, after the other channel\'s came', () => {
+    const {manager, pending, message} = sendWaiting();
+
+    (manager as any).checkPendingMessage(message(channelPeerId));
+    expect((manager as any).checkPendingMessage(message(supergroupPeerId))).toBe(pending);
+    expect(manager.getMessageByPeer(supergroupPeerId, TEMP_ID)).toBeUndefined();
+  });
+});

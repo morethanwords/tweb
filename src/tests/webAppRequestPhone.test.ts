@@ -1,5 +1,5 @@
 import '@helpers/peerIdPolyfill';
-import {importWebApp, MINI_APP_BOT_ID as BOT_ID, resetWebAppBridge, webAppBridge} from '@/tests/mocks/webAppBridge';
+import {importWebApp, MINI_APP_BOT_ID as BOT_ID, openWebApp, resetWebAppBridge, webAppBridge} from '@/tests/mocks/webAppBridge';
 import deferredPromise from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
 import rootScope from '@lib/rootScope';
@@ -54,13 +54,7 @@ function openMiniApp({isBotBlocked = true, webViewOptions = {}}: {
     }
   };
 
-  const webApp = Object.assign(Object.create(WebApp.prototype), {
-    webViewResultUrl: {_: 'webViewResultUrl', url: 'https://bot.example/', pFlags: {}},
-    webViewOptions: {botId: BOT_ID, ...webViewOptions},
-    managers,
-    forceHide: vi.fn()
-  });
-  webApp.createWebView();
+  const webApp = openWebApp(WebApp, BOT_ID, managers, {webViewOptions, forceHide: vi.fn()});
 
   const requestPhone = async() => {
     await webAppBridge.listeners.web_app_request_phone(undefined);

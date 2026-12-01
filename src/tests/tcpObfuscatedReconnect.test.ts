@@ -132,3 +132,70 @@ describe('a plain request over an obfuscated socket that reconnects', () => {
     transport.destroy();
   });
 });
+
+// The browser inflates a message before the transport sees it (permessage-deflate), so a few KB on the wire can be a
+// packet of tens of MB, deobfuscated, decrypted and parsed whole before it is known to be genuine. One longer than any
+// the server sends is not read, and the connection it came over is made anew.
+describe('a packet longer than any the server sends', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test('in the key exchange: not taken for the answer, which comes on the next connection', async() => {
+    const {transport, first} = makeTransport();
+    await open(first);
+
+    let settled = false;
+    const answered = transport.send(request) as any as Promise<Uint8Array>;
+    answered.then(() => settled = true, () => settled = true);
+    await waitFor(() => first.sent.length === 2);
+
+    // * an answer of the key exchange is under 1 KB
+    first.dispatchEvent('message', new ArrayBuffer(64 * 1024));
+    await pause(20);
+    expect(settled).toBe(false);
+    expect(FakeConnection.instances.length).toBe(2);
+
+    const second = FakeConnection.instances[1];
+    await open(second);
+    await waitFor(() => second.sent.length === 2);
+    await expectAnsweredOn(second, answered);
+
+    transport.destroy();
+  });
+
+  test('to a networker: one far longer than the key exchange has goes through, tens of MB do not', async() => {
+    const {transport, first} = makeTransport();
+    const onTransportData = vi.fn();
+    transport.networker = {onTransportData, onTransportOpen: () => {}, setConnectionStatus: () => {}} as any;
+    await open(first);
+
+    // * (a file part is 1 MB: decrypted here in JS, that would take long)
+    const part = new Uint8Array(128 * 1024).fill(7);
+    serverOf(first).answer(part);
+    await waitFor(() => onTransportData.mock.calls.length === 1);
+    expect(onTransportData.mock.calls[0][0]).toEqual(part);
+    expect(FakeConnection.instances.length).toBe(1);
+
+    // * what would be deobfuscated of it is only noted
+    const decoded: number[] = [];
+    const invokeCryptoNew = cryptoMessagePort.invokeCryptoNew.bind(cryptoMessagePort);
+    vi.spyOn(cryptoMessagePort, 'invokeCryptoNew').mockImplementation(((payload: any) => {
+      const [{data}] = payload.args;
+      if(payload.method === 'aes-ctr-process' && data.length > part.length) {
+        decoded.push(data.length);
+        return Promise.resolve(new Uint8Array(data.length));
+      }
+
+      return invokeCryptoNew(payload);
+    }) as any);
+
+    first.dispatchEvent('message', new ArrayBuffer(32 * 1024 * 1024));
+    await pause(20);
+    expect(decoded).toEqual([]);
+    expect(onTransportData).toHaveBeenCalledTimes(1);
+    expect(FakeConnection.instances.length).toBe(2);
+
+    transport.destroy();
+  });
+});

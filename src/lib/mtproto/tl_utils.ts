@@ -15,6 +15,7 @@ import bigInt from 'big-integer';
 import ulongFromInts from '@helpers/long/ulongFromInts';
 import {safeBigInt} from '@helpers/bigInt/bigIntConstants';
 import {bigIntToSigned, bigIntToUnsigned} from '@helpers/bigInt/bigIntConversion';
+import makeError from '@helpers/makeError';
 
 const boolFalse = +Schema.API.constructors.find((c) => c.predicate === 'boolFalse').id;
 const boolTrue = +Schema.API.constructors.find((c) => c.predicate === 'boolTrue').id;
@@ -23,6 +24,16 @@ export const gzipPacked = +Schema.MTProto.constructors.find((c) => c.predicate =
 
 // * using slice to have a new buffer, otherwise the buffer will be copied to main thread
 const sliceMethod: 'slice' | 'subarray' = 'slice'; // subarray
+
+// * the length of a string or bytes has 24 bits
+const MAX_STRING_LENGTH = 0xFFFFFF;
+// * a long given as a string is a decimal one, signed or unsigned; an empty one is zero
+const LONG_STRING_REG_EXP = /^(-?\d{1,20})?$/;
+
+// * a value TL cannot carry is refused before anything of it is written: the request never goes out
+function makeUnencodableError(message: string) {
+  return makeError('NETWORK_BAD_REQUEST', message);
+}
 
 class TLSerialization {
   private maxLength = 2048; // 2Kb
@@ -151,6 +162,11 @@ class TLSerialization {
       }
     }
 
+    // * `bigInt` would also read an exponent (`1e100000000`) and write out every digit of it
+    if(typeof(sLong) === 'string' && !LONG_STRING_REG_EXP.test(sLong)) {
+      throw makeUnencodableError('Invalid long: ' + sLong.slice(0, 32));
+    }
+
     const _bigInt = bigIntToUnsigned(bigInt(sLong as string));
     const {quotient, remainder} = _bigInt.divmod(0x100000000);
     const high = quotient.toJSNumber();
@@ -171,17 +187,17 @@ class TLSerialization {
     this.writeInt(intView[1], (field || '') + ':double[high]');
   }
 
-  public storeString(s: string, field?: string) {
-    this.debug && console.log('>>>', s, (field || '') + ':string');
-
-    if(s === undefined) {
-      s = '';
+  /**
+   * The length of a string or bytes, with room made for them and their padding.
+   * A longer one would go out whole behind the low 24 bits of its length,
+   * and the rest of it would be read as the fields that follow
+   */
+  private storeLength(len: number) {
+    if(len > MAX_STRING_LENGTH) {
+      throw makeUnencodableError('Too long string or bytes: ' + len);
     }
-    const sUTF8 = unescape(encodeURIComponent(s));
 
-    this.checkLength(sUTF8.length + 8);
-
-    const len = sUTF8.length;
+    this.checkLength(len + 8);
     if(len <= 253) {
       this.byteView[this.offset++] = len;
     } else {
@@ -190,6 +206,18 @@ class TLSerialization {
       this.byteView[this.offset++] = (len & 0xFF00) >> 8;
       this.byteView[this.offset++] = (len & 0xFF0000) >> 16;
     }
+  }
+
+  public storeString(s: string, field?: string) {
+    this.debug && console.log('>>>', s, (field || '') + ':string');
+
+    if(s === undefined) {
+      s = '';
+    }
+    const sUTF8 = unescape(encodeURIComponent(s));
+
+    const len = sUTF8.length;
+    this.storeLength(len);
     for(let i = 0; i < len; ++i) {
       this.byteView[this.offset++] = sUTF8.charCodeAt(i);
     }
@@ -211,16 +239,7 @@ class TLSerialization {
 
     // if uint8array was json.stringified, then will be: {'0': 123, '1': 123}
     const len = (bytes as Uint8Array).length;
-    this.checkLength(len + 8);
-    if(len <= 253) {
-      this.byteView[this.offset++] = len;
-    } else {
-      this.byteView[this.offset++] = 254;
-      this.byteView[this.offset++] = len & 0xFF;
-      this.byteView[this.offset++] = (len & 0xFF00) >> 8;
-      this.byteView[this.offset++] = (len & 0xFF0000) >> 16;
-    }
-
+    this.storeLength(len);
     this.byteView.set(bytes as Uint8Array, this.offset);
     this.offset += len;
 
@@ -416,9 +435,11 @@ class TLDeserialization<FetchLongAs extends Long> {
 
   // this.debug =
   private mtproto: boolean = false;
+  // * an answer of the key exchange, which nobody has signed: nothing in it is packed
+  private plain: boolean;
   private debug: boolean;
 
-  constructor(buffer: ArrayBuffer | Uint8Array, options: Partial<{override: any, mtproto: true, debug: true}> = {}) {
+  constructor(buffer: ArrayBuffer | Uint8Array, options: Partial<{override: any, mtproto: true, plain: true, debug: true}> = {}) {
     // buffer = addPadding(buffer, 4, true); // fix 21.01.2020 for wss
     if(buffer instanceof ArrayBuffer) {
       this.buffer = buffer;
@@ -432,6 +453,7 @@ class TLDeserialization<FetchLongAs extends Long> {
 
     this.override = options.override || {};
     this.mtproto = !!options.mtproto;
+    this.plain = !!options.plain;
     this.debug = options.debug !== undefined ? options.debug : /* Modes.debug */false;
   }
 
@@ -623,6 +645,11 @@ class TLDeserialization<FetchLongAs extends Long> {
 
   private fetchVector(type: string, field?: string) {
     const len = this.readInt(field + '[count]');
+    // * every item takes 4 bytes at least: a longer count is not made room for
+    if(len < 0 || len > ((this.byteView.byteLength - this.offset) >> 2)) {
+      throw new Error('Invalid vector length: ' + len + ' ' + field);
+    }
+
     const result: any[] = new Array(len);
     if(len > 0) {
       const itemType = type.substr(7, type.length - 8); // for "Vector<itemType>"
@@ -684,6 +711,10 @@ class TLDeserialization<FetchLongAs extends Long> {
       const constructorCmp = this.readInt(field + '[id]');
 
       if(constructorCmp === gzipPacked) { // Gzip packed
+        if(this.plain) {
+          throw new Error('Packed object in a plain answer: ' + field);
+        }
+
         const compressed = this.fetchBytes(field + '[packed_string]');
         const uncompressed = gzipUncompress(compressed as unknown as ArrayBuffer) as Uint8Array;
         const newDeserializer = new TLDeserialization(uncompressed); // rpc_result is packed here
@@ -739,46 +770,50 @@ class TLDeserialization<FetchLongAs extends Long> {
     const predicate = constructorData.predicate;
 
     const result: any = {'_': predicate};
-    const overrideKey = (this.mtproto ? 'mt_' : '') + predicate;
-    if(this.override[overrideKey]) {
-      this.override[overrideKey](result, field + '[' + predicate + ']');
-    } else {
-      // * will use local flags storage to avoid passing 'flags' property anywhere
-      let flagsHandler: {[name: string]: number} = {};
-      for(let i = 0, len = constructorData.params.length; i < len; ++i) {
-        const param = constructorData.params[i];
-        let type = param.type;
+    // * an object of the API schema read inside an MTProto one: the next object
+    // * is MTProto's again even when this one cannot be read
+    try {
+      const overrideKey = (this.mtproto ? 'mt_' : '') + predicate;
+      if(this.override[overrideKey]) {
+        this.override[overrideKey](result, field + '[' + predicate + ']');
+      } else {
+        // * will use local flags storage to avoid passing 'flags' property anywhere
+        let flagsHandler: {[name: string]: number} = {};
+        for(let i = 0, len = constructorData.params.length; i < len; ++i) {
+          const param = constructorData.params[i];
+          let type = param.type;
 
-        const isFlagHandler = type === '#';
-        if(isFlagHandler) {
-          result.pFlags ??= {};
-          (flagsHandler ??= {})[param.name] = 0;
-        }
-
-        const isCond = type.indexOf('?') !== -1;
-        if(isCond) {
-          const condType = type.split('?');
-          const fieldBit = condType[0].split('.');
-
-          if(!(flagsHandler[fieldBit[0]] & (1 << +fieldBit[1]))) {
-            continue;
+          const isFlagHandler = type === '#';
+          if(isFlagHandler) {
+            result.pFlags ??= {};
+            (flagsHandler ??= {})[param.name] = 0;
           }
 
-          type = condType[1];
-        }
+          const isCond = type.indexOf('?') !== -1;
+          if(isCond) {
+            const condType = type.split('?');
+            const fieldBit = condType[0].split('.');
 
-        const value = this.fetchObject(type, field + '[' + predicate + '][' + param.name + ']');
+            if(!(flagsHandler[fieldBit[0]] & (1 << +fieldBit[1]))) {
+              continue;
+            }
 
-        if(isCond && type === 'true') {
-          result.pFlags[param.name] = value;
-        } else {
-          (isFlagHandler ? flagsHandler : result)[param.name] = value;
+            type = condType[1];
+          }
+
+          const value = this.fetchObject(type, field + '[' + predicate + '][' + param.name + ']');
+
+          if(isCond && type === 'true') {
+            result.pFlags[param.name] = value;
+          } else {
+            (isFlagHandler ? flagsHandler : result)[param.name] = value;
+          }
         }
       }
-    }
-
-    if(fallback) {
-      this.mtproto = true;
+    } finally {
+      if(fallback) {
+        this.mtproto = true;
+      }
     }
 
     if(type === 'JSONValue') {

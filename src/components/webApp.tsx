@@ -66,6 +66,9 @@ const SANDBOX_ATTRIBUTES = [
 ].join(' ');
 
 const DEVICEMOTION_TIMEOUT = 500;
+// * a Mini App's calls of its bot's methods past this many unanswered wait in the tab:
+// * at once they would all go to the worker every tab and account shares
+const MAX_CUSTOM_METHODS_IN_FLIGHT = 128;
 
 /**
  * A custom emoji a mini app names is a document id, a string of digits (tdesktop reads it as a string, telegram-tt
@@ -1138,6 +1141,23 @@ export default class WebApp {
     this.hideWebViewContent();
     telegramWebView.iframe.allowFullscreen = true;
 
+    let customMethodsInFlight = 0;
+    const customMethodsWaiting: Array<() => void> = [];
+    // * a call that ends hands its place to the one that waited longest; those that waited past the app's end
+    // * (closed, its web view made anew) are not made
+    const releaseCustomMethod = () => {
+      if(this.destroyed || this.telegramWebView !== telegramWebView) {
+        customMethodsWaiting.length = 0;
+      }
+
+      const next = customMethodsWaiting.shift();
+      if(next) {
+        next();
+      } else {
+        --customMethodsInFlight;
+      }
+    };
+
     telegramWebView.addMultipleEventsListeners({
       iframe_ready: (result) => {
         this.readyResult = result;
@@ -1147,6 +1167,9 @@ export default class WebApp {
           clearTimeout(this.reloadTimeout);
           this.reloadTimeout = undefined;
         }
+
+        // * what the document that goes asked for is not made for the one that comes
+        customMethodsWaiting.length = 0;
       },
       web_app_ready: () => {
         this.showWebViewContent();
@@ -1277,23 +1300,33 @@ export default class WebApp {
 
         telegramWebView.dispatchWebViewEvent(sent ? 'requested_chat_sent' : 'requested_chat_failed', {req_id});
       }, 'requested_chat_failed', {req_id: ''}),
-      web_app_invoke_custom_method: async({req_id, method, params}) => {
-        let result: DataJSON.dataJSON, error: ApiError;
-        try {
-          result = await this.managers.appAttachMenuBotsManager.invokeWebViewCustomMethod(
-            this.webViewOptions.botId,
-            method,
-            params
-          );
-        } catch(_error) {
-          error = _error as ApiError;
-        }
+      web_app_invoke_custom_method: ({req_id, method, params}) => {
+        const invoke = async() => {
+          let result: DataJSON.dataJSON, error: ApiError;
+          try {
+            result = await this.managers.appAttachMenuBotsManager.invokeWebViewCustomMethod(
+              this.webViewOptions.botId,
+              method,
+              params
+            );
+          } catch(_error) {
+            error = _error as ApiError;
+          }
 
-        telegramWebView.dispatchWebViewEvent('custom_method_invoked', {
-          req_id,
-          result: result && JSON.parse(result.data),
-          error: error?.type
-        });
+          releaseCustomMethod();
+          telegramWebView.dispatchWebViewEvent('custom_method_invoked', {
+            req_id,
+            result: result && JSON.parse(result.data),
+            error: error?.type
+          });
+        };
+
+        if(customMethodsInFlight < MAX_CUSTOM_METHODS_IN_FLIGHT) {
+          ++customMethodsInFlight;
+          invoke();
+        } else {
+          customMethodsWaiting.push(invoke);
+        }
       },
       web_app_biometry_get_info: () => telegramWebView.dispatchWebViewEvent('biometry_info_received', {
         available: false,

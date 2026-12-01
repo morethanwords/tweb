@@ -1,6 +1,7 @@
 import {expect, test, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
+import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 
 const PEER_ID = (100 as ChatId).toPeerId(true);
 
@@ -21,7 +22,7 @@ function setup() {
   });
   vi.spyOn(manager as any, 'canSendToPeer').mockResolvedValue(true);
   vi.spyOn(manager, 'saveMessages').mockImplementation((messages: any[], {storage}: any) => {
-    messages.forEach((message) => storage.set(message.mid = message.id, message));
+    messages.forEach((message) => storage.set(message.mid = message.id, Object.assign(message, {peerId: PEER_ID})));
     return messages;
   });
   return {manager, invokeApiSingle};
@@ -55,7 +56,7 @@ test('finishes a scheduled send whose message the list brought first', async() =
     rootScope: {dispatchEvent},
     appPeersManager: {...(manager as any).appPeersManager, isChannel: () => true},
     appMessagesIdsManager: {generateMessageId: (id: number) => id},
-    pendingByMessageId: {1: 'random'},
+    pendingByMessageId: {[makeFullMid(PEER_ID, 1)]: 'random'},
     pendingByRandomId: {random: {peerId: PEER_ID, tempId: 0.001, storage: manager.getScheduledMessagesStorage(PEER_ID)}}
   });
   vi.spyOn(manager as any, 'getMessagePeer').mockReturnValue(PEER_ID);
