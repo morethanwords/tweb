@@ -1,5 +1,6 @@
 import {describe, expect, it, vi} from 'vitest';
 import FiltersStorage, {MyDialogFilter} from '@lib/storages/filters';
+import filterUnique from '@helpers/array/filterUnique';
 import {inputPeerUser} from '@/tests/helpers/dialogFilter';
 
 const FILTER_ID = 2;
@@ -8,11 +9,13 @@ const FILTER_ID = 2;
  * A folder and the storage around it, with the request it would send in our hands - the two
  * methods under test only need those, so the manager is not built, just worn.
  */
-const makeStorage = (pinnedPeerIds: PeerId[], rejects?: boolean, pinLimit = 5) => {
+const makeStorage = (pinnedPeerIds: PeerId[], rejects?: boolean, pinLimit = 5, includedPeerIds: PeerId[] = []) => {
   const filter = {
     id: FILTER_ID,
     pinned_peers: pinnedPeerIds.map(inputPeerUser),
-    pinnedPeerIds: pinnedPeerIds.slice()
+    pinnedPeerIds: pinnedPeerIds.slice(),
+    // * the folder kept here includes its pinned chats
+    includePeerIds: filterUnique([...pinnedPeerIds, ...includedPeerIds])
   } as any as MyDialogFilter;
 
   const updateDialogFilter = vi.fn(() => rejects ? Promise.reject(new Error('nope')) : Promise.resolve(filter));
@@ -113,6 +116,29 @@ describe('FiltersStorage.toggleDialogsPin', () => {
     // moving a pinned chat to the top adds no pin, so a full folder still takes it
     await storage.toggleDialogsPin(FILTER_ID, [4, 1], true);
     expect(pinsOf(filter)).toEqual([[4, 1, 3], [4, 1, 3]]);
+  });
+
+  // * the folder's limit is of the chats it holds, the pinned ones and the included ones together, which is the limit
+  // * of the chats a folder takes (and not the one of the pins of the archive)
+  it('counts the chats the folder includes against its limit, as a pin adds its chat to them', async() => {
+    const {storage, filter, updateDialogFilter} = makeStorage([1], false, 3, [2, 3]);
+    (storage as any).apiManager.getLimit = (type: string) => Promise.resolve(type === 'folderPeers' ? 3 : 100);
+
+    await expect(storage.toggleDialogsPin(FILTER_ID, [4], true)).rejects.toMatchObject({type: 'PINNED_DIALOGS_TOO_MUCH'});
+    expect(pinsOf(filter)).toEqual([[1], [1]]);
+    expect(updateDialogFilter).not.toHaveBeenCalled();
+
+    // a chat the folder includes is in it already
+    await storage.toggleDialogsPin(FILTER_ID, [2], true);
+    expect(pinsOf(filter)).toEqual([[2, 1], [2, 1]]);
+  });
+
+  it('still pins a chat of a folder that is over the limit already', async() => {
+    const {storage, filter} = makeStorage([], false, 2, [1, 2, 3]);
+
+    await expect(storage.toggleDialogsPin(FILTER_ID, [4], true)).rejects.toMatchObject({type: 'PINNED_DIALOGS_TOO_MUCH'});
+    await storage.toggleDialogsPin(FILTER_ID, [3], true);
+    expect(pinsOf(filter)).toEqual([[3], [3]]);
   });
 });
 

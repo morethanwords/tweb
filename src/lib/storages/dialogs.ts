@@ -148,6 +148,8 @@ export default class DialogsStorage extends AppManager {
     this.rootScope.addEventListener('filter_order', () => {
       const dialogs = this.getCachedDialogs(false);
       // const indexKeys: ReturnType<DialogsStorage['getDialogIndexKey']>[] = [];
+      // * the server's count of All chats and the archive is not in the lists that are rebuilt
+      const counts = Array.from(REAL_FOLDERS, (folderId) => [folderId, this.folders[folderId]?.count ?? null] as const);
       for(const filterId in this.folders) {
         if(!this.isVirtualFilter(+filterId)) {
           delete this.folders[filterId];
@@ -163,6 +165,10 @@ export default class DialogsStorage extends AppManager {
         // }
 
         this.processDialogForFilters(dialog);
+      }
+
+      for(const [folderId, count] of counts) {
+        if(count !== null) this.getFolder(folderId).count = count;
       }
     });
 
