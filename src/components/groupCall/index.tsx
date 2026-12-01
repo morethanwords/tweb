@@ -362,6 +362,8 @@ export default function showGroupCallPopup() {
     const [sharingVideo, setSharingVideo] = createSignal(false);
     const [sharingScreen, setSharingScreen] = createSignal(false);
     const [mediaReady, setMediaReady] = createSignal(false);
+    // reconnecting (holdForConferenceRejoin): the microphone and the camera choose what comes back
+    const [rejoining, setRejoining] = createSignal(false);
     const [videoBusy, setVideoBusy] = createSignal(false);
     const [screenBusy, setScreenBusy] = createSignal(false);
     const [microphoneLabel, setMicrophoneLabel] = createSignal<LangPackKey>('VoipUnmute');
@@ -386,7 +388,8 @@ export default function showGroupCallPopup() {
         updateInstance();
       }
 
-      if(failed && instance.state !== GROUP_CALL_STATE.CLOSED) {
+      // * an action from before a rejoin acted on media that are gone: its outcome says nothing now
+      if(failed && instance.state !== GROUP_CALL_STATE.CLOSED && !instance.isRejoining) {
         toastNew({langPackKey: errorKey});
       }
     };
@@ -420,6 +423,11 @@ export default function showGroupCallPopup() {
     // the icon follows the instance's own state events, so making the press wait
     // out (and lock the button for) a round trip only made muting feel sluggish.
     const onMuteClick = (announced = false) => {
+      if(instance.isRejoining) {
+        void instance.toggleMuted(announced);
+        return;
+      }
+
       if(!instance.participant) {
         const muted = !instance.isMicrophoneMuted;
         instance.announceUserMediaAction('microphone', muted);
@@ -621,8 +629,9 @@ export default function showGroupCallPopup() {
           // complete either races negotiation or leaves a local-only camera/mic
           // indicator. An already-active share must remain stoppable if a transient
           // participant update disappears while the call recovers.
-          disabled={!mediaReady() && !sharingVideo()}
-          busy={videoBusy()}
+          disabled={!mediaReady() && !rejoining() && !sharingVideo()}
+          // * an action from before the rejoin may wait on the transport that is gone for as long as it is gone
+          busy={videoBusy() && !rejoining()}
           onClick={onVideoClick}
         />
         {IS_SCREEN_SHARING_SUPPORTED && (
@@ -692,6 +701,7 @@ export default function showGroupCallPopup() {
       setSharingVideo(instance.isSharingVideo);
       setSharingScreen(instance.isSharingScreen);
       setMediaReady(instance.isMediaRuntimeReady);
+      setRejoining(instance.isRejoining);
 
       // Before the server lists us the microphone is what capture says — not a
       // blank: no icon, the default fill and "Connecting..." under it. The label

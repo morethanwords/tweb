@@ -119,6 +119,37 @@ describe('TL roundtrip — e2e.chain.* types', () => {
     expect(back).toEqual(original);
   });
 
+  it('TLReader.bytes reads the three length forms tdlib reads', () => {
+    const value = [1, 2, 3, 4, 5, 6];
+    const tail = [0x78, 0x56, 0x34, 0x12];
+    for(const form of [
+      [6, ...value, 0],
+      [254, 6, 0, 0, ...value, 0, 0],
+      [255, 6, 0, 0, 0, 0, 0, 0, ...value, 0, 0]
+    ]) {
+      const read = (r: TLReader) => {
+        try {
+          return {value: [...r.bytes()], next: r.uint32(), eof: r.eof()};
+        } catch(err) {
+          return String(err);
+        }
+      };
+      expect(read(new TLReader(new Uint8Array([...form, ...tail])))).toEqual({value, next: 0x12345678, eof: true});
+    }
+
+    // a length the buffer does not hold, however long — its padding included, as tdlib reads it
+    for(const form of [
+      [255, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, ...tail],
+      [255, 4, 0, 0, 0, 1, 0, 0, ...tail],
+      [255, 6, 0, 0],
+      [255, 6, 0, 0, 0, 0, 0, 0, ...value],
+      [6, ...value],
+      [254, 6, 0, 0, ...value, 0]
+    ]) {
+      expect(() => new TLReader(new Uint8Array(form)).bytes()).toThrow(/out of data/);
+    }
+  });
+
   it('Change: all variants', () => {
     const variants: Change[] = [
       {kind: 'noop', nonce: b32(42)},

@@ -66,6 +66,72 @@ for(const dir of ['ltr', 'rtl'] as const) test(`reopening a wide video chat plac
   expect(Math.abs(pill.x + pill.width / 2 - column.x - column.width / 2)).toBeLessThan(2);
 });
 
+// A conference that lost its connection stays on the screen as connecting while it rejoins: the
+// microphone and the camera choose what comes back, without capturing anything, whether or not the
+// server had listed us before; the screen does not come back; Leave ends it.
+for(const story of ['call/conferenceRejoining', 'call/conferenceRejoiningUnlisted']) test(`a conference reconnecting takes the microphone and the camera for when it is back (${story})`, async({page}) => {
+  await preparePopupSandbox(page, false);
+  await page.evaluate(() => {
+    (window as any).captures = 0;
+    const getUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = (...args) => {
+      ++(window as any).captures;
+      return getUserMedia(...args);
+    };
+  });
+  expect(await openStory(page, story)).toBeNull();
+  const panel = page.locator('.group-call');
+  await expect(panel.locator('.group-call-description').first()).toHaveText('Connecting...');
+  const microphone = panel.locator('button.group-call-microphone-button');
+  const camera = panel.getByRole('button', {name: 'Camera', exact: true});
+  const screen = panel.getByRole('button', {name: 'Screen', exact: true});
+
+  await expect(panel.getByText('Unmute', {exact: true})).toBeVisible();
+  await microphone.click();
+  await expect(panel.getByText('Mute', {exact: true})).toBeVisible();
+  await expect(camera).toBeEnabled();
+  await camera.click();
+  await expect(camera).toHaveAttribute('aria-pressed', 'true');
+  if(await screen.count()) await expect(screen).toBeDisabled();
+  expect(await page.evaluate(() => (window as any).captures)).toBe(0);
+
+  await panel.getByRole('button', {name: 'Leave', exact: true}).click();
+  await expect(panel).toHaveCount(0);
+});
+
+// A camera press that is still waiting when the connection goes would wait for as long as the network is
+// gone: it does not keep the camera locked while the conference reconnects.
+test('a camera press under way when the conference starts reconnecting leaves the camera free', async({page}) => {
+  await preparePopupSandbox(page, false);
+  expect(await openStory(page, 'call/conference')).toBeNull();
+  const panel = page.locator('.group-call');
+  const camera = panel.getByRole('button', {name: 'Camera', exact: true});
+  await page.evaluate(async() => {
+    const {default: groupCallsController} = await window.e2eImport('/src/lib/calls/groupCallsController.ts');
+    const instance = groupCallsController.groupCall;
+    const toggle = instance.toggleVideoSharing.bind(instance);
+    // the first press waits on the transport, the later ones go through
+    instance.toggleVideoSharing = () => {
+      instance.toggleVideoSharing = toggle;
+      return new Promise(() => {});
+    };
+  });
+  await camera.click();
+  await expect(camera).toBeDisabled();
+
+  await page.evaluate(async() => {
+    const {default: groupCallsController} = await window.e2eImport('/src/lib/calls/groupCallsController.ts');
+    const instance = groupCallsController.groupCall;
+    instance.holdForConferenceRejoin({onEnd: () => {}, onMediaChange: () => {}});
+    instance.connections.main.connection.iceConnectionState = 'closed';
+    instance.dispatchEvent('state', instance.state);
+  });
+  await expect(panel.locator('.group-call-description').first()).toHaveText('Connecting...');
+  await expect(camera).toBeEnabled();
+  await camera.click();
+  await expect(camera).toHaveAttribute('aria-pressed', 'true');
+});
+
 function readRows(page: Page): Promise<Row[]> {
   return page.evaluate(() => {
     return [...document.querySelectorAll<HTMLElement>('.group-call-participant')].map((row) => {

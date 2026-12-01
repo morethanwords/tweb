@@ -18,6 +18,7 @@ import {PrivateKey} from '../keys';
 import {decodeBlock, encodeGroupBroadcastNonceCommit, GroupParticipant, GroupState} from '../tlTypes';
 import {PERM_ADD_USERS, PERM_REMOVE_USERS} from '../tlTypes';
 import {localToServer, serverToLocal, TLReader, TLWriter} from '../tl';
+import compareUint8Arrays from '@helpers/bytes/compareUint8Arrays';
 
 beforeAll(() => ensureCryptoReady());
 
@@ -299,6 +300,59 @@ describe('E2eCall — two-party flow', () => {
       zero,
       participantFor(BigInt(402), alice)
     )).rejects.toThrow(/public key does not match/);
+  });
+});
+
+// tdlib reads a TL string's length in three forms (TlParser::fetch_string): one byte, 0xfe + 3 bytes,
+// and 0xff + 7 bytes, little-endian, and does not insist on the shortest. A block is signed over its
+// re-serialization, so the same join block may come with any of them.
+describe('E2eCall — a block whose strings take the long length form', () => {
+  function withLongLength(serverBlock: Uint8Array, value: Uint8Array): Uint8Array {
+    const local = serverToLocal(serverBlock);
+    let at = -1;
+    for(let i = 1; i + value.length <= local.length && at === -1; ++i) {
+      if(local[i - 1] === value.length && compareUint8Arrays(value, local.subarray(i, i + value.length))) at = i;
+    }
+    expect(at).toBeGreaterThan(0);
+    // one length byte, the value and its padding → 8 length bytes and the value (already aligned)
+    const padded = Math.ceil((1 + value.length) / 4) * 4;
+    const long = [255, value.length, 0, 0, 0, 0, 0, 0];
+    return localToServer(new Uint8Array([
+      ...local.subarray(0, at - 1),
+      ...long,
+      ...value,
+      ...local.subarray(at - 1 + padded)
+    ]));
+  }
+
+  it('applies a join block and joins on top of it as it does with the shortest form', async() => {
+    const alice = PrivateKey.fromSeed(new Uint8Array(32).fill(41));
+    const bob = PrivateKey.fromSeed(new Uint8Array(32).fill(42));
+    const carol = PrivateKey.fromSeed(new Uint8Array(32).fill(43));
+    const [aliceId, bobId, carolId] = [BigInt(4100), BigInt(4200), BigInt(4300)];
+    const zero = await E2eCall.createZeroBlock(alice, {
+      participants: [participantFor(aliceId, alice)],
+      externalPermissions: PERM_ADD_USERS | PERM_REMOVE_USERS
+    });
+    const bobJoin = await E2eCall.createSelfAddBlock(bob, zero, participantFor(bobId, bob));
+    const reference = await E2eCall.create(bobId, bob, bobJoin);
+
+    const change = decodeBlock(new TLReader(serverToLocal(bobJoin))).changes
+    .find((change) => change.kind === 'setSharedKey');
+    if(change?.kind !== 'setSharedKey') throw new Error('a join block carries a shared key');
+    const longJoin = withLongLength(bobJoin, change.sharedKey.encryptedSharedKey);
+    expect(longJoin.length).not.toBe(bobJoin.length);
+
+    const aliceCall = await E2eCall.create(aliceId, alice, zero);
+    await expect(aliceCall.applyBlockBytes(longJoin)).resolves.toBeUndefined();
+    expect(aliceCall.getHeight()).toBe(1);
+    expect(aliceCall.getGroupState().participants.map((p) => p.userId)).toEqual([aliceId, bobId]);
+    expect(bytesToHex(aliceCall.getLastBlockHash())).toBe(bytesToHex(reference.getLastBlockHash()));
+
+    // and the next one to join builds on it
+    const carolJoin = await E2eCall.createSelfAddBlock(carol, longJoin, participantFor(carolId, carol));
+    await aliceCall.applyBlockBytes(carolJoin);
+    expect(aliceCall.getHeight()).toBe(2);
   });
 });
 

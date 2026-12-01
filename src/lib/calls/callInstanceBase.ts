@@ -215,14 +215,7 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
 
   public cleanup() {
     this.heldCall?.release();
-
-    // Invalidate getUserMedia / setSinkId work that can still resolve after
-    // the call has already released its registered streams and elements.
-    for(const kind of ['audio', 'video', 'output'] as const) {
-      ++this.mediaDeviceChangeGenerations[kind];
-    }
-    this.pendingInputAudioTracks.forEach((track) => stopTrack(track));
-    this.pendingInputAudioTracks.clear();
+    this.cancelPendingMediaWork();
 
     this.stopRetryingBlockedPlayback();
     this.videoClones?.clear();
@@ -234,6 +227,16 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
     this.streamManager?.stop();
 
     super.cleanup();
+  }
+
+  // Invalidate getUserMedia / setSinkId work that can still resolve after
+  // the call has already released its registered streams and elements.
+  protected cancelPendingMediaWork() {
+    for(const kind of ['audio', 'video', 'output'] as const) {
+      ++this.mediaDeviceChangeGenerations[kind];
+    }
+    this.pendingInputAudioTracks.forEach((track) => stopTrack(track));
+    this.pendingInputAudioTracks.clear();
   }
 
   public onTrack(event: RTCTrackEvent) {

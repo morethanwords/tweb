@@ -11,7 +11,8 @@
  * Wire-format conventions (standard MTProto TL):
  *   - Integers are LITTLE-ENDIAN.
  *   - Variable-length `bytes`: 1-byte length when <254, else 0xfe + 3-byte LE length.
- *     Followed by data, then padded with zeros to 4-byte alignment.
+ *     Followed by data, then padded with zeros to 4-byte alignment. The reader takes
+ *     every form tdlib's TlParser::fetch_string takes, 0xff + 7-byte LE length too.
  *   - Fixed-length blobs (int128, int256): raw bytes, no length prefix, no padding.
  */
 
@@ -158,10 +159,21 @@ export class TLReader {
       length = this.data[this.offset] | (this.data[this.offset + 1] << 8) | (this.data[this.offset + 2] << 16);
       this.offset += 3;
       lenBytes = 4;
+    } else if(length === 255) {
+      // Nor does tdlib insist on the shortest form. A block is signed over its re-serialization,
+      // not over these bytes, so a block every other client reads has to read here too. The length
+      // may pass 2^32 (no bit operations); raw() refuses whatever the buffer does not hold.
+      this.requireAvailable(7);
+      length = 0;
+      for(let i = 6; i >= 0; --i) length = length * 256 + this.data[this.offset + i];
+      this.offset += 7;
+      lenBytes = 8;
     }
     const value = this.raw(length);
     const total = lenBytes + length;
     const pad = (4 - (total % 4)) % 4;
+    // the padding is part of the string, as tdlib reads it: a block cut inside it is a cut block
+    this.requireAvailable(pad);
     this.offset += pad;
     return value;
   }

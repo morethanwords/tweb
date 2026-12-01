@@ -10,6 +10,7 @@
  * Popup modules are imported inside `open()` — see the note in `confirmations.ts`.
  */
 
+import noop from '@helpers/noop';
 import rootScope from '@lib/rootScope';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import CALL_STATE from '@lib/calls/callState';
@@ -112,7 +113,12 @@ type GroupCallStoryOptions = {
    */
   conference?: 'verified' | 'syncing',
   /** Two people invited and not in it yet, after everyone who is: one it is calling, one invited. */
-  pendingInvites?: boolean
+  pendingInvites?: boolean,
+  /**
+   * The connection was lost: the conference stays on the screen, connecting, while it is rejoined —
+   * `unlisted`, lost before the server had listed us in it.
+   */
+  rejoining?: true | 'unlisted'
 };
 
 /** What the store answers for a call nobody was invited to: no rows, as a fresh call has none. */
@@ -361,7 +367,7 @@ function groupCallStory(id: string, title: string, options: GroupCallStoryOption
         } as any
       });
       instance.groupCall = sandboxGroupCall;
-      instance.participant = roster.self;
+      if(options.rejoining !== 'unlisted') instance.participant = roster.self;
       instance.joined = true;
       if(options.conference) {
         // No encryption worker either: the panel only asks whether there is one, and reads the key
@@ -370,6 +376,11 @@ function groupCallStory(id: string, title: string, options: GroupCallStoryOption
         if(options.conference === 'verified') {
           instance.e2eStatus = {verification: {emojiHash: Uint8Array.from({length: 32}, (_, i) => i * 37 + 11)}} as any;
         }
+      }
+      if(options.rejoining) {
+        // what recoverConference does to the call it rejoins: its transport closed, the call held
+        instance.holdForConferenceRejoin({onEnd: noop, onMediaChange: noop});
+        (instance.connections.main.connection as {iceConnectionState: string}).iceConnectionState = 'closed';
       }
       // No SFU to renegotiate with: a roster push only moves pins, the way the real one does. The
       // controller, which routes those pushes to the instance, is only set up by a signed-in app.
@@ -643,6 +654,8 @@ defineStories('Calls', [
   groupCallStory('call/groupCallScreencast', 'Video chat — a pinned screencast', {videos: 2, presentation: true}),
   groupCallStory('call/conference', 'Conference — the encryption key', {videos: 1, conference: 'verified'}),
   groupCallStory('call/conferenceSyncing', 'Conference — agreeing on the key', {conference: 'syncing'}),
+  groupCallStory('call/conferenceRejoining', 'Conference — rejoining after the connection was lost', {conference: 'verified', rejoining: true}),
+  groupCallStory('call/conferenceRejoiningUnlisted', 'Conference — rejoining before it was listed', {conference: 'verified', rejoining: 'unlisted'}),
   groupCallStory('call/groupCallInvited', 'Video chat — calling and invited', {pendingInvites: true}),
   groupCallStory('call/conferenceInvited', 'Conference — calling and invited', {conference: 'verified', pendingInvites: true}),
   {

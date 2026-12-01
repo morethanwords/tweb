@@ -20,6 +20,7 @@ import {
   Updates
 } from '@layer';
 import deferred from './helpers/deferred';
+import getPeerId from '@appManagers/utils/peers/getPeerId';
 
 type JoinOptions = Parameters<AppGroupCallsManager['joinGroupCall']>[2];
 type CreateOptions = Parameters<AppGroupCallsManager['createConferenceCall']>[1];
@@ -1145,7 +1146,7 @@ describe('AppGroupCallsManager.editParticipant acceptance boundary', () => {
     const manager = makeManager({apiResponse: reply});
     Object.assign(manager as any, {
       groupCalls: new Map([['42', activeGroupCall('42', 'hash-42')]]),
-      rootScope: {dispatchEvent}
+      rootScope: {myId: 42 as PeerId, dispatchEvent}
     });
     (manager as any).apiManager.invokeApiSingle = vi.fn(() => rpc.promise);
     const originalParticipant = {
@@ -1554,6 +1555,29 @@ describe('AppGroupCallsManager participant rows', () => {
 
     manager.saveGroupCall({...activeGroupCall('count', 'hash'), participants_count: 3, version: 2});
     expect((manager.getGroupCall('count') as GroupCall.groupCall).participants_count).toBe(3);
+  });
+
+  // The account is user 42 (makeManager). Only its own row, or a channel it joined a video chat as,
+  // is the one the account speaks with.
+  it('takes no other user\'s row for ours, whatever the row says', () => {
+    const manager = makeManager({apiResponse: buildUpdatesReply(null)});
+    manager.saveGroupCall(activeGroupCall('rows', 'hash'));
+    const channelRow: GroupCallParticipant = {...groupCallParticipant(0, 300, true), peer: {_: 'peerChannel', channel_id: 9}};
+
+    manager.saveApiParticipant('rows', groupCallParticipant(7, 100, true));
+    manager.saveApiParticipant('rows', groupCallParticipant(42, 200, true));
+    manager.saveApiParticipant('rows', channelRow);
+    manager.saveApiParticipants('rows', [{...groupCallParticipant(8, 400, true), pFlags: {self: true, muted: true}}]);
+
+    const cached = manager.getCachedParticipants('rows');
+    expect(cached.get(7 as PeerId).pFlags.self).toBeUndefined();
+    expect(cached.get(8 as PeerId).pFlags).toEqual({muted: true});
+    expect(cached.get(42 as PeerId).pFlags.self).toBe(true);
+    expect(cached.get((9).toPeerId(true)).pFlags.self).toBe(true);
+    const dispatched = ((manager as any).rootScope.dispatchEvent as ReturnType<typeof vi.fn>).mock.calls
+    .filter(([name]) => name === 'group_call_participant')
+    .map(([, {participant}]) => [getPeerId(participant.peer), !!participant.pFlags.self]);
+    expect(dispatched).toEqual([[7, false], [42, true], [(9).toPeerId(true), true], [8, false]]);
   });
 });
 

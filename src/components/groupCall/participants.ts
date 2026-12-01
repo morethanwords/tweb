@@ -526,15 +526,18 @@ export default class GroupCallParticipantsElement {
     // Members that the e2e blockchain authorises but the SFU roster omits. They
     // hold the current call key, so they get a row like anyone else — see
     // `@lib/calls/e2e/conferenceMembership`.
-    listenerSetter.add(instance)('membersWithAccess', ({current, previous}) => {
+    listenerSetter.add(instance)('membersWithAccess', ({current, previous, reassert}) => {
       const currentSet = new Set(current);
+      const previousSet = new Set(previous);
       // A peer leaving the set either joined the SFU for real (a live row takes
       // over) or was removed from the chain (nothing left to show) — refreshRow
-      // resolves which by re-reading the participant.
+      // resolves which by re-reading the participant. A change re-reads only the
+      // peers it moves: one read crosses to the worker, and the rows of a roster
+      // come in one at a time.
       previous.filter((peerId) => !currentSet.has(peerId)).forEach((peerId) => {
         this.refreshRow(peerId);
       });
-      current.forEach((peerId) => this.refreshRow(peerId));
+      current.filter((peerId) => reassert || !previousSet.has(peerId)).forEach((peerId) => this.refreshRow(peerId));
     });
 
     const scrollableLoader = new ScrollableLoader({
@@ -614,8 +617,10 @@ export default class GroupCallParticipantsElement {
       // chain-only key holder used to be erased for good: `getParticipantByPeerId`
       // falls back to the synthetic, but nothing re-added the row afterwards,
       // because publishMembersWithAccess only dispatches when the chain-only
-      // SET changes and the set is unchanged by a roster push.
-      if(this.instance.isMemberWithAccess(peerId)) {
+      // SET changes and the set is unchanged by a roster push. Nor does it take
+      // us off a conference we are in (getParticipantRow).
+      if(this.instance.isMemberWithAccess(peerId) ||
+        (this.instance.isConference && peerId === this.instance.selfPeerId)) {
         this.refreshRow(peerId);
         return;
       }

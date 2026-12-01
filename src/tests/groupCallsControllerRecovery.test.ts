@@ -4,8 +4,25 @@ const callMocks = vi.hoisted(() => ({
   createMainStreamManager: vi.fn(),
   instances: [] as any[],
   negotiationError: undefined as unknown,
+  // held open by a test, the negotiation waits for it
+  negotiationGate: undefined as Promise<void> | undefined,
+  // one negotiation each fails with these, in turn
+  negotiationErrors: [] as unknown[],
   joinAccepted: false,
-  acceptedCallInput: undefined as any
+  acceptedCallInput: undefined as any,
+  /** What recoverConference asks of the call it rejoins (GroupCallInstance.holdForConferenceRejoin). */
+  conferenceRejoinStub: () => ({
+    conferenceRejoinMedia: undefined as {muted: boolean, video: boolean} | undefined,
+    rejoinCallbacks: undefined as {onEnd: () => void, onMediaChange: () => void} | undefined,
+    holdForConferenceRejoin: vi.fn(function(this: any, callbacks: {onEnd: () => void, onMediaChange: () => void}) {
+      this.rejoinCallbacks = callbacks;
+      this.conferenceRejoinMedia = {muted: this.isMuted, video: this.isSharingVideo};
+    }),
+    noteRejoinCapture: vi.fn(),
+    endConferenceRejoin: vi.fn(function(this: any) {
+      this.conferenceRejoinMedia = undefined;
+    })
+  })
 }));
 
 vi.mock('@lib/calls/helpers/createMainStreamManager', () => ({
@@ -70,6 +87,7 @@ vi.mock('@lib/calls/groupCallInstance', () => {
     }
 
     constructor(options: {id: string, chatId: PeerId, managers: any, accountNumber?: number, myId?: PeerId}) {
+      Object.assign(this, callMocks.conferenceRejoinStub());
       this.id = options.id;
       this.chatId = options.chatId;
       this.managers = options.managers;
@@ -102,6 +120,8 @@ vi.mock('@lib/calls/groupCallInstance', () => {
         createDataChannel: vi.fn(),
         appendStreamToConference: vi.fn(),
         negotiate: vi.fn(async() => {
+          await callMocks.negotiationGate;
+          if(callMocks.negotiationErrors.length) throw callMocks.negotiationErrors.shift();
           if(callMocks.negotiationError !== undefined) throw callMocks.negotiationError;
           if(callMocks.acceptedCallInput?._ === 'inputGroupCall') {
             this.id = callMocks.acceptedCallInput.id;
@@ -131,6 +151,7 @@ import rootScope from '@lib/rootScope';
 import GROUP_CALL_STATE from '@lib/calls/groupCallState';
 import type {InputGroupCall} from '@layer';
 import {getCurrentAccount} from '@lib/accounts/getCurrentAccount';
+import deferred from '@/tests/helpers/deferred';
 
 const INPUT: Extract<InputGroupCall, {_: 'inputGroupCall'}> = {
   _: 'inputGroupCall',
@@ -208,7 +229,8 @@ function makeLiveConferenceInstance(connection: any) {
     toInputGroupCall: vi.fn(() => INPUT),
     removeEventListener: vi.fn(),
     addEventListener: vi.fn(),
-    hangUp: vi.fn(async() => {})
+    hangUp: vi.fn(async() => {}),
+    ...callMocks.conferenceRejoinStub()
   } as any;
 }
 
@@ -355,6 +377,8 @@ describe('GroupCallsController conference transactions', () => {
   beforeEach(() => {
     callMocks.instances.length = 0;
     callMocks.negotiationError = undefined;
+    callMocks.negotiationGate = undefined;
+    callMocks.negotiationErrors.length = 0;
     callMocks.joinAccepted = false;
     callMocks.acceptedCallInput = undefined;
     callMocks.createMainStreamManager.mockReset();
@@ -678,10 +702,10 @@ describe('GroupCallsController conference transactions', () => {
       input: INPUT,
       selfUserId: SELF_USER_ID,
       chatId: 99,
-      muted: false,
-      joinVideo: false,
       transitionGeneration: expect.any(Number),
       outboundMediaRecoveryUsed: true,
+      replacing: instance,
+      signal: expect.any(AbortSignal),
       account: {accountNumber: instance.accountNumber, managers: instance.managers, myId: instance.myId}
     });
     expect(log.warn).toHaveBeenCalledWith('rejoining conference', {
@@ -1056,9 +1080,9 @@ describe('GroupCallsController conference transactions', () => {
       input: INPUT,
       selfUserId: SELF_USER_ID,
       chatId: 99,
-      muted: true,
-      joinVideo: false,
       transitionGeneration: expect.any(Number),
+      replacing: instance,
+      signal: expect.any(AbortSignal),
       account: {accountNumber: instance.accountNumber, managers: instance.managers, myId: instance.myId}
     });
   });
@@ -1081,9 +1105,9 @@ describe('GroupCallsController conference transactions', () => {
       input: promotedInput,
       selfUserId: SELF_USER_ID,
       chatId: 99,
-      muted: true,
-      joinVideo: false,
       transitionGeneration: expect.any(Number),
+      replacing: instance,
+      signal: expect.any(AbortSignal),
       account: {accountNumber: instance.accountNumber, managers: instance.managers, myId: instance.myId}
     });
   });
@@ -1180,10 +1204,128 @@ describe('GroupCallsController conference transactions', () => {
       expectedCanonicalInput: INPUT,
       selfUserId: SELF_USER_ID,
       chatId: 99,
-      muted: true,
-      joinVideo: false,
       transitionGeneration: expect.any(Number),
+      replacing: instance,
+      signal: expect.any(AbortSignal),
       account: {accountNumber: instance.accountNumber, managers: instance.managers, myId: instance.myId}
+    });
+  });
+
+  // As Telegram Desktop keeps a call while it rejoins: the conference stays the call on the screen, as
+  // connecting, for as long as the rejoin waits (the network may be gone for minutes), and leaving it there
+  // ends the rejoin — nothing is captured when the network comes back.
+  describe('a conference being rejoined', () => {
+    async function rejoinWaitingForTheNetwork() {
+      const fixture = makeController();
+      const instance = await joinConferenceFixture(fixture.controller);
+      callMocks.createMainStreamManager.mockClear();
+      const worker = {
+        createSelfAddBlock: vi.fn(async() => new Uint8Array([7])),
+        init: vi.fn(async() => {}),
+        terminate: vi.fn(async() => {})
+      };
+      vi.spyOn(fixture.controller as any, 'createConferenceCrypto').mockResolvedValue({
+        publicKey: new Uint8Array(32),
+        selfParticipant: {userId: SELF_USER_ID},
+        worker
+      });
+      const chainHead = deferred<{block: Uint8Array, nextOffset: number}>();
+      vi.spyOn(fixture.controller as any, 'fetchLastConferenceBlock').mockReturnValue(chainHead.promise);
+
+      instance.dispatchEvent('conferenceRecoveryRequired', 'transport-failed');
+      await vi.waitFor(() => expect((fixture.controller as any).fetchLastConferenceBlock).toHaveBeenCalled());
+      const networkBack = async() => {
+        chainHead.resolve({block: new Uint8Array([1]), nextOffset: 1});
+        await (fixture.controller as any).conferenceRecovery?.promise;
+      };
+      return {...fixture, instance, worker, networkBack};
+    }
+
+    it('stays the call on the screen, and leaving it there ends the rejoin', async() => {
+      const {controller, log, instance, worker, networkBack} = await rejoinWaitingForTheNetwork();
+      expect(controller.groupCall).toBe(instance);
+      expect(instance.hangUp).toHaveBeenCalledWith(false, false, true);
+
+      // what its hangUp() does when it is left from the plate or the panel
+      instance.rejoinCallbacks.onEnd();
+      await networkBack();
+
+      expect(callMocks.createMainStreamManager).not.toHaveBeenCalled();
+      expect(worker.terminate).toHaveBeenCalled();
+      expect(log.error).not.toHaveBeenCalled();
+      expect(callMocks.instances).toHaveLength(1);
+    });
+
+    // The replacement has captured and its negotiation is under way (the network went again).
+    async function rejoinNegotiating() {
+      const fixture = await rejoinWaitingForTheNetwork();
+      const gate = deferred();
+      callMocks.negotiationGate = gate.promise;
+      const capture = {inputError: undefined as Error | undefined, stop: vi.fn()};
+      callMocks.createMainStreamManager.mockResolvedValue(capture);
+      const joined = fixture.networkBack();
+      await vi.waitFor(() => expect(callMocks.instances[1]?.connections.main?.negotiate).toHaveBeenCalled());
+      return {...fixture, gate, capture, joined};
+    }
+
+    it('stops the replacement\'s capture at once when it is left mid-join', async() => {
+      const {controller, instance, gate, capture, joined} = await rejoinNegotiating();
+
+      instance.rejoinCallbacks.onEnd();
+      expect(capture.stop).toHaveBeenCalled();
+
+      gate.resolve();
+      await joined;
+      expect(controller.groupCall).not.toBe(callMocks.instances[1]);
+    });
+
+    it('joins again with a press that differs from what the replacement captured', async() => {
+      const {controller, instance, gate, capture, joined} = await rejoinNegotiating();
+      expect(callMocks.createMainStreamManager).toHaveBeenLastCalledWith(true, false);
+
+      instance.conferenceRejoinMedia = {muted: true, video: true};
+      instance.rejoinCallbacks.onMediaChange();
+      expect(capture.stop).toHaveBeenCalled();
+
+      gate.resolve();
+      await joined;
+      expect(callMocks.createMainStreamManager).toHaveBeenLastCalledWith(true, true);
+      expect(controller.groupCall).toBe(callMocks.instances[callMocks.instances.length - 1]);
+      expect(callMocks.instances.length).toBe(3);
+    });
+
+    it('joins again with a press even when the join it superseded fails on its own', async() => {
+      const {controller, instance, gate, joined} = await rejoinNegotiating();
+      callMocks.negotiationErrors.push(new Error('negotiation failed'));
+
+      instance.conferenceRejoinMedia = {muted: true, video: true};
+      instance.rejoinCallbacks.onMediaChange();
+      gate.resolve();
+      await joined;
+
+      expect(callMocks.createMainStreamManager).toHaveBeenLastCalledWith(true, true);
+      expect(controller.groupCall).toBe(callMocks.instances[callMocks.instances.length - 1]);
+    });
+
+    it('comes back with the microphone and the camera as they were left, in place of the call on the screen', async() => {
+      const {controller, instance, networkBack} = await rejoinWaitingForTheNetwork();
+      // pressed while it was connecting
+      instance.conferenceRejoinMedia = {muted: false, video: true};
+      const order: string[] = [];
+      // closing a call that is no longer held does nothing (GroupCallInstance.endConferenceRejoin)
+      instance.endConferenceRejoin.mockImplementation(() => {
+        if(instance.conferenceRejoinMedia) order.push('closed');
+        instance.conferenceRejoinMedia = undefined;
+      });
+      controller.addEventListener('instance', (published: any, isRecovery: boolean) => {
+        order.push(published === instance ? 'same' : `published${isRecovery ? ' as recovery' : ''}`);
+      });
+
+      await networkBack();
+
+      expect(callMocks.createMainStreamManager).toHaveBeenCalledWith(false, true);
+      expect(order).toEqual(['closed', 'published as recovery']);
+      expect(controller.groupCall).toBe(callMocks.instances[1]);
     });
   });
 
@@ -1236,6 +1378,34 @@ describe('GroupCallsController conference transactions', () => {
       selfUserId: SELF_USER_ID,
       transitionGeneration: expect.any(Number)
     });
+  });
+
+  // A rejoin's replacement becomes the current call only once its join settles; a rejoin it asks for
+  // meanwhile (its media already stopped) runs then instead of being lost.
+  it('keeps the rejoin a replacement asks for while it is still joining', async() => {
+    const {controller} = makeController();
+    const gate = deferred();
+    callMocks.negotiationGate = gate.promise;
+    const attempt = vi.spyOn(controller as any, 'joinConferenceAttempt')
+    .mockImplementationOnce((opts: any) => joinConferenceFixture(controller, {transitionGeneration: opts.transitionGeneration}))
+    .mockResolvedValueOnce({} as any);
+
+    const joining = controller.joinConference({
+      input: INPUT,
+      selfUserId: SELF_USER_ID,
+      transitionGeneration: (controller as any).conferenceTransitionGeneration
+    });
+    await vi.waitFor(() => expect(callMocks.instances).toHaveLength(1));
+    const replacement = callMocks.instances[0];
+    await vi.waitFor(() => expect(replacement.connections.main?.negotiate).toHaveBeenCalled());
+    expect(controller.groupCall).not.toBe(replacement);
+
+    replacement.dispatchEvent('conferenceRecoveryRequired', 'roster-forbidden');
+    gate.resolve();
+    await expect(joining).resolves.toBe(replacement);
+
+    await vi.waitFor(() => expect(attempt).toHaveBeenCalledTimes(2));
+    expect(replacement.hangUp).toHaveBeenCalledWith(false, false, true);
   });
 
   it.each(['replaced', 'closing'] as const)(
@@ -1327,7 +1497,8 @@ describe('GroupCallsController conference transactions', () => {
       isMuted: true,
       isSharingVideo: false,
       toInputGroupCall: vi.fn(() => INPUT),
-      hangUp: vi.fn(() => hangUpPending)
+      hangUp: vi.fn(() => hangUpPending),
+      ...callMocks.conferenceRejoinStub()
     } as any;
     const joinSpy = vi.spyOn(controller, 'joinConference').mockResolvedValue({} as any);
     controller.setCurrentGroupCall(instance);
@@ -1358,7 +1529,8 @@ describe('GroupCallsController conference transactions', () => {
       isMuted: true,
       isSharingVideo: false,
       toInputGroupCall: vi.fn(() => INPUT),
-      hangUp: vi.fn(() => hangUpPending)
+      hangUp: vi.fn(() => hangUpPending),
+      ...callMocks.conferenceRejoinStub()
     } as any;
     const replacementInstance = {
       ...recoveringInstance,
@@ -1444,7 +1616,8 @@ describe('GroupCallsController conference transactions', () => {
       isMuted: true,
       isSharingVideo: false,
       toInputGroupCall: vi.fn(() => INPUT),
-      hangUp: vi.fn(async() => {})
+      hangUp: vi.fn(async() => {}),
+      ...callMocks.conferenceRejoinStub()
     } as any;
     const joinSpy = vi.spyOn(controller, 'joinConference').mockResolvedValue({} as any);
     controller.setCurrentGroupCall(instance);
@@ -1652,6 +1825,8 @@ describe('GroupCallsController legacy join rollback', () => {
   beforeEach(() => {
     callMocks.instances.length = 0;
     callMocks.negotiationError = undefined;
+    callMocks.negotiationGate = undefined;
+    callMocks.negotiationErrors.length = 0;
     callMocks.joinAccepted = false;
     callMocks.acceptedCallInput = undefined;
     callMocks.createMainStreamManager.mockReset();
@@ -1734,6 +1909,8 @@ describe('GroupCallsController: a conference made in the background', () => {
   beforeEach(() => {
     callMocks.instances.length = 0;
     callMocks.negotiationError = undefined;
+    callMocks.negotiationGate = undefined;
+    callMocks.negotiationErrors.length = 0;
     callMocks.joinAccepted = false;
     callMocks.acceptedCallInput = undefined;
     callMocks.createMainStreamManager.mockReset();

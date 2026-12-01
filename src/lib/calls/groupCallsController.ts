@@ -85,6 +85,13 @@ type ConferenceJoinOptions = {
   transitionGeneration?: number;
   /** Prevents an automatic media-blackhole recovery from rejoining in a loop. */
   outboundMediaRecoveryUsed?: boolean;
+  /**
+   * The call a recovery rejoins, on the screen as connecting until this join is in (holdForConferenceRejoin):
+   * its microphone and camera are what the join captures, and it closes right before this one is published.
+   */
+  replacing?: GroupCallInstance;
+  /** Abandons the join as ConferenceStartOptions' does: the capture stops at once, the rest at its next step. */
+  signal?: AbortSignal;
   /** The account the call is joined on: the tab's when left out, the previous call's for a rejoin. */
   account?: CallAccount;
   /**
@@ -951,7 +958,7 @@ export class GroupCallsController extends EventListenerBase<{
   }
 
   private async joinConferenceAttempt(opts: ConferenceJoinOptions): Promise<GroupCallInstance> {
-    this.assertConferenceTransition(opts.transitionGeneration);
+    this.assertConferenceTransition(opts.transitionGeneration, opts.signal);
     // All three `InputGroupCall` variants are accepted by
     // `phone.getGroupCallChainBlocks` + `phone.joinGroupCall` server-side:
     //   - inputGroupCall(id, access_hash) — the canonical form we already have
@@ -1006,7 +1013,7 @@ export class GroupCallsController extends EventListenerBase<{
       // Always poll the chain head first. tdlib does this for both "create"
       // and "join" — see GroupCallManager.cpp:4445 try_join_group_call.
       const joinBlock = await buildJoinBlock();
-      this.assertConferenceTransition(opts.transitionGeneration);
+      this.assertConferenceTransition(opts.transitionGeneration, opts.signal);
 
       return await this.joinConferenceCommon({
         input: opts.input,
@@ -1025,6 +1032,8 @@ export class GroupCallsController extends EventListenerBase<{
         joinVideo: opts.joinVideo,
         transitionGeneration: opts.transitionGeneration,
         outboundMediaRecoveryUsed: opts.outboundMediaRecoveryUsed,
+        replacing: opts.replacing,
+        signal: opts.signal,
         account: opts.account,
         onPublished: opts.onPublished
       });
@@ -1055,6 +1064,7 @@ export class GroupCallsController extends EventListenerBase<{
     joinVideo?: boolean;
     transitionGeneration?: number;
     outboundMediaRecoveryUsed?: boolean;
+    replacing?: GroupCallInstance;
     // Optional rebuild callback — invoked by the connection layer when the
     // server returns CONF_WRITE_CHAIN_INVALID (chain advanced mid-flight).
     // Should refetch chain head + return a freshly-built block.
@@ -1071,7 +1081,12 @@ export class GroupCallsController extends EventListenerBase<{
     // * nothing is captured for a start abandoned while its crypto was made: no microphone (or its prompt) after that
     this.assertConferenceTransition(opts.transitionGeneration, opts.signal);
     this.audioAsset.createAudio();
-    const streamManager = await createMainStreamManager(opts.muted ?? true, opts.joinVideo);
+    // * a press while the call was rejoined changed what comes back
+    const rejoinMedia = opts.replacing?.conferenceRejoinMedia;
+    const muted = rejoinMedia ? rejoinMedia.muted : opts.muted ?? true;
+    const joinVideo = rejoinMedia ? rejoinMedia.video : opts.joinVideo;
+    const streamManager = await createMainStreamManager(muted, joinVideo);
+    opts.replacing?.noteRejoinCapture({muted, video: !!joinVideo});
     try {
       this.assertConferenceTransition(opts.transitionGeneration, opts.signal);
     } catch(err) {
@@ -1135,8 +1150,8 @@ export class GroupCallsController extends EventListenerBase<{
         type: 'main',
         options: {
           type: 'main',
-          isMuted: opts.muted ?? true,
-          joinVideo: opts.joinVideo,
+          isMuted: muted,
+          joinVideo,
           rejoin: false,
           e2ePublicKey: opts.publicKey,
           e2eBlock: opts.lastBlockServer,
@@ -1256,6 +1271,8 @@ export class GroupCallsController extends EventListenerBase<{
       this.assertConferenceTransition(opts.transitionGeneration, opts.signal);
       joinedSuccessfully = true;
       if(isRecovery) {
+        // the call on the screen as connecting goes first, then this one takes its place (topbarCall)
+        opts.replacing?.endConferenceRejoin();
         this.setCurrentGroupCall(instance, true);
         if(instance.joined) instance.requestSelfParticipantHydration();
         // Roster rows dispatched while `currentGroupCall` was null (the whole
@@ -1661,11 +1678,17 @@ export class GroupCallsController extends EventListenerBase<{
     if(reason === OUTBOUND_MEDIA_BLACKHOLE_REASON) {
       this.outboundMediaRecoveryUsed.add(instance);
     }
-    if(this.recoveringConferences.has(instance) || this.currentGroupCall !== instance || instance.isClosing) {
+    if(this.recoveringConferences.has(instance) || instance.isClosing) {
       return Promise.resolve();
     }
+    // Kept for later, not dropped: the request may come from a rejoin's replacement still joining, which
+    // becomes the current call only once its join settles — and its media has stopped meanwhile
+    // (GroupCallInstance.requestConferenceRecovery), so a lost request would leave the call silent for good.
     if(this.conferenceTransitionReservations || this.pendingConferenceJoin) {
       this.pendingConferenceRecovery = {instance, reason};
+      return Promise.resolve();
+    }
+    if(this.currentGroupCall !== instance) {
       return Promise.resolve();
     }
     const authorization = this.conferenceRecoveryAuthorizations.get(instance);
@@ -1685,29 +1708,53 @@ export class GroupCallsController extends EventListenerBase<{
 
     const generation = ++this.conferenceTransitionGeneration;
     this.recoveringConferences.add(instance);
-    const muted = instance.isMuted;
-    const joinVideo = instance.isSharingVideo;
     const chatId = instance.chatId;
     const outboundMediaRecoveryUsed = this.outboundMediaRecoveryUsed.has(instance);
     this.log.warn('rejoining conference', {reason, id: instance.id});
+    // The call stays on the screen as connecting until its replacement is in, as tdesktop keeps it. Leaving it
+    // there (or the server ending it) ends the rejoin: the replacement's capture stops at once and the rest of
+    // its join at its next step. A press on the microphone or the camera that the replacement has captured
+    // otherwise asks for its join again, with what the press asked for.
+    let attempt: AbortController;
+    let restart = false;
+    instance.holdForConferenceRejoin({
+      onEnd: () => {
+        if(this.conferenceTransitionGeneration === generation) ++this.conferenceTransitionGeneration;
+        attempt?.abort();
+        // * and it is left as any call is, with its sound
+        this.recoveringConferences.delete(instance);
+      },
+      onMediaChange: () => {
+        restart = true;
+        attempt?.abort();
+      }
+    });
+    const join = (): Promise<unknown> => {
+      this.assertConferenceTransition(generation);
+      attempt = new AbortController();
+      restart = false;
+      return this.joinConference({
+        input,
+        ...(authorization?.expectedCanonicalInput ? {
+          expectedCanonicalInput: authorization.expectedCanonicalInput
+        } : {}),
+        selfUserId,
+        chatId,
+        transitionGeneration: generation,
+        ...(outboundMediaRecoveryUsed ? {outboundMediaRecoveryUsed: true} : {}),
+        replacing: instance,
+        signal: attempt.signal,
+        account: getCallAccountOf(instance)
+      }).catch((err) => {
+        // superseded by a press, whatever its own failure was
+        if(restart && this.conferenceTransitionGeneration === generation) return join();
+        throw err;
+      });
+    };
     const promise = (async() => {
       try {
         await instance.hangUp(false, false, true);
-        this.assertConferenceTransition(generation);
-        if(this.currentGroupCall === instance) this.setCurrentGroupCall(null);
-        await this.joinConference({
-          input,
-          ...(authorization?.expectedCanonicalInput ? {
-            expectedCanonicalInput: authorization.expectedCanonicalInput
-          } : {}),
-          selfUserId,
-          chatId,
-          muted,
-          joinVideo,
-          transitionGeneration: generation,
-          ...(outboundMediaRecoveryUsed ? {outboundMediaRecoveryUsed: true} : {}),
-          account: getCallAccountOf(instance)
-        });
+        await join();
       } catch(err) {
         if(err instanceof ConferenceTransitionCancelledError) {
           this.log('conference rejoin cancelled by a newer call transition');
@@ -1717,6 +1764,8 @@ export class GroupCallsController extends EventListenerBase<{
           toastNew({langPackKey: 'Error.AnError'});
         }
       } finally {
+        // not rejoined (failed, cancelled, left): it closes now
+        instance.endConferenceRejoin();
         this.recoveringConferences.delete(instance);
         if(this.conferenceRecovery?.generation === generation) {
           this.conferenceRecovery = undefined;

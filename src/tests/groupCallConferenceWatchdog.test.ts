@@ -39,12 +39,13 @@ function makeInstance() {
   const instance = new GroupCallInstance({id: '777' as any, chatId: 0 as any, managers});
   // connectionState getter reads connections.main.connection.iceConnectionState.
   (instance as any).connections = {main: {connection: {iceConnectionState: 'connected'}}};
-  (instance as any).e2e = {}; // truthy = conference mode
+  const terminate = vi.fn(async() => {});
+  (instance as any).e2e = {terminate}; // truthy = conference mode
   (instance as any).groupCall = FAKE_CALL;
   // Isolate the watchdog→recovery wiring from the pollers' own internals.
   const pollSpy = vi.spyOn(instance as any, 'pollE2eChain').mockResolvedValue(undefined);
   const refreshSpy = vi.spyOn(instance as any, 'refreshConferenceParticipants').mockResolvedValue(undefined);
-  return {instance, getGroupCallFull, saveGroupCall, pollSpy, refreshSpy};
+  return {instance, getGroupCallFull, saveGroupCall, pollSpy, refreshSpy, terminate};
 }
 
 describe('GroupCallInstance — conference-sync watchdog', () => {
@@ -120,6 +121,52 @@ describe('GroupCallInstance — conference-sync watchdog', () => {
 
     expect((instance as any).unproductiveSyncRecoveries).toBe(0);
     expect(recoverySpy).not.toHaveBeenCalled();
+  });
+
+  // A recovery started by a stall whose getGroupCall the server never answers; the clock is held at
+  // 100 s until `now` moves it.
+  async function startUnansweredRecovery() {
+    const fixture = makeInstance();
+    fixture.getGroupCallFull.mockReturnValue(new Promise(() => {}));
+    const recovery = vi.fn();
+    fixture.instance.addEventListener('conferenceRecoveryRequired', recovery);
+    const now = vi.spyOn(performance, 'now').mockReturnValue(100_000);
+    (fixture.instance as any).lastChainPollAt = (fixture.instance as any).lastParticipantsRefreshAt = 100_000 - 16_000;
+    (fixture.instance as any).e2eWatchdogTick();
+    await vi.waitFor(() => expect(fixture.getGroupCallFull).toHaveBeenCalledTimes(1));
+    return {...fixture, recovery, now};
+  }
+
+  // The recovery waits on the same server as the pollers. A server that never answers it must not
+  // hold the watchdog off for the rest of the call: a full stall window later the call is rejoined,
+  // and its media stops meanwhile (nothing checks who holds the key any more).
+  it('rejoins when a recovery has not come back for a whole stall window', async() => {
+    const {instance, getGroupCallFull, terminate, recovery, now} = await startUnansweredRecovery();
+    try {
+      now.mockReturnValue(100_000 + 10_000);
+      (instance as any).e2eWatchdogTick();
+      expect(recovery).not.toHaveBeenCalled();
+
+      now.mockReturnValue(100_000 + 15_000);
+      (instance as any).e2eWatchdogTick();
+      expect(recovery).toHaveBeenCalledWith('sync-recovery-stalled');
+      expect(terminate).toHaveBeenCalledTimes(1);
+      expect(getGroupCallFull).toHaveBeenCalledTimes(1);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('does not rejoin over a slow recovery once the pollers reach the server again', async() => {
+    const {instance, recovery, now} = await startUnansweredRecovery();
+    try {
+      now.mockReturnValue(100_000 + 20_000);
+      (instance as any).lastChainPollAt = (instance as any).lastParticipantsRefreshAt = 100_000 + 19_000;
+      (instance as any).e2eWatchdogTick();
+      expect(recovery).not.toHaveBeenCalled();
+    } finally {
+      now.mockRestore();
+    }
   });
 
   it('does nothing while pollers are fresh', async() => {

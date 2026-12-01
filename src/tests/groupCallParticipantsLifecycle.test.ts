@@ -167,7 +167,7 @@ const participant = (userId: number) => ({
 
 function makeInstance(getParticipantByPeerId = vi.fn().mockResolvedValue(participant(1))) {
   return Object.assign(new EventListenerBase<{
-    membersWithAccess: (payload: {current: PeerId[], previous: PeerId[]}) => void,
+    membersWithAccess: (payload: {current: PeerId[], previous: PeerId[], reassert?: boolean}) => void,
     pendingInvites: () => void
   }>(), {
     getPendingInvites: vi.fn((): GroupCallPendingInvite[] => []),
@@ -580,6 +580,74 @@ describe('group call participant UI teardown', () => {
 
       expect(mocks.contextOpen).toHaveBeenCalledTimes(1);
     });
+  });
+
+  // Reading a row crosses to the worker, and the rows of a roster come in one at a time: a change of
+  // who has access re-reads the peers it moves, a roster poll's repair re-reads them all.
+  it('re-reads only the rows a change of the has-access set moves', async() => {
+    const getParticipantRow = vi.fn().mockResolvedValue(undefined);
+    const instance = makeInstance(getParticipantRow);
+    const listenerSetter = new ListenerSetter();
+    const element = new GroupCallParticipantsElement({
+      appendTo: document.createElement('div'),
+      instance: instance as any,
+      listenerSetter,
+      managers: makeManagers()
+    });
+    await vi.waitFor(() => expect(getParticipantRow).toHaveBeenCalled());
+    getParticipantRow.mockClear();
+
+    instance.dispatchEvent('membersWithAccess', {current: [2, 3] as PeerId[], previous: [2, 3, 4] as PeerId[], reassert: false});
+    instance.dispatchEvent('membersWithAccess', {current: [2, 3, 5] as PeerId[], previous: [2, 3] as PeerId[], reassert: false});
+    expect(getParticipantRow.mock.calls.map(([peerId]) => peerId)).toEqual([4, 5]);
+
+    getParticipantRow.mockClear();
+    instance.dispatchEvent('membersWithAccess', {current: [2, 3, 5] as PeerId[], previous: [2, 3, 5] as PeerId[], reassert: true});
+    expect(getParticipantRow.mock.calls.map(([peerId]) => peerId)).toEqual([2, 3, 5]);
+
+    element.destroy();
+    listenerSetter.removeAll();
+  });
+
+  // selfPeerId is 1 (makeInstance). In a conference our row is ours to keep: a `left` row about our peer
+  // asks the instance again (getParticipantRow), anyone else's `left` takes their row off.
+  it('keeps our own row on a conference\'s list when a `left` row names our peer', async() => {
+    const ownRow = {...participant(1), pFlags: {self: true, can_self_unmute: true}};
+    const listenerSetter = new ListenerSetter();
+    const make = (isConference: boolean) => {
+      const getParticipantRow = vi.fn().mockResolvedValue(ownRow);
+      const element = new GroupCallParticipantsElement({
+        appendTo: document.createElement('div'),
+        instance: Object.assign(makeInstance(getParticipantRow), {isConference}) as any,
+        listenerSetter,
+        managers: makeManagers()
+      });
+      return {element, getParticipantRow, list: mocks.lists[mocks.lists.length - 1]};
+    };
+    const left = (userId: number) => ({...participant(userId), pFlags: {left: true}});
+
+    const conference = make(true);
+    await vi.waitFor(() => expect(conference.list.add).toHaveBeenCalledWith(1));
+    conference.list.has.mockReturnValue(true);
+    conference.getParticipantRow.mockClear();
+
+    (conference.element as any).updateParticipant(left(1));
+    await vi.waitFor(() => expect(conference.list.update).toHaveBeenCalledWith(1));
+    expect(conference.getParticipantRow).toHaveBeenCalledWith(1);
+    expect(conference.list.delete).not.toHaveBeenCalled();
+
+    (conference.element as any).updateParticipant(left(2));
+    expect(conference.list.delete).toHaveBeenCalledWith(2);
+
+    const videoChat = make(false);
+    await vi.waitFor(() => expect(videoChat.list.add).toHaveBeenCalledWith(1));
+    videoChat.list.has.mockReturnValue(true);
+    (videoChat.element as any).updateParticipant(left(1));
+    expect(videoChat.list.delete).toHaveBeenCalledWith(1);
+
+    conference.element.destroy();
+    videoChat.element.destroy();
+    listenerSetter.removeAll();
   });
 
   it('handles initial participant loading and row mutations rejecting', async() => {

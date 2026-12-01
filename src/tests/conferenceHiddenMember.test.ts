@@ -34,7 +34,7 @@ vi.mock('@lib/calls/e2e/encryptWorkerHost', () => {
 });
 
 import GroupCallInstance from '@lib/calls/groupCallInstance';
-import {AppGroupCallsManager} from '@lib/appManagers/appGroupCallsManager';
+import {AppGroupCallsManager, type ConferenceRosterSnapshot} from '@lib/appManagers/appGroupCallsManager';
 import {
   conferenceUserIdToPeerId,
   findChainOnlyMembers,
@@ -165,6 +165,16 @@ function makeConference() {
   const reconcile = (rosterUserIds: string[]) =>
     (instance as any).reconcileConferenceMembership(rosterUserIds) as Promise<void>;
 
+  // A roster walk delivers the rows it lists (manager events) before it resolves.
+  const answerRoster = (snapshot: ConferenceRosterSnapshot) => {
+    refreshConferenceParticipants.mockImplementation(async() => {
+      for(const userId of snapshot.userIds) {
+        (instance as any).onRosterPeerChange(conferenceUserIdToPeerId(BigInt(userId)), true);
+      }
+      return snapshot;
+    });
+  };
+
   // Jump every pending identity past the grace window without waiting it out.
   const expireGrace = () => {
     const staleSince: Map<string, number> = (instance as any).staleSince;
@@ -174,6 +184,7 @@ function makeConference() {
   return {
     instance,
     reconcile,
+    answerRoster,
     expireGrace,
     cachedParticipants,
     buildRemoveParticipantsBlock,
@@ -503,6 +514,23 @@ describe('AppGroupCallsManager.refreshConferenceParticipants — roster snapshot
     expect(selfLeft).toBe(false);
   });
 
+  it('counts a peer by its last row: a listing a later `left` row takes back is not presence', async() => {
+    const row = (userId: bigint, pFlags: Record<string, true> = {}) =>
+      ({_: 'groupCallParticipant', peer: {_: 'peerUser', user_id: userId.toString()}, pFlags, source: Number(userId % BigInt(1000)), date: 1});
+    const {manager} = makeManager([{
+      participants: [row(ALICE, {self: true}), row(CAROL), row(EVE), row(EVE), row(EVE, {left: true})],
+      count: 2,
+      next_offset: '',
+      chats: [] as any[],
+      users: [] as any[]
+    }]);
+
+    const snapshot = await manager.refreshConferenceParticipants(CALL_ID) as any;
+    expect(snapshot.complete).toBe(true);
+    expect(snapshot.userIds).toEqual(rosterOf(ALICE, CAROL));
+    expect(manager.getCachedParticipants(CALL_ID).has(conferenceUserIdToPeerId(EVE))).toBe(false);
+  });
+
   it('does not count a `left` row as roster presence', async() => {
     // A `left` row is the SFU saying "gone", not the chain saying "no key". If
     // it counted as presence, an identity the server self-added to the chain and
@@ -541,7 +569,7 @@ describe('GroupCallInstance — chain-only conference members', () => {
     const evePeerId = conferenceUserIdToPeerId(EVE);
     expect(instance.memberWithAccessPeerIds).toEqual([evePeerId]);
     expect(instance.isMemberWithAccess(evePeerId)).toBe(true);
-    expect(seen).toEqual([{current: [evePeerId], previous: []}]);
+    expect(seen).toEqual([{current: [evePeerId], previous: [], reassert: false}]);
     // The row must be renderable through the ordinary participant path.
     await expect(instance.getParticipantByPeerId(evePeerId)).resolves.toMatchObject({
       _: 'groupCallParticipant',
@@ -630,23 +658,23 @@ describe('GroupCallInstance — chain-only conference members', () => {
     expect(deleteConferenceCallParticipants).not.toHaveBeenCalled();
   });
 
-  it('ignores a truncated roster page entirely', async() => {
-    const {instance, refreshConferenceParticipants, deleteConferenceCallParticipants} = makeConference();
-    refreshConferenceParticipants.mockResolvedValue({complete: false, userIds: rosterOf(ALICE)});
+  it('removes nobody off a truncated roster, and shows only whom no row accounts for', async() => {
+    const {instance, answerRoster, deleteConferenceCallParticipants} = makeConference();
+    answerRoster({complete: false, userIds: rosterOf(ALICE, CAROL)});
 
     await (instance as any).refreshConferenceParticipants();
 
-    // "Absent from page 1" is not "absent from the call" — it must drive
-    // neither the access list nor a removal.
-    expect(instance.memberWithAccessPeerIds).toEqual([]);
+    // "Absent from page 1" is not "absent from the call" — it must not drive a
+    // removal. Who holds the key with no row on the list is shown all the same.
+    expect(instance.memberWithAccessPeerIds).toEqual([conferenceUserIdToPeerId(EVE)]);
     expect(deleteConferenceCallParticipants).not.toHaveBeenCalled();
     // The fetch still counts for the stall watchdog.
     expect((instance as any).lastParticipantsRefreshAt).toBeGreaterThan(0);
   });
 
   it('reconciles off a complete roster returned by the poller', async() => {
-    const {instance, refreshConferenceParticipants} = makeConference();
-    refreshConferenceParticipants.mockResolvedValue({complete: true, userIds: rosterOf(ALICE, CAROL)});
+    const {instance, answerRoster} = makeConference();
+    answerRoster({complete: true, userIds: rosterOf(ALICE, CAROL)});
 
     await (instance as any).refreshConferenceParticipants();
 
@@ -685,13 +713,13 @@ describe('GroupCallInstance — chain-only conference members', () => {
   });
 
   it('reconciles at join time, before the media connection exists', async() => {
-    const {instance, reconcile, refreshConferenceParticipants} = makeConference();
+    const {instance, reconcile, answerRoster} = makeConference();
     // attachE2e starts the pollers, and `worker.init`'s first `status` event
     // drives a roster refresh — both BEFORE createConnectionInstance sets
     // connections.main. Reading connectionState used to throw a TypeError here,
     // which killed the very first membership reconciliation of the call.
     (instance as any).connections = {};
-    refreshConferenceParticipants.mockResolvedValue({complete: true, userIds: rosterOf(ALICE, CAROL)});
+    answerRoster({complete: true, userIds: rosterOf(ALICE, CAROL)});
 
     await expect((instance as any).refreshConferenceParticipants()).resolves.toBeUndefined();
     expect(instance.memberWithAccessPeerIds).toEqual([conferenceUserIdToPeerId(EVE)]);
@@ -758,6 +786,99 @@ describe('GroupCallInstance — chain-only conference members', () => {
     for(let i = 0; i < 7; ++i) (instance as any).noteConferenceApiResult(err);
 
     expect(hangUp).not.toHaveBeenCalled();
+  });
+
+  // The server lists a key holder in every answer and takes the row back right after with a `left` row.
+  // A `left` row says the SFU dropped them, not that they lost the key: they are shown at once, and the
+  // next comparison counts them as absent although that roster lists them again.
+  it('shows and removes a key holder whose row the server takes back after every listing', async() => {
+    const {instance, answerRoster, expireGrace, deleteConferenceCallParticipants} = makeConference();
+    const evePeerId = conferenceUserIdToPeerId(EVE);
+    const eveLeft = {_: 'groupCallParticipant', peer: {_: 'peerUser', user_id: EVE.toString()}, pFlags: {left: true}, source: 0, date: 1} as any;
+    answerRoster({complete: true, userIds: rosterOf(ALICE, CAROL, EVE)});
+
+    await (instance as any).refreshConferenceParticipants();
+    expect(instance.memberWithAccessPeerIds).toEqual([]);
+
+    instance.onParticipantUpdate(eveLeft);
+    expect(instance.memberWithAccessPeerIds).toEqual([evePeerId]);
+
+    for(let poll = 0; poll < 2; ++poll) {
+      // listed again: on the list as a participant, with the actions a row has
+      await (instance as any).refreshConferenceParticipants();
+      expect(instance.memberWithAccessPeerIds).toEqual([]);
+      instance.onParticipantUpdate(eveLeft);
+      expect(instance.memberWithAccessPeerIds).toEqual([evePeerId]);
+      expireGrace();
+    }
+
+    await vi.waitFor(() => expect(deleteConferenceCallParticipants).toHaveBeenCalledWith(
+      expect.objectContaining({ids: [EVE.toString()], onlyLeft: true})
+    ));
+  });
+
+  // A member counted absent for the removal who is listed with a live row again is on the list as a
+  // participant, with the actions a row has — not as someone who only has access.
+  it('lets a live row stand for a member the removal still counts', async() => {
+    const {instance, reconcile} = makeConference();
+    await reconcile(rosterOf(ALICE, CAROL));
+    expect(instance.memberWithAccessPeerIds).toEqual([conferenceUserIdToPeerId(EVE)]);
+
+    (instance as any).onRosterPeerChange(conferenceUserIdToPeerId(EVE), true, EVE.toString());
+
+    expect(instance.memberWithAccessPeerIds).toEqual([]);
+    expect((instance as any).staleSince.has(EVE.toString())).toBe(true);
+  });
+
+  // Two chain ids the server picked may round to one PeerId; the one whose row went is the one counted.
+  it('counts the member whose row went by its exact id', async() => {
+    const {instance} = makeConference();
+    const [low, high] = [BigInt('9007199254740992'), BigInt('9007199254740993')];
+    (instance as any).e2eStatus = {groupState: groupStateOf(ALICE, low, high)};
+    const peerId = conferenceUserIdToPeerId(high);
+    (instance as any).onRosterPeerChange(peerId, true, high.toString());
+
+    instance.onParticipantUpdate({_: 'groupCallParticipant', peer: {_: 'peerUser', user_id: high.toString()}, pFlags: {left: true}, source: 0, date: 1} as any);
+
+    expect([...(instance as any).leftSinceRoster]).toEqual([high.toString()]);
+  });
+
+  // The server stops answering the roster: whoever holds the key with no row is shown once the
+  // roster has been gone for a stall window (removal still waits for a complete roster).
+  it('shows a key holder no row accounts for once the roster stops coming back', async() => {
+    const {instance, refreshConferenceParticipants, deleteConferenceCallParticipants} = makeConference();
+    refreshConferenceParticipants.mockReturnValue(new Promise(() => {}));
+    (instance as any).onRosterPeerChange(conferenceUserIdToPeerId(CAROL), true);
+    const now = vi.spyOn(performance, 'now').mockReturnValue(100_000);
+    try {
+      (instance as any).lastParticipantsRefreshAt = (instance as any).lastChainPollAt = 100_000;
+      void (instance as any).refreshConferenceParticipants();
+      (instance as any).e2eWatchdogTick();
+      expect(instance.memberWithAccessPeerIds).toEqual([]);
+
+      now.mockReturnValue(100_000 + 15_000);
+      (instance as any).e2eWatchdogTick();
+      expect(instance.memberWithAccessPeerIds).toEqual([conferenceUserIdToPeerId(EVE)]);
+      expect(deleteConferenceCallParticipants).not.toHaveBeenCalled();
+    } finally {
+      now.mockRestore();
+      (instance as any).stopE2eChainPolling();
+    }
+  });
+
+  // A rejoin is asked for when the server refuses the call. Until it comes — a call transition may hold
+  // it off — nothing checks who holds the key, so the media must stop at once, not with the rejoin.
+  it('stops the media the moment it asks for a rejoin', async() => {
+    const {instance, refreshConferenceParticipants} = makeConference();
+    const terminate = (instance as any).e2e.terminate as ReturnType<typeof vi.fn>;
+    const recovery = vi.fn();
+    instance.addEventListener('conferenceRecoveryRequired', recovery);
+    refreshConferenceParticipants.mockRejectedValue({type: 'GROUPCALL_FORBIDDEN'});
+
+    await (instance as any).refreshConferenceParticipants();
+
+    expect(recovery).toHaveBeenCalledWith('roster-forbidden');
+    expect(terminate).toHaveBeenCalledTimes(1);
   });
 
   it('drops the chain-only set when the call is torn down', async() => {

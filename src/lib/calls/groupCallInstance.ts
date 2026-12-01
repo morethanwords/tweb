@@ -27,6 +27,7 @@ import {AppManagers} from '@lib/managers';
 import {generateSelfVideo, makeSsrcsFromParticipant} from '@lib/calls/groupCallsController';
 import type {EncryptWorkerHost} from '@lib/calls/e2e/encryptWorkerHost';
 import type {CallStatusSnapshot} from '@lib/calls/e2e/encryptWorkerProtocol';
+import type {CallMedia} from '@lib/calls/callsController';
 import {
   conferenceUserIdToPeerId,
   findChainOnlyMembers
@@ -124,8 +125,9 @@ export function e2eSourcesOf(ssrc: Ssrc): number[] {
 
 // Conference roster rows are snapshots from independent push/poll paths and a
 // later-arriving row may be older and thinner than one already applied. Build a
-// monotonic per-peer source view: only an explicit `left` proves that a source
-// stopped belonging to the peer. This also keeps pressure sweeps from deleting
+// monotonic per-peer source view: only an explicit `left`, or another member's
+// row naming the source (registerE2eUserSsrc forgets it here), proves that a
+// source stopped belonging to the peer. This also keeps pressure sweeps from deleting
 // the verification-key mapping of a still-live omitted stream.
 function mergeE2eParticipantSsrcs(previous: Ssrc[], announced: Ssrc[]): Ssrc[] {
   const merged = previous.slice();
@@ -198,7 +200,8 @@ export default class GroupCallInstance extends CallInstanceBase<{
   // NOT list changes. These identities hold the current shared key, so the UI
   // must show them (see conferenceMembership.ts). `previous` lets the roster
   // list retire the rows it added.
-  membersWithAccess: (change: {current: PeerId[], previous: PeerId[]}) => void,
+  // `reassert`: the set may be unchanged, every row of it is to be shown again (a roster poll)
+  membersWithAccess: (change: {current: PeerId[], previous: PeerId[], reassert?: boolean}) => void,
   // A joined conference can lose active-participant authority or its key can
   // fall out of the accepted membership chain. The controller owns the rejoin.
   conferenceRecoveryRequired: (reason: string) => void,
@@ -459,19 +462,23 @@ export default class GroupCallInstance extends CallInstanceBase<{
     await this.managers.appGroupCallsManager.discardPendingInvite(this.id, peerId);
   }
 
-  private onRosterPeerChange(peerId: PeerId, inRoster: boolean) {
+  // `userId`: the row's own, exact — the PeerId is lossy above 2^53, and the chain is compared by exact ids
+  private onRosterPeerChange(peerId: PeerId, inRoster: boolean, userId?: string) {
     const changed = inRoster ? !this.rosterPeerIds.has(peerId) : this.rosterPeerIds.has(peerId);
     if(inRoster) this.rosterPeerIds.add(peerId);
     else this.rosterPeerIds.delete(peerId);
-    if(changed && this.pendingInvites.has(peerId)) {
+    if(!changed) return;
+    if(!inRoster && this.e2e && userId !== undefined &&
+      this.e2eStatus?.groupState?.participants.some((member) => member.userId.toString() === userId)) {
+      this.leftSinceRoster.add(userId);
+    }
+    if(this.e2e) this.updateMembersWithAccess();
+    if(this.pendingInvites.has(peerId)) {
       this.dispatchEvent('pendingInvites');
     }
   }
 
   public cleanup(): void {
-    ++this.lifecycleGeneration;
-    ++this.videoSharingGeneration;
-    ++this.screenSharingGeneration;
     this.speakingDetector.stop();
     this.participantAudioStates.clear();
     this.mutedRemotePeers.clear();
@@ -484,6 +491,8 @@ export default class GroupCallInstance extends CallInstanceBase<{
       this.chainBlocksListener = undefined;
     }
     this.membersWithAccess.clear();
+    this.rosterCheckedUserIds.clear();
+    this.leftSinceRoster.clear();
     this.pendingInvites.clear();
     this.rosterPeerIds.clear();
     this.staleSince.clear();
@@ -784,6 +793,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
     .join(',');
     if(members === this.prevConferenceMembers) return;
     this.prevConferenceMembers = members;
+    this.updateMembersWithAccess();
     this.kickE2eMembershipResolutions();
     void this.refreshConferenceParticipants();
   }
@@ -832,6 +842,14 @@ export default class GroupCallInstance extends CallInstanceBase<{
   // never dispatched as `group_call_participant`, `source: 0` so no SSRC map
   // ever sees them.
   private membersWithAccess: Map<PeerId, GroupCallParticipant> = new Map();
+  // The chain members a settled roster fetch had the chance to list — the chain as it stood when the
+  // fetch went out (see updateMembersWithAccess).
+  private rosterCheckedUserIds = new Set<string>();
+  // Chain members whose row went `left` after the last complete roster was compared. A `left` row says
+  // the SFU dropped them, not that they lost the key, so the next comparison counts them as absent even
+  // if that roster lists them again — or a server listing a key holder in every answer and taking the
+  // row back after each would keep it on the chain for good.
+  private leftSinceRoster = new Set<string>();
   // when our stand-in row (getParticipantRow) took its place in the list
   private selfStandInDate: number;
   // user_id → when we first saw it missing, for the grace window.
@@ -862,6 +880,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
   private lastPollBailReason = '';
   private e2eWatchdogInterval: ReturnType<typeof setInterval> | undefined;
   private recoveringConferenceSync = false;
+  private conferenceSyncRecoveryStartedAt = 0;
   private unproductiveSyncRecoveries = 0;
   // Cooldown (per reason) for the user-facing bug breadcrumb — see reportConferenceBug.
   private reportedBugAt: Map<string, number> = new Map();
@@ -921,13 +940,101 @@ export default class GroupCallInstance extends CallInstanceBase<{
   private requestConferenceRecovery(reason: string): void {
     if(this.conferenceRecoveryDispatched) return;
 
+    this.stopConferenceChecks();
+    this.log.warn('conference recovery required — requesting full rejoin', {reason});
+    this.dispatchEvent('conferenceRecoveryRequired', reason);
+  }
+
+  // The media work under way goes with the media (cleanup, and a hold for a rejoin, whose call is not
+  // closing): what a device swap, a camera or screen start, an admin mute's teardown or a source lookup
+  // would finish later is dropped.
+  protected cancelPendingMediaWork() {
+    ++this.lifecycleGeneration;
+    ++this.videoSharingGeneration;
+    ++this.screenSharingGeneration;
+    ++this.adminMediaTeardownGeneration;
+    super.cancelPendingMediaWork();
+  }
+
+  // Every check of who holds the key stops, and with them the media: nothing may go on being encrypted to
+  // whoever the chain holds unchecked. The transforms of a terminated worker drop every frame both ways
+  // until the rejoin brings a worker and a key of its own — and a call transition may hold that rejoin off
+  // for as long as it lasts.
+  private stopConferenceChecks(): void {
     this.conferenceRecoveryDispatched = true;
     this.e2eActive = false;
     this.e2eOutboundFlushRequested = false;
     this.e2eOutboundQueue.length = 0;
     this.stopE2eChainPolling();
-    this.log.warn('conference recovery required — requesting full rejoin', {reason});
-    this.dispatchEvent('conferenceRecoveryRequired', reason);
+    void this.e2e?.terminate().catch((): undefined => undefined);
+  }
+
+  // ===== A conference being rejoined =====
+  //
+  // recoverConference replaces this instance with one of its own — a new key, a new connection — and until
+  // that one is in, this one stays on the screen as connecting, as tdesktop keeps a call while it rejoins:
+  // its media gone, nothing checked, no rows taken. The first teardown after the hold is the rejoin's own
+  // (its transport goes); any later one — left from the screen, ended by the server — ends the rejoin
+  // (`onEnd`). The microphone and the camera are what the rejoin is to bring back: a press on either
+  // changes that, and once the replacement has captured otherwise, asks for it again (`onMediaChange`).
+  private conferenceRejoin?: CallMedia & {
+    ownTeardown: boolean,
+    captured?: CallMedia,
+    onEnd: () => void,
+    onMediaChange: () => void
+  };
+
+  public holdForConferenceRejoin(callbacks: {onEnd: () => void, onMediaChange: () => void}): void {
+    this.stopConferenceChecks();
+    // * a device swap or an admin mute's teardown under way would act on a call whose media are gone
+    this.cancelPendingMediaWork();
+    this.conferenceRejoin = {muted: this.isMuted, video: this.isSharingVideo, ownTeardown: true, ...callbacks};
+  }
+
+  public get isRejoining(): boolean {
+    return !!this.conferenceRejoin;
+  }
+
+  /** What the rejoin is to bring back; none once there is no rejoin. */
+  public get conferenceRejoinMedia(): CallMedia | undefined {
+    const rejoin = this.conferenceRejoin;
+    return rejoin && {muted: rejoin.muted, video: rejoin.video};
+  }
+
+  /** What the replacement's join has captured with: a press that differs from it asks for the join again. */
+  public noteRejoinCapture(captured: CallMedia): void {
+    const rejoin = this.conferenceRejoin;
+    if(!rejoin) return;
+    rejoin.captured = captured;
+    this.checkRejoinMedia();
+  }
+
+  private changeRejoinMedia(kind: keyof CallMedia): Promise<void> {
+    // * the last row said we may not speak: the button raises a hand there, and nothing unmutes
+    if(kind === 'muted' && this.conferenceRejoin.muted && this.participant && !this.participant.pFlags.can_self_unmute) {
+      return Promise.resolve();
+    }
+
+    this.conferenceRejoin[kind] = !this.conferenceRejoin[kind];
+    this.dispatchEvent('state', this.state);
+    this.checkRejoinMedia();
+    return Promise.resolve();
+  }
+
+  private checkRejoinMedia(): void {
+    const rejoin = this.conferenceRejoin;
+    const {captured} = rejoin;
+    if(captured && (captured.muted !== rejoin.muted || captured.video !== rejoin.video)) {
+      rejoin.captured = undefined;
+      rejoin.onMediaChange();
+    }
+  }
+
+  /** The replacement is in, or the rejoin is over: this instance closes. */
+  public endConferenceRejoin(): void {
+    if(!this.conferenceRejoin) return;
+    this.conferenceRejoin = undefined;
+    this.dispatchEvent('state', this.state);
   }
 
   public requestSelfParticipantHydration(): void {
@@ -947,6 +1054,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
     if(!this.e2e || this.conferenceRecoveryDispatched || this.refreshingConferenceParticipants) return;
     if(this.connectionState === 'closed') return;
     this.refreshingConferenceParticipants = true;
+    const checkedUserIds = new Set((this.e2eStatus?.groupState?.participants || []).map(({userId}) => userId.toString()));
     try {
       // `false` => the manager bailed (no cached groupCall), so the roster sync
       // isn't actually running. Only stamp the watchdog clock on a real fetch.
@@ -968,12 +1076,17 @@ export default class GroupCallInstance extends CallInstanceBase<{
       }
 
       this.lastParticipantsRefreshAt = performance.now();
+      this.rosterCheckedUserIds = checkedUserIds;
       // A truncated roster can't tell "absent" from "on a page we never got", so
-      // it must never drive the access list or a removal.
+      // it must never drive a removal. Who no row accounts for is shown all the same.
       if(fetched.complete) {
         this.incompleteRosterPolls = 0;
         await this.reconcileConferenceMembership(fetched.userIds);
-      } else if(++this.incompleteRosterPolls >= INCOMPLETE_ROSTER_POLLS_BEFORE_REPORT) {
+        return;
+      }
+
+      this.updateMembersWithAccess();
+      if(++this.incompleteRosterPolls >= INCOMPLETE_ROSTER_POLLS_BEFORE_REPORT) {
         // Skipping reconciliation is the SAFE response to one truncated roster,
         // but it is also exactly what a backend wants if it is hiding a chain
         // participant: no disclosure, no only_left rekey, no noise. A roster
@@ -989,6 +1102,9 @@ export default class GroupCallInstance extends CallInstanceBase<{
       if(this.requestConferenceRecoveryForForbidden('roster-forbidden', err)) return;
       this.log.warn('refreshConferenceParticipants', err);
       this.noteConferenceApiResult(err);
+      // a server that answers with errors has had its chance to list them too
+      this.rosterCheckedUserIds = checkedUserIds;
+      this.updateMembersWithAccess();
     } finally {
       this.refreshingConferenceParticipants = false;
     }
@@ -1009,17 +1125,13 @@ export default class GroupCallInstance extends CallInstanceBase<{
     if(!this.e2e || !e2eStatus || selfUserId === undefined) return;
     if(this.connectionState === 'closed') return;
 
+    const leftSinceRoster = this.leftSinceRoster;
+    this.leftSinceRoster = new Set();
     const chainOnly = findChainOnlyMembers({
       participants: e2eStatus.groupState.participants,
-      rosterUserIds,
+      rosterUserIds: rosterUserIds.filter((userId) => !leftSinceRoster.has(userId)),
       selfUserId
     });
-
-    // Publish BEFORE the grace window: an identity with call access is shown
-    // the moment it's known, and stays shown until the removal AND its rotated
-    // key have actually been accepted (this recomputes off group_state, so the
-    // row clears itself once the removal block lands).
-    this.publishMembersWithAccess(chainOnly);
 
     // Age each identity. Rebuilding the map drops anyone who reappeared on the
     // roster, so a member who flaps starts their window over rather than
@@ -1037,6 +1149,12 @@ export default class GroupCallInstance extends CallInstanceBase<{
     }
     this.staleSince = staleSince;
 
+    // Publish BEFORE the grace window: an identity with call access is shown
+    // the moment it's known, and stays shown until the removal AND its rotated
+    // key have actually been accepted (this recomputes off group_state, so the
+    // row clears itself once the removal block lands).
+    this.updateMembersWithAccess(true);
+
     if(!prunable.length || this.pruningConferenceMembers) return;
     if(this.lastPruneAttemptAt !== undefined &&
        now - this.lastPruneAttemptAt < CONFERENCE_PRUNE_RETRY_MS) return;
@@ -1048,9 +1166,41 @@ export default class GroupCallInstance extends CallInstanceBase<{
     void this.pruneConferenceMembers(prunable);
   }
 
+  /**
+   * Who is shown as having the call's key without being in it: every chain member no row of the list
+   * accounts for, as tdesktop shows them (calls_group_members.cpp, setupWithAccessUsers) — whether or
+   * not the server ever completes its list. That is a member the last complete roster left out (and
+   * whom the removal is for), and one with no row whom a roster fetch has had the chance to list: a
+   * row that went `left`, a list that never completes, an answer that is an error. Once no fetch has
+   * come back for a stall window, anyone without a row. A member who joined the chain after the last
+   * fetch went out is not counted yet: their row comes with the fetch their join starts.
+   * `reassert`: tell the list again even if nothing changed (a roster poll; see publishMembersWithAccess).
+   */
+  private updateMembersWithAccess(reassert?: boolean): void {
+    const {e2eStatus, selfUserId} = this;
+    if(!this.e2e || !e2eStatus || selfUserId === undefined || this.connectionState === 'closed') return;
+    const rosterOverdue = this.lastParticipantsRefreshAt > 0 &&
+      performance.now() - this.lastParticipantsRefreshAt >= E2E_SYNC_STALL_MS;
+    const userIds: bigint[] = [];
+    const seen = new Set<string>();
+    for(const {userId} of e2eStatus.groupState.participants) {
+      const key = userId.toString();
+      if(userId === selfUserId || seen.has(key)) continue;
+      seen.add(key);
+      // staleSince: the ones the last complete roster left out (a live row takes precedence: they are
+      // on the list as they are, with its actions, and the removal still counts them)
+      if((this.staleSince.has(key) || rosterOverdue || this.rosterCheckedUserIds.has(key) || this.leftSinceRoster.has(key)) &&
+        !this.rosterPeerIds.has(conferenceUserIdToPeerId(userId))) {
+        userIds.push(userId);
+      }
+    }
+
+    this.publishMembersWithAccess(userIds, reassert);
+  }
+
   // Swap in the chain-only set and tell the UI, but only on a real change —
-  // this runs on every roster poll.
-  private publishMembersWithAccess(userIds: bigint[]): void {
+  // or on a roster poll (`reassert`).
+  private publishMembersWithAccess(userIds: bigint[], reassert?: boolean): void {
     const next = new Map<PeerId, GroupCallParticipant>();
     for(const userId of userIds) {
       const peerId = conferenceUserIdToPeerId(userId);
@@ -1090,7 +1240,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
     const unchanged = next.size === previous.length && previous.every((peerId) => next.has(peerId));
 
     // Nothing to show and nothing shown — the common case, stay quiet.
-    if(unchanged && !next.size) {
+    if(unchanged && (!next.size || !reassert)) {
       return;
     }
 
@@ -1101,8 +1251,8 @@ export default class GroupCallInstance extends CallInstanceBase<{
     // Only announce a genuine change; re-dispatching below is repair, not news.
     if(next.size && !unchanged) {
       this.log.warn(
-        'conference: e2e members absent from the SFU roster —', [...next.keys()],
-        '— they hold the current call key; showing them and scheduling removal'
+        'conference: e2e members no row of the call accounts for —', [...next.keys()],
+        '— they hold the current call key; showing them'
       );
     }
 
@@ -1111,7 +1261,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
     // `left` push racing the roster, a list rebuild — would otherwise never be
     // undone, because "set unchanged" used to mean "don't touch the UI". The
     // set is tiny and this only runs while it is non-empty.
-    this.dispatchEvent('membersWithAccess', {current: [...next.keys()], previous});
+    this.dispatchEvent('membersWithAccess', {current: [...next.keys()], previous, reassert: unchanged});
   }
 
   // The roster UI renders chain-only members through the same row widget as
@@ -1374,6 +1524,8 @@ export default class GroupCallInstance extends CallInstanceBase<{
    * supposed to refuse to do. Surface it and leave.
    */
   private noteConferenceApiResult(err?: unknown): void {
+    // * a request of a call whose checks have stopped (a rejoin's replacement judges the call now)
+    if(this.conferenceRecoveryDispatched) return;
     const type = (err as ApiError)?.type as string | undefined;
     if(type !== 'GROUPCALL_INVALID') {
       // Any answer that is not "this call is not yours" clears the streak,
@@ -1408,11 +1560,22 @@ export default class GroupCallInstance extends CallInstanceBase<{
   // Runs on E2E_WATCHDOG_INTERVAL_MS. If either conference poller hasn't reached
   // the server within E2E_SYNC_STALL_MS while the call is alive, force recovery.
   private e2eWatchdogTick(): void {
-    if(!this.e2e || this.connectionState === 'closed' || this.recoveringConferenceSync) return;
+    if(!this.e2e || this.connectionState === 'closed') return;
+    // a roster that stopped coming back has had its chance to list whoever holds the key
+    this.updateMembersWithAccess();
     const now = performance.now();
     const chainStall = now - this.lastChainPollAt;
     const participantsStall = now - this.lastParticipantsRefreshAt;
     if(chainStall < E2E_SYNC_STALL_MS && participantsStall < E2E_SYNC_STALL_MS) return;
+
+    // The recovery waits on the same server. One still waiting a whole stall window later, with the
+    // pollers still stale, is the stall itself — and it would hold off every later tick for good.
+    if(this.recoveringConferenceSync) {
+      if(now - this.conferenceSyncRecoveryStartedAt >= E2E_SYNC_STALL_MS) {
+        this.requestConferenceRecovery('sync-recovery-stalled');
+      }
+      return;
+    }
 
     this.log.warn(
       'conference sync stalled — chainPoll', Math.round(chainStall / 1000) + 's ago,',
@@ -1461,6 +1624,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
   private async recoverConferenceSync(): Promise<void> {
     if(this.recoveringConferenceSync) return;
     this.recoveringConferenceSync = true;
+    this.conferenceSyncRecoveryStartedAt = performance.now();
     try {
       const chainWasStale = performance.now() - this.lastChainPollAt >= E2E_SYNC_STALL_MS;
       const participantsWereStale = performance.now() - this.lastParticipantsRefreshAt >= E2E_SYNC_STALL_MS;
@@ -1868,6 +2032,8 @@ export default class GroupCallInstance extends CallInstanceBase<{
     // so a server pointing a second participant at a live SSRC used to leave
     // X's genuine, correctly-verified media rendering under Y's name — the
     // frame is authentic, the attribution is not. Move both together.
+    // before the entry follows: what the worker is told then (setEntryOwner) is the map with it
+    this.e2eUserBySsrc.set(normalized, userId);
     if(current !== undefined) {
       // Look the entry up by the RAW source. `entriesBySource` is keyed by the
       // signed int32 Telegram sends, while this map is keyed unsigned (the recv
@@ -1876,7 +2042,28 @@ export default class GroupCallInstance extends CallInstanceBase<{
       // rebind below silently never ran for half the SSRC space.
       const entry = this.description?.getEntryBySource(ssrc);
       if(entry) {
-        this.description.setEntryPeerId(entry, conferenceUserIdToPeerId(userId));
+        this.setEntryOwner(entry, conferenceUserIdToPeerId(userId));
+      }
+
+      // The previous owner's remembered sources (mergeE2eParticipantSsrcs) are a third view of the
+      // same rows, and their next row is merged with them: left there, the source would go straight
+      // back to them — frames verified with the new owner's key shown as theirs — and their `left`
+      // would take the new owner's stream down.
+      // A stream it headed goes from them as a whole: its other layers and retransmissions no longer
+      // verify as theirs either — unless another stream of theirs still names them — or they would stay
+      // mapped with nothing left to retire them.
+      const previousPeerId = conferenceUserIdToPeerId(current);
+      const remembered = this.participantsSsrcs.get(previousPeerId);
+      if(remembered) {
+        const kept = remembered.filter((group) => fromTelegramSource(group.source) !== normalized);
+        const stillNamed = new Set(kept.flatMap((group) => e2eSourcesOf(group).map(fromTelegramSource)));
+        for(const group of remembered) {
+          if(kept.includes(group)) continue;
+          for(const source of e2eSourcesOf(group).map(fromTelegramSource)) {
+            if(!stillNamed.has(source) && this.e2eUserBySsrc.get(source) === current) this.e2eUserBySsrc.delete(source);
+          }
+        }
+        this.participantsSsrcs.set(previousPeerId, kept);
       }
 
       // Reassigning a live SSRC is not something an honest SFU does; the
@@ -1887,10 +2074,26 @@ export default class GroupCallInstance extends CallInstanceBase<{
       );
     }
 
-    this.e2eUserBySsrc.set(normalized, userId);
-    if(sync) this.syncSsrcMapToWorker();
+    if(sync) void this.syncSsrcMapToWorker();
     return true;
   }
+
+  // An entry that changes owner keeps its audio element, which would go on playing at the previous
+  // owner's volume and "mute for me": nothing else re-applies them while the track lives. Muting applies
+  // at once; anything else once the worker verifies the stream as the new owner's — until then a frame
+  // may still be the previous owner's.
+  private setEntryOwner(entry: ConferenceEntry, peerId: PeerId) {
+    this.description.setEntryPeerId(entry, peerId);
+    // * an answer for a handoff another one has replaced since says nothing about the current owner
+    const handoff = (this.entryHandoffs.get(entry) ?? 0) + 1;
+    this.entryHandoffs.set(entry, handoff);
+    const refresh = () => {
+      if(this.entryHandoffs.get(entry) === handoff) this.refreshOutputAudioState([entry.source]);
+    };
+    if(!this.e2e || this.getOutputAudioState('' + entry.source).muted) refresh();
+    else void this.syncSsrcMapToWorker().then(refresh);
+  }
+  private entryHandoffs = new WeakMap<ConferenceEntry, number>();
 
   // Reserve every primary/SIM/FID source for one server-announced media entry
   // before its ConferenceEntry, transceiver and script transform are created.
@@ -1966,12 +2169,15 @@ export default class GroupCallInstance extends CallInstanceBase<{
   // never un-map a live stream. That is the difference that matters: an
   // over-eager prune costs silence for the rest of the call, while a delayed
   // one only costs a few map entries.
+  // The sources of the participant row being registered (onParticipantUpdate), live for a sweep.
+  private registeringE2eSources?: Set<number>;
+
   private sweepE2eSsrcs(): void {
     if(this.e2eUserBySsrc.size < MAX_E2E_SSRC_ENTRIES) {
       return;
     }
 
-    const live = new Set<number>();
+    const live = new Set<number>(this.registeringE2eSources);
     for(const ssrcs of this.participantsSsrcs.values()) {
       for(const ssrc of ssrcs) {
         for(const source of e2eSourcesOf(ssrc)) live.add(fromTelegramSource(source));
@@ -2171,11 +2377,11 @@ export default class GroupCallInstance extends CallInstanceBase<{
 
   // Replace the SSRC table on the worker side. Cheap enough on every
   // change — the table is small (one entry per active participant).
-  private syncSsrcMapToWorker(): void {
-    if(!this.e2e) return;
+  private syncSsrcMapToWorker(): Promise<void> {
+    if(!this.e2e) return Promise.resolve();
     const entries: Array<[number, bigint]> = [];
     for(const [ssrc, userId] of this.e2eUserBySsrc) entries.push([ssrc, userId]);
-    void this.e2e.setSsrcUsers(entries).catch((err) => {
+    return this.e2e.setSsrcUsers(entries).catch((err) => {
       this.log.warn('syncSsrcMapToWorker failed', err);
     });
   }
@@ -2203,7 +2409,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
   get state() {
     const {connectionState} = this;
     if(connectionState === 'closed') {
-      return GROUP_CALL_STATE.CLOSED;
+      return this.conferenceRejoin ? GROUP_CALL_STATE.CONNECTING : GROUP_CALL_STATE.CLOSED;
     } else if(connectionState !== 'connected' && (!IS_SAFARI || connectionState !== 'completed')) {
       return GROUP_CALL_STATE.CONNECTING;
     } else {
@@ -2439,7 +2645,8 @@ export default class GroupCallInstance extends CallInstanceBase<{
    * the existing `state` event.
    */
   public get isMediaRuntimeReady(): boolean {
-    return this.joined && !!this.participant?.pFlags?.self && !this.isClosing;
+    // * a call being rejoined has none: its presses are what the rejoin brings back
+    return this.joined && !!this.participant?.pFlags?.self && !this.isClosing && !this.conferenceRejoin;
   }
 
   get pinnedSource() {
@@ -2447,6 +2654,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
   }
 
   public get isMuted() {
+    if(this.conferenceRejoin) return this.conferenceRejoin.muted;
     const participant = this.participant;
     return !participant?.pFlags.can_self_unmute ||
       !!participant.pFlags.muted ||
@@ -2506,12 +2714,19 @@ export default class GroupCallInstance extends CallInstanceBase<{
    * puts us there itself on joining (applyMeInCallLocally): a conference takes our own row only from
    * a roster that already carries this connection's source, a poll (~5 s) after the join. Until then
    * the row is a stand-in — never saved nor dispatched, so the self-source check in
-   * onParticipantUpdate never sees it.
+   * onParticipantUpdate never sees it. And a conference keeps us there for as long as we are in it, as
+   * tdesktop keeps its own row (calls_group_members.cpp, isMe): a `left` row about our peer that is not
+   * about this connection only drops the cached row, and the place our row left would go to whoever
+   * the server lists under our name.
    */
   public async getParticipantRow(peerId: PeerId): Promise<GroupCallParticipant | undefined> {
     const participant = await this.getParticipantByPeerId(peerId);
-    if(participant || this.participant || peerId !== this.selfPeerId) {
+    if(participant || peerId !== this.selfPeerId) {
       return participant;
+    }
+
+    if(this.participant) {
+      return this.isConference && !this.participant.pFlags.left ? this.participant : undefined;
     }
 
     return {
@@ -2531,7 +2746,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
    * the microphone open sends from the start, and must not read as muted meanwhile.
    */
   public get isMicrophoneMuted(): boolean {
-    return this.participant ? this.isMuted : !this.isCaptureLive();
+    return this.conferenceRejoin || this.participant ? this.isMuted : !this.isCaptureLive();
   }
 
   /**
@@ -2546,6 +2761,8 @@ export default class GroupCallInstance extends CallInstanceBase<{
   /** `announced`: the press was already announced when it was queued. */
   public toggleMuted(announced = false) {
     if(!announced) this.announceUserMediaAction('microphone', !this.isMicrophoneMuted);
+    if(this.conferenceRejoin) return this.changeRejoinMedia('muted');
+
     return this.requestAudioSource(true).then(() => {
       // Decide from the capture-backed state, not only participant.pFlags.
       // A delayed/minimal self row can claim "unmuted" while the local track
@@ -3171,6 +3388,8 @@ export default class GroupCallInstance extends CallInstanceBase<{
   }
 
   public toggleScreenSharing() {
+    // a rejoin does not bring a screen back
+    if(this.conferenceRejoin) return Promise.resolve();
     this.announceUserMediaAction('screen', !this.isSharingScreen);
     if(this.isSharingScreen) {
       return this.stopScreenSharing();
@@ -3316,8 +3535,14 @@ export default class GroupCallInstance extends CallInstanceBase<{
     });
   }
 
+  public get isSharingVideo() {
+    return this.conferenceRejoin ? this.conferenceRejoin.video : super.isSharingVideo;
+  }
+
   public toggleVideoSharing() {
     this.announceUserMediaAction('camera', !this.isSharingVideo);
+    if(this.conferenceRejoin) return this.changeRejoinMedia('video');
+
     if(this.isSharingVideo) {
       return this.stopVideoSharing();
     } else {
@@ -3352,6 +3577,16 @@ export default class GroupCallInstance extends CallInstanceBase<{
 
 
   public async hangUp(discard = false, rejoin = false, isDiscarded = false) {
+    // left from the screen, or ended by the server, while it was being rejoined — but its first teardown
+    // is the rejoin's own (recoverConference)
+    const conferenceRejoin = this.conferenceRejoin;
+    if(conferenceRejoin?.ownTeardown && isDiscarded) {
+      conferenceRejoin.ownTeardown = false;
+    } else if(conferenceRejoin) {
+      this.conferenceRejoin = undefined;
+      conferenceRejoin.onEnd();
+    }
+
     const presentationCleanup = this.stopScreenSharing();
     for(const type in this.connections) {
       const connection = this.connections[type as GroupCallConnectionType];
@@ -3627,13 +3862,15 @@ export default class GroupCallInstance extends CallInstanceBase<{
   }
 
   public onParticipantUpdate(participant: GroupCallParticipant) {
+    // the replacement takes the roster from the cache once it is in (replayCachedParticipants)
+    if(this.conferenceRejoin) return;
     const connectionInstance = this.connections.main;
     const {connection, description} = connectionInstance;
 
     const peerId = getPeerId(participant.peer);
     const hasLeft = !!participant.pFlags.left;
     const oldSsrcs = this.participantsSsrcs.get(peerId) || [];
-    this.onRosterPeerChange(peerId, !hasLeft);
+    this.onRosterPeerChange(peerId, !hasLeft, participant.peer._ === 'peerUser' ? String(participant.peer.user_id) : undefined);
 
     this.syncParticipantPins(participant);
 
@@ -3808,7 +4045,18 @@ export default class GroupCallInstance extends CallInstanceBase<{
         // Capacity is checked for the whole source group before the SDP loop
         // below. Rejected entries never allocate a ConferenceEntry,
         // transceiver, receiver or script transform.
-        ssrcs = ssrcs.filter((ssrc) => this.registerE2eUserSsrcGroup(userId, ssrc));
+        // The row's sources are in no remembered set until the row is committed below: those of a group
+        // it has admitted are live all the same for a pressure sweep that a later group of it starts.
+        const registering = this.registeringE2eSources = new Set<number>();
+        try {
+          ssrcs = ssrcs.filter((ssrc) => {
+            if(!this.registerE2eUserSsrcGroup(userId, ssrc)) return false;
+            e2eSourcesOf(ssrc).forEach((source) => registering.add(fromTelegramSource(source)));
+            return true;
+          });
+        } finally {
+          this.registeringE2eSources = undefined;
+        }
       }
     } else if(this.e2e && !hasLeft && ssrcs.length) {
       // A conference frame can only be authenticated against a Telegram user
@@ -3883,7 +4131,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
             );
           }
 
-          description.setEntryPeerId(entry, peerId);
+          this.setEntryOwner(entry, peerId);
         }
 
         if(entry.direction === 'inactive') {

@@ -82,7 +82,7 @@ type ConferenceHandoff = {
   onDiscarded?: () => void
 };
 
-type CallMedia = {muted: boolean, video: boolean};
+export type CallMedia = {muted: boolean, video: boolean};
 // * what the user wants of the conference that took the call over: the call's state carried over, its
 // * screen among it, and whatever they pressed in the conference since (`touched`) - whether or not its
 // * media could take it yet

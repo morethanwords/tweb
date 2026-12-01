@@ -17,6 +17,8 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import GroupCallInstance, {e2eSourcesOf} from '@lib/calls/groupCallInstance';
+import {getOutputAudioElementKey} from '@lib/calls/callInstanceBase';
+import deferred from '@/tests/helpers/deferred';
 import rootScope from '@lib/rootScope';
 import LocalConferenceDescription, {generateSsrc} from '@lib/calls/localConferenceDescription';
 
@@ -122,6 +124,44 @@ function attachResolutionWorker(instance: GroupCallInstance, active = true) {
     emitRecvDiag(event: {ssrc: number; reason: 'unmapped'; sustained?: boolean}) {
       for(const listener of listeners.get('recvDiag') || []) listener(event);
     }
+  };
+}
+
+// A real LocalConferenceDescription over a connection whose transceivers keep the direction asked for.
+function installRealDescription(instance: GroupCallInstance) {
+  const addTransceiver = vi.fn((_kind: string, init: RTCRtpTransceiverInit) => ({receiver: {}, direction: init.direction}));
+  const connection = {iceConnectionState: 'connected', addTransceiver} as any;
+  const description = new LocalConferenceDescription(connection);
+  const requestNegotiation = vi.fn(async() => {});
+  (instance as any).connections.main = {
+    connection,
+    description,
+    sources: {},
+    streamManager: {stop: vi.fn()},
+    requestNegotiation,
+    updateConstraints: false
+  };
+  vi.spyOn(instance, 'attachE2eRecvTransform').mockImplementation(() => {});
+  return {description, addTransceiver, requestNegotiation};
+}
+
+function participantRow(userId: bigint, source: number, extra: object = {}) {
+  return {
+    _: 'groupCallParticipant',
+    peer: {_: 'peerUser', user_id: String(userId)},
+    pFlags: {},
+    source,
+    date: 1,
+    ...extra
+  } as any;
+}
+
+function cameraOf(...sources: number[]) {
+  return {
+    _: 'groupCallParticipantVideo',
+    pFlags: {},
+    endpoint: 'camera',
+    source_groups: [{_: 'groupCallParticipantVideoSourceGroup', semantics: 'SIM', sources}]
   };
 }
 
@@ -276,24 +316,7 @@ describe('registerE2eUserSsrc', () => {
     const source = 31337;
     const auxiliaryAudioSource = 4242;
     const {instance} = makeInstance();
-    const addTransceiver = vi.fn((_kind: string, init: RTCRtpTransceiverInit) => ({
-      receiver: {},
-      direction: init.direction
-    }));
-    const connection = {
-      iceConnectionState: 'connected',
-      addTransceiver
-    } as any;
-    const description = new LocalConferenceDescription(connection);
-    const requestNegotiation = vi.fn(async() => {});
-    (instance as any).connections.main = {
-      connection,
-      description,
-      streamManager: {stop: vi.fn()},
-      requestNegotiation,
-      updateConstraints: false
-    };
-    vi.spyOn(instance, 'attachE2eRecvTransform').mockImplementation(() => {});
+    const {description, addTransceiver, requestNegotiation} = installRealDescription(instance);
 
     const old = description.createEntry(from);
     description.setEntrySource(old, source);
@@ -355,6 +378,208 @@ describe('registerE2eUserSsrc', () => {
     // newer source index.
     description.deleteEntry(old);
     expect(description.getEntryBySource(source)).toBe(replacement);
+  });
+
+  // Alice's screen sound had an SSRC of its own; she stopped sharing and stays in the call, so her rows
+  // no longer name it. Bob then joins again with that SSRC as his microphone. His frames verify with his
+  // key, so his speaking, his "mute for me" and his stream are his — whatever Alice's rows say next.
+  describe('a source one member stopped using and another took over', () => {
+    const aliceMic = 1111;
+    const aliceScreen = 2222;
+    const reused = 3333;
+    const row = participantRow;
+    const aliceRow = row(ALICE, aliceMic);
+
+    function aliceSharedAndStopped() {
+      const {instance} = makeInstance();
+      const {description} = installRealDescription(instance);
+      vi.spyOn(instance as any, 'reportConferenceBug').mockImplementation(() => {});
+
+      instance.onParticipantUpdate(row(ALICE, aliceMic, {
+        presentation: {
+          _: 'groupCallParticipantVideo',
+          pFlags: {},
+          endpoint: 'screen',
+          source_groups: [{_: 'groupCallParticipantVideoSourceGroup', semantics: 'SIM', sources: [aliceScreen]}],
+          audio_source: reused
+        }
+      }));
+      instance.onParticipantUpdate(aliceRow);
+      return {instance, description, entry: description.getEntryBySource(reused)};
+    }
+
+    it('keeps the stream with the member whose key it verifies with', () => {
+      const {instance, description, entry} = aliceSharedAndStopped();
+      expect(entry.peerId).toBe(Number(ALICE));
+
+      instance.onParticipantUpdate(row(BOB, reused));
+      expect(instance.e2eUserBySsrc.get(reused)).toBe(BOB);
+      expect(entry.peerId).toBe(Number(BOB));
+
+      // every roster poll delivers Alice's row again
+      instance.onParticipantUpdate(aliceRow);
+      expect(entry.peerId).toBe(Number(BOB));
+
+      instance.onParticipantUpdate(row(ALICE, aliceMic, {pFlags: {left: true}}));
+      expect(entry.peerId).toBe(Number(BOB));
+      expect(entry.direction).toBe('recvonly');
+      expect(instance.e2eUserBySsrc.get(reused)).toBe(BOB);
+      expect(description.getEntryBySource(aliceMic).direction).toBe('inactive');
+    });
+
+    it('plays the stream as its new owner is to be heard', () => {
+      const {instance, description, entry} = aliceSharedAndStopped();
+      const element = document.createElement('audio');
+      (instance as any).elements.set(getOutputAudioElementKey(reused), element);
+      const mutedBob = (source: number) => row(BOB, source, {pFlags: {muted_by_you: true}});
+
+      // muted for us before he took the source over
+      instance.onParticipantUpdate(mutedBob(4444));
+      expect(element.muted).toBe(false);
+      instance.onParticipantUpdate(mutedBob(reused));
+      expect(entry.peerId).toBe(Number(BOB));
+      expect(element.muted).toBe(true);
+
+      // and a source whose owner has just left, taken again before its track ends
+      const micEntry = description.getEntryBySource(aliceMic);
+      const micElement = document.createElement('audio');
+      (instance as any).elements.set(getOutputAudioElementKey(aliceMic), micElement);
+      instance.onParticipantUpdate(row(ALICE, aliceMic, {pFlags: {left: true}}));
+      instance.onParticipantUpdate(mutedBob(aliceMic));
+      expect(micEntry.peerId).toBe(Number(BOB));
+      expect(micElement.muted).toBe(true);
+    });
+
+    // Alice is muted for us: what is still on its way as hers must not be heard while the worker learns
+    // that the stream is Bob's.
+    it('stays muted for the previous owner until the worker verifies the stream as the new one\'s', async() => {
+      const {instance, entry} = aliceSharedAndStopped();
+      const element = document.createElement('audio');
+      (instance as any).elements.set(getOutputAudioElementKey(reused), element);
+      instance.onParticipantUpdate(row(ALICE, aliceMic, {pFlags: {muted_by_you: true}}));
+      expect(element.muted).toBe(true);
+      const synced = deferred();
+      (instance as any).e2e.setSsrcUsers = vi.fn(() => synced.promise);
+
+      instance.onParticipantUpdate(row(BOB, reused));
+      expect(entry.peerId).toBe(Number(BOB));
+      expect(element.muted).toBe(true);
+      // and what it waits for is the map with the stream as Bob's
+      const waitedFor = new Map((instance as any).e2e.setSsrcUsers.mock.calls[0][0]);
+      expect(waitedFor.get(reused)).toBe(BOB);
+
+      synced.resolve();
+      await vi.waitFor(() => expect(element.muted).toBe(false));
+    });
+
+    // Two handoffs before the worker answers the first: that answer is about a map the second has
+    // replaced, and does not unmute the element for its owner.
+    it('waits for the answer about the latest handoff', async() => {
+      const {instance, entry} = aliceSharedAndStopped();
+      const element = document.createElement('audio');
+      (instance as any).elements.set(getOutputAudioElementKey(reused), element);
+      instance.onParticipantUpdate(row(ALICE, aliceMic, {pFlags: {muted_by_you: true}}));
+      const answers: Array<ReturnType<typeof deferred<void>>> = [];
+      (instance as any).e2e.setSsrcUsers = vi.fn(() => {
+        const answer = deferred();
+        answers.push(answer);
+        return answer.promise;
+      });
+
+      instance.onParticipantUpdate(row(BOB, reused));
+      instance.onParticipantUpdate(row(CAROL, reused));
+      expect(entry.peerId).toBe(Number(CAROL));
+      const firstHandoff = answers[0];
+      firstHandoff.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(element.muted).toBe(true);
+
+      answers.slice(1).forEach((answer) => answer.resolve());
+      await vi.waitFor(() => expect(element.muted).toBe(false));
+    });
+
+    // At the ceiling a later group of the same row starts a pressure sweep; the row's own sources are
+    // in no remembered set until the row is in, and must survive it all the same.
+    it('keeps the stream through a pressure sweep its own row starts', () => {
+      const {instance} = aliceSharedAndStopped();
+      const map: Map<number, bigint> = (instance as any).e2eUserBySsrc;
+      for(let i = 0; map.size < 1024; ++i) map.set(900000 + i, CAROL);
+
+      instance.onParticipantUpdate(row(BOB, reused, {video: cameraOf(5555)}));
+
+      expect(map.get(reused)).toBe(BOB);
+      expect(map.get(5555)).toBe(BOB);
+    });
+  });
+
+  // A stream whose first source another member takes goes from its owner as a whole: its other layers
+  // and retransmissions are no longer verified as theirs, with nothing left that would retire them.
+  it('takes a whole source group from its owner when another member takes its first source', () => {
+    const {instance} = makeInstance();
+    const map: Map<number, bigint> = (instance as any).e2eUserBySsrc;
+    const group = {
+      source: 100,
+      type: 'video',
+      sourceGroups: [
+        {semantics: 'SIM', sources: [100, 101]},
+        {semantics: 'FID', sources: [100, 102]}
+      ]
+    } as any;
+    (instance as any).participantsSsrcs.set(Number(ALICE) as PeerId, [{source: 50, type: 'audio'}, group]);
+    for(const source of [50, 100, 101, 102]) map.set(source, ALICE);
+    vi.spyOn(instance as any, 'reportConferenceBug').mockImplementation(() => {});
+
+    instance.registerE2eUserSsrc(BOB, 100);
+
+    expect([...map].sort(([a], [b]) => a - b)).toEqual([[50, ALICE], [100, BOB]]);
+    expect((instance as any).participantsSsrcs.get(Number(ALICE))).toEqual([{source: 50, type: 'audio'}]);
+  });
+
+  // the layer another stream of theirs still names stays theirs
+  it('keeps the sources another stream of the previous owner still names', () => {
+    const {instance} = makeInstance();
+    const map: Map<number, bigint> = (instance as any).e2eUserBySsrc;
+    const groupOf = (primary: number) => ({source: primary, type: 'video', sourceGroups: [{semantics: 'SIM', sources: [primary, 101]}]}) as any;
+    (instance as any).participantsSsrcs.set(Number(ALICE) as PeerId, [groupOf(100), groupOf(200)]);
+    for(const source of [100, 101, 200]) map.set(source, ALICE);
+    vi.spyOn(instance as any, 'reportConferenceBug').mockImplementation(() => {});
+
+    instance.registerE2eUserSsrc(BOB, 100);
+
+    expect(map.get(101)).toBe(ALICE);
+    expect(map.get(200)).toBe(ALICE);
+    expect(map.get(100)).toBe(BOB);
+  });
+
+  // At the ceiling a row's own stale mappings are not live before its group is admitted: the sweep
+  // the microphone starts may take them, and the microphone gets in.
+  it('protects only the admitted groups of a row from the sweep', () => {
+    const {instance} = makeInstance();
+    installRealDescription(instance);
+    vi.spyOn(instance as any, 'reportConferenceBug').mockImplementation(() => {});
+    const map: Map<number, bigint> = (instance as any).e2eUserBySsrc;
+    const live = Array.from({length: 1023}, (_, i) => ({source: 800000 + i, type: 'audio'}));
+    (instance as any).participantsSsrcs.set(Number(CAROL) as PeerId, live);
+    live.forEach(({source}) => map.set(source, CAROL));
+    map.set(900000, CAROL);
+
+    instance.onParticipantUpdate(participantRow(BOB, 4242, {video: cameraOf(900000, 5353)}));
+
+    expect(map.get(4242)).toBe(BOB);
+  });
+
+  it('keeps a new participant\'s microphone through a pressure sweep their camera starts', () => {
+    const {instance} = makeInstance();
+    installRealDescription(instance);
+    vi.spyOn(instance as any, 'reportConferenceBug').mockImplementation(() => {});
+    const map: Map<number, bigint> = (instance as any).e2eUserBySsrc;
+    for(let i = 0; i < 1023; ++i) map.set(900000 + i, CAROL);
+
+    instance.onParticipantUpdate(participantRow(BOB, 4242, {video: cameraOf(5353)}));
+
+    expect(map.get(4242)).toBe(BOB);
+    expect(map.get(5353)).toBe(BOB);
   });
 
   it('does not allocate a ConferenceEntry or transceiver after SSRC capacity is exhausted', () => {
@@ -1001,13 +1226,7 @@ describe('own send sources', () => {
   }
 
   function remoteRow(pFlags: Record<string, true> = {}) {
-    return {
-      _: 'groupCallParticipant',
-      peer: {_: 'peerUser', user_id: String(BOB)},
-      pFlags,
-      source: 1,
-      date: 1
-    } as any;
+    return participantRow(BOB, 1, {pFlags});
   }
 
   it('does not let a remote row claim one of our own send sources', () => {

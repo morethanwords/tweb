@@ -372,6 +372,15 @@ export class AppGroupCallsManager extends AppManager {
 
     const peerId = getPeerId(participant.peer);
 
+    // `self` marks the row the account speaks with: its own user, or a channel it joined a video chat as —
+    // never another user. Everything downstream (the call's own row, the list, the menu, leave
+    // reconciliation) takes the flag for "this row is you", so a user row that is not ours never keeps it.
+    if(participant.pFlags.self && peerId.isUser() && peerId !== this.rootScope.myId) {
+      this.log.warn('group call participant: another user\'s row marked as ours', {groupCallId, peerId});
+      participant = {...participant, pFlags: {...participant.pFlags}};
+      delete participant.pFlags.self;
+    }
+
     const oldParticipant = participants.get(peerId);
     const hasLeft = participant.pFlags.left;
     if(!oldParticipant && hasLeft) {
@@ -1115,7 +1124,14 @@ export class AppGroupCallsManager extends AppManager {
     // early-returns for an uncached `left` row) — while still holding the key.
     // tdesktop erases `left` before anything else (data_group_call.cpp:726-744),
     // so such an identity stays in its stale set and is rekeyed away from.
-    const live = normalizedParticipants.filter((p) => !p.pFlags.left);
+    // And it is a peer's LAST row that says it: the rows are applied in order, so a row listing
+    // someone that a later `left` row takes back has left nothing in the cache to count.
+    const lastRows = new Map<string, GroupCallParticipant>();
+    for(const participant of normalizedParticipants) {
+      const {peer} = participant;
+      lastRows.set(peer._ === 'peerUser' ? `user${peer.user_id}` : `peer${getPeerId(peer)}`, participant);
+    }
+    const live = [...lastRows.values()].filter((p) => !p.pFlags.left);
     const freshPeerIds = new Set(live.map((p) => getPeerId(p.peer)));
     const freshUserIds = live
     .map((p) => (p.peer as Peer.peerUser).user_id)
