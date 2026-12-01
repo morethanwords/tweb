@@ -46,6 +46,9 @@ export default class SidebarSlider {
   protected _selectTab: ReturnType<typeof horizontalMenu>;
   protected historyTabIds: (number | SliderSuperTab)[] = []; // * key is any, since right sidebar is ugly nowz
   protected tabsContainer: HTMLElement;
+  // * the back-arrow entry each tab pushed, so removing a tab from the middle drops its own
+  // * (not a `context` of the entry: the entries are logged, and a tab holds what must not be)
+  private navigationItems = new WeakMap<SliderSuperTab, NavigationItem>();
   public sidebarEl: HTMLElement;
   protected tabs: Map<any, SliderSuperTab>; // * key is any, since right sidebar is ugly now
   private canHideFirst = false;
@@ -131,6 +134,7 @@ export default class SidebarSlider {
       }
     };
 
+    if(tab) this.navigationItems.set(tab, navigationItem);
     // if(!this.canHideFirst || this.historyTabIds.length) {
     appNavigationController.pushItem(navigationItem);
     this.onTabsCountChange?.();
@@ -180,7 +184,20 @@ export default class SidebarSlider {
 
   public removeTabFromHistory(id: number | SliderSuperTab) {
     indexOfAndSplice(this.historyTabIds, id);
-    this.onCloseTab(id, undefined);
+
+    // the entry left in the navigation must be the removed tab's own, not the last one's
+    const tab = id instanceof SliderSuperTab ? id : this.tabs.get(id);
+    const navigationItem = this.navigationItems.get(tab);
+    const found = navigationItem && appNavigationController.findItem((item) => item === navigationItem);
+    const isNavigated = !!found;
+    if(found) {
+      appNavigationController.spliceItems(found.index, 1);
+    }
+
+    this.onCloseTab(id, undefined, isNavigated);
+    if(isNavigated) {
+      this.onTabsCountChange?.();
+    }
   }
 
   public closeAllTabs() {

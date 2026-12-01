@@ -1,5 +1,7 @@
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 import SidebarSlider from '@components/slider';
+import pause from '@helpers/schedulers/pause';
+import appNavigationController from '@components/appNavigationController';
 
 type TestTab = {
   id: string,
@@ -93,5 +95,66 @@ describe('SidebarSlider closeTabIfOpen', () => {
     const tab = {id: 'edit', close: vi.fn()};
     createSlider([{id: 'list'}, {id: 'other'}]).slider.closeTabIfOpen(tab as any);
     expect(tab.close).not.toHaveBeenCalled();
+  });
+});
+
+describe('SidebarSlider back history', () => {
+  const type = 'tabs-test' as any;
+  const makeTab = (confirm?: () => Promise<void>) => ({
+    isConfirmationNeededOnClose: confirm,
+    resetShown: vi.fn()
+  });
+  const navigations = () => (appNavigationController as any).navigations.filter((item: any) => item.type === type);
+
+  afterEach(() => {
+    navigations().forEach((item: any) => appNavigationController.removeItem(item));
+  });
+
+  function createRealSlider(history: any[]) {
+    const sidebarEl = document.createElement('div');
+    sidebarEl.innerHTML = '<div class="sidebar-slider"></div>';
+    const slider: any = new SidebarSlider({
+      sidebarEl,
+      canHideFirst: true,
+      navigationType: type,
+      tabs: new Map(history.map((tab) => [tab, tab])) as any
+    });
+    slider.historyTabIds.push(...history);
+    history.forEach((tab) => slider.pushNavigationItem(tab));
+    return slider;
+  }
+
+  it('keeps the back arrow with the tabs left after one in the middle is removed', () => {
+    const first = makeTab();
+    const removed = makeTab(vi.fn(() => Promise.resolve()));
+    const last = makeTab();
+    const slider = createRealSlider([first, removed, last]);
+
+    slider.removeTabFromHistory(removed);
+    expect(slider.historyTabIds).toEqual([first, last]);
+    expect(navigations()).toHaveLength(2);
+
+    // the back arrow closes the last tab, then the first, and asks nobody for the removed one
+    slider.onCloseBtnClick();
+    expect(slider.historyTabIds).toEqual([first]);
+    slider.onCloseBtnClick();
+    expect(slider.historyTabIds).toEqual([]);
+    expect(removed.isConfirmationNeededOnClose).not.toHaveBeenCalled();
+    expect(navigations()).toHaveLength(0);
+  });
+
+  it('asks the tab that is on top, and keeps it with its entry when the answer is no', async() => {
+    const first = makeTab();
+    const removed = makeTab();
+    const guarded = makeTab(vi.fn(() => Promise.reject(new Error('cancelled'))));
+    const slider = createRealSlider([first, removed, guarded]);
+
+    slider.removeTabFromHistory(removed);
+    slider.onCloseBtnClick();
+    await pause(0);
+
+    expect(guarded.isConfirmationNeededOnClose).toHaveBeenCalledOnce();
+    expect(slider.historyTabIds).toEqual([first, guarded]);
+    expect(navigations()).toHaveLength(2);
   });
 });

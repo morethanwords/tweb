@@ -92,7 +92,7 @@ const CANCELLED = {_: 'account.password', pFlags: {}} as AccountPassword;
 /** the sidebar's slider, its history and how it cuts it as they are, without the screens it would close */
 function makeSlider(history: object[]) {
   const slider = Object.create(Slider.prototype) as SidebarSlider;
-  Object.assign(slider, {historyTabIds: history, onCloseTab: () => {}});
+  Object.assign(slider, {historyTabIds: history, tabs: new Map(), navigationItems: new WeakMap(), onCloseTab: () => {}});
   return slider;
 }
 

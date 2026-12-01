@@ -329,10 +329,6 @@ class ContextMenuController extends OverlayClickHandler {
     }
     element.classList.add('active', 'was-open');
 
-    if(onClose) {
-      this.addEventListener('toggle', onClose, {once: true});
-    }
-
     if(activateFocus) {
       this.activateFocus(element);
     }

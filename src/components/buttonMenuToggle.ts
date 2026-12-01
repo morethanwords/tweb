@@ -239,6 +239,7 @@ export default function ButtonMenuToggle({
       await doubleRaf();
       if(_tempId !== tempId) {
         _element.remove();
+        return;
       }
 
       if(canOpen && !canOpen()) {
