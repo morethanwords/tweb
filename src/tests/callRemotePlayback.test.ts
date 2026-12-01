@@ -21,6 +21,7 @@ vi.mock('@lib/calls/localConferenceDescription', () => ({default: class LocalCon
 vi.mock('@lib/calls/streamManager', () => ({default: class StreamManager {}}));
 vi.mock('@stores/appSettings', () => ({appSettings: mocks.appSettings}));
 
+import {setAppWindow} from '@helpers/appWindow';
 import CallInstanceBase, {OutputAudioState, getOutputAudioElementKey} from '@lib/calls/callInstanceBase';
 
 class PlaybackCall extends CallInstanceBase<Record<never, never>> {
@@ -202,6 +203,65 @@ describe('remote call media playback', () => {
     expect(play).toHaveBeenCalledTimes(2);
 
     call.cleanup();
+  });
+
+  it.each([
+    ['inside the Document PiP window the app moves into', (pipWindow: Window) => pipWindow.document],
+    ['in the tab that opened it (its Return to Tab)', () => document]
+  ])('retries a refused playback on a gesture %s', async(_, getTarget) => {
+    const frame = document.createElement('iframe');
+    document.body.append(frame);
+    const pipWindow = frame.contentWindow;
+    try {
+      const call = new PlaybackCall();
+      play.mockImplementationOnce(() => Promise.reject(new DOMException('blocked', 'NotAllowedError')));
+      const track = new FakeTrack('audio');
+      call.tryAddTrack({stream: makeStream('s1', track), track: track as any, type: 'output', source: '1'});
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(play).toHaveBeenCalledTimes(1);
+
+      setAppWindow(pipWindow); // the client is popped out while the playback is blocked
+      getTarget(pipWindow).dispatchEvent(new Event('pointerdown'));
+      expect(play).toHaveBeenCalledTimes(2);
+      // * one retry per refusal, whichever window it came from
+      pipWindow.document.dispatchEvent(new Event('pointerdown'));
+      document.dispatchEvent(new Event('pointerdown'));
+      expect(play).toHaveBeenCalledTimes(2);
+
+      call.cleanup();
+    } finally {
+      setAppWindow(window);
+      frame.remove();
+    }
+  });
+
+  it('binds the gesture listeners once when blocked tracks come and go before a gesture', async() => {
+    const frame = document.createElement('iframe');
+    document.body.append(frame);
+    const pipWindow = frame.contentWindow;
+    const call = new PlaybackCall();
+    const track = new FakeTrack('audio');
+    const other = new FakeTrack('audio');
+    play.mockImplementation(() => Promise.reject(new DOMException('blocked', 'NotAllowedError')));
+    call.tryAddTrack({stream: makeStream('s1', track), track: track as any, type: 'output', source: '1'});
+    await Promise.resolve();
+    await Promise.resolve();
+    call.release('1');
+    call.tryAddTrack({stream: makeStream('s2', other), track: other as any, type: 'output', source: '2'});
+    await Promise.resolve();
+    await Promise.resolve();
+
+    call.cleanup();
+    // an ended call leaves nothing that follows the app into the PiP window
+    const addListener = vi.spyOn(pipWindow.document, 'addEventListener');
+    setAppWindow(pipWindow);
+    try {
+      expect(addListener).not.toHaveBeenCalled();
+    } finally {
+      setAppWindow(window);
+      frame.remove();
+    }
   });
 
   it('drops the element of a remote track that ended', () => {

@@ -1,3 +1,4 @@
+import {bindActiveWindowListener, getAppWindow} from '@helpers/appWindow';
 import safePlay from '@helpers/dom/safePlay';
 import EventListenerBase, {EventListenerListeners} from '@helpers/eventListenerBase';
 import createSerializedQueue, {SerializedQueue} from '@helpers/createSerializedQueue';
@@ -71,6 +72,7 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
   // Remote audio elements whose play() the autoplay policy refused; retried on
   // the next user gesture (Safari without an active capture, for example).
   private playbackBlockedElements = new Set<HTMLMediaElement>();
+  private unbindPlaybackRetry: (() => void)[];
   private observedOutputAudioTracks = new WeakSet<MediaStreamTrack>();
   // Where each remote audio track currently plays; read by the track's single
   // `unmute` listener (see playRemoteAudio).
@@ -491,16 +493,24 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
   }
 
   private retryPlaybackOnGesture(element: HTMLMediaElement) {
-    const wasEmpty = !this.playbackBlockedElements.size;
     this.playbackBlockedElements.add(element);
-    if(wasEmpty) {
-      document.addEventListener('pointerdown', this.retryBlockedPlayback, true);
-      document.addEventListener('keydown', this.retryBlockedPlayback, true);
-    }
+    // bound once: releasing the last blocked element leaves the listeners until a gesture or the end of the call,
+    // as before; the gesture lands in the window the app is in (the Document PiP's, while the client is popped out)
+    // or in the tab that opened it, whose Return to Tab is pressed there
+    // (a listener of its own for the tab: the same one would be bound once, and taken off when the app moves out)
+    this.unbindPlaybackRetry ||= (['pointerdown', 'keydown'] as const).flatMap((type) => {
+      document.addEventListener(type, this.retryBlockedPlaybackFromTab, true);
+      return [
+        () => document.removeEventListener(type, this.retryBlockedPlaybackFromTab, true),
+        bindActiveWindowListener((win) => win.document, type, this.retryBlockedPlayback, true)
+      ];
+    });
   }
 
   // Released elements leave the set (releaseOutputAudio); the 1-on-1 call's
   // element is never attached to the document, so attachment is no criterion.
+  private retryBlockedPlaybackFromTab = () => this.retryBlockedPlayback();
+
   private retryBlockedPlayback = () => {
     const elements = [...this.playbackBlockedElements];
     this.stopRetryingBlockedPlayback();
@@ -509,8 +519,8 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
 
   private stopRetryingBlockedPlayback() {
     this.playbackBlockedElements?.clear();
-    document.removeEventListener('pointerdown', this.retryBlockedPlayback, true);
-    document.removeEventListener('keydown', this.retryBlockedPlayback, true);
+    this.unbindPlaybackRetry?.forEach((unbind) => unbind());
+    this.unbindPlaybackRetry = undefined;
   }
 
   /** A tile for `source`: a clone of its video element, kept in sync with it. */
@@ -840,7 +850,8 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
   // Chrome silently keeps showing the old (frozen) frame if you only
   // `addTrack` to an already-attached MediaStream.
   //
-  // Walks `document.querySelectorAll('video')` (not just `this.elements`)
+  // Walks the app window's `querySelectorAll('video')` (the tiles live in the Document PiP's document while
+  // the client is popped out; not just `this.elements`)
   // because group-call participant tiles are *clones* of the main element
   // created in `groupCallInstance.getVideoElementFromParticipantByType` —
   // those clones live outside the elements map but share the same
@@ -851,7 +862,7 @@ export default abstract class CallInstanceBase<E extends EventListenerListeners>
   // stream, then the `includes(oldTrack)` check fails for every subsequent
   // clone that points at the same stream, and only one element refreshes.
   private swapLocalVideoTrack(oldTrack: MediaStreamTrack, newTrack: MediaStreamTrack): void {
-    const allVideos = Array.from(document.querySelectorAll('video'));
+    const allVideos = Array.from(getAppWindow().document.querySelectorAll('video'));
     const targetStreams = new Set<MediaStream>();
     const targetVideos: HTMLVideoElement[] = [];
     for(const video of allVideos) {

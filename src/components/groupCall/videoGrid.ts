@@ -6,6 +6,7 @@ import rootScope from '@lib/rootScope';
 import ListenerSetter from '@helpers/listenerSetter';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import findUpClassName from '@helpers/dom/findUpClassName';
+import {onAppWindowChange, requestAppWindowFrame} from '@helpers/appWindow';
 import liteMode from '@helpers/liteMode';
 import I18n from '@lib/langPack';
 import GroupCallVideoTile, {GROUP_CALL_MOVE_DURATION, GROUP_CALL_MOVE_EASING, GroupCallVideoTileType} from '@components/groupCall/videoTile';
@@ -77,7 +78,8 @@ export default class GroupCallVideoGrid {
   private stageSize = {width: 0, height: 0};
   private listWidth = 0;
   private listHeightAnimation: Animation;
-  private layoutFrame: number;
+  private cancelLayoutFrame: () => void;
+  private readonly unsubscribeAppWindow: () => void;
   private animateNextLayout = false;
   private destroyed = false;
 
@@ -116,6 +118,15 @@ export default class GroupCallVideoGrid {
     });
     this.resizeObserver.observe(this.stage);
     this.resizeObserver.observe(this.list);
+
+    // a frame asked of the window the app has just left (a closing PiP) never comes: ask the new one
+    this.unsubscribeAppWindow = onAppWindowChange(() => {
+      if(this.cancelLayoutFrame) {
+        this.cancelLayoutFrame();
+        this.cancelLayoutFrame = undefined;
+        this.scheduleLayout(false);
+      }
+    });
 
     listenerSetter.add(rootScope)('group_call_participant', ({groupCallId, participant}) => {
       if(instance.id === groupCallId) {
@@ -271,12 +282,13 @@ export default class GroupCallVideoGrid {
 
   private scheduleLayout(animate: boolean) {
     this.animateNextLayout ||= animate;
-    if(this.layoutFrame !== undefined || this.destroyed) {
+    if(this.cancelLayoutFrame || this.destroyed) {
       return;
     }
 
-    this.layoutFrame = requestAnimationFrame(() => {
-      this.layoutFrame = undefined;
+    // a frame of the window the app is in: the tab's own never fires while it is hidden behind a Document PiP
+    this.cancelLayoutFrame = requestAppWindowFrame(() => {
+      this.cancelLayoutFrame = undefined;
       const animate = this.animateNextLayout;
       this.animateNextLayout = false;
       this.layout(animate);
@@ -443,9 +455,8 @@ export default class GroupCallVideoGrid {
 
   public destroy() {
     this.destroyed = true;
-    if(this.layoutFrame !== undefined) {
-      cancelAnimationFrame(this.layoutFrame);
-    }
+    this.unsubscribeAppWindow();
+    this.cancelLayoutFrame?.();
 
     this.resizeObserver.disconnect();
     this.tiles.forEach((tile) => tile.destroy());

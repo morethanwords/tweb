@@ -17,6 +17,7 @@ vi.mock('@components/groupCall/allowedToSpeakCue', () => ({default: cue.notifyAl
 vi.mock('@helpers/dom/safePlay', () => ({default: vi.fn()}));
 
 import SpeakingDetector, {SPEAKING_HOLD_MS, SPEAKING_POLL_INTERVAL_MS} from '@lib/calls/helpers/speakingDetector';
+import {setAppWindow} from '@helpers/appWindow';
 import GroupCallInstance from '@lib/calls/groupCallInstance';
 import LocalConferenceDescription from '@lib/calls/localConferenceDescription';
 import {getOutputAudioElementKey} from '@lib/calls/callInstanceBase';
@@ -121,6 +122,7 @@ function selfRow(source: number, pFlags: Record<string, true> = {}) {
 
 const instances: GroupCallInstance[] = [];
 afterEach(() => {
+  setAppWindow(window);
   for(const instance of instances.splice(0)) instance.cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
@@ -245,6 +247,26 @@ describe('GroupCallInstance speaking', () => {
     vi.advanceTimersByTime(SPEAKING_HOLD_MS + SPEAKING_POLL_INTERVAL_MS * 2);
     expect(instance.isSpeaking(42 as PeerId)).toBe(false);
     release();
+  });
+
+  it('samples while the app window is visible, whatever the hidden tab behind a Document PiP says', () => {
+    vi.useFakeTimers({toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout', 'performance']});
+    const {instance, setInputLevel} = makeInstance();
+    instances.push(instance);
+    instance.onParticipantUpdate(selfRow(1));
+    const frame = document.createElement('iframe');
+    document.body.append(frame);
+    const pipWindow = frame.contentWindow;
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    vi.spyOn(pipWindow.document, 'hidden', 'get').mockReturnValue(false);
+    setAppWindow(pipWindow);
+    const release = instance.watchSpeaking();
+
+    setInputLevel(0.4);
+    vi.advanceTimersByTime(SPEAKING_POLL_INTERVAL_MS);
+    expect(instance.isSpeaking(42 as PeerId)).toBe(true);
+    release();
+    frame.remove();
   });
 });
 

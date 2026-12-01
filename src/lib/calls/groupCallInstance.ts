@@ -1,4 +1,5 @@
 import type {AppGroupCallsManager, GroupCallConnectionType, GroupCallId, GroupCallOutputSource} from '@appManagers/appGroupCallsManager';
+import {getAppWindow} from '@helpers/appWindow';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import safeAssign from '@helpers/object/safeAssign';
 import pause from '@helpers/schedulers/pause';
@@ -2543,7 +2544,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
   private sampleSpeakingLevels(): Array<[PeerId, number]> {
     const main = this.connections.main;
     const description = main?.description;
-    if(!description || this.isClosing || (typeof document !== 'undefined' && document.hidden)) {
+    if(!description || this.isClosing || getAppWindow().document.hidden) {
       return [];
     }
 

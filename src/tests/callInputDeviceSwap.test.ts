@@ -32,6 +32,7 @@ import CallInstance from '@lib/calls/callInstance';
 import CALL_STATE from '@lib/calls/callState';
 import deferred from './helpers/deferred';
 import {makeSender, makeStream} from '@/tests/helpers/callMedia';
+import {setAppWindow} from '@helpers/appWindow';
 import createSerializedQueue from '@helpers/createSerializedQueue';
 import pause from '@helpers/schedulers/pause';
 
@@ -1451,4 +1452,44 @@ describe('P2P exclusive video transactions', () => {
       expect(newTrack.stop).toHaveBeenCalledTimes(1);
     }
   );
+
+  it('refreshes the video tiles in the Document PiP window when the camera is swapped', () => {
+    class FakeMediaStream {
+      constructor(public tracks: MediaStreamTrack[]) {}
+      getVideoTracks() {
+        return this.tracks;
+      }
+
+      removeTrack(track: MediaStreamTrack) {
+        this.tracks = this.tracks.filter((item) => item !== track);
+      }
+
+      addTrack(track: MediaStreamTrack) {
+        this.tracks.push(track);
+      }
+    }
+    vi.stubGlobal('MediaStream', FakeMediaStream);
+
+    const frame = document.createElement('iframe');
+    document.body.append(frame);
+    const pipWindow = frame.contentWindow;
+    const oldTrack = makeTrack('video');
+    const newTrack = makeTrack('video');
+    const stream = new FakeMediaStream([oldTrack]);
+    const tile = pipWindow.document.createElement('video');
+    const assigned: unknown[] = [];
+    let current: unknown = stream;
+    Object.defineProperty(tile, 'srcObject', {get: () => current, set: (value) => { assigned.push(value); current = value; }});
+    pipWindow.document.body.append(tile);
+
+    setAppWindow(pipWindow);
+    try {
+      (Object.create(CallInstanceBase.prototype) as any).swapLocalVideoTrack(oldTrack, newTrack);
+      expect(stream.getVideoTracks()).toEqual([newTrack]);
+      expect(assigned).toEqual([null, stream]); // reassigned, which makes the browser pick the new track up
+    } finally {
+      setAppWindow(window);
+      frame.remove();
+    }
+  });
 });

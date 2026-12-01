@@ -28,6 +28,7 @@ type PipState = {
   placeholderScreen: HTMLElement,
   disposePlaceholder: () => void,
   disposeStyles: () => void,
+  restoreDelegation: () => void,
   cleanup: () => void
 };
 
@@ -80,8 +81,20 @@ export function moveAppToWindow(pipWindow: Window, onReturn: () => void = moveAp
   // prop. The moved nodes keep those props, but the handler isn't on the pip document — so every
   // Solid `onClick` is dead in the pip until we install the same delegated handlers there. (The
   // event-name Set lives at the documented `_$DX_DELEGATE` key.)
-  const delegated = (document as any)['_$DX_DELEGATE'] as Set<string> | undefined;
-  if(delegated?.size) delegateEvents([...delegated], doc);
+  // Modules loaded later (a lazy popup, a tab) delegate their own events on the main document only, so
+  // every name the main document gets from now on is delegated in the pip document too.
+  delegateEvents([], document); // makes the set if nothing has delegated yet
+  const delegated = (document as any)['_$DX_DELEGATE'] as Set<string>;
+  delegateEvents([...delegated], doc);
+  const mainAdd = delegated.add;
+  delegated.add = function(this: Set<string>, name: string) {
+    const result = mainAdd.call(this, name);
+    delegateEvents([name], doc);
+    return result;
+  };
+  const restoreDelegation = () => {
+    delete (delegated as any).add; // the own override goes, Set's own method is back
+  };
 
   // Shown in the now-empty tab so it doesn't read as a blank page; the button brings the client back
   // without the user having to find the pip window's own close control.
@@ -89,7 +102,7 @@ export function moveAppToWindow(pipWindow: Window, onReturn: () => void = moveAp
   document.body.append(placeholderScreen);
   const disposePlaceholder = render(() => <ClientPipPlaceholder onReturn={onReturn} />, placeholderScreen);
 
-  state = {pipWindow, moved, placeholderScreen, disposePlaceholder, disposeStyles, cleanup: () => {}};
+  state = {pipWindow, moved, placeholderScreen, disposePlaceholder, disposeStyles, restoreDelegation, cleanup: () => {}};
 
   // The wallpaper canvas/gradient renderer doesn't survive the cross-document move — rebuild it fresh
   // in the pip document.
@@ -101,7 +114,7 @@ export function moveAppToWindow(pipWindow: Window, onReturn: () => void = moveAp
 /** Move the client back into the main tab and tear down the pip plumbing. */
 export function moveAppBack(): void {
   if(!state) return;
-  const {pipWindow, moved, placeholderScreen, disposePlaceholder, disposeStyles, cleanup} = state;
+  const {pipWindow, moved, placeholderScreen, disposePlaceholder, disposeStyles, restoreDelegation, cleanup} = state;
   const movedNodes = new Set(moved.map(({node}) => node));
   // Transient roots created while the app lives in Document PiP (popups,
   // menus, media editor, tooltips) were not part of the initial snapshot.
@@ -113,6 +126,7 @@ export function moveAppBack(): void {
   } catch{}
 
   cleanup();
+  restoreDelegation();
   disposePlaceholder();
   placeholderScreen.remove();
   setAppWindow(window); // rebind metrics to the tab before the move so it reflows for the real viewport
