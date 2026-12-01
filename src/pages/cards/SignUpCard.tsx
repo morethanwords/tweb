@@ -11,6 +11,8 @@ import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import AuthCard from '@/pages/AuthCard';
 import {CardSpec, useAuthFlow} from '@/pages/authFlow';
 import styles from '@/pages/authFlow.module.scss';
+import {restartLoginIfExpired} from '@/pages/sentCode';
+import {useIsCleaned} from '@hooks/useIsCleaned';
 
 if(import.meta.hot) import.meta.hot.accept();
 
@@ -22,7 +24,8 @@ type Spec = Extract<CardSpec, {name: 'signUp'}>;
  * entered full name.
  */
 export default function SignUpCard(props: {spec: Spec}) {
-  const {managers, toIm, isLeaving} = useAuthFlow();
+  const {managers, navigate, toIm, isLeaving} = useAuthFlow();
+  const isCleaned = useIsCleaned();
 
   /* ---------- state ---------- */
 
@@ -117,12 +120,23 @@ export default function SignUpCard(props: {spec: Spec}) {
           setSubmitting(false);
           break;
       }
-    }).catch((err) => {
+    }).catch((err: ApiError) => {
+      // * an answer after the card has gone (the sign-in over the app closed) is no step of the login: nothing is said
+      if(isCleaned() || isLeaving()) {
+        return;
+      }
+
       setSubmitting(false);
+
+      // * the code the sign-up hangs on is dead, and this card has no way back - a reload brings it back too:
+      // * the number is asked again, as on the email cards (and in tdesktop)
+      if(restartLoginIfExpired(err, navigate)) {
+        return;
+      }
 
       switch(err.type) {
         default:
-          setSignUpKey(err.type);
+          setSignUpKey(err.type as LangPackKey);
           break;
       }
     });

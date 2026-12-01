@@ -44,9 +44,7 @@ vi.mock('@components/saveButton', () => ({
     </Show>
   )
 }));
-vi.mock('@helpers/solid/animations', () => ({
-  GrowHeightReveal: (props: {when: any, children: JSX.Element}) => <Show when={props.when}>{props.children}</Show>
-}));
+vi.mock('@helpers/solid/animations', () => import('@/tests/mocks/growHeightReveal'));
 
 vi.mock('@lib/langPack', () => {
   const format = (key: string) => key;

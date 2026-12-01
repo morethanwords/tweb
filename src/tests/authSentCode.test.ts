@@ -3,7 +3,6 @@ import {describe, expect, it} from 'vitest';
 import {AuthSentCode, AuthSentCodeType} from '@layer';
 
 import {
-  SentCode,
   beginsOk,
   getCodeBeginning,
   getCodeInputKind,
@@ -15,18 +14,7 @@ import {
   sentCodeToCardSpec,
   withPhoneNumber
 } from '@/pages/sentCode';
-
-const PHONE = '+99966 123456';
-
-function sentCode(type: AuthSentCodeType, rest?: Partial<SentCode>): SentCode {
-  return {
-    _: 'auth.sentCode',
-    type,
-    phone_code_hash: 'hash',
-    phone_number: PHONE,
-    ...rest
-  };
-}
+import {SENT_CODE_PHONE as PHONE, makeSentCode as sentCode} from '@/tests/helpers/sentCode';
 
 describe('auth sentCode routing', () => {
   it('sends a login-email requirement to the email-setup card', () => {

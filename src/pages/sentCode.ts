@@ -1,5 +1,6 @@
 import type {AuthSentCode, AuthSentCodeType} from '@layer';
 import type {LangPackKey} from '@lib/langPack';
+import {toastNew} from '@components/toast';
 
 import type {CardSpec} from '@/pages/authFlow';
 
@@ -83,6 +84,20 @@ export function isPhoneLoginExpired(err: ApiError): boolean {
   return err.type === 'PHONE_CODE_EXPIRED' ||
     err.type === 'PHONE_CODE_EMPTY' ||
     err.type === 'PHONE_CODE_INVALID';
+}
+
+/**
+ * Back to the phone number, with a word on why, when the step failed because that hash is dead
+ * (`isPhoneLoginExpired`). Says whether it did: any other failure stays the card's to show.
+ */
+export function restartLoginIfExpired(err: ApiError, navigate: (spec: CardSpec) => void): boolean {
+  if(!isPhoneLoginExpired(err)) {
+    return false;
+  }
+
+  toastNew({langPackKey: 'PHONE_CODE_EXPIRED'});
+  navigate({name: 'signIn'});
+  return true;
 }
 
 /** Which card continues the login for the code the server just sent. */

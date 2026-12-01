@@ -23,7 +23,6 @@ import {fastRaf} from '@helpers/schedulers';
 import toHHMMSS from '@helpers/string/toHHMMSS';
 import tsNow from '@helpers/tsNow';
 import {AuthSentCodeType, AuthSignIn} from '@layer';
-import {getFloodWaitTime} from '@appManagers/utils/getFloodWaitTime';
 import I18n, {LangPackKey, i18n} from '@lib/langPack';
 import setBlankToAnchor from '@lib/richTextProcessor/setBlankToAnchor';
 import lottieLoader from '@lib/lottie/lottieLoader';
@@ -50,6 +49,7 @@ import {
   withPhoneNumber
 } from '@/pages/sentCode';
 import styles from '@/pages/authFlow.module.scss';
+import tooManyAttempts from '@/pages/tooManyAttempts';
 import whenDetached from '@helpers/dom/whenDetached';
 
 // * the card's chunk is fetched as soon as the flow heads here, a card's exit animation before this
@@ -59,6 +59,9 @@ preloadTrackingMonkey();
 if(import.meta.hot) import.meta.hot.accept();
 
 type Spec = Extract<CardSpec, {name: 'authCode'}>;
+
+// * how long the card waits to reset the login email once its pending date has passed, as iOS does (Android: 1 s)
+const RESET_EMAIL_DUE_DELAY = 2_000;
 
 /** A phone number inside a sentence: it reads left to right in any language. */
 function wrapLeftToRight(text: string) {
@@ -120,7 +123,9 @@ export default function AuthCodeCard(props: {spec: Spec}) {
   let resendTimer: number | undefined;
   let resending = false;
   // * an answer that comes after the card has gone - dropped, once the sign-in over the app was closed -
-  // * is not taken for a failure: no toast or popup over what is there now, no countdown started again
+  // * is not taken for a failure: no toast or popup over what is there now, no countdown started again. Nor is it
+  // * a step of the login: the number was edited meanwhile, or the sign-in closed - no code applied and saved over
+  // * the state of the card there now, no card it leads to
   let gone = false;
   const isGone = () => gone || isLeaving();
 
@@ -269,6 +274,10 @@ export default function AuthCodeCard(props: {spec: Spec}) {
           break;
       }
     }).catch((err: ApiError) => {
+      if(isGone()) {
+        return;
+      }
+
       let good = false;
       switch(err.type) {
         case 'SESSION_PASSWORD_NEEDED':
@@ -283,12 +292,7 @@ export default function AuthCodeCard(props: {spec: Spec}) {
           showError(invalidCodeLangKey());
           break;
         default: {
-          const floodWait = getFloodWaitTime(err);
-          if(floodWait.hasWaitTime) {
-            markError(i18n('Login.Code.TooManyAttempts', [wrapFormattedDuration(formatDuration(floodWait.waitTime))]));
-          } else {
-            markError(err.type);
-          }
+          markError(tooManyAttempts(err) ?? err.type);
           break;
         }
       }
@@ -369,6 +373,10 @@ export default function AuthCodeCard(props: {spec: Spec}) {
    * that belongs to a different card — route first, apply in place second.
    */
   function applyNewSentCode(next: SentCode) {
+    if(isGone()) {
+      return;
+    }
+
     const spec = sentCodeToCardSpec(next);
     if(spec.name !== 'authCode') {
       navigate(spec);
@@ -444,6 +452,10 @@ export default function AuthCodeCard(props: {spec: Spec}) {
 
   function handleResetEmail() {
     managers.appAccountManager.resetLoginEmail(sentCode.phone_number, sentCode.phone_code_hash).then((code) => {
+      if(isGone()) {
+        return;
+      }
+
       if(code._ === 'auth.sentCode') {
         const next = withPhoneNumber(code, sentCode.phone_number);
         if(next.type._ === 'auth.sentCodeTypeEmailCode') {
@@ -488,7 +500,10 @@ export default function AuthCodeCard(props: {spec: Spec}) {
       const diff = type.reset_pending_date - tsNow(true);
       if(diff <= 0 || type.reset_pending_date <= 0) {
         setResetEmailContent(i18n('Login.ResetEmail.PleaseWait'));
-        handleResetEmail();
+        // * a moment later, not at once: the date is passed by this device's clock, and a server whose clock is
+        // * behind it answers the reset still pending - asked again at once, it was asked in a loop as fast as the
+        // * network went until the clocks agreed
+        resetEmailTimer = ctx.setTimeout(handleResetEmail, RESET_EMAIL_DUE_DELAY);
         return;
       }
 

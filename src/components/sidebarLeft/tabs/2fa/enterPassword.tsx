@@ -16,6 +16,9 @@ import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {usePromiseCollector} from '@components/solidJsTabs/promiseCollector';
 import type {AppTwoStepVerificationEnterPasswordTab} from '@components/solidJsTabs/tabs';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import makeError from '@helpers/makeError';
+import retryWithFreshSrp, {isPasswordRejected} from '@appManagers/utils/account/retryWithFreshSrp';
+import {getFloodWaitTime} from '@appManagers/utils/getFloodWaitTime';
 
 const TwoStepVerificationEnterPassword: Component = () => {
   const [tab] = useSuperTab<typeof AppTwoStepVerificationEnterPasswordTab>();
@@ -75,6 +78,14 @@ const TwoStepVerificationEnterPassword: Component = () => {
       });
     };
 
+    // * the step is in the settings' history: not closed, not gone back from
+    const isShown = () => tab.slider.getHistory().includes(tab);
+    const whileShown = () => {
+      if(!isShown()) {
+        throw makeError('MIDDLEWARE');
+      }
+    };
+
     const submit = (e?: Event) => {
       if(!verifyInput()) {
         cancelEvent(e);
@@ -87,12 +98,23 @@ const TwoStepVerificationEnterPassword: Component = () => {
       const preloader = putPreloader(btnContinue);
 
       const plainPassword = passwordInputField.value;
-      tab.managers.passwordManager.check(passwordInputField.value, state).then((auth) => {
+      retryWithFreshSrp(
+        state,
+        (passwordState) => tab.managers.passwordManager.check(plainPassword, passwordState),
+        // * the check is made once more, with new SRP parameters, only for a step still shown: a step left meanwhile
+        // * does not spend another of the tries the server counts
+        async() => {
+          whileShown();
+          state = await tab.managers.passwordManager.getState();
+          whileShown();
+          return state;
+        }
+      ).then((auth) => {
         if(auth._ === 'auth.authorization') {
           clearInterval(getStateInterval);
           if(monkey) monkey.remove();
           // the step was left while the password was being checked: it opens nothing after all
-          if(!tab.slider.getHistory().includes(tab)) return;
+          if(!isShown()) return;
 
           const screen = tab.slider.createTab(hotReloadGuard.tabs.AppTwoStepVerificationTab);
           const opening = screen.open({
@@ -102,19 +124,25 @@ const TwoStepVerificationEnterPassword: Component = () => {
           tab.payload.onPassed?.(opening.then(() => screen));
           tab.slider.removeTabFromHistory(tab);
         }
-      }, (err) => {
+      }, (err: ApiError) => {
+        if(err?.type === 'MIDDLEWARE') return;
+
         btnContinue.removeAttribute('disabled');
         passwordInputField.input.classList.add('error');
+        preloader.remove();
 
-        switch(err.type) {
-          default:
-            textEl.key = 'PASSWORD_HASH_INVALID';
-            textEl.update();
-            preloader.remove();
-            passwordInputField.select();
-            break;
+        // * only a password the server turned down is called incorrect, as on the sign-in card
+        if(isPasswordRejected(err)) {
+          textEl.key = 'PASSWORD_HASH_INVALID';
+          passwordInputField.select();
+        } else if(getFloodWaitTime(err).hasWaitTime) {
+          textEl.key = 'PasscodeLock.TooManyAttempts';
+        } else {
+          console.error('auth.checkPassword error:', err);
+          textEl.key = 'Error.AnError';
         }
 
+        textEl.update();
         getState();
       });
     };

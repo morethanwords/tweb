@@ -1,4 +1,6 @@
-import {Accessor, createContext, createRoot, createSignal, useContext} from 'solid-js';
+import {Accessor, createContext, createRoot, createSignal, getOwner, useContext} from 'solid-js';
+
+import {useIsCleaned} from '@hooks/useIsCleaned';
 
 import type {ActiveAccountNumber} from '@lib/accounts/types';
 import type {AppManagers, TabManagers} from '@lib/managers';
@@ -132,13 +134,29 @@ export const AuthFlowContext = createContext<AuthFlowContextValue>();
  *
  * Throws if called outside `<AuthFlowProvider>` to fail fast — auth cards must
  * never be mounted standalone.
+ *
+ * Its `navigate` is the asking component's: once that one is gone (its card left
+ * for another) or the screens are on their way out (signed in, or the sign-in
+ * over the app closed), it takes the login nowhere. An answer that comes after —
+ * the email checked after "edit email" was pressed, a code sent again after the
+ * number was edited — is no step of the login any more, and the card it would
+ * open is not the one the person is on.
  */
 export function useAuthFlow(): AuthFlowContextValue {
   const ctx = useContext(AuthFlowContext);
   if(!ctx) {
     throw new Error('useAuthFlow() called outside of <AuthFlowProvider>');
   }
-  return ctx;
+
+  const isCleaned = getOwner() ? useIsCleaned() : () => false;
+  return {
+    ...ctx,
+    navigate: (spec) => {
+      if(!isCleaned() && !ctx.isLeaving()) {
+        ctx.navigate(spec);
+      }
+    }
+  };
 }
 
 if(import.meta.hot) import.meta.hot.accept();

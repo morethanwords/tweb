@@ -21,15 +21,7 @@ vi.mock('@components/section', () => ({
 vi.mock('@components/buttonTsx', () => ({
   default: (props: {children: JSX.Element}) => <button>{props.children}</button>
 }));
-vi.mock('@components/monkeys/password', () => ({
-  default: class PasswordMonkey {
-    public container = document.createElement('div');
-    public load() {
-      return Promise.resolve();
-    }
-    public remove() {}
-  }
-}));
+vi.mock('@components/monkeys/password', () => import('@/tests/mocks/passwordMonkey'));
 vi.mock('@components/passwordInputField', () => ({
   default: class PasswordInputField {
     public container = document.createElement('div');
@@ -39,12 +31,7 @@ vi.mock('@components/passwordInputField', () => ({
     public select() {}
   }
 }));
-vi.mock('@components/sidebarLeft/tabs/2fa/forgotPasswordLink', () => ({
-  ForgotPasswordLink: class ForgotPasswordLink {
-    public container = document.createElement('div');
-    public cleanup() {}
-  }
-}));
+vi.mock('@components/sidebarLeft/tabs/2fa/forgotPasswordLink', () => import('@/tests/mocks/forgotPasswordLink'));
 vi.mock('@lib/langPack', () => ({
   default: {
     IntlElement: class IntlElement {

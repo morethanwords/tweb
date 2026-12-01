@@ -5,13 +5,16 @@ import {AuthPasskeyLoginOptions, InputPasskeyResponse} from '@layer';
 import AccountController from '@lib/accounts/accountController';
 import {getInputPasskeyCredential} from '@appManagers/utils/account/getInputPasskeyResponse';
 import {GrowHeightReveal} from '@helpers/solid/animations';
+import forgetFailedRequest from '@helpers/forgetFailedRequest';
+import noop from '@helpers/noop';
 import {TrueDcId} from '@types';
 import Button from '@components/buttonTsx';
 import {toastNew} from '@components/toast';
 import {useAuthFlow} from '@/pages/authFlow';
 
 // * the options asked for last, and by whose managers: the login is finished by the session that began it,
-// * so a sign-in of another account over the app asks its own
+// * so a sign-in of another account over the app asks its own. Options that did not come are not kept: the next
+// * button asks again instead of staying hidden until a reload
 let fetchedPasskeyOption: {
   managers: object,
   promise: Promise<[TrueDcId, AuthPasskeyLoginOptions]>
@@ -34,10 +37,14 @@ export default function PasskeyLoginButton(props: {
     if(overwrite || fetchedPasskeyOption?.managers !== managers) {
       fetchedPasskeyOption = {
         managers,
-        promise: Promise.all([
-          managers.apiManager.getBaseDcId(),
-          managers.appAccountManager.initPasskeyLogin()
-        ])
+        promise: forgetFailedRequest(
+          Promise.all([
+            managers.apiManager.getBaseDcId(),
+            managers.appAccountManager.initPasskeyLogin()
+          ]),
+          () => fetchedPasskeyOption?.promise,
+          () => fetchedPasskeyOption = undefined
+        )
       };
     }
 
@@ -101,13 +108,15 @@ export default function PasskeyLoginButton(props: {
         toastNew({langPackKey: 'Login.Passkey.Error'});
       }
 
-      await fetchPasskeyOption(true);
+      // * the options pressed with are spent: without new ones the button can do nothing, and goes
+      await fetchPasskeyOption(true).catch(() => setVisible(false));
       setSubmitting(false);
     }
   };
 
   onMount(() => {
-    fetchPasskeyOption();
+    // * no options, no button
+    fetchPasskeyOption().catch(noop);
   });
 
   return (

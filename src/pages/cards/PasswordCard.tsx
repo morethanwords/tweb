@@ -15,13 +15,19 @@ import replaceContent from '@helpers/dom/replaceContent';
 import {setDirection} from '@helpers/dom/setInnerHTML';
 import formatDuration from '@helpers/formatDuration';
 import mediaSizes from '@helpers/mediaSizes';
-import {AccountPassword} from '@layer';
+import forgetFailedRequest from '@helpers/forgetFailedRequest';
+import makeError from '@helpers/makeError';
+import noop from '@helpers/noop';
+import {AccountPassword, AuthAuthorization} from '@layer';
+import retryWithFreshSrp, {isPasswordRejected} from '@appManagers/utils/account/retryWithFreshSrp';
 import {LangPackKey, i18n} from '@lib/langPack';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 
 import AuthCard from '@/pages/AuthCard';
+import AuthCardError from '@/pages/AuthCardError';
 import {CardSpec, useAuthFlow} from '@/pages/authFlow';
 import styles from '@/pages/authFlow.module.scss';
+import tooManyAttempts from '@/pages/tooManyAttempts';
 import whenDetached from '@helpers/dom/whenDetached';
 
 if(import.meta.hot) import.meta.hot.accept();
@@ -44,6 +50,8 @@ export default function PasswordCard(_props: {spec: Spec}) {
 
   let getStateInterval: number | undefined;
   let state: AccountPassword;
+  // * the state on its way: the one a check waits for when it comes before it
+  let statePromise: Promise<AccountPassword> | undefined;
   let resetLoading = false;
   // * an answer that comes after the card has gone - dropped, once the sign-in over the app was closed -
   // * is not taken for a failure: no toast over what is there now, no polling started again
@@ -54,6 +62,8 @@ export default function PasswordCard(_props: {spec: Spec}) {
 
   const [submitting, setSubmitting] = createSignal(false);
   const [nextKey, setNextKey] = createSignal<LangPackKey>('Login.Next');
+  // * what is not the password being wrong: too many tries, or a failure - a sentence, so a line under the field
+  const [errorContent, setErrorContent] = createSignal<JSX.Element>();
 
   /* ---------- input ---------- */
 
@@ -140,7 +150,17 @@ export default function PasswordCard(_props: {spec: Spec}) {
       getStateInterval = window.setInterval(getState, 10e3);
     }
 
-    return !TEST && managers.passwordManager.getState().then((_state) => {
+    if(TEST) {
+      return;
+    }
+
+    // * a failed one is asked again by the next poll, or by the check that needs it
+    const promise = statePromise = forgetFailedRequest(
+      managers.passwordManager.getState(),
+      () => statePromise,
+      () => statePromise = undefined
+    );
+    promise.then((_state) => {
       state = _state;
 
       if(state.hint) {
@@ -151,7 +171,35 @@ export default function PasswordCard(_props: {spec: Spec}) {
       } else {
         passwordInputField.setLabel();
       }
-    });
+    }, noop);
+
+    return promise;
+  }
+
+  // * the card has gone while a state the check needs was on its way: the check is not sent
+  function whenStillHere(passwordState: AccountPassword) {
+    if(isGone()) {
+      throw makeError('MIDDLEWARE');
+    }
+
+    return passwordState;
+  }
+
+  /**
+   * The password is checked with the SRP parameters of the state: the first one is waited for when the check comes
+   * before it, and new ones are asked for once more when the server has spent them. Checked without them, any
+   * password came back "incorrect"
+   */
+  async function checkPassword(value: string): Promise<AuthAuthorization> {
+    const passwordState = whenStillHere(state ?? await (statePromise ?? getState()));
+    return retryWithFreshSrp(
+      passwordState,
+      (passwordState) => managers.passwordManager.check(value, passwordState),
+      async() => {
+        state = statePromise = undefined;
+        return whenStillHere(await getState());
+      }
+    );
   }
 
   /* ---------- submit ---------- */
@@ -167,12 +215,13 @@ export default function PasswordCard(_props: {spec: Spec}) {
     setSubmitting(true);
     passwordInput.disabled = true;
     setNextKey('PleaseWait');
+    setErrorContent(undefined);
 
     const value = passwordInput.value;
     passwordInputField.setValueSilently('' + Math.random()); // prevent saving suggestion
     passwordInputField.setValueSilently(value);
 
-    managers.passwordManager.check(value, state).then((response) => {
+    checkPassword(value).then((response) => {
       switch(response._) {
         case 'auth.authorization':
           if(getStateInterval) {
@@ -196,12 +245,18 @@ export default function PasswordCard(_props: {spec: Spec}) {
       setSubmitting(false);
       passwordInput.disabled = false;
       passwordInputField.input.classList.add('error');
+      setNextKey('Login.Next');
 
-      switch(err.type) {
-        default:
-          setNextKey('PASSWORD_HASH_INVALID');
-          passwordInput.select();
-          break;
+      // * only a password the server turned down is called incorrect
+      const floodError = tooManyAttempts(err);
+      if(floodError) {
+        setErrorContent(floodError);
+      } else if(isPasswordRejected(err)) {
+        setNextKey('PASSWORD_HASH_INVALID');
+        passwordInput.select();
+      } else {
+        console.error('auth.checkPassword error:', err);
+        setErrorContent(i18n('Error.AnError'));
       }
 
       getState();
@@ -211,6 +266,7 @@ export default function PasswordCard(_props: {spec: Spec}) {
   passwordInput.addEventListener('keypress', function(this, e) {
     this.classList.remove('error');
     setNextKey('Login.Next');
+    setErrorContent(undefined);
 
     if(e.key === 'Enter') {
       return onSubmit();
@@ -258,7 +314,11 @@ export default function PasswordCard(_props: {spec: Spec}) {
         </MediaHeader>
       }
     >
-      {passwordInputField.container}
+      {/* one grid cell with its error line, so that the line takes no gap of the wrapper while empty */}
+      <div class={styles.fieldWithError}>
+        {passwordInputField.container}
+        <AuthCardError content={errorContent()} describes={passwordInput} />
+      </div>
       {resetLink}
       <Button
         class="btn-primary btn-color-primary"
