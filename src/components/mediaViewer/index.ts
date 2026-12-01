@@ -45,6 +45,7 @@ import {batch, createSignal} from 'solid-js';
 import {render} from 'solid-js/web';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import Modes from '@config/modes';
+import runJump from '@components/mediaViewer/jumpMessage';
 
 const isItemIndex = (index: number) => typeof(index) === 'number' && index >= 0;
 
@@ -278,23 +279,26 @@ export default class AppMediaViewer extends AppMediaViewerBase<'caption', 'delet
     return this.searchContext.isScheduled ? this.managers.appMessagesManager.getScheduledMessageByPeer(peerId, mid) : this.managers.appMessagesManager.getMessageByPeer(peerId, mid);
   }
 
-  onPrevClick = async(target: AppMediaViewerTargetType) => {
-    this.openMedia({
-      message: this.local ? target.message : await this.getMessageByPeer(target.peerId, target.mid),
-      index: target.index,
-      target: target.element,
-      fromRight: -1
-    });
-  };
+  protected lastJumpId = 0;
 
-  onNextClick = async(target: AppMediaViewerTargetType) => {
-    this.openMedia({
-      message: this.local ? target.message : await this.getMessageByPeer(target.peerId, target.mid),
-      index: target.index,
-      target: target.element,
-      fromRight: 1
+  protected jump(target: AppMediaViewerTargetType, fromRight: number) {
+    const jumpId = ++this.lastJumpId;
+    return runJump({
+      isLatest: () => jumpId === this.lastJumpId,
+      isClosing: () => this.closing,
+      getMessage: () => this.local ? target.message : this.getMessageByPeer(target.peerId, target.mid),
+      open: (message) => this.openMedia({
+        message,
+        index: target.index,
+        target: target.element,
+        fromRight
+      })
     });
-  };
+  }
+
+  onPrevClick = (target: AppMediaViewerTargetType) => this.jump(target, -1);
+
+  onNextClick = (target: AppMediaViewerTargetType) => this.jump(target, 1);
 
   onDeleteClick = async() => {
     const managers = bindManagersToSession(this.managers);

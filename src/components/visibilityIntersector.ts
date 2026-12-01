@@ -18,6 +18,11 @@ export default class VisibilityIntersector {
       entries.forEach((entry, index) => {
         const target = entry.target as TargetType;
 
+        // * an entry queued before unobserve() must not bring the target back
+        if(!this.items.has(target)) {
+          return;
+        }
+
         if(this.items.get(target) === entry.isIntersecting) {
           return;
         } else {
