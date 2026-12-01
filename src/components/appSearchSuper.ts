@@ -39,10 +39,13 @@ import safeAssign from '@helpers/object/safeAssign';
 import ScrollableRefiller from '@helpers/scrollableRefiller';
 import findAndSplice from '@helpers/array/findAndSplice';
 import {ScrollStartCallbackDimensions} from '@helpers/fastSmoothScroll';
-import setInnerHTML from '@helpers/dom/setInnerHTML';
+import setInnerHTML, {setDirection} from '@helpers/dom/setInnerHTML';
 import {ReadingManagers} from '@lib/managers';
 import choosePhotoSize from '@appManagers/utils/photos/choosePhotoSize';
 import wrapWebPageDescription from '@components/wrappers/webPageDescription';
+import {isMaskedUrlTrusted, isWebPageUrlMasked} from '@lib/richTextProcessor/isWhitelistedUrl';
+import wrapWholeUrl from '@richTextProcessor/wrapWholeUrl';
+import decodeUrlForDisplay from '@helpers/string/decodeUrlForDisplay';
 import wrapWebPageTitle from '@components/wrappers/webPageTitle';
 import wrapAbbreviation from '@richTextProcessor/wrapAbbreviation';
 import matchUrl from '@richTextProcessor/matchUrl';
@@ -1583,7 +1586,11 @@ export default class AppSearchSuper {
   }
 
   private async processUrlFilter({message, promises, middleware}: ProcessSearchSuperResult) {
-    let webPage = (message.media as MessageMedia.messageMediaWebPage)?.webpage as WebPage.webPage | WebPage.webPageEmpty;
+    const preview = (message.media as MessageMedia.messageMediaWebPage)?.webpage ? message.media as MessageMedia.messageMediaWebPage : undefined;
+    let webPage = preview?.webpage as WebPage.webPage | WebPage.webPageEmpty;
+    // * whether the message hides the address the row opens, by the chat's rules: a preview the server did not mark
+    // * safe (below), a text link that does not read as its address
+    let isTextLinkMasked = false;
 
     if(!webPage) {
       const entity = message.totalEntities ? message.totalEntities.find((e: any) => e._ === 'messageEntityUrl' || e._ === 'messageEntityTextUrl') : null;
@@ -1602,6 +1609,7 @@ export default class AppSearchSuper {
 
       if(entity?._ === 'messageEntityTextUrl') {
         url = entity.url;
+        isTextLinkMasked = url !== sliced;
         // display_url = sliced;
       } else {
         url = url || sliced;
@@ -1610,7 +1618,8 @@ export default class AppSearchSuper {
       display_url = url;
 
       const same = message.message === url;
-      if(!url.match(/^(ftp|http|https):\/\//)) {
+      // * one written with a scheme of its own, in any case, keeps it
+      if(!/^[a-z][a-z\d+.-]*:\/\//i.test(url)) {
         display_url = 'https://' + url;
         url = url.includes('@') ? url : 'https://' + url;
       }
@@ -1661,22 +1670,26 @@ export default class AppSearchSuper {
 
     const title = wrapWebPageTitle(webPage);
 
-    const subtitleFragment = wrapWebPageDescription(webPage);
-    const aFragment = htmlToDocumentFragment(wrapRichText(webPage.url || ''));
+    const subtitleFragment = document.createDocumentFragment();
+    // * the site's or the sender's to write, above the address: a few lines, never enough to push it out of sight
+    const descriptionFragment = wrapWebPageDescription(webPage);
+    if(descriptionFragment.firstChild) {
+      const description = document.createElement('span');
+      description.classList.add('search-super-link-description');
+      // * a block of its own: its direction is its text's, whatever the interface's
+      setDirection(description);
+      description.append(descriptionFragment);
+      subtitleFragment.append(description);
+    }
+
+    const aFragment = htmlToDocumentFragment(webPage.url ? wrapWholeUrl(webPage.url) : '');
     const a = aFragment.firstElementChild as HTMLAnchorElement;
     const aIsAnchor = a instanceof HTMLAnchorElement;
     if(aIsAnchor) {
       // * a URL reads left to right in any language
       a.dir = 'ltr';
-      try { // can have 'URIError: URI malformed'
-        a.innerText = decodeURIComponent(a.href);
-      } catch(err) {
-
-      }
-    }
-
-    if(subtitleFragment.firstChild) {
-      subtitleFragment.append('\n');
+      // * decoded to be read, but for the characters it is not drawn as: a direction control would end the isolation
+      a.innerText = decodeUrlForDisplay(a.href);
     }
 
     subtitleFragment.append(a);
@@ -1698,6 +1711,9 @@ export default class AppSearchSuper {
       link: aIsAnchor ? {
         href: a.href,
         onClick: a.getAttribute('onclick'),
+        // * the whole row opens the address, under a title and a description the site or the sender wrote: one the
+        // * message hides asks first, as its preview and its text link do in the chat
+        masked: !a.hasAttribute('onclick') && (preview ? isWebPageUrlMasked(preview, a.href) : isTextLinkMasked && !isMaskedUrlTrusted(a.href)),
         targetBlank: a.target === '_blank'
       } : undefined,
       middleware

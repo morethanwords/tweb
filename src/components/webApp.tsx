@@ -80,6 +80,21 @@ const MAX_CUSTOM_METHODS_IN_FLIGHT = 128;
  */
 const isCustomEmojiId = (id: unknown): id is DocId => typeof(id) === 'string' && /^\d{1,20}$/.test(id);
 
+// * what a popup of a mini app may hold (the Bot API's PopupParams), which its own library keeps to. A page can post the
+// * event past it, and the tab waits while a popup of any size is laid out: such a popup is not shown (Web A's rule)
+const POPUP_TITLE_MAX_LENGTH = 64;
+const POPUP_MESSAGE_MAX_LENGTH = 256;
+const POPUP_BUTTON_TEXT_MAX_LENGTH = 64;
+const POPUP_MAX_BUTTONS = 3;
+
+function isPopupWithinLimits({title, message, buttons}: TelegramWebViewEventMap['web_app_open_popup']) {
+  const isShort = (text: unknown, length: number) => typeof(text) === 'string' && text.length <= length;
+  return (title === undefined || isShort(title, POPUP_TITLE_MAX_LENGTH)) &&
+    isShort(message, POPUP_MESSAGE_MAX_LENGTH) &&
+    Array.isArray(buttons) && buttons.length <= POPUP_MAX_BUTTONS &&
+    buttons.every((button) => button?.text === undefined || isShort(button.text, POPUP_BUTTON_TEXT_MAX_LENGTH));
+}
+
 export type WebAppLaunchOptions = {
   webViewResultUrl: WebApp['webViewResultUrl'],
   webViewOptions: WebApp['webViewOptions'],
@@ -634,6 +649,10 @@ export default class WebApp {
   };
 
   protected openPopup = async(popup: TelegramWebViewEventMap['web_app_open_popup']) => {
+    if(!isPopupWithinLimits(popup)) {
+      return;
+    }
+
     const closed = await showWebAppAlert({
       ...popup,
       botPeerId: this.getPeerId(),

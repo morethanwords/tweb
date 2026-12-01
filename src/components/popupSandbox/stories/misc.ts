@@ -223,11 +223,17 @@ defineStories('Composer & bots', [
       showNewMediaPopup(ctx.chat(), [file], 'media');
     }
   },
-  // the ⋮ menu offers Archive for an added set; an archived one is offered to be added back
-  ...(['new', 'added', 'archived'] as const).map((state): Omit<PopupStory, 'group'> => ({
+  // the ⋮ menu offers Archive for an added set; an archived one is offered to be added back. A title is its author's
+  // plain text, but for an @mention: an address in it is no link
+  ...(['new', 'added', 'archived', 'addressInTitle'] as const).map((state): Omit<PopupStory, 'group'> => ({
     id: state === 'new' ? 'stickers' : `stickers/${state}`,
     fixtureOnly: true,
-    title: {new: 'Sticker set preview', added: 'Added sticker set', archived: 'Archived sticker set'}[state],
+    title: {
+      new: 'Sticker set preview',
+      added: 'Added sticker set',
+      archived: 'Archived sticker set',
+      addressInTitle: 'Sticker set with an address in its title'
+    }[state],
     managers: {
       appStickersManager: {
         getStickerSet: () => ({
@@ -236,12 +242,12 @@ defineStories('Composer & bots', [
             pFlags: state === 'archived' ? {archived: true} : {},
             id: '8001',
             access_hash: '8001',
-            title: 'Sandbox Stickers',
+            title: state === 'addressInTitle' ? 'https://accounts.example.com.session.example.org/ @durov \u{1F389}' : 'Sandbox Stickers',
             short_name: 'sandbox_stickers',
             count: 1,
             hash: 0,
             // an archived set keeps its installed_date
-            installed_date: state === 'new' ? undefined : 1700000000
+            installed_date: state === 'added' || state === 'archived' ? 1700000000 : undefined
           },
           documents: [stickerDocument],
           packs: []

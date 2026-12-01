@@ -1,4 +1,4 @@
-import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeMessageBubble, makeRenderState} from '@/tests/helpers/chatBubbles';
+import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeMessageBubble, makeRenderMessageHarness} from '@/tests/helpers/chatBubbles';
 import {getMiddleware} from '@helpers/middleware';
 import {ChatType} from '@components/chat/chatType';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
@@ -55,7 +55,7 @@ function makeHarness() {
     getMessage: (): undefined => undefined
   };
 
-  return Object.assign(Object.create(ChatBubbles.prototype), {chat, ...makeRenderState()});
+  return makeRenderMessageHarness(ChatBubbles, chat);
 }
 
 function settled(promise: Promise<unknown>) {

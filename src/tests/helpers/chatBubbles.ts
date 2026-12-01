@@ -99,3 +99,61 @@ export async function loadChatBubbles() {
   const bubbleGroups = await import('@components/chat/bubbleGroups');
   return {bubbles, BubbleGroups: bubbleGroups.default};
 }
+
+type ChatBubblesClass = typeof import('@components/chat/bubbles').default;
+
+/** Anything at all: every property, call and construction gives another one */
+export function anything(): any {
+  return new Proxy(function() {}, {
+    get: (target, key) => {
+      if(key === 'then') return undefined;
+      if(key === Symbol.toPrimitive) return () => 0;
+      if(key === Symbol.iterator) return function*() {};
+      return anything();
+    },
+    apply: () => anything(),
+    construct: () => anything()
+  });
+}
+
+/**
+ * The bubbles made as a chat makes them, of `chat` (what it does not have is `anything()`), with managers whose every
+ * method answers later.
+ */
+export function constructChatBubbles(ChatBubbles: ChatBubblesClass, chat: Record<string, any>) {
+  const managers = new Proxy({}, {get: () => new Proxy({}, {get: () => () => new Promise(() => {})})});
+  return new ChatBubbles(new Proxy(chat, {get: (target, key) => key in target ? target[key as string] : anything()}) as any, managers as any);
+}
+
+/** A hand-built harness `renderMessage` draws a message of `chat` into: the state it reads, and `fields` over it */
+export function makeRenderMessageHarness(ChatBubbles: ChatBubblesClass, chat: any, fields: Record<string, any> = {}) {
+  return Object.assign(Object.create(ChatBubbles.prototype), {chat, ...makeRenderState(), ...fields});
+}
+
+/**
+ * A hand-built harness `refreshHiddenLinks` goes through: the one rendered `message`, drawn in `bubble`, under
+ * `peerSettings`; drawing it anew is `safeRenderMessage`, which never settles. `fields` go over it.
+ */
+export function makeHiddenLinksRefreshHarness(ChatBubbles: ChatBubblesClass, options: {
+  message: any,
+  bubble: HTMLElement,
+  peerSettings: any,
+  fields?: Record<string, any>
+}) {
+  const {message, bubble} = options;
+  const safeRenderMessage = vi.fn(() => new Promise(() => {}));
+  const harness = Object.assign(Object.create(ChatBubbles.prototype), {
+    peerSettings: options.peerSettings,
+    bubblesToReplace: new Map(),
+    hiddenLinksPendingBubbles: new Set<HTMLElement>(),
+    solidMessageBodies: new Map(),
+    bubbleGroups: {getItemByBubble: () => ({message})},
+    chat: {peerId: message.peerId, getMessageByPeer: () => message},
+    getRenderedHistory: () => [`${message.peerId}_${message.mid}`],
+    getBubble: () => bubble,
+    shouldForceHideNonContactLinks: () => false,
+    safeRenderMessage,
+    ...options.fields
+  });
+  return {harness, safeRenderMessage};
+}

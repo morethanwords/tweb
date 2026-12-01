@@ -2,7 +2,7 @@ import clamp from '@helpers/number/clamp';
 import OverlayClickHandler from '@helpers/overlayClickHandler';
 import {getOverlayRoot} from '@helpers/appWindow';
 import classNames from '@helpers/string/classNames';
-import {createRoot, createSignal, onMount, JSX} from 'solid-js';
+import {createMemo, createRoot, createSignal, onMount, JSX} from 'solid-js';
 import {Portal} from 'solid-js/web';
 import {IconTsx} from '@components/iconTsx';
 import SetTransition from '@components/singleTransition';
@@ -63,6 +63,14 @@ export default function showTooltip({
     let unregisterTooltip = () => false;
     const [getRect, setRect] = createSignal<DOMRect>();
 
+    const verticalOffset = 12;
+    const getTopAbove = (rect: DOMRect) => (centerVertically ? elementRect.top + elementRect.height / 2 : elementRect.top) - rect.height - verticalOffset + offsetY;
+    // * above, unless the window has no room for it there (an address of many lines over something at the top): below
+    const placement = createMemo(() => {
+      const rect = getRect();
+      return vertical === 'top' && rect && !relative && getTopAbove(rect) < 0 ? 'bottom' : vertical;
+    });
+
     const getStyle = (): JSX.CSSProperties => {
       const css: JSX.CSSProperties = {
         'max-width': Math.min(containerRect.width - paddingX * 2, 320) + 'px'
@@ -85,8 +93,7 @@ export default function showTooltip({
 
       const centerX = elementRect.left + (elementRect.width - rect.width) / 2;
       const left = clamp(centerX, minX, maxX);
-      const verticalOffset = 12;
-      if(vertical === 'top') css.top = (centerVertically ? elementRect.top + elementRect.height / 2 : elementRect.top) - rect.height - verticalOffset + offsetY - mountTop + 'px';
+      if(placement() === 'top') css.top = getTopAbove(rect) - mountTop + 'px';
       else css.top = elementRect.bottom + verticalOffset - mountTop + 'px';
       css.left = left - mountLeft + 'px';
 
@@ -100,7 +107,7 @@ export default function showTooltip({
     const tooltip = (
       <div
         ref={div}
-        class={classNames('tooltip', 'tooltip-' + vertical, icon && 'tooltip-with-icon', className, lighter && 'tooltip-lighter')}
+        class={classNames('tooltip', 'tooltip-' + placement(), icon && 'tooltip-with-icon', className, lighter && 'tooltip-lighter')}
         style={!relative && getStyle()}
       >
         <div class="tooltip-part tooltip-background"></div>

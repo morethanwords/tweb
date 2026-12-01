@@ -7,6 +7,8 @@ import setBlankToAnchor from '@richTextProcessor/setBlankToAnchor';
 type SearchWebPageRowLink = {
   href: string,
   onClick?: string,
+  /** Asks before it opens (the alert of a masked link) */
+  masked?: boolean,
   targetBlank?: boolean
 };
 
@@ -26,6 +28,17 @@ function SearchWebPageRow(props: SearchWebPageRowProps) {
     anchor.href = props.link.href;
     if(props.link.onClick) {
       anchor.setAttribute('onclick', props.link.onClick);
+    }
+
+    if(props.link.masked) {
+      // * the middle click's guard reads it too
+      anchor.dataset.callback = 'showMaskedAlert';
+      // * a press on a link nested in the row (the address, one in the description) is that link's own
+      anchor.addEventListener('click', (e) => {
+        if(!e.defaultPrevented && (e.target as Element).closest('a') === anchor) {
+          (window as any).showMaskedAlert?.(anchor, e);
+        }
+      });
     }
 
     if(props.link.targetBlank) {

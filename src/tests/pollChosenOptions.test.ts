@@ -1,4 +1,4 @@
-import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeMessageBubble, makeRenderState} from '@/tests/helpers/chatBubbles';
+import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeMessageBubble, makeRenderMessageHarness} from '@/tests/helpers/chatBubbles';
 import EventListenerBase from '@helpers/eventListenerBase';
 import {getMiddleware} from '@helpers/middleware';
 import compareUint8Arrays from '@helpers/bytes/compareUint8Arrays';
@@ -143,7 +143,7 @@ async function openPoll(poll = POLL) {
     getMessage: (): undefined => undefined,
     appImManager: {customEmojiSize: undefined as any}
   };
-  const bubbles = Object.assign(Object.create(ChatBubbles.prototype), {chat, managers, ...makeRenderState()});
+  const bubbles = makeRenderMessageHarness(ChatBubbles, chat, {managers});
 
   const bubble = makeMessageBubble(message.peerId, message.mid);
   document.body.replaceChildren(bubble);

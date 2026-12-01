@@ -153,10 +153,12 @@ const PollLinkPreviewPopup = (props: PollLinkPreviewPopupProps) => {
       });
     });
 
+    // * the poll's author chose the link, and here is where it is shown before Open opens it
     const inviteLink = new InviteLink({
       button: false,
       listenerSetter,
-      url: props.url
+      url: props.url,
+      whole: true
     });
     inviteLink.container.classList.add(styles.inviteLinkContainer);
 

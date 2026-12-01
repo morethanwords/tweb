@@ -39,8 +39,8 @@ describe('widget actions (docs/sdk-v1.md §5.2)', () => {
 
     expect(showPeerPopup).toHaveBeenCalledTimes(1);
     const options = showPeerPopup.mock.calls[0][1];
-    const [anchor] = options.descriptionLangArgs as [HTMLAnchorElement];
-    expect(anchor.textContent).toBe(url);
+    const [address] = options.descriptionLangArgs as [HTMLElement];
+    expect(address.textContent).toBe(url);
     expect(open).not.toHaveBeenCalled();
 
     // * within the press of Open, while the browser still takes it as the user's doing

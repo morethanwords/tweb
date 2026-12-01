@@ -1,6 +1,8 @@
 .popup {
   --popup-min-width: 360px;
   --popup-max-width: 360px;
+  // a long address scrolls in the body, from its start: the title, the host and Open stay in the window
+  --popup-max-height: 100%;
 }
 
 .container {

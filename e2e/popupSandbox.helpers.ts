@@ -51,6 +51,11 @@ export async function fontsLoaded(page: Page) {
   await page.waitForFunction(() => [...document.fonts].every((face) => face.status !== 'loading'));
 }
 
+/** Two frames of the page: what a change set off has been laid out and painted */
+export function nextFrames(page: Page) {
+  return page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+}
+
 /** waits until nothing in the popup `selector` finds runs an animation: it has slid in, and what fades in has */
 export function popupSettled(page: Page, selector = '.popup') {
   return page.waitForFunction((selector) => document.querySelector(selector)

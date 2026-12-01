@@ -19,6 +19,7 @@ import {AppImManager} from '@lib/appImManager';
 import '@helpers/peerIdPolyfill';
 import type {UrlAuthResult} from '@layer';
 import pause from '@helpers/schedulers/pause';
+import {setAppStateSilent} from '@stores/appState';
 
 const URL = 'https://example.com/login';
 const BOT_ID = 7 as BotId;
@@ -162,6 +163,21 @@ describe('a login button with no login to offer', () => {
     link.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
     link.remove();
     expect(host.handleUrlAuth).toHaveBeenCalledWith({url: URL});
+  });
+
+  // * a host the server vouches for (`whitelisted_domains`) opens as a link button's does: nothing is asked
+  test('opens a link of a host the server vouches for without asking', async() => {
+    setAppStateSilent('appConfig', {whitelisted_domains: ['example.com']} as any);
+    try {
+      await press(async() => ({_: 'urlAuthResultDefault'}));
+    } finally {
+      setAppStateSilent('appConfig', {} as any);
+    }
+
+    expect(clicked).toHaveLength(1);
+    expect(clicked[0].href).toBe(URL);
+    expect(clicked[0].getAttribute('onclick')).toBeNull();
+    expect(connected).toEqual([true]);
   });
 
   test('opens nothing for an account left meanwhile', async() => {

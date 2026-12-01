@@ -349,6 +349,11 @@
       word-break: break-word;
     }
 
+    // what the site or the sender wrote, above the address: never so much that the address goes out of sight
+    .search-super-link-description {
+      @include text-overflow(3);
+    }
+
     .sent-time {
       margin: 1px 0 0;
     }

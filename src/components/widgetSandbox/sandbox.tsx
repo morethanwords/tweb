@@ -15,6 +15,7 @@
  */
 
 // First import on purpose — see the note in popupSandbox/bootstrapState.ts.
+import cutWithEllipsis from '@helpers/string/cutWithEllipsis';
 import '@components/popupSandbox/bootstrapState';
 import {createEffect, createMemo, createResource, createSignal, For, JSX, lazy, Show} from 'solid-js';
 import {render} from 'solid-js/web';
@@ -144,9 +145,8 @@ export function setWidgetSandboxTheme(scheme: 'light' | 'dark') {
 const logAction = (action: LoggedAction) => {
   actionLog.push(action);
   const {kind, ...args} = action;
-  let line = `${kind}(${JSON.stringify(Object.values(args)).slice(1, -1)})`;
-  if(line.length > MAX_ACTION_LENGTH) line = line.slice(0, MAX_ACTION_LENGTH) + '…';
-  setActions((list) => [line, ...list].slice(0, MAX_ACTIONS));
+  const line = `${kind}(${JSON.stringify(Object.values(args)).slice(1, -1)})`;
+  setActions((list) => [cutWithEllipsis(line, MAX_ACTION_LENGTH), ...list].slice(0, MAX_ACTIONS));
 };
 
 /** What the bubble took of a press (a finger's hold, swipe, scroll or back; a right click): the widget got pointercancel. */

@@ -10,6 +10,8 @@ import {MiddleEllipsisElement} from '@components/middleEllipsis';
 import shareUrlToPeers from '@components/popups/shareUrl';
 import ripple from '@components/ripple';
 import {toastNew} from '@components/toast';
+import wrapLinkAddress from '@components/linkAddress';
+import {normalizeUrlProtocol} from '@lib/richTextProcessor/matchUrlProtocol';
 
 export class InviteLink {
   public container: HTMLDivElement;
@@ -19,6 +21,7 @@ export class InviteLink {
   public onButtonClick: () => void;
 
   public url: string;
+  private whole: boolean;
 
   constructor({
     buttons,
@@ -28,6 +31,7 @@ export class InviteLink {
     url,
     noRightButton,
     onClick,
+    whole,
     class: className
   }: {
     buttons?: Parameters<typeof ButtonMenuToggle>[0]['buttons'],
@@ -41,10 +45,16 @@ export class InviteLink {
     url?: string,
     noRightButton?: boolean,
     onClick?: () => void,
+    /**
+     * A link someone else chose, which opens from here: written out whole, as it opens, on as many lines as it takes.
+     * The short form of an own link cuts its middle, where the host of a long one ends.
+     */
+    whole?: boolean,
     /** Extra class on the container, for a caller that places it itself. */
     class?: string
   }) {
     this.onButtonClick = onButtonClick;
+    this.whole = whole;
 
     const linkContainer = this.container = document.createElement('div');
     linkContainer.classList.add('invite-link-container');
@@ -52,6 +62,7 @@ export class InviteLink {
 
     const link = document.createElement('div');
     link.classList.add('invite-link', 'rp-overflow');
+    if(whole) link.classList.add('is-whole');
 
     const text = this.textElement = document.createElement('div');
     text.classList.add('invite-link-text');
@@ -108,6 +119,12 @@ export class InviteLink {
   }
 
   public setUrl(url: string) {
+    this.url = url;
+    if(this.whole) {
+      this.textElement.replaceChildren(wrapLinkAddress(normalizeUrlProtocol(url)));
+      return;
+    }
+
     let s = url;
     if(s.includes('//')) {
       s = url.split('//').slice(1).join('//');
@@ -122,7 +139,6 @@ export class InviteLink {
     element.textContent = wrapPlainText(s);
 
     this.textElement.replaceChildren(element);
-    this.url = url;
   }
 
   public copyLink = (url: string = this.url) => {

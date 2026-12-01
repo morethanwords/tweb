@@ -1,4 +1,5 @@
 import {untrack} from 'solid-js';
+import type {MessageMedia} from '@layer';
 import {appState} from '@stores/appState';
 import {matchUrlHost} from '@lib/richTextProcessor/matchTelegramUrlHost';
 
@@ -29,4 +30,9 @@ export default function isWhitelistedUrl(url: string, domains: string[]) {
 export function isMaskedUrlTrusted(url: string) {
   // read while rendering, often inside a component: a later app config must not re-render it
   return untrack(() => isWhitelistedUrl(url, appState.appConfig?.whitelisted_domains));
+}
+
+/** Whether a link preview's address asks before it opens: the server did not mark the preview safe, nor vouches for the host. */
+export function isWebPageUrlMasked(media: MessageMedia.messageMediaWebPage, url: string) {
+  return !media.pFlags?.safe && !isMaskedUrlTrusted(url);
 }

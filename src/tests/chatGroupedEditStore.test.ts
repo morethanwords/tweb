@@ -1,4 +1,4 @@
-import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBubbles';
+import {constructChatBubbles, loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBubbles';
 import rootScope from '@lib/rootScope';
 import {logger, LogTypes} from '@lib/logger';
 import {makeFullMid} from '@appManagers/utils/messages/fullMid';
@@ -19,20 +19,6 @@ import '@helpers/peerIdPolyfill';
 
 const PEER_ID = -100;
 
-/** Anything at all: every property, call and construction gives another one */
-function anything(): any {
-  return new Proxy(function() {}, {
-    get: (target, key) => {
-      if(key === 'then') return undefined;
-      if(key === Symbol.toPrimitive) return () => 0;
-      if(key === Symbol.iterator) return function*() {};
-      return anything();
-    },
-    apply: () => anything(),
-    construct: () => anything()
-  });
-}
-
 const chat: Record<string, any> = {
   type: ChatType.Chat,
   peerId: PEER_ID,
@@ -47,9 +33,7 @@ beforeAll(async() => {
   const ChatBubbles = (await loadChatBubbles()).bubbles.default;
   const addEventListener = vi.mocked(rootScope.addEventListener);
   addEventListener.mockClear();
-  // a manager's every method answers later
-  const managers = new Proxy({}, {get: () => new Proxy({}, {get: () => () => new Promise(() => {})})});
-  bubbles = new ChatBubbles(new Proxy(chat, {get: (target, key) => key in target ? target[key as string] : anything()}) as any, managers as any);
+  bubbles = constructChatBubbles(ChatBubbles, chat);
   for(const [name, callback] of addEventListener.mock.calls as [string, any][]) {
     listeners[name] = callback;
   }

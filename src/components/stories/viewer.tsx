@@ -11,7 +11,6 @@ import overlayCounter from '@helpers/overlayCounter';
 import throttle from '@helpers/schedulers/throttle';
 import clamp from '@helpers/number/clamp';
 import classNames from '@helpers/string/classNames';
-import {withoutBidiControls} from '@helpers/string/bidiControls';
 import windowSize from '@helpers/windowSize';
 import {Document, DocumentAttribute, MediaArea, MessageMedia, Reaction, StoryItem, User, Chat as MTChat, AvailableReaction, MessageEntity, StoriesStealthMode} from '@layer';
 import animationIntersector from '@components/animationIntersector';
@@ -101,6 +100,8 @@ import showTooltip from '@components/tooltip';
 import safeWindowOpen from '@helpers/dom/safeWindowOpen';
 import isVideoStalled from '@helpers/dom/isVideoStalled';
 import wrapUrl from '@lib/richTextProcessor/wrapUrl';
+import {normalizeUrlProtocol} from '@lib/richTextProcessor/matchUrlProtocol';
+import wrapLinkAddress from '@components/linkAddress';
 import {showStoryReport} from '@components/popups/reportAd';
 import {useAppSettings} from '@stores/appSettings';
 import showStoriesStealthModePopup from '@components/popups/storiesStealthMode';
@@ -564,6 +565,8 @@ const StoryInput = (props: {
 };
 
 const JOINER = ' • ';
+// * how much of a link area's address follows its host in the tooltip, which is narrow
+const MEDIA_AREA_URL_TAIL_LENGTH = 48;
 
 const renderStoryReaction = async(props: {
   reaction: Reaction,
@@ -756,12 +759,10 @@ const StoryMediaArea = (props: {
 
   const onLinkClick = () => {
     const url = (props.mediaArea as MediaArea.mediaAreaUrl).url;
-    // * the address goes under the action, as iOS and Android have it, read left to right; a
-    // * direction override in it is left out, or it could make the address read as another
-    const urlElement = document.createElement('span');
+    // * the address goes under the action, as iOS and Android have it, as it opens: read left to right, and its host
+    // * whole, on as many lines as it takes — the end of the host names the site, and the story's author chooses the rest
+    const urlElement = wrapLinkAddress(normalizeUrlProtocol(url), MEDIA_AREA_URL_TAIL_LENGTH);
     urlElement.classList.add(styles.ViewerStoryMediaAreaUrl);
-    urlElement.dir = 'ltr';
-    urlElement.textContent = withoutBidiControls(url);
 
     showNotCenteredTooltip({
       callback: () => {

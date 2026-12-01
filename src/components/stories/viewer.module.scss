@@ -863,12 +863,9 @@ $color-inactive: rgba(255, 255, 255, .5);
       }
     }
 
-    // the address under "Open Link" in a link area's tooltip, cut short at the tooltip's edge
+    // the address under "Open Link" in a link area's tooltip: its host whole, the lines it takes
     &MediaAreaUrl {
       display: block;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
       text-align: match-parent;
       font-size: .875em;
       font-weight: var(--font-weight-normal);

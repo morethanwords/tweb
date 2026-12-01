@@ -1,0 +1,4 @@
+// the popup is no taller than the window: a long address scrolls between the title and the buttons
+.popup {
+  --popup-max-height: 100%;
+}

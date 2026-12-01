@@ -208,6 +208,23 @@ defineStories('Pickers', [
     }
   },
   {
+    // A poll answer's link, pressed: what it is and where it goes, before Open. The host is long, and its end is
+    // what names the site
+    id: 'pollLink/preview',
+    title: 'Poll link — open it',
+    open: async(ctx) => {
+      const [{openPollLinkPreviewPopup}, {default: HotReloadGuard}] = await Promise.all([
+        import('@components/popups/pollLink'),
+        import('@lib/solidjs/hotReloadGuardProvider')
+      ]);
+
+      openPollLinkPreviewPopup({
+        url: 'https://gift.telegram.org.example.com/a/premium/claim/1',
+        message: ctx.message()
+      }, HotReloadGuard);
+    }
+  },
+  {
     id: 'forward',
     title: 'Forward messages',
     open: async(ctx) => {

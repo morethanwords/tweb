@@ -261,7 +261,26 @@ defineStories('Confirmations', [
       const {default: requestPhone} = await import('@components/requestPhone');
       requestPhone({managers: bindManagersToSession(rootScope.managers), peerId: ctx.peer('bot'), unblockBot: true}).catch(noop);
     }
-  }
+  },
+  ...([
+    // The question before a link whose text is not its address (a masked link, a widget's)
+    ['openUrl', 'Open a link whose address was not shown', 'https://telegram.org/blog'],
+    // ... and an address made to hide its host: a long login in front of it, a long tail after it
+    ['openUrl/longAddress', 'Open a link — an address that hides its host',
+      'https://telegram.org:' + 'AUTHENTICATION-'.repeat(50) + '@attacker.example/?' + 'AUTHENTICATION-'.repeat(50)]
+  ] as const).map(([id, title, url]) => ({
+    id,
+    title,
+    open: async() => {
+      const [{default: confirmOpenUrl}, {default: setBlankToAnchor}] = await Promise.all([
+        import('@components/popups/confirmOpenUrl'),
+        import('@lib/richTextProcessor/setBlankToAnchor')
+      ]);
+      const anchor = setBlankToAnchor(document.createElement('a'));
+      anchor.href = url;
+      confirmOpenUrl(anchor);
+    }
+  }))
 ]);
 
 // The sandbox reloads on an edit anyway (watchForEdits). Accepting here keeps an edit of a popup this story imports

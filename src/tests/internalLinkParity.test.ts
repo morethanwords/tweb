@@ -384,16 +384,18 @@ describe('unknown tg:// links', () => {
     expect(mocks.showPeerPopup).toHaveBeenCalledTimes(1);
     const [, options] = mocks.showPeerPopup.mock.calls[0];
     expect(options).toMatchObject({titleLangKey: 'OpenUrlTitle', descriptionLangKey: 'OpenUrlAlert2'});
-    const a = options.descriptionLangArgs[0] as HTMLAnchorElement;
-    expect(a.href).toBe('tg://passport?bot_id=1');
-    expect(a.getAttribute('onclick')).toBeNull();
+    const [address] = options.descriptionLangArgs as [HTMLElement];
+    expect(address.textContent).toBe('tg://passport?bot_id=1');
 
-    const followed = vi.fn();
-    a.addEventListener('click', followed);
+    const followed = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function(this: HTMLAnchorElement) {
+      expect(this.href).toBe('tg://passport?bot_id=1');
+      expect(this.getAttribute('onclick')).toBeNull();
+    });
     expect(options.buttons).toHaveLength(1);
     expect(options.buttons[0].langKey).toBe('Open');
     options.buttons[0].callback();
     expect(followed).toHaveBeenCalledTimes(1);
+    followed.mockRestore();
   });
 
   test('do nothing when the account session ends before the server answers', async() => {

@@ -1,4 +1,4 @@
-import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBubbles';
+import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT, makeHiddenLinksRefreshHarness} from '@/tests/helpers/chatBubbles';
 import type {Message, PeerSettings} from '@layer';
 import '@helpers/peerIdPolyfill';
 import {getMiddleware} from '@helpers/middleware';
@@ -1567,23 +1567,11 @@ test('keeps the old legacy bubble inert while its async replacement is delayed',
   } as Message.message;
   const bubble = document.createElement('div');
   document.body.append(bubble);
-  const replacement = new Promise(() => {});
-  const safeRenderMessage = vi.fn(() => replacement);
-  const harness = Object.assign(Object.create(ChatBubbles.prototype), {
-    peerSettings: {
-      _: 'peerSettings',
-      pFlags: {report_spam: true}
-    },
-    bubblesToReplace: new Map(),
-    hiddenLinksPendingBubbles: new Set<HTMLElement>(),
-    solidMessageBodies: new Map(),
-    bubbleGroups: {getItemByBubble: () => ({message})},
-    chat: {peerId, getMessageByPeer: () => message},
-    getRenderedHistory: () => ['10_100'],
-    getBubble: () => bubble,
-    shouldForceHideNonContactLinks: () => false,
-    safeRenderMessage
-  }) as any;
+  const {harness, safeRenderMessage} = makeHiddenLinksRefreshHarness(ChatBubbles, {
+    message,
+    bubble,
+    peerSettings: {_: 'peerSettings', pFlags: {report_spam: true}}
+  });
 
   harness.refreshHiddenLinks(true);
   expect(safeRenderMessage).toHaveBeenCalledOnce();

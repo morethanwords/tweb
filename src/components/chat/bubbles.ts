@@ -95,6 +95,7 @@ import wrapWebPageTitle from '@components/wrappers/webPageTitle';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import {wrapBusinessIntroLines} from '@components/chat/businessIntroPlaceholder';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
+import wrapWholeUrl from '@lib/richTextProcessor/wrapWholeUrl';
 import countEmojiOnly from '@lib/richTextProcessor/countEmojiOnly';
 import {MESSAGE_LINK_ENTITY_SELECTOR} from '@lib/richTextProcessor/filterDisabledEntities';
 import wrapMessageActionTextNew from '@components/wrappers/messageActionTextNew';
@@ -135,7 +136,7 @@ import DotRenderer from '@components/dotRenderer';
 import toHHMMSS from '@helpers/string/toHHMMSS';
 import {BatchProcessor} from '@helpers/sortedList';
 import wrapUrl from '@lib/richTextProcessor/wrapUrl';
-import {isMaskedUrlTrusted} from '@lib/richTextProcessor/isWhitelistedUrl';
+import {isWebPageUrlMasked} from '@lib/richTextProcessor/isWhitelistedUrl';
 import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
 import wrapMediaSpoiler, {attachLinkSpoilerRevealButton, hasMediaSpoiler, onMediaSpoilerClick, wrapSensitiveStickerSpoiler} from '@components/wrappers/mediaSpoiler';
 import liteMode from '@helpers/liteMode';
@@ -1812,6 +1813,9 @@ export default class ChatBubbles {
       }
     });
     attachClickEvent(this.scrollable.container, this.onBubblesClick, {listenerSetter: this.listenerSetter});
+    // * after the listener above, which is not called for every click: a web page's link that asks before it opens
+    // * asks before any other click the browser would follow, too
+    this.listenerSetter.add(this.scrollable.container)('click', this.onMaskedWebPageClick);
     this.listenerSetter.add(this.scrollable.container)('keydown', (e: KeyboardEvent) => {
       const target = (e.target as HTMLElement).closest<HTMLElement>('[role="button"]');
       if(!target || !this.scrollable.container.contains(target)) return;
@@ -4507,7 +4511,8 @@ export default class ChatBubbles {
             }
           } else if(target.classList.contains('is-game-link')) {
             const gameMessage = await this.managers.appMessagesManager.getMessageByPeer(peerId.toPeerId(), +mid);
-            if(gameMessage?._ === 'message') {
+            // * a score's link plays the game where its card does: not one of a sender who gets no buttons
+            if(gameMessage?._ === 'message' && !this.createMessageLinkPolicyAccessor(gameMessage)()) {
               this.chat.appImManager.playGame(gameMessage as Message.message);
             }
           } else {
@@ -8610,6 +8615,21 @@ export default class ChatBubbles {
     return {bubble, result};
   }
 
+  /**
+   * A web page's box is a link the browser follows on any click nobody cancelled, and the chat's delegated listener
+   * does not get every click: not one whose target is not where the press began (Enter on the focused link, a press let
+   * go beside it), nor, on a touch screen, which it takes on the press, the click after a press something else took (a
+   * file's or a song's row). A box that asks before it opens asks before such a click, too.
+   */
+  private onMaskedWebPageClick = (event: MouseEvent) => {
+    if(event.defaultPrevented) return;
+
+    const webPageContainer = findUpClassName(event.target, 'webpage') as HTMLAnchorElement;
+    if(webPageContainer?.dataset.callback === 'showMaskedAlert') {
+      this.dispatchWebPageClick(webPageContainer, event);
+    }
+  };
+
   /** Dispatch the same webpage action used by the chat's delegated listener. */
   public dispatchWebPageClick(webPageContainer: HTMLAnchorElement, event: MouseEvent) {
     const target = event.target instanceof Element ? event.target : undefined;
@@ -11363,7 +11383,7 @@ export default class ChatBubbles {
               });
             }
           } else {
-            const isUnsafe = !context.messageMedia.pFlags.safe && !isMaskedUrlTrusted(wrapped.url);
+            const isUnsafe = isWebPageUrlMasked(context.messageMedia, wrapped.url);
             boxRefs.push((box) => {
               setBlankToAnchor(box);
 
@@ -11480,7 +11500,8 @@ export default class ChatBubbles {
             }
 
             if(!sponsoredMessage) {
-              const html = wrapRichText(webPage.url);
+              // * a link to the preview's whole address, as its box is
+              const html = wrapWholeUrl(webPage.url);
               const a = htmlToDocumentFragment(html).firstElementChild as any;
               a.replaceChildren(smth);
               smth = a;
@@ -11813,16 +11834,22 @@ export default class ChatBubbles {
             props.text = wrapRichText(game.description, {noLinks: true});
           }
 
-          props.footer = {
-            content: i18n('Bot.Game.Play')
-          };
+          // * the card is the game's button too: a sender who gets no buttons gets a card that plays nothing (tdesktop)
+          const canPlay = !hideLinks();
+          if(canPlay) {
+            props.footer = {
+              content: i18n('Bot.Game.Play')
+            };
+          } else {
+            bubble.dataset.hiddenLinks = '1';
+          }
 
           createRoot((dispose) => {
             middleware.onDestroy(dispose);
             WebPageBox({
               ...props,
               ref: (box) => {
-                this.webPageClickCallbacks.set(box, (e) => {
+                if(canPlay) this.webPageClickCallbacks.set(box, (e) => {
                   cancelEvent(e);
                   // After an inline send confirms, the bubble's data-mid is
                   // patched in place but the closure's `message` still has the
@@ -11841,7 +11868,7 @@ export default class ChatBubbles {
                   messageDiv.append(box);
                 }
               },
-              clickable: true
+              clickable: canPlay
             });
           });
 
@@ -15867,11 +15894,13 @@ export default class ChatBubbles {
 
       const solidMessageBodyEntries = this.solidMessageBodies.get(visibleBubble) ||
         this.solidMessageBodies.get(bubble);
-      // * a link preview and the buttons are the bubble's own, not its Solid body's: ones the message has now, or ones
-      // * the bubble on screen still shows (the body keeps the message it is drawn from, an edit without them may be on
-      // * its way)
+      // * a link preview, a game's card and the buttons are the bubble's own, not its Solid body's: ones the message has
+      // * now, or ones the bubble on screen still shows (the body keeps the message it is drawn from, an edit without them
+      // * may be on its way)
       const hasBubbleParts = (message: Message.message | Message.messageService) => {
-        return (message as Message.message).media?._ === 'messageMediaWebPage' ||
+        const mediaType = (message as Message.message).media?._;
+        return mediaType === 'messageMediaWebPage' ||
+          mediaType === 'messageMediaGame' ||
           (message as Message.message).reply_markup?._ === 'replyInlineMarkup';
       };
       const bubbleHasParts = hasBubbleParts(message) || [...(solidMessageBodyEntries?.values() ?? [])].some((entry) => hasBubbleParts(entry.message));

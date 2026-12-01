@@ -18,6 +18,17 @@
     flex: 1 1 auto;
   }
 
+  // a link written out whole, on as many lines as it takes
+  &.is-whole {
+    height: auto;
+    min-height: 3rem;
+    padding-block: .75rem;
+
+    .invite-link-text {
+      white-space: normal;
+    }
+  }
+
   &-container {
     padding: 0 .5rem;
     position: relative;

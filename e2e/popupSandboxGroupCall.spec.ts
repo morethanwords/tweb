@@ -1,6 +1,6 @@
 import {expect, type Page} from '@playwright/test';
 import {test} from './workerContext';
-import {openStory, preparePopupSandbox} from './popupSandbox.helpers';
+import {nextFrames, openStory, preparePopupSandbox} from './popupSandbox.helpers';
 
 // While the call hears someone, waves rise behind their avatar in the list and the photo shrinks a
 // little (avatarBlobs.ts); once they fall silent, both go. The sandbox has no RTP receivers, so the
@@ -246,13 +246,12 @@ test('the rows under someone who leaves slide up, and the first fill just appear
     }
   });
   const glidesBut = (left: string) => page.evaluate((left) => window.groupCallTestGlides.filter((peerId) => peerId !== left), left);
-  const nextFrames = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
   // the video tiles over the list fill the panel: rows out of sight just go to their places
   const offscreen = await leave();
   expect(offscreen.below).toEqual([]);
   await expect.poll(() => page.locator('.group-call-participant').count()).toBe(count - 1);
-  await nextFrames();
+  await nextFrames(page);
   expect(await glidesBut(offscreen.left)).toEqual([]);
 
   // the next one to leave in the middle of the view, clear of the end of the list: a list scrolled
@@ -266,7 +265,7 @@ test('the rows under someone who leaves slide up, and the first fill just appear
   // row comes back. Once the list holds still, someone leaves again.
   let rowsBefore = -1;
   await expect.poll(async() => {
-    await nextFrames();
+    await nextFrames(page);
     const rows = await page.locator('.group-call-participant').count();
     const still = rows === rowsBefore;
     rowsBefore = rows;

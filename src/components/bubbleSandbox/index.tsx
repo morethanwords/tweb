@@ -14,6 +14,7 @@
  * For a script, `window.bubbleSandbox` drives the same controller while the panel is open.
  */
 
+import cutWithEllipsis from '@helpers/string/cutWithEllipsis';
 import {createMemo, createRoot, createSignal, For, Show} from 'solid-js';
 import {render} from 'solid-js/web';
 import {unwrap} from 'solid-js/store';
@@ -466,7 +467,7 @@ function showBubbleSandbox() {
       const [target] = targets;
       const message = target.original ?? getTargetMessage(target);
       const text = message?.message.replace(/\s+/g, ' ') || 'no text';
-      return `#${target.mid}: ${text.length > 32 ? text.slice(0, 32) + '…' : text}`;
+      return `#${target.mid}: ${cutWithEllipsis(text, 32)}`;
     });
 
     // picking: the next click on a bubble picks it (with Shift: adds it, or drops it), and does nothing else

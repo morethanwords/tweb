@@ -1,0 +1,6 @@
+// an address the user is asked about: read as written, broken anywhere once it does not fit a line, and selectable
+// for copying
+.address {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
