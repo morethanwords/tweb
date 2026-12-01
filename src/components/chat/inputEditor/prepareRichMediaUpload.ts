@@ -1,8 +1,7 @@
 import type {SendFileDetails} from '@appManagers/appMessagesManager';
 import {MAX_EDITABLE_VIDEO_SIZE} from '@components/mediaEditor/support';
 import {IS_MOV_SUPPORTED} from '@environment/videoSupport';
-import scaleMediaElement from '@helpers/canvas/scaleMediaElement';
-import photoUploadPreparation from '@helpers/canvas/photoUploadPreparation';
+import photoUploadPreparation, {encodePreparedPhoto} from '@helpers/canvas/photoUploadPreparation';
 import getFileMimeType from '@helpers/files/getFileMimeType';
 import getGifDuration from '@helpers/getGifDuration';
 import gifToVideo, {canConvertGifToVideo} from '@helpers/gifToVideo';
@@ -146,11 +145,8 @@ async function prepareImage(file: File): Promise<SendFileDetails> {
     let height = image.naturalHeight;
 
     if(preparation) {
-      const scaled = await scaleMediaElement({
-        ...preparation,
-        media: image,
-        mimeType: 'image/jpeg'
-      });
+      // * transparent parts are drawn on white: JPEG has no alpha
+      const scaled = await encodePreparedPhoto(image, preparation, true);
       uploadFile = scaled.blob;
       width = scaled.size.width;
       height = scaled.size.height;

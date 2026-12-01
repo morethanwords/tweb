@@ -27,7 +27,8 @@ function makeFileManager() {
   (fileManager as any).after();
 
   const getMaxUploadParts = (): number => (fileManager as any).maxUploadParts;
-  return {rootScope, dispatch, getMaxUploadParts};
+  const getMaxDownloadParts = (): number => (fileManager as any).maxDownloadParts;
+  return {rootScope, dispatch, getMaxUploadParts, getMaxDownloadParts};
 }
 
 describe('the upload limit', () => {
@@ -52,5 +53,16 @@ describe('the upload limit', () => {
     rootScope.premium = false;
     await dispatch('premium_toggle', false);
     expect(getMaxUploadParts()).toBe(4000);
+  });
+
+  it('stays at the defaults when the app config does not carry its part limits', async() => {
+    const {rootScope, dispatch, getMaxUploadParts, getMaxDownloadParts} = makeFileManager();
+    await dispatch('app_config', {} as MTAppConfig);
+    expect(getMaxUploadParts()).toBe(4000);
+    expect(getMaxDownloadParts()).toBe(8000);
+
+    rootScope.premium = true;
+    await dispatch('app_config', {} as MTAppConfig);
+    expect(getMaxUploadParts()).toBe(8000);
   });
 });

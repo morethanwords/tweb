@@ -1,5 +1,6 @@
 import {SERVER_IMAGE_MIME_TYPES} from '@appManagers/constants';
 import {makeMediaSize} from '@helpers/mediaSize';
+import scaleMediaElement from '@helpers/canvas/scaleMediaElement';
 
 const PHOTO_SIDE_LIMIT = 2560;
 export const PHOTO_HEAVY_BYTES = 2 * 1024 * 1024;
@@ -38,4 +39,33 @@ export default function photoUploadPreparation(
     mediaSize: makeMediaSize(width, height),
     quality: heavy ? PHOTO_COMPRESSED_QUALITY : undefined
   };
+}
+
+/** A photo drawn as `photoUploadPreparation` says; a result still over the size budget is encoded once more, compressed. */
+export async function encodePreparedPhoto(
+  media: CanvasImageSource,
+  preparation: NonNullable<ReturnType<typeof photoUploadPreparation>>,
+  // * drawn on white first: what JPEG cannot hold transparent would turn black
+  opaque?: boolean
+) {
+  const encode = (quality?: number) => scaleMediaElement({
+    ...preparation,
+    media,
+    // Whatever came in, what leaves is JPEG: it is the only encoding every
+    // re-encode reason wants (a resized photo, a flattened heavy PNG, a
+    // format the server has no use for) and the only one every browser can
+    // produce — canvas encoding to e.g. image/heic yields nothing at all.
+    mimeType: 'image/jpeg',
+    opaque,
+    quality
+  });
+
+  // Only drop quality when compressing a heavy image; a plain >2560 resize or
+  // a format conversion keeps the default (near-lossless) quality.
+  let scaled = await encode(preparation.quality);
+  if(preparation.quality === undefined && scaled.blob.size > PHOTO_MAX_BYTES) {
+    scaled = await encode(PHOTO_COMPRESSED_QUALITY);
+  }
+
+  return scaled;
 }

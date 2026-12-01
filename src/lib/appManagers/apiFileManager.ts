@@ -7,6 +7,7 @@
 
 import type {ReferenceBytes} from '@lib/storages/references';
 import Modes from '@config/modes';
+import LIMIT_DEFAULTS from '@config/limitDefaults';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import forgetSettledRequest from '@helpers/forgetSettledRequest';
 import {randomLong} from '@helpers/random';
@@ -189,8 +190,8 @@ export class ApiFileManager extends AppManager {
   private queueId = 0;
   private debug = Modes.debug;
 
-  private maxUploadParts = 4000;
-  private maxDownloadParts = 8000;
+  private maxUploadParts = LIMIT_DEFAULTS.upload_max_fileparts_default;
+  private maxDownloadParts = LIMIT_DEFAULTS.upload_max_fileparts_premium;
   private webFileDcId: DcId;
 
   constructor() {
@@ -205,8 +206,11 @@ export class ApiFileManager extends AppManager {
     });
 
     const setPartLimits = (appConfig: MTAppConfig) => {
-      this.maxUploadParts = this.rootScope.premium ? appConfig.upload_max_fileparts_premium : appConfig.upload_max_fileparts_default;
-      this.maxDownloadParts = appConfig.upload_max_fileparts_premium;
+      // * a config without the keys leaves the limits at what they were, not undefined (which refuses nothing and counts NaN parts)
+      const premiumParts = appConfig.upload_max_fileparts_premium ?? LIMIT_DEFAULTS.upload_max_fileparts_premium;
+      const defaultParts = appConfig.upload_max_fileparts_default ?? LIMIT_DEFAULTS.upload_max_fileparts_default;
+      this.maxUploadParts = this.rootScope.premium ? premiumParts : defaultParts;
+      this.maxDownloadParts = premiumParts;
     };
 
     this.rootScope.addEventListener('app_config', setPartLimits);

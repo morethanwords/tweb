@@ -47,7 +47,7 @@ import wrapMediaSpoiler, {
 import {MiddlewareHelper} from '@helpers/middleware';
 import animationIntersector, {AnimationItemGroup} from '@components/animationIntersector';
 import scaleMediaElement from '@helpers/canvas/scaleMediaElement';
-import photoUploadPreparation, {isValidPhotoDimensions, PHOTO_COMPRESSED_QUALITY, PHOTO_HEAVY_BYTES, PHOTO_MAX_BYTES} from '@helpers/canvas/photoUploadPreparation';
+import photoUploadPreparation, {encodePreparedPhoto, isValidPhotoDimensions, PHOTO_COMPRESSED_QUALITY, PHOTO_HEAVY_BYTES} from '@helpers/canvas/photoUploadPreparation';
 import {doubleRaf, fastRafPromise} from '@helpers/schedulers';
 import defineNotNumerableProperties from '@helpers/object/defineNotNumerableProperties';
 import {DocumentAttribute, DraftMessage, MessageEntity, Photo, PhotoSize} from '@layer';
@@ -1239,28 +1239,14 @@ export default function showNewMediaPopup(
     mimeType: MTMimeType,
     fileSize: number,
     objectURLs: ObjectURLScope,
-    convertIncompatible?: boolean
+    convertIncompatible?: boolean,
+    // * what is sent, not a preview of a file that goes out as it is: put on white, JPEG has no alpha
+    opaque?: boolean
   ) {
     const preparation = photoUploadPreparation(image.naturalWidth, image.naturalHeight, mimeType, fileSize, convertIncompatible);
     let url = image.src, scaledBlob: Blob;
     if(preparation) {
-      const encode = (quality?: number) => scaleMediaElement({
-        ...preparation,
-        media: image,
-        // Whatever came in, what leaves is JPEG: it is the only encoding every
-        // re-encode reason wants (a resized photo, a flattened heavy PNG, a
-        // format the server has no use for) and the only one every browser can
-        // produce — canvas encoding to e.g. image/heic yields nothing at all.
-        mimeType: 'image/jpeg',
-        quality
-      });
-
-      // Only drop quality when compressing a heavy image; a plain >2560 resize or
-      // a format conversion keeps the default (near-lossless) quality.
-      let {blob} = await encode(preparation.quality);
-      if(preparation.quality === undefined && blob.size > PHOTO_MAX_BYTES) {
-        ({blob} = await encode(PHOTO_COMPRESSED_QUALITY));
-      }
+      const {blob} = await encodePreparedPhoto(image, preparation, opaque);
 
       scaledBlob = blob;
       objectURLs.release(url);
@@ -1578,7 +1564,7 @@ export default function showNewMediaPopup(
         return attachNotPhoto(params);
       }
 
-      const scaled = await scaleImageForTelegram(img, mimeType, file.size, params.objectURLs, true);
+      const scaled = await scaleImageForTelegram(img, mimeType, file.size, params.objectURLs, true, true);
       if(scaled) {
         params.objectURL = scaled.url;
         params.scaledBlob = scaled.blob;
