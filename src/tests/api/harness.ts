@@ -77,7 +77,6 @@ export async function createTestClient(opts: CreateTestClientOpts) {
 
   stateManager.resetStoragesPromise.resolve({
     storages: new Map(),
-    refetch: false,
     callback: async() => {}
   });
 

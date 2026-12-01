@@ -14,7 +14,7 @@ export type StoragesResults = Awaited<ReturnType<typeof loadStorages>>;
  * Will start loading storages before getting the state from the main thread \
  * In case of migration, will refetch the storages, because storages were modified
  */
-export default async function loadStorages(accountNumber: number, storages: StoragesStorages, resetStoragesPromise: ResetStoragesPromise, refetching?: boolean) {
+export default async function loadStorages(accountNumber: number, storages: StoragesStorages, resetStoragesPromise: ResetStoragesPromise) {
   const recordPromise = recordPromiseBound(logger('STORAGES-LOADER-' + accountNumber));
   const storagesKeys = Object.keys(storages) as Array<keyof StoragesStorages>;
   const storagesPromises: Promise<any>[] = storagesKeys.map((key) => {
@@ -35,10 +35,7 @@ export default async function loadStorages(accountNumber: number, storages: Stor
   arr.splice(0, storagesKeys.length);
 
   // * will reset storages before setting the new state
-  const {storages: resetStorages, refetch, callback} = await resetStoragesPromise;
-  if(refetch && !refetching) {
-    return loadStorages(accountNumber, storages, resetStoragesPromise, true);
-  }
+  const {storages: resetStorages, callback} = await resetStoragesPromise;
 
   if(resetStorages.size) {
     const preserved: Record<keyof StoragesResults, Promise<any[]>> = {} as any;

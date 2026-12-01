@@ -30,7 +30,6 @@ export type LoadStateResult = {
   oldVersion: string,
   pushedKeys: Set<keyof State>,
   userId: UserId
-  refetchStorages?: boolean,
   // * the state could not be read: nothing of it is written
   unreadable?: boolean
 };
@@ -420,6 +419,9 @@ async function loadOldState(): Promise<LoadStateResult> {
   STATE_STEPS.VALIDATE(commonWriter, COMMON_STATE_INIT);
   STATE_STEPS.MIGRATE_THEMES(commonWriter);
   const {newVersion, oldVersion} = STATE_STEPS.VERSION(writer);
+  // * the old database's users, chats and dialogs are not brought over to the account's: the chat list the state
+  // * counts as loaded is loaded anew (an old build's state has it reset already)
+  if(!writer.resetStorages.has('dialogs')) STATE_STEPS.RESET_DIALOG_LIST(writer);
 
   if(DEBUG) {
     log('state res', writer.state, copy(writer.state));
@@ -508,29 +510,6 @@ async function moveAccessKeysToMultiAccountFormat() {
   await AccountController.update(1, data, true);
 }
 
-async function moveStoragesToMultiAccountFormat() {
-  const storages = createStorages(undefined);
-  const storagesNew = createStorages(1);
-  const [users, chats, dialogs] = await Promise.all([
-    storages.users.getAll(),
-    storages.chats.getAll(),
-    storages.dialogs.getAll()
-  ]);
-
-  const toObject = (arr: any[], prop: string) => {
-    return arr.reduce((acc, item) => {
-      acc[item[prop]] = item;
-      return acc;
-    }, {});
-  };
-
-  await Promise.all([
-    storagesNew.users.set(toObject(users, 'id')),
-    storagesNew.chats.set(toObject(chats, 'id')),
-    storagesNew.dialogs.set(toObject(dialogs, 'peerId'))
-  ]);
-}
-
 /**
  * Whether the first account is kept in its slot already, and not only the old way (`user_auth`,
  * `dc2_auth_key`), which Web A writes beside the slot too. Its slot may lack a key of the base DC: an
@@ -614,11 +593,7 @@ async function loadStateForAllAccounts() {
 
   if(!hasMultiAccount) {
     stateForFirstAccount = await loadOldState();
-    await Promise.all([
-      moveAccessKeysToMultiAccountFormat(),
-      moveStoragesToMultiAccountFormat()
-    ]);
-    stateForFirstAccount.refetchStorages = true;
+    await moveAccessKeysToMultiAccountFormat();
 
     if(!TEST_MULTI_MIGRATION) {
       deleteOldDatabase(); // * don't wait for the result

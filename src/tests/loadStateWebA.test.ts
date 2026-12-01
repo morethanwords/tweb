@@ -2,6 +2,7 @@
 // * them in IndexedDB: what is loaded for a slot must be of the user signed in to it now
 import {AUTH_KEY, storage, states, common, harness, load, resetLoadState} from '@/tests/helpers/loadStateHarness';
 import {SETTINGS_INIT, STATE_INIT} from '@config/state';
+import getAuthKeyFingerprint from '@lib/accounts/authKeyFingerprint';
 
 beforeEach(resetLoadState);
 
@@ -213,5 +214,30 @@ describe('the copy of the first account\'s keys kept for Web A, with the passcod
     await load();
 
     expect(storage.values).toMatchObject(COPY);
+  });
+});
+
+// * An update from a version before accounts had slots does not bring the old database's users, chats and dialogs to
+// * the first account's (they were cleared before they could be), but it brought the state that counts the chat list
+// * as loaded: the list stayed empty
+describe('an update from before the accounts\' slots', () => {
+  test('loads the chat list anew, and keeps the rest of the state', async() => {
+    storage.values.user_auth = {dcID: 2, id: '1'};
+    storage.values.dc2_auth_key = AUTH_KEY;
+    // * the key the state was kept with: nothing is reset for another user
+    storage.values.auth_key_fingerprint = getAuthKeyFingerprint(AUTH_KEY);
+    states.old = {
+      authState: {_: 'authStateSignedIn'},
+      build: 530,
+      allDialogsLoaded: {0: true, 1: true},
+      updates: {pts: 100}
+    };
+
+    const loaded = await load();
+
+    expect(loaded[1].resetStorages.get('dialogs')).toEqual([]);
+    expect(loaded[1].state.allDialogsLoaded).toEqual(STATE_INIT.allDialogsLoaded);
+    expect(loaded[1].pushedKeys.has('allDialogsLoaded')).toBe(true);
+    expect(loaded[1].state.updates).toEqual({pts: 100});
   });
 });

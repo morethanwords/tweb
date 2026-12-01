@@ -34,10 +34,6 @@ vi.mock('@lib/stateStorage', () => ({
 vi.mock('@lib/commonStateStorage', () => ({default: {get: async(key: string): Promise<any> => common[key], set: async() => {}}}));
 vi.mock('@lib/storage', () => ({
   default: class {
-    async getAll(): Promise<any[]> {
-      return [];
-    }
-    async set() {}
     async clear() {}
   }
 }));
