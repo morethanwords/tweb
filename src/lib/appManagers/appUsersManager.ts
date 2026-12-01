@@ -222,6 +222,14 @@ export class AppUsersManager extends AppManager {
         }
       });
 
+      // * a kept top peers list is served for a day (getTopPeers) out of the peers on disk: they stay there meanwhile,
+      // * as a fresh list's do
+      for(const type in state.topPeersCache) {
+        state.topPeersCache[type as TopPeerType]?.peers?.forEach(({id}) => {
+          this.peersStorage.requestPeer(id, 'topPeer');
+        });
+      }
+
       this.peersStorage.addEventListener('peerNeeded', (peerId) => {
         if(!this.appPeersManager.isUser(peerId)) {
           return;
@@ -240,10 +248,9 @@ export class AppUsersManager extends AppManager {
           return;
         }
 
-        const userId = peerId.toUserId();
-        if(this.storage.getFromCache(userId)) {
-          this.storage.delete(userId);
-        }
+        // * not only when this session wrote it (the cache): the recent lists and the contacts above ask for their users
+        // * before this listens, so the ones read back from the disk at the start were never cached, and stayed there
+        this.storage.delete(peerId.toUserId());
       });
     });
   }
