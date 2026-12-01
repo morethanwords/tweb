@@ -470,7 +470,9 @@ class ApiManagerProxy extends MTProtoMessagePort {
       'notification_cancel_up_to',
       'toggle_using_passcode',
       'widget_storage_delete',
-      'widget_storage_remap'
+      'widget_storage_remap',
+      // media of a tab on any other account pauses when this one starts playing
+      'media_play'
     ]);
 
     // const perf = performance.now();

@@ -120,6 +120,12 @@ export default class NativeVoiceRecorder {
 
     try {
       this.audioContext = new AudioContext({sampleRate: this.config.encoderSampleRate});
+      // The context is made after an await (the permission prompt), so the browser may leave
+      // it suspended — a suspended context never calls the worklet and the voice message
+      // would record as silence. Not awaited: resume() may stay pending, and start() must not hang.
+      if(this.audioContext.state === 'suspended') {
+        this.audioContext.resume().catch(() => {});
+      }
       this.sourceNode = this.audioContext.createMediaStreamSource(this.stream);
 
       const blob = new Blob([WORKLET_SOURCE], {type: 'application/javascript'});

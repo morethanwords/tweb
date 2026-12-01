@@ -1408,8 +1408,12 @@ export class AppMediaPlaybackController extends EventListenerBase<{
       if(playingMedia) {
         if(this.mediaDetails.get(playingMedia)) {
           this.setMedia(playingMedia, this.getMessageByMedia(playingMedia));
-        } else {
+        } else if(wasPlaying) {
           this.next() || this.previous();
+        } else if(this.playingMedia === media) {
+          // a paused track that is gone does not start another one, and leaves no pinned player to show
+          // (unless another track has taken over meanwhile)
+          this.dispatchEvent('stop');
         }
       }
 

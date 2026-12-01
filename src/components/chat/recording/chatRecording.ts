@@ -12,6 +12,7 @@ import type ChatInput from '../input';
 import {getAppWindow, getOverlayRoot} from '@helpers/appWindow';
 import {POSTING_NOT_ALLOWED_MAP} from '@components/chat/postingNotAllowedMap';
 import {ChatType} from '../chatType';
+import {getMiddleware} from '@helpers/middleware';
 import opusDecodeController from '@lib/opusDecodeController';
 import VoiceWaveformAnalyser from '@helpers/voiceWaveformAnalyser';
 import LiveWaveformAnalyser from '@helpers/voiceRecorder/liveWaveformAnalyser';
@@ -75,6 +76,8 @@ export default class ChatRecording {
   private playbackAudio: HTMLAudioElement;
   private playbackObjectUrl: string;
   private playbackRafId: number;
+  // Cleaned whenever the preview is torn down, so a snapshot still decoding then knows it is stale.
+  private playbackMiddleware = getMiddleware();
   private voiceMenuClickGuard: (e: MouseEvent) => void;
   // Recorded blob URL used for paused-preview playback inside the round video
   // panel. Revoked on stop() / send / cancel to release the captured frames.
@@ -86,6 +89,9 @@ export default class ChatRecording {
   private videoAudioContext: AudioContext;
   private videoWaveformStream: MediaStream;
   private videoPlaybackRafId: number;
+  // The camera of a finished round video is let go after its preview has faded; a recording
+  // started before that must not have its own camera let go by this timer.
+  private videoReleaseTimeout: ReturnType<typeof setTimeout>;
   // Set when a video recording hits VIDEO_RECORD_MAX_MS: recording stops at the
   // cap and switches to the paused-preview state (iOS-style) — the user can
   // preview + send/discard but cannot record further (resume is blocked).
@@ -310,7 +316,10 @@ export default class ChatRecording {
         this.voiceRecordingPanel?.setMode('recording');
         this.voiceRecordingPanel?.clearPeaks();
         this.videoRecordingPanel?.reset();
-        setTimeout(() => this.videoRecorder?.releaseStream(), 300);
+        this.videoReleaseTimeout = setTimeout(() => {
+          this.videoReleaseTimeout = undefined;
+          this.videoRecorder?.releaseStream();
+        }, 300);
         this.setVoiceRecordingMenuGuard(false);
       };
 
@@ -736,23 +745,25 @@ export default class ChatRecording {
 
     // Tear down any prior playback before decoding the fresh snapshot.
     this.stopPlayback();
+    const middleware = this.playbackMiddleware.get();
 
+    let url: string;
     try {
       const {blob} = await opusDecodeController.decode(snapshot, false);
-      const url = URL.createObjectURL(blob);
-      this.playbackObjectUrl = url;
+      url = URL.createObjectURL(blob);
     } catch(err) {
       console.error('[ChatInput] voice playback decode error:', err);
       return;
     }
-    if(!this.recordPaused) {
-      // Recording was resumed while we were decoding — drop the result.
-      this.playbackObjectUrl && URL.revokeObjectURL(this.playbackObjectUrl);
-      this.playbackObjectUrl = undefined;
+    if(!this.recordPaused || !middleware()) {
+      // Recording was resumed, sent or cancelled — or a newer preview was asked for — while we
+      // were decoding: drop the result.
+      URL.revokeObjectURL(url);
       return;
     }
 
-    const audio = this.playbackAudio = new Audio(this.playbackObjectUrl);
+    this.playbackObjectUrl = url;
+    const audio = this.playbackAudio = new Audio(url);
     audio.preload = 'auto';
 
     const onTick = () => {
@@ -803,6 +814,8 @@ export default class ChatRecording {
     }
 
     audio.play().catch((err) => {
+      // a preview torn down for a newer one rejects its play() too: that one is not to be stopped
+      if(this.playbackAudio !== audio) return;
       console.error('[ChatInput] voice playback play() error:', err);
       this.stopPlayback();
     });
@@ -831,6 +844,7 @@ export default class ChatRecording {
   }
 
   private stopPlayback() {
+    this.playbackMiddleware.clean();
     if(this.playbackRafId) {
       cancelAnimationFrame(this.playbackRafId);
       this.playbackRafId = undefined;
@@ -1178,6 +1192,13 @@ export default class ChatRecording {
 
     if(this.destroyed) {
       return;
+    }
+
+    // start() lets go of the previous camera itself - when it starts at all: a recorder still taken for recording
+    // (its encoder failed with the camera on) returns at once, and the release stays due
+    if(this.videoRecorder.state === 'inactive') {
+      clearTimeout(this.videoReleaseTimeout);
+      this.videoReleaseTimeout = undefined;
     }
 
     try {
