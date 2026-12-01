@@ -3525,11 +3525,13 @@ export class AppMessagesManager extends AppManager {
 
         if(updates) {
           this.apiUpdatesManager.processUpdateMessage(updates);
-          this.apiUpdatesManager.processPaidMessageUpdate({
-            paidStars,
-            reservationId: options.confirmedPaymentResult?.reservationId
-          });
         }
+
+        // * a message confirmed by updateShortSentMessage has no updates to process, and costs its stars all the same
+        this.apiUpdatesManager.processPaidMessageUpdate({
+          paidStars,
+          reservationId: options.confirmedPaymentResult?.reservationId
+        });
 
         message.promise.resolve();
       }, (error: ApiError) => {
