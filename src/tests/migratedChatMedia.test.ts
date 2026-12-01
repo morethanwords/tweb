@@ -5,6 +5,7 @@ import {logger, LogTypes} from '@lib/logger';
 import {getMiddleware} from '@helpers/middleware';
 import lastItem from '@helpers/array/lastItem';
 import {makeChannelIds} from '@/tests/helpers/channelIds';
+import sliceValues from '@/tests/helpers/sliceValues';
 import {Message} from '@layer';
 
 // A supergroup made of a group shows the group's media after its own: the media of a chat (shared media, the media
@@ -114,7 +115,7 @@ describe('the media of a supergroup made of a group', () => {
     const older = await manager.getHistory({peerId: channelPeerId, inputFilter: PHOTOS, offsetId: channelMid(10), limit: 3});
 
     expect(older.history).toEqual([9, 7, 5]);
-    expect(photosStorage().history.slices.map((slice) => [...slice])).toEqual([[channelMid(50)], [channelMid(20), channelMid(10), 9, 7, 5]]);
+    expect(sliceValues(photosStorage().history)).toEqual([[channelMid(50)], [channelMid(20), channelMid(10), 9, 7, 5]]);
   });
 
   test('start with the group\'s when the supergroup has none', async() => {
@@ -134,7 +135,7 @@ describe('the media of a supergroup made of a group', () => {
     photosStorage().count = undefined; // * asked again, as a reopened tab does
     await manager.getHistory({peerId: channelPeerId, inputFilter: PHOTOS, limit: 20});
 
-    expect(photosStorage().history.slices.map((slice) => [...slice])).toEqual([[channelMid(30), channelMid(20), 9, 7, 5, 3]]);
+    expect(sliceValues(photosStorage().history)).toEqual([[channelMid(30), channelMid(20), 9, 7, 5, 3]]);
   });
 
   test('go on newer from the group\'s into the supergroup\'s, and only into its own', async() => {
@@ -145,7 +146,7 @@ describe('the media of a supergroup made of a group', () => {
     const newer = await manager.getHistory({peerId: channelPeerId, inputFilter: PHOTOS, offsetId: 7, limit: 1, backLimit: 3});
 
     expect(newer.history).toEqual([channelMid(10), 9, 7, 5]);
-    expect(photosStorage().history.slices.map((slice) => [...slice])).toEqual([[channelMid(30), channelMid(20), channelMid(10), 9, 7, 5]]);
+    expect(sliceValues(photosStorage().history)).toEqual([[channelMid(30), channelMid(20), channelMid(10), 9, 7, 5]]);
   });
 
   test('go on newer from the group\'s into the supergroup\'s, opened on the group\'s', async() => {

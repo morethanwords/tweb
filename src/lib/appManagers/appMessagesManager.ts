@@ -8134,21 +8134,23 @@ export class AppMessagesManager extends AppManager {
     const replyTo = message.reply_to;
     if(replyTo) {
       if(replyTo._ === 'messageReplyHeader') {
-        const replyToChannelId = (replyTo.reply_to_peer_id as Peer.peerChannel)?.channel_id || channelId;
+        // * the id is of the chat the reply names (a reply in another chat), or of its own: a channel's makes a mid of
+        // * that channel, a private chat's or a basic group's is the id as it is
+        const replyToPeer = replyTo.reply_to_peer_id;
+        const replyToChannelId = replyToPeer ? getPeerChannelId(replyToPeer) : channelId;
 
         if(replyTo.reply_to_msg_id) {
           replyTo.reply_to_msg_id = message.reply_to_mid = this.appMessagesIdsManager.generateMessageId(replyTo.reply_to_msg_id, replyToChannelId);
-          const replyToPeerId = replyToChannelId?.toPeerId(true) || peerId;
-          if(
-            this.deletedMessages.has(`${replyToPeerId}_${replyTo.reply_to_msg_id}`) ||
-            this.missingMessages.has(`${replyToPeerId}_${replyTo.reply_to_msg_id}`)
-          ) {
+          // * known there as a deletion or a load records it (a basic group's id is the account's)
+          const key = `${this.getMessageIdPeerId(this.getReplyToPeerId(replyTo, peerId), replyTo.reply_to_msg_id)}_${replyTo.reply_to_msg_id}`;
+          if(this.deletedMessages.has(key) || this.missingMessages.has(key)) {
             replyTo.reply_to_msg_deleted = true;
           }
         }
 
+        // * the thread is a channel's: the one the reply names (comments of a discussion group not joined), or its own
         if(replyTo.reply_to_top_id) {
-          replyTo.reply_to_top_id = this.appMessagesIdsManager.generateMessageId(replyTo.reply_to_top_id, replyToChannelId);
+          replyTo.reply_to_top_id = this.appMessagesIdsManager.generateMessageId(replyTo.reply_to_top_id, replyToChannelId || channelId);
         }
 
         this.saveMessageMedia(replyTo, 'reply_media', mediaContext, options.isScheduled);
@@ -11581,9 +11583,7 @@ export class AppMessagesManager extends AppManager {
       if(action._ === 'messageActionPaymentSent' && message.reply_to) {
         const replyTo = message.reply_to as MessageReplyHeader.messageReplyHeader;
         this.rootScope.dispatchEvent('payment_sent', {
-          peerId: replyTo.reply_to_peer_id ?
-            this.appPeersManager.getPeerId(replyTo.reply_to_peer_id) :
-            message.peerId,
+          peerId: this.getReplyToPeerId(replyTo, message.peerId),
           mid: message.reply_to_mid,
           receiptMessage: message
         });
@@ -12547,9 +12547,7 @@ export class AppMessagesManager extends AppManager {
 
         const replyTo = message.reply_to;
         if(replyTo?._ !== 'messageReplyHeader' || !replyTo.reply_to_msg_deleted) continue;
-        const replyToPeerId = replyTo.reply_to_peer_id ?
-          this.appPeersManager.getPeerId(replyTo.reply_to_peer_id) :
-          message.peerId;
+        const replyToPeerId = this.getReplyToPeerId(replyTo, message.peerId);
         const replyToMid = message.reply_to_mid;
         if(
           replyToPeerId !== peerId ||
@@ -14706,7 +14704,22 @@ export class AppMessagesManager extends AppManager {
       if(historyStorage.maxId === wasMaxId) {
         const first = historyStorage.history.first;
         if(first !== slice) {
+          // * what the slice held of the server's is stale; a message still being sent there is the client's own and
+          // * newer than the page: it stays at the page's newest end, as on a send into the loaded chat - the chat's
+          // * newest message, as the send made it (setDialogTopMessage), for the max id below. An ephemeral media's
+          // * placeholder never becomes the chat's last message (beforeMessageSending's keepOutOfDialog): at the newest
+          // * end it would, so it goes with the slice
+          const messagesStorage = this.getHistoryMessagesStorage(peerId);
+          const sending = first.filter((mid) => {
+            if(mid <= newMaxId) return false;
+            const message = this.getMessageFromStorage(messagesStorage, mid);
+            return !!message?.pFlags.is_outgoing && !this.isEphemeralMessage(message);
+          });
+
           historyStorage.history.deleteSlice(first);
+          if(sending.length) {
+            slice.splice(0, 0, ...sending);
+          }
         }
 
         if(historyStorage.maxId !== newMaxId) {
@@ -15511,7 +15524,7 @@ export class AppMessagesManager extends AppManager {
       return originalMessage;
     }
 
-    const replyToPeerId = replyTo.reply_to_peer_id ? this.appPeersManager.getPeerId(replyTo.reply_to_peer_id) : message.peerId;
+    const replyToPeerId = this.getReplyToPeerId(replyTo, message.peerId);
     const result = this.reloadMessage(replyToPeerId, message.reply_to_mid);
     return callbackify(result, (originalMessage) => {
       if(
@@ -17141,6 +17154,11 @@ export class AppMessagesManager extends AppManager {
   private clearStreamedMessageDraftsForPeer(peerId: PeerId) {
     this.removeStreamedMessageDrafts(this.streamedMessageDrafts.removePeer(peerId), 'clear');
     this.scheduleStreamedMessageDraftExpiration();
+  }
+
+  // * the chat of the message a reply answers: the one it names (a reply in another chat), or the reply's own
+  private getReplyToPeerId(replyTo: MessageReplyHeader.messageReplyHeader, peerId: PeerId) {
+    return replyTo.reply_to_peer_id ? this.appPeersManager.getPeerId(replyTo.reply_to_peer_id) : peerId;
   }
 
   public saveLogsMessage(peerId: PeerId, message: MyMessage) {

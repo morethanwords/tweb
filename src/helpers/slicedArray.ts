@@ -1,6 +1,7 @@
 import {MOUNT_CLASS_TO} from '@config/debug';
-import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import compareValue from '@helpers/compareValue';
+import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
+import findAndSplice from '@helpers/array/findAndSplice';
 
 /**
  * Descend sorted storage
@@ -429,7 +430,10 @@ export default class SlicedArray<T extends ItemType> {
   }
 
   public deleteSlice(slice: Slice<T>) {
-    indexOfAndSplice(this.slices, slice);
+    // * a copy of one is found by its values: a worker's call mirrored into the tab comes with its slice cloned
+    if(!indexOfAndSplice(this.slices, slice)) {
+      findAndSplice(this.slices, (s) => s.length === slice.length && s.every((value, i) => value === slice[i]));
+    }
   }
 
   public toJSON() {

@@ -1,10 +1,8 @@
 import '@helpers/peerIdPolyfill';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
-import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {makeChannelIds} from '@/tests/helpers/channelIds';
 import {SliceEnd} from '@helpers/slicedArray';
-import {logger, LogTypes} from '@lib/logger';
-import {getMiddleware} from '@helpers/middleware';
+import makeChannelHistoryManager from '@/tests/helpers/channelHistoryManager';
 import {Message} from '@layer';
 
 // A chat that cannot be shown (a restriction: sensitive content, an age check) shows nothing, and remembers nothing of
@@ -17,24 +15,7 @@ function setup() {
   vi.spyOn(MTProtoMessagePort, 'getInstance').mockReturnValue({invokeVoid: vi.fn()} as any);
 
   let restricted = true;
-  const manager = new AppMessagesManager();
-  Object.assign(manager as any, {
-    log: logger('MESSAGES', LogTypes.None),
-    middleware: getMiddleware(),
-    messagesStorageByPeerId: {},
-    historiesStorage: {},
-    appMessagesIdsManager: idsManager,
-    appPeersManager: {
-      isPeerRestricted: () => restricted,
-      isBroadcast: () => false,
-      isChannel: () => true,
-      isMonoforum: () => false,
-      isBotforum: () => false,
-      getPeerMigratedTo: (): PeerId => undefined
-    },
-    appChatsManager: {isForum: () => false},
-    rootScope: {dispatchEvent: vi.fn()}
-  });
+  const manager = makeChannelHistoryManager(idsManager, {isPeerRestricted: () => restricted});
   vi.spyOn(manager, 'getMigration').mockReturnValue(undefined);
   vi.spyOn(manager as any, 'mergeReplyKeyboard').mockReturnValue(false);
 

@@ -1,4 +1,5 @@
 import SlicedArray from '@helpers/slicedArray';
+import sliceValues from '@/tests/helpers/sliceValues';
 
 // * A stored slice can hold a mid the server never returns: a local message (a send that is still going or has
 // * failed, "You joined this channel") sits between two server messages, at a fractional mid. A page from the
@@ -7,7 +8,7 @@ import SlicedArray from '@helpers/slicedArray';
 function joined(...slices: number[][]) {
   const sliced = new SlicedArray<number>();
   slices.forEach((slice) => sliced.insertSlice(slice));
-  return sliced.slices.map((slice) => [...slice]);
+  return sliceValues(sliced);
 }
 
 describe('SlicedArray joins an overlapping slice by value', () => {
