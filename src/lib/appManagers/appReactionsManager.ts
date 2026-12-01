@@ -88,6 +88,8 @@ export class AppReactionsManager extends AppManager {
   private reactions: {[key in 'recent' | 'top' | 'tags']?: Reaction[]};
   private savedReactionsTags: Map<PeerId, MaybePromise<SavedReactionTag[]>>;
   private paidReactionPrivacy?: PaidReactionPrivacy
+  // * our paid reactions on their way, by what the post showed when each was put on it: what to show if it is refused
+  private paidReactionsSending = new WeakMap<MessageReactions, {shownBefore: MessageReactions}>();
 
   protected after() {
     this.clear(true);
@@ -827,6 +829,8 @@ export class AppReactionsManager extends AppManager {
       };
     }
 
+    // * what the message shows before this reaction is put on it locally
+    const shownBefore = message.reactions;
     let reactions = /* onlyLocal ? message.reactions :  */copy(message.reactions);
     const chosenReactions = reactions.results.filter((reactionCount) => reactionCount.chosen_order !== undefined && reactionCount.chosen_order >= 0);
     chosenReactions.sort((a, b) => b.chosen_order - a.chosen_order);
@@ -990,13 +994,16 @@ export class AppReactionsManager extends AppManager {
     //   return;
     // }
 
-    this.apiUpdatesManager.processLocalUpdate({
+    // * the post's reactions as they are shown until the server's come: these, or the ones from before them
+    const showLocalReactions = (reactions: MessageReactions) => this.apiUpdatesManager.processLocalUpdate({
       _: 'updateMessageReactions',
       peer: (message as Message.message).peer_id,
       msg_id: (message as Message.message).id,
-      reactions: reactions,
+      reactions,
       local: true
     });
+
+    showLocalReactions(reactions);
 
     if(onlyLocalWithUpdate) {
       return;
@@ -1033,13 +1040,41 @@ export class AppReactionsManager extends AppManager {
       const uniqueId = bigInt(currentTime).shiftLeft(32).or(randomPart);
       const randomId = uniqueId.toString();
 
+      const sending = {shownBefore};
+      this.paidReactionsSending.set(shownBefore, sending);
+      const settle = () => {
+        if(this.paidReactionsSending.get(sending.shownBefore) === sending) {
+          this.paidReactionsSending.delete(sending.shownBefore);
+        }
+      };
+
       this.apiManager.invokeApi('messages.sendPaidReaction', {
         count,
         msg_id: msgId,
         peer: this.appPeersManager.getInputPeerById(peerId),
         random_id: randomId,
         private: this.peerIdToPaidReactionPrivacy(sendAsPeerId)
-      }).then(onUpdates);
+      }).then((updates) => {
+        settle();
+        onUpdates(updates);
+      }, () => {
+        settle();
+        // * nothing was paid (tdesktop: `credits->unlock`): the stars held back are the user's again, and the post
+        // * shows the stars it really has instead of the ones put on it locally - as it was before them while nothing
+        // * else came (the server leaves a post with no reactions out of its answer), and as the server has it. More
+        // * stars of ours put on these while they were on their way go back to before both if they are refused too
+        this.apiUpdatesManager.releaseReservedStars(reservationId, count);
+        const next = this.paidReactionsSending.get(reactions);
+        if(next) {
+          this.paidReactionsSending.delete(reactions);
+          next.shownBefore = sending.shownBefore;
+          this.paidReactionsSending.set(next.shownBefore, next);
+        } else if((this.appMessagesManager.getMessageByPeer(peerId, mid) as Message.message)?.reactions === reactions) {
+          showLocalReactions(sending.shownBefore);
+        }
+
+        this.getMessagesReactions(peerId, [mid]).catch(noop);
+      });
       return;
     }
 

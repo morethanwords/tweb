@@ -904,7 +904,8 @@ export class AppMessagesManager extends AppManager {
     Promise.resolve(this.apiManager.getAppConfig()).then(this.setStreamedMessageDraftTtl, noop);
 
     this.repayRequestHandler = new RepayRequestHandler({
-      rootScope: this.rootScope
+      rootScope: this.rootScope,
+      apiUpdatesManager: this.apiUpdatesManager
     });
 
     this.apiUpdatesManager.addMultipleEventsListeners({

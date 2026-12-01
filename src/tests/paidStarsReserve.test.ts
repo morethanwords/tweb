@@ -1,10 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import AppPaymentsManager from '@appManagers/appPaymentsManager';
-import {ApiUpdatesManager} from '@appManagers/apiUpdatesManager';
 import {PaymentsStarsStatus} from '@layer';
-import createDeferredCalls from '@/tests/helpers/deferredCalls';
-import makeApiManagerMethods from '@/tests/helpers/apiManagerMethods';
-import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
+import makeStarsBalance, {starsStatus} from '@/tests/helpers/starsBalance';
 import '@helpers/peerIdPolyfill';
 import RepayRequestHandler from '@appManagers/utils/repayRequestHandler';
 import {SEND_PAID_WITH_STARS_DELAY} from '@appManagers/constants';
@@ -38,52 +34,12 @@ vi.mock('@lib/rootScope', async() => {
   return {default: fake.rootScope};
 });
 
-function starsStatus(amount: number): PaymentsStarsStatus {
-  return {
-    _: 'payments.starsStatus',
-    balance: {_: 'starsAmount', amount: '' + amount, nanos: 0},
-    chats: [],
-    users: []
-  };
-}
-
-function harness() {
-  const dispatchEvent = vi.fn();
-  const {calls, invokeApi} = createDeferredCalls();
-
-  const payments = new AppPaymentsManager();
-  Object.assign(payments, {
-    rootScope: {myId: (1 as UserId).toPeerId(false), dispatchEvent},
-    // * the API manager's own joining of asks: one on its way is joined, unless asked anew
-    apiManager: makeApiManagerMethods(invokeApi),
-    appPeersManager: {saveApiPeers: vi.fn()}
-  });
-
-  const updates = new ApiUpdatesManager() as any;
-  Object.assign(updates, {appPaymentsManager: payments});
-
-  const answer = (status: PaymentsStarsStatus, index = calls.length - 1) => calls[index].deferred.resolve(status);
-
-  return {
-    payments,
-    updates: updates as ApiUpdatesManager,
-    balanceEvents: () => dispatchedEvents(dispatchEvent, 'stars_balance'),
-    requestCount: () => calls.length,
-    answer,
-    async loadBalance(amount: number) {
-      const loading = payments.getStarsStatus();
-      answer(starsStatus(amount));
-      await loading;
-    }
-  };
-}
-
 describe('Stars held back for an undoable paid send', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
   it('are let go with the balance once the payment has gone through', async() => {
-    const h = harness();
+    const h = makeStarsBalance();
     await h.loadBalance(100);
 
     h.updates.processPaidMessageUpdate({paidStars: 10, reservationId: 'r1'});
@@ -92,7 +48,7 @@ describe('Stars held back for an undoable paid send', () => {
   });
 
   it('stay as they are for a payment that held nothing back', async() => {
-    const h = harness();
+    const h = makeStarsBalance();
     await h.loadBalance(100);
 
     h.updates.processPaidMessageUpdate({paidStars: 10, reservationId: undefined});
@@ -101,7 +57,7 @@ describe('Stars held back for an undoable paid send', () => {
   });
 
   it('are let go with the next balance when the payment goes through while the balance is being asked for', async() => {
-    const h = harness();
+    const h = makeStarsBalance();
     h.payments.getStarsStatus(); // * on its way: nothing to count the payment from
 
     h.updates.processPaidMessageUpdate({paidStars: 10, reservationId: 'r1'});
@@ -116,7 +72,7 @@ describe('Stars held back for an undoable paid send', () => {
   });
 
   it('are not given back by an older ask answered while a later refresh is on its way', async() => {
-    const h = harness();
+    const h = makeStarsBalance();
     const older = h.payments.getStarsStatus(true) as Promise<PaymentsStarsStatus>; // * request 0
 
     h.updates.processPaidMessageUpdate({paidStars: 10, reservationId: 'r1'});
@@ -141,7 +97,7 @@ describe('Stars held back for an undoable paid send', () => {
   });
 
   it('are let go once, by the refresh asked for after they went through', async() => {
-    const h = harness();
+    const h = makeStarsBalance();
     await h.loadBalance(100);
 
     h.updates.processPaidMessageUpdate({paidStars: 10, reservationId: 'r1'});
@@ -157,7 +113,7 @@ describe('Stars held back for an undoable paid send', () => {
 
   for(const olderFirst of [true, false]) {
     it(`are let go with a balance asked for after the payment, not with an older ask's (${olderFirst ? 'older' : 'later'} answer first)`, async() => {
-      const h = harness();
+      const h = makeStarsBalance();
       // * asked before the payment, still on its way after the refresh's wait: the tab's own fetch
       const older = h.payments.getStarsStatus(true) as Promise<PaymentsStarsStatus>;
 
@@ -213,7 +169,7 @@ describe('Stars held back in one tab of the account', () => {
   async function openTabs() {
     const tabs = [await openTab(), await openTab()];
     expect(tabs[0].rootScope).not.toBe(tabs[1].rootScope);
-    const h = harness();
+    const h = makeStarsBalance();
     (h.payments as any).rootScope.dispatchEvent = (name: string, data: any) => {
       tabs.forEach((tab) => tab.rootScope.dispatchEvent(name, data));
     };
@@ -290,7 +246,8 @@ describe('Stars held back in one tab of the account', () => {
   }
 
   function makeRepay() {
-    const repay = new RepayRequestHandler({rootScope: {dispatchEvent: vi.fn()} as any});
+    // * the request to pay again goes back to the tabs: no stars are let go by the worker here
+    const repay = new RepayRequestHandler({rootScope: {dispatchEvent: vi.fn()} as any, apiUpdatesManager: {releaseReservedStars: vi.fn()} as any});
     const repayCallback = vi.fn();
     const register = (messageCount: number) => repay.tryRegisterRequest({
       error: {code: 403, type: 'ALLOW_PAYMENT_REQUIRED_100', invokeApiArgs: ['messages.sendMessage', {}]} as any,

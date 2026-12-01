@@ -323,23 +323,34 @@ class ApiUpdatesManager {
    * that tab lets them go, the account's other tabs hear of the payment too
    */
   public processPaidMessageUpdate(options: {paidStars: number, reservationId: string}) {
-    if(!options.paidStars) {
+    this.settlePaidStars(options.paidStars, options.reservationId, options.paidStars);
+  }
+
+  /**
+   * Stars a paid send held back under `reservationId` that it never spent - the server turned it away: they are the
+   * user's again, in the tab that held them back
+   */
+  public releaseReservedStars(reservationId: string, stars: number) {
+    this.settlePaidStars(0, reservationId, stars);
+  }
+
+  private settlePaidStars(spentStars: number, reservationId: string, reservedStars: number) {
+    if(!spentStars && !(reservationId && reservedStars)) {
       return;
     }
 
-    const {paidStars, reservationId} = options;
     const starsStatus = this.appPaymentsManager.getCachedStarsStatus();
     if(starsStatus) {
       const currentBalance = formatStarsAmount(starsStatus.balance);
-      const newBalance = currentBalance - paidStars;
+      const newBalance = currentBalance - spentStars;
 
       this.appPaymentsManager.updateLocalStarsBalance(
         formatStarsAmount(newBalance),
-        reservationId ? {[reservationId]: paidStars} : undefined
+        reservationId ? {[reservationId]: reservedStars} : undefined
       );
     } else if(reservationId) {
       // * the balance is not known yet: the stars held back for this payment are let go with the one the refresh brings
-      this.addFulfilledReservedStars({[reservationId]: paidStars});
+      this.addFulfilledReservedStars({[reservationId]: reservedStars});
     }
 
     this.debouncedUpdateStarsBalance();

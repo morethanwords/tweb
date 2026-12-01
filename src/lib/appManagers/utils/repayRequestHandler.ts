@@ -6,6 +6,7 @@ import {MessageSendingParams} from '@appManagers/appMessagesManager';
 import type {RootScope} from '@lib/rootScope';
 
 import type {ApiManager} from '@appManagers/apiManager';
+import type {ApiUpdatesManager} from '@appManagers/apiUpdatesManager';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 
 
@@ -16,6 +17,7 @@ type InvokeApiArgs = Parameters<ApiManager['invokeApi']>;
 
 type ConstructorArgs = {
   rootScope: RootScope;
+  apiUpdatesManager: ApiUpdatesManager;
 };
 
 type HandleErrorArgs = {
@@ -41,6 +43,7 @@ type ApiErrorWithInvokeArgs = ApiError & {
 
 export default class RepayRequestHandler {
   private rootScope: RootScope;
+  private apiUpdatesManager: ApiUpdatesManager;
 
   private repayRequestsSeed = 0;
   private repayRequests = new Map<number, RepayRequestCallback>();
@@ -63,10 +66,15 @@ export default class RepayRequestHandler {
   public tryRegisterRequest({error, messageCount, repayCallback, paidStars, reservationId}: HandleErrorArgs) {
     assumeType<ApiErrorWithInvokeArgs>(error);
 
-    if(!RepayRequestHandler.canHandleError(error) || !error.invokeApiArgs) return;
-
-    const requiredStars = +error.type.replace(INSUFFICIENT_STARS_FOR_MESSAGE_PREFIX, '');
-    if(isNaN(requiredStars)) return;
+    const requiredStars = RepayRequestHandler.canHandleError(error) && error.invokeApiArgs ?
+      +error.type.replace(INSUFFICIENT_STARS_FOR_MESSAGE_PREFIX, '') :
+      NaN;
+    if(isNaN(requiredStars)) {
+      // * nothing was paid, and the tab is not asked to pay again (which lets go of them itself): the stars it held
+      // * back for the send are the user's again (a send that held none back lets go of nothing)
+      this.apiUpdatesManager.releaseReservedStars(reservationId, paidStars);
+      return;
+    }
 
     const requestId = ++this.repayRequestsSeed;
     this.repayRequests.set(requestId, repayCallback);

@@ -1269,7 +1269,10 @@ export class AppPollsManager extends AppManager {
 
     this.appMessagesManager.beforeMessageSending(message, {
       isScheduled: !!params.scheduleDate || undefined,
-      threadId: params.threadId
+      threadId: params.threadId,
+      // * one that can be undone waits for its undo like any paid message (the paid queue): sent at once, Undo could not
+      // * stop it, and the stars it held back would be let go twice if it were refused
+      confirmedPaymentResult: params.confirmedPaymentResult
     });
   }
 
