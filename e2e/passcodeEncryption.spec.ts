@@ -1,4 +1,5 @@
 import {test, expect, type Page} from '@playwright/test';
+import {AUTH_KEY} from '../src/tests/fixtures/authKey';
 
 // What turning the passcode on keeps out of localStorage: the accounts with their auth keys go into the encrypted store.
 //
@@ -6,7 +7,6 @@ import {test, expect, type Page} from '@playwright/test';
 // is an update the worker is handed as if from the server.
 
 const USER_ID = 123456789;
-const AUTH_KEY = 'ab'.repeat(256);
 const PASSCODE = '1234';
 
 const chatsShown = (page: Page) => page.locator('.sidebar-tools-button').waitFor({timeout: 240_000}); // * the dev server's first start of the client takes a while

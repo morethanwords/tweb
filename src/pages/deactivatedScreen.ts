@@ -50,7 +50,7 @@ export function onStartImportFailed(err: unknown): never {
     console.error('the app did not load', err);
     // * the address as it is: a link the page was opened by has not been followed yet
     const reload = () => appNavigationController.reload(false);
-    if(takeStartReload()) {
+    if(appNavigationController.takeReloadTurn(START_RELOADED_AT_KEY, START_RELOAD_INTERVAL)) {
       reload();
     } else {
       // * a language pack kept from before these strings, which a start that does not load cannot refresh, has
@@ -65,21 +65,4 @@ export function onStartImportFailed(err: unknown): never {
   }
 
   throw err;
-}
-
-// * whether the page may reload by itself now, the time it does kept: a tab that keeps no time never does
-function takeStartReload() {
-  try {
-    const now = Date.now();
-    const reloadedAt = +window.sessionStorage.getItem(START_RELOADED_AT_KEY) || 0;
-    // * a time ahead of the clock (set back since) counts as just now
-    if(now - reloadedAt < START_RELOAD_INTERVAL) {
-      return false;
-    }
-
-    window.sessionStorage.setItem(START_RELOADED_AT_KEY, '' + now);
-    return true;
-  } catch(err) {
-    return false;
-  }
 }

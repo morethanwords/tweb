@@ -1,4 +1,5 @@
 import type {BroadcastChannelWrapper} from '@lib/broadcastChannelWrapper';
+import App from '@config/app';
 
 export const unversionedMainBroadcastChannelName = 'webk-main-broadcast-channel';
 
@@ -25,6 +26,12 @@ const PASSCODE_CHANGE_LOCK = 'tweb-passcode-change';
 export const PASSCODE_CHANGE_WAIT = 30e3;
 
 const getLocks = () => typeof(navigator) !== 'undefined' ? navigator.locks : undefined;
+
+/** Once no MTProto worker of the site is turning the passcode on, changing it or turning it off: what is stored is whole */
+export function waitForPasscodeChange(): Promise<void> {
+  const locks = getLocks();
+  return locks ? locks.request(PASSCODE_CHANGE_LOCK, () => {}) : Promise.resolve();
+}
 
 /**
  * Turning the passcode on, off or changing it (`change`), with the other MTProto workers of the site told: they stop
@@ -81,4 +88,9 @@ export function listenPasscodeChangesElsewhere(
       timeout = setTimeout(changed, PASSCODE_CHANGE_WAIT);
     }
   });
+}
+
+/** A `reload` is for this build unless a newer one sent it for the builds older than itself */
+export function isReloadForThisBuild(payload: MainBroadcastChannelEvents['reload']) {
+  return !(payload && payload.olderThan !== undefined && App.build >= payload.olderThan);
 }

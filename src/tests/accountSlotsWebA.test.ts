@@ -10,8 +10,7 @@ import AppAccountManager from '@appManagers/appAccountManager';
 import App from '@config/app';
 import Modes from '@config/modes';
 import type {User} from '@layer';
-
-const AUTH_KEY = 'ab'.repeat(256);
+import {AUTH_KEY} from '@/tests/fixtures/authKey';
 
 describe('account slots shared with Web A', () => {
   beforeEach(clearStorage);

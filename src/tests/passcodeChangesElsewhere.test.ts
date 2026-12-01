@@ -1,4 +1,5 @@
 import {announcePasscodeChange, listenPasscodeChangesElsewhere, PASSCODE_CHANGE_WAIT} from '@config/broadcastChannel';
+import {installWebLocks, removeWebLocks} from '@/tests/helpers/webLocks';
 
 // Another MTProto worker of the site turning the passcode on, changing it or turning it off: this one stops at once,
 // and its tabs start again only once that worker is done - started meanwhile, a worker would read the storages half
@@ -16,31 +17,17 @@ function createChannel() {
   };
 }
 
-// * the origin's Web Locks: one holder per name at a time, in turn
-function installLocks() {
-  const queues = new Map<string, Promise<unknown>>();
-  vi.stubGlobal('navigator', {
-    locks: {
-      request(name: string, task: (lock: {name: string}) => unknown) {
-        const run = (queues.get(name) || Promise.resolve()).then(() => task({name}));
-        queues.set(name, run.catch(() => {}));
-        return run;
-      }
-    }
-  });
-}
-
 beforeEach(() => {
   vi.useFakeTimers();
 });
 
 afterEach(() => {
   vi.useRealTimers();
-  vi.unstubAllGlobals();
+  removeWebLocks();
 });
 
 test('stops at once, and its tabs start again only once the other worker is done, however long it takes', async() => {
-  installLocks();
+  installWebLocks();
   const {channel} = createChannel();
   const onChanging = vi.fn(), onChanged = vi.fn();
   listenPasscodeChangesElsewhere(channel, {onChanging, onChanged});
@@ -60,7 +47,7 @@ test('stops at once, and its tabs start again only once the other worker is done
 });
 
 test('its tabs start again when the other worker is gone without saying it is done', async() => {
-  installLocks();
+  installWebLocks();
   const {channel, emit} = createChannel();
   const onChanged = vi.fn();
   listenPasscodeChangesElsewhere(channel, {onChanging: () => {}, onChanged});

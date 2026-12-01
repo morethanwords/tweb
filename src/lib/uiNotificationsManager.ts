@@ -316,7 +316,7 @@ export class UiNotificationsManager {
         return;
       }
 
-      // * can be undefined if push is decrypted here
+      // * undefined when the service worker could not tell whose the push is; one decrypted has it by its key
       if(
         notificationData.accountNumber !== undefined &&
         notificationData.accountNumber !== getCurrentAccount()

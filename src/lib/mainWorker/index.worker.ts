@@ -29,7 +29,7 @@ import {ApiManager} from '@appManagers/apiManager';
 import {useAutoLock} from '@lib/mainWorker/useAutoLock';
 import pushSingleManager from '@appManagers/pushSingleManager';
 import {createBroadcastChannelWrapper} from '@lib/broadcastChannelWrapper';
-import {announcePasscodeChange, listenPasscodeChangesElsewhere, MainBroadcastChannelEvents, unversionedMainBroadcastChannelName} from '@config/broadcastChannel';
+import {announcePasscodeChange, isReloadForThisBuild, listenPasscodeChangesElsewhere, MainBroadcastChannelEvents, unversionedMainBroadcastChannelName} from '@config/broadcastChannel';
 import objectUrlRegistry from '@lib/mainWorker/objectUrlRegistry';
 import SharedObjectUrlCache, {getSharedObjectURLCacheStats, resetSharedObjectURLCaches} from '@lib/mainWorker/sharedObjectUrlCache';
 import TabIntervals from '@lib/mainWorker/tabIntervals';
@@ -56,7 +56,6 @@ const tabIntervals = new TabIntervals((intervalId, source) => {
   port.invokeVoid('intervalCallback', intervalId, source);
 });
 
-let isLocked = true;
 // * another worker of the site changed the passcode: this one holds nothing of it any more, and a tab that connects
 // * still is sent to start again, with a worker of its own (listenPasscodeChangesElsewhere)
 let isRetired = false;
@@ -297,7 +296,7 @@ port.addMultipleEventsListeners({
 
     await port.invokeExceptSourceAsync('toggleUsingPasscode', payload, source);
 
-    isLocked = false;
+    autoLockControls.setIsLocked(false);
   },
 
   changePasscode: async({toStore, encryptionKey: encryptionKeyBytes}, source) => {
@@ -325,23 +324,23 @@ port.addMultipleEventsListeners({
   isLocked: async(_, source) => {
     const isUsingPasscode = await DeferredIsUsingPasscode.isUsingPasscode();
     if(isUsingPasscode) {
-      if(!isLocked) {
+      if(!autoLockControls.isLocked()) {
         await port.invoke('saveEncryptionKey', await exportEncryptionKey(await EncryptionKeyStore.get()), undefined, source);
       }
-      return isLocked;
+      return autoLockControls.isLocked();
     }
 
     return false;
   },
 
   toggleLockOthers: (value, source) => {
-    isLocked = value;
+    autoLockControls.setIsLocked(value);
     port.invokeExceptSource('toggleLock', value, source);
   },
 
   saveEncryptionKey: async(payload, source) => {
     EncryptionKeyStore.save(await importEncryptionKey(payload));
-    isLocked = false;
+    autoLockControls.setIsLocked(false);
     await port.invokeExceptSourceAsync('saveEncryptionKey', payload, source);
   },
 
@@ -422,7 +421,6 @@ function whileChangingPasscode(change: () => Promise<void>) {
 }
 
 const autoLockControls = useAutoLock({
-  getIsLocked: () => isLocked,
   onLock: () => {
     mainBroadcastChannel.emitVoid('reload');
     selfTerminate();
@@ -438,12 +436,30 @@ listenPasscodeChangesElsewhere(mainBroadcastChannel, {
     toggleStorages(false, true);
     DeferredIsUsingPasscode.resetDeferred();
     EncryptionKeyStore.resetDeferred();
-    isLocked = true;
+    autoLockControls.setIsLocked(true);
   },
   onChanged: () => {
     isRetired = true;
     port.invokeVoid('passcodeChangedElsewhere', undefined);
   }
+});
+
+// * every tab of the site starts again (a lock above all, from a tab or another worker's auto-lock), and whoever
+// * asks takes down its own worker only - the site may have more, a SharedWorker is one per URL (`makeWorkerURL`).
+// * This one goes too, not waiting for its last tab to leave: a tab that came back to it meanwhile would find it
+// * unlocked and be handed the passcode's key. Locked at once, it tells its tabs first - a page reloading by the same
+// * message may have got here before it, and would wait for it for good - and those still coming in the moment left
+let closingForReload = false;
+mainBroadcastChannel.on('reload', (payload) => {
+  if(!isReloadForThisBuild(payload) || closingForReload) {
+    return;
+  }
+
+  closingForReload = true;
+  autoLockControls.setIsLocked(true);
+  port.invokeVoid('workerClosing', undefined);
+  // * once what is sent has gone (a microtask later)
+  setTimeout(selfTerminate, 0);
 });
 
 appTabsManager.onTabStateChange = () => {
@@ -457,6 +473,11 @@ appTabsManager.onTabStateChange = () => {
 };
 
 const onTabConnect = (source: MessageEventSource) => {
+  if(closingForReload) {
+    port.invokeVoid('workerClosing', undefined, source as MessagePort);
+    return;
+  }
+
   objectUrlRegistry.registerSource(source);
   appTabsManager.addTab(source);
   if(isRetired) {

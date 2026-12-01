@@ -74,6 +74,22 @@ describe('experimental flags', () => {
     }
   });
 
+  test('a flag in the URL is a parameter of its own, not a piece of another one', async() => {
+    const initial = location.href;
+    history.replaceState(null, '', '/k/?latest=1&q=debug=1&xa11y=1&noPfs=1#tgWebAuthToken=1');
+    try {
+      const {flags, modes} = await loadFresh();
+      expect(flags.isFlagInURL('test')).toBe(false);
+      expect(modes.debug).toBe(false);
+      expect(modes.a11y).toBe(false);
+      expect(modes.pfs).toBe(false);
+      // * and what is not in it does not leave it
+      expect(flags.getURLWithoutFlags(['test', 'debug'])).toBeUndefined();
+    } finally {
+      history.replaceState(null, '', initial);
+    }
+  });
+
   test('a worker gets the kept flags in its URL, but not the ones only the page reads', async() => {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(['debug', 'logs', 'rtl', 'noObjectUrlRevoke']));
     const {workerProxy} = await loadFresh();

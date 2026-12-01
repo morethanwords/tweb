@@ -25,7 +25,6 @@ import SuperMessagePort from '@lib/superMessagePort';
 import IS_SHARED_WORKER_SUPPORTED from '@environment/sharedWorkerSupport';
 import {IS_SAFARI} from '@environment/userAgent';
 import toggleStorages from '@helpers/toggleStorages';
-import App from '@config/app';
 import idleController from '@helpers/idleController';
 import ServiceMessagePort, {tellServiceWorker} from '@lib/serviceWorker/serviceMessagePort';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
@@ -78,10 +77,10 @@ import {
 import SlicedArray, {SliceEnd} from '@helpers/slicedArray';
 import {createHistoryStorageSearchSlicedArray} from '@appManagers/utils/messages/createHistoryStorage';
 import tabId from '@config/tabId';
-import Modes, {getURLWithoutFlags} from '@config/modes';
+import Modes, {getURLWithoutFlags, LOADED_KEPT_FLAGS} from '@config/modes';
 import appNavigationController from '@components/appNavigationController';
 import {BroadcastChannelWrapper, createBroadcastChannelWrapper} from './broadcastChannelWrapper';
-import {MainBroadcastChannelEvents, unversionedMainBroadcastChannelName} from '@config/broadcastChannel';
+import {isReloadForThisBuild, MainBroadcastChannelEvents, unversionedMainBroadcastChannelName} from '@config/broadcastChannel';
 import {
   CacheStorageThreadedControls,
   createCacheStorageThreadedControls,
@@ -181,6 +180,12 @@ export type TabState = {
   id: number
 };
 
+// * this client's own registration, of all the origin has
+const SERVICE_WORKER_SCOPE = './';
+// * how long a page waits for its worker's first answer, and when it last started again for want of one
+const WORKER_ANSWER_TIMEOUT = 15e3;
+const WORKER_SILENT_KEY = 'tweb-worker-silent';
+
 class ApiManagerProxy extends MTProtoMessagePort {
   // private worker: /* Window */Worker;
   // private sockets: Map<number, Socket> = new Map();
@@ -195,6 +200,8 @@ class ApiManagerProxy extends MTProtoMessagePort {
   public share: ShareData;
   /** what the worker's lock toggles: the lock screen's controller sets it, so that this module does not import UI */
   public onToggleLock: (isLocked: boolean) => void;
+  // * every tab of the site was told to start again, this one among them
+  private startingAgainForSite: boolean;
 
   public serviceMessagePort: ServiceMessagePort<true>;
   private lastServiceWorker: ServiceWorker;
@@ -562,6 +569,17 @@ class ApiManagerProxy extends MTProtoMessagePort {
         this.onToggleLock?.(isLocked);
       },
 
+      // * the worker closes as every tab of the site starts again: this page waits for it no more. One that hears that
+      // * message itself - it may come a moment after this, which the worker sends once it has it - starts again as
+      // * the message says (the address may change)
+      workerClosing: () => {
+        setTimeout(() => {
+          if(!this.startingAgainForSite) {
+            appNavigationController.reload();
+          }
+        }, 500);
+      },
+
       toggleCacheStorage: (enabled) => {
         CacheStorageController.temporarilyToggle(enabled);
       },
@@ -591,10 +609,11 @@ class ApiManagerProxy extends MTProtoMessagePort {
     this.mainBroadcastChannel = createBroadcastChannelWrapper<MainBroadcastChannelEvents>(unversionedMainBroadcastChannelName);
 
     this.mainBroadcastChannel.on('reload', (payload) => {
-      if(payload && payload.olderThan !== undefined && App.build >= payload.olderThan) {
+      if(!isReloadForThisBuild(payload)) {
         return;
       }
 
+      this.startingAgainForSite = true;
       appNavigationController.reload(payload ? getURLWithoutFlags(payload.dropFlags) : undefined);
     });
 
@@ -850,7 +869,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
       // new URL('../../../sw.ts', import.meta.url),
       // '../../../sw',
       ServiceWorkerURL,
-      {type: 'module', scope: './'}
+      {type: 'module', scope: SERVICE_WORKER_SCOPE}
     ).then((registration) => {
       if(TEST_NO_STREAMING) {
         throw 1;
@@ -904,14 +923,18 @@ class ApiManagerProxy extends MTProtoMessagePort {
     }
 
     if(Modes.noServiceWorker) {
-      navigator.serviceWorker.getRegistrations().then(regs => {
-        for(const reg of regs) {
-          reg.unregister().then((success) => {
-            success &&
-              window.location.reload();
-          });
-        }
-      });
+      // * the registrations are the origin's: every tab's, and the other client's (/a/). Only the switch kept for the
+      // * site takes one away, and only this client's own; a URL (?noServiceWorker=1), which any link can carry, just
+      // * keeps its own tab from registering
+      if(LOADED_KEPT_FLAGS.has('noServiceWorker')) {
+        const scope = new URL(SERVICE_WORKER_SCOPE, document.baseURI).href;
+        navigator.serviceWorker.getRegistrations().then((regs) => {
+          return regs.find((reg) => reg.scope === scope)?.unregister();
+        }).then((success) => {
+          success &&
+            window.location.reload();
+        });
+      }
 
       return;
     }
@@ -1180,8 +1203,29 @@ class ApiManagerProxy extends MTProtoMessagePort {
     if(import.meta.env.VITE_MTPROTO_SW) {
       this.attachSendPort(worker);
     } else {
-      this.attachWorkerToPort(worker, this, 'mtproto');
+      this.startAgainIfSilent(this.attachWorkerToPort(worker, this, 'mtproto'));
     }
+  }
+
+  /**
+   * A worker that closes as this page comes to it never answers, and the page would wait for it for good: every tab
+   * of the site told to start again closes its worker, and a page reloading by the same message may get to the worker
+   * before it has heard it. The page starts again then, and finds a new one - once a minute at most: a worker that is
+   * only slow to start is waited for after that. A worker that has answered and closes after tells the page itself
+   * (`workerClosing`)
+   */
+  private startAgainIfSilent(port: MessagePort) {
+    this.whenAnswers(port, WORKER_ANSWER_TIMEOUT).then((answered) => {
+      if(answered) {
+        // * the next time it is silent, after another start of the whole site, is not this one
+        try {
+          window.sessionStorage.removeItem(WORKER_SILENT_KEY);
+        } catch(err) {}
+      } else if(appNavigationController.takeReloadTurn(WORKER_SILENT_KEY, 60e3)) {
+        this.log.error('the worker does not answer, starting again');
+        appNavigationController.reload();
+      }
+    });
   }
 
   public async loadAllStates() {
@@ -1617,7 +1661,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
 
   /**
    * Every tab of the site starts again. The worker they share goes first, so none of them comes back to it: the
-   * next one starts with what has changed. `dropFlags` leave every tab's URL; `url` is where this tab goes, when its
+   * next one starts with what has changed (the site's other workers close on the `reload` themselves). `dropFlags` leave every tab's URL; `url` is where this tab goes, when its
    * own query string changes more than that
    */
   public reloadEveryTab(dropFlags: string[] = [], url?: URL) {

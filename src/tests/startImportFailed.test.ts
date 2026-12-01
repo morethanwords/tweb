@@ -12,7 +12,11 @@ describe('a start whose import fails', () => {
 
   const load = async() => {
     vi.resetModules();
-    vi.doMock('@components/appNavigationController', () => ({default: {reload}}));
+    // * the reload is the test's; when the page may take one is the controller's own
+    vi.doMock('@components/appNavigationController', async(importOriginal) => {
+      const {default: controller} = await importOriginal<typeof import('@components/appNavigationController')>();
+      return {default: {reload, takeReloadTurn: controller.takeReloadTurn.bind(controller)}};
+    });
     vi.doMock('@lib/langPack', () => ({default: {strings}, i18n: (key: string) => key}));
     vi.doMock('@components/popups/indexTsx', () => ({
       default: (props: any) => popups.push(props),

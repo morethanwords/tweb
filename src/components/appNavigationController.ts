@@ -522,6 +522,26 @@ export class AppNavigationController {
     return index === -1 ? undefined : {index, item: this.navigations[index]};
   }
 
+  /**
+   * Whether the page may reload by itself now, once in `interval` at most: the time it does is kept under `key` in the
+   * tab's session. A tab that keeps no time never does - a reload that does not help would come round for good
+   */
+  public takeReloadTurn(key: string, interval: number) {
+    try {
+      const now = Date.now();
+      const reloadedAt = +window.sessionStorage.getItem(key) || 0;
+      // * a time ahead of the clock (set back since) counts as just now
+      if(now - reloadedAt < interval) {
+        return false;
+      }
+
+      window.sessionStorage.setItem(key, '' + now);
+      return true;
+    } catch(err) {
+      return false;
+    }
+  }
+
   public reload(urlOrRemoveHash?: boolean | URL) {
     this.spliceItems(0, Infinity); // * clear the stack
     if(typeof(urlOrRemoveHash) === 'boolean') {

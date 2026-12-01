@@ -20,6 +20,8 @@ beforeAll(async() => {
   AppMessagesManager = (await import('@appManagers/appMessagesManager')).AppMessagesManager;
   apiManagerProxy = (await import('@lib/apiManagerProxy')).default;
   (await import('@lib/rootScope')).default.myId = MY_ID;
+  // * the user is at the window: jsdom's document never has the focus, so the chat would wait for it
+  (await import('@helpers/idleController')).default.isIdle = false;
 }, LOAD_CHAT_BUBBLES_TIMEOUT);
 
 afterEach(() => {

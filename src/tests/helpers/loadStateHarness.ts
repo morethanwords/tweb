@@ -8,7 +8,7 @@ import {clearStorage} from '@/tests/helpers/sessionStorageFake';
 export {storage} from '@/tests/helpers/sessionStorageFake';
 
 // * what a sign-in leaves: an account's made-up permanent key, and its state
-export const AUTH_KEY = 'ab'.repeat(256);
+export {AUTH_KEY} from '@/tests/fixtures/authKey';
 export const SIGNED_IN = {_: 'authStateSignedIn'};
 
 export const states: Record<string, Record<string, any>> = {};

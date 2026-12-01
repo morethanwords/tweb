@@ -50,6 +50,32 @@ const MAX_STRING = 2048;
 const MAX_ARRAY = 64;
 const MAX_KEYS = 64;
 
+// * The logs leave the device (Send, Share, Download Logs): what signs their holder in, or pays, stays out of them.
+// * Bytes are never copied; a string is withheld by the name of its field, whoever logged the object - the networkers
+// * log every request and every result whole. A secret the schema has under another name goes here too
+const SECRET = '[secret]';
+const SECRET_KEY = /token|secret|passw|passcode|credential|auth_?key$|phone_?code|^codes?$/i;
+// * a link carries it after its path: a Mini App's signed data, a site login's hash
+const URL_KEY = /url$/i;
+const URL_TAIL = /([?#])[^]*$/;
+// * and these are it whole: a stream key, a payment's confirmation page, the name, address and phone a payment asks for
+const SECRET_TYPES: ReadonlySet<string> = new Set([
+  'phone.groupCallStreamRtmpUrl',
+  'payments.paymentVerificationNeeded',
+  'paymentRequestedInfo'
+]);
+
+function withoutSecrets(key: string, value: any) {
+  if(typeof(value) === 'string') {
+    if(SECRET_KEY.test(key)) return SECRET;
+    if(URL_KEY.test(key)) return value.replace(URL_TAIL, '$1…');
+  } else if(value && typeof(value) === 'object' && !ArrayBuffer.isView(value) && SECRET_KEY.test(key)) {
+    return SECRET;
+  }
+
+  return value;
+}
+
 // * or on its own (Modes.logs, Settings → Experimental); a worker follows what its page tells it (setLogBufferEnabled)
 let enabled = DEBUG || Modes.logs;
 
@@ -132,12 +158,14 @@ function serialize(value: any, depth: number, seen: WeakSet<object>): any {
       return {__set: value.size, values: serialize([...value].slice(0, MAX_ARRAY), depth + 1, seen)};
     }
 
+    if(SECRET_TYPES.has(value._)) return {_: value._, '…': SECRET};
+
     const out: any = {};
     let n = 0;
     for(const key in value) {
       if(n++ >= MAX_KEYS) {out['…'] = 'truncated'; break;}
       try {
-        out[key] = serialize(value[key], depth + 1, seen);
+        out[key] = serialize(withoutSecrets(key, value[key]), depth + 1, seen);
       } catch(err) {
         out[key] = '[unserializable]';
       }

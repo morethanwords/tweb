@@ -14,23 +14,7 @@ import WalletVault, {
 import IDBStorage from '@lib/files/idb';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import EncryptionKeyStore from '@lib/passcode/keyStore';
-
-/**
- * The Web Locks API as two tabs of one origin share it: one holder per name at a time
- */
-function installLocks() {
-  const queues = new Map<string, Promise<unknown>>();
-  (navigator as any).locks = {
-    request(name: string, ...args: any[]) {
-      const task: (lock: {name: string}) => Promise<unknown> = args[args.length - 1];
-      const previous = queues.get(name) || Promise.resolve();
-      // * the holder is handed the lock it holds
-      const run = previous.then(() => task({name}), () => task({name}));
-      queues.set(name, run.catch(() => {}));
-      return run;
-    }
-  };
-}
+import {installWebLocks} from '@/tests/helpers/webLocks';
 
 beforeAll(async() => {
   (globalThis as any).indexedDB = indexedDB;
@@ -39,7 +23,8 @@ beforeAll(async() => {
   (globalThis as any).Uint8Array = new TextEncoder().encode('').constructor;
   // * as the app runs: typed arrays with its toJSON
   await import('@lib/polyfill');
-  installLocks();
+  // * as two tabs of one origin share them
+  installWebLocks();
 });
 
 describe('WalletVault', () => {

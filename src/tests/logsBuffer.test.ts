@@ -13,6 +13,65 @@ describe('log buffer', () => {
     clearLogBuffer();
   });
 
+  it('withholds what signs in or pays, whoever logged the object', () => {
+    const exported = (prefix: string, ...args: any[]) => {
+      clearLogBuffer();
+      capture(LogTypes.Log, prefix, args);
+      const [entry] = getLogEntries();
+      expect(JSON.stringify(entry)).not.toContain('hidden');
+      return entry.args[args.length - 1];
+    };
+
+    const NETWORKER = '[ACC-1-NET-2-C-0] [processMessage]', API = '[ACC-1-API]';
+    expect(exported(NETWORKER, 'rpc result', {
+      _: 'config',
+      this_dc: 2,
+      me_url_prefix: 'https://t.me/',
+      autologin_token: 'hidden'
+    })).toEqual({_: 'config', this_dc: 2, me_url_prefix: 'https://t.me/', autologin_token: '[secret]'});
+
+    // * a link keeps where it goes, not what it carries
+    expect(exported(NETWORKER, 'rpc result', {
+      _: 'webViewResultUrl',
+      query_id: '7',
+      url: 'https://shop.example/app#tgWebAppData=hidden'
+    })).toEqual({_: 'webViewResultUrl', query_id: '7', url: 'https://shop.example/app#…'});
+    expect(exported(NETWORKER, 'rpc result', {
+      _: 'urlAuthResultAccepted',
+      url: 'https://shop.example/login?id=555001&hash=hidden#hidden'
+    })).toEqual({_: 'urlAuthResultAccepted', url: 'https://shop.example/login?…'});
+
+    // * the session may be in the path, and the stream key has a name like any other
+    expect(exported(NETWORKER, 'rpc result', {
+      _: 'payments.paymentVerificationNeeded',
+      url: 'https://3ds.example/confirm/hidden'
+    })).toEqual({_: 'payments.paymentVerificationNeeded', '…': '[secret]'});
+    expect(exported(NETWORKER, 'rpc result', {
+      _: 'phone.groupCallStreamRtmpUrl',
+      url: 'rtmps://dc4-1.rtmp.t.me/s/',
+      key: 'hidden'
+    })).toEqual({_: 'phone.groupCallStreamRtmpUrl', '…': '[secret]'});
+
+    // * bytes were never copied, and a flag or an error's number is no secret
+    expect(exported(NETWORKER, 'rpc result', {
+      _: 'auth.loginToken',
+      token: new Uint8Array(32),
+      code: 400,
+      has_password: true
+    })).toEqual({_: 'auth.loginToken', token: 'Uint8Array(32)', code: 400, has_password: true});
+
+    expect(exported(API, 'Error', 400, 'PHONE_CODE_EXPIRED', 'auth.signIn', {
+      phone_number: '15550001',
+      phone_code_hash: 'hidden',
+      phone_code: 'hidden'
+    })).toEqual({phone_number: '15550001', phone_code_hash: '[secret]', phone_code: '[secret]'});
+
+    expect(exported(NETWORKER, 'call', 'payments.sendPaymentForm', {
+      form_id: '1',
+      credentials: {_: 'inputPaymentCredentials', data: {_: 'dataJSON', data: '{"token":"hidden"}'}}
+    })).toEqual({form_id: '1', credentials: '[secret]'});
+  });
+
   it('keeps the app timeline when the networkers flood the buffer', () => {
     capture(LogTypes.Log, '[ACC-1-UPDATES] [processUpdate]', ['before']);
     for(let i = 0; i < 10000; ++i) {

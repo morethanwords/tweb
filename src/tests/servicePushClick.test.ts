@@ -29,6 +29,17 @@ vi.mock('@lib/files/idb', () => ({
 
 import {onPing} from '@lib/serviceWorker/push';
 
+// * a click on a notification, and what the worker waits for it to do
+const click = (data: any) => {
+  let handled: Promise<any>;
+  window.dispatchEvent(Object.assign(new Event('notificationclick'), {
+    notification: {close: () => {}, data},
+    action: '',
+    waitUntil: (promise: Promise<any>) => handled = promise
+  }));
+  return handled;
+};
+
 const ping = (source?: any) => onPing({
   localNotifications: true,
   accounts: {1: 100, 2: 200}
@@ -51,13 +62,7 @@ describe('a notification click', () => {
       return client === tabOfAccount1 ? 1 : 2;
     });
 
-    const data = {user_id: 200, custom: {msg_id: '1'}};
-    let handled: Promise<any>;
-    window.dispatchEvent(Object.assign(new Event('notificationclick'), {
-      notification: {close: () => {}, data},
-      action: '',
-      waitUntil: (promise: Promise<any>) => handled = promise
-    }));
+    const handled = click({user_id: 200, custom: {msg_id: '1'}});
     await vi.waitFor(() => expect(mocks.getClientAccount).toHaveBeenCalled());
 
     // * account 1's tab pings while the accounts are asked
@@ -80,15 +85,6 @@ describe('a notification click', () => {
     (window as any).clients = {matchAll: async(): Promise<any[]> => [], openWindow: vi.fn()};
     await ping();
     mocks.invokeVoid.mockClear();
-    const click = (data: any) => {
-      let handled: Promise<any>;
-      window.dispatchEvent(Object.assign(new Event('notificationclick'), {
-        notification: {close: () => {}, data},
-        action: '',
-        waitUntil: (promise: Promise<any>) => handled = promise
-      }));
-      return handled;
-    };
 
     // * no tab of the account yet: the first click waits for one, in a window opened for it
     (window as any).clients = {matchAll: async(): Promise<any[]> => [], openWindow: vi.fn()};
@@ -117,15 +113,6 @@ describe('a notification click', () => {
     });
     const lists = [[slowTab], []];
     (window as any).clients = {matchAll: async() => lists.shift(), openWindow: vi.fn()};
-    const click = (data: any) => {
-      let handled: Promise<any>;
-      window.dispatchEvent(Object.assign(new Event('notificationclick'), {
-        notification: {close: () => {}, data},
-        action: '',
-        waitUntil: (promise: Promise<any>) => handled = promise
-      }));
-      return handled;
-    };
 
     const older = click({user_id: 200, custom: {msg_id: '1'}});
     await vi.waitFor(() => expect(mocks.getClientAccount).toHaveBeenCalled());
@@ -136,5 +123,24 @@ describe('a notification click', () => {
     const newWindow = {};
     await ping(newWindow);
     expect(mocks.invokeVoid, 'the newer click was lost').toHaveBeenLastCalledWith('pushClick', expect.objectContaining({custom: {msg_id: '2'}}), newWindow);
+  });
+
+  test('with no tab of its account, opens the window on that account rather than on the last tab\'s', async() => {
+    const openWindow = vi.fn();
+    (window as any).clients = {matchAll: async(): Promise<any[]> => [], openWindow};
+    // * the last tab to ping showed the second account
+    await onPing({
+      localNotifications: true,
+      accounts: {1: 100, 2: 200},
+      settings: {baseUrl: 'https://web.telegram.org/k/?account=2'}
+    } as any);
+    const openedOn = () => new URL(openWindow.mock.lastCall[0]).searchParams.get('account');
+
+    await click({user_id: 100, custom: {msg_id: '1'}});
+    expect(openedOn(), 'a click for the first account').toBeNull();
+
+    // * decrypted, a push says its account by its key
+    await click({accountNumber: 3, custom: {msg_id: '2'}});
+    expect(openedOn()).toBe('3');
   });
 });

@@ -14,7 +14,7 @@ import deepEqual from '@helpers/object/deepEqual';
 import IDBStorage from '@lib/files/idb';
 import {log, serviceMessagePort} from '@lib/serviceWorker/index.service';
 import {ServicePushPingTaskPayload} from '@lib/serviceWorker/serviceMessagePort';
-import {CURRENT_ACCOUNT_QUERY_PARAM} from '@lib/accounts/constants';
+import {setURLAccount} from '@lib/accounts/constants';
 import getClientAccount from '@lib/serviceWorker/clientAccounts';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import EncryptionKeyStore from '@lib/passcode/keyStore';
@@ -240,7 +240,8 @@ function onPushEvent(event: PushEvent) {
 
   // * with no tab open it is the push that starts the worker, and the keys are still being read from the disk then
   event.waitUntil(Promise.resolve(getter.get('push_keys_ids_base64')).then((keysIdsBase64) => {
-    const keyIndex = keysIdsBase64?.findIndex((key) => p.startsWith(key)) ?? -1;
+    // * a slot nobody is signed in to has no key
+    const keyIndex = keysIdsBase64?.findIndex((key) => !!key && p.startsWith(key)) ?? -1;
     if(keyIndex === -1) {
       log('no key');
       return handlePushNotificationObject(emptyNotification);
@@ -338,8 +339,9 @@ function onNotificationClick(event: NotificationEvent) {
     setPendingNotification(data, clickId);
     if(ctx.clients.openWindow) {
       const url = new URL(settings.baseUrl || defaultBaseUrl);
-      if(data.accountNumber && data.accountNumber > 1) { // * set account number
-        url.searchParams.set(CURRENT_ACCOUNT_QUERY_PARAM, data.accountNumber + '');
+      // * the address is the last tab's, which may have shown another account; one not known leaves it as it is
+      if(data.accountNumber) {
+        setURLAccount(url, data.accountNumber);
       }
 
       return ctx.clients.openWindow(url);

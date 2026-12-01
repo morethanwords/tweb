@@ -1,6 +1,7 @@
 import DEBUG from '@config/debug';
 import tabId from '@config/tabId';
 import ctx from '@environment/ctx';
+import withTimeout from '@helpers/schedulers/withTimeout';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import {IS_WORKER} from '@helpers/context';
 import EventListenerBase from '@helpers/eventListenerBase';
@@ -303,42 +304,17 @@ class SuperMessagePort<
     this.pushTask(this.createTask('lock', lock.id), port);
   }
 
-  // ! Can't rely on ping because timers can be suspended
-  // protected sendPing(port: SendPort, loop = IS_WORKER) {
-  //   let timeout: number;
-  //   const promise = new Promise<void>((resolve, reject) => {
-  //     this.pingResolves.set(port, resolve);
-  //     this.pushTask(this.createTask('ping', undefined), port);
+  /**
+   * Whether the other side answers in `timeout`: a worker that closes as this side comes to it never does
+   */
+  public whenAnswers(port: SendPort, timeout: number) {
+    const answered = new Promise<boolean>((resolve) => {
+      this.pingResolves.set(port, () => resolve(true));
+      this.pushTask(this.createTask('ping', undefined), port);
+    });
 
-  //     timeout = ctx.setTimeout(() => {
-  //       reject();
-  //     }, PING_TIMEOUT);
-  //   });
-
-  //   promise.then(() => {
-  //     // this.log('got pong');
-
-  //     clearTimeout(timeout);
-  //     this.pingResolves.delete(port);
-
-  //     if(loop) {
-  //       this.sendPingWithTimeout(port);
-  //     }
-  //   }, () => {
-  //     this.pingResolves.delete(port);
-  //     this.detachPort(port);
-  //   });
-  // }
-
-  // protected sendPingWithTimeout(port: SendPort, timeout = PING_INTERVAL) {
-  //   ctx.setTimeout(() => {
-  //     if(!this.sendPorts.includes(port)) {
-  //       return;
-  //     }
-
-  //     this.sendPing(port);
-  //   }, timeout);
-  // }
+    return withTimeout(answered, timeout, false).finally(() => this.pingResolves.delete(port));
+  }
 
   public detachPort(port: ListenPort) {
     this.log.warn('disconnecting port');
@@ -607,8 +583,9 @@ class SuperMessagePort<
     }
   };
 
-  protected processPingTask = (task: PingTask, source: MessageEventSource, event: MessageEvent) => {
-    this.pushTask(this.createTask('pong', undefined), event.source);
+  protected processPingTask = (task: PingTask, source: MessageEventSource) => {
+    // * to the port it came by: a MessagePort's message has no `source`, and the pong went to every port
+    this.pushTask(this.createTask('pong', undefined), source as SendPort);
   };
 
   protected processPongTask = (task: PongTask, source: MessageEventSource, event: MessageEvent) => {

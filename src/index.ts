@@ -644,9 +644,10 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
   if(authState._ !== 'authStateSignedIn'/*  || 1 === 1 */) {
     console.log('Will mount auth page:', authState._, Date.now() / 1000);
 
+    const accountNumbersPromise = AccountController.getAccountNumbers();
     (async() => {
       const [accountNumbers, freeAccountNumber] = await Promise.all([
-        AccountController.getAccountNumbers(),
+        accountNumbersPromise,
         AccountController.getFreeAccountNumber()
       ]);
       const hasSomeonePremium = await apiManagerProxy.hasSomeonePremium();
@@ -667,13 +668,18 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
     })();
 
     try {
-      await Promise.all([
-        import('./lib/telegramMeWebManager'),
-        import('./lib/webPushApiManager')
-      ]).then(([meModule, pushModule]) => {
-        meModule.default.setAuthorized(false);
-        pushModule.default.unsubscribe();
-      });
+      // * the push subscription and what t.me knows of the sign-in are the browser's, shared by every slot and by the
+      // * tabs of the test servers, which do not see the accounts here: they end with the last account, not with a
+      // * tab opened on a slot nobody is signed in to
+      if(!Modes.test && !(await accountNumbersPromise).length) {
+        await Promise.all([
+          import('./lib/telegramMeWebManager'),
+          import('./lib/webPushApiManager')
+        ]).then(([meModule, pushModule]) => {
+          meModule.default.setAuthorized(false);
+          pushModule.default.unsubscribe();
+        });
+      }
     } catch(err) {
 
     }

@@ -1,11 +1,5 @@
 import {IdleController} from '@helpers/idleController';
-
-const settled = async(promise: Promise<void>) => {
-  let done = false;
-  promise.then(() => done = true);
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  return done;
-};
+import settled from '@/tests/helpers/settled';
 
 describe('idle controller: the app held out of sight', () => {
   test('what waits for the user\'s eyes waits for every hold to go, and for the focus', async() => {

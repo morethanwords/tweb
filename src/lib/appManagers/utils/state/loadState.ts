@@ -1,4 +1,5 @@
 import App from '@config/app';
+import {waitForPasscodeChange} from '@config/broadcastChannel';
 import DEBUG from '@config/debug';
 import {CommonState as StateCommon, State, COMMON_STATE_INIT, STATE_INIT, AppTheme} from '@config/state';
 import compareVersion from '@helpers/compareVersion';
@@ -592,6 +593,11 @@ async function loadStateForAllAccounts() {
     }));
     await commonStateStorage.clear();
   }
+
+  // * a worker of the site turning the passcode on or off moves the accounts between the encrypted store and the
+  // * session's storage: read half way through, a slot would look signed out - signed out for that start, and what is
+  // * kept of it reset
+  await waitForPasscodeChange();
 
   const perf = performance.now();
   const hasMultiAccount = await checkIfHasMultiAccount() && !TEST_MULTI_MIGRATION;

@@ -17,11 +17,17 @@ import sessionStorage from '@lib/sessionStorage';
  * so a switch interrupted by a crash or a closed tab cannot leave the key behind.
  */
 const HANDOFF_KEY = 'encryption_key_handoff';
+/**
+ * The key is for the reload it is written before, which takes seconds, and for no start after it: a tab that does not
+ * reload then (one in the background, one the browser restores later with its storage) may come to it after the
+ * client has been locked. It is kept with its time, and refused when old or without one
+ */
+const HANDOFF_TTL = 15e3;
 
 // Only reachable in a window realm; the worker routes here over MTProtoMessagePort.
 export function writeEncryptionKeyHandoff(base64Key: string) {
   try {
-    window.sessionStorage.setItem(HANDOFF_KEY, base64Key);
+    window.sessionStorage.setItem(HANDOFF_KEY, Date.now() + ':' + base64Key);
   } catch(err) {
     // storage can be unavailable (private mode, storage disabled) — the user just
     // gets the passcode prompt after the reload, which fails closed
@@ -42,12 +48,23 @@ export async function saveEncryptionKeyForHandoff() {
   writeEncryptionKeyHandoff(base64Key);
 }
 
-export function takeEncryptionKeyHandoff() {
-  let base64Key: string;
+function readEncryptionKeyHandoff() {
   try {
-    base64Key = window.sessionStorage.getItem(HANDOFF_KEY);
+    const [writtenAt, base64Key] = (window.sessionStorage.getItem(HANDOFF_KEY) || '').split(':');
     window.sessionStorage.removeItem(HANDOFF_KEY);
+    const age = Date.now() - +writtenAt;
+    return base64Key && age >= 0 && age < HANDOFF_TTL ? base64Key : undefined;
   } catch(err) {}
+}
+
+// * taken out of the tab's storage as the page starts, not when its app does: a tab in the background starts its app
+// * only once it is looked at, and the key would wait there until then - through a lock that reloads every tab, and on
+// * the disk, where the browser keeps a tab's storage to restore it
+let handedOffKey = IS_WORKER ? undefined : readEncryptionKeyHandoff();
+
+export function takeEncryptionKeyHandoff() {
+  const base64Key = handedOffKey;
+  handedOffKey = undefined;
 
   // Builds before this fix persisted the key to localStorage; drop whatever they left
   // on disk, otherwise it stays there decrypting the store forever. This runs on every

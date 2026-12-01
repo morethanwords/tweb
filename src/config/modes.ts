@@ -84,8 +84,10 @@ export function getLoadedWorkerFlags(): KeptFlag[] {
   return [...LOADED_KEPT_FLAGS].filter(isWorkerFlag);
 }
 
+// * the parameter itself, as the URL's own parser reads it: a name that ends with a flag's (`?latest=1`), or a value
+// * that holds one (`?q=debug=1`), is not it
 export function isFlagInURL(flag: string) {
-  return location.search.indexOf(flag + '=1') > 0;
+  return new URLSearchParams(location.search).getAll(flag).includes('1');
 }
 
 // * this page's URL without those of the flags it has, or nothing when it has none: a flag switched off leaves the URL

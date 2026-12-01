@@ -11,12 +11,14 @@ import type MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 
 type UseAutoLockArgs = {
   getPort: () => MTProtoMessagePort<false>;
-  getIsLocked: () => boolean;
   onLock: () => void;
 };
 
-export const useAutoLock = ({getPort, getIsLocked, onLock}: UseAutoLockArgs) => createRoot((dispose) => {
+export const useAutoLock = ({getPort, onLock}: UseAutoLockArgs) => createRoot((dispose) => {
   const [areAllIdle, setAreAllIdle] = createSignal(false);
+  // * a signal, not a flag: the tabs can be idle already when the client is unlocked (a page that has just
+  // * started counts as idle until it is used), and the unlock itself has to start the countdown then
+  const [isLocked, setIsLocked] = createSignal(true);
   const [uninteruptableActivities, setUninteruptableActivities] = createSignal(0);
 
   const uninteruptableActivitiesMap = new Map<MessageEventSource, Set<string>>();
@@ -26,6 +28,7 @@ export const useAutoLock = ({getPort, getIsLocked, onLock}: UseAutoLockArgs) => 
   createEffect(() => {
     const hasActiveTabs = !areAllIdle();
     const activities = uninteruptableActivities();
+    const locked = isLocked();
 
     let cleaned = false;
     onCleanup(() => {
@@ -42,10 +45,10 @@ export const useAutoLock = ({getPort, getIsLocked, onLock}: UseAutoLockArgs) => 
 
       if(!timeoutMins || !passcodeEnabled) return;
 
-      if(hasActiveTabs || activities > 0 || getIsLocked()) return;
+      if(hasActiveTabs || activities > 0 || locked) return;
 
       autoLockTimeout = self.setTimeout(() => {
-        if(!areAllIdle() || getIsLocked()) return;
+        if(!areAllIdle() || isLocked()) return;
 
         onLock();
       }, timeoutMins * 1000 * 60);
@@ -78,6 +81,8 @@ export const useAutoLock = ({getPort, getIsLocked, onLock}: UseAutoLockArgs) => 
       if(uninteruptableActivitiesMap.delete(source))
         updateActivities();
     },
-    setAreAllIdle
+    setAreAllIdle,
+    isLocked,
+    setIsLocked
   }
 });

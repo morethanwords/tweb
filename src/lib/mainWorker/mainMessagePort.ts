@@ -100,6 +100,7 @@ export default class MTProtoMessagePort<Master extends boolean = true> extends S
   // * the pool has more work than its members take: a tab makes it at least this many (see `ensureThreadedWorkers`)
   growThreadedWorkers: (payload: {type: ThreadedWorkerType, workers: number}) => void,
   toggleLock: (isLocked: boolean) => void,
+  workerClosing: () => void,
   saveEncryptionKey: (payload: EncryptionKeyBytes, source: MessageEventSource) => void,
   toggleCacheStorage: (value: boolean, source: MessageEventSource) => void,
   resetEncryptableCacheStorages: (payload: void, source: MessageEventSource) => void,
