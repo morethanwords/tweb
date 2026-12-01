@@ -459,10 +459,11 @@ describe('Blockchain.applyBlock — state-proof shape (tdlib validate_state)', (
 // official clients emit — tdlib create_self_add_block / tdesktop makeJoinBlock —
 // and never touch anybody else, whatever external_permissions grants.
 describe('Blockchain.applyBlock — outsider blocks are self-joins only', () => {
-  const aliceId = BigInt(1), bobId = BigInt(2), attackerId = BigInt(666), malloryId = BigInt(667);
+  const aliceId = BigInt(1), bobId = BigInt(2), carolId = BigInt(3), attackerId = BigInt(666), malloryId = BigInt(667);
   const alice = PrivateKey.fromSeed(new Uint8Array(32).fill(0xd1));
   const bob = PrivateKey.fromSeed(new Uint8Array(32).fill(0xd2));
   const bobNewDevice = PrivateKey.fromSeed(new Uint8Array(32).fill(0xd3));
+  const carol = PrivateKey.fromSeed(new Uint8Array(32).fill(0xd4));
   const attacker = PrivateKey.fromSeed(new Uint8Array(32).fill(0xdc));
   const mallory = PrivateKey.fromSeed(new Uint8Array(32).fill(0xdd));
   const OPEN = PERM_ADD_USERS | PERM_REMOVE_USERS;
@@ -487,12 +488,13 @@ describe('Blockchain.applyBlock — outsider blocks are self-joins only', () => 
     state: Awaited<ReturnType<typeof openGroup>>,
     signer: PrivateKey,
     participants: GroupParticipant[],
-    externalPermissions = OPEN
+    externalPermissions = OPEN,
+    moreChanges: Change[] = []
   ) {
     return buildSignedBlock({
       signer,
       prevBlockHash: state.lastBlockHash,
-      changes: [{kind: 'setGroupState', groupState: {participants, externalPermissions}}],
+      changes: [{kind: 'setGroupState', groupState: {participants, externalPermissions}}, ...moreChanges],
       height: state.height + 1,
       explicitSignerKey: true
     });
@@ -557,6 +559,32 @@ describe('Blockchain.applyBlock — outsider blocks are self-joins only', () => 
     expect(next.groupState.participants).toHaveLength(2);
     const bobEntry = next.groupState.participants.find((p) => p.userId === bobId)!;
     expect(bytesToHex(bobEntry.publicKey)).toBe(bytesToHex(bobNewDevice.publicKeyBytes));
+  });
+
+  it('rejects an outsider changing the group again after its own join in the same block', async() => {
+    // The join makes the signer a member of the intermediate state; the second
+    // SetGroupState must still be judged as the outsider's, not a member's.
+    const state = await openGroup(part(aliceId, alice), part(bobId, bob));
+    const forged = nextBlock(state, attacker, [part(aliceId, alice), part(bobId, bob), part(attackerId, attacker)], OPEN, [
+      {kind: 'setGroupState', groupState: {participants: [part(attackerId, attacker), part(malloryId, mallory)], externalPermissions: OPEN}}
+    ]);
+    await expectReject(applyBlock(state, forged), /only once/);
+  });
+
+  it('accepts the join block official clients build: the join, then the new shared key', async() => {
+    // tdlib Call::create_self_add_block → make_changes_for_new_state.
+    const state = await openGroup(part(aliceId, alice), part(bobId, bob));
+    const join = nextBlock(state, carol, [part(aliceId, alice), part(bobId, bob), part(carolId, carol)], OPEN, [
+      {kind: 'setSharedKey', sharedKey: {
+        ek: new Uint8Array(32).fill(0xee),
+        encryptedSharedKey: new Uint8Array([1, 2, 3, 4]),
+        destUserIds: [aliceId, bobId, carolId],
+        destHeaders: [new Uint8Array(32).fill(1), new Uint8Array(32).fill(2), new Uint8Array(32).fill(3)]
+      }}
+    ]);
+    const next = await applyBlock(state, join);
+    expect(next.groupState.participants.map((p) => p.userId)).toEqual([aliceId, bobId, carolId]);
+    expect(next.sharedKey?.destUserIds).toEqual([aliceId, bobId, carolId]);
   });
 
   it('still lets a member with the permissions remove others', async() => {

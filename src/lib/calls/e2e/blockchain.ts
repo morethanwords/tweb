@@ -407,6 +407,10 @@ export async function applyBlock(
   let hasSetValue = false;
   let hasGroupStateChange = false;
   let hasSharedKeyChange = false;
+  // Outsider or member is decided once, by the state before the block: the
+  // join makes the signer a member of the intermediate state, and a further
+  // SetGroupState judged by that state would pass under member rules.
+  const signerIsOutsider = block.height > 0 && !getSignerPermissions(state.groupState, signerPubKey).isParticipant;
 
   for(const change of block.changes) {
     switch(change.kind) {
@@ -421,13 +425,16 @@ export async function applyBlock(
         kvHashDirty = true;
         break;
       case 'setGroupState': {
-        hasGroupStateChange = true;
         validateGroupState(change.groupState);
         const signer = getSignerPermissions(groupState, signerPubKey);
         authorizeSetGroupState(groupState, change.groupState, signer);
-        if(block.height > 0 && !signer.isParticipant) {
+        if(signerIsOutsider) {
+          if(hasGroupStateChange) {
+            throw new BlockchainError('NO_PERMISSIONS', 'outsider block may change the group state only once');
+          }
           authorizeOutsiderSelfJoin(groupState, change.groupState, signerPubKey);
         }
+        hasGroupStateChange = true;
         groupState = change.groupState;
         // SetGroupState implicitly clears the shared key; tdlib requires
         // may_change_shared_key on the NEW state for that clear.
