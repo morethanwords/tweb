@@ -3851,6 +3851,14 @@ export class AppImManager extends EventListenerBase<{
     const chat = this.chat;
     const chatIndex = this.chats.indexOf(chat);
     const isSamePeer = this.isSamePeer(chat, options as any);
+    // * a link's message to write (`?text=`, a business chat link with its formatting) for the chat already open goes
+    // * into its draft, which the open input takes: that input is not built again (an opening chat's takes the text as it
+    // * is built, `updateMessageInput`), and the chat may not even be set again - an empty one has no message to land
+    // * on, a narrow window only brings it back into view. The one place it is written for a chat that is open
+    if(isSamePeer && options.text) {
+      managers.appDraftsManager.setDraft(peerId, options.threadId, options.text, options.entities);
+    }
+
     if(!peerId) {
       if(options.isDeleting) {
         await this.selectTab(APP_TABS.CHATLIST, animate);

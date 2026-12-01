@@ -59,13 +59,12 @@ export async function openStoriesSearchByHashtag(anchor: HTMLAnchorElement, sess
   const {query, username} = parseChatSpecificTag(parseUriParams(anchor.href).hashtag);
   let peerId: PeerId;
   if(username) {
-    try {
-      const peer = await managers.appUsersManager.resolveUsername(username);
-      peerId = peer.id.toPeerId(peer._ !== 'user');
-    } catch(err) {
-      hotReloadGuard.internalLinkProcessor.showUsernameResolveError(err as ApiError);
+    const peer = await hotReloadGuard.internalLinkProcessor.resolveLinkUsername(username, managers);
+    if(!peer) {
       return;
     }
+
+    peerId = peer.id.toPeerId(peer._ !== 'user');
   }
 
   return openStoriesSearch({hashtag: query, peerId}, session);

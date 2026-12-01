@@ -4134,6 +4134,7 @@ const lang = {
   'Rename': 'Rename',
   'BusinessLinkNewTitle': 'New Link',
   'BusinessLinkEditTitle': 'Edit Link',
+  'BusinessLinkInvalid': 'Invalid link to chat',
   'BusinessLinksIntro': 'Add a message that will be entered in the message field for anyone who starts a chat with you using the link:',
   'BusinessLinksEnter': 'Add Preset Message',
   'BusinessLinksRenameTitle': 'Link Name',

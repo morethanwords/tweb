@@ -87,6 +87,16 @@ const missUnlessSessionEnded = (err: ApiError): undefined => {
   return undefined;
 };
 
+/**
+ * The element the event being handled landed on, if it is a click on one. A link the page opens itself - a mini app's
+ * openTelegramLink, handled in a message event on the window, or the link the app is started with, handled in none -
+ * has no element to look at, and looking threw before the link opened.
+ */
+const getEventTargetElement = (event: Event | undefined) => {
+  const target = event?.target as Element;
+  return typeof(target?.closest) === 'function' ? target : undefined;
+};
+
 // what a free-messages link says comes this long after its chat opens (Android's 300 ms)
 const NO_PAID_TOKEN_TOAST_DELAY = 300;
 
@@ -99,6 +109,18 @@ const showUnsupportedLinkToast = () => {
   toastNew({langPackKey: 'Link.NotSupported'});
 };
 
+const VIDEO_TIMESTAMP_REG_EXP = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/;
+/**
+ * Where a link's video plays from (`?t=`): seconds, or the `1h2m3s` form tdesktop and Android write into the links they
+ * copy (`1m30s`, `45s`), read as tdesktop's ParseVideoTimestamp reads it. Any other value is taken as before
+ */
+const parseLinkVideoTimestamp = (t: string) => {
+  const match = t && t.match(VIDEO_TIMESTAMP_REG_EXP);
+  return match ?
+    (+match[1] || 0) * 3600 + (+match[2] || 0) * 60 + (+match[3] || 0) :
+    t && +t;
+};
+
 export class InternalLinkProcessor {
   protected managers: TabManagers;
   private processingAddAiStyleSlugs: Set<string> = new Set();
@@ -109,6 +131,15 @@ export class InternalLinkProcessor {
       toastNew({langPackKey: 'NoUsernameFound'});
     } else if(err.type === 'USERNAME_INVALID') {
       toastNew({langPackKey: 'Alert.UserDoesntExists'});
+    }
+  }
+
+  /** The peer a link names by its username: a name nobody has, or one that cannot be, is said so, and is none */
+  public async resolveLinkUsername(username: string, managers: TabManagers | AppManagers = this.managers) {
+    try {
+      return await managers.appUsersManager.resolveUsername(username);
+    } catch(err) {
+      this.showUsernameResolveError(err as ApiError);
     }
   }
 
@@ -539,7 +570,8 @@ export class InternalLinkProcessor {
         } else if(uriParams.phone) {
           link = this.makeLink(INTERNAL_LINK_TYPE.USER_PHONE_NUMBER, uriParams as Required<typeof uriParams>);
         } else if(uriParams.domain === 'telegrampassport') {
-
+          // * a Telegram Passport request, which this client cannot answer: said so, as for any link it cannot open
+          return showUnsupportedLinkToast();
         } else if((uriParams.appname || uriParams.startapp) !== undefined) {
           link = this.makeLink(INTERNAL_LINK_TYPE.WEB_APP, {
             masked,
@@ -1309,15 +1341,12 @@ export class InternalLinkProcessor {
    */
   private async useNoPaidMessagesToken(link: InternalLink.InternalLinkMessage) {
     const managers = bindManagersToSession(this.managers);
-    let peer;
-    try {
-      peer = await managers.appUsersManager.resolveUsername(link.domain);
-    } catch(err) {
-      this.showUsernameResolveError(err as ApiError);
+    const peer = await this.resolveLinkUsername(link.domain, managers);
+    if(!peer) {
       return;
     }
 
-    if(peer?._ !== 'user') {
+    if(peer._ !== 'user') {
       toastNew({langPackKey: 'NoUsernameFound'});
       return;
     }
@@ -1338,7 +1367,11 @@ export class InternalLinkProcessor {
     if(link.startgroup !== undefined || link.startchannel !== undefined) {
       const requestedRights = parseBotAdminRights(link.admin);
       const scope = getBotAddToChatScope(link, requestedRights);
-      return managers.appUsersManager.resolveUsername(link.domain).then(async(peer) => {
+      return this.resolveLinkUsername(link.domain, managers).then(async(peer) => {
+        if(!peer) {
+          return;
+        }
+
         if(peer._ === 'user' && peer.pFlags.bot) {
           await showAddBotToChat({
             botId: peer.id as BotId,
@@ -1350,8 +1383,6 @@ export class InternalLinkProcessor {
         }
 
         await appImManager.openUsername({userName: link.domain});
-      }, (err: ApiError) => {
-        this.showUsernameResolveError(err);
       });
     }
 
@@ -1367,7 +1398,7 @@ export class InternalLinkProcessor {
       startParam: link.start,
       stack: link.stack,
       threadId,
-      mediaTimestamp: link.t && +link.t,
+      mediaTimestamp: parseLinkVideoTimestamp(link.t),
       text: link.text,
       wholeAlbum: link.single === undefined
     });
@@ -1433,7 +1464,7 @@ export class InternalLinkProcessor {
     const chatId = link.channel.toChatId();
     const userId = link.channel.toUserId();
 
-    const {chat, isBotforum, user} = await namedPromises({
+    let {chat, isBotforum, user} = await namedPromises({
       chat: managers.appChatsManager.getChat(chatId),
       isBotforum: managers.appUsersManager.isBotforum(userId),
       user: managers.appUsersManager.getUser(userId)
@@ -1445,6 +1476,14 @@ export class InternalLinkProcessor {
       } catch(err) {
         toastNew({langPackKey: 'LinkNotFound'});
         throw err;
+      }
+
+      // * the channel the server has just named; one the user is not in has no post to show (tdesktop's
+      // * resolveChannelById)
+      chat = await managers.appChatsManager.getChat(chatId);
+      if(chat?._ !== 'channel') {
+        toastNew({langPackKey: 'LinkNotFound'});
+        return;
       }
     }
 
@@ -1459,7 +1498,7 @@ export class InternalLinkProcessor {
       commentId,
       pollOption: link.option,
       stack: link.stack,
-      mediaTimestamp: link.t && +link.t,
+      mediaTimestamp: parseLinkVideoTimestamp(link.t),
       wholeAlbum: link.single === undefined
     });
   };
@@ -1529,11 +1568,8 @@ export class InternalLinkProcessor {
 
       peerId = link.chat_id.toPeerId(true);
     } else if(link.domain) {
-      let peer: User | Chat;
-      try {
-        peer = await this.managers.appUsersManager.resolveUsername(link.domain);
-      } catch(err) {
-        this.showUsernameResolveError(err as ApiError);
+      const peer = await this.resolveLinkUsername(link.domain);
+      if(!peer) {
         return;
       }
 
@@ -1591,14 +1627,15 @@ export class InternalLinkProcessor {
    * the link is text inside a bubble, and the bubble is what identifies it.
    */
   private getClickedMessageSenderPeerId(element?: HTMLElement, event?: Event) {
+    const target = getEventTargetElement(event);
     const stamped = element?.dataset?.fromId ||
-      findUpAttribute(event?.target as HTMLElement, 'data-from-id')?.dataset.fromId;
+      (target && findUpAttribute(target, 'data-from-id'))?.dataset.fromId;
     if(stamped) {
       return stamped.toPeerId();
     }
 
     const bubble = findUpClassName(element, 'bubble') ||
-      findUpClassName(event?.target as HTMLElement, 'bubble');
+      (target && findUpClassName(target, 'bubble'));
     const chat = appImManager.chat;
     if(!bubble || !chat || bubble.dataset.peerId !== '' + chat.peerId) {
       return;
@@ -1826,8 +1863,8 @@ export class InternalLinkProcessor {
 
   public processStoryLink = async(link: InternalLink.InternalLinkStory) => {
     const managers = bindManagersToSession(this.managers);
-    const event = window.event;
-    const bubble = findUpClassName(event.target as HTMLElement, 'bubble');
+    const target = getEventTargetElement(window.event);
+    const bubble = target && findUpClassName(target, 'bubble');
     if(bubble && bubble.classList.contains('story')) {
       simulateClickEvent(bubble.querySelector('.media-container').querySelector('img, video'));
       return;
@@ -1875,7 +1912,11 @@ export class InternalLinkProcessor {
   public processBoostLink = async(link: InternalLink.InternalLinkBoost) => {
     let peerId = link.channel ? link.channel.toPeerId(true) : undefined;
     if(peerId === undefined) {
-      const chat = await this.managers.appUsersManager.resolveUsername(link.domain) as Chat;
+      const chat = await this.resolveLinkUsername(link.domain) as Chat;
+      if(!chat) {
+        return;
+      }
+
       peerId = chat.id.toPeerId(true);
     }
 
@@ -1897,7 +1938,21 @@ export class InternalLinkProcessor {
   };
 
   public processBusinessChatLink = async(link: InternalLink.InternalLinkBusinessChat) => {
-    const resolved = await this.managers.appBusinessManager.resolveBusinessChatLink(link.slug);
+    const managers = bindManagersToSession(this.managers);
+    let resolved: Awaited<ReturnType<typeof managers.appBusinessManager.resolveBusinessChatLink>>;
+    try {
+      resolved = await managers.appBusinessManager.resolveBusinessChatLink(link.slug);
+    } catch(err) {
+      // * a link that is broken or has expired says so (tdesktop on a 400, Android's BusinessLinkInvalid); the end of
+      // * the account session it was opened in stops it without a word
+      if((err as ApiError).code === 400) {
+        toastNew({langPackKey: 'BusinessLinkInvalid'});
+        return;
+      }
+
+      throw err;
+    }
+
     appImManager.setInnerPeer({
       peerId: resolved.peerId,
       text: resolved.message,
@@ -1982,7 +2037,11 @@ export class InternalLinkProcessor {
   };
 
   public processStarGiftCollectionLink = async(link: InternalLink.InternalLinkStarGiftCollection) => {
-    const peer = await this.managers.appUsersManager.resolveUsername(link.domain);
+    const peer = await this.resolveLinkUsername(link.domain);
+    if(!peer) {
+      return;
+    }
+
     const peerId = peer.id.toPeerId(peer._ !== 'user');
     if(appImManager.chat.peerId !== peerId) {
       await appImManager.setInnerPeer({peerId});
@@ -1996,7 +2055,11 @@ export class InternalLinkProcessor {
   };
 
   public processStoryAlbumLink = async(link: InternalLink.InternalLinkStoryAlbum) => {
-    const peer = await this.managers.appUsersManager.resolveUsername(link.domain);
+    const peer = await this.resolveLinkUsername(link.domain);
+    if(!peer) {
+      return;
+    }
+
     const peerId = peer.id.toPeerId(peer._ !== 'user');
     const albumId = +link.id;
 
