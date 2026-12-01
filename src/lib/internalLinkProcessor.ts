@@ -419,11 +419,7 @@ export class InternalLinkProcessor {
         let link: InternalLink;
         if('voicechat' in uriParams || 'videochat' in uriParams || 'livestream' in uriParams) {
           assumeType<K7>(uriParams);
-          link = {
-            _: INTERNAL_LINK_TYPE.VOICE_CHAT,
-            domain: pathnameParams[0],
-            ...uriParams
-          };
+          link = this.makeLink(INTERNAL_LINK_TYPE.VOICE_CHAT, {domain: pathnameParams[0], ...uriParams});
         } else if('boost' in uriParams || pathnameParams?.[0] === 'boost') {
           const channel = pathnameParams?.[0] === 'c' ? pathnameParams[1] : (uriParams as any).c;
           link = {
@@ -506,11 +502,7 @@ export class InternalLinkProcessor {
 
         if('startattach' in uriParams || 'attach' in uriParams) {
           assumeType<K3>(uriParams);
-          link = {
-            _: INTERNAL_LINK_TYPE.ATTACH_MENU_BOT,
-            nestedLink: link,
-            ...uriParams
-          };
+          link = this.makeLink(INTERNAL_LINK_TYPE.ATTACH_MENU_BOT, {...uriParams, nestedLink: link});
         }
 
         return this.processInternalLink(link);
@@ -574,8 +566,8 @@ export class InternalLinkProcessor {
           return showUnsupportedLinkToast();
         } else if((uriParams.appname || uriParams.startapp) !== undefined) {
           link = this.makeLink(INTERNAL_LINK_TYPE.WEB_APP, {
-            masked,
-            ...uriParams as Required<typeof uriParams>
+            ...uriParams as Required<typeof uriParams>,
+            masked
           });
         } else {
           link = this.makeLink(INTERNAL_LINK_TYPE.MESSAGE, {
@@ -1293,10 +1285,14 @@ export class InternalLinkProcessor {
     highlightMenuControl(toggle, key);
   }
 
+  /**
+   * A link of `type` with what its address carries: the parameters an address spells come first, so none of them
+   * (`_=…`) chooses what the link is, and a caller puts what the client knows of it (`masked`) after them too
+   */
   private makeLink<T extends INTERNAL_LINK_TYPE>(type: T, uriParams: Omit<InternalLinkTypeMap[T], '_'>) {
     return {
-      _: type,
-      ...uriParams
+      ...uriParams,
+      _: type
     } as any as InternalLinkTypeMap[T];
   }
 
@@ -1787,17 +1783,22 @@ export class InternalLinkProcessor {
       botId
     };
 
+    // * a link that does not show where it leads asks before it launches an app, whatever the user did with the bot
+    // * before (Android's launch alert for a hidden link to an app): the answer is kept, so openWebApp does not ask
+    // * again, and it holds for the account it was asked on only - nothing opens once the tab is leaving it
+    const confirmIfMasked = async() => {
+      if(!link.masked) return true;
+      await appImManager.confirmBotWebView({botId, ignoreConfirmedState: true});
+      return !isSessionLeaving(getManagersSession(managers));
+    };
+
     if(!link.appname) {
       if(!user.pFlags.bot_has_main_app) {
         toastNew({langPackKey: 'Alert.BotAppDoesntExist'});
         return;
       }
 
-      if(link.masked) {
-        await appImManager.confirmBotWebViewInner({
-          botId
-        });
-      }
+      if(!(await confirmIfMasked())) return;
 
       appImManager.chat.openWebApp({
         ...commonOptions,
@@ -1817,6 +1818,12 @@ export class InternalLinkProcessor {
       } else {
         throw err;
       }
+    }
+
+    // * a bot of the attachment menu is asked about before it is added, so a refusal adds nothing; being in the menu
+    // * says the user added the bot once, not that they mean to open whatever app a link names now
+    if(user.pFlags.bot_attach_menu && !(await confirmIfMasked())) {
+      return;
     }
 
     const attachMenuBot = user.pFlags.bot_attach_menu && await appImManager.toggleBotInAttachMenu(botId, true);

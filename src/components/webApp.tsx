@@ -52,6 +52,7 @@ import {showPeerReport} from '@components/popups/reportAd';
 import getWebViewTgLink from '@helpers/getWebViewTgLink';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {fileNameFromUserString} from '@helpers/string/bidiControls';
 
 const SANDBOX_ATTRIBUTES = [
   'allow-scripts',
@@ -65,6 +66,13 @@ const SANDBOX_ATTRIBUTES = [
 ].join(' ');
 
 const DEVICEMOTION_TIMEOUT = 500;
+
+/**
+ * A custom emoji a mini app names is a document id, a string of digits (tdesktop reads it as a string, telegram-tt
+ * takes only a string). Anything else names no emoji: an object is taken for a document as it is, and a list of two
+ * numbers is written to the wire as a long, so what is drawn and what is sent would part
+ */
+const isCustomEmojiId = (id: unknown): id is DocId => typeof(id) === 'string' && /^\d{1,20}$/.test(id);
 
 export type WebAppLaunchOptions = {
   webViewResultUrl: WebApp['webViewResultUrl'],
@@ -343,7 +351,7 @@ export default class WebApp {
               when={!props.state().is_progress_visible}
               fallback={<PreloaderTsx />}
             >
-              <Show when={props.state().icon_custom_emoji_id}>
+              <Show when={isCustomEmojiId(props.state().icon_custom_emoji_id) && props.state().icon_custom_emoji_id}>
                 {(docId) => wrapAdaptiveCustomEmoji({
                   docId: docId(),
                   size: 20,
@@ -785,13 +793,24 @@ export default class WebApp {
   protected handleSetEmojiStatus = this.debouncePopupMethod(async(data) => {
     const {telegramWebView, webViewOptions} = this;
     const managers = bindManagersToSession(this.managers);
-    const doc = await managers.appEmojiManager.getCustomEmojiDocument(data.custom_emoji_id);
+    const doc = isCustomEmojiId(data.custom_emoji_id) ?
+      await managers.appEmojiManager.getCustomEmojiDocument(data.custom_emoji_id) :
+      undefined;
     if(!doc) {
       telegramWebView.dispatchWebViewEvent('emoji_status_failed', {error: 'SUGGESTED_EMOJI_INVALID'});
       return;
     }
 
-    const duration = data.duration ?? 0;
+    // * the period the popup names is the one sent: whole seconds (tdesktop rounds them), none below zero (its
+    // * DURATION_INVALID), and none past the last date the request's int can hold, which would wrap to another date
+    const asked = data.duration ?? 0;
+    if(typeof(asked) !== 'number' || !(asked >= 0) || asked > 0x7FFFFFFF - tsNow(true)) {
+      telegramWebView.dispatchWebViewEvent('emoji_status_failed', {error: 'DURATION_INVALID'});
+      return;
+    }
+
+    const duration = Math.round(asked);
+
     showWebAppEmojiStatusAccessPopup({
       botId: webViewOptions.botId.toPeerId(),
       sticker: doc,
@@ -807,7 +826,7 @@ export default class WebApp {
           try {
             await managers.appUsersManager.updateEmojiStatus({
               _: 'emojiStatus',
-              document_id: data.custom_emoji_id,
+              document_id: doc.id, // * the emoji the popup showed
               until: duration ? tsNow(true) + duration : undefined
             });
             toastNew({langPackKey: 'SetAsEmojiStatusInfo'});
@@ -1040,7 +1059,10 @@ export default class WebApp {
       telegramWebView.dispatchWebViewEvent('file_download_requested', {status: 'cancelled'});
     };
 
+    let fileName: string;
     try {
+      // * the name the user reads is the one saved, its direction marks drawn as `_` (tdesktop's download box)
+      fileName = fileNameFromUserString(event.file_name);
       const allow = await managers.appBotsManager.checkDownloadFileParams(
         webViewOptions.botId,
         event.file_name,
@@ -1061,7 +1083,7 @@ export default class WebApp {
       descriptionLangKey: 'BotDownloadPromptText',
       descriptionLangArgs: [
         await wrapPeerTitle({peerId: webViewOptions.botId.toPeerId()}),
-        event.file_name
+        fileName
       ],
       buttons: [
         {
@@ -1076,7 +1098,7 @@ export default class WebApp {
                 url: 'web-app-ext:' + event.url,
                 access_hash: ''
               },
-              fileName: event.file_name
+              fileName
             }).catch((e) => {
               this._fileDownloadPending = false;
               showPeerPopup('popup-confirmation', {

@@ -276,6 +276,8 @@ export type State = {
   // stateId?: number, // ! DEPRECATED
   notifySettings: {[k in GlobalNotifySettingsKey]?: PeerNotifySettings.peerNotifySettings},
   confirmedWebViews: BotId[],
+  /** The bots whose games the user let pass their name and id to the game's pages. */
+  confirmedGames: BotId[],
   hiddenSimilarChannels: number[],
   appConfig: MTAppConfig,
   accountThemes: AccountThemes.accountThemes,
@@ -666,6 +668,7 @@ export const STATE_INIT: State = {
   // stateId: nextRandomUint(32),
   notifySettings: {},
   confirmedWebViews: [],
+  confirmedGames: [],
   hiddenSimilarChannels: [],
   appConfig: {} as any,
   accountThemes: {} as any,

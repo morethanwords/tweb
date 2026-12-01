@@ -3404,6 +3404,7 @@ const lang = {
   'WebAppDisclaimerUrl': 'https://telegram.org/tos/mini-apps',
   'BotWebViewStartPermission': 'To launch this web app, you will connect to its website.',
   'BotWebAppInstantViewOpen': 'Launch',
+  'BotPermissionGameAlert': 'Allow %1$s to pass your Telegram name and id (not your phone number) to pages you open with this bot?',
   'BotAttachMenuShortcatAddedAttachAndSide': '**%s** shortcuts added in attachment menu and side menu.',
   'BotAttachMenuShortcatAddedSide': '**%s** shortcut added in side menu.',
   'BotAttachMenuShortcatAddedAttach': '**%s** shortcut added in attachment menu.',

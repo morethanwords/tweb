@@ -1,5 +1,6 @@
 import {afterEach, beforeAll, describe, expect, test, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
+import noop from '@helpers/noop';
 
 const mocks = vi.hoisted(() => ({
   toastNew: vi.fn(),
@@ -27,6 +28,9 @@ const mocks = vi.hoisted(() => ({
   joinLiveStream: vi.fn(),
   joinConference: vi.fn(),
   getStoryById: vi.fn(),
+  confirmBotWebView: vi.fn(),
+  confirmBotWebViewInner: vi.fn(),
+  getBotApp: vi.fn(),
   anchorListeners: [] as Array<{name: string, protocol?: string}>
 }));
 
@@ -69,6 +73,8 @@ vi.mock('@lib/appImManager', () => ({
     joinLiveStream: mocks.joinLiveStream,
     joinConference: mocks.joinConference,
     toggleBotInAttachMenu: mocks.toggleBotInAttachMenu,
+    confirmBotWebView: mocks.confirmBotWebView,
+    confirmBotWebViewInner: mocks.confirmBotWebViewInner,
     chat: {openWebApp: mocks.openWebApp},
     getStackFromElement: (): undefined => undefined
   }
@@ -122,6 +128,7 @@ beforeAll(async() => {
     },
     appChatsManager: {getChat: mocks.getChat, resolveChannel: mocks.resolveChannel},
     apiManager: {getDeepLinkInfo: mocks.getDeepLinkInfo},
+    appAttachMenuBotsManager: {getBotApp: mocks.getBotApp},
     appGamesManager: {shareGame: mocks.shareGame},
     appStoriesManager: {getStoryById: mocks.getStoryById}
   } as any);
@@ -132,15 +139,18 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-/** clicks a link the way a message does: through the handler its anchor names */
-function click(handler: string, href: string) {
+/** clicks a link the way a message does: through the handler its anchor names, an anchor that reads `text` */
+function click(handler: string, href: string, text?: string) {
   const a = document.createElement('a');
   a.href = href;
+  if(text !== undefined) a.textContent = text;
   return (window as any)[handler](a);
 }
 
 const USER_ID = 42 as UserId;
 const BOT_ID = 7 as BotId;
+const BOT = {_: 'user', id: BOT_ID, pFlags: {bot: true}};
+const MENU_BOT = {_: 'user', id: BOT_ID, pFlags: {bot: true, bot_attach_menu: true}};
 // * a group's chat, the one a picker hands back
 const PEER_ID = (100 as ChatId).toPeerId(true);
 // * the channel of the private posts (t.me/c/1000000001/...)
@@ -403,7 +413,7 @@ describe('attach-menu bot links', () => {
     ['im', 'https://t.me/somebot?startattach=go&choose=users+groups'],
     ['tg_resolve', 'tg://resolve?domain=somebot&startattach=go&choose=users+groups']
   ])('%s: offer every kind %s names that the bot takes, then open the app in the chat picked', async(handler, href) => {
-    mocks.resolveUserByUsername.mockResolvedValue({_: 'user', id: BOT_ID, pFlags: {bot: true, bot_attach_menu: true}});
+    mocks.resolveUserByUsername.mockResolvedValue(MENU_BOT);
     const attachMenuBot = {
       _: 'attachMenuBot',
       bot_id: BOT_ID,
@@ -450,9 +460,112 @@ describe('business chat links', () => {
   });
 });
 
+// * a link whose text hides where it leads asks before it launches a mini app, whoever the bot is; a link shown as
+// * its own address does not. What a link's address spells is its parameters, never what the client knows of it
+describe('mini app links', () => {
+  const ATTACH_MENU_BOT = {_: 'attachMenuBot', bot_id: BOT_ID, pFlags: {}, peer_types: [] as any[]};
+  const ASKED = {botId: BOT_ID, ignoreConfirmedState: true};
+  // * what a message draws over a link it hides, and nothing: an address handed to the page (`#?tgaddr=`)
+  const HIDING_TEXTS = [['under other text', 'https://telegram.org/blog'], ['handed to the page', '']];
+
+  function arrange(user: object) {
+    mocks.resolveUserByUsername.mockResolvedValue(user);
+    mocks.getBotApp.mockResolvedValue({_: 'messages.botApp', pFlags: {}, app: {_: 'botApp', id: '1'}});
+    mocks.toggleBotInAttachMenu.mockResolvedValue(ATTACH_MENU_BOT);
+  }
+
+  const MENU_BOT_APP_LINKS = [
+    ['im', 'https://t.me/menubot/pay?startapp=ref'],
+    ['tg_resolve', 'tg://resolve?domain=menubot&appname=pay&startapp=ref']
+  ];
+
+  describe.each(HIDING_TEXTS)('%s', (_, text) => {
+    test.each(MENU_BOT_APP_LINKS)('%s: ask before %s launches an app of a bot in the attachment menu', async(handler, href) => {
+      arrange(MENU_BOT);
+      mocks.confirmBotWebView.mockRejectedValue(undefined);
+
+      await expect(click(handler, href, text)).rejects.toBeUndefined();
+
+      expect(mocks.confirmBotWebView).toHaveBeenCalledWith(ASKED);
+      expect(mocks.toggleBotInAttachMenu).not.toHaveBeenCalled();
+      expect(mocks.openWebApp).not.toHaveBeenCalled();
+
+      mocks.confirmBotWebView.mockResolvedValue(undefined);
+      await click(handler, href, text);
+
+      expect(mocks.openWebApp).toHaveBeenCalledWith(expect.objectContaining({attachMenuBot: ATTACH_MENU_BOT, startParam: 'ref'}));
+    });
+  });
+
+  test.each([
+    ['a named app', 'https://t.me/menubot/pay?startapp=ref'],
+    ['the main app', 'https://t.me/menubot?startapp=ref']
+  ])('open nothing of %s once the tab is leaving the account the question was answered on', async(_, href) => {
+    const {getCurrentAccount, setAccountSwitchingTo} = await import('@lib/accounts/getCurrentAccount');
+    arrange({...MENU_BOT, pFlags: {...MENU_BOT.pFlags, bot_has_main_app: true}});
+    mocks.confirmBotWebView.mockImplementation(async() => {
+      setAccountSwitchingTo(getCurrentAccount() === 1 ? 2 : 1);
+    });
+    try {
+      await click('im', href, 'https://telegram.org/blog');
+      expect(mocks.confirmBotWebView).toHaveBeenCalledWith(ASKED);
+    } finally {
+      setAccountSwitchingTo(undefined);
+      mocks.confirmBotWebView.mockReset();
+    }
+
+    expect(mocks.toggleBotInAttachMenu).not.toHaveBeenCalled();
+    expect(mocks.openWebApp).not.toHaveBeenCalled();
+  });
+
+  test.each(MENU_BOT_APP_LINKS)('%s: launch it from %s shown as its own address, asking nothing', async(handler, href) => {
+    arrange(MENU_BOT);
+
+    await click(handler, href, href);
+
+    expect(mocks.confirmBotWebView).not.toHaveBeenCalled();
+    expect(mocks.openWebApp).toHaveBeenCalledWith(expect.objectContaining({attachMenuBot: ATTACH_MENU_BOT, startParam: 'ref'}));
+  });
+
+  test('ask for the main app of a hidden link, and keep the answer for the launch', async() => {
+    arrange({_: 'user', id: BOT_ID, pFlags: {bot: true, bot_has_main_app: true}});
+    mocks.confirmBotWebView.mockRejectedValue(undefined);
+
+    await expect(click('im', 'https://t.me/menubot?startapp=ref', 'https://telegram.org/blog')).rejects.toBeUndefined();
+
+    expect(mocks.confirmBotWebView).toHaveBeenCalledWith(ASKED);
+    expect(mocks.openWebApp).not.toHaveBeenCalled();
+  });
+
+  test('ask for a bot outside the menu too, whatever the tg:// link says of `masked`', async() => {
+    arrange(BOT);
+    mocks.confirmBotWebViewInner.mockRejectedValue(undefined);
+
+    await expect(
+      click('tg_resolve', 'tg://resolve?domain=quizbot&appname=pay&startapp=ref&masked=', 'https://telegram.org/blog')
+    ).rejects.toBeUndefined();
+
+    expect(mocks.confirmBotWebViewInner).toHaveBeenCalledWith(expect.objectContaining({botId: BOT_ID}));
+    expect(mocks.openWebApp).not.toHaveBeenCalled();
+  });
+
+  // * `_` is where the client keeps a link's kind: spelled in the address, it is one more parameter
+  test.each([
+    ['tg_privatepost', 'tg://privatepost?channel=1&post=2&_=9&domain=menubot&appname=pay&startapp=ref'],
+    ['im', 'https://t.me/somechannel?voicechat&_=9&domain=menubot&appname=pay&startapp=ref'],
+    ['im', 'https://t.me/menubot?startattach&_=9&domain=menubot&appname=pay&startapp=ref']
+  ])('%s: %s is not a link to an app', async(handler, href) => {
+    arrange(MENU_BOT);
+
+    await Promise.resolve(click(handler, href)).catch(noop);
+
+    expect(mocks.getBotApp).not.toHaveBeenCalled();
+  });
+});
+
 describe('game links', () => {
   test('share the game to the chat picked, once confirmed, and open that chat', async() => {
-    mocks.resolveUserByUsername.mockResolvedValue({_: 'user', id: BOT_ID, pFlags: {bot: true}});
+    mocks.resolveUserByUsername.mockResolvedValue(BOT);
     mocks.showSharingPicker2Popup.mockResolvedValue({peerId: PEER_ID, threadId: 5});
     const title = document.createElement('span');
     mocks.wrapPeerTitle.mockResolvedValue(title);
@@ -479,7 +592,7 @@ describe('game links', () => {
 
   test('name a channel\'s direct-message conversation by its other side, and send it there', async() => {
     const DM_PEER_ID = USER_ID.toPeerId(false);
-    mocks.resolveUserByUsername.mockResolvedValue({_: 'user', id: BOT_ID, pFlags: {bot: true}});
+    mocks.resolveUserByUsername.mockResolvedValue(BOT);
     mocks.showSharingPicker2Popup.mockResolvedValue({peerId: PEER_ID, monoforumThreadId: DM_PEER_ID});
     mocks.wrapPeerTitle.mockResolvedValue(document.createElement('span'));
     mocks.confirmationPopup.mockResolvedValue(undefined);
@@ -493,7 +606,7 @@ describe('game links', () => {
   });
 
   test('send nothing when the share is not confirmed', async() => {
-    mocks.resolveUserByUsername.mockResolvedValue({_: 'user', id: BOT_ID, pFlags: {bot: true}});
+    mocks.resolveUserByUsername.mockResolvedValue(BOT);
     mocks.showSharingPicker2Popup.mockResolvedValue({peerId: PEER_ID});
     mocks.wrapPeerTitle.mockResolvedValue(document.createElement('span'));
     mocks.confirmationPopup.mockRejectedValue(undefined);
@@ -506,7 +619,7 @@ describe('game links', () => {
 
   /** a share of `tetris` to PEER_ID confirmed, whose send ends the way `arrange` says */
   async function shareConfirmed(arrange: () => void) {
-    mocks.resolveUserByUsername.mockResolvedValue({_: 'user', id: BOT_ID, pFlags: {bot: true}});
+    mocks.resolveUserByUsername.mockResolvedValue(BOT);
     mocks.showSharingPicker2Popup.mockResolvedValue({peerId: PEER_ID});
     mocks.wrapPeerTitle.mockResolvedValue(document.createElement('span'));
     mocks.confirmationPopup.mockResolvedValue(undefined);

@@ -11,6 +11,7 @@ import overlayCounter from '@helpers/overlayCounter';
 import throttle from '@helpers/schedulers/throttle';
 import clamp from '@helpers/number/clamp';
 import classNames from '@helpers/string/classNames';
+import {BIDI_CONTROLS_REG_EXP} from '@helpers/string/bidiControls';
 import windowSize from '@helpers/windowSize';
 import {Document, DocumentAttribute, MediaArea, MessageMedia, Reaction, StoryItem, User, Chat as MTChat, AvailableReaction, MessageEntity, StoriesStealthMode} from '@layer';
 import animationIntersector from '@components/animationIntersector';
@@ -562,8 +563,6 @@ const StoryInput = (props: {
 };
 
 const JOINER = ' • ';
-// * the marks, embeddings, overrides and isolates that change the order text is shown in
-const BIDI_CONTROLS_REG_EXP = /[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
 const renderStoryReaction = async(props: {
   reaction: Reaction,

@@ -158,7 +158,7 @@ import safeWindowOpen from '@helpers/dom/safeWindowOpen';
 import {createUrlButtonAnchor} from '@components/wrappers/urlButtonAnchor';
 import {openWebAppInAppBrowser, openGameInAppBrowser} from '@components/browser';
 import {createProxiedManagersForAccount} from '@lib/getProxiedManagers';
-import {getAccountSession, getCurrentAccount, getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
+import {getAccountSession, getCurrentAccount, getManagersSession, isSessionLeaving, type AccountSession} from '@lib/accounts/getCurrentAccount';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
 import ChatBackgroundStore from '@lib/chatBackgroundStore';
 import useLockScreenShortcut from '@appManagers/utils/useLockScreenShortcut';
@@ -1120,13 +1120,40 @@ export class AppImManager extends EventListenerBase<{
     });
   }
 
-  public async pushBotIdAsConfirmed(botId: BotId) {
+  public async pushBotIdAsConfirmed(botId: BotId, key: 'confirmedWebViews' | 'confirmedGames' = 'confirmedWebViews') {
     const [appState, setAppState] = useAppState();
-    if(appState.confirmedWebViews.includes(botId)) {
+    if(appState[key].includes(botId)) {
       return;
     }
 
-    await setAppState('confirmedWebViews', [...appState.confirmedWebViews, botId]);
+    await setAppState(key, [...appState[key], botId]);
+  }
+
+  /**
+   * A game's page learns who opens it, so the first game of a bot asks whether the bot may pass the user's name and
+   * id to its pages: once per bot, and not for a verified one (tdesktop's and Android's question before a game)
+   */
+  private async confirmBotGame(botId: BotId, session: AccountSession) {
+    const [appState] = useAppState();
+    if(appState.confirmedGames.includes(botId) || apiManagerProxy.getUser(botId)?.pFlags.verified) {
+      return;
+    }
+
+    // * asked, and the answer kept, for the account the game was pressed on only
+    const peerId = botId.toPeerId();
+    const [title, name] = await Promise.all([wrapPeerTitle({peerId}), wrapPeerTitle({peerId})]);
+    if(isSessionLeaving(session)) throw undefined;
+    await confirmationPopup({
+      title,
+      descriptionLangKey: 'BotPermissionGameAlert',
+      descriptionLangArgs: [name],
+      button: {
+        langKey: 'Allow'
+      },
+      peerId
+    });
+    if(isSessionLeaving(session)) throw undefined;
+    await this.pushBotIdAsConfirmed(botId, 'confirmedGames');
   }
 
   public async confirmBotWebView(options: {
@@ -1178,14 +1205,7 @@ export class AppImManager extends EventListenerBase<{
     }
 
     if(attachMenuBot.pFlags.inactive) {
-      // const haveWriteAccess = await this.requestBotAttachPermission(botId, attachMenuBot.pFlags.request_write_access);
-      await this.confirmBotWebViewInner({botId, showDisclaimer: true});
-      await this.pushBotIdAsConfirmed(botId);
-      const haveWriteAccess = true;
-
-      await managers.appAttachMenuBotsManager.toggleBotInAttachMenu(botId, true, haveWriteAccess);
-      // installed
-      delete attachMenuBot.pFlags.inactive;
+      await this.acceptAttachMenuBotDisclaimer(managers, attachMenuBot);
 
       toastNew({
         langPackKey: attachMenuBot.pFlags.show_in_attach_menu && attachMenuBot.pFlags.show_in_side_menu ?
@@ -1212,6 +1232,18 @@ export class AppImManager extends EventListenerBase<{
     }
 
     return attachMenuBot;
+  }
+
+  /**
+   * The terms of mini apps agreed to for a bot of the attachment or side menu, and the server told as the bot is added:
+   * with the right to write to the user, as tdesktop (AllowedToWrite) and Android add it after the terms
+   */
+  private async acceptAttachMenuBotDisclaimer(managers: AppManagers, attachMenuBot: AttachMenuBot) {
+    const botId = attachMenuBot.bot_id;
+    await this.confirmBotWebView({botId, showDisclaimer: true});
+    await managers.appAttachMenuBotsManager.toggleBotInAttachMenu(botId, true, true);
+    delete attachMenuBot.pFlags.inactive;
+    delete attachMenuBot.pFlags.side_menu_disclaimer_needed;
   }
 
   // the guard-bot disclaimer names both the chat and the bot, and is shown on every join attempt
@@ -1284,7 +1316,11 @@ export class AppImManager extends EventListenerBase<{
           needDisclaimer = user.pFlags.bot_attach_menu && attachMenuBot?.pFlags?.inactive;
         }
 
-        if(needDisclaimer) {
+        if(needDisclaimer && !attachMenuBot.pFlags.inactive) {
+          // * a bot in the menu already that still asks for the terms (side_menu_disclaimer_needed) is asked them
+          // * here, as Android's side menu does: toggleBotInAttachMenu has nothing to add, so it would ask nothing
+          await this.acceptAttachMenuBotDisclaimer(managers, attachMenuBot);
+        } else if(needDisclaimer) {
           await this.toggleBotInAttachMenu(options.botId, true, attachMenuBot);
         } else {
           await this.confirmBotWebView({
@@ -1428,6 +1464,7 @@ export class AppImManager extends EventListenerBase<{
     }
 
     const managers = bindManagersToSession(this.managers);
+    const session = getManagersSession(managers);
     try {
       const callbackAnswer = await managers.appInlineBotsManager.callbackButtonClick(
         message.peerId,
@@ -1438,6 +1475,13 @@ export class AppImManager extends EventListenerBase<{
       if(!callbackAnswer?.url) {
         return;
       }
+
+      // * before the page loads: nothing of it reaches the bot's site until the user agrees
+      await this.confirmBotGame((message.viaBotId || message.fromId).toUserId(), session);
+      if(isSessionLeaving(session)) {
+        return;
+      }
+
       openGameInAppBrowser({
         game,
         message,
