@@ -1,6 +1,7 @@
 import {DEFAULT_BACKGROUND_SLUG} from '@config/app';
 import blur from '@helpers/blur';
 import type {Document, WallPaper} from '@layer';
+import type {AppThemeSettings} from '@config/state';
 
 import type AppDownloadManagerInstance from '@lib/appDownloadManager';
 import type {ReadingManagers} from '@lib/managers';
@@ -17,6 +18,8 @@ import {
 } from '@helpers/objectUrl';
 import {makeObjectUrlOwner, parseObjectUrlOwner} from '@helpers/objectUrlUtils';
 import forgetFailedRequest from '@helpers/forgetFailedRequest';
+import {appSettings} from '@stores/appSettings';
+import {unwrap} from 'solid-js/store';
 
 
 namespace ChatBackgroundStore {
@@ -41,7 +44,12 @@ namespace ChatBackgroundStore {
 }
 
 class ChatBackgroundStore extends StaticUtilityClass {
+  // * the wallpapers of the app's themes, which the user picked: never encrypted, the lock screen draws the current
+  // * one before the passcode is entered
   private static cacheStorage = new CacheStorageController('cachedBackgrounds');
+  // * any other - a chat's, which the other side may have set to a photo of theirs, a tile's in a picker: these are
+  // * covered by the passcode as the rest of the media is
+  private static chatsCacheStorage = new CacheStorageController('cachedChatBackgrounds');
   private static backgroundPromises: ChatBackgroundStore.BackgroundPromises = {};
   private static isListeningForObjectURLUpdates = false;
 
@@ -90,9 +98,35 @@ class ChatBackgroundStore extends StaticUtilityClass {
     return `backgrounds/${slug}${blur ? '?blur' : ''}`;
   }
 
+  private static isWallPaperOfAppTheme(slug: string) {
+    // * `unwrap`: not to be tracked by whoever draws the background; legacy state may hold a single settings object
+    return !!unwrap(appSettings).themes?.some((theme) => {
+      return [].concat(theme.settings ?? []).some((settings: AppThemeSettings) => {
+        return (settings?.wallpaper as WallPaper.wallPaper)?.slug === slug;
+      });
+    });
+  }
+
+  private static getCacheStorage(slug: string) {
+    return this.isWallPaperOfAppTheme(slug) ? this.cacheStorage : this.chatsCacheStorage;
+  }
+
   public static hasWallPaperStorageUrl(slug: string, blur?: boolean) {
     const storageUrl = this.getWallPaperStorageUrl(slug, blur);
-    return this.cacheStorage.has(storageUrl);
+    return this.getCacheStorage(slug).has(storageUrl);
+  }
+
+  /**
+   * The cache of the themes' wallpapers used to keep every wallpaper drawn, those of chats among them, and it still
+   * keeps a theme's after another is picked for it. The passcode does not cover it: what is not of a theme now goes
+   */
+  public static deleteWallPapersNotOfAppThemes() {
+    return this.cacheStorage.minimalBlockingIterateResponses(async({request, cache}) => {
+      const slug = new URL(request.url).pathname.split('/').pop();
+      if(!this.isWallPaperOfAppTheme(slug)) {
+        await cache.delete(request);
+      }
+    });
   }
 
   private static getBackgroundObjectUrlOwner(storageUrl: string) {
@@ -117,7 +151,8 @@ class ChatBackgroundStore extends StaticUtilityClass {
 
     const canReallyDownload = canDownload && !!managers && !!appDownloadManager;
 
-    const promise: Promise<string> = this.cacheStorage.getFile(storageUrl).then(async(blob) => {
+    const cacheStorage = this.getCacheStorage(slug);
+    const promise: Promise<string> = cacheStorage.getFile(storageUrl).then(async(blob) => {
       const url = await createSharedObjectURL(blob, owner);
       const current = this.backgroundPromises[owner];
       // * superseded by a concurrent setBackgroundUrlToCache — keep that value;
@@ -144,7 +179,7 @@ class ChatBackgroundStore extends StaticUtilityClass {
         url = await this.blurWallPaperImage(url);
       }
 
-      this.saveWallPaperToCache(slug, url, blur);
+      this.saveWallPaperToCache(slug, url, blur, cacheStorage);
       const current = this.backgroundPromises[owner];
       if(current !== promise && current !== undefined) {
         return current;
@@ -166,7 +201,11 @@ class ChatBackgroundStore extends StaticUtilityClass {
     });
   }
 
-  public static async saveWallPaperToCache(slug: string, url: string, blur?: boolean) {
+  /**
+   * Into the cache of the app's themes unless another is given: called from outside for a wallpaper the user has just
+   * picked for the theme, before the settings hold it
+   */
+  public static async saveWallPaperToCache(slug: string, url: string, blur?: boolean, cacheStorage = this.cacheStorage) {
     if(!slug || slug === DEFAULT_BACKGROUND_SLUG) {
       return;
     }
@@ -177,7 +216,7 @@ class ChatBackgroundStore extends StaticUtilityClass {
       const clonedResponse = response.clone();
       const blob = await response.blob();
 
-      const result = await this.cacheStorage.save({
+      const result = await cacheStorage.save({
         entryName: this.getWallPaperStorageUrl(slug, blur),
         response: clonedResponse,
         size: blob.size

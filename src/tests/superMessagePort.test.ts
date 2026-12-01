@@ -1,4 +1,6 @@
 import SuperMessagePort from '@lib/superMessagePort';
+import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
+import filterUnique from '@helpers/array/filterUnique';
 
 type TestMethods = {
   call: (payload: {
@@ -72,11 +74,16 @@ class TestMessagePort extends SuperMessagePort<TestMethods, TestMethods, true> {
   }
 }
 
+// * the two ends of a channel
+function createPorts() {
+  const ports = [new StructuredClonePort(), new StructuredClonePort()] as const;
+  ports[0].peer = ports[1];
+  ports[1].peer = ports[0];
+  return ports;
+}
+
 function createPair() {
-  const clientPort = new StructuredClonePort();
-  const workerPort = new StructuredClonePort();
-  clientPort.peer = workerPort;
-  workerPort.peer = clientPort;
+  const [clientPort, workerPort] = createPorts();
 
   const client = new TestMessagePort();
   const worker = new TestMessagePort();
@@ -169,5 +176,142 @@ describe('SuperMessagePort structured-clone failures', () => {
 
     await expect(promise).rejects.toBe(error);
     expect(client.awaitingCount).toBe(0);
+  });
+});
+
+// * the origin's locks as the browser keeps them: a lock goes to its requests in turn, and a page that goes drops what
+// * it asked for, held or not. Here a page's request for a name is the first one, the other side's the next
+function stubLocks() {
+  type Request = {name: string, isHeldBack: boolean, grant: () => void, drop: () => void};
+  const held = new Map<string, Request>();
+  const pending: Request[] = [];
+  let grantsPages = true;
+
+  const next = (name: string) => {
+    const request = pending.find((request) => request.name === name);
+    if(request && !request.isHeldBack && !held.has(name)) request.grant();
+  };
+
+  const request = (name: string, callback: () => Promise<any> | void) => new Promise((resolve) => {
+    const isPage = !held.has(name) && !pending.some((request) => request.name === name);
+    const request: Request = {
+      name,
+      isHeldBack: isPage && !grantsPages,
+      grant: () => {
+        indexOfAndSplice(pending, request);
+        held.set(name, request);
+        Promise.resolve(callback()).then(resolve).then(() => request.drop());
+      },
+      drop: () => {
+        indexOfAndSplice(pending, request);
+        if(held.get(name) === request) held.delete(name);
+        next(name);
+      }
+    };
+    pending.push(request);
+    queueMicrotask(() => next(name));
+  });
+
+  vi.stubGlobal('navigator', {
+    locks: {
+      request,
+      query: async() => ({held: [...held.keys()].map((name) => ({name})), pending: pending.map(({name}) => ({name}))})
+    }
+  });
+
+  return {
+    // * the page's requests wait, as they do while the page's thread is busy
+    holdPagesGrants: () => grantsPages = false,
+    grantPage: (name: string) => {
+      const request = pending.find((request) => request.name === name);
+      request.isHeldBack = false;
+      next(name);
+    },
+    pageGone: (name: string) => [...held.values(), ...pending].find((request) => request.name === name).drop(),
+    names: () => filterUnique([...held.keys(), ...pending.map(({name}) => name)])
+  };
+}
+
+class TabMessagePort extends TestMessagePort {
+  public get sendPortsCount() {
+    return this.sendPorts.length;
+  }
+}
+
+// * a page as it connects: its port is the other side's at once, and the page asks for its lock then
+function connectPage() {
+  const [pagePort, otherPort] = createPorts();
+
+  const page = new TabMessagePort();
+  const other = new TabMessagePort();
+  other.connect(otherPort);
+  page.attachPort(pagePort as any);
+
+  return {page, other};
+}
+
+describe('SuperMessagePort: a page that goes is detached', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  test('when it goes before its lock is granted', async() => {
+    const locks = stubLocks();
+    locks.holdPagesGrants();
+    const {other} = connectPage();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(other.sendPortsCount).toBe(1);
+
+    locks.pageGone(locks.names()[0]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(other.sendPortsCount).toBe(0);
+  });
+
+  test('when it goes before the other side has looked for its lock', async() => {
+    const locks = stubLocks();
+    locks.holdPagesGrants();
+    const {other} = connectPage();
+    locks.pageGone(locks.names()[0]);
+
+    // * a lock that has not shown among the origin's in 10 s is of a page gone, looked for once a second
+    await vi.advanceTimersByTimeAsync(11_000);
+    expect(other.sendPortsCount).toBe(0);
+  });
+
+  test('not while it lives, even when its lock is granted after the other side hears of it', async() => {
+    const locks = stubLocks();
+    locks.holdPagesGrants();
+    const {other} = connectPage();
+    await vi.advanceTimersByTimeAsync(0);
+    const [name] = locks.names();
+
+    locks.grantPage(name);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(other.sendPortsCount).toBe(1);
+
+    locks.pageGone(name);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(other.sendPortsCount).toBe(0);
+  });
+
+  test('and what was waiting for all the pages goes on without it', async() => {
+    const locks = stubLocks();
+    const {page, other} = connectPage();
+    page.addEventListener('notify', () => new Promise<void>(() => {}));
+    await vi.advanceTimersByTimeAsync(0);
+
+    let told = false;
+    other.invokeExceptSourceAsync('notify', {value: 'never answered'}).then(() => told = true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(told).toBe(false);
+
+    locks.pageGone(locks.names()[0]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(told).toBe(true);
   });
 });

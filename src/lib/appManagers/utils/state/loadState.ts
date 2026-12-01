@@ -29,7 +29,9 @@ export type LoadStateResult = {
   oldVersion: string,
   pushedKeys: Set<keyof State>,
   userId: UserId
-  refetchStorages?: boolean
+  refetchStorages?: boolean,
+  // * the state could not be read: nothing of it is written
+  unreadable?: boolean
 };
 
 const TEST_MULTI_MIGRATION = false;
@@ -347,7 +349,8 @@ async function loadStateForAccount(accountNumber: ActiveAccountNumber): Promise<
     oldVersion,
     resetStorages: writer.resetStorages,
     common: commonWriter.state,
-    userId
+    userId,
+    unreadable
   };
 }
 
@@ -366,11 +369,14 @@ async function loadOldState(): Promise<LoadStateResult> {
   ];
   const commonKeys = migrateToStateKeys.concat(COMMON_KEYS);
 
-  const arr = await Promise.all([
-    ...commonKeys.map((key) => (stateStorage as typeof commonStateStorage).get(key as any)),
-    ...ALL_KEYS.map((key) => recordPromise(stateStorage.get(key), 'state ' + key)),
-    (stateStorage as typeof commonStateStorage).get('langPack'),
-    recordPromise(sessionStorage.get('user_auth'), 'auth')
+  const [common, arr] = await Promise.all([
+    Promise.all(COMMON_KEYS.map((key) => commonStateStorage.get(key))),
+    Promise.all([
+      ...commonKeys.map((key) => (stateStorage as typeof commonStateStorage).get(key as any)),
+      ...ALL_KEYS.map((key) => recordPromise(stateStorage.get(key), 'state ' + key)),
+      (stateStorage as typeof commonStateStorage).get('langPack'),
+      recordPromise(sessionStorage.get('user_auth'), 'auth')
+    ])
   ]);
 
   log.warn('promises', performance.now() - totalPerf);
@@ -383,6 +389,14 @@ async function loadOldState(): Promise<LoadStateResult> {
       arr[settingsKeyIndex][migrateToStateKeys[i]] = value;
     });
   }
+  // * an empty first slot is not only a client from before the accounts: the first account was logged out with
+  // * the others left in later slots, or Web A signed it out. The old database is empty by then, and what is kept
+  // * for all accounts since (whether there is a passcode is in it) must not be written over with its defaults
+  common.forEach((value, i) => {
+    if(value !== undefined) {
+      arr[i] = value;
+    }
+  });
   commonWriter.readFromArray(arr.splice(0, COMMON_KEYS.length));
 
   const writer = StateWriter(log);
@@ -526,6 +540,35 @@ async function checkIfHasMultiAccount() {
   return !!accountData.userId || AccountController.hasAuthKey(accountData);
 }
 
+/**
+ * The AI editor's requests kept for chats (`aiSendStyles`) were among the settings, which are read before the
+ * passcode is entered and so are not encrypted by it: each goes to the state of the account that kept it, and the
+ * settings are left with none - but those of an account whose state could not be read this time, which wait there for
+ * the next start. Those of an account signed in here no more go
+ */
+function moveAiSendStylesToAccounts(loaded: LoadStateResult[]) {
+  const kept: State['aiSendStyles'] = {};
+  for(const {common: {settings}} of loaded) {
+    Object.assign(kept, settings.aiSendStyles);
+  }
+
+  const waiting: State['aiSendStyles'] = {};
+  for(const key in kept) {
+    // * its key begins with the account's user (getAiSendStyleKey)
+    const account = loaded.find(({userId}) => userId && key.startsWith(userId + ':'));
+    if(account?.unreadable) {
+      waiting[key] = kept[key];
+    } else if(account && account.state.aiSendStyles[key] === undefined) { // * what the state keeps already is newer
+      account.state.aiSendStyles[key] = kept[key];
+      account.pushedKeys.add('aiSendStyles');
+    }
+  }
+
+  for(const {common: {settings}} of loaded) {
+    settings.aiSendStyles = {...waiting};
+  }
+}
+
 function deleteOldDatabase() {
   return IDB.deleteDatabaseByName(getOldDatabaseState().name);
 }
@@ -583,6 +626,8 @@ async function loadStateForAllAccounts() {
   applyBuildVersionToStorage();
 
   const [...rest] = await restPromise;
+
+  moveAiSendStylesToAccounts([stateForFirstAccount, ...rest]);
 
   if(DEBUG) {
     console.log('loadStateForAllAccounts time', performance.now() - perf);

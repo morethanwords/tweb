@@ -17,6 +17,9 @@ import {logger} from '@lib/logger';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 
+// * the side that keeps the encrypted store: the MTProto worker, or the tab when that worker's code runs in it
+// * (`Modes.noWorker`), with no worker there to be asked - not the realm, as for localStorage, which only a tab has
+const KEEPS_ENCRYPTED_STORAGE = IS_WORKER || Modes.noWorker;
 
 export class LocalStorage<Storage extends Record<string, any>> {
   private prefix = '';
@@ -178,7 +181,10 @@ export default class LocalStorageController<Storage extends Record<string, any>>
   private encryptionDeferred: CancellablePromise<void>;
   private encryptions = 0;
 
-  constructor(encryptableKeys: (keyof Storage)[] = []) {
+  /**
+   * @param getSecrets what makes a value this client's, whatever else in it differs: an account's auth keys
+   */
+  constructor(encryptableKeys: (keyof Storage)[] = [], private getSecrets?: (value: Storage[keyof Storage]) => string[]) {
     LocalStorageController.STORAGES.push(this);
     this.encryptableKeys = new Set(encryptableKeys);
 
@@ -210,9 +216,11 @@ export default class LocalStorageController<Storage extends Record<string, any>>
    * (`encryptEncryptable`). Stopped half way - the tab closed, the worker failed - it left them in the clear, where
    * nothing reads them with the passcode on: all of them, when it stopped before the encrypted store was written, or
    * those it had yet to delete. The first open with the passcode on finishes it: values nothing was encrypted from yet
-   * are folded in and written first, then whatever the encrypted store keeps as it is goes from localStorage. A value
-   * that differs from the encrypted one - by then, not only when it was read - is not this client's (Web A keeps its
-   * accounts in the same keys) and stays
+   * are folded in and written first, then whatever the encrypted store keeps as it is goes from localStorage. So does a
+   * value with a secret the encrypted store keeps under any of the keys (`getSecrets`): a worker that was not told of the
+   * passcode wrote it, with what it had changed since, and it is not merged - an auth key only it had is made again. Any
+   * other value that differs from the encrypted one - by then, not only when it was read - is not this client's (Web A
+   * keeps its accounts in the same keys) and stays
    */
   private async encryptLeftovers(encryptedStorage: EncryptedStorageLayer<CommonDatabase>) {
     // * best effort, like AppStorage's: the store has to open whatever happens here, the leftovers get another try
@@ -231,9 +239,15 @@ export default class LocalStorageController<Storage extends Record<string, any>>
         await encryptedStorage.mergeDecrypted(Object.fromEntries(leftovers));
       }
 
-      const encrypted = await encryptedStorage.get<Storage[keyof Storage]>(leftovers.map(([key]) => key));
-      await Promise.all(leftovers.map(([key], idx) => {
-        return encrypted[idx] !== undefined && this.deleteIfEqual(key, encrypted[idx]);
+      const encrypted = await encryptedStorage.get<Storage[keyof Storage]>(keys);
+      const secrets = new Set(encrypted.flatMap((value) => value !== undefined && this.getSecrets?.(value) || []));
+      await Promise.all(leftovers.map(([key, value]) => {
+        if(this.getSecrets?.(value as Storage[keyof Storage]).some((secret) => secrets.has(secret))) {
+          return this.deleteIfEqual(key, value as Storage[keyof Storage]);
+        }
+
+        const encryptedValue = encrypted[keys.indexOf(key)];
+        return encryptedValue !== undefined && this.deleteIfEqual(key, encryptedValue);
       }));
     } catch(err) {
       this.log.error('encrypt leftovers error', err);
@@ -263,7 +277,7 @@ export default class LocalStorageController<Storage extends Record<string, any>>
     type: T,
     ...args: Parameters<EncryptedStorageLayer<any>[T]>
   ): Promise<Awaited<ReturnType<EncryptedStorageLayer<any>[T]>>> {
-    if(!IS_WORKER) {
+    if(!KEEPS_ENCRYPTED_STORAGE) {
       const port = MTProtoMessagePort.getMasterInstance();
       return port.invoke('localStorageEncryptedProxy', {type, args});
     }
@@ -350,7 +364,7 @@ export default class LocalStorageController<Storage extends Record<string, any>>
   }
 
   private warnAboutEncrypting(methodName: string) {
-    if(IS_WORKER) return false;
+    if(KEEPS_ENCRYPTED_STORAGE) return false;
 
     this.log.warn(`${methodName} should not be called in a window client, call it only in the MTProto worker`);
     return true;

@@ -35,7 +35,10 @@ const fake = vi.hoisted(() => {
   return {disk, WalletVault};
 });
 
-vi.mock('@lib/wallet/vault', () => ({default: fake.WalletVault}));
+vi.mock('@lib/wallet/vault', async() => ({default: fake.WalletVault, createWalletJournalStore: () => ({}),
+  // * the tabs' lock as it is
+  withTabsLock: (await vi.importActual<typeof import('@lib/wallet/vault')>('@lib/wallet/vault')).withTabsLock
+}));
 
 import {ApiManager} from '@appManagers/apiManager';
 import AppWalletManager from '@appManagers/appWalletManager';

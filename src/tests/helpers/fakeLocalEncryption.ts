@@ -1,4 +1,4 @@
-import {IDBKeyRange} from 'fake-indexeddb';
+import {IDBFactory, IDBKeyRange} from 'fake-indexeddb';
 
 /**
  * The passcode's key, faked: it xors the payload with its id, so what is read with another key is garbage, as with the
@@ -28,4 +28,36 @@ export function setUpFakeIndexedDB() {
   (globalThis as any).IDBKeyRange = IDBKeyRange;
   // * fake-indexeddb returns typed arrays from node's realm, which jsdom's own `Uint8Array` disowns
   (globalThis as any).Uint8Array = new TextEncoder().encode('').constructor;
+}
+
+/**
+ * A page started anew with `plain` in its localStorage and the passcode on, entered with `key`: the storage's modules,
+ * fresh, and the store localStorage's encrypted values are kept in
+ */
+export async function startWithPasscode(plain: Record<string, any>, key: CryptoKey) {
+  vi.resetModules();
+  (globalThis as any).indexedDB = new IDBFactory();
+  localStorage.clear();
+  for(const name in plain) {
+    localStorage.setItem(name, JSON.stringify(plain[name]));
+  }
+
+  const [
+    {default: LocalStorageController, LocalStorage},
+    {default: IDBStorage},
+    {getCommonDatabaseState},
+    {default: DeferredIsUsingPasscode},
+    {default: EncryptionKeyStore}
+  ] = await Promise.all([
+    import('@lib/localStorage'),
+    import('@lib/files/idb'),
+    import('@config/databases/state'),
+    import('@lib/passcode/deferredIsUsingPasscode'),
+    import('@lib/passcode/keyStore')
+  ]);
+
+  DeferredIsUsingPasscode.resolveDeferred(true);
+  EncryptionKeyStore.save(key);
+
+  return {LocalStorageController, LocalStorage, encryptedStore: new IDBStorage(getCommonDatabaseState(), 'localStorage__encrypted')};
 }

@@ -2,15 +2,18 @@ import {createRoot} from 'solid-js';
 import {createStore, reconcile, SetStoreFunction, unwrap} from 'solid-js/store';
 import {State} from '@config/state';
 import rootScope from '@lib/rootScope';
+import {joinDeepPath} from '@helpers/object/setDeepProperty';
+import getDeepProperty from '@helpers/object/getDeepProperty';
 
 const [appState, _setAppState] = createRoot(() => createStore<State>({} as any));
 
+// * what is set goes to the worker by its own path, not with the whole key: that would carry this tab's copy of the rest
+// * of it, which another tab may have changed meanwhile (a map by chat), over what is kept
 const setAppState: SetStoreFunction<State, Promise<void>> = (...args: any[]) => {
-  const key = args[0];
+  const keys = args.slice(0, -1);
   // @ts-ignore
   _setAppState(...args);
-  // @ts-ignore
-  return rootScope.managers.appStateManager.setByKey(key, unwrap(appState[key]));
+  return rootScope.managers.appStateManager.setByKey(joinDeepPath(...keys), getDeepProperty(unwrap(appState), keys));
 };
 
 const setAppStateSilent = (key: any, value?: any) => {

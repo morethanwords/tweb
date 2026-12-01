@@ -7,8 +7,8 @@ import parseEntities from '@lib/richTextProcessor/parseEntities';
 
 /**
  * An AI editor's request saved to be made again on what a chat sends: all of it but the text, which is the
- * message's own at the time it goes. Kept in the settings, which every account of the tab shares, by account and chat
- * (`getAiSendStyleKey`)
+ * message's own at the time it goes. Kept in the account's state, by account and chat (`getAiSendStyleKey`), and not in
+ * the settings: those are read before the passcode is entered, so a passcode does not encrypt them
  */
 export type AiSendStyle = Pick<ComposeMessageWithAiArgs, 'customPrompt' | 'toneNameOrId' | 'proofRead' | 'translateTo' | 'emojify'> & {
   /** the style's title as it was saved, to name it: the tone itself is looked up by `toneNameOrId` */
@@ -38,9 +38,8 @@ export function isSameAiSendStyle(a: AiSendStyle, b: AiSendStyle) {
 }
 
 /**
- * A style as the settings keep it: a string, which takes the place of the one before whole. An object would be merged
- * into it by the settings' store - and in the other tabs, which get the change as the settings stand once it is sent
- * there, also after the old one was cleared first - keeping the keys of the style before (a translation by a fix)
+ * A style as the state keeps it: a string, which takes the place of the one before whole. An object would be merged
+ * into it by the state's store, keeping the keys of the style before (a translation by a fix)
  */
 export function keepAiSendStyle(style: AiSendStyle | undefined) {
   return style ? JSON.stringify(style) : undefined;

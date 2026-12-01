@@ -408,7 +408,10 @@ export class ApiManager extends ApiManagerMethods {
           AppStoragesManager.clearSessionStores(),
           commonStateStorage.clear(),
           EncryptedStorageLayer.getInstance(getCommonDatabaseState(), 'localStorage__encrypted').clear(),
-          CacheStorageController.deleteAllStorages()
+          CacheStorageController.deleteAllStorages(),
+          // * the wallet's storage key too: kept under the passcode, which goes with the last account, it would lock
+          // * out whoever signs in next
+          import('@lib/wallet/vault').then(({default: WalletVault}) => WalletVault.wipeAll()).catch(noop)
         ]);
       } else {
         await AccountController.shiftAccounts(accountNumber);

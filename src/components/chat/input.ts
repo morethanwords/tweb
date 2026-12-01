@@ -16,7 +16,7 @@ import AiSendSparkles from '@components/chat/aiSendSparkles';
 import AiRewriteEffect from '@components/chat/aiRewriteEffect';
 import AiSendFlight from '@components/chat/aiSendFlight';
 import liteMode from '@helpers/liteMode';
-import {appSettings, setAppSettings} from '@stores/appSettings';
+import {appState, setAppState} from '@stores/appState';
 import anchorCallback from '@helpers/dom/anchorCallback';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import getDocumentInput from '@appManagers/utils/docs/getDocumentInput';
@@ -1839,7 +1839,7 @@ export default class ChatInput {
       this.setAiSendStyleKey = setAiSendStyleKey;
       createEffect(() => {
         const key = aiSendStyleKey();
-        this.btnSend.classList.toggle('has-ai-send-style', !!(key && readKeptAiSendStyle(appSettings.aiSendStyles?.[key])));
+        this.btnSend.classList.toggle('has-ai-send-style', !!(key && readKeptAiSendStyle(appState.aiSendStyles?.[key])));
         if(this.sendBtnIcon) {
           this.updateSendBtnLabel();
           this.updateAiSendSparkles();
@@ -5664,11 +5664,11 @@ export default class ChatInput {
 
   /** the AI editor's request saved to be made on every message the field sends in this chat, its topic or conversation */
   public getAiSendStyle(): AiSendStyle {
-    return this.chat.peerId ? readKeptAiSendStyle(appSettings.aiSendStyles?.[this.getChatAiSendStyleKey()]) : undefined;
+    return this.chat.peerId ? readKeptAiSendStyle(appState.aiSendStyles?.[this.getChatAiSendStyleKey()]) : undefined;
   }
 
   public setAiSendStyle(style: AiSendStyle | undefined) {
-    setAppSettings('aiSendStyles', this.getChatAiSendStyleKey(), keepAiSendStyle(style));
+    setAppState('aiSendStyles', this.getChatAiSendStyleKey(), keepAiSendStyle(style));
   }
 
   /**

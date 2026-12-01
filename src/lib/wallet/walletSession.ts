@@ -31,7 +31,7 @@ import base64ToBytes from '@helpers/string/base64ToBytes';
 import {randomLong} from '@helpers/random';
 import {formatTonAddress, parseTonAddress, toFriendlyTonAddress} from '@lib/wallet/tonAddress';
 import {canonicalTonAddress, getGramTransferFailure, GramTransferDraftContent, isDefiniteTransferRefusal} from '@lib/wallet/transferMessages';
-import WalletVault, {WalletCustodyRecord, WalletPendingRotation, WalletVaultLockedError} from '@lib/wallet/vault';
+import WalletVault, {createWalletJournalStore, WalletCustodyRecord, WalletPendingRotation, WalletVaultLockedError, withTabsLock} from '@lib/wallet/vault';
 import {
   breakRotationSignature,
   emulateTraceRequest,
@@ -242,20 +242,6 @@ type PreparedRotation = {
 const sessions: Map<UserId, WalletSession> = new Map();
 
 /**
- * Runs `task` holding the Web Lock `name`, which every tab of the origin shares; a tab that closes lets it go.
- * `ifAvailable`: when another holder has it, `task` does not run and nothing comes back. Without the Locks API the task
- * runs as it is.
- */
-export function withTabsLock<T>(name: string, ifAvailable: boolean, task: () => Promise<T>): Promise<T | undefined> {
-  const locks = typeof(navigator) !== 'undefined' ? navigator.locks : undefined;
-  if(!locks) {
-    return task();
-  }
-
-  return locks.request(name, {ifAvailable}, (lock) => lock ? task() : undefined);
-}
-
-/**
  * The key the server gives for a Telegram recipient, when it still derives their address: it spares the engine the
  * chain lookup. After a key update the server serves the new key while the address stays the anchor key's, and the
  * engine refuses a key that derives another address — then the chain is asked (`get_public_key`). Checked with the
@@ -372,7 +358,8 @@ export default class WalletSession {
         },
         delete: (secretRef) => this.vault.deleteSecret(secretRef.value)
       },
-      journal: new engine.IndexedDbJournalStore('tweb-wallet-journal')
+      // * the engine's own journal store, with what it keeps sealed under the passcode as the vault's records are
+      journal: createWalletJournalStore()
     });
   }
 

@@ -6,9 +6,8 @@
 //
 // Everything here is fake: the keys xor the payload, the account data are made-up strings.
 
-import {IDBFactory} from 'fake-indexeddb';
 import type {LocalStorage} from '@lib/localStorage';
-import {decryptForTest, encryptForTest, fakeEncryptionKey, setUpFakeIndexedDB} from '@/tests/helpers/fakeLocalEncryption';
+import {decryptForTest, encryptForTest, fakeEncryptionKey, setUpFakeIndexedDB, startWithPasscode} from '@/tests/helpers/fakeLocalEncryption';
 import withTimeout from '@helpers/schedulers/withTimeout';
 import deferred from '@/tests/helpers/deferred';
 
@@ -53,39 +52,16 @@ beforeAll(setUpFakeIndexedDB);
 
 // * a page started anew, with the passcode on and entered: what the disk keeps stays
 async function start(stored: {plain?: Record<string, any>, encrypted?: Uint8Array}) {
-  vi.resetModules();
-  (globalThis as any).indexedDB = new IDBFactory();
-  localStorage.clear();
-  for(const key in stored.plain) {
-    localStorage.setItem(key, JSON.stringify(stored.plain[key]));
-  }
-
-  const [
-    {default: LocalStorageController, LocalStorage},
-    {default: IDBStorage},
-    {getCommonDatabaseState},
-    {default: DeferredIsUsingPasscode},
-    {default: EncryptionKeyStore}
-  ] = await Promise.all([
-    import('@lib/localStorage'),
-    import('@lib/files/idb'),
-    import('@config/databases/state'),
-    import('@lib/passcode/deferredIsUsingPasscode'),
-    import('@lib/passcode/keyStore')
-  ]);
-
+  const {LocalStorageController, LocalStorage, encryptedStore: encrypted} = await startWithPasscode(stored.plain, KEY);
   tab.storage = new LocalStorage();
-
-  const encrypted = new IDBStorage(getCommonDatabaseState(), 'localStorage__encrypted');
   if(stored.encrypted) {
     await encrypted.save('data', stored.encrypted);
   }
 
-  DeferredIsUsingPasscode.resolveDeferred(true);
-  EncryptionKeyStore.save(KEY);
-
   return {
     storage: new LocalStorageController<any>(['account1', 'account2', 'user_auth']),
+    // * the one the accounts are kept in, as the app makes it
+    sessionStorage: (await import('@lib/sessionStorage')).default,
     readEncrypted: async(key = KEY) => {
       const bytes = await encrypted.get('data') as Uint8Array;
       return bytes && decryptForTest(bytes, key);
@@ -203,5 +179,42 @@ describe('the worker\'s localStorage after turning the passcode on or changing i
     await expect(storage.encryptEncryptable()).rejects.toThrow('The disk is full');
 
     expect(await readSoon(storage.get('account1'))).toEqual(ACCOUNT);
+  });
+});
+
+// * a worker the passcode was not announced to (a tab of another URL, a browser without SharedWorker) went on writing the
+// * account it had read, keys and all, with what changed since: its start, a new name, a temporary key
+describe('an account written in the clear after it was encrypted', () => {
+  const STALE_COPY = {...ACCOUNT, date: 1700000500, firstName: 'Anna', temp_auth_keys: {'2': {id: 'fake-temp-key'}}};
+
+  test('goes from the clear, and what the encrypted store keeps stays', async() => {
+    const {sessionStorage, readEncrypted} = await start({
+      plain: {account1: STALE_COPY},
+      encrypted: encryptForTest({account1: {...ACCOUNT, date: 1700000000}}, KEY)
+    });
+
+    expect(await sessionStorage.get('account1')).toEqual({...ACCOUNT, date: 1700000000});
+    expect(plainValues()).toEqual({});
+    expect(await readEncrypted()).toEqual({account1: {...ACCOUNT, date: 1700000000}});
+  });
+
+  test('goes from the clear when the account has moved to another slot since', async() => {
+    const {sessionStorage} = await start({
+      plain: {account2: STALE_COPY},
+      encrypted: encryptForTest({account1: ACCOUNT}, KEY)
+    });
+
+    await sessionStorage.get('account1');
+    expect(plainValues()).toEqual({});
+  });
+
+  test('Web A\'s account of other keys stays beside it', async() => {
+    const {sessionStorage} = await start({
+      plain: {account1: STALE_COPY, account2: WEB_A_ACCOUNT},
+      encrypted: encryptForTest({account1: ACCOUNT}, KEY)
+    });
+
+    await sessionStorage.get('account1');
+    expect(plainValues()).toEqual({account2: WEB_A_ACCOUNT});
   });
 });

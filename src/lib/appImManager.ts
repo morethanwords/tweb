@@ -501,6 +501,9 @@ export class AppImManager extends EventListenerBase<{
       this.applyCurrentTheme({noSetTheme: true});
     }
 
+    // * what an earlier version left of chats' wallpapers where the passcode does not reach
+    ChatBackgroundStore.deleteWallPapersNotOfAppThemes().catch(noop);
+
     // * fix simultaneous opened both sidebars, can happen when floating sidebar is opened with left sidebar
     mediaSizes.addEventListener('changeScreen', (from, to) => {
       if(document.body.classList.contains(LEFT_COLUMN_ACTIVE_CLASSNAME) &&

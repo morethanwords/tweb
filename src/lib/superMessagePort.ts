@@ -5,6 +5,7 @@ import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import {IS_WORKER} from '@helpers/context';
 import EventListenerBase from '@helpers/eventListenerBase';
 import makeError from '@helpers/makeError';
+import pause from '@helpers/schedulers/pause';
 import {WorkerTaskTemplate, WorkerTaskVoidTemplate} from '@types';
 import {logger} from '@lib/logger';
 
@@ -95,6 +96,9 @@ type Listeners = Record<string, ListenerCallback>;
 
 const USE_LOCKS = true;
 const USE_BATCHING = true;
+
+// * how long the lock a page told can take to show among the origin's locks: one that never does is of a page gone
+const LOCK_REQUEST_WAIT = 10_000;
 
 // Stuck-invoke watchdog (DEBUG only).
 const STUCK_WATCHDOG_INTERVAL_MS = 2000;
@@ -272,10 +276,12 @@ class SuperMessagePort<
         this.log.warn('created lock', id);
         const promise = new Promise<void>((resolve) => this.heldLocks.set(port, {resolve, id}))
         .then(() => this.heldLocks.delete(port));
-        navigator.locks.request(id, () => {
-          this.resendLockTask(port);
-          return promise;
-        });
+        navigator.locks.request(id, () => promise);
+        // * told at once, not once granted: a shared worker has the page from `new SharedWorker()` on, and a page closed
+        // * or reloaded in between was never detached there - every call that waits for all the pages
+        // * (`invokeExceptSourceAsync`) waited for it forever. The other side asks for it only once this request is
+        // * there (`processLockTask`), or it could be granted it first and take this page for a gone one
+        this.resendLockTask(port);
       } else {
         // * not on beforeunload: the page can ask there to be stayed on (a call), and stays with its ports closed
         window.addEventListener('pagehide', () => {
@@ -635,18 +641,43 @@ class SuperMessagePort<
   //   this.onPortConnect?.(source);
   // };
 
-  protected processLockTask = (task: LockTask, source: MessageEventSource, event: MessageEvent) => {
+  protected processLockTask = async(task: LockTask, source: MessageEventSource, event: MessageEvent) => {
     const id = task.payload;
     if(this.requestedLocks.has(id)) {
       return;
     }
 
     this.requestedLocks.set(id, source);
-    navigator.locks.request(id, () => {
+    const onGone = () => {
       this.processCloseTask(undefined, source, undefined);
       this.requestedLocks.delete(id);
-    });
+    };
+
+    // * the page tells its lock as it asks for it: granted to it, or waiting for that, it is among the origin's locks
+    if(!(await SuperMessagePort.isLockRequested(id))) {
+      onGone();
+      return;
+    }
+
+    navigator.locks.request(id, onGone);
   };
+
+  private static async isLockRequested(name: string) {
+    const deadline = Date.now() + LOCK_REQUEST_WAIT;
+    for(let delay = 50; ; delay = Math.min(delay * 2, 1000)) {
+      // * no word of the origin's locks: asked for at once, as the page has asked for it before telling it
+      const {held, pending} = await navigator.locks.query().catch((): LockManagerSnapshot => ({held: [{name}], pending: []}));
+      if(held.some((lock) => lock.name === name) || pending.some((lock) => lock.name === name)) {
+        return true;
+      }
+
+      if(Date.now() >= deadline) {
+        return false;
+      }
+
+      await pause(delay);
+    }
+  }
 
   protected processInvokeTask = async(task: InvokeTask, source: MessageEventSource, event: MessageEvent) => {
     const id = task.id;
@@ -852,7 +883,12 @@ class SuperMessagePort<
     const ports = this.sendPorts.slice();
     indexOfAndSplice(ports, source);
 
-    await Promise.all(ports.map((target) => this.invoke(type, payload, undefined, target)));
+    // * a port that goes meanwhile has nothing left to be told
+    await Promise.all(ports.map((target) => this.invoke(type, payload, undefined, target).catch((err: ApiError) => {
+      if(err?.type !== 'PORT_DISCONNECTED') {
+        throw err;
+      }
+    })));
   }
 }
 

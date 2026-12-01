@@ -72,7 +72,6 @@ const fake = vi.hoisted(() => {
     // * the made-up addresses are already canonical: two strings are one wallet only when equal
     convertTonAddress: vi.fn(async(address: string) => address),
     BrowserPlatformHost,
-    IndexedDbJournalStore: class {},
     WalletLifecycle: {
       create: async(host: BrowserPlatformHost) => ({
         revealRecoveryPhrase: async(descriptor: any) => {
@@ -98,7 +97,10 @@ const fake = vi.hoisted(() => {
 });
 
 vi.mock('@ton/wallet-engine', () => fake.module);
-vi.mock('@lib/wallet/vault', () => ({default: fake.WalletVault, WalletVaultLockedError: class extends Error {}}));
+vi.mock('@lib/wallet/vault', async() => ({default: fake.WalletVault, WalletVaultLockedError: class extends Error {}, createWalletJournalStore: () => ({}),
+  // * the tabs' lock as it is
+  withTabsLock: (await vi.importActual<typeof import('@lib/wallet/vault')>('@lib/wallet/vault')).withTabsLock
+}));
 vi.mock('@lib/rootScope', () => ({default: {
   myId: 1,
   managers: fake.managers,

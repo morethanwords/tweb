@@ -72,7 +72,6 @@ const fake = vi.hoisted(() => {
     },
     detectMnemonicSchemes: async() => ['rotation'],
     BrowserPlatformHost,
-    IndexedDbJournalStore: class {},
     WalletLifecycle: {
       create: async(host: BrowserPlatformHost) => ({
         importWallet: async(request: {recordId: string, network: string, recoveryWords: string[]}) => {
@@ -207,7 +206,10 @@ const fake = vi.hoisted(() => {
 });
 
 vi.mock('@ton/wallet-engine', () => fake.module);
-vi.mock('@lib/wallet/vault', () => ({default: fake.WalletVault, WalletVaultLockedError: fake.WalletVaultLockedError}));
+vi.mock('@lib/wallet/vault', async() => ({default: fake.WalletVault, WalletVaultLockedError: fake.WalletVaultLockedError, createWalletJournalStore: () => ({}),
+  // * the tabs' lock as it is
+  withTabsLock: (await vi.importActual<typeof import('@lib/wallet/vault')>('@lib/wallet/vault')).withTabsLock
+}));
 vi.mock('@lib/rootScope', () => ({default: {myId: 1, managers: fake.managers}}));
 vi.mock('@lib/wallet/engineHost', () => ({
   setWalletSubmission: vi.fn(),

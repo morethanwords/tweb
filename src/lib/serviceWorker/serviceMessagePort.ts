@@ -116,3 +116,29 @@ export default class ServiceMessagePort<Master extends boolean = false> extends 
     MOUNT_CLASS_TO && (MOUNT_CLASS_TO.serviceMessagePort = this);
   }
 }
+
+type ServicePort = ServiceMessagePort<true>;
+
+/**
+ * What the passcode's and the caches' flows tell the service worker, when there is one. Its answer is waited for only
+ * while one is attached: the port is there before a service worker is behind it, and stays without one when the
+ * registration fails (the script not loaded), and what is awaited then is never answered. Told meanwhile, a service
+ * worker gets it once it attaches, in order, as it always did
+ */
+export function tellServiceWorker<T extends Parameters<ServicePort['invokeVoid']>[0]>(
+  port: ServicePort | undefined,
+  isAttached: boolean,
+  type: T,
+  payload: Parameters<ServicePort['invokeVoid']>[1]
+): Promise<unknown> {
+  if(!port) {
+    return Promise.resolve();
+  }
+
+  if(isAttached) {
+    return port.invoke(type, payload as any);
+  }
+
+  port.invokeVoid(type, payload as any);
+  return Promise.resolve();
+}

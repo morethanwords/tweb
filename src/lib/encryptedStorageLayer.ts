@@ -74,7 +74,10 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
     return `${dbName}**${storeName}`;
   }
 
-  private static async encrypt(data: StoredData): Promise<Uint8Array | null> {
+  /**
+   * `data` as JSON under the passcode's key, nothing for nothing
+   */
+  public static async encrypt(data: StoredData): Promise<Uint8Array | null> {
     if(!Object.keys(data).length) return null;
 
     const key = await EncryptionKeyStore.get();
@@ -92,7 +95,10 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
     return result;
   }
 
-  private static async decrypt(data: Uint8Array): Promise<StoredData> {
+  /**
+   * Transfers `data`'s buffer
+   */
+  public static async decrypt(data: Uint8Array): Promise<StoredData> {
     const key = await EncryptionKeyStore.get();
 
     const result = await cryptoMessagePort.invokeCryptoNew({

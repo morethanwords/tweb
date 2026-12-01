@@ -1,9 +1,7 @@
 // * Web A signs accounts in and out of the slots K keeps its accounts in, and knows nothing of what K keeps of
 // * them in IndexedDB: what is loaded for a slot must be of the user signed in to it now
-import {storage, states, harness, load, resetLoadState} from '@/tests/helpers/loadStateHarness';
-import {STATE_INIT} from '@config/state';
-
-const AUTH_KEY = 'ab'.repeat(256);
+import {AUTH_KEY, storage, states, common, harness, load, resetLoadState} from '@/tests/helpers/loadStateHarness';
+import {SETTINGS_INIT, STATE_INIT} from '@config/state';
 
 beforeEach(resetLoadState);
 
@@ -112,6 +110,40 @@ describe('loading the accounts after Web A', () => {
     expect(loaded[1].state.authState).toEqual({_: 'authStateSignIn'});
     expect(loaded[1].state.updates).toEqual({});
     expect([...loaded[1].resetStorages.keys()].sort()).toEqual(['chats', 'dialogs', 'users']);
+  });
+
+  test('an older version\'s settings are brought over, with what was kept beside them', async() => {
+    states.old = {
+      authState: {_: 'authStateSignIn'},
+      settings: {...SETTINGS_INIT, notifications: {...SETTINGS_INIT.notifications, sound: true}},
+      chatContextMenuHintWasShown: true
+    };
+
+    const loaded = await load();
+
+    expect(loaded[1].common.settings.notifications.sound).toBe(true);
+    expect(loaded[1].common.settings.chatContextMenuHintWasShown).toBe(true);
+  });
+
+  test('the first slot left empty: the settings kept for all accounts are not an older version\'s', async() => {
+    // * the first account was logged out and nobody moved into its slot: Web A had signed the second out before
+    storage.values.account2 = {dcId: 2, dc2_auth_key: AUTH_KEY, userId: '20'};
+    states[2] = {userId: 20, authState: {_: 'authStateSignedIn'}, updates: {pts: 200}};
+    // * whether there is a passcode is kept there: read as the defaults, it would be written back turned off
+    common.settings = {
+      ...SETTINGS_INIT,
+      passcode: {...SETTINGS_INIT.passcode, enabled: true, autoLockTimeoutMins: 1},
+      chatContextMenuHintWasShown: true
+    };
+
+    const loaded = await load();
+
+    expect(loaded[1].userId).toBeUndefined();
+    expect(loaded[2].userId).toBe(20);
+    for(const accountNumber of [1, 2] as const) {
+      expect(loaded[accountNumber].common.settings.passcode).toMatchObject({enabled: true, autoLockTimeoutMins: 1});
+      expect(loaded[accountNumber].common.settings.chatContextMenuHintWasShown).toBe(true);
+    }
   });
 
   test('an account kept only the old way keeps its DC', async() => {

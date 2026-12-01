@@ -24,7 +24,7 @@ import rootScope, {BroadcastEvents} from '@lib/rootScope';
 import {getAccountSwitchingTo, getCurrentAccount} from '@lib/accounts/getCurrentAccount';
 import limitSymbols from '@helpers/string/limitSymbols';
 import apiManagerProxy, {NotificationBuildTaskPayload, NotificationBuildStoryTaskPayload, NotificationBuildStoryReactionTaskPayload} from '@lib/apiManagerProxy';
-import commonStateStorage from '@lib/commonStateStorage';
+import {getPendingNotificationsCount, modifyPendingNotifications, NotificationKey} from '@lib/commonStateStorage';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
 import {createProxiedManagersForAccount} from '@lib/getProxiedManagers';
 import type {AppManagers} from '@lib/managers';
@@ -69,11 +69,8 @@ const STORY_REACTION_LOC_KEY = 'REACT_STORY';
 
 // * cancels are fired per message, so batch them into a single storage write
 const CANCEL_FLUSH_TIMEOUT = 100;
-const MAX_PENDING_NOTIFICATIONS = 1000;
 
 type Account = {managers: AppManagers};
-type NotificationKey = BroadcastEvents['notification_cancel'];
-type PendingNotifications = Partial<Record<ActiveAccountNumber, NotificationKey[]>>;
 /** peerId -> the message id everything is read up to */
 type CancelledRanges = Map<PeerId, number>;
 
@@ -136,19 +133,8 @@ export class UiNotificationsManager {
     return this.appSettings.notifications;
   }
 
-  private async getPendingNotifications(): Promise<PendingNotifications> {
-    return (await commonStateStorage.get('pendingNotifications', false)) || {};
-  }
-
-  public async getNotificationsCountForAllAccounts(): Promise<Partial<Record<ActiveAccountNumber, number>>> {
-    const pending = await this.getPendingNotifications();
-    const count: Partial<Record<ActiveAccountNumber, number>> = {};
-    for(const key in pending) {
-      const accountNumber = +key as ActiveAccountNumber;
-      count[accountNumber] = pending[accountNumber]?.length || 0;
-    }
-
-    return count;
+  public getNotificationsCountForAllAccounts() {
+    return getPendingNotificationsCount();
   }
 
   private async getNotificationsCountForAllAccountsForTitle() {
@@ -169,28 +155,9 @@ export class UiNotificationsManager {
     accountNumber: ActiveAccountNumber,
     modify: (keys: NotificationKey[]) => NotificationKey[]
   ) {
-    // * make it safe to call from multiple tabs
-    await navigator.locks.request('notificationsCount', async() => {
-      const pending = await this.getPendingNotifications();
-      const keys = pending[accountNumber] || [];
-
-      let newKeys = modify(keys);
-      if(newKeys.length > MAX_PENDING_NOTIFICATIONS) {
-        newKeys = newKeys.slice(newKeys.length - MAX_PENDING_NOTIFICATIONS);
-      }
-
-      if(newKeys.length === keys.length && newKeys.every((key, idx) => key === keys[idx])) {
-        return;
-      }
-
-      await commonStateStorage.set({
-        pendingNotifications: {
-          ...pending,
-          [accountNumber]: newKeys
-        }
-      });
+    if(await modifyPendingNotifications(accountNumber, modify)) {
       rootScope.dispatchEvent('notification_count_update');
-    });
+    }
   }
 
   private addPendingNotification(key: NotificationKey, accountNumber: ActiveAccountNumber) {

@@ -433,6 +433,26 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
     }, DEBUG ? 'save: ' + (entryName as string[]).join(', ') : '', storeName);
   }
 
+  /**
+   * Reads the entry and writes what `update` makes of it in the same transaction, so that nothing is written between
+   * the two: `undefined` leaves it as it is. Resolves with the value read
+   */
+  public update<T>(entryName: string, update: (current: T) => T | undefined, storeName?: StoreName): Promise<T> {
+    let current: T;
+    return this.getObjectStore<unknown>('readwrite', (objectStore) => {
+      const request = objectStore.get(entryName);
+      request.onsuccess = () => {
+        current = request.result;
+        const value = update(current);
+        if(value !== undefined) {
+          objectStore.put(value, entryName);
+        }
+      };
+
+      return request;
+    }, DEBUG ? 'update: ' + entryName : '', storeName).then(() => current);
+  }
+
   // public saveFile(fileName: string, blob: Blob | Uint8Array) {
   //   //return Promise.resolve(blobConstruct([blob]));
   //   if(!(blob instanceof Blob)) {

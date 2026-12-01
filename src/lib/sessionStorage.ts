@@ -5,6 +5,7 @@ import type {AppInstance} from '@lib/singleInstance';
 import type {UserAuth} from '@appManagers/constants';
 import LocalStorageController from '@lib/localStorage';
 import {StoredAccountSessionData} from '@lib/accounts/types';
+import {DC_IDS} from '@lib/accounts/constants';
 
 
 type StorageValues = {
@@ -71,7 +72,11 @@ const sessionStorage = new LocalStorageController<StorageValues & DeprecatedStor
   'auth_key_fingerprint',
   'user_auth',
   'dc'
-]);
+], (value) => {
+  // * an account's permanent keys
+  const account = value as Partial<StoredAccountSessionData>;
+  return typeof(account) === 'object' && account ? DC_IDS.map((dcId) => account[`dc${dcId}_auth_key`]).filter(Boolean) : [];
+});
 
 MOUNT_CLASS_TO.appStorage = sessionStorage;
 export default sessionStorage;

@@ -27,7 +27,7 @@ import {IS_SAFARI} from '@environment/userAgent';
 import toggleStorages from '@helpers/toggleStorages';
 import App from '@config/app';
 import idleController from '@helpers/idleController';
-import ServiceMessagePort from '@lib/serviceWorker/serviceMessagePort';
+import ServiceMessagePort, {tellServiceWorker} from '@lib/serviceWorker/serviceMessagePort';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import {makeWorkerURL} from '@helpers/setWorkerProxy';
 import usableWorkerURL from '@helpers/usableWorkerURL';
@@ -198,6 +198,14 @@ class ApiManagerProxy extends MTProtoMessagePort {
 
   public serviceMessagePort: ServiceMessagePort<true>;
   private lastServiceWorker: ServiceWorker;
+
+  /** see tellServiceWorker */
+  public tellServiceWorker<T extends Parameters<ServiceMessagePort<true>['invokeVoid']>[0]>(
+    type: T,
+    payload: Parameters<ServiceMessagePort<true>['invokeVoid']>[1]
+  ) {
+    return tellServiceWorker(this.serviceMessagePort, !!this.lastServiceWorker, type, payload);
+  }
 
   private pingServiceWorkerPromise: CancellablePromise<void>;
 
@@ -558,10 +566,21 @@ class ApiManagerProxy extends MTProtoMessagePort {
         CacheStorageController.temporarilyToggle(enabled);
       },
 
+      resetEncryptableCacheStorages: () => {
+        CacheStorageController.resetOpenEncryptableCacheStorages();
+      },
+
       toggleUsingPasscode: async(payload) => {
         const encryptionKey = await importEncryptionKey(payload.encryptionKey);
         DeferredIsUsingPasscode.resolveDeferred(payload.isUsingPasscode);
         EncryptionKeyStore.save(encryptionKey);
+      },
+
+      // * the worker goes first, so that this tab does not come back to it
+      passcodeChangedElsewhere: () => {
+        toggleStorages(false, true);
+        this.invokeVoid('terminate', undefined);
+        appNavigationController.reload();
       }
 
       // hello: () => {

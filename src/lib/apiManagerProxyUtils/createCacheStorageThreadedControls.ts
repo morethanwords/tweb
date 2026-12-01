@@ -12,12 +12,7 @@ export type CacheStorageThreadedControls = ReturnType<typeof createCacheStorageT
 
 export function createCacheStorageThreadedControls({apiManagerProxy}: CreateCacheStorageThreadedControlsArgs) {
   const invokeServiceWorkerIfAvailable = (method: 'disableCacheStoragesByNames' | 'enableCacheStoragesByNames' | 'resetOpenCacheStoragesByNames', names: CacheStorageDbName[]) => {
-    const serviceMessagePort = apiManagerProxy.serviceMessagePort;
-    if(!serviceMessagePort) {
-      return Promise.resolve();
-    }
-
-    return serviceMessagePort.invoke(method, names);
+    return apiManagerProxy.tellServiceWorker(method, names);
   };
 
   const disableCacheStoragesOnAllThreads = async(names: CacheStorageDbName[]) => {

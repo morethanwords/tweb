@@ -7,7 +7,8 @@
 import type {TonConnectRequest, TonConnectSession, WalletTonConnectPending} from '@layer';
 import type {WalletStatus} from '@appManagers/appWalletManager';
 import type {SendPreview} from '@ton/wallet-engine';
-import WalletSession, {isSendOutcomeUnknown, walletError, WalletTonConnectSigner, withTabsLock} from '@lib/wallet/walletSession';
+import WalletSession, {isSendOutcomeUnknown, walletError, WalletTonConnectSigner} from '@lib/wallet/walletSession';
+import {withTabsLock} from '@lib/wallet/vault';
 import {
   deriveSessionKeyPair,
   openChallenge,

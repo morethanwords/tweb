@@ -1,3 +1,5 @@
+import type {BroadcastChannelWrapper} from '@lib/broadcastChannelWrapper';
+
 export const unversionedMainBroadcastChannelName = 'webk-main-broadcast-channel';
 
 /**
@@ -10,4 +12,73 @@ export type MainBroadcastChannelEvents = {
   // * connections keep a database it upgrades at their version (every version reloads on it; `dropFlags` is always
   // * there, as one before this field reads it unchecked)
   reload: void | {dropFlags: string[], olderThan?: number};
+  // * for the MTProto workers, not the tabs: one of them is turning the passcode on, changing it or turning it off, and
+  // * is done with it. The site has more than one when its tabs are of other URLs (a SharedWorker is one per URL) or
+  // * have no SharedWorker, and each reads the passcode once, at its start (see listenPasscodeChangesElsewhere)
+  passcode: 'changing' | 'changed';
 };
+
+// * held by the worker that changes the passcode for as long as it does: the others' tabs start again once it is let go
+// * - the change is done, or that worker is gone with its last tab
+const PASSCODE_CHANGE_LOCK = 'tweb-passcode-change';
+// * without Web Locks, how long another worker's change may take before this one's tabs start again all the same
+export const PASSCODE_CHANGE_WAIT = 30e3;
+
+const getLocks = () => typeof(navigator) !== 'undefined' ? navigator.locks : undefined;
+
+/**
+ * Turning the passcode on, off or changing it (`change`), with the other MTProto workers of the site told: they stop
+ * before anything is encrypted, decrypted or encrypted anew, and start again once it is done
+ */
+export async function announcePasscodeChange(channel: BroadcastChannelWrapper<MainBroadcastChannelEvents>, change: () => Promise<void>) {
+  const run = async() => {
+    channel.emit('passcode', 'changing');
+    try {
+      await change();
+    } finally {
+      channel.emit('passcode', 'changed');
+    }
+  };
+
+  const locks = getLocks();
+  return locks ? locks.request(PASSCODE_CHANGE_LOCK, run) : run();
+}
+
+/**
+ * Another MTProto worker of the site turns the passcode on, changes it or turns it off. This one stops at once
+ * (`onChanging`): it holds what it read at its start, and would write it back where nothing reads it. Its tabs start
+ * again only once that worker is done (`onChanged`): a worker started meanwhile would read the storages half way
+ * through - the accounts gone from localStorage and not in the encrypted store yet, or encrypted with the old key. Done
+ * is when it says so, or when it lets its lock go - by then it is done or gone, however long the change took
+ */
+export function listenPasscodeChangesElsewhere(
+  channel: BroadcastChannelWrapper<MainBroadcastChannelEvents>,
+  {onChanging, onChanged}: {onChanging: () => void, onChanged: () => void}
+) {
+  let waiting = false, timeout: ReturnType<typeof setTimeout>;
+  const changed = () => {
+    clearTimeout(timeout);
+    waiting = false;
+    onChanged();
+  };
+
+  return channel.on('passcode', (stage) => {
+    if(stage === 'changed') {
+      changed();
+      return;
+    }
+
+    onChanging();
+    if(waiting) {
+      return;
+    }
+
+    waiting = true;
+    const locks = getLocks();
+    if(locks) {
+      locks.request(PASSCODE_CHANGE_LOCK, () => waiting && changed());
+    } else {
+      timeout = setTimeout(changed, PASSCODE_CHANGE_WAIT);
+    }
+  });
+}

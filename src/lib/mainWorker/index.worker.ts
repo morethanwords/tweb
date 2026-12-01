@@ -19,7 +19,7 @@ import Modes from '@config/modes';
 import {IS_SANDBOX_PAGE} from '@config/debug';
 import {IS_WORKER} from '@helpers/context';
 import {ActiveAccountNumber} from '@lib/accounts/types';
-import commonStateStorage from '@lib/commonStateStorage';
+import commonStateStorage, {resetPendingNotifications} from '@lib/commonStateStorage';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import AppStorage from '@lib/storage';
 import EncryptionKeyStore, {exportEncryptionKey, importEncryptionKey} from '@lib/passcode/keyStore';
@@ -29,7 +29,7 @@ import {ApiManager} from '@appManagers/apiManager';
 import {useAutoLock} from '@lib/mainWorker/useAutoLock';
 import pushSingleManager from '@appManagers/pushSingleManager';
 import {createBroadcastChannelWrapper} from '@lib/broadcastChannelWrapper';
-import {MainBroadcastChannelEvents, unversionedMainBroadcastChannelName} from '@config/broadcastChannel';
+import {announcePasscodeChange, listenPasscodeChangesElsewhere, MainBroadcastChannelEvents, unversionedMainBroadcastChannelName} from '@config/broadcastChannel';
 import objectUrlRegistry from '@lib/mainWorker/objectUrlRegistry';
 import SharedObjectUrlCache, {getSharedObjectURLCacheStats, resetSharedObjectURLCaches} from '@lib/mainWorker/sharedObjectUrlCache';
 import TabIntervals from '@lib/mainWorker/tabIntervals';
@@ -57,6 +57,9 @@ const tabIntervals = new TabIntervals((intervalId, source) => {
 });
 
 let isLocked = true;
+// * another worker of the site changed the passcode: this one holds nothing of it any more, and a tab that connects
+// * still is sent to start again, with a worker of its own (listenPasscodeChangesElsewhere)
+let isRetired = false;
 
 const singleManagers = {
   [pushSingleManager.name]: pushSingleManager
@@ -269,24 +272,26 @@ port.addMultipleEventsListeners({
   },
 
   toggleUsingPasscode: async(payload, source) => {
-    const encryptionKey = payload.isUsingPasscode ? await importEncryptionKey(payload.encryptionKey) : undefined;
-    DeferredIsUsingPasscode.resolveDeferred(payload.isUsingPasscode);
-    // * when disabling, the old key stays until everything is decrypted - a store nobody has opened
-    // * yet still has to be read with it
-    if(payload.isUsingPasscode) {
-      EncryptionKeyStore.save(encryptionKey);
-    }
+    await whileChangingPasscode(async() => {
+      const encryptionKey = payload.isUsingPasscode ? await importEncryptionKey(payload.encryptionKey) : undefined;
+      DeferredIsUsingPasscode.resolveDeferred(payload.isUsingPasscode);
+      // * when disabling, the old key stays until everything is decrypted - a store nobody has opened
+      // * yet still has to be read with it
+      if(payload.isUsingPasscode) {
+        EncryptionKeyStore.save(encryptionKey);
+      }
 
-    await Promise.all([
-      AppStorage.toggleEncryptedForAll(payload.isUsingPasscode),
-      payload.isUsingPasscode ?
-        sessionStorage.encryptEncryptable() :
-        sessionStorage.decryptEncryptable()
-    ]);
+      await Promise.all([
+        AppStorage.toggleEncryptedForAll(payload.isUsingPasscode),
+        payload.isUsingPasscode ?
+          sessionStorage.encryptEncryptable() :
+          sessionStorage.decryptEncryptable()
+      ]);
 
-    if(!payload.isUsingPasscode) {
-      EncryptionKeyStore.save(null);
-    }
+      if(!payload.isUsingPasscode) {
+        EncryptionKeyStore.save(null);
+      }
+    });
 
     pushSingleManager.registerAgain();
 
@@ -296,21 +301,23 @@ port.addMultipleEventsListeners({
   },
 
   changePasscode: async({toStore, encryptionKey: encryptionKeyBytes}, source) => {
-    const encryptionKey = await importEncryptionKey(encryptionKeyBytes);
-    await commonStateStorage.set({passcode: toStore});
+    await whileChangingPasscode(async() => {
+      const encryptionKey = await importEncryptionKey(encryptionKeyBytes);
+      await commonStateStorage.set({passcode: toStore});
 
-    // * the storages have to be read while the old key is still around, the ones that were never
-    // * opened would otherwise stay encrypted with it and become unreadable
-    await Promise.all([
-      AppStorage.loadEncryptedForAll(),
-      sessionStorage.loadEncryptable()
-    ]);
+      // * the storages have to be read while the old key is still around, the ones that were never
+      // * opened would otherwise stay encrypted with it and become unreadable
+      await Promise.all([
+        AppStorage.loadEncryptedForAll(),
+        sessionStorage.loadEncryptable()
+      ]);
 
-    EncryptionKeyStore.save(encryptionKey);
-    await Promise.all([
-      AppStorage.reEncryptEncrypted(),
-      sessionStorage.reEncryptEncryptable()
-    ]);
+      EncryptionKeyStore.save(encryptionKey);
+      await Promise.all([
+        AppStorage.reEncryptEncrypted(),
+        sessionStorage.reEncryptEncryptable()
+      ]);
+    });
 
     await port.invokeExceptSourceAsync('saveEncryptionKey', encryptionKeyBytes, source);
   },
@@ -347,8 +354,10 @@ port.addMultipleEventsListeners({
     await port.invokeExceptSourceAsync('toggleCacheStorage', enabled, source);
   },
 
-  resetEncryptableCacheStorages: () => {
+  // * and the other tabs: what they have open of the caches cleared is of caches deleted, where nothing they save stays
+  resetEncryptableCacheStorages: async(_, source) => {
     CacheStorageController.resetOpenEncryptableCacheStorages();
+    await port.invokeExceptSourceAsync('resetEncryptableCacheStorages', undefined, source);
   },
 
   forceLogout: async() => {
@@ -401,9 +410,14 @@ appTabsManager.start();
 
 let isFirst = true;
 
-function resetNotificationsCount() {
-  commonStateStorage.set({
-    pendingNotifications: {}
+/**
+ * Turning the passcode on, off or changing it. The keys of the notifications not read yet go: kept encrypted with the
+ * passcode on and in the clear with it off, those of before would not be read
+ */
+function whileChangingPasscode(change: () => Promise<void>) {
+  return announcePasscodeChange(mainBroadcastChannel, async() => {
+    resetPendingNotifications();
+    await change();
   });
 }
 
@@ -414,6 +428,22 @@ const autoLockControls = useAutoLock({
     selfTerminate();
   },
   getPort: () => port
+});
+
+// * another worker of the site turns the passcode on, changes it or turns it off: this one writes nothing more - the
+// * keys of the accounts in the clear among what it read at its start - and answers no tab with what it knew (a tab
+// * asking now waits), and once that worker is done its tabs end it and start again with what is stored
+listenPasscodeChangesElsewhere(mainBroadcastChannel, {
+  onChanging: () => {
+    toggleStorages(false, true);
+    DeferredIsUsingPasscode.resetDeferred();
+    EncryptionKeyStore.resetDeferred();
+    isLocked = true;
+  },
+  onChanged: () => {
+    isRetired = true;
+    port.invokeVoid('passcodeChangedElsewhere', undefined);
+  }
 });
 
 appTabsManager.onTabStateChange = () => {
@@ -429,9 +459,14 @@ appTabsManager.onTabStateChange = () => {
 const onTabConnect = (source: MessageEventSource) => {
   objectUrlRegistry.registerSource(source);
   appTabsManager.addTab(source);
+  if(isRetired) {
+    port.invokeVoid('passcodeChangedElsewhere', undefined, source);
+    return;
+  }
+
   if(isFirst) {
     isFirst = false;
-    resetNotificationsCount();
+    resetPendingNotifications();
   } else {
     callbackify(appManagersManager.getManagersByAccount(), (managers) => {
       for(const key in managers) {

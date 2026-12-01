@@ -11,6 +11,7 @@ import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import MemoryWriter from '@lib/files/memoryWriter';
 import FileStorage from '@lib/files/fileStorage';
 import pause from '@helpers/schedulers/pause';
+import noop from '@helpers/noop';
 import {HTTPHeaderNames} from '@lib/constants';
 
 
@@ -29,8 +30,13 @@ const cacheStorageDbConfig = {
   cachedAssets: {
     encryptable: false
   },
+  // * the wallpapers of the app's themes only: the lock screen draws one before there is a key
   cachedBackgrounds: {
     encryptable: false
+  },
+  // * the wallpapers of chats, which are the chat's as much as its media is
+  cachedChatBackgrounds: {
+    encryptable: true
   },
   cachedFiles: {
     encryptable: true
@@ -429,19 +435,29 @@ export default class CacheStorageController implements FileStorage {
       const storage = new CacheStorageController(storageName);
 
       try {
+        // * opened as it was made, before the name goes: not waited for, a cache that cannot be opened is still deleted
+        const cachePromise = storage.openDatabase();
         await storage.deleteAll();
+        // * the name goes at once, but the browser keeps every file of the cache on disk for as long as anything uses
+        // * it - a Blob read from it (a picture on screen), another tab's handle - in the clear when it was, after the
+        // * passcode is turned on. An entry deleted from the handle goes at once unless it is in use itself. Not waited
+        // * for: a large cache takes long to list, if it can be listed at all
+        cachePromise.then((cache) => CacheStorageController.deleteEntries(cache), noop);
       } catch(e) {
         console.error(e);
       } finally {
         storage.forget();
       }
-
-      // Don't redo to this, as if the cache is too large, it will throw on `cache.keys()`
-      // await storage.timeoutOperation(async(cache) => {
-      //   const keys = await cache.keys();
-      //   await Promise.all(keys.map(request => cache.delete(request)));
-      // });
     }));
+  }
+
+  private static async deleteEntries(cache: Cache) {
+    try {
+      const requests = await cache.keys();
+      for(let i = 0; i < requests.length; i += 100) {
+        await Promise.all(requests.slice(i, i + 100).map((request) => cache.delete(request)));
+      }
+    } catch(err) {}
   }
 
   public static getOpenEncryptableStorages() {

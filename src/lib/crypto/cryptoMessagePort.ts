@@ -43,8 +43,10 @@ export class CryptoMessagePort<Master extends boolean = false> extends SuperMess
     if(listeners?.size) { // already in worker
       // try {
       let result: any = listeners.values().next().value.callback(payload);
-      if(!IS_WORKER && !(result instanceof Promise)) {
-        result = Promise.resolve(result);
+      if(!IS_WORKER) { // * in the tab (`Modes.noWorker`) no port is in between to take the result out of its wrapper
+        result = Promise.resolve(result).then((result) => {
+          return result instanceof SuperMessagePort.TransferableResult ? result.value : result;
+        });
       }
 
       return result;

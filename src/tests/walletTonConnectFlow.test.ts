@@ -46,8 +46,7 @@ vi.mock('@lib/rootScope', () => ({default: {myId: 1, managers: fake.managers}}))
 vi.mock('@lib/wallet/walletSession', () => ({
   default: {get: () => fake.session},
   isSendOutcomeUnknown: () => false,
-  walletError: (type: string) => Object.assign(new Error(type), {type}),
-  withTabsLock: (_name: string, _ifAvailable: boolean, task: () => Promise<any>) => task()
+  walletError: (type: string) => Object.assign(new Error(type), {type})
 }));
 
 import {
