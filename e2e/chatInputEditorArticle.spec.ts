@@ -720,32 +720,24 @@ test('fills the active editor through the window test-data helper', async({page}
   expect(tooltipBox!.x + tooltipBox!.width).toBeGreaterThan(formulaBox!.x);
 });
 
+/** A map block of `w` × `h` in the composer's document. */
+const richMap = (w: number, h: number): JSONContent => ({
+  type: 'richMap',
+  attrs: {
+    block: {
+      _: 'inputPageBlockMap',
+      caption: {_: 'pageCaption', credit: {_: 'textEmpty'}, text: {_: 'textEmpty'}},
+      geo: {_: 'inputGeoPoint', lat: 25.2048, long: 55.2708},
+      h,
+      w,
+      zoom: 13
+    },
+    captionCredit: {_: 'textEmpty'}
+  }
+});
+
 test('keeps an inserted map preview visible', async({page}) => {
-  await setDocument(page, {
-    type: 'doc',
-    content: [{
-      type: 'richMap',
-      attrs: {
-        block: {
-          _: 'inputPageBlockMap',
-          caption: {
-            _: 'pageCaption',
-            credit: {_: 'textEmpty'},
-            text: {_: 'textEmpty'}
-          },
-          geo: {
-            _: 'inputGeoPoint',
-            lat: 25.2048,
-            long: 55.2708
-          },
-          h: 200,
-          w: 400,
-          zoom: 13
-        },
-        captionCredit: {_: 'textEmpty'}
-      }
-    }]
-  });
+  await setDocument(page, {type: 'doc', content: [richMap(400, 200)]});
 
   const preview = page.locator('.chat-input-rich-map-preview');
   await expect(preview).toBeVisible();
@@ -754,6 +746,15 @@ test('keeps an inserted map preview visible', async({page}) => {
     mediaHeight: element.firstElementChild?.getBoundingClientRect().height,
     width: element.getBoundingClientRect().width
   }))).toEqual({height: 200, mediaHeight: 200, width: 800});
+});
+
+test('draws a map no taller than any other media, whatever height its block gives it', async({page}) => {
+  await setDocument(page, {type: 'doc', content: [richMap(100, 40_000_000)]});
+
+  const preview = page.locator('.chat-input-rich-map-preview');
+  await expect(preview).toBeVisible();
+  // the media limit of a page and of a rich message (instantView.module.scss --iv-media-max-height)
+  expect(await preview.evaluate((element) => element.firstElementChild?.getBoundingClientRect().height)).toBe(360);
 });
 
 test('keeps the caret out of invisible rich anchors', async({page}) => {

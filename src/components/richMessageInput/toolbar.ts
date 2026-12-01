@@ -192,13 +192,17 @@ export default class EditorToolbar {
     const preview = document.createElement('div');
     preview.classList.add(mathStyles.preview);
     previewSection.append(previewLabel, preview);
+    // a preview still waiting for its turn (the composer's formulas take theirs frame by frame) is not typeset once
+    // another replaced it or the dialog closed
+    const previews = getMiddleware();
     const renderPreview = () => {
       const source = inputField.value.trim();
       const content = document.createElement('div');
       content.classList.add(mathStyles.previewContent);
       preview.replaceChildren(content);
       content.classList.toggle(mathStyles.previewContentEmpty, !source);
-      renderLatexInto(content, source || mathSample, separateLineField.checked, undefined, true);
+      previews.clean();
+      renderLatexInto(content, source || mathSample, separateLineField.checked, previews.get(), true);
     };
     inputField.input.addEventListener('input', renderPreview);
     separateLineField.input.addEventListener('change', renderPreview);
@@ -220,6 +224,7 @@ export default class EditorToolbar {
     } finally {
       inputField.input.removeEventListener('input', renderPreview);
       separateLineField.input.removeEventListener('change', renderPreview);
+      previews.destroy();
     }
 
     if(!isCurrent()) return;

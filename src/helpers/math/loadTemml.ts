@@ -9,8 +9,9 @@ import temmlUrl from 'temml/dist/temml.min.js?url';
 export type TemmlOptions = {
   displayMode?: boolean,
   throwOnError?: boolean,
-  // added by patches/temml.patch: the tokens macro expansions may emit, and the MathML nodes
-  // the builder may create, in one render
+  // added by patches/temml.patch: the tokens macro expansions may emit, each by the length of its
+  // text, and the nodes the builder may create (MathML and links, and text at a node for every 16
+  // characters), in one render
   maxExpandTokens?: number,
   maxNodes?: number
 };

@@ -86,6 +86,21 @@ describe('getBubbleHeightAtLeast', () => {
     }))).toBe(2 * 16 + 14);
   });
 
+  it('goes over a run of line breaks the text goes on after once, not once for each break', () => {
+    const breaks = '\n'.repeat(50_000);
+    const text = 'a' + breaks + 'b';
+    const pre = (length: number): MessageEntity => ({_: 'messageEntityPre', offset: 0, length, language: ''});
+    const startedAt = performance.now();
+    // * after a code block the run is the block's edge, inside one it is empty lines
+    const afterCode = getBubbleHeightAtLeast(message({text, entities: [pre(1)]}));
+    const inCode = getBubbleHeightAtLeast(message({text, entities: [pre(text.length)]}));
+    const plain = getBubbleHeightAtLeast(message({text}));
+    expect(performance.now() - startedAt).toBeLessThan(250);
+    expect(afterCode).toBe(14 + 16);
+    expect(inCode).toBe((breaks.length + 1) * 14);
+    expect(plain).toBe((breaks.length + 1) * 16);
+  });
+
   it('counts a photo or a video no taller than a phone shows it', () => {
     expect(getBubbleHeightAtLeast(message({media: photo(1280, 720)}))).toBe(135);
     expect(getBubbleHeightAtLeast(message({media: photo(720, 1280)}))).toBe(240);

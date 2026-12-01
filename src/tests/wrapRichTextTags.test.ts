@@ -1,3 +1,4 @@
+import '@/tests/mocks/richTextDom';
 import {describe, expect, test, vi} from 'vitest';
 import {MessageEntity} from '@layer';
 import {getMiddleware} from '@helpers/middleware';
@@ -11,23 +12,6 @@ vi.mock('@/codeLanguages', () => ({
   highlightCode: codeMocks.highlightCode
 }));
 
-vi.hoisted(() => {
-  class IntersectionObserverMock {
-    public observe() {}
-    public unobserve() {}
-    public disconnect() {}
-    public takeRecords(): IntersectionObserverEntry[] { return []; }
-  }
-
-  Object.defineProperty(globalThis, 'IntersectionObserver', {
-    configurable: true,
-    value: IntersectionObserverMock
-  });
-
-  HTMLCanvasElement.prototype.toDataURL = () => 'data:image/png;base64,';
-  Object.defineProperty(globalThis, 'Worker', {configurable: true, writable: true, value: class Worker {}});
-  Object.defineProperty(globalThis, 'CSS', {configurable: true, value: {supports: () => true}});
-});
 
 function wrapTag(text: string, type: 'messageEntityHashtag' | 'messageEntityCashtag') {
   const entities: MessageEntity[] = [{_: type, offset: 0, length: text.length}];

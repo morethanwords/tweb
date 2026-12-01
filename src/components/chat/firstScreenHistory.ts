@@ -121,6 +121,17 @@ function getText(message: Message.message): LocalTextWithOptionalEntities {
 }
 
 /**
+ * A text without the line breaks at its end, and at its start too if asked. Not `/\n+$/`: on a run of breaks that the
+ * text goes on after, that starts over from every break of the run, in the square of its length
+ */
+function trimLineBreaks(text: string, atStart: boolean) {
+  let from = 0, to = text.length;
+  while(to && text[to - 1] === '\n') --to;
+  while(atStart && from < to && text[from] === '\n') ++from;
+  return text.slice(from, to);
+}
+
+/**
  * The text of a message by how it is laid out. A quote and a code block are blocks: the line breaks around one are
  * its edges, not empty lines; inline code is left out, it may not wrap
  */
@@ -139,9 +150,9 @@ function splitText({text, entities}: LocalTextWithOptionalEntities): TextPart {
   }
 
   blocks.sort((a, b) => a.from - b.from);
-  const addParagraphs = (chunk: string, afterBlock: boolean, beforeBlock: boolean) => {
-    if(afterBlock) chunk = chunk.replace(/^\n+/, '');
-    if(beforeBlock) chunk = chunk.replace(/\n+$/, '');
+  // * the line breaks at a chunk's end are a block's edge or the text's end, at its start - after a block - the block's
+  const addParagraphs = (chunk: string, afterBlock: boolean) => {
+    chunk = trimLineBreaks(chunk, afterBlock);
     if(chunk) part.paragraphs.push(...chunk.split('\n'));
   };
 
@@ -157,9 +168,9 @@ function splitText({text, entities}: LocalTextWithOptionalEntities): TextPart {
       continue;
     }
 
-    addParagraphs(plain + text.slice(cursor, from), afterBlock, true);
+    addParagraphs(plain + text.slice(cursor, from), afterBlock);
     plain = '';
-    const inner = text.slice(from, to).replace(/^\n+|\n+$/g, '');
+    const inner = trimLineBreaks(text.slice(from, to), true);
     if(entity._ === 'messageEntityPre') {
       part.codeLines += inner.split('\n').length;
     } else if((entity as MessageEntity.messageEntityBlockquote).pFlags?.collapsed) {
@@ -172,7 +183,7 @@ function splitText({text, entities}: LocalTextWithOptionalEntities): TextPart {
     afterBlock = true;
   }
 
-  addParagraphs((plain + text.slice(cursor)).replace(/\n+$/, ''), afterBlock, false);
+  addParagraphs(plain + text.slice(cursor), afterBlock);
   return part;
 }
 

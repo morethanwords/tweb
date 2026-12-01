@@ -10,7 +10,8 @@ import {getMiddleware, Middleware} from '@helpers/middleware';
 import {MATH_MARKER_RE, decodeInlineMath} from '@helpers/math/mathMarker';
 import styles from '@components/instantViewStyles';
 import loadTemml from '@helpers/math/loadTemml';
-import {fastRaf} from '@helpers/schedulers';
+import {onAppWindowChange, requestAppWindowFrame} from '@helpers/appWindow';
+import {hotEffect} from '@helpers/hotModule';
 import {TextWithEntities} from '@layer';
 import {updateGraphemeOffsets} from '@lib/richTextProcessor/graphemes';
 import createMessageTextRevealLeafBinding from '@components/chat/bubbleParts/solidMessageText/revealLeafBinding';
@@ -46,12 +47,20 @@ function namespaceLabelIds(element: HTMLElement) {
 // macro at all. The MathML is worse still: Chrome appends `<mi>` siblings in quadratic time, so
 // 100k of them held the main thread for 14 s and left the tab at "Page Unresponsive" every time
 // the chat opened. patches/temml.patch adds two budgets, both enforced while the work happens
-// rather than after it: every token an expansion emits is charged against `maxExpandTokens`,
-// and every MathML node the builder creates against `maxNodes`. A formula over either falls back
-// to its source, like one that does not parse. 4k nodes is three times the largest formula
-// anyone writes (a 12×12 matrix of fractions is 1.2k) and costs ~50 ms to build and lay out.
+// rather than after it: every token an expansion emits is charged against `maxExpandTokens` by
+// the length of its text (a `\verb|…|`, a control word or a letter with its combining marks is one
+// token of any length), and every element the builder creates against `maxNodes` — a `\ref`'s
+// `<a>` as well as a MathML node — with text at a node for every 16 characters, about what its
+// layout costs (a `\verb` is one node whatever it holds). A formula over either falls back to its
+// source, like one that does not parse. 4k nodes is three times the largest formula anyone writes
+// (a 12×12 matrix of fractions is 1.2k) and costs ~50 ms to build and lay out.
 export const MAX_FORMULA_EXPANDED_TOKENS = 100_000;
 export const MAX_FORMULA_NODES = 4_000;
+
+// What a typeset formula costs, in the nodes `maxNodes` counts: its elements, and its text at a
+// node for every 16 characters.
+const getFormulaCost = (element: HTMLElement) =>
+  element.getElementsByTagName('*').length + (element.textContent.length >> 4);
 
 // Typesetting is synchronous and its cost is the size of the result: in Chrome, layout is ~10 µs
 // per MathML node whatever the tree's shape, on top of the build. A message can hold dozens of
@@ -61,89 +70,180 @@ export const MAX_FORMULA_NODES = 4_000;
 // messages fits in one frame and looks as before — and once it is spent the rest keep showing
 // their source until the next frame. The chat is interactive from the first frame however much
 // math it carries, and no frame does more than the allowance plus one formula.
+//
+// A formula is charged for the time it took as well, at the rate of one at the node budget (4k
+// nodes in ~50 ms), whichever is more: parsing leaves nothing behind, and one that fails after
+// expanding the whole token budget (~20 ms) leaves no node at all — by nodes alone any number of
+// those would run in one task.
+//
+// The composer's formulas (`immediate`) have an allowance and a queue of their own, served first:
+// a formula the user types must not wait behind the backlog of the chat under it, and appears at
+// once; a set of them — a paste, a draft, a message opened for editing — is spread over frames
+// like the chat's. What they spend counts against the chat's allowance as well.
 const FRAME_NODE_ALLOWANCE = 2_000;
+const NODES_PER_MS = 80;
 let frameNodes = 0;
-let frameArmed = false;
+let frameComposerNodes = 0;
+// the frame asked of the window the app is in (a Document Picture-in-Picture one too: the tab's own gives none while
+// it is hidden behind it), asked again of the next one when the app moves
+let cancelFrame: () => void;
 const waiting: Array<() => number> = [];
+const waitingInComposer: Array<() => number> = [];
+
+function chargeFrame(typeset: () => number, immediate?: boolean) {
+  const started = performance.now();
+  const nodes = Math.max(typeset(), (performance.now() - started) * NODES_PER_MS);
+  frameNodes += nodes;
+  if(immediate) frameComposerNodes += nodes;
+}
+
+// a queue's turn in a frame, while the allowance lasts: those that had it go in one cut, not one by one off the front,
+// which moves all the rest each time (a page's worth can wait)
+function drain(queue: Array<() => number>, immediate?: boolean) {
+  let taken = 0;
+  try {
+    while(taken < queue.length && (immediate ? frameComposerNodes : frameNodes) < FRAME_NODE_ALLOWANCE) {
+      chargeFrame(queue[taken++], immediate);
+    }
+  } finally {
+    queue.splice(0, taken);
+  }
+}
 
 function armFrame() {
-  if(frameArmed) return;
-  frameArmed = true;
-  fastRaf(() => {
-    frameArmed = false;
-    frameNodes = 0;
+  if(cancelFrame) return;
+  cancelFrame = requestAppWindowFrame(() => {
+    cancelFrame = undefined;
+    frameNodes = frameComposerNodes = 0;
     try {
-      while(waiting.length && frameNodes < FRAME_NODE_ALLOWANCE) {
-        frameNodes += waiting.shift()();
-      }
+      drain(waitingInComposer, true);
+      drain(waiting);
     } finally {
       // a spent allowance needs one more frame to reset it, or the next formula to arrive —
       // seconds later, with nothing queued — would wait a frame and flash its source
-      if(waiting.length || frameNodes >= FRAME_NODE_ALLOWANCE) armFrame();
+      if(waiting.length || waitingInComposer.length || frameNodes >= FRAME_NODE_ALLOWANCE) armFrame();
     }
   });
 }
 
-// Runs `typeset` (which returns the number of nodes it added) right away if the current frame
-// has allowance left — synchronously, so the common case costs no extra tick — and otherwise
-// in a later frame, returning a promise for when it has run. `immediate` typesets now whatever
-// the frame has left: the composer's own formula is one user-driven formula at a time, bounded
-// by the node budget, and must not wait behind the backlog of the chat under it.
-function typesetWithinFrameAllowance(typeset: () => number, immediate?: boolean): void | Promise<void> {
-  if(immediate || frameNodes < FRAME_NODE_ALLOWANCE) {
-    frameNodes += typeset();
-    armFrame();
-    return;
-  }
+hotEffect(import.meta.hot, () => onAppWindowChange(() => {
+  if(!cancelFrame) return;
+  cancelFrame();
+  cancelFrame = undefined;
+  armFrame();
+}));
 
-  return new Promise<void>((resolve) => {
-    waiting.push(() => {
-      try {
-        return typeset();
-      } finally {
-        resolve();
-      }
-    });
-    armFrame();
-  });
+// Runs `typeset` (which returns the nodes it added) right away if the current frame has allowance
+// left — synchronously, so the common case costs no extra tick — and otherwise in a later frame.
+// `immediate` is the composer's: see its allowance above.
+function typesetWithinFrameAllowance(typeset: () => number, immediate?: boolean) {
+  if((immediate ? frameComposerNodes : frameNodes) < FRAME_NODE_ALLOWANCE) chargeFrame(typeset, immediate);
+  else (immediate ? waitingInComposer : waiting).push(typeset);
+  armFrame();
+}
+
+// Each budget above bounds one formula or one frame, not what they add up to: a message holds
+// hundreds of formulas just under the node budget, and typeset one after another they made a
+// million nodes, the frames stretched to most of a second each as the page filled, and every
+// garbage collection after that froze the tab for seconds walking them. So the formulas on the
+// page share a budget, whichever messages and pages they are in: a typeset formula holds its
+// nodes until its middleware is cleaned (typeset anew, or gone with its message), and while the
+// page holds the budget the next ones keep showing their source and wait for nodes to be given
+// back. Such a formula's promise settles as it starts waiting: what waits for a text's formulas
+// (its layout) waits for what is drawn, and hears of the formula again through `onReplaced`.
+// 50k nodes is a thousand ordinary formulas, and laid out they hold the main thread for a fifth
+// of a second at the longest.
+const MAX_PAGE_FORMULA_NODES = 50_000;
+let pageNodes = 0;
+const waitingForPage = new Set<() => number>();
+
+// the waiting formulas take their turn in the frames to come, not inside the cleanup that gave
+// the nodes back
+function givePageNodesBack(nodes: number) {
+  pageNodes -= nodes;
+  if(pageNodes >= MAX_PAGE_FORMULA_NODES || !waitingForPage.size) return;
+  // one by one: as many as wait would be too many arguments for a call
+  for(const typeset of waitingForPage) waiting.push(typeset);
+  waitingForPage.clear();
+  armFrame();
 }
 
 // Render LaTeX `source` into `element` as MathML. Shows the raw source until Temml loads and its
 // turn comes, and as a fallback if the library fails to load, the source doesn't parse (matches
 // WebA's behaviour) or the formula is over budget. `immediate` is for the composer: see
-// `typesetWithinFrameAllowance`. `onReplaced` runs right after the source gives way to the formula
-// (or to the fallback), in the same task: before anything observing the DOM hears of it.
+// `typesetWithinFrameAllowance`; its formulas are the user's own, whatever the chat under it
+// holds, so they are not charged to the page. `middleware` keeps a formula that waits for its turn
+// from being typeset once its element shows something else. `onReplaced` runs right after the
+// source gives way to the formula (or to the fallback), in the same task: before anything
+// observing the DOM hears of it; `late`: after the promise settled (it waited for the page).
 export function renderLatexInto(
   element: HTMLElement,
   source: string,
   isBlock: boolean,
   middleware?: Middleware,
   immediate?: boolean,
-  onReplaced?: () => void
+  onReplaced?: (late: boolean) => void
 ) {
   element.textContent = source;
-  return loadTemml().then((temml) => typesetWithinFrameAllowance(() => {
-    if(middleware && !middleware()) return 0;
-    try {
-      element.textContent = '';
-      temml.render(source, element, {
-        displayMode: isBlock,
-        throwOnError: true,
-        maxExpandTokens: MAX_FORMULA_EXPANDED_TOKENS,
-        maxNodes: MAX_FORMULA_NODES
-      });
-      namespaceLabelIds(element);
-      return element.getElementsByTagName('*').length;
-    } catch{
-      element.textContent = source;
-      return 0;
-    } finally {
-      onReplaced?.();
-    }
-  }, immediate), () => {
+  const chargesPage = !immediate && !!middleware;
+  return loadTemml().then((temml) => {
+    // a formula typeset in its own turn settles there and then, one that waits for a frame once it
+    // has had its turn or is gone, one that waits for the page as it starts to
+    let done = false;
+    let settle: () => void;
+    let waitedForPage = false;
+    const finish = () => {
+      done = true;
+      settle?.();
+    };
+    const typeset = () => {
+      if(middleware && !middleware()) {
+        finish();
+        return 0;
+      }
+
+      if(chargesPage && pageNodes >= MAX_PAGE_FORMULA_NODES) {
+        if(!waitedForPage) {
+          waitedForPage = true;
+          middleware.onClean(() => waitingForPage.delete(typeset));
+        }
+
+        waitingForPage.add(typeset);
+        finish();
+        return 0;
+      }
+
+      try {
+        element.textContent = '';
+        temml.render(source, element, {
+          displayMode: isBlock,
+          throwOnError: true,
+          maxExpandTokens: MAX_FORMULA_EXPANDED_TOKENS,
+          maxNodes: MAX_FORMULA_NODES
+        });
+        namespaceLabelIds(element);
+        const nodes = getFormulaCost(element);
+        if(chargesPage) {
+          pageNodes += nodes;
+          middleware.onClean(() => givePageNodesBack(nodes));
+        }
+
+        return nodes;
+      } catch{
+        element.textContent = source;
+        return 0;
+      } finally {
+        onReplaced?.(done);
+        finish();
+      }
+    };
+
+    typesetWithinFrameAllowance(typeset, immediate);
+    if(!done) return new Promise<void>((resolve) => settle = resolve);
+  }, () => {
     if(middleware && !middleware()) return;
     element.textContent = source;
-    onReplaced?.();
+    onReplaced?.(false);
   });
 }
 
@@ -238,15 +338,7 @@ export function Latex(props: {
       return;
     }
 
-    const ready = renderLatexInto(ref, source, props.isBlock, middleware);
-    props.onTextLayout?.({
-      element: ref,
-      sourceRevision: revision,
-      phase: currentPhase,
-      reason: 'render',
-      renderMode: 'replace'
-    });
-    ready.then(() => {
+    const resourcesReady = () => {
       if(!middleware()) return;
       props.onTextLayout?.({
         element: ref,
@@ -255,7 +347,17 @@ export function Latex(props: {
         reason: 'resources-ready',
         renderMode: 'replace'
       });
+    };
+    // one that waited for the page's budget is typeset after its promise
+    const ready = renderLatexInto(ref, source, props.isBlock, middleware, false, (late) => late && resourcesReady());
+    props.onTextLayout?.({
+      element: ref,
+      sourceRevision: revision,
+      phase: currentPhase,
+      reason: 'render',
+      renderMode: 'replace'
     });
+    ready.then(resourcesReady);
   });
   onCleanup(() => {
     generation.destroy();
@@ -280,7 +382,9 @@ export function Latex(props: {
 export function hydrateInlineMath(
   fragment: DocumentFragment | HTMLElement,
   middleware?: Middleware,
-  typeset = true
+  typeset = true,
+  // a formula typeset after the promise this returns settled: one that waited for the page's budget
+  onLate?: () => void
 ) {
   const walker = document.createTreeWalker(fragment, NodeFilter.SHOW_TEXT);
   const textNodes: Text[] = [];
@@ -313,7 +417,7 @@ export function hydrateInlineMath(
       // the composer's markup for an inline formula: see `Latex`
       span.dataset.inlineMath = '';
       span.dataset.source = source;
-      if(typeset) work.push(renderLatexInto(span, source, false, middleware));
+      if(typeset) work.push(renderLatexInto(span, source, false, middleware, false, (late) => late && onLate?.()));
       else span.textContent = source;
       pieces.append(span);
       last = m.index + m[0].length;

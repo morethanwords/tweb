@@ -1641,6 +1641,16 @@ function Block(props: {
     case 'pageBlockTable': {
       const rowViews = new WeakMap<PageTableRow, GenericTableRow>();
       const cellViews = new WeakMap<PageTableCell, GenericTableCell>();
+      // * where each cell stands, read off the table once for all the cells: each looking for itself in the whole table
+      // * would make asking them all (a jump to a quote, a copy of a selection) the square of their number
+      const cellPositions = createMemo(() => {
+        const positions = new Map<PageTableCell, string>();
+        if(!props.path) return positions;
+        block.rows.forEach((row, rowIndex) => row.cells.forEach((cell, cellIndex) => {
+          if(!positions.has(cell)) positions.set(cell, `${rowIndex},${cellIndex}`);
+        }));
+        return positions;
+      });
       const getCellView = (cell: PageTableCell) => {
         let view = cellViews.get(cell);
         if(view) return view;
@@ -1651,10 +1661,7 @@ function Block(props: {
           renderContent: () => cell.text ? (
             <RichTextRenderer
               text={cell.text}
-              quote={props.path && (() => {
-                const row = block.rows.findIndex((row) => row.cells.includes(cell));
-                return getRichQuoteNodeId(props.path, `cell:${row},${block.rows[row]?.cells.indexOf(cell)}`);
-              })}
+              quote={props.path && (() => getRichQuoteNodeId(props.path, `cell:${cellPositions().get(cell)}`))}
             />
           ) : undefined,
           get header() {
@@ -2426,6 +2433,7 @@ function RichTextRenderer(props: {text: RichText, customEmojiRenderer?: () => Cu
   const effectivePhase = createMemo(() => (
     context.revealCoordinator?.phase() ?? context.phase
   ));
+  let textElement: HTMLElement;
 
   const processFragment = (
     fragment: DocumentFragment,
@@ -2446,7 +2454,15 @@ function RichTextRenderer(props: {text: RichText, customEmojiRenderer?: () => Cu
     });
     // Inline math markers (`$x$`) are carried as plain-text base64 by the parser. Decode them into
     // spans before insertion; streaming stays raw and the final render lets Temml typeset them.
-    return hydrateInlineMath(fragment, middleware, typesetMath);
+    // a formula typeset after the text's resources were ready (it waited for the page's formula budget) lays it out
+    // again
+    return hydrateInlineMath(fragment, middleware, typesetMath, () => middleware() && context.onTextLayout?.({
+      element: textElement,
+      sourceRevision: context.sourceRevision,
+      phase: untrack(effectivePhase),
+      reason: 'resources-ready',
+      renderMode: 'replace'
+    }));
   };
   const processFinalFragment = (fragment: DocumentFragment, middleware: Middleware) => (
     processFragment(fragment, middleware, true)
@@ -2471,7 +2487,10 @@ function RichTextRenderer(props: {text: RichText, customEmojiRenderer?: () => Cu
       processFragment={selectedProcessFragment()}
       processFragmentMode="chunk"
       onLayout={context.onTextLayout}
-      onElement={(element) => props.quote && setRichQuoteSource(element, () => props.quote())}
+      onElement={(element) => {
+        textElement = element;
+        if(props.quote) setRichQuoteSource(element, () => props.quote());
+      }}
     />
   );
 }

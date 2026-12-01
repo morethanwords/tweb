@@ -35,7 +35,7 @@ overrides:
 
 patchedDependencies:
   mediabunny: 580a9b1f526d2a7d0da1f7c2b33384da7faacd0c2ae021de636a152c4c9c4147
-  temml: fe44cf845de8eafde1ff19dbd2f89a7efbf8aa67519b278247acae631bbd0176
+  temml: faf70ea5c9d26f18c088f1582ad9736df3fa4f7e653a5ac41834cd2dc429c1c3
 
 importers:
 
@@ -257,7 +257,7 @@ importers:
         version: 1.101.3
       temml:
         specifier: ^0.13.3
-        version: 0.13.3(patch_hash=fe44cf845de8eafde1ff19dbd2f89a7efbf8aa67519b278247acae631bbd0176)
+        version: 0.13.3(patch_hash=faf70ea5c9d26f18c088f1582ad9736df3fa4f7e653a5ac41834cd2dc429c1c3)
       tinyld:
         specifier: ^1.3.4
         version: 1.3.4
@@ -7027,7 +7027,7 @@ snapshots:
 
   symbol-tree@3.2.4: {}
 
-  temml@0.13.3(patch_hash=fe44cf845de8eafde1ff19dbd2f89a7efbf8aa67519b278247acae631bbd0176): {}
+  temml@0.13.3(patch_hash=faf70ea5c9d26f18c088f1582ad9736df3fa4f7e653a5ac41834cd2dc429c1c3): {}
 
   tinybench@2.9.0: {}
 

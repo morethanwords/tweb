@@ -320,7 +320,9 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
       property: 'alt',
       usedText = false,
       processingBlockElement = false,
-      direction = ENTITY_DIRECTIONS[entity._];
+      direction = ENTITY_DIRECTIONS[entity._],
+      // * set to `dir="auto"` once its content is in: see setInnerHTML
+      directedAfterContent: HTMLElement;
     switch(entity._) {
       case 'messageEntityBold': {
         if(!options.noTextFormat) {
@@ -1013,7 +1015,7 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
           'quote-like-icon',
           'input-collapsible-quote'
         );
-        setDirection(element);
+        directedAfterContent = element;
 
         processingBlockElement = true;
         break;
@@ -1157,6 +1159,10 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
       nasty.lastEntity = undefined;
     }
     // * else an entity inside ran past this one's end, and the text after it is drawn after this one: it is not its own
+
+    if(directedAfterContent) {
+      setDirection(directedAfterContent);
+    }
 
     if(options.voodoo) {
       return fragment;

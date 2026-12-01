@@ -1298,7 +1298,9 @@
   position: relative;
 
   .Media {
-    max-height: var(--max-height, 400px);
+    // the height its block gives the map, and no more than any other media's: a sender's `h` alone made a bubble as
+    // tall as the browser lays out, and the messages after it out of reach. The map's frame is its link, not this box
+    max-height: min(var(--max-height, 400px), var(--iv-media-max-height));
   }
 
   :global(.media-photo) {
