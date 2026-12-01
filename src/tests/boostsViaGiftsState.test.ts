@@ -51,3 +51,15 @@ describe('boosts via gifts type state', () => {
     });
   });
 });
+
+describe('prepaid Premium giveaway option', () => {
+  test('takes the option of the months it was prepaid for', async() => {
+    const state = await import('@components/popups/boostsViaGiftsState');
+    const options = [12, 6, 3].map((months) => ({months, users: 10})) as any[];
+    const prepaid = {_: 'prepaidGiveaway', months: 3, quantity: 10} as any;
+
+    expect(state.findPrepaidPremiumOption?.(prepaid, options)?.months).toBe(3);
+    expect(state.findPrepaidPremiumOption?.({_: 'prepaidStarsGiveaway'} as any, options)).toBeUndefined();
+    expect(state.findPrepaidPremiumOption?.(undefined, options)).toBeUndefined();
+  });
+});

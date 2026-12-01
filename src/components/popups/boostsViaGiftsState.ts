@@ -1,4 +1,5 @@
 import {Accessor, createMemo, createSignal} from 'solid-js';
+import type {PrepaidGiveaway, PremiumGiftCodeOption} from '@layer';
 
 export type BoostsViaGiftsType = 'premium' | 'specific' | 'stars';
 
@@ -23,4 +24,16 @@ export default function createBoostsViaGiftsState(initialType: BoostsViaGiftsTyp
     selectStars: () => setType('stars'),
     getPurposeFactory
   };
+}
+
+/**
+ * The option a prepaid Premium giveaway is launched with: the one of the months it was paid for, as tdesktop does
+ * (create_giveaway_box: prepaid->months) - not the duration form's default pick, which a prepaid one never shows
+ */
+export function findPrepaidPremiumOption(prepaidGiveaway: PrepaidGiveaway | undefined, options: PremiumGiftCodeOption[]) {
+  if(prepaidGiveaway?._ !== 'prepaidGiveaway') {
+    return;
+  }
+
+  return options.find((option) => option.months === prepaidGiveaway.months);
 }

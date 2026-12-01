@@ -70,6 +70,29 @@ export const CPrepaidGiveaway = (props: {
   );
 };
 
+export function getBoostsOverviewItems(boostsStatus: PremiumBoostsStatus) {
+  const items: Parameters<typeof StatisticsOverviewItems>[0]['items'] = [{
+    title: 'BoostsLevel2',
+    value: makeAbsStats(boostsStatus.level),
+    includeZeroValue: true
+  }, {
+    title: 'PremiumSubscribers',
+    value: boostsStatus.premium_audience,
+    includeZeroValue: true,
+    describePercentage: true
+  }, {
+    title: 'BoostsExisting',
+    value: makeAbsStats(boostsStatus.boosts),
+    includeZeroValue: true
+  }, {
+    title: 'BoostsToLevel',
+    value: makeAbsStats(boostsStatus.next_level_boosts - boostsStatus.boosts)
+  }];
+
+  // * the premium audience is optional in the status
+  return items.filter((item) => item.value);
+}
+
 export default class AppBoostsTab extends SliderSuperTabEventable {
   public peerId: PeerId;
   private isBroadcast: boolean;
@@ -172,23 +195,7 @@ export default class AppBoostsTab extends SliderSuperTabEventable {
       <>
         <Section>
           {limitLine.container}
-          <StatisticsOverviewItems items={[{
-            title: 'BoostsLevel2',
-            value: makeAbsStats(boostsStatus.level),
-            includeZeroValue: true
-          }, {
-            title: 'PremiumSubscribers',
-            value: boostsStatus.premium_audience,
-            includeZeroValue: true,
-            describePercentage: true
-          }, {
-            title: 'BoostsExisting',
-            value: makeAbsStats(boostsStatus.boosts),
-            includeZeroValue: true
-          }, {
-            title: 'BoostsToLevel',
-            value: makeAbsStats(boostsStatus.next_level_boosts - boostsStatus.boosts)
-          }]} />
+          <StatisticsOverviewItems items={getBoostsOverviewItems(boostsStatus)} />
         </Section>
         {this.canCreateGiveaway && prepaidGiveaways().length && (
           <Section name="Giveaway.Prepaid" nameArgs={[1]} caption="BoostingSelectPaidGiveaway">

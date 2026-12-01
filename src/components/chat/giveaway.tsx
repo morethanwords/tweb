@@ -201,7 +201,13 @@ export default function Giveaway(props: {
     const span = document.createElement('span');
     span.classList.add('bubble-giveaway-country');
     const country = I18n.countriesList.find((country) => country.iso2 === iso2);
-    span.append(wrapEmojiText(getCountryEmoji(iso2) + ' ' + (country.name || country.default_name)));
+    if(country) {
+      span.append(wrapEmojiText(getCountryEmoji(iso2) + ' ' + (country.name || country.default_name)));
+    } else {
+      // * a country this client does not know has no flag to draw: the code alone
+      span.dir = 'ltr';
+      span.append(iso2);
+    }
     return span;
   });
 

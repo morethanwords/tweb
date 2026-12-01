@@ -40,7 +40,7 @@ import paymentsWrapCurrencyAmount from '@helpers/paymentsWrapCurrencyAmount';
 import flatten from '@helpers/array/flatten';
 import isGiveawayUntilDateValid from '@helpers/giveaway/isGiveawayUntilDateValid';
 import showPickCountryPopup from '@components/popups/pickCountry';
-import createBoostsViaGiftsState from '@components/popups/boostsViaGiftsState';
+import createBoostsViaGiftsState, {findPrepaidPremiumOption} from '@components/popups/boostsViaGiftsState';
 
 export const BoostsBadge = (props: {boosts: number}) => {
   return (
@@ -306,6 +306,11 @@ export default async function showBoostsViaGiftsPopup(
       });
 
       const options = [...periods.values()].sort((a, b) => b.months - a.months);
+      const prepaidOption = findPrepaidPremiumOption(prepaidGiveaway, options);
+      if(prepaidOption) {
+        lastOptionIndex = options.indexOf(prepaidOption);
+      }
+
       const durationForm = (
         <PremiumOptionsForm
           periodOptions={options}
