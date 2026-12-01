@@ -133,7 +133,7 @@ function trimLineBreaks(text: string, atStart: boolean) {
 
 /**
  * The text of a message by how it is laid out. A quote and a code block are blocks: the line breaks around one are
- * its edges, not empty lines; inline code is left out, it may not wrap
+ * its edges, not empty lines; of inline code only the line breaks are kept, it may not wrap
  */
 function splitText({text, entities}: LocalTextWithOptionalEntities): TextPart {
   const part: TextPart = {paragraphs: [], quoteParagraphs: [], codeLines: 0, collapsedQuotes: 0};
@@ -149,7 +149,8 @@ function splitText({text, entities}: LocalTextWithOptionalEntities): TextPart {
     }
   }
 
-  blocks.sort((a, b) => a.from - b.from);
+  // * of two that start together the one around the other first, inline code last: what is inside a block is the block's
+  blocks.sort((a, b) => a.from - b.from || b.to - a.to || +(a.entity._ === 'messageEntityCode') - +(b.entity._ === 'messageEntityCode'));
   // * the line breaks at a chunk's end are a block's edge or the text's end, at its start - after a block - the block's
   const addParagraphs = (chunk: string, afterBlock: boolean) => {
     chunk = trimLineBreaks(chunk, afterBlock);
@@ -163,7 +164,8 @@ function splitText({text, entities}: LocalTextWithOptionalEntities): TextPart {
     }
 
     if(entity._ === 'messageEntityCode') { // * inline: the text around it goes on
-      plain += text.slice(cursor, from);
+      // * its line breaks are drawn: what stands between two is a mark of no width, or they would be trimmed as empty lines
+      plain += text.slice(cursor, from) + text.slice(from, to).replace(/[^\n]+/g, '\u200b');
       cursor = to;
       continue;
     }

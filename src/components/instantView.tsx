@@ -1601,6 +1601,9 @@ function Block(props: {
             !hasDisabledNavigation(context) && 'hover-effect',
             'text-bold'
           )}
+          // the name is a press target of the chat's own (a bubble opens the peer of any `.peer-title` in it), past
+          // the handler below: while navigation is held back the block takes no press at all
+          style={hasDisabledNavigation(context) ? {'pointer-events': 'none'} : undefined}
           onClick={() => {
             if(hasDisabledNavigation(context)) return;
             collapse();
@@ -2155,8 +2158,13 @@ function BlockLatex(props: {source: string}) {
   );
 }
 
-function getInstantViewRichTextOptions(context: InstantViewContextValue) {
-  const options = context.richTextOptions;
+/**
+ * @param noLinks the text is a control's label: its links and buttons are drawn as their text. They are not links
+ * the host holds back, so it is not told of them.
+ */
+function getInstantViewRichTextOptions(context: InstantViewContextValue, noLinks?: boolean) {
+  let options = context.richTextOptions;
+  if(noLinks) options = {...options, noLinks, onEntitiesDisabled: undefined};
   return {
     ...options,
     disabledEntities: getInstantViewDisabledEntities(options),
@@ -2260,6 +2268,23 @@ function getPageButtonTextColor(context: InstantViewContextValue, background?: B
 }
 
 /**
+ * A canvas is a layer of its own for the compositor, which goes over every one of them at each change on the
+ * screen: a message of thousands of buttons with a canvas each holds the tab for seconds every time, and a few
+ * such messages do it as surely as one. So the buttons of every page in the tab hold this many between them, as
+ * they are drawn; the emoji of a button past that are drawn on the text's canvas, in the text's colour.
+ */
+const MAX_BUTTON_EMOJI_CANVASES = 200;
+let buttonEmojiCanvases = 0;
+
+/** A canvas for a button's emoji while the tab has one to give, given back with `middleware`. */
+function takeButtonEmojiCanvas(middleware: Middleware) {
+  if(!middleware || buttonEmojiCanvases >= MAX_BUTTON_EMOJI_CANVASES) return false;
+  ++buttonEmojiCanvases;
+  middleware.onDestroy(() => --buttonEmojiCanvases);
+  return true;
+}
+
+/**
  * A button inside the text is drawn with it, and wrapRichText asks for its canvas (see the option):
  * one of its own, laid over it, when the text's cannot draw its emoji as the button shows its label -
  * in another colour, or dimmed with a disabled button.
@@ -2273,6 +2298,7 @@ function createInlineButtonEmojiRenderer(
   if(!button) return;
   const textColor = getPageButtonTextColor(context, getButtonBackground(button.style));
   if(textColor === context.customEmojiRenderer.textColor() && !isPageButtonDisabled(context, button)) return;
+  if(!takeButtonEmojiCanvas(middleware)) return;
   const renderer = CustomEmojiRendererElement.create({textColor, middleware, renderNonSticker: true});
   element.prepend(renderer);
   return renderer;
@@ -2293,6 +2319,7 @@ function PageButtonRow(props: {block: PageBlock.pageBlockButtonRow}) {
 // button as it is now.
 function PageButtonView(props: {button: PageButton}) {
   const context = useContext(InstantViewContext);
+  const blockEmojiRenderer = useContext(BlockEmojiRendererContext);
   const disabled = createMemo(() => isPageButtonDisabled(context, props.button));
   // a link button is a link: opening it takes the same path as a link in the text
   const anchor = createMemo(() => {
@@ -2303,11 +2330,13 @@ function PageButtonView(props: {button: PageButton}) {
   const textColor = createMemo(() => getPageButtonTextColor(context, getButtonBackground(props.button.style)));
 
   // the label's custom emoji are drawn in the button, so they take its colour and dim with it; the
-  // canvas is made the first time the label has any
+  // canvas is made the first time the label has any, while the tab has one to give - the row's (or the
+  // page's) draws them otherwise, as a text's
   const middleware = createMiddleware().get();
   let label: HTMLElement, emojiRenderer: CustomEmojiRendererElement, element: HTMLElement;
   const getEmojiRenderer = () => {
     if(!emojiRenderer) {
+      if(!takeButtonEmojiCanvas(middleware)) return blockEmojiRenderer?.() || context.customEmojiRenderer;
       emojiRenderer = CustomEmojiRendererElement.create({textColor: untrack(textColor), middleware, renderNonSticker: true});
       label.prepend(emojiRenderer);
     }
@@ -2355,7 +2384,9 @@ function PageButtonView(props: {button: PageButton}) {
         }}
         class={styles.PageButtonLabel}
       >
-        <RichTextRenderer text={props.button.text} customEmojiRenderer={getEmojiRenderer} />
+        {/* a label holds no link of its own: the button takes the press, and its one line, cut where the button ends,
+            would not show where such a link goes - a bot keyboard's label has none either */}
+        <RichTextRenderer text={props.button.text} customEmojiRenderer={getEmojiRenderer} noLinks />
       </span>
       <Show when={icon()}>
         {(icon) => <IconTsx icon={icon().icon} class={classNames(...icon().iconClasses)} />}
@@ -2402,8 +2433,16 @@ function wireInlinePageButtons(context: InstantViewContextValue, fragment: Docum
   });
 }
 
-/** @param quote which text of a rich message it is (`getRichQuoteNodeId`), when a quote can take it */
-function RichTextRenderer(props: {text: RichText, customEmojiRenderer?: () => CustomEmojiRendererElement, quote?: () => string}) {
+/**
+ * @param quote which text of a rich message it is (`getRichQuoteNodeId`), when a quote can take it
+ * @param noLinks the text is a control's label (getInstantViewRichTextOptions)
+ */
+function RichTextRenderer(props: {
+  text: RichText,
+  customEmojiRenderer?: () => CustomEmojiRendererElement,
+  quote?: () => string,
+  noLinks?: boolean
+}) {
   const context = useContext(InstantViewContext);
   const blockEmojiRenderer = useContext(BlockEmojiRendererContext);
   const value = createMemo(() => {
@@ -2426,7 +2465,7 @@ function RichTextRenderer(props: {text: RichText, customEmojiRenderer?: () => Cu
   const richTextOptions = createMemo(() => {
     const customEmojiRenderer = hasCustomEmoji() && (props.customEmojiRenderer || blockEmojiRenderer)?.();
     return {
-      ...getInstantViewRichTextOptions(context),
+      ...getInstantViewRichTextOptions(context, props.noLinks),
       ...(customEmojiRenderer && {customEmojiRenderer})
     };
   });

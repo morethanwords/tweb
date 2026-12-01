@@ -42,10 +42,15 @@ export default function wrapTelegramRichText(
   return textWithEntities;
 }
 
+type Output = LocalTextWithEntities & {
+  // the part being added is in a spoiler, however deep in its formatting
+  insideSpoiler?: boolean
+};
+
 // Every part of a rich text adds to one output, the text and entities made so far, where it stands: a part that
 // returned its own, to be copied into its parent's at its offset, was copied again at every level above it.
 function processRichText(richText: RichText, options: Options): TextWithEntities {
-  const output: LocalTextWithEntities = {text: '', entities: []};
+  const output: Output = {text: '', entities: []};
   appendRichText(richText, options, output);
   return {
     _: 'textWithEntities',
@@ -54,7 +59,7 @@ function processRichText(richText: RichText, options: Options): TextWithEntities
   };
 }
 
-function appendRichText(richText: RichText, options: Options, output: LocalTextWithEntities): void {
+function appendRichText(richText: RichText, options: Options, output: Output): void {
   switch(richText._) {
     case 'textEmpty':
       return;
@@ -153,12 +158,20 @@ function appendRichText(richText: RichText, options: Options, output: LocalTextW
         offset,
         length
       }), options, output);
-    case 'textSpoiler':
-      return wrapEntity(richText.text, (offset, length) => ({
+    case 'textSpoiler': {
+      // * a spoiler inside a spoiler hides nothing more, and each is elements of its own to draw and, under the
+      // * dust, to measure: a table of letters under as many of them as a text nests held its chat for seconds
+      if(output.insideSpoiler) return appendRichText(richText.text, options, output);
+
+      output.insideSpoiler = true;
+      wrapEntity(richText.text, (offset, length) => ({
         _: 'messageEntitySpoiler',
         offset,
         length
       }), options, output);
+      output.insideSpoiler = false;
+      return;
+    }
     case 'textMention':
       return wrapEntity(richText.text, (offset, length) => ({
         _: 'messageEntityMention',
@@ -303,7 +316,7 @@ function wrapEntity(
   innerRichText: RichText,
   createEntity: (offset: number, length: number) => MessageEntity,
   options: Options,
-  output: LocalTextWithEntities
+  output: Output
 ): void {
   const offset = output.text.length;
   // * its place before the entities inside it, which come next

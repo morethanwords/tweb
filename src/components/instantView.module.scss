@@ -1107,9 +1107,12 @@
     cursor: inherit;
   }
 
-  // an inline button sits in the line of the text as one piece
+  // an inline button sits in the line of the text as one piece. Its label's pieces (each styled part, an emoji, an
+  // empty anchor) go on to the next line where the line ends, as the words of a text do: kept on one, they run out of
+  // the message, where it cuts them off, or squeeze each into a column of letters
   &Inline {
     display: inline-flex;
+    flex-wrap: wrap;
     gap: calc(.125rem * var(--iv-scale));
     min-height: calc(1.125rem * var(--iv-scale));
     padding: 0 calc(.375rem * var(--iv-scale));

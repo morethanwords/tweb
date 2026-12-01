@@ -376,6 +376,26 @@ describe('rich text of any shape in bounded time', () => {
     expect(entities).toHaveLength(12000);
     expect(entities.every((entity, index) => entity._ === 'messageEntityBold' && entity.offset === index && entity.length === 1)).toBe(true);
   });
+
+  test('a spoiler inside a spoiler is one spoiler', () => {
+    // each was a spoiler of its own to draw, and to measure for the dust over the message
+    let nested: RichText = text('a');
+    for(let level = 0; level < 15; ++level) nested = {_: 'textSpoiler', text: nested};
+    expect(wrapTelegramRichText(nested).entities).toEqual([{_: 'messageEntitySpoiler', offset: 0, length: 1}]);
+
+    // however deep in the formatting of the one around it - and the next one is a spoiler again
+    const {text: wrapped, entities} = wrapTelegramRichText({_: 'textConcat', texts: [
+      {_: 'textSpoiler', text: {_: 'textBold', text: {_: 'textConcat', texts: [text('b'), {_: 'textSpoiler', text: text('c')}]}}},
+      text(' '),
+      {_: 'textSpoiler', text: text('d')}
+    ]});
+    expect(wrapped).toBe('bc d');
+    expect(entities).toEqual([
+      {_: 'messageEntitySpoiler', offset: 0, length: 2},
+      {_: 'messageEntityBold', offset: 0, length: 2},
+      {_: 'messageEntitySpoiler', offset: 3, length: 1}
+    ]);
+  });
 });
 
 describe('layer 229 rich text', () => {

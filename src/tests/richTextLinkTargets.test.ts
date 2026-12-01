@@ -7,7 +7,7 @@
 
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import type {MessageEntity, RichText} from '@layer';
-import {concat, emoji, plain} from '@/tests/helpers/richText';
+import {concat, emoji, linkButton, plain} from '@/tests/helpers/richText';
 import replaceNonNumber from '@helpers/string/replaceNonNumber';
 
 // wrapRichText reaches the worker proxy through langPack; none of that is needed to build a link
@@ -67,6 +67,22 @@ describe('a link whose text is not all drawn as itself', () => {
     expect(asks(draw({_: 'textUrl', text: withEmoji, url, webpage_id: '0'}).querySelector('a.anchor-url'))).toBe(true);
     expect(asks(draw({_: 'textUrl', text: withSpoiler, url, webpage_id: '0'}).querySelector('a.anchor-url'))).toBe(true);
     expect(asks(draw({_: 'textUrl', text: plain(url), url, webpage_id: '0'}).querySelector('a.anchor-url'))).toBe(false);
+  });
+
+  test('a link asks when part of its text is a button\'s label, and a link button labelled with its address does not', () => {
+    const url = 'https://telegram.org.evil.example/';
+    const withButton = concat(plain('https://telegram.org'), {
+      _: 'textButton',
+      text: plain('.evil.example/'),
+      type: {_: 'inlineButtonTypeCopy', copy_text: '-'}
+    });
+    expect(asks(draw({_: 'textUrl', text: withButton, url, webpage_id: '0'}).querySelector('a.anchor-url'))).toBe(true);
+    expect(asks(draw({_: 'textAutoUrl', text: withButton}).querySelector('a.anchor-url'))).toBe(true);
+
+    // the button's own link is its label: it reads where it goes
+    const link = draw(linkButton(url)).querySelector('a.anchor-url');
+    expect(link.getAttribute('href')).toBe(url);
+    expect(asks(link)).toBe(false);
   });
 
   test('a username or a bot command partly drawn as an emoji is no link', () => {

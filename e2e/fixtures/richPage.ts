@@ -1,12 +1,21 @@
 import {render} from 'solid-js/web';
-import {InstantViewBlocks} from '@components/instantView';
+import {InstantViewBlocks, type InstantViewRichTextOptions} from '@components/instantView';
 import {instantViewStyles as styles} from '@components/instantViewFormatting';
 import HotReloadGuard from '@lib/solidjs/hotReloadGuardProvider';
 import {ensureMediaPlayback} from './mediaPlayback';
-import type {Document, PageBlock, Photo} from '@layer';
+import type {Document, Page, PageBlock, Photo} from '@layer';
 
 /** A rich message's page drawn as a bubble draws it, in the app's own styles. */
-export function mountRichPage(blocks: PageBlock[], documents: Document.document[] = [], photos: Photo.photo[] = []) {
+export function mountRichPage(
+  blocks: PageBlock[],
+  documents: Document.document[] = [],
+  photos: Photo.photo[] = [],
+  {pFlags = {}, richTextOptions}: {
+    pFlags?: Page.page['pFlags'],
+    // as the chat hands them: `noNavigation` where it holds the sender's links back
+    richTextOptions?: InstantViewRichTextOptions
+  } = {}
+) {
   ensureMediaPlayback();
   const host = document.createElement('div');
   host.dataset.richPage = '';
@@ -15,8 +24,9 @@ export function mountRichPage(blocks: PageBlock[], documents: Document.document[
   const dispose = render(() => HotReloadGuard({get children() {
     return InstantViewBlocks({
       webPageId: '0',
-      page: {_: 'page', pFlags: {}, url: '', views: 0, blocks, documents, photos},
+      page: {_: 'page', pFlags, url: '', views: 0, blocks, documents, photos},
       class: styles.RichMessage,
+      richTextOptions,
       openNewPage: () => {},
       collapse: () => {}
     });

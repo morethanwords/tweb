@@ -106,8 +106,13 @@ const ENTITY_DIRECTIONS: {[type in MessageEntity['_']]?: 'ltr' | 'auto'} = {
 };
 
 // a custom emoji (and a rich text's picture) is drawn as an image, its text only standing for it; a
-// spoiler's text is drawn hidden
-const UNDRAWN_TEXT_ENTITY_TYPES: ReadonlySet<MessageEntity['_']> = new Set(['messageEntityCustomEmoji', 'messageEntitySpoiler']);
+// spoiler's text is drawn hidden; an inline button's is the label of a control of its own, drawn and pressed as
+// that button, not as the link around it (the link a link button carries is inside the button, not around it)
+const UNDRAWN_TEXT_ENTITY_TYPES: ReadonlySet<MessageEntity['_']> = new Set([
+  'messageEntityCustomEmoji',
+  'messageEntitySpoiler',
+  'messageEntityRichButton'
+]);
 
 /** A formatted date with a format is drawn as the date (a weekday, a time, "1 month ago") in place of its text. */
 function isFormattedDateDrawn(entity: MessageEntity.messageEntityFormattedDate) {

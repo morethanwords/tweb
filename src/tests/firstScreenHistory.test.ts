@@ -77,6 +77,28 @@ describe('getBubbleHeightAtLeast', () => {
     }))).toBe(16 + 14); // * the intro, and a line for the quote
   });
 
+  it('counts the line breaks of inline code, and nothing for what may not wrap between them', () => {
+    // * a lower bound that drops them keeps a whole page of tall messages for a chat's first screen
+    const text = 'intro\n' + 'a\n'.repeat(99) + 'a';
+    const offset = 'intro\n'.length;
+    expect(getBubbleHeightAtLeast(message({text}))).toBe(101 * 16);
+    expect(getBubbleHeightAtLeast(message({
+      text,
+      entities: [{_: 'messageEntityCode', offset, length: text.length - offset}]
+    }))).toBe(101 * 16);
+    expect(getBubbleHeightAtLeast(message({
+      text: 'intro ' + 'a'.repeat(1000),
+      entities: [{_: 'messageEntityCode', offset: 'intro '.length, length: 1000}]
+    }))).toBe(16);
+    // * nor for the lines of code a collapsed quote holds, whichever of the two comes first
+    for(const entities of [
+      [{_: 'messageEntityCode', offset, length: text.length - offset}, {_: 'messageEntityBlockquote', pFlags: {collapsed: true}, offset, length: text.length - offset}],
+      [{_: 'messageEntityBlockquote', pFlags: {collapsed: true}, offset, length: text.length - offset}, {_: 'messageEntityCode', offset, length: text.length - offset}]
+    ] as MessageEntity[][]) {
+      expect(getBubbleHeightAtLeast(message({text, entities}))).toBe(16 + 14);
+    }
+  });
+
   it('does not take the line breaks around a quote for empty lines', () => {
     const text = 'before\n\nquoted\n\nafter';
     const offset = text.indexOf('quoted');
