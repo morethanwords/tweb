@@ -297,7 +297,8 @@ const EditChatInviteLink: Component = () => {
       range.setSteps(steps, steps.length - 1);
 
       if(invite?.usage_limit) {
-        const value = Math.max(stepValues[0], invite.usage_limit - (invite.usage || 0));
+        // * the whole limit, which is what the server takes back: not what is left of it
+        const value = Math.max(stepValues[0], invite.usage_limit);
         setNumber(value);
         setCustomNumber(value);
       }

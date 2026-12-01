@@ -1076,18 +1076,32 @@ export class AppChatsManager extends AppManager {
       });
     }
 
-    return promise.then(this.onChatUpdated.bind(this, id));
+    // * the title is already the one asked for (e.g. saved by an earlier try of a screen that failed halfway)
+    return promise.then(this.onChatUpdated.bind(this, id), (err: ApiError) => {
+      // * the title the server has already: as in tdesktop, both replies say so
+      if(err.type !== 'CHAT_NOT_MODIFIED' && err.type !== 'CHAT_TITLE_NOT_MODIFIED') {
+        throw err;
+      }
+    });
   }
 
   public editAbout(id: ChatId, about: string) {
     const peerId = id.toPeerId(true);
-    return this.apiManager.invokeApi('messages.editChatAbout', {
-      peer: this.appPeersManager.getInputPeerById(peerId),
-      about
-    }).then(() => {
+    const apply = () => {
       this.appProfileManager.modifyCachedFullChat(id, (chatFull) => {
         chatFull.about = about;
       });
+    };
+
+    return this.apiManager.invokeApi('messages.editChatAbout', {
+      peer: this.appPeersManager.getInputPeerById(peerId),
+      about
+    }).then(apply, (err: ApiError) => {
+      if(err.type !== 'CHAT_ABOUT_NOT_MODIFIED' && err.type !== 'CHAT_NOT_MODIFIED') {
+        throw err;
+      }
+
+      apply();
     });
   }
 

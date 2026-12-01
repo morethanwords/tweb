@@ -2,6 +2,7 @@ import {
   canSetMainProfileTabForMediaType,
   getMediaTypeForProfileTab,
   getProfileTabForMediaType,
+  isMessageOfSharedMediaTab,
   orderMediaTabsByMain
 } from '@components/sharedMediaProfileTab';
 
@@ -65,5 +66,23 @@ describe('shared media main profile tab', () => {
     ];
     expect(orderMediaTabsByMain(tabs, 'files', (tab) => tab.visible).map((tab) => tab.type))
     .toEqual(['stories', 'media', 'files']);
+  });
+});
+
+describe('which tab a new message belongs to', () => {
+  const ME = 1 as PeerId, FRIEND = 2 as PeerId;
+
+  test('the Saved tab of a profile takes what Saved Messages keeps in that peer\'s thread', () => {
+    // * the profile of FRIEND has no thread; the message is in Saved Messages (ME) under FRIEND
+    expect(isMessageOfSharedMediaTab('saved', {peerId: FRIEND}, ME, FRIEND)).toBe(true);
+    expect(isMessageOfSharedMediaTab('saved', {peerId: FRIEND}, ME, 3)).toBe(false);
+    expect(isMessageOfSharedMediaTab('saved', {peerId: FRIEND}, ME, undefined)).toBe(false);
+  });
+
+  test('the other tabs take the messages of their own peer and thread', () => {
+    expect(isMessageOfSharedMediaTab('media', {peerId: FRIEND}, FRIEND, undefined)).toBe(true);
+    expect(isMessageOfSharedMediaTab('media', {peerId: FRIEND, threadId: 5}, FRIEND, 5)).toBe(true);
+    expect(isMessageOfSharedMediaTab('media', {peerId: FRIEND}, FRIEND, 5)).toBe(false);
+    expect(isMessageOfSharedMediaTab('media', {peerId: FRIEND}, ME, undefined)).toBe(false);
   });
 });

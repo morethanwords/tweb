@@ -2469,8 +2469,8 @@ export default class AppSearchSuper {
           return;
         }
 
-        const list = mediaTab.itemsTab.firstElementChild as HTMLUListElement;
-        this.nextRates[mediaTab.type] = (list ? list.childElementCount : 0) + participants.participants.length;
+        // * the server's own count of what it has sent, not the rows drawn (a deleted account is never drawn)
+        this.nextRates[mediaTab.type] = (this.nextRates[mediaTab.type] || 0) + participants.participants.length;
 
         if(participants.participants.length < LOAD_COUNT) {
           this.loaded[mediaTab.type] = true;

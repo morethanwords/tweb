@@ -62,3 +62,19 @@ export function orderMediaTabsByMain<T extends {type: string}>(
   ordered.unshift(mainTab);
   return ordered;
 }
+
+/**
+ * Whether a message of the history (`peerId`, `threadId`) belongs to what a shared media tab shows. The Saved tab
+ * of a profile lists the messages saved from that peer, which Saved Messages keeps as that peer's thread: the profile
+ * itself has no thread of its own.
+ */
+export function isMessageOfSharedMediaTab(
+  mediaType: string,
+  tab: {peerId: PeerId, threadId?: number},
+  peerId: PeerId,
+  threadId?: number
+) {
+  return mediaType === 'saved' ?
+    tab.peerId === threadId :
+    tab.peerId === peerId && tab.threadId === threadId;
+}

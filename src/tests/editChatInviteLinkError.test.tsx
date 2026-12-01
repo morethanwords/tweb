@@ -67,8 +67,6 @@ const mount = async({invite, isBroadcast = false}: {invite?: any, isBroadcast?: 
   await mocks.collected;
 };
 
-beforeEach(() => mount());
-
 afterEach(() => {
   unmount();
   vi.clearAllMocks();
@@ -78,6 +76,7 @@ const confirmButton = () => mocks.tab.content.querySelector('.btn-corner') as HT
 
 // * a link the server refused left the save button spinning for good, with no word of what happened
 test('a link the server refuses brings the button back and says so', async() => {
+  await mount();
   exportChatInvite.mockRejectedValue({type: 'USAGE_LIMIT_INVALID'});
   simulateClickEvent(confirmButton());
   expect(confirmButton().disabled).toBe(true);
@@ -90,6 +89,7 @@ test('a link the server refuses brings the button back and says so', async() => 
 });
 
 test('a link the server takes closes the screen with it', async() => {
+  await mount();
   const invite = {_: 'chatInviteExported', link: 'https://t.me/+x'};
   exportChatInvite.mockResolvedValue(invite);
   simulateClickEvent(confirmButton());
@@ -101,6 +101,7 @@ test('a link the server takes closes the screen with it', async() => {
 
 // * an account switch drops the answer of the session it left: nothing to say about it over the next account
 test('a save its session left is not shown as an error', async() => {
+  await mount();
   exportChatInvite.mockRejectedValue({type: 'MIDDLEWARE'});
   simulateClickEvent(confirmButton());
 
@@ -139,4 +140,17 @@ describe('an edit of a link that asks an admin to approve each join', () => {
     await vi.waitFor(() => expect(editExportedChatInvite).toHaveBeenCalled());
     expect(editExportedChatInvite.mock.calls[0][0].requestNeeded).toBeFalsy();
   });
+});
+
+// * the screen showed what was left of the limit (10 - 7) and saved that as the whole limit
+test('saving an invite link that was not touched keeps its whole usage limit', async() => {
+  // * the number field measures its text
+  vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue({font: '', measureText: () => ({width: 10})} as any);
+  const invite = {_: 'chatInviteExported', link: 'https://t.me/+x', usage_limit: 10, usage: 7};
+  await mount({invite});
+
+  simulateClickEvent(confirmButton());
+
+  await vi.waitFor(() => expect(editExportedChatInvite).toHaveBeenCalled());
+  expect(editExportedChatInvite.mock.calls[0][0]).toMatchObject({link: invite.link, usageLimit: invite.usage_limit});
 });
