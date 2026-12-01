@@ -347,3 +347,56 @@ describe('a streamed quote that closes with a line break draws as a fresh one', 
     harness.dispose();
   });
 });
+
+// A quote, a spoiler or a code block that grows is drawn on in place; a link drawn around it goes where a freshly drawn
+// copy of the same text does, asking first as that one would
+describe('a streamed link around a growing entity', () => {
+  const links = (root: Element) => Array.from(root.querySelectorAll('a')).map((a) => [a.getAttribute('href'), a.getAttribute('onclick')]);
+
+  const stream = (first: TextWithEntities, second: TextWithEntities) => {
+    const streamed = mount(first, first.text.length);
+    streamed.push(second, second.text.length);
+    const fresh = mount(second, second.text.length);
+    const result = {streamed: links(streamed.root), fresh: links(fresh.root)};
+    streamed.dispose();
+    fresh.dispose();
+    return result;
+  };
+
+  const grown = (inner: MessageEntity['_'], url: string, linkOffset: number, tail: string): TextWithEntities => {
+    const text = 'see ' + tail;
+    return textWithEntities(text, [
+      {_: 'messageEntityTextUrl', offset: linkOffset, length: text.length - linkOffset, url},
+      inner === 'messageEntityPre' ? {_: inner, offset: 4, length: tail.length, language: ''} :
+        inner === 'messageEntityBlockquote' ? {_: inner, offset: 4, length: tail.length, pFlags: {}} :
+        {_: 'messageEntitySpoiler', offset: 4, length: tail.length}
+    ]);
+  };
+
+  test.each<[MessageEntity['_'], number]>([
+    ['messageEntityBlockquote', 0],
+    ['messageEntityBlockquote', 4], // a link over the quote, starting where it does
+    ['messageEntitySpoiler', 0],
+    ['messageEntityPre', 0]
+  ])('around a growing %s (from %i)', (inner, linkOffset) => {
+    const {streamed, fresh} = stream(
+      grown(inner, 'https://first.example/', linkOffset, 'https://second.exa'),
+      grown(inner, 'https://second.example/', linkOffset, 'https://second.example/')
+    );
+    expect(fresh.length).toBeGreaterThan(0);
+    expect(streamed).toEqual(fresh);
+  });
+
+  test('formatting that only grows with the spoiler in it lets the spoiler grow in place', () => {
+    const make = (tail: string) => textWithEntities('lead ' + tail, [
+      {_: 'messageEntityBold', offset: 0, length: 5 + tail.length},
+      {_: 'messageEntitySpoiler', offset: 5, length: tail.length}
+    ]);
+    const harness = mount(make('sec'), 8);
+    const spoiler = harness.root.querySelector('.spoiler');
+    harness.push(make('secret'), 11);
+    expect(harness.root.querySelector('.spoiler')).toBe(spoiler);
+    expect(spoiler.textContent).toBe('secret');
+    harness.dispose();
+  });
+});

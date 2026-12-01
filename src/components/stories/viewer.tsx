@@ -1802,7 +1802,7 @@ const Stories = (props: {
             }
           });
         } else {
-          const {message, totalEntities} = wrapMessageEntities(caption, entities?.slice());
+          const {message, totalEntities} = wrapMessageEntities(caption, entities);
           wrapped = wrapRichText(
             message,
             getRichTextOptions(props.state.peerId, totalEntities, loadPromises)
@@ -2019,7 +2019,7 @@ const Stories = (props: {
         }
 
         const loadPromises: Promise<any>[] = [];
-        const {message, totalEntities} = wrapMessageEntities(storyItem.caption, storyItem.entities?.slice());
+        const {message, totalEntities} = wrapMessageEntities(storyItem.caption, storyItem.entities);
         const wrapped = wrapRichText(
           message,
           getRichTextOptions(fwdFromPeerId, totalEntities, loadPromises)

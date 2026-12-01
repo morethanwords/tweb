@@ -8958,8 +8958,9 @@ export class AppMessagesManager extends AppManager {
 
   public wrapMessageEntities(_message: {message: string, entities?: MessageEntity[], totalEntities?: MessageEntity[]} | TextWithEntities) {
     if('message' in _message) {
-      const {message, totalEntities} = wrapMessageEntities(_message.message, _message.entities);
+      const {message, entities, totalEntities} = wrapMessageEntities(_message.message, _message.entities);
       _message.message = message;
+      if(_message.entities) _message.entities = entities;
       _message.totalEntities = totalEntities;
     } else {
       const {message, totalEntities} = wrapMessageEntities(_message.text, _message.entities);

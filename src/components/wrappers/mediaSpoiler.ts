@@ -17,6 +17,7 @@ import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {getAccountSession} from '@lib/accounts/getCurrentAccount';
 import {Middleware} from '@helpers/middleware';
 import noop from '@helpers/noop';
+import getRectMiddle from '@helpers/dom/getRectMiddle';
 import animationIntersector from '@components/animationIntersector';
 
 // * the dot canvas is decoration on top of an already-covering blurred thumbnail; never let it
@@ -159,7 +160,7 @@ function revealSpoilerWithAnimation(options: {
   const {clientX, clientY} = event as MouseEvent;
   const rect = canvas.getBoundingClientRect();
   const isInside = clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom;
-  const from = isInside ? event : {clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2} as MouseEvent;
+  const from = isInside ? event : getRectMiddle(rect) as MouseEvent;
   const result = controls.revealWithAnimation(from, thumbnailCanvas, getRevealSource(mediaSpoiler));
   if(!result) return false;
 

@@ -4,6 +4,7 @@ import {render} from 'solid-js/web';
 import {animateValue} from '@helpers/animateValue';
 import {animate} from '@helpers/animation';
 import ListenerSetter from '@helpers/listenerSetter';
+import getRectMiddle from '@helpers/dom/getRectMiddle';
 import debounce from '@helpers/schedulers/debounce';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import {logger} from '@lib/logger';
@@ -23,6 +24,7 @@ import {
   getParticleColor,
   getTimeForDist,
   isMouseCloseToAnySpoilerElement,
+  PressPoint,
   UnwrapEasing
 } from '@components/messageSpoilerOverlay/utils';
 
@@ -97,6 +99,8 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
     const unobserve = observeResize(props.parentElement, onResize);
 
     listenerSetter.add(props.messageElement)('click', onMessageClick, true);
+    // * a middle click opens a link in a new tab with no `click` of its own
+    listenerSetter.add(props.messageElement)('auxclick', onMessageClick, true);
     listenerSetter.add(props.messageElement)('mousemove', onMessageHover);
     listenerSetter.add(props.messageElement)('mouseout', onMessageOut);
     // listenerSetter.add(window)('blur', returnToInitial);
@@ -330,8 +334,19 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
     setParticleColor(getParticleColor());
   }
 
+  // * a closed spoiler takes every press on what it covers - a link under it is not followed to an address never shown
   function onMessageClick(e: MouseEvent) {
-    if(!isMouseCloseToAnySpoilerElement(e, props.parentElement, spanRects())) return;
+    // * the right button keeps its menu
+    if(e.type === 'auxclick' && e.button !== 1) return;
+
+    // * a press is on the spoiler by its place, or by what it presses: a click from the keyboard (Enter on a link under
+    // * it) has no place, and is taken to be in the middle of what it presses
+    let point: PressPoint = e;
+    if(!isMouseCloseToAnySpoilerElement(e, props.parentElement, spanRects())) {
+      const target = e.target as Element;
+      if(!target.closest?.('.spoiler-text')) return;
+      point = getRectMiddle(target.getBoundingClientRect());
+    }
 
     if(unwrapProgress()) {
       // returnToInitial();
@@ -342,10 +357,13 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
     e.stopPropagation();
     e.preventDefault();
 
+    // * not measured yet: the text is not shown either, and there is nothing to open it from
+    if(!spanRects().length) return;
+
     const rect = props.parentElement.getBoundingClientRect();
 
-    setClickCoordinates([e.clientX - rect.left, e.clientY - rect.top]);
-    setMaxDist(computeMaxDistToMargin(e, rect, spanRects() || []) + 20);
+    setClickCoordinates([point.clientX - rect.left, point.clientY - rect.top]);
+    setMaxDist(computeMaxDistToMargin(point, rect, spanRects()) + 20);
 
     props.messageElement.classList.remove('is-hovering-spoiler');
 

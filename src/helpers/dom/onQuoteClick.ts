@@ -1,10 +1,17 @@
 import Scrollable from '@components/scrollable';
 import animateSomethingWithScroll from '@helpers/animateSomethingWithScroll';
 import cancelEvent from '@helpers/dom/cancelEvent';
+import cancelClickOrNextIfNotClick from '@helpers/dom/cancelClickOrNextIfNotClick';
 import findUpAnchorWithin from '@helpers/dom/findUpAnchorWithin';
 import liteMode from '@helpers/liteMode';
 import pause from '@helpers/schedulers/pause';
 import ScrollSaver from '@helpers/scrollSaver';
+
+/** Whether the fold of a folded quote cuts the link: a line of it is not all on the screen, the rest of its address hidden. */
+function isCutByFold(anchor: Element, quoteDiv: HTMLElement) {
+  const box = quoteDiv.getBoundingClientRect();
+  return Array.from(anchor.getClientRects()).some((rect) => rect.top < box.top - 1 || rect.bottom > box.bottom + 1);
+}
 
 export default function onQuoteClick(
   e: Event,
@@ -13,16 +20,24 @@ export default function onQuoteClick(
   createScrollSaver?: () => ScrollSaver
 ) {
   // * a link in the quote opens, folded or not, as on Android: the quote folds and unfolds by a press
-  // * anywhere else in it
-  if(findUpAnchorWithin(e.target, quoteDiv)) {
+  // * anywhere else in it. But one the fold cuts goes where it does not read: a press on it unfolds the quote,
+  // * and the next one, on the whole link, opens it
+  const isTruncated = quoteDiv.classList.contains('is-truncated');
+  const isExpanded = quoteDiv.classList.contains('is-expanded');
+  const anchor = findUpAnchorWithin(e.target, quoteDiv);
+  // * only the primary button presses a link here: another one's `mousedown` (a touch screen's press) is followed by no
+  // * click to cancel
+  const isPrimary = !(e as MouseEvent).button;
+  // * (one unfolding is truncated still, by its height on the way: it is not folded again)
+  if(anchor && !(isPrimary && isTruncated && !isExpanded && isCutByFold(anchor, quoteDiv))) {
     return false;
   }
 
-  const isTruncated = quoteDiv.classList.contains('is-truncated');
-  const isExpanded = quoteDiv.classList.contains('is-expanded');
   const isGood = isTruncated || isExpanded;
   if(isGood && quoteDiv.ownerDocument.defaultView.getSelection().isCollapsed) {
-    cancelEvent(e);
+    // * a touch presses on `mousedown`: the link's own click after it is not to open it either
+    if(anchor) cancelClickOrNextIfNotClick(e);
+    else cancelEvent(e);
 
     if(createScrollSaver) {
       const hasAnimations = liteMode.isAvailable('animations');

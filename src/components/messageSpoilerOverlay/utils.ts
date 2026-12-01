@@ -36,7 +36,10 @@ export function getActualRectForCustomRect(parentRect: DOMRect, rect: CustomDOMR
   };
 }
 
-export function computeMaxDistToMargin(e: MouseEvent, parentRect: DOMRect, rects: CustomDOMRect []) {
+// * where a press is: a mouse event's place, or one made up for a press that has none (a click from the keyboard)
+export type PressPoint = Pick<MouseEvent, 'clientX' | 'clientY'>;
+
+export function computeMaxDistToMargin(e: PressPoint, parentRect: DOMRect, rects: CustomDOMRect []) {
   const actualRects = rects.map((rect) => getActualRectForCustomRect(parentRect, rect));
 
   return Math.max(...actualRects.map((rect) => Math.max(

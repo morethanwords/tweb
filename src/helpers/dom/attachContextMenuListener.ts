@@ -3,6 +3,7 @@ import {IS_APPLE} from '@environment/userAgent';
 import contextMenuController from '@helpers/contextMenuController';
 import ListenerSetter, {ListenerOptions} from '@helpers/listenerSetter';
 import cancelEvent from '@helpers/dom/cancelEvent';
+import getRectMiddle from '@helpers/dom/getRectMiddle';
 import {TOUCH_HOLD_DURATION} from '@helpers/dom/touchHold';
 import Modes from '@config/modes';
 
@@ -46,8 +47,7 @@ export function attachContextMenuListener({
     target.dispatchEvent(new win.MouseEvent('contextmenu', {
       bubbles: true,
       cancelable: true,
-      clientX: rect.left + rect.width / 2,
-      clientY: rect.top + rect.height / 2
+      ...getRectMiddle(rect)
     }));
   });
 

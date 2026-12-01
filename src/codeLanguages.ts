@@ -952,7 +952,8 @@ export const CodeLanguageMap: {[key: string]: string[]} = {
   ]
 };
 
-export const CodeLanguageAliases: {[key: string]: string} = {};
+// * no prototype: a sender's language such as `constructor` or `__proto__` is no alias of anything
+export const CodeLanguageAliases: {[key: string]: string} = Object.create(null);
 
 for(const language in CodeLanguageMap) {
   const aliases = CodeLanguageMap[language];

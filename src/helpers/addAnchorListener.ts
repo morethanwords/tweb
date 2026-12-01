@@ -1,4 +1,4 @@
-import wrapUrl, {getAnchorHandlerName, isAnchorHandlerName} from '@lib/richTextProcessor/wrapUrl';
+import wrapUrl, {getAnchorHandlerName, isAnchorHandlerName, UNDRAWN_TEXT_ANCHOR_ATTRIBUTE} from '@lib/richTextProcessor/wrapUrl';
 import matchTelegramUrlHost from '@lib/richTextProcessor/matchTelegramUrlHost';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import parseUriParams from '@helpers/string/parseUriParams';
@@ -91,7 +91,8 @@ export default function addAnchorListener<
     if(!options.noPathnameParams) pathnameParams = new URL(href).pathname.split('/').slice(1);
     if(!options.noUriParams) uriParams = parseUriParams(href);
 
-    const masked = element.href !== wrapUrl(element.textContent).url && element.getAttribute('safe') === null;
+    const masked = (element.href !== wrapUrl(element.textContent).url || element.hasAttribute(UNDRAWN_TEXT_ANCHOR_ATTRIBUTE)) &&
+      element.getAttribute('safe') === null;
     const result = options.callback({
       ...{pathnameParams, uriParams} as Params,
       element,

@@ -871,28 +871,39 @@ export function SolidInlineText(props: SolidInlineTextProps): JSX.Element {
       }
       if(!chunk) return;
 
+      const nestedDirtyStart = getIncrementalRenderStart(
+        {...previous, entities: previousEntities.filter((_entity, entityIndex) => entityIndex !== index)},
+        {...current, entities: currentEntities.filter((_entity, entityIndex) => entityIndex !== index)},
+        getPreviousSourceOffsets,
+        getSourceOffsets,
+        knownAppend
+      );
+      const outerStart = currentEntity.offset || 0;
+      const renderFrom = Math.max(outerStart, Math.min(previousEnd, nestedDirtyStart));
+
+      // * only what is inside the entity is drawn anew here. The entities before it in the list are drawn before it or
+      // * around it: one that changed, or one drawn as a whole (a link, which decides by its whole text whether it asks
+      // * before it opens) over what is drawn anew, takes the ordinary path, which draws it anew from its start
+      const precedingEntities = currentEntities.slice(0, index);
+      const precedingDirtyStart = getIncrementalRenderStart(
+        {...previous, entities: previousEntities.slice(0, index)},
+        {...current, entities: precedingEntities},
+        getPreviousSourceOffsets,
+        getSourceOffsets,
+        knownAppend
+      );
+      if(
+        precedingDirtyStart < previous.text.length ||
+        precedingEntities.some((entity) => !isSplittableTextEntity(entity) && (entity.offset || 0) + (entity.length || 0) > renderFrom)
+      ) {
+        return;
+      }
+
       if(currentEntity._ === 'messageEntityPre') {
         const suffix = current.text.slice(previousEnd, currentEnd);
         if(target.lastChild?.nodeType === Node.TEXT_NODE) (target.lastChild as Text).appendData(suffix);
         else target.append(suffix);
       } else {
-        const previousNested = {
-          ...previous,
-          entities: previousEntities.filter((_entity, entityIndex) => entityIndex !== index)
-        };
-        const currentNested = {
-          ...current,
-          entities: currentEntities.filter((_entity, entityIndex) => entityIndex !== index)
-        };
-        const nestedDirtyStart = getIncrementalRenderStart(
-          previousNested,
-          currentNested,
-          getPreviousSourceOffsets,
-          getSourceOffsets,
-          knownAppend
-        );
-        const outerStart = currentEntity.offset || 0;
-        const renderFrom = Math.max(outerStart, Math.min(previousEnd, nestedDirtyStart));
         // the drawing is its source but for the closing breaks of the quotes text follows; one that is
         // not is drawn anew rather than cut at a guess
         const drawnLength = previousEnd - outerStart - countDroppedQuoteBreaks(previous, outerStart, previousEnd);

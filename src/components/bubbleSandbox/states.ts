@@ -71,7 +71,7 @@ function setText(message: Message.message, text: string, entities: MessageEntity
   // as the worker does with a message it gets (`appMessagesManager.wrapMessageEntities`)
   const wrapped = wrapMessageEntities(text, entities);
   message.message = wrapped.message;
-  message.entities = entities;
+  message.entities = wrapped.entities;
   message.totalEntities = wrapped.totalEntities;
   delete message.rich_message;
 }

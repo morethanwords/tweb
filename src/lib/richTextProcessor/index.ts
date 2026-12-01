@@ -68,6 +68,25 @@ export const FULL_REG_EXP = new RegExp('(^| )(@)(' + USERNAME_REG_EXP + ')|(' + 
 // * and shows nothing of its own: a stray one after an emoji that has that look already (a sticker set's `😀️`) leaves
 // * it the one emoji
 export const SINGLE_EMOJI_REG_EXP = new RegExp(`^(?:${emojiRegExp})\\ufe0f?$`);
+
+/*
+ * Characters a text is not drawn as. A link whose text holds one reads otherwise than it goes: the browser drops some
+ * of them from an address (tabs, line breaks, a word joiner in a host name), others draw nothing in their place or
+ * turn the letters after them around.
+ *
+ * Invisible: controls (an inline formula's marker among them) and format characters — direction embeddings,
+ * overrides and isolates, zero-width spaces, word joiners, soft hyphens, fillers. Left out are the joiners and
+ * variation selectors that belong to the letters and emoji around them, and the direction marks (LRM, RLM, ALM),
+ * which only order what is around them and change nothing inside a text isolated left to right, as a link that
+ * reads as its address is.
+ */
+const INVISIBLE_CHARACTER = '(?![\\p{Join_Control}\\p{Variation_Selector}\\u200e\\u200f\\u061c])[\\p{Cc}\\p{Cf}\\p{Default_Ignorable_Code_Point}]';
+
+export const INVISIBLE_CHARACTER_REG_EXP = new RegExp(INVISIBLE_CHARACTER, 'u');
+
+/** Invisible characters and blank space: an address has none, and a run of it carries the rest of one out of sight. */
+export const BLANK_CHARACTER_REG_EXP = new RegExp('[\\s\\u2800]|' + INVISIBLE_CHARACTER, 'u');
+
 export const EMAIL_REG_EXP = /^(([^<>()[\]\\.,;:\s@\"]+(\.[^<>()[\]\\.,;:\s@\"]+)*)|(\".+\"))@((\[[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}\])|(([a-zA-Z\-0-9]+\.)+[a-zA-Z]{2,}))$/;
 // const markdownTestRegExp = /[`_*@~]/;
 // * every opening has one place where it can close, so that text which opens much and closes nothing is read once:
