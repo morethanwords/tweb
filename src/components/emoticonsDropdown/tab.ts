@@ -462,6 +462,36 @@ export default class EmoticonsTabC<Category extends StickersTabCategory<any, any
     };
   };
 
+  /**
+   * An event that carries the whole of something (a list), shown at once or held back as `postponedEvent` holds it.
+   * Of the ones held back only the last shows, in its own place among the other events held back (one sticker used, one
+   * taken out): an earlier one shown in its place instead would put the last list before the events that came before
+   * it, and the last one shown in an earlier one's place would put the events after it over it. Nothing shows if the
+   * last value is shown already: it would take back what changed after it (a sticker faved again comes alone)
+   */
+  protected postponedLatestEvent = <T>(cb: (value: T) => void) => {
+    let latest: T, isShown = true, lastHeld = 0;
+    const show = () => {
+      isShown = true;
+      cb(latest);
+    };
+    return (value: T, postpone: boolean) => {
+      latest = value;
+      isShown = false;
+      if(!postpone) {
+        show();
+        return;
+      }
+
+      const held = ++lastHeld;
+      this.postponedEvent(() => {
+        if(held === lastHeld && !isShown) {
+          show();
+        }
+      })();
+    };
+  };
+
   protected attachHelpers({getTextColor, verifyRecent, canHaveEmojiTimer, isGif, onContextMenu}: {
     getTextColor?: () => string,
     verifyRecent?: (target: HTMLElement) => boolean,

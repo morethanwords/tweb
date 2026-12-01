@@ -491,14 +491,16 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
       });
     }));
 
-    const onStickersUpdated = ({type, stickers}: BroadcastEvents['stickers_updated']) => {
+    // * each list on its own: one held back shows the last of its kind (a sticker un-faved while the panel was open
+    // would come back as it hides)
+    const onListUpdated = (type: BroadcastEvents['stickers_updated']['type']) => this.postponedLatestEvent((stickers: MyDocument[]) => {
       const category = this.categories[type === 'faved' ? 'faved' : 'recent'];
       if(category) {
         onCategoryStickers(category, stickers);
       }
-    };
+    });
+    const onStickersUpdated = {faved: onListUpdated('faved'), recent: onListUpdated('recent')};
 
-    const onStickersUpdatedPostponed = this.postponedEvent(onStickersUpdated);
     this.listenerSetter.add(rootScope)('stickers_updated', (data) => {
       const category = this.categories[data.type === 'faved' ? 'faved' : 'recent'];
       const {limit} = category || {};
@@ -508,7 +510,7 @@ export default class StickersTab extends EmoticonsTabC<StickersTabCategory<Stick
       // that the server did not take going back; a list of the same length is the reorder that
       // follows using a sticker, which waits for the panel to hide
       const shrunk = category && length < category.items.length;
-      (shrunk || data.reverted ? onStickersUpdated : onStickersUpdatedPostponed)(data);
+      onStickersUpdated[data.type](data.stickers, !(shrunk || data.reverted));
     });
 
     this.listenerSetter.add(rootScope)('app_config', () => {
