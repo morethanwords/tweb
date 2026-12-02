@@ -11,6 +11,7 @@ import {i18n} from '@lib/langPack';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {getPeerProfilePhotoActions, reportProfilePhoto, setMainProfilePhoto} from '@components/mediaViewer/profilePhotoActions';
+import noop from '@helpers/noop';
 
 type AppMediaViewerAvatarTargetType = {element: HTMLElement, photoId: Photo.photo['id'], photo?: Photo.photo};
 export default class AppMediaViewerAvatar extends AppMediaViewerBase<'', 'delete', AppMediaViewerAvatarTargetType> {
@@ -167,10 +168,20 @@ export default class AppMediaViewerAvatar extends AppMediaViewerBase<'', 'delete
   }) {
     if(this.setMoverPromise) return this.setMoverPromise;
 
-    const [photo, canDelete] = await Promise.all([
+    // * the step holds the viewer from its start till its move does: one asked meanwhile is refused before the list is
+    // * paged (the arrows page only with no move under way), or the list and the slide part, and Delete and Set as
+    // * Main act on a photo that is not shown. Let go of for the move itself, which the base refuses while held
+    const fetching = Promise.all([
       cachedPhoto || this.managers.appPhotosManager.getPhoto(photoId),
       this.getCanDelete()
     ]);
+    const release = this.holdWhile(fetching);
+    let photo: Photo.photo, canDelete: boolean;
+    try {
+      [photo, canDelete] = await fetching;
+    } finally {
+      release();
+    }
 
     if(this.isAskedTooLate()) return;
     this.buttons.delete.classList.toggle('hide', !canDelete);
@@ -198,6 +209,13 @@ export default class AppMediaViewerAvatar extends AppMediaViewerBase<'', 'delete
       prevTargets,
       nextTargets
     });
+    // * the base sets its move's own hold only once it has waited a while (the slide's thumbnail): held till then too
+    if(!this.setMoverPromise) {
+      const settled = Promise.resolve(ret);
+      const releaseMove = this.holdWhile(settled);
+      settled.then(releaseMove, releaseMove);
+    }
+
     this.target.photoId = photo.id;
     this.target.photo = photo;
 
@@ -214,6 +232,17 @@ export default class AppMediaViewerAvatar extends AppMediaViewerBase<'', 'delete
     }
 
     return ret;
+  }
+
+  /**
+   * Holds the viewer as a move does (`setMoverPromise`, which the arrows wait on) while `promise` is on its way: what it
+   * returns lets go of it, unless something else has taken it since (a close, the base's own move)
+   */
+  private holdWhile(promise: Promise<unknown>) {
+    const hold = this.setMoverPromise = promise.then(noop, noop);
+    return () => {
+      if(this.setMoverPromise === hold) this.setMoverPromise = null;
+    };
   }
 
   protected setAuthorInfo(fromId: PeerId | string, timestamp: number) {
