@@ -1,7 +1,7 @@
 import type {Message, MessageReactions, Update, Updates} from '@layer';
 import {AppReactionsManager} from '@appManagers/appReactionsManager';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
-import {count, emoji, paid} from '@/tests/helpers/reactions';
+import {chosenCount, count, emoji, paid} from '@/tests/helpers/reactions';
 import '@helpers/peerIdPolyfill';
 
 /**
@@ -90,7 +90,7 @@ test('a post the answer leaves out has no reactions left, unless a reaction of o
     1: someoneElses,
     2: someoneElses,
     3: reactionsOf({}),
-    4: reactionsOf({results: [{...count(emoji('👍')), chosen_order: 0}]}),
+    4: reactionsOf({results: [chosenCount(emoji('👍'), 1, 0)]}),
     5: reactionsOf({results: [count(paid, 10)], top_reactors: [{_: 'messageReactor', pFlags: {my: true}, count: 10}]})
   };
   const {manager, told} = pollChannel(posts, [1]);

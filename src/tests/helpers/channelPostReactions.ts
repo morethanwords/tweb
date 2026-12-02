@@ -1,11 +1,28 @@
 import '@helpers/peerIdPolyfill';
 import {AppReactionsManager} from '@appManagers/appReactionsManager';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
-import {Message, Peer, ReactionCount} from '@layer';
+import {Message, MessageReactions, Peer, Reaction, ReactionCount, Update} from '@layer';
+import {chosenCount, emoji} from '@/tests/helpers/reactions';
+
+export const like = emoji('👍');
+export const heart = emoji('❤');
+
+/** The user's own reactions of these, as [emoticon, count] */
+export function chosenOf(reactions: MessageReactions) {
+  return (reactions?.results || [])
+  .filter((reactionCount) => reactionCount.chosen_order >= 0)
+  .map((reactionCount) => [(reactionCount.reaction as Reaction.reactionEmoji).emoticon, reactionCount.count]);
+}
+
+/** The user's own 👍 among 3 */
+export function liked() {
+  return [chosenCount(like, 3, 0)];
+}
 
 /**
  * A post of a channel with `results` among its reactions, and the reactions manager that sends the user's, which may
- * choose `limit` of them (one without Premium); nothing but the post to look at
+ * choose `limit` of them (one without Premium); nothing but the post to look at. `showLocalUpdate` is what a local
+ * update of the post's reactions does to it, as onUpdateMessageReactions puts it: the post shows them
  */
 export default function makeChannelPostReactions(limit: number, results: ReactionCount[]) {
   const peerId = (60 as ChatId).toPeerId(true);
@@ -39,5 +56,6 @@ export default function makeChannelPostReactions(limit: number, results: Reactio
     }
   });
 
-  return {manager, message};
+  const showLocalUpdate = (update: Update.updateMessageReactions) => message.reactions = update.reactions;
+  return {manager, message, showLocalUpdate};
 }

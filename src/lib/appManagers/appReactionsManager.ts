@@ -1075,10 +1075,13 @@ export class AppReactionsManager extends AppManager {
       msg_id: msgId,
       reaction: chosenReactions.map((reactionCount) => reactionCount.reaction).reverse()
     }).then(onUpdates).catch((err: ApiError) => {
-      if(err.type === 'REACTION_INVALID' && this.sendReactionPromises.get(promiseKey) === promise) {
+      // * the server keeps the reactions as they were: the newest one sent comes off. With none sent (the last one taken
+      // * off) there is none to take off, and the screen stays as it is, as in tdesktop
+      const newest = chosenReactions[0]?.reaction;
+      if(err.type === 'REACTION_INVALID' && newest && this.sendReactionPromises.get(promiseKey) === promise) {
         this.sendReaction({
           message,
-          reaction: chosenReactions[0]?.reaction,
+          reaction: newest,
           onlyLocalWithUpdate: true,
           sendAsPeerId
         });

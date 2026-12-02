@@ -3,7 +3,7 @@ import {count as countOf, paid} from '@/tests/helpers/reactions';
 import makeChannelPostReactions from '@/tests/helpers/channelPostReactions';
 import makeStarsBalance, {starsStatus} from '@/tests/helpers/starsBalance';
 import {makeUpdates} from '@/tests/helpers/messageSending';
-import type {MessageReactions, Update} from '@layer';
+import type {MessageReactions} from '@layer';
 
 /**
  * Stars sent to a post wait five seconds to be taken back, held back from the balance the tab shows; then they go out
@@ -20,9 +20,8 @@ const RESERVATION = 'reservation';
 
 function harness() {
   const balance = makeStarsBalance();
-  const {manager, message} = makeChannelPostReactions(1, [countOf(paid, 10)]);
-  // * a local update of the post's reactions is what it shows, as onUpdateMessageReactions puts it
-  const processLocalUpdate = vi.fn((update: Update.updateMessageReactions) => message.reactions = update.reactions);
+  const {manager, message, showLocalUpdate} = makeChannelPostReactions(1, [countOf(paid, 10)]);
+  const processLocalUpdate = vi.fn(showLocalUpdate);
   Object.assign(balance.updates, {processLocalUpdate, processUpdateMessage: vi.fn()});
   Object.assign(balance.apiManager, {getLimit: manager.apiManager.getLimit});
   Object.assign(manager, {apiManager: balance.apiManager, apiUpdatesManager: balance.updates});

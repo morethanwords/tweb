@@ -1,28 +1,15 @@
-import {count as countOf, emoji, paid} from '@/tests/helpers/reactions';
-import makeChannelPostReactions from '@/tests/helpers/channelPostReactions';
-import {MessageReactions, Reaction, ReactionCount} from '@layer';
+import {chosenCount, paid} from '@/tests/helpers/reactions';
+import makeChannelPostReactions, {chosenOf as chosen, heart, liked} from '@/tests/helpers/channelPostReactions';
+import {ReactionCount} from '@layer';
 
 // Stars sent to a post are not one of the reactions the user chose, which the limit (one without Premium) counts:
 // sending them pushes none of those out, as in tdesktop (MessageReactions::add never takes the paid one). Counted as
 // a new choice, they took the user's own 👍 off the post on screen while the stars waited to be sent, and a tap on
 // 👍 to put it back really took it off.
 
-const like = emoji('👍');
-const heart = emoji('❤');
-
-function chosenCount(reaction: Reaction, count: number, chosen_order: number): ReactionCount {
-  return {...countOf(reaction, count), chosen_order};
-}
-
 /** a post with the user's own 👍 among 3, at the limit of one */
 function setupLiked() {
-  return makeChannelPostReactions(1, [chosenCount(like, 3, 0)]);
-}
-
-function chosen(reactions: MessageReactions) {
-  return reactions.results
-  .filter((reactionCount) => reactionCount.chosen_order >= 0)
-  .map((reactionCount) => [(reactionCount.reaction as Reaction.reactionEmoji).emoticon, reactionCount.count]);
+  return makeChannelPostReactions(1, liked());
 }
 
 describe('stars sent to a post', () => {
@@ -36,7 +23,7 @@ describe('stars sent to a post', () => {
   });
 
   test('keep both the user chose, at the limit of two', async() => {
-    const {manager, message} = makeChannelPostReactions(2, [chosenCount(like, 3, 0), chosenCount(heart, 1, 1)]);
+    const {manager, message} = makeChannelPostReactions(2, [...liked(), chosenCount(heart, 1, 1)]);
 
     const reactions = await manager.sendReaction({message, reaction: paid, count: 1, onlyReturn: true});
 
