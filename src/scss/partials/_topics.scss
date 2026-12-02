@@ -21,7 +21,8 @@
     }
 
     &.is-floating {
-      --offset: 5rem;
+      // * beside the chat list's rail (`_chatlistRail.scss`)
+      --offset: var(--rail-width, 5rem);
       --width: calc(100% - var(--offset));
       transform: translateX(calc(100% * var(--reflect)));
       overflow: unset !important;
@@ -31,7 +32,13 @@
       inset-inline-end: 0;
       z-index: 1;
       pointer-events: all;
-      border-inline-start: 1px solid var(--border-color);
+      // * the rail is of another colour, which is border enough - but for a community's chats, which
+      // * are of the rail's own
+      border-inline-start: 1px solid transparent;
+
+      &.community-forum-tab {
+        border-inline-start-color: var(--border-color);
+      }
     }
 
     &.is-visible {
@@ -41,11 +48,7 @@
 
       &.animating {
         @include animation-level(2) {
-          transition: transform var(--transition-standard-in);
-
-          &.backwards {
-            transition: transform var(--transition-standard-out);
-          }
+          transition: transform var(--layer-transition);
         }
       }
     }

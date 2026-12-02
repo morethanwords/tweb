@@ -278,6 +278,13 @@
       }
     }
 
+    // * the topics come and leave quicker than a tab does, and the column with them: asked for as
+    // * it starts to widen, still there as it starts to narrow
+    &.has-forum-open,
+    &.is-forum-visible {
+      transition-duration: .2s;
+    }
+
     &.has-forum-open {
       body.has-folders-sidebar & {
         .main-search-sidebar-header {
@@ -1333,38 +1340,24 @@
     }
   }
 
+  // * everything of it goes by the time the topics take to come and leave (`_topics.scss`)
   &.animating {
     // .item-main,
     .can-have-forum {
       .row-row,
       .input-search,
       .sidebar-header__title {
-        transition: opacity var(--transition-standard-in);
+        transition: opacity var(--layer-transition);
       }
 
       // * kept until the row has faded out - and back at once when it fades in again
       .dialog-subtitle-badge-bot-app {
-        transition: visibility var(--transition-standard-in);
+        transition: visibility var(--layer-transition);
       }
     }
 
     .folders-tabs-scrollable {
-      transition: opacity var(--transition-standard-in);
-    }
-
-    &.backwards {
-      // .item-main,
-      .can-have-forum {
-        .row-row,
-        .input-search,
-        .sidebar-header__title {
-          transition: opacity var(--transition-standard-out);
-        }
-      }
-
-      .folders-tabs-scrollable {
-        transition: opacity var(--transition-standard-out);
-      }
+      transition: opacity var(--layer-transition);
     }
   }
 }
@@ -1438,16 +1431,7 @@
 
   z-index: 3;
 
-  background-color: var(--primary-color);
-  opacity: 0;
-
-  transition: opacity 0.2s;
   cursor: col-resize;
-
-  box-shadow: 0 0 1.5px 0.5px rgba(255, 255, 255, 1);
-  .night & {
-    box-shadow: 0 0 0px 0.5px rgba(128, 128, 128, 1);
-  }
 
   // Left column: handle sits on its inline-end edge (the right one in LTR).
   // Right column: handle on its inline-start edge. Both face the chat.
@@ -1457,6 +1441,15 @@
 
   &-right {
     inset-inline-start: -3px;
+  }
+
+  // * the line stands on the part of the handle that is inside its column: the rest is cut off
+  &-left::before {
+    inset-inline-start: 0;
+  }
+
+  &-right::before {
+    inset-inline-end: 0;
   }
 
   // * a menu open (contextMenuController)
@@ -1479,27 +1472,27 @@
     }
   }
 
-  &:hover,
-  &.is-active {
-    opacity: 1;
-  }
-
-  // Make the primary color a bit lighter / darker
+  // * the edge itself is the handle: all it shows is a short line at its middle, and only while the
+  // * pointer is on it or drags it
   &::before {
     content: '';
-    display: block;
     position: absolute;
+    top: 50%;
+    width: 2px;
+    height: 2rem;
+    margin-top: -1rem;
+    border-radius: 1px;
+    background-color: var(--secondary-text-color);
+    opacity: 0;
 
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-
-    background-color: rgba(255, 255, 255, 0.375);
-
-    .night & {
-      background-color: rgba(0, 0, 0, 0.25);
+    @include animation-level(1) {
+      transition: opacity .2s;
     }
+  }
+
+  &:hover::before,
+  &.is-active::before {
+    opacity: 1;
   }
 
   &.is-active {
