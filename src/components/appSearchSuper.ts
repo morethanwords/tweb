@@ -6,6 +6,7 @@ import rootScope from '@lib/rootScope';
 import {commitSearchGroups, createSearchGroup, destroySearchRows, getSearchTransitionDuration, SearchGroup, SearchGroupType} from '@components/searchGroup';
 import {horizontalMenu} from '@components/horizontalMenu';
 import LazyLoadQueue from '@components/lazyLoadQueue';
+import sequentialDom from '@helpers/sequentialDom';
 import {putPreloader} from '@components/putPreloader';
 import noop from '@helpers/noop';
 import {reapplyTextHighlights} from '@helpers/dom/textHighlight';
@@ -1240,6 +1241,41 @@ export default class AppSearchSuper {
     }
 
     this.onMediaCountersChange?.({photos, videos});
+  }
+
+  /**
+   * Deleted messages leave the rows that show them, the lazy load and the selection. Only the rows: what was fetched,
+   * and where the next page goes on from, stay as they were - a deleted message has nothing behind it to be drawn again
+   * from them. The tab shown, a row of it gone, asks for its next page if its end is in view now - measured with the rows
+   * out, and whatever way it was last scrolled: a list that shrank is scrolled up by the browser itself
+   */
+  public removeDeletedMessagesRows(peerId: PeerId, mids: number[]) {
+    const deleted = new Set(mids);
+    const selector = `[data-peer-id="${peerId}"][data-mid]`;
+    const rows = [...Object.values(this.tabs), this.searchGroupMedia?.list].flatMap((list) => {
+      return list ? [...list.querySelectorAll<HTMLElement>(selector)].filter((row) => deleted.has(+row.dataset.mid)) : [];
+    });
+    if(!rows.length) {
+      return;
+    }
+
+    if(this.selection?.isSelecting) {
+      this.selection.deleteSelectedMids(peerId, mids);
+    }
+
+    const shownTab = this.mediaTab?.contentTab;
+    const fromShownTab = !!shownTab && rows.some((row) => shownTab.contains(row));
+    rows.forEach((row) => this.lazyLoadQueue.delete({div: row}));
+    // * a message's row in a group (the Chats tab, media searched with words) is a dialog element: torn down whole
+    destroySearchRows(rows);
+    if(fromShownTab) {
+      const {scrollable} = this;
+      sequentialDom.measure(() => {
+        if(scrollable.scrollSize - scrollable.clientSize - scrollable.scrollPosition <= scrollable.onScrollOffset) {
+          scrollable.onScrolledBottom?.();
+        }
+      });
+    }
   }
 
   public updateMediaCountersByMessage(message: MyMessage, difference: 1 | -1) {

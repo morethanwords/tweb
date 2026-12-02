@@ -1,5 +1,5 @@
 import {vi} from 'vitest';
-import type {ContactsContacts, User} from '@layer';
+import type {ContactsContacts, ContactsTopPeers, User} from '@layer';
 import {AppUsersManager} from '@appManagers/appUsersManager';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import PeersStorage from '@lib/storages/peers';
@@ -78,5 +78,20 @@ export function makeContactsAnswer(contacts: UserId[], users: User.user[] = []):
     contacts: contacts.map((id) => ({_: 'contact', user_id: id, mutual: false})),
     saved_count: 0,
     users
+  };
+}
+
+/** The server's list of top correspondents (contacts.getTopPeers): the users it names, each rated 1, with the users it hands along */
+export function makeTopPeersAnswer(userIds: UserId[], users: User.user[] = []): ContactsTopPeers.contactsTopPeers {
+  return {
+    _: 'contacts.topPeers',
+    categories: [{
+      _: 'topPeerCategoryPeers',
+      category: {_: 'topPeerCategoryCorrespondents'},
+      count: userIds.length,
+      peers: userIds.map((user_id) => ({_: 'topPeer', peer: {_: 'peerUser', user_id}, rating: 1}))
+    }],
+    users,
+    chats: []
   };
 }

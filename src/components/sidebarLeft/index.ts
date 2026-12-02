@@ -1376,6 +1376,11 @@ export class AppSidebarLeft extends SidebarSlider {
 
     this.watchChannelsTabVisibility(searchListenerSetter);
 
+    // * a deleted message's row would stay among what was found, and open nothing
+    searchListenerSetter.add(rootScope)('history_delete', ({peerId, msgs}) => {
+      searchSuper.removeDeletedMessagesRows(peerId, [...msgs]);
+    });
+
     scrollable.append(searchSuper.container);
 
     const resetSearch = () => {

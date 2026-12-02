@@ -1,19 +1,12 @@
-import {afterEach, describe, expect, it, vi} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import AppAccountManager from '@appManagers/appAccountManager';
 import '@helpers/peerIdPolyfill';
-import {makeContactsManager, makeTopPeersManager} from '@/tests/helpers/contactsManager';
+import {makeContactsManager, makeTopPeersAnswer, makeTopPeersManager} from '@/tests/helpers/contactsManager';
+import {inputPeerUser} from '@/tests/helpers/dialogFilter';
+import deferred from '@/tests/helpers/deferred';
+import {oneHourInSeconds} from '@lib/constants';
 
-const topPeers = {
-  _: 'contacts.topPeers',
-  categories: [{
-    _: 'topPeerCategoryPeers',
-    category: {_: 'topPeerCategoryCorrespondents'},
-    count: 1,
-    peers: [{_: 'topPeer', peer: {_: 'peerUser', user_id: 10}, rating: 1}]
-  }],
-  users: [] as any[],
-  chats: [] as any[]
-};
+const topPeers = makeTopPeersAnswer([10]);
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -210,6 +203,74 @@ describe('suggest frequent contacts', () => {
       ['contacts.toggleTopPeers', {enabled: false}],
       ['contacts.toggleTopPeers', {enabled: true}]
     ]);
+  });
+});
+
+// * a list of frequent peers is served for its day; a tab open longer asks for the next one, and a correspondent taken
+// * out stays out of a list that was on its way then
+describe('a list of frequent peers kept for the day', () => {
+  const HOUR = oneHourInSeconds * 1000;
+  const ALICE = (10 as UserId).toPeerId(false);
+
+  beforeEach(() => {
+    vi.useFakeTimers({toFake: ['Date']});
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('kept from before, is asked for anew once its day is over', async() => {
+    const {manager, invokeApi} = makeTopPeersManager({correspondents: {peers: [{id: 20, rating: 1}], cachedTime: Date.now() - 23 * HOUR}});
+    invokeApi.mockResolvedValue(topPeers);
+
+    await expect(manager.getTopPeers('correspondents')).resolves.toEqual([{id: 20, rating: 1}]);
+    expect(invokeApi).not.toHaveBeenCalled();
+
+    vi.setSystemTime(Date.now() + 2 * HOUR);
+    await expect(manager.getTopPeers('correspondents')).resolves.toEqual([{id: ALICE, rating: 1}]);
+    expect(invokeApi).toHaveBeenCalledOnce();
+  });
+
+  it('asked for, is served for its day and asked for once more after it', async() => {
+    const {manager, invokeApi} = makeTopPeersManager();
+    invokeApi.mockResolvedValue(topPeers);
+
+    await manager.getTopPeers('correspondents');
+    vi.setSystemTime(Date.now() + 23 * HOUR);
+    await manager.getTopPeers('correspondents');
+    expect(invokeApi).toHaveBeenCalledOnce();
+
+    vi.setSystemTime(Date.now() + 2 * HOUR);
+    await manager.getTopPeers('correspondents');
+    await manager.getTopPeers('correspondents');
+    expect(invokeApi).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['one correspondent', [10], [10, 20], [20]],
+    ['two correspondents, one after the other', [10, 30], [10, 20, 30], [20]]
+  ])('on its way while %s is taken out, is asked for anew and keeps them out', async(_, removed, before, after) => {
+    const {manager, state, invokeApi} = makeTopPeersManager({correspondents: {peers: [{id: ALICE, rating: 1}], cachedTime: Date.now() - 25 * HOUR}});
+    (manager as any).appPeersManager.getInputPeerById = (peerId: PeerId) => inputPeerUser(peerId);
+    const onItsWay = deferred<any>();
+    let lists = 0;
+    invokeApi.mockImplementation((method: string) => {
+      if(method !== 'contacts.getTopPeers') return Promise.resolve(true);
+      // * the first, from before the resets, is held back until they are done; the next is the server's after them
+      return ++lists === 1 ? onItsWay.promise : Promise.resolve(makeTopPeersAnswer(after));
+    });
+
+    const refresh = manager.getTopPeers('correspondents');
+    await vi.waitFor(() => expect(lists).toBe(1));
+    for(const id of removed) {
+      await manager.resetTopPeerRating((id as UserId).toPeerId(false));
+    }
+    onItsWay.resolve(makeTopPeersAnswer(before));
+
+    await expect(refresh).resolves.toEqual(after.map((id) => ({id, rating: 1})));
+    expect(state.topPeersCache.correspondents.peers.map((topPeer: {id: PeerId}) => topPeer.id)).toEqual(after);
+    expect(lists).toBe(2);
   });
 });
 

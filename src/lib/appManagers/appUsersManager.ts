@@ -35,11 +35,15 @@ import pause from '@helpers/schedulers/pause';
 import createSerializedQueue from '@helpers/createSerializedQueue';
 import makeError from '@helpers/makeError';
 import type {State} from '@config/state';
+import {oneDayInSeconds} from '@lib/constants';
 
 export type User = MTUser.user;
 const TOP_PEER_TYPES = ['correspondents', 'bots_inline', 'bots_app', 'bots_guestchat'] as const;
 export type TopPeerType = typeof TOP_PEER_TYPES[number];
 export type MyTopPeer = {id: PeerId, rating: number};
+type TopPeerTimes = {[type in TopPeerType]?: number};
+// * a top peer list is served for a day from when it was had, then asked for anew
+const isTopPeerListFresh = (cachedTime: number) => cachedTime + oneDayInSeconds * 1000 > Date.now();
 
 // The recent-peer lists kept in state: the state key holding the list, and the peers-storage key
 // its entries are held under. They are restored, pushed to and pruned the same way.
@@ -81,6 +85,8 @@ export class AppUsersManager extends AppManager {
   private contactsKnown: boolean;
 
   private getTopPeersPromises: {[type in TopPeerType]?: Promise<MyTopPeer[]>};
+  // * when the list a kept promise answered with was had: past its day, the next ask asks anew
+  private topPeersListTimes: TopPeerTimes;
   // * the asks for a no-paid-messages code in the order they were sent, and the newest whose answer decided what is
   // * kept: an older answer that comes later neither brings back a code a newer one replaced nor keeps a revoked one.
   // * Every change of what is kept waits for the one before it, and looks at the order only when its turn comes.
@@ -91,9 +97,11 @@ export class AppUsersManager extends AppManager {
   private noPaidTokenPermanent: boolean;
   private noPaidTokenWrites = createSerializedQueue();
   // * until when the server asked to wait, per list: nothing is asked again before that
-  private topPeersFloods: {[type in TopPeerType]?: number};
+  private topPeersFloods: TopPeerTimes;
   // * moves on every flip of `contacts.toggleTopPeers`: a list asked for before it is of the other setting
   private topPeersVersion = 0;
+  // * moves on every reset of a top correspondent: a list of them asked for before it may still name the peer
+  private topPeersResets = 0;
   // * and the flips reach the server in the order they were made, whichever screen made them
   private topPeersSaves = createSerializedQueue();
 
@@ -273,6 +281,7 @@ export class AppUsersManager extends AppManager {
     }
 
     this.getTopPeersPromises = {};
+    this.topPeersListTimes = {};
     this.topPeersFloods = {};
     this.contactsIndex = this.createSearchIndex();
     this.contactsFillPromise = undefined;
@@ -1336,14 +1345,19 @@ export class AppUsersManager extends AppManager {
    * them may hang on it
    */
   public getTopPeers(type: TopPeerType): Promise<MyTopPeer[]> {
-    if(this.getTopPeersPromises[type]) return this.getTopPeersPromises[type];
+    // * a tab open for longer than the list's day asks for the next one; one on its way is shared
+    const promise = this.getTopPeersPromises[type];
+    const listTime = this.topPeersListTimes[type];
+    if(promise && (listTime === undefined || isTopPeerListFresh(listTime))) return promise;
+    delete this.topPeersListTimes[type];
 
     return this.getTopPeersPromises[type] = this.appStateManager.getState().then((state) => {
       const cached = state.topPeersCache[type];
       const getCachedPeers = () => cached.peers.filter((topPeer) => this.appPeersManager.getPeer(topPeer.id)); // * fix deleted peer
       // * an empty list kept before the switch was there may be a disabled one: asked again, not read as on
       const isKnown = cached?.peers?.length || cached?.disabled !== undefined;
-      if(cached?.peers && isKnown && (cached.cachedTime + 86400e3) > Date.now()) {
+      if(cached?.peers && isKnown && isTopPeerListFresh(cached.cachedTime)) {
+        this.topPeersListTimes[type] = cached.cachedTime;
         return getCachedPeers();
       }
 
@@ -1359,9 +1373,12 @@ export class AppUsersManager extends AppManager {
       }
 
       // * the switch flipped while the list was on its way: that list is of the other setting, neither
-      // * kept nor handed out — the caller gets the one of the current setting
+      // * kept nor handed out — the caller gets the one of the current setting. So with a correspondent
+      // * taken out meanwhile: the list may still name them
       const version = this.topPeersVersion;
-      const isSuperseded = () => version !== this.topPeersVersion;
+      const resets = this.topPeersResets;
+      const isSuperseded = () => version !== this.topPeersVersion ||
+        (type === 'correspondents' && resets !== this.topPeersResets);
       return this.apiManager.invokeApi('contacts.getTopPeers', {
         [type]: true,
         offset: 0,
@@ -1387,6 +1404,7 @@ export class AppUsersManager extends AppManager {
           disabled: result._ === 'contacts.topPeersDisabled'
         };
         this.saveTopPeersCache(state.topPeersCache);
+        this.topPeersListTimes[type] = state.topPeersCache[type].cachedTime;
 
         return topPeers;
       }, (error: ApiError) => {
@@ -1469,6 +1487,7 @@ export class AppUsersManager extends AppManager {
       category: {_: 'topPeerCategoryCorrespondents'},
       peer: this.appPeersManager.getInputPeerById(peerId)
     }).then(() => {
+      ++this.topPeersResets;
       delete this.getTopPeersPromises[type];
       return this.appStateManager.getState().then((state) => {
         const cached = state.topPeersCache[type];

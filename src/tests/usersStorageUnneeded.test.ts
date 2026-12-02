@@ -10,7 +10,7 @@ import IDBStorage from '@lib/files/idb';
 import AppStorage from '@lib/storage';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import PeersStorage from '@lib/storages/peers';
-import {makeUser, makeUserSavingManager} from '@/tests/helpers/contactsManager';
+import {makeTopPeersAnswer, makeUser, makeUserSavingManager} from '@/tests/helpers/contactsManager';
 import {setUpFakeIndexedDB} from '@/tests/helpers/fakeLocalEncryption';
 
 beforeAll(() => {
@@ -99,17 +99,7 @@ test('a peer a list asked anew names no more goes from the disk, unless another 
       bots_app: {peers: topPeersOf(inTwoLists), cachedTime: Date.now(), disabled: false}
     }
   });
-  invokeApi.mockResolvedValue({
-    _: 'contacts.topPeers',
-    categories: [{
-      _: 'topPeerCategoryPeers',
-      category: {_: 'topPeerCategoryCorrespondents'},
-      count: 1,
-      peers: [{_: 'topPeer', peer: {_: 'peerUser', user_id: newcomer.id}, rating: 1}]
-    }],
-    users: [newcomer],
-    chats: []
-  });
+  invokeApi.mockResolvedValue(makeTopPeersAnswer([newcomer.id], [newcomer]));
 
   await manager.getTopPeers('correspondents');
   await pause(50);
