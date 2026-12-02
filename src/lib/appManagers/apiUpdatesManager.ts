@@ -189,9 +189,23 @@ class ApiUpdatesManager {
     let curPts = curState.pts;
     let goodPts = 0;
     let goodIndex = 0;
+    // * the counts already taken at the pts the sorted list is at
+    let countedPts: number, countedCounts: Set<number>;
     for(let i = 0, length = curState.pendingPtsUpdates.length; i < length; ++i) {
       const update = curState.pendingPtsUpdates[i];
-      curPts += update.pts_count;
+      if(update.pts !== countedPts) {
+        countedPts = update.pts;
+        countedCounts = new Set();
+      }
+
+      // * an update of a step already counted - its pts and its count - is that step come again (sent twice, or the
+      // * same message as a short and a full update): counted once, or it stood in for an update before it, which then
+      // * never came. Applied all the same, as any update come twice
+      if(!countedCounts.has(update.pts_count)) {
+        curPts += update.pts_count;
+        countedCounts.add(update.pts_count);
+      }
+
       if(curPts >= update.pts) {
         goodPts = update.pts;
         goodIndex = i;

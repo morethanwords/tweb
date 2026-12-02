@@ -1,4 +1,4 @@
-import createUpdatesManager, {newChannelMessageUpdate, push} from '@/tests/helpers/updatesManager';
+import createUpdatesManager, {newChannelMessageUpdate, newMessageUpdate, push} from '@/tests/helpers/updatesManager';
 import {Message, Peer, Update} from '@layer';
 
 // An incoming message is applied from its update when the client knows every peer the message names, and asks
@@ -29,21 +29,7 @@ function groupMessage(fromId: Peer, extra?: Partial<Message.message>) {
 }
 
 function privateMessage(extra: Partial<Message.message>): Update.updateNewMessage {
-  return {
-    _: 'updateNewMessage',
-    message: {
-      _: 'message',
-      id: 5,
-      peer_id: {_: 'peerUser', user_id: userId},
-      from_id: {_: 'peerUser', user_id: userId},
-      pFlags: {},
-      date: 2,
-      message: 'hi',
-      ...extra
-    },
-    pts: 2,
-    pts_count: 1
-  };
+  return newMessageUpdate(userId, 5, 2, extra);
 }
 
 function forwardedFrom(fromId: Peer) {
