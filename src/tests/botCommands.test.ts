@@ -1,60 +1,10 @@
 import {describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
-import {AppProfileManager} from '@appManagers/appProfileManager';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import processPeerFullForCommands from '@components/chat/processPeerFullForCommands';
-import {BotCommand, BotInfo, ChatFull, Update, UserFull} from '@layer';
+import {BotCommand, ChatFull} from '@layer';
+import {makeBotInfo, makeProfileManager, makeUserFull, startCommand} from '@/tests/helpers/profileManager';
 import type {State} from '@config/state';
-
-function makeBotInfo(userId: UserId, commands: Array<[string, string]>): BotInfo.botInfo {
-  return {
-    _: 'botInfo',
-    pFlags: {},
-    user_id: userId,
-    commands: commands.map(([command, description]): BotCommand.botCommand => ({
-      _: 'botCommand',
-      pFlags: {},
-      command,
-      description
-    }))
-  };
-}
-
-function makeUserFull(userId: UserId, botInfo: BotInfo.botInfo): UserFull.userFull {
-  return {
-    _: 'userFull',
-    pFlags: {},
-    id: userId,
-    bot_info: botInfo
-  } as UserFull.userFull;
-}
-
-async function makeProfileManager(peerId: PeerId, botCommands: State['botCommands'] = {}) {
-  const manager = new AppProfileManager();
-  const dispatchEvent = vi.fn();
-  const pushToState = vi.fn();
-  let updateListeners: Partial<Record<Update['_'], (update: Update) => void>>;
-
-  Object.assign(manager as any, {
-    apiUpdatesManager: {
-      addMultipleEventsListeners: (listeners: typeof updateListeners) => updateListeners = listeners
-    },
-    appPeersManager: {
-      getPeerId: () => peerId
-    },
-    appStateManager: {
-      getState: () => Promise.resolve({botCommands}),
-      pushToState
-    },
-    rootScope: {
-      addEventListener: vi.fn(),
-      dispatchEvent
-    }
-  });
-
-  await (manager as any).after();
-  return {dispatchEvent, manager, pushToState, updateListeners};
-}
 
 describe('bot commands', () => {
   it('keeps the complete command list and its server order', () => {
@@ -124,7 +74,7 @@ describe('bot commands', () => {
       commands
     });
 
-    const full = makeUserFull(botId, makeBotInfo(botId, [['start', 'Start']]));
+    const full = makeUserFull(botId, makeBotInfo(botId, startCommand));
     expect((manager as any).applyCachedBotCommands(peerId, full)).toBe(true);
     expect(full.bot_info.commands).toBe(commands);
     expect(pushToState).toHaveBeenCalledWith('botCommands', {
@@ -136,7 +86,7 @@ describe('bot commands', () => {
     const botId = 100 as UserId;
     const peerId = botId.toPeerId(false);
     const {dispatchEvent, manager, updateListeners} = await makeProfileManager(peerId);
-    const full = makeUserFull(botId, makeBotInfo(botId, [['start', 'Start']]));
+    const full = makeUserFull(botId, makeBotInfo(botId, startCommand));
     const commands: BotCommand.botCommand[] = [];
     (manager as any).usersFull[botId] = full;
 
@@ -166,7 +116,7 @@ describe('bot commands', () => {
     });
 
     const {manager: restartedManager} = await makeProfileManager(peerId, botCommands);
-    const full = makeUserFull(botId, makeBotInfo(botId, [['start', 'Start']]));
+    const full = makeUserFull(botId, makeBotInfo(botId, startCommand));
     expect((restartedManager as any).applyCachedBotCommands(peerId, full)).toBe(true);
     expect(full.bot_info.commands).toBe(commands);
   });
@@ -193,7 +143,7 @@ describe('bot commands', () => {
 
     expect(clearDialogs).toHaveBeenLastCalledWith(undefined);
     expect(pushToState).toHaveBeenCalledWith('botCommands', {});
-    const full = makeUserFull(botId, makeBotInfo(botId, [['start', 'Start']]));
+    const full = makeUserFull(botId, makeBotInfo(botId, startCommand));
     expect((profileManager as any).applyCachedBotCommands(peerId, full)).toBe(false);
   });
 });

@@ -104,7 +104,9 @@ export class AppProfileManager extends AppManager {
 
       updateBotCommands: this.onUpdateBotCommands,
 
-      updateUser: this.onUpdateUser
+      updateUser: this.onUpdateUser,
+
+      updateBotMenuButton: this.onUpdateBotMenuButton
     });
 
     // * the user, or what their full profile holds, changed: a full user asked for before it holds what was replaced
@@ -1979,6 +1981,20 @@ export class AppProfileManager extends AppManager {
 
     this.modifyCachedFullPeer(peerId, (fullPeer) => {
       return this.applyBotCommands(peerId, fullPeer, update.bot_id, update.commands);
+    });
+  };
+
+  /**
+   * A bot's new menu button: into its loaded profile, which the chat with it draws the button from. One not loaded gets
+   * it with the profile (tdesktop applies it only to bot info that is in, too)
+   */
+  private onUpdateBotMenuButton = (update: Update.updateBotMenuButton) => {
+    this.modifyCachedFullUser(update.bot_id, (userFull) => {
+      if(!userFull.bot_info) {
+        return false;
+      }
+
+      userFull.bot_info.menu_button = update.button;
     });
   };
 

@@ -652,6 +652,8 @@ export default class ChatInput {
   private freezedFocused: boolean;
   /** True while `finishPeerChange` runs — suppresses animated plate centering. */
   private peerChanging: boolean;
+  // * the chat the composer was last laid out for (`finishPeerChange`): while another opens, it still shows this one
+  private laidOutPeerId: PeerId;
   public onFocusChange: (isFocused: boolean) => void;
   public onMenuToggle: (isOpen: boolean) => void;
   public onUpdateSendBtn: (icon: ChatSendBtnIcon) => void;
@@ -1370,7 +1372,8 @@ export default class ChatInput {
         return;
       }
 
-      const middleware = this.getMiddleware();
+      // * a menu button that comes while the profile loads takes the list's place: the list does not open under it
+      const middleware = this.getMiddleware(() => !this.botMenuButton);
       const isShown = icon.classList.contains('state-back');
       if(isShown) {
         this.botCommands.toggle(true);
@@ -2118,6 +2121,7 @@ export default class ChatInput {
       if(peerId === this.chat?.peerId) {
         this.updateGiftButtonVisibility();
         this.updateEphemeralComposer();
+        this.refreshBotCommands(peerId);
         if(this.previousQuery?.startsWith('/')) {
           this.previousQuery = undefined;
           this.checkAutocomplete();
@@ -3596,6 +3600,7 @@ export default class ChatInput {
       });
 
       this.peerChanging = false;
+      this.laidOutPeerId = peerId;
       this.refreshStreamStoppable();
       // after the chat is shown, never on its way: the count comes with the list
       if(this.isWelcomeComposer) void this.updateWelcomeMessagesLimit(true);
@@ -3677,12 +3682,30 @@ export default class ChatInput {
     this.btnSendGift.classList.toggle('hide', isBot || !this.shouldShowGiftButton(userFull, globalPrivacy));
   }
 
+  /**
+   * The bot's commands or menu button changed while its chat is open (updateBotCommands, updateBotMenuButton). Not before
+   * the composer is laid out for it: until then it shows the chat being left, and the layout draws them from the profile
+   * it read
+   */
+  private async refreshBotCommands(peerId: PeerId) {
+    const isOpening = () => this.peerChanging || this.laidOutPeerId !== peerId;
+    if(!this.chat.isBot || !this.botCommandsToggle || isOpening()) {
+      return;
+    }
+
+    const userFull = await this.managers.appProfileManager.getCachedFullUser(peerId.toUserId());
+    if(userFull && this.chat?.peerId === peerId && !isOpening()) {
+      this.updateBotCommands(userFull);
+    }
+  }
+
   private updateBotCommands(userFull: UserFull.userFull, skipAnimation?: boolean) {
     const botInfo = userFull.bot_info;
     const menuButton = botInfo?.menu_button;
     this.hasBotCommands = !!botInfo?.commands?.length;
     this.botMenuButton = menuButton?._ === 'botMenuButton' ? menuButton : undefined;
-    if(this.botMenuButton && this.botCommandsIcon.classList.contains('state-back')) {
+    // * the open list closes when a menu button takes its place, or when the bot has no commands left for it to show
+    if((this.botMenuButton || !this.hasBotCommands) && this.botCommandsIcon.classList.contains('state-back')) {
       this.botCommands.toggle(true);
     }
     replaceContent(this.botCommandsView, this.botMenuButton ? wrapEmojiText(this.botMenuButton.text) : '');
@@ -3715,6 +3738,9 @@ export default class ChatInput {
 
     const isInputEmpty = this.isInputEmpty();
     const show = isNeeded && (isInputEmpty || !!botMenuButton);
+    // * one going while it holds a keyboard user's focus (the bot took its last command or its menu button away) gives
+    // * the focus to the field, not to the page
+    if(Modes.a11y && !show && botCommandsToggle.contains(botCommandsToggle.ownerDocument.activeElement)) this.focusMessageInput();
     if(Modes.a11y) botCommandsToggle.tabIndex = show ? 0 : -1;
     botCommandsToggle.setAttribute('aria-hidden', '' + !show);
     if(!isNeeded) {
