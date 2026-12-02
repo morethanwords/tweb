@@ -246,6 +246,16 @@ export class AppManagersManager {
     return this._isServiceWorkerOnline ? this.serviceMessagePort : undefined;
   }
 
+  /**
+   * The port of the service worker attached now, whether or not a tab has said it is online (another tab whose own
+   * registration failed says it is not, and this one goes on). What is asked of it for a download is its alone: one an
+   * update puts in its place knows nothing of the download, and a call addressed to this port fails as it goes
+   * (detachPort), where one for no port in particular waited for good
+   */
+  public getServiceWorkerPort() {
+    return this._serviceMessagePort;
+  }
+
   public onServiceWorkerPort(event: MessageEvent<any>) {
     if(this.serviceMessagePort) {
       this.serviceMessagePort.detachPort(this._serviceMessagePort);

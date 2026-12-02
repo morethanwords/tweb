@@ -25,10 +25,12 @@ export default class DownloadStorage implements FileStorage {
     };
 
     const serviceMessagePort = appManagersManager.getServiceMessagePort();
+    // * the download is the service worker's of now, and fails with it (an update replacing it), not waits for good
+    const serviceWorkerPort = appManagersManager.getServiceWorkerPort();
     const promise = serviceMessagePort.invoke('download', {
       headers,
       id: downloadId
-    });
+    }, undefined, serviceWorkerPort);
 
     const deferred = deferredPromise<void>();
     deferred.cancel = () => {
@@ -36,7 +38,7 @@ export default class DownloadStorage implements FileStorage {
     };
 
     deferred.catch(() => {
-      appManagersManager.getServiceMessagePort().invoke('downloadCancel', downloadId);
+      appManagersManager.getServiceMessagePort()?.invokeVoid('downloadCancel', downloadId);
     });
 
     promise.then(deferred.resolve.bind(deferred), deferred.reject.bind(deferred));
@@ -44,7 +46,7 @@ export default class DownloadStorage implements FileStorage {
     return {
       deferred,
       getWriter: () => {
-        return new DownloadWriter(serviceMessagePort, downloadId);
+        return new DownloadWriter(serviceMessagePort, downloadId, serviceWorkerPort);
       }
     };
   }
