@@ -28,6 +28,7 @@ import TopbarPlate, {createTopbarPlate, TopbarPlateController} from '@components
 import {createSignal, JSX} from 'solid-js';
 import classNames from '@helpers/string/classNames';
 import getWebPageActionOnClick from '@components/chat/getWebPageActionOnClick';
+import {translatesMessage} from '@components/chat/chatType';
 import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
 import {setDirection} from '@helpers/dom/setInnerHTML';
 
@@ -631,7 +632,7 @@ export default function createChatPinnedMessage(
         animationGroup: chat.animationGroup,
         isSensitive: chat.isSensitive || isMessageSensitive(message),
         textColor: 'primary-text-color',
-        canTranslate: !message.pFlags.out,
+        canTranslate: translatesMessage(chat.type, message as Message.message),
         middleware: animatedSubtitle.getRow(pinnedIndex).middlewareHelper.get()
       });
 

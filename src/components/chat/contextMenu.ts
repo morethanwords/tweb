@@ -10,6 +10,8 @@ import showSendNowPopup from '@components/popups/sendNow';
 import {toastNew} from '@components/toast';
 import I18n, {i18n, LangPackKey} from '@lib/langPack';
 import findUpClassName from '@helpers/dom/findUpClassName';
+import {createRoot} from 'solid-js';
+import usePeerTranslation from '@hooks/usePeerTranslation';
 import getSelectionElementFromTarget from '@components/chat/getSelectionElementFromTarget';
 import attachMessageTap from '@components/chat/messageTap';
 import getBubbleFullMid from '@components/chat/getBubbleFullMid';
@@ -1148,7 +1150,8 @@ export default class ChatContextMenu {
         !!((this.message as Message.message).message || (this.message as Message.message).rich_message) &&
         this.isTextSelected &&
         !this.isTextFromMultipleMessagesSelected &&
-        (!this.chat.peerTranslation.enabled() || this.message.pFlags.out) &&
+        // * the text shown is a translation, one's own messages' too: a quote is of the original
+        !this.isShownTranslated() &&
         // * a reply that cannot be typed here goes to another chat, which a protected message never may
         (this.chat.bubbles.canForward(this.message) || await this.chat.canReplyHere()) &&
         // * a rich message's quote takes a date or a formula whole by itself
@@ -2099,6 +2102,19 @@ export default class ChatContextMenu {
    * Whether the section writes messages: the pinned messages show their bar in the composer's place, and start neither a
    * reply nor an edit there (tdesktop's Context::Pinned offers neither)
    */
+  /** Whether the bubble shows the message's text translated: by its own peer's setting, as its body reads it */
+  private isShownTranslated() {
+    if(!this.chat.bubbles.contexts.get(this.bubble)?.canTranslate) return false;
+    const {peerId} = this.message;
+    if(peerId === this.chat.peerId) return this.chat.peerTranslation.enabled();
+    // * a migrated group's history, in its supergroup, goes by the group's own
+    return createRoot((dispose) => {
+      const enabled = usePeerTranslation(peerId).enabled();
+      dispose();
+      return enabled;
+    });
+  }
+
   private hasComposer() {
     return !!this.chat.input.messageInput && this.chat.type !== ChatType.Pinned;
   }

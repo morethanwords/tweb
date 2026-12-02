@@ -15,7 +15,7 @@ import Icon from '@components/icon';
 import {createPeerTitleElement} from '@components/peerTitle';
 import wrapReply from '@components/wrappers/reply';
 import Chat from '@components/chat/chat';
-import {ChatType, isHistoryMessage} from './chatType';
+import {ChatType, isHistoryMessage, translatesMessage} from './chatType';
 import RepliesElement from '@components/chat/replies';
 import ChatBubbles from '@components/chat/bubbles';
 import getFwdFromName from '@appManagers/utils/messages/getFwdFromName';
@@ -724,7 +724,8 @@ export namespace MessageRender {
       replyHeader: replyTo,
       useHighlightingColor: isStandaloneMedia,
       colorAsOut: isOut,
-      canTranslate: originalMessage && !isReplyFromAnotherPeer ? !originalMessage.pFlags.out : undefined,
+      canTranslate: !!originalMessage && !isReplyFromAnotherPeer &&
+        translatesMessage(chat.type, originalMessage as Message.message),
       loadPromises: replyLoadPromises
     });
     replySources.set(container, source);

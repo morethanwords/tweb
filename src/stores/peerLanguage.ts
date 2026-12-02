@@ -8,6 +8,7 @@ import rootScope from '@lib/rootScope';
 import detectLanguage from '@lib/tinyld/detect';
 import {useAppSettings} from '@stores/appSettings';
 import getDoNotTranslateLanguages from '@helpers/getDoNotTranslateLanguages';
+import isOwnMessage from '@appManagers/utils/messages/isOwnMessage';
 
 // https://core.telegram.org/api/translation
 export const MIN_TOTAL_PROCESSED_MESSAGES = 8;
@@ -276,6 +277,9 @@ export function processMessageForTranslation(
   const textSource = source && !('_' in source) ? source : undefined;
   const message = messageSource || getCurrentMessage(peerId, mid);
   if(!message || message.pFlags.currentlyTyping) return Promise.resolve();
+  // * a chat is in the language the others write in: one's own messages, translated as theirs are, say nothing of it
+  // * (a channel's posts are the channel's, whoever wrote them)
+  if(isOwnMessage(message, rootScope.myId) && !message.pFlags.post) return Promise.resolve();
 
   const text = textSource?.sourceText ?? getMessageSourceText(message);
   const token = textSource?.sourceToken || getMessageTranslationSourceToken(message, text);

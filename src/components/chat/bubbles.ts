@@ -176,7 +176,7 @@ import shouldDisplayGiftCodeAsGift from '@helpers/shouldDisplayGiftCodeAsGift';
 import anchorCallback from '@helpers/dom/anchorCallback';
 import SimilarChannels from '@components/chat/similarChannels';
 import clearMessageId from '@appManagers/utils/messageId/clearMessageId';
-import {ChatType, getNonHistoryStore, isHistoryMessage, isNonHistoryChatType} from './chatType';
+import {ChatType, getNonHistoryStore, isHistoryMessage, isNonHistoryChatType, translatesOwnMessage} from './chatType';
 import {isSavedDialog} from '@appManagers/utils/dialogs/isDialog';
 import getFwdFromName from '@appManagers/utils/messages/getFwdFromName';
 import isForwardOfForward from '@appManagers/utils/messages/isForwardOfForward';
@@ -340,6 +340,8 @@ export type BubbleContext = {
   isStandaloneMedia: boolean,
   mediaRequiresMessageDiv: boolean,
   pollMessageContentControls?: Partial<PollMessageContentControls>,
+  // * its text is shown translated while the chat's translation is on
+  canTranslate?: boolean,
 
   // * something extra
   releaseDice?: (value: number) => void
@@ -1512,6 +1514,15 @@ export default class ChatBubbles {
 
       if(!_bubble) {
         return;
+      }
+
+      // * an item's caption is a body of its own, under the item's id: the album's bubble, found above by the id of one
+      // * item, took over only that one's, and a body left under a temporary id is never translated
+      const bodies = groupedId && this.solidMessageBodies.get(_bubble);
+      if(bodies) for(const bodyMid of [...bodies.keys()]) {
+        const sentMid = this.changedMids.get(bodyMid);
+        const sent = sentMid !== undefined ? messages.find((message) => message?.mid === sentMid) : undefined;
+        if(sent?._ === 'message') this.updateSolidMessageBodyIdentity(_bubble, sent, bodyMid);
       }
 
       const reactionsElements = Array.from(_bubble.querySelectorAll('reactions-element')) as ReactionsElement[];
@@ -9206,6 +9217,15 @@ export default class ChatBubbles {
       return false;
     }
 
+    // * one's own message that got a checklist, or lost one, is translated no more, or again: the bubble decides that as
+    // * it is built
+    if(
+      this.chat.isOurMessage(message) &&
+      translatesOwnMessage(this.chat.type, entry.message) !== translatesOwnMessage(this.chat.type, message)
+    ) {
+      return false;
+    }
+
     const revision = ++entry.revision;
     entry.message = message;
     entry.structure = nextStructure;
@@ -10618,7 +10638,11 @@ export default class ChatBubbles {
       }
     });
 
-    const canTranslate = !bigEmojis && (!our || (isMessage && message.summary_from_language)) && this.chat.type !== ChatType.Search;
+    // * one's own messages too, once the server has them (the body asks by the message's id)
+    const canTranslate = !bigEmojis &&
+      this.chat.type !== ChatType.Search &&
+      (!our || !!(isMessage && (translatesOwnMessage(this.chat.type, message) || message.summary_from_language)));
+    context.canTranslate = canTranslate;
     const ownsCurrentBubble = () => isBubbleUiCurrent(
       middleware,
       bubble,
@@ -10670,6 +10694,14 @@ export default class ChatBubbles {
     };
     const commitTranslation = (set: () => void) => {
       if(!ownsCurrentBubble()) return;
+
+      // * one's own message flies in from the composer with the text it was written in: a translation that came first
+      // * waits for it to land, or the bubble would change under the flight
+      const landed = this.sendFlights.whenLanded(bubble);
+      if(landed) {
+        landed.then(() => commitTranslation(set));
+        return;
+      }
 
       // the translation (or the text back) gives way to the other as an edit does
       this.modifyBubble(() => {
@@ -10765,6 +10797,10 @@ export default class ChatBubbles {
       getPolicy: () => Parameters<typeof wrapRichText>[1],
       ownsTime: boolean
     ) => {
+      // * sent while its bubble was being built: `message_sent` found no body to hand the id to, and one under its
+      // * temporary id is never translated
+      const sentMid = this.changedMids.get(currentMessage.mid);
+      if(sentMid !== undefined) currentMessage = this.getMessageAsItIsNow(currentMessage, sentMid) as Message.message;
       const holder: {entry?: SolidMessageBodyEntry} = {};
       const controller = createSolidMessageBody(
         element,

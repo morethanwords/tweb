@@ -1,6 +1,7 @@
 import type {Message} from '@layer';
 import isEphemeralMessage from '@appManagers/utils/messages/isEphemeralMessage';
 import isAnchoredEphemeralMessage from '@appManagers/utils/messages/isAnchoredEphemeralMessage';
+import {hasRichMessageChecklist} from '@appManagers/utils/richMessage/toggleChecklist';
 
 export enum ChatType {
   Chat = 'chat',
@@ -37,6 +38,23 @@ export function getNonHistoryStore(type: ChatType, message: Message.message) {
   if(isNonHistoryChatType(type)) return type;
   if(message.pFlags.welcome_template) return ChatType.Welcome;
   if(isEphemeralMessage(message) || isAnchoredEphemeralMessage(message)) return 'ephemeral';
+}
+
+/**
+ * Whether one's own message a chat of this type shows is translated while its peer's translation is on, as the others'
+ * are: a search shows messages as they are, and the server translates by the message's id, under which it has another
+ * message or none outside the history (a scheduled message, an admin log's revision, an ephemeral stand-in). A checklist
+ * of one's own stays as written: a translated one cannot be ticked
+ */
+export function translatesOwnMessage(type: ChatType, message: Message.message) {
+  return type !== ChatType.Search &&
+    isHistoryMessage(type, message) &&
+    !(message.rich_message && hasRichMessageChecklist(message.rich_message));
+}
+
+/** Whether a message a chat of this type quotes, pins or acts on is shown translated, as its bubble is */
+export function translatesMessage(type: ChatType, message: Message.message) {
+  return !message.pFlags.out || translatesOwnMessage(type, message);
 }
 
 /**

@@ -43,6 +43,9 @@ export type WrapMessageForReplyOptions = Modify<WrapMessageActionTextOptions, {
 export default async function wrapMessageForReply<T extends WrapMessageForReplyOptions>(
   options: T
 ): Promise<T['plain'] extends true ? string : DocumentFragment> {
+  // * the message whose own text is shown, which its translation is asked for by: an album's caption is the item's
+  // * that has it, whichever item is replied to; a text given, a venue's title or a restriction's reason is no message's
+  let textMessage = options.text === undefined ? options.message as Message.message : undefined;
   const content = getMessageForReplyContent(options.message, options.text);
   options.text = content.text;
   if(!options.plain && options.highlightWord) {
@@ -128,6 +131,7 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
         const groupedText = await appMessagesManager.getGroupedText(message.grouped_id);
         options.text = groupedText?.message || '';
         entities = groupedText?.totalEntities || [];
+        textMessage = groupedText;
 
         if(!withoutMediaType) {
           addPart('AttachAlbum');
@@ -168,6 +172,7 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
           break;
         case 'messageMediaVenue': {
           options.text = media.title;
+          textMessage = undefined;
           addPart('AttachLocation');
           break;
         }
@@ -381,6 +386,7 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
   if(isRestricted) {
     options.text = getMessageRestrictionReason(message as Message.message).text;
     entities = [];
+    textMessage = undefined;
     isRichPreview = false;
   }
 
@@ -405,17 +411,16 @@ export default async function wrapMessageForReply<T extends WrapMessageForReplyO
 
       let what: DocumentFragment | HTMLElement;
       if(options.canTranslate) {
-        const richMessage = (message as Message.message).rich_message;
         what = TranslatableMessage({
           peerId: (message as Message.message).peerId,
-          ...(richMessage ? {
+          ...(!textMessage || textMessage.rich_message ? {
             textWithEntities: {
               _: 'textWithEntities',
               text: options.text,
               entities
             }
           } : {
-            message: message as Message.message
+            message: textMessage
           }),
           richTextOptions: someRichTextOptions,
           middleware: options.middleware,
