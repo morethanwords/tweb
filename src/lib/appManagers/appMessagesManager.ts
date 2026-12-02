@@ -3755,7 +3755,8 @@ export class AppMessagesManager extends AppManager {
     };
 
     let uploaded = false,
-      uploadPromise: ReturnType<ApiFileManager['upload']>;
+      uploadPromise: ReturnType<ApiFileManager['upload']>,
+      thumbUpload: CancellablePromise<InputFile>;
 
     const upload = () => {
       if(isDocument) {
@@ -3789,7 +3790,7 @@ export class AppMessagesManager extends AppManager {
 
               message && this.cancelPendingMessage(message.random_id);
               if(!activeEphemeralContext) {
-                this.setTyping(peerId, {_: 'sendMessageCancelAction'}, undefined, options.threadId);
+                this.setTyping(peerId, {_: 'sendMessageCancelAction'}, undefined, options.threadId).catch(noop);
               }
               sentDeferred.reject(err);
             });
@@ -3810,8 +3811,7 @@ export class AppMessagesManager extends AppManager {
             sentDeferred.notifyAll({done: 0, total: file.size});
           }
 
-          let thumbUploadPromise: ReturnType<typeof this.uploadThumbAndCover>,
-            thumbUpload: CancellablePromise<InputFile>;
+          let thumbUploadPromise: ReturnType<typeof this.uploadThumbAndCover>;
           if(this.canUploadThumb(attachType) && options.thumb?.blob) {
             thumbUploadPromise = this.uploadThumbAndCover({
               blob: options.thumb.blob,
@@ -3883,7 +3883,8 @@ export class AppMessagesManager extends AppManager {
             sentDeferred.resolve(inputMedia);
           }, (error: ApiError) => {
             // * the thumbnail (and the cover it makes) goes nowhere without the file: its upload cancelled or failed stops it
-            thumbUpload?.cancel();
+            // * (one refused before it began has nothing to cancel)
+            thumbUpload?.cancel?.();
 
             if(activeEphemeralContext && error?.type !== 'UPLOAD_CANCELED') {
               this.registerEphemeralRetry(peerId, {
@@ -4078,6 +4079,13 @@ export class AppMessagesManager extends AppManager {
           cancel: () => {
             this.cancelPendingMessage(message.random_id);
             (message.promise as CancellablePromise<void>)?.reject();
+            // * the file goes nowhere now: its upload stops, or never starts if it still waits its turn, and so does its
+            // * thumbnail's. Going on, they told the chat a file was being sent, and held the files sent after it back -
+            // * its turn is over at once, whatever is still on its way (a cover being made). Nobody awaits it any more
+            sentDeferred.catch(noop);
+            uploadingFileName && this.apiFileManager.cancelDownload(uploadingFileName);
+            thumbUpload?.cancel?.();
+            sentDeferred.reject(makeError('UPLOAD_CANCELED'));
           }
         });
       } else {

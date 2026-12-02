@@ -2,11 +2,13 @@ import {describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import deferredPromise from '@helpers/cancellablePromise';
 import noop from '@helpers/noop';
+import pause from '@helpers/schedulers/pause';
 import makeError from '@helpers/makeError';
 import {makeMediaSize} from '@helpers/mediaSize';
 import type {LazyLoadElementBase} from '@components/lazyLoadQueueBase';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {ApiFileManager} from '@appManagers/apiFileManager';
+import collectUnhandledRejections from '@/tests/helpers/collectUnhandledRejections';
 
 /**
  * More than ten files sent one by one wait their turn in `sendSmthLazyLoadQueue` before their upload begins. A cancel
@@ -65,7 +67,7 @@ function makeManagers() {
     }),
     getInputEntities: (): any[] => [],
     beforeMessageSending: vi.fn(),
-    setTyping: vi.fn(),
+    setTyping: vi.fn(() => Promise.resolve()),
     sendUploadAction: vi.fn(),
     cancelPendingMessage
   });
@@ -74,6 +76,21 @@ function makeManagers() {
 }
 
 const peerId = (1 as UserId).toPeerId(false);
+
+// * what a video's send is made of: it goes up beside a frame of it, its thumbnail
+const videoMeta = {
+  document: {_: 'document', id: '1', mime_type: 'video/mp4', attributes: []},
+  apiFileName: 'video.mp4',
+  actionName: 'sendMessageUploadVideoAction',
+  fileType: 'video/mp4',
+  attachType: 'video',
+  attributes: []
+} as any;
+const videoWithThumb = (isCover?: boolean) => ({
+  file: new File(['video'], 'video.mp4', {type: 'video/mp4'}),
+  isMedia: true,
+  thumb: {blob: new Blob(['frame'], {type: 'image/jpeg'}), size: makeMediaSize(320, 240), isCover}
+});
 
 async function sendQueuedFile(manager: AppMessagesManager, options: Partial<Parameters<AppMessagesManager['sendFile']>[0]> = {}) {
   const result = await manager.sendFile({peerId, file: new Blob(['x']), ...options});
@@ -116,20 +133,8 @@ describe('a video uploading beside its thumbnail', () => {
     const {manager, fileManager, queued, upload} = makeManagers();
     const unhandled = vi.fn();
     process.on('unhandledRejection', unhandled);
-    vi.spyOn(manager, 'makeDocumentAndMetaForSendingFile').mockReturnValue({
-      document: {_: 'document', id: '1', mime_type: 'video/mp4', attributes: []},
-      apiFileName: 'video.mp4',
-      actionName: 'sendMessageUploadVideoAction',
-      fileType: 'video/mp4',
-      attachType: 'video',
-      attributes: []
-    } as any);
-    const {uploadingFileName} = await sendQueuedFile(manager, {
-      file: new File(['video'], 'video.mp4', {type: 'video/mp4'}),
-      isMedia: true,
-      // * a frame of the video goes up beside it as its thumbnail
-      thumb: {blob: new Blob(['frame'], {type: 'image/jpeg'}), size: makeMediaSize(320, 240)}
-    });
+    vi.spyOn(manager, 'makeDocumentAndMetaForSendingFile').mockReturnValue(videoMeta);
+    const {uploadingFileName} = await sendQueuedFile(manager, videoWithThumb());
     queued[0].load();
     expect(upload).toHaveBeenCalledTimes(2);
 
@@ -141,5 +146,113 @@ describe('a video uploading beside its thumbnail', () => {
     expect(video.isRejected).toBe(true);
     expect(thumb.isRejected).toBe(true);
     expect(unhandled).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A file sent to a chat that charges for messages waits its time to undo in `paidMessagesQueue`, its upload already
+ * begun (or waiting its turn). Undone, the file goes nowhere: its upload stops, or never starts - going on, it told the
+ * chat a file was being sent and held the files sent after it back
+ */
+describe('a file sent to a chat that charges for messages, undone in its time to undo', () => {
+  async function sendPaidFile(options: Partial<Parameters<AppMessagesManager['sendFile']>[0]> = {}, meta?: any, managers = makeManagers()) {
+    meta && vi.spyOn(managers.manager, 'makeDocumentAndMetaForSendingFile').mockReturnValue(meta);
+    // * an upload by name is the file manager's to cancel
+    (managers.manager as any).apiFileManager.cancelDownload = (fileName: string) => managers.fileManager.cancelDownload(fileName);
+    const result = await managers.manager.sendFile({peerId, file: new Blob(['x']), confirmedPaymentResult: {canUndo: true, starsAmount: 5}, ...options});
+    (result.message.promise as Promise<void>).catch(noop);
+    const undo = () => managers.manager.cancelQueuedPaidMessages(peerId);
+    const isQueued = () => (managers.manager as any).paidMessagesQueue.queued.has(peerId);
+    return {...managers, ...result, undo, isQueued};
+  }
+
+  // * the video is up, its thumbnail not yet
+  async function sendPaidVideoUploaded(isCover?: boolean, managers?: ReturnType<typeof makeManagers>) {
+    const sent = await sendPaidFile(videoWithThumb(isCover), videoMeta, managers);
+    const turn = sent.queued[0].load() as Promise<any>;
+    // * how its turn in the queue ended, if it did
+    const turnEnd: {error?: any} = {};
+    turn.catch((error) => turnEnd.error = error);
+    const [video] = sent.upload.mock.results.map(({value}) => value);
+    video.resolve({_: 'inputFile', id: '1', parts: 1, name: 'video.mp4', md5_checksum: ''});
+    return {...sent, turnEnd};
+  }
+
+  it('uploads nothing when its turn comes, if it still waited it', async() => {
+    const {queued, upload, cancelPendingMessage, undo} = await sendPaidFile();
+
+    const unhandled = await collectUnhandledRejections(async() => {
+      undo();
+      // * not waited for: an upload begun here would never end
+      queued[0].load();
+    });
+
+    expect(cancelPendingMessage).toHaveBeenCalledWith('7');
+    expect(upload).not.toHaveBeenCalled();
+    expect(unhandled).toEqual([]);
+  });
+
+  it('stops its upload, and the chat is told no file is being sent', async() => {
+    const {manager, queued, upload, undo} = await sendPaidFile();
+    queued[0].load();
+
+    const unhandled = await collectUnhandledRejections(async() => undo());
+
+    expect(upload.mock.results[0].value.isRejected).toBe(true);
+    expect((manager as any).setTyping).toHaveBeenCalledWith(peerId, {_: 'sendMessageCancelAction'}, undefined, undefined);
+    expect(unhandled).toEqual([]);
+  });
+
+  it('stops its thumbnail\'s upload once the file itself is up, and gives its turn up at once', async() => {
+    const {upload, undo, turnEnd} = await sendPaidVideoUploaded();
+    const [, thumb] = upload.mock.results.map(({value}) => value);
+
+    const unhandled = await collectUnhandledRejections(async() => undo());
+
+    expect(thumb.isRejected).toBe(true);
+    expect(turnEnd.error).toMatchObject({type: 'UPLOAD_CANCELED'});
+    expect(unhandled).toEqual([]);
+  });
+
+  it('gives its turn up at once while the cover made of its thumbnail is on its way', async() => {
+    const managers = await sendPaidVideoUploaded(true);
+    // * the cover's photo is made by the server: its answer is still to come
+    Object.assign(managers.manager as any, {apiManager: {invokeApi: () => new Promise(noop)}});
+    const [, thumb] = managers.upload.mock.results.map(({value}) => value);
+    thumb.resolve({_: 'inputFile', id: '2', parts: 1, name: 'frame.jpg', md5_checksum: ''});
+    await pause(0);
+
+    managers.undo();
+    await pause(0);
+
+    expect(managers.turnEnd.error).toMatchObject({type: 'UPLOAD_CANCELED'});
+  });
+
+  it('is taken out of the queue though its thumbnail\'s upload was refused before it began', async() => {
+    const managers = makeManagers();
+    // * as an empty frame is (FILE_EMPTY): refused at once, with nothing to cancel
+    managers.upload.mockImplementation(({fileName}: {fileName?: string}) => {
+      const deferred = deferredPromise<any>();
+      deferred.addNotifyListener = vi.fn();
+      if(fileName) {
+        deferred.cancel = () => deferred.reject(makeError('UPLOAD_CANCELED'));
+        (managers.fileManager as any).uploadPromises[fileName] = deferred;
+      } else {
+        deferred.reject(makeError('FILE_EMPTY'));
+      }
+      return deferred;
+    });
+    const {queued, undo, isQueued} = await sendPaidFile(videoWithThumb(), videoMeta, managers);
+    const turnEnd: {error?: any} = {};
+    (queued[0].load() as Promise<any>).catch((error) => turnEnd.error = error);
+
+    // * the video is still uploading: its own cancel calls the thumbnail's off too
+    const unhandled = await collectUnhandledRejections(async() => expect(undo).not.toThrow());
+
+    expect(isQueued()).toBe(false);
+    expect(turnEnd.error).toMatchObject({type: 'UPLOAD_CANCELED'});
+    // * the video's own upload was cancelled, through the branch that calls the thumbnail's off
+    expect(managers.upload.mock.results[0].value.isRejected).toBe(true);
+    expect(unhandled).toEqual([]);
   });
 });
