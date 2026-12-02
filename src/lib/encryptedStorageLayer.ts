@@ -11,6 +11,7 @@ import IDBStorage from '@lib/files/idb';
 import {logger, Logger} from '@lib/logger';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import EncryptionKeyStore from '@lib/passcode/keyStore';
+import {getMiddleware} from '@helpers/middleware';
 
 
 export interface StorageLayer {
@@ -55,6 +56,8 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
    * Moved in meanwhile from the unencrypted store (`mergeDecrypted`) and not written since: what is kept is newer
    */
   private mergedWhileUnread = new Set<string>();
+  // * a clear cleans it: a write after a change of what was there before the clear must not land after it
+  private clearsMiddleware = getMiddleware();
 
   private constructor(private db: T, private encryptedStoreName: T['stores'][number]['encryptedName']) {
     this.storage = new IDBStorage(db, encryptedStoreName);
@@ -183,6 +186,7 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
    * source after it, and the store it fills is new more often than not (the passcode just turned on)
    */
   private saveToIDB = async(afterChange?: boolean) => {
+    const middleware = this.clearsMiddleware.get();
     if(!(await this.loadReadable()) && afterChange) {
       return;
     }
@@ -191,6 +195,12 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
 
 
     const encryptedData = await EncryptedStorageLayer.encrypt(this.data);
+    // * cleared meanwhile (signing out): what was encrypted went with the store. A write asked for directly is written
+    // * all the same, as it always was: its caller lets go of the source of what it carries after it
+    if(afterChange && !middleware()) {
+      return;
+    }
+
     if(!encryptedData) { // * nothing left to store, the previous value must not stay behind
       await this.storage.delete(EncryptedStorageLayer.STORAGE_KEY);
       return;
@@ -351,6 +361,7 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
   public async clear(): Promise<void> {
     // await this.waitToLoad();
 
+    this.clearsMiddleware.clean();
     this.data = {};
     this.setRead(); // * nothing kept is to come back
     await this.storage.clear();
