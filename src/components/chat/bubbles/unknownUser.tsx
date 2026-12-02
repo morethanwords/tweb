@@ -22,6 +22,7 @@ import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import buttonKeyDown from '@helpers/solid/buttonKeyDown';
 import Modes from '@config/modes';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import {getServerTime} from '@stores/serverTime';
 
 export function UnknownUserBubble(props: {
   peerId: PeerId,
@@ -141,7 +142,7 @@ export function UnknownUserBubble(props: {
           <I18nTsx
             key="UnknownUserName"
             args={[wrapFormattedDuration(
-              formatDuration((Date.now() - props.peerSettings.name_change_date * 1000) / 1000, 1)
+              formatDuration(getServerTime() - props.peerSettings.name_change_date, 1)
             )]}
           />
         </div>
@@ -152,7 +153,7 @@ export function UnknownUserBubble(props: {
           <I18nTsx
             key="UnknownUserPhoto"
             args={[wrapFormattedDuration(
-              formatDuration((Date.now() - props.peerSettings.photo_change_date * 1000) / 1000, 1)
+              formatDuration(getServerTime() - props.peerSettings.photo_change_date, 1)
             )]}
           />
         </div>

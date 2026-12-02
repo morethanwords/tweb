@@ -1,5 +1,4 @@
 import {createMemo, createSignal, onCleanup, onMount} from 'solid-js';
-import tsNow from '@helpers/tsNow';
 import {LimitLineTsx} from '@components/limitLineTsx';
 import MediaHeader from '@components/mediaHeader';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
@@ -16,6 +15,7 @@ import I18n from '@lib/langPack';
 import toHHMMSS from '@helpers/string/toHHMMSS';
 import {fastRaf} from '@helpers/schedulers';
 import {createCurrentTime} from '@helpers/solid/createCurrentTime';
+import {getServerTime} from '@stores/serverTime';
 
 export function createStarGiftUpgradePricePopup(props: {
   preview: StarGiftUpgradePreview,
@@ -35,7 +35,7 @@ export function createStarGiftUpgradePricePopup(props: {
   }
 
   const now = createCurrentTime({
-    fn: () => tsNow(true),
+    fn: getServerTime,
     updateInterval: 1000
   })
   const currentPriceNext = createMemo(() => {

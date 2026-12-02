@@ -76,6 +76,41 @@ export class ApiManager extends ApiManagerMethods {
   // * every account has a TimeManager of its own, and each takes the offset the device's clock was last found at
   private fillTimeManagerOffsetPromise: Promise<void>;
 
+  /**
+   * The offset the device kept, put into the account's TimeManager once: before its first connection, and before a
+   * tab is told what the server's clock is (`getServerTimeOffset`)
+   */
+  private fillTimeManagerOffset() {
+    if(this.fillTimeManagerOffsetPromise) {
+      return this.fillTimeManagerOffsetPromise;
+    }
+
+    // * the tabs keep a copy (@stores/serverTime), and may have asked before it was known
+    const reportTimeOffset = (timeOffset: number) => this.rootScope.dispatchEvent('server_time_offset', timeOffset);
+    this.timeManager.onTimeOffsetChange = (timeOffset) => {
+      sessionStorage.set({
+        server_time_offset: timeOffset
+      });
+      reportTimeOffset(timeOffset);
+    };
+
+    return this.fillTimeManagerOffsetPromise = sessionStorage.get('server_time_offset').then((timeOffset) => {
+      if(timeOffset) {
+        this.timeManager.timeOffset = timeOffset;
+        reportTimeOffset(timeOffset);
+      }
+    }, () => {});
+  }
+
+  /**
+   * The server's clock less this device's, in seconds, for a tab: once the offset the device kept is in (a worker that
+   * has not connected yet would otherwise answer with none)
+   */
+  public async getServerTimeOffset() {
+    await this.fillTimeManagerOffset();
+    return this.timeManager.getServerTimeOffset();
+  }
+
   private cachedNetworkers: {
     [transportType in TransportType]: {
       [connectionType in ConnectionType]: {
@@ -525,20 +560,7 @@ export class ApiManager extends ApiManagerMethods {
 
     const {ak, ss} = getPermAuthKeyFields(dcId);
 
-    if(!this.fillTimeManagerOffsetPromise) {
-      this.fillTimeManagerOffsetPromise = sessionStorage.get('server_time_offset').then((timeOffset) => {
-        if(timeOffset) {
-          this.timeManager.timeOffset = timeOffset;
-        }
-      }, () => {});
-
-      this.timeManager.onTimeOffsetChange = (timeOffset) => {
-        sessionStorage.set({
-          server_time_offset: timeOffset
-        });
-        this.rootScope.dispatchEvent('server_time_offset', timeOffset);
-      };
-    }
+    const fillTimeManagerOffsetPromise = this.fillTimeManagerOffset();
 
     if(!Modes.pfs) {
       this.dropTempAuthKeys();
@@ -549,7 +571,7 @@ export class ApiManager extends ApiManagerMethods {
     .get(this.getAccountNumber())
     .then((accountData) => [accountData[ak], accountData[ss]] as const)
     .then(async([authKeyHex, serverSaltHex]) => {
-      await this.fillTimeManagerOffsetPromise;
+      await fillTimeManagerOffsetPromise;
 
       let networker: MTPNetworker, error: any;
       let permanent: {authKey?: MTAuthKey, serverSalt?: Uint8Array};

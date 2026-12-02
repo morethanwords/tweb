@@ -13,7 +13,6 @@ import getPeerId from '@appManagers/utils/peers/getPeerId';
 import I18n, {FormatterArgument, FormatterArguments, i18n, join, langPack, LangPackKey, UNSUPPORTED_LANG_PACK_KEY, _i18n} from '@lib/langPack';
 import {GENERAL_TOPIC_ID, SERVICE_PEER_ID} from '@appManagers/constants';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
-import tsNow from '@helpers/tsNow';
 import wrapPlainText from '@lib/richTextProcessor/wrapPlainText';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import rootScope from '@lib/rootScope';
@@ -37,6 +36,7 @@ import getCommunityServiceMessageKey, {
 } from '@components/wrappers/getCommunityServiceMessageKey';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import sanitizeDappName from '@lib/wallet/dappName';
+import {getServerTime} from '@stores/serverTime';
 
 async function wrapLinkToMessage(options: WrapMessageForReplyOptions) {
   const wrapped = await wrapMessageForReply(options);
@@ -723,7 +723,7 @@ export default async function wrapMessageActionTextNewUnsafe(options: WrapMessag
         // * a connected app's request (TON Connect): pending until the server marks it answered or it expires
         // * the app's own name, on one line and no longer than a name: it opens a line the client's words follow
         const name = sanitizeDappName(action.dapp_name);
-        const state = action.pFlags.accepted ? 'Processed' : action.pFlags.declined ? 'Declined' : action.expires <= tsNow(true) ? 'Expired' : 'Pending';
+        const state = action.pFlags.accepted ? 'Processed' : action.pFlags.declined ? 'Declined' : action.expires <= getServerTime() ? 'Expired' : 'Pending';
         // * what a pending request asks for, by its method (tdesktop): a transfer unless named otherwise
         const asks = state === 'Pending' && name && (action.topic === 'signData' || action.topic === 'disconnect') ? action.topic : '';
         langPackKey = (asks ?

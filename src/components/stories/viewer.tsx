@@ -135,6 +135,7 @@ import {getStoryContainedPacks, storyHasContainedPacks, StoryContainedPacks, Sto
 import {attachContextMenuListener} from '@helpers/dom/attachContextMenuListener';
 import openBoosts from '@components/openBoosts';
 import type {StoryReplyMode} from '@appManagers/appStoriesManager';
+import {getServerTimeOffset} from '@stores/serverTime';
 
 const STORY_HEADER_AVATAR_SIZE = 32;
 const STORY_SCALE_SMALL = 0.33;
@@ -520,7 +521,8 @@ const StoryInput = (props: {
       createEffect(async() => {
         JSON.stringify(stories.stealthMode); // * track every key change
         chat.stealthMode = stories.stealthMode;
-        chat.serverTimeOffset = stories.serverTimeOffset;
+        // * the stealth mode's countdown in the placeholder starts from the server's clock: drawn anew as it is set right
+        getServerTimeOffset();
         input.updateMessageInputPlaceholder(await input.getPlaceholderParams());
       });
     });

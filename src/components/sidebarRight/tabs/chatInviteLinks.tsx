@@ -6,7 +6,6 @@ import createContextMenu from '@helpers/dom/createContextMenu';
 import customProperties from '@helpers/dom/customProperties';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import toggleDisability from '@helpers/dom/toggleDisability';
-import tsNow from '@helpers/tsNow';
 import {MessagesExportedChatInvite} from '@layer';
 import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
 import {LangPackKey, i18n, joinElementsWith} from '@lib/langPack';
@@ -31,6 +30,7 @@ import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import toastError from '@components/toastError';
 import ScrollableLoader from '@helpers/scrollableLoader';
 import lastItem from '@helpers/array/lastItem';
+import {getServerTime} from '@stores/serverTime';
 
 const ChatInviteLinks: Component = () => {
   const [tab] = useSuperTab<typeof AppChatInviteLinksTab>();
@@ -476,7 +476,7 @@ const ChatInviteLinks: Component = () => {
         const elements: HTMLElement[] = [];
         const joined = invite.usage || 0;
         const requested = invite.requested || 0;
-        const time = tsNow(true);
+        const time = getServerTime();
         const expireDate = invite.expire_date;
         const isExpired = expireDate && expireDate <= time;
         const isLimit = joined && joined >= invite.usage_limit;

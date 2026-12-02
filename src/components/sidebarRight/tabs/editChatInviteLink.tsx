@@ -5,7 +5,6 @@ import findUpAsChild from '@helpers/dom/findUpAsChild';
 import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
 import formatDuration from '@helpers/formatDuration';
 import clamp from '@helpers/number/clamp';
-import tsNow from '@helpers/tsNow';
 import {i18n, LangPackKey} from '@lib/langPack';
 import ButtonCorner from '@components/buttonCorner';
 import CheckboxFieldTsx from '@components/checkboxFieldTsx';
@@ -25,6 +24,8 @@ import {useSuperTab} from '@components/solidJsTabs/superTabProvider';
 import {usePromiseCollector} from '@components/solidJsTabs/promiseCollector';
 import type {AppEditChatInviteLinkTab} from '@components/solidJsTabs/tabs';
 import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
+import {getServerTime, getServerTimeMs} from '@stores/serverTime';
+import {makeDateFromTimestamp} from '@helpers/date/makeDateFromTimestamp';
 
 export function findClosestDifference(array: Array<number>, difference: number) {
   const differences = array.map((value, idx) => {
@@ -40,8 +41,8 @@ const EditChatInviteLink: Component = () => {
   const {chatId, invite} = tab.payload;
 
   let nameInputField!: InputField;
-  let timePeriodSelector: RangeStepsSelector<number | Date>;
   let usersLimitSelector: RangeStepsSelector<number>;
+  let expirySelector: RangeStepsSelector<number | Date>;
   let paidLinkInputField: InputField;
 
   let timePeriodContent!: HTMLDivElement;
@@ -65,14 +66,32 @@ const EditChatInviteLink: Component = () => {
     setUsersLimitHidden(checked);
   };
 
+  // * the expiry a step stands for, as saved and shown: a date of the server's - one picked or opened with as it is, a
+  // * period from now by the server's clock
+  const getExpireDate = (value: Date | number) => value instanceof Date ? value.getTime() / 1000 | 0 : getServerTime() + value;
+  // * the one shown is the one saved: taken as a step is chosen (the server's clock may be set right before the save) -
+  // * unless a period chosen so long ago is over by then, which is from now again, as before
+  let expireDate = 0;
+  const [expiryTitle, setExpiryTitle] = createSignal<JSX.Element>(i18n('EditInvitation.Never'));
+  const setExpiry = (timestamp: number) => {
+    expireDate = timestamp;
+    setExpiryTitle(!timestamp ? i18n('EditInvitation.Never') : formatFullSentTime(timestamp));
+  };
+  const refreshElapsedPeriod = () => {
+    const step = expirySelector.value;
+    if(typeof(step) === 'number' && expireDate <= getServerTime()) {
+      setExpiry(getExpireDate(step));
+    }
+  };
+
   const build = async() => {
     const confirmBtn = ButtonCorner({className: 'is-visible', icon: 'check', ariaLabel: 'Save'});
     tab.content.append(confirmBtn);
 
     attachClickEvent(confirmBtn, async() => {
       const removeLoader = setButtonLoader(confirmBtn);
-      const expireDateValue = timePeriodSelector.value;
-      const expireDate = expireDateValue instanceof Date ? expireDateValue.getTime() / 1000 | 0 : (expireDateValue ? tsNow(true) + expireDateValue : 0);
+      refreshElapsedPeriod();
+
       const title = nameInputField.value;
       const requestNeeded = approveNewMembers();
       const usageLimit = requestNeeded ? 0 : (usersLimitSelector.value ?? 0);
@@ -158,9 +177,9 @@ const EditChatInviteLink: Component = () => {
     }
 
     {
-      const range: typeof timePeriodSelector = timePeriodSelector = new RangeStepsSelector({
+      const range: typeof expirySelector = expirySelector = new RangeStepsSelector({
         generateStep: (value) => {
-          const formatted = formatDuration(value instanceof Date ? (value.getTime() / 1000 | 0) - tsNow(true) : value, 1);
+          const formatted = formatDuration(value instanceof Date ? getExpireDate(value) - getServerTime() : value, 1);
           return [wrapFormattedDuration(formatted, false), value];
         },
         generateSteps: (values) => {
@@ -170,61 +189,49 @@ const EditChatInviteLink: Component = () => {
           ];
         },
         onValue: (value) => {
-          if(!value) {
-            setExpiry();
-          } else {
-            let date: Date;
-            if(value instanceof Date) {
-              date = value;
-            } else {
-              date = new Date();
-              date.setSeconds(date.getSeconds() + value);
-            }
-
-            setExpiry(date.getTime() / 1000);
-          }
+          setExpiry(value ? getExpireDate(value) : 0);
         },
         middleware: tab.middlewareHelper.get()
       });
 
-      const [expiryTitle, setExpiryTitle] = createSignal<JSX.Element>(i18n('EditInvitation.Never'));
-
       const setCustomTimestamp = (timestamp: number) => {
-        const difference = timestamp - tsNow(true);
+        const difference = timestamp - getServerTime();
         const closest = findClosestDifference(stepValues, difference);
         const newSteps = steps.slice();
         newSteps[closest.idx] = range.generateStep(new Date(timestamp * 1000));
         range.setSteps(newSteps, closest.idx);
       };
 
-      const setExpiry = (timestamp?: number) => {
-        setExpiryTitle(!timestamp ? i18n('EditInvitation.Never') : formatFullSentTime(timestamp));
-      };
-
       const stepValues: number[] = [3600, 86400, 86400 * 7];
       const steps = range.generateSteps(stepValues);
       range.setSteps(steps, steps.length - 1);
 
-      if(invite && invite.expire_date && invite.expire_date > tsNow(true)) {
+      if(invite && invite.expire_date && invite.expire_date > getServerTime()) {
         setCustomTimestamp(invite.expire_date);
       }
 
       const row = wrapSolidComponent(
         () => (
           <Row clickable={() => {
-            let initDate: Date;
-            const value = range.value;
-            if(value) {
-              initDate = new Date(value instanceof Date ? value : tsNow() + value * 1000);
+            let initDate: Date, shown: number;
+            if(range.value) {
+              // * the expiry shown (a period over by now from now again)
+              refreshElapsedPeriod();
+              shown = expireDate;
+              initDate = makeDateFromTimestamp(shown);
             } else {
-              initDate = new Date();
+              initDate = makeDateFromTimestamp(getServerTime());
               initDate.setDate(initDate.getDate() + 7);
             }
 
             showDatePickerPopup({
               initDate,
+              // * its dates are the server's
+              now: getServerTimeMs,
               withTime: true,
-              onPick: setCustomTimestamp,
+              // * the minute shown, confirmed as it is, keeps the expiry to its second: cut to the minute, one in its last
+              // * minute would be over already
+              onPick: (timestamp) => setCustomTimestamp(shown && timestamp === shown - shown % 60 ? shown : timestamp),
               btnConfirmLangKey: 'Save'
             });
           }}>

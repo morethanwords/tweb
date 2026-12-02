@@ -13,7 +13,7 @@ export default function makeStoriesRootScope(managers: {[name: string]: object} 
       getListPositions: () => Promise.resolve({}),
       ...managers.appStoriesManager
     },
-    timeManager: {getServerTimeOffset: () => Promise.resolve(0), ...managers.timeManager}
+    apiManager: {getServerTimeOffset: () => Promise.resolve(0), ...managers.apiManager}
   };
 
   return rootScope;

@@ -150,7 +150,12 @@ const STREAMED_MESSAGE_DRAFT_TTL = 30_000;
 const DELIVERY_REPORT_DELAY = 100;
 const DELIVERY_REPORTS_PER_REQUEST = 50;
 
-export const SUGGESTED_POST_MIN_THRESHOLD_SECONDS = 60; // avoid last minute suggests, or if the user was thinking a lot before clicking send
+const SUGGESTED_POST_MIN_THRESHOLD_SECONDS = 60; // avoid last minute suggests, or if the user was thinking a lot before clicking send
+
+/** A suggested post's publishing time as sent: none when it is too close to `serverTime` (now by the server's clock) */
+export function getSuggestedPostScheduleDate(timestamp: number, serverTime: number) {
+  return timestamp && timestamp >= serverTime + SUGGESTED_POST_MIN_THRESHOLD_SECONDS ? timestamp : undefined;
+}
 
 function degradeUnresolvedRichMessageMentions<T>(value: T, userIds: Set<string>): T {
   if(Array.isArray(value)) {
@@ -5434,9 +5439,7 @@ export class AppMessagesManager extends AppManager {
         _: 'suggestedPost',
         pFlags: {},
         price: options.suggestedPost.stars ? formatStarsAmount(options.suggestedPost.stars) : undefined,
-        schedule_date: options.suggestedPost.timestamp && options.suggestedPost.timestamp >= tsNow(true) + SUGGESTED_POST_MIN_THRESHOLD_SECONDS ?
-          options.suggestedPost.timestamp :
-          undefined
+        schedule_date: getSuggestedPostScheduleDate(options.suggestedPost.timestamp, this.timeManager.getServerTime())
       } : undefined
     };
 
@@ -6197,7 +6200,7 @@ export class AppMessagesManager extends AppManager {
       offsetDate = this.dialogsStorage.getOffsetDate(folderId);
       if(offsetDate) {
         offsetIndex = offsetDate * 0x10000;
-        offsetDate += this.timeManager.getServerTimeOffset();
+        offsetDate = this.timeManager.toServerTime(offsetDate);
       }
     }
 
@@ -11244,7 +11247,8 @@ export class AppMessagesManager extends AppManager {
         if(!(chatFull.slowmode_seconds && !chat.admin_rights) || this.appChatsManager.isRestrictionLiftedByBoosts(chatId)) {
           return false;
         }
-        chatFull.slowmode_next_send_date = message.date + chatFull.slowmode_seconds;
+        // * a date of the server's, as the one getFullChannel brings: the message's is moved into the device's time
+        chatFull.slowmode_next_send_date = this.timeManager.toServerTime(message.date) + chatFull.slowmode_seconds;
       });
     }
   }

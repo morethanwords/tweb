@@ -7,15 +7,13 @@ import {ButtonIconTsx} from '@components/buttonIconTsx';
 import {createTimeInputs, padTime} from '@components/timeInputs';
 import rootScope from '@lib/rootScope';
 import ListenerSetter from '@helpers/listenerSetter';
-import {formatTime, earliestSelectableMinuteMs} from '@helpers/date';
+import {formatTime, earliestSelectableMinuteMs, MILLIS_IN_MINUTE, timeOnDay} from '@helpers/date';
 import suggestPostStyles from '@components/chat/suggestPostPopup/styles.module.scss';
 import {wrapReplyMedia} from '@components/chat/replyContainer';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import {Message, MessagesFilter} from '@layer';
 import {ScrollableContextValue} from '@components/scrollable2';
 import smoothScrollBehavior from '@helpers/dom/smoothScrollBehavior';
-
-const MILLIS_IN_MINUTE = 60 * 1000;
 
 // Layout constants — keep in sync with _datePicker.scss
 // CSS uses --date-picker-cell: 2.5rem and html font-size: 16px ⇒ 40px.
@@ -26,15 +24,15 @@ const WEEKDAY_HEIGHT = 40;
 const ROW_GAP = 4;
 const SCROLL_BUFFER_PX = 200; // extra rows rendered above/below viewport for smooth scrolling
 
-const getMaxScheduleDate = () => {
-  const date = new Date();
+const getMaxScheduleDate = (now: number) => {
+  const date = new Date(now);
   date.setFullYear(date.getFullYear() + 1);
   date.setDate(date.getDate() - 1);
   return date;
 };
 
-const checkDate = (date: Date, addMinutes?: number) => {
-  const ret = date.getTime() > getMaxScheduleDate().getTime() ? new Date() : date;
+const checkDate = (date: Date, now: number, addMinutes?: number) => {
+  const ret = date.getTime() > getMaxScheduleDate(now).getTime() ? new Date(now) : date;
   if(addMinutes) {
     ret.setMinutes(ret.getMinutes() + addMinutes);
   }
@@ -87,6 +85,9 @@ export type DatePickerPopupOptions = {
   minSendDateLangKey?: LangPackKey,
   // suggest-post extra
   minTimeDate?: Date,
+  // the clock the bounds are set and `minTimeDate` is kept by while the popup is open, in ms: the device's unless the
+  // dates are the server's
+  now?: () => number,
   // Slot for caller-provided extras inside the popup body, rendered AFTER the
   // calendar scrollable. Used by feature-specific wrappers (e.g. the schedule
   // sending popup adds a "Repeat" row here). Kept as a thunk so the JSX is
@@ -143,10 +144,11 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
   const minDate = opts.minDate || new Date('2013-08-01T00:00:00');
   minDate.setHours(0, 0, 0, 0);
 
-  const maxDate = opts.maxDate || (opts.withTime ? getMaxScheduleDate() : new Date());
+  const now = opts.now ?? Date.now;
+  const maxDate = opts.maxDate || (opts.withTime ? getMaxScheduleDate(now()) : new Date(now()));
   maxDate.setHours(0, 0, 0, 0);
 
-  const initDate = checkDate(opts.initDate, opts.addMinutes ? 10 : undefined);
+  const initDate = checkDate(opts.initDate, now(), opts.addMinutes ? 10 : undefined);
   if(initDate < minDate) {
     initDate.setFullYear(minDate.getFullYear(), minDate.getMonth(), minDate.getDate());
   }
@@ -154,7 +156,7 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
   if(opts.minTimeDate) {
     // Seed the inputs no lower than the earliest selectable minute, so the popup
     // opens with Confirm enabled (the current minute's :00 may already be past).
-    const minInit = earliestSelectableMinuteMs(opts.minTimeDate.getTime(), Date.now());
+    const minInit = earliestSelectableMinuteMs(opts.minTimeDate.getTime(), now());
     if(initDate.getTime() < minInit) initDate.setTime(minInit);
   }
 
@@ -216,6 +218,8 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
     }) : undefined;
     const hoursValue = () => timeInputs?.hours() ?? padTime(initHours);
     const minutesValue = () => timeInputs?.minutes() ?? padTime(initMinutes);
+    // * the time picked on the day picked
+    const pickedTime = () => timeOnDay(selectedDate(), +hoursValue() || 0, +minutesValue() || 0);
 
     // ─────────────────────────────────────────────────────────────────────────
     // Build the chronological list of month sections (oldest → newest).
@@ -492,8 +496,7 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
       const today = new Date();
       today.setHours(0, 0, 0, 0);
 
-      const sendDate = new Date(selectedDate().getTime());
-      sendDate.setHours(+hoursValue() || 0, +minutesValue() || 0);
+      const sendDate = pickedTime();
 
       if(selectedDate().getTime() === today.getTime()) {
         key = opts.sendTodayLangKey ?? 'Schedule.SendToday';
@@ -519,10 +522,10 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
     // displayed "Minimum send time" would otherwise drift into the past. Minute
     // granularity (the caption is HH:MM, the bound is minute-bucketed), so the
     // dependent memos recompute at most once a minute, not every tick.
-    const [nowMinute, setNowMinute] = createSignal(Math.floor(Date.now() / MILLIS_IN_MINUTE));
+    const [nowMinute, setNowMinute] = createSignal(Math.floor(now() / MILLIS_IN_MINUTE));
     if(opts.minTimeDate) {
       const interval = setInterval(() => {
-        const minute = Math.floor(Date.now() / MILLIS_IN_MINUTE);
+        const minute = Math.floor(now() / MILLIS_IN_MINUTE);
         if(minute !== nowMinute()) setNowMinute(minute);
       }, 1000);
       onCleanup(() => clearInterval(interval));
@@ -530,7 +533,7 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
     const effectiveMinTime = createMemo(() => {
       nowMinute(); // dependency: re-evaluate at each minute boundary
       return opts.minTimeDate ?
-        new Date(earliestSelectableMinuteMs(opts.minTimeDate.getTime(), Date.now())) :
+        new Date(earliestSelectableMinuteMs(opts.minTimeDate.getTime(), now())) :
         new Date();
     });
 
@@ -547,17 +550,15 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
       }
       if(!opts.minTimeDate) return false;
       const minTime = effectiveMinTime();
-      const sendDate = new Date(selectedDate().getTime());
-      sendDate.setHours(+hoursValue() || 0, +minutesValue() || 0);
-      return sendDate < new Date() ||
+      const sendDate = pickedTime();
+      return sendDate.getTime() < now() ||
         (sendDate.valueOf() / MILLIS_IN_MINUTE | 0) < (minTime.valueOf() / MILLIS_IN_MINUTE | 0);
     });
 
     const isMinTimeCaptionVisible = createMemo(() => {
       if(!opts.minTimeDate) return true;
       const minTime = effectiveMinTime();
-      const sendDate = new Date(selectedDate().getTime());
-      sendDate.setHours(+hoursValue() || 0, +minutesValue() || 0);
+      const sendDate = pickedTime();
       return sendDate.getDate() === minTime.getDate();
     });
 
@@ -627,10 +628,7 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
         return opts.onPick(start.getTime() / 1000 | 0);
       }
 
-      const date = new Date(selectedDate());
-      if(opts.withTime) {
-        date.setHours(+hoursValue() || 0, +minutesValue() || 0, 0, 0);
-      }
+      const date = opts.withTime ? pickedTime() : selectedDate();
       return opts.onPick(date.getTime() / 1000 | 0);
     }
 

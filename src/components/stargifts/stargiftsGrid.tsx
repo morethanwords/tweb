@@ -28,13 +28,13 @@ import {numberThousandSplitterForStars} from '@helpers/number/numberThousandSpli
 import {StaticCheckbox} from '@components/staticCheckbox';
 import CheckboxFieldTsx from '@components/checkboxFieldTsx';
 import Modes from '@config/modes';
-import tsNow from '@helpers/tsNow';
 import {openStarGiftWear} from '@components/popups/starGiftWear';
 import createSubmenuTrigger from '@components/createSubmenuTrigger';
 import {ButtonMenuItemOptions, ButtonMenuItemOptionsVerifiable, ButtonMenuSync} from '@components/buttonMenu';
 import CheckboxField from '@components/checkboxField';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {getServerTime} from '@stores/serverTime';
 
 function StarGiftGridItem(props: {
   item: MyStarGift,
@@ -182,7 +182,7 @@ function StarGiftGridItem(props: {
   const ariaLabel = () => props.item.raw.title || I18n.format('StarGiftTitle', true);
   const isPinned = () => props.item.saved?.pFlags.pinned_to_top;
   const isPremium = () => props.view === 'list' && props.item.raw._ === 'starGift' && props.item.raw.pFlags.require_premium && props.item.raw.availability_remains > 0;
-  const isLocked = () => props.view === 'list' && props.item.raw._ === 'starGift' && props.item.raw.locked_until_date > tsNow(true);
+  const isLocked = () => props.view === 'list' && props.item.raw._ === 'starGift' && props.item.raw.locked_until_date > getServerTime();
 
   return (
     <div

@@ -115,6 +115,8 @@ function createDefaultHandlers(): ManagerHandlers {
       getConfig: () => ({_: 'config', test_mode: true, this_dc: 2, date: NOW, message_length_max: 4096, caption_length_max: 1024}),
       getLimit: (_type: string, isPremium?: boolean) => (isPremium ? MOCK_PREMIUM_LIMIT : MOCK_LIMIT),
       getAccountNumber: () => 1,
+      // * the fixtures are dated by this device's clock: so is the server's here
+      getServerTimeOffset: () => 0,
       setThemeParams: () => undefined
     },
     appStateManager: {

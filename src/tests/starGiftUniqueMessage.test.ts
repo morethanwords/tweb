@@ -1,11 +1,14 @@
 import '@helpers/peerIdPolyfill';
 import {makeGiftsManager} from '@/tests/helpers/giftsManager';
 import {Message, MessageAction, StarGift, TextWithEntities} from '@layer';
+import {SERVER_NOW, makeTimeManager} from '@/tests/helpers/deviceClock';
+import {oneHourInSeconds as HOUR} from '@lib/constants';
 
 const MY_ID = 1 as PeerId;
 const OWNER_ID = 2 as PeerId;
 
-const makeManager = () => makeGiftsManager(MY_ID);
+/** The manager of a worker whose device's clock is `serverTimeOffset` seconds behind the server's (by default its own) */
+const makeManager = (serverTimeOffset?: number) => makeGiftsManager(MY_ID, serverTimeOffset === undefined ? {} : {timeManager: makeTimeManager(serverTimeOffset)});
 
 function makeUnique(originalMessage?: TextWithEntities): StarGift.starGiftUnique {
   return {
@@ -83,5 +86,17 @@ describe('layer 229 star gift resale details', () => {
 
     expect(hidden.saved.pFlags.name_hidden).toBe(true);
     expect(named.saved.pFlags.name_hidden).toBeUndefined();
+  });
+});
+
+// * a gift received in a message is dated by the server's clock, as the saved gifts' list dates it (the period it may
+// * be converted to Stars in is counted from there), though the message's date is moved into the device's time
+describe('a gift received in a message', () => {
+  it('is dated by the server\'s clock', async() => {
+    const serverTimeOffset = -HOUR; // * the device's clock an hour ahead of the server's
+    const message = makeMessage({_: 'messageActionStarGiftUnique', pFlags: {}, gift: makeUnique()});
+    message.date = SERVER_NOW - serverTimeOffset;
+    const wrapped = await makeManager(serverTimeOffset).wrapGiftFromMessage(message);
+    expect(wrapped.saved.date).toBe(SERVER_NOW);
   });
 });

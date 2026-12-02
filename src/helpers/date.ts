@@ -29,6 +29,16 @@ export function earliestSelectableMinuteMs(minTimeMs: number, nowMs: number) {
   return Math.ceil(Math.max(minTimeMs, nowMs) / MILLIS_IN_MINUTE) * MILLIS_IN_MINUTE;
 }
 
+/**
+ * The moment of `hours`:`minutes` on the date of `day`, local time - the one a date picker gives back for them: where
+ * the clocks go back an hour and those come twice, the first
+ */
+export function timeOnDay(day: Date, hours: number, minutes: number) {
+  const date = new Date(day);
+  date.setHours(hours, minutes, 0, 0);
+  return date;
+}
+
 export function getWeekDays() {
   const dateTimeFormat = I18n.getDateTimeFormat({weekday: 'long'});
   // Monday, January 2nd, at local noon: the formatter works in local time, so a UTC

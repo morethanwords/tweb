@@ -10,6 +10,7 @@ import defineSolidElement, {PassedProps} from '@lib/solidjs/defineSolidElement';
 import {PeerTitleTsx} from '@components/peerTitleTsx';
 import styles from '@components/chat/bubbleParts/suggestedPostActionContent.module.scss';
 import {SUGGESTED_POST_WAIT_FOR_REWARD_HOURS} from '@appManagers/constants';
+import {getServerTime} from '@stores/serverTime';
 
 if(import.meta.hot) import.meta.hot.accept();
 
@@ -40,7 +41,7 @@ const SuggestedPostActionContent = defineSolidElement({
 
     const isChangeSuggestion = () => !!props.message.reply_to;
 
-    const wasPublished = () => props.action?._ === 'messageActionSuggestedPostApproval' && props.action?.schedule_date && props.action.schedule_date * 1000 <= Date.now()
+    const wasPublished = () => props.action?._ === 'messageActionSuggestedPostApproval' && props.action?.schedule_date && props.action.schedule_date <= getServerTime()
 
     const savedPeerId = () => props.message.saved_peer_id && getPeerId(props.message.saved_peer_id);
     const chargedPeerId = () => savedPeerId() !== rootScope.myId ? savedPeerId() : undefined;

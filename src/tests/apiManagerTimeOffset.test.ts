@@ -23,10 +23,10 @@ function startWorker() {
   vi.resetModules();
 }
 
-/** An account's ApiManager with no network */
-async function startAccount(accountNumber: number) {
+/** An account's ApiManager with no network, whose events to the tabs go to `dispatchEvent` */
+async function startAccount(accountNumber: number, dispatchEvent = vi.fn()) {
   const {apiManager, timeManager} = await makeAccountApiManager(accountNumber, {
-    rootScope: {premium: false, dispatchEvent: vi.fn()},
+    rootScope: {premium: false, dispatchEvent},
     // * no key on this DC and none to be made: getNetworker goes as far as the clock and stops
     authorizer: {auth: () => Promise.reject(makeError('NO_NETWORK' as ErrorType))}
   });
@@ -35,12 +35,12 @@ async function startAccount(accountNumber: number) {
   return timeManager;
 }
 
-describe('the offset to the server\'s clock', () => {
-  beforeEach(() => {
-    clearStorage();
-    startWorker();
-  });
+beforeEach(() => {
+  clearStorage();
+  startWorker();
+});
 
+describe('the offset to the server\'s clock', () => {
   test('found out in one run is where the next run starts', async() => {
     const firstRun = await startAccount(1);
     expect(firstRun.getServerTimeOffset()).toBe(0);
@@ -64,5 +64,29 @@ describe('the offset to the server\'s clock', () => {
     startWorker();
     const nextRun = await startAccount(1);
     expect(nextRun.getServerTimeOffset()).toBe(2 * HOUR);
+  });
+});
+
+describe('the offset the tabs keep a copy of (@stores/serverTime)', () => {
+  test('is reported as the worker takes the one the device kept, and as the server sets a new one', async() => {
+    storage.values.server_time_offset = HOUR;
+    const dispatchEvent = vi.fn();
+    const timeManager = await startAccount(1, dispatchEvent);
+    expect(dispatchEvent).toHaveBeenCalledWith('server_time_offset', HOUR);
+
+    timeManager.applyServerTime(SERVER_SECONDS + HOUR, LOCAL_MS);
+    expect(dispatchEvent).toHaveBeenLastCalledWith('server_time_offset', 2 * HOUR);
+  });
+
+  test('is told to a tab only once the one the device kept is in, before any connection', async() => {
+    storage.values.server_time_offset = HOUR;
+    const {apiManager} = await makeAccountApiManager(1, {rootScope: {premium: false, dispatchEvent: vi.fn()}});
+    expect(await apiManager.getServerTimeOffset()).toBe(HOUR);
+  });
+
+  test('is not reported when nothing was kept and nothing changed', async() => {
+    const dispatchEvent = vi.fn();
+    await startAccount(1, dispatchEvent);
+    expect(dispatchEvent).not.toHaveBeenCalledWith('server_time_offset', expect.anything());
   });
 });

@@ -1,36 +1,28 @@
 import {createRoot, createSignal} from 'solid-js';
 import rootScope from '@lib/rootScope';
 import type {UnconfirmedAuthorization} from '@appManagers/appAccountManager';
+import latestAnswer from '@helpers/latestAnswer';
 
 const [authorizations, setAuthorizations] = createRoot(() => {
   return createSignal<UnconfirmedAuthorization[]>([]);
 });
 
 let loaded = false;
-let updateVersion = 0;
+const answers = latestAnswer(setAuthorizations);
 
 function fetchAuthorizations() {
-  const version = updateVersion;
-  rootScope.managers.appAccountManager.getUnconfirmedAuthorizations().then((current) => {
-    if(version === updateVersion) {
-      setAuthorizations(current);
-    }
-  });
+  void answers.take(rootScope.managers.appAccountManager.getUnconfirmedAuthorizations());
 }
 
 export default function useUnconfirmedAuthorizations() {
   if(!loaded) {
     loaded = true;
 
-    rootScope.addEventListener('unconfirmed_authorizations_update', (updated) => {
-      ++updateVersion;
-      setAuthorizations(updated);
-    });
+    rootScope.addEventListener('unconfirmed_authorizations_update', answers.report);
 
     // * the sign-ins waiting for a confirmation are the account's own
     rootScope.addEventListener('account_switched', () => {
-      ++updateVersion;
-      setAuthorizations([]);
+      answers.report([]);
       fetchAuthorizations();
     });
 

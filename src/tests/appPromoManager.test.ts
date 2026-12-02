@@ -1,7 +1,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import AppPromoManager from '@appManagers/appPromoManager';
 import {HelpPromoData} from '@layer';
-import {TimeManager} from '@lib/mtproto/timeManager';
+import {makeTimeManager} from '@/tests/helpers/deviceClock';
 import {oneHourInSeconds} from '@lib/constants';
 
 const HOUR = oneHourInSeconds * 1000;
@@ -13,9 +13,7 @@ type PromoRequest = {processResult: (result: HelpPromoData) => unknown};
 
 /** The manager with its server clock (the account's TimeManager, which it always has): `deps` stand in for the rest */
 function makeManager(deps: Record<string, unknown>, timeOffset = 0) {
-  const timeManager = new TimeManager();
-  timeManager.timeOffset = timeOffset;
-  return Object.assign(new AppPromoManager(), {timeManager}, deps) as AppPromoManager;
+  return Object.assign(new AppPromoManager(), {timeManager: makeTimeManager(timeOffset)}, deps) as AppPromoManager;
 }
 
 describe('AppPromoManager', () => {

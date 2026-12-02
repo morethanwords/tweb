@@ -1,3 +1,4 @@
+import '@/tests/mocks/langPackKeys';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 
@@ -54,14 +55,6 @@ vi.mock('@components/groupCall/participantStatus', () => ({
   }
 }));
 
-vi.mock('@lib/langPack', async(importOriginal) => ({
-  ...(await importOriginal<typeof import('@lib/langPack')>()),
-  i18n: (key: string) => {
-    const span = document.createElement('span');
-    span.dataset.key = key;
-    return span;
-  }
-}));
 
 import GroupCallParticipantsList from '@components/groupCall/participantsList';
 import * as mockedDialogs from '@lib/appDialogsManager';

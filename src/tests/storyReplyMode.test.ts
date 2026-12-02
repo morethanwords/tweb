@@ -6,6 +6,8 @@ import AppBoostsManager from '@appManagers/appBoostsManager';
 import {Chat, ChatBannedRights, ChatFull} from '@layer';
 import '@helpers/peerIdPolyfill';
 import {bannedRights as banned} from '@/tests/helpers/bannedRights';
+import {makeTimeManager} from '@/tests/helpers/deviceClock';
+
 
 const self = (1 as UserId).toPeerId();
 const user = (2 as UserId).toPeerId();
@@ -57,7 +59,8 @@ function managers(chat: Chat.channel, chatFull?: Partial<ChatFull.channelFull>, 
     appPeersManager,
     appChatsManager,
     appProfileManager,
-    apiManager
+    apiManager,
+    timeManager: makeTimeManager(0)
   }) as AppMessagesManager;
   const stories = Object.assign(Object.create(AppStoriesManager.prototype), {
     appPeersManager,

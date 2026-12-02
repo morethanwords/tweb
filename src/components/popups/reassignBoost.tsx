@@ -17,13 +17,13 @@ import filterUnique from '@helpers/array/filterUnique';
 import {resolveElements} from '@solid-primitives/refs';
 import liteMode from '@helpers/liteMode';
 import {hideToast, toastNew} from '@components/toast';
-import tsNow from '@helpers/tsNow';
 import {wrapLeftDuration} from '@components/wrappers/wrapDuration';
 import {IconTsx} from '@components/iconTsx';
 import rootScope from '@lib/rootScope';
 import {createListTransition} from '@vendor/createListTransition';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {getServerTime} from '@stores/serverTime';
 
 const className = 'popup-boost';
 
@@ -170,7 +170,7 @@ export default async function showReassignBoostPopup(
 
           const expirationSpan = i18n('BoostsExpiration', [1, formatFullSentTime(myBoost.expires, undefined, true)]);
 
-          const [timestamp, setTimestamp] = createSignal(tsNow(true));
+          const [timestamp, setTimestamp] = createSignal(getServerTime());
           const leftTime = createMemo<number>((prev) => {
             const left = Math.max(0, (myBoost.cooldown_until_date || 0) - timestamp());
             if(!left && prev !== undefined) {
@@ -183,7 +183,7 @@ export default async function showReassignBoostPopup(
           leftTimes.set(key as any as string, leftTime);
 
           const interval: number = leftTime() ? window.setInterval(() => {
-            setTimestamp(tsNow(true));
+            setTimestamp(getServerTime());
           }, 1e3) : undefined;
 
           return (

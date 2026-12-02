@@ -243,7 +243,8 @@ export default class AppGiftsManager extends AppManager {
       },
       from_id: isChannelGift ? action.from_id :
         isIncomingGift ? message.peer_id : {_: 'peerUser', user_id: this.rootScope.myId},
-      date: message.date,
+      // * a date of the server's, as the saved gifts' list has it: the message's is moved into the device's time
+      date: this.timeManager.toServerTime(message.date),
       gift,
       // layer 229 lets a resale carry its own message; otherwise the gift's original one stands
       message: action._ === 'messageActionStarGift' ?

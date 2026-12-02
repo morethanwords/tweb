@@ -189,9 +189,6 @@ export default class Chat extends EventListenerBase<{
 
   public starsAmount: number | undefined;
   public stealthMode: StoriesStealthMode | undefined;
-  // * a story's chat: the server's clock less this device's, as the stories viewer keeps it - its stealth mode's dates
-  // * are the server's
-  public serverTimeOffset = 0;
 
   public animationGroup: AnimationItemGroup;
 

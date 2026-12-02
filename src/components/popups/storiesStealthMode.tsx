@@ -4,9 +4,9 @@ import {useAppConfig} from '@stores/appState';
 import {wrapStoriesStealthModeDuration} from '@components/wrappers/wrapDuration';
 import usePremium from '@stores/premium';
 import rootScope from '@lib/rootScope';
-import createServerTimeOffset from '@components/stories/serverTimeOffset';
+import {getServerTime} from '@stores/serverTime';
 import {slowModeTimer} from '@components/chat/utils';
-import {createRoot, onCleanup} from 'solid-js';
+import {onCleanup} from 'solid-js';
 import createFeatureDetailsIconSticker from '@components/featureDetailsIconSticker';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
@@ -17,18 +17,10 @@ export default async function showStoriesStealthModePopup(props: {
   const appConfig = useAppConfig();
   const isPremium = usePremium();
 
-  // * its dates are the server's: now by the server's clock, set right while the popup loads and is open too - and the
-  // * button made anew then, a cooldown it leaves behind gone with its timer
-  const [serverTime, disposeServerTime] = createRoot((dispose) => [createServerTimeOffset(), dispose] as const);
-  // * no popup without it: the offset's listener goes with the root
-  const [stealthMode] = await Promise.all([
-    rootScope.managers.appStoriesManager.getStealthMode(),
-    serverTime.refresh()
-  ]).catch((err) => {
-    disposeServerTime();
-    throw err;
-  });
-  const getLeftCooldown = () => (stealthMode.cooldown_until_date || 0) - serverTime.now();
+  const stealthMode = await rootScope.managers.appStoriesManager.getStealthMode();
+  // * its dates are the server's: now by the server's clock, set right while the popup is open too - and the button made
+  // * anew then, a cooldown it leaves behind gone with its timer
+  const getLeftCooldown = () => (stealthMode.cooldown_until_date || 0) - getServerTime();
 
   const getButton = (): FeatureDetailsButton => {
     if(!isPremium()) {
@@ -48,7 +40,7 @@ export default async function showStoriesStealthModePopup(props: {
       return {
         text: i18n('Stories.StealthMode.Button'),
         onClick: async() => {
-          const needToActivate = (stealthMode.active_until_date || 0) <= serverTime.now();
+          const needToActivate = (stealthMode.active_until_date || 0) <= getServerTime();
           if(needToActivate) {
             await rootScope.managers.appStoriesManager.activateStealthMode();
           }
@@ -84,9 +76,6 @@ export default async function showStoriesStealthModePopup(props: {
     get buttons() {
       return [getButton()];
     },
-    onClose: () => {
-      disposeServerTime();
-      props.onClose?.();
-    }
+    onClose: props.onClose
   });
 }

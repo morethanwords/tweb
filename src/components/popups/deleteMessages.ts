@@ -7,12 +7,12 @@ import hasRights from '@appManagers/utils/chats/hasRights';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import {Message, MessageMedia} from '@layer';
 import {formatFullSentTime} from '@helpers/date';
-import tsNow from '@helpers/tsNow';
 import showDeleteMegagroupMessagesPopup from '@components/popups/deleteMegagroupMessages';
 import getParticipantPeerId from '@appManagers/utils/chats/getParticipantPeerId';
 import namedPromises from '@helpers/namedPromises';
 import isEphemeralMessage from '@appManagers/utils/messages/isEphemeralMessage';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {getServerTime} from '@stores/serverTime';
 
 export default async function showDeleteMessagesPopup(
   peerId: PeerId,
@@ -173,7 +173,7 @@ export default async function showDeleteMessagesPopup(
           (foundGiveaway = (message as Message.message).media as MessageMedia.messageMediaGiveaway);
       });
 
-      if(foundGiveaway && foundGiveaway.until_date >= tsNow(true)) {
+      if(foundGiveaway && foundGiveaway.until_date >= getServerTime()) {
         title = 'BoostingGiveawayDeleteMsgTitle';
         description = 'BoostingGiveawayDeleteMsgText';
         descriptionArgs = [formatFullSentTime(foundGiveaway.until_date, undefined, true)];

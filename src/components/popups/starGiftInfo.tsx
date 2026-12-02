@@ -23,7 +23,6 @@ import {ButtonMenuToggleTsx} from '@components/buttonMenuToggleTsx';
 import {copyTextToClipboard} from '@helpers/clipboard';
 import {showPickUser2Popup, showSharingPicker2Popup} from '@components/popups/pickUser';
 import {I18nTsx} from '@helpers/solid/i18n';
-import tsNow from '@helpers/tsNow';
 import {useAppState} from '@stores/appState';
 import transferStarGift from '@components/popups/transferStarGift';
 import paymentsWrapCurrencyAmount from '@helpers/paymentsWrapCurrencyAmount';
@@ -62,6 +61,7 @@ import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {GiftAttributeValue} from '@components/stargifts/giftAttributeValue';
 import toastError from '@components/toastError';
+import {getServerTime} from '@stores/serverTime';
 
 const attributeValueKeyFrames = (element: Element, removed: boolean) => [
   {opacity: 0, transform: `translateY(${removed ? '-14px' : '14px'}) scaleY(0.5)`},
@@ -797,7 +797,7 @@ export default function showStarGiftInfoPopup(options: {
       const canConvert = saved?.convert_stars &&
         isIncoming &&
         !isConverted &&
-        (tsNow(true) - (date.getTime() / 1000 | 0)) < useAppState()[0].appConfig.stargifts_convert_period_max;
+        (getServerTime() - (date.getTime() / 1000 | 0)) < useAppState()[0].appConfig.stargifts_convert_period_max;
       rows.push([
         'StarGiftValue',
         <>
@@ -984,7 +984,7 @@ export default function showStarGiftInfoPopup(options: {
         return
       }
 
-      const now = tsNow(true);
+      const now = getServerTime();
       if(saved.can_resell_at !== undefined && saved.can_resell_at > now) {
         toastNew({
           langPackKey: 'StarGiftResaleCooldown',

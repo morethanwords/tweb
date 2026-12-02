@@ -1,14 +1,6 @@
-import {expect, Page} from '@playwright/test';
+import {expect} from '@playwright/test';
 import {test} from './workerContext';
-import {openStory, preparePopupSandbox} from './popupSandbox.helpers';
-
-// * the worker telling the tab the server's clock less this device's has changed
-function setServerTimeOffset(page: Page, offset: number) {
-  return page.evaluate(async(offset) => {
-    const {default: rootScope} = await window.e2eImport('/src/lib/rootScope.ts');
-    rootScope.dispatchEventSingle('server_time_offset', offset);
-  }, offset);
-}
+import {openStory, preparePopupSandbox, setServerTimeOffset} from './popupSandbox.helpers';
 
 // Without Premium, the viewers of one's story are listed for a day past its end - by the server's clock, which its dates
 // are of. The list goes by it as the tab learns it, also while it is open: the device's clock set right meanwhile (the

@@ -75,7 +75,9 @@ vi.mock('@/pages/authFlow', () => ({
         resetLoginEmail: mocks.resetLoginEmail,
         cancelCode: mocks.cancelCode
       },
-      appStateManager: {pushToState: mocks.pushToState}
+      appStateManager: {pushToState: mocks.pushToState},
+      // * the server's clock, as the tab knows it, is this device's
+      apiManager: {getServerTimeOffset: async() => 0}
     },
     navigate: mocks.navigate,
     toIm: mocks.toIm,

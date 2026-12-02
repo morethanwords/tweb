@@ -21,7 +21,8 @@ import mediaSizes from '@helpers/mediaSizes';
 import classNames from '@helpers/string/classNames';
 import {fastRaf} from '@helpers/schedulers';
 import toHHMMSS from '@helpers/string/toHHMMSS';
-import tsNow from '@helpers/tsNow';
+import tsNow, {serverNow} from '@helpers/tsNow';
+import latestAnswer from '@helpers/latestAnswer';
 import {AuthSentCodeType, AuthSignIn} from '@layer';
 import I18n, {LangPackKey, i18n} from '@lib/langPack';
 import setBlankToAnchor from '@lib/richTextProcessor/setBlankToAnchor';
@@ -490,28 +491,44 @@ export default function AuthCodeCard(props: {spec: Spec}) {
     });
   }
 
+  // * a pending reset's date is the server's, by the clock of the account signing in (another account may be under the
+  // * card while one is added): asked anew on every update of the line, the latest only counting, and nothing is due
+  // * before it answers - for the very code it was asked for, still shown (a stand-in of the managers without the
+  // * clock leaves the device's)
+  let pendingEmailType: AuthSentCodeType.authSentCodeTypeEmailCode;
+  const pendingEmailAnswers = latestAnswer<number>((serverTime) => {
+    const type = pendingEmailType;
+    if(sentCode.type !== type || isGone()) {
+      return;
+    }
+
+    const diff = type.reset_pending_date - serverTime;
+    if(diff <= 0 || type.reset_pending_date <= 0) {
+      setResetEmailContent(i18n('Login.ResetEmail.PleaseWait'));
+      // * a moment later, not at once: the server's clock is known here only as closely as the offset to it, and a
+      // * server that answers the reset still pending, asked again at once, was asked in a loop as fast as the network
+      // * went until the clocks agreed
+      resetEmailTimer = ctx.setTimeout(handleResetEmail, RESET_EMAIL_DUE_DELAY);
+      return;
+    }
+
+    setResetEmailContent(i18n('Login.ResetEmail.Pending', [
+      wrapFormattedDuration(formatDuration(diff, 2)),
+      anchorCallback(handleResetEmail)
+    ]));
+    resetEmailTimer = ctx.setTimeout(() => updatePendingEmail(type), 30_000);
+  });
+
   function updatePendingEmail(type: AuthSentCodeType.authSentCodeTypeEmailCode) {
+    pendingEmailAnswers.invalidate();
     if(resetEmailTimer) {
       clearTimeout(resetEmailTimer);
       resetEmailTimer = undefined;
     }
 
     if(type.reset_pending_date != null) {
-      const diff = type.reset_pending_date - tsNow(true);
-      if(diff <= 0 || type.reset_pending_date <= 0) {
-        setResetEmailContent(i18n('Login.ResetEmail.PleaseWait'));
-        // * a moment later, not at once: the date is passed by this device's clock, and a server whose clock is
-        // * behind it answers the reset still pending - asked again at once, it was asked in a loop as fast as the
-        // * network went until the clocks agreed
-        resetEmailTimer = ctx.setTimeout(handleResetEmail, RESET_EMAIL_DUE_DELAY);
-        return;
-      }
-
-      setResetEmailContent(i18n('Login.ResetEmail.Pending', [
-        wrapFormattedDuration(formatDuration(diff, 2)),
-        anchorCallback(handleResetEmail)
-      ]));
-      resetEmailTimer = ctx.setTimeout(() => updatePendingEmail(type), 30_000);
+      pendingEmailType = type;
+      void pendingEmailAnswers.take(Promise.resolve(managers.apiManager.getServerTimeOffset?.()).catch((): number => 0).then(serverNow));
       return;
     }
 

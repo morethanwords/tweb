@@ -10,7 +10,6 @@ import {MessageAction, StarGift} from '@layer';
 import {toastNew} from '@components/toast';
 import {wrapFormattedDuration} from '@components/wrappers/wrapDuration';
 import formatDuration from '@helpers/formatDuration';
-import tsNow from '@helpers/tsNow';
 import RowTsx from '@components/rowTsx';
 import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
 import {getCollectibleName} from '@appManagers/utils/gifts/getCollectibleName';
@@ -34,6 +33,7 @@ import {useAppConfig} from '@stores/appState';
 import bigInt from 'big-integer';
 import {STARS_CURRENCY, TON_CURRENCY} from '@appManagers/constants';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {getServerTime} from '@stores/serverTime';
 
 export function transferStarGiftConfirmationPopup(options: {
   gift: MyStarGift,
@@ -203,7 +203,7 @@ export default function transferStarGift(gift: MyStarGift, toPeerId?: PeerId): P
   const {saved, input} = gift;
   const raw = gift.raw as StarGift.starGiftUnique;
 
-  const now = tsNow(true);
+  const now = getServerTime();
   if(saved.can_transfer_at !== undefined && saved.can_transfer_at > now) {
     toastNew({
       langPackKey: 'StarGiftTransferCooldown',

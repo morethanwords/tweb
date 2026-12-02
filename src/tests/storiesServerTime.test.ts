@@ -1,8 +1,9 @@
-const serverTimeOffset = vi.hoisted(() => ({value: 0}));
+// * the worker's offset, as its last answer from the server set it: the server's clock is three hours behind this device's
+const WORKER_OFFSET = vi.hoisted(() => -3 * 3600);
 vi.mock('@lib/rootScope', async() => ({
   default: (await import('@/tests/helpers/storiesRootScope')).default({
-    // * the worker's offset, as its last answer from the server set it
-    timeManager: {getServerTimeOffset: () => Promise.resolve(serverTimeOffset.value)}
+    // * what @stores/serverTime asks for
+    apiManager: {getServerTimeOffset: () => Promise.resolve(WORKER_OFFSET)}
   })
 }));
 
@@ -11,7 +12,7 @@ import {createRoot} from 'solid-js';
 import '@helpers/peerIdPolyfill';
 import type {StoryItem} from '@layer';
 import AppStoriesManager from '@appManagers/appStoriesManager';
-import {TimeManager} from '@lib/mtproto/timeManager';
+import {makeTimeManager} from '@/tests/helpers/deviceClock';
 import {createStoriesStore} from '@components/stories/store';
 import rootScope from '@lib/rootScope';
 
@@ -22,12 +23,11 @@ import rootScope from '@lib/rootScope';
 
 const PEER_ID = 10 as PeerId;
 const SERVER_NOW = 1_700_000_000;
-const DEVICE_AHEAD = 3 * 3600;
+const DEVICE_AHEAD = -WORKER_OFFSET;
 
 function setup() {
-  const timeManager = new TimeManager();
-  // * what the server's answers taught it: the server's clock is three hours behind this device's
-  timeManager.timeOffset = -DEVICE_AHEAD;
+  // * what the server's answers taught it
+  const timeManager = makeTimeManager(WORKER_OFFSET);
   const cache = {peerId: PEER_ID, stories: [] as number[]};
   const dispatchEvent = vi.fn();
   const manager = Object.assign(Object.create(AppStoriesManager.prototype), {
@@ -92,17 +92,9 @@ describe('a story with time left by the server\'s clock, on a device whose clock
     return createStoriesStore({peers: [{peerId: PEER_ID, stories: [story], index: 0, count: 1} as any], manualLoad: true});
   };
 
-  it('is now by the server\'s clock in the viewer, and by the one set right once the viewer opens again', async() => {
-    serverTimeOffset.value = -DEVICE_AHEAD;
+  it('is now by the server\'s clock in the viewer', async() => {
     await createRoot(async(dispose) => {
-      const [state, actions] = createFeedStore();
-      await vi.advanceTimersByTimeAsync(0);
-      expect(state.serverNow).toBe(SERVER_NOW);
-
-      // * the device's clock is set right while the feed is open
-      vi.setSystemTime(SERVER_NOW * 1000);
-      serverTimeOffset.value = 0;
-      actions.viewerReady(true);
+      const [state] = createFeedStore();
       await vi.advanceTimersByTimeAsync(0);
       expect(state.serverNow).toBe(SERVER_NOW);
       dispose();
@@ -110,7 +102,6 @@ describe('a story with time left by the server\'s clock, on a device whose clock
   });
 
   it('follows the server\'s clock in the viewer as the worker sets the device\'s right', async() => {
-    serverTimeOffset.value = -DEVICE_AHEAD;
     await createRoot(async(dispose) => {
       const [state, actions] = createFeedStore();
       actions.viewerReady(true);

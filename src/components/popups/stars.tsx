@@ -25,7 +25,6 @@ import isWebDocument from '@appManagers/utils/webDocs/isWebDocument';
 import {wrapChatInviteAvatar, wrapChatInviteTitle} from '@components/popups/joinChatInvite';
 import MediaHeader from '@components/mediaHeader';
 import StarsHero, {createStarsParticles} from '@components/popups/starsHero';
-import tsNow from '@helpers/tsNow';
 import {wrapCallDuration as wrapDuration} from '@components/wrappers/wrapDuration';
 import {getStarsSubscriptionPresentation} from '@appManagers/utils/payments/starsSubscription';
 import {useUser} from '@stores/peers';
@@ -52,6 +51,7 @@ import {onCleanup} from 'solid-js';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {StarsStackedStars, StarsBalance, StarsAmount, StarsChange} from '@components/stars/starsAmount';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {getServerTime} from '@stores/serverTime';
 
 export function getStarsTransactionTitle(transaction: StarsTransaction) {
   const presentation = getStarsTransactionPresentation(transaction);
@@ -450,7 +450,7 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
     const {media} = await getStarsTransactionTitleAndMedia({transaction: undefined, subscription, middleware, size: 42});
     const user = peerId.isUser() && useUser(peerId.toUserId());
     const business = user && user._ === 'user' && !user.pFlags.bot;
-    const presentation = getStarsSubscriptionPresentation(subscription, tsNow(true), business);
+    const presentation = getStarsSubscriptionPresentation(subscription, getServerTime(), business);
 
     return createRoot((dispose) => {
       middleware.onDestroy(dispose);

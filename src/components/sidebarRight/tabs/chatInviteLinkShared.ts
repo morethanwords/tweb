@@ -1,4 +1,3 @@
-import tsNow from '@helpers/tsNow';
 import lastItem from '@helpers/array/lastItem';
 import {ChatInviteImporter, ExportedChatInvite, MessagesExportedChatInvites} from '@layer';
 import {AppManagers} from '@lib/managers';
@@ -9,6 +8,7 @@ import hasRights from '@lib/appManagers/utils/chats/hasRights';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import AppSelectPeers from '@components/appSelectPeers';
 import {InviteLink} from '@components/sidebarLeft/tabs/inviteLink';
+import {getServerTime} from '@stores/serverTime';
 
 export type ChatInvite = ExportedChatInvite.chatInviteExported;
 
@@ -23,7 +23,7 @@ export function isActiveInvite(invite: ChatInvite) {
     return false;
   }
 
-  if(invite.expire_date && invite.expire_date <= tsNow(true)) {
+  if(invite.expire_date && invite.expire_date <= getServerTime()) {
     return false;
   }
 

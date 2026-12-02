@@ -17,6 +17,7 @@ import showSuggestedPostRejectPopup from '@components/chat/bubbleParts/suggested
 import wrapStarsAmount from '@components/wrappers/starsAmount';
 import {formatFullSentTime} from '@helpers/date';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {getServerTime} from '@stores/serverTime';
 ripple; // keep
 
 if(import.meta.hot) import.meta.hot.accept();
@@ -39,7 +40,7 @@ const SuggestedPostReplyMarkupContent = defineSolidElement({
       const canManageDirectMessages = await managers.appPeersManager.canManageDirectMessages(props.message.peerId);
       const stars = props.message.suggested_post?.price?._ === 'starsAmount' && +props.message.suggested_post?.price?.amount || undefined;
       let scheduleDate = props.message.suggested_post?.schedule_date || undefined;
-      if(scheduleDate * 1000 < Date.now()) scheduleDate = undefined;
+      if(scheduleDate < getServerTime()) scheduleDate = undefined;
 
       if(canManageDirectMessages && !scheduleDate) {
         showSuggestedPostAcceptWithTimePopup({

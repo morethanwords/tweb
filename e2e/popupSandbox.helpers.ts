@@ -121,6 +121,22 @@ export async function openStory(page: Page, id: string): Promise<string> {
   return waitForPageOutcome(page);
 }
 
+/** The Stars payment popup a story (`transaction/…`: a receipt, a prompt) opens, once it is shown (within `timeout`, ms) */
+export async function openStarsReceipt(page: Page, id: string, timeout?: number) {
+  expect(await openStory(page, id)).toBeNull();
+  const popup = page.locator('.popup-stars-pay.active');
+  await expect(popup).toBeVisible({timeout});
+  return popup;
+}
+
+/** The worker telling the tab the server's clock less this device's (seconds) has changed */
+export function setServerTimeOffset(page: Page, offset: number) {
+  return page.evaluate(async(offset) => {
+    const {default: rootScope} = await window.e2eImport('/src/lib/rootScope.ts');
+    rootScope.dispatchEventSingle('server_time_offset', offset);
+  }, offset);
+}
+
 /**
  * The message the work a synchronous evaluate started threw with, or null, once it parked its outcome
  * in `window.popupSandboxOutcome` (cleared before it started) - polled for the reason `openStory` gives.

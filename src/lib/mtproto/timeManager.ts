@@ -60,6 +60,13 @@ export class TimeManager {
     return serverNow(this.timeOffset);
   }
 
+  /**
+   * A time of this device's clock - a message's date, as the managers keep it - by the server's clock
+   */
+  public toServerTime(time: number) {
+    return time + this.timeOffset;
+  }
+
   public generateId(): string {
     const timeTicks = Date.now(),
       timeSec = Math.floor(timeTicks / 1000) + this.timeOffset,

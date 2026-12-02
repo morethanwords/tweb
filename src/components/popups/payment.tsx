@@ -19,7 +19,6 @@ import {makeMediaSize} from '@helpers/mediaSize';
 import safeAssign from '@helpers/object/safeAssign';
 import paymentsWrapCurrencyAmount from '@helpers/paymentsWrapCurrencyAmount';
 import ScrollSaver from '@helpers/scrollSaver';
-import tsNow from '@helpers/tsNow';
 import {AccountTmpPassword, Boost, ChatInvite, DocumentAttribute, InputInvoice, LabeledPrice, Message, MessageAction, MessageMedia, PaymentRequestedInfo, PaymentSavedCredentials, PaymentsPaymentForm, PaymentsPaymentReceipt, PaymentsValidatedRequestedInfo, PostAddress, ShippingOption, StarsSubscription, StarsTransaction, User, WebDocument} from '@layer';
 import {i18n, LangPackKey} from '@lib/langPack';
 import {NULL_PEER_ID} from '@appManagers/constants';
@@ -226,6 +225,7 @@ import {ScrollableContextValue} from '@components/scrollable2';
 import {onCleanup} from 'solid-js';
 import Section from '@components/section';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {getServerTime} from '@stores/serverTime';
 
 export type PopupPaymentOptions = {
   message?: Message.message,
@@ -882,7 +882,7 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
               simulateClickEvent(payButtonElement);
 
               // * reserve 5 seconds
-              const diff = tmpPassword.valid_until - tsNow(true) - 5;
+              const diff = tmpPassword.valid_until - getServerTime() - 5;
               setTimeout(() => {
                 if(lastTmpPasword === tmpPassword) {
                   lastTmpPasword = undefined;

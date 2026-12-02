@@ -1,6 +1,6 @@
 import {expect} from '@playwright/test';
 import {test} from './workerContext';
-import {openStory} from './popupSandbox.helpers';
+import {openStarsReceipt, openStory} from './popupSandbox.helpers';
 import Icons from '../src/icons';
 import {createTransactionFixtures} from '../src/components/popupSandbox/transactionFixtures';
 
@@ -64,9 +64,7 @@ test('all Stars and Gram receipts show the operation, exact amount, status and t
   for(const {id, transaction} of cases) {
     await test.step(id, async() => {
       errors.length = 0;
-      expect(await openStory(page, 'transaction/' + id)).toBeNull();
-      const popup = page.locator('.popup-stars-pay.active');
-      await expect(popup).toBeVisible({timeout: 15_000});
+      const popup = await openStarsReceipt(page, 'transaction/' + id, 15_000);
       const title = popup.locator('[data-popup-title]');
       await expect(title).not.toBeEmpty();
       const expectedTitle = titles[id.split('/')[1]];
@@ -181,9 +179,7 @@ test('mobile Gram receipt and history fit the viewport without truncating int64 
   await page.waitForFunction(() => !!window.popupSandbox);
   await page.evaluate(() => window.popupSandbox.ready());
   await page.evaluate(() => (window.popupSandbox as unknown as {hide(): void}).hide());
-  expect(await openStory(page, 'transaction/stars/int64-gram')).toBeNull();
-  const receipt = page.locator('.popup-stars-pay.active');
-  await expect(receipt).toBeVisible();
+  const receipt = await openStarsReceipt(page, 'transaction/stars/int64-gram');
   await expect(receipt.locator('.popup-stars-intro > .currency-amount')).toContainText('+9223372036.854775807');
   const overflow = async() => page.locator('.popup.active .popup-container, .popup.active table, .popup.active .row').evaluateAll((elements) => elements.filter((element) => {
     const node = element as HTMLElement;
@@ -209,15 +205,12 @@ test('bot subscription and one-nanogram invoice receipts render their amounts', 
   await page.goto('/?popups=1');
   await page.waitForFunction(() => !!window.popupSandbox);
   await page.evaluate(() => window.popupSandbox.ready());
-  expect(await openStory(page, 'transaction/bot-subscription')).toBeNull();
-  const popup = page.locator('.popup-stars-pay.active');
-  await expect(popup).toBeVisible();
+  const popup = await openStarsReceipt(page, 'transaction/bot-subscription');
   await expect(popup.locator('table')).toContainText('Sandbox Bot');
   await expect(popup.locator('button').filter({hasText: /Cancel Subscription/i})).toBeVisible();
   await page.evaluate(() => window.popupSandbox.closePopups());
   await expect(popup).toHaveCount(0);
-  expect(await openStory(page, 'transaction/gram-nano-receipt')).toBeNull();
-  await expect(popup).toBeVisible();
+  await openStarsReceipt(page, 'transaction/gram-nano-receipt');
   await expect(popup.locator('.popup-stars-intro > .currency-amount')).toContainText('-0.000000001');
   await expect(popup.locator('.popup-stars-intro > .currency-amount .tgico')).toHaveCount(1);
   await expect(popup.locator('table')).toContainText('sandbox-one-nanogram');

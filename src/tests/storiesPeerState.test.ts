@@ -1,6 +1,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import AppStoriesManager from '@appManagers/appStoriesManager';
 import {TimeManager} from '@lib/mtproto/timeManager';
+import {setDeviceClock} from '@/tests/helpers/deviceClock';
 import ApiManagerMethods from '@appManagers/apiManagerMethods';
 import {canCopyStoryLink} from '@appManagers/utils/stories/storyLink';
 import {copyPendingTextToClipboard} from '@helpers/clipboard';
@@ -303,8 +304,7 @@ describe('what the peers on screen have in stories', () => {
     manager.savePeerStories(peerStories(stranger, [{_: 'storyItemSkipped', id: 5, date: 105, expire_date: 2e9, pFlags: {}}], 0));
     expect(cache.stories).toEqual([5]);
 
-    vi.useFakeTimers({toFake: ['Date']});
-    vi.setSystemTime(2e12 + 1000);
+    setDeviceClock(2e9 + 1);
     (manager as any).checkExpired();
     vi.useRealTimers();
     expect(cache.stories).toEqual([]);
@@ -412,8 +412,7 @@ describe('what the peers on screen have in stories', () => {
     const expired = dispatchEvent.mock.calls.filter(([type]) => type === 'story_expired');
     expect(expired).toEqual([['story_expired', {peerId: stranger, id: 3}]]);
     // * at their expiry, the one already taken away is not told of again
-    vi.useFakeTimers({toFake: ['Date']});
-    vi.setSystemTime(2e12 + 1000);
+    setDeviceClock(2e9 + 1);
     (manager as any).checkExpired();
     vi.useRealTimers();
     const expiredIds = dispatchEvent.mock.calls.filter(([type]) => type === 'story_expired').map(([, data]) => data.id);

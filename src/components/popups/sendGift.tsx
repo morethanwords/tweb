@@ -58,7 +58,6 @@ import {inputStarGiftEquals} from '@appManagers/utils/gifts/inputStarGiftEquals'
 import getStarGiftSendPolicy, {DisallowedGifts} from '@appManagers/utils/gifts/getStarGiftSendPolicy';
 import {updateStarGift} from '@appManagers/utils/gifts/updateStarGift';
 import {ChipTab, ChipTabs} from '@components/chipTabs';
-import tsNow from '@helpers/tsNow';
 import confirmationPopup from '@components/confirmationPopup';
 import {toastNew} from '@components/toast';
 import createStarGiftUpgradePopup from '@components/popups/starGiftUpgrade';
@@ -73,6 +72,7 @@ import Animated from '@helpers/solid/animations';
 import smoothScrollBehavior from '@helpers/dom/smoothScrollBehavior';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {getServerTime} from '@stores/serverTime';
 
 type GiftOption = MyStarGift | MyPremiumGiftOption;
 
@@ -233,7 +233,7 @@ function GiftOptionsPage(props: {
       return
     }
 
-    if(gift.locked_until_date > tsNow(true)) {
+    if(gift.locked_until_date > getServerTime()) {
       const result = await rootScope.managers.appGiftsManager.checkCanSendGift(gift.id)
 
       if(result._ === 'payments.checkCanSendGiftResultFail') {

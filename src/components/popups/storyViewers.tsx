@@ -24,7 +24,7 @@ import {attachClickEvent} from '@helpers/dom/clickEvent';
 import ensureButtonSemantics from '@helpers/dom/ensureButtonSemantics';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import classNames from '@helpers/string/classNames';
-import createServerTimeOffset from '@components/stories/serverTimeOffset';
+import {getServerTime} from '@stores/serverTime';
 import {StoryItem} from '@layer';
 import type {StoryInteraction, StoryInteractionsList} from '@appManagers/appStoriesManager';
 import apiManagerProxy from '@lib/apiManagerProxy';
@@ -84,11 +84,10 @@ export default async function showStoryViewersPopup(options: StoryViewersPopupOp
   // * of the account the story is watched on: one switched to meanwhile is asked nothing
   const managers = bindManagersToSession(rootScope.managers);
   const isUser = peerId.isUser();
-  const [story, appConfig, serverTimeOffset] = await Promise.all([
+  const [story, appConfig] = await Promise.all([
     managers.appStoriesManager.getStoryById(peerId, storyId),
-    apiManagerProxy.getAppConfig(),
-    managers.timeManager.getServerTimeOffset()
-  ]).catch((): [undefined, undefined, undefined] => [undefined, undefined, undefined]);
+    apiManagerProxy.getAppConfig()
+  ]).catch((): [undefined, undefined] => [undefined, undefined]);
   if(!story) {
     // * no popup: what waited for it to close goes on
     options.onClose?.();
@@ -103,7 +102,6 @@ export default async function showStoryViewersPopup(options: StoryViewersPopupOp
       isUser={isUser}
       story={story}
       expirePeriod={expirePeriod}
-      serverTimeOffset={serverTimeOffset}
     />
   ));
 }
@@ -112,9 +110,7 @@ function StoryViewers(props: StoryViewersPopupOptions & {
   managers: AppManagers,
   isUser: boolean,
   story: StoryItem.storyItem,
-  expirePeriod: number,
-  // * the server's clock less this device's: the story's expiry is the server's
-  serverTimeOffset: number
+  expirePeriod: number
 }) {
   const {managers, isUser, peerId} = props;
   const premium = usePremium();
@@ -142,14 +138,10 @@ function StoryViewers(props: StoryViewersPopupOptions & {
   rootScope.addEventListener('story_update', listener);
   onCleanup(() => rootScope.removeEventListener('story_update', listener));
 
-  // * the device's clock set right while the popup is open too, or while it was loading: asked for again once listened to
-  const serverTime = createServerTimeOffset(props.serverTimeOffset);
-  serverTime.refresh();
-
   const views = () => story().views;
   // * an account without Premium has the viewers of its stories for a day past their end, and then the
   // * reactions alone (Android)
-  const viewsExpired = createMemo(() => isUser && !premium() && serverTime.now() > story().expire_date + props.expirePeriod);
+  const viewsExpired = createMemo(() => isUser && !premium() && getServerTime() > story().expire_date + props.expirePeriod);
   const reactionsOnly = () => viewsExpired() && !!views()?.reactions_count;
   const canFilter = () => isUser && !viewsExpired() && (views()?.views_count ?? 0) >= MIN_VIEWS_TO_FILTER;
   // * contacts are told apart in a story everyone sees: another one is seen by contacts at most

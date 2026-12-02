@@ -1,5 +1,5 @@
 import type {StoriesListPosition, StoriesListType} from '@appManagers/appStoriesManager';
-import createServerTimeOffset from '@components/stories/serverTimeOffset';
+import {getServerTime} from '@stores/serverTime';
 import {createEffect, on, createMemo, batch, onCleanup, createContext, ParentComponent, useContext} from 'solid-js';
 import {createStore, reconcile} from 'solid-js/store';
 import mediaSizes from '@helpers/mediaSizes';
@@ -68,9 +68,7 @@ export type StoriesContextState = {
   pinned: boolean,
   archive: boolean,
   stealthMode: StoriesStealthMode,
-  // * the server's clock less this device's, in seconds, and now by the server's clock: the stories' dates (their
-  // * expiry and posting, the stealth mode's) are the server's
-  serverTimeOffset: number,
+  // * now by the server's clock: the stories' dates (their expiry and posting, the stealth mode's) are the server's
   serverNow: number,
   peers: StoriesContextPeerState[],
   peer: StoriesContextPeerState,
@@ -255,9 +253,6 @@ export const createStoriesStore = (props: {
     return out;
   };
 
-  // * asked for when the store is made, again whenever a viewer opens (the feed's store lives on between viewers), and
-  // * set by the event while a viewer is open
-  const serverTime = createServerTimeOffset();
   const initialState: StoriesContextState = {
     index: props.index || 0,
     paused: true,
@@ -280,11 +275,9 @@ export const createStoriesStore = (props: {
     pinned: props.pinned,
     archive: props.archive,
     stealthMode: {_: 'storiesStealthMode'},
-    get serverTimeOffset() {
-      return serverTime.offset();
-    },
+    // * the stories' dates are the server's
     get serverNow() {
-      return serverTime.now();
+      return getServerTime();
     },
     peers: props.peers || [],
     get peer() {
@@ -597,10 +590,6 @@ export const createStoriesStore = (props: {
 
     viewerReady: (ready) => {
       setState({hasViewer: ready, ended: false});
-      // * the feed's store lives on between viewers, and the device's clock may have been set right meanwhile
-      if(ready) {
-        serverTime.refresh();
-      }
     },
 
     resetIndexes: () => {
@@ -1348,8 +1337,6 @@ export const createStoriesStore = (props: {
       onStealthMode(data);
     }
   });
-
-  serverTime.refresh();
 
   if(singlePeerId) {
     if(singlePeerId === rootScope.myId) {

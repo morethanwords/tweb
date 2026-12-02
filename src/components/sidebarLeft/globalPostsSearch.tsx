@@ -17,12 +17,13 @@ import createMiddleware from '../../helpers/solid/createMiddleware';
 import {PreloaderTsx} from '../putPreloader';
 import paymentsWrapCurrencyAmount from '../../helpers/paymentsWrapCurrencyAmount';
 import {createCurrentTime} from '../../helpers/solid/createCurrentTime';
-import tsNow from '../../helpers/tsNow';
 import {wrapLeftDuration} from '../wrappers/wrapDuration';
 import usePremium from '../../stores/premium';
 import {toastNew} from '../toast';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import Animated from '@helpers/solid/animations';
+import {getServerTime} from '@stores/serverTime';
+import tsNow from '@helpers/tsNow';
 
 const renderHistoryResult = (options: {
   messages: (Message.message | Message.messageService)[]
@@ -56,6 +57,9 @@ export function GlobalPostsSearch(props: {
   loadMoreRef?: (fn: () => void) => void
 }) {
   const [flood, setFlood] = createSignal<SearchPostsFlood | null>(null)
+  // * a wait the server answers with ends at a date of its own (`wait_till`); one a FLOOD_WAIT gives is a period, counted
+  // * here on this device's clock, which a correction of the server's offset meanwhile does not move
+  const countedHere = new WeakSet<SearchPostsFlood>()
   const [results, setResults] = createSignal<HTMLElement[]>([])
   // * the query the results shown are of: another one's come in with a crossfade
   const [resultsQuery, setResultsQuery] = createSignal<string>()
@@ -153,14 +157,16 @@ export function GlobalPostsSearch(props: {
       dropShown()
       const m = (err.type as string ?? '').match(/^FLOOD_WAIT_(\d+)_OR_STARS_(\d+)$/)
       if(m) {
-        setFlood({
+        const wait: SearchPostsFlood = {
           _: 'searchPostsFlood',
           pFlags: {},
           remains: 0,
           total_daily: flood()?.total_daily || 0,
           wait_till: tsNow(true) + parseInt(m[1]),
           stars_amount: parseInt(m[2])
-        })
+        }
+        countedHere.add(wait)
+        setFlood(wait)
       }
       console.error(err)
       setLoading(false)
@@ -207,14 +213,17 @@ export function GlobalPostsSearch(props: {
   }))
 
   const now = createCurrentTime({
-    fn: () => tsNow(true),
+    fn: getServerTime,
     updateInterval: 1000
   })
   const remainingUntilReset = createMemo(() => {
     const flood$ = flood()
     if(!flood$?.wait_till) return null
 
-    return wrapLeftDuration(flood$.wait_till - now())
+    // * nothing left once it is over (and a clock set right while it runs out may jump past it); `now` ticks for either
+    const serverTime = now()
+    const left = flood$.wait_till - (countedHere.has(flood$) ? tsNow(true) : serverTime)
+    return left > 0 ? wrapLeftDuration(left) : null
   })
 
   const title = () => {

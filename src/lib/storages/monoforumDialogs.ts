@@ -1,9 +1,8 @@
 import filterUnique from '@helpers/array/filterUnique';
 import lastItem from '@helpers/array/lastItem';
-import tsNow from '@helpers/tsNow';
 import {DraftMessage, MessagesGetSavedDialogs, MessagesSavedDialogs, SavedDialog, Update} from '@layer';
 import {Pair} from '@types';
-import {MyMessage, SUGGESTED_POST_MIN_THRESHOLD_SECONDS} from '@appManagers/appMessagesManager';
+import {MyMessage, getSuggestedPostScheduleDate} from '@appManagers/appMessagesManager';
 import {CHANNEL_CUTOFF_RETRY_LIMIT} from '@appManagers/constants';
 import {AppManager} from '@appManagers/manager';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
@@ -504,9 +503,7 @@ class MonoforumDialogsStorage extends AppManager {
       msg_id: getServerMessageId(messageId),
       reject,
       reject_comment: rejectComment,
-      schedule_date: scheduleTimestamp && scheduleTimestamp >= tsNow(true) + SUGGESTED_POST_MIN_THRESHOLD_SECONDS ?
-        scheduleTimestamp :
-        undefined
+      schedule_date: getSuggestedPostScheduleDate(scheduleTimestamp, this.timeManager.getServerTime())
     });
 
     this.apiUpdatesManager.processUpdateMessage(updates);

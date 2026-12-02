@@ -61,7 +61,7 @@ import showScheduleSendingPopup, {refuseScheduleTimeInPast} from '@components/po
 import SendMenu from '@components/chat/sendContextMenu';
 import rootScope from '@lib/rootScope';
 import showPinMessagePopup from '@components/popups/unpinMessage';
-import tsNow, {serverNow} from '@helpers/tsNow';
+import tsNow from '@helpers/tsNow';
 import noop from '@helpers/noop';
 import mediaSizes from '@helpers/mediaSizes';
 import appNavigationController, {NavigationItem} from '@components/appNavigationController';
@@ -232,6 +232,7 @@ import verifyMenuItem from '@helpers/verifyMenuItem';
 import {isWalletAvailable, isWalletReleased} from '@lib/wallet/release';
 import toastError from '@components/toastError';
 import matchInlineBotQuery from '@components/chat/matchInlineBotQuery';
+import {getServerTime} from '@stores/serverTime';
 
 const HOT_CHAT_INPUTS = import.meta.hot ? [] as ChatInput[] : null;
 let botCommandsListId = 0;
@@ -3816,7 +3817,7 @@ export default class ChatInput {
       // * as Android has it, what a message costs is said before it is sent
       const stealthModeActiveUntilDate = this.chat.stealthMode?.active_until_date || 0;
       // * the date is the server's: what is left of it is told by the server's clock, as it is at each tick
-      const getStealthModeLeft = () => stealthModeActiveUntilDate - serverNow(this.chat.serverTimeOffset);
+      const getStealthModeLeft = () => stealthModeActiveUntilDate - getServerTime();
       if(getStealthModeLeft() > 0) {
         const {element, dispose} = slowModeTimer(getStealthModeLeft);
         key = 'Stories.StealthMode.Placeholder';
@@ -4867,7 +4868,7 @@ export default class ChatInput {
         return false;
       }
 
-      const getLeftDuration = () => Math.max(0, (chatFull.slowmode_next_send_date || 0) - tsNow(true));
+      const getLeftDuration = () => Math.max(0, (chatFull.slowmode_next_send_date || 0) - getServerTime());
       if(!getLeftDuration()) {
         return false;
       }
@@ -6382,7 +6383,7 @@ export default class ChatInput {
 
     const payload: SuggestedPostPayload = {
       stars: message.suggested_post?.price?._ === 'starsAmount' ? +message.suggested_post.price.amount : undefined,
-      timestamp: message.suggested_post?.schedule_date && message.suggested_post.schedule_date * 1000 > Date.now() ?
+      timestamp: message.suggested_post?.schedule_date && message.suggested_post.schedule_date > getServerTime() ?
         message.suggested_post.schedule_date :
         undefined,
       changeMid: message.mid,

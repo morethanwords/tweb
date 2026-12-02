@@ -96,12 +96,15 @@ function useManagers(managers: AppManagers & TabManagers) {
     popup: PopupElementTsx.MANAGERS
   };
 
-  rootScope.managers = PopupElementTsx.MANAGERS = managers;
-
-  return () => {
-    rootScope.managers = previous.root;
-    PopupElementTsx.MANAGERS = previous.popup;
+  const put = (root: typeof previous.root, popup: typeof previous.popup) => {
+    rootScope.managers = root;
+    PopupElementTsx.MANAGERS = popup;
+    // * what the tab keeps of an account's answers (the server's clock the popups read) is these managers' now
+    rootScope.dispatchEventSingle('managers_replaced');
   };
+
+  put(managers, managers);
+  return () => put(previous.root, previous.popup);
 }
 
 export function useMockManagers() {
