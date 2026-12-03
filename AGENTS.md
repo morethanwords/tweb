@@ -804,7 +804,7 @@ import {Message, Chat, User, InputPeer} from '@layer';
   ran, and what was skipped and why.
 - **Heavy runs wait their turn on a shared machine.** Every Playwright run and a
   full `vitest run` take their workers from one budget for the whole machine —
-  75% of the CPUs, shared by every checkout and worktree
+  90% of the CPUs, shared by every checkout and worktree
   (`scripts/test-queue.sh`) — so suites from parallel sessions run one after
   another instead of starving each other into timeouts. A run may print
   `[test-queue] … waits for its turn` and sit there: start suites in the

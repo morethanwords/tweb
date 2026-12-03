@@ -7,8 +7,9 @@
 # agents run suites at once, one per worktree, the CPU is oversubscribed a few
 # times over, every test runs that much slower, and the runs fail on their own
 # timeouts — a retry only adds to the load. So a heavy run first takes its
-# workers out of one budget for the whole machine (75% of the CPUs) and waits
-# until they are free: the runs go one after another, each at full speed.
+# workers out of one budget for the whole machine (90% of the CPUs: a full run
+# and a narrowed one beside it) and waits until they are free: the runs go one
+# after another, each at full speed.
 #
 # A budget held is not a machine busy, though: a full run keeps its workers for
 # its whole life, and spends much of it waiting on animations and timers, or on
@@ -72,7 +73,7 @@
 #     beside the budget too (they go in order among themselves);
 #   * fewer than TWEB_TEST_QUEUE_BACKFILL (2) runs are beside the budget already,
 #     and the workers beside it, this run's with them, stay within a slack: the
-#     CPUs the budget leaves, 25% (TWEB_TEST_QUEUE_SLACK may take fewer) — never
+#     CPUs the budget leaves, 10% (TWEB_TEST_QUEUE_SLACK may take fewer) — never
 #     more workers than CPUs, and never a worker of the budget's own — nor, all
 #     the runs counted, more than the machine's CPUs (a checkout of a bigger
 #     budget may have taken more). A run is small by the workers it asked for:
@@ -136,7 +137,7 @@ CPUS=$(nproc)
 NCPU=0
 while read -r k _; do [[ $k != cpu[0-9]* ]] || NCPU=$((NCPU + 1)); done 2>/dev/null <"$PROC/stat"
 [ "$NCPU" -gt 0 ] || NCPU=$CPUS
-count BUDGET "${TWEB_TEST_QUEUE_BUDGET:-}" $(( CPUS * 3 / 4 ))
+count BUDGET "${TWEB_TEST_QUEUE_BUDGET:-}" $(( CPUS * 9 / 10 ))
 [ "$BUDGET" -ge 1 ] || BUDGET=1
 count NARROWED "${TWEB_TEST_QUEUE_NARROWED:-}" 4
 [ "$NARROWED" -ge 1 ] || NARROWED=4
@@ -383,7 +384,8 @@ memory() {
 }
 
 # Whether a run of the budget $1 may go beside the budget ahead of the run at the head of the queue: when the head
-# counts the same budget — or, its ticket made by an older copy, which names none, the machine's default.
+# counts the same budget — or, its ticket made by an older copy, which names none, what such a copy counts: 3/4 of
+# the CPUs, the default before it was 9/10.
 head_admits() {
   if [ -n "$first_budget" ]; then [ "$1" = "$first_budget" ]; else [ "$1" = $(( NCPU * 3 / 4 )) ]; fi
 }
