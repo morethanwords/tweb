@@ -1495,19 +1495,17 @@
     opacity: 1;
   }
 
-  &.is-active {
-    &::after {
-      content: '';
-      display: block;
-      position: absolute;
+}
 
-      top: 0;
-      left: 50%;
-      transform: translate(-50%, 0);
-      width: 32px;
-      height: 100%;
-    }
-  }
+// * the pointer leaves a dragged edge (a column at its limit, a quick move): for as long as the drag
+// * lasts the whole window is under the resize cursor, and nothing below answers the pointer
+body.resizing-left-sidebar::after,
+body.resizing-right-sidebar::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  cursor: col-resize;
 }
 
 .sidebar-lock-button {
