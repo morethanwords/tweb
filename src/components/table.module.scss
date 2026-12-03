@@ -66,6 +66,9 @@
   }
 }
 
+// * a pill's colour as it is pressed or hovered
+$pill-pressed: rgba(var(--primary-color-rgb), .2);
+
 .button {
   font-size: var(--font-size-12);
   line-height: 0.5625rem;
@@ -73,11 +76,13 @@
   border-radius: 999px;
   color: var(--primary-color);
   background: rgba(var(--primary-color-rgb), .1);
+  // * a press spreads in the colour its hover takes
+  --ripple-color: #{$pill-pressed};
   white-space: nowrap;
   overflow: hidden;
 
   &:not([disabled]):hover {
-    background: rgba(var(--primary-color-rgb), .2);
+    background: $pill-pressed;
   }
 
   &[disabled] {

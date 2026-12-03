@@ -8,46 +8,32 @@
   }
 }
 
-// * the text and its dust in one box: the dust is laid out as the text is, over it
-.reveal {
-  position: relative;
-}
-
-.isCovered .text {
-  opacity: 0;
-}
-
-// * the text shows inside a circle growing from the press, its edge soft, and the dust goes out of it (commentReveal.tsx)
-.isWaving {
-  .text {
-    mask-image: radial-gradient(
-      circle at var(--reveal-x) var(--reveal-y),
-      #000 var(--reveal-inner),
-      transparent var(--reveal-outer)
-    );
-  }
-
-  .dust {
-    mask-image: radial-gradient(
-      circle at var(--reveal-x) var(--reveal-y),
-      transparent var(--reveal-inner),
-      #000 var(--reveal-outer)
-    );
-  }
-}
-
-.dust {
-  position: absolute;
-  inset: 0;
+// * a cover over the text that came, till it is blown away: the room is the text's, and so are the pointer's presses
+// * (a selection of the text)
+.over {
+  height: 0;
   pointer-events: none;
-  user-select: none;
-
-  // * in at once: the cover it takes over stays till it shows
-  .bluff {
-    transition: none;
-  }
 }
 
-.letters {
-  visibility: hidden;
+// * the cover's dust in a box of its own, the one the circle is drawn in: an inline one would be masked line by line
+.ink {
+  display: block;
+}
+
+// * the text shows inside a circle growing from the press, its edge soft, and the cover's dust goes out of it
+// * (commentReveal.tsx: each is given the circle in its own box)
+.isWaving .text {
+  mask-image: radial-gradient(
+    circle at var(--reveal-x) var(--reveal-y),
+    #000 var(--reveal-inner),
+    transparent var(--reveal-outer)
+  );
+}
+
+.isBlown {
+  mask-image: radial-gradient(
+    circle at var(--reveal-x) var(--reveal-y),
+    transparent var(--reveal-inner),
+    #000 var(--reveal-outer)
+  );
 }

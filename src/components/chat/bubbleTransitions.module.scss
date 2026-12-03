@@ -85,6 +85,11 @@
   isolation: isolate;
 }
 
+// what a service message shows under its line is laid out in the flow: the shape is put from its own corner
+.addonMorphing {
+  position: relative;
+}
+
 // a custom emoji as the canvas next to it drew it, on a picture of what shows it: over its room, from its corner
 .emoji {
   position: absolute;

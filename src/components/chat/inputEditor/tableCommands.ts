@@ -15,6 +15,7 @@ import {
   moveTableRow
 } from '@tiptap/pm/tables';
 import {CHAT_TABLE_WRAPPER_NODE_NAME} from '@components/chat/inputEditor/tableSchema';
+import {boxAround} from '@helpers/dom/boxGeometry';
 
 export type ChatInputTableSelectionKind = 'cell' | 'row' | 'column' | 'table';
 export type ChatInputTableMoveAxis = 'row' | 'column';
@@ -602,12 +603,7 @@ export function closeTableRect(
       for(let column = closedRect.left; column < closedRect.right; ++column) {
         const position = map.map[row * map.width + column];
         const cellRect = map.findCell(position);
-        const next = {
-          bottom: Math.max(closedRect.bottom, cellRect.bottom),
-          left: Math.min(closedRect.left, cellRect.left),
-          right: Math.max(closedRect.right, cellRect.right),
-          top: Math.min(closedRect.top, cellRect.top)
-        };
+        const next = boxAround([closedRect, cellRect]);
         if(
           next.bottom === closedRect.bottom &&
           next.left === closedRect.left &&

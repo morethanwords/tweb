@@ -28,10 +28,13 @@ $center: rgb(14, 127, 255);
   -webkit-background-clip: text;
 }
 
+// * the card's room around what it holds: where its background ends past the comment (.comment.isCut)
+$wrap-padding: .25rem;
+
 .wrap {
   width: 17rem;
   max-width: 100%;
-  padding: .25rem !important;
+  padding: $wrap-padding !important;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -462,6 +465,18 @@ $word-y: 22.744px;
   margin-top: .125rem;
   word-break: break-word;
   white-space: pre-wrap;
+
+  // * where nothing moves the message takes the text's size at once: a bigger cover is cut where the text ends
+  @include animation-level-below-global(2) {
+    overflow: hidden;
+  }
+
+  // * once the message has taken the text's size, a bigger cover still blown away over the text is cut where the
+  // * background ends, as the background cut it while it shrank: the card's padding past the comment's box
+  &.isCut {
+    overflow: clip;
+    overflow-clip-margin: $wrap-padding;
+  }
 }
 
 .cover {

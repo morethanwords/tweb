@@ -31,6 +31,7 @@ import toastError from '@components/toastError';
 import ScrollableLoader from '@helpers/scrollableLoader';
 import lastItem from '@helpers/array/lastItem';
 import {getServerTime} from '@stores/serverTime';
+import {TEXT_LINK_ATTRIBUTE} from '@helpers/dom/linkPress';
 
 const ChatInviteLinks: Component = () => {
   const [tab] = useSuperTab<typeof AppChatInviteLinksTab>();
@@ -192,6 +193,8 @@ const ChatInviteLinks: Component = () => {
       });
 
       inviteLink.subtitle.setAttribute('role', 'button');
+      // * pressed and hovered as a link in text is (linkPress)
+      inviteLink.subtitle.setAttribute(TEXT_LINK_ATTRIBUTE, '');
       if(Modes.a11y) inviteLink.subtitle.tabIndex = 0;
       attachClickEvent(inviteLink.subtitle, () => {
         // menuInvite = primaryInvite;

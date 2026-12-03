@@ -16,6 +16,7 @@ import {getRichMessageBubbleEdges, isRichMessageFullWidth, isRichMessagePart, ri
 import {setRichQuotePage} from '@components/chat/richQuoteSources';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import type Chat from '@components/chat/chat';
+import {I18nTsx} from '@helpers/solid/i18n';
 import {
   MessageTextLayoutEvent,
   MessageTextPhase,
@@ -59,7 +60,7 @@ export function RichMessageBubble(props: {
   onBubbleLayout?: (layout: RichMessageBubbleLayout) => void,
   scrollToElement?: (element: HTMLElement) => void
 }) {
-  const {i18n, rootScope} = useHotReloadGuard();
+  const {rootScope} = useHotReloadGuard();
   const [loading, setLoading] = createSignal(false);
   const [optimisticRichMessage, setOptimisticRichMessage] = createSignal<RichMessage>();
   const [canEditChecklists, setCanEditChecklists] = createSignal(false);
@@ -350,11 +351,13 @@ export function RichMessageBubble(props: {
         <button
           type="button"
           class={styles.RichMessageMore}
+          // * pressed and hovered as a link in text is (linkPress)
+          data-text-link
           disabled={loading() || navigationDisabled()}
           aria-disabled={navigationDisabled()}
           onClick={openFull}
         >
-          {loading() ? i18n('Loading') : i18n('Chat.Message.Ad.ReadMore')}
+          <I18nTsx key={loading() ? 'Loading' : 'Chat.Message.Ad.ReadMore'} />
         </button>
       </Show>
     </div>

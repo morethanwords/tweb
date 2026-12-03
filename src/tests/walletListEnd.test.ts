@@ -7,25 +7,13 @@
 import {createRoot, createSignal} from 'solid-js';
 import {afterEach, describe, expect, test, vi} from 'vitest';
 
-type FakeObserver = {
-  callback: (entries: Partial<IntersectionObserverEntry>[]) => void,
-  options: IntersectionObserverInit,
-  observed: Element[],
-  disconnected: boolean
-};
+import fakeAppWindowObservers, {FakeAppWindowObserver} from '@/tests/helpers/fakeAppWindowObservers';
 
-const observers = vi.hoisted(() => [] as FakeObserver[]);
-vi.mock('@components/wallet/chatCard/observe', () => ({
-  observeWalletCards: (callback: FakeObserver['callback'], options: IntersectionObserverInit) => {
-    const fake: FakeObserver = {callback, options, observed: [], disconnected: false};
-    observers.push(fake);
-    return {
-      observe: (element: Element) => fake.observed.push(element),
-      unobserve: () => {},
-      disconnect: () => fake.disconnected = true
-    };
-  }
+vi.mock('@helpers/dom/createAppWindowIntersectionObserver', () => ({
+  default: (...args: Parameters<typeof fakes.create>) => fakes.create(...args)
 }));
+const fakes = fakeAppWindowObservers();
+const {observers, live} = fakes;
 
 import watchWalletListEnd from '@components/wallet/listEnd';
 
@@ -36,9 +24,10 @@ afterEach(() => {
   observers.length = 0;
 });
 
-const live = () => observers.filter((observer) => !observer.disconnected);
 /** the observer says where the end is, as a new one does at once */
-const answer = (observer: FakeObserver, near: boolean) => observer.callback([{isIntersecting: near, target: observer.observed[0]}]);
+const answer = (observer: FakeAppWindowObserver, near: boolean) => {
+  observer.callback([{isIntersecting: near, target: [...observer.observed][0]}]);
+};
 
 /** a list whose loadMore starts a page; `finish` lands it */
 function setup(options: {canLoad?: boolean, withElements?: boolean} = {}) {
@@ -70,7 +59,7 @@ describe('wallet list end', () => {
     expect(live()).toHaveLength(1);
     const [observer] = live();
     expect(observer.options).toMatchObject({root, rootMargin: '0px 0px 400px'});
-    expect(observer.observed).toEqual([end]);
+    expect([...observer.observed]).toEqual([end]);
 
     answer(observer, false);
     expect(loadMore).not.toHaveBeenCalled();

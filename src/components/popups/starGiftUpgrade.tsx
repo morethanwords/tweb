@@ -281,6 +281,8 @@ export default async function createStarGiftUpgradePopup(props: {
           {hasFuturePrices() && !canPrepay && (
             <div
               class="popup-star-gift-upgrade-price-decrease-link"
+              // * pressed and hovered as a link in text is (linkPress)
+              data-text-link
               onClick={() => createStarGiftUpgradePricePopup({preview})}
             >
               <I18nTsx key="StarGiftPriceDecreaseLink" />

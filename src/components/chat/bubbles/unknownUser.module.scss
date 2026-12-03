@@ -102,10 +102,6 @@
   gap: 0.25rem;
   align-items: center;
 
-  &:hover :global(.i18n) {
-    text-decoration: underline;
-  }
-
   :global {
     .stacked-avatars {
       --border-size: 0;

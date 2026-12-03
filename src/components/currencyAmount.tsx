@@ -36,11 +36,17 @@ export default function CurrencyAmount(props: {
 /**
  * A balance at the far end of a popup's header: "Balance" over the amount
  */
-export function CurrencyBalance(props: {icon: JSX.Element, children: JSX.Element}) {
+export function CurrencyBalance(props: {
+  icon: JSX.Element,
+  /** the amount as it is read out, with its unit: the icon is a picture */
+  label: string,
+  children: JSX.Element
+}) {
   return (
     <div class="currency-balance">
       <div class="currency-balance-title">{i18n('StarsBalance')}</div>
-      <div class="currency-balance-subtitle">{props.icon}{props.children}</div>
+      <div class="currency-balance-subtitle" aria-hidden="true">{props.icon}{props.children}</div>
+      <span class="sr-only">{props.label}</span>
     </div>
   );
 }

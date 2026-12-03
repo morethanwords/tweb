@@ -58,7 +58,7 @@
 }
 
 // a text link under the mouse is underlined, as links are on the web; a name (PeerTitle `link`) is
-// drawn as a name
-.is-link-hovered:not(.peer-title) {
+// drawn as a name, and a button marked as a link is no link while it is disabled
+.is-link-hovered:not(.peer-title, :disabled) {
   text-decoration: underline;
 }

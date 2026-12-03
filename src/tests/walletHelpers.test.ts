@@ -5,7 +5,7 @@
  */
 
 import {describe, expect, it} from 'vitest';
-import {absNanos, compareNanos, formatGrams, groupAddress, isCryptoTopUp, isNegativeNanos, shortAddress, splitGrams, walletProviderName} from '@components/wallet/format';
+import {absNanos, compareNanos, formatGrams, formatGramsBalance, groupAddress, isCryptoTopUp, isNegativeNanos, shortAddress, splitGrams, walletProviderName} from '@components/wallet/format';
 import {classifyRecipientInput} from '@components/wallet/recipient';
 import {encryptedCommentFeeBody, isValidCommentPayloadSize, serverCommentBody} from '@lib/wallet/commentBody';
 import {parseToncenterUrl} from '@lib/wallet/engineHost';
@@ -29,6 +29,14 @@ describe('wallet amounts', () => {
     expect(splitGrams('1720580000000')).toEqual({whole: '1,720', fraction: '.58'});
     expect(splitGrams('1000000000')).toEqual({whole: '1', fraction: '.00'});
     expect(splitGrams('2459999999')).toEqual({whole: '2', fraction: '.45'});
+  });
+
+  it('shows a balance in cents, but one below a cent as it is, never as none', () => {
+    expect(formatGramsBalance('1720589999999')).toBe('1,720.58');
+    expect(formatGramsBalance('1000000000')).toBe('1.00');
+    expect(formatGramsBalance('0')).toBe('0.00');
+    expect(formatGramsBalance('5000000')).toBe('0.005');
+    expect(formatGramsBalance('1')).toBe('0.000000001');
   });
 
   it('compares and takes the magnitude of big amounts exactly', () => {

@@ -48,6 +48,12 @@ export function compareNanos(a: string | number, b: string | number) {
   return bigInt(String(a)).compare(bigInt(String(b)));
 }
 
+/** a balance cut to cents (`splitGrams`), but one below a cent as it is: all there is to send, not none */
+export function formatGramsBalance(nanos: string | number) {
+  const {whole, fraction} = splitGrams(nanos);
+  return whole === '0' && fraction === '.00' && compareNanos(nanos, 0) > 0 ? formatGramsCut(nanos, 2) : whole + fraction;
+}
+
 /**
  * Fiat value of an amount of Grams, formatted as the app formats that currency; `fractionDigits` writes more
  * decimals than the currency's own (a fee: `$0.0058`)

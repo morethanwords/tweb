@@ -165,10 +165,10 @@ function Collapse(props: {open: boolean, class?: string, children: JSX.Element})
   );
 }
 
-/** «Deposit funds ›»: on to Add Funds — the arrow is the string's own */
+/** «Deposit funds ›»: on to Add Funds — the arrow is the string's own; pressed and hovered as a link in text is */
 function DepositLink(props: {onClick: () => void}) {
   return (
-    <A11yButton as="span" class={styles.deposit} onClick={props.onClick}>
+    <A11yButton as="span" class={styles.deposit} data-text-link onClick={props.onClick}>
       {i18n('Wallet.Send.DepositFunds')}
     </A11yButton>
   );
@@ -306,10 +306,10 @@ export default function WalletAmountScreen(props: {
   // * what the fee line says: the last of it stays while the line fades away
   const feeShown = createMemo<FeeDisplay>((prev) => feeDisplay().kind === 'hidden' ? prev : feeDisplay(), {kind: 'loading'});
 
-  // * the deposit link: in place of the balance when there is none, after "Insufficient funds." otherwise (iOS)
+  // * the deposit link: over the button when there is nothing to send, after "Insufficient funds." otherwise (iOS); the
+  // * balance itself is the header's
   const showDeposit = () => balanceKnown() && (zeroBalance() || insufficient() || (!hasAmount() && !positiveBalance()));
   const depositInline = () => !zeroBalance() && (hasAmount() || positiveBalance());
-  const showBalance = () => balanceKnown() && (hasAmount() || positiveBalance()) && !zeroBalance();
   const showRate = () => hasAmount() && !!rate();
 
   const canSend = () => hasAmount() &&
@@ -1044,7 +1044,10 @@ export default function WalletAmountScreen(props: {
   return (
     <div ref={root} class={styles.root}>
       <WalletHeader title="WalletSendGrams" back>
-        <WalletHeaderBalance nanos={balance()} />
+        {/* * only a balance the wallet's state confirms: an unknown one is no zero */}
+        <Show when={balanceKnown()}>
+          <WalletHeaderBalance nanos={balance()} />
+        </Show>
       </WalletHeader>
 
       <div class={styles.body}>
@@ -1184,17 +1187,11 @@ export default function WalletAmountScreen(props: {
         </div>
 
         <div ref={summary} class={styles.summary}>
-          <div class={styles.balanceSlot}>
-            <div ref={inertWhen(() => !showBalance())} class={classNames(styles.summaryLine, !showBalance() && styles.faded)}>
-              {i18n('WalletBalanceAmount', [formatGramsWithUnit(balance(), formatGramsCut(balance(), 2))])}
-            </div>
-            <div
-              ref={inertWhen(() => !(showDeposit() && !depositInline()))}
-              class={classNames(styles.summaryLine, styles.depositSlot, !(showDeposit() && !depositInline()) && styles.faded)}
-            >
+          <Collapse open={showDeposit() && !depositInline()}>
+            <div class={classNames(styles.summaryLine, styles.depositSlot)}>
               <DepositLink onClick={() => wallet.router.push('receive')} />
             </div>
-          </div>
+          </Collapse>
           <Collapse open={feeDisplay().kind !== 'hidden'}>
             <div class={styles.summaryLine}>
               {i18n('Wallet.Send.NetworkFee')}
@@ -1215,20 +1212,19 @@ export default function WalletAmountScreen(props: {
       <PopupElement.Footer>
         <PopupElement.FooterButton
           ref={(element) => sendButton = element}
-          class={classNames(styles.continue, (busy() || checking()) && styles.busy)}
           disabled={!canSend()}
+          pending={busy() || checking()}
           callback={() => {
             handle('send');
             return false;
           }}
         >
-          <span class={styles.continueLabel}>
+          <span class={styles.sendLabel}>
             <span class={styles.sendTitle}>{sendTitle()}</span>
             <span class={classNames(styles.sendSubtitle, sendSubtitle() && styles.open)} aria-hidden={!sendSubtitle()}>
               <span dir="ltr">{shownSubtitle()}</span>
             </span>
           </span>
-          <span class={styles.spinner} aria-hidden="true" />
         </PopupElement.FooterButton>
       </PopupElement.Footer>
 

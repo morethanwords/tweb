@@ -1,6 +1,7 @@
 import findUpClassName from '@helpers/dom/findUpClassName';
 import getVisibleRect from '@helpers/dom/getVisibleRect';
 import windowSize from '@helpers/windowSize';
+import {insetClipPathOf} from '@helpers/dom/boxGeometry';
 
 type MediaViewerVisibleRect = {
   rect: {
@@ -36,12 +37,8 @@ export function getMediaViewerClipInsets(options: {
   };
 }
 
-function toClipPath({top, right, bottom, left}: ReturnType<typeof getMediaViewerClipInsets>) {
-  return `inset(${top}px ${right}px ${bottom}px ${left}px)`;
-}
-
 export default function getMediaViewerClipPath(options: Parameters<typeof getMediaViewerClipInsets>[0]) {
-  return toClipPath(getMediaViewerClipInsets(options));
+  return insetClipPathOf(getMediaViewerClipInsets(options));
 }
 
 // * whether a box that clips inside the scrolling area hides `rect` whole, as a slideshow does all its
@@ -103,7 +100,7 @@ export function getMediaSourceClip(element: HTMLElement, rect: DOMRectMinified =
   const insets = visibleRect && (visibleRect.overflow.vertical || visibleRect.overflow.horizontal) ?
     getMediaViewerClipInsets({visibleRect, viewportWidth: windowSize.width, viewportHeight: windowSize.height}) :
     undefined;
-  const clipPath = insets && toClipPath(insets);
+  const clipPath = insets && insetClipPathOf(insets);
   // * on screen, and not cut on both sides: a view can close back into it rather than fade out where it is
   const canCloseInto = !!visibleRect && visibleRect.overflow.vertical !== 2 && visibleRect.overflow.horizontal !== 2;
   return {overflowElement, visibleRect, insets, clipPath, canCloseInto};

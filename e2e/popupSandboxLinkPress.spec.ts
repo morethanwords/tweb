@@ -477,6 +477,33 @@ test('a link a button carries leaves the press to the button', async({page}) => 
   await page.mouse.up();
 });
 
+test('a button marked as a link is neither underlined nor pressed while disabled, and is once enabled under the mouse', async({page}) => {
+  await openLinkStory(page);
+  // * as a rich message's Read More, disabled while it loads
+  await page.locator('.popup-body').evaluate((body) => {
+    const button = document.createElement('button');
+    button.setAttribute('data-text-link', '');
+    button.disabled = true;
+    button.textContent = 'Read More';
+    body.append(button);
+  });
+  const button = page.locator('.popup-body button[data-text-link]');
+  const read = () => button.evaluate((b) => ({
+    decoration: getComputedStyle(b).textDecorationLine,
+    plated: b.classList.contains('has-link-plate')
+  }));
+  const box = await button.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(100);
+  expect(await read()).toEqual({decoration: 'none', plated: false});
+  await page.mouse.up();
+
+  // * enabled with the mouse still over it: it is the link under the mouse
+  await button.evaluate((b: HTMLButtonElement) => b.disabled = false);
+  await expect.poll(async() => (await read()).decoration).toBe('underline');
+});
+
 test('a name is pressed as a link, and nothing beside it moves', async({page}) => {
   await preparePopupSandbox(page, false);
   // the shapes a name in a bubble comes in: a link (PeerTitle `link`) in the line of the text and in a

@@ -4811,7 +4811,6 @@ const lang = {
   'WalletGramWalletAddress': 'Gram Wallet',
   'WalletMakeCommentPublic': 'Make comment public',
   'WalletContinue': 'Continue',
-  'WalletBalanceAmount': 'Balance: %1$s',
   'WalletInsufficientFunds': 'Insufficient Funds.',
   'WalletUserWallet': '%1$s\'s wallet',
   'WalletAddressLinkedToUser': 'This TON Blockchain address is linked to **%1$s** on Telegram.',

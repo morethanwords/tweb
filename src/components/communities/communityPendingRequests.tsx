@@ -202,6 +202,8 @@ export default function CommunityPendingRequests() {
         <button
           type="button"
           class={styles.captionAction}
+          // * pressed and hovered as a link in text is (linkPress)
+          data-text-link
           onClick={openSettings}
         >
           {i18n('Community.ChangeSettings')}

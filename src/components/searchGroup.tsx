@@ -101,10 +101,14 @@ export function createSearchGroup(options: {
   }) => {
     return (
       <span
-        class="cursor-pointer hover-underline"
+        class="cursor-pointer"
+        // * pressed and hovered as a link in text is (linkPress), when it is one: a menu put there is not
+        data-text-link={props.onClick ? '' : undefined}
         onClick={props.onClick}
       >
-        {props.children}
+        {/* its own box: the press's plate goes first in the link, and Solid puts a sole child's next value where
+          the first child is */}
+        <span>{props.children}</span>
       </span>
     );
   };

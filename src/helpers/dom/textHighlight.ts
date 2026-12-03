@@ -32,6 +32,7 @@ import throttleWithRaf from '@helpers/schedulers/throttleWithRaf';
 import escapeRegExp from '@helpers/string/escapeRegExp';
 import {hotEffect} from '@helpers/hotModule';
 import highlightCss from '@helpers/dom/textHighlight.scss?inline';
+import {boxAround} from '@helpers/dom/boxGeometry';
 
 export type TextHighlightMatch = {
   /** server-search-like: case-insensitive, every query word matched at a word start */
@@ -411,10 +412,7 @@ export function computeLineBoxes(ranges: Range[], origin: DOMRect, lineHeight: n
       const overlap = Math.min(last.bottom, fragment.bottom) - Math.max(last.top, fragment.top);
       const sameLine = overlap >= Math.min(last.bottom - last.top, fragment.bottom - fragment.top) / 2;
       if(sameLine && fragment.left <= last.right + 1 && fragment.right >= last.left - 1) {
-        last.left = Math.min(last.left, fragment.left);
-        last.right = Math.max(last.right, fragment.right);
-        last.top = Math.min(last.top, fragment.top);
-        last.bottom = Math.max(last.bottom, fragment.bottom);
+        Object.assign(last, boxAround([last, fragment]));
         continue;
       }
     }

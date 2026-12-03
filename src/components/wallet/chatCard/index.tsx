@@ -25,20 +25,35 @@ import {PeerTitleTsx} from '@components/peerTitleTsx';
 import {absNanos, formatGrams, gramsToNumber, groupAddress} from '@components/wallet/format';
 import {trackWalletCardAngle} from '@components/wallet/chatCard/angle';
 import watchSendingTransfer from '@components/wallet/watchSendingTransfer';
-import {decryptTransferComment, encryptedCommentCoverLength, showCommentDecryptError, wrapCommentCover} from '@components/wallet/transferComment';
-import WalletCommentText, {commentPressPoint, createCommentReveal, WALLET_COMMENT_CELL_CLASS} from '@components/wallet/commentReveal';
+import {
+  decryptTransferComment,
+  encryptedCommentCoverLength,
+  isTransferCommentSighted,
+  prepareTransferComment,
+  showCommentDecryptError,
+  wrapCommentCover
+} from '@components/wallet/transferComment';
+import WalletCommentText, {
+  commentPressPoint,
+  CommentRevealFrom,
+  createCommentReveal,
+  WALLET_COMMENT_CELL_CLASS,
+  WalletCommentCover
+} from '@components/wallet/commentReveal';
+import changeBubble from '@components/chat/changeBubble';
 import {playWalletCardBurst} from '@components/wallet/chatCard/burst';
 import {liftCardGlyphs, riseAt, takeFreshTransfer} from '@components/wallet/chatCard/arrival';
 import {registerWalletChatCardTarget} from '@components/wallet/chatCard/targets';
-import {observeWalletCards, WalletCardObserver} from '@components/wallet/chatCard/observe';
+import createAppWindowIntersectionObserver, {AppWindowIntersectionObserver} from '@helpers/dom/createAppWindowIntersectionObserver';
 import {
-  bumpDuration, bumpShape, GEM_COMPLETION, gemTransferPresentation, GemTransferPhase, GLARE_DURATION, GLARE_PAUSE,
+  bumpDuration, bumpShape, GEM_COMPLETION, GEM_TURN, gemTransferPresentation, GemTransferPhase, GLARE_DURATION, GLARE_PAUSE,
   joinReadLine, READ_POP_AMPLITUDE, READ_PRESS, READ_PRESS_DEPTH, READ_ROLL_DURATION, readRollLands, readRollProgress,
   readRollSteps, REVEAL_CLOCK, REVEAL_COLOR, REVEAL_COLOR_DELAY, REVEAL_FILL, REVEAL_WORD, REVEAL_WORD_DELAY,
   sampleKeyframes, SENDING_SPEED, SETTLE_AMPLITUDE, SETTLE_BUMP, SPIN_DURATION
 } from '@components/wallet/chatCard/motion';
 import {requestWalletFrame} from '@components/wallet/frameLoop';
 import {onAppWindowChange} from '@helpers/appWindow';
+import watchCommentSight from '@components/wallet/chatCard/commentSight';
 import styles from '@components/wallet/chatCard/chatCard.module.scss';
 import stylesCommon from '@components/chat/bubbles/service.module.scss';
 import {hotEffect, hotListen} from '@helpers/hotModule';
@@ -76,8 +91,7 @@ const IOS_POINT = 22 / 18;
 /** the gem, CSS px: iOS's 38 pt diamond in a 64 pt view */
 const GEM_CANVAS = 78;
 const GEM_WIDTH = 46;
-/** its own turn, rad/s (iOS DiamondStyle's default), and how far it floats up and down at rest, px */
-const GEM_SPEED = 2 * Math.PI / 18 * 1.70775;
+/** how far it floats up and down at rest, px (its own turn: GEM_TURN) */
 const GEM_FLOAT = 1.5 * IOS_POINT;
 /** let go after a hold, it springs back (iOS: a downward expansion's damping and the finger's spin falling off) */
 const GEM_HOLD_STYLE = {growDamping: .62, releaseDecay: 1.1};
@@ -300,7 +314,7 @@ export default function WalletChatCard(props: {
     }
 
     const style = live.style;
-    style.rotationSpeed = GEM_SPEED * (1 + 5 * energy);
+    style.rotationSpeed = GEM_TURN * (1 + 5 * energy);
     style.swayScale = 1 + 1.4 * energy;
     style.widthPoints = GEM_WIDTH * scale;
     style.verticalOffset = offset * IOS_POINT + (gemHold?.frame() ?? 0);
@@ -323,7 +337,7 @@ export default function WalletChatCard(props: {
 
   // * the sweep turns as a layer (composited), only the glare repaints; both wait while the card is out of sight.
   // * Decorations that run: with reduced animations the ribbon's ticking clock says it alone
-  let sendingObserver: WalletCardObserver;
+  let sendingObserver: AppWindowIntersectionObserver;
   const startSendingLook = () => {
     if(!liteMode.isAvailable('motion')) return;
     spin = sweep.animate({transform: ['rotate(0deg)', 'rotate(360deg)']}, {
@@ -336,7 +350,7 @@ export default function WalletChatCard(props: {
       {'--wallet-card-glare': 'calc(100% + 45px)', 'offset': GLARE_DURATION / cycle},
       {'--wallet-card-glare': 'calc(100% + 45px)', 'offset': 1}
     ] as Keyframe[], {duration: cycle, iterations: Infinity});
-    sendingObserver = observeWalletCards((entries) => {
+    sendingObserver = createAppWindowIntersectionObserver((entries) => {
       const entry = entries[entries.length - 1];
       for(const animation of [spin, glare]) {
         if(!animation) continue;
@@ -543,7 +557,7 @@ export default function WalletChatCard(props: {
   };
 
   const watchRead = () => {
-    const observer = observeWalletCards((entries) => {
+    const observer = createAppWindowIntersectionObserver((entries) => {
       if(!entries.some((entry) => entry.isIntersecting)) return;
       observer.disconnect();
       idleController.getFocusPromise().then(() => !destroyed && card.isConnected && read());
@@ -651,6 +665,7 @@ export default function WalletChatCard(props: {
     showWalletTransactionPopup({
       message: message(),
       decryptComment: () => decryptTransferComment(message(), out),
+      prepareComment: prepareTransferComment,
       openWallet: () => import('@components/wallet').then(({default: showWalletPopup}) => showWalletPopup())
     });
   };
@@ -689,7 +704,7 @@ export default function WalletChatCard(props: {
                   // * a gem on its way in draws in its place
                   visible={() => gemPlays() && !awaitingGem()}
                   holdStill={() => !liteMode.isAvailable('stickers_chat')}
-                  style={{rotationSpeed: GEM_SPEED, floatAmplitude: GEM_FLOAT, lightBackground: false, dragGrow: holdGrow, ...GEM_HOLD_STYLE}}
+                  style={{rotationSpeed: GEM_TURN, floatAmplitude: GEM_FLOAT, lightBackground: false, dragGrow: holdGrow, ...GEM_HOLD_STYLE}}
                   fallbackClass={styles.gemFlat}
                   pointerByHost
                   onGem={takeGem}
@@ -817,77 +832,117 @@ function RollingAmount(props: {sign: string, whole: string, fraction: string, at
 /**
  * The comment under the card. A comment this device typed into a transfer it is still sending is covered but
  * needs no key; one that came encrypted from the server is covered by as many letters as it may hold and opens
- * with the wallet's key: on this device when it holds the key, in the wallet window when it does not. It opens from
- * under its cover as a message's spoiler does (commentReveal).
+ * with the wallet's key: on this device when it holds the key, in the wallet window when it does not. What opening
+ * it needs before the key is asked for as a pointer comes over the cover or presses it. It opens from under its cover
+ * as a message's spoiler does (commentReveal) while the message takes the text's size, as for any other change
+ * (`changeBubble`): the cover stays over the text till it is blown away, but the room is the text's, and the
+ * message's background cuts it as it shrinks, and where it ends after.
  */
 function TransferComment(props: {message: Message.messageService, out: boolean}) {
   const transfer = () => props.message.action as GramTransfer;
   const encrypted = () => !!transfer().pFlags.comment_encrypted;
   const own = () => encrypted() && !!props.message.pFlags.is_outgoing;
   const [busy, setBusy] = createSignal(false);
+  // * the message has taken the text's size: the cover still blown away over it is cut where its background ends
+  const [settled, setSettled] = createSignal(false);
   let container: HTMLDivElement;
   const reveal = createCommentReveal(() => container);
-
-  const cover = () => {
-    const text = own() ? transfer().comment : 'x'.repeat(encryptedCommentCoverLength(transfer().comment));
-    return wrapCommentCover(text, 'white');
+  // * busy till the chat makes the change, which it may hold a moment (another change shown to its end): a press
+  // * meanwhile opens nothing twice
+  const show = (text: string, point: CommentRevealFrom) => {
+    setSettled(false);
+    setBusy(true);
+    changeBubble(container, () => {
+      reveal.open(text, point);
+      setBusy(false);
+    }).then(() => setSettled(true));
   };
+
+  // * one that stays in sight, not one scrolled past, gets it ready before it is pressed: the first of a page
+  onMount(() => {
+    if(!encrypted() || own() || !isWalletReleased() || isTransferCommentSighted()) return;
+    onCleanup(watchCommentSight(container));
+  });
+
+  // * what the cover hides: the transfer changing otherwise (its status, its served record) draws no new one
+  const coverText = createMemo(() => {
+    if(!encrypted()) return;
+    return own() ? transfer().comment : 'x'.repeat(encryptedCommentCoverLength(transfer().comment));
+  });
+
+  // * the cover as the message has it; while the text opens over it, the one it had (a sent transfer served
+  // * meanwhile would draw another one in its place mid-way); none once it is gone
+  const cover = createMemo<JSX.Element>((shown) => {
+    const text = coverText();
+    if(text === undefined || !reveal.covered()) return;
+    if(shown && reveal.blowing()) return shown;
+    return wrapCommentCover(text, 'white');
+  });
 
   const open = async(event?: MouseEvent) => {
     if(busy() || reveal.text() !== undefined) return;
-    const point = commentPressPoint(event);
+    const point = commentPressPoint(event, container);
     if(own()) {
-      reveal.open(transfer().comment, point);
+      show(transfer().comment, point);
       return;
     }
 
     setBusy(true);
+    let text: string;
     try {
-      const text = await decryptTransferComment(props.message, props.out);
-      if(text !== undefined) {
-        reveal.open(text, point);
-      }
+      text = await decryptTransferComment(props.message, props.out);
     } catch(err) {
-      // * the cover stays: the alert says why, and a tap tries again
-      const {isUserCancel} = await import('@components/wallet/send');
-      if(!isUserCancel(err)) showCommentDecryptError(err, () => open());
-    } finally {
-      setBusy(false);
+      // * the cover stays, busy till the alert says why: a tap meanwhile tries nothing twice; a tap after tries again
+      try {
+        const {isUserCancel} = await import('@components/wallet/send');
+        if(!isUserCancel(err)) showCommentDecryptError(err, () => open());
+      } finally {
+        setBusy(false);
+      }
+
+      return;
     }
+
+    if(text === undefined) setBusy(false);
+    else show(text, point);
   };
 
-  const content = (): JSX.Element => {
-    if(!encrypted()) return <WalletCommentText text={transfer().comment} />;
-    // * until the wallet's release the cover stays: decrypting it is the wallet's
-    const released = isWalletReleased();
-    return (
-      <>
+  // * until the wallet's release the cover stays: decrypting it is the wallet's
+  const released = isWalletReleased();
+
+  // * a comment that opened stays open as its message changes (served, read): only one of another kind is drawn anew
+  return (
+    <div
+      ref={container}
+      class={classNames(
+        WALLET_COMMENT_CELL_CLASS,
+        styles.comment,
+        settled() && reveal.blowing() && styles.isCut
+      )}
+      tabindex={Modes.a11y ? -1 : undefined}
+    >
+      <Show when={encrypted()} fallback={<WalletCommentText text={transfer().comment} />}>
         <Show when={reveal.text() !== undefined}>
-          <WalletCommentText text={reveal.text()} textColor="white" from={reveal.from()} onCovered={reveal.uncover} />
+          <WalletCommentText text={reveal.text()} from={reveal.from()} cover={reveal.cover} onUncovered={reveal.uncover} />
         </Show>
         <Show when={reveal.covered()}>
-          <span
+          <WalletCommentCover
+            reveal={reveal}
             class={classNames(styles.cover, !released && styles.isPlain)}
-            role={released ? 'button' : undefined}
-            tabindex={released && Modes.a11y ? 0 : undefined}
-            aria-label={released ? I18n.format('Wallet.Card.DecryptComment', true) : undefined}
-            aria-busy={busy() || undefined}
-            onClick={released ? (e) => {
-              e.stopPropagation();
-              open(e);
-            } : undefined}
-            onKeyDown={released ? buttonKeyDown : undefined}
+            plain={!released}
+            busy={busy()}
+            // * one typed on this device opens without the key
+            onPrepare={own() ? undefined : prepareTransferComment}
+            onOpen={(event) => {
+              // * not the card's
+              event.stopPropagation();
+              open(event);
+            }}
           >
             {cover()}
-          </span>
+          </WalletCommentCover>
         </Show>
-      </>
-    );
-  };
-
-  return (
-    <div ref={container} class={classNames(WALLET_COMMENT_CELL_CLASS, styles.comment)} tabindex={Modes.a11y ? -1 : undefined}>
-      {content()}
+      </Show>
     </div>
   );
 }

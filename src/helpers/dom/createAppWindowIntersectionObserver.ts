@@ -1,18 +1,25 @@
 import {getAppWindow, onAppWindowChange} from '@helpers/appWindow';
 
+export type AppWindowIntersectionObserver = ReturnType<typeof createAppWindowIntersectionObserver>;
+
 /**
  * An IntersectionObserver of the viewport that follows the app: the viewport an observer looks at is
  * the one of the realm that made it, and the whole app moves into a Document PiP window and back
  * (`@helpers/appWindow`), so on every move it is made anew there and given everything observed.
  * Made at the first `observe`; where there is no IntersectionObserver (jsdom) nothing is observed.
  */
-export default function createAppWindowIntersectionObserver(callback: IntersectionObserverCallback) {
+export default function createAppWindowIntersectionObserver(
+  callback: IntersectionObserverCallback,
+  options?: IntersectionObserverInit
+) {
   const observed: Set<Element> = new Set();
   let observer: IntersectionObserver, stopFollowing: () => void;
 
   const create = () => {
     const IO = (getAppWindow() as Window & typeof globalThis).IntersectionObserver;
-    observer = new IO(callback);
+    // * one made in a window the app has left, or disconnected, may still have answers on their way: they are not of
+    // * what is observed now
+    const made: IntersectionObserver = observer = new IO((entries, self) => observer === made && callback(entries, self), options);
   };
 
   return {

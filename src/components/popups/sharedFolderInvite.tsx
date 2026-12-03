@@ -15,6 +15,7 @@ import rootScope from '@lib/rootScope';
 import {createSignal, onCleanup} from 'solid-js';
 import {getMiddleware} from '@helpers/middleware';
 import ListenerSetter from '@helpers/listenerSetter';
+import {TEXT_LINK_ATTRIBUTE} from '@helpers/dom/linkPress';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
 const CLASS_NAME = 'popup-chatlist-invite';
@@ -153,10 +154,15 @@ export default async function showSharedFolderInvitePopup(options: Partial<{
   let selectAllI18n: I18n.IntlElement;
   if(!isAlready || isJoining) {
     selectAllI18n = new I18n.IntlElement();
-    selectAllI18n.element.classList.add('sidebar-left-section-name-right');
-    selector.section.title.append(selectAllI18n.element);
+    // * pressed and hovered as a link in text is (linkPress); its label, set anew by the click (Select All, Deselect
+    // * All), in a box of its own, so that the press's plate stays
+    const selectAll = document.createElement('span');
+    selectAll.classList.add('sidebar-left-section-name-right');
+    selectAll.setAttribute(TEXT_LINK_ATTRIBUTE, '');
+    selectAll.append(selectAllI18n.element);
+    selector.section.title.append(selectAll);
 
-    attachClickEvent(selectAllI18n.element, () => {
+    attachClickEvent(selectAll, () => {
       if(shouldDeselect) {
         selector.removeBatch(peerIds);
       } else {

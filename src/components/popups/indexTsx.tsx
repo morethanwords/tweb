@@ -823,6 +823,8 @@ PopupElement.Button = (props: {
   confirm?: boolean,
   /** Overlays a spinner on the button while an async `callback` is in flight. */
   preloader?: boolean,
+  /** Busy by the caller's own state rather than its callback's: the same spinner over the button as `preloader`'s */
+  pending?: boolean,
   /** The label to show instead of the button's own while an async `callback` is in flight. */
   pendingLangKey?: LangPackKey
 }) => {
@@ -830,6 +832,7 @@ PopupElement.Button = (props: {
 
   const [disabled, setDisabled] = createSignal(false);
   const [pending, setPending] = createSignal(false);
+  const showsPending = () => !!props.pending || (!!props.preloader && pending());
 
   const handleClick = async(e: MouseEvent) => {
     if(context.destroyed || (!props.cancel && context.pressHold?.take() === false)) return;
@@ -872,7 +875,7 @@ PopupElement.Button = (props: {
     // the spinner is absolutely positioned over the whole button, so it goes in as a child of its own
     // rather than through `Button`, whose single slot is taken by the label
     createEffect(() => {
-      if(!props.preloader || !pending()) {
+      if(!showsPending()) {
         return;
       }
 
@@ -889,7 +892,7 @@ PopupElement.Button = (props: {
       class={classNames(
         !props.noDefaultClass && 'popup-button btn',
         props.noDefaultClass ? undefined : (props.danger ? 'danger' : 'primary'),
-        props.preloader && pending() && 'is-pending',
+        showsPending() && 'is-pending',
         props.class
       )}
       noRipple={props.noRipple}

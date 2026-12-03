@@ -479,12 +479,6 @@
   color: var(--primary-color);
   cursor: pointer;
 
-  @media (hover: hover) {
-    &:hover {
-      text-decoration: underline;
-    }
-  }
-
   // * the arrow the string ends with: an inline block takes no underline from the text before it
   :global(.inline-icon) {
     display: inline-block;
@@ -493,7 +487,7 @@
   }
 }
 
-// * over the send button: the balance — or with nothing to send, the deposit link — and the fee
+// * over the send button: with nothing to send, the deposit link; and the fee
 .summary {
   flex: none;
   width: 100%;
@@ -503,34 +497,11 @@
   padding-top: .75rem;
 }
 
-// * the balance and the deposit link share a place and cross-fade
-.balanceSlot {
-  display: grid;
-  width: 100%;
-
-  > * {
-    grid-area: 1 / 1;
-  }
-}
-
 .summaryLine {
   font-size: .875rem;
   line-height: 1.5rem;
   color: var(--secondary-text-color);
   text-align: center;
-
-  @include animation-level-global(1) {
-    transition: opacity .15s ease-in-out;
-  }
-
-  @include animation-level-global(2) {
-    transition-duration: .22s;
-  }
-}
-
-.faded {
-  opacity: 0;
-  pointer-events: none;
 }
 
 .depositSlot {
@@ -606,23 +577,17 @@
 
 // MARK: Footer
 
-// * the footer's own button: the label gives way to a spinner while the transfer is prepared; nothing to send, it
-// * looks disabled (iOS: 0.7)
-.continue {
-  --disabled-opacity: .7;
-  position: relative;
-  overflow: hidden;
-}
-
-// * the button's line is its height: the label is a box of its own in the middle of it
-.continueLabel {
+// * the footer's own button, as any (busy while the transfer is prepared: `pending`): its label is the title, and in
+// * fiat the amount typed under it (iOS), the two in the middle of the button
+.sendLabel {
   display: inline-flex;
   flex-direction: column;
+  justify-content: center;
   align-items: center;
   max-width: 100%;
-  vertical-align: middle;
+  height: 100%;
+  vertical-align: top;
   line-height: 1.25rem;
-  @include animation-level-transition(opacity .3s, transform .3s, filter .3s, $global: true);
 }
 
 .sendTitle {
@@ -654,50 +619,6 @@
 
   @include animation-level-global(1) {
     transition: grid-template-rows .22s ease-in-out, opacity .22s ease-in-out;
-  }
-}
-
-.spinner {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 20px;
-  height: 20px;
-  margin: -10px 0 0 -10px;
-  border-radius: 50%;
-  border: 2.5px solid transparent;
-  border-top-color: currentColor;
-  border-right-color: currentColor;
-  opacity: 0;
-  @include animation-level-transition(opacity .35s .12s, transform .35s .12s, $global: true);
-
-  // * it grows into its place only where things may move; otherwise it fades in where it stands
-  .continue:not(.busy) & {
-    @include animation-level-global(2) {
-      transform: scale(.7);
-    }
-  }
-}
-
-.busy {
-  .continueLabel {
-    opacity: 0;
-    filter: blur(3px);
-
-    @include animation-level-global(2) {
-      transform: scale(.92);
-    }
-  }
-
-  .spinner {
-    opacity: 1;
-    animation: spin .9s linear infinite;
-  }
-}
-
-@keyframes spin {
-  to {
-    rotate: 360deg;
   }
 }
 

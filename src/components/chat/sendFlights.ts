@@ -62,6 +62,7 @@ import type LottiePlayer from '@lib/lottie/lottiePlayer';
 import {getSendingStatusIconState, setSendingStatusIconState, settleSendingStatusIconCopy} from '@components/sendingStatusIcon';
 import {getOutgoingMessageGradientColorAt, OutgoingMessageGradientPlace, readOutgoingMessageGradient} from '@helpers/outgoingMessageGradient';
 import shallowCopy from '@helpers/dom/shallowCopy';
+import {boxAround} from '@helpers/dom/boxGeometry';
 import {
   Axes,
   bubbleShapeStyles,
@@ -87,7 +88,6 @@ import {
   getShapeTracks,
   isVisible,
   layOut,
-  makeBox,
   moveBox,
   paintShapeGradient,
   Point,
@@ -180,13 +180,6 @@ type FlightTarget = {
   /** what comes late, where it stands */
   lateIn?: HTMLElement[]
 };
-
-const boxAround = (boxes: Box[]) => makeBox(
-  Math.min(...boxes.map((box) => box.left)),
-  Math.min(...boxes.map((box) => box.top)),
-  Math.max(...boxes.map((box) => box.right)),
-  Math.max(...boxes.map((box) => box.bottom))
-);
 
 // where an element of the list will be once the list has scrolled the rest of the way to its end
 const atEnd = (rect: DOMRect, scrollToEnd: number): Box => ({

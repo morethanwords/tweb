@@ -21,7 +21,10 @@ export type BumpCurve = {
   undershoot: number
 };
 
-export const SETTLE_BUMP: BumpCurve = {rise: 150, hold: 33, fall: 200, settle: 200, fallEase: 1.2, undershoot: .043};
+/** the gem's own turn at rest, rad/s (iOS DiamondStyle's default): the card's, and the one over its transfer's details */
+export const GEM_TURN = 2 * Math.PI / 18 * 1.70775;
+
+export const SETTLE_BUMP: BumpCurve ={rise: 150, hold: 33, fall: 200, settle: 200, fallEase: 1.2, undershoot: .043};
 export const READ_PRESS: BumpCurve = {rise: 33, hold: 0, fall: 167, settle: 300, fallEase: 1.2, undershoot: .64};
 export const SETTLE_AMPLITUDE = .07;
 export const READ_POP_AMPLITUDE = .03;

@@ -929,3 +929,83 @@ describe('proving the wallet is this device\'s', () => {
     expect(fake.managers.appWalletManager.disableBackup).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('a client made ahead of a press (prepareClient)', () => {
+  const made = () => vi.spyOn(fake.module.WalletClient, 'createStatusless');
+
+  it('is the record\'s, made once, and the client asked for after is that one', async() => {
+    const create = made();
+    const session = newSession();
+    const client = await session.prepareClient(status(OLD_KEY), () => true);
+    expect(client).toBeDefined();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(await session.getClient(status(OLD_KEY))).toBe(client);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('is not made once what wanted it is gone (its account left) by the time the engine is there', async() => {
+    const create = made();
+    let wanted = true;
+    const session = newSession();
+    const engine = session.getEngine;
+    session.getEngine = function(this: WalletSession) {
+      wanted = false;
+      return engine.call(this);
+    };
+
+    expect(await session.prepareClient(status(OLD_KEY), () => wanted)).toBeUndefined();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('is not made when its account is left while the platform host is got ready', async() => {
+    const create = made();
+    let wanted = true;
+    const session = newSession();
+    const getPlatformHost = (session as any).getPlatformHost;
+    (session as any).getPlatformHost = function(this: WalletSession) {
+      wanted = false;
+      return getPlatformHost.call(this);
+    };
+
+    expect(await session.prepareClient(status(OLD_KEY), () => wanted)).toBeUndefined();
+    expect(create).not.toHaveBeenCalled();
+    expect((session as any).client).toBeUndefined();
+  });
+
+  it('is closed, not kept, when its account is left while it is made', async() => {
+    const create = made();
+    const close = vi.fn(async() => {});
+    create.mockImplementationOnce(async(config: any) => ({config, close}) as any);
+    // * left as soon as the engine is asked to make it
+    const wanted = () => !create.mock.calls.length;
+    const session = newSession();
+
+    expect(await session.prepareClient(status(OLD_KEY), wanted)).toBeUndefined();
+    expect(create).toHaveBeenCalledTimes(1);
+    expect((session as any).client).toBeUndefined();
+    await pause(0);
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
+  it('settles nothing: a key update on its way leaves it to the press, as it was', async() => {
+    addPendingRotation();
+    const create = made();
+    const before = structuredClone(fake.disk.custody);
+    expect(await newSession().prepareClient(status(OLD_KEY), () => true)).toBeUndefined();
+    await pause(0);
+    expect(create).not.toHaveBeenCalled();
+    expect(fake.engine.resolvePending).not.toHaveBeenCalled();
+    expect(fake.disk.custody).toEqual(before);
+  });
+
+  it('never takes the place of another client in use', async() => {
+    const session = newSession();
+    const create = made();
+    // * a client of what the server served before (a preview of another key), in use
+    const other = await session.getClient(status(NEW_KEY));
+    create.mockClear();
+    expect(await session.prepareClient(status(OLD_KEY), () => true)).toBeUndefined();
+    expect(create).not.toHaveBeenCalled();
+    expect(await session.getClient(status(NEW_KEY))).toBe(other);
+  });
+});

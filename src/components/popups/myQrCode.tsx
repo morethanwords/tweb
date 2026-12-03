@@ -17,6 +17,7 @@ import {getMiddleware} from '@helpers/middleware';
 import {flashControl} from '@lib/settingsSearch/highlight';
 import {createExportActions, ExportCopyButton, ExportShareSaveButtons} from '@components/popups/myQrCode/exportButtons';
 import classNames from '@helpers/string/classNames';
+import {insetClipPath} from '@helpers/dom/boxGeometry';
 import liteMode from '@helpers/liteMode';
 import {lerp} from '@helpers/lerp';
 import noop from '@helpers/noop';
@@ -367,7 +368,7 @@ function MyQrCodePopup(props: {
     }
 
     const sheet = sheetElement.getBoundingClientRect(), island = islandElement.getBoundingClientRect();
-    const islandShape = `inset(${island.top - sheet.top}px ${sheet.right - island.right}px ${sheet.bottom - island.bottom}px ${island.left - sheet.left}px round 20px)`;
+    const islandShape = insetClipPath(island, sheet, '20px');
     const sheetShape = 'inset(0px round 28px)';
     const from = morph.length ? getComputedStyle(sheetElement).clipPath : open ? islandShape : sheetShape;
     const content = sheetElement.querySelector<HTMLElement>(`[data-panel="${untrack(shownPanel)}"]`);

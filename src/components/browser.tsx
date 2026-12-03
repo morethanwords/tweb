@@ -61,6 +61,7 @@ import windowSize from '@helpers/windowSize';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {getAccountSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
+import {I18nTsx} from '@helpers/solid/i18n';
 
 type BrowserPageProps<T = {}> = T & {
   title: string, // plain text
@@ -1038,8 +1039,8 @@ export async function openCatalogueInAppBrowser() {
               <Section
                 name="MiniApps.Apps"
                 nameRight={isMoreThanEnough() && (
-                  <span onClick={() => setFolded((folded) => !folded)}>
-                    {i18n(folded() ? 'MiniApps.AppsMore' : 'MiniApps.AppsLess')}
+                  <span data-text-link onClick={() => setFolded((folded) => !folded)}>
+                    <I18nTsx key={folded() ? 'MiniApps.AppsMore' : 'MiniApps.AppsLess'} />
                   </span>
                 )}
                 noShadow

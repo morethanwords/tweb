@@ -5,7 +5,7 @@
  */
 
 import {createComputed, createRoot, on} from 'solid-js';
-import {bindActiveWindowListener, getAppWindow, onAppWindowChange, requestAppWindowFrame} from '@helpers/appWindow';
+import {bindActiveWindowListener, getAppWindow, onAppWindowChange, requestAppWindowFrame, setAppWindowTimeout} from '@helpers/appWindow';
 import {clock} from '@components/wallet/visual/clock';
 import {hotEffect} from '@helpers/hotModule';
 
@@ -114,9 +114,7 @@ function requestFrame() {
 function requestPoll() {
   stop();
   resting = true;
-  const win = getAppWindow();
-  const id = win.setTimeout(poll, IDLE_POLL);
-  cancelNext = () => win.clearTimeout(id);
+  cancelNext = setAppWindowTimeout(poll, IDLE_POLL);
 }
 
 /** something may show again: the loop looks in the next frame instead of the next poll */

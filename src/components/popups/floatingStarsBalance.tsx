@@ -44,6 +44,8 @@ export function FloatingStarsBalance(props: {
       ) : (
         <a
           class={styles.getMore}
+          // * a link on a line of its own: pressed and hovered as a link in text is (linkPress)
+          data-text-link
           onClick={() => hotReloadGuard.showStarsPopup()}
         >
           {i18n('GetMoreStars')}

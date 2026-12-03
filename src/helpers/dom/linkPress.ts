@@ -94,14 +94,25 @@ let press: Press;
 let hovered: HTMLElement, hoverTarget: HTMLElement, hoverDragged: boolean;
 const plates: Map<HTMLElement, Plate> = new Map();
 
-function getPressableLink(target: EventTarget) {
+/**
+ * The text link `target` is in. `now`: one that can be pressed now - not a button marked as a link that is disabled
+ * (a browser still sends it the pointer's events); hovered, such a one is still the link the pointer is in, its
+ * underline held back by the stylesheet while it is disabled
+ */
+function getPressableLink(target: EventTarget, now?: boolean) {
   const link = (target as Element).closest?.<HTMLElement>(LINK_SELECTOR);
+  if(!link) {
+    return;
+  }
+
+  const marked = link.hasAttribute(TEXT_LINK_ATTRIBUTE);
   if(
-    !link ||
     // the composer: a press places the caret there
     link.isContentEditable ||
-    // a link in a button presses the button, which has its own look for it (ripple, .PageButton)
-    link.closest(`button, ${RICH_TEXT_BUTTON_SELECTOR}`) ||
+    (now && (link as HTMLButtonElement).disabled) ||
+    // a link in a button presses the button, which has its own look for it (ripple, .PageButton); a button marked as a
+    // link is one drawn as text (and what the keyboard layer makes a button of)
+    (marked ? link.parentElement : link)?.closest(`button, ${RICH_TEXT_BUTTON_SELECTOR}`) ||
     // a link under a hidden spoiler must not give its shape away
     isUnderHiddenSpoiler(link)
   ) {
@@ -111,7 +122,7 @@ function getPressableLink(target: EventTarget) {
   const inline = link.ownerDocument.defaultView.getComputedStyle(link).display === 'inline';
   // a name (PeerTitle `link`) or a marked element is a link however it is laid out: beside its
   // rank, with its icons
-  if(!inline && !link.classList.contains('peer-title') && !link.hasAttribute(TEXT_LINK_ATTRIBUTE)) {
+  if(!inline && !link.classList.contains('peer-title') && !marked) {
     return;
   }
 
@@ -353,7 +364,7 @@ function onPointerDown(e: PointerEvent) {
     return;
   }
 
-  const pressable = getPressableLink(e.target);
+  const pressable = getPressableLink(e.target, true);
   if(!pressable) {
     return;
   }
@@ -432,7 +443,7 @@ export function getLinkFirstChild(link: Element) {
  * menu shows what it was opened on. Returns what lets it go, or nothing when `target` is in no link.
  */
 export function holdLinkPlate(target: EventTarget) {
-  const pressable = getPressableLink(target);
+  const pressable = getPressableLink(target, true);
   if(!pressable) {
     return;
   }

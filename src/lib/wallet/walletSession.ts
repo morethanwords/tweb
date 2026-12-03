@@ -49,6 +49,8 @@ import {
   WalletRotationVerdict
 } from '@lib/wallet/rotation';
 import pause from '@helpers/schedulers/pause';
+import noop from '@helpers/noop';
+import {getAppWindow, onAppWindowChange, setAppWindowTimeout} from '@helpers/appWindow';
 import createSerializedQueue from '@helpers/createSerializedQueue';
 import {TONCENTER_BASE_URL, WalletStatuslessHostImpl, WalletSubmission, WalletSubmissionAnswer} from '@lib/wallet/engineHost';
 import {encryptedCommentFeeBody, serverCommentBody} from '@lib/wallet/commentBody';
@@ -71,6 +73,117 @@ export function loadWalletEngine() {
     enginePromise = undefined;
     throw err;
   });
+}
+
+/** not sooner, ms: what asked for it (a window) opens first */
+const ENGINE_WARM_DELAY = 600;
+/** then once the page is idle, or this much later, ms: a page that is never idle loads it anyway */
+const ENGINE_WARM_TIMEOUT = 3000;
+
+/**
+ * `run` once what asked for it has opened and the page is idle, and the app's window is seen: a hidden tab loads
+ * nothing it may never show. All of it on the window the app is in (Document PiP has timers of its own, and the tab
+ * under it may be hidden and slowed); the app moving to another window looks again there. What it returns calls it
+ * off before then
+ */
+function whenWarmable(run: () => void): () => void {
+  let waiting = true, unlistenSight: () => void;
+  // * calls off what waits, on the window it waits on
+  let cancelScheduled = noop;
+  const unschedule = () => {
+    cancelScheduled();
+    cancelScheduled = noop;
+  };
+
+  const whenIdle = () => {
+    unschedule();
+    const win = getAppWindow();
+    if(!win.requestIdleCallback) return start();
+    const idle = win.requestIdleCallback(start, {timeout: ENGINE_WARM_TIMEOUT});
+    cancelScheduled = () => win.cancelIdleCallback?.(idle);
+  };
+
+  // * the delay's rest, then the page's idle time, on the window the app is in now
+  const deadline = Date.now() + ENGINE_WARM_DELAY;
+  const wait = () => {
+    unschedule();
+    const rest = deadline - Date.now();
+    if(rest > 0) cancelScheduled = setAppWindowTimeout(whenIdle, rest);
+    else whenIdle();
+  };
+
+  // * seen, or the app moved to another window, whose document may be seen without a word to this one
+  const lookAgain = () => {
+    unlistenSight?.();
+    unlistenSight = undefined;
+    wait();
+  };
+
+  // * one subscription for the whole wait: one made anew from within a change would be called by that change again
+  const offWindow = onAppWindowChange(lookAgain);
+
+  const stopWaiting = () => {
+    unschedule();
+    unlistenSight?.();
+    unlistenSight = undefined;
+    offWindow();
+  };
+
+  function start() {
+    cancelScheduled = noop;
+    if(!waiting) return;
+    const doc = getAppWindow().document;
+    if(doc.visibilityState === 'hidden') {
+      const onVisibility = () => doc.visibilityState !== 'hidden' && lookAgain();
+      doc.addEventListener('visibilitychange', onVisibility);
+      unlistenSight = () => doc.removeEventListener('visibilitychange', onVisibility);
+      return;
+    }
+
+    waiting = false;
+    stopWaiting();
+    run();
+  }
+
+  wait();
+  return () => {
+    if(!waiting) return;
+    waiting = false;
+    stopWaiting();
+  };
+}
+
+/** the engine's warm-up while it waits, and how many of what asked for it are still open */
+let engineWarm: {holders: number, cancel: () => void};
+
+/**
+ * Loads the engine ahead of a step near enough to need it — the wallet window open, a transfer's details, a private
+ * comment this device can open — after what asked for it has opened and once the page is idle: the load holds the
+ * page for a moment (the WebAssembly is compiled on it) and keeps some 30 MB, so it is never asked for on mere sight
+ * of the wallet. What it returns lets go of it: the load is called off if all of what asked for it let go before it
+ * started (closed). `load`: what loads it along with what is made of it (a client), warmed on its own, even with the
+ * engine there already
+ */
+export function warmWalletEngine(load?: () => Promise<unknown>): () => void {
+  if(load) return whenWarmable(() => load().catch(noop));
+  if(enginePromise) return noop;
+  const warm = engineWarm ??= {
+    holders: 0,
+    cancel: whenWarmable(() => {
+      engineWarm = undefined;
+      loadWalletEngine().catch(noop);
+    })
+  };
+  ++warm.holders;
+  let held = true;
+  return () => {
+    if(!held) return;
+    held = false;
+    if(engineWarm === warm && !--warm.holders) {
+      warm.cancel();
+      engineWarm = undefined;
+    }
+  };
 }
 
 /**
@@ -289,7 +402,7 @@ export default class WalletSession {
   private client: {key: string, promise: Promise<WalletClient>, host: WalletStatuslessHostImpl};
   /** the transfer this account has in flight: its engine clients' hosts route their broadcast by it */
   private submission: WalletSubmission;
-  private clientQueue: Promise<unknown> = Promise.resolve();
+  private clientQueue = createSerializedQueue();
   private sending: boolean;
   /** settles once the transfer `sending` stands for is done, either way */
   private sendSettled: Promise<void>;
@@ -388,25 +501,43 @@ export default class WalletSession {
    * One client at a time: calls are queued, so two concurrent ones never build two clients for the same key.
    */
   public getClient(status: WalletStatus): Promise<WalletClient> {
-    const promise = this.clientQueue.then(() => this.getClientUnqueued(status));
-    this.clientQueue = promise.catch(() => {});
-    return promise;
+    return this.clientQueue.enqueue(() => this.getClientUnqueued(status));
   }
 
-  private async getClientUnqueued(status: WalletStatus): Promise<WalletClient> {
+  /**
+   * The client a step will want, made ahead of it (a comment's, before its press), in the same queue: only of a record
+   * with nothing to settle (nothing is settled here, see `getMatchingRecord`'s `onlyLook`), never in place of another
+   * client in use, and only while it is still `wanted` (its account session not left) after each wait. Nothing
+   * otherwise
+   */
+  public prepareClient(status: WalletStatus, wanted: () => boolean): Promise<WalletClient | undefined> {
+    return this.clientQueue.enqueue(() => this.getClientUnqueued(status, wanted));
+  }
+
+  /** `wanted`: made ahead of its step (prepareClient), and only while that still wants it */
+  private async getClientUnqueued(status: WalletStatus, wanted?: () => boolean): Promise<WalletClient> {
+    const ahead = !!wanted;
     const state = status.state;
     if(!state) {
+      if(ahead) return;
       throw walletError('WALLET_NOT_READY');
     }
 
-    const record = await this.getMatchingRecord(status);
+    if(ahead && !wanted()) return;
+    const record = await this.getMatchingRecord(status, ahead);
     const key = record ? 'record:' + record.recordId : 'preview:' + state.address + ':' + bytesToHex(state.public_key);
+    if(ahead && (!wanted() || !record || (this.client && this.client.key !== key))) {
+      return;
+    }
+
     if(this.client?.key === key) {
       return this.client.promise;
     }
 
     const previous = this.client;
     const engine = await this.getEngine();
+    // * the engine is the page's, kept; the client is the account's
+    if(ahead && !wanted()) return;
     const config: WalletClientConfig = {
       recordId: record ? record.recordId : PREVIEW_RECORD_ID,
       address: record ? record.address : state.address,
@@ -423,14 +554,24 @@ export default class WalletSession {
     };
 
     const host = new WalletStatuslessHostImpl(this.managers, () => this.submission);
-    const promise = this.getPlatformHost().then((platformHost) => {
+    const create = (platformHost: Awaited<ReturnType<WalletSession['getPlatformHost']>>) => {
       return engine.WalletClient.createStatusless(config, {
         platformHost,
         statuslessHost: host
       });
-    });
+    };
 
-    this.client = {key, promise, host};
+    let promise: Promise<WalletClient>;
+    if(ahead) {
+      // * nothing is made for an account the tab has left meanwhile
+      const platformHost = await this.getPlatformHost();
+      if(!wanted()) return;
+      promise = create(platformHost);
+    } else {
+      promise = this.getPlatformHost().then(create);
+    }
+
+    const made = this.client = {key, promise, host};
     promise.catch(() => {
       if(this.client?.promise === promise) {
         this.client = undefined;
@@ -438,7 +579,13 @@ export default class WalletSession {
     });
 
     closeClient(previous);
-    return promise;
+    if(!ahead) return promise;
+
+    // * nor kept, when the account is left while it is made
+    const client = await promise;
+    if(wanted()) return client;
+    if(this.client === made) this.client = undefined;
+    closeClient(made);
   }
 
   public close() {
@@ -496,12 +643,13 @@ export default class WalletSession {
   /**
    * The local key, if it is the key of the wallet the server serves now: same address, and the signing key
    * the server knows as current — or the one this device's confirmed key update installed, until the server
-   * catches up. A pending update is settled on the way (see `reconcileRotation`).
+   * catches up. A pending update is settled on the way (see `reconcileRotation`); `onlyLook`: nothing is settled, and
+   * a record with an update to settle (pending, or the server's key awaited) answers nothing
    */
-  public async getMatchingRecord(status: WalletStatus) {
+  public async getMatchingRecord(status: WalletStatus, onlyLook?: boolean) {
     const state = status.state;
     let record = await this.vault.getCustody();
-    if(!state || !record) {
+    if(!state || !record || (onlyLook && (record.pendingRotation || record.awaitingServerKey))) {
       return;
     }
 
@@ -509,7 +657,7 @@ export default class WalletSession {
       return;
     }
 
-    record = await this.reconcileRotation(record, status);
+    if(!onlyLook) record = await this.reconcileRotation(record, status);
     if(!isRecordSigningFor(record, bytesToHex(state.public_key))) {
       return;
     }
@@ -519,6 +667,14 @@ export default class WalletSession {
     }
 
     return record;
+  }
+
+  /**
+   * Whether this device holds the key of the wallet `status` is of, with nothing to settle first (no key update pending
+   * or awaited): read only, for what is made ahead of a step (a comment's client). Settling is the step's own
+   */
+  public async holdsSettledKey(status: WalletStatus) {
+    return status.presence === 'ready' && !!(await this.getMatchingRecord(status, true));
   }
 
   public async getDeviceMode(status: WalletStatus): Promise<WalletDeviceMode> {

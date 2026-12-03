@@ -58,6 +58,8 @@ export function GiftAttributeValue(props: {name: string, rarity?: StarGiftAttrib
       {props.onClick ? (
         <span
           class={styles.clickable}
+          // * pressed and hovered as a link in text is (linkPress)
+          data-text-link
           role="button"
           tabindex={Modes.a11y ? 0 : undefined}
           onClick={props.onClick}

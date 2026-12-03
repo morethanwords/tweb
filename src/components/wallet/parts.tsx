@@ -19,7 +19,8 @@ import {formatFullSentTime} from '@helpers/date';
 import {copyTextToClipboard} from '@helpers/clipboard';
 import {toastNew} from '@components/toast';
 import type {WalletHistoryItem, WalletPendingTransfer} from '@components/wallet/store';
-import {absNanos, formatGrams, formatGramsCut, isCryptoTopUp, shortAddress, splitGrams, walletProviderName} from '@components/wallet/format';
+import {absNanos, formatGrams, formatGramsBalance, formatGramsCut, isCryptoTopUp, shortAddress, walletProviderName} from '@components/wallet/format';
+import {formatGramsWithUnit} from '@components/wallet/transferText';
 import liteMode from '@helpers/liteMode';
 import bigInt from 'big-integer';
 import {WalletNftImage, WalletNftName, walletNftKindText, walletNftPicture} from '@components/wallet/collectibles';
@@ -29,6 +30,8 @@ import {canonicalTonAddress} from '@lib/wallet/transferMessages';
 import {findSettledTransfer} from '@components/wallet/settledTransfer';
 import {normalizeWalletHash, WALLET_STREAM_ID_PREFIX} from '@lib/wallet/stream';
 import {Skeleton} from '@components/skeleton';
+import {getAccountSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
+import noop from '@helpers/noop';
 import styles from '@components/wallet/wallet.module.scss';
 
 /**
@@ -65,8 +68,12 @@ export function WalletHeader(props: {
  * The balance at the end of a header
  */
 export function WalletHeaderBalance(props: {nanos: string}) {
-  const parts = () => splitGrams(props.nanos);
-  return <CurrencyBalance icon={<IconTsx icon="gram_filled" />}>{parts().whole}{parts().fraction}</CurrencyBalance>;
+  const text = () => formatGramsBalance(props.nanos);
+  return (
+    <CurrencyBalance icon={<IconTsx icon="gram_filled" />} label={formatGramsWithUnit(props.nanos, text())}>
+      {text()}
+    </CurrencyBalance>
+  );
 }
 
 /**
@@ -428,6 +435,13 @@ export async function openWalletTransaction(
 
       const status = store.status();
       return store.session.decryptComment(status, transaction, status.state.address);
+    },
+    // * a pointer over the cover gets the client ready, of the key this device holds already: nothing is restored or
+    // * settled for it
+    prepareComment: () => {
+      const status = store.status(), accountSession = getAccountSession();
+      if(status?.presence !== 'ready') return;
+      store.session.prepareClient(status, () => !isSessionLeaving(accountSession)).catch(noop);
     },
     decryptCommentOnOpen: options.decryptCommentOnOpen,
     suggestFirstGrams: !options.decryptCommentOnOpen,

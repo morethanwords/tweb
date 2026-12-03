@@ -6,7 +6,7 @@
 
 import liteMode from '@helpers/liteMode';
 import {requestWalletFrame} from '@components/wallet/frameLoop';
-import {getAppWindow} from '@helpers/appWindow';
+import {setAppWindowTimeout} from '@helpers/appWindow';
 import {offsetIn} from '@components/wallet/visual/dom';
 import {DESIGN} from '@components/wallet/visual/card/layout';
 import {ca, CAMatrix, clamp01, smoothstep01} from '@components/wallet/visual/math';
@@ -234,8 +234,7 @@ export class WalletCardScroll {
       // * no scrollend: the scroll ended when it stands still for a moment
       // * on the window the app is in: a Document PiP one runs its timers while the tab sleeps
       this.cancelSettle?.();
-      const win = getAppWindow(), timer = win.setTimeout(this.onScrollEnd, SCROLL_STILL);
-      this.cancelSettle = () => win.clearTimeout(timer);
+      this.cancelSettle = setAppWindowTimeout(this.onScrollEnd, SCROLL_STILL);
     }
 
     this.cancelFrame ||= requestWalletFrame(this.onFrame);

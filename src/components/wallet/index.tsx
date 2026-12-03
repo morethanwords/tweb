@@ -5,7 +5,7 @@
  */
 
 import {createEffect, createSignal, lazy, Match, on, onCleanup, Suspense, Switch} from 'solid-js';
-import type {WalletSessionUi} from '@lib/wallet/walletSession';
+import {warmWalletEngine, type WalletSessionUi} from '@lib/wallet/walletSession';
 import PopupElement, {createPopup, usePopupContext} from '@components/popups/indexTsx';
 import classNames from '@helpers/string/classNames';
 import {createWalletStore} from '@components/wallet/store';
@@ -169,6 +169,8 @@ function WalletWindow(props: {options: ShowWalletPopupOptions, handle: WalletWin
     import('qr-code-styling' as any).catch(() => {});
   }, PRELOAD_DELAY);
   onCleanup(() => clearTimeout(preloadTimeout));
+  // * and, once it shows, the engine a send's fee, a comment or a key needs; not if it closes before that is asked for
+  createEffect(() => popup.shown() && onCleanup(warmWalletEngine()));
 
   if(options.transactionId) {
     openTransaction(options.transactionId);

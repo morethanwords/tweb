@@ -18,10 +18,6 @@
 .clickable {
   color: var(--primary-color);
   cursor: pointer;
-
-  &:hover {
-    text-decoration: underline;
-  }
 }
 
 // * a tier tints the pill and its text alike

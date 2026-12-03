@@ -93,6 +93,8 @@ export function UnknownUserBubble(props: {
             {props.userFull.common_chats_count && (
               <div
                 class={/* @once */ styles.commonChats}
+                // * pressed and hovered as a link in text is (linkPress), its icon with it
+                data-text-link
                 role="button"
                 tabindex={Modes.a11y ? 0 : undefined}
                 aria-label={I18n.format('UnknownUserSharedGroups', true)}

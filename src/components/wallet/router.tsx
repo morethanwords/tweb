@@ -33,6 +33,18 @@ const FOLLOW_REDUCED_DURATION = 200;
 /** a smaller step of the screen's height is one frame of its own animation: the window just follows it */
 const FOLLOW_MIN_STEP = 12;
 
+/**
+ * What of the wallet changes its height by itself eases from the old one to the new, as the window does to its top
+ * screen's (`followHeight`): a transfer's details as its comment opens
+ */
+export function easeWalletHeight(element: HTMLElement, from: number, to: number) {
+  const motion = liteMode.isAvailable('motion');
+  return element.animate([{height: `${from}px`}, {height: `${to}px`}], {
+    duration: motion ? FOLLOW_DURATION : FOLLOW_REDUCED_DURATION,
+    easing: motion ? EASING : 'ease-out'
+  });
+}
+
 export type WalletScreenEntry<Name extends string = string> = {
   id: number,
   name: Name,
@@ -205,11 +217,7 @@ export function createWalletRouter<Name extends string>(
       if(!following && Math.abs(height - previous) < FOLLOW_MIN_STEP) continue;
       const from = following ? root.offsetHeight : previous;
       follow?.cancel();
-      const motion = liteMode.isAvailable('motion');
-      follow = root.animate([{height: `${from}px`}, {height: `${height}px`}], {
-        duration: motion ? FOLLOW_DURATION : FOLLOW_REDUCED_DURATION,
-        easing: motion ? EASING : 'ease-out'
-      });
+      follow = easeWalletHeight(root, from, height);
     }
   };
   const resizeObserver = new ResizeObserver(followHeight);

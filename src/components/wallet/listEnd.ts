@@ -5,7 +5,7 @@
  */
 
 import {Accessor, createEffect, onCleanup} from 'solid-js';
-import {observeWalletCards} from '@components/wallet/chatCard/observe';
+import createAppWindowIntersectionObserver from '@helpers/dom/createAppWindowIntersectionObserver';
 
 /**
  * The next page of a list while its end is in sight or `margin` px below it. A scroll brings the end there, and so
@@ -26,7 +26,7 @@ export default function watchWalletListEnd(options: {
   createEffect(() => {
     const root = options.root(), end = options.end();
     if(!root || !end || !options.canLoad()) return;
-    const observer = observeWalletCards((entries) => {
+    const observer = createAppWindowIntersectionObserver((entries) => {
       if(entries[entries.length - 1].isIntersecting) options.loadMore();
     }, {root, rootMargin: `0px 0px ${options.margin}px`});
     observer.observe(end);

@@ -321,7 +321,7 @@ export default function WalletRestoreScreen(props: {params?: {mode?: WalletResto
           ref={(handle) => fields = handle}
         />
         <Show when={!mode && store.status().state?.pFlags.can_export_phrase && store.deviceMode() !== 'full'}>
-          <button type="button" class={restoreStyles.link} onClick={fromBackup}>{i18n('Wallet.Keys.RestoreBackup')}</button>
+          <button type="button" class={restoreStyles.link} data-text-link onClick={fromBackup}>{i18n('Wallet.Keys.RestoreBackup')}</button>
         </Show>
       </div>
       <PopupElement.Footer>

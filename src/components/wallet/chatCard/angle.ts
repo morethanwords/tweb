@@ -7,7 +7,7 @@
 import liteMode from '@helpers/liteMode';
 import {bindActiveWindowListener, getAppWindow} from '@helpers/appWindow';
 import {requestWalletFrame} from '@components/wallet/frameLoop';
-import {observeWalletCards, WalletCardObserver} from '@components/wallet/chatCard/observe';
+import createAppWindowIntersectionObserver, {AppWindowIntersectionObserver} from '@helpers/dom/createAppWindowIntersectionObserver';
 
 /**
  * The sweep of every transfer card in sight follows the cursor across the window, as the desktop client's
@@ -26,7 +26,7 @@ const REMEASURE_AFTER = 1000;
 const PROPERTY = '--wallet-card-angle';
 
 const centers: Map<HTMLElement, number> = new Map();
-let observer: WalletCardObserver;
+let observer: AppWindowIntersectionObserver;
 let cursorX: number;
 let angle = 0;
 let cancelFrame: () => void;
@@ -86,7 +86,7 @@ function listen(value: boolean) {
 }
 
 function getObserver() {
-  return observer ??= observeWalletCards((entries) => {
+  return observer ??= createAppWindowIntersectionObserver((entries) => {
     for(const entry of entries) {
       const element = entry.target as HTMLElement;
       if(entry.isIntersecting) {

@@ -68,6 +68,8 @@ export function TablePeer(props: {
       class={/* @once */ styles.peer}
       // * a peer that opens something is a button, named by its title; a tab stop with the keyboard layer
       role={props.onClick ? 'button' : undefined}
+      // * and pressed and hovered as a link in text is (linkPress)
+      data-text-link={props.onClick ? '' : undefined}
       tabindex={props.onClick && Modes.a11y ? 0 : undefined}
       onClick={props.onClick}
       onKeyDown={props.onClick ? buttonKeyDown : undefined}

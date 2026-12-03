@@ -9,10 +9,11 @@
  */
 
 import {getAppWindow} from '@helpers/appWindow';
+import {boxHeight, boxWidth, centerX, centerY} from '@helpers/dom/boxGeometry';
 import {getOutgoingMessageGradientColorAt, OutgoingMessageGradientPlace, readOutgoingMessageGradient} from '@helpers/outgoingMessageGradient';
 import styles from '@components/chat/bubbleShape.module.scss';
 
-export type Box = {left: number, top: number, right: number, bottom: number};
+export type Box = DOMRectMinified;
 export type Point = {x: number, y: number};
 export type Radii = {topLeft: number, topRight: number, bottomRight: number, bottomLeft: number};
 /** an animation of a part: its keyframes over the whole way, and the curve between them */
@@ -46,10 +47,7 @@ export const EASING_X = `cubic-bezier(${CURVE_X.join(', ')})`;
 export const EASING_Y = `cubic-bezier(${CURVE_Y.join(', ')})`;
 
 export const toBox = (rect: DOMRect | Box): Box => ({left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom});
-export const boxWidth = (box: Box) => box.right - box.left;
-export const boxHeight = (box: Box) => box.bottom - box.top;
-export const centerX = (box: Box) => (box.left + box.right) / 2;
-export const centerY = (box: Box) => (box.top + box.bottom) / 2;
+export {boxWidth, boxHeight, centerX, centerY};
 
 // a box, empty rather than turned inside out
 export const makeBox = (left: number, top: number, right: number, bottom: number): Box => ({

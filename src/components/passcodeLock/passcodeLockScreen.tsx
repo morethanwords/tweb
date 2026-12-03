@@ -233,6 +233,7 @@ const PasscodeLockScreen: Component<{
               [
                 <button
                   class={styles.LogoutButton}
+                  data-text-link
                   aria-label={I18n.format('LogOut', true)}
                   onClick={() => {
                     store.isLogoutPopupOpen = true;

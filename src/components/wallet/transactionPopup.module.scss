@@ -151,6 +151,11 @@
   overflow-wrap: anywhere;
 }
 
+// * the comment's box while it eases to the text's height, or while the cover is over the text: nothing past it shows
+.commentCut {
+  overflow: hidden;
+}
+
 .cover {
   cursor: pointer;
 
@@ -187,8 +192,10 @@
   border-radius: .5rem;
 }
 
+// * halfway between the table and the footer's button: as far from the table's border (1px, drawn outside it) as the
+// * button is below it (the footer's 1px edge and its padding)
 .gramInfo {
-  margin-top: .75rem;
+  margin-top: calc(var(--popup-footer-padding) + 2px);
   text-align: center;
   font-size: var(--font-size-14);
   line-height: var(--line-height-14);
@@ -197,8 +204,4 @@
 .gramInfoLink {
   color: var(--primary-color);
   cursor: pointer;
-
-  @include hover-global() {
-    text-decoration: underline;
-  }
 }

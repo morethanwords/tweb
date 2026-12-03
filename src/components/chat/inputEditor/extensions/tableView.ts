@@ -41,6 +41,7 @@ import contextMenuController from '@helpers/contextMenuController';
 import {getOverlayRoot} from '@helpers/appWindow';
 import classNames from '@helpers/string/classNames';
 import getInlineArrowKeys from '@helpers/dom/getInlineArrowKeys';
+import {boxAround} from '@helpers/dom/boxGeometry';
 import I18n, {LangPackKey} from '@lib/langPack';
 import {tableCellContext} from '@components/chat/inputEditor/extensions/tableNavigation';
 
@@ -662,12 +663,7 @@ class ChatTableView extends TableView {
       view.state,
       (transaction) => view.dispatch(transaction),
       rangeDrag.tablePosition,
-      {
-        bottom: Math.max(rangeDrag.anchorRect.bottom, headRect.bottom),
-        left: Math.min(rangeDrag.anchorRect.left, headRect.left),
-        right: Math.max(rangeDrag.anchorRect.right, headRect.right),
-        top: Math.min(rangeDrag.anchorRect.top, headRect.top)
-      }
+      boxAround([rangeDrag.anchorRect, headRect])
     );
     event.preventDefault();
     event.stopPropagation();
@@ -1191,11 +1187,7 @@ class ChatTableView extends TableView {
 
   private selectionBounds(cells: HTMLTableCellElement[]) {
     if(!cells.length) return;
-    const bounds = cells.map((cell) => cell.getBoundingClientRect());
-    const left = Math.min(...bounds.map((rect) => rect.left));
-    const right = Math.max(...bounds.map((rect) => rect.right));
-    const top = Math.min(...bounds.map((rect) => rect.top));
-    const bottom = Math.max(...bounds.map((rect) => rect.bottom));
+    const {left, top, right, bottom} = boxAround(cells.map((cell) => cell.getBoundingClientRect()));
     return new DOMRect(left, top, right - left, bottom - top);
   }
 
