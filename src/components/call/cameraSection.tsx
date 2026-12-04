@@ -18,7 +18,8 @@ export default function CallCameraSection(props: {settings: CallDeviceSettings})
   const [previewStream, setPreviewStream] = createSignal<MediaStream | undefined>(undefined);
   const [previewError, setPreviewError] = createSignal(false);
 
-  let videoEl: HTMLVideoElement | undefined;
+  // * a signal: the <video> is made anew when the preview comes back after an error, and the stream goes to that one
+  const [videoEl, setVideoEl] = createSignal<HTMLVideoElement>();
 
   // Holds the in-flight / active camera acquire so we can dispose() it — that
   // stops the stream even if getUserMedia resolves AFTER the popup closes or the
@@ -79,8 +80,9 @@ export default function CallCameraSection(props: {settings: CallDeviceSettings})
   // mid-stream is allowed and cheap; the browser switches frames on vsync.
   createEffect(() => {
     const stream = previewStream();
-    if(videoEl) {
-      videoEl.srcObject = stream || null;
+    const video = videoEl();
+    if(video) {
+      video.srcObject = stream || null;
     }
   });
 
@@ -114,7 +116,7 @@ export default function CallCameraSection(props: {settings: CallDeviceSettings})
       >
         <div class="speakers-and-camera-preview">
           <video
-            ref={(el) => { videoEl = el; }}
+            ref={setVideoEl}
             class={classNames('speakers-and-camera-preview-video', isMirrored() && 'call-video-mirror')}
             autoplay
             playsinline
