@@ -1,10 +1,17 @@
 import {expect, Page} from '@playwright/test';
 
+// * what opening the list needs of a page: a Playwright page, or one driven over bare CDP (memory.helpers' BarePage)
+type ChatListPage = {
+  goto(url: string): Promise<unknown>,
+  waitForFunction<A>(pageFunction: (arg: A) => unknown, arg: A, options?: {timeout?: number}): Promise<unknown>,
+  waitForTimeout(timeout: number): Promise<void>
+};
+
 /**
  * Opens the signed-in client of an authorized preview and waits for its chat list to show at least
  * `minRows` rows, and a moment more for the rest of the batch
  */
-export async function openChatList(page: Page, {query = '', minRows = 1}: {query?: string, minRows?: number} = {}) {
+export async function openChatList(page: ChatListPage, {query = '', minRows = 1}: {query?: string, minRows?: number} = {}) {
   await page.goto('/' + query);
   await page.waitForFunction((minRows) => {
     const w = window as any;

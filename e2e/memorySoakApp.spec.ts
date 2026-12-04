@@ -1,7 +1,7 @@
 import {writeFileSync} from 'fs';
-import {expect, test} from '@playwright/test';
+import {expect, test as base} from '@playwright/test';
 import {openChatList} from './chatList.helpers';
-import {describeCheckpoint, formatMB, MemoryCheckpoint, MemoryProbe, pickPeers, playRound} from './memory.helpers';
+import {BarePage, describeCheckpoint, formatMB, MemoryCheckpoint, MemoryProbe, pickPeers, playRound} from './memory.helpers';
 
 /*
  * A long session must not leave the tab bigger each time it repeats.
@@ -12,7 +12,9 @@ import {describeCheckpoint, formatMB, MemoryCheckpoint, MemoryProbe, pickPeers, 
  * sidebar - and measures everything after each round, from outside the page (see memory.helpers.ts):
  * every isolate's heap, the renderer by allocator, the DOM, and the app's own counts. A leak is what
  * keeps growing from one identical round to the next; the first round fills the caches and is only
- * the baseline. Then the tab sits idle, and the lottie workers must give their heaps back.
+ * the baseline. Then the tab sits idle, and the lottie workers must give their heaps back. The page is
+ * one no DevTools client watches the network of (BarePage): Playwright's own page would be charged for
+ * the inspector's copies of every image the app showed.
  *
  * Signed in, so it runs against an authorized preview and skips without one - a static one: every
  * round has to run in one document, and a preview that rebuilds on the edits of whoever shares the
@@ -37,13 +39,22 @@ const MB = 1024 * 1024;
 // * growth allowed between the first measured round and the last: an absolute floor, or a share
 const allowed = (base: number, floor: number, share: number) => Math.max(floor, base * share);
 
+// * the page the session is played in: one Playwright does not drive (see BarePage), of the project's size and browser
+const test = base.extend<{barePage: BarePage}>({
+  barePage: async({browser, baseURL, viewport, userAgent}, use) => {
+    const page = await BarePage.open(browser, {baseURL, viewport, userAgent});
+    await use(page);
+    await page.close();
+  }
+});
+
 test.describe('memory over a long session', () => {
   test.skip(!process.env.PLAYWRIGHT_BASE_URL, 'needs an authorized preview (PLAYWRIGHT_BASE_URL)');
 
   // * the right column only floats in beside the conversation on a desktop-sized window
   test.use({viewport: {width: 1280, height: 800}});
 
-  test('does not grow from one identical round to the next, and idle animations give their memory back', async({page, browser}, testInfo) => {
+  test('does not grow from one identical round to the next, and idle animations give their memory back', async({barePage: page, browser}, testInfo) => {
     // * growth is read from round 1 to the last: with one round there is nothing to compare
     expect(ROUNDS, 'MEMORY_ROUNDS must be at least 2').toBeGreaterThanOrEqual(2);
     test.setTimeout((6 + 2 * ROUNDS + (IDLE ? 3 : 0)) * 60_000);
@@ -116,11 +127,18 @@ test.describe('memory over a long session', () => {
     expect.soft(growth((checkpoint) => checkpoint.dom.jsEventListeners), 'event listeners kept growing')
     .toBeLessThanOrEqual(allowed(first.dom.jsEventListeners, 200, 0.1));
 
+    // * the renderer is read from memory-infra dumps: without them at the rounds compared nothing of it is checked
+    expect.soft(!!(first.process && last.process), `a memory-infra dump of the renderer at round 1 and round ${ROUNDS}`).toBe(true);
+    // * The renderer measured is the app's alone: an inspector watching the page's network would hold a record of
+    // * each of its requests, with a copy of every image it let go, and the footprint would grow by them
+    expect.soft(checkpoints.filter((checkpoint) => checkpoint.process?.inspectorRecords).map(({label}) => label),
+      'checkpoints at which the inspector kept records of the page\'s requests').toEqual([]);
+
     if(first.process && last.process) {
-      // * Not all a round adds to the renderer is the app's, so it has slack. The inspector keeps the bodies of what
-      // * the page loads for the Network domain Playwright turns on (Blink's `partition_alloc` buffer partition: ~4 MB
-      // * for 100 videos mounted and taken out, next to none over bare CDP without it), and the software raster's
-      // * cache of decoded images (`cc`) fills between rounds and is given back at idle
+      // * Not all a round adds to the renderer is the app's, so it has slack: messages arrive meanwhile. The software
+      // * raster's cache of decoded images (`cc`) grows a round's worth every round - a chat opened again decodes its
+      // * pictures anew, and the old decodes stay, unlocked, until Chromium discards them - but it is discardable
+      // * shared memory, which the private footprint leaves out
       expect.soft(growth((checkpoint) => checkpoint.process.footprint), 'the renderer\'s footprint kept growing')
       .toBeLessThanOrEqual(allowed(first.process.footprint, 40 * MB, 0.15));
     }
