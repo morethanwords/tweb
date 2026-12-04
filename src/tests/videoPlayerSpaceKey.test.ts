@@ -2,7 +2,6 @@ import {IntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 import '@/tests/helpers/a11yLayer';
 import pressKey from '@/tests/helpers/pressKey';
 
-vi.mock('@environment/webpSupport', () => ({default: true}));
 vi.mock('@environment/touchSupport', () => ({default: false}));
 
 let VideoPlayer: typeof import('@lib/mediaPlayer')['default'];

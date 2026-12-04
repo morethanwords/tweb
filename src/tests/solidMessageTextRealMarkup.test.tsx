@@ -26,7 +26,6 @@ beforeAll(async() => {
     unobserve() {}
     disconnect() {}
   });
-  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/webp;base64,');
   vi.doMock('@lib/customEmoji/element', () => ({
     default: {create: () => document.createElement('span')}
   }));

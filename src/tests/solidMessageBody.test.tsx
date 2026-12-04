@@ -92,7 +92,6 @@ beforeAll(async() => {
   translationMocks.translationEnabled = translationEnabled;
   setTranslationEnabled = setEnabled;
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
-  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/webp;base64,');
   ({createSolidMessageBody, makeSolidMessageBodySnapshot} =
     await import('@components/chat/bubbleParts/solidMessageBody'));
 });

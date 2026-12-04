@@ -2,7 +2,6 @@ import {describe, it, expect, vi} from 'vitest';
 import rootScope from '@lib/rootScope';
 import {getCurrentAccount} from '@lib/accounts/getCurrentAccount';
 
-vi.mock('@environment/webpSupport', () => ({default: true}));
 vi.stubGlobal('fetch', () => new Promise(() => {}));
 
 describe('ApiManagerProxy broadcast events', () => {

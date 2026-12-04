@@ -26,7 +26,6 @@ vi.hoisted(() => {
     value: IntersectionObserverMock
   });
 
-  HTMLCanvasElement.prototype.toDataURL = () => 'data:image/png;base64,';
   Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
     configurable: true,
     value: (): null => null

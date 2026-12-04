@@ -16,7 +16,6 @@ vi.mock('@components/button', () => ({default: (): HTMLElement => document.creat
 vi.mock('@components/mediaEditor/renderProgressCircle', () => ({default: (): null => null}));
 vi.mock('@components/mediaEditor/utils', () => ({snapToViewport: () => {}}));
 vi.mock('@components/mediaEditor/finalRender/createFinalResult', () => ({}));
-vi.mock('@environment/webpSupport', () => ({default: true}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {}}));
 vi.mock('@helpers/animateImageToTarget', () => ({animateImageToTarget: () => {}}));
 

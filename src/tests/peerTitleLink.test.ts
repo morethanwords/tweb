@@ -8,8 +8,6 @@ vi.hoisted(() => {
   }
 
   vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
-  // `webpSupport` probes a canvas at import time and jsdom returns null for toDataURL
-  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/webp;base64,');
 });
 
 vi.mock('@components/wrappers/getPeerTitle', () => ({default: vi.fn(async() => 'Name')}));

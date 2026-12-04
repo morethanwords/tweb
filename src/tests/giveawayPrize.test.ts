@@ -27,7 +27,6 @@ beforeAll(async() => {
   vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
   // what the handler's imports load on their own (language data, emoji) is not this test's business
   vi.stubGlobal('fetch', vi.fn(async() => new Response('', {status: 404})));
-  HTMLCanvasElement.prototype.toDataURL = () => 'data:image/png;base64,';
   ({onGiveawayClick} = await import('@components/chat/giveaway'));
 }, 60_000);
 

@@ -44,7 +44,7 @@ const sticker: DocumentAttribute = {_: 'documentAttributeSticker', pFlags: {}, a
 
 describe('the name a document is saved under', () => {
   beforeEach(() => {
-    setEnvironment({IS_WEBP_SUPPORTED: true} as any);
+    setEnvironment({IMAGE_MIME_TYPES_SUPPORTED: new Set(['image/webp'])} as any);
   });
 
   afterEach(() => {

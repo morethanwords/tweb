@@ -1,7 +1,5 @@
 import '@/tests/mocks/chatInputEditorUi';
 
-vi.mock('@environment/webpSupport', () => ({default: true}));
-
 vi.mock('@components/wrappers/document', () => ({
   default: vi.fn(async() => document.createElement('div'))
 }));

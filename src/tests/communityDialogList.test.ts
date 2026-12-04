@@ -9,10 +9,6 @@ vi.mock('@lib/appImManager', () => ({
   }
 }));
 
-vi.mock('@environment/webpSupport', () => ({
-  default: true
-}));
-
 import type {Dialog} from '@appManagers/appMessagesManager';
 import {
   AutonomousCommunityDialogList,

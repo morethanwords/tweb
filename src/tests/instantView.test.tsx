@@ -63,10 +63,6 @@ vi.hoisted(() => {
     configurable: true,
     value: IntersectionObserverMock
   });
-  Object.defineProperty(HTMLCanvasElement.prototype, 'toDataURL', {
-    configurable: true,
-    value: () => 'data:image/webp;base64,'
-  });
   Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
     configurable: true,
     value: (): null => null

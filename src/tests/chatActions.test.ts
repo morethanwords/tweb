@@ -84,10 +84,6 @@ vi.mock('@lib/richTextProcessor/wrapEmojiText', () => ({
   default: vi.fn((text: string) => document.createTextNode(text))
 }));
 
-vi.mock('@environment/webpSupport', () => ({
-  default: true
-}));
-
 vi.mock('@lib/langPack', () => ({
   i18n: () => document.createTextNode(''),
   LangPackKey: {}

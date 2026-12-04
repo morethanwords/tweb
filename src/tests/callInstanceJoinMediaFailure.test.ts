@@ -13,7 +13,6 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@helpers/dom/safePlay', () => ({default: vi.fn()}));
-vi.mock('@environment/webpSupport', () => ({default: true}));
 vi.mock('@lib/calls/helpers/getStream', () => ({default: mocks.getStream}));
 vi.mock('@lib/calls/helpers/getCallStream', () => ({default: mocks.getCallStream}));
 vi.mock('@lib/calls/helpers/getStreamCached', () => ({default: () => vi.fn()}));

@@ -22,7 +22,6 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@helpers/dom/safePlay', () => ({default: vi.fn()}));
-vi.mock('@environment/webpSupport', () => ({default: true}));
 vi.mock('@lib/calls/helpers/getStreamCached', () => ({default: () => vi.fn()}));
 vi.mock('@lib/calls/localConferenceDescription', () => ({default: class LocalConferenceDescription {}}));
 vi.mock('@lib/calls/streamManager', () => ({default: class StreamManager {}}));

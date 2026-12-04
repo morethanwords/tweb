@@ -10,7 +10,6 @@ import IS_SCREEN_SHARING_SUPPORTED from '@environment/screenSharingSupport';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import IS_VIBRATE_SUPPORTED from '@environment/vibrateSupport';
 import VIDEO_MIME_TYPES_SUPPORTED from '@environment/videoMimeTypesSupport';
-import IS_WEBP_SUPPORTED from '@environment/webpSupport';
 import IS_WEBRTC_SUPPORTED from '@environment/webrtcSupport';
 import * as userAgent from '@environment/userAgent';
 import IS_OPUS_SUPPORTED from '@environment/opusSupport';
@@ -33,7 +32,6 @@ const ENVIRONMENT = {
   IS_VIBRATE_SUPPORTED,
   IS_OPUS_SUPPORTED,
   IS_SHARED_WORKER_SUPPORTED,
-  IS_WEBP_SUPPORTED,
   IS_WEBRTC_SUPPORTED,
   IS_LIVE_STREAM_SUPPORTED,
   IMAGE_MIME_TYPES_SUPPORTED,

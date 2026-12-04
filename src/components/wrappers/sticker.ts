@@ -1,7 +1,7 @@
 import type LottiePlayer from '@lib/lottie/lottiePlayer';
 import type {ThumbCache} from '@lib/storages/thumbs';
 import type {MyDocument} from '@appManagers/appDocsManager';
-import IS_WEBP_SUPPORTED from '@environment/webpSupport';
+import IMAGE_MIME_TYPES_SUPPORTED from '@environment/imageMimeTypesSupport';
 import getPathFromBytes, {createSvgFromBytes} from '@helpers/bytes/getPathFromBytes';
 import deferredPromise from '@helpers/cancellablePromise';
 import computeLockColor from '@helpers/computeLockColor';
@@ -340,7 +340,7 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
           });
         };
 
-        if((IS_WEBP_SUPPORTED || doc.pFlags.stickerThumbConverted || cacheContext.url)/*  && false */) {
+        if((IMAGE_MIME_TYPES_SUPPORTED.has('image/webp') || doc.pFlags.stickerThumbConverted || cacheContext.url)/*  && false */) {
           haveThumbCached = true;
           r();
         } else {

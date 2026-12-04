@@ -11,7 +11,6 @@ const mocks = vi.hoisted(() => ({
   unreadCount: 5
 }));
 
-vi.mock('@environment/webpSupport', () => ({default: false}));
 vi.mock('@helpers/dom/createContextMenu', () => ({default: vi.fn()}));
 vi.mock('@components/confirmationPopup', () => ({default: vi.fn(() => Promise.resolve())}));
 vi.mock('@components/popups/featureDetails', () => ({default: vi.fn()}));

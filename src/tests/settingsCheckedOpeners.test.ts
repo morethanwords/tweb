@@ -19,7 +19,6 @@ vi.hoisted(() => {
 
   vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
 });
-vi.mock('@environment/webpSupport', () => ({default: false}));
 // and the worker proxy, which starts the crypto worker as it is imported
 vi.mock('@lib/apiManagerProxy', () => ({default: {}}));
 

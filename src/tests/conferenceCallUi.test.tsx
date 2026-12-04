@@ -12,7 +12,6 @@ vi.hoisted(() => {
   }
 
   vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
-  HTMLCanvasElement.prototype.toDataURL = () => 'data:image/webp;base64,';
   vi.stubGlobal('CSS', {supports: () => true});
   vi.stubGlobal('Worker', class Worker {});
 });

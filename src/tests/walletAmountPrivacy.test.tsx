@@ -17,7 +17,6 @@ const fake = vi.hoisted(() => ({
 }));
 
 vi.mock('@helpers/liteMode', () => ({default: {isAvailable: () => true}}));
-vi.mock('@environment/webpSupport', () => ({default: false}));
 vi.mock('@lib/rootScope', () => ({default: {
   managers: {appPeersManager: {getPeerUsername: async() => 'friend'}},
   addEventListener: () => {},

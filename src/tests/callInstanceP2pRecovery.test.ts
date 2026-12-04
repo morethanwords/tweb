@@ -13,7 +13,6 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@helpers/dom/safePlay', () => ({default: vi.fn()}));
-vi.mock('@environment/webpSupport', () => ({default: true}));
 vi.mock('@lib/calls/helpers/getAudioConstraints', () => ({
   default: (deviceId?: string) => ({deviceId})
 }));

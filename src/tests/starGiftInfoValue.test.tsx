@@ -11,8 +11,6 @@ vi.mock('@components/animationIntersector', () => ({
   default: {checkAnimations2: vi.fn()}
 }));
 
-vi.mock('@environment/webpSupport', () => ({default: true}));
-
 vi.mock('@components/popups/indexTsx', async(importOriginal) => ({
   ...(await importOriginal<typeof import('@components/popups/indexTsx')>()),
   createPopup: mocks.createPopup

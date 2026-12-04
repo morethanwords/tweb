@@ -241,7 +241,7 @@ export class AppDocsManager extends AppManager {
           }
 
           // * there can be no thumbs, then it is a document
-          if(/* apiDoc.thumbs &&  */doc.mime_type === EXTENSION_MIME_TYPE_MAP.webp && (doc.thumbs || getEnvironment().IS_WEBP_SUPPORTED)) {
+          if(/* apiDoc.thumbs &&  */doc.mime_type === EXTENSION_MIME_TYPE_MAP.webp && (doc.thumbs || getEnvironment().IMAGE_MIME_TYPES_SUPPORTED.has(doc.mime_type))) {
             doc.type = 'sticker';
             doc.sticker = StickerType.Static;
           } else if(doc.mime_type === EXTENSION_MIME_TYPE_MAP.webm) {

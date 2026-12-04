@@ -47,7 +47,6 @@ beforeAll(async() => {
   vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
   vi.stubGlobal('ResizeObserver', ResizeObserverMock);
   vi.stubGlobal('CSS', {supports: () => false, escape: (value: string) => value});
-  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/webp;base64,');
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   vi.doMock('@lib/customEmoji/renderer', () => ({
     CustomEmojiRendererElement: {

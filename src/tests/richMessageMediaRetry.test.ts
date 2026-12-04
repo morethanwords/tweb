@@ -3,7 +3,6 @@ import type {ChatInputEditor} from '@components/chat/inputEditor/types';
 import type {SendFileDetails, UploadedRichMessageMedia} from '@appManagers/appMessagesManager';
 import deferredPromise from '@helpers/cancellablePromise';
 
-vi.mock('@environment/webpSupport', () => ({default: true}));
 vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
 vi.mock('@components/richMessageInput/mediaPreview', () => ({loadRichMediaPreview: async() => {}}));
 const prepare = vi.hoisted(() => vi.fn<(file: File) => Promise<SendFileDetails>>());

@@ -2,8 +2,7 @@ import '@/tests/mocks/chatInputEditorNodes';
 
 vi.hoisted(() => {
   Object.defineProperties(HTMLCanvasElement.prototype, {
-    getContext: {configurable: true, value: (): null => null},
-    toDataURL: {configurable: true, value: () => 'data:image/webp;base64,test'}
+    getContext: {configurable: true, value: (): null => null}
   });
 });
 

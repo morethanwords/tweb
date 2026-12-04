@@ -1,6 +1,5 @@
 import {IntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 
-vi.mock('@environment/webpSupport', () => ({default: true}));
 vi.mock('@components/wrappers/sticker', () => ({default: vi.fn(() => Promise.reject(new Error('no animation')))}));
 
 let wrapStickerAnimation: typeof import('@components/wrappers/stickerAnimation')['default'];

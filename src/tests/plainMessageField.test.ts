@@ -12,7 +12,6 @@ import type {Editor} from '@tiptap/core';
 import {Fragment, Slice} from '@tiptap/pm/model';
 import {typeTextThroughEditorView, useChatInputEditorHarness, type TiptapEditorInternals} from '@/tests/helpers/chatInputEditorHarness';
 
-vi.mock('@environment/webpSupport', () => ({default: true}));
 vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
 
 /** A paste whose clipboard holds `text` as plain text, and `html` beside it when given */

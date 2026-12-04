@@ -1,8 +1,6 @@
 import type {VideoTimestamp} from '@components/mediaViewer/base';
 import {IntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 
-vi.mock('@environment/webpSupport', () => ({default: true}));
-
 let VideoPlayer: typeof import('@lib/mediaPlayer')['default'];
 let MediaProgressLine: typeof import('@components/mediaProgressLine')['default'];
 

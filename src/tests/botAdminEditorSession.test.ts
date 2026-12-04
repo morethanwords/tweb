@@ -26,7 +26,6 @@ vi.mock('@components/popups/pickUser', () => ({default: vi.fn()}));
 vi.mock('@components/confirmationPopup', () => ({default: vi.fn()}));
 vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
 vi.mock('@components/wrappers/peerTitle', () => ({default: vi.fn()}));
-vi.mock('@environment/webpSupport', () => ({default: true}));
 vi.mock('@lib/rootScope', () => ({default: {managers: {}, addEventListener: vi.fn(), dispatchEvent: vi.fn()}}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {getChat: vi.fn()}}));
 

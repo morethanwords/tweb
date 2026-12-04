@@ -50,10 +50,6 @@ vi.mock('@components/confirmationPopup', () => ({
   default: mocks.confirmationPopup
 }));
 
-vi.mock('@environment/webpSupport', () => ({
-  default: false
-}));
-
 vi.mock('@components/checkboxField', () => ({
   default: class CheckboxField {
     public input = document.createElement('input');

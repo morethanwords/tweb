@@ -2,7 +2,6 @@ import '@/tests/mocks/chatInputEditorUi';
 import '@helpers/peerIdPolyfill';
 import InputField from '@components/inputField';
 
-vi.mock('@environment/webpSupport', () => ({default: true}));
 vi.mock('@lib/customEmoji/element', () => ({default: {create: vi.fn()}}));
 vi.mock('@lib/customEmoji/renderer', () => ({CustomEmojiRendererElement: {create: vi.fn()}}));
 

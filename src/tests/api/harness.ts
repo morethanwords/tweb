@@ -130,7 +130,6 @@ function buildNodeEnvironmentStub() {
     IS_VIBRATE_SUPPORTED: false,
     IS_OPUS_SUPPORTED: false,
     IS_SHARED_WORKER_SUPPORTED: false,
-    IS_WEBP_SUPPORTED: false,
     IS_WEBM_SUPPORTED: false,
     IS_WEBRTC_SUPPORTED: false,
     IS_LIVE_STREAM_SUPPORTED: false,

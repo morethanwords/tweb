@@ -11,7 +11,6 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@helpers/dom/safePlay', () => ({default: vi.fn()}));
-vi.mock('@environment/webpSupport', () => ({default: true}));
 vi.mock('@lib/calls/helpers/getStreamCached', () => ({default: () => vi.fn()}));
 vi.mock('@lib/calls/helpers/stopTrack', () => ({
   default: (track: {stop: () => void}) => track.stop()

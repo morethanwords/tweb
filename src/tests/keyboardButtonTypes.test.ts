@@ -31,7 +31,6 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-vi.mock('@environment/webpSupport', () => ({default: false}));
 vi.mock('@components/popups/pickUser', () => ({showPickUser3Popup: vi.fn()}));
 vi.mock('@components/popups/requestPeer', () => ({default: vi.fn()}));
 vi.mock('@components/popups/createBot', () => ({default: vi.fn()}));

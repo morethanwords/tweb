@@ -17,7 +17,6 @@ vi.hoisted(() => {
   }
 
   Object.defineProperty(globalThis, 'IntersectionObserver', {configurable: true, value: IntersectionObserverMock});
-  HTMLCanvasElement.prototype.toDataURL = () => 'data:image/png;base64,';
   Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {configurable: true, value: (): null => null});
   Object.defineProperty(globalThis, 'Worker', {configurable: true, writable: true, value: class Worker {}});
   Object.defineProperty(globalThis, 'CSS', {configurable: true, value: {supports: () => true}});

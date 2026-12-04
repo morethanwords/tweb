@@ -3,7 +3,6 @@ import type {AvailableEffect} from '@layer';
 import type {Middleware} from '@helpers/middleware';
 import {IntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 
-vi.mock('@environment/webpSupport', () => ({default: true}));
 vi.mock('@components/wrappers/stickerAnimation', () => ({default: vi.fn(() => ({animationDiv: document.createElement('div'), stickerPromise: new Promise(() => {})}))}));
 
 let fireMessageEffect: typeof import('@components/chat/messageRender')['fireMessageEffect'];

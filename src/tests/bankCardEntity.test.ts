@@ -17,9 +17,6 @@ const mocks = vi.hoisted(() => {
     value: IntersectionObserverMock
   });
 
-  // jsdom has no canvas backend; the environment probes wrapRichText pulls in need a string back
-  HTMLCanvasElement.prototype.toDataURL = () => 'data:image/png;base64,';
-
   Object.defineProperty(globalThis, 'Worker', {configurable: true, writable: true, value: class Worker {}});
   Object.defineProperty(globalThis, 'CSS', {configurable: true, value: {supports: () => true}});
 

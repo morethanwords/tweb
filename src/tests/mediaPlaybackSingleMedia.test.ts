@@ -5,7 +5,6 @@ vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
 vi.mock('@lib/appDownloadManager', () => import('@/tests/mocks/stubModule'));
 vi.mock('@components/animationIntersector', () => import('@/tests/mocks/stubModule'));
 vi.mock('@lib/mainWorker/mainMessagePort', () => ({default: {getInstance: () => ({invokeVoid: vi.fn()})}}));
-vi.mock('@environment/webpSupport', () => ({default: true}));
 
 vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
 

@@ -768,7 +768,7 @@ export class ApiFileManager extends AppManager {
       // * an SVG is a page of this origin to a tab that opens it, script and all: what someone sent is never handed
       // * out as one, and only a wallpaper's pattern is unpacked into a picture (tdesktop's WallPaperDocument)
       mimeType = 'application/octet-stream';
-    } else if(mimeType === 'image/webp' && !getEnvironment().IS_WEBP_SUPPORTED) {
+    } else if(mimeType === 'image/webp' && !getEnvironment().IMAGE_MIME_TYPES_SUPPORTED.has(mimeType)) {
       process = this.convertWebp;
       mimeType = 'image/png';
     } else if(mimeType === 'application/x-tgsticker') {
@@ -938,6 +938,12 @@ export class ApiFileManager extends AppManager {
       // * kept before a file someone sent stopped being handed out as an SVG
       if(blob.type === 'image/svg+xml' && options.mimeType !== blob.type) {
         blob = blob.slice(0, blob.size, options.mimeType);
+      }
+
+      // * a WebP kept as the PNG it was converted to, before the browser was found to show WebP, is shown as it is; saved,
+      // * it is the original, downloaded again
+      if(downloadPrepared && blob.type === 'image/png' && originalMimeType === 'image/webp') {
+        throw makeError('NO_ENTRY_FOUND');
       }
 
       // if(blob.size < size) {

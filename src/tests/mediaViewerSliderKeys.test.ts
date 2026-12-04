@@ -2,8 +2,6 @@ import '@/tests/helpers/a11yLayer';
 import {IntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 import pressKey from '@/tests/helpers/pressKey';
 
-vi.mock('@environment/webpSupport', () => ({default: true}));
-
 let Base: typeof import('@components/mediaViewer/base')['default'];
 
 beforeAll(async() => {

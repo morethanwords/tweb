@@ -1,4 +1,3 @@
-vi.mock('@environment/webpSupport', () => ({default: false}));
 vi.mock('@environment/videoSupport', () => ({IS_MOV_SUPPORTED: false}));
 
 import {

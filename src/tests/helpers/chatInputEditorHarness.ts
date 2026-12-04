@@ -188,8 +188,6 @@ vi.mock('@components/buttonMenuToggle', () => ({
   }
 }));
 
-vi.mock('@environment/webpSupport', () => ({default: true}));
-
 vi.mock('@lib/richTextProcessor/wrapRichText', () => ({
   // a button chip draws its label through it; the text is what these tests read
   default: (text: string) => {

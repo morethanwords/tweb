@@ -10,7 +10,6 @@ const mocks = vi.hoisted(() => {
     public takeRecords(): IntersectionObserverEntry[] { return []; }
   }
 
-  HTMLCanvasElement.prototype.toDataURL = () => 'data:image/webp;base64,';
   vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
   vi.stubGlobal('CSS', {supports: () => true});
   vi.stubGlobal('Worker', class Worker {

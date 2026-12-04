@@ -6,7 +6,6 @@ import {IntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 // A notification takes a few awaits to build (the account count, the peer's avatar). A message read in that time is
 // cancelled by its key, which only closes notifications already shown, so the one being built was shown after all.
 
-vi.mock('@environment/webpSupport', () => ({default: false}));
 vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
 vi.stubGlobal('fetch', () => new Promise(() => {}));
 

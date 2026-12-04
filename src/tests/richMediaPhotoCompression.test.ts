@@ -1,6 +1,5 @@
 const scale = vi.hoisted(() => vi.fn());
 
-vi.mock('@environment/webpSupport', () => ({default: false}));
 vi.mock('@environment/videoSupport', () => ({IS_MOV_SUPPORTED: false}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {invoke: vi.fn(), invokeVoid: vi.fn()}}));
 vi.mock('@helpers/canvas/scaleMediaElement', () => ({default: scale}));
