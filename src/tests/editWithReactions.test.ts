@@ -9,8 +9,10 @@ import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import {Message, MessageReactions} from '@layer';
 import noop from '@helpers/noop';
-import {count, emoji} from '@/tests/helpers/reactions';
+import {chosenCount, count, emoji} from '@/tests/helpers/reactions';
 import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
+import getPeerId from '@appManagers/utils/peers/getPeerId';
+import {AppReactionsManager} from '@appManagers/appReactionsManager';
 
 const channelId = 60 as ChatId;
 const peerId = channelId.toPeerId(true);
@@ -84,7 +86,14 @@ function setup(stored: Message.message) {
 
   const drawnAsEdit = () => dispatchedEvents(dispatchEvent, 'message_edit').length;
   const reactionsUpdated = () => processLocalUpdate.mock.calls.filter(([update]) => update._ === 'updateMessageReactions').map(([update]) => update.reactions);
-  return {edit, drawnAsEdit, reactionsUpdated};
+  // * the reactions the post shows once the update of them is taken in
+  const reactionsShown = () => {
+    Object.assign(manager as any, {appReactionsManager: new AppReactionsManager(), getMonoforumThreadId: noop, pushBatchUpdate: noop});
+    (manager as any).appPeersManager.getPeerId = getPeerId;
+    processLocalUpdate.mockImplementation((update) => (manager as any).onUpdateMessageReactions(update));
+    return () => storage.get(mid).reactions;
+  };
+  return {edit, drawnAsEdit, reactionsUpdated, reactionsShown};
 }
 
 test('new text that comes with new reactions is drawn', () => {
@@ -129,4 +138,27 @@ test('new text with the same reactions is drawn', () => {
 
   expect(drawnAsEdit()).toBe(1);
   expect(reactionsUpdated()).toEqual([]);
+});
+
+// * an edit of a post brings its reactions as they are for everyone (`min`): with no word of which are the user's own.
+// * Taken as they came, the user's 👍 stood unchosen on the post - and a tap on it put another one on instead of taking it
+// * off - until the reactions were asked for again; tdesktop keeps the user's own while they are still on the message
+// * (MessageReactions::change: `nowMy = min ? i->my : chosen`)
+test('reactions sent the same to everyone keep the user\'s own chosen', () => {
+  const like = emoji('👍');
+  const {edit, drawnAsEdit, reactionsShown} = setup(post({
+    pFlags: {post: true, edit_hide: true},
+    edit_date: 1050,
+    reactions: {_: 'messageReactions', pFlags: {}, results: [chosenCount(like, 5, 0)]}
+  }));
+  const shown = reactionsShown();
+
+  edit(post({
+    pFlags: {post: true, edit_hide: true},
+    edit_date: 1100,
+    reactions: {_: 'messageReactions', pFlags: {min: true}, results: [count(like, 6), count(emoji('🔥'), 1)]}
+  }));
+
+  expect(drawnAsEdit()).toBe(0);
+  expect(shown().results).toEqual([chosenCount(like, 6, 0), count(emoji('🔥'), 1)]);
 });

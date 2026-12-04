@@ -2,10 +2,9 @@ import '@helpers/peerIdPolyfill';
 import {AppReactionsManager} from '@appManagers/appReactionsManager';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {Message, MessageReactions, Peer, Reaction, ReactionCount, Update} from '@layer';
-import {chosenCount, emoji} from '@/tests/helpers/reactions';
+import {chosenCount, like} from '@/tests/helpers/reactions';
 
-export const like = emoji('👍');
-export const heart = emoji('❤');
+export {like, heart} from '@/tests/helpers/reactions';
 
 /** The user's own reactions of these, as [emoticon, count] */
 export function chosenOf(reactions: MessageReactions) {

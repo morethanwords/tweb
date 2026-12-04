@@ -1,7 +1,7 @@
 import type {Message, MessageReactions, Update, Updates} from '@layer';
 import {AppReactionsManager} from '@appManagers/appReactionsManager';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
-import {chosenCount, count, emoji, paid} from '@/tests/helpers/reactions';
+import {chosenCount, count, emoji, paid, reactionsOf} from '@/tests/helpers/reactions';
 import '@helpers/peerIdPolyfill';
 
 /**
@@ -14,13 +14,6 @@ import '@helpers/peerIdPolyfill';
 const CHANNEL_ID = 100;
 const peerId = (CHANNEL_ID as ChatId).toPeerId(true);
 const peer = {_: 'peerChannel' as const, channel_id: CHANNEL_ID};
-
-const reactionsOf = (fields: Partial<MessageReactions.messageReactions>): MessageReactions => ({
-  _: 'messageReactions',
-  pFlags: {},
-  results: [],
-  ...fields
-});
 
 const someoneElses = reactionsOf({results: [count(emoji('🔥'), 2)]});
 

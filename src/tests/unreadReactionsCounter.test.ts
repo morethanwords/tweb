@@ -1,5 +1,6 @@
 import {Message, MessageReactions, Update} from '@layer';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
+import {AppReactionsManager} from '@appManagers/appReactionsManager';
 import SlicedArray, {SliceEnd} from '@helpers/slicedArray';
 import '@helpers/peerIdPolyfill';
 
@@ -84,7 +85,9 @@ function makeHarness(unreadReactionsCount: number) {
     },
     rootScope: {dispatchEvent: (name: string, payload: any) => events.push([name, payload])},
     apiManager: {invokeApi},
-    apiUpdatesManager: {processLocalUpdate: vi.fn()}
+    apiUpdatesManager: {processLocalUpdate: vi.fn()},
+    // * none of the user's own on their way: the server's are taken as they come
+    appReactionsManager: new AppReactionsManager()
   });
 
   const update = (reactions: MessageReactions): Update.updateMessageReactions => ({

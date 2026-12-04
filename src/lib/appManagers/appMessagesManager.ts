@@ -11826,7 +11826,8 @@ export class AppMessagesManager extends AppManager {
   };
 
   private onUpdateMessageReactions = (update: Update.updateMessageReactions) => {
-    const {peer, msg_id, top_msg_id, saved_peer_id, reactions} = update;
+    const {peer, msg_id, top_msg_id, saved_peer_id} = update;
+    let {reactions, local} = update;
     const channelId = (peer as Peer.peerChannel).channel_id;
     const mid = this.appMessagesIdsManager.generateMessageId(msg_id, channelId);
     const threadId = this.appMessagesIdsManager.generateMessageId(top_msg_id, channelId);
@@ -11842,11 +11843,18 @@ export class AppMessagesManager extends AppManager {
       return;
     }
 
+    // * the server's reactions, with the user's own on their way put over them: shown so, not kept so
+    if(!local) {
+      const taken = this.appReactionsManager.takeServerReactions(message as Message.message, reactions);
+      reactions = taken.reactions;
+      local = taken.own;
+    }
+
     // * a channel's posts on screen have their reactions asked for every 10 seconds, and most come back as they
     // * were: each one dispatched had its reactions rendered anew on the main thread for nothing. The server's
     // * answer still saves what a reaction of our own only showed (a local update is not saved)
     if(deepEqual(message.reactions, reactions)) {
-      if(!update.local) this.setDialogToStateIfMessageIsTop(message);
+      if(!local) this.setDialogToStateIfMessageIsTop(message);
       return;
     }
 
@@ -11906,7 +11914,7 @@ export class AppMessagesManager extends AppManager {
 
     this.modifyMessage(message, (message) => {
       message.reactions = reactions;
-    }, undefined, update.local);
+    }, undefined, local);
   };
 
   private onUpdateDialogUnreadMark = (update: Update.updateDialogUnreadMark) => {
@@ -12390,10 +12398,8 @@ export class AppMessagesManager extends AppManager {
         }
 
         if(getUnreadReactions(message)) {
-          const newReactions = copy((message as Message.message).reactions);
-          newReactions.recent_reactions.forEach((reaction) => {
-            delete reaction.pFlags.unread;
-          });
+          // * while the user's own are on their way, only shown so: the server's word kept apart is read too
+          const {reactions: newReactions, local} = this.appReactionsManager.readReactions(message);
 
           // Forum / botforum: scope the re-dispatched reaction update to its
           // topic. Without top_msg_id it lands on the parent forum dialog
@@ -12409,7 +12415,8 @@ export class AppMessagesManager extends AppManager {
             peer: this.appPeersManager.getOutputPeer(peerId),
             msg_id: message.id,
             top_msg_id: reactionThreadId ? getServerMessageId(reactionThreadId) : undefined,
-            reactions: newReactions
+            reactions: newReactions,
+            local
           });
         }
       } else {
