@@ -1,5 +1,8 @@
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import EventListenerBase from '@helpers/eventListenerBase';
+import noop from '@helpers/noop';
+import pause from '@helpers/schedulers/pause';
+import deferred from '@/tests/helpers/deferred';
 
 // * the worker proxy, which nothing here needs
 vi.mock('@lib/apiManagerProxy', () => ({default: {addEventListener: () => {}, getState: () => Promise.resolve({})}}));
@@ -11,14 +14,28 @@ vi.mock('@helpers/dom/createStickersContextMenu', () => ({default: () => {}}));
 vi.mock('@components/emoticonsDropdown/search', () => ({default: () => {}}));
 vi.mock('@components/wrappers/stickerSetThumb', () => ({default: () => {}}));
 vi.mock('@components/emoticonsDropdown/tabs/SuperStickerRenderer', () => ({default: class {}}));
+// * the grid the GIF tab puts the saved GIFs in, which nothing here fills
+vi.mock('@components/gifsMasonry', () => ({default: class {
+  lazyLoadQueue = {};
+  processInvisibleDiv = noop;
+  addBatch = noop;
+  update = noop;
+  clear = noop;
+}}));
 
 let EmoticonsTabC: typeof import('@components/emoticonsDropdown/tab').default;
+let GifsTab: typeof import('@components/emoticonsDropdown/tabs/gifs').default;
 
 beforeAll(async() => {
   // * the panel's module pulls the animation intersector and the environment probes in, which want what jsdom has none of
   stubBrowserGlobals();
   ({default: EmoticonsTabC} = await import('@components/emoticonsDropdown/tab'));
+  ({default: GifsTab} = await import('@components/emoticonsDropdown/tabs/gifs'));
 }, 120e3);
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 /**
  * Every update of a list the sticker panel shows (Favorites, Recent, saved GIFs) carries the whole list. One that
@@ -81,4 +98,50 @@ test('the last list held back shows in its own place among the events held back'
 
   hide();
   expect(shown).toEqual([['+A'], ['B']]);
+});
+
+/**
+ * The GIF tab asks for the saved GIFs once, as it is built, and shows a spinner meanwhile. When the request failed the
+ * spinner stayed for good, over nothing, and the failure went uncaught. It goes as with none saved.
+ */
+describe('the GIF tab, when the saved GIFs could not be had', () => {
+  let tab: InstanceType<typeof GifsTab>;
+  const openTab = (getGifs: () => Promise<never>) => {
+    tab = new GifsTab({managers: {appGifsManager: {getGifs}} as any});
+    // * the panel the tab is in, as far as building it asks
+    tab.emoticonsDropdown = Object.assign(new EventListenerBase(), {
+      onMediaClick: noop,
+      addLazyLoadQueueRepeat: noop,
+      isDisplayed: () => true
+    }) as any;
+    tab.init();
+  };
+
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(noop);
+  });
+
+  afterEach(() => {
+    tab?.destroy();
+    tab = undefined;
+  });
+
+  test('takes its spinner away, and says why', async() => {
+    const gifs = deferred<never>();
+    openTab(() => gifs.promise);
+    expect(tab.content.querySelector('.preloader')).not.toBeNull();
+
+    gifs.reject({type: 'FLOOD_WAIT_5'});
+    await pause(0);
+    expect(tab.content.querySelector('.preloader')).toBeNull();
+    expect(console.error).toHaveBeenCalledTimes(1);
+  });
+
+  test('says nothing of GIFs dropped by an account switched away from, and takes its spinner away', async() => {
+    openTab(() => Promise.reject({type: 'MIDDLEWARE'}));
+    await pause(0);
+
+    expect(tab.content.querySelector('.preloader')).toBeNull();
+    expect(console.error).not.toHaveBeenCalled();
+  });
 });
