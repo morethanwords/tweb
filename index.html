@@ -10,6 +10,8 @@
     <title>{{title}}</title>
     <meta name="description" content="{{description}}">
     <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,shrink-to-fit=no,viewport-fit=cover">
+    <!-- the page for scripts turned off can be zoomed, unlike the app: the later viewport wins -->
+    <noscript><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=10,user-scalable=yes"></noscript>
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-title" content="{{title}}">
     <meta name="apple-mobile-web-app-capable" content="yes">
@@ -38,6 +40,178 @@
         }
       } catch(err) {}
     </script>
+    <style>
+      /* the page shown instead of the app to a browser it does not work in, or with scripts turned off */
+      #unsupported-browser {
+        /* not four offsets: the build makes them `inset`, which older browsers than the app's do not know */
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        display: flex;
+        padding: 1rem;
+        box-sizing: border-box;
+        overflow: auto;
+        background: #fff;
+        color: #000;
+        font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        text-align: center;
+      }
+      #unsupported-browser > div {
+        margin: auto;
+        max-width: 26rem;
+      }
+      #unsupported-browser h1 {
+        font-size: 1.25rem;
+        margin: 0 0 .75rem;
+      }
+      #unsupported-browser p {
+        margin: 0 0 1.25rem;
+        color: #707579;
+      }
+      #unsupported-browser a, #unsupported-browser button {
+        display: inline-block;
+        margin: .25rem;
+        padding: .625rem 1rem;
+        border: 0;
+        border-radius: .5rem;
+        font: inherit;
+        cursor: pointer;
+        text-decoration: none;
+        background: #2775cc;
+        color: #fff;
+      }
+      #unsupported-browser button {
+        background: transparent;
+        color: #2775cc;
+      }
+      #unsupported-browser a:focus-visible, #unsupported-browser button:focus-visible {
+        outline: 2px solid #2775cc;
+        outline-offset: 2px;
+      }
+      #unsupported-browser-status {
+        margin: .75rem 0 0;
+      }
+      @media (prefers-color-scheme: dark) {
+        #unsupported-browser {
+          background: #212121;
+          color: #fff;
+        }
+        #unsupported-browser p {
+          color: #aaa;
+        }
+        #unsupported-browser a {
+          background: #7461d6;
+        }
+        #unsupported-browser button {
+          color: #9d8eea;
+        }
+        #unsupported-browser a:focus-visible, #unsupported-browser button:focus-visible {
+          outline-color: #9d8eea;
+        }
+      }
+    </style>
+    <script>
+      // * the browsers everything works in, and a page saying so to the others instead of a white one. Each test is a
+      // * feature the app uses without a fallback, with the versions it came in (Chrome, Firefox, Safari); together they
+      // * make the versions the page names. A browser below them gets the page in place of the rest of this one, so
+      // * nothing of the app loads; one that can start the app at all (module scripts and workers, ES2020) may open it
+      // * anyway, and is not asked again. Written for any browser: ES5 only
+      (function() {
+        var STORAGE_KEY = 'tweb-open-unsupported';
+        var cssSupports = function(property, value) {
+          return !!(window.CSS && CSS.supports && CSS.supports(property, value));
+        };
+
+        // * a browser with module workers reads the options' `type`, and then finds the address invalid: no worker starts
+        var moduleWorkers = false;
+        try {
+          var workerOptions = {};
+          Object.defineProperty(workerOptions, 'type', {get: function() { moduleWorkers = true; return 'module'; }});
+          new Worker('http://[', workerOptions);
+        } catch(err) {}
+
+        var tests = [
+          function() { return cssSupports('grid-template-columns', 'subgrid'); }, // 117, 71, 16: Instant View's lists
+          function() { return cssSupports('text-wrap', 'nowrap'); }, // 114, 124, 17.4: the media editor's text
+          function() { return cssSupports('color', 'color-mix(in srgb, red, blue)'); }, // 111, 113, 16.2
+          function() { return CSS.supports('selector(:has(a))'); }, // 105, 121, 15.4
+          function() { return typeof(CSS.registerProperty) === 'function'; }, // 78, 128, 16.4
+          function() { return new RegExp('(?<=a)b').test('ab'); }, // 62, 78, 16.4: parsing the composer's chunks
+          function() { return !!(window.Intl && Intl.Segmenter); }, // 87, 125, 14.1: the composer
+          function() { return typeof(structuredClone) === 'function'; }, // 98, 94, 15.4
+          function() { return moduleWorkers; } // 80, 114, 15: the app's workers
+        ];
+
+        var supported = true;
+        for(var i = 0; i < tests.length && supported; ++i) {
+          try {
+            supported = !!tests[i]();
+          } catch(err) {
+            supported = false;
+          }
+        }
+
+        if(supported) {
+          return;
+        }
+
+        // * the choice to open it anyway: read, or kept when given; false without localStorage, which the app needs too
+        var openedAnyway = function(value) {
+          try {
+            if(value) {
+              localStorage.setItem(STORAGE_KEY, value);
+              return true;
+            }
+
+            return !!localStorage.getItem(STORAGE_KEY);
+          } catch(err) {
+            return false;
+          }
+        };
+
+        var canRun = false;
+        try {
+          canRun = moduleWorkers && 'noModule' in HTMLScriptElement.prototype && !!new Function('a', 'return a?.b ?? 1') &&
+            new RegExp('(?<=a)b').test('ab') && typeof(structuredClone) === 'function';
+        } catch(err) {}
+
+        if(canRun && openedAnyway()) {
+          return;
+        }
+
+        // * the page can be zoomed, unlike the app
+        var viewport = document.querySelector && document.querySelector('meta[name="viewport"]');
+        if(viewport) {
+          viewport.setAttribute('content', 'width=device-width,initial-scale=1,maximum-scale=10,user-scalable=yes');
+        }
+
+        // * what follows, the app's script and the rest of the page, becomes hidden text
+        document.write('<div id="unsupported-browser" lang="en" dir="ltr"><div>' +
+          '<h1>This browser is not supported</h1>' +
+          '<p>{{title}} works in Chrome or Edge 117, Firefox 128, Safari 17.4 (iOS 17.4 on iPhone and iPad) and newer. Please update your browser, or use the Telegram app.</p>' +
+          '<a href="https://telegram.org/apps">Get the Telegram app</a>' +
+          (canRun ? '<button type="button" id="unsupported-browser-open">Open anyway</button><p id="unsupported-browser-status" role="status"></p>' : '') +
+          '</div></div>' +
+          '<plaintext style="display:none">');
+
+        var button = document.getElementById('unsupported-browser-open');
+        if(button) {
+          button.onclick = function() {
+            if(openedAnyway('1')) {
+              location.reload();
+            } else {
+              var status = document.getElementById('unsupported-browser-status');
+              status.textContent = 'This browser blocks site data, which {{title}} needs.';
+              if(status.scrollIntoView) {
+                status.scrollIntoView(false);
+              }
+            }
+          };
+        }
+      })();
+    </script>
     <meta name="google" content="notranslate">
 
     <meta property="og:type" content="website">
@@ -62,9 +236,13 @@
     <link rel="manifest" id="manifest">
   </head>
   <body class="animation-level-1 animation-level-2 has-auth-pages rounded-sections">
-    <!--[if IE]>
-      <p class="browserupgrade">You are using an <strong>outdated</strong> browser. Please <a href="https://browsehappy.com/">upgrade your browser</a> to improve your experience and security.</p>
-    <![endif]-->
+    <noscript>
+      <div id="unsupported-browser" lang="en" dir="ltr"><div>
+        <h1>JavaScript is turned off</h1>
+        <p>{{title}} needs JavaScript. Please turn it on, or use the Telegram app.</p>
+        <a href="https://telegram.org/apps">Get the Telegram app</a>
+      </div></div>
+    </noscript>
     <svg style="position: absolute; top: -10000px; left: -10000px;">
       <defs id="svg-defs">
         <clipPath id="tooltip-notch-clip">

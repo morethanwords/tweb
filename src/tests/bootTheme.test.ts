@@ -41,6 +41,17 @@ const asServed = {background: '', scheme: servedMeta('color-scheme'), themeColor
 
 beforeAll(() => {
   document.head.innerHTML = META_NAMES.map((name) => `<meta name="${name}" content="${servedMeta(name)}">`).join('');
+  // * a browser the app works in: jsdom has no `CSS.supports` and no workers, and the page would put its notice for an
+  // * unsupported browser in place of itself
+  vi.stubGlobal('CSS', {supports: () => true, registerProperty: () => {}});
+  vi.stubGlobal('Worker', function(url: string, options: WorkerOptions) {
+    options.type;
+    throw new SyntaxError(`Invalid URL: ${url}`);
+  });
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
 });
 
 afterEach(() => {
