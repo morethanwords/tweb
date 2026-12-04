@@ -4813,8 +4813,11 @@ const lang = {
   'WalletMakeCommentPublic': 'Make comment public',
   'WalletContinue': 'Continue',
   'WalletBalanceAmount': 'Balance: %1$s',
-  'WalletProfileCardBalance': '%1$s has %2$s on the TON blockchain.',
-  'WalletProfileCardSend': 'Send money',
+  // * the public balance card a profile's Balance pill opens (Android ProfileWalletCardDialog)
+  'WalletProfileOwnsGrams': '%1$s owns %2$s on the TON Blockchain.',
+  'WalletProfileOwnsNoGrams': '%1$s doesn\'t own any Grams yet.',
+  'WalletPublicBalanceNote': 'Your balance is public due to\nblockchain transparency.',
+  'WalletOpenMyMoney': 'Open My Money',
   'WalletInsufficientFunds': 'Insufficient Funds.',
   'WalletUserWallet': '%1$s\'s wallet',
   'WalletAddressLinkedToUser': 'This TON Blockchain address is linked to **%1$s** on Telegram.',

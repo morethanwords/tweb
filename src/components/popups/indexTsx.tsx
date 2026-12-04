@@ -55,6 +55,8 @@ export type PopupOptions = Partial<{
   onShow: () => void,
   onClose: () => void,
   onCloseAfterTimeout: () => void,
+  /** How long its way out takes, ms (250 by default): a popup that animates its own going for longer gives the time */
+  closeDuration: number,
   isConfirmationNeededOnClose: () => void | boolean | Promise<any>,
   // overlayClosable: boolean,
   confirmShortcutIsSendShortcut: boolean,
@@ -417,7 +419,7 @@ const PopupElement = (props: {
 
       props.onCloseAfterTimeout?.();
       disposed.resolve();
-    }, 250);
+    }, props.closeDuration ?? 250);
 
     return disposed;
   };

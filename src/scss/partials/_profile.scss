@@ -261,7 +261,7 @@
       transform: translateY(0);
 
       .has-music & {
-        bottom: 1.9375rem;
+        bottom: calc(.4375rem + var(--profile-music-room));
       }
 
       .has-actions & {
@@ -269,7 +269,7 @@
       }
 
       .has-actions.has-music & {
-        bottom: calc(1.9375rem + var(--profile-actions-room));
+        bottom: calc(.4375rem + var(--profile-music-room) + var(--profile-actions-room));
       }
 
       @include animation-level-transition(transform var(--transition-standard-in), color var(--profile-recolor), bottom var(--transition-standard-in));
@@ -470,6 +470,16 @@
     // * the buttons under the name, and the room the header makes for them
     &.has-actions {
       --profile-actions-room: #{$btn-tile-height + .75rem};
+    }
+
+    // * and the room the pills at its foot take under what stands over them: the music's strip at the very foot, or a
+    // * row of chips with the balance, as far from what is over it as from the foot
+    &.has-music {
+      --profile-music-room: 1.5rem;
+    }
+
+    &.has-wallet {
+      --profile-music-room: 1.75rem;
     }
 
     .stars-rating-icon {
@@ -688,6 +698,15 @@
 
       .profile-music {
         color: #fff;
+
+        // * over a bright photo, with the user's higher contrast, the pill's own fill carries its white text
+        .high-contrast & {
+          background-color: rgba(0, 0, 0, .55);
+        }
+
+        .high-contrast &:hover {
+          background-color: rgba(0, 0, 0, .65);
+        }
       }
     }
 
@@ -948,7 +967,7 @@
     z-index: 2;
 
     .has-music & {
-      bottom: 2.1875rem;
+      bottom: calc(.6875rem + var(--profile-music-room));
     }
 
     .has-actions & {
@@ -956,7 +975,7 @@
     }
 
     .has-actions.has-music & {
-      bottom: calc(2.1875rem + var(--profile-actions-room));
+      bottom: calc(.6875rem + var(--profile-music-room) + var(--profile-actions-room));
     }
   }
 
@@ -973,7 +992,7 @@
     pointer-events: none;
 
     .has-music & {
-      bottom: 2.25rem;
+      bottom: calc(.75rem + var(--profile-music-room));
     }
   }
 
@@ -1147,8 +1166,6 @@
   &-music {
     position: relative;
     pointer-events: all;
-    transform: translateY(100%);
-    transition: transform var(--transition-standard-in);
     height: 1.5rem;
     background: rgba(0, 0, 0, .2);
     font-size: var(--font-size-12);
@@ -1156,13 +1173,50 @@
     letter-spacing: -0.24px;
     padding-inline: .5rem;
 
-    .has-music & {
-      transform: translateY(0);
+    // * the pills at the header's foot (the saved music, the balance): they come up from under its edge as one row
+    // * once there is one and go back down once there is none; with reduced animations they fade where they stand.
+    // * Gone, they take no clicks and leave the keyboard's way
+    &-row {
+      // * hiding, they go out of reach once they have gone out of sight; showing, at once
+      --profile-pills-hiding: var(--transition-standard-in-time);
+      display: flex;
+      justify-content: center;
+      gap: .375rem;
+      height: 100%;
+      transform: translateY(100%);
+      visibility: hidden;
+
+      @include animation-level(2) {
+        transition: transform var(--transition-standard-in), visibility 0s var(--profile-pills-hiding);
+      }
+
+      @include animation-level-below(2) {
+        transform: none;
+        opacity: 0;
+      }
+
+      @include animation-level-only(1) {
+        transition: opacity var(--transition-standard-in), visibility 0s var(--profile-pills-hiding);
+      }
+
+      .has-music & {
+        --profile-pills-hiding: 0s;
+        transform: none;
+        visibility: visible;
+
+        @include animation-level-below(2) {
+          opacity: 1;
+        }
+      }
     }
 
     &-icon {
       margin-inline-end: 0.125rem;
       font-size: 14px;
+    }
+
+    &-arrow {
+      margin-inline-start: .125rem;
     }
 
     &-performer {
@@ -1202,6 +1256,8 @@
 }
 
 .profile-music {
+  // * the keyboard's ring in the pill's own colour, inside it
+  --focus-ring-color: currentColor;
   cursor: pointer;
   display: block;
   width: 100%;
@@ -1209,17 +1265,17 @@
   color: inherit;
   font-family: inherit;
 
-  :where(.a11y) &:focus-visible {
-    outline: 2px solid currentColor;
-    outline-offset: -2px;
+  @include animation-level(1) {
+    transition: background-color .2s;
+  }
+
+  @include hover() {
+    background-color: rgba(0, 0, 0, .3);
   }
 }
 
 .profile-music-container-with-wallet {
   bottom: .5rem;
-  display: flex;
-  justify-content: center;
-  gap: .375rem;
   padding-inline: .5rem;
 
   .profile-music {
@@ -1227,14 +1283,33 @@
     min-width: 0;
     border-radius: .75rem;
     flex: 0 1 auto;
-
-    @include animation-level-below(2) {
-      transition: none;
-    }
+    // * the arrow's glyph has room of its own after its ink: the chip ends as far past it as it starts before the text
+    padding-inline-end: .3125rem;
   }
 
   .profile-wallet {
     flex: 0 0 auto;
+    // * its label lifts out of it as the card comes out
+    overflow: hidden;
+  }
+}
+
+// * the Gram and the digits after the label, as one: right to left the Gram stands between them. The Gram is as tall
+// * as the digits, in the middle of the pill as they are
+.profile-wallet-amount {
+  unicode-bidi: isolate;
+
+  .ton-amount {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: top;
+    height: 1.5rem;
+  }
+
+  .ton-amount-icon {
+    margin-block: 0;
+    margin-inline-end: .125rem;
+    font-size: 1rem;
   }
 }
 

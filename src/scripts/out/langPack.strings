@@ -2166,11 +2166,14 @@
 "Stickers_one" = "%1$d sticker";
 "Stickers_other" = "%1$d stickers";
 "HidAccount" = "The account was hidden by the user";
+"ImportedMessage" = "imported";
+"ImportedInfo" = "This message was imported from another app. It may not be real.";
 "TelegramFeatures" = "Telegram Features";
 "SetColor" = "Set a color";
 "Open" = "Open";
 "OpenUrlTitle" = "Open Link";
 "OpenUrlAlert2" = "Do you want to open %1$s?";
+"BotAuthLoggedInSuccess" = "You're now logged in to %1$s.";
 "FilterNoChatsToDisplay" = "Folder is empty";
 "FilterNoChatsToDisplayInfo" = "No chats currently belong to this folder.";
 "SupportStatus" = "support";
@@ -2889,6 +2892,8 @@
 "UserRemovedBy" = "Removed by %1$s";
 "AddBannedErrorAdmin" = "You can't ban this user because they are an admin in this group and you are not allowed to demote them.";
 "AddAdminErrorNotAMember" = "Sorry, you can't add this user as an admin because they are not a member of this group and you are not allowed to add them.";
+"AddAdminNotMemberConfirm" = "**%1$s** is not a member of this group. Add them to the group and promote them to admin?";
+"AddAdminNotSubscriberConfirm" = "**%1$s** is not a subscriber of this channel. Add them to the channel and promote them to admin?";
 "AddToGroup" = "Add to Group";
 "AddToChannel" = "Add to Channel";
 "SetAsAdmin" = "Promote to admin";
@@ -3054,6 +3059,7 @@
 "WebAppDisclaimerUrl" = "https://telegram.org/tos/mini-apps";
 "BotWebViewStartPermission" = "To launch this web app, you will connect to its website.";
 "BotWebAppInstantViewOpen" = "Launch";
+"BotPermissionGameAlert" = "Allow %1$s to pass your Telegram name and id (not your phone number) to pages you open with this bot?";
 "BotAttachMenuShortcatAddedAttachAndSide" = "**%s** shortcuts added in attachment menu and side menu.";
 "BotAttachMenuShortcatAddedSide" = "**%s** shortcut added in side menu.";
 "BotAttachMenuShortcatAddedAttach" = "**%s** shortcut added in attachment menu.";
@@ -4229,8 +4235,10 @@
 "WalletMakeCommentPublic" = "Make comment public";
 "WalletContinue" = "Continue";
 "WalletBalanceAmount" = "Balance: %1$s";
-"WalletProfileCardBalance" = "%1$s has %2$s on the TON blockchain.";
-"WalletProfileCardSend" = "Send money";
+"WalletProfileOwnsGrams" = "%1$s owns %2$s on the TON Blockchain.";
+"WalletProfileOwnsNoGrams" = "%1$s doesn't own any Grams yet.";
+"WalletPublicBalanceNote" = "Your balance is public due to\nblockchain transparency.";
+"WalletOpenMyMoney" = "Open My Money";
 "WalletInsufficientFunds" = "Insufficient Funds.";
 "WalletUserWallet" = "%1$s's wallet";
 "WalletAddressLinkedToUser" = "This TON Blockchain address is linked to **%1$s** on Telegram.";
@@ -5522,6 +5530,8 @@
 "SuggestedPosts.AcceptOfferDescription.ForAdmin" = "Do you want to publish this post from **%s**?";
 "SuggestedPosts.AcceptOfferDescription.ForAdminPaid" = "Do you want to publish this post from **%s**?\nYou will receive **%s** (%d) after the post has been live for **%d hours**.";
 "SuggestedPosts.AcceptOfferDescription.ForSubscriber" = "Do you want to allow publishing this post to **%s**?";
+"SuggestedPosts.AcceptOfferDescription.ForSubscriberPaid" = "Do you want to allow publishing this post to **%s**?\nYou will pay **%s** for publishing **%s**.";
+"SuggestedPosts.AcceptOfferDescription.ForSubscriberPaidNow" = "Do you want to allow publishing this post to **%s**?\nYou will pay **%s** for publishing right now.";
 "SuggestedPosts.Reject" = "Reject";
 "SuggestedPosts.RejectOffer" = "Reject Offer";
 "SuggestedPosts.RejectComment.Label" = "Reject with Comment (Optional)";

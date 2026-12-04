@@ -1,15 +1,44 @@
 @use "../../scss/mixins" as *;
+@use "sizes" as *;
+
+$padding: 1rem;
+$caption-padding: .5rem;
+$caption-font-size: .875rem;
+$caption-line-height: 1.4;
+$plane-margin: 1.25rem;
+$button-height: 2.75rem;
+// what stands over and under the card: the popup's padding, a caption of up to three lines, the card's margins and
+// the button. On a short window (a phone on its side, a zoomed one) the card gives up its width for them, so the
+// button stays in sight; below the card's smallest the popup scrolls, once the card has landed
+$card-room: 2 * $padding + 2 * $caption-padding + 3 * $caption-font-size * $caption-line-height + 2 * $plane-margin + $button-height;
+$card-min-width: 10rem;
+// * the flight's timing is the script's (profileCardPopup.tsx FLIGHT_STYLE, on the popup): the backdrop comes over the
+// * whole opening (--wallet-card-open), the caption and the button as the card settles (--wallet-card-settle*), and
+// * the backdrop goes over the whole way back (--wallet-card-close). The caption and the button go at once, and with
+// * reduced animations everything fades where it stands
+$close-fade: 150ms;
+$reduced-fade: 200ms;
+$reduced-fade-out: 180ms;
 
 .popup.popup {
-  --popup-width: 26.25rem;
-  --popup-transition-time: 180ms;
+  --popup-width: #{$wallet-popup-width};
+  // * how long a popup on its way out stays shown: its fades, or the card's way back into the pill
+  --popup-transition-time: #{$reduced-fade-out};
   backdrop-filter: none;
   background: transparent;
+  // * the backdrop, the caption and the button fade on their own; the overlay only comes and goes
   opacity: 1;
-  transition: visibility 0s var(--popup-transition-time);
-  padding: 1rem;
+  padding: $padding;
   // The flight must not change the fullscreen overlay's scrollable bounds on each frame.
   overflow: clip;
+
+  @include animation-level-global(2) {
+    --popup-transition-time: var(--wallet-card-close);
+  }
+
+  &.settled {
+    overflow: auto;
+  }
 
   .backdrop {
     position: fixed;
@@ -29,61 +58,92 @@
     opacity: .01;
   }
 
-  &:global(.active) {
-    transition-delay: 0s;
-  }
-
-  &:global(.active) .backdrop {
-    opacity: 1;
-  }
-
+  // * Android: the caption comes down a little over the card, the button up from under it, growing. The button takes
+  // * no press nor focus while it is not shown: it shows as the card settles, and goes as the card leaves
   .caption,
   .send {
     opacity: 0;
-    @include animation-level-global(2) {
-      transform: translateY(.5rem);
+  }
+
+  .send {
+    visibility: hidden;
+  }
+
+  @include animation-level-global(2) {
+    .caption {
+      transform: translateY(-.5rem);
+    }
+
+    .send {
+      transform: translateY(1rem) scale(.8);
     }
   }
 
   // Do not start a reverse transition while the hidden popup is being constructed.
-  &:global(.active),
   &:global(.hiding) {
+    .backdrop {
+      @include animation-level-global(1) {
+        transition: opacity $reduced-fade-out ease-out;
+      }
+
+      @include animation-level-global(2) {
+        transition: opacity var(--wallet-card-close) linear;
+      }
+    }
+
+    .caption {
+      @include animation-level-transition(opacity $close-fade ease-out, transform $close-fade ease-out, $global: true);
+    }
+
+    .send {
+      @include animation-level-global(1) {
+        transition: opacity $close-fade ease-out, visibility 0s $close-fade;
+      }
+
+      @include animation-level-global(2) {
+        transition: opacity $close-fade ease-out, transform $close-fade ease-out, visibility 0s $close-fade;
+      }
+    }
+  }
+
+  &:global(.active) {
     .backdrop,
     .caption,
     .send {
+      opacity: 1;
+
       @include animation-level-global(1) {
-        transition: opacity 180ms ease-out;
+        transition: opacity $reduced-fade ease-out;
       }
     }
 
-    .caption,
     .send {
-      @include animation-level-global(2) {
-        transition: opacity 180ms ease-out, transform 180ms ease-out;
+      visibility: visible;
+    }
+
+    // * over the level's own offsets above, which weigh as much as a rule of the popup's state
+    @include animation-level-global(2) {
+      .backdrop {
+        transition: opacity var(--wallet-card-open) linear;
+      }
+
+      .caption,
+      .send {
+        --settle: var(--wallet-card-settle) var(--wallet-card-settle-easing) var(--wallet-card-settle-delay);
+        transform: none;
+        transition: opacity var(--settle), transform var(--settle);
+      }
+
+      .send {
+        transition: opacity var(--settle), transform var(--settle), visibility 0s var(--wallet-card-settle-delay);
       }
     }
   }
 
-  &:global(.active) .backdrop,
-  &:global(.active) .caption,
-  &:global(.active) .send {
-    opacity: 1;
-    transform: none;
-    @include animation-level-global(1) {
-      transition-duration: 200ms;
-    }
-  }
-
-  :global(.animation-level-0) & {
-    transition: none;
-  }
-
-  :global(.animation-level-0) & .backdrop {
-    transition: none;
-  }
-
-  // This card flies on its own plane; the shared popup's slide must not move its destination.
+  // This card flies on its own plane; the shared popup's slide must not move its destination. A press on it but on the
+  // card and the button is a press on the backdrop, which closes the card, as Android's does
   .container {
+    pointer-events: none;
     z-index: 1;
     transform: none !important;
     transition: none;
@@ -107,28 +167,64 @@
 }
 
 .caption {
-  padding: .5rem .75rem;
+  padding: $caption-padding .75rem;
   text-align: center;
-  font-size: .875rem;
-  line-height: 1.4;
+  font-size: $caption-font-size;
+  line-height: $caption-line-height;
+  // * Android cuts the note into two halves of a size; a long name with no spaces breaks rather than overflows
+  text-wrap: balance;
+  overflow-wrap: anywhere;
   color: #dedee3;
 }
 
 .plane {
-  margin-block: 1.25rem;
+  $by-height: calc((100vh - #{$card-room}) * #{$wallet-card-width} / #{$wallet-card-height} + #{2 * $wallet-card-inset});
+  $by-height-dynamic: calc((100dvh - #{$card-room}) * #{$wallet-card-width} / #{$wallet-card-height} + #{2 * $wallet-card-inset});
+  width: min(100%, max(#{$card-min-width + 2 * $wallet-card-inset}, #{$by-height}));
+  width: min(100%, max(#{$card-min-width + 2 * $wallet-card-inset}, #{$by-height-dynamic}));
+  margin: $plane-margin auto;
 }
 
+// * the slot the card comes out of (the pill's middle): while it flies, its box is the window's room around the card,
+// * and its top the line above which nothing of the card shows; the card stands where it would without it. The line is
+// * soft: what is just past it shows in part (--wallet-card-feather)
+.slot.flying {
+  margin: -100vh -100vw;
+  padding: 100vh 100vw;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--wallet-card-feather));
+}
+
+// * the card itself and the button take presses, not the card's plane beside it
+.card > *,
+.send {
+  pointer-events: auto;
+}
+
+// * the flight's transforms are written from the card's corner
 .card {
-  transform-origin: center;
+  transform-origin: 0 0;
+}
+
+// * the keyboard's ring round the card itself, not round its plane (with the keyboard layer it opens its address's menu)
+:global(:root:where(.a11y)) .card:focus-visible {
+  outline: none;
+
+  > :first-child {
+    outline: var(--focus-ring-width) solid #fff;
+    outline-offset: 3px;
+  }
 }
 
 .send {
+  --focus-ring-color: #fff;
+  --focus-ring-offset: 3px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: .5rem;
-  min-height: 2.75rem;
-  height: 2.75rem;
+  min-height: $button-height;
+  height: $button-height;
   max-width: 100%;
   padding: 0 1.25rem;
   border: 0;
@@ -141,10 +237,5 @@
 
   &:hover {
     background: #4b4b50;
-  }
-
-  :global(:where(.a11y)) &:focus-visible {
-    outline: 2px solid #fff;
-    outline-offset: 3px;
   }
 }

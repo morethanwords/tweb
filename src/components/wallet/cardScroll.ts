@@ -9,7 +9,7 @@ import {requestWalletFrame} from '@components/wallet/frameLoop';
 import {setAppWindowTimeout} from '@helpers/appWindow';
 import {offsetIn} from '@components/wallet/visual/dom';
 import {DESIGN} from '@components/wallet/visual/card/layout';
-import {ca, CAMatrix, clamp01, smoothstep01} from '@components/wallet/visual/math';
+import {ca, CAMatrix, clamp01, project, projectRect, rect, Rect, smoothstep01} from '@components/wallet/visual/math';
 import type {WalletCard} from '@components/wallet/visual/card/card';
 
 /**
@@ -47,9 +47,6 @@ const ICON_INSET = 0.0545;
 const HAS_SCROLLEND = typeof window !== 'undefined' && 'onscrollend' in (window as object);
 const SCROLL_STILL = 150;
 
-type Rect = {x: number, y: number, w: number, h: number};
-
-const rect = (x: number, y: number, w: number, h: number): Rect => ({x, y, w, h});
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 const cx = (r: Rect) => r.x + r.w / 2;
 const cy = (r: Rect) => r.y + r.h / 2;
@@ -62,23 +59,6 @@ const rectOf = (element: HTMLElement, root: Element): Rect => {
   const {x, y} = offsetIn(element, root);
   return rect(x, y, element.offsetWidth, element.offsetHeight);
 };
-
-/** A point through a CATransform3D-style matrix about the origin: the perspective divide included */
-function project(m: CAMatrix, x: number, y: number): [number, number] {
-  const X = x * m[0] + y * m[4] + m[12];
-  const Y = x * m[1] + y * m[5] + m[13];
-  let W = x * m[3] + y * m[7] + m[15];
-  if(Math.abs(W) < 0.0001) W = 0.0001;
-  return [X / W, Y / W];
-}
-
-/** The bounds of a rect (relative to the origin) through a matrix */
-function projectRect(m: CAMatrix, r: Rect): Rect {
-  const points = [project(m, r.x, r.y), project(m, r.x + r.w, r.y), project(m, r.x, r.y + r.h), project(m, r.x + r.w, r.y + r.h)];
-  const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
-  const x = Math.min(...xs), y = Math.min(...ys);
-  return rect(x, y, Math.max(...xs) - x, Math.max(...ys) - y);
-}
 
 /** iOS flattens the card's own transform before the scroll's goes on it */
 function flatten(m: CAMatrix): CAMatrix {

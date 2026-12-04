@@ -96,6 +96,28 @@ export const ca = {
   css: (m: CAMatrix): string => `matrix3d(${m.map((v) => +v.toFixed(7)).join(',')})`
 };
 
+/** A box by its corner and size */
+export type Rect = {x: number, y: number, w: number, h: number};
+
+export const rect = (x: number, y: number, w: number, h: number): Rect => ({x, y, w, h});
+
+/** A point through a CATransform3D-style matrix about the origin: the perspective divide included */
+export function project(m: CAMatrix, x: number, y: number): [number, number] {
+  const X = x * m[0] + y * m[4] + m[12];
+  const Y = x * m[1] + y * m[5] + m[13];
+  let W = x * m[3] + y * m[7] + m[15];
+  if(Math.abs(W) < 0.0001) W = 0.0001;
+  return [X / W, Y / W];
+}
+
+/** The bounds of a rect (relative to the origin) through a matrix */
+export function projectRect(m: CAMatrix, r: Rect): Rect {
+  const points = [project(m, r.x, r.y), project(m, r.x + r.w, r.y), project(m, r.x, r.y + r.h), project(m, r.x + r.w, r.y + r.h)];
+  const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+  const x = Math.min(...xs), y = Math.min(...ys);
+  return rect(x, y, Math.max(...xs) - x, Math.max(...ys) - y);
+}
+
 export const clamp = (v: number, limit: number): number => Math.max(-limit, Math.min(limit, v));
 export const clamp01 = (v: number): number => Math.max(0, Math.min(1, v));
 export {default as smoothstep01} from '@helpers/number/smoothstep01';

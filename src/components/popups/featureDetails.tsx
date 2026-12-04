@@ -4,6 +4,7 @@ import FeatureRows, {FeatureRow} from '@components/featureRows';
 import {createPopup} from '@components/popups/indexTsx';
 import styles from '@components/popups/featureDetails.module.scss';
 import MediaHeader, {MediaHeaderStickerProps} from '@components/mediaHeader';
+import type {AppManagers} from '@lib/managers';
 
 export interface FeatureDetailsButton {
   text: JSX.Element;
@@ -23,7 +24,9 @@ type FeatureDetailsPopupProps = {
     subtitle?: JSX.Element
   },
   buttons: FeatureDetailsButton[],
-  onClose?: () => void
+  onClose?: () => void,
+  /** the opener's account's: not opened once that account is left */
+  managers?: AppManagers
 };
 
 export default function showFeatureDetailsPopup(props: FeatureDetailsPopupProps) {
@@ -35,6 +38,7 @@ export default function showFeatureDetailsPopup(props: FeatureDetailsPopupProps)
       class={styles.popup}
       show={show()}
       onClose={props.onClose}
+      managers={props.managers}
       old
     >
       <PopupElement.Header floating>

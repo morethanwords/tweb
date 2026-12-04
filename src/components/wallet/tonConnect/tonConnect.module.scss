@@ -7,8 +7,10 @@
 // * TON Connect: the connect sheet, an app's request and the connected apps (iOS WalletConnectScreen,
 // * WalletTransferScreen, WalletAppsScreen)
 
+@use "../sizes" as *;
+
 .popup {
-  --popup-width: 26.25rem;
+  --popup-width: #{$wallet-popup-width};
 }
 
 .body {

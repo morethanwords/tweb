@@ -5,7 +5,7 @@
  */
 
 import {describe, expect, it} from 'vitest';
-import {absNanos, compareNanos, formatGrams, formatGramsBalance, groupAddress, isCryptoTopUp, isNegativeNanos, shortAddress, splitGrams, walletProviderName} from '@components/wallet/format';
+import {absNanos, compareNanos, formatGrams, formatGramsBalance, groupAddress, splitGramsBalance, isCryptoTopUp, isNegativeNanos, shortAddress, splitGrams, walletProviderName} from '@components/wallet/format';
 import {classifyRecipientInput} from '@components/wallet/recipient';
 import {encryptedCommentFeeBody, isValidCommentPayloadSize, serverCommentBody} from '@lib/wallet/commentBody';
 import {parseToncenterUrl} from '@lib/wallet/engineHost';
@@ -37,6 +37,12 @@ describe('wallet amounts', () => {
     expect(formatGramsBalance('0')).toBe('0.00');
     expect(formatGramsBalance('5000000')).toBe('0.005');
     expect(formatGramsBalance('1')).toBe('0.000000001');
+  });
+
+  it('writes a balance in two parts the same way, for a card\'s face', () => {
+    expect(splitGramsBalance('1720589999999')).toEqual({whole: '1,720', fraction: '.58'});
+    expect(splitGramsBalance('0')).toEqual({whole: '0', fraction: '.00'});
+    expect(splitGramsBalance('5000000')).toEqual({whole: '0', fraction: '.005'});
   });
 
   it('compares and takes the magnitude of big amounts exactly', () => {

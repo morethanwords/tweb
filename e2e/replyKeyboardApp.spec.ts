@@ -1,5 +1,6 @@
 import {expect, Page, test} from '@playwright/test';
 import {PNG} from 'pngjs';
+import {layoutCounter} from './performance.helpers';
 
 /*
  * A bot's keyboard stands under the message field, .375rem below it, and the field goes up by as much -
@@ -450,12 +451,7 @@ test.describe('the bot keyboard under the field', () => {
     // * the field and the keyboard are moved by the compositor and the history scrolled: a layout as it starts and
     // * one as it ends, not one a frame (a history laid out every frame was 17 or more a way)
     await setKeyboard(page, 3);
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Performance.enable');
-    const layouts = async() => {
-      const {metrics} = await cdp.send('Performance.getMetrics');
-      return metrics.find(({name}) => name === 'LayoutCount').value;
-    };
+    const layouts = await layoutCounter(page);
 
     // * the first way also builds the keyboard and lays it out for the first time: the ways after it are measured
     for(const [open, counted] of [[true, false], [false, false], [true, true], [false, true]]) {

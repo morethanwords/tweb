@@ -1,3 +1,4 @@
+import hermite from '@helpers/number/hermite';
 import {easeOutCubicApply} from '@helpers/easing/easeOutCubic';
 import clamp from '@helpers/number/clamp';
 import {nodeFrame} from '@helpers/schedulers';
@@ -48,8 +49,7 @@ export function introProgress(elapsed: number) {
   // a Hermite from the spring's 80% to exactly 1 with no speed left: the same value and slope where it joins
   const p0 = springProgress(SHARE_80 * SPRING_DONE_S);
   const m0 = Math.min((springProgress((SHARE_80 + 0.002) * SPRING_DONE_S) - p0) / 0.002 * (1 - SHARE_80), 3 * (1 - p0));
-  const t = (u - SHARE_80) / (1 - SHARE_80), t2 = t * t, t3 = t2 * t;
-  return Math.min(1, (2 * t3 - 3 * t2 + 1) * p0 + (t3 - 2 * t2 + t) * m0 + (-2 * t3 + 3 * t2));
+  return Math.min(1, hermite((u - SHARE_80) / (1 - SHARE_80), p0, m0));
 }
 
 function easeInOut(u: number) {

@@ -163,6 +163,8 @@ export class WalletCard {
   private destroyed = false;
   /** right to left: the gem and the QR chip stand at the mirrored places */
   private mirrored = false;
+  /** flat against the pointer and the gyroscope: `holdTilt` */
+  private tiltHeld = false;
   /** with reduced animations, what the last still frame showed: the next one is drawn only when it changes */
   private stillFrame: string;
 
@@ -276,6 +278,14 @@ export class WalletCard {
   }
 
   /** Right to left: the gem and the QR chip move to the places the mirrored text leaves them */
+  /**
+   * Holds the card flat against the pointer, the gyroscope and a drag, as it flies over the page (the profile's card):
+   * let go, it eases back into them as into any change of the tilt
+   */
+  public holdTilt(held: boolean) {
+    this.tiltHeld = held;
+  }
+
   public setMirrored(mirrored: boolean) {
     if(this.mirrored === mirrored) return;
     this.mirrored = mirrored;
@@ -424,7 +434,7 @@ export class WalletCard {
       el.style.cursor = liteMode.isAvailable('motion') && this.gemHit(this.designPoint(e)) ? 'grab' : '';
     });
     listen('pointerdown', (e) => {
-      if(mode || (e.pointerType === 'mouse' && e.button !== 0)) return;
+      if(mode || this.tiltHeld || (e.pointerType === 'mouse' && e.button !== 0)) return;
       // * with reduced animations the card holds still under the finger, and the gem does not turn: a press is a
       // * press on the card
       if(!liteMode.isAvailable('motion')) {
@@ -597,11 +607,14 @@ export class WalletCard {
     const panTarget = Math.min(1, Math.hypot(this.pan[0] / MAX_PITCH, this.pan[1] / MAX_YAW));
     this.panTilt += (panTarget - this.panTilt) * (1 - Math.exp(-dt * 8));
 
-    const [hp, hr] = this.hover, pp = this.pan[0] + hp, pr = this.pan[1] + hr;
-    const [gp, gr] = this.gyro, [ix, iy] = this.idle;
-    const cardTarget = [clamp(pp, MAX_PITCH), clamp(pr + this.gemRoll, MAX_YAW)];
-    const depthTarget = [clamp(gp + pp, MAX_PITCH + 0.03), clamp(gr + pr + this.gemRoll, MAX_YAW + 0.03)];
-    const highlightTarget = [clamp(gp + pp + ix, MAX_PITCH + 0.03), clamp(gr + pr + this.gemRoll + iy, MAX_YAW + 0.03)];
+    // * held, nothing of the hand turns it: neither the pointer, nor the gyroscope, nor a drag, nor the gem's spin
+    const held = this.tiltHeld, gemRoll = held ? 0 : this.gemRoll;
+    const [hp, hr] = held ? [0, 0] : this.hover, [pp0, pr0] = held ? [0, 0] : this.pan;
+    const pp = pp0 + hp, pr = pr0 + hr;
+    const [gp, gr] = held ? [0, 0] : this.gyro, [ix, iy] = this.idle;
+    const cardTarget = [clamp(pp, MAX_PITCH), clamp(pr + gemRoll, MAX_YAW)];
+    const depthTarget = [clamp(gp + pp, MAX_PITCH + 0.03), clamp(gr + pr + gemRoll, MAX_YAW + 0.03)];
+    const highlightTarget = [clamp(gp + pp + ix, MAX_PITCH + 0.03), clamp(gr + pr + gemRoll + iy, MAX_YAW + 0.03)];
     const k = 1 - Math.exp(-dt * 8);
     for(let i = 0; i < 2; i++) {
       this.card[i] += (cardTarget[i] - this.card[i]) * k;

@@ -217,10 +217,10 @@ export function parseColor(value: string) {
 
 // * interface animations off; the body's classes tell the stylesheet so (the sandbox runs no `appImManager` to put them on)
 export function turnAnimationsOff(page: Page) {
-  return page.evaluate(() => {
+  return page.evaluate(async() => {
     (window as any).liteMode.isAvailable = () => false;
-    document.body.classList.remove('animation-level-1', 'animation-level-2');
-    document.body.classList.add('animation-level-0');
+    const {default: applyAnimationLevelClasses} = await window.e2eImport('/src/helpers/dom/applyAnimationLevelClasses.ts');
+    applyAnimationLevelClasses(0);
   });
 }
 

@@ -5,13 +5,13 @@ import Section from '@components/section';
 import getLinkedCommunityId from '@appManagers/utils/communities/getLinkedCommunityId';
 import numberThousandSplitter from '@helpers/number/numberThousandSplitter';
 import {useChat, usePeer} from '@stores/peers';
-import {BusinessWorkHours, Chat, ChatFull, GeoPoint, GroupCall, HelpTimezonesList, InputGroupCall, Photo, StoryItem, Document, MessageMedia, Timezone, User, UserFull, UserStatus, WalletCard} from '@layer';
+import {BusinessWorkHours, Chat, ChatFull, GeoPoint, GroupCall, HelpTimezonesList, InputGroupCall, Photo, StoryItem, Document, MessageMedia, Timezone, User, UserFull, UserStatus} from '@layer';
 import getAudioTitles from '@appManagers/utils/docs/getAudioTitles';
 import {useFullPeer} from '@stores/fullPeers';
 import {appSettings} from '@stores/appSettings';
 import getPeerPhoto from '@appManagers/utils/peers/getPeerPhoto';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
-import {bindManagersToSession, getSessionOf} from '@lib/accounts/bindManagersToAccount';
+import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import {Skeleton} from '@components/skeleton';
 import {Middleware} from '@helpers/middleware';
@@ -38,7 +38,6 @@ import type SolidJSHotReloadGuardProvider from '@lib/solidjs/hotReloadGuardProvi
 import type Scrollable from '@components/scrollable';
 import {wrapStarsRatingLevel} from '@components/wrappers/starsRating';
 import cancelEvent from '@helpers/dom/cancelEvent';
-import loadFonts from '@helpers/dom/loadFonts';
 import {HIDDEN_PEER_ID} from '@appManagers/constants';
 import {rgbIntToHex} from '@helpers/color';
 import type {MyStarGift} from '@appManagers/appGiftsManager';
@@ -57,8 +56,6 @@ import {wrapSolidComponent} from '../helpers/solid/wrapSolidComponent';
 import showStarGiftInfoPopup from './popups/starGiftInfo';
 import showCollectibleInfoPopup from '@components/popups/collectibleInfo';
 import {openSavedMusicTab} from '@components/savedMusicActions';
-import ripple from '@components/ripple';
-import {keepMe} from '@helpers/keepMe';
 import choosePhotoSize from '@appManagers/utils/photos/choosePhotoSize';
 import wrapPhoto from './wrappers/photo';
 import {unwrap} from 'solid-js/store';
@@ -94,13 +91,12 @@ import addContact from '@components/addContact';
 import showMutePopup from '@components/popups/mute';
 import IS_CALL_SUPPORTED from '@environment/callSupport';
 import A11yButton from '@components/a11yButton';
-import type {WalletStatus} from '@appManagers/appWalletManager';
-import {isWalletAvailable} from '@lib/wallet/release';
-import {splitGrams} from '@components/wallet/format';
-import {formatGramsWithUnit} from '@components/wallet/transferText';
-import {isSessionLeaving} from '@lib/accounts/getCurrentAccount';
-
-keepMe(ripple);
+import {isWalletAvailable, isWalletReleased} from '@lib/wallet/release';
+import Modes from '@config/modes';
+import ensureButtonSemantics from '@helpers/dom/ensureButtonSemantics';
+import {formatGramsBalance} from '@components/wallet/format';
+import {walletGramsInline} from '@components/wallet/gramsAmount';
+import type {WalletProfileCardOptions} from '@components/wallet/profileCardPopup';
 
 /** What the profile is called in the header above it: the sidebar's and the profile popup's. */
 export function getPeerProfileTitleKey(peer: {
@@ -143,7 +139,7 @@ type PeerProfileContextValue = {
   isTopic: boolean,
   isBotforum: boolean,
   hasSavedMusic: boolean,
-  walletCard?: Pick<WalletCard, 'balance' | 'address'>,
+  walletCard?: WalletProfileCardOptions['card'],
   getDetailsForUse: () => {peerId: PeerId, threadId?: number},
   verifyContext: (peerId: PeerId, threadId?: number) => boolean,
 };
@@ -190,6 +186,25 @@ function getStatusHiddenShow(peerId: PeerId) {
   );
 }
 
+/** A pill at the header's foot (the saved music, the balance): its label, and an arrow to where it leads */
+function ProfilePill(props: {class?: string, onClick: (e: Event) => void, children: JSX.Element}) {
+  return (
+    <A11yButton
+      class={classNames('profile-music rp-overflow', props.class)}
+      ref={(element) => {
+        ensureButtonSemantics(element);
+        attachClickEventRef(props.onClick)(element);
+      }}
+      ripple
+    >
+      <span class="profile-music-inner">
+        {props.children}
+        <IconTsx icon="next" class="profile-music-arrow" aria-hidden="true" />
+      </span>
+    </A11yButton>
+  );
+}
+
 const PeerProfile = (props: {
   peerId: PeerId,
   threadId?: number,
@@ -207,22 +222,6 @@ const PeerProfile = (props: {
   const {rootScope, appSidebarRight} = useHotReloadGuard();
   const fullPeer = useFullPeer(props.peerId);
   const [needWhite, setNeedWhite] = createSignal(false);
-  const [walletStatus, setWalletStatus] = createSignal<WalletStatus>();
-  const appConfig = useAppConfig();
-  createEffect(() => {
-    if(props.peerId !== rootScope.myId || props.threadId || !isWalletAvailable(appConfig)) return;
-    const managers = bindManagersToSession(rootScope.managers);
-    let disposed = false;
-    const updateStatus = (status: WalletStatus) => {
-      if(!disposed && status && (!walletStatus() || status.date >= walletStatus().date)) setWalletStatus(status);
-    };
-    subscribeOn(rootScope)('wallet_status', updateStatus);
-    managers.appWalletManager.getStatus().then(updateStatus, noop);
-    onCleanup(() => {
-      disposed = true;
-      setWalletStatus(undefined);
-    });
-  });
   const value: PeerProfileContextValue = {
     peerId: props.peerId,
     threadId: props.threadId,
@@ -254,9 +253,11 @@ const PeerProfile = (props: {
     get hasSavedMusic() {
       return !!(value.fullPeer as UserFull)?.saved_music;
     },
+    // * the balance the profile makes public, one's own included (Android, iOS): shown whether or not the viewer may
+    // * use a wallet here, which only changes what the card offers (`canSend`)
     get walletCard() {
-      if(props.threadId || !props.peerId.isUser() || !isWalletAvailable(appConfig)) return;
-      return props.peerId === rootScope.myId ? walletStatus()?.state : (value.fullPeer as UserFull)?.wallet_card;
+      if(props.threadId || !props.peerId.isUser() || !isWalletReleased()) return;
+      return (value.fullPeer as UserFull)?.wallet_card;
     },
     canBeDetailed: () => value.peerId !== rootScope.myId || !value.isDialog,
     getDetailsForUse: () => {
@@ -305,6 +306,7 @@ const PeerProfile = (props: {
         class={classNames(
           'profile-content',
           (value.hasSavedMusic || value.walletCard) && 'has-music',
+          value.walletCard && 'has-wallet',
           value.hasActions && 'has-actions',
           value.peerId === rootScope.myId && 'is-me'
         )}
@@ -716,32 +718,28 @@ PeerProfile.PersonalChannel = () => {
 
 PeerProfile.PinnedMusic = () => {
   const context = useContext(PeerProfileContext);
-  const {rootScope, i18n, I18n} = useHotReloadGuard();
+  const {rootScope, i18n} = useHotReloadGuard();
   const managers = bindManagersToSession(rootScope.managers);
-  let openingWallet = false;
-  createEffect(() => {
-    const card = context.walletCard;
-    if(!card) return;
-    const peer = context.peer as User.user;
-    void loadFonts({monospace: [[peer.first_name, peer.last_name].filter(Boolean).join(' ').toUpperCase(), card.address, '0123456789 GRAM']});
-  });
+  const appConfig = useAppConfig();
   const openWallet = async(e: Event) => {
     cancelEvent(e);
-    if(openingWallet) return;
     const source = e.currentTarget as HTMLElement;
     const card = context.walletCard;
     const peerId = context.peerId;
-    const peer = context.peer as User.user;
-    const name = [peer.first_name, peer.last_name].filter(Boolean).join(' ');
-    openingWallet = true;
-    try {
-      const {default: showWalletProfileCard} = await import('@components/wallet/profileCardPopup');
-      const session = getSessionOf(managers);
-      if(card && source?.isConnected && (!session || !isSessionLeaving(session))) {
-        showWalletProfileCard({source, peerId, card, managers, name});
-      }
-    } finally {
-      openingWallet = false;
+    // * a press that opens it may not have focused it (a touch screen's): the card gives the focus back to the pill
+    if(Modes.a11y) source.focus({preventScroll: true});
+    const {default: showWalletProfileCard} = await import('@components/wallet/profileCardPopup');
+    if(card && source?.isConnected) {
+      // * a refresh may take the card away while it waits for its fonts: the pill keeps it only on its way out
+      showWalletProfileCard({
+        source,
+        peerId,
+        card,
+        managers,
+        canSend: isWalletAvailable(appConfig),
+        isOffered: () => !!context.walletCard,
+        label: source.querySelector<HTMLElement>('.profile-music-inner')
+      });
     }
   };
   const openSavedMusic = (e: Event) => {
@@ -749,14 +747,20 @@ PeerProfile.PinnedMusic = () => {
     openSavedMusicTab(context.slider, context.peerId);
   };
 
-  const music = createMemo(() => context.hasSavedMusic ? (context.fullPeer as UserFull).saved_music as MyDocument : undefined);
-  const titles = createMemo(() => getAudioTitles(music()));
+  // * the pills slide up from under the header's edge as one row once there is one, and down once there is none
+  // * (`.has-music`, set as they come): on its way down the row keeps what it showed
+  const pills = createMemo<{music?: MyDocument, wallet?: PeerProfileContextValue['walletCard']}>((prev) => {
+    const music = context.hasSavedMusic ? (context.fullPeer as UserFull).saved_music as MyDocument : undefined;
+    const wallet = context.walletCard;
+    return music || wallet ? {music, wallet} : prev;
+  }, {});
+  const titles = createMemo(() => getAudioTitles(pills().music));
 
   return (
-    <div class={classNames('profile-music-container', context.walletCard && 'profile-music-container-with-wallet')}>
-      <Show when={context.hasSavedMusic}>
-        <A11yButton class="profile-music" ref={attachClickEventRef(openSavedMusic)} ripple>
-          <div class="profile-music-inner">
+    <div class={classNames('profile-music-container', pills().wallet && 'profile-music-container-with-wallet')}>
+      <div class="profile-music-row">
+        <Show when={pills().music}>
+          <ProfilePill onClick={openSavedMusic}>
             <IconTsx icon="note_filled" class="profile-music-icon" />
             {/* `EmojiTextTsx` rather than a bare `wrapEmojiText`: that returns a fragment, and a
               reactive expression handing Solid a fragment with a sibling beside it — the dash below —
@@ -775,33 +779,18 @@ PeerProfile.PinnedMusic = () => {
               </Show>
               <EmojiTextTsx text={titles()?.title || ''} />
             </span>
-            <IconTsx icon="next" />
-          </div>
-        </A11yButton>
-      </Show>
-      <Show when={context.walletCard}>
-        {(state) => {
-          const amount = () => {
-            const {whole, fraction} = splitGrams(state().balance);
-            return whole + fraction;
-          };
-          return (
-            <A11yButton
-              class="profile-music profile-wallet"
-              ref={attachClickEventRef(openWallet)}
-              aria-label={I18n.format('WalletBalanceAmount', true, [formatGramsWithUnit(state().balance, amount())])}
-              ripple
-            >
-              <span class="profile-music-inner">
-                {i18n('StarsBalance')}:&nbsp;
-                <IconTsx icon="gram_filled" aria-hidden="true" />
-                <span dir="ltr">{amount()}</span>
-                <IconTsx icon="next" aria-hidden="true" />
-              </span>
-            </A11yButton>
-          );
-        }}
-      </Show>
+          </ProfilePill>
+        </Show>
+        <Show when={pills().wallet}>
+          {(state) => (
+            <ProfilePill class="profile-wallet" onClick={openWallet}>
+              {i18n('WalletBalanceAmount', [
+                walletGramsInline(state().balance, {text: formatGramsBalance(state().balance), class: 'profile-wallet-amount'})
+              ])}
+            </ProfilePill>
+          )}
+        </Show>
+      </div>
     </div>
   );
 };

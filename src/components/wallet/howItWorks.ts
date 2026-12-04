@@ -13,6 +13,7 @@ import type {FeatureRow} from '@components/featureRows';
 import type {MediaHeaderStickerProps} from '@components/mediaHeader';
 import {formatFiat, NANOS_PER_GRAM} from '@components/wallet/format';
 import {readCurrency} from '@components/wallet/store';
+import type {AppManagers} from '@lib/managers';
 
 /** free transfers a day when the app config does not say */
 export const WALLET_GASLESS_DAILY_DEFAULT = 5;
@@ -71,9 +72,10 @@ export function createGramRate() {
  * "How It Works" — what the wallet is, from "What is Wallet?" in its menus (tdesktop: WalletHowItWorksBox), with
  * the Terms under it (iOS)
  */
-export default async function showWalletHowItWorksPopup() {
+export default async function showWalletHowItWorksPopup(managers?: AppManagers) {
   const [appConfig, sticker] = await Promise.all([apiManagerProxy.getAppConfig(), loadWalletGemSticker()]);
   showFeatureDetailsPopup({
+    managers,
     sticker,
     title: i18n('WalletHowItWorks'),
     subtitle: i18n('WalletHowItWorksInfo'),

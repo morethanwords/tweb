@@ -5,9 +5,10 @@
  */
 
 @use "../../scss/mixins" as *;
+@use "sizes" as *;
 
 .popup {
-  --popup-width: 26.25rem;
+  --popup-width: #{$wallet-popup-width};
 }
 
 .body {

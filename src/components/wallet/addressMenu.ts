@@ -16,6 +16,7 @@ import isDocumentRTL from '@helpers/dom/isDocumentRTL';
 import {i18n} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {getAccountSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 import {parseTonAddress} from '@lib/wallet/tonAddress';
@@ -86,35 +87,45 @@ function getExplorerUrl(base: string, address: string) {
 export default async function openTonAddressMenu(options: {
   address: string,
   element: HTMLElement,
-  event?: Event
+  event?: Event,
+  /** whether what asked for the menu still wants it, as the owner's lookup comes (a card may be closing) */
+  isWanted?: () => boolean,
+  /** opened from the owner's own card (a profile's balance card): the card sends and is their profile, so the menu
+   * leaves its send and its owner out */
+  ownersCard?: boolean
 }) {
   const {address, element} = options;
   const request = ++menuRequest;
+  const session = getAccountSession();
   const valid = !!parseTonAddress(address);
   const [appConfig, owner] = await Promise.all([
     apiManagerProxy.getAppConfig(),
-    valid ? getAddressOwner(address, getUsersAtHand(element)) : {} as AddressOwner
+    // * the owner's own card knows its owner
+    valid && !options.ownersCard ? getAddressOwner(address, getUsersAtHand(element)) : {} as AddressOwner
   ]);
   const ownerPeerId = owner.peerId;
 
   // * another address was clicked, or the message went away, while the owner was looked up
-  if(request !== menuRequest || !element.isConnected) {
+  if(request !== menuRequest || !element.isConnected || options.isWanted?.() === false) {
     return;
   }
 
   // * the name is in the owner's row before the menu opens: the row sets the menu's width
   const ownerTitle = ownerPeerId && await wrapPeerTitle({peerId: ownerPeerId});
-  if(request !== menuRequest || !element.isConnected) {
+  if(request !== menuRequest || !element.isConnected || options.isWanted?.() === false) {
     return;
   }
 
   const buttons: ButtonMenuItemOptions[] = [];
-  if(valid && isWalletAvailable(appConfig)) {
+  if(valid && !options.ownersCard && isWalletAvailable(appConfig)) {
     buttons.push({
       icon: 'wallet',
       text: 'WalletSendMoney',
-      // * the address as written: the send flow finds its owner again and sends to it as to them
-      onClick: () => import('@components/wallet').then(({default: showWalletPopup}) => showWalletPopup({send: {to: address}}))
+      // * the address as written: the send flow finds its owner again and sends to it as to them; on the account the
+      // * menu was opened on, not on one switched to while the wallet loads
+      onClick: () => import('@components/wallet').then(({default: showWalletPopup}) => {
+        if(!isSessionLeaving(session)) showWalletPopup({send: {to: address}});
+      })
     });
   }
 

@@ -121,6 +121,7 @@ import {AppBackgroundTab} from '@components/sidebarLeft/tabs/background';
 import partition from '@helpers/array/partition';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import liteMode, {LiteModeKey} from '@helpers/liteMode';
+import applyAnimationLevelClasses from '@helpers/dom/applyAnimationLevelClasses';
 import LottiePlayer from '@lib/lottie/lottiePlayer';
 import showGiftPremiumPopup from '@components/popups/giftPremium';
 import internalLinkProcessor from '@lib/internalLinkProcessor';
@@ -3071,12 +3072,8 @@ export class AppImManager extends EventListenerBase<{
     }
   };
 
-  // * every level up to the current one, so `@include animation-level(1)` holds at full too
   private setAnimationLevel = () => {
-    const animationLevel = liteMode.getAnimationLevel();
-    document.body.classList.toggle('animation-level-0', animationLevel === 0);
-    document.body.classList.toggle('animation-level-1', animationLevel >= 1);
-    document.body.classList.toggle('animation-level-2', animationLevel === 2);
+    applyAnimationLevelClasses(liteMode.getAnimationLevel());
   };
 
   private setSettings = () => {

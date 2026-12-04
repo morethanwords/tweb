@@ -6,13 +6,14 @@
 
 @use "../../scss/variables.scss" as *;
 @use "../../scss/mixins/respondTo" as *;
+@use "sizes" as *;
 
 // The wallet window, after the "Autumn 26 / FullScreen" design: a 420 pt window, 32 pt corners, at most 720 pt
 // tall; deeper content scrolls inside a screen. The card stays blue in every theme, everything around it
 // follows the app's theme.
 
 .popup {
-  --popup-width: 26.25rem;
+  --popup-width: #{$wallet-popup-width};
   --popup-background-color: var(--background-color);
   --wallet-panel-max: min(45rem, calc(100dvh - 3rem));
   --wallet-incoming: #00c73e;
@@ -96,7 +97,7 @@
 
 .content {
   // * the sections stand where the card does
-  --section-padding-inline: 1.5rem;
+  --section-padding-inline: #{$wallet-card-inset};
   // * the card's own offsets are read against the scroller
   position: relative;
   flex: 1;
@@ -300,9 +301,9 @@
   position: relative;
   // * over the history's edge under the header, under the balance flying off it
   z-index: 2;
-  width: calc(100% - 3rem);
+  width: calc(100% - #{2 * $wallet-card-inset});
   margin-inline: auto;
-  aspect-ratio: 336 / 205;
+  aspect-ratio: #{$wallet-card-width} / #{$wallet-card-height};
   touch-action: pan-y;
   user-select: none;
   overflow-x: clip;
@@ -356,8 +357,8 @@
   position: absolute;
   left: 0;
   top: 0;
-  width: 336px;
-  height: 205px;
+  width: $wallet-card-width * 1px;
+  height: $wallet-card-height * 1px;
   transform-origin: 0 0;
   color: #fff;
 }
@@ -466,15 +467,6 @@
   white-space: nowrap;
   color: rgba(0, 0, 0, .14);
   text-shadow: 0 1px 0 rgba(255, 255, 255, .06);
-}
-
-// A public preview moves as one surface; its static face needs no independent compositor layers.
-.cardStill {
-  .cardFold,
-  .cardFace,
-  .cardShadow {
-    will-change: auto;
-  }
 }
 
 // * the gem is clipped by the card's edge: growing, it never leaves it

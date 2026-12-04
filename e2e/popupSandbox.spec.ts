@@ -144,10 +144,11 @@ async function layoutComplaints(page: Page): Promise<string[]> {
 }
 
 /** Reduced animations, as Power Saving sets them; the sandbox runs no `appImManager` to put the body's classes on. */
-function reduceAnimations() {
+async function reduceAnimations() {
   const [, setAppSettings] = (window as any).useAppSettings();
   setAppSettings('liteMode', 'motion', true);
-  document.body.classList.remove('animation-level-2');
+  const {default: applyAnimationLevelClasses} = await window.e2eImport('/src/helpers/dom/applyAnimationLevelClasses.ts');
+  applyAnimationLevelClasses(1);
 }
 
 for(const reduced of [false, true]) for(let part = 0; part < PARTS; ++part) test(`every popup story opens and becomes visible (part ${part + 1}/${PARTS}${reduced ? ', reduced animations' : ''})`, async({page}) => {

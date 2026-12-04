@@ -76,12 +76,7 @@ export function WalletHeaderBalance(props: {nanos: string}) {
   );
 }
 
-/**
- * An amount of Grams inside a line of text, as the app's receipts write one
- */
-export function WalletTonAmount(props: {nanos: string | number, /** cut to this many decimals */ decimals?: number}) {
-  return <span class="ton-amount"><IconTsx icon="gram_filled" class="ton-amount-icon" /> {props.decimals ? formatGramsCut(props.nanos, props.decimals) : formatGrams(props.nanos)}</span>;
-}
+export {walletGramsInline, WalletTonAmount} from '@components/wallet/gramsAmount';
 
 /**
  * `+2.46` as the history shows an amount (iOS WalletTransactionItemComponent): up to three decimals cut, never

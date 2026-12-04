@@ -25,13 +25,12 @@ import I18n, {i18n} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import getPeerTitle from '@components/wrappers/getPeerTitle';
 import {useWallet} from '@components/wallet/context';
-import {openWalletTransaction, WalletHeader, WalletHistoryRow, WalletHistorySkeletonRow, WalletTonAmount} from '@components/wallet/parts';
+import {openWalletTransaction, walletGramsInline, WalletHeader, WalletHistoryRow, WalletHistorySkeletonRow} from '@components/wallet/parts';
 import {prepareWalletSendKey} from '@components/wallet/send';
 import {WalletCollectibles} from '@components/wallet/collectibles';
 import {ChipTab, ChipTabs} from '@components/chipTabs';
 import {I18nTsx} from '@helpers/solid/i18n';
 import WalletCardView, {formatWalletBalanceFiat, WALLET_NO_FIAT, WalletCardHandle} from '@components/wallet/card';
-import {WalletCard} from '@components/wallet/visual/card/card';
 import type {WalletCardScrollHeader} from '@components/wallet/cardScroll';
 import type {WalletHistoryItem} from '@components/wallet/store';
 import {absNanos, compareNanos, gramsToNumber, splitGrams} from '@components/wallet/format';
@@ -90,8 +89,7 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
     const nanos = String(state()?.balance ?? 0);
     return compareNanos(absNanos(nanos), DUST_NANOS) < 0 ? '0' : nanos;
   });
-  // * nothing until the rate is known, not a zero
-  const fiat = () => store.fiatPerGram() ? formatWalletBalanceFiat(balance(), store.fiatPerGram(), store.currency()) : '';
+  const fiat = () => formatWalletBalanceFiat(balance(), store.fiatPerGram(), store.currency());
 
   // * a row drawn from disk opens once the server said the wallet is the one it belongs to: its comment may need the key
   const openItem = async(item: WalletHistoryItem) => {
@@ -204,13 +202,7 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
   const openEarnings = () => {
     import('@components/popups/stars').then(({default: showStarsPopup}) => showStarsPopup({ton: true}));
   };
-  // * an amount in a line of text: the gem and the number (Android), read out with its unit
-  const gemAmount = (nanos: string | number) => (
-    <span class={styles.earningsAmount}>
-      <span aria-hidden="true"><WalletTonAmount nanos={nanos} /></span>
-      <span class="sr-only">{formatGramsWithUnit(nanos)}</span>
-    </span>
-  ) as HTMLElement;
+  const gemAmount = (nanos: string | number) => walletGramsInline(nanos, {class: styles.earningsAmount});
   const earningsText = () => i18n('WalletGramEarningsBalance', [gemAmount(earnings())]);
 
   // * the key of a wallet used before on this device: what it holds, when the chain said. Its own screen comes
@@ -384,9 +376,7 @@ export default function WalletMainScreen(props: {active: Accessor<boolean>}) {
             </Match>
             <Match when={ready()}>
               <WalletCardView
-                renderer={WalletCard}
                 balance={balance}
-                fiat={fiat}
                 fiatPerGram={store.fiatPerGram}
                 currency={store.currency}
                 name={name}

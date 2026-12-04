@@ -1,5 +1,6 @@
 import {expect, Page, test} from '@playwright/test';
 import {openChatList} from './chatList.helpers';
+import {layoutCounter} from './performance.helpers';
 
 /*
  * The unread badge of a chat-list row rolls its count when it changes, as the official apps do:
@@ -64,13 +65,6 @@ function findRows(page: Page, max: number, cutShort?: boolean) {
 /** a row of the main list that is in sight */
 async function findRow(page: Page) {
   return (await findRows(page, 1))[0];
-}
-
-/** the layouts the page has run so far - Chrome's count of them */
-async function layoutCounter(page: Page) {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Performance.enable');
-  return async() => (await cdp.send('Performance.getMetrics')).metrics.find((metric) => metric.name === 'LayoutCount').value;
 }
 
 /**

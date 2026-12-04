@@ -48,10 +48,18 @@ export function compareNanos(a: string | number, b: string | number) {
   return bigInt(String(a)).compare(bigInt(String(b)));
 }
 
-/** a balance cut to cents (`splitGrams`), but one below a cent as it is: all there is to send, not none */
+/** a balance cut to cents (`splitGrams`), but one below a cent as it is: all there is to send, not none. In two parts */
+export function splitGramsBalance(nanos: string | number) {
+  const parts = splitGrams(nanos);
+  if(parts.whole !== '0' || parts.fraction !== '.00' || compareNanos(nanos, 0) <= 0) return parts;
+  const text = formatGramsCut(nanos, 2), dot = text.indexOf('.');
+  return {whole: text.slice(0, dot), fraction: text.slice(dot)};
+}
+
+/** the same as a line of text */
 export function formatGramsBalance(nanos: string | number) {
-  const {whole, fraction} = splitGrams(nanos);
-  return whole === '0' && fraction === '.00' && compareNanos(nanos, 0) > 0 ? formatGramsCut(nanos, 2) : whole + fraction;
+  const {whole, fraction} = splitGramsBalance(nanos);
+  return whole + fraction;
 }
 
 /**

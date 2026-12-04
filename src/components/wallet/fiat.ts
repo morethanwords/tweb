@@ -58,11 +58,11 @@ function loadRates() {
 }
 
 /**
- * A Gram in the wallet's currency as this tab knows it now, or nothing yet: the rates are asked for once they are
- * missing or old, without waiting for them
+ * A Gram in the wallet's currency (or in `currency`: what a view opened in keeps, whatever another tab picks meanwhile)
+ * as this tab knows it now, or nothing yet: the rates are asked for once they are missing or old, without waiting for
+ * them
  */
-export function getWalletFiatRate() {
-  const currency = readWalletCurrency();
+export function getWalletFiatRate(currency = readWalletCurrency()) {
   if(currency !== 'USD' && (!rates || Date.now() - rates.date > RATES_TTL)) {
     loadRates();
   }
@@ -71,7 +71,13 @@ export function getWalletFiatRate() {
 }
 
 /** the same, once the rates this tab asked for came: for a line drawn before they did */
-export function loadWalletFiatRate() {
-  const known = getWalletFiatRate();
-  return known ? Promise.resolve(known) : (loading || loadRates()).then(() => getWalletFiatRate());
+export function loadWalletFiatRate(currency = readWalletCurrency()) {
+  const known = getWalletFiatRate(currency);
+  return known ? Promise.resolve(known) : (loading || loadRates()).then(() => getWalletFiatRate(currency));
+}
+
+/** the same, once a refresh of old rates this tab asked for came too: for a line drawn with the old ones */
+export function refreshWalletFiatRate(currency = readWalletCurrency()) {
+  const known = getWalletFiatRate(currency);
+  return loading ? loading.then(() => getWalletFiatRate(currency)) : known ? Promise.resolve(known) : loadWalletFiatRate(currency);
 }

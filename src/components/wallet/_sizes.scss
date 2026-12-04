@@ -1,0 +1,7 @@
+// * the wallet's windows are as wide as the wallet's own (the "Autumn 26 / FullScreen" design: 420 pt)
+$wallet-popup-width: 26.25rem;
+// * the balance card's design size in px (visual/card/layout.ts DESIGN), which its face is laid out in and scaled from, and
+// * the room it leaves at either side of its screen
+$wallet-card-width: 336;
+$wallet-card-height: 205;
+$wallet-card-inset: 1.5rem;
