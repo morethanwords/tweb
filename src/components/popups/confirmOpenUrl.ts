@@ -41,3 +41,13 @@ export default function confirmOpenUrl(anchor: HTMLAnchorElement, onClose?: () =
     }
   });
 }
+
+/**
+ * Asks before a link goes where its address points - a masked link's real address, a tg:// link this client cannot
+ * open - and Open follows a copy of it, without the `onclick` that asked.
+ */
+export function confirmOpenLink(element: HTMLAnchorElement) {
+  const anchor = element.cloneNode(true) as HTMLAnchorElement;
+  anchor.removeAttribute('onclick');
+  confirmOpenUrl(anchor);
+}

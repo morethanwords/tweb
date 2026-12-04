@@ -4,6 +4,8 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
+import {bindActiveWindowListener, getAppWindow} from '@helpers/appWindow';
+
 /**
  * The Electron wrapper injects `electronHelpers` as a page global so links can be handed to the
  * system browser instead of navigating the app window.
@@ -28,7 +30,7 @@ function listenForExternalAnchors() {
   }
 
   listening = true;
-  document.addEventListener('click', (e) => {
+  const onClick = (e: MouseEvent) => {
     if(e.defaultPrevented) {
       return;
     }
@@ -45,7 +47,12 @@ function listenForExternalAnchors() {
 
     e.preventDefault();
     helpers.openExternal(anchor.href);
-  });
+  };
+
+  // * a link is clicked in the tab's document (a link button's hidden link is, wherever the client is), or in the one
+  // * the client has moved into, a Document PiP window's: that one's listener is the tab's while the client is there
+  document.addEventListener('click', onClick);
+  bindActiveWindowListener((win) => win.document, 'click', (e) => getAppWindow() !== window && onClick(e));
 }
 
 /**

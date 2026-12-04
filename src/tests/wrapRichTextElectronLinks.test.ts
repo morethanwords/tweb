@@ -1,5 +1,6 @@
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
+import withAppInFrame from '@/tests/helpers/appWindowFrame';
 import {MessageEntity} from '@layer';
 
 // wrapRichText reaches the worker proxy through langPack; none of that is needed to build a link
@@ -37,6 +38,20 @@ function wrapTextUrlEntity(text: string, url: string) {
   return fragment.querySelector('a.anchor-url');
 }
 
+/** The Electron app's bridge, its opener a spy */
+function stubElectronBridge() {
+  const openExternal = vi.fn();
+  vi.stubGlobal('electronHelpers', {openExternal});
+  return openExternal;
+}
+
+/** A click on `element`, which says whether something took it from the browser */
+function click(element: Element) {
+  const event = new MouseEvent('click', {bubbles: true, cancelable: true});
+  element.dispatchEvent(event);
+  return event;
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
   document.body.textContent = '';
@@ -56,8 +71,7 @@ describe('wrapRichText external links', () => {
   });
 
   test('the real Electron bridge gets the URL as data, never as markup', () => {
-    const openExternal = vi.fn();
-    vi.stubGlobal('electronHelpers', {openExternal});
+    const openExternal = stubElectronBridge();
 
     const anchor = wrapUrlEntity(BREAKOUT_URL);
     expect(anchor.getAttribute('href')).toEqual(BREAKOUT_URL);
@@ -66,10 +80,31 @@ describe('wrapRichText external links', () => {
     expect(anchor.getAttribute('target')).toBeNull();
 
     document.body.append(anchor);
-    const event = new MouseEvent('click', {bubbles: true, cancelable: true});
-    anchor.dispatchEvent(event);
-    expect(event.defaultPrevented).toBe(true);
+    expect(click(anchor).defaultPrevented).toBe(true);
     expect(openExternal).toHaveBeenCalledWith(BREAKOUT_URL);
+  });
+
+  // the client moved into a Document PiP window takes its links there: a link pressed in it, or the one the question
+  // before a masked link clicks in its own document as Open is pressed. A link button's hidden link is clicked in the
+  // tab's document wherever the client is. Each goes to the system browser, once
+  test('the real Electron bridge opens a link clicked in the window the client moved into, in the tab meanwhile, and back in the tab', () => {
+    const openExternal = stubElectronBridge();
+    const url = 'https://example.invalid/pip';
+    const anchor = wrapUrlEntity(url);
+
+    withAppInFrame((win) => {
+      win.document.body.append(anchor);
+      expect(click(anchor).defaultPrevented).toBe(true);
+      expect(openExternal).toHaveBeenCalledTimes(1);
+      expect(openExternal).toHaveBeenLastCalledWith(url);
+
+      document.body.append(anchor);
+      expect(click(anchor).defaultPrevented).toBe(true);
+      expect(openExternal).toHaveBeenCalledTimes(2);
+    });
+
+    expect(click(anchor).defaultPrevented).toBe(true);
+    expect(openExternal).toHaveBeenCalledTimes(3);
   });
 
   test('links open in a new tab when there is no bridge', () => {

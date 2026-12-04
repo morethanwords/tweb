@@ -58,6 +58,28 @@ export function moveAppToWindow(pipWindow: Window, onReturn: () => void = moveAp
   doc.head.append(reset);
   doc.title = document.title;
 
+  // Solid delegates onClick/onInput/etc. to the MAIN document (`delegateEvents` defaults to
+  // `window.document`), running ONE handler that walks up from the target to the node's `$$click`
+  // prop. The moved nodes keep those props, but the handler isn't on the pip document — so every
+  // Solid `onClick` is dead in the pip until we install the same delegated handlers there. (The
+  // event-name Set lives at the documented `_$DX_DELEGATE` key.)
+  // Modules loaded later (a lazy popup, a tab) delegate their own events on the main document only, so
+  // every name the main document gets from now on is delegated in the pip document too.
+  // Before the app's window changes: the listeners that follow it (bindActiveWindowListener) come after these there, as
+  // in the tab, where the app delegates as its modules load — Electron's link opener acts on a click nothing took.
+  delegateEvents([], document); // makes the set if nothing has delegated yet
+  const delegated = (document as any)['_$DX_DELEGATE'] as Set<string>;
+  delegateEvents([...delegated], doc);
+  const mainAdd = delegated.add;
+  delegated.add = function(this: Set<string>, name: string) {
+    const result = mainAdd.call(this, name);
+    delegateEvents([name], doc);
+    return result;
+  };
+  const restoreDelegation = () => {
+    delete (delegated as any).add; // the own override goes, Set's own method is back
+  };
+
   // Point the metrics layer (windowSize / mediaSizes / updateColumnWidths / --vh) at the pip window
   // BEFORE the move, so the very first layout pass sizes for the pip viewport instead of the tab's.
   setAppWindow(pipWindow);
@@ -76,26 +98,6 @@ export function moveAppToWindow(pipWindow: Window, onReturn: () => void = moveAp
     moved.push({node, placeholder});
   });
 
-  // Solid delegates onClick/onInput/etc. to the MAIN document (`delegateEvents` defaults to
-  // `window.document`), running ONE handler that walks up from the target to the node's `$$click`
-  // prop. The moved nodes keep those props, but the handler isn't on the pip document — so every
-  // Solid `onClick` is dead in the pip until we install the same delegated handlers there. (The
-  // event-name Set lives at the documented `_$DX_DELEGATE` key.)
-  // Modules loaded later (a lazy popup, a tab) delegate their own events on the main document only, so
-  // every name the main document gets from now on is delegated in the pip document too.
-  delegateEvents([], document); // makes the set if nothing has delegated yet
-  const delegated = (document as any)['_$DX_DELEGATE'] as Set<string>;
-  delegateEvents([...delegated], doc);
-  const mainAdd = delegated.add;
-  delegated.add = function(this: Set<string>, name: string) {
-    const result = mainAdd.call(this, name);
-    delegateEvents([name], doc);
-    return result;
-  };
-  const restoreDelegation = () => {
-    delete (delegated as any).add; // the own override goes, Set's own method is back
-  };
-
   // Shown in the now-empty tab so it doesn't read as a blank page; the button brings the client back
   // without the user having to find the pip window's own close control.
   const placeholderScreen = document.createElement('div');
@@ -109,6 +111,15 @@ export function moveAppToWindow(pipWindow: Window, onReturn: () => void = moveAp
   appChatBackground.reRender();
 
   return true;
+}
+
+/**
+ * A link's inline `onclick` (`showMaskedAlert(this)`) first pressed in the pip was compiled as the pip window's code,
+ * which goes with that window, and the browser would leave the click to the link from then on. Set anew, it compiles as
+ * the tab's at its next press.
+ */
+function rearmInlineClickHandlers(root: Element) {
+  root.querySelectorAll('[onclick]').forEach((element) => element.setAttribute('onclick', element.getAttribute('onclick')));
 }
 
 /** Move the client back into the main tab and tear down the pip plumbing. */
@@ -130,9 +141,17 @@ export function moveAppBack(): void {
   disposePlaceholder();
   placeholderScreen.remove();
   setAppWindow(window); // rebind metrics to the tab before the move so it reflows for the real viewport
-  moved.forEach(({node, placeholder}) => placeholder.replaceWith(node));
+  moved.forEach(({node, placeholder}) => {
+    placeholder.replaceWith(node);
+    rearmInlineClickHandlers(node);
+  });
   // only what is still there: a root torn down by the window change above (a closing peek) stays gone
-  transientNodes.forEach((node) => node.isConnected && document.body.append(node));
+  transientNodes.forEach((node) => {
+    if(node.isConnected) {
+      document.body.append(node);
+      rearmInlineClickHandlers(node);
+    }
+  });
 
   // Same as on the way out — the wallpaper canvas didn't survive moving back; rebuild it in the tab.
   appChatBackground.reRender();

@@ -1,4 +1,5 @@
 import {render} from 'solid-js/web';
+import setExternalToAnchor from '@helpers/electronHelpers';
 
 /**
  * Solid delegates an event (`onClick`, …) by one listener on the document; moved into a Document PiP window the app
@@ -14,6 +15,10 @@ let pip: typeof import('@components/clientPip');
 
 beforeAll(async() => {
   pip = await import('@components/clientPip');
+});
+
+afterEach(() => {
+  document.body.replaceChildren();
 });
 
 describe('client Document PiP event delegation', () => {
@@ -42,5 +47,44 @@ describe('client Document PiP event delegation', () => {
     expect(onKeyUp).toHaveBeenCalledTimes(2);
 
     dispose();
+  });
+
+  // * the Electron app's opener takes a click on a link that nothing in the app took: in the PiP, as in the tab, after
+  // * the handlers the app delegates there, though it was listening before the client moved; and once a click
+  it('lets a delegated handler take a click on a link of the Electron app before its opener, in the PiP and back in the tab', () => {
+    const openExternal = vi.fn();
+    vi.stubGlobal('electronHelpers', {openExternal});
+    const root = document.createElement('div');
+    root.id = 'page-chats';
+    document.body.append(root);
+    let take = true;
+    const onClick = vi.fn((e: MouseEvent) => take && e.preventDefault());
+    const dispose = render(() => <div onClick={onClick}><a href="https://example.invalid/" ref={setExternalToAnchor}>link</a></div>, root);
+    const anchor = root.querySelector('a');
+    const frame = document.createElement('iframe');
+    document.body.append(frame);
+    const click = (taken: boolean) => {
+      take = taken;
+      anchor.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+    };
+    try {
+      expect(pip.moveAppToWindow(frame.contentWindow)).toBe(true);
+      click(true);
+      expect(onClick).toHaveBeenCalledTimes(1);
+      expect(openExternal).not.toHaveBeenCalled();
+      click(false);
+      expect(openExternal).toHaveBeenCalledTimes(1);
+
+      pip.moveAppBack();
+      click(true);
+      expect(onClick).toHaveBeenCalledTimes(3);
+      expect(openExternal).toHaveBeenCalledTimes(1);
+      click(false);
+      expect(openExternal).toHaveBeenCalledTimes(2);
+    } finally {
+      pip.moveAppBack();
+      dispose();
+      vi.unstubAllGlobals();
+    }
   });
 });

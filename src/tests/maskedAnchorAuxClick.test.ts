@@ -1,4 +1,5 @@
 import {listenForMaskedAnchorAuxClicks} from '@helpers/addAnchorListener';
+import withAppInFrame from '@/tests/helpers/appWindowFrame';
 
 describe('masked anchor aux click', () => {
   let showMaskedAlert: ReturnType<typeof vi.fn>;
@@ -33,15 +34,20 @@ describe('masked anchor aux click', () => {
     document.body.replaceChildren();
   });
 
-  test('asks before a middle click opens a masked link', () => {
+  // in the tab, and in a Document PiP window the client moved into, which takes its links there
+  test.each([
+    ['', (callback: (win: Window) => void) => callback(window)],
+    [' in the window the client moved into', withAppInFrame]
+  ])('asks before a middle click opens a masked link%s', (_, inWindow) => inWindow((win) => {
     const anchor = makeAnchor({onclick: 'showMaskedAlert(this)'});
+    win.document.body.append(anchor);
 
     const event = auxClick(anchor);
 
     expect(showMaskedAlert).toHaveBeenCalledTimes(1);
     expect(showMaskedAlert.mock.calls[0][0]).toBe(anchor);
     expect(event.defaultPrevented).toBe(true);
-  });
+  }));
 
   // a web-page box keeps the same handler in its dataset instead of an inline attribute
   test('asks before a middle click opens a masked web-page box', () => {

@@ -2,6 +2,7 @@ import wrapUrl, {getAnchorHandlerName, isAnchorHandlerName, UNDRAWN_TEXT_ANCHOR_
 import matchTelegramUrlHost from '@lib/richTextProcessor/matchTelegramUrlHost';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import parseUriParams from '@helpers/string/parseUriParams';
+import {bindActiveWindowListener, getAppWindow, onAppWindowChange} from '@helpers/appWindow';
 
 // * https://core.telegram.org/api/links
 
@@ -52,6 +53,24 @@ export const UNSAFE_ANCHOR_LINK_TYPES: Set<InternalLinkAnchorType> = new Set([
   'execBotCommand'
 ]);
 
+const linkHandlers: Map<string, Function> = new Map();
+let followingAppWindow = false;
+
+/**
+ * A window function a link's inline `onclick` calls by its name (`showMaskedAlert(this)`). That code runs in the
+ * window of the document the link is in, so the window the app is in has it too: in a Document PiP window the client
+ * moved into, an `onclick` that found nothing there would leave the click to the browser.
+ */
+export function setLinkHandler(name: string, handler: Function) {
+  linkHandlers.set(name, handler);
+  (window as any)[name] = handler;
+  (getAppWindow() as any)[name] = handler;
+  if(!followingAppWindow) {
+    followingAppWindow = true;
+    onAppWindowChange((win) => linkHandlers.forEach((handler, name) => (win as any)[name] = handler));
+  }
+}
+
 export default function addAnchorListener<
   Params extends {
     pathnameParams?: any,
@@ -70,8 +89,14 @@ export default function addAnchorListener<
     throw new Error(`a link handler is called by its name from an anchor's onclick, which ${handlerName} cannot be`);
   }
 
-  (window as any)[handlerName] = (element?: HTMLAnchorElement, e?: Event) => {
-    !options.noCancelEvent && cancelEvent(null);
+  setLinkHandler(handlerName, (element?: HTMLAnchorElement, e?: Event) => {
+    // * the click an inline `onclick` runs for, at the link itself: the current event of the window whose code that
+    // * `onclick` was compiled as - this one's, or that of the Document PiP window the client is in. A click handed to
+    // * the link by a press beside it (`link.click()`) runs within that press, the other window's current event
+    const event = e ||
+      [window.event, getAppWindow().event].find((event) => event?.currentTarget === element) ||
+      window.event;
+    !options.noCancelEvent && cancelEvent(event);
 
     let href = element.href;
     if(!href) {
@@ -97,13 +122,13 @@ export default function addAnchorListener<
       ...{pathnameParams, uriParams} as Params,
       element,
       masked,
-      event: e || window.event
+      event
     });
 
     if(!e?.isTrusted) {
       return result;
     }
-  };
+  });
 }
 
 const MIDDLE_BUTTON = 1;
@@ -157,6 +182,7 @@ export function listenForMaskedAnchorAuxClicks() {
 
   listeningForMaskedAnchorAuxClicks = true;
   // bubble phase on purpose: a capture-phase guard closer to the content (hidden links inside
-  // bubbles, the read-only preview chat) gets to swallow the click before this one sees it
-  document.addEventListener('auxclick', onMaskedAnchorAuxClick);
+  // bubbles, the read-only preview chat) gets to swallow the click before this one sees it.
+  // In the document the app is in: a Document PiP window's, when the client has moved there
+  bindActiveWindowListener((win) => win.document, 'auxclick', onMaskedAnchorAuxClick);
 }

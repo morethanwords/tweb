@@ -33,6 +33,7 @@ import PeerTitle from '@components/peerTitle';
 import {PopupPeerCheckboxOptions} from '@components/popups/peer';
 import blurActiveElement from '@helpers/dom/blurActiveElement';
 import cancelEvent from '@helpers/dom/cancelEvent';
+import {setLinkHandler} from '@helpers/addAnchorListener';
 import openTextLinkMenu from '@helpers/dom/openTextLinkMenu';
 import disableTransition from '@helpers/dom/disableTransition';
 import type {TextHighlightMatch} from '@helpers/dom/textHighlight';
@@ -710,7 +711,7 @@ export class AppImManager extends EventListenerBase<{
       });
     };
 
-    (window as any).onFormattedDateClick = async(element: HTMLAnchorElement, e: MouseEvent) => {
+    setLinkHandler('onFormattedDateClick', async(element: HTMLAnchorElement, e: MouseEvent) => {
       cancelEvent(e);
 
       const bubble = findUpClassName(element, 'bubble') as HTMLDivElement;
@@ -769,7 +770,7 @@ export class AppImManager extends EventListenerBase<{
       }];
 
       openTextLinkMenu({link: element, event: e, buttons: buttons.filter(Boolean)});
-    };
+    });
 
     // Hover-to-play stickers — follow the active window so it still works in a Document PiP window
     // (the mousemove fires on the PiP document, not the tab's).

@@ -2,14 +2,14 @@ import type AppMediaViewerBase from '@components/mediaViewer/base';
 import showSharedFolderInvitePopup from '@components/popups/sharedFolderInvite';
 import showJoinChatInvitePopup from '@components/popups/joinChatInvite';
 import {createPaymentPopup} from '@components/popups/payment';
-import confirmOpenUrl from '@components/popups/confirmOpenUrl';
+import {confirmOpenLink} from '@components/popups/confirmOpenUrl';
 import {showPickUser3Popup, showSharingPicker2Popup} from '@components/popups/pickUser';
 import showStickersPopup from '@components/popups/stickers';
 import {toastNew, hideToast} from '@components/toast';
 import {MOUNT_CLASS_TO} from '@config/debug';
 import IS_GROUP_CALL_SUPPORTED from '@environment/groupCallSupport';
 import {CONFERENCE_CALL_SLUG_REGEXP} from '@lib/calls/constants';
-import addAnchorListener, {listenForMaskedAnchorAuxClicks} from '@helpers/addAnchorListener';
+import addAnchorListener, {listenForMaskedAnchorAuxClicks, setLinkHandler} from '@helpers/addAnchorListener';
 import {PROXY_LINK_TYPES} from '@lib/richTextProcessor/wrapUrl';
 import assumeType from '@helpers/assumeType';
 import findUpAttribute from '@helpers/dom/findUpAttribute';
@@ -143,16 +143,6 @@ export class InternalLinkProcessor {
     }
   }
 
-  /**
-   * Asks before a link goes where its address points - a masked link's real address, a tg:// link
-   * this client cannot open - and Open follows it as a plain link, within that press of the button.
-   */
-  private showOpenUrlAlert(element: HTMLAnchorElement) {
-    const a = element.cloneNode(true) as HTMLAnchorElement;
-    a.removeAttribute('onclick');
-    confirmOpenUrl(a);
-  }
-
   public construct(managers: TabManagers) {
     this.managers = managers;
 
@@ -162,7 +152,7 @@ export class InternalLinkProcessor {
 
     addAnchorListener<{}>({
       name: 'showMaskedAlert',
-      callback: ({element}) => this.showOpenUrlAlert(element)
+      callback: ({element}) => confirmOpenLink(element)
     });
 
     // a tg:// link that nothing below handles (wrapUrl names this handler for it)
@@ -181,10 +171,10 @@ export class InternalLinkProcessor {
     });
 
     // a bank card number in a text (wrapRichText) is a link to its menu, not to anywhere
-    (window as any).onBankCardClick = (element: HTMLElement, e: MouseEvent) => {
+    setLinkHandler('onBankCardClick', (element: HTMLElement, e: MouseEvent) => {
       cancelEvent(e);
       openBankCardMenu(element, e);
-    };
+    });
 
     addAnchorListener<{uriParams: {command: string, bot: string}}>({
       name: 'execBotCommand',
@@ -2134,7 +2124,7 @@ export class InternalLinkProcessor {
       }).catch(noop);
     }
 
-    this.showOpenUrlAlert(element);
+    confirmOpenLink(element);
   };
 
   public processInstantViewLink = (link: InternalLink.InternalLinkInstantView) => {

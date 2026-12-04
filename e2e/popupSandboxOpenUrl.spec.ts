@@ -1,6 +1,6 @@
 import {expect, Page} from '@playwright/test';
-import {test as base} from './workerContext';
 import {nextFrames, openStory, popupSettled, preparePopupSandbox} from './popupSandbox.helpers';
+import {holdLength, MASKED_URL_POPUP as POPUP, maskedUrlOpenButton, test} from './openUrl.helpers';
 import {openLocalStories, seedLocalStories} from './storiesViewer.helpers';
 
 /*
@@ -10,7 +10,6 @@ import {openLocalStories, seedLocalStories} from './storiesViewer.helpers';
  * question comes up.
  */
 
-const POPUP = '.popup-masked-url';
 const SIZES = [{width: 1280, height: 720}, {width: 390, height: 844}];
 const HOST = 'attacker.example';
 
@@ -33,63 +32,11 @@ function rectOfText(page: Page, text: string, selector = POPUP) {
   }, {selector, text});
 }
 
-/**
- * `recordFollowedLinks()` writes down the addresses the page follows from then on instead of following them, so that
- * nothing leaves for the network, and gives what it has written so far: the click of a link that nothing in the page
- * stopped (a press on it, or the click the code gives it), taken at the window, its last stop before the browser
- * follows the link, and `window.open`. Whatever goes for another site past it (a new tab) is stopped there, and fails
- * the test.
- */
-const test = base.extend<{recordFollowedLinks: () => Promise<() => Promise<string[]>>}>({
-  recordFollowedLinks: async({page, freshContext}, use) => {
-    // * the route is the context's, where a new tab opens: one of the test's own goes with it, and with its tabs
-    if(!freshContext) throw new Error('recordFollowedLinks routes the browser context: the test needs one of its own');
-    const elsewhere: string[] = [];
-    await use(async() => {
-      await page.context().route((url) => url.origin !== new URL(page.url()).origin, (route) => {
-        elsewhere.push(route.request().url());
-        return route.abort();
-      });
-      await page.evaluate(() => {
-        const followed: string[] = (window as any).followedLinks = [];
-        window.addEventListener('click', (e) => {
-          const anchor = (e.target as Element).closest?.<HTMLAnchorElement>('a[href]');
-          if(!anchor || e.defaultPrevented) return;
-          followed.push(anchor.href);
-          e.preventDefault();
-        });
-        window.open = (url) => {
-          followed.push(String(url));
-          return null;
-        };
-      });
-
-      return () => page.evaluate(() => (window as any).followedLinks as string[]);
-    });
-    expect(elsewhere, 'what went for another site past the link\'s click').toEqual([]);
-  }
-});
-
 /** Brings up the question of `story` and waits until it has come in */
 async function openQuestion(page: Page, story: string) {
   expect(await openStory(page, story)).toBeNull();
   await expect(page.locator(`${POPUP}.active`)).toBeVisible();
   await popupSettled(page, POPUP);
-}
-
-/**
- * Waits for as long as Open's hold lasts, by a timer of the page's own: set after every press so far, it comes due
- * after the hold's timer however late the page runs (a page on a loaded machine is handed a press before a timer long
- * overdue, so a wait by the clock of the test runner may end with the hold still on)
- */
-function holdLength(page: Page) {
-  return page.evaluate(async() => {
-    const [{PRESS_HOLD_DURATION}, {default: pause}] = await Promise.all([
-      window.e2eImport('/src/helpers/dom/pressHold.ts'),
-      window.e2eImport('/src/helpers/schedulers/pause.ts')
-    ]);
-    await pause(PRESS_HOLD_DURATION);
-  });
 }
 
 test.describe('the question before a link opens', () => {
@@ -156,7 +103,7 @@ test.describe('what the question before a link opens', () => {
     await openQuestion(page, 'openUrl');
     // * and for longer than the hold since: each of its presses starts the hold over
     await holdLength(page);
-    const open = page.locator(`${POPUP}.active .popup-button`, {hasText: /open/i});
+    const open = maskedUrlOpenButton(page);
     await open.click();
     await page.keyboard.press('Enter');
     await nextFrames(page);
