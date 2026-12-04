@@ -109,10 +109,19 @@ export default async function memoryReport(options?: {quiet?: boolean}) {
   let rendererBytes = 0, rendererDetachedBytes = 0;
   // * The registry holds WeakRefs so it cannot keep a dropped renderer alive; a ref that no longer
   // * derefs is one already collected, which is exactly the healthy case and counts as nothing
+  const shownSyncedPlayers = new Set<any>();
   ctx.emojiRenderers?.forEach((entry: any) => {
     const renderer = entry?.deref ? entry.deref() : entry;
     if(!renderer) return;
     ++renderers.total;
+    renderer.playersSynced?.forEach((player: any, elements: Set<HTMLElement>) => {
+      for(const element of elements) {
+        if(element.isConnected) {
+          shownSyncedPlayers.add(player);
+          break;
+        }
+      }
+    });
     const bytes = canvasBytes(renderer.canvas);
     rendererBytes += bytes;
     if(!renderer.isConnected) {
@@ -157,6 +166,9 @@ export default async function memoryReport(options?: {quiet?: boolean}) {
     // * fall back to its containers. LottiePlayer.el is an ARRAY: reading .isConnected off it
     // * directly is always undefined and would report every such player as detached.
     if(!attached) attached = asArray(player.el).some((el) => el.isConnected);
+    // * A renderer's synced player keeps a container of its own, never in the page: it is attached while an emoji
+    // * it is drawn for stands in the page
+    if(!attached) attached = shownSyncedPlayers.has(player);
     if(!attached) ++players.detached;
   }
   report.lottiePlayers = describe(players, playerBytes);
