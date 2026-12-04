@@ -22,6 +22,12 @@ async function openFreeTransfer(ctx: PopupStoryContext) {
   void transferStarGift({...gift, saved}, ctx.peer('private'));
 }
 
+/** The collectible's info card */
+async function openGiftInfo(ctx: PopupStoryContext) {
+  const {default: showStarGiftInfoPopup} = await import('@components/popups/starGiftInfo');
+  showStarGiftInfoPopup({gift: ctx.uniqueGift()});
+}
+
 /** The form of an offer to buy the collectible */
 async function openGiftOffer(ctx: PopupStoryContext) {
   const {showCreateStarGiftOfferPopup} = await import('@components/popups/createStarGiftOffer');
@@ -40,11 +46,24 @@ defineStories('Star gifts', [
   {
     id: 'gift/info',
     title: 'Gift info — collectible',
-    open: async(ctx: PopupStoryContext) => {
-      const {default: showStarGiftInfoPopup} = await import('@components/popups/starGiftInfo');
-
-      showStarGiftInfoPopup({gift: ctx.uniqueGift()});
-    }
+    open: openGiftInfo
+  },
+  {
+    // * a collectible of one's own opened from its notice, which says nothing of a pin: pinned as the server has it,
+    // * where its profile's list has it under another message than the notice's. Live, the gift's own is asked
+    id: 'gift/info-pinned',
+    title: 'Gift info — collectible pinned, from its notice',
+    managers: (ctx) => ({
+      appGiftsManager: {getSavedGiftBySlug: () => {
+        const {saved} = ctx.uniqueGift();
+        const msgId = saved.msg_id + 100;
+        return {
+          saved: {...saved, msg_id: msgId, pFlags: {...saved.pFlags, pinned_to_top: true}},
+          input: {_: 'inputSavedStarGiftUser', msg_id: msgId}
+        };
+      }}
+    }),
+    open: openGiftInfo
   },
   ...[false, true].map((catalog) => ({
     id: catalog ? 'gift/info-catalog' : 'gift/info-plain',

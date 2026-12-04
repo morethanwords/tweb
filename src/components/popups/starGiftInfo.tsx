@@ -57,6 +57,7 @@ import {ConfettiContainer, ConfettiRef} from '@components/confetti';
 import {PreloaderTsx} from '@components/putPreloader';
 import {showCreateStarGiftOfferPopup} from '@components/popups/createStarGiftOffer';
 import {getCanManagePeerGifts} from '@components/stargifts/canManageGifts';
+import {giftPinMenuButtons} from '@components/stargifts/giftPinMenuButtons';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
@@ -477,7 +478,13 @@ export default function showStarGiftInfoPopup(options: {
 
   let containerEl!: HTMLDivElement;
 
-  function Inner(props: {value: PaymentsUniqueStarGiftValueInfo | null, canManageGifts: boolean}) {
+  function Inner(props: {
+    value: PaymentsUniqueStarGiftValueInfo | null,
+    canManageGifts: boolean,
+    // * the gift among its owner's as the server has them now (see the loader below): `undefined` until answered,
+    // * `null` without an answer
+    listed: () => Pick<MyStarGift, 'saved' | 'input'> | null | undefined
+  }) {
     const context = useContext(PopupContext);
     const middleware = untrack(() => context.middlewareHelper).get();
     const {
@@ -1088,17 +1095,20 @@ export default function showStarGiftInfoPopup(options: {
               buttonOptions={{ariaLabel: 'MultiAccount.More'}}
               direction="bottom-left"
               buttons={[
-                {
-                  icon: saved?.pFlags.pinned_to_top ? 'unpin' : 'pin',
-                  text: saved?.pFlags.pinned_to_top ? 'StarGiftUnpin' : 'StarGiftPin',
-                  verify: () => isEditableUniqueGift,
-                  onClick: () => {
+                ...giftPinMenuButtons(
+                  () => {
+                    const listed = props.listed();
+                    return listed === undefined ? undefined : !!(listed?.saved ?? saved)?.pFlags.pinned_to_top;
+                  },
+                  () => isEditableUniqueGift,
+                  (pinned) => {
                     if(ownerPeerId === undefined) return;
-                    context.managers.appGiftsManager.togglePinnedGift(input, ownerPeerId).then(() => {
+                    // * by the address its owner's list has: a notice's may be another
+                    context.managers.appGiftsManager.togglePinnedGift(props.listed()?.input ?? input, ownerPeerId, pinned).then(() => {
                       context.hide();
-                    });
+                    }, (err) => toastError(err as ApiError, 'pin gift error', context.managers));
                   }
-                },
+                ),
                 {
                   icon: 'tag_alt',
                   text: 'StarGiftChangePrice',
@@ -1296,10 +1306,21 @@ export default function showStarGiftInfoPopup(options: {
     // the account the popup was asked in, before anything is waited for
     const session = getManagersSession(managers);
     const raw = myGift.raw;
+    const canManagePromise = myGift.ownerId !== undefined ? getCanManagePeerGifts(myGift.ownerId) : Promise.resolve(false);
+    // * a collectible that can be pinned says whether it is, as the server has it now: one opened from its notice
+    // * knows nothing of it, and a list's may be from before a pin on another device. Without an answer, what the gift
+    // * itself says. Nothing waits for it: its Pin or Unpin shows once it has come
+    let listed: Pick<MyStarGift, 'saved' | 'input'> | null = null;
+    if(raw._ === 'starGiftUnique') {
+      listed = undefined;
+      canManagePromise.then((canManage) => canManage ? managers.appGiftsManager.getSavedGiftBySlug(raw.slug, myGift.ownerId) : null)
+      .catch((): null => null)
+      .then((answer) => listed = answer ?? null);
+    }
     const [value, canManageGifts] = await Promise.all([
       // the estimate is only an addition: without it the popup opens as it does for a gift with none
       raw._ === 'starGiftUnique' ? rootScope.managers.appGiftsManager.getGiftValue(raw.slug).catch((): null => null) : Promise.resolve(null),
-      myGift.ownerId !== undefined ? getCanManagePeerGifts(myGift.ownerId) : Promise.resolve(false)
+      canManagePromise
     ]);
     // * a value the switch of the account refused is not a failed estimate: the popup is not for this account
     if(cancelled || isSessionLeaving(session)) {
@@ -1315,7 +1336,7 @@ export default function showStarGiftInfoPopup(options: {
         containerProps={{ref: (element) => containerEl = element}}
         old
       >
-        <Inner value={value} canManageGifts={canManageGifts} />
+        <Inner value={value} canManageGifts={canManageGifts} listed={() => listed} />
       </PopupElement>
     ));
   })();

@@ -2,7 +2,7 @@ import '@helpers/peerIdPolyfill';
 import {AppChatsManager} from '@appManagers/appChatsManager';
 import AppGiftsManager from '@appManagers/appGiftsManager';
 import AppChatInvitesManager from '@appManagers/appChatInvitesManager';
-import ApiManagerMethods from '@appManagers/apiManagerMethods';
+import makeApiManagerMethods from '@/tests/helpers/apiManagerMethods';
 import {InputCheckPasswordSRP, InputSavedStarGift, MessagesChatInviteImporters, PaymentsSavedStarGifts, StarGiftCollection, Update, Updates} from '@layer';
 
 const CHAT_ID = 100 as ChatId;
@@ -167,7 +167,7 @@ function makeGiftsManager() {
   Object.assign(manager, {
     apiManager: {invokeApi},
     appPeersManager: {getInputPeerById: () => INPUT_PEER},
-    rootScope: {myId: 1 as PeerId}
+    rootScope: {myId: 1 as PeerId, dispatchEvent: vi.fn()}
   });
 
   return {manager: manager as AppGiftsManager, invokeApi};
@@ -176,7 +176,7 @@ function makeGiftsManager() {
 /** The real dedup over `invokeApi`: a request asked for again while it is on its way joins it */
 function withRealDedup(manager: AppGiftsManager, invokeApi: ReturnType<typeof vi.fn>) {
   Object.assign(manager as any, {
-    apiManager: {invokeApi, apiPromisesSingleProcess: {}, invokeApiSingleProcess: ApiManagerMethods.prototype.invokeApiSingleProcess},
+    apiManager: makeApiManagerMethods(invokeApi as Parameters<typeof makeApiManagerMethods>[0]),
     appPeersManager: {getInputPeerById: () => INPUT_PEER, saveApiPeers: vi.fn()}
   });
 }
@@ -409,5 +409,231 @@ describe('appGiftsManager: a gift hidden, shown or converted', () => {
     take(true);
     await hiding;
     expect(shown()).toEqual([{input, unsaved: true}]);
+  });
+});
+
+// * Pinning a gift to the top sends the whole list of the pinned ones (payments.toggleStarGiftsPinnedToTop), which
+// * tdesktop reads off the first page of the whole list: a filter's or a collection's page has only some of them
+describe('appGiftsManager: the gifts pinned to the top', () => {
+  const saved = (savedId: string, pinned: boolean) => ({
+    _: 'savedStarGift',
+    pFlags: pinned ? {pinned_to_top: true} : {},
+    date: 1,
+    saved_id: savedId,
+    gift: {_: 'starGift', id: savedId, pFlags: {}, sticker: {_: 'documentEmpty', id: '0'}, stars: 1}
+  });
+  const page = (...gifts: ReturnType<typeof saved>[]) => ({...savedGifts(), count: gifts.length, gifts});
+  const input = (savedId: string): InputSavedStarGift => ({_: 'inputSavedStarGiftChat', peer: INPUT_PEER, saved_id: savedId});
+  // * 1 and 2 pinned, 3 not; the page of a collection or a filter has only 2 and 3
+  const whole = () => page(saved('1', true), saved('2', true), saved('3', false));
+  const part = () => page(saved('2', true), saved('3', false));
+
+  function makePinningManager(pages: {[key: string]: unknown}) {
+    const {manager, invokeApi} = makeGiftsManager();
+    invokeApi.mockImplementation((method: string, params: any) => {
+      if(method === 'payments.getSavedStarGifts') {
+        return Promise.resolve(pages[params.collection_id ? 'collection' : (params.exclude_unique ? 'filtered' : 'all')]);
+      }
+
+      if(method === 'payments.getSavedStarGift') {
+        return Promise.resolve(pages.bySlug);
+      }
+
+      return Promise.resolve(true);
+    });
+    withRealDedup(manager, invokeApi);
+    Object.assign(manager as any, {wrapGift: (raw: unknown) => ({type: 'stargift', raw})});
+    (manager as any).apiManager.getAppConfig = () => Promise.resolve({stargifts_pinned_to_top_limit: 6});
+
+    const sent = () => invokeApi.mock.calls
+    .filter(([method]) => method === 'payments.toggleStarGiftsPinnedToTop')
+    .map(([, params]) => (params as {stargift: InputSavedStarGift[]}).stargift);
+    return {manager, sent};
+  }
+
+  test.each([
+    ['a collection', {collectionId: 5}],
+    ['a filter', {unique: false}]
+  ])('pinned from %s\'s list, keeps the ones its first page does not have', async(_, filter) => {
+    const {manager, sent} = makePinningManager({all: whole(), collection: part(), filtered: part()});
+    await manager.getProfileGifts({peerId: PEER_ID});
+    await manager.getProfileGifts({peerId: PEER_ID, ...filter});
+
+    await manager.togglePinnedGift(input('3'), PEER_ID, true);
+    expect(sent()).toEqual([[input('1'), input('2'), input('3')]]);
+  });
+
+  test('pinned after one of the pinned was given away, sends the ones pinned now', async() => {
+    const pages: {[key: string]: unknown} = {all: whole()};
+    const {manager, sent} = makePinningManager(pages);
+    await manager.getProfileGifts({peerId: PEER_ID});
+    pages.all = part(); // * gift 1 transferred
+
+    await manager.togglePinnedGift(input('3'), PEER_ID, true);
+    expect(sent()).toEqual([[input('2'), input('3')]]);
+  });
+
+  test('unpinned from its link, addressed by its slug, is found among the pinned', async() => {
+    const unique = {...saved('1', true), gift: {_: 'starGiftUnique', id: '1', pFlags: {}, slug: 'Cake-1'}};
+    const {manager, sent} = makePinningManager({all: page(unique as any, saved('2', true))});
+
+    await manager.togglePinnedGift({_: 'inputSavedStarGiftSlug', slug: unique.gift.slug}, PEER_ID, false);
+    expect(sent()).toEqual([[input('2')]]);
+  });
+
+  test('pinned before the whole list was read, reads which are pinned first', async() => {
+    const {manager, sent} = makePinningManager({all: page(saved('1', true), saved('3', false)), collection: part()});
+    await manager.getProfileGifts({peerId: PEER_ID, collectionId: 5});
+
+    await manager.togglePinnedGift(input('3'), PEER_ID, true);
+    expect(sent()).toEqual([[input('1'), input('3')]]);
+  });
+
+  // * the menu was drawn before the gift was pinned or unpinned on another device: what it offered is so already, and
+  // * nothing changes (not turned around, nor moved); the profile is told the pinned ones as they are
+  test.each([
+    ['Pin, pinned meanwhile elsewhere, keeps it pinned where it is', '1', true],
+    ['Unpin, unpinned meanwhile elsewhere, leaves it unpinned', '3', false]
+  ])('%s', async(_, savedId, pinned) => {
+    const {manager, sent} = makePinningManager({all: whole()});
+
+    await manager.togglePinnedGift(input(savedId), PEER_ID, pinned);
+    expect(sent()).toEqual([]);
+    expect((manager as any).rootScope.dispatchEvent).toHaveBeenCalledWith('pinned_stargifts', {peerId: PEER_ID, gifts: [input('1'), input('2')]});
+  });
+
+  // * the first request of `method` from now on waits for the test: `answer` gives it what it is given, or what it would
+  // * have got
+  function holdNext(manager: AppGiftsManager, method: string) {
+    const invokeApi = (manager as any).apiManager.invokeApi as ReturnType<typeof vi.fn>;
+    const answerAsUsual = invokeApi.getMockImplementation() as (method: string, params: any) => Promise<unknown>;
+    let answer: (value?: unknown) => void;
+    invokeApi.mockImplementation((name: string, params: any) => {
+      if(name !== method || answer) {
+        return answerAsUsual(name, params);
+      }
+
+      return new Promise((resolve) => answer = (value) => resolve(value ?? answerAsUsual(name, params)));
+    });
+    return {asked: () => vi.waitFor(() => expect(answer).toBeDefined()), answer: (value?: unknown) => answer(value)};
+  }
+
+  // * a read of the profile's header, held once the server has it
+  async function holdHeaderRead(manager: AppGiftsManager) {
+    const header = holdNext(manager, 'payments.getSavedStarGifts');
+    const read = manager.getPinnedGifts(PEER_ID);
+    await header.asked();
+    return {answer: header.answer, read};
+  }
+
+  // * gift 3 pinned on the server by now, gift 4 is pinned, and then the held read of the header gets its answer from
+  // * before gift 3's pin
+  async function pinGift4BeforeHeaderAnswer(
+    manager: AppGiftsManager,
+    pages: {[key: string]: unknown},
+    header: Awaited<ReturnType<typeof holdHeaderRead>>
+  ) {
+    pages.all = page(saved('1', true), saved('2', true), saved('3', true), saved('4', false));
+    const pin4 = manager.togglePinnedGift(input('4'), PEER_ID, true);
+    await flush();
+    header.answer(whole());
+    await Promise.all([pin4, header.read]);
+  }
+
+  // * a read of the profile asked while gift 3's pin was on its way, answered after it: gift 4's pin reads anew and keeps
+  // * gift 3, rather than joining that read
+  test('pinned after another pin, reads which are pinned after that one, not with a read asked before it', async() => {
+    const pages: {[key: string]: unknown} = {all: whole()};
+    const {manager, sent} = makePinningManager(pages);
+    const pin = holdNext(manager, 'payments.toggleStarGiftsPinnedToTop');
+
+    const pin3 = manager.togglePinnedGift(input('3'), PEER_ID, true);
+    await pin.asked();
+    const header = await holdHeaderRead(manager);
+    pin.answer();
+    await pin3;
+    await pinGift4BeforeHeaderAnswer(manager, pages, header);
+
+    expect(sent()).toEqual([[input('1'), input('2'), input('3')], [input('1'), input('2'), input('3'), input('4')]]);
+  });
+
+  // * the popup of a gift opened from its notice asks for it by its slug: it is pinned as the server has it, and pinned
+  // * or unpinned by the address its profile's list has
+  // * the server's answer for one gift says nothing of its pin: the profile's pinned ones say it
+  test('asked by its slug, is addressed as the profile\'s list addresses it, and pinned as the list has it', async() => {
+    const {manager} = makePinningManager({all: whole(), bySlug: page(saved('1', false))});
+    expect(await manager.getSavedGiftBySlug('Cake-1', PEER_ID)).toEqual({saved: saved('1', true), input: input('1')});
+
+    const other = makePinningManager({all: whole(), bySlug: page(saved('3', false))});
+    expect(await other.manager.getSavedGiftBySlug('Cake-3', PEER_ID)).toEqual({saved: saved('3', false), input: input('3')});
+  });
+
+  test('asked by its slug after a pin, never joins a read of the pinned ones asked before it', async() => {
+    const pages: {[key: string]: unknown} = {all: whole(), bySlug: page(saved('3', false))};
+    const {manager} = makePinningManager(pages);
+    const header = holdNext(manager, 'payments.getSavedStarGifts');
+    const before = manager.getSavedGiftBySlug('Cake-3', PEER_ID);
+    await header.asked();
+
+    const pin = manager.togglePinnedGift(input('3'), PEER_ID, true);
+    await flush();
+    header.answer(whole()); // * as it was before the pin
+    await pin;
+    pages.all = page(saved('1', true), saved('2', true), saved('3', true));
+
+    expect((await manager.getSavedGiftBySlug('Cake-3', PEER_ID)).saved.pFlags.pinned_to_top).toBe(true);
+    expect((await before).saved.pFlags.pinned_to_top).toBeUndefined();
+  });
+
+  test('asked by its slug, without the pinned ones answered, keeps its address, and its pin is not known', async() => {
+    const {manager} = makePinningManager({bySlug: page(saved('3', false))});
+    (manager as any).apiManager.getAppConfig = () => Promise.reject({type: 'NETWORK'});
+    expect(await manager.getSavedGiftBySlug('Cake-3', PEER_ID)).toEqual({saved: undefined, input: input('3')});
+  });
+
+  // * the one gift not answered: the profile's pinned ones have it, with its address
+  test('asked by its slug without an answer for it, is found among the pinned ones', async() => {
+    const pinnedUnique = {...saved('1', true), gift: {_: 'starGiftUnique', id: '1', pFlags: {}, slug: 'Cake-1'}};
+    const {manager} = makePinningManager({all: page(pinnedUnique as any, saved('2', false))});
+    const found = await manager.getSavedGiftBySlug('Cake-1', PEER_ID);
+    expect(found?.input).toEqual(input('1'));
+    expect(found?.saved.pFlags.pinned_to_top).toBe(true);
+    expect(await manager.getSavedGiftBySlug('Cake-2', PEER_ID)).toBeUndefined();
+  });
+
+  // * gone to another owner since its notice: the server finds it there, which is not among the channel's
+  test('asked by its slug, gone to another owner, is not among the peer\'s', async() => {
+    const elsewhere = {...saved('3', true), gift: {_: 'starGiftUnique', id: '3', pFlags: {}, slug: 'Cake-3', owner_id: {_: 'peerUser', user_id: 1}}};
+    const {manager} = makePinningManager({all: whole(), bySlug: page(elsewhere as any)});
+    expect(await manager.getSavedGiftBySlug('Cake-3', PEER_ID)).toBeUndefined();
+
+    const personal = {...saved('3', true), saved_id: undefined as string, msg_id: 10};
+    const other = makePinningManager({all: whole(), bySlug: page(personal)});
+    expect(await other.manager.getSavedGiftBySlug('Cake-3', PEER_ID)).toBeUndefined();
+  });
+
+  // * a collectible is among its owner's, as its actions go by the owner; one without an owner given (moved to another
+  // * profile) among the profile that shows it
+  test('asked by its slug, is among its owner\'s, else among the profile that shows it', async() => {
+    const unique = (peers: object) => ({...saved('3', true), gift: {_: 'starGiftUnique', id: '3', pFlags: {}, slug: 'Cake-3', ...peers}});
+    const channelPeer = {_: 'peerChannel', channel_id: PEER_ID.toChatId()};
+    const elsewhere = {_: 'peerChannel', channel_id: 77};
+    const owned = makePinningManager({all: whole(), bySlug: page(unique({owner_id: channelPeer, host_id: elsewhere}) as any)});
+    expect((await owned.manager.getSavedGiftBySlug('Cake-3', PEER_ID))?.input).toEqual(input('3'));
+
+    const movedAway = makePinningManager({all: whole(), bySlug: page(unique({host_id: elsewhere}) as any)});
+    expect(await movedAway.manager.getSavedGiftBySlug('Cake-3', PEER_ID)).toBeUndefined();
+
+    const shownHere = makePinningManager({all: whole(), bySlug: page(unique({host_id: channelPeer}) as any)});
+    expect((await shownHere.manager.getSavedGiftBySlug('Cake-3', PEER_ID))?.input).toEqual(input('3'));
+  });
+
+  // * gift 3 pinned on another device while a read of the profile was on its way: the pin of gift 4 reads anew
+  test('pinned while a read of the profile is on its way, keeps a pin made elsewhere meanwhile', async() => {
+    const pages: {[key: string]: unknown} = {all: whole()};
+    const {manager, sent} = makePinningManager(pages);
+    await pinGift4BeforeHeaderAnswer(manager, pages, await holdHeaderRead(manager));
+
+    expect(sent()).toEqual([[input('1'), input('2'), input('3'), input('4')]]);
   });
 });

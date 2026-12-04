@@ -14,7 +14,7 @@ import createSerializedQueue, {SerializedQueue} from '@helpers/createSerializedQ
 import noop from '@helpers/noop';
 
 /** A peer's settings of its gifts that a screen shows before the server takes them (`write`) */
-type GiftsSetting = 'notifications' | 'collectionsOrder';
+type GiftsSetting = 'notifications' | 'collectionsOrder' | 'pinned';
 
 export interface MyStarGift {
   type: 'stargift',
@@ -274,6 +274,11 @@ export default class AppGiftsManager extends AppManager {
     };
   }
 
+  /** A gift of a peer's, addressed as its profile lists it: a user's by its message, a channel's by its place */
+  private makeSavedGiftInput(isUser: boolean, inputPeer: InputPeer, saved: SavedStarGift.savedStarGift): InputSavedStarGift {
+    return isUser ? {_: 'inputSavedStarGiftUser', msg_id: saved.msg_id} : this.makeChatGiftInput(inputPeer, saved.saved_id);
+  }
+
   // * a gift kept by a channel (or a group), as its profile lists it
   private makeChatGiftInput(peer: InputPeer, savedId: string | number): InputSavedStarGift.inputSavedStarGiftChat {
     return {_: 'inputSavedStarGiftChat', peer, saved_id: savedId};
@@ -292,7 +297,6 @@ export default class AppGiftsManager extends AppManager {
     return res.gifts;
   }
 
-  private pinnedGiftsByPeer = new Map<PeerId, InputSavedStarGift[]>();
   public async getProfileGifts(params: {
     peerId: PeerId,
     offset?: string,
@@ -329,7 +333,8 @@ export default class AppGiftsManager extends AppManager {
     const res = await this.apiManager.invokeApiSingleProcess({
       method: 'payments.getSavedStarGifts',
       params: apiParams,
-      options: {cacheKey: this.getReadKey(params.peerId, 'notifications', JSON.stringify(apiParams))}
+      // * a page carries which gifts are pinned too: a read after a pin change never joins one asked before it
+      options: {cacheKey: this.getReadKey(params.peerId, 'pinned', this.getReadKey(params.peerId, 'notifications', JSON.stringify(apiParams)))}
     });
 
     this.appPeersManager.saveApiPeers(res);
@@ -339,20 +344,13 @@ export default class AppGiftsManager extends AppManager {
       wrapped.push({
         ...this.wrapGift(it.gift),
         ownerId: params.peerId,
-        input: isUser ? {
-          _: 'inputSavedStarGiftUser',
-          msg_id: it.msg_id
-        } : this.makeChatGiftInput(inputPeer, it.saved_id),
+        input: this.makeSavedGiftInput(isUser, inputPeer, it),
         isIncoming: params.peerId.isUser() && this.rootScope.myId === params.peerId,
         saved: it
       });
     }
 
     const collections = collectionsPromise ? await collectionsPromise : undefined;
-
-    if(!params.offset) {
-      this.pinnedGiftsByPeer.set(params.peerId, wrapped.filter((it) => it.saved?.pFlags.pinned_to_top).map((it) => it.input));
-    }
 
     return {
       next: res.next_offset,
@@ -391,15 +389,19 @@ export default class AppGiftsManager extends AppManager {
    * profile closed and opened again makes another): a retried older one cannot land after a newer one
    */
   private write<T>(peerId: PeerId, setting: GiftsSetting, send: () => Promise<T>) {
-    const key = `${setting}_${peerId}`;
+    const key = this.settingKey(peerId, setting);
     let queue = this.writeQueues.get(key);
     if(!queue) {
       this.writeQueues.set(key, queue = createSerializedQueue());
     }
 
-    return queue.enqueue(() => send().finally(() => {
-      this.writeRevisions.set(key, (this.writeRevisions.get(key) ?? 0) + 1);
-    }));
+    return queue.enqueue(() => send().finally(() => this.renewReadKey(peerId, setting)));
+  }
+
+  /** The reads of the setting asked from now on join none asked before (getReadKey) */
+  private renewReadKey(peerId: PeerId, setting: GiftsSetting) {
+    const key = this.settingKey(peerId, setting);
+    this.writeRevisions.set(key, (this.writeRevisions.get(key) ?? 0) + 1);
   }
 
   /**
@@ -407,12 +409,17 @@ export default class AppGiftsManager extends AppManager {
    * never joins one asked before - whose answer may be from before the write
    */
   private getReadKey(peerId: PeerId, setting: GiftsSetting, key: string) {
-    return `${key}_${this.writeRevisions.get(`${setting}_${peerId}`) ?? 0}`;
+    return `${key}_${this.writeRevisions.get(this.settingKey(peerId, setting)) ?? 0}`;
   }
 
   /** Waits for the writes of these settings already on their way: a read after it has them as the server does */
   private afterWrites(peerId: PeerId, settings: GiftsSetting[]) {
-    return Promise.all(settings.map((setting) => this.writeQueues.get(`${setting}_${peerId}`)?.enqueue(noop)));
+    return Promise.all(settings.map((setting) => this.writeQueues.get(this.settingKey(peerId, setting))?.enqueue(noop)));
+  }
+
+  /** Where a peer's setting keeps its writes and their count (writeQueues, writeRevisions) */
+  private settingKey(peerId: PeerId, setting: GiftsSetting) {
+    return `${setting}_${peerId}`;
   }
 
   public toggleChatGiftNotifications(peerId: PeerId, enabled: boolean) {
@@ -598,28 +605,82 @@ export default class AppGiftsManager extends AppManager {
     return ret;
   }
 
-  public async getSavedGiftBySlug(slug: string) {
-    const res = await this.apiManager.invokeApiSingle('payments.getSavedStarGift', {
-      stargift: [{_: 'inputSavedStarGiftSlug', slug}]
-    }).catch((): null => null);
-    return res?.gifts[0];
-  }
+  /**
+   * A collectible among the gifts of `peerId` (one's own, or a channel's one runs) as the server has it now - whether
+   * it is pinned among them (`saved`: not when that is not known) - and addressed as their list addresses it, which the
+   * pins go by. Nothing: not among them (gone to another owner since), or not answered
+   */
+  public async getSavedGiftBySlug(slug: string, peerId: PeerId): Promise<Pick<MyStarGift, 'saved' | 'input'>> {
+    const [saved, pinnedGifts] = await Promise.all([
+      this.apiManager.invokeApiSingleProcess({
+        method: 'payments.getSavedStarGift',
+        params: {stargift: [{_: 'inputSavedStarGiftSlug', slug}]},
+        // * the same collectible asked of another profile is another question
+        options: {cacheKey: `savedStarGift_${slug}_${peerId}`},
+        processResult: (res) => {
+          this.appPeersManager.saveApiPeers(res);
+          return res.gifts[0];
+        }
+      }).catch((): undefined => undefined),
+      // * the server's answer for one gift says nothing of its pin (pinned_to_top comes only with a profile's list): the
+      // * pinned ones say it, read as a pin reads them - never joined to a read asked before a pin was answered. One on
+      // * its way is not waited for: a Pin or Unpin made of it does what it says (togglePinnedGift)
+      this.getPinnedGifts(peerId).catch((): undefined => undefined)
+    ]);
 
-  public async togglePinnedGift(gift: InputSavedStarGift, peerId: PeerId) {
-    const pinned = (this.pinnedGiftsByPeer.get(peerId) ?? []).slice();
-    const idx = pinned.findIndex((it) => inputStarGiftEquals(it, gift));
-    if(idx !== -1) {
-      pinned.splice(idx, 1);
-    } else {
-      pinned.push(gift);
+    // * the server finds the collectible wherever it is now: of another owner (or, without one, shown on another
+    // * profile), it is not among the peer's. The owner first, as the gift's own actions go by it (MyStarGift.ownerId)
+    const isUser = peerId.isUser();
+    if(!saved) {
+      // * the one gift not answered: a pinned one is in the profile's own list, with its address
+      const listed = pinnedGifts?.find((it) => it.saved?.pFlags.pinned_to_top && it.raw._ === 'starGiftUnique' && it.raw.slug === slug);
+      return listed && {saved: listed.saved, input: listed.input};
     }
 
-    await this.apiManager.invokeApiSingle('payments.toggleStarGiftsPinnedToTop', {
-      peer: this.appPeersManager.getInputPeerById(peerId),
-      stargift: pinned
+    const profilePeer = saved.gift._ === 'starGiftUnique' ? saved.gift.owner_id ?? saved.gift.host_id : undefined;
+    if((profilePeer && getPeerId(profilePeer) !== peerId) || (isUser ? saved.msg_id : saved.saved_id) === undefined) {
+      return;
+    }
+
+    const input = this.makeSavedGiftInput(isUser, this.appPeersManager.getInputPeerById(peerId), saved);
+    if(!pinnedGifts) {
+      return {saved: undefined, input};
+    }
+
+    const isPinned = pinnedGifts.some((it) => it.saved?.pFlags.pinned_to_top && inputStarGiftEquals(it, input));
+    return {saved: {...saved, pFlags: {...saved.pFlags, pinned_to_top: isPinned || undefined}}, input};
+  }
+
+  /**
+   * `pinned`: what the menu offered - Pin or Unpin - which is done whatever the gift is now, not turned around, as
+   * tdesktop's RecentSharedMediaGifts::togglePinned does: done on another device meanwhile, nothing changes
+   */
+  public togglePinnedGift(gift: InputSavedStarGift, peerId: PeerId, pinned: boolean) {
+    // * one change after another: each reads the pinned ones after the one before it was answered
+    return this.write(peerId, 'pinned', async() => {
+      // * its own read, not one a profile asked before: a gift pinned on another device since would be missing from it
+      this.renewReadKey(peerId, 'pinned');
+      // * the whole list of the pinned ones goes, as the server has it now - read off the first page of the whole list,
+      // * as tdesktop reads it: a filter's or a collection's page has only some of them, and a gift may have been given
+      // * away, sold or crafted since. A gift opened by its link is addressed by its slug, the list's by their messages
+      const pinnedGifts = (await this.getPinnedGifts(peerId)).filter((it) => it.saved?.pFlags.pinned_to_top);
+      const idx = pinnedGifts.findIndex((it) => inputStarGiftEquals(it, gift));
+      const inputs = pinnedGifts.map((it) => it.input);
+      if((idx !== -1) !== pinned) {
+        if(pinned) {
+          inputs.push(gift);
+        } else {
+          inputs.splice(idx, 1);
+        }
+
+        await this.apiManager.invokeApiSingle('payments.toggleStarGiftsPinnedToTop', {
+          peer: this.appPeersManager.getInputPeerById(peerId),
+          stargift: inputs
+        });
+      }
+
+      this.rootScope.dispatchEvent('pinned_stargifts', {peerId, gifts: inputs});
     });
-    this.pinnedGiftsByPeer.set(peerId, pinned);
-    this.rootScope.dispatchEvent('pinned_stargifts', {peerId, gifts: pinned});
   }
 
   public upgradeStarGift(input: InputSavedStarGift, keepDetails: boolean) {
