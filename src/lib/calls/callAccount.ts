@@ -116,15 +116,16 @@ export function hasCallInTab() {
 
 /**
  * What a call's screen opens of its account - a chat, a profile, a list of the account's chats to pick from -
- * opens on that account: the tab switches back to it first, as Android does from its call screen.
+ * opens on that account: the tab switches back to it first, as Android does from its call screen. Whether the tab
+ * shows it then: nothing is opened on another account (switchAccount).
  */
 export async function showCallAccount(accountNumber: ActiveAccountNumber) {
   // * what the call's screen opens is shown: the sign-in of an account added over the app gives way to it
   hotReloadGuard.closeAddAccount?.();
   // * a switch under way would close what opens now: it goes behind it
   if(accountNumber === getCurrentAccount() && !getAccountSwitchingTo()) {
-    return;
+    return true;
   }
 
-  await hotReloadGuard.switchAccount(accountNumber);
+  return hotReloadGuard.switchAccount(accountNumber);
 }

@@ -86,6 +86,11 @@ export class AccountController extends StaticUtilityClass {
     return !!accountData.userId && !this.isForeign(accountData);
   }
 
+  /** The user signed in to the slot here: none for Web A's account of the test servers, which this client can't use */
+  static getSignedInUserId(accountData: AccountSessionData) {
+    return this.isSignedIn(accountData) ? accountData.userId : undefined;
+  }
+
   /**
    * An account Web A has on the test servers, in a slot of production ones: this client can't use it, and
    * leaves it as it is

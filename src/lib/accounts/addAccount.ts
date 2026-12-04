@@ -15,7 +15,8 @@ import pause from '@helpers/schedulers/pause';
 import {STATE_INIT} from '@config/state';
 import {getAccountSwitchingTo} from '@lib/accounts/getCurrentAccount';
 import {ActiveAccountNumber} from '@lib/accounts/types';
-import {createProxiedManagersForAccount} from '@lib/getProxiedManagers';
+import {createProxiedManagersForAccount, getAccountManagers} from '@lib/getProxiedManagers';
+import isSlotServed, {takeAddAccountAfterStart} from '@lib/accounts/slotManagers';
 import rootScope from '@lib/rootScope';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import type {AuthFlowHost, MountAuthFlowState} from '@/pages/mountAuthFlow';
@@ -114,6 +115,9 @@ export default async function addAccount(accountNumber: ActiveAccountNumber) {
     releaseAnimations?.();
   };
 
+  // * the tabs start again for the slot (isSlotServed): the account is added once they are back - unless the user has
+  // * closed the screens before
+  let startingAgain = false;
   // * back where it was opened from, the focus too - unless what closed it opens something of its own
   const close = async(instantly?: boolean, focusOpener = true) => {
     if(!open) {
@@ -121,6 +125,7 @@ export default async function addAccount(accountNumber: ActiveAccountNumber) {
     }
 
     open = false;
+    startingAgain || takeAddAccountAfterStart();
     if(adding === self) adding = undefined;
     listenerSetter.removeAll();
     appNavigationController.removeItem(navigationItem);
@@ -165,13 +170,23 @@ export default async function addAccount(accountNumber: ActiveAccountNumber) {
   });
 
   try {
-    const [state, {mountAuthFlow}] = await Promise.all([
+    const [served, state, {mountAuthFlow}] = await Promise.all([
+      // * the worker's managers of the slot may still hold an account Web A has signed out of it since: they go then,
+      // * every tab of the worker starts again, and the account is added once the app is back. Asked through its managers
+      // * for good: what the worker answers late still counts once the screens have closed
+      isSlotServed(accountNumber, getAccountManagers(accountNumber), {addAccount: () => open}),
       managers.appStateManager.getState(),
       import('@/pages/mountAuthFlow'),
       hideApp()
     ]);
 
     if(!open) {
+      return;
+    }
+
+    if(!served) {
+      startingAgain = true;
+      close(true);
       return;
     }
 

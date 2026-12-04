@@ -71,6 +71,7 @@ let slotsChanged = 0;
 // * passcode has stopped - and so is one that gets there once the worker is closing: the server's refusal signs the
 // * account out at the next start
 let signOutsMovingSlots = 0, slotsLeft: CancellablePromise<void>, closingSignOuts = false;
+const SLOT_LEFT_ERROR = 'the managers of an account gone from the slot did not go';
 
 function beginSignOut() {
   if(!signOutsUnderWay++) {
@@ -498,7 +499,42 @@ export class ApiManager extends ApiManagerMethods {
     return slotKeyHex === permAuthKeyHex || (!exactly && !slotKeyHex && this.unsavedPermAuthKeys.has(permAuthKeyHex));
   }
 
-  public async logOut(migrateAccountTo?: ActiveAccountNumber) {
+  /**
+   * Whether a tab may use these managers for the account their slot holds now: they act for its session - its user and
+   * the key they talk over; for nobody, in a slot nobody is signed in to. They are made once for the worker's life, and
+   * Web A signs accounts in and out of the slots meanwhile: managers that acted for an account gone from its slot since,
+   * or for a session of its user that Web A has replaced, keep all of it and talk over its key. `undefined` while they
+   * sign out: every tab of the worker starts again once they have.
+   *
+   * `letGo`: managers that do not serve the slot go as a session the server refused goes, with nothing signed out
+   * (`logOut`'s `slotLeft`): every tab of the worker starts again, and the worker made then reads the slot as it is
+   */
+  public async servesSlot(letGo?: boolean) {
+    const accountNumber = this.getAccountNumber();
+    // * what is on its way to the slot lands first: a sign-in through these managers is recorded as it is announced
+    await AccountController.whenUpdated(accountNumber);
+    const accountData = await AccountController.get(accountNumber, true, true);
+    if(this.loggingOut) {
+      return;
+    }
+
+    // * Web A's account of the other servers is nobody's here
+    const serves = this.holdsSession({...accountData, userId: AccountController.getSignedInUserId(accountData)});
+    if(!serves && letGo) {
+      this.logOut(undefined, true).catch((err) => {
+        this.log.error(SLOT_LEFT_ERROR, err);
+      });
+    }
+
+    return serves;
+  }
+
+  /**
+   * `slotLeft`: the session was not refused, these managers are only no longer their slot's (servesSlot) - nothing goes
+   * to the server and no slot is touched, wherever the session stands now: a sign-out elsewhere may have moved it into
+   * another slot, where it lives on. Only the tabs start again
+   */
+  public async logOut(migrateAccountTo?: ActiveAccountNumber, slotLeft?: boolean) {
     if(this.loggingOut) {
       return;
     }
@@ -512,7 +548,7 @@ export class ApiManager extends ApiManagerMethods {
     // * (a user's peer id is the user's id)
     const signingOutUser: UserId = this.rootScope.myId || undefined;
     // * this worker's session is in its slot, or - by its key - in the one another sign-out has moved it into since
-    const slots = [accountNumber, ...ACCOUNT_NUMBERS.filter((slot) => slot !== accountNumber)];
+    const slots = slotLeft ? [] : [accountNumber, ...ACCOUNT_NUMBERS.filter((slot) => slot !== accountNumber)];
     try {
       // * what is on its way to the slot lands first: a sign-in dropped as a second one of its account is recorded as it
       // * is announced
@@ -546,6 +582,18 @@ export class ApiManager extends ApiManagerMethods {
         }
       }, noop));
     }
+
+    // * what its tabs are told of it: where its account went (`signedOutOf`), the slots as `outcome` left them
+    const toldOf = (outcome: string, signedOutOf: ActiveAccountNumber, order: number): typeof toTellOnceDone[number] => ({
+      tell: () => this.rootScope.dispatchEvent('logging_out', {
+        accountNumber: signedOutOf ?? accountNumber,
+        userId: signingOutUser,
+        migrateTo: migrateAccountTo,
+        slotsStay: outcome === 'slotsStay' || undefined,
+        slotLeft: slotLeft || undefined
+      }),
+      order
+    });
 
     // * what its tabs are to be told, once it is done: nothing when this worker has been stopped meanwhile, or is closing
     const signOut = async(): Promise<typeof toTellOnceDone[number]> => {
@@ -701,15 +749,7 @@ export class ApiManager extends ApiManagerMethods {
           }
         });
       }
-      return {
-        tell: () => this.rootScope.dispatchEvent('logging_out', {
-          accountNumber: signedOutOf ?? accountNumber,
-          userId: signingOutUser,
-          migrateTo: migrateAccountTo,
-          slotsStay: outcome === 'slotsStay' || undefined
-        }),
-        order
-      };
+      return toldOf(outcome, signedOutOf, order);
     };
 
     let wasCleared = false; // Prevent double logout 2 accounts in a row
@@ -720,6 +760,11 @@ export class ApiManager extends ApiManagerMethods {
       let told: Awaited<ReturnType<typeof signOut>>;
       try {
         told = await signOut();
+      } catch(error) {
+        if(!slotLeft) throw error;
+        // * nothing was signed out: the tabs start again all the same, and the worker made then reads the slot as it is
+        this.log.error(SLOT_LEFT_ERROR, error);
+        told = toldOf('slotsStay', undefined, ++slotsChanged);
       } finally {
         endSignOut(told);
       }

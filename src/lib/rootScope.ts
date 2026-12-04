@@ -236,8 +236,9 @@ export type BroadcastEvents = {
 
   'service_notification': Update.updateServiceNotification,
 
-  // * `slotsStay`: the account had left its slot already (Web A put another one there), and no slot moved
-  'logging_out': {accountNumber?: ActiveAccountNumber, userId?: UserId, migrateTo?: ActiveAccountNumber, slotsStay?: boolean},
+  // * `slotsStay`: the account had left its slot already (Web A put another one there), and no slot moved. `slotLeft`:
+  // * nothing was signed out - the worker's managers of the slot only serve it no more, and its tabs start again
+  'logging_out': {accountNumber?: ActiveAccountNumber, userId?: UserId, migrateTo?: ActiveAccountNumber, slotsStay?: boolean, slotLeft?: boolean},
 
   'payment_sent': {peerId: PeerId, mid: number, receiptMessage: Message.messageService},
 

@@ -41,7 +41,7 @@ import cacheInstallPrompt from '@helpers/dom/installPrompt';
 import {fillLocalizedDates} from '@helpers/date';
 import {nextRandomUint} from '@helpers/random';
 import {createEffect} from 'solid-js';
-import {setHotReloadGuardLoader} from '@lib/solidjs/hotReloadGuardProvider';
+import {hotReloadGuard, setHotReloadGuardLoader} from '@lib/solidjs/hotReloadGuardProvider';
 import {IS_OVERLAY_SCROLL_SUPPORTED, USE_CUSTOM_SCROLL, USE_NATIVE_SCROLL} from '@environment/overlayScrollSupport';
 import IMAGE_MIME_TYPES_SUPPORTED, {IMAGE_MIME_TYPES_SUPPORTED_PROMISE} from '@environment/imageMimeTypesSupport';
 import MEDIA_MIME_TYPES_SUPPORTED from '@environment/mediaMimeTypesSupport';
@@ -50,6 +50,7 @@ import {getCurrentAccount} from '@lib/accounts/getCurrentAccount';
 import AccountController from '@lib/accounts/accountController';
 import {changeAccount} from '@lib/accounts/changeAccount';
 import {getValidatedAccount} from '@lib/accounts/getValidatedAccount';
+import isSlotServed, {takeAddAccountAfterStart} from '@lib/accounts/slotManagers';
 import {MAX_ACCOUNTS_FREE, MAX_ACCOUNTS_PREMIUM} from '@lib/accounts/constants';
 import sessionStorage from '@lib/sessionStorage';
 import replaceChildrenPolyfill from '@helpers/dom/replaceChildrenPolyfill';
@@ -559,6 +560,11 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
 
   console.timeLog(TIME_LABEL, 'sent all states (2)');
 
+  // * a worker the tab joins may have made the managers of its slot for an account Web A has signed out of the slot
+  // * since, or put another one in its place: they go then, and every tab of the worker starts again - this one at its
+  // * address, a sign-in handed over in it included
+  const slotServedPromise = isSlotServed(getCurrentAccount(), rootScope.managers, {url: new URL(location.href), starting: true});
+
   const [, setHasFoldersSidebar] = useHasFoldersSidebar();
   setHasFoldersSidebar(!!appSettings.tabsInSidebar);
 
@@ -601,6 +607,10 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
 
   appChatBackground.attach();
   appChatBackground.setBackground({transition: 'instant'});
+
+  if(!await slotServedPromise) {
+    return;
+  }
 
   let authState = stateResult.state.authState;
 
@@ -732,5 +742,11 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
     } else {
       await bootstrapIm();
     }
+  }
+
+  // * the tabs started again for the account being added in this tab: it goes on with it once its chats are up - not
+  // * over a sign-in the tab has come back to
+  if(takeAddAccountAfterStart() && authState._ === 'authStateSignedIn') {
+    hotReloadGuard.appSidebarLeft.addAccount();
   }
 });

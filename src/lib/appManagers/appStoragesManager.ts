@@ -32,7 +32,7 @@ type Slots = Awaited<ReturnType<typeof readSlots>>;
 // * a record is filled in and written back here - the passcode's change reads them too, as it moves them
 async function readSlots() {
   const accounts = await Promise.all(ACCOUNT_NUMBERS.map((accountNumber) => AccountController.get(accountNumber, true, true)));
-  const userIds = accounts.map((data) => AccountController.isSignedIn(data) ? data.userId.toPeerId(false) : undefined);
+  const userIds = accounts.map((data) => AccountController.getSignedInUserId(data)?.toPeerId(false));
   return {userIds, keepsOf: (accountNumber: ActiveAccountNumber) => (owner: PeerId) => owner === userIds[accountNumber - 2]};
 }
 

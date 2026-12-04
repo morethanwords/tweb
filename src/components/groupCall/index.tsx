@@ -460,13 +460,13 @@ export default function showGroupCallPopup() {
       isAlive: () => isInviteContextCurrent(instance)
     });
 
-    // * the call's account: the people to pick are its contacts and members
+    // * the call's account: the people to pick are its contacts and members. None when the tab does not show it
     const prepareInvitePicker = async() => {
-      const [participants] = await Promise.all([
+      const [participants, shown] = await Promise.all([
         instance.participants,
         showCallAccount(instance.accountNumber)
       ]);
-      return participants;
+      return shown ? participants : undefined;
     };
 
     const pickConferenceAndInvite = async() => {
@@ -480,7 +480,7 @@ export default function showGroupCallPopup() {
           return undefined;
         })
       ]);
-      if(!isInviteContextCurrent(instance)) return;
+      if(!participants || !isInviteContextCurrent(instance)) return;
 
       const memberWithAccessPeerIds = instance.memberWithAccessPeerIds;
       // * those it is calling now are in the call already as far as the picker goes; the invited can be called again
@@ -517,7 +517,7 @@ export default function showGroupCallPopup() {
 
     const pickVideoChatMembersAndInvite = async() => {
       const participants = await prepareInvitePicker();
-      if(!isInviteContextCurrent(instance)) return;
+      if(!participants || !isInviteContextCurrent(instance)) return;
 
       await pickVideoChatInvitees({
         managers: instance.managers,

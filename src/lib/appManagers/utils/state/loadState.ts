@@ -308,8 +308,7 @@ async function loadStateForAccount(accountNumber: ActiveAccountNumber): Promise<
   const writer = StateWriter(log);
   writer.readFromArray(arr);
 
-  // * Web A's account of the test servers is not one this client can open
-  const userId = AccountController.isSignedIn(accountData) ? accountData.userId : undefined;
+  const userId = AccountController.getSignedInUserId(accountData);
   STATE_STEPS.CHANGED_USER(writer, userId);
 
   // * a slot with a DC is a signed-in account to Web A: what an older version kept of a sign-in, finished or

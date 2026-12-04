@@ -22,8 +22,7 @@ export default async function addPeopleToCall(instance: CallInstance): Promise<v
 
   // * the people to pick are the call's account's: the tab goes back to it first
   const {managers, accountNumber} = instance;
-  await showCallAccount(accountNumber);
-  if(instance.isClosing) {
+  if(!await showCallAccount(accountNumber) || instance.isClosing) {
     return;
   }
 

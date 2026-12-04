@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   upgradeToConference: vi.fn(),
   inviteIntoGroupCall: vi.fn(async() => {}),
   showCallLinkPopup: vi.fn(),
-  showCallAccount: vi.fn(async(_accountNumber: number) => {}),
+  showCallAccount: vi.fn(async(_accountNumber: number) => true),
   isCurrentGroupCall: vi.fn((_conference: unknown) => true),
   toastNew: vi.fn()
 }));
@@ -69,6 +69,15 @@ describe('addPeopleToCall', () => {
       onInviteViaLink: expect.any(Function)
     });
     // * cancelled: the call stays a 1-on-1
+    expect(mocks.upgradeToConference).not.toHaveBeenCalled();
+  });
+
+  it('asks for nobody when the tab has not gone to the call\'s account', async() => {
+    mocks.showCallAccount.mockResolvedValueOnce(false);
+
+    await addPeopleToCall(createCall());
+
+    expect(mocks.pickConferenceInvitees).not.toHaveBeenCalled();
     expect(mocks.upgradeToConference).not.toHaveBeenCalled();
   });
 

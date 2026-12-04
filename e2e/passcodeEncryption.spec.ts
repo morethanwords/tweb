@@ -2,7 +2,7 @@ import {test, expect, type Page} from '@playwright/test';
 import type {StateSettings} from '../src/config/state';
 import {joinDeepPath} from '../src/helpers/object/setDeepProperty';
 import {AUTH_KEY} from '../src/tests/fixtures/authKey';
-import {broadcastReload, mtprotoWorkers, readCommonStore, siteNames, WITHOUT_TELEGRAM} from './siteWorkers.helpers';
+import {broadcastReload, chatsShown, countStartsAgain, mtprotoWorkers, openChats, readCommonStore, signInTo, siteNames, WITHOUT_TELEGRAM} from './siteWorkers.helpers';
 
 // What turning the passcode on keeps out of localStorage: the accounts with their auth keys go into the encrypted store.
 //
@@ -15,7 +15,6 @@ test.use(WITHOUT_TELEGRAM);
 const USER_ID = 123456789;
 const PASSCODE = '1234';
 
-const chatsShown = (page: Page) => page.locator('.sidebar-tools-button').waitFor({timeout: 240_000}); // * the dev server's first start of the client takes a while
 const lockScreen = (page: Page) => page.getByRole('textbox', {name: 'Enter your passcode'});
 // * the entries of localStorage that hold the account's auth key
 const keptInTheClear = (page: Page) => page.evaluate((authKey) => {
@@ -152,22 +151,7 @@ async function openFrozenTab(page: Page, silent?: boolean) {
   return tab;
 }
 
-// * the page asks for its next one
-function countStartsAgain(page: Page) {
-  const count = {startsAgain: 0};
-  page.on('request', (request) => request.isNavigationRequest() && request.frame() === page.mainFrame() && ++count.startsAgain);
-  return count;
-}
-
-async function signIn(page: Page, url: string) {
-  await page.goto(url);
-  await page.waitForFunction(() => (window as any).AccountController, undefined, {timeout: 60_000});
-  await page.evaluate(([userId, authKey]) => (window as any).AccountController.update(1, {
-    userId, dcId: 2, dc2_auth_key: authKey, dc2_server_salt: 'cd'.repeat(8)
-  }), [USER_ID, AUTH_KEY] as const);
-  await page.reload();
-  await chatsShown(page);
-}
+const signIn = (page: Page, url: string) => signInTo(page, url, [{userId: USER_ID, authKey: AUTH_KEY}]);
 
 // * The site's tabs share one MTProto worker only while their URLs are the same: a SharedWorker is one per URL, and the
 // * page's query goes into the worker's. A tab of another URL has to stop as well, or its worker writes the account it
@@ -178,13 +162,9 @@ test('a tab of another URL stops when the passcode is turned on, and writes no a
   const first = await context.newPage();
   await signIn(first, '/');
 
-  const second = await context.newPage();
-  await second.goto('/?utm_source=elsewhere');
-  await chatsShown(second);
+  const second = await openChats(context, '/?utm_source=elsewhere');
   // * and one more of the first tab's URL, which goes on with the same worker
-  const third = await context.newPage();
-  await third.goto('/');
-  await chatsShown(third);
+  const third = await openChats(context, '/');
   // * whether it still has open the cache of media that turning the passcode on deletes, where nothing saved would stay
   const keepsDeletedCache = () => third.evaluate(async() => {
     const {default: CacheStorageController} = await (window as any).e2eImport('/src/lib/files/cacheStorage.ts');
@@ -440,9 +420,7 @@ test('the passcode turned on in two tabs at once is turned on once, and the acco
   test.setTimeout(600_000);
   const page = await context.newPage();
   await signIn(page, '/');
-  const other = await context.newPage();
-  await other.goto('/');
-  await chatsShown(other);
+  const other = await openChats(context, '/');
   await makeNewPasscode(other, '5678');
   await turnPasscodeOn(page);
 

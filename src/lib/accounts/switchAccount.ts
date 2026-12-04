@@ -4,6 +4,8 @@ import {changeAccount} from '@lib/accounts/changeAccount';
 import {createAppURLForAccount} from '@lib/accounts/createAppURLForAccount';
 import {getCurrentAccount, setAccountSwitchingTo} from '@lib/accounts/getCurrentAccount';
 import AccountController from '@lib/accounts/accountController';
+import isSlotServed from '@lib/accounts/slotManagers';
+import {getAccountManagers} from '@lib/getProxiedManagers';
 import {ActiveAccountNumber} from '@lib/accounts/types';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import appImManager from '@lib/appImManager';
@@ -44,7 +46,7 @@ export type SwitchAccountOptions = {
   underCover?: boolean
 };
 
-let switching: Promise<void>;
+let switching: Promise<boolean>;
 // * the account the last switch asked for goes to: asked for again, it is that same switch
 let lastRequestedTo: ActiveAccountNumber;
 
@@ -61,6 +63,10 @@ MOUNT_CLASS_TO && (MOUNT_CLASS_TO.switchAccount = (accountNumber: ActiveAccountN
  *
  * Switches asked for while one runs follow it in order; the account being switched to asked again is
  * the same switch.
+ *
+ * Resolves with whether the tab shows the account then: not when the tab reloads into it, nor when the switch is
+ * refused - managers of the slot that act for another account (isSlotServed). What is to be opened on the account is
+ * not opened then.
  */
 export default function switchAccount(accountNumber: ActiveAccountNumber, options?: SwitchAccountOptions) {
   if(switching && lastRequestedTo === accountNumber) {
@@ -74,7 +80,7 @@ export default function switchAccount(accountNumber: ActiveAccountNumber, option
     setAccountSwitchingTo(accountNumber);
   }
 
-  const promise: Promise<void> = (switching ? switching.catch(noop) : Promise.resolve())
+  const promise: Promise<boolean> = (switching ? switching.catch(noop) : Promise.resolve())
   .then(() => {
     setAccountSwitchingTo(accountNumber);
     return _switchAccount(accountNumber, options);
@@ -90,10 +96,11 @@ export default function switchAccount(accountNumber: ActiveAccountNumber, option
   return switching = promise;
 }
 
+// * whether the tab shows the account after it
 async function _switchAccount(to: ActiveAccountNumber, options: SwitchAccountOptions = {}) {
   const from = getCurrentAccount();
   if(to === from) {
-    return;
+    return true;
   }
 
   const accountData = await AccountController.get(to);
@@ -101,19 +108,25 @@ async function _switchAccount(to: ActiveAccountNumber, options: SwitchAccountOpt
     // * the sign-in screen is a page of its own: a call here is not ended for it
     if(hasCallInTab()) {
       changeAccount(to, true);
-      return;
+      return false;
     }
 
     appImManager.goOffline();
-    await reloadIntoAccount(to);
-    return;
+    return reloadIntoAccount(to);
+  }
+
+  // * the worker's managers of the slot may have been made for an account Web A has put another one in place of since:
+  // * they go then, and every tab of the worker starts again, this one into the account - nothing is switched through them
+  if(!await isSlotServed(to, getAccountManagers(to), {url: createAppURLForAccount(to)})) {
+    return false;
   }
 
   try {
     await switchInPlace(from, to, options);
+    return true;
   } catch(err) {
     console.error('account switch failed, reloading into the account', err);
-    await reloadIntoAccount(to);
+    return await reloadIntoAccount(to);
   }
 }
 
@@ -177,6 +190,8 @@ async function reloadIntoAccount(accountNumber: ActiveAccountNumber) {
   }
 
   changeAccount(accountNumber);
+  // * the tab does not show it: it goes
+  return false;
 }
 
 // * the chats of the previous account slide away, the new account's come back in their place

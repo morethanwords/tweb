@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => ({
   chooseGroupCallJoinAs: vi.fn(),
   confirmGroupCallJoin: vi.fn(),
   confirmationPopup: vi.fn(),
-  showCallAccount: vi.fn(async(_accountNumber: number) => {}),
+  showCallAccount: vi.fn(async(_accountNumber: number) => true),
   showOngoingCall: vi.fn()
 }));
 
@@ -197,6 +197,7 @@ describe('a video chat a link points at', () => {
     inVideoChat({steps});
     mocks.showCallAccount.mockImplementation(async(accountNumber) => {
       steps.push('account ' + accountNumber);
+      return true;
     });
     mocks.confirmationPopup.mockImplementation(async() => {
       steps.push('asked to leave');

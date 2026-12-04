@@ -568,6 +568,13 @@ export class AppNavigationController {
     }
   }
 
+  /** A turn taken (takeReloadTurn) for a reload that did not happen: the next one does not wait for it */
+  public releaseReloadTurn(key: string) {
+    try {
+      window.sessionStorage.removeItem(key);
+    } catch(err) {}
+  }
+
   public reload(urlOrRemoveHash?: boolean | URL) {
     this.spliceItems(0, Infinity); // * clear the stack
     if(typeof(urlOrRemoveHash) === 'boolean') {

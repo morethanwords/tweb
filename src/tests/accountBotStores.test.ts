@@ -26,7 +26,7 @@ import withTimeout from '@helpers/schedulers/withTimeout';
 import {installWebLocks, removeWebLocks} from '@/tests/helpers/webLocks';
 import {SiteBroadcastChannel} from '@/tests/helpers/siteBroadcastChannel';
 import {changePasscodeKey, decryptForTest, encryptForTest, fakeEncryptionKey, setUpFakeIndexedDB} from '@/tests/helpers/fakeLocalEncryption';
-import {AUTH_KEY} from '@/tests/fixtures/authKey';
+import {slotRecord} from '@/tests/fixtures/authKey';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
 
 vi.mock('@lib/crypto/cryptoMessagePort', async() => (await import('@/tests/helpers/fakeLocalEncryption')).fakeCryptoMessagePort);
@@ -84,7 +84,7 @@ async function read(accountNumber: ActiveAccountNumber): Promise<Slot> {
 }
 
 /** The slot's record as Web A writes it */
-const account = (userId?: number, extra: Kept = {}) => ({dcId: 2, dc2_auth_key: AUTH_KEY, ...(userId ? {userId: '' + userId} : {}), ...extra});
+const account = slotRecord;
 
 /**
  * With the passcode on, the bots' stores of the fourth slot kept encrypted as `kept` - nothing of them in the clear - for

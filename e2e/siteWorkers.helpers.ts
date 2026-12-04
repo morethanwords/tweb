@@ -27,6 +27,40 @@ export const openClient = async(page: Page, path: string) => {
   expect(await workerAnswers(page)).toBe(true);
 };
 
+// * the client is up with an account's chats; the dev server's first start of it takes a while
+export const chatsShown = (page: Page) => page.locator('.sidebar-tools-button').waitFor({timeout: 240_000});
+
+/** One more tab of the site, at `url`, once it is up with an account's chats */
+export async function openChats(context: BrowserContext, url: string) {
+  const page = await context.newPage();
+  await page.goto(url);
+  await chatsShown(page);
+  return page;
+}
+
+// * the page asks for its next one
+export function countStartsAgain(page: Page) {
+  const count = {startsAgain: 0};
+  page.on('request', (request) => request.isNavigationRequest() && request.frame() === page.mainFrame() && ++count.startsAgain);
+  return count;
+}
+
+/**
+ * The client signed in to `sessions` - a user and a made-up key each, in the slots from the first - as a sign-in stores
+ * them, and up with them at `url`
+ */
+export async function signInTo(page: Page, url: string, sessions: {userId: number, authKey: string}[]) {
+  await page.goto(url);
+  await page.waitForFunction(() => (window as any).AccountController, undefined, {timeout: 240_000});
+  await page.evaluate(async(sessions) => {
+    for(const [idx, {userId, authKey}] of sessions.entries()) {
+      await (window as any).AccountController.update(idx + 1, {userId, dcId: 2, dc2_auth_key: authKey, dc2_server_salt: 'cd'.repeat(8)});
+    }
+  }, sessions);
+  await page.reload();
+  await chatsShown(page);
+}
+
 /**
  * A tab of the site on each of two MTProto workers (`run`), with the browser's CDP session that sees them. `beforeSecond`
  * runs once the first tab is open, before the second one opens

@@ -62,7 +62,7 @@ export default async function shareGroupCallInviteLink(
   // * the switch closes the surface that started the share: from then on the call is what has to last
   let isStillWanted = isAlive;
   if(instance.accountNumber !== getCurrentAccount()) {
-    await showCallAccount(instance.accountNumber);
+    if(!await showCallAccount(instance.accountNumber)) return;
     isStillWanted = () => !instance.isClosing;
     if(!isStillWanted()) return;
   }

@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   getChatInviteLink: vi.fn(),
   showCallLinkPopup: vi.fn(),
   toastNew: vi.fn(),
-  switchAccount: vi.fn(async() => {})
+  switchAccount: vi.fn(async() => true)
 }));
 
 vi.mock('@components/call/inviteLinkBox', () => ({default: mocks.showGroupCallInviteLinkBox}));
@@ -151,6 +151,7 @@ describe('shareGroupCallInviteLink', () => {
     mocks.switchAccount.mockImplementationOnce(async() => {
       order.push('switch');
       alive = false;
+      return true;
     });
     await shareGroupCallInviteLink(makeInstance(false, otherAccount), {isAlive: () => alive});
 

@@ -2913,7 +2913,10 @@ export class AppImManager extends EventListenerBase<{
 
       // * in another call, leaving it is what is asked, and joining this one is then asked no more; every
       // * question is the joining account's: the tab goes back to it first
-      await showCallAccount(account.accountNumber);
+      if(!await showCallAccount(account.accountNumber)) {
+        return;
+      }
+
       let leaveCurrentCall: () => Promise<void>;
       try {
         leaveCurrentCall = await this.confirmLeavingCurrentCall(peerId, isLive ? 'Live' : 'Voice');

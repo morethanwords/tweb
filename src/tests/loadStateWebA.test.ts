@@ -2,6 +2,7 @@
 // * them in IndexedDB: what is loaded for a slot must be of the user signed in to it now
 import {AUTH_KEY, storage, states, common, harness, load, resetLoadState, resetOf, ALL_RESET} from '@/tests/helpers/loadStateHarness';
 import {SETTINGS_INIT, STATE_INIT} from '@config/state';
+import {OTHER_AUTH_KEY, slotRecord} from '@/tests/fixtures/authKey';
 import getAuthKeyFingerprint from '@lib/accounts/authKeyFingerprint';
 
 beforeEach(resetLoadState);
@@ -162,7 +163,7 @@ describe('loading the accounts after Web A', () => {
   test('the old way\'s keys go into the first slot only if it is empty as they are written, or the first account is the slot\'s', async() => {
     storage.values.user_auth = {dcID: 2, id: '1'};
     storage.values.dc2_auth_key = AUTH_KEY;
-    const WEB_A_ACCOUNT = {dcId: 2, dc2_auth_key: 'cd'.repeat(256), userId: '30'};
+    const WEB_A_ACCOUNT = slotRecord(30, {dc2_auth_key: OTHER_AUTH_KEY});
     // * Web A signs in to the slot once this tab has found it empty
     const get = storage.get.getMockImplementation();
     storage.get.mockImplementation(async(key) => {
@@ -232,7 +233,7 @@ describe('the copy of the first account\'s keys kept for Web A, with the passcod
   });
 
   test('another session\'s key is Web A\'s, and stays with its salt', async() => {
-    const WEB_A_KEY = 'cd'.repeat(256);
+    const WEB_A_KEY = OTHER_AUTH_KEY;
     storage.values.account1 = {dcId: 2, dc2_auth_key: AUTH_KEY, userId: '1'};
     Object.assign(storage.values, COPY, {dc4_auth_key: WEB_A_KEY, dc4_server_salt: 'fake-salt-of-web-a'});
 

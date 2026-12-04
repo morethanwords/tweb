@@ -127,7 +127,10 @@ export async function showGroupCallJoinConfirmation(options: {
 export async function confirmGroupCallJoin(account: CallAccount, peerId: PeerId, callTitle?: string): Promise<boolean> {
   const {accountNumber, managers} = account;
   const isBroadcast = await managers.appChatsManager.isBroadcast(peerId.toChatId());
-  await showCallAccount(accountNumber);
+  if(!await showCallAccount(accountNumber)) {
+    return false;
+  }
+
   return showGroupCallJoinConfirmation({peerId, isBroadcast, accountNumber, callTitle});
 }
 
@@ -166,7 +169,10 @@ export async function chooseGroupCallJoinAs(options: {
 
   const isBroadcast = await managers.appChatsManager.isBroadcast(peerId.toChatId());
   // * the peers to pick are the joining account's, whichever the tab went to while the list loaded
-  await showCallAccount(accountNumber);
+  if(!await showCallAccount(accountNumber)) {
+    return;
+  }
+
   const chosen = await pickGroupCallJoinAs({
     joinAs,
     selected: joinAs.defaultPeerId,
@@ -197,8 +203,7 @@ export async function switchGroupCallJoinAs(options: {
   const current = instance.selfPeerId;
 
   // * the peers to pick are the call's account's
-  await showCallAccount(accountNumber);
-  if(!isAlive()) {
+  if(!await showCallAccount(accountNumber) || !isAlive()) {
     return;
   }
 

@@ -9,7 +9,7 @@ import {beforeEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 
 const pickUserMock = vi.hoisted(() => vi.fn());
-const showCallAccountMock = vi.hoisted(() => vi.fn());
+const showCallAccountMock = vi.hoisted(() => vi.fn(async() => true));
 const confirmationPopupMock = vi.hoisted(() => vi.fn());
 const TITLE = vi.hoisted(() => ({}));
 

@@ -89,12 +89,12 @@ afterEach(() => {
   window.sessionStorage.clear();
 });
 
-describe('a tab whose worker signed accounts out', () => {
-  // * its worker signs the accounts out, one after another
-  const signOut = (tab: Awaited<ReturnType<typeof openTab>>, ...loggedOut: BroadcastEvents['logging_out'][]) => {
-    loggedOut.forEach((event) => tab.rootScope.dispatchEventSingle('logging_out', event));
-  };
+// * its worker signs the accounts out, one after another
+const signOut = (tab: Awaited<ReturnType<typeof openTab>>, ...loggedOut: BroadcastEvents['logging_out'][]) => {
+  loggedOut.forEach((event) => tab.rootScope.dispatchEventSingle('logging_out', event));
+};
 
+describe('a tab whose worker signed accounts out', () => {
   test.each([
     // * the worker found Bob's session in the first slot by its key: another worker had moved the slots before, as it
     // * signed Alice out there (Bob 1, Carol 2, Dan 3), and this worker's tabs were not told
@@ -261,4 +261,74 @@ test('an account found in its slot is not looked for', async() => {
   const tab = await openTab(address(2), BOB);
   tab.apiManagerProxy.dispatchEvent('passcodeChangedElsewhere' as any, undefined);
   expect(await startsAgainWith(tab, [ALICE, BOB, BOB])).toBe(2);
+});
+
+describe('a tab whose worker\'s managers of a slot go for serving it no more (`slotLeft`), with nothing signed out', () => {
+  const slotLeft: BroadcastEvents['logging_out'] = {accountNumber: 2, userId: BOB, slotsStay: true, slotLeft: true};
+
+  test('starts again leaving the accounts\' own as they are - the push subscription, the service worker, t.me\'s word that one is signed in - as a sign-out does not', async() => {
+    for(const event of [slotLeft, {...slotLeft, slotLeft: undefined}]) {
+      const tab = await openTab(address(1), ALICE);
+      const [{default: webPushApiManager}, {default: telegramMeWebManager}] = await Promise.all([
+        import('@lib/webPushApiManager'),
+        import('@lib/telegramMeWebManager')
+      ]);
+      const unregister = vi.fn(async() => true);
+      (tab.apiManagerProxy as any).serviceWorkerRegistration = {unregister};
+      const letGo = [
+        vi.spyOn(webPushApiManager, 'unsubscribe').mockResolvedValue(undefined),
+        vi.spyOn(telegramMeWebManager, 'setAuthorized').mockResolvedValue(undefined),
+        unregister
+      ];
+
+      signOut(tab, event);
+      expect(getCurrentAccountFromURL(await tab.reloaded)).toBe(1);
+      expect(letGo.map((spy) => spy.mock.calls.length > 0)).toEqual([!event.slotLeft, !event.slotLeft, !event.slotLeft]);
+    }
+  });
+
+  test('starts again where it was going as it let them go - while the account it showed then lasts, and nothing else went', async() => {
+    // * the tab, as it lets them go on its way to `to`
+    const goingTo = async(to: ActiveAccountNumber) => {
+      const tab = await openTab(address(1), ALICE);
+      const accounts = await import('@lib/accounts/getCurrentAccount');
+      const url = new URL(address(to));
+      tab.apiManagerProxy.startAgainAt(url, accounts.getAccountSession(), true);
+      return {...tab, ...accounts, url};
+    };
+
+    let tab = await goingTo(2);
+    signOut(tab, slotLeft);
+    expect(getCurrentAccountFromURL(await tab.reloaded)).toBe(2);
+
+    // * a sign-out told with them, which moves the slots
+    tab = await goingTo(2);
+    signOut(tab, slotLeft, {accountNumber: 3, userId: CAROL});
+    expect(getCurrentAccountFromURL(await tab.reloaded)).toBe(1);
+
+    // * a switch to another account made since
+    tab = await goingTo(2);
+    tab.setCurrentAccount(3);
+    signOut(tab, slotLeft);
+    expect(getCurrentAccountFromURL(await tab.reloaded)).toBe(3);
+  });
+
+  test('starts again where the last check that let them go was going: one found serving takes back only its own', async() => {
+    const tab = await openTab(address(1), ALICE);
+    const {getAccountSession} = await import('@lib/accounts/getCurrentAccount');
+    const [toTwo, toThree] = [address(2), address(3)].map((href) => new URL(href));
+    tab.apiManagerProxy.startAgainAt(toTwo, getAccountSession(), true);
+    tab.apiManagerProxy.startAgainAt(toThree, getAccountSession(), true);
+    tab.apiManagerProxy.startAgainAt(toTwo, getAccountSession(), false);
+
+    signOut(tab, {...slotLeft, accountNumber: 3});
+    expect(getCurrentAccountFromURL(await tab.reloaded)).toBe(3);
+  });
+
+  test('showing the slot itself, starts again with its account - nobody was signed out', async() => {
+    // * Web A has signed Bob in anew there
+    const tab = await openTab(address(2), BOB);
+    signOut(tab, slotLeft);
+    expect(await startsAgainWith(tab, [ALICE, BOB])).toBe(2);
+  });
 });

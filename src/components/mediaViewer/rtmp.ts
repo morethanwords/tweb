@@ -121,7 +121,7 @@ export class AppMediaViewerRtmp extends AppMediaViewerBase<never, 'forward', nev
 
     if(!url || rtmpCallsController.currentCall !== joinedCall) return;
     // * to the chats of the stream's account
-    await showCallAccount(joinedCall.accountNumber);
+    if(!await showCallAccount(joinedCall.accountNumber)) return;
     shareUrlToPeers({
       url,
       multiSelect: true,

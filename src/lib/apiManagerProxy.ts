@@ -15,7 +15,6 @@ import sessionStorage from '@lib/sessionStorage';
 import {noteSiteStartingAgain, saveEncryptionKeyForHandoff, writeEncryptionKeyHandoff} from '@lib/passcode/keyHandoff';
 import webPushApiManager from '@lib/webPushApiManager';
 import telegramMeWebManager from '@lib/telegramMeWebManager';
-import pause from '@helpers/schedulers/pause';
 import ENVIRONMENT from '@environment/index';
 import loadStateForAllAccountsOnce from '@appManagers/utils/state/loadState';
 import opusDecodeController, {getReceivedOpusMaxSize} from '@lib/opusDecodeController';
@@ -46,7 +45,7 @@ import {replaceAppStateSilent, setAppStateSilent} from '@stores/appState';
 import '@stores/contentSettings';
 import getObjectKeysAndSort from '@helpers/object/getObjectKeysAndSort';
 import {reconcilePeer, reconcilePeers, resetPeers} from '@stores/peers';
-import {getCurrentAccount, setCurrentAccount} from '@lib/accounts/getCurrentAccount';
+import {AccountSession, getCurrentAccount, setCurrentAccount} from '@lib/accounts/getCurrentAccount';
 import {getCurrentAccountFromURL} from '@lib/accounts/getCurrentAccountFromURL';
 import {ActiveAccountNumber} from '@lib/accounts/types';
 import {createProxiedManagersForAccount, getAccountManagers, getOtherAccountManagers} from '@lib/getProxiedManagers';
@@ -193,6 +192,8 @@ const WORKER_ANSWER_TIMEOUT = 15e3;
 const WORKER_SILENT_KEY = 'tweb-worker-silent';
 // * the account a tab is of as it starts again on its own, in the tab's storage (`expectAccount`)
 const EXPECTED_ACCOUNT_KEY = 'tweb-expected-account';
+// * how long what a sign-out does in the tab may keep it from starting again
+const LOGGED_OUT_CLEANUP_TIMEOUT = 3000;
 
 /**
  * A setting as the worker has changed it, into what the tab shows: as the worker has it - what it no longer has of an
@@ -226,6 +227,10 @@ class ApiManagerProxy extends MTProtoMessagePort {
   private siteLocked: boolean;
   // * the sign-outs of its worker the tab starts again after, once it has let go of what it holds (`onLoggedOut`)
   private loggedOut: BroadcastEvents['logging_out'][];
+  // * where this tab starts again as the managers of a slot that serve it no more go (isSlotServed): where it was
+  // * starting, or the account it was switching to - not where any tab of a slot whose account had left goes. Only
+  // * while the account session it asked in lasts: the account the tab shows since stays
+  private startAgainFor: {url: URL, session: AccountSession};
   // * the worker turning the passcode on or off or changing it for this tab (`changePasscodeInWorker`)
   private passcodeChanges = trackPasscodeChanges();
 
@@ -730,17 +735,20 @@ class ApiManagerProxy extends MTProtoMessagePort {
       this.loggedOut = [loggedOut];
       // * to where the sign-out says, not where the worker closing as told (`workerClosing`) would have it
       this.startingAgainForSite = true;
+      // * with nothing signed out the accounts' own stay as they are: the push subscription, the service worker, t.me's
+      // * word that one is signed in
+      const signedOut = !loggedOut.slotLeft;
       // const toClear: CacheStorageDbName[] = ['cachedFiles', 'cachedStreamChunks'];
       Promise.all([
         toggleStorages(false, true),
-        Promise.race([
-          // TODO: Check here
+        // TODO: Check here
+        // * both wait for a service worker that may never come up
+        signedOut && withTimeout(Promise.all([
           telegramMeWebManager.setAuthorized(false),
-          pause(3000)
-        ]),
-        webPushApiManager.unsubscribe(),
+          webPushApiManager.unsubscribe()
+        ]), LOGGED_OUT_CLEANUP_TIMEOUT),
         this.invokeVoid('terminate', undefined), // * terminate mtproto worker
-        this.serviceWorkerRegistration?.unregister().catch(noop) // * release storages
+        signedOut && this.serviceWorkerRegistration?.unregister().catch(noop) // * release storages
       ]).finally(() => {
         this.onLoggedOut(this.loggedOut);
       });
@@ -797,6 +805,11 @@ class ApiManagerProxy extends MTProtoMessagePort {
     // * had there already, when it was signed in to twice (`migrateTo`) - which the later ones move as well
     let accountNumber: ActiveAccountNumber = currentAccount, migrated = false;
     for(const event of loggedOut) {
+      // * managers of a slot that serve it no more went: nobody was signed out, and no slot moved
+      if(event.slotLeft) {
+        continue;
+      }
+
       if(!event.accountNumber) {
         accountNumber = undefined;
         break;
@@ -822,7 +835,11 @@ class ApiManagerProxy extends MTProtoMessagePort {
     }
 
     let url = new URL(location.href);
-    if(!accountNumber) {
+    const startAgainFor = this.startAgainFor;
+    // * nothing but managers of slots that serve them no more went: no slot moved, nobody was signed out
+    if(startAgainFor && !startAgainFor.session.ended && loggedOut.every((event) => event.slotLeft)) {
+      url = startAgainFor.url;
+    } else if(!accountNumber) {
       url.hash = '';
       url.search = '';
     } else {
@@ -1281,9 +1298,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
     this.whenAnswers(port, WORKER_ANSWER_TIMEOUT).then((answered) => {
       if(answered) {
         // * the next time it is silent, after another start of the whole site, is not this one
-        try {
-          window.sessionStorage.removeItem(WORKER_SILENT_KEY);
-        } catch(err) {}
+        appNavigationController.releaseReloadTurn(WORKER_SILENT_KEY);
       } else if(appNavigationController.takeReloadTurn(WORKER_SILENT_KEY, 60e3)) {
         this.log.error('the worker does not answer, starting again');
         appNavigationController.reload();
@@ -1872,6 +1887,23 @@ class ApiManagerProxy extends MTProtoMessagePort {
     }
 
     return this.passcodeChanges.add(invoke());
+  }
+
+  /**
+   * Where this tab starts again as the managers of a slot go for not serving it (isSlotServed): at `url` - nor once the
+   * account `session` is over. Not `starting` any more: not there, unless another one has been asked for since
+   */
+  public startAgainAt(url: URL, session: AccountSession, starting: boolean) {
+    if(starting) {
+      url && (this.startAgainFor = {url, session});
+    } else if(url && this.startAgainFor?.url === url) {
+      this.startAgainFor = undefined;
+    }
+  }
+
+  /** Whether this tab is on its way to start again: with the site, or after its worker's sign-outs */
+  public isStartingAgain() {
+    return !!this.startingAgainForSite;
   }
 
   public async clearCacheStoragesByNames(names: CacheStorageDbName[]) {

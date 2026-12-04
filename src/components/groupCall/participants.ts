@@ -338,7 +338,10 @@ export class GroupCallParticipantContextMenu {
     const peerId = this.targetPeerId;
     PopupElement.getPopups(GROUP_CALL_POPUP_KIND)[0]?.hide();
 
-    await showCallAccount(this.instance.accountNumber);
+    if(!await showCallAccount(this.instance.accountNumber)) {
+      return;
+    }
+
     const opened = hotReloadGuard.appImManager.setInnerPeer({peerId});
     if(profile) {
       void Promise.resolve(opened).then(() => {
