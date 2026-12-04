@@ -14,7 +14,7 @@
 // and invoked explicitly ("primordials"); nothing is looked up on `document` or
 // on a widget element after start-up.
 
-import { EVENT_TYPES, type CanvasCmd, type HostToRenderer, type Query, type RenderOp, type RendererToHost, type WidgetEvent } from '../shared/protocol';
+import { EVENT_NAME_LENGTH, EVENT_TYPES, type CanvasCmd, type HostToRenderer, type Query, type RenderOp, type RendererToHost, type WidgetEvent } from '../shared/protocol';
 import { PROFILE_UA_STYLESHEET } from '../shared/profile-tables';
 import { THEME_VARIABLES, contentSafeAreaVariables, themeVariables } from '../shared/sdk-policy';
 import { GestureArbiter, claimOf, type GestureClaim, type GestureVerdict, type PointerKind } from '../shared/gesture-policy';
@@ -1057,9 +1057,11 @@ function serialize(e: Event, targetId: number): WidgetEvent {
     ev.modifiers = (m.altKey ? 1 : 0) | (m.ctrlKey ? 2 : 0) | (m.metaKey ? 4 : 0) | (m.shiftKey ? 8 : 0);
   }
   if (t instanceof HTMLImageElement && e.type === 'load') { ev.naturalWidth = t.naturalWidth; ev.naturalHeight = t.naturalHeight; }
-  // tweb: what an animation or a transition event says (anim.events); the names are the widget's own
-  if ('animationName' in e) { const a = e as AnimationEvent; ev.animationName = a.animationName; ev.elapsedTime = a.elapsedTime; ev.pseudoElement = a.pseudoElement; }
-  if ('propertyName' in e) { const tr = e as TransitionEvent; ev.propertyName = tr.propertyName; ev.elapsedTime = tr.elapsedTime; ev.pseudoElement = tr.pseudoElement; }
+  // tweb: what an animation or a transition event says (anim.events); the names are the widget's own, as long as a name
+  // may be (UPSTREAM.md, item 19: one of 20,000 characters went with every iteration)
+  const name = (value: string) => value.length > EVENT_NAME_LENGTH ? value.slice(0, EVENT_NAME_LENGTH) : value;
+  if ('animationName' in e) { const a = e as AnimationEvent; ev.animationName = name(a.animationName); ev.elapsedTime = a.elapsedTime; ev.pseudoElement = name(a.pseudoElement); }
+  if ('propertyName' in e) { const tr = e as TransitionEvent; ev.propertyName = name(tr.propertyName); ev.elapsedTime = tr.elapsedTime; ev.pseudoElement = name(tr.pseudoElement); }
   if (t instanceof HTMLDetailsElement && e.type === 'toggle') ev.open = t.open;
   return ev;
 }

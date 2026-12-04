@@ -763,6 +763,31 @@ describe('what serializing an event costs (renderer/core.ts)', () => {
   });
 });
 
+// A name an event carries — an animation's, a transitioned property's, a pseudo-element's — reaches the engine every
+// widget of the page shares at most 256 characters long: one of 20,000 went with every iteration (UPSTREAM.md, item 19).
+describe('the names an event carries (renderer/core.ts)', () => {
+  afterEach(unrender);
+
+  const NAME_LENGTH = 256;
+  it(`cuts a name past ${NAME_LENGTH} characters`, async() => {
+    const {renderer, body, posted} = await render();
+    renderer.onMessage({type: 'listen', types: ['animationiteration', 'transitionend'], since: 0});
+    const target = body.querySelector('p');
+    posted.length = 0;
+    const long = 'k'.repeat(NAME_LENGTH * 4);
+    const iteration = new Event('animationiteration', {bubbles: true, composed: true});
+    Object.defineProperties(iteration, {animationName: {value: long}, elapsedTime: {value: 0}, pseudoElement: {value: ''}});
+    target.dispatchEvent(iteration);
+    const transition = new Event('transitionend', {bubbles: true, composed: true});
+    Object.defineProperties(transition, {propertyName: {value: '--' + long}, elapsedTime: {value: 0}, pseudoElement: {value: '::' + long}});
+    target.dispatchEvent(transition);
+    const [iterated, ended] = posted.filter((msg) => msg.type === 'event').map((msg) => msg.ev);
+    expect(iterated.animationName).toBe(long.slice(0, NAME_LENGTH));
+    expect(ended.propertyName).toBe(('--' + long).slice(0, NAME_LENGTH));
+    expect(ended.pseudoElement).toBe(('::' + long).slice(0, NAME_LENGTH));
+  });
+});
+
 // What may be a grid is read from the widget's declarations, matched by selector, never from a computed value (in a
 // shadow root whose host is a size container that is a layout already): a state that changes without an op counts as
 // held both ways (layout-policy.ts, UPSTREAM.md item 14).

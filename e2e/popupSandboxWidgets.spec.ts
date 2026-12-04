@@ -2947,10 +2947,59 @@ test('an SVG <style> styles the widget\'s HTML; a cursor image is dropped everyw
   expect(await styleOf(page, '#c5', 'cursor')).toBe('pointer');
 });
 
+/** A button for a press to reach the widget by. */
+const GO_BUTTON = '<button id="b" style="width:100px;height:40px">go</button>';
+/** A pointer's hover, of both kinds. */
+const HOVER_TYPES = ['pointerover', 'pointerout', 'pointerenter', 'pointerleave', 'mouseover', 'mouseout', 'mouseenter', 'mouseleave'];
+
+test('a hover the widget\'s own content makes under a resting pointer waits for the CPU quota, and a press still runs at once', async({page, browserName}) => {
+  // Firefox fires no hover for content moving under a pointer at rest: there is none for the quota to hold
+  test.skip(browserName === 'firefox', 'no hover under a resting pointer');
+  await open(page, 'compat/calculator');
+  // three strips sliding under the pointer: each crossing is an out, an over, a leave and an enter of each kind, and
+  // every one of them works 100 ms
+  await runWidget(page, `<style>body{margin:0}#f{position:relative;height:200px;overflow:hidden}
+    @keyframes slide{from{left:-60px}to{left:300px}}.s{position:absolute;top:0;width:60px;height:200px;background:#ccc;animation:slide .3s linear infinite}</style>
+    <div id="f"><div class="s"></div><div class="s" style="animation-delay:-.1s"></div><div class="s" style="animation-delay:-.2s"></div></div>
+    ${GO_BUTTON}<script>
+      let runs = 0;
+      const work = () => { const t = performance.now(); while(performance.now() - t < 100) {} runs++; };
+      for(const type of ${JSON.stringify(HOVER_TYPES)}) document.getElementById('f').addEventListener(type, work, true);
+      document.getElementById('b').addEventListener('pointerdown', () => console.log('pressed ' + runs));
+      console.log('up');
+    </script>`, 1);
+  const strips = await centreOf(page, '#f');
+  const button = await centreOf(page, '#b');
+  await page.mouse.move(strips.x, strips.y);
+  // the strips set off hover under the resting pointer: the page fires it, whatever the widget does with it
+  await page.waitForTimeout(500);
+  await page.evaluate((types) => {
+    const w = window as any;
+    w.__e2eHovers = 0;
+    for(const type of types) document.querySelector('#e2e-widget .widget-shadow').shadowRoot.addEventListener(type, () => w.__e2eHovers++, true);
+  }, HOVER_TYPES);
+  await page.waitForTimeout(2500);
+  expect(await page.evaluate(() => (window as any).__e2eHovers)).toBeGreaterThan(0);
+  const before = Date.now();
+  // straight to the button: the move's own hover is the widget's last before the press
+  await page.mouse.move(button.x, button.y, {steps: 1});
+  await page.mouse.down();
+  const pressed = () => widgetLogs(page).then((lines) => lines.find((line) => line.startsWith('pressed')));
+  await expect.poll(pressed, {timeout: 3000, intervals: [20]}).toBeTruthy();
+  expect(Date.now() - before).toBeLessThan(1000);
+  await page.mouse.up();
+  const runs = Number((await pressed()).split(' ')[1]);
+  // 300 ms of every second (Firefox's asyncify build is charged half its time: 600 ms): some 9 runs of 100 ms in 3 s (18),
+  // never the 30 the strips set off
+  expect(runs).toBeGreaterThan(0);
+  expect(runs).toBeLessThan(15);
+  expect(await page.evaluate(() => (window as any).__e2eDead)).toBeUndefined();
+});
+
 test('lifecycle loops (a toggle flipping open, an animationend restarting its animation) are throttled, not killed, and real input still runs', async({page}) => {
   await open(page, 'compat/calculator');
   await runWidget(page, `<style>@keyframes blink{from{opacity:.5}to{opacity:1}}#a{animation:blink .05s}</style>
-    <button id="b" style="width:100px;height:40px">go</button><details id="d"><summary>s</summary>x</details><div id="a">a</div><script>
+    ${GO_BUTTON}<details id="d"><summary>s</summary>x</details><div id="a">a</div><script>
       const d = document.getElementById('d'), a = document.getElementById('a');
       d.addEventListener('toggle', () => { d.open = !d.open; });
       a.addEventListener('animationend', () => { a.style.animation = 'none'; void a.offsetWidth; a.style.animation = 'blink .05s'; });

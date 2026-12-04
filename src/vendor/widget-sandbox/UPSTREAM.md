@@ -696,7 +696,7 @@ it could notice, so what the sheet overrode (`filter: none` over 17 boxes) was n
      past the quota. They are charged as a deferrable kind of their own, `lifecycle` (`AUTONOMOUS_EVENTS`), and wait like
      timers; the shim still gets them as events, every field, in order; real input always runs. The classing is in the
      glue every transport shares, and the queue is bounded: at most 256 wait, the oldest dropped first, reported as
-     `lifecycle-dropped` at most once a second.
+     `lifecycle-dropped` at most once a second. Item 19 turns the list around: only input runs whatever the quota says.
    - **One slice for a task's scripts on every transport** (1.9; `host/glue.ts`). `sab` and `frame` gave each inline
      script a fresh slice; the whole-task deadline of `inline` and `worker` (items 7, 8, 12) now covers them too. Web
      A's "loaded after one deferred scripts task" is not taken: it could announce `DOMContentLoaded` before the initial
@@ -838,6 +838,78 @@ it could notice, so what the sheet overrode (`filter: none` over 17 boxes) was n
      nests under 6; a cap ahead of every recursion makes the answer independent of the engine's stack, which a
      try/catch around a stack overflow does not. Tests in `widgetSandboxSyntaxUseBudget.test.ts`. Not from Web A: found
      in the v0.6.5 review.
+
+19. **The events that are no input** (2026-12-03; `shared/protocol.ts`, `host/glue.ts`, `host/cpu-budget.ts`,
+   `renderer/core.ts`). Item 17 put the page's own events under the quota by a list of them (Web A 1.8). Two ways past
+   it stayed open, both of them a widget's own doing, with no one touching it:
+   - **A pointer's hover and its moves.** The page fires a pointer's over, out, enter and leave (both kinds) for a
+     pointer at rest as well, as the widget's own content moves under it, and WebKit makes moves of it; they ran as
+     `event` tasks, which always run. Three strips sliding under a resting cursor, a listener of 250 ms on their hover
+     events, ran 9.9 s of script in 10 s and held a widget beside it, which counts every 100 ms, to 2 counts; a widget
+     started after the strips' was destroyed had not drawn 15 s later. The list is turned around (`INPUT_EVENTS`,
+     `isInput`): what runs whatever the quota says is what the user does — a press, its release, a click, the renderer's
+     double click and context menu, and a move with a button down (a drag is input); every other event, the profile's
+     and any a later one adds, is `lifecycle` and waits as item 17's do (`AUTONOMOUS_EVENTS` is gone). A move that waits
+     right after another of its pointer's takes its place, the movement of both summed, as the renderer merges a
+     frame's. An input drops the moves of its pointer that wait (`pointerOf`: a pointer event's `pointerId`; the mouse
+     for a compatibility mouse event, which carries none, and for a pointer event of a mouse — Chromium's click is one):
+     it said where the pointer is, and a move after it would have put it back, its `buttons` too. A hover that waits
+     keeps its order among the page's events, after a press that overtook it, as item 17's already do. Two ways round
+     that order are closed for every `lifecycle` event: one that came while others waited ran at once when the quota was
+     back before the glue woke for them, and one that came while they ran (the loop held them out of the queue) ran
+     ahead of those not run yet. Now what waits stays in the queue until it runs, and an event that comes while some
+     wait goes behind them, their wake-up brought to now if the quota allows. The queue (256, item 17) drops by kind
+     (`eventDropRank`, `eventToDrop`), the oldest of the first kind that waits, or the one that comes when it is of a
+     kind before all of them: what the next one says again — an animation's iteration, a pointer's move
+     (`SUPERSEDED_EVENTS`) —, then a pointer's hover (`HOVER_EVENTS`: a leave lost leaves a tooltip open), then what
+     comes once for what the widget did — an animation's start or end, a transition's end —, and last the events the
+     shim keeps an element's state by (`STATE_EVENTS`: an image's load or error — `img.complete`, its natural size —, a
+     `<details>`' toggle).
+   - **Names.** `animationName`, `propertyName` and `pseudoElement` went into every event as long as the widget made
+     them: a 15,000-character name with each iteration. The renderer cuts them at 256 (`EVENT_NAME_LENGTH`) as it
+     serializes the event; the paint count reads the browser's event, not the copy.
+
+   Left as they are: an event that waited reaches a listener the widget added after it happened, as one the glue
+   deferred always did (item 17) — a cutoff for each listener belongs to the shim's dispatch, which has none. A press
+   that goes ahead of a load the glue deferred for the quota (item 17), or a timer that changes an image's src while
+   its load is on its way, still lets that load take the new src for its own: telling them apart needs the src's
+   change to be counted on both sides, through the validator, which may put a placeholder in its place.
+
+   The renderer still posts every event to the engine worker every widget of the page shares as a message of its own:
+   a CSS animation fires whether or not the widget keeps up, `1ms infinite` on n elements is n messages a frame, which
+   the quota holds the widget's code to but not the messages. A count of them in the renderer was tried and is not
+   taken. A queue of what is past a frame's count made every order a question of its own — what a press overtakes, what
+   a full queue drops, which frame a post counts to —, each fix opening the next case. A frame's events in one message
+   did too: the glue has to run them one task at a time, each to its end (a task started while another's QuickJS stack
+   waits for a layout query's answer took the engine worker, and with it the page, down), ahead of what comes
+   meanwhile even when one ends at once, and in turns that let other widgets in; and an image's load held to the
+   frame's end may meet a src the widget changed in between. That count belongs to upstream's renderer and glue
+   together.
+
+   Measured in headless Chromium on the dev server (`worker` transport, JSPI), 10 s of each widget beside one that
+   counts every 100 ms (about 100 counts alone), then `<p>new</p>` started beside them, master's code → this item's:
+
+   | widget | script in 10 s | neighbour's counts | messages to the engine | next widget's script ran |
+   |---|---|---|---|---|
+   | a 250 ms loop from `setInterval(…, 10)` (control) | 3.0 → 3.0 s | 76 → 74 | 0 → 0 | 21 → 18 ms |
+   | 250 ms listeners on a hover under a resting pointer (three sliding strips) | 9.9 → 3.1 s | 1 → 74 | 1,202 → 1,180 | not in 15 s → 83 ms |
+   | 1 ms listeners on 100 elements' `1ms infinite`, a 15,000-character name | 3.0 → 3.0 s | 76 → 85 | 60,100 → 60,000 | 332 → 25 ms |
+
+   The hover's loop is held to the quota and leaves the engine to the others; the animations' was held already (item
+   17), and their messages stay as many (above), each with a name of 256 characters at most instead of 15,000. In
+   `e2e/popupSandboxWidgets.spec.ts`, 100 ms listeners on the strips' hover run some 9 times in 3 s in Chromium and
+   WebKit while a press reaches the widget in well under a second; on master's code the press does not reach it in 3 s
+   (Firefox fires no hover for content moving under a resting pointer). The Bench (`lib/widgetSandbox/bench.ts`,
+   whose scenarios fire no flood of events), master's code → this item's, one run each on a busy 32-core machine, the
+   JSPI worker: first widget drawn 490 → 476 ms, one at a time 46 → 31 ms (median), eight at once 287 → 294 ms, eight
+   animated 282 → 169 ms/s of the page's thread at 60 fps both, large DOM 43.7 → 46.1 fps — within the run's spread,
+   which moved other cells by more both ways (asyncify's eight at once 441 → 342 ms, JSPI's query after a style
+   change 648 → 1037 µs).
+
+   Unit tests in `widgetSandboxQuotaWebA.test.ts` (the glue, every transport) and `widgetSandboxHardening.test.ts` (the
+   renderer's names); `e2e/popupSandboxWidgets.spec.ts` has the strips' hover. Upstream: the list and the names belong
+   to every client; the quota's other copies (Swift, Kotlin, C++) and `tests/fixtures/cpu-budget.json` have no
+   `lifecycle` yet. Not from Web A: found in a review of item 17.
 
 Dropped with v0.1.0 (profile 1 has no libraries and canvas 2D only): the library URLs from the host, the bridge's
 `gesture` flag (v0.1.0 numbers gestures itself), and tweb's WebGL / three.js extension. The last state of those is kept

@@ -20,8 +20,8 @@ import { newQuickJSWASMModuleFromVariant, newVariant, type QuickJSContext, type 
 // QuickJS built from the TelegramMessenger/quickjs fork (packages/quickjs-wasm, decisions.md).
 import baseVariant from '@telegram/widget-sandbox-quickjs';
 import wasmUrl from '@telegram/widget-sandbox-quickjs/wasm?url';
-import { AUTONOMOUS_EVENTS, CpuBudget, MAX_DEFERRED_LIFECYCLE, opsCostMs, queryLimitHit as queryLimitOf, queryLimitReason } from './cpu-budget';
-import { LIMIT_DEFAULTS, MAX_ANIM_BATCH_BYTES, MAX_TIMER_DELAY_MS, SAB_BIN_LEN, SAB_HEADER, SAB_JSON_LEN, SAB_STATE, WASM_INITIAL_PAGES, WASM_PAGE_BYTES, type HostToWorker, type SandboxConfig, type Stats, type SyncTransport, type WorkerToHost } from '../shared/protocol';
+import { CpuBudget, MAX_DEFERRED_LIFECYCLE, opsCostMs, queryLimitHit as queryLimitOf, queryLimitReason } from './cpu-budget';
+import { LIMIT_DEFAULTS, MOVE_EVENTS, dropMovesOf, eventToDrop, isInput, type WidgetEvent, MAX_ANIM_BATCH_BYTES, MAX_TIMER_DELAY_MS, SAB_BIN_LEN, SAB_HEADER, SAB_JSON_LEN, SAB_STATE, WASM_INITIAL_PAGES, WASM_PAGE_BYTES, type HostToWorker, type SandboxConfig, type Stats, type SyncTransport, type WorkerToHost } from '../shared/protocol';
 
 import { STORAGE_QUOTA_BYTES } from '../shared/sdk-policy';
 import { formatIntl } from '../shared/intl';
@@ -351,19 +351,34 @@ export function createGlue(env: GlueEnv): Glue {
     } else if (kind === 'timer' && deferred.some((d) => d.kind === 'timer' && d.arg === arg)) {
       return; // intervals do not accumulate missed ticks
     } else if (budgetKind === 'lifecycle') {
+      // tweb (item 19): a pointer's move that waits right after another of that pointer's takes its place, carrying the
+      // movement of both, as the renderer merges a frame's
+      const ev = arg as WidgetEvent | null, last = deferred[deferred.length - 1];
+      if (ev && MOVE_EVENTS.has(ev.type) && last?.budget === 'lifecycle') {
+        const was = last.arg as WidgetEvent;
+        if (was.type === ev.type && was.pointerId === ev.pointerId) {
+          last.arg = { ...ev, movementX: (was.movementX ?? 0) + (ev.movementX ?? 0), movementY: (was.movementY ?? 0) + (ev.movementY ?? 0) };
+          return;
+        }
+      }
       // tweb (Web A 1.8): what the page fires on its own piles up while the widget is throttled (a thousand animations
-      // ending each frame): at most MAX_DEFERRED_LIFECYCLE wait, the oldest goes first; the others keep their order
-      let waiting = 0, oldest = -1;
-      for (let i = 0; i < deferred.length; i++) if (deferred[i].budget === 'lifecycle') { if (oldest < 0) oldest = i; waiting++; }
-      if (waiting >= MAX_DEFERRED_LIFECYCLE) {
-        deferred.splice(oldest, 1);
+      // ending each frame): at most MAX_DEFERRED_LIFECYCLE wait, the oldest goes first (item 19: the oldest the page
+      // fires again, protocol.ts `eventToDrop`); the others keep their order
+      let waiting = 0;
+      for (const d of deferred) if (d.budget === 'lifecycle') waiting++;
+      const drop = waiting < MAX_DEFERRED_LIFECYCLE ? null :
+        eventToDrop(deferred, (d) => d.budget === 'lifecycle' ? String((d.arg as WidgetEvent | null)?.type) : undefined, String(ev?.type));
+      if (drop !== null) {
+        if (drop >= 0) deferred.splice(drop, 1);
         lifecycleDropped++;
         const now = performance.now();
         if (now - lastLifecycleDiag >= 1000) {
           lastLifecycleDiag = now;
-          post({ type: 'diag', kind: 'lifecycle-dropped', detail: `${lifecycleDropped} page events (load, toggle, animation, transition) dropped: at most ${MAX_DEFERRED_LIFECYCLE} wait for the CPU quota` });
+          post({ type: 'diag', kind: 'lifecycle-dropped', detail: `${lifecycleDropped} page events (load, toggle, animation, transition, a pointer's hover or move) dropped: at most ${MAX_DEFERRED_LIFECYCLE} wait for the CPU quota` });
           lifecycleDropped = 0;
         }
+        // the one that comes is of those the page fires again, and only what comes once waits
+        if (drop < 0) return;
       }
     }
     deferred.push(budgetKind === kind && !gesture ? { kind, arg } : { kind, arg, budget: budgetKind, gesture });
@@ -380,19 +395,23 @@ export function createGlue(env: GlueEnv): Glue {
     wakeTimer = null;
     wakeAt = Infinity;
     hiddenTickAt = 0;
-    runDeferred(deferred.splice(0));
+    runDeferred();
   }
 
-  /** Runs deferred tasks in order; stops (and re-queues the rest) if one is deferred again. */
-  function runDeferred(items: Deferred[]) {
-    for (let i = 0; i < items.length; i++) {
+  /**
+   * Runs deferred tasks in order; stops (and leaves the rest waiting) if one is deferred again. tweb (item 19): they
+   * stay in `deferred` until each runs, so what comes meanwhile sees them waiting.
+   */
+  function runDeferred() {
+    while (deferred.length) {
       if (dead) return;
       // `worker`: the one before is waiting for an answer
-      if (busy) { afterTask.push(() => runDeferred(items.slice(i))); return; }
-      const { kind, arg, budget: budgetKind = kind, gesture = 0 } = items[i];
+      if (busy) { afterTask.push(runDeferred); return; }
+      const item = deferred.shift()!;
+      const { kind, arg, budget: budgetKind = kind, gesture = 0 } = item;
       // tweb (Web A 1.10): the requeue is this loop's alone: `dispatch` deferring it as well ran it twice
       if (!dispatch(kind, arg, gesture, budgetKind, false)) {
-        deferred.unshift(...items.slice(i));
+        deferred.unshift(item);
         return;
       }
     }
@@ -853,6 +872,12 @@ export function createGlue(env: GlueEnv): Glue {
     // when `runDeferred` retries it, which puts it back itself
     const js = budget.decide(budgetKind, now);
     const main = mainBudget.decide(budgetKind, now);
+    // tweb (item 19): a page event that comes while others wait goes behind them, in order, and they run now
+    if (requeue && js.run && main.run && budgetKind === 'lifecycle' && deferred.some((d) => d.budget === 'lifecycle')) {
+      defer(kind, arg, budgetKind, gesture);
+      scheduleWake(now);
+      return false;
+    }
     if (!js.run || !main.run) {
       if (budget.shouldKill(now)) {
         kill(`CPU quota: throttled for ${(budget.throttledFor(now) / 1000).toFixed(1)} s (${config.cpuQuotaMs} ms per ${config.cpuQuotaWindowMs} ms, cpuKillAfterMs=${config.cpuKillAfterMs})`);
@@ -1059,9 +1084,13 @@ export function createGlue(env: GlueEnv): Glue {
       case 'event': {
         // The host's gesture number (trusted input only) rides along with bridge
         // calls made in this event's task; the host decides whether to honour them.
-        // tweb (Web A 1.8): an event the page fired on its own waits for the quota; the shim gets it as an event all the same
-        const type = (msg.ev as { type?: unknown } | null)?.type;
-        dispatch('event', msg.ev, typeof msg.gesture === 'number' ? msg.gesture : 0, typeof type === 'string' && AUTONOMOUS_EVENTS.has(type) ? 'lifecycle' : 'event');
+        // tweb (Web A 1.8, item 19): only the user's input runs whatever the quota says; every other event waits for it,
+        // and the shim gets it as an event all the same
+        const ev = msg.ev as WidgetEvent | null;
+        const input = typeof ev?.type === 'string' && isInput(ev);
+        // tweb (item 19): the moves of its pointer that wait would put the pointer back
+        if (input) dropMovesOf(deferred, (d) => d.budget === 'lifecycle' ? d.arg as WidgetEvent : null, ev!);
+        dispatch('event', msg.ev, typeof msg.gesture === 'number' ? msg.gesture : 0, input ? 'event' : 'lifecycle');
         return;
       }
       case 'frame':

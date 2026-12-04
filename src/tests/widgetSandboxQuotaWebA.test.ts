@@ -18,6 +18,8 @@ const SAB_SIZE = 16 * 1024 * 1024;
 const SAB_HEADER = 16;
 /** cpu-budget.ts: the lifecycle events a throttled widget may have waiting. */
 const MAX_DEFERRED_LIFECYCLE = 256;
+/** The whole numbers from `from` up to `to`, `to` not among them. */
+const range = (from: number, to: number) => Array.from({length: to - from}, (_, i) => from + i);
 // What tweb took from Web A's list of changes to widget-sandbox v0.6.3 for the glue and the host (package D): events
 // the page fires on its own wait for the CPU quota, one slice covers a task's scripts on every transport, a deferred
 // task goes back once, the page's real cost of applying a widget's DOM is charged past the model, a query's answer
@@ -80,7 +82,7 @@ vi.mock('widget-sandbox/host/engine-client', () => ({
 
 /**
  * The sandbox bundle's stand-in. Its document is the widget's HTML as JSON: how many inline scripts it has and how
- * long each works. An event logs its type (with `seq` and `animationName`, as they came), after working `workMs` and
+ * long each works. An event logs its type (with `seq`, `animationName` and `movementX`, as they came), after working `workMs` and
  * sending `ops` ops; a frame logs `frame`; `loaded` logs `loaded`.
  */
 const BUNDLE = `(function(host) {
@@ -102,7 +104,7 @@ const BUNDLE = `(function(host) {
         const ev = JSON.parse(arg);
         if(ev.workMs) busy(ev.workMs);
         if(ev.ops) host('ops', JSON.stringify(Array.from({length: ev.ops}, (_, i) => ({op: 'text', id: 100 + i, data: ''}))));
-        host('log', 'log:' + ev.type + (ev.seq !== undefined ? ':' + ev.seq : '') + (ev.animationName ? ':' + ev.animationName : ''));
+        host('log', 'log:' + ev.type + (ev.seq !== undefined ? ':' + ev.seq : '') + (ev.animationName ? ':' + ev.animationName : '') + (ev.movementX !== undefined ? ':m' + ev.movementX : ''));
         return '';
       }
       case 'frame': host('log', 'log:frame'); return '';
@@ -182,13 +184,20 @@ async function startWidget(transport: Transport, config: Partial<SandboxConfig> 
  */
 const TIGHT = {cpuQuotaMs: 40, cpuQuotaWindowMs: 200};
 const ev = (type: string, fields: Record<string, unknown> = {}): HostToWorker => ({type: 'event', ev: {type, targetId: 2, ...fields}});
+/** The transports the quota runs on in this thread. */
+const QUOTA_TRANSPORTS = ['inline', 'jspi', 'asyncify'] as const;
+/** A widget on `transport` throttled by a click that worked 100 ms, once the click has run. */
+async function throttled(transport: Transport) {
+  const w = await startWidget(transport, TIGHT);
+  w.glue.receive(ev('click', {workMs: 100}));
+  await until(() => w.logs().includes('click'));
+  return w;
+}
 
 describe('events the page fires on its own (Web A 1.8)', () => {
-  for(const transport of ['inline', 'jspi', 'asyncify'] as const) {
+  for(const transport of QUOTA_TRANSPORTS) {
     it(`wait for the quota like timers, as events, while input runs (${transport})`, async() => {
-      const w = await startWidget(transport, TIGHT);
-      w.glue.receive(ev('click', {workMs: 100}));
-      await until(() => w.logs().includes('click'));
+      const w = await throttled(transport);
       w.glue.receive(ev('animationend', {animationName: 'spin'}));
       w.glue.receive(ev('click'));
       await pause(20);
@@ -199,21 +208,133 @@ describe('events the page fires on its own (Web A 1.8)', () => {
     }, 30_000);
   }
 
+  /**
+   * A widget throttled on `inline`, sent `before` and then 44 more events of `type` than may wait, numbered on from
+   * `before`'s: what it heard, and the numbers of those of `type` it ran, once the last has run.
+   */
+  const overflowed = async(type: string, before: HostToWorker[] = []) => {
+    const w = await throttled('inline');
+    for(const msg of before) w.glue.receive(msg);
+    const end = before.length + MAX_DEFERRED_LIFECYCLE + 44;
+    for(let seq = before.length; seq < end; seq++) w.glue.receive(ev(type, {seq}));
+    await until(() => w.logs().includes(`${type}:${end - 1}`), 10_000);
+    return {w, end, seqs: w.logs().filter((text) => text.startsWith(type)).map((text) => Number(text.split(':')[1]))};
+  };
+
   it(`keep at most ${MAX_DEFERRED_LIFECYCLE} waiting, the newest, in order, and say that some went`, async() => {
-    const w = await startWidget('inline', TIGHT);
-    w.glue.receive(ev('click', {workMs: 100}));
-    const count = MAX_DEFERRED_LIFECYCLE + 44;
-    for(let seq = 0; seq < count; seq++) w.glue.receive(ev('animationiteration', {seq}));
-    await until(() => w.logs().includes(`animationiteration:${count - 1}`), 10_000);
-    const seqs = w.logs().filter((text) => text.startsWith('animationiteration')).map((text) => Number(text.split(':')[1]));
-    expect(seqs).toEqual(Array.from({length: MAX_DEFERRED_LIFECYCLE}, (_, i) => count - MAX_DEFERRED_LIFECYCLE + i));
+    const {w, end, seqs} = await overflowed('animationiteration');
+    expect(seqs).toEqual(range(end - MAX_DEFERRED_LIFECYCLE, end));
     // reported at most once a second: the first one at once
     expect(w.diags('lifecycle-dropped')).toEqual([expect.stringMatching(/^1 page events .* dropped: at most 256 wait/)]);
+  }, 30_000);
+
+  it('drop what the next one says again before a pointer\'s hover, and that before what comes once (item 19)', async() => {
+    const {w, end, seqs} = await overflowed('animationiteration', [ev('load', {seq: 0}), ev('mouseout', {seq: 1})]);
+    // the image's load, the hover, and the newest iterations there was room for beside them
+    expect(w.logs().slice(2, 4)).toEqual(['load:0', 'mouseout:1']);
+    expect(seqs).toEqual(range(end - (MAX_DEFERRED_LIFECYCLE - 2), end));
+  }, 30_000);
+
+  it('drop what comes once for what the widget did before an image\'s completion (item 19)', async() => {
+    const {w, end, seqs} = await overflowed('transitionend', [ev('load', {seq: 0})]);
+    expect(w.logs()[2]).toBe('load:0');
+    expect(seqs).toEqual(range(end - (MAX_DEFERRED_LIFECYCLE - 1), end));
+  }, 30_000);
+
+  it('drop the one that comes when it is of a kind before all that wait (item 19)', async() => {
+    const w = await startWidget('inline', TIGHT);
+    w.glue.receive(ev('click', {workMs: 100}));
+    for(let seq = 0; seq < MAX_DEFERRED_LIFECYCLE; seq++) w.glue.receive(ev('load', {seq}));
+    w.glue.receive(ev('animationiteration', {seq: MAX_DEFERRED_LIFECYCLE}));
+    w.glue.receive(ev('mouseout', {seq: MAX_DEFERRED_LIFECYCLE + 1}));
+    await until(() => w.logs().includes(`load:${MAX_DEFERRED_LIFECYCLE - 1}`), 10_000);
+    await pause(300);
+    expect(w.logs().slice(2)).toEqual(range(0, MAX_DEFERRED_LIFECYCLE).map((seq) => `load:${seq}`));
+    expect(w.diags('lifecycle-dropped')).toEqual([expect.stringMatching(/^1 page events .* dropped/)]);
+  }, 30_000);
+});
+
+// What the user does — a press, its release, a click, a move with a button down — runs whatever the quota says; a
+// pointer's hover and its moves with no button down come for a pointer at rest as well, as the widget's content moves
+// under it, and wait for the quota as the page's own events do, in the order they came (UPSTREAM.md, item 19).
+describe('a pointer\'s hover and its moves with no button down', () => {
+  /** What the widget heard first: the click that throttled it. */
+  const THROTTLED = ['loaded', 'click'];
+
+  for(const transport of QUOTA_TRANSPORTS) {
+    it(`wait for the quota, in order, while presses and a drag's moves run; a move from before its pointer's press never comes (${transport})`, async() => {
+      const w = await throttled(transport);
+      w.glue.receive(ev('pointerover'));
+      w.glue.receive(ev('mouseenter'));
+      w.glue.receive(ev('pointermove', {pointerId: 1, buttons: 0, seq: 0}));
+      w.glue.receive(ev('pointerdown', {pointerId: 1, buttons: 1}));
+      w.glue.receive(ev('pointermove', {pointerId: 1, buttons: 1, seq: 1}));
+      w.glue.receive(ev('pointerup', {pointerId: 1, buttons: 0}));
+      w.glue.receive(ev('pointerout'));
+      await pause(20);
+      const input = [...THROTTLED, 'pointerdown', 'pointermove:1', 'pointerup'];
+      expect(w.logs()).toEqual(input);
+      await until(() => w.logs().length === 8, 2000);
+      await pause(300);
+      expect(w.logs()).toEqual([...input, 'pointerover', 'mouseenter', 'pointerout']);
+      expect(w.diags('cpu-throttled').join()).toContain('lifecycle');
+    }, 30_000);
+
+    it(`come after those that wait when the quota is back before the glue wakes for them (${transport})`, async() => {
+      const w = await throttled(transport);
+      w.glue.receive(ev('pointerover'));
+      w.glue.receive(ev('pointermove', {pointerId: 1, buttons: 0, movementX: 1, seq: 0}));
+      // both wait (`worker`: once the click's task has ended), and nothing of this thread runs, the glue's wake-up
+      // included, while the quota comes back
+      await until(() => w.diags('cpu-throttled').length > 0);
+      const t = Date.now();
+      while(Date.now() - t < 700) {}
+      w.glue.receive(ev('pointermove', {pointerId: 1, buttons: 0, movementX: 2, seq: 1}));
+      w.glue.receive(ev('pointerout'));
+      await until(() => w.logs().includes('pointerout'), 2000);
+      await pause(300);
+      // the newest position last, with the movement of both
+      expect(w.logs()).toEqual([...THROTTLED, 'pointerover', 'pointermove:1:m3', 'pointerout']);
+    }, 30_000);
+
+    it(`come after those that wait while these run (${transport})`, async() => {
+      const w = await startWidget(transport, TIGHT, {}, (msg) => {
+        // one comes as the first of those that waited runs
+        if(msg.type === 'log' && msg.text === 'pointerover:0') w.glue.receive(ev('pointerout', {seq: 3}));
+      });
+      w.glue.receive(ev('click', {workMs: 100}));
+      for(let seq = 0; seq < 3; seq++) w.glue.receive(ev('pointerover', {seq}));
+      await until(() => w.logs().includes('pointerout:3'), 3000);
+      await pause(100);
+      expect(w.logs()).toEqual([...THROTTLED, 'pointerover:0', 'pointerover:1', 'pointerover:2', 'pointerout:3']);
+    }, 30_000);
+  }
+
+  it('wait as one a pointer while nothing comes between them, with the movement of all', async() => {
+    const w = await throttled('inline');
+    const moves: [string, number, number][] = [['pointermove', 1, 1], ['pointermove', 1, 2], ['pointermove', 2, 4], ['pointermove', 1, 8], ['mousemove', undefined, 16], ['mousemove', undefined, 32]];
+    moves.forEach(([type, pointerId, movementX], seq) => w.glue.receive(ev(type, {pointerId, buttons: 0, movementX, seq})));
+    await until(() => w.logs().some((text) => text.startsWith('mousemove')), 2000);
+    await pause(300);
+    expect(w.logs().slice(THROTTLED.length)).toEqual(['pointermove:1:m3', 'pointermove:2:m4', 'pointermove:3:m8', 'mousemove:5:m48']);
+  }, 30_000);
+
+  it('an input drops the waiting moves of its own pointer, not another\'s', async() => {
+    const w = await throttled('inline');
+    // a pen's hover, and the mouse's in both kinds
+    w.glue.receive(ev('pointermove', {pointerId: 2, pointerType: 'pen', buttons: 0, seq: 0}));
+    w.glue.receive(ev('pointermove', {pointerId: 1, pointerType: 'mouse', buttons: 0, seq: 1}));
+    w.glue.receive(ev('mousemove', {buttons: 0, seq: 2}));
+    // the mouse's click, a pointer event in Chromium
+    w.glue.receive(ev('click', {pointerId: 1, pointerType: 'mouse'}));
+    await until(() => w.logs().includes('pointermove:0'), 2000);
+    await pause(300);
+    expect(w.logs().slice(THROTTLED.length)).toEqual(['click', 'pointermove:0']);
   }, 30_000);
 });
 
 describe('a deferred task retried while still over the quota (Web A 1.10)', () => {
-  for(const transport of ['inline', 'jspi', 'asyncify'] as const) {
+  for(const transport of QUOTA_TRANSPORTS) {
     it(`goes back once, ahead of the rest, in order (${transport})`, async() => {
       const w = await startWidget(transport, TIGHT);
       w.glue.receive(ev('click', {workMs: 100}));
