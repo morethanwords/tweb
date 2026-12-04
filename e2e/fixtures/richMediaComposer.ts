@@ -19,6 +19,8 @@ export function mountRichMediaComposerHarness({premiumRequired = false, sendsRic
   const requests: Array<ReturnType<typeof deferredPromise<ChatInputRichMedia>>> = [];
   // whether each upload was asked for as a file block, and under what name
   const asFileRequests: boolean[] = [];
+  // the rights asked for before an insert: whether each of its files goes as a file block
+  const authorizeRequests: boolean[][] = [];
   const requestNames: string[] = [];
   // a file's or an audio's upload, as the worker keeps one for its row (`prepareRichMessageMedia`)
   const uploads = new Map<string, CancellablePromise<void>>();
@@ -56,7 +58,10 @@ export function mountRichMediaComposerHarness({premiumRequired = false, sendsRic
       media: {
         capture: () => ({
           isCurrent: () => active,
-          authorize: async() => true,
+          authorize: async(files) => {
+            authorizeRequests.push(files.map(({asFile}) => asFile));
+            return true;
+          },
           // the local document a row is drawn from, as the worker makes one of the file
           prepare: async(details, fileName, asFile) => {
             const file = details.file as File;
@@ -117,10 +122,15 @@ export function mountRichMediaComposerHarness({premiumRequired = false, sendsRic
       document: field.editor.getDocument(),
       uploads: requests.length,
       asFileRequests: [...asFileRequests],
+      authorizeRequests: authorizeRequests.map((request) => [...request]),
       tasks: field.media.pendingTasks,
       cancelRequests,
       sends
     }),
+    /** The media blocks of the document, each as its kind and its items' kinds (a collage's, a slideshow's) */
+    mediaBlocks: () => (field.editor.getDocument().content || [])
+    .filter((node) => node.type === 'richMedia')
+    .map(({attrs: {block}}) => [block._ as string, ...(block.items || []).map((item: {_: string}) => item._)]),
     setText: (text: string) => field.editor.setTextWithEntities(text),
     setDocument: (document: Parameters<RichMessageInputController['editor']['setDocument']>[0]) => {
       field.editor.setDocument(document);

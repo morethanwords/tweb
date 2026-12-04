@@ -35,9 +35,8 @@ const insertFiles = (page: Page, files: {name: string, type: string, size?: numb
   )), asFile)
 ), {files, asFile});
 
-const mediaBlocks = async(page: Page) => (await state(page)).document.content
-.filter((node) => node.type === 'richMedia')
-.map((node) => node.attrs.block._);
+const mediaBlocks = async(page: Page) => (await page.evaluate(() => window.richMediaComposerHarness.mediaBlocks()))
+.map(([block]) => block);
 
 test('a file goes in where the caret is as a file block, uploads as a file and is sent as one, with its caption', async({page}) => {
   await open(page);

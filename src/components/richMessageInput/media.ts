@@ -10,6 +10,7 @@ import type {ChatInputRichMediaUploadItem} from '@components/chat/inputEditor/ty
 import {createRichMediaPreviewUrl} from '@components/chat/inputEditor/mediaPreviewUrl';
 import type {PreparedRichMessageMedia, SendFileDetails, UploadedRichMessageMedia} from '@appManagers/appMessagesManager';
 import {loadRichMediaPreview} from '@components/richMessageInput/mediaPreview';
+import {isAnimatedWebp} from '@lib/webp/container';
 
 export type RichMediaUploadTaskItem = ChatInputRichMediaUploadItem & {
   /** Bumped by every start and by a cancel, so a superseded run drops its result. */
@@ -31,7 +32,8 @@ export type RichMediaUploadTaskItem = ChatInputRichMediaUploadItem & {
 
 export type RichMediaUploadSession = {
   isCurrent: () => boolean,
-  authorize: (files: File[], asFile?: boolean) => Promise<boolean>,
+  // `asFile`: the file goes as a file block
+  authorize: (files: {file: File, asFile: boolean}[]) => Promise<boolean>,
   // `asFile`: a file block (`uploadRichMessageMedia`)
   prepare: (details: SendFileDetails, fileName: string, asFile?: boolean) => Promise<PreparedRichMessageMedia>,
   upload: (details: SendFileDetails, fileName: string, asFile?: boolean) => Promise<UploadedRichMessageMedia>,
@@ -330,22 +332,27 @@ export default class RichMediaUploads {
       toastNew({langPackKey: 'RichMessage.Error.InsertTargetChanged'});
       return false;
     }
-    const entries = files.map((inputFile) => {
+    const entries = await Promise.all(files.map(async(inputFile) => {
       const file = normalizeRichMessageMediaFile(inputFile);
       const mimeType = getFileMimeType(file);
-      return {
-        file,
-        mimeType,
-        type: getRichMessageMediaFileType(mimeType, file.name, asFile)
-      };
-    });
+      let type = getRichMessageMediaFileType(mimeType, file.name, asFile);
+      // * a photo is one still picture: an animated one goes in as a file, keeping its animation - but for a picture
+      // * put into a collage or a slideshow, a layout of pictures, or in place of a block's picture, where it stays one,
+      // * of its first frame
+      if(type === 'photo' && !itemAction && await isAnimatedWebp(file)) {
+        type = 'document';
+      }
+
+      return {file, mimeType, type};
+    }));
+    if(!isCurrent()) return false;
     // a collage or a slideshow takes photos and videos only
     if(itemAction && entries.some(({type}) => type !== 'photo' && type !== 'video')) {
       toastNew({langPackKey: 'RichMessage.Error.UnsupportedContent'});
       return false;
     }
 
-    const allowed = await session.authorize(entries.map(({file}) => file), asFile);
+    const allowed = await session.authorize(entries.map(({file, type}) => ({file, asFile: type === 'document'})));
     if(!allowed || !isCurrent()) return false;
     if(!selectionIsCurrent()) {
       toastNew({langPackKey: 'RichMessage.Error.InsertTargetChanged'});

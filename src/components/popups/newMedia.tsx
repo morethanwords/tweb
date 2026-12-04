@@ -48,6 +48,7 @@ import {MiddlewareHelper} from '@helpers/middleware';
 import animationIntersector, {AnimationItemGroup} from '@components/animationIntersector';
 import scaleMediaElement from '@helpers/canvas/scaleMediaElement';
 import photoUploadPreparation, {encodePreparedPhoto, isValidPhotoDimensions, PHOTO_COMPRESSED_QUALITY, PHOTO_HEAVY_BYTES} from '@helpers/canvas/photoUploadPreparation';
+import {isAnimatedWebp} from '@lib/webp/container';
 import {doubleRaf, fastRafPromise} from '@helpers/schedulers';
 import defineNotNumerableProperties from '@helpers/object/defineNotNumerableProperties';
 import {DocumentAttribute, DraftMessage, MessageEntity, Photo, PhotoSize} from '@layer';
@@ -266,8 +267,12 @@ export default function showNewMediaPopup(
   const pendingEditResults = new WeakMap<File, MediaEditorFinalResult>;
   const convertedFiles = new WeakMap<File, {file: File, width: number, height: number, duration: number}>;
   const failedConversions = new WeakSet<File>;
-  // * images whose sides the server takes for no photo's (isValidPhotoDimensions): files, whatever is chosen
+  // * images whose sides the server takes for no photo's (isValidPhotoDimensions), and animations: files, whatever is
+  // * chosen
   const notPhotoFiles = new WeakSet<File | MyDocument>;
+  // * images being told by their headers, an animation from a still picture: what they go as is not known yet. A few
+  // * bytes read each, so Send is not locked for them - a lock would blink on every image added - it sends nothing
+  const pendingAnimationChecks = new Set<Promise<boolean>>;
   const fileConversions = new Map<File, {promise: Promise<void>, progress: Signal<number>, info: Promise<{width: number, height: number} | undefined>}>;
   // * heavy work (conversions) waits for this so it doesn't jank the open animation
   const openAnimationDeferred = deferredPromise<void>();
@@ -1013,7 +1018,9 @@ export default function showNewMediaPopup(
   }
 
   async function performSend(force = false) {
-    if(fileConversions.size) { // * the file to send doesn't exist yet
+    // * the file to send doesn't exist yet, or what it goes as is not known yet: sent now, an animation would go as a
+    // * photo, and the price it takes off once known would be gone after the priced photos had gone
+    if(fileConversions.size || pendingAnimationChecks.size) {
       return;
     }
 
@@ -1068,6 +1075,12 @@ export default function showNewMediaPopup(
       ...chat.getMessageSendingParams(),
       onlyVisible: isEphemeral
     });
+    // * and of an image added meanwhile - checked before the paid-message payment is prepared, which a send that stops
+    // * after it would leave held
+    if(pendingAnimationChecks.size) {
+      return;
+    }
+
     willAttach.isMedia = willAttach.type === 'media' || undefined;
     const {sendFileDetails, isMedia} = willAttach;
 
@@ -1552,6 +1565,18 @@ export default function showNewMediaPopup(
       addGifLabel();
       addVideoTime();
     } else {
+      // * a photo is one still picture: an animated one would go out as its first frame, so it goes as a file - but for
+      // * one put in place of a picture of an album, which holds pictures only, where it stays one, of its first frame
+      if(!isEditingMediaFromAlbum()) {
+        const animationCheck = isAnimatedWebp(file);
+        pendingAnimationChecks.add(animationCheck);
+        const isAnimated = await animationCheck;
+        pendingAnimationChecks.delete(animationCheck);
+        if(isAnimated) {
+          return attachNotPhoto(params);
+        }
+      }
+
       const img = new Image();
       img.alt = '';
       itemDiv.append(img);
@@ -1822,7 +1847,8 @@ export default function showNewMediaPopup(
     return result;
   }
 
-  // * an image the server takes for no photo's is shown and sent as a file from now on, as if picked so
+  // * an image that is no photo - the server takes none of its sides, or it is animated - is shown and sent as a file
+  // * from now on, as if picked so
   function attachNotPhoto(params: SendFileParams): Promise<void> {
     notPhotoFiles.add(params.file);
     // * the priced media must not go out free: the price comes off at once, as for an unpayable file added - not when

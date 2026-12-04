@@ -100,12 +100,23 @@ export function makeSendingChat(chat: any, peerId: PeerId = chat.peerId) {
   };
 }
 
+// * a file of the sandbox's own, as picked under `name`
+async function loadSandboxFile(url: string, name: string, type: string) {
+  const response = await fetch(url);
+  if(!response.ok) throw new Error('Sandbox media fixture could not be loaded');
+  return new File([await response.blob()], name, {type});
+}
+
 // * a real photo: a real preview size also exercises the edit/spoiler/delete controls
 async function loadSandboxPhoto(name: string) {
   const {CHAT_INPUT_EDITOR_TEST_MEDIA_URL} = await import('@components/chat/inputEditor/testData');
-  const response = await fetch(CHAT_INPUT_EDITOR_TEST_MEDIA_URL);
-  if(!response.ok) throw new Error('Sandbox media fixture could not be loaded');
-  return new File([await response.blob()], name, {type: 'image/jpeg'});
+  return loadSandboxFile(CHAT_INPUT_EDITOR_TEST_MEDIA_URL, name, 'image/jpeg');
+}
+
+// * an animated WebP: two frames of a browser's encoder
+async function loadSandboxAnimation() {
+  const {WEBP_PICTURE_URLS} = await import('@/tests/fixtures/webpPictures');
+  return loadSandboxFile(WEBP_PICTURE_URLS.animation, 'sandbox-animation.webp', 'image/webp');
 }
 
 defineStories('Live streams', [false, true].map((active) => ({
@@ -176,6 +187,37 @@ defineStories('Composer & bots', [
     }
   },
   {
+    // a photo is one still picture: an animated WebP is shown and sent as a file, keeping its animation, while a still
+    // WebP stays a photo
+    id: 'newMedia/animatedWebp',
+    fixtureOnly: true,
+    title: 'Attach a still WebP and an animated one',
+    open: async(ctx) => {
+      const [{default: showNewMediaPopup}, {WEBP_PICTURE_URLS}] = await Promise.all([
+        import('@components/popups/newMedia'),
+        import('@/tests/fixtures/webpPictures')
+      ]);
+      showNewMediaPopup(makeSendingChat(ctx.chat()), [
+        await loadSandboxFile(WEBP_PICTURE_URLS.still, 'sandbox-still.webp', 'image/webp'),
+        await loadSandboxAnimation()
+      ], 'media');
+    }
+  },
+  {
+    // an album holds pictures only: an animated WebP put in place of one of its pictures stays a picture there, of its
+    // first frame
+    id: 'newMedia/animatedWebpInAlbum',
+    fixtureOnly: true,
+    title: 'Replace a picture of an album with an animated WebP',
+    open: async(ctx) => {
+      const {default: showNewMediaPopup} = await import('@components/popups/newMedia');
+      const chat = makeSendingChat(ctx.chat());
+      // * the message being edited as one of a made-up album
+      chat.input = {...chat.input, editMessage: {...ctx.message(), grouped_id: 'sandbox-album'}};
+      showNewMediaPopup(chat, [await loadSandboxAnimation()], 'media');
+    }
+  },
+  {
     // a photo for a channel's post, which may be put behind a price: an image too wide for a photo added to it takes
     // the price off, since a file cannot be paid for
     id: 'newMedia/paidPhoto',
@@ -212,9 +254,7 @@ defineStories('Composer & bots', [
     open: async(ctx) => {
       const {default: showNewMediaPopup} = await import('@components/popups/newMedia');
       const {default: url} = await import('@/tests/fixtures/ephemeralBot/media/video.mp4?url');
-      const blob = await (await fetch(url)).blob();
-      const file = new File([blob], 'sandbox-video.mp4', {type: 'video/mp4'});
-      showNewMediaPopup(ctx.chat(), [file], 'media');
+      showNewMediaPopup(ctx.chat(), [await loadSandboxFile(url, 'sandbox-video.mp4', 'video/mp4')], 'media');
     }
   },
   // the ⋮ menu offers Archive for an added set; an archived one is offered to be added back. A title is its author's

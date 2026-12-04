@@ -1,22 +1,10 @@
 import {WebPDecoder} from '@vendor/libwebp-0.2.0';
 import {encode} from 'fast-png';
+import {getWebpChunkLength, isFourCC, isWebpHeader, readUint} from '@lib/webp/container';
 
 // * the decoder takes the size a file declares in a few bytes of its header and keeps every pixel in plain arrays,
 // * about 100 MB and 0.3 s a megapixel: a sticker is 512x512, and a larger picture is left as it is
 const MAX_PIXELS = 1024 * 1024;
-
-function isFourCC(data: Uint8Array, offset: number, name: string) {
-  return offset + 4 <= data.length && String.fromCharCode(...data.subarray(offset, offset + 4)) === name;
-}
-
-function readUint(data: Uint8Array, offset: number, length: number) {
-  let value = 0;
-  for(let i = length - 1; i >= 0; --i) {
-    value = value * 0x100 + data[offset + i];
-  }
-
-  return value;
-}
 
 /**
  * The size of the picture as the decoder will take it, from the header of the picture itself, reached the way the
@@ -25,7 +13,7 @@ function readUint(data: Uint8Array, offset: number, length: number) {
  * for a file where it is not found. WebPGetFeatures cannot tell: in this port it returns before it reads that header
  */
 function getWebpSize(data: Uint8Array) {
-  if(!isFourCC(data, 0, 'RIFF') || !isFourCC(data, 8, 'WEBP')) {
+  if(!isWebpHeader(data)) {
     return;
   }
 
@@ -37,8 +25,7 @@ function getWebpSize(data: Uint8Array) {
         return;
       }
 
-      const chunkSize = readUint(data, offset + 4, 4);
-      offset += 8 + chunkSize + (chunkSize & 1);
+      offset += getWebpChunkLength(readUint(data, offset + 4, 4));
     }
   }
 

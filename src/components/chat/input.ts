@@ -334,8 +334,8 @@ export default class ChatInput {
         const isCurrent = this.captureMessageInputContext();
         return {
           isCurrent,
-          authorize: async(files, asFile) => {
-            const rights = [...new Set(files.map(file => getRichMessageMediaRequiredRight(getFileMimeType(file), file.name, asFile)))];
+          authorize: async(files) => {
+            const rights = [...new Set(files.map(({file, asFile}) => getRichMessageMediaRequiredRight(getFileMimeType(file), file.name, asFile)))];
             const allowed = await Promise.all(rights.map(right => this.chat.canSend(right)));
             if(!isCurrent()) return false;
             const denied = rights.find((_right, index) => !allowed[index]);
