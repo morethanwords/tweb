@@ -1,6 +1,7 @@
 import PasscodeLockScreenController from '@components/passcodeLock/passcodeLockScreenController';
 import ListenerSetter from '@helpers/listenerSetter';
 import {joinDeepPath} from '@helpers/object/setDeepProperty';
+import {PASSCODE_ENABLED_KEY} from '@lib/commonStateStorage';
 import {addShortcutListener} from '@helpers/shortcutListener';
 import {getAppWindow} from '@helpers/appWindow';
 import apiManagerProxy from '@lib/apiManagerProxy';
@@ -33,7 +34,7 @@ const _useLockScreenShortcut = () => {
   const listenerSetter = new ListenerSetter();
 
   listenerSetter.add(rootScope)('settings_updated', ({key, value}) => {
-    if(key === joinDeepPath('settings', 'passcode', 'enabled')) {
+    if(key === PASSCODE_ENABLED_KEY) {
       mutateEnabled(value);
     } else if(key === joinDeepPath('settings', 'passcode', 'lockShortcut')) {
       mutateShortcutKeys(value);

@@ -5,7 +5,7 @@ import type {AppInstance} from '@lib/singleInstance';
 import type {UserAuth} from '@appManagers/constants';
 import LocalStorageController from '@lib/localStorage';
 import {StoredAccountSessionData} from '@lib/accounts/types';
-import {DC_IDS} from '@lib/accounts/constants';
+import {DC_IDS, SIGN_IN_KEYS} from '@lib/accounts/constants';
 
 
 type StorageValues = {
@@ -64,15 +64,7 @@ type DeprecatedStorageValues = {
   auth_key_fingerprint: string // = dc${App.baseDcId}_auth_key.slice(0, 8)
 };
 
-const sessionStorage = new LocalStorageController<StorageValues & DeprecatedStorageValues>([
-  'account1',
-  'account2',
-  'account3',
-  'account4',
-  'auth_key_fingerprint',
-  'user_auth',
-  'dc'
-], (value) => {
+const sessionStorage = new LocalStorageController<StorageValues & DeprecatedStorageValues>([...SIGN_IN_KEYS], (value) => {
   // * an account's permanent keys
   const account = value as Partial<StoredAccountSessionData>;
   return typeof(account) === 'object' && account ? DC_IDS.map((dcId) => account[`dc${dcId}_auth_key`]).filter(Boolean) : [];

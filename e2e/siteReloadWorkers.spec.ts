@@ -1,17 +1,10 @@
 import {test, expect, type CDPSession, type Page, type Route} from '@playwright/test';
+import {broadcastReload, MTPROTO_WORKER, mtprotoWorkers} from './siteWorkers.helpers';
 
 // The site may run more than one MTProto worker: a SharedWorker is one per URL, and a tab's query string goes into
 // its worker's. When every tab of the site is told to start again (a passcode lock above all), each of those workers
 // closes at once rather than when its last tab has gone: a tab that came back while another one was still on its
 // old page would find the worker as it was before, unlocked.
-
-// * what the MTProto worker's URL has, of the site's workers
-const MTPROTO_WORKER = 'index.worker';
-
-const mtprotoWorkers = async(cdp: CDPSession) => {
-  const {targetInfos} = await cdp.send('Target.getTargets');
-  return targetInfos.filter((target) => target.type === 'shared_worker' && target.url.includes(MTPROTO_WORKER));
-};
 
 // * the page's worker answers: it has started, its listeners are on
 const workerAnswers = async(page: Page) => {
@@ -38,15 +31,6 @@ const holdNextPage = async(page: Page, held: Route[]) => {
     return route.continue();
   });
 };
-
-const broadcastReload = (page: Page, olderThan?: 'this build') => page.evaluate(async(olderThan) => {
-  const {default: App} = await (window as any).e2eImport('/src/config/app.ts');
-  const {unversionedMainBroadcastChannelName} = await (window as any).e2eImport('/src/config/broadcastChannel.ts');
-  const {createBroadcastChannelWrapper} = await (window as any).e2eImport('/src/lib/broadcastChannelWrapper.ts');
-  const channel = createBroadcastChannelWrapper(unversionedMainBroadcastChannelName);
-  channel.emit('reload', {dropFlags: [], ...(olderThan ? {olderThan: App.build} : {})});
-  channel.close();
-}, olderThan);
 
 // * the first MTProto worker of the page is one that closes as the page comes to it: `answering`, after it has answered
 // * the page's first question (it tells the page it closes then), or else before it heard the page at all
@@ -141,16 +125,38 @@ test('the auto-lock waits while a tab of another MTProto worker is in use', asyn
   const AUTO_LOCK = 3e3;
 
   // * the passcode on, with an auto-lock of a few seconds - before the second worker starts, which reads the settings
-  // * at its start. Straight into the worker's settings: nothing else of turning the passcode on runs
-  const turnAutoLockOn = (tab: Page) => tab.evaluate(async(minutes) => {
-    const {default: rootScope} = await (window as any).e2eImport('/src/lib/rootScope.ts');
-    const {joinDeepPath} = await (window as any).e2eImport('/src/helpers/object/setDeepProperty.ts');
-    const {appStateManager} = rootScope.managers;
-    await appStateManager.setByKey(joinDeepPath('settings', 'passcode', 'enabled'), true);
-    await appStateManager.setByKey(joinDeepPath('settings', 'passcode', 'autoLockTimeoutMins'), minutes);
-  }, AUTO_LOCK / 60e3);
+  // * at its start. Turned on by its change in the worker, which alone turns it (a write of the setting does not): the
+  // * client is not signed in, and nothing else of turning it on in a tab (its own data, the service worker) is needed.
+  // * Its key is kept for the second worker
+  let key: number[];
+  const turnAutoLockOn = async(tab: Page) => {
+    key = await tab.evaluate(async(minutes) => {
+      const {default: rootScope} = await (window as any).e2eImport('/src/lib/rootScope.ts');
+      const {default: apiManagerProxy} = await (window as any).e2eImport('/src/lib/apiManagerProxy.ts');
+      const {joinDeepPath} = await (window as any).e2eImport('/src/helpers/object/setDeepProperty.ts');
+      const {createEncryptionArtifactsForPasscode} = await (window as any).e2eImport('/src/lib/passcode/utils.ts');
+      const {exportEncryptionKey} = await (window as any).e2eImport('/src/lib/passcode/keyStore.ts');
+      const {verificationHash, verificationSalt, encryptionSalt, encryptionKey} = await createEncryptionArtifactsForPasscode('1234');
+      const keyBytes: Uint8Array = await exportEncryptionKey(encryptionKey);
+      await apiManagerProxy.invoke('toggleUsingPasscode', {
+        isUsingPasscode: true,
+        encryptionKey: keyBytes,
+        toStore: {verificationHash, verificationSalt, encryptionSalt},
+        accountNumber: 1
+      });
+      await rootScope.managers.appStateManager.setByKey(joinDeepPath('settings', 'passcode', 'autoLockTimeoutMins'), minutes);
+      return Array.from(keyBytes);
+    }, AUTO_LOCK / 60e3);
+  };
 
   await onTwoWorkers({browser, context}, async({tabs, held}) => {
+    // * the second worker, started with the passcode on, is unlocked as the passcode's screen would unlock it: with the
+    // * accounts encrypted, it reads nothing without the key
+    await tabs[1].evaluate(async(key) => {
+      const {default: apiManagerProxy} = await (window as any).e2eImport('/src/lib/apiManagerProxy.ts');
+      await apiManagerProxy.invoke('saveEncryptionKey', new Uint8Array(key));
+    }, key);
+
     // * the second tab is in use; the first one, never touched, is idle, and its worker unlocked counts the time
     await tabs[1].mouse.move(10, 10);
     await tabs[1].mouse.move(20, 20);

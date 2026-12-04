@@ -59,6 +59,8 @@ export default class AppStorage<
   private keysToSet: Set<keyof Storage>;
   private saveThrottled: () => void;
   private saveDeferred: CancellablePromise<void>;
+  // * the last writes handed to the database: done once they are on the disk (`whenSaved`)
+  private saved: Promise<unknown>;
 
   private keysToDelete: Set<keyof Storage>;
   private deleteThrottled: () => void;
@@ -179,7 +181,7 @@ export default class AppStorage<
         } */
 
         const storage = await this.getStorage();
-        storage.save(keys, values);
+        this.saved = this.write(storage, keys, values);
         // console.log('setItem: have set', key/* , value */);
       } catch(e) {
         // this.useCS = false;
@@ -323,6 +325,20 @@ export default class AppStorage<
     //   this.log.error(message);
     //   throw new Error(message);
     // }
+  }
+
+  // * what is set, onto the disk
+  protected write(storage: StorageLayer, keys: string[], values: any[]): Promise<unknown> {
+    return storage.save(keys, values);
+  }
+
+  /**
+   * Once what was set so far is written: `set` answers once it is handed to the database, and a thread that closes
+   * before the database has it on the disk loses it
+   */
+  public async whenSaved() {
+    if(this.keysToSet.size) await this.saveDeferred;
+    await this.saved;
   }
 
   public set(obj: Partial<Storage>, onlyLocal = false) {

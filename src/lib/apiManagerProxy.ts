@@ -51,6 +51,8 @@ import {ActiveAccountNumber} from '@lib/accounts/types';
 import {createProxiedManagersForAccount, getAccountManagers, getOtherAccountManagers} from '@lib/getProxiedManagers';
 import {takesCallEvent} from '@lib/calls/callAccount';
 import noop from '@helpers/noop';
+import makeError from '@helpers/makeError';
+import withTimeout from '@helpers/schedulers/withTimeout';
 import AccountController from '@lib/accounts/accountController';
 import getPeerTitleText from '@components/wrappers/getPeerTitleText';
 import I18n from '@lib/langPack';
@@ -80,7 +82,7 @@ import tabId from '@config/tabId';
 import Modes, {getURLWithoutFlags, LOADED_KEPT_FLAGS} from '@config/modes';
 import appNavigationController from '@components/appNavigationController';
 import {BroadcastChannelWrapper, createBroadcastChannelWrapper} from './broadcastChannelWrapper';
-import {isReloadForThisBuild, MainBroadcastChannelEvents, unversionedMainBroadcastChannelName} from '@config/broadcastChannel';
+import {isReloadForThisBuild, MainBroadcastChannelEvents, PASSCODE_CHANGE_WAIT, trackPasscodeChanges, unversionedMainBroadcastChannelName} from '@config/broadcastChannel';
 import {
   CacheStorageThreadedControls,
   createCacheStorageThreadedControls,
@@ -200,8 +202,10 @@ class ApiManagerProxy extends MTProtoMessagePort {
   public share: ShareData;
   /** what the worker's lock toggles: the lock screen's controller sets it, so that this module does not import UI */
   public onToggleLock: (isLocked: boolean) => void;
-  // * every tab of the site was told to start again, this one among them
+  // * this tab starts again, and says where to itself: every tab of the site was told to, or it signs out
   private startingAgainForSite: boolean;
+  // * the worker turning the passcode on or off or changing it for this tab (`changePasscodeInWorker`)
+  private passcodeChanges = trackPasscodeChanges();
 
   public serviceMessagePort: ServiceMessagePort<true>;
   private lastServiceWorker: ServiceWorker;
@@ -577,7 +581,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
       workerClosing: () => {
         setTimeout(() => {
           if(!this.startingAgainForSite) {
-            appNavigationController.reload();
+            this.startAgainForSite();
           }
         }, 500);
       },
@@ -615,8 +619,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
         return;
       }
 
-      this.startingAgainForSite = true;
-      appNavigationController.reload(payload ? getURLWithoutFlags(payload.dropFlags) : undefined);
+      this.startAgainForSite(payload ? getURLWithoutFlags(payload.dropFlags) : undefined);
     });
 
 
@@ -692,6 +695,8 @@ class ApiManagerProxy extends MTProtoMessagePort {
     });
 
     rootScope.addEventListener('logging_out', ({accountNumber, migrateTo}) => {
+      // * to where the sign-out says, not where the worker closing as told (`workerClosing`) would have it
+      this.startingAgainForSite = true;
       // const toClear: CacheStorageDbName[] = ['cachedFiles', 'cachedStreamChunks'];
       Promise.all([
         toggleStorages(false, true),
@@ -1669,7 +1674,32 @@ class ApiManagerProxy extends MTProtoMessagePort {
   public reloadEveryTab(dropFlags: string[] = [], url?: URL) {
     this.invokeVoid('terminate', undefined);
     this.mainBroadcastChannel.emit('reload', dropFlags.length ? {dropFlags} : undefined);
-    appNavigationController.reload(url ?? getURLWithoutFlags(dropFlags));
+    this.startAgainForSite(url ?? getURLWithoutFlags(dropFlags));
+  }
+
+  /**
+   * As every tab of the site starts again. Not while the worker turns the passcode on or off or changes it for this tab:
+   * the page gone, the worker may go with it (it goes with its last tab) and leave what it moves half way. A worker
+   * that does not answer is not waited for long
+   */
+  private startAgainForSite(url?: URL) {
+    this.startingAgainForSite = true;
+    const changing = this.passcodeChanges.whenDone();
+    callbackify(changing && withTimeout(changing, PASSCODE_CHANGE_WAIT), () => {
+      appNavigationController.reload(url);
+    });
+  }
+
+  /**
+   * The worker turns the passcode on or off or changes it for this tab (`invoke` asks it to). Not once the site starts
+   * again: this tab goes
+   */
+  public changePasscodeInWorker<T>(invoke: () => Promise<T>) {
+    if(this.startingAgainForSite) {
+      return Promise.reject(makeError('CANCELED'));
+    }
+
+    return this.passcodeChanges.add(invoke());
   }
 
   public async clearCacheStoragesByNames(names: CacheStorageDbName[]) {

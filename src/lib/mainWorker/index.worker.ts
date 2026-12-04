@@ -15,11 +15,13 @@ import {getMemoryWriterStats} from '@lib/files/memoryWriter';
 import toggleStorages from '@helpers/toggleStorages';
 import appTabsManager from '@appManagers/appTabsManager';
 import callbackify from '@helpers/callbackify';
+import makeError from '@helpers/makeError';
+import deferredPromise from '@helpers/cancellablePromise';
 import Modes from '@config/modes';
 import {IS_SANDBOX_PAGE} from '@config/debug';
 import {IS_WORKER} from '@helpers/context';
 import {ActiveAccountNumber} from '@lib/accounts/types';
-import commonStateStorage, {resetPendingNotifications} from '@lib/commonStateStorage';
+import commonStateStorage, {PASSCODE_ENABLED_KEY, readIsUsingPasscode, resetPendingNotifications} from '@lib/commonStateStorage';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import AppStorage from '@lib/storage';
 import EncryptionKeyStore, {exportEncryptionKey, importEncryptionKey} from '@lib/passcode/keyStore';
@@ -29,7 +31,7 @@ import {ApiManager} from '@appManagers/apiManager';
 import {useAutoLock} from '@lib/mainWorker/useAutoLock';
 import pushSingleManager from '@appManagers/pushSingleManager';
 import {createBroadcastChannelWrapper} from '@lib/broadcastChannelWrapper';
-import {announcePasscodeChange, isReloadForThisBuild, listenPasscodeChangesElsewhere, MainBroadcastChannelEvents, unversionedMainBroadcastChannelName} from '@config/broadcastChannel';
+import {announcePasscodeChange, isReloadForThisBuild, listenPasscodeChangesElsewhere, MainBroadcastChannelEvents, trackPasscodeChanges, unversionedMainBroadcastChannelName} from '@config/broadcastChannel';
 import objectUrlRegistry from '@lib/mainWorker/objectUrlRegistry';
 import SharedObjectUrlCache, {getSharedObjectURLCacheStats, resetSharedObjectURLCaches} from '@lib/mainWorker/sharedObjectUrlCache';
 import TabIntervals from '@lib/mainWorker/tabIntervals';
@@ -269,9 +271,33 @@ port.addMultipleEventsListeners({
     selfTerminate();
   },
 
-  toggleUsingPasscode: async(payload, source) => {
+  toggleUsingPasscode: (payload, source) => answerPasscodeChange(async() => {
+    // * whether it is on says where the accounts are kept to whoever reads them (`whilePasscodeStays`): it is on before
+    // * anything is encrypted and off once everything is decrypted - stopped half way, what is left in the clear is
+    // * encrypted at the next start (`encryptLeftovers`). Set as the tab would set it, for the account it is on, by the
+    // * one write that turns it (`turnPasscode`), and on the disk before the change is done: this worker may close right
+    // * after it (`selfTerminate`)
+    const setIsUsingPasscode = () => commonStateStorage.turnPasscode(
+      payload.isUsingPasscode,
+      () => appManagersManager.stateManagersByAccount[payload.accountNumber].setByKey(PASSCODE_ENABLED_KEY, payload.isUsingPasscode)
+    );
+
     await whileChangingPasscode(async() => {
+      // * already as asked (two tabs turned it on, say): turned on again, the plain copy of the accounts' slots -
+      // * emptied the first time - would go over the encrypted one. Nor when it cannot be read: what this writes would
+      // * not reach the disk, the accounts moved all the same. Nothing is changed
+      const isUsingPasscode = await readIsUsingPasscode();
+      if(isUsingPasscode === undefined || isUsingPasscode === payload.isUsingPasscode) {
+        throw makeError('CANCELED');
+      }
+
       const encryptionKey = payload.isUsingPasscode ? await importEncryptionKey(payload.encryptionKey) : undefined;
+      if(payload.isUsingPasscode) {
+        // * what checks the passcode goes with the change it is for, and before the setting that asks for it
+        await commonStateStorage.set({passcode: payload.toStore});
+        await setIsUsingPasscode();
+      }
+
       DeferredIsUsingPasscode.resolveDeferred(payload.isUsingPasscode);
       // * when disabling, the old key stays until everything is decrypted - a store nobody has opened
       // * yet still has to be read with it
@@ -288,17 +314,18 @@ port.addMultipleEventsListeners({
 
       if(!payload.isUsingPasscode) {
         EncryptionKeyStore.save(null);
+        await setIsUsingPasscode();
       }
     });
 
     pushSingleManager.registerAgain();
 
-    await port.invokeExceptSourceAsync('toggleUsingPasscode', payload, source);
+    await tellOtherTabs(() => port.invokeExceptSourceAsync('toggleUsingPasscode', payload, source));
 
-    autoLockControls.setIsLocked(false);
-  },
+    unlock();
+  }),
 
-  changePasscode: async({toStore, encryptionKey: encryptionKeyBytes}, source) => {
+  changePasscode: ({toStore, encryptionKey: encryptionKeyBytes}, source) => answerPasscodeChange(async() => {
     await whileChangingPasscode(async() => {
       const encryptionKey = await importEncryptionKey(encryptionKeyBytes);
       await commonStateStorage.set({passcode: toStore});
@@ -317,14 +344,18 @@ port.addMultipleEventsListeners({
       ]);
     });
 
-    await port.invokeExceptSourceAsync('saveEncryptionKey', encryptionKeyBytes, source);
-  },
+    await tellOtherTabs(() => port.invokeExceptSourceAsync('saveEncryptionKey', encryptionKeyBytes, source));
+  }),
 
   isLocked: async(_, source) => {
     const isUsingPasscode = await DeferredIsUsingPasscode.isUsingPasscode();
     if(isUsingPasscode) {
       if(!autoLockControls.isLocked()) {
-        await port.invoke('saveEncryptionKey', await exportEncryptionKey(await EncryptionKeyStore.get()), undefined, source);
+        const encryptionKey = await exportEncryptionKey(await EncryptionKeyStore.get());
+        // * not if it locked meanwhile (closing, say)
+        if(!autoLockControls.isLocked()) {
+          await port.invoke('saveEncryptionKey', encryptionKey, undefined, source);
+        }
       }
       return autoLockControls.isLocked();
     }
@@ -333,13 +364,20 @@ port.addMultipleEventsListeners({
   },
 
   toggleLockOthers: (value, source) => {
-    autoLockControls.setIsLocked(value);
+    if(value) autoLockControls.setIsLocked(true);
+    else unlock();
     port.invokeExceptSource('toggleLock', value, source);
   },
 
   saveEncryptionKey: async(payload, source) => {
-    EncryptionKeyStore.save(await importEncryptionKey(payload));
-    autoLockControls.setIsLocked(false);
+    const encryptionKey = await importEncryptionKey(payload);
+    // * a closing worker takes no key: a change of the passcode it lets finish reads with the one it has
+    if(closingForReload.isFulfilled) {
+      throw makeError('CANCELED');
+    }
+
+    EncryptionKeyStore.save(encryptionKey);
+    unlock();
     await port.invokeExceptSourceAsync('saveEncryptionKey', payload, source);
   },
 
@@ -408,21 +446,50 @@ appTabsManager.start();
 
 let isFirst = true;
 
+// * the tabs' changes of the passcode this worker makes, from their asking till they are answered
+const passcodeChanges = trackPasscodeChanges();
+
+/**
+ * A tab turns the passcode on, off or changes it: this worker does not close till the change is done and the tab is
+ * answered (`selfTerminate`), and begins none once it is closing - the site starts again, and the tab goes with it
+ */
+function answerPasscodeChange<T>(change: () => Promise<T>): Promise<T> {
+  if(closingForReload.isFulfilled) {
+    return Promise.reject(makeError('CANCELED'));
+  }
+
+  return passcodeChanges.add(change());
+}
+
+/**
+ * The worker's other tabs told of a change it made (`tell`, with its key): not by a worker that closes - locked, it
+ * hands no key out, and every tab starts again anyway - nor waited for once it does: a frozen page answers only once
+ * it is back
+ */
+function tellOtherTabs(tell: () => Promise<unknown>) {
+  return closingForReload.isFulfilled ? undefined : Promise.race([tell(), closingForReload]);
+}
+
 /**
  * Turning the passcode on, off or changing it. The keys of the notifications not read yet go: kept encrypted with the
  * passcode on and in the clear with it off, those of before would not be read
  */
+// * the changes still waiting for their turn as the worker closes are not made (`closeForReload`): a page that holds
+// * the lock (frozen as it reads) would keep the worker from closing, and its tabs from starting again, for as long
+const dropWaitingChanges = new AbortController();
+
 function whileChangingPasscode(change: () => Promise<void>) {
   return announcePasscodeChange(mainBroadcastChannel, async() => {
     resetPendingNotifications();
     await change();
-  });
+  }, dropWaitingChanges.signal);
 }
 
 const autoLockControls = useAutoLock({
   onLock: () => {
     mainBroadcastChannel.emitVoid('reload');
-    selfTerminate();
+    // * as the others: a channel does not hear what it sends itself
+    closeForReload();
   },
   getPort: () => port
 });
@@ -446,20 +513,39 @@ listenPasscodeChangesElsewhere(mainBroadcastChannel, {
 // * every tab of the site starts again (a lock above all, from a tab or another worker's auto-lock), and whoever
 // * asks takes down its own worker only - the site may have more, a SharedWorker is one per URL (`makeWorkerURL`).
 // * This one goes too, not waiting for its last tab to leave: a tab that came back to it meanwhile would find it
-// * unlocked and be handed the passcode's key. Locked at once, it tells its tabs first - a page reloading by the same
-// * message may have got here before it, and would wait for it for good - and those still coming in the moment left
-let closingForReload = false;
+// * unlocked and be handed the passcode's key. Locked at once and for good, it tells its tabs first - a page
+// * reloading by the same message may have got here before it, and would wait for it for good - and those still
+// * coming in the moment left. A passcode change it makes is let finish first: told now, a page would start again
+// * only to come back to it, and what the change moves would be left half way
+const closingForReload = deferredPromise<void>();
+let toldClosing = false;
 mainBroadcastChannel.on('reload', (payload) => {
-  if(!isReloadForThisBuild(payload) || closingForReload) {
+  if(isReloadForThisBuild(payload)) {
+    closeForReload();
+  }
+});
+
+function closeForReload() {
+  if(closingForReload.isFulfilled) {
     return;
   }
 
-  closingForReload = true;
+  closingForReload.resolve();
+  dropWaitingChanges.abort(makeError('CANCELED'));
   autoLockControls.setIsLocked(true);
-  port.invokeVoid('workerClosing', undefined);
-  // * once what is sent has gone (a microtask later)
-  setTimeout(selfTerminate, 0);
-});
+  callbackify(passcodeChanges.whenDone(), () => {
+    toldClosing = true;
+    port.invokeVoid('workerClosing', undefined);
+    // * once what is sent has gone (a microtask later)
+    setTimeout(selfTerminate, 0);
+  });
+}
+
+function unlock() {
+  if(!closingForReload.isFulfilled) {
+    autoLockControls.setIsLocked(false);
+  }
+}
 
 appTabsManager.onTabStateChange = () => {
   const tabs = appTabsManager.getTabs();
@@ -472,8 +558,8 @@ appTabsManager.onTabStateChange = () => {
 };
 
 const onTabConnect = (source: MessageEventSource) => {
-  if(closingForReload) {
-    port.invokeVoid('workerClosing', undefined, source as MessagePort);
+  if(closingForReload.isFulfilled) {
+    toldClosing && port.invokeVoid('workerClosing', undefined, source as MessagePort);
     return;
   }
 
@@ -533,6 +619,13 @@ export function connectInProcessTab(p: MessagePort) {
 
 
 function selfTerminate() {
+  // * not half way through a passcode change: what it moves would be left half moved. It closes as for a reload, once
+  // * the change is done
+  if(passcodeChanges.whenDone()) {
+    closeForReload();
+    return;
+  }
+
   resetSharedObjectURLCaches();
   objectUrlRegistry.dispose();
   if(typeof(SharedWorkerGlobalScope) !== 'undefined') {

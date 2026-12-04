@@ -3,6 +3,7 @@ import noop from '@helpers/noop';
 import {createBroadcastChannelWrapper} from '@lib/broadcastChannelWrapper';
 import type {BroadcastChannelWrapper} from '@lib/broadcastChannelWrapper';
 import App from '@config/app';
+import makeError from '@helpers/makeError';
 
 export const unversionedMainBroadcastChannelName = 'webk-main-broadcast-channel';
 
@@ -22,26 +23,52 @@ export type MainBroadcastChannelEvents = {
   passcode: 'changing' | 'changed';
 };
 
-// * held by the worker that changes the passcode for as long as it does: the others' tabs start again once it is let go
-// * - the change is done, or that worker is gone with its last tab
-const PASSCODE_CHANGE_LOCK = 'tweb-passcode-change';
+// * held by the worker that changes the passcode for as long as it does, alone: whether it is on (the setting) and
+// * where the accounts and their states are kept (in the clear or encrypted, with which key) change under it only. The
+// * others' tabs start again once it is let go - the change is done, or that worker is gone with its last tab. Whoever
+// * reads where the accounts are holds it beside other readers (`whilePasscodeStays`)
+export const PASSCODE_CHANGE_LOCK = 'tweb-passcode-change';
 // * without Web Locks, how long another worker's change may take before this one's tabs start again all the same
 export const PASSCODE_CHANGE_WAIT = 30e3;
 
 const getLocks = () => typeof(navigator) !== 'undefined' ? navigator.locks : undefined;
 
-/** Once no MTProto worker of the site is turning the passcode on, changing it or turning it off: what is stored is whole */
-export function waitForPasscodeChange(): Promise<void> {
+// * `task` under the passcode's lock, or at once without Web Locks. `signal` drops it while it waits for its turn
+function underPasscodeLock<T>(mode: LockMode, task: () => Promise<T>, signal?: AbortSignal) {
   const locks = getLocks();
-  return locks ? locks.request(PASSCODE_CHANGE_LOCK, () => {}) : Promise.resolve();
+  return locks ? locks.request(PASSCODE_CHANGE_LOCK, {mode, signal}, task) as Promise<T> : task();
 }
 
 /**
- * Turning the passcode on, off or changing it (`change`), with the other MTProto workers of the site told: they stop
- * before anything is encrypted, decrypted or encrypted anew, and start again once it is done
+ * `task` runs while no MTProto worker of the site turns the passcode on, changes it or turns it off: one under way is
+ * waited for, and none starts before `task` is done. Throughout it, whether the passcode is on, as stored, says where
+ * the accounts and their states are, and they stay there. Readers run side by side. `task` must not wait for a change
+ * of the passcode (the worker's `toggleUsingPasscode`, `changePasscode`): that waits for `task`
  */
-export async function announcePasscodeChange(channel: BroadcastChannelWrapper<MainBroadcastChannelEvents>, change: () => Promise<void>) {
+export function whilePasscodeStays<T>(task: () => Promise<T>): Promise<T> {
+  return underPasscodeLock('shared', task);
+}
+
+// * the channels of the workers that heard another one change the passcode (`listenPasscodeChangesElsewhere`)
+const changedElsewhere = new WeakSet<BroadcastChannelWrapper<MainBroadcastChannelEvents>>();
+
+/**
+ * Turning the passcode on, off or changing it (`change`), with the other MTProto workers of the site told: they stop
+ * before anything is encrypted, decrypted or encrypted anew, and start again once it is done. A worker that heard
+ * another one change it - before it asked, or while it waited for its turn - makes none: it starts from what it read
+ * before that change, its passcode and key forgotten till it starts again (`CANCELED`). `signal` drops it while it still
+ * waits for its turn (with the signal's reason); one that has begun goes to its end
+ */
+export async function announcePasscodeChange(
+  channel: BroadcastChannelWrapper<MainBroadcastChannelEvents>,
+  change: () => Promise<void>,
+  signal?: AbortSignal
+) {
   const run = async() => {
+    if(changedElsewhere.has(channel)) {
+      throw makeError('CANCELED');
+    }
+
     channel.emit('passcode', 'changing');
     try {
       await change();
@@ -50,8 +77,7 @@ export async function announcePasscodeChange(channel: BroadcastChannelWrapper<Ma
     }
   };
 
-  const locks = getLocks();
-  return locks ? locks.request(PASSCODE_CHANGE_LOCK, run) : run();
+  return underPasscodeLock('exclusive', run, signal);
 }
 
 /**
@@ -78,6 +104,7 @@ export function listenPasscodeChangesElsewhere(
       return;
     }
 
+    changedElsewhere.add(channel);
     onChanging();
     if(waiting) {
       return;
@@ -91,6 +118,25 @@ export function listenPasscodeChangesElsewhere(
       timeout = setTimeout(changed, PASSCODE_CHANGE_WAIT);
     }
   });
+}
+
+/**
+ * The changes of the passcode a thread has under way (a tab's asked of its worker, a worker's made for its tabs): what
+ * would cut one - the tab starting again, the worker closing - waits for them all (`whenDone`, nothing with none)
+ */
+export function trackPasscodeChanges() {
+  let all: Promise<unknown>;
+  return {
+    add<T>(change: Promise<T>) {
+      const together = all = Promise.all([all, change.catch(noop)]);
+      together.then(() => {
+        if(all === together) all = undefined;
+      });
+
+      return change;
+    },
+    whenDone: () => all
+  };
 }
 
 /** A `reload` is for this build unless a newer one sent it for the builds older than itself */

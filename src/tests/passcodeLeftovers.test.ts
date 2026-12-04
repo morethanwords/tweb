@@ -127,10 +127,15 @@ describe('the first open of the encrypted localStorage with the passcode on', ()
 describe('the worker\'s localStorage after turning the passcode on or changing it failed half way', () => {
   // * what a read gives, or 'waits' when it does not come within a moment
   const readSoon = (promise: Promise<unknown>) => withTimeout(promise, 200, 'waits' as const);
+  // * with the passcode turned on: the account encrypted
+  const startEncrypted = async() => {
+    const started = await start({plain: {account1: ACCOUNT}});
+    await started.storage.encryptEncryptable();
+    return started;
+  };
 
   test('is read once a passcode change failed', async() => {
-    const {storage} = await start({plain: {account1: ACCOUNT}});
-    await storage.encryptEncryptable();
+    const {storage} = await startEncrypted();
     const {default: EncryptedStorageLayer} = await import('@lib/encryptedStorageLayer');
 
     vi.spyOn(EncryptedStorageLayer.prototype, 'reEncrypt').mockRejectedValueOnce(new Error('the crypto worker failed'));
@@ -142,8 +147,7 @@ describe('the worker\'s localStorage after turning the passcode on or changing i
   // * a passcode change that fails while the passcode is being turned off (in another tab): reads still wait until the
   // * accounts are back in the clear
   test('is read once the passcode is off, though a change failed meanwhile', async() => {
-    const {storage} = await start({plain: {account1: ACCOUNT}});
-    await storage.encryptEncryptable();
+    const {storage} = await startEncrypted();
     const [{default: EncryptedStorageLayer}, {default: DeferredIsUsingPasscode}] = await Promise.all([
       import('@lib/encryptedStorageLayer'),
       import('@lib/passcode/deferredIsUsingPasscode')
@@ -198,23 +202,13 @@ describe('an account written in the clear after it was encrypted', () => {
     expect(await readEncrypted()).toEqual({account1: {...ACCOUNT, date: 1700000000}});
   });
 
-  test('goes from the clear when the account has moved to another slot since', async() => {
-    const {sessionStorage} = await start({
-      plain: {account2: STALE_COPY},
-      encrypted: encryptForTest({account1: ACCOUNT}, KEY)
-    });
+  test.each([
+    ['goes from the clear when the account has moved to another slot since', {account2: STALE_COPY}, {}],
+    ['Web A\'s account of other keys stays beside it', {account1: STALE_COPY, account2: WEB_A_ACCOUNT}, {account2: WEB_A_ACCOUNT}]
+  ])('%s', async(_, plain, staysInTheClear) => {
+    const {sessionStorage} = await start({plain, encrypted: encryptForTest({account1: ACCOUNT}, KEY)});
 
     await sessionStorage.get('account1');
-    expect(plainValues()).toEqual({});
-  });
-
-  test('Web A\'s account of other keys stays beside it', async() => {
-    const {sessionStorage} = await start({
-      plain: {account1: STALE_COPY, account2: WEB_A_ACCOUNT},
-      encrypted: encryptForTest({account1: ACCOUNT}, KEY)
-    });
-
-    await sessionStorage.get('account1');
-    expect(plainValues()).toEqual({account2: WEB_A_ACCOUNT});
+    expect(plainValues()).toEqual(staysInTheClear);
   });
 });

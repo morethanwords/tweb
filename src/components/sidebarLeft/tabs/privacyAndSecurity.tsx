@@ -17,7 +17,7 @@ import createOptimisticSave from '@helpers/createOptimisticSave';
 import {toastNew} from '@components/toast';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import Icon from '@components/icon';
-import {joinDeepPath} from '@helpers/object/setDeepProperty';
+import {PASSCODE_ENABLED_KEY} from '@lib/commonStateStorage';
 import createAgeVerification from '@components/popups/ageVerification';
 import {clearSensitiveSpoilers} from '@components/wrappers/mediaSpoiler';
 import useContentSettings from '@stores/contentSettings';
@@ -342,7 +342,7 @@ const PrivacyAndSecurity: Component = () => {
           setPasscodeFrozen(false);
         });
         tab.listenerSetter.add(rootScope)('settings_updated', ({key, value}) => {
-          if(key === joinDeepPath('settings', 'passcode', 'enabled'))
+          if(key === PASSCODE_ENABLED_KEY)
             setPasscodeEnabledState(value);
         });
 

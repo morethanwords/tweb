@@ -9,6 +9,7 @@ const fakes = vi.hoisted(() => ({
   apiManagerProxy: {
     invoke: vi.fn(async(..._args: any[]): Promise<any> => undefined),
     invokeVoid: vi.fn(),
+    changePasscodeInWorker: <T>(invoke: () => Promise<T>) => invoke(),
     serviceMessagePort: undefined as any,
     // * whether a service worker is behind the port
     isServiceWorkerAttached: false,
@@ -16,15 +17,11 @@ const fakes = vi.hoisted(() => ({
   },
   rootScope: {dispatchEvent: vi.fn()},
   stored: {} as Record<string, any>,
-  setAppSettings: vi.fn(async() => {}),
   updateStorageForLegacy: vi.fn(async() => {})
 }));
 
 vi.mock('@lib/solidjs/hotReloadGuard', () => ({
   useLockScreenHotReloadGuard: () => ({rootScope: fakes.rootScope, apiManagerProxy: fakes.apiManagerProxy})
-}));
-vi.mock('@stores/appSettings', () => ({
-  useAppSettings: () => [{}, fakes.setAppSettings]
 }));
 vi.mock('@lib/commonStateStorage', () => ({
   default: {
@@ -74,6 +71,36 @@ describe('the passcode without a service worker', () => {
     expect(asked()).toEqual(TURNING_ON);
     expect(EncryptionKeyStore.getUndeferred()).toBeTruthy();
     expect(fakes.updateStorageForLegacy).toHaveBeenCalledWith(null);
+  });
+
+  test('what checks it is the worker\'s to write, with the change: a change it does not take leaves none', async() => {
+    fakes.apiManagerProxy.invoke.mockImplementation(async(type: string) => {
+      if(type === 'toggleUsingPasscode') throw {type: 'CANCELED'};
+    });
+
+    await expect(usePasscodeActions().enablePasscode('1234')).rejects.toMatchObject({type: 'CANCELED'});
+
+    expect(fakes.stored.passcode).toBeUndefined();
+    const [, payload] = fakes.apiManagerProxy.invoke.mock.calls.find(([type]) => type === 'toggleUsingPasscode');
+    expect(payload.toStore).toEqual({
+      verificationHash: expect.any(Uint8Array),
+      verificationSalt: expect.any(Uint8Array),
+      encryptionSalt: expect.any(Uint8Array)
+    });
+  });
+
+  test('a change the worker does not make (made already, from another tab) leaves the caches going', async() => {
+    fakes.apiManagerProxy.invoke.mockImplementation(async(type: string) => {
+      if(type === 'toggleUsingPasscode') throw {type: 'CANCELED'};
+    });
+    const actions = usePasscodeActions();
+
+    for(const change of [() => actions.enablePasscode('1234'), () => actions.disablePasscode()]) {
+      fakes.apiManagerProxy.invoke.mockClear();
+      await expect(change()).rejects.toMatchObject({type: 'CANCELED'});
+      const toggled = fakes.apiManagerProxy.invoke.mock.calls.filter(([type]) => type === 'toggleCacheStorage').map(([, on]) => on);
+      expect(toggled).toEqual([false, true]);
+    }
   });
 
   test('unlocks with it', async() => {

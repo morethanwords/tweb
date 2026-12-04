@@ -3,6 +3,7 @@ import {IS_MOBILE} from '@environment/userAgent';
 import {keepMe} from '@helpers/keepMe';
 import ListenerSetter from '@helpers/listenerSetter';
 import {joinDeepPath} from '@helpers/object/setDeepProperty';
+import {PASSCODE_ENABLED_KEY} from '@lib/commonStateStorage';
 import {i18n, LangPackKey} from '@lib/langPack';
 import {usePasscodeActions} from '@lib/passcode/actions';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
@@ -53,7 +54,7 @@ const MainTab = () => {
   const listenerSetter = new ListenerSetter();
 
   listenerSetter.add(rootScope)('settings_updated', ({key, value}) => {
-    if(key === joinDeepPath('settings', 'passcode', 'enabled')) {
+    if(key === PASSCODE_ENABLED_KEY) {
       mutateEnabled(value);
     }
   });

@@ -1,7 +1,7 @@
 // * the version the app was updated to is found new on every start until its message is in the "Telegram" chat,
 // * which writes it (apiUpdatesManager.deliverChangelog): a start that stops on the way leaves the message for the
 // * next one. A state that could not be read (an older version's tab held its database) writes nothing.
-import {AUTH_KEY, SIGNED_IN, storage, states, harness, load, resetLoadState} from '@/tests/helpers/loadStateHarness';
+import {AUTH_KEY, SIGNED_IN, storage, states, harness, load, resetLoadState, resetOf} from '@/tests/helpers/loadStateHarness';
 import App from '@config/app';
 
 beforeEach(() => {
@@ -81,6 +81,6 @@ describe('a state that could not be read', () => {
 
     expect(loaded[1].newVersion).toBeUndefined();
     expect(loaded[1].pushedKeys.size).toBe(0);
-    expect(loaded[1].resetStorages.size).toBe(0);
+    expect(resetOf(loaded[1])).toEqual([]);
   });
 });

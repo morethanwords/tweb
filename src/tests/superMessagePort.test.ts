@@ -315,3 +315,66 @@ describe('SuperMessagePort: a page that goes is detached', () => {
     expect(told).toBe(true);
   });
 });
+
+describe('SuperMessagePort: what is asked of whoever is there', () => {
+  test('is asked again of whoever is there once every port it went to has gone unanswered', async() => {
+    const [toFirst, firstPort] = createPorts();
+    const [toLater, laterPort] = createPorts();
+    const asking = new TestMessagePort();
+    const first = new TestMessagePort();
+    const later = new TestMessagePort();
+    asking.connect(toFirst);
+    first.connect(firstPort);
+    later.connect(laterPort);
+
+    const askedFirst: any[] = [], askedLater: any[] = [];
+    first.addEventListener('call', ({value}) => {
+      askedFirst.push(value);
+      return new Promise(() => {});
+    });
+    later.addEventListener('call', ({value}) => {
+      askedLater.push(value);
+      return value;
+    });
+
+    const answer = asking.invoke('call', {kind: 'value', value: 'asked'});
+    await vi.waitFor(() => expect(askedFirst).toEqual(['asked']));
+
+    // * a port that came after it was asked, and the one it was asked of goes without answering
+    asking.connect(toLater);
+    asking.detachPort(toFirst as any);
+
+    await vi.waitFor(() => expect(askedLater).toEqual(['asked']));
+    await expect(answer).resolves.toBe('asked');
+    expect(asking.awaitingCount).toBe(0);
+  });
+
+  test('is not asked again while a port it went to stays', async() => {
+    const [toFirst, firstPort] = createPorts();
+    const [toSecond, secondPort] = createPorts();
+    const asking = new TestMessagePort();
+    const first = new TestMessagePort();
+    const second = new TestMessagePort();
+    asking.connect(toFirst);
+    asking.connect(toSecond);
+    first.connect(firstPort);
+    second.connect(secondPort);
+
+    const asked: string[] = [];
+    first.addEventListener('call', () => {
+      asked.push('first');
+      return new Promise(() => {});
+    });
+    second.addEventListener('call', ({value}) => {
+      asked.push('second');
+      return new Promise((resolve) => setTimeout(() => resolve(value), 10));
+    });
+
+    const answer = asking.invoke('call', {kind: 'value', value: 'asked'});
+    await vi.waitFor(() => expect(asked).toEqual(['first', 'second']));
+    asking.detachPort(toFirst as any);
+
+    await expect(answer).resolves.toBe('asked');
+    expect(asked).toEqual(['first', 'second']);
+  });
+});

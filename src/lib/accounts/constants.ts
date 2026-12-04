@@ -14,3 +14,6 @@ export const MAX_ACCOUNTS_PREMIUM = 4;
 export const MAX_ACCOUNTS = MAX_ACCOUNTS_PREMIUM;
 
 export const DC_IDS: TrueDcId[] = [1, 2, 3, 4, 5];
+
+// * what the session's storage keeps of the accounts' sign-ins: encrypted with the passcode on, in the clear with it off
+export const SIGN_IN_KEYS = ['account1', 'account2', 'account3', 'account4', 'auth_key_fingerprint', 'user_auth', 'dc'] as const;

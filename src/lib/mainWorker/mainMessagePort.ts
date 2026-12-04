@@ -30,6 +30,10 @@ type MTProtoBroadcastEvent = {
 export type ToggleUsingPasscodePayload = {
   isUsingPasscode: boolean;
   encryptionKey?: EncryptionKeyBytes;
+  // * what checks the passcode, when it is turned on: the worker writes it with the change, once it takes it
+  toStore?: PasscodeStorageValue;
+  // * the account the tab that turns it on or off is on: the setting is written for it, as the tab would write it
+  accountNumber: ActiveAccountNumber;
 };
 
 export type ThreadedWorkerEvents = {

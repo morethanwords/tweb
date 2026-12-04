@@ -1,5 +1,5 @@
 import App from '@config/app';
-import {waitForPasscodeChange} from '@config/broadcastChannel';
+import {whilePasscodeStays} from '@config/broadcastChannel';
 import DEBUG from '@config/debug';
 import {CommonState as StateCommon, State, COMMON_STATE_INIT, STATE_INIT, AppTheme} from '@config/state';
 import compareVersion from '@helpers/compareVersion';
@@ -14,11 +14,12 @@ import {AccountSessionData, ActiveAccountNumber} from '@lib/accounts/types';
 import StateStorage from '@lib/stateStorage';
 import AccountController from '@lib/accounts/accountController';
 import getAuthKeyFingerprint from '@lib/accounts/authKeyFingerprint';
-import commonStateStorage from '@lib/commonStateStorage';
+import commonStateStorage, {readIsUsingPasscode} from '@lib/commonStateStorage';
+import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import {TrueDcId} from '@types';
 import {getOldDatabaseState} from '@config/databases/state';
 import {IDB} from '@lib/files/idb';
-import createStorages from '@appManagers/utils/storages/createStorages';
+import createStorages, {ACCOUNT_STORAGE_NAMES} from '@appManagers/utils/storages/createStorages';
 import isObject from '@helpers/object/isObject';
 import AppStorage from '@lib/storage';
 
@@ -130,8 +131,7 @@ function StateWriter(log: ReturnType<typeof logger>) {
       w.state[key] = value;
     });
 
-    const r: (keyof StoragesResults)[] = ['chats', 'dialogs', 'users'];
-    for(const key of r) {
+    for(const key of ACCOUNT_STORAGE_NAMES) {
       resetStorages.set(key, []);
     }
 
@@ -507,7 +507,21 @@ async function moveAccessKeysToMultiAccountFormat() {
     data['dcId'] = dcId as TrueDcId;
   }
 
-  await AccountController.update(1, data, true);
+  // * into a slot that is empty as it is written, not only as it was read: Web A may have signed in to it since, and
+  // * the first account is the slot's then. Answers whether the state of the old way is the first account's: also when
+  // * the slot holds this very account, moved by another tab of the site meanwhile - which may not have handed its
+  // * state to the worker yet, and the slot's own store has nothing of it
+  let isFirstAccounts = false;
+  await AccountController.update(1, (accountData) => {
+    if(hasFirstAccount(accountData) && !TEST_MULTI_MIGRATION) {
+      isFirstAccounts = data.userId !== undefined && accountData.userId === data.userId;
+      return;
+    }
+
+    isFirstAccounts = true;
+    return data;
+  }, true);
+  return isFirstAccounts;
 }
 
 /**
@@ -515,9 +529,12 @@ async function moveAccessKeysToMultiAccountFormat() {
  * `dc2_auth_key`), which Web A writes beside the slot too. Its slot may lack a key of the base DC: an
  * account it signs in to by a link from another app starts at its own DC
  */
-async function checkIfHasMultiAccount() {
-  const accountData = await AccountController.get(1);
+function hasFirstAccount(accountData: AccountSessionData) {
   return !!accountData.userId || AccountController.hasAuthKey(accountData);
+}
+
+async function checkIfHasMultiAccount() {
+  return hasFirstAccount(await AccountController.get(1));
 }
 
 /**
@@ -573,10 +590,12 @@ async function loadStateForAllAccounts() {
     await commonStateStorage.clear();
   }
 
-  // * a worker of the site turning the passcode on or off moves the accounts between the encrypted store and the
-  // * session's storage: read half way through, a slot would look signed out - signed out for that start, and what is
-  // * kept of it reset
-  await waitForPasscodeChange();
+  // * whether the passcode is on is read anew: this tab read it as it started, maybe before a worker of the site turned
+  // * it on or off, and was not told (a worker of another URL), and the accounts are read where it says
+  const isUsingPasscode = await readIsUsingPasscode();
+  if(isUsingPasscode !== undefined) {
+    DeferredIsUsingPasscode.resolveDeferred(isUsingPasscode);
+  }
 
   const perf = performance.now();
   const hasMultiAccount = await checkIfHasMultiAccount() && !TEST_MULTI_MIGRATION;
@@ -593,12 +612,16 @@ async function loadStateForAllAccounts() {
 
   if(!hasMultiAccount) {
     stateForFirstAccount = await loadOldState();
-    await moveAccessKeysToMultiAccountFormat();
+    if(!await moveAccessKeysToMultiAccountFormat()) {
+      stateForFirstAccount = undefined;
+    }
 
     if(!TEST_MULTI_MIGRATION) {
       deleteOldDatabase(); // * don't wait for the result
     }
-  } else {
+  }
+
+  if(!stateForFirstAccount) {
     // * before its auth key is compared with the copy kept for Web A, which may be left behind a passcode turned on
     await AccountController.removeLegacyCopyBehindPasscode();
     stateForFirstAccount = await loadStateForAccount(1);
@@ -624,5 +647,8 @@ async function loadStateForAllAccounts() {
 
 let promise: ReturnType<typeof loadStateForAllAccounts>;
 export default function loadStateForAllAccountsOnce() {
-  return promise ??= loadStateForAllAccounts();
+  // * a worker of the site turning the passcode on or off moves the accounts and their states between the encrypted
+  // * stores and the clear: read half way through, a slot would look signed out - signed out for that start, its old
+  // * keys taken for the first account's, and what is kept of it reset
+  return promise ??= whilePasscodeStays(loadStateForAllAccounts);
 }

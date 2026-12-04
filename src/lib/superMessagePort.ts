@@ -172,6 +172,9 @@ class SuperMessagePort<
       resolve: any,
       reject: any,
       port?: SendPort,
+      // * asked of whoever is there (no `port`): the task and the ports it went to, to ask again (`detachPort`)
+      task?: InvokeTask,
+      sentTo?: SendPort[],
       createdAt: number,
       warned?: boolean
     }
@@ -332,10 +335,17 @@ class SuperMessagePort<
 
     const error = makeError('PORT_DISCONNECTED');
     for(const id in this.awaiting) {
-      const task = this.awaiting[id];
-      if(task.port === port) {
-        task.reject(error);
+      const entry = this.awaiting[id];
+      if(entry.port === port) {
+        entry.reject(error);
         delete this.awaiting[id];
+      } else if(entry.sentTo) {
+        // * every port it went to has gone unanswered: asked of whoever is there now, or comes next
+        indexOfAndSplice(entry.sentTo, port as SendPort);
+        if(!entry.sentTo.length) {
+          entry.sentTo = undefined;
+          this.pushTask(entry.task);
+        }
       }
     }
   }
@@ -414,6 +424,17 @@ class SuperMessagePort<
       if(!ports.length) {
         return;
       }
+
+      // * asked of whoever is there: kept with the ports it went to, to be asked again should they all go unanswered
+      // * (`detachPort`) - not one answered in part (an ack), nor one that hands something over
+      const sentTo = !port && ports.slice();
+      sentTo && portTasks.forEach((task) => {
+        const entry = this.awaiting[task.id];
+        if(entry && !task.transfer && !(task as InvokeTask).payload.withAck) {
+          entry.task = task as InvokeTask;
+          entry.sentTo = sentTo;
+        }
+      });
 
       tasks.forEach((task) => {
         // if(USE_BATCHING && task.type === 'batch') {

@@ -11,10 +11,12 @@ export type StoragesStorages = {
   dialogs: AppStorage<Record<PeerId, Dialog>, AccountDatabase>
 };
 
+// * what is kept of an account besides its state
+export const ACCOUNT_STORAGE_NAMES: (keyof StoragesStorages)[] = ['users', 'chats', 'dialogs'];
+
 export default function createStorages(accountNumber: ActiveAccountNumber) {
-  const names: (keyof StoragesStorages)[] = ['users', 'chats', 'dialogs'];
   const storages: StoragesStorages = {} as any;
-  for(const name of names) {
+  for(const name of ACCOUNT_STORAGE_NAMES) {
     // @ts-ignore
     storages[name] = new AppStorage(getDatabaseState(accountNumber), name);
   }

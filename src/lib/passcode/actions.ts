@@ -1,15 +1,14 @@
 import bytesCmpConstTime from '@helpers/bytes/bytesCmpConstTime';
 import noop from '@helpers/noop';
-import {joinDeepPath} from '@helpers/object/setDeepProperty';
-import {useAppSettings} from '@stores/appSettings';
 
 import AccountController from '@lib/accounts/accountController';
-import commonStateStorage from '@lib/commonStateStorage';
+import {getCurrentAccount} from '@lib/accounts/getCurrentAccount';
+import commonStateStorage, {type PasscodeStorageValue} from '@lib/commonStateStorage';
 import CacheStorageController from '@lib/files/cacheStorage';
 import {useLockScreenHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
-import EncryptionKeyStore, {exportEncryptionKey} from '@lib/passcode/keyStore';
+import EncryptionKeyStore, {exportEncryptionKey, type EncryptionKeyBytes} from '@lib/passcode/keyStore';
 import {createEncryptionArtifactsForPasscode, deriveEncryptionKey, hashPasscode} from '@lib/passcode/utils';
 import {isWalletReleased} from '@lib/wallet/release';
 import {rewrapWalletStorageKey, sealWalletStorage, unsealWalletStorageKey} from '@lib/wallet/vault';
@@ -45,30 +44,40 @@ export function usePasscodeActions() {
     ]);
   }
 
-  async function enablePasscode(passcode: string) {
+  // * the worker turns the setting on as it moves the accounts, and off once they are in the clear (`whilePasscodeStays`)
+  function toggleInWorker(isUsingPasscode: boolean, encryptionKey?: EncryptionKeyBytes, toStore?: PasscodeStorageValue) {
+    return apiManagerProxy.changePasscodeInWorker(() => apiManagerProxy.invoke('toggleUsingPasscode', {
+      isUsingPasscode,
+      encryptionKey,
+      toStore,
+      accountNumber: getCurrentAccount()
+    })).catch(async(error: ApiError) => {
+      // * not made (made already, from another tab, say): the caches paused for it go on
+      if(error?.type === 'CANCELED') await enableCacheStorages();
+      throw error;
+    });
+  }
+
+  // * what checks the passcode, kept to be read before it is entered, and the key it opens
+  async function createArtifacts(passcode: string) {
     const {verificationHash, verificationSalt, encryptionSalt, encryptionKey} =
       await createEncryptionArtifactsForPasscode(passcode);
+    const toStore: PasscodeStorageValue = {verificationHash, verificationSalt, encryptionSalt};
+    return {toStore, encryptionKey};
+  }
 
+  async function enablePasscode(passcode: string) {
+    const {toStore, encryptionKey} = await createArtifacts(passcode);
     passcode = ''; // forget
-
-    await commonStateStorage.set({
-      passcode: {
-        verificationHash,
-        verificationSalt,
-        encryptionSalt
-      }
-    });
-
-    const [, setAppSettings] = useAppSettings();
-    await setAppSettings('passcode', 'enabled', true);
 
     await disableCacheStorages();
     await clearCacheStorages();
 
-    await apiManagerProxy.invoke('toggleUsingPasscode', {
-      isUsingPasscode: true,
-      encryptionKey: await exportEncryptionKey(encryptionKey)
-    });
+    // * what checks it is written by the worker, with the change, once it takes it: written here before, it stayed
+    // * when the change was refused (another worker's went first), in place of that one's
+    await toggleInWorker(true, await exportEncryptionKey(encryptionKey), toStore);
+    // * as the worker wrote it, for this tab's reads
+    await commonStateStorage.set({passcode: toStore}, true);
 
     // The session storage should first get encrypted in the mtproto worker, then we can use start using the encrypted proxy here
     DeferredIsUsingPasscode.resolveDeferred(true);
@@ -116,18 +125,15 @@ export function usePasscodeActions() {
   }
 
   async function turnPasscodeOff() {
-    const [, setAppSettings] = useAppSettings();
-    await setAppSettings('passcode', 'enabled', false);
-    rootScope.dispatchEvent('toggle_using_passcode', false);
-
     await disableCacheStorages();
     await clearCacheStorages();
 
-    await apiManagerProxy.invoke('toggleUsingPasscode', {isUsingPasscode: false});
+    await toggleInWorker(false);
     await apiManagerProxy.tellServiceWorker('toggleUsingPasscode', {type: 'full', isUsingPasscode: false});
 
     EncryptionKeyStore.save(null);
     DeferredIsUsingPasscode.resolveDeferred(false);
+    rootScope.dispatchEvent('toggle_using_passcode', false);
 
     await enableCacheStorages();
 
@@ -141,24 +147,18 @@ export function usePasscodeActions() {
    * Note: Re-encrypts everything with a different hash even if the passcode is the same
    */
   async function changePasscode(passcode: string) {
-    const {verificationHash, verificationSalt, encryptionSalt, encryptionKey} =
-      await createEncryptionArtifactsForPasscode(passcode);
+    const {toStore, encryptionKey} = await createArtifacts(passcode);
     passcode = ''; // forget
-
-    const toStore = {
-      verificationHash,
-      verificationSalt,
-      encryptionSalt
-    }
 
     const change = async() => {
       await disableCacheStorages();
       await clearCacheStorages();
 
-      await apiManagerProxy.invoke('changePasscode', {
+      const exportedKey = await exportEncryptionKey(encryptionKey);
+      await apiManagerProxy.changePasscodeInWorker(() => apiManagerProxy.invoke('changePasscode', {
         toStore,
-        encryptionKey: await exportEncryptionKey(encryptionKey)
-      });
+        encryptionKey: exportedKey
+      }));
       await apiManagerProxy.tellServiceWorker('saveEncryptionKey', encryptionKey);
 
       EncryptionKeyStore.save(encryptionKey);
