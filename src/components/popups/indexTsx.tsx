@@ -16,12 +16,11 @@ import appNavigationController, {NavigationItem} from '@components/appNavigation
 import {addFullScreenListener, cancelFullScreen, getFullScreenElement} from '@helpers/dom/fullScreen';
 import ListenerSetter from '@helpers/listenerSetter';
 import {hotEffect} from '@helpers/hotModule';
-import {bindActiveWindowListener, getOverlayRoot} from '@helpers/appWindow';
+import {bindActiveWindowListener, doubleNodeFrame, getOverlayRoot, nodeWindowTimeout} from '@helpers/appWindow';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import tooltipController from '@helpers/tooltipController';
 import Button from '@components/buttonTsx';
 import {putPreloader} from '@components/putPreloader';
-import {doubleRaf} from '@helpers/schedulers';
 import Scrollable, {ScrollableContextValue} from '@components/scrollable2';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {simulateClickEvent} from '@helpers/dom/clickEvent';
@@ -261,7 +260,9 @@ const PopupElement = (props: {
       return;
     }
 
-    const realmDocument = capturedRoot.ownerDocument || document;
+    // * the focus of the window the popup shows in, to take or to give back: the app may have moved to another since it
+    // * was made
+    const realmDocument = (popupElement() || capturedRoot).ownerDocument || document;
     previouslyFocusedEl = realmDocument.activeElement as HTMLElement;
     tooltipController.closeAll();
     setShown(true);
@@ -287,7 +288,7 @@ const PopupElement = (props: {
     setNavigationItem(navItem);
     appNavigationController.pushItem(navItem);
 
-    if(!Modes.a11y) blurActiveElement();
+    if(!Modes.a11y) blurActiveElement(realmDocument);
     else if(!withoutOverlay) previouslyFocusedEl?.blur?.();
 
     if(!withoutOverlay) {
@@ -301,8 +302,9 @@ const PopupElement = (props: {
       animationIntersector.checkAnimations2(true, props.animationGroup, popupElement());
     }
 
-    // Add keyboard event listener
-    setTimeout(() => {
+    // Add keyboard event listener, in a turn of the timers of the window the popup is in: a hidden tab under a Document
+    // PiP window holds its own back
+    nodeWindowTimeout(() => popupElement() || capturedRoot, () => {
       const element = popupElement();
       if(!element || !element.classList.contains('active')) return;
 
@@ -359,7 +361,7 @@ const PopupElement = (props: {
       };
 
       middlewareHelper.get().onClean(bindActiveWindowListener((win) => win.document.body, 'keydown', handleKeydown));
-    }, 0);
+    });
   };
 
   const hide = () => {
@@ -484,6 +486,10 @@ const PopupElement = (props: {
     indexOfAndSplice(PopupElement.POPUPS, value);
   });
 
+  // * the frames of the window the popup is in: one in a Document PiP window shows and goes while the tab under it is
+  // * hidden and draws none. In the tab they are `doubleRaf`'s
+  const popupFrames = () => doubleNodeFrame(() => popupElement() || capturedRoot);
+
   if(props.show !== undefined) {
     // * what is done once the frames are through is what the prop says then: a show taken back
     // * before it came lets the popup go as one that never showed, rather than showing it anyway
@@ -495,18 +501,18 @@ const PopupElement = (props: {
         return;
       }
 
-      doubleRaf().then(() => {
+      popupFrames().then(() => {
         if(props.show) show();
         else if(shown()) hide();
         else destroy();
       });
     }));
   } else {
-    // Same doubleRaf as the reactive branch above: the open transition only runs if the browser
+    // Same two frames as the reactive branch above: the open transition only runs if the browser
     // paints the popup in its hidden state BEFORE `active` lands. A `setTimeout(0)` doesn't
     // guarantee that frame — a popup whose content renders fast enough gets `active` within the
     // same frame as its insertion and simply pops into place.
-    doubleRaf().then(show);
+    popupFrames().then(show);
   }
 
   // The popup is laid out while it is still hidden, so anything that settles once it is on
@@ -518,7 +524,7 @@ const PopupElement = (props: {
       return;
     }
 
-    doubleRaf().then(() => !destroyed() && scrollable.onSizeChange());
+    popupFrames().then(() => !destroyed() && scrollable.onSizeChange());
   });
 
   let mouseDownTarget: Element;

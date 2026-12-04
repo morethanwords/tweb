@@ -169,9 +169,10 @@ export function countPaintedPixels(canvas: Locator) {
  * Polled with short synchronous evaluates, for the reason `openStory` gives.
  *
  * `leaveHiding`: done as soon as no popup is active, without sitting out the hide — for a caller that
- * goes on to measure the next popup rather than this one's teardown.
+ * goes on to measure the next popup rather than this one's teardown. `popupsIn`: the window the popups stand in, when
+ * the client is not in the page's own (a Document PiP window).
  */
-export async function closeStory(page: Page, story: Pick<Story, 'surface'>, {timeout = 10_000, leaveHiding = false} = {}) {
+export async function closeStory(page: Page, story: Pick<Story, 'surface'>, {timeout = 10_000, leaveHiding = false, popupsIn = page} = {}) {
   await page.evaluate(() => window.popupSandbox.closePopups());
   if(story.surface) {
     await page.waitForTimeout(400);
@@ -179,7 +180,7 @@ export async function closeStory(page: Page, story: Pick<Story, 'surface'>, {tim
   }
 
   const deadline = Date.now() + timeout;
-  while(await page.evaluate((selector) => !!document.querySelector(selector), leaveHiding ? '.popup.active' : '.popup')) {
+  while(await popupsIn.evaluate((selector) => !!document.querySelector(selector), leaveHiding ? '.popup.active' : '.popup')) {
     if(Date.now() > deadline) return false;
     await page.waitForTimeout(20);
   }

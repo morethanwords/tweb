@@ -7,7 +7,7 @@ import styles from '@components/popups/emailSetup.module.scss';
 import {EnterCodeStep, EnterEmailStep} from '@components/emailVerification';
 import {AccountSentEmailCode, EmailVerifyPurpose} from '@layer';
 import appNavigationController, {NavigationItem} from '@components/appNavigationController';
-import {doubleRaf} from '@helpers/schedulers';
+import {doubleAppWindowFrame} from '@helpers/appWindow';
 
 let isCurrentlyShowing = false;
 export function showEmailSetupPopup(options: {
@@ -41,7 +41,7 @@ export function showEmailSetupPopup(options: {
     });
 
     const controller = usePopupController();
-    doubleRaf().then(() => {
+    doubleAppWindowFrame().then(() => {
       if(closedFromOutside) {
         controller.dispose();
         return;

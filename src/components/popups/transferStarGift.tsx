@@ -29,7 +29,7 @@ import Table, {TableRow} from '@components/table';
 import {GiftAttributeValue} from '@components/stargifts/giftAttributeValue';
 import paymentsWrapCurrencyAmount, {formatNanoton} from '@helpers/paymentsWrapCurrencyAmount';
 import {FloatingStarsBalance} from '@components/popups/floatingStarsBalance';
-import {doubleRaf} from '@helpers/schedulers';
+import {doubleAppWindowFrame} from '@helpers/appWindow';
 import {useAppConfig} from '@stores/appState';
 import bigInt from 'big-integer';
 import {STARS_CURRENCY, TON_CURRENCY} from '@appManagers/constants';
@@ -154,7 +154,7 @@ export function transferStarGiftConfirmationPopup(options: {
   }
 
   createPopup(() => {
-    doubleRaf().then(() => setShow(true));
+    doubleAppWindowFrame().then(() => setShow(true));
     return (
       <PopupElement
         class={styles.popup}

@@ -1,5 +1,6 @@
 import {expect, Page} from '@playwright/test';
 import {preparePopupSandbox} from './popupSandbox.helpers';
+import {openClientPip, useClientPip} from './clientPip.helpers';
 import {holdLength, MASKED_URL_POPUP, maskedUrlOpenButton, test} from './openUrl.helpers';
 
 /*
@@ -15,19 +16,17 @@ const PLAIN_URL = 'https://example.org/page';
 /**
  * Puts a text with a masked link and a plain one into the sandbox, as a message shows them (`electron`: with the
  * Electron app's bridge, which writes down the addresses it is handed instead of opening them), and moves the client
- * into a Document PiP window by a press, as its menu entry does. Gives that window.
+ * into a Document PiP window. Gives that window.
  */
 async function openLinksInPip(page: Page, electron: boolean) {
   await page.evaluate(async({electron, maskedUrl, plainUrl}) => {
     const opened: string[] = (window as any).openedExternally = [];
     if(electron) (window as any).electronHelpers = {openExternal: (url: string) => opened.push(url)};
-    const [{default: addAnchorListener}, {default: wrapRichText}, {confirmOpenLink}, clientPip] = await Promise.all([
+    const [{default: addAnchorListener}, {default: wrapRichText}, {confirmOpenLink}] = await Promise.all([
       window.e2eImport('/src/helpers/addAnchorListener.ts'),
       window.e2eImport('/src/lib/richTextProcessor/wrapRichText.ts'),
-      window.e2eImport('/src/components/popups/confirmOpenUrl.ts'),
-      window.e2eImport('/src/components/clientPip.tsx')
+      window.e2eImport('/src/components/popups/confirmOpenUrl.ts')
     ]);
-    (window as any).clientPip = clientPip;
     // * the masked link's handler, as the app's link processor sets it
     addAnchorListener({name: 'showMaskedAlert', callback: ({element}: {element: HTMLAnchorElement}) => confirmOpenLink(element)});
 
@@ -53,19 +52,9 @@ async function openLinksInPip(page: Page, electron: boolean) {
     });
     message.append(linkButton);
     document.body.append(message);
-
-    const button = document.createElement('button');
-    button.className = 'pip-open';
-    button.textContent = 'Picture-in-Picture';
-    button.style.cssText = 'position:fixed;bottom:0;inset-inline-start:0;z-index:1';
-    button.addEventListener('click', () => clientPip.default(), {once: true});
-    document.body.append(button);
   }, {electron, maskedUrl: MASKED_URL, plainUrl: PLAIN_URL});
 
-  const pip = page.context().waitForEvent('page');
-  await page.locator('.pip-open').click();
-  await page.waitForFunction(() => (window as any).clientPip.isClientPipOpen());
-  return pip;
+  return openClientPip(page);
 }
 
 const maskedLink = (page: Page) => page.locator('.pip-links a', {hasText: 'masked'});
@@ -76,9 +65,8 @@ const cancelQuestion = async(page: Page) => {
 const openedExternally = (page: Page) => page.evaluate(() => (window as any).openedExternally as string[]);
 
 test.describe('links in the Document PiP window', () => {
-  // * routes of their own: the context's go with it
-  test.use({freshContext: true});
-  test.skip(({browserName}) => browserName !== 'chromium', 'Document Picture-in-Picture is Chromium\'s alone');
+  // * routes of their own, too: the context's go with it
+  useClientPip(test);
 
   test('a masked link asks before it opens, there and back in the tab', async({page, recordFollowedLinks}) => {
     await preparePopupSandbox(page, false);

@@ -4,6 +4,8 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
+import {doubleRaf, nodeFrame, nodeWindow} from '@helpers/schedulers';
+
 /**
  * The window whose viewport the app's layout should track. Normally the tab's own `window`; while the
  * client is popped out into a Document Picture-in-Picture window the whole app DOM lives in THAT
@@ -69,6 +71,52 @@ export function createAppWindowFrameScheduler(callback: (flag: boolean) => void)
   };
 
   return schedule;
+}
+
+/**
+ * `callback` once `wait` has been answered by the window `getNode()` is in: a Document PiP window runs its frames and
+ * timers while the tab under it is hidden, and a hidden tab draws none and holds its timers back. The app moving to
+ * another window meanwhile (into a PiP the tab goes behind, out of a closing one whose frames and timers stop with it)
+ * voids what was asked of the window it left and asks again of the one the node is in once it has moved
+ */
+function inNodeWindow(getNode: () => Node, wait: (node: Node, done: () => void) => void, callback: () => void) {
+  let asked = 0;
+  const ask = (id: number) => wait(getNode(), () => {
+    if(id !== asked) return; // * asked of a window the app has left since
+    unsubscribe();
+    callback();
+  });
+
+  // * the window changes before the app's DOM goes over to it, in the same task: it is asked again once it has
+  const unsubscribe = onAppWindowChange(() => {
+    const id = ++asked;
+    queueMicrotask(() => id === asked && ask(id));
+  });
+  ask(++asked);
+}
+
+/**
+ * Two frames of the window `getNode()` is in, followed as `inNodeWindow` follows it. In the tab they are `doubleRaf`'s,
+ * in one batch with the tab's others
+ */
+export function doubleNodeFrame(getNode: () => Node): Promise<void> {
+  return new Promise<void>((resolve) => inNodeWindow(getNode, (node, done) => {
+    if(nodeWindow(node) === window) doubleRaf().then(done);
+    else nodeFrame(node, () => nodeFrame(node, done));
+  }, resolve));
+}
+
+/**
+ * `callback` in a turn of the timers of the window `getNode()` is in, followed as `inNodeWindow` follows it. In the tab
+ * it is a `setTimeout(callback, 0)`
+ */
+export function nodeWindowTimeout(getNode: () => Node, callback: () => void) {
+  inNodeWindow(getNode, (node, done) => nodeWindow(node).setTimeout(done, 0), callback);
+}
+
+/** Two frames of the window an overlay opened now stands in (`getOverlayRoot`), as `doubleNodeFrame` gives them */
+export function doubleAppWindowFrame() {
+  return doubleNodeFrame(getOverlayRoot);
 }
 
 /**

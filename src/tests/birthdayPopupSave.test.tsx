@@ -25,7 +25,10 @@ vi.mock('@components/mediaHeader', () => {
   MediaHeader.Subtitle = (props: any) => <div>{props.children}</div>;
   return {default: MediaHeader};
 });
-vi.mock('@helpers/schedulers', () => ({doubleRaf: async() => {}}));
+vi.mock('@helpers/schedulers', async(importOriginal) => ({
+  ...await importOriginal<typeof import('@helpers/schedulers')>(),
+  doubleRaf: async() => {}
+}));
 vi.mock('@components/inputField', () => ({
   default: class InputField {
     public container = document.createElement('div');
