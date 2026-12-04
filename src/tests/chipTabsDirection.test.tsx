@@ -5,6 +5,7 @@ import {emitResize, observed} from '@/tests/mocks/resizeObserver';
 import I18n from '@lib/langPack';
 import {doubleRaf} from '@helpers/schedulers';
 import {setAppWindow} from '@helpers/appWindow';
+import {drawnByHand, tabFrame} from '@/tests/helpers/animationFrames';
 
 // * its workers are not needed here
 vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
@@ -65,13 +66,11 @@ afterEach(() => {
  * tab's own go on in jsdom, and must not be what moves the mark
  */
 async function inPip(run: (runFrames: () => void) => unknown) {
-  const frames: FrameRequestCallback[] = [];
-  setAppWindow({
-    requestAnimationFrame: (callback: FrameRequestCallback) => frames.push(callback),
-    cancelAnimationFrame: (id: number) => delete frames[id - 1]
-  } as unknown as Window);
+  const pip = {requestAnimationFrame: () => 0, cancelAnimationFrame: () => {}} as unknown as Window;
+  const runFrames = drawnByHand(pip);
+  setAppWindow(pip);
   try {
-    await run(() => frames.splice(0).forEach((callback) => callback?.(0)));
+    await run(runFrames);
   } finally {
     setAppWindow(window);
   }
@@ -180,7 +179,9 @@ describe('the chosen chip\'s mark', () => {
     await inPip(async(runFrames) => {
       scrolled = STRIP_WIDTH;
       chip('c').click();
-      await doubleRaf();
+      // * two of the tab's own frames: in jsdom they go on while the app is in a window of its own
+      await tabFrame();
+      await tabFrame();
       expect(scrollToChip).not.toHaveBeenCalled();
 
       runFrames();

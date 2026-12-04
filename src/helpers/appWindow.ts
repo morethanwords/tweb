@@ -4,7 +4,7 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-import {doubleRaf, nodeFrame, nodeWindow} from '@helpers/schedulers';
+import {appFrame, doubleRaf, nodeFrame, nodeWindow, setFramesWindow, windowFrame} from '@helpers/schedulers';
 
 /**
  * The window whose viewport the app's layout should track. Normally the tab's own `window`; while the
@@ -28,22 +28,16 @@ export function getAppWindow(): Window {
 
 /** A frame of the window the app is in; the function it gives cancels it */
 export function requestAppWindowFrame(callback: FrameRequestCallback): () => void {
-  const win = activeWindow;
-  const id = win.requestAnimationFrame(callback);
-  return () => win.cancelAnimationFrame(id);
+  return windowFrame(activeWindow, callback);
 }
 
 /**
  * One run of `callback` in a frame of the window the app is in, however often it is asked for before that frame; a flag
  * that any of those asks raised reaches it. A frame asked of a window the app has just left (a closing Document PiP)
- * never comes, so it is asked of the new one. `cancel` drops the frame, and the asks after it do nothing
+ * never comes, so it is asked of the new one (`appFrame`). `cancel` drops the frame, and the asks after it do nothing
  */
 export function createAppWindowFrameScheduler(callback: (flag: boolean) => void) {
   let cancelFrame: () => void, flag = false, cancelled = false;
-  const dropFrame = () => {
-    cancelFrame?.();
-    cancelFrame = undefined;
-  };
   const run = () => {
     cancelFrame = undefined;
     const raised = flag;
@@ -51,23 +45,16 @@ export function createAppWindowFrameScheduler(callback: (flag: boolean) => void)
     callback(raised);
   };
 
-  const unsubscribe = onAppWindowChange(() => {
-    if(cancelFrame) {
-      dropFrame();
-      schedule();
-    }
-  });
-
   function schedule(raise = false) {
     if(cancelled) return;
     flag ||= raise;
-    cancelFrame ||= requestAppWindowFrame(run);
+    cancelFrame ||= appFrame(run);
   }
 
   schedule.cancel = () => {
     cancelled = true;
-    unsubscribe();
-    dropFrame();
+    cancelFrame?.();
+    cancelFrame = undefined;
   };
 
   return schedule;
@@ -77,41 +64,75 @@ export function createAppWindowFrameScheduler(callback: (flag: boolean) => void)
  * `callback` once `wait` has been answered by the window `getNode()` is in: a Document PiP window runs its frames and
  * timers while the tab under it is hidden, and a hidden tab draws none and holds its timers back. The app moving to
  * another window meanwhile (into a PiP the tab goes behind, out of a closing one whose frames and timers stop with it)
- * voids what was asked of the window it left and asks again of the one the node is in once it has moved
+ * voids what was asked of the window it left and asks again of the one the node is in once it has moved. The function
+ * it gives calls it off
  */
-function inNodeWindow(getNode: () => Node, wait: (node: Node, done: () => void) => void, callback: () => void) {
-  let asked = 0;
-  const ask = (id: number) => wait(getNode(), () => {
-    if(id !== asked) return; // * asked of a window the app has left since
+function inNodeWindow(
+  getNode: () => Node,
+  wait: (node: Node, done: () => void) => (() => void) | void,
+  callback: () => void
+): () => void {
+  let asked = 0, cancelWait: (() => void) | void;
+  const ask = (id: number) => cancelWait = wait(getNode(), () => {
+    if(id !== asked) return; // * asked of a window the app has left since, or called off
     unsubscribe();
     callback();
   });
+  // * what was asked of a window holds the callback till it answers, which one left behind a PiP may never do
+  const callOff = () => {
+    const cancel = cancelWait;
+    cancelWait = undefined;
+    try {
+      if(typeof(cancel) === 'function') cancel();
+    } catch{}
+  };
 
   // * the window changes before the app's DOM goes over to it, in the same task: it is asked again once it has
   const unsubscribe = onAppWindowChange(() => {
     const id = ++asked;
+    callOff();
     queueMicrotask(() => id === asked && ask(id));
   });
   ask(++asked);
+
+  return () => {
+    ++asked;
+    unsubscribe();
+    callOff();
+  };
 }
 
 /**
- * Two frames of the window `getNode()` is in, followed as `inNodeWindow` follows it. In the tab they are `doubleRaf`'s,
- * in one batch with the tab's others
+ * Two frames of the window `getNode()` is in, followed as `inNodeWindow` follows it. In the window the app is in they are
+ * `doubleRaf`'s, in one batch with its others
  */
 export function doubleNodeFrame(getNode: () => Node): Promise<void> {
   return new Promise<void>((resolve) => inNodeWindow(getNode, (node, done) => {
-    if(nodeWindow(node) === window) doubleRaf().then(done);
+    if(nodeWindow(node) === activeWindow) doubleRaf().then(done);
     else nodeFrame(node, () => nodeFrame(node, done));
   }, resolve));
 }
 
 /**
- * `callback` in a turn of the timers of the window `getNode()` is in, followed as `inNodeWindow` follows it. In the tab
- * it is a `setTimeout(callback, 0)`
+ * `callback` in a frame of the window `getNode()` is in, followed as `inNodeWindow` follows it; the function it gives
+ * calls it off
  */
-export function nodeWindowTimeout(getNode: () => Node, callback: () => void) {
-  inNodeWindow(getNode, (node, done) => nodeWindow(node).setTimeout(done, 0), callback);
+export function nodeWindowFrame(getNode: () => Node, callback: () => void): () => void {
+  return inNodeWindow(getNode, (node, done) => nodeFrame(node, done), callback);
+}
+
+/**
+ * `callback` once `delay` ms of the timers of the window `getNode()` is in have run, followed as `inNodeWindow` follows
+ * it; the function it gives calls it off. In the tab it is a `setTimeout(callback, delay)`
+ */
+export function nodeWindowTimeout(getNode: () => Node, callback: () => void, delay = 0): () => void {
+  return inNodeWindow(getNode, (node, done) => windowTimeout(nodeWindow(node), done, delay), callback);
+}
+
+/** A timeout of `win`, and the way to clear it there */
+function windowTimeout(win: Window, callback: () => void, delay: number): () => void {
+  const id = win.setTimeout(callback, delay);
+  return () => win.clearTimeout(id);
 }
 
 /** Two frames of the window an overlay opened now stands in (`getOverlayRoot`), as `doubleNodeFrame` gives them */
@@ -124,9 +145,7 @@ export function doubleAppWindowFrame() {
  * gives cancels it there, wherever the app has gone since
  */
 export function setAppWindowTimeout(callback: () => void, delay: number): () => void {
-  const win = activeWindow;
-  const id = win.setTimeout(callback, delay);
-  return () => win.clearTimeout(id);
+  return windowTimeout(activeWindow, callback, delay);
 }
 
 /**
@@ -159,6 +178,8 @@ export function setAppWindow(win: Window): void {
     } catch{}
   });
   activeWindow = win;
+  // * the app's batched frames (`fastRaf`, `doubleRaf`) go with it, before anything that follows the window asks for one
+  setFramesWindow(win);
   listeners.forEach((listener) => {
     try {
       listener(win, prev);

@@ -5,25 +5,9 @@ import {IS_MOBILE_SAFARI, IS_SAFARI} from '@environment/userAgent';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import isDocumentRTL from '@helpers/dom/isDocumentRTL';
 import classNames from '@helpers/string/classNames';
+import createScrollMeasurement from '@helpers/dom/createScrollMeasurement';
 import useHeavyAnimationCheck from '@hooks/useHeavyAnimationCheck';
 import Modes from '@config/modes';
-
-const SCROLL_THROTTLE = /* IS_ANDROID ? 200 :  */24;
-
-function throttleMeasurement(callback: () => void): number {
-  if(!IS_OVERLAY_SCROLL_SUPPORTED()) {
-    return requestAnimationFrame(callback);
-  }
-  return window.setTimeout(callback, SCROLL_THROTTLE);
-}
-
-function cancelMeasurement(id: number): void {
-  if(!IS_OVERLAY_SCROLL_SUPPORTED()) {
-    cancelAnimationFrame(id);
-  } else {
-    window.clearTimeout(id);
-  }
-}
 
 export type ScrollableContextValue = {
   scrollPosition: number,
@@ -98,13 +82,14 @@ export default function Scrollable(props: {
   const [isScrolledToStart, setIsScrolledToStart] = createSignal(true);
   const [isScrolledToEnd, setIsScrolledToEnd] = createSignal(true);
 
-  let onScrollMeasure = 0;
+  const scrollMeasurement = createScrollMeasurement(() => ref);
+  // * one waiting would follow the app to the window it goes to, and keep this scrollable till it came
+  onCleanup(scrollMeasurement.cancel);
 
   const removeHeavyAnimationListener = useHeavyAnimationCheck(() => {
     isHeavyAnimationInProgress = true;
 
-    if(onScrollMeasure) {
-      cancelMeasure();
+    if(scrollMeasurement.cancel()) {
       needCheckAfterAnimation = true;
     }
   }, () => {
@@ -126,17 +111,14 @@ export default function Scrollable(props: {
     // return;
 
     if(isHeavyAnimationInProgress) {
-      cancelMeasure();
+      scrollMeasurement.cancel();
       needCheckAfterAnimation = true;
       return;
     }
 
     // if(this.onScrollMeasure || ((this.scrollLocked || (!this.onScrolledTop && !this.onScrolledBottom)) && !this.splitUp && !this.onAdditionalScroll)) return;
     if((!props.onScrolledTop && !props.onScrolledBottom)/*  && !this.splitUp */ && !onScrollCallbacks().length && IS_OVERLAY_SCROLL_SUPPORTED()) return;
-    if(onScrollMeasure) return;
-    onScrollMeasure = throttleMeasurement(() => {
-      onScrollMeasure = 0;
-
+    scrollMeasurement.schedule(() => {
       const _scrollPosition = scrollPosition();
       lastScrollDirection = lastScrollPosition === _scrollPosition ? 0 : (lastScrollPosition < _scrollPosition ? 1 : -1); // * 1 - bottom, -1 - top
       lastScrollPosition = _scrollPosition;
@@ -150,13 +132,6 @@ export default function Scrollable(props: {
 
       checkForTriggers();
     });
-  };
-
-  const cancelMeasure = () => {
-    if(onScrollMeasure) {
-      cancelMeasurement(onScrollMeasure);
-      onScrollMeasure = 0;
-    }
   };
 
   const checkForTriggers = () => {

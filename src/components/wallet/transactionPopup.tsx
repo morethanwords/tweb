@@ -36,7 +36,7 @@ import WalletCommentText, {
 import {easeWalletHeight} from '@components/wallet/router';
 import {loadWalletFiatRate, readWalletCurrency} from '@components/wallet/fiat';
 import type {WalletPendingTransfer} from '@components/wallet/store';
-import {requestWalletFrame} from '@components/wallet/frameLoop';
+import {appFrame} from '@helpers/schedulers';
 import {showWalletGramInfoPopup, WALLET_GASLESS_DAILY_DEFAULT} from '@components/wallet/howItWorks';
 import {absNanos, formatFiat, formatGramsCut, walletProviderName} from '@components/wallet/format';
 import I18n, {i18n, LangPackKey} from '@lib/langPack';
@@ -800,15 +800,15 @@ function CommentText(props: Omit<ComponentProps<typeof WalletCommentText>, 'clas
       updateScrollRegionFocusable(scrollable, I18n.format('Comment', true));
     }
   };
+  // * in a frame of the window the app is in, asked again of the one it goes to: the frame of a window it has left
+  // * (Document PiP closed) may never come
   const scheduleCheck = () => {
     cancelCheck?.();
-    cancelCheck = requestWalletFrame(check);
+    cancelCheck = appFrame(check);
   };
   createEffect(() => {
     if(Modes.a11y && own.settled()) scheduleCheck();
   });
-  // * the frame of a window the app has left (Document PiP closed) may never come: asked for again where it is now
-  onCleanup(onAppWindowChange(() => cancelCheck && scheduleCheck()));
   onCleanup(() => cancelCheck?.());
 
   return (

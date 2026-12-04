@@ -10,8 +10,7 @@ import {getMiddleware, Middleware} from '@helpers/middleware';
 import {MATH_MARKER_RE, decodeInlineMath} from '@helpers/math/mathMarker';
 import styles from '@components/instantViewStyles';
 import loadTemml from '@helpers/math/loadTemml';
-import {onAppWindowChange, requestAppWindowFrame} from '@helpers/appWindow';
-import {hotEffect} from '@helpers/hotModule';
+import {appFrame} from '@helpers/schedulers';
 import {TextWithEntities} from '@layer';
 import {updateGraphemeOffsets} from '@lib/richTextProcessor/graphemes';
 import anchorHref from '@lib/richTextProcessor/anchorHref';
@@ -113,7 +112,7 @@ function drain(queue: Array<() => number>, immediate?: boolean) {
 
 function armFrame() {
   if(cancelFrame) return;
-  cancelFrame = requestAppWindowFrame(() => {
+  cancelFrame = appFrame(() => {
     cancelFrame = undefined;
     frameNodes = frameComposerNodes = 0;
     try {
@@ -126,13 +125,6 @@ function armFrame() {
     }
   });
 }
-
-hotEffect(import.meta.hot, () => onAppWindowChange(() => {
-  if(!cancelFrame) return;
-  cancelFrame();
-  cancelFrame = undefined;
-  armFrame();
-}));
 
 // Runs `typeset` (which returns the nodes it added) right away if the current frame has allowance
 // left — synchronously, so the common case costs no extra tick — and otherwise in a later frame.

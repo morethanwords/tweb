@@ -1,6 +1,7 @@
 import {setAppWindow} from '@helpers/appWindow';
 import ListenerSetter from '@helpers/listenerSetter';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
+import {leaveWindows} from '@/tests/helpers/appWindowFrame';
 
 /**
  * The grid lays its tiles out on the next frame. While the client is in a Document PiP window the tab behind it is
@@ -18,11 +19,7 @@ beforeAll(async() => {
   GroupCallVideoGrid = (await import('@components/groupCall/videoGrid')).default;
 });
 
-afterEach(() => {
-  setAppWindow(window);
-  document.body.innerHTML = '';
-  vi.restoreAllMocks();
-});
+afterEach(leaveWindows);
 
 function makeGrid() {
   const instance: any = {

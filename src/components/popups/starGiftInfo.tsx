@@ -38,6 +38,7 @@ import {updateStarGift} from '@appManagers/utils/gifts/updateStarGift';
 import wrapMessageEntities from '@lib/richTextProcessor/wrapMessageEntities';
 import showStarGiftValuePopup from '@components/popups/starGiftValue';
 import Icon from '@components/icon';
+import {animateSingle, cancelAnimationByKey} from '@helpers/animation';
 import {openStarGiftWear} from '@components/popups/starGiftWear';
 import {setQuizHint} from '@components/quizHint';
 import createStarGiftUpgradePopup from '@components/popups/starGiftUpgrade';
@@ -261,7 +262,6 @@ function UpgradeAnimation(props: {
     });
 
     // 3d-ish scrolling animation
-    let rafId: number;
     let finishing = false;
     const updateModels = () => {
       const containerRect = modelsContainer.parentElement!.getBoundingClientRect();
@@ -278,12 +278,10 @@ function UpgradeAnimation(props: {
           div.style.opacity = `${opacity}`;
         }
       }
-      if(animation.playState === 'running') {
-        rafId = requestAnimationFrame(updateModels);
-      }
+      return animation.playState === 'running';
     };
-    rafId = requestAnimationFrame(updateModels);
-    animation.addEventListener('finish', () => cancelAnimationFrame(rafId));
+    animateSingle(updateModels, modelsContainer);
+    animation.addEventListener('finish', () => cancelAnimationByKey(modelsContainer));
 
     setTimeout(() => {
       modelsContainer.classList.add('finishing');

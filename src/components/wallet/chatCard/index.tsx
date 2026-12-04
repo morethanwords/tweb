@@ -51,12 +51,11 @@ import {
   readRollSteps, REVEAL_CLOCK, REVEAL_COLOR, REVEAL_COLOR_DELAY, REVEAL_FILL, REVEAL_WORD, REVEAL_WORD_DELAY,
   sampleKeyframes, SENDING_SPEED, SETTLE_AMPLITUDE, SETTLE_BUMP, SPIN_DURATION
 } from '@components/wallet/chatCard/motion';
-import {requestWalletFrame} from '@components/wallet/frameLoop';
-import {onAppWindowChange} from '@helpers/appWindow';
+import sequentialDom from '@helpers/sequentialDom';
 import watchCommentSight from '@components/wallet/chatCard/commentSight';
 import styles from '@components/wallet/chatCard/chatCard.module.scss';
 import stylesCommon from '@components/chat/bubbles/service.module.scss';
-import {hotEffect, hotListen} from '@helpers/hotModule';
+import {hotListen} from '@helpers/hotModule';
 import getTextWidth from '@helpers/canvas/getTextWidth';
 import {FontFamily, FontWeightBold} from '@config/font';
 import rootScope from '@lib/rootScope';
@@ -143,39 +142,6 @@ function isFailed(message: Message.messageService) {
   return !!(message as any).error;
 }
 
-
-// * the cards settling or read at once share a frame: every read before any write, so the chat is not laid out once
-// * per card. On the frames of the window the app is in — `sequentialDom` runs on the tab's, and a tab behind a
-// * Document PiP window may be hidden and give none — and asked again of the new window when the app moves: a frame
-// * asked of a window that closed never comes, and nothing after it would run.
-const cardReads: VoidFunction[] = [], cardWrites: VoidFunction[] = [];
-let cancelCardFrame: () => void;
-
-function flushCardDom() {
-  cancelCardFrame = undefined;
-  const reads = cardReads.splice(0), writes = cardWrites.splice(0);
-  for(const step of [...reads, ...writes]) {
-    try {
-      step();
-    } catch(err) {
-      console.error('wallet chat card:', err);
-    }
-  }
-}
-
-function batchCardDom(read: VoidFunction, write: VoidFunction) {
-  cardReads.push(read);
-  cardWrites.push(write);
-  cancelCardFrame ??= requestWalletFrame(flushCardDom);
-}
-
-hotEffect(import.meta.hot, () => onAppWindowChange(() => {
-  if(!cancelCardFrame) return;
-  try {
-    cancelCardFrame();
-  } catch(err) {}
-  cancelCardFrame = requestWalletFrame(flushCardDom);
-}));
 
 // * the ribbon's words are measured anew in another language
 const [languageChanges, setLanguageChanges] = createRoot(() => createSignal(0));
@@ -417,7 +383,7 @@ export default function WalletChatCard(props: {
     }
 
     let place: BurstPlace;
-    batchCardDom(() => {
+    sequentialDom.measure(() => {
       if(destroyed || !card.isConnected) return;
       const width = card.offsetWidth;
       // * the diamond's middle: its player stands in the mark, the mark in the card
@@ -428,7 +394,8 @@ export default function WalletChatCard(props: {
         originY: mark.offsetTop + gemBox.offsetTop + gemBox.offsetHeight / 2,
         emitter: gemBox.offsetHeight * 2 / 3
       };
-    }, () => !destroyed && then(place));
+    });
+    sequentialDom.mutate(() => !destroyed && then(place));
   };
 
   const burst = (place: BurstPlace) => {

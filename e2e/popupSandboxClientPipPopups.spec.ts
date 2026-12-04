@@ -21,10 +21,56 @@ async function holdTabFrames(page: Page) {
   });
 }
 
-/** The popup sandbox with the client moved into a Document PiP window; gives the window */
-async function openSandboxInPip(page: Page) {
-  await preparePopupSandbox(page, false);
-  return openClientPip(page);
+/**
+ * Puts `holdCalls(win, method, release)` on the page: what `win[method]` is given from then on waits — as the timers of a
+ * hidden tab do, a second apart and more, or the frames of a window that draws nothing yet — till `window[release]()`
+ * puts the method back and hands all of it over
+ */
+function defineHoldCalls(page: Page) {
+  return page.evaluate(() => {
+    (window as any).holdCalls = (win: Window, method: 'setTimeout' | 'requestAnimationFrame', release: string) => {
+      const held: Array<() => void> = [];
+      const original = win[method] as (callback: () => void) => number;
+      (win as any)[method] = (callback: () => void) => held.push(callback);
+      (window as any)[release] = () => {
+        (win as any)[method] = original;
+        held.splice(0).forEach((callback) => original.call(win, callback));
+      };
+    };
+  });
+}
+
+/** Holds the tab's timers back, here for good, till `releaseTabTimers` runs what was set meanwhile */
+async function holdTabTimers(page: Page) {
+  await defineHoldCalls(page);
+  await page.evaluate(() => (window as any).holdCalls(window, 'setTimeout', 'releaseTabTimers'));
+}
+
+/** The tab as the browser keeps it while hidden: its frames held back for good, its timers till `releaseTabTimers` */
+async function holdTab(page: Page) {
+  await holdTabFrames(page);
+  await holdTabTimers(page);
+}
+
+function releaseTabTimers(page: Page) {
+  return page.evaluate(() => (window as any).releaseTabTimers());
+}
+
+/**
+ * The popup sandbox (with the keyboard layer, `a11y`) with the client moved into a Document PiP window, and the tab's
+ * frames held back after (`holdFrames`); gives the window
+ */
+async function openSandboxInPip(page: Page, {a11y = false, holdFrames = false} = {}) {
+  await preparePopupSandbox(page, false, {a11y});
+  const pip = await openClientPip(page);
+  if(holdFrames) await holdTabFrames(page);
+  return pip;
+}
+
+/** Opens the editor of a poll's link, in the window `pip` the client is in, and waits for its field to take the focus */
+async function openPollLinkEditor(page: Page, pip: Page) {
+  expect(await openStory(page, 'pollLink/editor')).toBeNull();
+  await expect(pip.locator('.popup.active input[name="url"]'), 'the link\'s field, given the focus').toBeFocused();
 }
 
 /** A text field of the window's own, holding the focus: what a popup over it takes the focus from and gives it back to */
@@ -52,8 +98,7 @@ test.describe('popups in the Document PiP window', () => {
   useClientPip(test);
 
   test('one shows and closes there while the tab draws no frames', async({page}) => {
-    const pip = await openSandboxInPip(page);
-    await holdTabFrames(page);
+    const pip = await openSandboxInPip(page, {holdFrames: true});
 
     expect(await openStory(page, 'webApp/locationAccess')).toBeNull();
     await expect(pip.locator('.popup.active'), 'the popup shown in the window').toBeVisible();
@@ -81,8 +126,7 @@ test.describe('popups in the Document PiP window', () => {
   });
 
   test('those that wait for frames before they show come too, while the tab draws no frames', async({page}) => {
-    const pip = await openSandboxInPip(page);
-    await holdTabFrames(page);
+    const pip = await openSandboxInPip(page, {holdFrames: true});
 
     for(const id of WAITING_FOR_FRAMES) {
       expect(await openStory(page, id), id).toBeNull();
@@ -94,19 +138,14 @@ test.describe('popups in the Document PiP window', () => {
   test('one made in the tab as the client moves into the window gives the focus back there', async({page}) => {
     await preparePopupSandbox(page, false, {a11y: true});
     await holdTabFrames(page);
+    await defineHoldCalls(page);
     // * the window's frames held too, from the moment it opens, so that a field there takes the focus first
     await page.evaluate(() => {
       const pip = window.documentPictureInPicture;
       const requestWindow = pip.requestWindow.bind(pip);
       pip.requestWindow = async(options) => {
         const win = await requestWindow(options);
-        const held: FrameRequestCallback[] = [];
-        const draw = win.requestAnimationFrame.bind(win);
-        win.requestAnimationFrame = (callback) => held.push(callback);
-        (window as any).drawPipFrames = () => {
-          win.requestAnimationFrame = draw;
-          held.splice(0).forEach((callback) => draw(callback));
-        };
+        (window as any).holdCalls(win, 'requestAnimationFrame', 'drawPipFrames');
         return win;
       };
     });
@@ -124,20 +163,9 @@ test.describe('popups in the Document PiP window', () => {
   });
 
   test('one shown there takes the keys at once, while the tab holds its timers back', async({page}) => {
-    await preparePopupSandbox(page, false, {a11y: true});
-    const pip = await openClientPip(page);
+    const pip = await openSandboxInPip(page, {a11y: true});
     await focusFieldIn(pip);
-    await holdTabFrames(page);
-    // * a hidden tab runs its timers a second apart and more; held here for good, given back at the end
-    await page.evaluate(() => {
-      const held: Array<() => void> = [];
-      const setTimeout = window.setTimeout;
-      window.setTimeout = ((callback: () => void) => held.push(callback)) as typeof window.setTimeout;
-      (window as any).releaseTabTimers = () => {
-        window.setTimeout = setTimeout;
-        held.splice(0).forEach((callback) => setTimeout(callback, 0));
-      };
-    });
+    await holdTab(page);
 
     await showPeerPopup(page, 'pip-keys', {buttons: [{langKey: 'Cancel', isCancel: true}]});
     await expect(pip.locator('.pip-keys.active'), 'the popup shown in the window').toBeVisible();
@@ -146,7 +174,7 @@ test.describe('popups in the Document PiP window', () => {
     await pip.keyboard.press('Escape');
     await expect(pip.locator('.pip-keys.active'), 'the popup closed').toHaveCount(0);
     await expect(pip.locator('.pip-field'), 'the focus given back to the field').toBeFocused();
-    await page.evaluate(() => (window as any).releaseTabTimers());
+    await releaseTabTimers(page);
   });
 
   test('one shown there takes the focus off the field it covers', async({page}) => {
@@ -158,6 +186,44 @@ test.describe('popups in the Document PiP window', () => {
     await expect(pip.locator('.pip-field'), 'the field under the popup').not.toBeFocused();
     await pip.keyboard.type('x');
     await expect(pip.locator('.pip-field'), 'the field under the popup, after a key').toHaveValue('');
+  });
+
+  test('one that gives its field the focus once shown gives it there, while the tab draws no frames', async({page}) => {
+    const pip = await openSandboxInPip(page, {holdFrames: true});
+
+    await openPollLinkEditor(page, pip);
+  });
+
+  test('one that readies its media once drawn readies it there, while the tab draws no frames', async({page}) => {
+    // * the photo's menu button is the keyboard layer's
+    const pip = await openSandboxInPip(page, {a11y: true, holdFrames: true});
+
+    expect(await openStory(page, 'newMedia')).toBeNull();
+    await expect(pip.locator('.popup.active .popup-item-media-more'), 'the photo\'s menu, ready once it is drawn').toBeEnabled();
+  });
+
+  test('a scroll there is measured while the tab draws no frames and holds its timers back', async({page}) => {
+    const pip = await openSandboxInPip(page);
+    // * the link's field takes the focus a couple of frames after the popup shows, which scrolls it into view
+    await openPollLinkEditor(page, pip);
+    const scrollable = pip.locator('.popup.active .popup-scrollable');
+    // * shorter than what it holds, so that it scrolls, and measured once off its start and once back at it, while the
+    // * tab still draws: the popup has settled and its ends are known with its overflow, so that only a measurement of
+    // * the scroll can change them from here
+    await scrollable.evaluate((element) => {
+      element.style.maxHeight = '24px';
+      element.scrollTop = 1;
+    });
+    await expect(scrollable, 'the scroll, off its start').not.toHaveClass(/\bscrolled-start\b/);
+    await scrollable.evaluate((element) => element.scrollTop = 0);
+    await expect(scrollable, 'the scroll, back at its start').toHaveClass(/\bscrolled-start\b/);
+    await expect(scrollable, 'the scroll, away from its end').not.toHaveClass(/\bscrolled-end\b/);
+    await holdTab(page);
+
+    await scrollable.evaluate((element) => element.scrollTop = element.scrollHeight);
+    await expect(scrollable, 'the scroll, measured away from its start').not.toHaveClass(/\bscrolled-start\b/);
+    await expect(scrollable, 'the scroll, measured at its end').toHaveClass(/\bscrolled-end\b/);
+    await releaseTabTimers(page);
   });
 
   test('one that opens in the window as it closes shows in the tab', async({page}) => {

@@ -8,6 +8,7 @@ import isDocumentRTL from '@helpers/dom/isDocumentRTL';
 import {IS_OVERLAY_SCROLL_SUPPORTED} from '@environment/overlayScrollSupport';
 import {IS_MOBILE_SAFARI, IS_SAFARI} from '@environment/userAgent';
 import WeakRefSet from '@helpers/weakRefSet';
+import createScrollMeasurement from '@helpers/dom/createScrollMeasurement';
 /*
 var el = $0;
 var height = 0;
@@ -51,23 +52,6 @@ const scrollsIntersector = new IntersectionObserver((entries) => {
   }
 }); */
 
-const SCROLL_THROTTLE = /* IS_ANDROID ? 200 :  */24;
-
-function throttleMeasurement(callback: () => void): number {
-  if(!IS_OVERLAY_SCROLL_SUPPORTED()) {
-    return requestAnimationFrame(callback);
-  }
-  return window.setTimeout(callback, SCROLL_THROTTLE);
-}
-
-function cancelMeasurement(id: number): void {
-  if(!IS_OVERLAY_SCROLL_SUPPORTED()) {
-    cancelAnimationFrame(id);
-  } else {
-    window.clearTimeout(id);
-  }
-}
-
 // * ONE subscription for every scrollable, instead of one per instance. A scrollable used to hold
 // * two things that outlive it - a window `resize` listener and the module-level heavy-animation
 // * handlers - and each of those closures captures `this`, so an instance whose owner never called
@@ -102,7 +86,7 @@ export class ScrollableBase {
 
   public padding: HTMLElement;
   public splitUp: HTMLElement;
-  public onScrollMeasure: number = 0;
+  public scrollMeasurement = createScrollMeasurement(() => this.container);
 
   public lastScrollPosition: number = 0;
   public lastScrollDirection: number = 0;
@@ -186,8 +170,7 @@ export class ScrollableBase {
   public onHeavyAnimationStart() {
     this.isHeavyAnimationInProgress = true;
 
-    if(this.onScrollMeasure) {
-      this.cancelMeasure();
+    if(this.scrollMeasurement.cancel()) {
       this.needCheckAfterAnimation = true;
     }
   }
@@ -219,6 +202,8 @@ export class ScrollableBase {
 
   public destroy() {
     this.removeListeners();
+    // * one waiting would follow the app to the window it goes to, and keep this scrollable till it came
+    this.cancelMeasure();
     this.onAdditionalScroll = undefined;
     this.onScrolledTop = undefined;
     this.onScrolledBottom = undefined;
@@ -262,10 +247,7 @@ export class ScrollableBase {
 
     // if(this.onScrollMeasure || ((this.scrollLocked || (!this.onScrolledTop && !this.onScrolledBottom)) && !this.splitUp && !this.onAdditionalScroll)) return;
     if((!this.onScrolledTop && !this.onScrolledBottom) && !this.splitUp && !this.onAdditionalScroll) return;
-    if(this.onScrollMeasure) return;
-    this.onScrollMeasure = throttleMeasurement(() => {
-      this.onScrollMeasure = 0;
-
+    this.scrollMeasurement.schedule(() => {
       const scrollPosition = this.scrollPosition;
       this.lastScrollDirection = this.lastScrollPosition === scrollPosition ? 0 : (this.lastScrollPosition < scrollPosition ? 1 : -1); // * 1 - bottom, -1 - top
       this.lastScrollPosition = scrollPosition;
@@ -306,10 +288,7 @@ export class ScrollableBase {
   }
 
   public cancelMeasure() {
-    if(this.onScrollMeasure) {
-      cancelMeasurement(this.onScrollMeasure);
-      this.onScrollMeasure = 0;
-    }
+    this.scrollMeasurement.cancel();
   }
 
   protected onMouseMove = (e: MouseEvent) => {

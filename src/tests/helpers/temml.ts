@@ -30,4 +30,4 @@ export function useMathMLStyle() {
 export const thousandNodes = '\\def\\x{{' + 'a'.repeat(100) + '}}' + '\\x'.repeat(10);
 
 /** Every typeset arms a frame that resets the allowance, so one frame leaves it full whatever the tests before did. */
-export const freshFrame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+export {tabFrame as freshFrame} from '@/tests/helpers/animationFrames';
