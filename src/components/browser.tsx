@@ -3,6 +3,7 @@ import {batch, createContext, createEffect, createRoot, For, onCleanup, onMount,
 import styles from '@components/browser.module.scss';
 import {ButtonIconTsx} from '@components/buttonIconTsx';
 import getTextWidth from '@helpers/canvas/getTextWidth';
+import forgetSettledRequest from '@helpers/forgetSettledRequest';
 import {FontFull, FontFullBold} from '@config/font';
 import {createStore, reconcile, unwrap} from 'solid-js/store';
 import untrackActions from '@helpers/solid/untrackActions';
@@ -23,6 +24,7 @@ import WebApp, {WebAppLaunchOptions} from '@components/webApp';
 import deferredPromise from '@helpers/cancellablePromise';
 import documentFragmentToNodes from '@helpers/dom/documentFragmentToNodes';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
+import wrapEmojiTextSpan from '@lib/richTextProcessor/wrapEmojiTextSpan';
 import I18n, {i18n} from '@lib/langPack';
 import {avatarNew} from '@components/avatarNew';
 import {getMiddleware} from '@helpers/middleware';
@@ -245,7 +247,8 @@ function BrowserHeader(props: {
   });
 
   const collapsedTitle = createMemo(() => {
-    const wrapTitles = (pages: BrowserPageProps[]) => pages.map((page) => wrapEmojiText(page.title));
+    // * each title isolated in its own direction: one of another script does not reorder the words around it
+    const wrapTitles = (pages: BrowserPageProps[]) => pages.map((page) => wrapEmojiTextSpan(page.title));
     const pages = state.pages;
     if(pages.length === 1) {
       return i18n('MiniApps.Collapsed.One', wrapTitles([pages[0]]));
@@ -759,16 +762,51 @@ export function closeInAppBrowser() {
   lastContext?.[1].destroy();
 }
 
-export async function openWebAppInAppBrowser(options: WebAppLaunchOptions) {
-  if(lastContext && options.cacheKey) {
-    const page = lastContext[0].pages.find((page) => page.cacheKey === options.cacheKey);
-    if(page) {
-      lastContext[1].select(page);
-      lastContext[1].toggleCollapsed(false); // * opened again while minimized, it is shown, as a game is
-      return;
-    }
+// * the mini apps on their way (asked about, their link asked for, their page made), by cacheKey, in each account session
+const openingWebApps = new WeakMap<ReturnType<typeof getAccountSession>, Map<string, Promise<unknown>>>();
+
+/**
+ * Launches the mini app of `cacheKey` by `launch`. Opened again while that is on its way (a double click on Open) it is
+ * the same launch, and nothing more is done; its page open already comes forward - as tdesktop's AttachWebView::open
+ * activates the instance it has of the bot and source, made before its link is asked for. `launch` is handed what lets
+ * the next Open launch it anew before `launch` is done: it was closed on its way
+ */
+export function launchWebAppOnce<T>(cacheKey: string, launch: (release: () => void) => Promise<T>): Promise<T | void> {
+  const session = getAccountSession();
+  let opening = openingWebApps.get(session);
+  if(!opening) openingWebApps.set(session, opening = new Map());
+  if(opening.has(cacheKey) || showOpenPage(cacheKey)) {
+    return Promise.resolve();
   }
 
+  // * the launch the key is held for, which lets it go if it is closed on its way
+  const held: {launch?: Promise<T>} = {};
+  held.launch = launch(() => {
+    if(opening.get(cacheKey) === held.launch) opening.delete(cacheKey);
+  });
+  opening.set(cacheKey, forgetSettledRequest(opening, cacheKey, held.launch));
+  return held.launch;
+}
+
+/**
+ * The page the browser has open for this cacheKey comes forward, shown even when the browser is minimized: false when
+ * there is none
+ */
+function showOpenPage(cacheKey: string) {
+  // * none in a browser on its way out (its close still fading): the app opens anew
+  const state = lastContext?.[0];
+  const page = state && !state.destroyed && state.pages.find((page) => page.cacheKey === cacheKey);
+  if(!page) {
+    return false;
+  }
+
+  lastContext[1].select(page);
+  lastContext[1].toggleCollapsed(false);
+  return true;
+}
+
+// * its page open already comes forward in launchWebAppOnce, which every launch of a page goes through
+export async function openWebAppInAppBrowser(options: WebAppLaunchOptions) {
   // * the account session the mini app is opened in: it is not mounted once the tab is on another account
   const session = getAccountSession();
   const deferred = deferredPromise<void>();
@@ -783,7 +821,10 @@ export async function openWebAppInAppBrowser(options: WebAppLaunchOptions) {
     header: document.createElement('div'),
     title: document.createElement('div'),
     body: document.createElement('div'),
-    forceHide: (byApp) => setDestroy((closing) => byApp ? 'app' : closing || 'user'),
+    forceHide: (byApp) => {
+      options.onClosing?.();
+      setDestroy((closing) => byApp ? 'app' : closing || 'user');
+    },
     onBackStatus: setNeedBackButton,
     isInForeground: () => isPageShown() && !isUnderModalPopup(webApp.body),
     collapse: () => lastContext?.[1].toggleCollapsed(true)
@@ -796,7 +837,7 @@ export async function openWebAppInAppBrowser(options: WebAppLaunchOptions) {
     return;
   }
 
-  webApp.init(() => deferred);
+  webApp.init(() => deferred, title);
 
   const middlewareHelper = getMiddleware();
   const avatar = avatarNew({
@@ -881,13 +922,8 @@ export async function openGameInAppBrowser(options: {
   // * the account session the game is opened in: it is not mounted once the tab is on another account
   const session = getAccountSession();
 
-  if(lastContext) {
-    const existing = lastContext[0].pages.find((page) => page.cacheKey === cacheKey);
-    if(existing) {
-      lastContext[1].select(existing);
-      lastContext[1].toggleCollapsed(false);
-      return;
-    }
+  if(showOpenPage(cacheKey)) {
+    return;
   }
 
   const shareMessage = async(withMyScore?: boolean) => {

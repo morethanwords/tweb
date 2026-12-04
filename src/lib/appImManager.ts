@@ -160,7 +160,7 @@ import anchorCallback from '@helpers/dom/anchorCallback';
 import showPremiumPopup from '@components/popups/premium';
 import safeWindowOpen from '@helpers/dom/safeWindowOpen';
 import {createUrlButtonAnchor} from '@components/wrappers/urlButtonAnchor';
-import {openWebAppInAppBrowser, openGameInAppBrowser, isInAppBrowserShown} from '@components/browser';
+import {openWebAppInAppBrowser, openGameInAppBrowser, isInAppBrowserShown, launchWebAppOnce} from '@components/browser';
 import {getFullScreenElement} from '@helpers/dom/fullScreen';
 import {createProxiedManagersForAccount} from '@lib/getProxiedManagers';
 import {getAccountSession, getCurrentAccount, getManagersSession, isSessionLeaving, type AccountSession} from '@lib/accounts/getCurrentAccount';
@@ -1216,6 +1216,15 @@ export class AppImManager extends EventListenerBase<{
     return attachMenuBot;
   }
 
+  // * a bot not in the menu is added with them; one in the menu already that still asks for them
+  // * (side_menu_disclaimer_needed) is asked them here, as Android's side menu does: toggleBotInAttachMenu has nothing to
+  // * add, so it would ask nothing
+  private acceptAttachMenuBotTerms(managers: AppManagers, attachMenuBot: AttachMenuBot) {
+    return attachMenuBot.pFlags.inactive ?
+      this.toggleBotInAttachMenu(attachMenuBot.bot_id, true, attachMenuBot) :
+      this.acceptAttachMenuBotDisclaimer(managers, attachMenuBot);
+  }
+
   /**
    * The terms of mini apps agreed to for a bot of the attachment or side menu, and the server told as the bot is added:
    * with the right to write to the user, as tdesktop (AllowedToWrite) and Android add it after the terms
@@ -1267,6 +1276,49 @@ export class AppImManager extends EventListenerBase<{
     delete options.onClose; // to avoid passing it to the worker
     delete options.joinChat;
 
+    const cacheKey = getWebAppCacheKey(options, joinChat?.queryId);
+    const inPopup = !IS_WEB_APP_BROWSER_SUPPORTED || options.forcePopup;
+    const launch = (release: () => void) => this.launchWebApp(managers, options, {cacheKey, onClose, joinChat, release, inPopup});
+    // * an app in a popup of its own (age verification, a browser without the in-app one) is its caller's, as each one
+    // * is told how it closed: only a page of the in-app browser is the one launch of its app
+    if(inPopup) {
+      return launch(noop);
+    }
+
+    // * the side menu's, with its terms still to ask (side_menu_disclaimer_needed), asks them though the app is open or
+    // * opening from elsewhere, as tdesktop's instance of the side menu's source does; agreed to, it is the app's launch
+    // * as any other: the one on its way, or the page open
+    const attachMenuBot = options.attachMenuBot;
+    if(options.fromSideMenu && attachMenuBot?.pFlags?.side_menu_disclaimer_needed) {
+      return launchWebAppOnce(`${cacheKey} terms`, async() => {
+        await this.acceptAttachMenuBotTerms(managers, attachMenuBot);
+        return launchWebAppOnce(cacheKey, launch);
+      });
+    }
+
+    let launched = false;
+    const opened = launchWebAppOnce(cacheKey, (release) => {
+      launched = true;
+      return launch(release);
+    });
+    // * the app open or on its way already is not asked for again, though a launch tells the server the write access
+    // * the user has just allowed (a named app's question, write_allowed): the bot is allowed so
+    if(!launched && options.writeAllowed) {
+      managers.appBotsManager.allowSendMessage(options.botId).catch(noop);
+    }
+
+    return opened;
+  }
+
+  // * the mini app asked about (its terms, or whether to open it), its link asked for, and opened
+  private async launchWebApp(managers: AppManagers, options: Partial<RequestWebViewOptions>, {cacheKey, onClose, joinChat, release, inPopup}: {
+    cacheKey: string,
+    onClose: () => void,
+    joinChat: Parameters<AppImManager['openWebApp']>[0]['joinChat'],
+    release: () => void,
+    // * opened in a popup of its own, not in the in-app browser
+    inPopup: boolean
+  }) {
     if(
       !joinChat &&
       !options.attachMenuBot/*  &&
@@ -1298,12 +1350,8 @@ export class AppImManager extends EventListenerBase<{
           needDisclaimer = user.pFlags.bot_attach_menu && attachMenuBot?.pFlags?.inactive;
         }
 
-        if(needDisclaimer && !attachMenuBot.pFlags.inactive) {
-          // * a bot in the menu already that still asks for the terms (side_menu_disclaimer_needed) is asked them
-          // * here, as Android's side menu does: toggleBotInAttachMenu has nothing to add, so it would ask nothing
-          await this.acceptAttachMenuBotDisclaimer(managers, attachMenuBot);
-        } else if(needDisclaimer) {
-          await this.toggleBotInAttachMenu(options.botId, true, attachMenuBot);
+        if(needDisclaimer) {
+          await this.acceptAttachMenuBotTerms(managers, attachMenuBot);
         } else {
           await this.confirmBotWebView({
             botId: options.botId
@@ -1317,8 +1365,6 @@ export class AppImManager extends EventListenerBase<{
     }
 
     try {
-      const cacheKey = getWebAppCacheKey(options, joinChat?.queryId);
-
       const webViewResultUrl = joinChat ?
         await managers.appChatInvitesManager.requestChatJoinWebView(joinChat.queryId, options.themeParams) :
         await managers.appAttachMenuBotsManager.requestWebView(options as RequestWebViewOptions);
@@ -1351,13 +1397,14 @@ export class AppImManager extends EventListenerBase<{
         attachMenuBot: options.attachMenuBot,
         cacheKey,
         onClose: webAppOnClose,
+        onClosing: release,
         joinChat: joinChatQueryIds ? {queryIds: joinChatQueryIds} : undefined
       };
       if(joinChat) {
         joinChat.flow.isWebAppOpen = true;
       }
 
-      if(!IS_WEB_APP_BROWSER_SUPPORTED || options.forcePopup) {
+      if(inPopup) {
         showWebAppPopup(webAppOptions);
       } else {
         await openWebAppInAppBrowser(webAppOptions);

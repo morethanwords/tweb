@@ -4,6 +4,7 @@ import deferredPromise from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
 import rootScope from '@lib/rootScope';
 import type {RequestWebViewOptions} from '@appManagers/appAttachMenuBotsManager';
+import type {BotApp} from '@layer';
 
 const mocks = vi.hoisted(() => ({
   confirmationPopup: vi.fn()
@@ -154,13 +155,18 @@ describe('a mini app sending data to its bot', () => {
     expect(webApp.forceHide).toHaveBeenCalledTimes(1);
   });
 
-  test('opened by a keyboard button, is another app than the one an inline result\'s switch opens: only it sends', async() => {
+  // * opened again the same way it is the same app (its page is shown), opened another way another one
+  const button = {botId: BOT_ID, url: 'https://bot.example/', isSimpleWebView: true, buttonText: 'Order', peerId: BOT_PEER_ID};
+  const namedApp = (id: string) => ({botId: BOT_ID, startParam: 'go', app: {_: 'botApp', id} as BotApp.botApp});
+  test.each([
+    ['opened by a keyboard button, is another app than the one an inline result\'s switch opens: only it sends', button, {...button, buttonText: 'Open', fromSwitchWebView: true}],
+    // * two named apps of one bot (t.me/bot/app) asked for with the same start: the second is opened, not the first one's page shown
+    ['a named app is another app than another named app of its bot', namedApp('1'), namedApp('2')]
+  ])('%s', async(_, launch, another) => {
     const {getWebAppCacheKey} = await import('@components/webApp');
-    const button = {botId: BOT_ID, url: 'https://bot.example/', isSimpleWebView: true, buttonText: 'Order', peerId: BOT_PEER_ID};
-    const inlineResult = {...button, buttonText: 'Open', fromSwitchWebView: true};
 
-    expect(getWebAppCacheKey({...button}), 'the same button again').toBe(getWebAppCacheKey(button));
-    expect(getWebAppCacheKey(inlineResult), 'an inline result\'s switch to it').not.toBe(getWebAppCacheKey(button));
+    expect(getWebAppCacheKey({...launch}), 'the same again').toBe(getWebAppCacheKey(launch));
+    expect(getWebAppCacheKey(another), 'another').not.toBe(getWebAppCacheKey(launch));
   });
 
   test.each([

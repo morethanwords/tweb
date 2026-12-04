@@ -8,7 +8,7 @@
  */
 
 import '@helpers/peerIdPolyfill';
-import {importWebApp, MINI_APP_BOT_ID as BOT_ID, resetWebAppBridge, webAppBridge} from '@/tests/mocks/webAppBridge';
+import {constructWebApp, importWebApp, MINI_APP_BOT_ID as BOT_ID, webAppBridge} from '@/tests/mocks/webAppBridge';
 
 const mocks = vi.hoisted(() => ({
   emojiStatusPopup: vi.fn(),
@@ -36,7 +36,6 @@ beforeAll(async() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  resetWebAppBridge();
   vi.spyOn(Date, 'now').mockReturnValue(NOW * 1000);
 });
 
@@ -54,17 +53,7 @@ function openMiniApp(webViewOptions: object = {botId: BOT_ID}) {
   };
 
   // * the handler is a field of the instance, so the mini app's window is made whole
-  const webApp: any = new WebApp({
-    webViewResultUrl: {_: 'webViewResultUrl', url: 'https://bot.example/', pFlags: {}},
-    webViewOptions,
-    header: document.createElement('div'),
-    title: document.createElement('div'),
-    body: document.createElement('div'),
-    forceHide: () => {},
-    onBackStatus: () => {}
-  } as any);
-  webApp.managers = managers;
-  webApp.createWebView();
+  constructWebApp(WebApp, webViewOptions, managers);
 
   /** what the mini app asks, the popup the user sees (if any), and the status that goes out once they confirm */
   const ask = async(eventData: any) => {

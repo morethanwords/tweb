@@ -1,5 +1,5 @@
 import '@helpers/peerIdPolyfill';
-import {importWebApp, resetWebAppBridge, webAppBridge} from '@/tests/mocks/webAppBridge';
+import {constructWebApp, importWebApp, webAppBridge} from '@/tests/mocks/webAppBridge';
 import type {TelegramWebViewEventMap} from '@types';
 
 const mocks = vi.hoisted(() => ({
@@ -17,21 +17,11 @@ beforeAll(async() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  resetWebAppBridge();
 });
 
 function openPopup(params: TelegramWebViewEventMap['web_app_open_popup']) {
   // * built whole: the handler of the event is one of its fields
-  const webApp = new WebApp({
-    webViewResultUrl: {_: 'webViewResultUrl', url: 'https://bot.example/', pFlags: {}} as any,
-    webViewOptions: {botId: 777 as BotId} as any,
-    header: document.createElement('div'),
-    title: document.createElement('div'),
-    body: document.createElement('div'),
-    forceHide: () => {},
-    onBackStatus: () => {}
-  });
-  (webApp as any).createWebView();
+  constructWebApp(WebApp);
   return webAppBridge.listeners.web_app_open_popup(params);
 }
 

@@ -8,10 +8,7 @@ stubBrowserGlobals();
 // * the app's modules ask the server for files while they load
 globalThis.fetch = (() => new Promise(() => {})) as any;
 
-vi.mock('@components/avatarNew', () => ({
-  avatarNew: () => ({node: document.createElement('div'), readyThumbPromise: Promise.resolve()}),
-  wrapPhotoToAvatar: noop
-}));
+vi.mock('@components/avatarNew', () => import('@/tests/mocks/avatarNew'));
 
 const CHANNEL_ID = 555;
 const PHOTOS = 120;
