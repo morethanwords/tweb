@@ -1,11 +1,14 @@
 import applyColorOnContext, {paintFrameTinted} from '@helpers/canvas/applyColorOnContext';
-import {canvasBytes, readThreadMemory} from '@lib/debug/memoryStats';
+import {readThreadMemory, sumCanvasBytes} from '@lib/debug/memoryStats';
 import listenMessagePort from '@helpers/listenMessagePort';
 import compositorMessagePort from '@lib/customEmoji/compositorMessagePort';
 import {CUSTOM_EMOJI_FADE_IN_DURATION, CUSTOM_EMOJI_FRAME_INTERVAL} from '@lib/customEmoji/constants';
 
 type CompositorGroup = {playerReqId: number, textColored: boolean, skipFade: boolean, offsets: number[], fadeStartTime: number, painted: boolean};
-type CompositorRenderer = {canvas: OffscreenCanvas, context: OffscreenCanvasRenderingContext2D, dpr: number, color: string, fadeEnabled: boolean, groups: Map<DocId, CompositorGroup>, dirty: boolean, suspended: boolean};
+// * a canvas of a renderer: the one it was attached with, over the whole box, or (a box taller than a band,
+// * `@helpers/dom/nearBands`) the one of a band, `top` device pixels below the box's top
+type CompositorTile = {canvas: OffscreenCanvas, context: OffscreenCanvasRenderingContext2D, top: number};
+type CompositorRenderer = {tiles: CompositorTile[], dpr: number, color: string, fadeEnabled: boolean, groups: Map<DocId, CompositorGroup>, dirty: boolean, suspended: boolean};
 
 const renderers: Map<number, CompositorRenderer> = new Map();
 const latestFrames: Map<number, ImageBitmap> = new Map(); // playerReqId -> latest frame
@@ -68,11 +71,19 @@ const releasePlayerFrameIfOrphan = (playerReqId: number) => {
   latestFrames.delete(playerReqId);
 };
 
-// the exact op sequence of the UI renderer paint (customEmoji/renderer.ts render()) minus DOM;
-// returns whether a fade is still in progress (so the flush loop keeps repainting for alpha)
-const paintRenderer = (rendererId: number, renderer: CompositorRenderer) => {
-  const {canvas, context, dpr} = renderer;
-  context.clearRect(0, 0, canvas.width, canvas.height);
+const clearTiles = (tiles: CompositorTile[]) => {
+  for(const {canvas, context} of tiles) {
+    context.clearRect(0, 0, canvas.width, canvas.height);
+  }
+};
+
+const makeTile = (canvas: OffscreenCanvas): CompositorTile => ({canvas, context: canvas.getContext('2d'), top: 0});
+
+// the exact op sequence of the UI renderer paint (customEmoji/renderer.ts render()) minus DOM, on its canvases or
+// (`tiles`) some of them; returns whether a fade is still in progress (so the flush loop keeps repainting for alpha)
+const paintRenderer = (rendererId: number, renderer: CompositorRenderer, tiles = renderer.tiles) => {
+  const {dpr} = renderer;
+  clearTiles(tiles);
 
   let fading = false;
   const now = performance.now();
@@ -98,10 +109,7 @@ const paintRenderer = (rendererId: number, renderer: CompositorRenderer) => {
       }
     }
 
-    if(alpha < 1) {
-      context.globalAlpha = alpha;
-    }
-
+    let drawn = false;
     for(let i = 0; i < group.offsets.length; i += 3) {
       const top = Math.round(group.offsets[i] * dpr);
       const left = Math.round(group.offsets[i + 1] * dpr);
@@ -114,22 +122,33 @@ const paintRenderer = (rendererId: number, renderer: CompositorRenderer) => {
         frameHeight = elementWidth;
       }
 
-      if(left < 0 || left > canvas.width - frameWidth) {
-        continue;
-      }
+      // * on every canvas it is in: an emoji on the line between two bands is on both
+      for(const {canvas, context, top: tileTop} of tiles) {
+        const y = top - tileTop;
+        if(left < 0 || left > canvas.width - frameWidth || y >= canvas.height || y + frameHeight <= 0) {
+          continue;
+        }
 
-      context.drawImage(frame, left, top, frameWidth, frameHeight);
+        drawn = true;
+        if(alpha < 1) {
+          context.globalAlpha = alpha;
+        }
 
-      if(group.textColored && renderer.color) {
-        applyColorOnContext(context, renderer.color, left, top, frameWidth, frameHeight);
+        context.drawImage(frame, left, y, frameWidth, frameHeight);
+
+        if(group.textColored && renderer.color) {
+          applyColorOnContext(context, renderer.color, left, y, frameWidth, frameHeight);
+        }
+
+        if(alpha < 1) {
+          context.globalAlpha = 1;
+        }
       }
     }
 
-    if(alpha < 1) {
-      context.globalAlpha = 1;
-    }
-
-    if(!group.painted && alpha >= 1) {
+    // * only where it was drawn: a paint of the bands that come near may not reach it, and its placeholders are what
+    // * shows it until one does
+    if(drawn && !group.painted && alpha >= 1) {
       group.painted = true; // one-shot; fires once the group is fully faded in (immediately when skipFade / fade disabled). re-armed by resetFade
       compositorMessagePort.invokeVoid('groupPainted', {rendererId, groupId});
     }
@@ -166,6 +185,33 @@ const scheduleFlush = () => {
   flushTimeout = setTimeout(flush, CUSTOM_EMOJI_FRAME_INTERVAL) as any as number;
 };
 
+// * resizing clears the canvas, and the flush that draws it again is a frame away - the emoji
+// * would blink out in between. What is on it is carried over into the new box instead, so the
+// * flush replaces a picture rather than filling a hole. It keeps its own size, from the corner
+// * the offsets are measured from: the emoji stay where they were for that one frame instead of
+// * being scaled with the box - a box that grows a little every frame (a details opening) would
+// * have them riding up and down with it. Not for a band's canvas that comes near the screen, which is drawn at once, nor
+// * for one that leaves it (a pixel, it shows nothing)
+const resizeTile = ({canvas, context}: CompositorTile, width: number, height: number, carry: boolean) => {
+  const {width: oldWidth, height: oldHeight} = canvas;
+  if(oldWidth === width && oldHeight === height) {
+    return;
+  }
+
+  let carried: OffscreenCanvas;
+  if(carry && oldWidth && oldHeight && width && height) {
+    carried = new OffscreenCanvas(oldWidth, oldHeight);
+    carried.getContext('2d').drawImage(canvas, 0, 0);
+  }
+
+  canvas.width = width;
+  canvas.height = height;
+
+  if(carried) {
+    context.drawImage(carried, 0, 0);
+  }
+};
+
 const onDecodedFrame = ({data}: MessageEvent<{reqId: number, frame: ImageBitmap}>) => {
   const sticker = stickerRenderers.get(data.reqId);
   if(sticker) {
@@ -198,8 +244,7 @@ const onDecodedFrame = ({data}: MessageEvent<{reqId: number, frame: ImageBitmap}
 compositorMessagePort.addMultipleEventsListeners({
   attachRenderer: ({rendererId, canvas, dpr, fadeEnabled}) => {
     renderers.set(rendererId, {
-      canvas,
-      context: canvas.getContext('2d'),
+      tiles: [makeTile(canvas)],
       dpr,
       color: undefined,
       fadeEnabled,
@@ -216,31 +261,37 @@ compositorMessagePort.addMultipleEventsListeners({
     }
   }),
 
-  resizeRenderer: ({rendererId, width, height}) => withRenderer(rendererId, (renderer) => {
-    const {canvas, context} = renderer;
-    const {width: oldWidth, height: oldHeight} = canvas;
+  // * one canvas over the box, or (`tiles`) one a band: the first is the one the renderer was attached with, one that
+  // * comes later comes with the first size it is given, and the last ones go with a box that shrank
+  resizeRenderer: ({rendererId, width, height, tiles}) => withRenderer(rendererId, (renderer) => {
+    const sizes = tiles || [{top: 0, width, height}];
+    renderer.tiles.length = sizes.length;
+    const shown: CompositorTile[] = [];
+    sizes.forEach((size, index) => {
+      if(size.canvas) {
+        renderer.tiles[index] = makeTile(size.canvas);
+      }
 
-    // * resizing clears the canvas, and the flush that draws it again is a frame away - the emoji
-    // * would blink out in between. What is on it is carried over into the new box instead, so the
-    // * flush replaces a picture rather than filling a hole. It keeps its own size, from the corner
-    // * the offsets are measured from: the emoji stay where they were for that one frame instead of
-    // * being scaled with the box - a box that grows a little every frame (a details opening) would
-    // * have them riding up and down with it.
-    let carried: OffscreenCanvas;
-    if(oldWidth && oldHeight && width && height) {
-      carried = new OffscreenCanvas(oldWidth, oldHeight);
-      carried.getContext('2d').drawImage(canvas, 0, 0);
+      const tile = renderer.tiles[index];
+      const parked = size.width * size.height <= 1;
+      const comes = !parked && (!!size.canvas || tile.canvas.width * tile.canvas.height <= 1);
+      if(comes) shown.push(tile);
+      tile.top = size.top;
+      resizeTile(tile, size.width, size.height, !parked && !comes);
+    });
+
+    // * a band that comes near is drawn in the task that shows it, with what the renderer has - even one held still,
+    // * which would otherwise lack its picture until its emoji play again: only that band then, the others keep theirs
+    if(shown.length && !renderer.suspended) {
+      renderer.dirty = paintRenderer(rendererId, renderer);
+    } else {
+      if(shown.length) paintRenderer(rendererId, renderer, shown);
+      renderer.dirty = true;
     }
 
-    canvas.width = width;
-    canvas.height = height;
-
-    if(carried) {
-      context.drawImage(carried, 0, 0);
+    if(renderer.dirty) {
+      scheduleFlush();
     }
-
-    renderer.dirty = true;
-    scheduleFlush();
   }),
 
   configRenderer: (payload) => withRenderer(payload.rendererId, (renderer) => {
@@ -327,7 +378,7 @@ compositorMessagePort.addMultipleEventsListeners({
   },
 
   clearRenderer: ({rendererId}) => withRenderer(rendererId, (renderer) => {
-    renderer.context.clearRect(0, 0, renderer.canvas.width, renderer.canvas.height);
+    clearTiles(renderer.tiles);
     renderer.dirty = false;
   }),
 
@@ -393,20 +444,16 @@ compositorMessagePort.addMultipleEventsListeners({
   memoryStats: () => {
     let rendererBytes = 0, groups = 0, stickerBytes = 0, surfaces = 0, frameBytes = 0;
     for(const renderer of renderers.values()) {
-      rendererBytes += canvasBytes(renderer.canvas);
+      rendererBytes += sumCanvasBytes(renderer.tiles.map(({canvas}) => canvas));
       groups += renderer.groups.size;
     }
 
     for(const sticker of stickerRenderers.values()) {
       surfaces += sticker.surfaces.length;
-      for(const {canvas} of sticker.surfaces) {
-        stickerBytes += canvasBytes(canvas);
-      }
+      stickerBytes += sumCanvasBytes(sticker.surfaces.map(({canvas}) => canvas));
     }
 
-    for(const frame of latestFrames.values()) {
-      frameBytes += canvasBytes(frame);
-    }
+    frameBytes = sumCanvasBytes(latestFrames.values());
 
     return readThreadMemory('compositor', {
       renderers: renderers.size,

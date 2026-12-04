@@ -41,6 +41,11 @@ export type SpoilerOverlayUpdate = {
   particleColor: string
 };
 
+// * startTime: the page's Date.now() for every canvas of a message at once - each would start late by the frames drawn
+// * for the ones before it
+export type SpoilerOverlayUnwrap = {type: 'overlay-unwrap', id: number, coords: [number, number], maxDist: number, duration: number, startTime: number};
+export type SpoilerOverlayWrap = {type: 'overlay-wrap', id: number, duration: number, startTime: number};
+
 export type SpoilerRendererInMessage =
   ({type: 'text-init'} & SpoilerRendererSimInit) |
   ({type: 'media-init'} & SpoilerRendererSimInit) |
@@ -52,8 +57,8 @@ export type SpoilerRendererInMessage =
   {type: 'media-reveal', id: number, coords: {x: number, y: number}, maxDist: number, duration: number} |
   {type: 'overlay-attach', id: number, canvas: OffscreenCanvas, dpr: number} |
   SpoilerOverlayUpdate |
-  {type: 'overlay-unwrap', id: number, coords: [number, number], maxDist: number, duration: number} |
-  {type: 'overlay-wrap', id: number, duration: number} |
+  SpoilerOverlayUnwrap |
+  SpoilerOverlayWrap |
   {type: 'overlay-glyphs', id: number, bitmap: ImageBitmap} |
   {type: 'overlay-reset' | 'overlay-clear' | 'overlay-play' | 'overlay-pause' | 'overlay-detach', id: number} |
   {type: 'bye'};
@@ -891,8 +896,8 @@ const drawMediaTarget = (sim: Sim, target: MediaTarget, dpr: number) => {
   }
 };
 
-const getUnwrapProgress = (unwrap: OverlayTarget['unwrap']) => {
-  const linear = Math.min((Date.now() - unwrap.startTime) / unwrap.duration, 1);
+const getUnwrapProgress = (unwrap: OverlayTarget['unwrap'], now = Date.now()) => {
+  const linear = Math.min((now - unwrap.startTime) / unwrap.duration, 1);
   return unwrap.from + (unwrap.to - unwrap.from) * unwrap.easing(linear);
 };
 
@@ -1083,6 +1088,11 @@ const drawDustOverlay = (sim: Sim | undefined, target: OverlayTarget) => {
   return true;
 };
 
+/** Lets go of what a reveal of the dust keeps: the letters, their assembly and the dust, a few bytes a pixel each */
+const dropRevealBuffers = (target: OverlayTarget) => {
+  target.glyphs = target.assembly = target.overlayDust = undefined;
+};
+
 const drawOverlayTarget = (sim: Sim | undefined, target: OverlayTarget) => {
   if(target.dust) {
     try {
@@ -1090,9 +1100,7 @@ const drawOverlayTarget = (sim: Sim | undefined, target: OverlayTarget) => {
     } catch(err) {
       reportDustError(err);
       target.dust = false;
-      target.overlayDust = undefined;
-      target.assembly = undefined;
-      target.glyphs = undefined;
+      dropRevealBuffers(target);
     }
   }
 
@@ -1364,6 +1372,11 @@ const handleMessage = (state: PortState, message: SpoilerRendererInMessage) => {
       if(target.canvas.width !== message.width || target.canvas.height !== message.height) {
         target.canvas.width = target.scratch.width = message.width;
         target.canvas.height = target.scratch.height = message.height;
+        // * a canvas of a pixel is a band of a tall message parked far from the screen: what a reveal keeps for it goes
+        // * with its picture (the page sends the letters again at the next tap)
+        if(message.width * message.height <= 1) {
+          dropRevealBuffers(target);
+        }
       }
       target.rects = message.rects;
       target.backgroundColor = message.backgroundColor;
@@ -1384,7 +1397,7 @@ const handleMessage = (state: PortState, message: SpoilerRendererInMessage) => {
         from: 0,
         to: 1,
         duration: message.duration,
-        startTime: Date.now(),
+        startTime: message.startTime,
         easing: unwrapEasing
       };
       target.assembly = undefined;
@@ -1397,10 +1410,10 @@ const handleMessage = (state: PortState, message: SpoilerRendererInMessage) => {
       if(!target?.unwrap) break;
       target.unwrap = {
         ...target.unwrap,
-        from: getUnwrapProgress(target.unwrap),
+        from: getUnwrapProgress(target.unwrap, message.startTime),
         to: 0,
         duration: message.duration,
-        startTime: Date.now(),
+        startTime: message.startTime,
         easing: defaultEasing
       };
       ensureLoop();

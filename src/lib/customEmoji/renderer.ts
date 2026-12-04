@@ -5,6 +5,8 @@ import wrapSticker, {videosCache} from '@components/wrappers/sticker';
 import customProperties, {CustomProperty} from '@helpers/dom/customProperties';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import getViewportSlice from '@helpers/dom/getViewportSlice';
+import watchNearBands, {BAND_HEIGHT, getBandHeight, getBandTop, NearBands} from '@helpers/dom/nearBands';
+import resizeCanvas from '@helpers/canvas/resizeCanvas';
 import replaceContent from '@helpers/dom/replaceContent';
 import framesCache from '@helpers/framesCache';
 import {getHeavyAnimationPromise} from '@hooks/useHeavyAnimationCheck';
@@ -18,7 +20,7 @@ import {DocumentAttribute} from '@layer';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import LottiePlayer, {applyColorOnContext, getLottiePixelRatio} from '@lib/lottie/lottiePlayer';
 import SHOULD_RENDER_OFFSCREEN from '@lib/lottie/shouldRenderOffscreen';
-import compositorMessagePort, {EmojiCompositorMethods} from '@lib/customEmoji/compositorMessagePort';
+import compositorMessagePort, {EmojiCompositorMethods, EmojiCompositorTile} from '@lib/customEmoji/compositorMessagePort';
 import {ensureCompositor} from '@lib/customEmoji/compositorChannels';
 import rootScope from '@lib/rootScope';
 import CustomEmojiElement, {CustomEmojiElements} from '@lib/customEmoji/element';
@@ -49,7 +51,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
   public rendererId: number;
   private selfRef: WeakRef<CustomEmojiRenderer>; // its own entry in emojiRenderers, and the "am I registered" flag
   public lastSentOffsets: Map<DocId, number[]>;
-  private lastSentSize: {width: number, height: number};
+  private lastSentSizes: string;
   private lastSentSuspended: boolean;
 
   public playersSynced: Map<CustomEmojiElements, LottiePlayer | HTMLVideoElement>;
@@ -83,6 +85,14 @@ export class CustomEmojiRendererElement extends HTMLElement {
   private takeOffTimeout: number;
   private awaitsHeavyAnimation: boolean;
   private pinnedCanvasSize: boolean;
+
+  // * a box taller than a band (`@helpers/dom/nearBands`): which of its bands are near the screen, and the canvases of
+  // * the bands but the first, which is `canvas` (offscreen: transferred, sent with the next size)
+  private bands: NearBands;
+  private tiles: {canvas: HTMLCanvasElement, offscreen?: OffscreenCanvas}[];
+  private settingBands: boolean;
+  // * on the page: the bands' canvases the last size cleared, which have a size
+  private clearedTiles: ReturnType<CustomEmojiRendererElement['getLegacyTiles']>;
 
   public middlewareHelper: MiddlewareHelper;
 
@@ -156,9 +166,14 @@ export class CustomEmojiRendererElement extends HTMLElement {
     // * animation instead of disappearing for it. When the renderer watches something else, the
     // * canvas is laid out by its own style, which this is not updating either - so it holds itself.
     // * An offscreen canvas is never stretched (`showsCommittedSize`), so it has nothing to hold.
-    if(this.observeResizeElement === undefined && !this.showsCommittedSize()) {
+    // * The canvases of a tall box's bands are held at their width, their style keeps their heights, and the box's
+    // * size is taken from the box once it is over
+    const pins = this.observeResizeElement === undefined && !this.showsCommittedSize();
+    if(pins) {
       this.pinCanvasSize();
-    } else {
+    }
+
+    if(!pins || this.tiles?.length) {
       this.pendingRect = entry.contentRect;
     }
 
@@ -177,6 +192,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
       // the new size comes up empty, so it is drawn again at once instead of on the next tick
       this.forceRenderAfterSize = true;
+      this.unpinCanvasSize();
       if(rect) {
         this.setDimensionsFromRect(rect);
       } else {
@@ -184,7 +200,6 @@ export class CustomEmojiRendererElement extends HTMLElement {
         // * same frame rather than left to the resize that follows, or the picture would be
         // * stretched over the new box for exactly one frame. `offsetWidth` is the laid out size,
         // * which is what the observer reports as well - unlike a rect, no transform is in it
-        this.unpinCanvasSize();
         const {canvas} = this;
         const size = {width: canvas.offsetWidth, height: canvas.offsetHeight};
         if(hasSize(size)) {
@@ -205,8 +220,9 @@ export class CustomEmojiRendererElement extends HTMLElement {
     return this.offscreen && this.observeResizeElement === undefined;
   }
 
+  // * its own box: a box of text taller than a band is not as tall as any of its canvases
   private getObservedElement() {
-    return this.observeResizeElement ?? (this.showsCommittedSize() ? this : this.canvas);
+    return this.observeResizeElement ?? this;
   }
 
   /** Holds the canvas at the size the picture on it was drawn for, so nothing stretches it */
@@ -217,13 +233,19 @@ export class CustomEmojiRendererElement extends HTMLElement {
     }
 
     this.pinnedCanvasSize = true;
-    this.setCanvasCssSize(rect.width, rect.height);
+    if(this.tiles?.length) {
+      for(const {canvas} of this.getLegacyTiles()) {
+        setCssSize(canvas, 'width', rect.width);
+      }
+    } else {
+      this.setCanvasCssSize(rect.width, rect.height);
+    }
   }
 
   /** Lays the canvas out at this size whatever its own style says */
   private setCanvasCssSize(width: number, height: number) {
-    this.canvas.style.setProperty('width', width + 'px', 'important');
-    this.canvas.style.setProperty('height', height + 'px', 'important');
+    setCssSize(this.canvas, 'width', width);
+    setCssSize(this.canvas, 'height', height);
   }
 
   private unpinCanvasSize() {
@@ -232,8 +254,13 @@ export class CustomEmojiRendererElement extends HTMLElement {
     }
 
     this.pinnedCanvasSize = undefined;
-    this.canvas.style.removeProperty('width');
-    this.canvas.style.removeProperty('height');
+    for(const {canvas} of this.getLegacyTiles()) {
+      canvas.style.removeProperty('width');
+    }
+
+    if(!this.tiles?.length) {
+      this.canvas.style.removeProperty('height');
+    }
   }
 
   public connectedCallback() {
@@ -295,6 +322,8 @@ export class CustomEmojiRendererElement extends HTMLElement {
       this.sendCompositor('detachRenderer');
       offscreenRenderers.delete(this.rendererId);
     }
+
+    this.bands?.destroy();
 
     if(this.selfRef) {
       emojiRenderers.delete(this.selfRef);
@@ -516,24 +545,29 @@ export class CustomEmojiRendererElement extends HTMLElement {
       return;
     }
 
-    const {context, canvas} = this;
-    context.clearRect(0, 0, canvas.width, canvas.height);
+    for(const {canvas, context} of this.getLegacyTiles()) {
+      context.clearRect(0, 0, canvas.width, canvas.height);
+    }
+
     this.isCanvasClean = true;
   }
 
-  public render(offsetsMap: ReturnType<CustomEmojiRendererElement['getOffsets']>) {
+  /** Draws the emoji on its canvases, or (`tiles`) on some of them, cleared */
+  public render(offsetsMap: ReturnType<CustomEmojiRendererElement['getOffsets']>, tiles?: ReturnType<CustomEmojiRendererElement['getLegacyTiles']>) {
     if(this.offscreen) { // belt - the tick never routes offscreen renderers here
       return;
     }
 
-    const {context, canvas, isDimensionsSet} = this;
+    const {canvas, isDimensionsSet} = this;
     if(!isDimensionsSet) {
       this.setDimensionsFromRect(undefined, false);
     }
 
     this.isCanvasClean = false;
 
-    const {width, height, dpr} = canvas;
+    const {dpr} = canvas;
+    const partial = !!tiles;
+    tiles ??= this.getLegacyTiles();
     const animationsEnabled = liteMode.isAvailable('emoji_appear');
     let _color: string;
     for(const [elements, offsets] of offsetsMap) {
@@ -564,8 +598,6 @@ export class CustomEmojiRendererElement extends HTMLElement {
         frameHeight = elementWidth;
       }
 
-      const maxTop = height - frameHeight;
-      const maxLeft = width - frameWidth;
       const color = this.textColored.has(elements) ? (_color ??= customProperties.getProperty(this.textColor())) : undefined;
 
       let alpha = 1;
@@ -584,10 +616,44 @@ export class CustomEmojiRendererElement extends HTMLElement {
       // putImageData ignores globalAlpha, so fade only applies on the drawImage path
       const applyFade = alpha < 1 && !isImageData;
 
+      let drawn = false;
+      offsets.forEach(({top, left}) => {
+        top = Math.round(top * dpr), left = Math.round(left * dpr);
+        // * on every canvas it is in: an emoji on the line between two bands is on both
+        for(const {canvas, context, top: tileTop} of tiles) {
+          const y = top - tileTop;
+          if(left < 0 || left > canvas.width - frameWidth || y >= canvas.height || y + frameHeight <= 0) {
+            continue;
+          }
+
+          if(applyFade) {
+            context.globalAlpha = alpha;
+          }
+
+          if(isImageData) {
+            context.putImageData(frame, left, y);
+          } else {
+            context.drawImage(frame, left, y, frameWidth, frameHeight);
+          }
+
+          if(color) {
+            applyColorOnContext(context, color, left, y, frameWidth, frameHeight);
+          }
+
+          if(applyFade) {
+            context.globalAlpha = 1;
+          }
+
+          drawn = true;
+        }
+      });
+
       // Keep the placeholder DOM children visible underneath until the fade completes,
       // otherwise there's a visible gap between the thumb being removed and the canvas
       // frame becoming opaque enough to see.
-      if(!applyFade && !this.clearedElements.has(elements) && !this.isSelectable) {
+      // * A pass over some of the bands (one that comes near) only where it draws: a band it leaves shows what it had,
+      // * perhaps a frame of the fade
+      if((drawn || !partial) && !applyFade && !this.clearedElements.has(elements) && !this.isSelectable) {
         if(this.isSelectable/*  && false */) {
           elements.forEach((element) => {
             element.lastChildWas ??= element.lastChild;
@@ -598,32 +664,6 @@ export class CustomEmojiRendererElement extends HTMLElement {
         } else {
           this.clearPlaceholders(elements);
         }
-      }
-
-      if(applyFade) {
-        context.globalAlpha = alpha;
-      }
-
-      offsets.forEach(({top, left}) => {
-        top = Math.round(top * dpr), left = Math.round(left * dpr);
-        if(left < 0 ||/* top > maxTop ||  */left > maxLeft) {
-          return;
-        }
-
-        if(isImageData) {
-          context.putImageData(frame, left, top);
-        } else {
-          // context.clearRect(left, top, width, height);
-          context.drawImage(frame, left, top, frameWidth, frameHeight);
-        }
-
-        if(color) {
-          applyColorOnContext(context, color, left, top, frameWidth, frameHeight);
-        }
-      });
-
-      if(applyFade) {
-        context.globalAlpha = 1;
       }
     }
 
@@ -744,25 +784,52 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
     const newWidth = Math.floor(Math.round(width * dpr));
     const newHeight = Math.floor(Math.round(height * dpr));
+    const tiles = this.getTileSizes(newWidth, height, dpr);
+    let kept = false; // * a picture on a canvas that kept its size
     if(this.offscreen) { // a transferred placeholder's .width is unreliable and writing it throws
-      const {lastSentSize} = this;
-      if(lastSentSize && lastSentSize.width === newWidth && lastSentSize.height === newHeight) {
+      const sizes = tiles ? tiles.map((tile) => tile.width + 'x' + tile.height).join(',') : newWidth + 'x' + newHeight;
+      if(this.lastSentSizes === sizes) {
         return;
       }
 
-      this.lastSentSize = {width: newWidth, height: newHeight};
-      this.sendCompositor('resizeRenderer', {width: newWidth, height: newHeight});
-    } else {
-      if(canvas.width === newWidth && canvas.height === newHeight) {
+      this.lastSentSizes = sizes;
+      // * a band's canvas that the compositor does not have yet goes with its first size
+      const transfer: OffscreenCanvas[] = [];
+      this.tiles?.forEach((tile, index) => {
+        if(tile.offscreen) {
+          transfer.push(tiles[index + 1].canvas = tile.offscreen);
+          tile.offscreen = undefined;
+        }
+      });
+
+      this.sendCompositor('resizeRenderer', {width: newWidth, height: newHeight, tiles}, transfer);
+    } else if(tiles) {
+      // * only those whose size changes: a size assigned clears a canvas, and one whose emoji are all paused is not
+      // * drawn again until they play - a band that stays near keeps its picture
+      const canvases = this.getLegacyTiles();
+      let resized = 0;
+      this.clearedTiles = [];
+      tiles.forEach((tile, index) => {
+        // * whether or not its pixels change: the first band's canvas was the whole box's while it was one band
+        canvases[index].canvas.style.height = getBandHeight(index, height) + 'px';
+        if(!resizeCanvas(canvases[index].canvas, tile.width, tile.height)) return;
+        if(tile.width && tile.height) this.clearedTiles.push(canvases[index]);
+        ++resized;
+      });
+
+      if(!resized) {
         return;
       }
 
-      canvas.width = newWidth;
-      canvas.height = newHeight;
+      kept = resized < tiles.length;
+    } else if(!resizeCanvas(canvas, newWidth, newHeight)) {
+      return;
     }
 
     this.isDimensionsSet = true;
-    this.isCanvasClean = true;
+    if(!kept) {
+      this.isCanvasClean = true;
+    }
 
     if(this.observeResizeElement || this.observeResizeElement === false) {
       this.setCanvasCssSize(width, height);
@@ -773,6 +840,102 @@ export class CustomEmojiRendererElement extends HTMLElement {
       this.forceRender();
     }
   }
+
+  /**
+   * A box of text taller than a band (`@helpers/dom/nearBands`) has a canvas a band, of the box's width and the band's
+   * height while the band is near the screen, and of a pixel (a canvas of no size commits no picture, and its element
+   * here would keep the last one) or, on the page, of nothing while it is not. Nothing for a box of one band: one canvas
+   * over all of it, as for a box it does not watch (it is laid out by hand)
+   */
+  private getTileSizes(backingWidth: number, height: number, dpr: number): EmojiCompositorTile[] {
+    if(this.observeResizeElement !== undefined || (!this.bands && height <= BAND_HEIGHT)) {
+      return;
+    }
+
+    this.bands ??= watchNearBands(this, this.onBandsChange);
+    this.settingBands = true;
+    this.bands.setHeight(height);
+    this.settingBands = false;
+
+    const count = this.bands.count;
+    this.setTileCanvases(count - 1);
+    if(count === 1) {
+      return;
+    }
+
+    const far = this.offscreen ? 1 : 0;
+    return Array.from({length: count}, (_, index) => {
+      const near = this.bands.isNear(index);
+      return {
+        top: Math.round(getBandTop(index) * dpr),
+        width: near ? backingWidth : far,
+        height: near ? Math.round(getBandHeight(index, height) * dpr) : far
+      };
+    });
+  }
+
+  /** The canvases of the bands but the first: as many as there are, each at its band's top */
+  private setTileCanvases(count: number) {
+    const tiles = this.tiles ??= [];
+    while(tiles.length > count) {
+      tiles.pop().canvas.remove();
+    }
+
+    while(tiles.length < count) {
+      const canvas = document.createElement('canvas');
+      canvas.className = this.canvas.className;
+      canvas.dpr = this.canvas.dpr;
+      canvas.style.top = getBandTop(tiles.length + 1) + 'px';
+      this.append(canvas);
+      if(this.offscreen) {
+        canvas.style.setProperty('--dpr', '' + canvas.dpr);
+        tiles.push({canvas, offscreen: transferToCompositor(canvas)});
+      } else {
+        tiles.push({canvas});
+      }
+    }
+
+    // * on the page the first one is as tall as its band then, or as the box (the stylesheet's)
+    if(!this.offscreen && !count) {
+      this.canvas.style.removeProperty('height');
+    }
+  }
+
+  /** The canvases drawn on the page, with how far below the box's top each starts (device pixels) */
+  private getLegacyTiles() {
+    const {canvas, context} = this;
+    const tiles = [{canvas, context, top: 0}];
+    this.tiles?.forEach((tile, index) => {
+      tiles.push({canvas: tile.canvas, context: tile.canvas.getContext('2d'), top: Math.round(getBandTop(index + 1) * canvas.dpr)});
+    });
+
+    return tiles;
+  }
+
+  // * A band of a tall box coming near the screen or leaving it: its canvas takes its pixels or gives them back at the
+  // * size the box has now, at once - even while a heavy animation runs (a chat opening at the end of a tall message):
+  // * the other bands' canvases keep theirs. The compositor paints a band that comes near itself; on the page that band
+  // * alone gets what the renderer drew last, where that was measured - no layout is read in the scroll, the emoji are
+  // * there even held still, and the bands that stay are not drawn anew. What has changed since is measured next frame
+  private onBandsChange = () => {
+    if(this.destroyed || this.settingBands || !this.lastRect) {
+      return;
+    }
+
+    this.clearedTiles = undefined;
+    this.setDimensionsFromRect(this.lastRect, false);
+    if(this.offscreen) {
+      return;
+    }
+
+    if(this.measuredOffsets && this.clearedTiles?.length) {
+      this.render(this.measuredOffsets, this.clearedTiles);
+    }
+
+    if(!this.measuredOffsets || this.measuredSignature !== this.stateSignature()) {
+      markEmojiLayoutChanged();
+    }
+  };
 
   public forceRender() {
     if(!this.isDimensionsSet) {
@@ -1468,7 +1631,9 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
       if(lazyLoadQueue) {
         lazyLoadQueue.push({
-          div: renderer.canvas,
+          // * its box when it watches it: a box taller than a band has a canvas a band, and the first may be far from
+          // * the emoji in view
+          div: renderer.observeResizeElement === undefined ? renderer : renderer.canvas,
           load,
           middleware
         });
@@ -1503,8 +1668,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
       collectedRenderers.register(renderer, () => offscreenRenderers.delete(rendererId), renderer);
       const dpr = renderer.canvas.dpr = getLottiePixelRatio(renderer.size.width, renderer.size.height);
       ensureCompositor();
-      renderer.canvas.dataset.offscreen = '1';
-      const offscreenCanvas = renderer.canvas.transferControlToOffscreen();
+      const offscreenCanvas = transferToCompositor(renderer.canvas);
       renderer.sendCompositor('attachRenderer', {
         canvas: offscreenCanvas,
         dpr,
@@ -1588,6 +1752,17 @@ const PASS_HOLD_TIMEOUT = 1000;
 /** Whether an element is kept out of what is drawn anew: paused, while its synced player plays on */
 const isHeldStill = (element: HTMLElement) => {
   return element instanceof CustomEmojiElement && !!element.syncedPlayer?.pausedElements?.has(element);
+};
+
+/** Hands a canvas over to the compositor, which draws it from now on */
+const transferToCompositor = (canvas: HTMLCanvasElement) => {
+  canvas.dataset.offscreen = '1';
+  return canvas.transferControlToOffscreen();
+};
+
+/** Lays a canvas out at this width or height whatever its own style says */
+const setCssSize = (canvas: HTMLCanvasElement, property: 'width' | 'height', value: number) => {
+  canvas.style.setProperty(property, value + 'px', 'important');
 };
 
 /** Whether a box is laid out at all: one hidden with `display: none` measures as no size */

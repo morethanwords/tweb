@@ -83,6 +83,15 @@ export function canvasBytes(canvas: {width?: number, height?: number}) {
   return (canvas?.width || 0) * (canvas?.height || 0) * 4;
 }
 
+export function sumCanvasBytes(canvases: Iterable<{width?: number, height?: number}>) {
+  let bytes = 0;
+  for(const canvas of canvases) {
+    bytes += canvasBytes(canvas);
+  }
+
+  return bytes;
+}
+
 export function formatBytes(bytes: number) {
   return (bytes / 1048576).toFixed(1) + ' MB';
 }

@@ -87,9 +87,12 @@
   width: 100%;
   height: 100%;
   pointer-events: none;
-  overflow: hidden; // the canvas is taller than the message (pushOverlayState): no scroll for it
-  
+  overflow: hidden; // the canvas is taller than the message (getTileSize): no scroll for it
+
   &__canvas {
+    // * a canvas a band of the message (MessageSpoilerOverlay's tiles), put at the band's top by its own style
+    position: absolute;
+    left: 0;
     width: 100%;
     // height: 100%; // Don't set height as blockquote collapsing / uncollapsing is animated
 

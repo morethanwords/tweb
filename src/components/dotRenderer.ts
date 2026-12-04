@@ -17,7 +17,7 @@ import {drawImageFromSource} from '@components/messageSpoilerOverlay/drawImageFr
 import {adjustSpaceBetweenCloseRects, farthestCornerDistance, getInnerCustomRect, toDOMRectArray} from '@components/messageSpoilerOverlay/utils';
 import {observeResize} from '@components/resizeObserver';
 import {retainSpoilerRenderer, SpoilerRendererConnection} from '@components/spoilerRendererConnection';
-import type {MediaPlacement, MediaRect, SpoilerOverlayRect, SpoilerOverlayUpdate} from '@components/spoilerRenderer.worker';
+import type {MediaPlacement, MediaRect, SpoilerOverlayRect, SpoilerOverlayUnwrap, SpoilerOverlayUpdate, SpoilerOverlayWrap} from '@components/spoilerRenderer.worker';
 import {animateValue, simpleEasing} from '@helpers/animateValue';
 import {CancellablePromise} from '@helpers/cancellablePromise';
 import withTimeout from '@helpers/schedulers/withTimeout';
@@ -743,13 +743,12 @@ export default class DotRenderer implements AnimationItemWrapper {
     });
 
     return {
-      animation,
       dpr,
       readyResult: this.textWorkerReady,
       overlay: {
         update: (payload: Omit<SpoilerOverlayUpdate, 'type' | 'id'>) => this.connection?.postMessage({type: 'overlay-update', id, ...payload}),
-        unwrap: (coords: [number, number], maxDist: number, duration: number) => this.connection?.postMessage({type: 'overlay-unwrap', id, coords, maxDist, duration}),
-        wrap: (duration: number) => this.connection?.postMessage({type: 'overlay-wrap', id, duration}),
+        unwrap: (payload: Omit<SpoilerOverlayUnwrap, 'type' | 'id'>) => this.connection?.postMessage({type: 'overlay-unwrap', id, ...payload}),
+        wrap: (payload: Omit<SpoilerOverlayWrap, 'type' | 'id'>) => this.connection?.postMessage({type: 'overlay-wrap', id, ...payload}),
         reset: () => this.connection?.postMessage({type: 'overlay-reset', id}),
         clear: () => this.connection?.postMessage({type: 'overlay-clear', id}),
         glyphs: (bitmap: ImageBitmap) => this.connection?.postMessage({type: 'overlay-glyphs', id, bitmap}, [bitmap])

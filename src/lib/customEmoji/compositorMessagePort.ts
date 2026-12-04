@@ -2,10 +2,13 @@ import SuperMessagePort from '@lib/superMessagePort';
 import {MOUNT_CLASS_TO} from '@config/debug';
 import type {ThreadMemoryStats} from '@lib/debug/memoryStats';
 
+export type EmojiCompositorTile = {top: number, width: number, height: number, canvas?: OffscreenCanvas};
+
 export type EmojiCompositorMethods = {
   attachRenderer: (p: {rendererId: number, canvas: OffscreenCanvas, dpr: number, fadeEnabled: boolean}) => void, // [canvas] in transfer; the initial color arrives via the immediately-following configRenderer
   detachRenderer: (p: {rendererId: number}) => void,
-  resizeRenderer: (p: {rendererId: number, width: number, height: number}) => void,
+  // * `tiles`: a box taller than a band (`@helpers/dom/nearBands`), a canvas each, in device pixels; a new one's canvas in transfer
+  resizeRenderer: (p: {rendererId: number, width: number, height: number, tiles?: EmojiCompositorTile[]}) => void,
   configRenderer: (p: {rendererId: number} & Partial<{color: string, fadeEnabled: boolean, dpr: number}>) => void,
   attachGroup: (p: {rendererId: number, groupId: DocId, playerReqId: number, textColored: boolean, skipFade: boolean}) => void,
   detachPlayer: (p: {playerReqId: number}) => void, // gone for good: every renderer's groups drawing it go
