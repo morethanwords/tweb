@@ -1,6 +1,6 @@
 import {expect, Locator, Page} from '@playwright/test';
 import {test} from './workerContext';
-import {fontsLoaded, openStory, parseColor, popupSettled, preparePopupSandbox} from './popupSandbox.helpers';
+import {fontsLoaded, openStory, parseColor, popupSettled, preparePopupSandbox, turnAnimationsOff} from './popupSandbox.helpers';
 
 /*
  * A text link held under the pointer gets a ripple that fills a rounded plate of its own colour
@@ -361,12 +361,7 @@ test('a link over several lines ripples over all of them, whichever is pressed',
 test('without animations the held link\'s plate is simply filled', async({page}) => {
   const link = await openLinkStory(page);
   const idle = await readLink(page);
-  await page.evaluate(() => {
-    (window as any).liteMode.isAvailable = () => false;
-    // and the body's classes tell the stylesheet (the sandbox runs no `appImManager` to put them on)
-    document.body.classList.remove('animation-level-1', 'animation-level-2');
-    document.body.classList.add('animation-level-0');
-  });
+  await turnAnimationsOff(page);
   const box = await link.boundingBox();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();

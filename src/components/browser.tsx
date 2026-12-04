@@ -40,7 +40,8 @@ import {Game, Message, Page, User} from '@layer';
 import TelegramWebView from '@components/telegramWebView';
 import {bindActiveWindowListener, getOverlayRoot} from '@helpers/appWindow';
 import {addFullScreenListener, cancelFullScreen, getFullScreenElement} from '@helpers/dom/fullScreen';
-import {isUnderModalPopup} from '@components/popups/indexTsx';
+import {fullScreenPopupHolder, isUnderModalPopup} from '@components/popups/indexTsx';
+import {refocusIfLost} from '@helpers/dom/focusTrap';
 import overlayCounter from '@helpers/overlayCounter';
 import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
 import {INTERNAL_LINK_TYPE} from '@lib/internalLink';
@@ -620,12 +621,29 @@ function Browser(props: {
   let ref: HTMLDivElement, bodyRef: HTMLDivElement;
   // * minimized, its pages are clipped out of sight, and under a popup's overlay they are covered: nothing in them is to
   // * be reached then - by Tab, nor by a frame's own script where a frame can take the focus without the window knowing
-  // * (Firefox). Unless the popup is in them: one over a Mini App in full screen is put into its page
+  // * (Firefox). Unless the popup is in them: one over a Mini App in full screen is put into its page, and taken out of it
+  // * over them when the app leaves full screen. A frame of theirs in full screen holds no popup: it is left at once
   const [overlaid, setOverlaid] = createSignal(overlayCounter.isOverlayActive);
   overlayCounter.addEventListener('change', setOverlaid);
   onCleanup(() => overlayCounter.removeEventListener('change', setOverlaid));
+  // * the popups leaving them under an overlay (a Mini App leaving full screen as its popup fades) put them out of reach
+  // * till it goes: what had the focus in them gets it back then, if nothing else has taken it
+  let popupsWereInside = false, focusedBeforePopupsLeft: HTMLElement;
   createEffect(() => {
-    bodyRef.inert = state.collapsed || (overlaid() && !bodyRef.contains(getFullScreenElement()));
+    const popupsInside = bodyRef.contains(fullScreenPopupHolder());
+    const inert = state.collapsed || (overlaid() && !popupsInside);
+    if(inert && popupsWereInside && !bodyRef.inert) {
+      const focused = bodyRef.ownerDocument.activeElement as HTMLElement;
+      if(bodyRef.contains(focused)) focusedBeforePopupsLeft = focused;
+    }
+
+    popupsWereInside = popupsInside;
+    bodyRef.inert = inert;
+    if(!inert && focusedBeforePopupsLeft) {
+      const focused = focusedBeforePopupsLeft;
+      focusedBeforePopupsLeft = undefined;
+      if(bodyRef.contains(focused)) refocusIfLost(focused);
+    }
   });
   const main = (
     <div ref={ref} class={classNames(styles.Browser, state.collapsed && styles.collapsed, 'movable-element')}>

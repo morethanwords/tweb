@@ -29,7 +29,7 @@ import isSendShortcutPressed, {isImeKeyEvent, isSendShortcutLeft} from '@helpers
 import noop from '@helpers/noop';
 import blurActiveElement from '@helpers/dom/blurActiveElement';
 import Modes from '@config/modes';
-import createFocusTrap, {FocusTrap} from '@helpers/dom/focusTrap';
+import createFocusTrap, {FocusTrap, refocusIfLost} from '@helpers/dom/focusTrap';
 import isKeyboardControl from '@helpers/dom/isKeyboardControl';
 import isTargetAnInput from '@helpers/dom/isTargetAnInput';
 import placeCaretAtEnd from '@helpers/dom/placeCaretAtEnd';
@@ -140,7 +140,13 @@ const DEFAULT_APPEND_TO = document.body;
 const [fullScreenElement, setFullScreenElement] = createSignal<HTMLElement>(null);
 
 const onFullScreenChange = () => {
+  // * a popup following full screen into what is in it or out of it is taken out of the page on the way, and the
+  // * focus it held is dropped: it is given back
+  const focused = Modes.a11y ? document.activeElement as HTMLElement : undefined;
+  const inPopup = focused && PopupElement.POPUPS.some((popup) => popup.element?.contains(focused));
   setFullScreenElement((getFullScreenElement() as HTMLElement) || null);
+  if(inPopup) refocusIfLost(focused);
+
   leaveFullScreenUnderPopups();
 };
 
@@ -152,6 +158,12 @@ const isRendered = (element: Element) => element.isConnected &&
 // * a popup goes into what is in full screen to stay over it, but nothing is drawn of it in a frame or a video, nor in
 // * an element that is not rendered (a page of the in-app browser hidden in full screen)
 const canHoldPopups = (element: Element) => !/^(IFRAME|VIDEO|OBJECT|EMBED)$/.test(element.tagName) && isRendered(element);
+
+/** What is in full screen and has the popups put into it, to stay over it: the popups do not cover it then */
+export const fullScreenPopupHolder = () => {
+  const element = fullScreenElement();
+  return element && canHoldPopups(element) ? element : null;
+};
 
 // * so such a full screen is left while a popup is open: the popup would be unseen under it
 function leaveFullScreenUnderPopups() {
@@ -322,9 +334,7 @@ const PopupElement = (props: {
         if(destroyed() || (e.defaultPrevented && !isSendShortcutLeft(e)) || isImeKeyEvent(e) || e.repeat || !btnConfirm ||
            (btnConfirm as HTMLButtonElement).disabled ||
            PopupElement.POPUPS[PopupElement.POPUPS.length - 1] !== value ||
-           // * only a popup on screen is answered: not one where nothing of it is drawn, nor one covered by what is
-           // * in full screen (leaving it takes the browser a moment)
-           !isRendered(popupElement()) || isCoveredByFullScreen(popupElement())) {
+           !(confirmShortcutIsSendShortcut ? isSendShortcutPressed(e) : e.key === 'Enter')) {
           return;
         }
 
@@ -337,10 +347,15 @@ const PopupElement = (props: {
           return;
         }
 
-        if(confirmShortcutIsSendShortcut ? isSendShortcutPressed(e) : e.key === 'Enter') {
-          simulateClickEvent(btnConfirm);
-          cancelEvent(e);
+        // * only a popup on screen is answered: not one where nothing of it is drawn, nor one covered by what is
+        // * in full screen (leaving it takes the browser a moment). Asked of the key that confirms alone: it lays the
+        // * page out, and a key typed into the popup's field would pay for it
+        if(!isRendered(popupElement()) || isCoveredByFullScreen(popupElement())) {
+          return;
         }
+
+        simulateClickEvent(btnConfirm);
+        cancelEvent(e);
       };
 
       middlewareHelper.get().onClean(bindActiveWindowListener((win) => win.document.body, 'keydown', handleKeydown));
@@ -413,8 +428,8 @@ const PopupElement = (props: {
   // and the Portal tearing it down to try took the panel out of full screen. A memo, so that the
   // Portal moves only when the place changes: rebuilt in place, it did the same.
   const portalMount = createMemo(() => {
-    const element = fullScreenElement();
-    return element && canHoldPopups(element) && !popupElement()?.contains(element) ? element : capturedRoot;
+    const element = fullScreenPopupHolder();
+    return element && !popupElement()?.contains(element) ? element : capturedRoot;
   });
   const [containerElement, setContainerElement] = createSignal<HTMLElement>();
   const [btnConfirmOnEnter, setBtnConfirmOnEnter] = createSignal<HTMLElement>();

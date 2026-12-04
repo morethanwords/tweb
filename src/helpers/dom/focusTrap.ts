@@ -63,6 +63,64 @@ export function isFocusWithinOrLost(element: HTMLElement, doc: Document = elemen
   return !focused || focused === doc.body || element.contains(focused);
 }
 
+/**
+ * Gives the focus back to `element` if it fell nowhere — to the body, when the element was taken out of the page on its
+ * way elsewhere or a control borrowed it — and the element is still in the page: nothing else has taken it then. With
+ * no ring after a pointer, unless `options` say otherwise.
+ */
+export function refocusIfLost(element: HTMLElement, options: FocusOptions = isLastInputPointer() ? {focusVisible: false} : {}) {
+  const doc = element?.ownerDocument;
+  if(!element?.isConnected || (doc.activeElement && doc.activeElement !== doc.body)) return;
+  element.focus({preventScroll: true, ...options});
+}
+
+// * how long an opener out of reach is waited for: the dialog's own overlay keeps it so till its fade ends
+const REACH_WAIT = 1000;
+const INERT_CHANGES: MutationObserverInit = {attributes: true, attributeFilter: ['inert']};
+
+// * the focus a closed dialog owes its opener, out of reach yet, till it is paid or a dialog opened meanwhile takes it over
+type OwedFocus = {opener: HTMLElement, dialog: HTMLElement, drop: () => void};
+let owedFocus: OwedFocus;
+
+/**
+ * Gives the focus back to `opener` once nothing makes it inert, if nothing else has taken the focus by then. What makes
+ * it inert is watched itself: it may move to another window meanwhile (Document PiP), the opener with it.
+ */
+function oweFocus(opener: HTMLElement, dialog: HTMLElement, inert: Element, options: FocusOptions) {
+  owedFocus?.drop();
+  const observer = new MutationObserver(() => {
+    const stillInert = opener.closest('[inert]');
+    if(stillInert) {
+      observer.observe(stillInert, INERT_CHANGES);
+      return;
+    }
+
+    owed.drop();
+    refocusIfLost(opener, options);
+  });
+  const timeout = setTimeout(() => owed.drop(), REACH_WAIT);
+  const owed: OwedFocus = owedFocus = {opener, dialog, drop: () => {
+    observer.disconnect();
+    clearTimeout(timeout);
+    if(owedFocus === owed) owedFocus = undefined;
+  }};
+  observer.observe(inert, INERT_CHANGES);
+}
+
+/**
+ * Where a dialog opened now gives the focus back: a dialog opened from the one that owes it (from its control while it
+ * fades, or from nothing when it was hidden at once - the next question of a chain) takes the debt over.
+ */
+function takeOwedFocus(restoreTo: HTMLElement, doc: Document) {
+  if(!owedFocus || (restoreTo && restoreTo !== doc.body && !owedFocus.dialog.contains(restoreTo))) {
+    return restoreTo;
+  }
+
+  const {opener} = owedFocus;
+  owedFocus.drop();
+  return opener;
+}
+
 export type FocusTrap = ReturnType<typeof createFocusTrap>;
 type FocusScope = {element: HTMLElement, restoreTo?: HTMLElement};
 const documentTraps = new WeakMap<Document, FocusScope[]>();
@@ -153,7 +211,7 @@ export default function createFocusTrap(element: HTMLElement, isActive: () => bo
       if(!Modes.a11y) return;
       if(activeDocument) trap.deactivate(false);
       const doc = element.ownerDocument || document;
-      token.restoreTo = restoreTo || doc.activeElement as HTMLElement;
+      token.restoreTo = takeOwedFocus(restoreTo || doc.activeElement as HTMLElement, doc);
       restoreOptions = {preventScroll: true, ...(isLastInputPointer() && {focusVisible: false})};
       bindDocument(doc);
       stopFollowingWindow = onAppWindowChange((win, prev) => {
@@ -188,6 +246,10 @@ export default function createFocusTrap(element: HTMLElement, isActive: () => bo
       // left, and a message bubble half out of view would otherwise drag the chat along with it.
       if(restoreFocus && wasTopmost && isFocusWithinOrLost(element, activeDocument) && token.restoreTo?.isConnected && token.restoreTo.focus) {
         token.restoreTo.focus(restoreOptions);
+        // * an opener out of reach takes it once it is back: the in-app browser's page is inert under a popup's
+        // * overlay, which goes only with the popup's fade
+        const inert = activeDocument.activeElement !== token.restoreTo && token.restoreTo.closest('[inert]');
+        if(inert) oweFocus(token.restoreTo, element, inert, restoreOptions);
       }
       const parent = stack?.[stack.length - 1]?.element;
       if(restoreFocus && wasTopmost && parent) {

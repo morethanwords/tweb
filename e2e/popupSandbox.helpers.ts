@@ -214,6 +214,15 @@ export function parseColor(value: string) {
   return [+rgb[1] / 255, +rgb[2] / 255, +rgb[3] / 255, rgb[4] === undefined ? 1 : +rgb[4]];
 }
 
+// * interface animations off; the body's classes tell the stylesheet so (the sandbox runs no `appImManager` to put them on)
+export function turnAnimationsOff(page: Page) {
+  return page.evaluate(() => {
+    (window as any).liteMode.isAvailable = () => false;
+    document.body.classList.remove('animation-level-1', 'animation-level-2');
+    document.body.classList.add('animation-level-0');
+  });
+}
+
 // * something of the page that goes full screen on a click (a frame, like a Mini App's own, or a block of the page),
 // * or on the key F, for when a popup is over everything
 export async function addFullScreenTarget(page: Page, kind: 'frame' | 'block') {

@@ -1,7 +1,6 @@
 import Modes from '@config/modes';
 import {getAppWindow} from '@helpers/appWindow';
-import {FOCUS_TRAP_ATTACHED_ATTRIBUTE} from '@helpers/dom/focusTrap';
-import isLastInputPointer from '@helpers/dom/inputModality';
+import {FOCUS_TRAP_ATTACHED_ATTRIBUTE, refocusIfLost} from '@helpers/dom/focusTrap';
 
 export type CopyToClipboardOptions = {
   /** Re-throw the underlying error instead of swallowing it (e.g. so a caller can show a toast) */
@@ -82,9 +81,7 @@ function fallbackCopyTextToClipboard(
     }
   } finally {
     document.body.removeChild(textArea);
-    if(focused?.isConnected && (!document.activeElement || document.activeElement === document.body)) {
-      focused.focus({preventScroll: true, ...(isLastInputPointer() && {focusVisible: false})});
-    }
+    refocusIfLost(focused);
   }
 }
 
