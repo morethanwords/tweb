@@ -1,5 +1,6 @@
 import {appleEnv} from '@/tests/mocks/isApple';
 import {addShortcutListener} from '@helpers/shortcutListener';
+import pressKey from '@/tests/helpers/pressKey';
 
 // * what the browser reports for one key press: `key` is the character the layout types, `code` the key's place
 type Press = {
@@ -15,8 +16,7 @@ type Press = {
 function press(combos: string[], init: Press) {
   const fired: string[] = [];
   const remove = addShortcutListener(combos, (combo) => fired.push(combo));
-  const event = new KeyboardEvent('keydown', {...init, bubbles: true, cancelable: true});
-  document.dispatchEvent(event);
+  const event = pressKey(document, init.key, init);
   remove();
   return {fired, prevented: event.defaultPrevented};
 }

@@ -93,7 +93,7 @@ import {AppChatFoldersTab} from '@components/solidJsTabs/tabs';
 import {SliderSuperTabConstructable} from '@components/sliderTab';
 import showSliderPopup from '@components/sliderPopup';
 import {AppEditFolderTab} from '@components/solidJsTabs/tabs';
-import {addShortcutListener} from '@helpers/shortcutListener';
+import addLeftSidebarShortcuts from '@components/sidebarLeft/shortcuts';
 import tsNow from '@helpers/tsNow';
 import {toastNew} from '@components/toast';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
@@ -492,23 +492,23 @@ export class AppSidebarLeft extends SidebarSlider {
       this.onSomethingOpenInsideChange();
     };
 
-    addShortcutListener(['mod+f', 'alt+f', 'meta+f'], () => {
-      if(appNavigationController.findItemByType('popup')) return;
-      // * from inside the archive the search stays in it
-      if(lastItem(this.getHistory()) instanceof AppArchivedTab) {
-        this.openArchiveSearch();
-        return;
+    addLeftSidebarShortcuts({
+      isPopupOpen: () => !!appNavigationController.findItemByType('popup'),
+      openSearch: () => {
+        // * from inside the archive the search stays in it
+        if(lastItem(this.getHistory()) instanceof AppArchivedTab) {
+          this.openArchiveSearch();
+          return;
+        }
+
+        this.initSearch().open();
+      },
+      isSavedMessagesOpen: () => appImManager.chat.peerId === appImManager.myId,
+      openSavedMessages: () => {
+        appImManager.setPeer({
+          peerId: appImManager.myId
+        });
       }
-
-      this.initSearch().open();
-    });
-
-    addShortcutListener(['mod+0', 'meta+0'], () => {
-      if(appNavigationController.findItemByType('popup') ||
-        appImManager.chat.peerId === appImManager.myId) return;
-      appImManager.setPeer({
-        peerId: appImManager.myId
-      });
     });
   }
 

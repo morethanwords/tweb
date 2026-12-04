@@ -8,6 +8,7 @@ import {
 import {CellSelection, TableMap} from '@tiptap/pm/tables';
 import '@/tests/mocks/chatInputEditorTableUi';
 import {mountChatInputEditor} from '@/tests/helpers/chatInputEditor';
+import pressKey from '@/tests/helpers/pressKey';
 import {
   buildChatTableClipboardSerializer,
   replaceChatTableClipboardEmojiNodes
@@ -172,16 +173,6 @@ function pointerEvent(
     pointerId: {value: pointerId}
   });
   return event as PointerEvent;
-}
-
-function pressKey(target: EventTarget, key: string) {
-  const event = new KeyboardEvent('keydown', {
-    bubbles: true,
-    cancelable: true,
-    key
-  });
-  target.dispatchEvent(event);
-  return event;
 }
 
 function openGripMenu(input: HTMLElement, pointerId: number) {
@@ -355,13 +346,7 @@ describe('telegram-tt final table parity', () => {
     expect(selectionBeforeEscape).toBeInstanceOf(CellSelection);
     expect(tableWrapper.classList.contains('chat-input-table-range-dragging')).toBe(true);
 
-    const escape = new KeyboardEvent('keydown', {
-      bubbles: true,
-      cancelable: true,
-      key: 'Escape'
-    });
-    document.dispatchEvent(escape);
-    expect(escape.defaultPrevented).toBe(true);
+    expect(pressKey(document, 'Escape').defaultPrevented).toBe(true);
     expect(tableWrapper.classList.contains('chat-input-table-range-dragging')).toBe(false);
 
     document.dispatchEvent(pointerEvent('pointermove', {
@@ -473,11 +458,7 @@ describe('telegram-tt final table parity', () => {
     ]);
 
     alignmentItems[0].focus();
-    alignmentItems[0].dispatchEvent(new KeyboardEvent('keydown', {
-      bubbles: true,
-      cancelable: true,
-      key: 'ArrowDown'
-    }));
+    pressKey(alignmentItems[0], 'ArrowDown');
     expect(document.activeElement).toBe(alignmentItems[1]);
     expect(pressKey(alignmentItems[1], 'Escape').defaultPrevented).toBe(true);
     expect(alignmentSubmenu.classList.contains('active')).toBe(false);
