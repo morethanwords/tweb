@@ -38,6 +38,7 @@ import {NULL_PEER_ID} from '@appManagers/constants';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {constructPlaybackController} from '@/tests/helpers/playbackController';
 import createFakeAudioMessage, {allocateFakeAudioMid} from '@components/wrappers/fakeAudioMessage';
+import collectUnhandledRejections from '@/tests/helpers/collectUnhandledRejections';
 
 // * The player keeps a track per message, for the rows that show it (a chat's bubbles, a list of shared music).
 
@@ -535,4 +536,25 @@ describe('ids of locally built audio messages', () => {
     expect(() => controller.next()).not.toThrow();
     expect(controller.getPlayingDetails()?.doc.id).toBe(song2.id);
   }, 60_000);
+});
+
+// * A browser may refuse a play() - a pause right after it on a track still loading (a quick double press on the
+// * player), an autoplay policy. The player's own calls take that as an answer, as the rows' do (`safePlay`): no
+// * rejection is left unhandled.
+describe('a play the browser refuses', () => {
+  it('is no unhandled rejection, from the plate\'s button or a list going on to its next track', async() => {
+    const {media} = renderMessageRow(voiceMessage(MIDS[0]), false);
+    // * on the track itself, past the spy: a spy watches the promise it returns, which counts as handling it
+    let refused = 0;
+    media.play = () => (++refused, Promise.reject(new DOMException('interrupted', 'AbortError')));
+
+    const unhandled = await collectUnhandledRejections(async() => {
+      controller.toggle(true, media);
+      openList(MIDS[0], [], []);
+      controller.playItem({peerId: PEER_ID, mid: MIDS[0]});
+    });
+
+    expect(refused).toBe(2);
+    expect(unhandled).toEqual([]);
+  });
 });

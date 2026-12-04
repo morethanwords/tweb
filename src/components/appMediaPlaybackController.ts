@@ -25,6 +25,7 @@ import EventListenerBase from '@helpers/eventListenerBase';
 import animationIntersector from '@components/animationIntersector';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import setCurrentTime from '@helpers/dom/setCurrentTime';
+import safePlay from '@helpers/dom/safePlay';
 import {pinObjectURL} from '@helpers/objectUrl';
 import clearMediaElementSource from '@helpers/dom/clearMediaElementSource';
 import createMediaMetadataObjectURLPins from '@helpers/mediaMetadataObjectURLPins';
@@ -737,7 +738,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
           // this.setSafariBuffering(media, false);
 
           if(!media.paused) {
-            media.play()/* .catch(() => {}) */;
+            safePlay(media);
           }
         }, {once: true});
       }, {once: true});
@@ -1072,7 +1073,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
     }
 
     if(play) {
-      media.play();
+      safePlay(media);
     } else {
       media.pause();
     }
@@ -1180,7 +1181,7 @@ export class AppMediaPlaybackController extends EventListenerBase<{
       media.autoplay = true;
     } */
 
-    media.play();
+    safePlay(media);
 
     setTimeout(() => {
       // * the track it plays: an edit may have given the message's key to another file meanwhile
