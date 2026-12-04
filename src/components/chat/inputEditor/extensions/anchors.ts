@@ -1,5 +1,6 @@
 import {Node, mergeAttributes} from '@tiptap/core';
 import {parsedOpaqueRichBlock} from '@components/chat/inputEditor/extensions/richBlockSerialization';
+import anchorHref from '@lib/richTextProcessor/anchorHref';
 
 export const ChatInlineRichAnchor = Node.create({
   name: 'inlineRichAnchor',
@@ -33,7 +34,7 @@ export const ChatInlineRichAnchor = Node.create({
       'contenteditable': 'false',
       'data-anchor-name': name,
       'data-inline-rich-anchor': ''
-    }), name ? `#${name}` : '#'];
+    }), anchorHref(name)];
   },
 
   renderText() {

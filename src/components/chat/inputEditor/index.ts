@@ -85,7 +85,8 @@ import {
   richMessageToTiptap,
   splitOversizedRichMediaCollage,
   tiptapDocumentToCaptionRichText,
-  tiptapToRichMessage
+  tiptapToRichMessage,
+  withoutLinkMarks
 } from '@components/chat/inputEditor/richMessage';
 import {
   replaceChatTableClipboardEmojiNodes,
@@ -449,15 +450,6 @@ function textContent(text = ''): JSONContent[] | undefined {
   return text ? [{type: 'text', text}] : undefined;
 }
 
-function withoutLinkMarks(node: JSONContent): JSONContent {
-  const marks = node.marks?.filter((mark) => mark.type !== 'link');
-  return {
-    ...node,
-    marks: marks?.length ? marks : undefined,
-    content: node.content?.map(withoutLinkMarks)
-  };
-}
-
 function editableQuoteBodyHasContent(
   content: JSONContent[] | undefined,
   captionType: string
@@ -490,7 +482,7 @@ function normalizeEditableRichBlocks(node: JSONContent): JSONContent {
       content: inlineContent.length ? inlineContent : undefined
     }];
   } else if(node.type === 'detailsSummary') {
-    content = content?.map(withoutLinkMarks);
+    content = content && withoutLinkMarks(content);
   } else if(node.type === 'blockquote' &&
     content?.[content.length - 1]?.type !== 'blockquoteCaption') {
     const richCaption = node.attrs?.captionRichText as RichText | undefined;

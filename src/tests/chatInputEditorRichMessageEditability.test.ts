@@ -1,20 +1,14 @@
 import canSafelyEditRichMessage from '@components/chat/inputEditor/richMessageEditability';
-import type {PageBlock, RichMessage, RichText} from '@layer';
+import {anchor, bold, details, PART_TARGET as PART, richMessage, textUrl} from '@/tests/helpers/richText';
+import type {RichText} from '@layer';
 
 const empty: RichText = {_: 'textEmpty'};
 const text = (value: string): RichText => ({_: 'textPlain', text: value});
-const richMessage = (blocks: PageBlock[], pFlags: RichMessage.richMessage['pFlags'] = {}): RichMessage => ({
-  _: 'richMessage',
-  pFlags,
-  blocks,
-  photos: [],
-  documents: []
-});
 
 describe('rich-message editability', () => {
   test('accepts the structural subset emitted by the chat editor', () => {
     expect(canSafelyEditRichMessage(richMessage([
-      {_: 'pageBlockHeading2', text: {_: 'textBold', text: text('Heading')}},
+      {_: 'pageBlockHeading2', text: bold(text('Heading'))},
       {
         _: 'pageBlockList',
         items: [
@@ -25,7 +19,7 @@ describe('rich-message editability', () => {
       {
         _: 'pageBlockTable',
         pFlags: {bordered: true, striped: true},
-        title: {_: 'textBold', text: text('Table')},
+        title: bold(text('Table')),
         rows: [{
           _: 'pageTableRow',
           cells: [{_: 'pageTableCell', pFlags: {header: true, align_center: true}, text: text('A')}]
@@ -176,39 +170,32 @@ describe('rich-message editability', () => {
     // anchor then loads as a marker, the text keeping its formatting
     expect(canSafelyEditRichMessage(richMessage([{
       _: 'pageBlockParagraph',
-      text: {_: 'textAnchor', name: 'section', text: {_: 'textConcat', texts: [
+      text: anchor('section', {_: 'textConcat', texts: [
         text('Plain '),
         {_: 'textFixed', text: text('code')},
-        {_: 'textUrl', text: text(' link'), url: 'https://telegram.org/', webpage_id: 0},
+        textUrl(text(' link'), 'https://telegram.org/'),
         {_: 'textDate', pFlags: {short_date: true}, text: text(' date'), date: 1725120000}
-      ]}}
+      ]})
     }]))).toBe(true);
-  });
-
-  const details = (title: RichText): PageBlock => ({
-    _: 'pageBlockDetails',
-    pFlags: {},
-    title,
-    blocks: [{_: 'pageBlockParagraph', text: text('Body')}]
   });
 
   // * a details title holds no link (it is the toggle): one there would be its text only
   test.each([
-    {name: 'a link', title: {_: 'textUrl', url: 'https://telegram.org', webpage_id: 0, text: text('Docs')} as RichText},
+    {name: 'a link', title: textUrl(text('Docs'), 'https://telegram.org')},
     {name: 'an email', title: {_: 'textEmail', email: 'a@telegram.org', text: text('Mail')} as RichText},
     {name: 'a phone', title: {_: 'textPhone', phone: '+100', text: text('Call')} as RichText},
-    {name: 'an anchor around text', title: {_: 'textAnchor', name: 'part', text: text('Part')} as RichText}
+    {name: 'an anchor around text', title: PART}
   ])('does not edit a details block whose title holds $name', ({title}) => {
     expect(canSafelyEditRichMessage(richMessage([details(title)]))).toBe(false);
-    expect(canSafelyEditRichMessage(richMessage([details({_: 'textBold', text: text('Docs')})]))).toBe(true);
+    expect(canSafelyEditRichMessage(richMessage([details(bold(text('Docs')))]))).toBe(true);
   });
 
   // * one around text that cannot hold a link loads as a marker where its text starts, and keeps it
   test.each([
-    {name: 'code', title: {_: 'textAnchor', name: 'part', text: {_: 'textFixed', text: text('Part')}} as RichText},
-    {name: 'a date', title: {_: 'textAnchor', name: 'part', text: {_: 'textDate', date: 1, pFlags: {}, text: text('Today')}} as RichText},
-    {name: 'code around it', title: {_: 'textFixed', text: {_: 'textAnchor', name: 'part', text: text('Part')}} as RichText},
-    {name: 'nothing', title: {_: 'textConcat', texts: [{_: 'textAnchor', name: 'part', text: empty}, text('Part')]} as RichText}
+    {name: 'code', title: anchor('part', {_: 'textFixed', text: text('Part')})},
+    {name: 'a date', title: anchor('part', {_: 'textDate', date: 1, pFlags: {}, text: text('Today')})},
+    {name: 'code around it', title: {_: 'textFixed', text: PART} as RichText},
+    {name: 'nothing', title: {_: 'textConcat', texts: [anchor('part', empty), text('Part')]} as RichText}
   ])('edits a details block whose title has an anchor around $name', ({title}) => {
     expect(canSafelyEditRichMessage(richMessage([details(title)]))).toBe(true);
   });

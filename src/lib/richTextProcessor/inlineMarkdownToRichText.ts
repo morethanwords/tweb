@@ -8,6 +8,7 @@ import {MessageEntity, RichText} from '@layer';
 import parseMarkdown from '@lib/richTextProcessor/parseMarkdown';
 import sortEntities from '@lib/richTextProcessor/sortEntities';
 import {encodeInlineMath} from '@helpers/math/mathMarker';
+import anchorHref from '@lib/richTextProcessor/anchorHref';
 
 // * Escaped characters (\* \_ \` …) are stashed as Private Use Area placeholders — one distinct
 // * code point per escapable char — so they pass through the emphasis regexes and parseMarkdown
@@ -259,7 +260,7 @@ function splitOnSentinels(text: string): RichText {
         name: 'fnref-' + n,
         text: {
           _: 'textSuperscript',
-          text: {_: 'textUrl', url: '#fn-' + n, text: {_: 'textPlain', text: n}, webpage_id: 0}
+          text: {_: 'textUrl', url: anchorHref('fn-' + n), text: {_: 'textPlain', text: n}, webpage_id: 0}
         }
       });
     } else {

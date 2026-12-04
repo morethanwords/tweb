@@ -12,6 +12,7 @@ import {
 import {listItemMarkers} from '@components/chat/inputEditor/orderedList';
 import {getEffectiveCodeBlockLanguage} from '@components/chat/inputEditor/codeLanguage';
 import {PLAIN_MESSAGE_MARK_NAMES, PLAIN_MESSAGE_NODE_NAMES} from '@components/chat/inputEditor/plainSchema';
+import type {TiptapMark} from '@components/chat/inputEditor/types';
 
 type ProseMirrorNode = Editor['state']['doc'];
 type ProseMirrorMark = ProseMirrorNode['marks'][number];
@@ -122,7 +123,7 @@ function normalizeEntities(text: string, entities: MessageEntity[] = []) {
   ));
 }
 
-function entityToMark(entity: MessageEntity): JSONContent['marks'][number] | undefined {
+function entityToMark(entity: MessageEntity): TiptapMark | undefined {
   switch(entity._) {
     case 'messageEntityBold':
       return {type: 'bold'};

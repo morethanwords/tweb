@@ -1,6 +1,8 @@
 import type {PageBlock, PageButton, PageListItem, PageListOrderedItem, RichMessage, RichText} from '@layer';
 import {getOrderedListTypePresentation} from '@lib/richTextProcessor/orderedList';
 import {MAX_BUTTONS_PER_ROW, richButtonFromInlineType} from '@components/chat/inputEditor/richButtonModel';
+import anchorHref from '@lib/richTextProcessor/anchorHref';
+import findRichText, {someRichTextChild} from '@lib/richTextProcessor/findRichText';
 
 function isEmptyRichText(text: RichText) {
   return text._ === 'textEmpty' ||
@@ -15,6 +17,8 @@ function isPlainRichText(text: RichText) {
 }
 
 type RichTextMark =
+  // a named target over text: the link mark to itself (`#name`) the composer keeps it as
+  'anchor' |
   'bold' |
   'date' |
   'fixed' |
@@ -43,6 +47,9 @@ const RICH_TEXT_MARK_BY_TYPE: {[type in RichText['_']]?: RichTextMark} = {
   textDate: 'date'
 };
 
+// one link mark at a time, and a mention's takes its place (a date takes no other mark at all)
+const LINK_LIKE_MARKS: RichTextMark[] = ['anchor', 'mentionName', 'url'];
+
 function withMark(
   text: RichText & {text: RichText},
   marks: ReadonlySet<RichTextMark>,
@@ -55,11 +62,36 @@ function withMark(
     (mark === 'fixed' || mark === 'date') && marks.size > 0 ||
     mark === 'subscript' && marks.has('superscript') ||
     mark === 'superscript' && marks.has('subscript') ||
-    ['date', 'mentionName', 'url'].includes(mark) &&
-      [...marks].some((existing) => ['date', 'mentionName', 'url'].includes(existing))
+    LINK_LIKE_MARKS.includes(mark) && [...marks].some((existing) => (
+      LINK_LIKE_MARKS.includes(existing) &&
+      // * a link inside a target takes its place there, carrying the target's name (`richAnchorName`): the composer
+      // * sends it back as the target around the link
+      !(mark === 'url' && existing === 'anchor')
+    ))
   ) return false;
 
   return isEditableRichText(text.text, new Set([...marks, mark]));
+}
+
+/** Whether a text holds, at any depth, a piece `match` picks */
+const holdsRichText = (text: RichText, match: (text: RichText) => boolean) => !!findRichText(text, match);
+
+const isLinkText = (text: RichText) => text._ === 'textUrl' || text._ === 'textEmail' || text._ === 'textPhone';
+const isTargetOverText = (text: RichText): text is RichText.textAnchor => text._ === 'textAnchor' && !isEmptyRichText(text.text);
+
+/**
+ * Whether a named target loads as itself — under the link mark the composer keeps it as — inside `marks`. One holding
+ * a link does too, the link's piece keeping its address; but not one that also holds a target over text, which would
+ * be left a marker, nor a link to itself, which would be the target's own address and go back out as no link: the
+ * target is the marker then, as it was before links were let in
+ */
+function withAnchorMark(anchor: RichText.textAnchor, marks: ReadonlySet<RichTextMark>) {
+  const href = anchorHref(anchor.name);
+  const isLinkToItself = (text: RichText) => text._ === 'textUrl' && text.url === href;
+  return withMark(anchor, marks, 'anchor') && !(
+    holdsRichText(anchor.text, isLinkText) &&
+    (holdsRichText(anchor.text, isTargetOverText) || holdsRichText(anchor.text, isLinkToItself))
+  );
 }
 
 /** What the composer keeps on a button's label: text, custom emoji and dates, as desktop does. */
@@ -109,7 +141,6 @@ function isEditableRichText(text: RichText, marks: ReadonlySet<RichTextMark> = n
     case 'textSpoiler':
       return withMark(text, marks, RICH_TEXT_MARK_BY_TYPE[text._]);
     case 'textUrl':
-      return !isEmptyRichText(text.text) && withMark(text, marks, 'url');
     case 'textEmail':
     case 'textPhone':
       return !isEmptyRichText(text.text) && withMark(text, marks, 'url');
@@ -118,7 +149,7 @@ function isEditableRichText(text: RichText, marks: ReadonlySet<RichTextMark> = n
     case 'textAnchor':
       return !!text.name && (
         isEmptyRichText(text.text) ||
-        withMark(text, marks, 'url') ||
+        withAnchorMark(text, marks) ||
         isEditableRichText(text.text, marks)
       );
     case 'textMentionName':
@@ -164,7 +195,7 @@ const RICH_TEXT_MARKS_BY_TIPTAP_MARK: {[type: string]: RichTextMark} = {
  */
 export function canAnchorTextHoldLink(anchor: RichText.textAnchor, markTypes: string[] = []) {
   const marks = new Set(markTypes.map((type) => RICH_TEXT_MARKS_BY_TIPTAP_MARK[type]).filter(Boolean));
-  return withMark(anchor, marks, 'url');
+  return withAnchorMark(anchor, marks);
 }
 
 function isEditableListItem(item: PageListItem) {
@@ -214,21 +245,7 @@ function isValidSpan(value?: number) {
 }
 
 function isSafeOpaqueRichText(text: RichText): boolean {
-  switch(text._) {
-    case 'textImage':
-      return false;
-    case 'textConcat':
-      return text.texts.every(isSafeOpaqueRichText);
-    case 'textEmpty':
-    case 'textPlain':
-    case 'textMath':
-    case 'textCustomEmoji':
-      return true;
-    case 'textDiff':
-      return isSafeOpaqueRichText(text.text);
-    default:
-      return isSafeOpaqueRichText(text.text);
-  }
+  return !findRichText(text, (piece) => piece._ === 'textImage');
 }
 
 function isSafeOpaqueCaption(caption: PageBlock.pageBlockPhoto['caption']) {
@@ -245,21 +262,10 @@ function isEditableCaption(caption: PageBlock.pageBlockPhoto['caption']) {
  * (`detailsBlockToTiptap`): an anchor does around text that can hold one (`canAnchorTextHoldLink`)
  */
 function loadsWithLink(text: RichText, marks: ReadonlySet<RichTextMark> = new Set()): boolean {
-  switch(text._) {
-    case 'textUrl':
-    case 'textEmail':
-    case 'textPhone':
-      return true;
-    case 'textAnchor':
-      return !isEmptyRichText(text.text) && withMark(text, marks, 'url') || loadsWithLink(text.text, marks);
-    case 'textConcat':
-      return text.texts.some((child) => loadsWithLink(child, marks));
-    default: {
-      if(!('text' in text) || typeof(text.text) !== 'object') return false;
-      const mark = RICH_TEXT_MARK_BY_TYPE[text._];
-      return loadsWithLink(text.text, mark ? new Set([...marks, mark]) : marks);
-    }
-  }
+  if(isLinkText(text) || isTargetOverText(text) && withAnchorMark(text, marks)) return true;
+  const mark = RICH_TEXT_MARK_BY_TYPE[text._];
+  const childMarks = mark ? new Set([...marks, mark]) : marks;
+  return someRichTextChild(text, (child) => loadsWithLink(child, childMarks));
 }
 
 function isEditableBlock(block: PageBlock): boolean {

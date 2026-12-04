@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {PageBlock, PageListOrderedItem, RichText} from '@layer';
-import {concat, emoji, plain} from '@/tests/helpers/richText';
+import {bold, concat, details, emoji, paragraph, plain, textUrl} from '@/tests/helpers/richText';
 import {getRichTextFlatText as getRichTextFlatTextOf, richMessageToPlainMessage} from '@lib/richMessage';
 import {
   getReplyQuote,
@@ -16,10 +16,8 @@ import {
 
 // * the cases of Telegram for iOS' RichReplyQuoteTests: what the server takes for a quote of a rich message
 
-const bold = (text: RichText): RichText => ({_: 'textBold', text});
 const italic = (text: RichText): RichText => ({_: 'textItalic', text});
 const math = (source: string): RichText => ({_: 'textMath', source});
-const paragraph = (text: RichText): PageBlock => ({_: 'pageBlockParagraph', text});
 const caption = (text: string, credit: string) => ({_: 'pageCaption' as const, text: plain(text), credit: plain(credit)});
 const cell = (text: string): any => ({_: 'pageTableCell', pFlags: {}, text: plain(text)});
 
@@ -47,7 +45,7 @@ describe('rich quotes', () => {
   });
 
   it('keeps the texts between whole', () => {
-    const middle = concat(italic(plain('mid ')), {_: 'textUrl', text: plain('link'), url: 'https://t.me', webpage_id: 0});
+    const middle = concat(italic(plain('mid ')), textUrl(plain('link'), 'https://t.me'));
     const nodes = getRichQuoteNodes([paragraph(plain('first')), paragraph(middle), paragraph(plain('last'))]);
     const result = quote(nodes, [0, 2], [2, 2]);
     expect(result.fragments).toEqual([plain('rst'), middle, plain('la')]);
@@ -68,7 +66,7 @@ describe('rich quotes', () => {
         {_: 'pageTableRow', cells: [cell('a'), cell('b')]},
         {_: 'pageTableRow', cells: [cell('c')]}
       ]},
-      {_: 'pageBlockDetails', pFlags: {}, title: text('dt'), blocks: [paragraph(text('d'))]},
+      details(text('dt'), 'd'),
       {_: 'pageBlockPhoto', pFlags: {}, photo_id: 1, caption: caption('ct', 'cc')},
       {_: 'pageBlockCollage', items: [{_: 'pageBlockPhoto', pFlags: {}, photo_id: 1, caption: caption('it', 'ic')}], caption: caption('ct2', 'cc2')},
       {_: 'pageBlockMath', source: 'x'},
@@ -125,7 +123,7 @@ describe('rich quotes', () => {
   it('takes the texts a closed details hides whole', () => {
     const nodes = getRichQuoteNodes([
       paragraph(plain('before')),
-      {_: 'pageBlockDetails', pFlags: {}, title: plain('title'), blocks: [paragraph(plain('hidden'))]},
+      details(plain('title'), 'hidden'),
       paragraph(plain('after'))
     ]);
     expect(quote(nodes, [0, 3], [3, 2]).fragments).toEqual([plain('ore'), plain('title'), plain('hidden'), plain('af')]);
@@ -191,7 +189,7 @@ describe('rich quotes', () => {
   });
 
   it('reads as text with the formatting a quote keeps', () => {
-    const fragments = [concat(plain('a '), bold(plain('b')), {_: 'textUrl', text: plain('c'), url: 'https://t.me', webpage_id: 0}), emoji('👍')];
+    const fragments = [concat(plain('a '), bold(plain('b')), textUrl(plain('c'), 'https://t.me')), emoji('👍')];
     const {text, entities} = getRichQuoteTextWithEntities(fragments);
     expect(text).toBe('a bc\n👍');
     // * no link: a quote keeps the formatting a quote of a text does
@@ -304,7 +302,7 @@ describe('what a selection of a rich message copies', () => {
   it('makes a quote\'s author, or a details block\'s title, taken alone a paragraph: neither is sent without the rest', () => {
     const blocks: PageBlock[] = [
       {_: 'pageBlockBlockquote', pFlags: {}, text: plain('said'), caption: plain('someone')},
-      {_: 'pageBlockDetails', pFlags: {}, title: plain('More'), blocks: [paragraph(plain('hidden'))]}
+      details(plain('More'), 'hidden')
     ];
     expect(copy(blocks, [1, 0], [1, 7])).toEqual([paragraph(plain('someone'))]);
     expect(copy(blocks, [2, 0], [2, 4])).toEqual([paragraph(plain('More'))]);
@@ -313,7 +311,7 @@ describe('what a selection of a rich message copies', () => {
   it('makes an author or a title taken with no more than spaces of the rest a paragraph, as the field sends it', () => {
     const blocks: PageBlock[] = [
       {_: 'pageBlockBlockquote', pFlags: {}, text: plain('said  '), caption: plain('someone')},
-      {_: 'pageBlockDetails', pFlags: {}, title: plain('More'), blocks: [paragraph(plain('  hidden'))]}
+      details(plain('More'), '  hidden')
     ];
     // * from the spaces after "said" to the end of the author
     expect(copy(blocks, [0, 4], [1, 7])).toEqual([paragraph(plain('someone'))]);

@@ -45,6 +45,8 @@ import {
 } from '@components/chat/inputEditor/richButtonModel';
 import {getPageButtonRowAlign} from '@components/wrappers/buttonTypes';
 import {canAnchorTextHoldLink} from '@components/chat/inputEditor/richMessageEditability';
+import type {TiptapMark, TiptapMarks} from '@components/chat/inputEditor/types';
+import anchorHref from '@lib/richTextProcessor/anchorHref';
 import {SINGLE_EMOJI_REG_EXP} from '@lib/richTextProcessor';
 
 type RichMessageDocumentOptions = {
@@ -89,6 +91,16 @@ export function splitOversizedRichMediaCollage(
   });
 }
 
+/** A named target as the composer holds it: a link to itself, with its name */
+function anchorLinkAttributes(name: string) {
+  return {href: anchorHref(name), richAnchorName: name};
+}
+
+/** The name of the named target a mark is, if it is one */
+function markAnchorName(mark: TiptapMark) {
+  return mark.type === 'link' ? stringAttribute(mark, 'richAnchorName') : '';
+}
+
 function plainRichText(text: string): RichText {
   return text ? {_: 'textPlain', text} : EMPTY_RICH_TEXT;
 }
@@ -107,7 +119,7 @@ function dateFlags(value: unknown): RichText.textDate['pFlags'] {
   };
 }
 
-function wrapRichTextMark(text: RichText, mark: NonNullable<JSONContent['marks']>[number]): RichText {
+function wrapRichTextMark(text: RichText, mark: TiptapMark): RichText {
   switch(mark.type) {
     case 'bold':
       return {_: 'textBold', text};
@@ -129,7 +141,7 @@ function wrapRichTextMark(text: RichText, mark: NonNullable<JSONContent['marks']
       return {_: 'textMarked', text};
     case 'link': {
       const url = typeof(mark.attrs?.href) === 'string' ? mark.attrs.href : '';
-      const anchorName = typeof(mark.attrs?.richAnchorName) === 'string' ? mark.attrs.richAnchorName : '';
+      const anchorName = markAnchorName(mark);
       if(anchorName) return {_: 'textAnchor', text, name: anchorName};
       if(url.startsWith('mailto:')) {
         const email = url.slice('mailto:'.length);
@@ -169,7 +181,7 @@ function wrapRichTextMark(text: RichText, mark: NonNullable<JSONContent['marks']
 
 type MarkedRichText = {
   text: RichText,
-  marks: NonNullable<JSONContent['marks']>,
+  marks: TiptapMarks,
   keys: string[]
 };
 
@@ -281,10 +293,65 @@ function inlineNodeToRichText(node: JSONContent): RichText {
   return plainRichText(stringAttribute(node, 'label', 'alt', 'source', 'caption'));
 }
 
+/**
+ * The marks with a link to `href` among them. A link inside a named target takes the target's place there, keeping its
+ * name: the composer holds a target given another address so, and sends it back as the target around the link
+ * (`withAnchorLinkMarks`)
+ */
+/** The address a link of rich text goes to, as a link mark has it */
+export function richTextLinkHref(text: RichText.textUrl | RichText.textEmail | RichText.textPhone) {
+  switch(text._) {
+    case 'textUrl':
+      return text.url;
+    case 'textEmail':
+      return `mailto:${text.email}`;
+    default:
+      return `tel:${text.phone}`;
+  }
+}
+
+function withLinkMark(marks: TiptapMarks, href: string): TiptapMarks {
+  const at = marks.findIndex((mark) => markAnchorName(mark));
+  if(at === -1) return [...marks, {type: 'link', attrs: {href}}];
+  return marks.map((mark, index) => index === at ? withHref(mark, href) : mark);
+}
+
+/** a named target as the marker it is sent as, with nothing in it (`textAnchor` around `textEmpty`) */
+function anchorMarker(name: string): JSONContent {
+  return {type: 'inlineRichAnchor', attrs: {name}};
+}
+
+/** the link mark `mark` leading to `href` */
+function withHref(mark: TiptapMark, href: string) {
+  return {...mark, attrs: {...mark.attrs, href}};
+}
+
+/**
+ * A named target's text given another address (the link dialog and the formatting keep its name on the link) is the
+ * target and a link there: the target goes around the link (`textAnchor` holding `textUrl`), one target over the rest
+ * of its text. Sent as the target alone, the address was dropped without a word. The link inside is its own
+ * (`richAnchorLink`): joined with a link of the same address next to the target, it would split the target where
+ * other formatting crosses into it
+ */
+function withAnchorLinkMarks(marks: TiptapMarks): TiptapMarks {
+  for(let at = 0; at < marks.length; ++at) {
+    const mark = marks[at], name = markAnchorName(mark);
+    const href = name && anchorHref(name);
+    if(!name || mark.attrs.href === href) continue;
+    return [
+      ...marks.slice(0, at),
+      withHref(mark, href),
+      {...mark, attrs: {...mark.attrs, richAnchorName: null, richAnchorLink: name}},
+      ...marks.slice(at + 1)
+    ];
+  }
+  return marks;
+}
+
 export function inlineContentToRichText(content: JSONContent[] = []): RichText {
   return wrapMarkRuns(content.map((node) => {
     // a button's look is its style; formatting around it does not carry over
-    const marks = node.type === RICH_BUTTON_NODE_NAME ? [] : node.marks || [];
+    const marks = node.type === RICH_BUTTON_NODE_NAME ? [] : withAnchorLinkMarks(node.marks || []);
     return {
       text: inlineNodeToRichText(node),
       marks,
@@ -1099,20 +1166,9 @@ export function richTextToTiptapInlineContent(
     case 'textMarked':
       return richTextToTiptapInlineContent(text.text, [...marks, {type: 'highlight'}]);
     case 'textUrl':
-      return richTextToTiptapInlineContent(text.text, [...marks, {
-        type: 'link',
-        attrs: {href: text.url}
-      }]);
     case 'textEmail':
-      return richTextToTiptapInlineContent(text.text, [...marks, {
-        type: 'link',
-        attrs: {href: `mailto:${text.email}`}
-      }]);
     case 'textPhone':
-      return richTextToTiptapInlineContent(text.text, [...marks, {
-        type: 'link',
-        attrs: {href: `tel:${text.phone}`}
-      }]);
+      return richTextToTiptapInlineContent(text.text, withLinkMark(marks, richTextLinkHref(text)));
     case 'textMentionName':
       return richTextToTiptapInlineContent(text.text, [...marks, {
         type: 'mentionName',
@@ -1125,19 +1181,20 @@ export function richTextToTiptapInlineContent(
       }]);
     case 'textAnchor':
       if(text.text._ === 'textEmpty') {
-        return [{type: 'inlineRichAnchor', attrs: {name: text.name}}];
+        return [anchorMarker(text.name)];
       }
-      // code, a link or a date cannot sit under the link mark: the anchor becomes the marker it is
-      // sent as, where its text starts — the server wraps a paragraph in a marked anchor itself
+      // code, a date or a mention cannot sit under the link mark: the anchor becomes the marker it is
+      // sent as, where its text starts — the server wraps a paragraph in a marked anchor itself. A link
+      // inside it can: the anchor loads as the target, the link's piece keeping its address (`withLinkMark`)
       if(!canAnchorTextHoldLink(text, marks.map((mark) => mark.type))) {
         return [
-          {type: 'inlineRichAnchor', attrs: {name: text.name}},
+          anchorMarker(text.name),
           ...richTextToTiptapInlineContent(text.text, marks)
         ];
       }
       return richTextToTiptapInlineContent(text.text, [...marks, {
         type: 'link',
-        attrs: {href: `#${text.name}`, richAnchorName: text.name}
+        attrs: anchorLinkAttributes(text.name)
       }]);
     case 'textMath':
       return [{type: 'inlineMath', attrs: {source: text.source}, marks: marks.length ? marks : undefined}];
@@ -1309,14 +1366,23 @@ function pullquoteBlockToTiptap(block: PageBlock.pageBlockPullquote): JSONConten
   return {type: 'pullquote', content};
 }
 
-function withoutLinkMarks(content: JSONContent[]): JSONContent[] {
-  return content.map((node) => {
+/**
+ * The content without its links (a details title is its toggle). A named target there, which the composer holds
+ * under a link mark, becomes the marker it is sent as where its text starts, rather than going with the link
+ */
+export function withoutLinkMarks(content: JSONContent[]): JSONContent[] {
+  let targetName: string;
+  return content.flatMap((node) => {
+    const name = node.marks?.map((mark) => markAnchorName(mark as TiptapMark)).find(Boolean);
     const marks = node.marks?.filter((mark) => mark.type !== 'link');
-    return {
+    const withoutLinks: JSONContent = {
       ...node,
       marks: marks?.length ? marks : undefined,
       content: node.content ? withoutLinkMarks(node.content) : undefined
     };
+    const startsTarget = name && name !== targetName;
+    targetName = name;
+    return startsTarget ? [anchorMarker(name), withoutLinks] : [withoutLinks];
   });
 }
 

@@ -14,6 +14,7 @@ import {onAppWindowChange, requestAppWindowFrame} from '@helpers/appWindow';
 import {hotEffect} from '@helpers/hotModule';
 import {TextWithEntities} from '@layer';
 import {updateGraphemeOffsets} from '@lib/richTextProcessor/graphemes';
+import anchorHref from '@lib/richTextProcessor/anchorHref';
 import createMessageTextRevealLeafBinding from '@components/chat/bubbleParts/solidMessageText/revealLeafBinding';
 import {
   MessageTextLayoutEvent,
@@ -37,7 +38,7 @@ function namespaceLabelIds(element: HTMLElement) {
 
   const prefix = 'tml-label-' + ++labelIdSeed + '-';
   labelled.forEach((node) => node.setAttribute('id', prefix + node.getAttribute('id')));
-  referencing.forEach((node) => node.setAttribute('href', '#' + prefix + node.getAttribute('href').slice(1)));
+  referencing.forEach((node) => node.setAttribute('href', anchorHref(prefix + node.getAttribute('href').slice(1))));
 }
 
 // A formula's source is bounded by the message limit (32 KB); what it turns into is not. Temml's

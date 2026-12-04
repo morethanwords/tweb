@@ -6,6 +6,7 @@
 
 import {Page, PageBlock, PageListItem, PageListOrderedItem, PageTableCell, PageTableRow, RichText} from '@layer';
 import inlineMarkdownToRichText from '@lib/richTextProcessor/inlineMarkdownToRichText';
+import anchorHref from '@lib/richTextProcessor/anchorHref';
 
 const FENCED_OPEN_RE = /^(`{3,}|~{3,})\s*(\S*).*$/;
 const DIVIDER_RE = /^([-*_])\1{2,}\s*$/;
@@ -580,7 +581,7 @@ export default function parseMarkdownToPage(raw: string, url = ''): Page.page {
           _: 'textConcat',
           texts: [
             // the leading marker links back to the reference (#fnref-N) — a clean, no-emoji back-link.
-            {_: 'textSuperscript', text: {_: 'textUrl', url: '#fnref-' + n, text: {_: 'textPlain', text: '' + n}, webpage_id: 0}},
+            {_: 'textSuperscript', text: {_: 'textUrl', url: anchorHref('fnref-' + n), text: {_: 'textPlain', text: '' + n}, webpage_id: 0}},
             {_: 'textPlain', text: ' '},
             inlineToRichText(fn.content, refs)
           ]

@@ -3,6 +3,7 @@ import {resolve} from 'path';
 import {PageBlock, PageListItem, PageTableCell, RichText} from '@layer';
 import inlineMarkdownToRichText from '@lib/richTextProcessor/inlineMarkdownToRichText';
 import parseMarkdownToPage from '@lib/richTextProcessor/parseMarkdownToPage';
+import findRichText from '@lib/richTextProcessor/findRichText';
 import {MATH_MARKER_RE, decodeInlineMath} from '@helpers/math/mathMarker';
 
 describe('inlineMarkdownToRichText: emphasis', () => {
@@ -758,18 +759,7 @@ function hasLeakedChars(s: string): boolean {
 }
 
 // Find the first node of a given type anywhere in the tree.
-function findNode(rt: RichText, type: string): RichText | undefined {
-  if(!rt) return undefined;
-  if(rt._ === type) return rt;
-  if(rt._ === 'textConcat') {
-    for(const t of rt.texts) {
-      const found = findNode(t, type);
-      if(found) return found;
-    }
-    return undefined;
-  }
-  return findNode((rt as any).text, type);
-}
+const findNode = (rt: RichText, type: string) => findRichText(rt, (text) => text._ === type);
 
 describe('regression: parseMarkdownToPage never hangs on unconsumed block-start lines', () => {
   test('a pipe-wrapped line that is not a GFM table renders as a paragraph (no infinite loop)', () => {

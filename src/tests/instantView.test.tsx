@@ -4,7 +4,7 @@ import {Message, Page, PageButton, PageCaption, RichMessage, RichText} from '@la
 import {InstantViewBlocks, type InstantViewRichTextOptions} from '@components/instantView';
 import {expandTextMatchDetails} from '@components/instantView/details';
 import {simulateClickEvent} from '@helpers/dom/clickEvent';
-import {ADDRESS_ENDING_IN_ANOTHER, linkButton} from '@/tests/helpers/richText';
+import {ADDRESS_ENDING_IN_ANOTHER, details, linkButton} from '@/tests/helpers/richText';
 import Modes from '@config/modes';
 import {RichMessageBubble, isRichMessageTarget} from '@components/chat/bubbles/richMessage';
 import {
@@ -522,12 +522,7 @@ describe('Instant View rich rendering', () => {
     dispose = render(() => (
       <InstantViewBlocks
         webPageId={0}
-        page={page([{
-          _: 'pageBlockDetails',
-          pFlags: {},
-          title: text('More'),
-          blocks: [{_: 'pageBlockParagraph', text: text('Hidden')}]
-        }])}
+        page={page([details(text('More'), 'Hidden')])}
         openNewPage={() => {}}
         collapse={() => {}}
       />

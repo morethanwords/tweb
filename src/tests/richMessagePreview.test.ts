@@ -1,6 +1,7 @@
 import type {Message, PageBlock, PageCaption, RichMessage, RichText} from '@layer';
 import I18n from '@lib/langPack';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
+import {details} from '@/tests/helpers/richText';
 import getRichMessagePreview, {getRichMessagePreviewMedia} from '@components/wrappers/richMessagePreview';
 
 // wrapRichText's graph starts the app's workers on import, messageForReply's builds the sidebars
@@ -92,7 +93,7 @@ describe('getRichMessagePreview', () => {
       {_: 'pageBlockMath', source: 'x^2'},
       {_: 'pageBlockPhoto', pFlags: {}, photo_id: 1, caption},
       {_: 'pageBlockSlideshow', items: [], caption},
-      {_: 'pageBlockDetails', pFlags: {}, title: text('More'), blocks: [{_: 'pageBlockParagraph', text: text('hidden')}]}
+      details(text('More'), 'hidden')
     ]));
 
     expect(preview.text).toBe(`⊞ Table${_}⊞ Scores${_}fx Formula${_}Photo${_}Slideshow${_}More`);

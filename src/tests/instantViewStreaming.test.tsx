@@ -8,6 +8,7 @@ import onQuoteClick from '@helpers/dom/onQuoteClick';
 import {RICH_QUOTE_SOURCE_ATTRIBUTE, getRichQuoteSource} from '@components/chat/richQuoteSources';
 import {getRichQuoteNodes} from '@lib/richQuote';
 import type TelegramWebView from '@components/telegramWebView';
+import {details} from '@/tests/helpers/richText';
 
 type WebViewOptions = ConstructorParameters<typeof TelegramWebView>[0];
 
@@ -185,12 +186,7 @@ function makePage(paragraph: string, detailsBody: string): Page.page {
     url: '',
     blocks: [
       {_: 'pageBlockParagraph', text: text(paragraph)},
-      {
-        _: 'pageBlockDetails',
-        pFlags: {},
-        title: text('Reasoning'),
-        blocks: [{_: 'pageBlockParagraph', text: text(detailsBody)}]
-      }
+      details(text('Reasoning'), detailsBody)
     ],
     photos: [],
     documents: [],
