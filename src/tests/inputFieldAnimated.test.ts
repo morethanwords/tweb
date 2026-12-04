@@ -1,5 +1,5 @@
 import InputFieldAnimated from '@components/inputFieldAnimated';
-import {resizeObserverInstances, ResizeObserverMock} from './mocks/resizeObserver';
+import {emitResize as emitObservedResize, findResizeObserver} from './mocks/resizeObserver';
 
 vi.mock('@components/inputField', () => ({
   default: class InputFieldMock {
@@ -46,19 +46,8 @@ describe('InputFieldAnimated', () => {
     return inputField;
   }
 
-  function getObserver(inputField: InputFieldAnimated) {
-    return resizeObserverInstances.find((instance) => (
-      instance.observe.mock.calls.some(([element]) => element === inputField.input)
-    ));
-  }
-
   function emitResize(inputField: InputFieldAnimated, blockSize: number) {
-    const observer = getObserver(inputField);
-    expect(observer).toBeInstanceOf(ResizeObserverMock);
-    observer.callback([{
-      target: inputField.input,
-      borderBoxSize: [{blockSize, inlineSize: 200}]
-    } as unknown as ResizeObserverEntry], observer as unknown as ResizeObserver);
+    emitObservedResize(inputField.input, {borderBoxSize: [{blockSize, inlineSize: 200}]});
   }
 
   test('a held height stays the least while the text under it changes, smoothly though locked, until let go', () => {
@@ -191,7 +180,7 @@ describe('InputFieldAnimated', () => {
 
   test('disconnects the real editor observer on destroy', () => {
     const inputField = mountInputField();
-    const observer = getObserver(inputField);
+    const observer = findResizeObserver(inputField.input);
 
     inputField.destroy();
 

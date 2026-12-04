@@ -6,7 +6,7 @@ import rootScope from '@lib/rootScope';
 import ListenerSetter from '@helpers/listenerSetter';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import findUpClassName from '@helpers/dom/findUpClassName';
-import {onAppWindowChange, requestAppWindowFrame} from '@helpers/appWindow';
+import {createAppWindowFrameScheduler} from '@helpers/appWindow';
 import liteMode from '@helpers/liteMode';
 import I18n from '@lib/langPack';
 import GroupCallVideoTile, {GROUP_CALL_MOVE_DURATION, GROUP_CALL_MOVE_EASING, GroupCallVideoTileType} from '@components/groupCall/videoTile';
@@ -78,9 +78,8 @@ export default class GroupCallVideoGrid {
   private stageSize = {width: 0, height: 0};
   private listWidth = 0;
   private listHeightAnimation: Animation;
-  private cancelLayoutFrame: () => void;
-  private readonly unsubscribeAppWindow: () => void;
-  private animateNextLayout = false;
+  // * a frame of the window the app is in: the tab's own never fires while it is hidden behind a Document PiP
+  private readonly scheduleLayout = createAppWindowFrameScheduler((animate) => this.layout(animate));
   private destroyed = false;
 
   constructor(private readonly options: {
@@ -118,15 +117,6 @@ export default class GroupCallVideoGrid {
     });
     this.resizeObserver.observe(this.stage);
     this.resizeObserver.observe(this.list);
-
-    // a frame asked of the window the app has just left (a closing PiP) never comes: ask the new one
-    this.unsubscribeAppWindow = onAppWindowChange(() => {
-      if(this.cancelLayoutFrame) {
-        this.cancelLayoutFrame();
-        this.cancelLayoutFrame = undefined;
-        this.scheduleLayout(false);
-      }
-    });
 
     listenerSetter.add(rootScope)('group_call_participant', ({groupCallId, participant}) => {
       if(instance.id === groupCallId) {
@@ -240,7 +230,7 @@ export default class GroupCallVideoGrid {
         type,
         participant,
         result.video,
-        (animate) => this.scheduleLayout(animate),
+        this.scheduleLayout,
         original?.videoWidth ? {width: original.videoWidth, height: original.videoHeight} : undefined,
         instance.accountNumber
       );
@@ -278,21 +268,6 @@ export default class GroupCallVideoGrid {
     }
 
     this.landings.delete(tile);
-  }
-
-  private scheduleLayout(animate: boolean) {
-    this.animateNextLayout ||= animate;
-    if(this.cancelLayoutFrame || this.destroyed) {
-      return;
-    }
-
-    // a frame of the window the app is in: the tab's own never fires while it is hidden behind a Document PiP
-    this.cancelLayoutFrame = requestAppWindowFrame(() => {
-      this.cancelLayoutFrame = undefined;
-      const animate = this.animateNextLayout;
-      this.animateNextLayout = false;
-      this.layout(animate);
-    });
   }
 
   /**
@@ -455,8 +430,7 @@ export default class GroupCallVideoGrid {
 
   public destroy() {
     this.destroyed = true;
-    this.unsubscribeAppWindow();
-    this.cancelLayoutFrame?.();
+    this.scheduleLayout.cancel();
 
     this.resizeObserver.disconnect();
     this.tiles.forEach((tile) => tile.destroy());

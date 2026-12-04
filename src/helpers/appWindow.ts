@@ -32,6 +32,46 @@ export function requestAppWindowFrame(callback: FrameRequestCallback): () => voi
 }
 
 /**
+ * One run of `callback` in a frame of the window the app is in, however often it is asked for before that frame; a flag
+ * that any of those asks raised reaches it. A frame asked of a window the app has just left (a closing Document PiP)
+ * never comes, so it is asked of the new one. `cancel` drops the frame, and the asks after it do nothing
+ */
+export function createAppWindowFrameScheduler(callback: (flag: boolean) => void) {
+  let cancelFrame: () => void, flag = false, cancelled = false;
+  const dropFrame = () => {
+    cancelFrame?.();
+    cancelFrame = undefined;
+  };
+  const run = () => {
+    cancelFrame = undefined;
+    const raised = flag;
+    flag = false;
+    callback(raised);
+  };
+
+  const unsubscribe = onAppWindowChange(() => {
+    if(cancelFrame) {
+      dropFrame();
+      schedule();
+    }
+  });
+
+  function schedule(raise = false) {
+    if(cancelled) return;
+    flag ||= raise;
+    cancelFrame ||= requestAppWindowFrame(run);
+  }
+
+  schedule.cancel = () => {
+    cancelled = true;
+    unsubscribe();
+    dropFrame();
+  };
+
+  return schedule;
+}
+
+/**
  * A timeout of the window the app is in (Document PiP runs its timers while the tab under it sleeps); the function it
  * gives cancels it there, wherever the app has gone since
  */

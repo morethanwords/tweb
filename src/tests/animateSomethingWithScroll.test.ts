@@ -3,7 +3,7 @@ import {cancelAnimationByKey, getAnimationInstance} from '@helpers/animation';
 import deferredPromise from '@helpers/cancellablePromise';
 import type Scrollable from '@components/scrollable';
 import type ScrollSaver from '@helpers/scrollSaver';
-import {resizeObserverInstances} from '@/tests/mocks/resizeObserver';
+import {findResizeObserver} from '@/tests/mocks/resizeObserver';
 
 vi.mock('@hooks/useHeavyAnimationCheck', () => ({dispatchHeavyAnimationEvent: vi.fn()}));
 
@@ -17,8 +17,9 @@ function createAnimation(container = document.createElement('div')) {
     {restore} as unknown as ScrollSaver,
     placeholder
   );
-  const observer = resizeObserverInstances[resizeObserverInstances.length - 1];
-  const resize = () => observer.callback([{target: placeholder} as unknown as ResizeObserverEntry], observer);
+  const observer = findResizeObserver(placeholder);
+  // * to the animation's own observer, even once it let go (an entry the browser had queued): it must not restore then
+  const resize = () => observer.emit([{target: placeholder}]);
   return {container, completion, restore, observer, resize};
 }
 
