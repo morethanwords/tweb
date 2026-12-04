@@ -19,6 +19,7 @@ import commonStyles from '@components/sidebarLeft/tabs/passcodeLock/common.modul
 import InlineSelect from '@components/sidebarLeft/tabs/passcodeLock/inlineSelect';
 import styles from '@components/sidebarLeft/tabs/passcodeLock/mainTab.module.scss';
 import ShortcutBuilder, {ShortcutKey} from '@components/sidebarLeft/tabs/passcodeLock/shortcutBuilder';
+import {announceAutoLockTime} from '@config/broadcastChannel';
 
 keepMe(ripple);
 
@@ -189,7 +190,8 @@ const PasscodeSetContent: Component<{
 
   function setLockTimeout(value: number | null) {
     mutateLockTimeout(value);
-    setAppSettings('passcode', 'autoLockTimeoutMins', value);
+    // * once stored: a tab of another MTProto worker left before may hold the site by the time it had
+    setAppSettings('passcode', 'autoLockTimeoutMins', value).then(announceAutoLockTime);
   }
 
   onCleanup(() => {

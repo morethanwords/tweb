@@ -6,6 +6,7 @@
  */
 
 import App from '@config/app';
+import {holdWebLock} from '@config/broadcastChannel';
 import {MOUNT_CLASS_TO} from '@config/debug';
 import Modes from '@config/modes';
 import tabId from '@config/tabId';
@@ -122,16 +123,9 @@ export class SingleInstance extends EventListenerBase<{
   }
 
   private holdLock() {
-    const locks = navigator.locks;
-    if(!locks || this.releaseLock) {
-      return;
-    }
-
-    const released = new Promise<void>((resolve) => this.releaseLock = resolve);
-    locks.request(
+    this.releaseLock ??= holdWebLock(
       IS_MULTIPLE_TABS_SUPPORTED ? SHARED_INSTANCE_LOCK : getInstanceLock(this.instanceId),
-      {mode: IS_MULTIPLE_TABS_SUPPORTED ? 'shared' : 'exclusive'},
-      () => released
+      IS_MULTIPLE_TABS_SUPPORTED ? 'shared' : 'exclusive'
     );
   }
 

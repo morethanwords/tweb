@@ -230,6 +230,7 @@ import WalletSession from '@lib/wallet/walletSession';
 import rootScope from '@lib/rootScope';
 import {WalletStatuslessHostImpl, WalletSubmission} from '@lib/wallet/engineHost';
 import pause from '@helpers/schedulers/pause';
+import {installWebLocks, removeWebLocks} from '@/tests/helpers/webLocks';
 
 /** the engine hosts made so far, and the transfer each would route a broadcast by now */
 const hosts = () => (WalletStatuslessHostImpl as any).made as {closed: boolean, managers: unknown, submission?: () => WalletSubmission}[];
@@ -485,36 +486,6 @@ describe('an update from before a reload', () => {
 });
 
 describe('an update another tab is sending', () => {
-  /** the Web Locks every tab of the origin shares, in one process */
-  function installLocks() {
-    const held = new Map<string, Promise<void>>();
-    const locks = {
-      request: async(name: string, options: {ifAvailable?: boolean}, callback: (lock: {name: string} | null) => Promise<any>) => {
-        if(options.ifAvailable && held.has(name)) {
-          return callback(null);
-        }
-
-        while(held.has(name)) {
-          await held.get(name);
-        }
-
-        let release: () => void;
-        held.set(name, new Promise<void>((resolve) => release = resolve));
-        try {
-          return await callback({name});
-        } finally {
-          held.delete(name);
-          release();
-        }
-      }
-    };
-
-    Object.defineProperty(navigator, 'locks', {value: locks, configurable: true});
-    return () => {
-      delete (navigator as any).locks;
-    };
-  }
-
   it('is not dropped by a tab that looks before the journal names it', async() => {
     const tabA = newSession();
     const tabB = newSession();
@@ -540,7 +511,7 @@ describe('an update another tab is sending', () => {
   });
 
   it('is left alone by the other tabs while one holds it', async() => {
-    const uninstall = installLocks();
+    installWebLocks();
     try {
       const tabA = newSession();
       const tabB = newSession();
@@ -559,12 +530,12 @@ describe('an update another tab is sending', () => {
       expect(resolvesByB).toBe(0);
       expect(fake.disk.custody.signingKey).toBe(NEW_KEY);
     } finally {
-      uninstall();
+      removeWebLocks();
     }
   });
 
   it('refuses a second update while another tab sends one', async() => {
-    const uninstall = installLocks();
+    installWebLocks();
     try {
       const tabA = newSession();
       const tabB = newSession();
@@ -581,7 +552,7 @@ describe('an update another tab is sending', () => {
       expect(refusal).toMatchObject({type: 'ROTATION_ALREADY_SENDING'});
       expect(fake.engine.sendBoc).toHaveBeenCalledTimes(1);
     } finally {
-      uninstall();
+      removeWebLocks();
     }
   });
 });

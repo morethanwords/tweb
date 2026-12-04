@@ -1,3 +1,6 @@
+import deferredPromise from '@helpers/cancellablePromise';
+import noop from '@helpers/noop';
+import {createBroadcastChannelWrapper} from '@lib/broadcastChannelWrapper';
 import type {BroadcastChannelWrapper} from '@lib/broadcastChannelWrapper';
 import App from '@config/app';
 
@@ -93,4 +96,35 @@ export function listenPasscodeChangesElsewhere(
 /** A `reload` is for this build unless a newer one sent it for the builds older than itself */
 export function isReloadForThisBuild(payload: MainBroadcastChannelEvents['reload']) {
   return !(payload && payload.olderThan !== undefined && App.build >= payload.olderThan);
+}
+
+/**
+ * Holds the Web Lock `name` in `mode` until the call it returns, which also drops the request while it still waits.
+ * Without Web Locks there is nothing to hold
+ */
+export function holdWebLock(name: string, mode: LockMode): () => void {
+  const locks = getLocks();
+  if(!locks) {
+    return noop;
+  }
+
+  const controller = new AbortController();
+  const held = deferredPromise<void>();
+  locks.request(name, {mode, signal: controller.signal}, () => held).catch(noop);
+  return () => {
+    controller.abort();
+    held.resolve();
+  };
+}
+
+// * the site's MTProto workers check on it how long they still hold the site against the auto-lock time as it is
+// * stored now: a worker's own time is up, or the time has been changed in a tab
+export const AUTO_LOCK_CHANNEL = 'tweb-auto-lock';
+export type AutoLockChannelEvents = {checkHold: void};
+
+/** The auto-lock time has been stored anew: every MTProto worker of the site checks its hold of the site against it */
+export function announceAutoLockTime() {
+  const channel = createBroadcastChannelWrapper<AutoLockChannelEvents>(AUTO_LOCK_CHANNEL);
+  channel.emitVoid('checkHold');
+  channel.close();
 }
