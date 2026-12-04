@@ -2,16 +2,15 @@ import {test, expect, type Page} from '@playwright/test';
 import type {StateSettings} from '../src/config/state';
 import {joinDeepPath} from '../src/helpers/object/setDeepProperty';
 import {AUTH_KEY} from '../src/tests/fixtures/authKey';
-import {broadcastReload, mtprotoWorkers, siteNames} from './siteWorkers.helpers';
+import {broadcastReload, mtprotoWorkers, readCommonStore, siteNames, WITHOUT_TELEGRAM} from './siteWorkers.helpers';
 
 // What turning the passcode on keeps out of localStorage: the accounts with their auth keys go into the encrypted store.
 //
 // Telegram is out of reach: the session is the one a sign-in stores, with a made-up key, and a change to the account
 // is an update the worker is handed as if from the server.
 
-// * kept out of reach wherever the browser runs: a made-up key that reached Telegram would be refused, and the client
-// * would sign itself out
-test.use({launchOptions: {args: ['--host-resolver-rules=MAP *.telegram.org ~NOTFOUND']}});
+// * kept out of reach wherever the browser runs
+test.use(WITHOUT_TELEGRAM);
 
 const USER_ID = 123456789;
 const PASSCODE = '1234';
@@ -22,21 +21,6 @@ const lockScreen = (page: Page) => page.getByRole('textbox', {name: 'Enter your 
 const keptInTheClear = (page: Page) => page.evaluate((authKey) => {
   return Object.keys(localStorage).filter((key) => localStorage.getItem(key).includes(authKey)).sort();
 }, AUTH_KEY);
-
-// * a value of the store the settings are in, which is read before the passcode is entered
-const readCommonStore = (page: Page, key: string) => page.evaluate((key) => new Promise((resolve, reject) => {
-  const request = indexedDB.open('tweb-common');
-  request.onerror = () => reject(request.error);
-  request.onsuccess = () => {
-    const db = request.result;
-    const get = db.transaction('session').objectStore('session').get(key);
-    get.onerror = () => reject(get.error);
-    get.onsuccess = () => {
-      db.close();
-      resolve(get.result instanceof Uint8Array ? 'bytes' : get.result);
-    };
-  };
-}), key);
 
 const sendOwnUser = (page: Page) => page.evaluate((userId) => (window as any).rootScope.managers.appUsersManager.saveApiUsers([
   {_: 'user', pFlags: {self: true}, id: userId, access_hash: '1', first_name: 'Ann', phone: '15550100'}

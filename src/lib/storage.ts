@@ -341,10 +341,15 @@ export default class AppStorage<
     await this.saved;
   }
 
+  // * whether `set` writes what it is given, or keeps it in the cache only (the storage is off, or saving is frozen)
+  protected willWrite(onlyLocal?: boolean) {
+    return this.useStorage && !onlyLocal && !this.savingFreezed;
+  }
+
   public set(obj: Partial<Storage>, onlyLocal = false) {
     // console.log('storageSetValue', obj, callback, arguments);
 
-    const canUseStorage = this.useStorage && !onlyLocal && !this.savingFreezed;
+    const canUseStorage = this.willWrite(onlyLocal);
 
     this.warnAboutSaving();
 

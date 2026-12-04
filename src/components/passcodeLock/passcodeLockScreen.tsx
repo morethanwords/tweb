@@ -8,6 +8,7 @@ import {keepMe} from '@helpers/keepMe';
 import Modes from '@config/modes';
 import pause from '@helpers/schedulers/pause';
 import throttle from '@helpers/schedulers/throttle';
+import {joinDeepPath} from '@helpers/object/setDeepProperty';
 import AccountController from '@lib/accounts/accountController';
 import commonStateStorage from '@lib/commonStateStorage';
 import I18n, {i18n} from '@lib/langPack';
@@ -16,6 +17,7 @@ import {MAX_PASSCODE_LENGTH} from '@lib/passcode/constants';
 import {useLockScreenHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import ChatBackgroundGradientRenderer from '@components/chat/gradientRenderer';
 import type PasswordInputField from '@components/passwordInputField';
+import type {StateSettings} from '@config/state';
 import ripple from '@components/ripple';
 import Space from '@components/space';
 import Background from '@components/passcodeLock/background';
@@ -38,6 +40,13 @@ type StateStore = {
 
 const MAX_ATTEMPTS = 5;
 const MAX_ATTEMPTS_TIMEOUT_SEC = 60;
+// * when the passcode can be tried again after too many attempts (null: now), in the settings as read from the disk:
+// * written alone, the other settings stay as they are there
+const CAN_ATTEMPT_AGAIN_KEY = joinDeepPath('passcode', 'canAttemptAgainOn');
+const saveCanAttemptAgainOn = (settings: StateSettings, time: number | null) => {
+  settings.passcode.canAttemptAgainOn = time;
+  return commonStateStorage.setSettings(settings, {keys: [CAN_ATTEMPT_AGAIN_KEY]});
+};
 
 
 const PasscodeLockScreen: Component<{
@@ -143,8 +152,7 @@ const PasscodeLockScreen: Component<{
 
     store.tooManyAttempts = false;
     attempts = 0;
-    settings.passcode.canAttemptAgainOn = null;
-    commonStateStorage.set({settings});
+    saveCanAttemptAgainOn(settings, null);
     return true;
   };
 
@@ -167,8 +175,7 @@ const PasscodeLockScreen: Component<{
         if(attempts > MAX_ATTEMPTS) {
           store.tooManyAttempts = true;
           const settings = structuredClone(await commonStateStorage.get('settings', false));
-          settings.passcode.canAttemptAgainOn = Date.now() + MAX_ATTEMPTS_TIMEOUT_SEC * 1000;
-          await commonStateStorage.set({settings});
+          await saveCanAttemptAgainOn(settings, Date.now() + MAX_ATTEMPTS_TIMEOUT_SEC * 1000);
         }
       }
     } catch{

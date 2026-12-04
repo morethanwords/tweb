@@ -163,6 +163,12 @@ export function holdWebLock(name: string, mode: LockMode): () => void {
   };
 }
 
+// * the settings as a thread of the site has written them (`commonStateStorage`), for the others: each by its key in
+// * them (`joinDeepPath`; '' for all of them), with its value as written. One channel per database they are in
+export const SETTINGS_CHANNEL = 'tweb-settings';
+export type SettingsWritten = [key: string, value: any][];
+export type SettingsChannelEvents = {written: SettingsWritten};
+
 // * the site's MTProto workers check on it how long they still hold the site against the auto-lock time as it is
 // * stored now: a worker's own time is up, or the time has been changed in a tab
 export const AUTO_LOCK_CHANNEL = 'tweb-auto-lock';

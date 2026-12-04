@@ -14,16 +14,13 @@
 import type {GroupCallParticipantVideoSourceGroup} from '@layer';
 import type {GroupCallConnectionTransport, P2PMediaContent, P2PMessage, UpdateGroupCallConnectionData} from '@lib/calls/types';
 import {P2P_MAX_PENDING_CANDIDATES} from '@lib/calls/constants';
+import {isRecord} from '@helpers/object/isObject';
 
 type InitialSetup = Extract<P2PMessage, {'@type': 'InitialSetup'}>;
 type Candidates = Extract<P2PMessage, {'@type': 'Candidates'}>;
 
 export function isSdpSafeString(value: unknown): value is string {
   return typeof value === 'string' && !/[\r\n\0]/.test(value);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isNonEmptySdpString(value: unknown): value is string {

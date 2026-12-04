@@ -14,13 +14,14 @@ import {AccountSessionData, ActiveAccountNumber} from '@lib/accounts/types';
 import StateStorage from '@lib/stateStorage';
 import AccountController from '@lib/accounts/accountController';
 import getAuthKeyFingerprint from '@lib/accounts/authKeyFingerprint';
-import commonStateStorage, {readIsUsingPasscode} from '@lib/commonStateStorage';
+import commonStateStorage, {readIsUsingPasscode, type SettingsChange} from '@lib/commonStateStorage';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import {TrueDcId} from '@types';
 import {getOldDatabaseState} from '@config/databases/state';
 import {IDB} from '@lib/files/idb';
 import createStorages, {ACCOUNT_STORAGE_NAMES} from '@appManagers/utils/storages/createStorages';
 import isObject from '@helpers/object/isObject';
+import {changedDeepPaths} from '@helpers/object/deepEqual';
 import AppStorage from '@lib/storage';
 
 export type LoadStateResult = {
@@ -32,7 +33,10 @@ export type LoadStateResult = {
   pushedKeys: Set<keyof State>,
   userId: UserId
   // * the state could not be read: nothing of it is written
-  unreadable?: boolean
+  unreadable?: boolean,
+  // * of the settings (in the first account's state, which holds them), what the start filled in or moved: the only
+  // * keys of them it writes, each where it is still as it was read
+  settingsChange?: SettingsChange
 };
 
 const TEST_MULTI_MIGRATION = false;
@@ -597,6 +601,10 @@ async function loadStateForAllAccounts() {
     DeferredIsUsingPasscode.resolveDeferred(isUsingPasscode);
   }
 
+  // * the settings as this start reads them (`readIsUsingPasscode` has just read them from the disk), before it fills in
+  // * or moves anything in them
+  const settingsRead = copy(commonStateStorage.getFromCache('settings'));
+
   const perf = performance.now();
   const hasMultiAccount = await checkIfHasMultiAccount() && !TEST_MULTI_MIGRATION;
 
@@ -632,6 +640,11 @@ async function loadStateForAllAccounts() {
   const [...rest] = await restPromise;
 
   moveAiSendStylesToAccounts([stateForFirstAccount, ...rest]);
+  // * settings that could not be read are not written over with the defaults they were taken for
+  stateForFirstAccount.settingsChange = commonStateStorage.isAvailable() ? {
+    keys: changedDeepPaths(settingsRead, stateForFirstAccount.common.settings),
+    from: {settings: settingsRead}
+  } : {keys: []};
 
   if(DEBUG) {
     console.log('loadStateForAllAccounts time', performance.now() - perf);

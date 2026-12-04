@@ -496,8 +496,9 @@ const ChatBackground = () => {
 
   const changeWallPaperBlur = async(wallPaper: WallPaper, blur: boolean) => {
     (wallPaper.settings ??= {_: 'wallPaperSettings', pFlags: {}}).pFlags.blur = blur || undefined;
-    const [appSettings] = useAppSettings();
-    await rootScope.managers.appStateManager.pushToState('settings', unwrap(appSettings));
+    const [appSettings, setAppSettings] = useAppSettings();
+    // * the themes, which the wallpaper is in: what this tab has of the other settings may be older than what is stored
+    await setAppSettings('themes', unwrap(appSettings).themes);
   };
 
   const setBackgroundDocument = async(

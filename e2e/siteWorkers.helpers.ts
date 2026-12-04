@@ -1,4 +1,8 @@
-import type {CDPSession, Page} from '@playwright/test';
+import {expect, type Browser, type BrowserContext, type CDPSession, type Page} from '@playwright/test';
+
+// * Telegram is out of reach (`test.use(WITHOUT_TELEGRAM)`): the specs sign in with a made-up key, which Telegram would
+// * refuse, and the client would sign itself out
+export const WITHOUT_TELEGRAM = {launchOptions: {args: ['--host-resolver-rules=MAP *.telegram.org ~NOTFOUND']}};
 
 // * what the MTProto worker's URL has, of the site's workers
 export const MTPROTO_WORKER = 'index.worker';
@@ -8,6 +12,58 @@ export const mtprotoWorkers = async(cdp: CDPSession) => {
   const {targetInfos} = await cdp.send('Target.getTargets');
   return targetInfos.filter((target) => target.type === 'shared_worker' && target.url.includes(MTPROTO_WORKER));
 };
+
+// * the page's worker answers: it has started, its listeners are on
+export const workerAnswers = async(page: Page) => {
+  await page.waitForFunction(() => !!(window as any).e2eImport, null, {timeout: 30_000});
+  return page.evaluate(async() => {
+    const {default: apiManagerProxy} = await (window as any).e2eImport('/src/lib/apiManagerProxy.ts');
+    return Array.isArray(await apiManagerProxy.invoke('getLogs', undefined));
+  });
+};
+
+export const openClient = async(page: Page, path: string) => {
+  await page.goto(path);
+  expect(await workerAnswers(page)).toBe(true);
+};
+
+/**
+ * A tab of the site on each of two MTProto workers (`run`), with the browser's CDP session that sees them. `beforeSecond`
+ * runs once the first tab is open, before the second one opens
+ */
+export const onTwoWorkers = async(
+  {browser, context}: {browser: Browser, context: BrowserContext},
+  run: (tabs: Page[], cdp: CDPSession) => Promise<void>,
+  beforeSecond?: (tabs: Page[]) => Promise<unknown>
+) => {
+  const cdp = await browser.newBrowserCDPSession();
+  await cdp.send('Target.setDiscoverTargets', {discover: true});
+  try {
+    const tabs = [await context.newPage(), await context.newPage()];
+    await openClient(tabs[0], '/');
+    await beforeSecond?.(tabs);
+    await openClient(tabs[1], '/?e2eSecondWorker=1');
+    await expect.poll(async() => (await mtprotoWorkers(cdp)).length, {timeout: 30_000}).toBe(2);
+    await run(tabs, cdp);
+  } finally {
+    await cdp.detach().catch(() => {});
+  }
+};
+
+// * a value of the store the settings are in, which is read before the passcode is entered, as it is on the disk
+export const readCommonStore = (page: Page, key: string) => page.evaluate((key) => new Promise<any>((resolve, reject) => {
+  const request = indexedDB.open('tweb-common');
+  request.onerror = () => reject(request.error);
+  request.onsuccess = () => {
+    const db = request.result;
+    const get = db.transaction('session').objectStore('session').get(key);
+    get.onerror = () => reject(get.error);
+    get.onsuccess = () => {
+      db.close();
+      resolve(get.result instanceof Uint8Array ? 'bytes' : get.result);
+    };
+  };
+}), key);
 
 // * the names the site's pages and workers meet by, as the client has them: its broadcast channel, the passcode's
 // * Web Lock. From a page of the client

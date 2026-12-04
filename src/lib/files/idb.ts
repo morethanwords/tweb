@@ -17,6 +17,11 @@ import pause from '@helpers/schedulers/pause';
 import noop from '@helpers/noop';
 import forgetFailedRequest from '@helpers/forgetFailedRequest';
 
+/** The name `db` has in IndexedDB: the test servers' (`?test=1`) are apart from the others' */
+export function getIDBDatabaseName(db: Database<any>) {
+  return Modes.test ? db.name + '_test' : db.name;
+}
+
 /**
  * https://developer.mozilla.org/en-US/docs/Web/API/IDBObjectStore/createIndex
  */
@@ -89,10 +94,7 @@ export class IDB {
 
   constructor(db: Database<any>) {
     safeAssign(this, db);
-
-    if(Modes.test) {
-      this.name += '_test';
-    }
+    this.name = getIDBDatabaseName(db);
 
     this.storageIsAvailable = true;
     this.log = logger(['IDB', db.name].join('-'));

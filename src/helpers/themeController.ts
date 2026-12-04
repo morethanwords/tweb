@@ -248,13 +248,14 @@ export class ThemeController {
     // burger-menu Dark-Mode toggle can restore the user's last choice instead of always flipping
     // to the legacy night/day pair. Stored in `settings.lastThemeNames` for persistence; updated
     // here whenever `settings.theme` changes (radio in General Settings, switchTheme calls).
+    // A theme another thread of the site picked comes with the variant it remembered, written there.
     const themeKey = joinDeepPath('settings', 'theme');
-    rootScope.addEventListener('settings_updated', ({key, value}) => {
+    rootScope.addEventListener('settings_updated', ({key, value, writtenElsewhere}) => {
       if(key === joinDeepPath('settings', 'increaseContrast')) {
         this.setTheme();
         return;
       }
-      if(key !== themeKey) return;
+      if(key !== themeKey || writtenElsewhere) return;
       const [, setAppSettings] = useAppSettings();
       if(value === 'night' || value === 'tinted') {
         setAppSettings('lastThemeNames', 'dark', value);

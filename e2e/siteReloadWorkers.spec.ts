@@ -1,24 +1,10 @@
 import {test, expect, type CDPSession, type Page, type Route} from '@playwright/test';
-import {broadcastReload, MTPROTO_WORKER, mtprotoWorkers} from './siteWorkers.helpers';
+import {broadcastReload, MTPROTO_WORKER, mtprotoWorkers, onTwoWorkers, workerAnswers} from './siteWorkers.helpers';
 
 // The site may run more than one MTProto worker: a SharedWorker is one per URL, and a tab's query string goes into
 // its worker's. When every tab of the site is told to start again (a passcode lock above all), each of those workers
 // closes at once rather than when its last tab has gone: a tab that came back while another one was still on its
 // old page would find the worker as it was before, unlocked.
-
-// * the page's worker answers: it has started, its listeners are on
-const workerAnswers = async(page: Page) => {
-  await page.waitForFunction(() => !!(window as any).e2eImport, null, {timeout: 30_000});
-  return page.evaluate(async() => {
-    const {default: apiManagerProxy} = await (window as any).e2eImport('/src/lib/apiManagerProxy.ts');
-    return Array.isArray(await apiManagerProxy.invoke('getLogs', undefined));
-  });
-};
-
-const openClient = async(page: Page, path: string) => {
-  await page.goto(path);
-  expect(await workerAnswers(page)).toBe(true);
-};
 
 // * the next page of a tab is held back, so the tab stays on its old one and keeps its worker
 const holdNextPage = async(page: Page, held: Route[]) => {
@@ -59,7 +45,7 @@ const closingWorkerFirst = (page: Page, answering: boolean) => page.addInitScrip
 
 test('every MTProto worker of the site closes when every tab is told to start again', async({browser, context}) => {
   test.setTimeout(120_000);
-  await onTwoWorkers({browser, context}, async({tabs, held, cdp}) => {
+  await onTwoWorkersHeld({browser, context}, async({tabs, held, cdp}) => {
     // * a newer build asking the older ones to reload is not for this one: its tabs and workers stay
     await broadcastReload(tabs[0], 'this build');
     await tabs[0].waitForTimeout(1500);
@@ -91,30 +77,22 @@ for(const answering of [false, true]) {
 
 // * a tab of the site on each of two MTProto workers, whose next pages are held: the tabs stay on their old pages and keep
 // * their workers. `beforeSecond` runs once the first tab is open
-const onTwoWorkers = async(
-  {browser, context}: {browser: import('@playwright/test').Browser, context: import('@playwright/test').BrowserContext},
+const onTwoWorkersHeld = async(
+  fixtures: Parameters<typeof onTwoWorkers>[0],
   run: (site: {tabs: Page[], held: Route[], cdp: CDPSession}) => Promise<void>,
   beforeSecond?: (tab: Page) => Promise<void>
 ) => {
-  const cdp = await browser.newBrowserCDPSession();
-  await cdp.send('Target.setDiscoverTargets', {discover: true});
   const held: Route[] = [];
-
   try {
-    const tabs = [await context.newPage(), await context.newPage()];
-    await openClient(tabs[0], '/');
-    await beforeSecond?.(tabs[0]);
-    await openClient(tabs[1], '/?e2eSecondWorker=1');
-    await expect.poll(async() => (await mtprotoWorkers(cdp)).length, {timeout: 30_000}).toBe(2);
+    await onTwoWorkers(fixtures, async(tabs, cdp) => {
+      for(const tab of tabs) {
+        await holdNextPage(tab, held);
+      }
 
-    for(const tab of tabs) {
-      await holdNextPage(tab, held);
-    }
-
-    await run({tabs, held, cdp});
+      await run({tabs, held, cdp});
+    }, beforeSecond && (([first]) => beforeSecond(first)));
   } finally {
     await Promise.all(held.map((route) => route.abort().catch(() => {})));
-    await cdp.detach().catch(() => {});
   }
 };
 
@@ -149,7 +127,7 @@ test('the auto-lock waits while a tab of another MTProto worker is in use', asyn
     }, AUTO_LOCK / 60e3);
   };
 
-  await onTwoWorkers({browser, context}, async({tabs, held}) => {
+  await onTwoWorkersHeld({browser, context}, async({tabs, held}) => {
     // * the second worker, started with the passcode on, is unlocked as the passcode's screen would unlock it: with the
     // * accounts encrypted, it reads nothing without the key
     await tabs[1].evaluate(async(key) => {

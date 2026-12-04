@@ -21,7 +21,7 @@ import Modes from '@config/modes';
 import {IS_SANDBOX_PAGE} from '@config/debug';
 import {IS_WORKER} from '@helpers/context';
 import {ActiveAccountNumber} from '@lib/accounts/types';
-import commonStateStorage, {PASSCODE_ENABLED_KEY, readIsUsingPasscode, resetPendingNotifications} from '@lib/commonStateStorage';
+import commonStateStorage, {listenSettingsWrittenElsewhere, PASSCODE_ENABLED_KEY, readIsUsingPasscode, readSettingsWrittenSince, resetPendingNotifications} from '@lib/commonStateStorage';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import AppStorage from '@lib/storage';
 import EncryptionKeyStore, {exportEncryptionKey, importEncryptionKey} from '@lib/passcode/keyStore';
@@ -160,7 +160,7 @@ port.addMultipleEventsListeners({
 
   setLogBufferEnabled: (enabled) => setLogBufferEnabled(enabled),
 
-  state: ({state, resetStorages, pushedKeys, newVersion, oldVersion, userId, accountNumber, common}) => {
+  state: ({state, resetStorages, pushedKeys, newVersion, oldVersion, userId, accountNumber, common, settingsChange}) => {
     // if(haveState) {
     //   return;
     // }
@@ -204,8 +204,18 @@ port.addMultipleEventsListeners({
         }
 
         for(const [key, value] of map) {
-          const promise = appStateManager.pushToState(key as any, value, true, !pushedKeysCombined.includes(key));
+          // * of the settings, only what the start filled in or moved: a tab of another worker of the site may have
+          // * changed them since they were read for it
+          const promise = appStateManager.pushToState(key as any, value, true, !pushedKeysCombined.includes(key), settingsChange);
           promises.push(promise);
+        }
+
+        // * what other workers of the site wrote of the settings since the tab read them, before this one listened:
+        // * taken, and shown to the tabs, as soon as it is read - the settings are in already, for every account
+        if(accountNumber === 1 && settingsChange?.from) {
+          readSettingsWrittenSince(settingsChange.from.settings).then((written) => {
+            appStateManager.takeSettingsWrittenElsewhere(written);
+          }, (err) => log.error('settings written since', err));
         }
 
         await Promise.all(promises);
@@ -508,6 +518,12 @@ listenPasscodeChangesElsewhere(mainBroadcastChannel, {
     isRetired = true;
     port.invokeVoid('passcodeChangedElsewhere', undefined);
   }
+});
+
+// * a setting changed in a tab of another worker of the site: this one's tabs show it too. The settings are kept for all
+// * the accounts, the first one's state holds them
+listenSettingsWrittenElsewhere((written) => {
+  appManagersManager.stateManagersByAccount[1].takeSettingsWrittenElsewhere(written);
 });
 
 // * every tab of the site starts again (a lock above all, from a tab or another worker's auto-lock), and whoever

@@ -1,43 +1,10 @@
 // Whether the passcode is on says where the accounts are kept (`whilePasscodeStays`), and only a change of the passcode
-// turns it, under its lock (`announcePasscodeChange`). The settings are kept whole, and each thread of the site writes
-// them whole, from its own copy - a tab hands its worker its own too: one read before the passcode was turned on or off
-// turned it back with its next change of any setting (the theme, say), or with what it writes as it starts - and the
-// accounts stayed where the change had put them.
-import {IDBFactory} from 'fake-indexeddb';
+// turns it, under its lock (`announcePasscodeChange`). Each thread of the site keeps a copy of the settings - a tab
+// hands its worker its own too - and one read before the passcode was turned on or off must not turn it back, whatever
+// it writes of them: all of them (as it starts with nothing on the disk), the passcode's, any other.
+import {flush, onDisk, startSettingsThread as startThread, useSettingsDisk} from '@/tests/helpers/settingsThreads';
 
-import {getCommonDatabaseState} from '@config/databases/state';
-import IDBStorage from '@lib/files/idb';
-import {setUpFakeIndexedDB} from '@/tests/helpers/fakeLocalEncryption';
-
-// * long enough for a write to be on the disk
-const flush = () => new Promise((resolve) => setTimeout(resolve, 50));
-
-// * every test writes the settings it starts with
-beforeAll(() => {
-  (globalThis as any).indexedDB = new IDBFactory();
-  setUpFakeIndexedDB();
-});
-
-// * a thread of the site - a tab, a worker - with the store the settings are in, read from the disk as it starts
-async function startThread() {
-  vi.resetModules();
-  const [{default: commonStateStorage}, {announcePasscodeChange}] = await Promise.all([
-    import('@lib/commonStateStorage'),
-    import('@config/broadcastChannel')
-  ]);
-
-  // * the thread turns the passcode on or off (`isOn`), under its lock, and does what else it does then (`meanwhile`)
-  const turnPasscode = (settings: object, isOn: boolean, meanwhile?: () => Promise<unknown>) => {
-    return announcePasscodeChange({emit: () => {}} as any, async() => {
-      await commonStateStorage.turnPasscode(isOn, () => commonStateStorage.set({settings} as any));
-      await meanwhile?.();
-    });
-  };
-
-  return {commonStateStorage, turnPasscode};
-}
-
-const onDisk = () => new IDBStorage(getCommonDatabaseState(), 'session');
+useSettingsDisk();
 
 describe.each([
   ['on', false],
