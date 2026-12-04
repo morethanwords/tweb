@@ -18,6 +18,7 @@ import forgetFailedRequest from '@helpers/forgetFailedRequest';
 import SHOULD_RENDER_OFFSCREEN from '@lib/lottie/shouldRenderOffscreen';
 import tlottieWasmAssetUrl from '@vendor/tlottie/tlottie.wasm?url';
 import tlottieNoSimdWasmAssetUrl from '@vendor/tlottie/tlottie.nosimd.wasm?url';
+import type {Middleware} from '@helpers/middleware';
 
 // tlottie builds the same renderer twice - the SIMD build is the fast path, the scalar
 // one keeps stickers animated on browsers without WebAssembly SIMD (Chrome 75-90,
@@ -97,7 +98,14 @@ export class LottieLoader {
   private loaded = false;
 
   private players: {[reqId: number]: LottiePlayer} = {};
-  private playersByCacheName: {[cacheName: string]: Set<LottiePlayer>} = {};
+  // * the players made to be shared (`sync`), by cache name and the delivery they were made for: no other is ever
+  // * handed to a second asker, and one made for the compositor that fell back to drawing in the page is still not the
+  // * page's - its renderer would let it go under the one that took it
+  private sharedPlayers: {[key: string]: Set<LottiePlayer>} = {};
+
+  private getSharedPlayersKey(cacheName: string, compositorDelivery: boolean) {
+    return compositorDelivery ? cacheName + '-compositor' : cacheName;
+  }
   private assetData = new Map<string, Promise<Blob>>();
 
   private log = logger('LOTTIE', LogTypes.Error);
@@ -311,17 +319,16 @@ export class LottieLoader {
         params.color,
         params.toneIndex
       );
-      const players = this.playersByCacheName[cacheName];
+      const players = this.sharedPlayers[this.getSharedPlayersKey(cacheName, params.compositorDelivery)];
       if(players?.size) {
         for(const player of players) {
-          // a compositorDelivery request must match an 'emoji' player exactly, and a legacy sync
-          // consumer must never adopt an offscreen 'canvas' player (its renderFrame2 never feeds
-          // overrideRender - the consumer would stay permanently blank)
-          if(params.compositorDelivery ? player.offscreen === 'emoji' : !player.offscreen) {
+          // a compositorDelivery request must match an 'emoji' player exactly: one that fell back to drawing in the
+          // page feeds no compositor. One for the page never draws anywhere else
+          if(!params.compositorDelivery || player.offscreen === 'emoji') {
             return Promise.resolve(player);
           }
         }
-        // delivery-mismatched players only - fall through and create a matching one
+        // fallen-back players only - fall through and create a matching one
       }
     }
 
@@ -400,10 +407,9 @@ export class LottieLoader {
     const {cacheName} = player;
     this.players[reqId] = player;
 
-    const playersByCacheName = cacheName ? this.playersByCacheName[cacheName] ??= new Set() : undefined;
-    if(cacheName) {
-      playersByCacheName.add(player);
-    }
+    const sharedKey = cacheName && options.sync ? this.getSharedPlayersKey(cacheName, options.compositorDelivery) : undefined;
+    const sharedPlayers = sharedKey ? this.sharedPlayers[sharedKey] ??= new Set() : undefined;
+    sharedPlayers?.add(player);
 
     // an offscreen-load failure downgrades to legacy and mints a fresh reqId (lottiePlayer.loadFromData
     // fallback); re-key so freeRunStopped/freeRunEnded for the new id still reach this player
@@ -415,8 +421,8 @@ export class LottieLoader {
 
     player.addEventListener('destroy', () => {
       this.onDestroy(reqId);
-      if(playersByCacheName.delete(player) && !playersByCacheName.size) {
-        delete this.playersByCacheName[cacheName];
+      if(sharedPlayers?.delete(player) && !sharedPlayers.size) {
+        delete this.sharedPlayers[sharedKey];
       }
     });
 
@@ -432,6 +438,23 @@ export class LottieLoader {
 
     return player;
   }
+}
+
+/**
+ * Whose a player is, as the options that say it. One asked for with `syncedMiddleware` (a renderer's synced player)
+ * draws for the renderers that take its frames: it is shared by every such request of its name and size (`sync`) and
+ * lives as long as that middleware, and its container is its own - the asker's would be kept by it, and the text and
+ * the message list around it, for as long as the emoji is shown anywhere. Any other draws on its own canvases in
+ * `container` and goes with `middleware`: handed to another place, it would leave that one empty.
+ */
+export function getPlayerOwnership(
+  container: LottieOptions['container'],
+  middleware: Middleware,
+  syncedMiddleware?: Middleware
+): Pick<LottieOptions, 'container' | 'sync' | 'middleware'> {
+  return syncedMiddleware ?
+    {container: document.createElement('div'), sync: true, middleware: syncedMiddleware} :
+    {container, sync: false, middleware};
 }
 
 // made once: a hot update keeps it and moves it onto the edited class (see @helpers/hotRegistry)

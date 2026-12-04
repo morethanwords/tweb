@@ -87,6 +87,9 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
   private skipDelta: number;
   public name: string;
   public cacheName: string;
+  // * where its frames are kept, shared with the players of its cache name - but for a player the renderers share
+  // * (`sync`): letting it go, a renderer closes the last frame it took, which another player would draw again
+  private framesCacheName: string;
   private toneIndex: number;
 
   public width = 0;
@@ -190,6 +193,7 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
         this.color,
         this.toneIndex
       );
+      this.framesCacheName = options.sync ? this.cacheName + '-shared' : this.cacheName;
     }
 
     const eligible = SHOULD_RENDER_OFFSCREEN &&
@@ -290,7 +294,7 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
     }
 
     if(this.name) {
-      this.cache = LottiePlayer.CACHE.getCache(this.cacheName);
+      this.cache = LottiePlayer.CACHE.getCache(this.framesCacheName);
     } else {
       this.cache ??= FramesCache.createCache();
     }
@@ -790,7 +794,7 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
     if(this.offscreenViaCompositor) {
       compositorMessagePort.invokeCompositorVoid('detachSticker', {reqId: this.reqId});
     }
-    if(this.cacheName && !this.offscreen) LottiePlayer.CACHE.releaseCache(this.cacheName);
+    if(this.cacheName && !this.offscreen) LottiePlayer.CACHE.releaseCache(this.framesCacheName);
     this.dispatchEvent('destroy');
     this.cleanup();
   }

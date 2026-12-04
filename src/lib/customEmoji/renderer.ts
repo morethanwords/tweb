@@ -14,7 +14,7 @@ import {MediaSize} from '@helpers/mediaSize';
 import mediaSizes from '@helpers/mediaSizes';
 import liteMode from '@helpers/liteMode';
 import apiManagerProxy from '@lib/apiManagerProxy';
-import {Middleware, MiddlewareHelper, getMiddleware} from '@helpers/middleware';
+import {Middleware, MiddlewareHelper, getMiddleware, ignoreCancelled} from '@helpers/middleware';
 import noop from '@helpers/noop';
 import {DocumentAttribute} from '@layer';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
@@ -28,7 +28,7 @@ import assumeType from '@helpers/assumeType';
 import {IS_WEBM_SUPPORTED} from '@environment/videoSupport';
 import {observeResize, unobserveResize} from '@components/resizeObserver';
 import {CUSTOM_EMOJI_FADE_IN_DURATION, CUSTOM_EMOJI_FRAME_INTERVAL, PAID_REACTION_EMOJI_DOCID} from '@lib/customEmoji/constants';
-import lottieLoader from '@lib/lottie/lottieLoader';
+import lottieLoader, {getPlayerOwnership} from '@lib/lottie/lottieLoader';
 import StickerType from '@config/stickerType';
 import {Accessor, createEffect, createMemo, createRoot, createSignal, on, Setter} from 'solid-js';
 import readValue from '@helpers/solid/readValue';
@@ -1100,6 +1100,12 @@ export class CustomEmojiRendererElement extends HTMLElement {
     setTimeout(() => this.releaseSyncedPlayer(syncedPlayer, docId), SYNCED_PLAYER_RELEASE_DELAY);
   };
 
+  /** A player this renderer will not draw: kept for the emoji elsewhere that took it, let go if none did */
+  private dropSyncedPlayer(syncedPlayer: SyncedPlayer, player: SyncedPlayer['player'], docId: DocId) {
+    syncedPlayer.player = player;
+    this.releaseSyncedPlayer(syncedPlayer, docId);
+  }
+
   private releaseSyncedPlayer(syncedPlayer: SyncedPlayer, docId: DocId) {
     if(syncedPlayer.middlewares.size) {
       return;
@@ -1142,30 +1148,51 @@ export class CustomEmojiRendererElement extends HTMLElement {
     }
   }
 
-  private async wrapPaidReactionEmoji(element: CustomEmojiElement): ReturnType<typeof wrapSticker> {
-    const size = this.size;
-    const player = await lottieLoader.loadAnimationAsAsset({
-      container: element,
-      width: size.width,
-      height: size.height,
-      loop: true,
-      autoplay: CUSTOM_EMOJI_INSTANT_PLAY,
-      sync: true
-    }, 'StarReaction')
+  /**
+   * The Stars are an app asset, played as any animated emoji is. Drawn by the renderers (`loadStickerMiddleware`: an
+   * editor's canvas), by one player the Stars of every renderer of its size share, not watched itself - the emoji are.
+   * Drawn in the page, each Star is the canvas of a player of its own, gone with the Star - and the canvas too: a Star
+   * put back (an emoji panel's category coming back into view) would keep the old one under the new. A Star is taken
+   * as `add` registered it: one let go before its turn to load comes gets nothing, the later `add` draws it
+   */
+  private async wrapPaidReactionEmoji(
+    elements: CustomEmojiElement[],
+    registered: Map<CustomEmojiElement, Middleware>,
+    loadStickerMiddleware?: Middleware
+  ): ReturnType<typeof wrapSticker> {
+    const {width, height} = this.size;
+    const stars = elements.map((element) => ({element, middleware: registered.get(element)}));
+    const loadStars = ({element, middleware}: typeof stars[number]) => {
+      return lottieLoader.loadAnimationAsAsset({
+        ...getPlayerOwnership(element, middleware, loadStickerMiddleware),
+        width,
+        height,
+        loop: true,
+        autoplay: CUSTOM_EMOJI_INSTANT_PLAY,
+        group: loadStickerMiddleware ? 'none' : this.animationGroup
+      }, 'StarReaction').then((player) => {
+        if(!loadStickerMiddleware) middleware.onClean(() => player.canvas.forEach((canvas) => canvas.remove()));
+        return player;
+      });
+    };
 
     return {
-      width: size.width,
-      height: size.height,
+      width,
+      height,
       downloaded: true,
-      load: () => Promise.resolve(player),
+      // * the renderer takes nothing from the players of the Stars in the page
+      load: () => loadStickerMiddleware ?
+        loadStars(stars[0]) :
+        Promise.all(stars.filter(({middleware}) => middleware()).map(loadStars)).then(([player]) => player),
       render: undefined as any
-    }
+    };
   }
 
   private wrap({
     doc,
     isPaidReactionEmoji,
     addCustomEmojis,
+    registered,
     usingOwnQueue,
     lazyLoadQueue,
     onlyThumb,
@@ -1175,6 +1202,8 @@ export class CustomEmojiRendererElement extends HTMLElement {
     doc: MyDocument,
     isPaidReactionEmoji?: boolean,
     addCustomEmojis: Parameters<typeof wrapRichText>[1]['customEmojis'],
+    // * each Star with the middleware `add` gave it
+    registered: Map<CustomEmojiElement, Middleware>,
     usingOwnQueue?: boolean,
     lazyLoadQueue?: LazyLoadQueue | false,
     onlyThumb?: boolean,
@@ -1232,7 +1261,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
     }
 
     const _loadPromises: Promise<any>[] = [];
-    const promise = isPaidReactionEmoji ? this.wrapPaidReactionEmoji(newElementsArray[0]) : wrapSticker({
+    const promise = isPaidReactionEmoji ? this.wrapPaidReactionEmoji(newElementsArray, registered, loadStickerMiddleware) : wrapSticker({
       div: newElementsArray,
       doc,
       width: size.width,
@@ -1316,13 +1345,23 @@ export class CustomEmojiRendererElement extends HTMLElement {
         newElementsArray.forEach(preHideMediaWithThumbOverlay);
       }
       return Promise.all(_loadPromises).then(() => {
-        if(!middleware() || !doc.animated) {
-          return;
-        }
-
         const players = Array.isArray(_p) ? _p as HTMLVideoElement[] : [_p as LottiePlayer];
         const player = Array.isArray(players) ? players[0] : players;
         assumeType<LottiePlayer | HTMLVideoElement>(player);
+        const isSynced = player instanceof LottiePlayer || (player instanceof HTMLVideoElement && this.isSelectable);
+
+        if(!middleware() || !doc.animated) {
+          // * the renderer went while its player loaded: the Lottie loader keeps a shared player out of every
+          // * middleware, so one that no emoji took meanwhile is let go here, or it would play on unseen (a video is
+          // * the sticker wrapper's to let go, and shared by every editor of any size). Another renderer that asked
+          // * for the emoji since has a synced player of its own, which takes the same player
+          const current = syncedPlayers.get(syncedPlayer?.key);
+          if(syncedPlayer && player instanceof LottiePlayer && !syncedPlayer.player && (!current || current === syncedPlayer)) {
+            this.dropSyncedPlayer(syncedPlayer, player, docId);
+          }
+
+          return;
+        }
         newElementsArray.forEach((element, idx) => {
           if(element.clean) { // * gone while it loaded: the text it was in was drawn anew without it
             return;
@@ -1358,15 +1397,15 @@ export class CustomEmojiRendererElement extends HTMLElement {
           }
         });
 
-        if(player instanceof LottiePlayer || (player instanceof HTMLVideoElement && this.isSelectable)) {
-          syncedPlayer.player = player;
-
+        if(isSynced) {
           // * all of them are gone (deleteGroup): nothing to draw, and the player goes too unless
           // * the emoji is still shown somewhere else
           if(renderer.customEmojis.get(docId) !== customEmojis) {
-            this.releaseSyncedPlayer(syncedPlayer, docId);
+            this.dropSyncedPlayer(syncedPlayer, player, docId);
             return;
           }
+
+          syncedPlayer.player = player;
 
           renderer.playersSynced.set(customEmojis, player);
         }
@@ -1501,6 +1540,8 @@ export class CustomEmojiRendererElement extends HTMLElement {
   }) {
     const renderer = this;
     const middleware = this.middlewareHelper.get();
+    // * the Stars as this call registers them: one let go and registered again meanwhile belongs to the later call
+    const registered: Map<CustomEmojiElement, Middleware> = new Map();
 
     addCustomEmojis.forEach((addElements, docId) => { // prevent adding old elements
       let elements = this.customEmojis.get(docId);
@@ -1525,6 +1566,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
           el.renderer = renderer;
           el.elements = elements;
           el.middlewareHelper = middleware.create();
+          if(docId === PAID_REACTION_EMOJI_DOCID) registered.set(el, el.middlewareHelper.get());
           elements.add(el);
 
           if(el.lastChildWas && !el.lastChildWas.parentNode) {
@@ -1551,6 +1593,7 @@ export class CustomEmojiRendererElement extends HTMLElement {
 
       const wrapOptions: Omit<Parameters<CustomEmojiRendererElement['wrap']>[0], 'doc'> = {
         addCustomEmojis,
+        registered,
         usingOwnQueue,
         lazyLoadQueue,
         onlyThumb,
@@ -1605,12 +1648,16 @@ export class CustomEmojiRendererElement extends HTMLElement {
             return l();
           }
 
+          // * the queue knows a load by its emoji: one let go and added again meanwhile is the later call's, which
+          // * this one's load would take out of the queue unasked
+          const isOwn = (element: CustomEmojiElement) => registered.get(element)?.() !== false;
           elements.forEach((element) => {
+            if(!isOwn(element)) return;
             globalLazyLoadQueue.push({
               div: element,
               load: () => {
                 elements.forEach((element) => {
-                  globalLazyLoadQueue.delete({div: element});
+                  if(isOwn(element)) globalLazyLoadQueue.delete({div: element});
                 });
 
                 return l();
@@ -1638,7 +1685,8 @@ export class CustomEmojiRendererElement extends HTMLElement {
           middleware
         });
       } else {
-        load();
+        // * as the queue does: a load that the renderer was left by meanwhile is no error
+        load()?.catch(ignoreCancelled);
       }
 
       return Promise.all(cachedPromises).then(() => Promise.all(loadPromises)).then(() => {});

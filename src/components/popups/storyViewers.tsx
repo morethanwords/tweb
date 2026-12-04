@@ -23,6 +23,7 @@ import formatNumber from '@helpers/number/formatNumber';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import ensureButtonSemantics from '@helpers/dom/ensureButtonSemantics';
 import createMiddleware from '@helpers/solid/createMiddleware';
+import {ignoreCancelled} from '@helpers/middleware';
 import classNames from '@helpers/string/classNames';
 import {getServerTime} from '@stores/serverTime';
 import {StoryItem} from '@layer';
@@ -475,11 +476,6 @@ function StoryViewers(props: StoryViewersPopupOptions & {
     }
   };
 
-  // * a row gone with its list (another tab, order or story) stops what it was loading
-  const ignoreGone = (err: ApiError) => {
-    if(err?.type !== 'MIDDLEWARE') throw err;
-  };
-
   const Row = (rowProps: {item: StoryInteraction}) => {
     const {item} = rowProps;
     const middleware = createMiddleware().get();
@@ -506,7 +502,7 @@ function StoryViewers(props: StoryViewersPopupOptions & {
         reaction: item.reaction,
         isMine: true,
         middleware
-      }).catch(ignoreGone);
+      }).catch(ignoreCancelled); // * a row gone with its list (another tab, order or story) stops what it was loading
 
       createEffect(() => {
         const {blocked, blockedMyStoriesFrom} = getState(item);
@@ -525,7 +521,7 @@ function StoryViewers(props: StoryViewersPopupOptions & {
         middleware,
         icon: isRepost ? 'storyrepost' : 'forward',
         after: isRepost && item.story.caption ? [' • ', i18n('StoryRepostCommented')] : undefined
-      }).catch(ignoreGone);
+      }).catch(ignoreCancelled);
 
       const shownStory = isRepost ? item.story : story();
       const {container: preview} = wrapStoryMedia({

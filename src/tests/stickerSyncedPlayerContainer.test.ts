@@ -4,7 +4,7 @@ import type wrapStickerType from '@components/wrappers/sticker';
 import type LottieLoaderType from '@lib/lottie/lottieLoader';
 import type {LottieOptions, LottiePlayerEvents} from '@lib/lottie/lottiePlayer';
 import {getMiddleware} from '@helpers/middleware';
-import StickerType from '@config/stickerType';
+import makeAnimatedCustomEmoji from '@/tests/mocks/customEmojiDocument';
 import {IntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 
 /*
@@ -71,15 +71,7 @@ beforeAll(async() => {
   wrapSticker = (await import('@components/wrappers/sticker')).default;
 });
 
-const doc = {
-  _: 'document',
-  id: '5431456208487716895',
-  mime_type: 'application/x-tgsticker',
-  sticker: StickerType.Lottie,
-  animated: true,
-  thumbs: [],
-  attributes: [{_: 'documentAttributeCustomEmoji', pFlags: {}}]
-} as unknown as MyDocument;
+const doc: MyDocument = makeAnimatedCustomEmoji('5431456208487716895');
 
 const load = async(element: HTMLElement, options: Partial<Parameters<typeof wrapSticker>[0]>) => {
   const {load} = await wrapSticker({
@@ -114,6 +106,18 @@ describe('the player of a custom emoji', () => {
       player.remove();
     });
   }
+
+  it('made for the compositor is never handed to a renderer that draws in the page, not even once it draws there itself', async() => {
+    const loadStickerMiddleware = getMiddleware().get();
+    const forCompositor = await load(document.createElement('custom-emoji-element'), {group: 'none', compositorDelivery: true, loadStickerMiddleware});
+    // * its canvas could not be handed over: it fell back to drawing in the page
+    forCompositor.offscreen = false;
+
+    const forPage = await load(document.createElement('custom-emoji-element'), {group: 'none', loadStickerMiddleware});
+    expect(forPage, 'a player of its own').not.toBe(forCompositor);
+    forCompositor.remove();
+    forPage.remove();
+  });
 
   it('drawn into its own place keeps that place: its canvas goes there', async() => {
     // * a sticker set's preview cell: synced as an emoji, but drawn on the player's own canvas

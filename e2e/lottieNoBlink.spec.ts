@@ -1,5 +1,6 @@
 import {test, expect, type Page} from '@playwright/test';
 import {PNG} from 'pngjs';
+import {lottieAssetUrl, openLottiePage, SCREENSHOT_HOST_Z_INDEX} from './lottie.helpers';
 
 // Verifies the thumb -> sticker handover never flashes a blank cell (the "blink").
 //
@@ -48,14 +49,14 @@ async function runHandover(page: Page, url: string): Promise<{blinked: boolean, 
   });
   await client.send('Page.startScreencast', {format: 'png', everyNthFrame: 1});
 
-  await page.evaluate(async(url) => {
+  await page.evaluate(async({url, zIndex}) => {
     const w = window as any;
     const [, setAppSettings] = w.useAppSettings();
     setAppSettings('liteMode', {all: false, animations: true}); // animations OFF - the blinking path
 
     const container = document.createElement('div');
     container.id = 'blink-cell';
-    container.style.cssText = 'position:fixed;inset:0;background:rgb(255,0,255);z-index:2147483647;';
+    container.style.cssText = `position:fixed;inset:0;background:rgb(255,0,255);z-index:${zIndex};`;
     document.body.append(container);
 
     const appearance = w.createStickerAppearance({container, thumbKey: 'blink-' + Math.random()});
@@ -79,7 +80,7 @@ async function runHandover(page: Page, url: string): Promise<{blinked: boolean, 
     const fire = () => appearance.onMediaFirstFrame({animation: player, canvas: player.canvas[0], needFadeIn: false});
     if(player.hasRenderedFirstFrame) fire();
     else player.addEventListener('firstFrame', fire);
-  }, url);
+  }, {url, zIndex: SCREENSHOT_HOST_Z_INDEX});
 
   await page.waitForTimeout(1300); // record the whole handover
   await client.send('Page.stopScreencast').catch(() => {});
@@ -110,11 +111,9 @@ async function runHandover(page: Page, url: string): Promise<{blinked: boolean, 
 }
 
 test.beforeEach(async({page}) => {
-  await page.goto('/');
+  await openLottiePage(page);
   await page.waitForFunction(
-    () => typeof (window as any).createStickerAppearance === 'function' &&
-      typeof (window as any).lottieLoader?.loadAnimationFromURL === 'function' &&
-      typeof (window as any).useAppSettings === 'function',
+    () => typeof (window as any).createStickerAppearance === 'function' && typeof (window as any).useAppSettings === 'function',
     null,
     {timeout: 30_000}
   );
@@ -123,7 +122,7 @@ test.beforeEach(async({page}) => {
 test(`no blank flash, ${REPS}× handovers: ${CUBIGATOR}`, async({page}) => {
   const blinks: string[] = [];
   for(let i = 0; i < REPS; ++i) {
-    const r = await runHandover(page, '/assets/tgs/' + CUBIGATOR);
+    const r = await runHandover(page, lottieAssetUrl(CUBIGATOR));
     if(r.blinked) blinks.push(r.timeline);
   }
   console.log(`[no-blink] ${CUBIGATOR}: ${blinks.length}/${REPS} blinked`);
@@ -135,7 +134,7 @@ for(const file of OTHERS) {
   test(`no blank flash, ${REPS}× handovers: ${file}`, async({page}) => {
     const blinks: string[] = [];
     for(let i = 0; i < REPS; ++i) {
-      const r = await runHandover(page, '/assets/tgs/' + file);
+      const r = await runHandover(page, lottieAssetUrl(file));
       if(r.blinked) blinks.push(r.timeline);
     }
     console.log(`[no-blink] ${file}: ${blinks.length}/${REPS} blinked`);

@@ -1,13 +1,11 @@
 import {test, expect, type Page, type Locator} from '@playwright/test';
 import {readdirSync} from 'fs';
-import {resolve} from 'path';
-import {PNG} from 'pngjs';
+import {LOTTIE_ASSETS_DIR, lottieAssetUrl, nonBackgroundFraction, openLottiePage, SCREENSHOT_HOST_Z_INDEX} from './lottie.helpers';
 
-const TGS_DIR = resolve(__dirname, '..', 'public', 'assets', 'tgs');
 // ReactionGeneric is the colourless "generic reaction" template: it renders fully transparent
 // until the reactions UI applies a tint, so there's nothing to detect when rendered standalone.
 const SKIP = new Set(['ReactionGeneric.json']);
-const STICKERS = readdirSync(TGS_DIR).filter((f) => f.endsWith('.json') && !SKIP.has(f)).sort();
+const STICKERS = readdirSync(LOTTIE_ASSETS_DIR).filter((f) => f.endsWith('.json') && !SKIP.has(f)).sort();
 
 const SIZE = 140;
 // The host container is painted opaque magenta; a transferControlToOffscreen placeholder canvas
@@ -17,16 +15,6 @@ const BG = {r: 255, g: 0, b: 255};
 const BG_CSS = `rgb(${BG.r},${BG.g},${BG.b})`;
 const RENDERED_FRACTION = 0.005; // >0.5% of the box must differ from the background to count as "on screen" (a blank box is 0)
 
-function nonBackgroundFraction(png: Buffer): number {
-  const {data, width, height} = PNG.sync.read(png);
-  let differing = 0;
-  for(let i = 0; i < data.length; i += 4) {
-    const delta = Math.abs(data[i] - BG.r) + Math.abs(data[i + 1] - BG.g) + Math.abs(data[i + 2] - BG.b);
-    if(delta > 40) ++differing;
-  }
-  return differing / (width * height);
-}
-
 // THE precise detector: the moment the element actually shows rendered pixels on screen (the real
 // "firstFrame for the UI", as opposed to the player's firstFrame event, which only means the worker
 // drew into its offscreen buffer). Returns the page-clock timestamp, or null if it never appears.
@@ -34,35 +22,27 @@ async function waitUntilOnScreen(page: Page, locator: Locator, timeoutMs: number
   const deadline = Date.now() + timeoutMs;
   while(Date.now() < deadline) {
     const at = await page.evaluate(() => performance.now());
-    if(nonBackgroundFraction(await locator.screenshot()) >= RENDERED_FRACTION) {
+    if(nonBackgroundFraction(await locator.screenshot(), BG, 40) >= RENDERED_FRACTION) {
       return at;
     }
   }
   return null;
 }
 
-test.beforeEach(async({page}) => {
-  await page.goto('/');
-  // app boot mounts lottieLoader on window (MOUNT_CLASS_TO = ctx) and connects the worker
-  await page.waitForFunction(
-    () => typeof (window as any).lottieLoader?.loadAnimationFromURL === 'function',
-    null,
-    {timeout: 30_000}
-  );
-});
+test.beforeEach(({page}) => openLottiePage(page));
 
 for(const file of STICKERS) {
   test(`renders ${file} on screen`, async({page}) => {
-    const url = '/assets/tgs/' + file;
+    const url = lottieAssetUrl(file);
 
     // render through the real app path (offscreen 'canvas' player + SharedWorker), and stamp the
     // player's own firstFrame event so we can compare it against the real on-screen appearance
-    await page.evaluate(async({url, bg, size}) => {
+    await page.evaluate(async({url, bg, size, zIndex}) => {
       const w = window as any;
       const container = document.createElement('div');
       container.id = 'lottie-under-test';
       container.style.cssText =
-        `position:fixed;top:0;left:0;width:${size}px;height:${size}px;z-index:2147483647;background:${bg};`;
+        `position:fixed;top:0;left:0;width:${size}px;height:${size}px;z-index:${zIndex};background:${bg};`;
       document.body.append(container);
 
       w.__t0 = performance.now();
@@ -73,7 +53,7 @@ for(const file of STICKERS) {
       );
       if(player.hasRenderedFirstFrame) w.__firstFrameAt = performance.now();
       else player.addEventListener('firstFrame', () => { w.__firstFrameAt = performance.now(); });
-    }, {url, bg: BG_CSS, size: SIZE});
+    }, {url, bg: BG_CSS, size: SIZE, zIndex: SCREENSHOT_HOST_Z_INDEX});
 
     const onScreenAt = await waitUntilOnScreen(page, page.locator('#lottie-under-test'), 20_000);
 

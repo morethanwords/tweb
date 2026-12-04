@@ -2,6 +2,7 @@ import {IS_WEBM_SUPPORTED} from '@environment/videoSupport';
 import {rgbIntToHex} from '@helpers/color';
 import {MediaSize} from '@helpers/mediaSize';
 import mediaSizes from '@helpers/mediaSizes';
+import {ignoreCancelled} from '@helpers/middleware';
 import {EmojiStatus, Document} from '@layer';
 import rootScope from '@lib/rootScope';
 import {Sparkles} from '@components/sparkles';
@@ -9,12 +10,6 @@ import wrapSticker from '@components/wrappers/sticker';
 import markTextColorEmoji from '@components/wrappers/markTextColorEmoji';
 
 const RENDER_SPARKLES = false; // performance issues
-
-// * a load our own middleware cancelled is not a failure - it is the same "nothing to render
-// * anymore" that the middleware guards below return on. Anything else still surfaces.
-const ignoreCancelled = (err: ApiError) => {
-  if(err?.type !== 'MIDDLEWARE') throw err;
-};
 
 export default async function wrapEmojiStatus({
   wrapOptions,

@@ -21,6 +21,11 @@ const createDetails = (): {
 
 const MIDDLEWARE_ERROR = makeError('MIDDLEWARE');
 
+/** A catch for a load that its middleware cancelled: that is no failure, what it was for is gone. Anything else surfaces */
+export function ignoreCancelled(err: ApiError) {
+  if(err?.type !== 'MIDDLEWARE') throw err;
+}
+
 // * onClean == cancel promises, etc
 // * onDestroy == destructor
 export class MiddlewareHelper {
