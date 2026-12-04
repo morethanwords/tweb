@@ -886,6 +886,19 @@ it could notice, so what the sheet overrode (`filter: none` over 17 boxes) was n
    frame's end may meet a src the widget changed in between. That count belongs to upstream's renderer and glue
    together.
 
+   A plain count was tried after them (2026-12-04), and is not taken either: each renderer sending at most 32 animation
+   iterations, 256 hover events and 256 animation starts or ends a frame, the frame told by the time of the document's
+   timeline (as item 20 tells it), what is past the count not sent, and the animation events kept until the widget
+   listens counted to the frame they are sent in. It held the flood — 1980 elements' `1ms infinite` with a listener of
+   their iterations: 325,775 messages to the engine in 6 s → 7,174, a neighbour counting every 100 ms 42 → 63 counts
+   (about 60 alone), the next widget's start 97 → 16 ms; a thousand elements × 8 of them: 528,020 → 3,440, 12 → 60
+   counts, 989 → 18 ms (headless Chromium, `worker` transport; 64 iterations a frame did no better). But the timeline's
+   time does not tell every frame: Firefox resisting fingerprinting rounds it to 16.67 ms, and frames next to each
+   other share one value (4 of 40 at 60 Hz, more at a higher rate), so they share one count and a widget loses
+   events below it. And a hover not sent skips the pointer's last position (`lastPosition`), from which the renderer
+   reckons the next move's movement when the browser gives none. A count needs frames the renderer tells itself, and
+   the position kept for what it drops.
+
    Measured in headless Chromium on the dev server (`worker` transport, JSPI), 10 s of each widget beside one that
    counts every 100 ms (about 100 counts alone), then `<p>new</p>` started beside them, master's code → this item's:
 
@@ -910,6 +923,56 @@ it could notice, so what the sheet overrode (`filter: none` over 17 boxes) was n
    renderer's names); `e2e/popupSandboxWidgets.spec.ts` has the strips' hover. Upstream: the list and the names belong
    to every client; the quota's other copies (Swift, Kotlin, C++) and `tests/fixtures/cpu-budget.json` have no
    `lifecycle` yet. Not from Web A: found in a review of item 17.
+
+20. **Animations that start together** (2026-12-04; `renderer/core.ts`). The paint count's rule 5 reads, at the start
+   event of each CSS animation or transition, what it paints from its keyframes, and found the animation through its
+   element's `getAnimations()`. Chromium answers that with a pass over every animation of the document, sorted in their
+   order (their elements' tree order), whichever element asks. A widget's thousand animations started in one frame (a
+   class on their parent: a kilobyte of markup) made a thousand such passes and held the page's thread, and the chat
+   with it, 16.7 s; fifteen hundred 56 s; two thousand (a thousand elements of two animations each, within the node
+   cap) over a minute — whether the widget listened for any event or not. Elsewhere (Firefox, WebKit) the element's
+   call is a pass over its own animations, and it is reading all of a widget's many running animations that costs
+   (headless, 1000 / 4000 running: Chromium two asks 12 / 266 ms, a reading 6.7 / 121 ms; Firefox two asks under a
+   millisecond, a reading 2 / 13 ms; WebKit the same asks, a reading 3 / 67 ms). Now (`animationLookup`), in
+   Chromium, the first two starts of a frame ask their elements, as before, and the frame's other starts look
+   themselves up in one reading of all of the widget's animations — `getAnimations({subtree: true})` of its root, by
+   the element they animate. A frame of one or two starts costs what it did; one of more, two askings and a reading,
+   never more than before (a reading costs about an asking there). Two, not more: Chromium pays every asking in full,
+   and with long animations restarted beside a thousand others eight askings a frame held it to 11 frames a second
+   where two keep the 36 it has without the count. Elsewhere every start asks, as before: a reading there costs more
+   than the askings of a burst, and three starts a frame beside thousands running would pay one every frame. Which
+   engine it is the renderer reads as it is made (`asksBeforeReading`: the navigator's vendor and name, as the client's
+   `IS_CHROMIUM`). Nothing is
+   kept from one frame to the next: a frame is told by the time of the document's timeline, the same for every event
+   of a frame (`frameOf`), and none (no timeline) asks every element, as before; what was read goes when the task that
+   read it ends (a timeout), with the renderer, and when the host hands the renderer what changes the widget's
+   elements or styles (`CHANGES_ANIMATIONS`: ops, animation calls, the theme, the safe area, the host hiding it), after
+   which the frame asks again. That last is for the engine in the page (`inline`), which runs the widget's listener
+   inside the renderer's: its ops, applied between two starts of one task, may cancel or seek an animation of the
+   reading (one they create has its start event in a later frame); a query, which changes nothing, keeps it. An
+   adaptive choice between asking and reading by the time each took was tried first, and dropped: every round of review
+   found another cost it misjudged.
+
+   `src/tests/widgetSandboxAnimationLookup.test.ts` holds the lookup to the rule (two asks, then one reading; nothing
+   kept past the task, the frame or `forget`) and the renderer (jsdom with a timeline and `getAnimations` of
+   `src/tests/helpers/widgetSandboxTimeline.ts`) to asking anew after the widget's ops between two starts, to keeping
+   the reading across a message that changes nothing, and to asking every element in an engine other than Chromium.
+
+   `e2e/popupSandboxWidgets.spec.ts`: a thousand animations started by a press hold the page 166–200 ms at most (the
+   heartbeat's longest gap, the frame that lays them out included). Beside a widget that counts every 100 ms (headless
+   Chromium, `worker` transport, 6 s, the page alone 53 frames a second and ~60 counts; a busy machine), master's code →
+   this item's:
+
+   | widget | page | neighbour's counts | next widget's script ran |
+   |---|---|---|---|
+   | 1000 elements × 2 animations `1ms infinite`, no listener | held over 60 s → 32 frames/s | — → 59 | — → 19 ms |
+   | 1000 × 8, no listener | held over 60 s → 12 frames/s (the page's own animating) | — → 59 | — → 14 ms |
+   | 1980 elements, a listener of their iterations | held over 60 s → 23 frames/s | — → 28 | — → 83 ms |
+   | 1000 elements' `10s` animation restarted every other frame | not measured → 48 frames/s | → 52 | → 94 ms |
+   | 1980 × 2 of them | not measured → 18.5 frames/s (27 without the paint count) | → 50 | → 67 ms |
+
+   What the third row leaves — the iterations' messages filling the engine every widget of the page shares — stays as
+   item 19 tells. Upstream: the renderer's lookup is upstream's (Web A's copy has it too).
 
 Dropped with v0.1.0 (profile 1 has no libraries and canvas 2D only): the library URLs from the host, the bridge's
 `gesture` flag (v0.1.0 numbers gestures itself), and tweb's WebGL / three.js extension. The last state of those is kept

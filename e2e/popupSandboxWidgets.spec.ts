@@ -2949,6 +2949,43 @@ test('an SVG <style> styles the widget\'s HTML; a cursor image is dropped everyw
 
 /** A button for a press to reach the widget by. */
 const GO_BUTTON = '<button id="b" style="width:100px;height:40px">go</button>';
+
+/** The longest the page's thread was held (the bench's heartbeat, `maxGap`) while `during` runs. */
+async function longestHoldDuring(page: Page, during: () => Promise<unknown>) {
+  await page.evaluate(async() => {
+    const {heartbeat} = await window.e2eImport('/src/lib/widgetSandbox/bench.ts');
+    (window as any).__e2eHeartbeat = heartbeat();
+  });
+  await during();
+  return page.evaluate(() => (window as any).__e2eHeartbeat().maxGap as number);
+}
+
+test('a thousand animations started at once hold the page no longer than their boxes take, the paint count\'s lookup of them included', async({page}) => {
+  await open(page, 'compat/calculator');
+  // a thousand siblings, whose animations a press starts together: a start event of each in one frame
+  await runWidget(page, `<style>@keyframes a{from{color:red}to{color:blue}}.go i{animation:a 10s}</style>${GO_BUTTON}
+    <div id="box">${'<i></i>'.repeat(1000)}</div><script>
+      document.getElementById('b').addEventListener('click', () => { document.getElementById('box').className = 'go'; });
+      console.log('up');
+    </script>`, 1);
+  // the starts the page dispatched, which the widget does not listen for
+  await page.evaluate(() => {
+    const w = window as any;
+    w.__e2eStarts = 0;
+    document.querySelector('#e2e-widget .widget-shadow').shadowRoot.addEventListener('animationstart', () => w.__e2eStarts++, true);
+  });
+  const at = await centreOf(page, '#b');
+  const longest = await longestHoldDuring(page, async() => {
+    await page.mouse.click(at.x, at.y);
+    await expect.poll(() => page.evaluate(() => (window as any).__e2eStarts), {timeout: 30_000}).toBe(1000);
+    await page.waitForTimeout(500);
+  });
+  // laying out and starting a thousand boxes' animations takes a few tens of milliseconds; a pass over all of them for
+  // each start took seconds
+  expect(longest).toBeLessThan(1500);
+  expect(await page.evaluate(() => (window as any).__e2eDead)).toBeUndefined();
+});
+
 /** A pointer's hover, of both kinds. */
 const HOVER_TYPES = ['pointerover', 'pointerout', 'pointerenter', 'pointerleave', 'mouseover', 'mouseout', 'mouseenter', 'mouseleave'];
 
@@ -3008,12 +3045,7 @@ test('lifecycle loops (a toggle flipping open, an animationend restarting its an
       console.log('up');
     </script>`, 1);
   // the page stays responsive while the loops run
-  const gap = await page.evaluate(async() => {
-    const {heartbeat} = await window.e2eImport('/src/lib/widgetSandbox/bench.ts');
-    const stop = heartbeat();
-    await new Promise((resolve) => setTimeout(resolve, 2000));
-    return stop().maxGap as number;
-  });
+  const gap = await longestHoldDuring(page, () => page.waitForTimeout(2000));
   expect(gap).toBeLessThan(500);
   const at = await centreOf(page, '#b');
   const before = Date.now();

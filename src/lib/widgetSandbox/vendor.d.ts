@@ -50,6 +50,19 @@ declare module 'widget-sandbox/renderer/core' {
 
   /** The widget's frames at most 60 a second: whether the frame at `time` is delivered, and when the next may be. */
   export function paceFrame(time: number, next: number): {deliver: boolean, next: number};
+
+  /** How many starts of a frame ask their elements before the rest of the frame reads all of the widget's animations. */
+  export function asksBeforeReading(): number;
+  /**
+   * How the paint count finds the animations of the element a start event is of: the first `asks` starts of a frame
+   * (`frameOf`) `ask` their elements, the rest look themselves up in one reading of all of the widget's.
+   */
+  export function animationLookup(
+    frameOf: (el: Element) => number | null,
+    ask: (el: Element, pseudo: boolean) => readonly Animation[],
+    readAll: () => readonly Animation[],
+    asks: number
+  ): {find(el: Element, pseudo: boolean): readonly Animation[], forget(): void};
 }
 
 /** The `frame` transport's page inside the engine frame: it runs as it is imported, and exports nothing. */

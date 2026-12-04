@@ -136,6 +136,19 @@ const isConnectedOf = getter(Node.prototype, 'isConnected');
 const nodeContains = uncurry(Node.prototype.contains);
 const matches = uncurry(Element.prototype.matches);
 const getAnimationsOf = uncurry(Element.prototype.getAnimations);
+const ownerDocumentOf = getter(Node.prototype, 'ownerDocument');
+// tweb: the time of a document's timeline, the same for every event of a frame (`animationLookup`); null where it has
+// none (a page without Web Animations: jsdom)
+const timelineOf = Object.getOwnPropertyDescriptor(Document.prototype, 'timeline')?.get;
+const timelineTimeOf = typeof AnimationTimeline === 'undefined' ? undefined : Object.getOwnPropertyDescriptor(AnimationTimeline.prototype, 'currentTime')?.get;
+const frameTimeOf = (node: Node): number | null => {
+  try {
+    const time: unknown = timelineTimeOf?.call(timelineOf?.call(ownerDocumentOf(node)));
+    return typeof time === 'number' ? time : null;
+  } catch {
+    return null;
+  }
+};
 
 /** Defense in depth: the validator never emits these, but the renderer refuses them regardless. */
 const FORBIDDEN_TAGS = new Set(['script', 'iframe', 'frame', 'frameset', 'object', 'embed', 'link', 'meta', 'base', 'portal', 'noscript', 'set', 'template', 'audio', 'video', 'source', 'track',
@@ -221,6 +234,68 @@ export function paceFrame(time: number, next: number): { deliver: boolean; next:
   if (!(time - next <= WIDGET_FRAME_INTERVAL && next - time <= 2 * WIDGET_FRAME_INTERVAL)) next = time;
   if (time < next - FRAME_SLACK) return { deliver: false, next };
   return { deliver: true, next: next + WIDGET_FRAME_INTERVAL };
+}
+
+/**
+ * tweb: how many starts of a frame ask their elements before the rest of the frame reads all of the widget's
+ * (`animationLookup`): two in Chromium, whose element's call is a pass over the document's animations; every one
+ * elsewhere, where it is a pass over the element's own and reading all of them is what costs.
+ */
+export const asksBeforeReading = (): number =>
+  /Chrome/.test(navigator.userAgent) && /Google Inc/.test(navigator.vendor) ? 2 : Infinity;
+/**
+ * tweb: how the paint count finds the animation a start event is of (UPSTREAM.md, item 20). An element's
+ * getAnimations() is, in Chromium, a pass over every animation of the document, sorted in their order, whichever element
+ * asks: a thousand animations started together made a thousand such passes and held the page 17 s. Elsewhere (Firefox,
+ * WebKit) it is a pass over the element's own, and reading all of a widget's animations is the dearer. So the first
+ * `asks` starts of a frame (`asksBeforeReading`) `ask` their elements, and the frame's other starts look themselves up in
+ * one reading of all of the widget's (`readAll`): a frame costs at most that many askings and a reading, and one of
+ * fewer starts what it did. The frame is told by `frameOf` — the time of the document's timeline, the same for every event of
+ * a frame —, null for none: every start asks. Nothing is kept from one frame to the next: what was read goes when the
+ * task that read it ends (a timeout), and with `forget`, after which the frame counts its asks again — the renderer
+ * calls it for what the widget changes, which the engine in the page (`inline`) applies between two starts of a task.
+ */
+export function animationLookup(
+  frameOf: (el: Element) => number | null,
+  ask: (el: Element, pseudo: boolean) => readonly Animation[],
+  readAll: () => readonly Animation[],
+  asks: number
+): { find(el: Element, pseudo: boolean): readonly Animation[]; forget(): void } {
+  let frame: number | null = null;
+  // the starts that asked since the frame began, or since `forget`
+  let asked = 0;
+  let byTarget: Map<Element, Animation[]> | null = null;
+  let forgetting: ReturnType<typeof setTimeout> | 0 = 0;
+  const forget = () => {
+    if (forgetting) clearTimeout(forgetting);
+    forgetting = 0;
+    byTarget = null;
+    asked = 0;
+  };
+  const find = (el: Element, pseudo: boolean): readonly Animation[] => {
+    const time = frameOf(el);
+    if (time === null || time !== frame) {
+      frame = time;
+      forget();
+    }
+    if (!byTarget && (time === null || asked < asks)) {
+      asked++;
+      return ask(el, pseudo);
+    }
+    if (!byTarget) {
+      byTarget = new Map();
+      for (const a of readAll()) {
+        const target = (a.effect as KeyframeEffect | null)?.target;
+        if (!target) continue;
+        const list = byTarget.get(target);
+        if (list) list.push(a);
+        else byTarget.set(target, [a]);
+      }
+      forgetting = setTimeout(forget);
+    }
+    return byTarget.get(el) ?? [];
+  };
+  return { find, forget };
 }
 
 export function createRenderer(env: RendererEnv): RendererCore {
@@ -1852,6 +1927,16 @@ function onPaintAnimation(e: Event) {
   schedulePaint();
 }
 
+/** tweb: the animations of the element a start event is of, for the paint count (`animationLookup`). */
+const startingAnimations = animationLookup(
+  frameTimeOf,
+  (el, pseudo) => getAnimationsOf(el, pseudo ? { subtree: true } : undefined) as Animation[],
+  () => getAnimationsOf(HTML, { subtree: true }) as Animation[],
+  asksBeforeReading()
+);
+/** tweb: what the host hands the renderer that changes the widget's elements or their styles, and with them its animations. */
+const CHANGES_ANIMATIONS: ReadonlySet<string> = new Set(['ops', 'anim', 'theme', 'safeArea', 'visibility']);
+
 /**
  * What the CSS animation `name` (or the transition of property `name`) running on `el` or its pseudo-element adds,
  * from its keyframes (a transition's: its two ends). A transition the engine no longer lists counts by its property
@@ -1859,7 +1944,7 @@ function onPaintAnimation(e: Event) {
  */
 function cssAnimationPaint(el: Element, transition: boolean, name: string, pseudo: string): BoxPaint | null {
   // tweb: of any realm (isCSSTransition)
-  for (const a of getAnimationsOf(el, pseudo ? { subtree: true } : undefined) as Animation[]) {
+  for (const a of startingAnimations.find(el, pseudo !== '')) {
     if (transition ? !isCSSTransition(a) || a.transitionProperty !== name : !isCSSAnimation(a) || a.animationName !== name) continue;
     const effect = a.effect as KeyframeEffect | null;
     if (!effect || effect.target !== el || (effect.pseudoElement ?? '') !== pseudo) continue;
@@ -2173,6 +2258,8 @@ function checkLayout(always = false) {
 // ───────────────────────── wiring ─────────────────────────
 
 function onMessage(msg: HostToRenderer) {
+  // tweb: what the paint count read of the widget's animations is not kept past a change of them
+  if (CHANGES_ANIMATIONS.has(msg.type)) startingAnimations.forget();
   switch (msg.type) {
     case 'ops':
       if (paintStopped || layoutStopped) break;
@@ -2617,6 +2704,7 @@ function destroy() {
   for (const type of PAINT_ANIMATION_EVENTS) root.removeEventListener(type, onPaintAnimation, true);
   for (const type of PAINT_INPUT_EVENTS) root.removeEventListener(type, onPaintInput, true);
   if (paintFrame) { win.cancelAnimationFrame(paintFrame); paintFrame = 0; }
+  startingAnimations.forget();
   for (const o of sizeObservers) o.disconnect();
   sizeObservers = [];
   offViewport?.();

@@ -1,6 +1,6 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {paceFrame} from 'widget-sandbox/renderer/core';
-import {ID, renderWidget, type Posted} from '@/tests/helpers/widgetSandboxRenderer';
+import {ID, renderWidget, resetRendererTest, type Posted} from '@/tests/helpers/widgetSandboxRenderer';
 import {CANVAS_MAX_COLOR_STOPS, CANVAS_MAX_PAINTS, CANVAS_MAX_PATHS, CANVAS_MAX_PATH_SEGMENTS} from 'widget-sandbox/shared/canvas-policy';
 
 // The renderer's side of the changes taken from Telegram Web A (UPSTREAM.md, item 17): the SVG data of an added path,
@@ -9,11 +9,7 @@ import {CANVAS_MAX_COLOR_STOPS, CANVAS_MAX_PAINTS, CANVAS_MAX_PATHS, CANVAS_MAX_
 
 const render = async() => renderWidget();
 
-afterEach(() => {
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
-  document.body.replaceChildren();
-});
+afterEach(resetRendererTest);
 
 // ───────────── frames ─────────────
 
