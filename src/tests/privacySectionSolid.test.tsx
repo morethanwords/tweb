@@ -55,7 +55,7 @@ import {InputPrivacyRule, PrivacyRule} from '@layer';
 import PrivacyType from '@appManagers/utils/privacy/privacyType';
 import PrivacySection from '@components/privacySection';
 import toastError from '@components/toastError';
-import {setAccountSwitchingTo} from '@lib/accounts/getCurrentAccount';
+import {startAccountSwitch} from '@/tests/helpers/accountSwitch';
 import EventListenerBase from '@helpers/eventListenerBase';
 import ListenerSetter from '@helpers/listenerSetter';
 import {getMiddleware, MiddlewareHelper} from '@helpers/middleware';
@@ -246,12 +246,8 @@ describe('PrivacySection saving', () => {
     setPrivacy.mockRejectedValue({type: 'PRIVACY_TOO_LONG'});
     const screen = await open(rules);
     screen.choose(PrivacyType.Nobody);
-    setAccountSwitchingTo(2);
-    try {
-      await screen.close();
-    } finally {
-      setAccountSwitchingTo(undefined);
-    }
+    startAccountSwitch();
+    await screen.close();
 
     expect(toastError).not.toHaveBeenCalled();
   });

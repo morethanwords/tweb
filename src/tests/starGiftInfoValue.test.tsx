@@ -18,6 +18,7 @@ vi.mock('@components/popups/indexTsx', async(importOriginal) => ({
 
 import {setAccountSwitchingTo, setCurrentAccount} from '@lib/accounts/getCurrentAccount';
 import pause from '@helpers/schedulers/pause';
+import {startAccountSwitch} from '@/tests/helpers/accountSwitch';
 import rootScope from '@lib/rootScope';
 import {IntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 import type {MyStarGift} from '@appManagers/appGiftsManager';
@@ -60,13 +61,9 @@ describe('the unique gift popup and its value estimate', () => {
       gift: {type: 'stargift', raw: {_: 'starGiftUnique', slug: 'gift-2'}} as any as MyStarGift
     });
     await vi.waitFor(() => expect(getGiftValue).toHaveBeenCalledWith('gift-2'));
-    setAccountSwitchingTo(2);
-    try {
-      reject(new Error('MIDDLEWARE'));
-      await pause(10);
-    } finally {
-      setAccountSwitchingTo(undefined);
-    }
+    startAccountSwitch();
+    reject(new Error('MIDDLEWARE'));
+    await pause(10);
 
     expect(mocks.createPopup).not.toHaveBeenCalled();
   });

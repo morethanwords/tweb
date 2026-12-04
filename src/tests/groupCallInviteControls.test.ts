@@ -30,8 +30,9 @@ vi.mock('@components/popups/pickUser', () => ({
 }));
 
 import pickConferenceInvitees, {countConferenceOccupiedSlots} from '@components/groupCall/pickConferenceInvitees';
-import {getCurrentAccount, setAccountSwitchingTo, setCurrentAccount} from '@lib/accounts/getCurrentAccount';
+import {getCurrentAccount, setCurrentAccount} from '@lib/accounts/getCurrentAccount';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
+import {startAccountSwitch} from '@/tests/helpers/accountSwitch';
 import {getVideoChatInviteAction, VideoChatInviteRights, watchVideoChatInviteRights} from '@components/groupCall/videoChatInvite';
 import ListenerSetter from '@helpers/listenerSetter';
 import rootScope from '@lib/rootScope';
@@ -225,17 +226,13 @@ describe('conference invite picker', () => {
       occupiedSlots: 2
     })).resolves.toBeUndefined();
 
-    setAccountSwitchingTo(other);
-    try {
-      await expect(pickConferenceInvitees({
-        managers: managersWithLimit(10),
-        accountNumber: ACCOUNT,
-        excludePeerIds: [],
-        occupiedSlots: 2
-      })).resolves.toBeUndefined();
-    } finally {
-      setAccountSwitchingTo(undefined);
-    }
+    startAccountSwitch();
+    await expect(pickConferenceInvitees({
+      managers: managersWithLimit(10),
+      accountNumber: ACCOUNT,
+      excludePeerIds: [],
+      occupiedSlots: 2
+    })).resolves.toBeUndefined();
 
     expect(mocks.showPickUserPopup).not.toHaveBeenCalled();
   });

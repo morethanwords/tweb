@@ -1,7 +1,8 @@
-import {afterEach, beforeAll, describe, expect, test, vi} from 'vitest';
+import {afterEach, beforeAll, describe, expect, test, vi, type Mock} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import noop from '@helpers/noop';
-import {switchAccountOnCall} from '@/tests/helpers/accountSwitch';
+import {startAccountSwitch, switchAccountOnCall} from '@/tests/helpers/accountSwitch';
+import apiError from '@/tests/helpers/apiError';
 
 const mocks = vi.hoisted(() => ({
   toastNew: vi.fn(),
@@ -148,6 +149,18 @@ function click(handler: string, href: string, text?: string) {
   return (window as any)[handler](a);
 }
 
+// * a link's answer this client cannot read: a 400 made here, which says nothing of the link
+// * what the managers of an account session that ended answer with
+const MIDDLEWARE = {type: 'MIDDLEWARE'};
+
+// * the server refuses the link's lookup with `error`, the link is opened by `open`: the toast says `langPackKey`
+async function expectRefusalSaid(lookup: Mock, error: unknown, open: () => Promise<unknown>, langPackKey: string) {
+  lookup.mockRejectedValue(error);
+  await open();
+  expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey});
+}
+const UNREADABLE: [string, ReturnType<typeof apiError>, string] = ['cannot be read here, only that something went wrong', apiError('NETWORK_RESULT_UNREADABLE'), 'Error.AnError'];
+
 const USER_ID = 42 as UserId;
 const BOT_ID = 7 as BotId;
 const BOT = {_: 'user', id: BOT_ID, pFlags: {bot: true}};
@@ -207,11 +220,11 @@ describe('contact token links', () => {
   });
 
   test('stop, saying nothing, when the account session ends before the server answers', async() => {
-    mocks.importContactToken.mockRejectedValue({type: 'MIDDLEWARE'});
+    mocks.importContactToken.mockRejectedValue(MIDDLEWARE);
 
     await expect(
       processor.processContactTokenLink({_: INTERNAL_LINK_TYPE.CONTACT_TOKEN, token: 'AbCd'})
-    ).rejects.toEqual({type: 'MIDDLEWARE'});
+    ).rejects.toEqual(MIDDLEWARE);
 
     expect(mocks.toastNew).not.toHaveBeenCalled();
     expect(mocks.setInnerPeer).not.toHaveBeenCalled();
@@ -400,9 +413,9 @@ describe('unknown tg:// links', () => {
   });
 
   test('do nothing when the account session ends before the server answers', async() => {
-    mocks.getDeepLinkInfo.mockRejectedValue({type: 'MIDDLEWARE'});
+    mocks.getDeepLinkInfo.mockRejectedValue(MIDDLEWARE);
 
-    await expect(processor.processUnknownDeepLink(unknownLink('tg://passport?bot_id=1'))).rejects.toEqual({type: 'MIDDLEWARE'});
+    await expect(processor.processUnknownDeepLink(unknownLink('tg://passport?bot_id=1'))).rejects.toEqual(MIDDLEWARE);
 
     expect(mocks.confirmationPopup).not.toHaveBeenCalled();
     expect(mocks.showPeerPopup).not.toHaveBeenCalled();
@@ -446,17 +459,17 @@ describe('business chat links', () => {
   });
 
   // * tdesktop's resolveBusinessChatLink (lng_confirm_phone_link_invalid on a 400), Android's BusinessLinkInvalid
-  test('say so for a link that is broken or has expired', async() => {
-    mocks.resolveBusinessChatLink.mockRejectedValue({type: 'CHATLINK_SLUG_EXPIRED', code: 400});
-    await expect(click('tg_message', 'tg://message?slug=AbCd')).resolves.toBeUndefined();
-
+  test.each([
+    ['is broken or has expired', apiError('CHATLINK_SLUG_EXPIRED'), 'BusinessLinkInvalid'],
+    UNREADABLE
+  ])('say so when the answer to the link %s', async(_, error, langPackKey) => {
+    await expectRefusalSaid(mocks.resolveBusinessChatLink, error, () => expect(click('tg_message', 'tg://message?slug=AbCd')).resolves.toBeUndefined(), langPackKey);
     expect(mocks.setInnerPeer).not.toHaveBeenCalled();
-    expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'BusinessLinkInvalid'});
   });
 
   test('say nothing when the account session ends before the server answers', async() => {
-    mocks.resolveBusinessChatLink.mockRejectedValue({type: 'MIDDLEWARE'});
-    await expect(click('m', 'https://t.me/m/AbCd')).rejects.toEqual({type: 'MIDDLEWARE'});
+    mocks.resolveBusinessChatLink.mockRejectedValue(MIDDLEWARE);
+    await expect(click('m', 'https://t.me/m/AbCd')).rejects.toEqual(MIDDLEWARE);
 
     expect(mocks.setInnerPeer).not.toHaveBeenCalled();
     expect(mocks.toastNew).not.toHaveBeenCalled();
@@ -634,10 +647,10 @@ describe('game links', () => {
   });
 
   test.each([
-    ['a slow mode wait, which has its own popup', 'SLOWMODE_WAIT_30'],
-    ['the end of the account session', 'MIDDLEWARE']
-  ])('say nothing more for %s', async(_, type) => {
-    await shareConfirmed(() => mocks.shareGame.mockRejectedValue({type}));
+    ['a slow mode wait, which has its own popup', {type: 'SLOWMODE_WAIT_30'}],
+    ['the end of the account session', MIDDLEWARE]
+  ])('say nothing more for %s', async(_, error) => {
+    await shareConfirmed(() => mocks.shareGame.mockRejectedValue(error));
     expect(mocks.toastNew).not.toHaveBeenCalled();
   });
 
@@ -649,11 +662,11 @@ describe('game links', () => {
   });
 
   test('stop when the bot lookup ends with the account session, not open the name as a plain link', async() => {
-    mocks.resolveUserByUsername.mockRejectedValue({type: 'MIDDLEWARE'});
+    mocks.resolveUserByUsername.mockRejectedValue(MIDDLEWARE);
 
     await expect(
       processor.processInternalLink({_: INTERNAL_LINK_TYPE.MESSAGE, domain: 'gamebot', game: 'tetris'})
-    ).rejects.toEqual({type: 'MIDDLEWARE'});
+    ).rejects.toEqual(MIDDLEWARE);
 
     expect(mocks.openUsername).not.toHaveBeenCalled();
     expect(mocks.showSharingPicker2Popup).not.toHaveBeenCalled();
@@ -674,6 +687,46 @@ describe('game links', () => {
 
     expect(mocks.resolveUserByUsername).toHaveBeenCalledWith('gamebot');
     expect(mocks.openUsername).toHaveBeenCalledWith(expect.objectContaining({userName: 'gamebot'}));
+  });
+});
+
+// * a link to join a chat that the server refuses says why: expired, or broken for any other reason (tdesktop's
+// * lng_group_invite_bad_link on a 400)
+describe('invite links the server refuses', () => {
+  const HASH = 'AbCdEf';
+  const BROKEN = apiError('INVITE_HASH_INVALID');
+  const checkChatInvite = vi.fn();
+  // * the invite opened, by `href`, and checked with the server
+  const openInvite = async(href = `https://t.me/+${HASH}`) => {
+    await click('joinchat', href);
+    expect(checkChatInvite).toHaveBeenCalledWith(HASH);
+  };
+
+  beforeAll(() => {
+    (processor as any).managers.appChatInvitesManager = {checkChatInvite};
+  });
+
+  test.each([
+    ['has expired', apiError('INVITE_HASH_EXPIRED'), 'InviteExpired'],
+    ['is broken', BROKEN, 'VoiceChat.LinkInvalid'],
+    UNREADABLE
+  ])('say so when the answer to the link %s', async(_, error, langPackKey) => {
+    await expectRefusalSaid(checkChatInvite, error, openInvite, langPackKey);
+  });
+
+  test('say nothing when the account session ends before the server answers', async() => {
+    checkChatInvite.mockRejectedValue(MIDDLEWARE);
+    await openInvite(`https://t.me/joinchat/${HASH}`);
+    expect(mocks.toastNew).not.toHaveBeenCalled();
+  });
+
+  test('say nothing once the tab is leaving the account the link was opened on', async() => {
+    checkChatInvite.mockImplementationOnce(async() => {
+      startAccountSwitch();
+      throw BROKEN;
+    });
+    await openInvite();
+    expect(mocks.toastNew).not.toHaveBeenCalled();
   });
 });
 

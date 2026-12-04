@@ -6,6 +6,7 @@ import {confirmOpenLink} from '@components/popups/confirmOpenUrl';
 import {showPickUser3Popup, showSharingPicker2Popup} from '@components/popups/pickUser';
 import showStickersPopup from '@components/popups/stickers';
 import {toastNew, hideToast} from '@components/toast';
+import toastError from '@components/toastError';
 import {MOUNT_CLASS_TO} from '@config/debug';
 import IS_GROUP_CALL_SUPPORTED from '@environment/groupCallSupport';
 import {CONFERENCE_CALL_SLUG_REGEXP} from '@lib/calls/constants';
@@ -95,6 +96,26 @@ const missUnlessSessionEnded = (err: ApiError): undefined => {
 const getEventTargetElement = (event: Event | undefined) => {
   const target = event?.target as Element;
   return typeof(target?.closest) === 'function' ? target : undefined;
+};
+
+/**
+ * A link the server turned down - broken, or expired (any 400, as tdesktop reads it) - says so in a toast of its kind:
+ * whether it was turned down. An answer this client could not read (NETWORK_RESULT_UNREADABLE, a 400 made here) says
+ * nothing of the link, only that something went wrong. Neither is said once the account session the link was opened in
+ * (`managers`') is on its way out
+ */
+const toastLinkRefused = (err: ApiError, langPackKey: LangPackKey, managers: object) => {
+  if(err?.code !== 400) {
+    return false;
+  }
+
+  if(err.type === 'NETWORK_RESULT_UNREADABLE') {
+    toastError(err, 'link check unreadable', managers);
+  } else if(!isSessionLeaving(getManagersSession(managers))) {
+    toastNew({langPackKey});
+  }
+
+  return true;
 };
 
 // what a free-messages link says comes this long after its chat opens (Android's 300 ms)
@@ -1495,7 +1516,8 @@ export class InternalLinkProcessor {
   };
 
   public processJoinChatLink = (link: InternalLink.InternalLinkJoinChat) => {
-    return this.managers.appChatInvitesManager.checkChatInvite(link.invite).then(async(chatInvite) => {
+    const managers = bindManagersToSession(this.managers);
+    return managers.appChatInvitesManager.checkChatInvite(link.invite).then(async(chatInvite) => {
       if(chatInvite._ === 'chatInviteAlready' ||
         chatInvite._ === 'chatInvitePeek'/*  && chatInvite.expires > tsNow(true) */) {
         // `open` (not `setInnerPeer`) so a forum routes through `op` and opens the topics tab
@@ -1530,9 +1552,11 @@ export class InternalLinkProcessor {
 
       return showJoinChatInvitePopup(link.invite, chatInvite as any);
     }, (err: ApiError) => {
-      if(err.type === 'INVITE_HASH_EXPIRED') {
-        toastNew({langPackKey: 'InviteExpired'});
-      }
+      // * an expired link has a toast of its own; any other refusal of it (INVITE_HASH_INVALID: mistyped, cut short) is
+      // * a dead link too, as tdesktop says on a 400 - with lng_group_invite_bad_link, the string it shows for a video
+      // * chat's dead link as well (VoiceChat.LinkInvalid here). Anything else (MIDDLEWARE: the end of the account
+      // * session) says nothing, as before
+      toastLinkRefused(err, err.type === 'INVITE_HASH_EXPIRED' ? 'InviteExpired' : 'VoiceChat.LinkInvalid', managers);
     });
   };
 
@@ -1943,8 +1967,7 @@ export class InternalLinkProcessor {
     } catch(err) {
       // * a link that is broken or has expired says so (tdesktop on a 400, Android's BusinessLinkInvalid); the end of
       // * the account session it was opened in stops it without a word
-      if((err as ApiError).code === 400) {
-        toastNew({langPackKey: 'BusinessLinkInvalid'});
+      if(toastLinkRefused(err as ApiError, 'BusinessLinkInvalid', managers)) {
         return;
       }
 
