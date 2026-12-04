@@ -73,7 +73,6 @@ vi.mock('@lib/storage', () => {
 
 import '@helpers/peerIdPolyfill';
 import AppWidgetsManager from '@appManagers/appWidgetsManager';
-import DialogsStorage from '@lib/storages/dialogs';
 import {MESSAGE_ID_OFFSET, WIDGET_POLL_DEFAULT_PERIOD, WIDGET_POLL_MAX_PERIOD, WIDGET_POLL_MIN_PERIOD} from '@appManagers/constants';
 import {MAX_REMEMBERED_HEIGHTS, type StoredWidgetHeight} from '@lib/widgetSandbox/sizing';
 
@@ -205,7 +204,7 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
       ['widget_storage_delete', {accountNumber: 1, peerId: CHANNEL, maxId: 5}]
     ]);
 
-    // a deleted chat (DialogsStorage.dropDialogOnDeletion, below): the tabs hear it too
+    // a deleted chat (DialogsStorage.dropDialogOnDeletion, dialogDeletion.test.ts): the tabs hear it too
     dispatched.length = 0;
     await manager.deletePeerWidgetStorage(CHANNEL);
     expect([...disk.keys()]).toEqual([`${USER}_2`]);
@@ -910,22 +909,5 @@ describe('the widget\'s requests and its shared state (docs/tgw-format.md, "The 
     } finally {
       clock.mockRestore();
     }
-  });
-});
-
-describe('a chat\'s dialog dropped as it goes (DialogsStorage.dropDialogOnDeletion)', () => {
-  test('takes its widgets\' storage when the whole chat goes, not with a topic or a saved dialog, whatever is cached', () => {
-    const deletePeerWidgetStorage = vi.fn();
-    const dialogsStorage = Object.assign(Object.create(DialogsStorage.prototype), {
-      dropDialogWithEvent: vi.fn(),
-      appPeersManager: {isBroadcast: () => false},
-      rootScope: {dispatchEvent: vi.fn()},
-      appWidgetsManager: {deletePeerWidgetStorage}
-    }) as DialogsStorage;
-    // * a saved dialog of the account's own chat, whose dialog is not cached
-    dialogsStorage.dropDialogOnDeletion(USER, 5);
-    expect(deletePeerWidgetStorage).not.toHaveBeenCalled();
-    dialogsStorage.dropDialogOnDeletion(CHANNEL);
-    expect(deletePeerWidgetStorage).toHaveBeenCalledWith(CHANNEL);
   });
 });

@@ -1450,8 +1450,10 @@ export default class DialogsStorage extends AppManager {
    */
   public dropDialogOnDeletion(peerId: PeerId, topicOrSavedId?: number) {
     this.dropDialogWithEvent(peerId, topicOrSavedId);
+    // * the chat itself goes only with its dialog, not with a topic or a chat of Saved Messages
+    const isChatGone = topicOrSavedId === undefined;
     // the chat's widgets keep nothing more; a topic's or a saved dialog's go with their messages (deleteWidgetStorageOf)
-    if(topicOrSavedId === undefined) {
+    if(isChatGone) {
       this.appWidgetsManager.deletePeerWidgetStorage(peerId);
     }
 
@@ -1465,7 +1467,11 @@ export default class DialogsStorage extends AppManager {
       }
     }
 
-    this.rootScope.dispatchEvent('peer_deleted', peerId);
+    // * a topic, or a chat of Saved Messages, going takes neither the forum nor Saved Messages out of the recent search
+    // * and the recently closed chats (appUsersManager)
+    if(isChatGone) {
+      this.rootScope.dispatchEvent('peer_deleted', peerId);
+    }
   }
 
   public applyDialogs(
