@@ -7,9 +7,10 @@ import {BotPreviewMedia, User, UsersUsers} from '@layer';
 import type {ReferenceContext} from '@lib/storages/references';
 import {getFloodWaitTime} from './utils/getFloodWaitTime';
 
-type InternalWebAppStorageKey = 'locationPermission' | 'deviceStorageUsed' | 'deviceStorageUsedKeys';
-const DEVICE_STORAGE_QUOTA_SIZE = 5 * 1024 * 1024; // 5 MB
-const DEVICE_STORAGE_QUOTA_KEYS = 10;
+type InternalWebAppStorageKey = 'locationPermission' | 'deviceStorageUsed';
+// * a Mini App's DeviceStorage holds up to 5 MB, in any number of keys (tdesktop's inline_bot_storage, Android's
+// * BotStorage): the 10 keys are SecureStorage's
+const DEVICE_STORAGE_QUOTA_SIZE = 5 * 1024 * 1024;
 
 type CreateManagedBotArgs = {
   managerId: PeerId;
@@ -194,10 +195,7 @@ export default class AppBotsManager extends AppManager {
     const oldItemQuota = oldValue ? key.length + oldValue.length : 0;
     const newQuota = prevQuota - oldItemQuota + (value ? key.length + value.length : 0);
 
-    const prevQuotaKeys = Number((await this.readBotInternalStorage(botId, 'deviceStorageUsedKeys')) ?? '0');
-    const newQuotaKeys = prevQuotaKeys + (value ? 1 : 0) - (existed ? 1 : 0);
-
-    if(newQuota > DEVICE_STORAGE_QUOTA_SIZE || newQuotaKeys > DEVICE_STORAGE_QUOTA_KEYS) {
+    if(newQuota > DEVICE_STORAGE_QUOTA_SIZE) {
       return 'QUOTA_EXCEEDED';
     }
 
@@ -208,7 +206,6 @@ export default class AppBotsManager extends AppManager {
         await this.deleteBotStorage(botId, 'device', key);
       }
       await this.writeBotInternalStorage(botId, 'deviceStorageUsed', newQuota.toString());
-      await this.writeBotInternalStorage(botId, 'deviceStorageUsedKeys', newQuotaKeys.toString());
     } catch(err) {
       return 'UNKNOWN_ERROR';
     }
@@ -226,7 +223,6 @@ export default class AppBotsManager extends AppManager {
     const keysToDelete = keys.filter(key => typeof key === 'string' && key.startsWith(prefix)) as string[];
     await Promise.all(keysToDelete.map(key => this.webAppStorage.delete(key)));
     await this.writeBotInternalStorage(botId, 'deviceStorageUsed', '0');
-    await this.writeBotInternalStorage(botId, 'deviceStorageUsedKeys', '0');
   }
 
   public async getPreparedMessage(botId: BotId, messageId: string) {
