@@ -347,6 +347,9 @@ const processAfter = (cb: () => void) => {
   cb();
 };
 
+// * a chat put to be handled without a dialog (scheduleHandleNewDialogs) is one to ask the server for
+const isDialogToReload = (scheduled: {dialog?: Dialog}) => !!scheduled && 'dialog' in scheduled && !scheduled.dialog;
+
 const passHistoryStorageProperties: Set<keyof HistoryStorage> = new Set([
   '_maxId',
   'count',
@@ -553,7 +556,7 @@ type DoFlushHistoryArgs = {
   recursion?: boolean
 };
 
-type SendContactArgs = {
+export type SendContactArgs = {
   peerId: PeerId,
   threadId?: number,
   replyToMsgId?: number,
@@ -3289,6 +3292,9 @@ export class AppMessagesManager extends AppManager {
     const richMessage = options.richMessage;
     const inputRichMessage = richMessage && this.resolveInputRichMessage(richMessage.input);
     const outputRichMessage = richMessage && this.resolveRichMessageOutput(inputRichMessage, richMessage.output);
+    // * Markdown is read only in a text the user typed: not in an inline bot's result, a label sent as it is (noMarkdown),
+    // * a rich message
+    const parsesMarkdown = !options.viaBotId && !options.noMarkdown && !richMessage;
     if(!text.trim() && !richMessage && !options.suggestedPost?.changeMid) {
       return;
     }
@@ -3325,7 +3331,7 @@ export class AppMessagesManager extends AppManager {
 
       const {receiverId, replyTo: ephemeralReplyTo} = ephemeralContext;
       let entities = options.entities;
-      if(!options.viaBotId && !options.noMarkdown && !richMessage) {
+      if(parsesMarkdown) {
         [text, entities] = parseMarkdown(text, entities);
       }
 
@@ -3388,7 +3394,7 @@ export class AppMessagesManager extends AppManager {
       originalEntities;
     // * the part's own entities as they come, to send it again with: parseMarkdown moves the ones it is given
     const partEntities = copy(entities);
-    if(!options.viaBotId && !options.noMarkdown && !richMessage) {
+    if(parsesMarkdown) {
       [text, entities] = parseMarkdown(text, entities);
     }
 
@@ -7330,8 +7336,7 @@ export class AppMessagesManager extends AppManager {
 
   /** Whether the chat is yet to be asked for (scheduleHandleNewDialogs), or its request yet to be answered */
   public isReloadingConversation(peerId: PeerId) {
-    const scheduled = this.newDialogsToHandle.get(peerId);
-    return this.reloadConversationsPeers.has(peerId) || (!!scheduled && 'dialog' in scheduled && !scheduled.dialog);
+    return this.reloadConversationsPeers.has(peerId) || isDialogToReload(this.newDialogsToHandle.get(peerId));
   }
 
   public reloadConversation(inputPeer?: PeerId | InputPeer): CancellablePromise<Dialog>;
@@ -10111,15 +10116,12 @@ export class AppMessagesManager extends AppManager {
     };
 
     for(const [peerId, obj] of this.newDialogsToHandle) {
-      const isDialogDefined = 'dialog' in obj;
       const {dialog, topics, saved} = obj;
 
-      if(isDialogDefined) {
-        if(!dialog) {
-          this.reloadConversation(peerId.toPeerId());
-        } else if(this.dialogsStorage.getDialogOnly(peerId)) { // * can be already dropped
-          processDialog(dialog);
-        }
+      if(isDialogToReload(obj)) {
+        this.reloadConversation(peerId.toPeerId());
+      } else if(dialog && this.dialogsStorage.getDialogOnly(peerId)) { // * can be already dropped
+        processDialog(dialog);
       }
 
       topics?.forEach((topic, id) => {

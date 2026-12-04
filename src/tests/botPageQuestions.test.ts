@@ -33,6 +33,7 @@ import {setAppStateSilent} from '@stores/appState';
 import '@helpers/peerIdPolyfill';
 import noop from '@helpers/noop';
 import type {Message} from '@layer';
+import {switchAccountOnCall} from '@/tests/helpers/accountSwitch';
 
 const BOT_ID = 7 as BotId;
 const VIA_BOT_ID = 8 as BotId;
@@ -144,16 +145,9 @@ describe('a game', () => {
   });
 
   test('opens nothing, and keeps no answer, once the tab is leaving the account it was pressed on', async() => {
-    const {getCurrentAccount, setAccountSwitchingTo} = await import('@lib/accounts/getCurrentAccount');
     const host = makeHost();
-    mocks.confirmationPopup.mockImplementation(async() => {
-      setAccountSwitchingTo(getCurrentAccount() === 1 ? 2 : 1);
-    });
-    try {
-      await play(host);
-    } finally {
-      setAccountSwitchingTo(undefined);
-    }
+    switchAccountOnCall(mocks.confirmationPopup);
+    await play(host);
 
     expect(mocks.confirmationPopup).toHaveBeenCalled();
     expect(mocks.openGameInAppBrowser).not.toHaveBeenCalled();

@@ -1,5 +1,5 @@
 import '@helpers/peerIdPolyfill';
-import {importWebApp, MINI_APP_BOT_ID as BOT_ID, openWebApp, resetWebAppBridge, webAppBridge} from '@/tests/mocks/webAppBridge';
+import {importWebApp, MINI_APP_BOT_ID as BOT_ID, openWebApp, webAppBridge} from '@/tests/mocks/webAppBridge';
 import deferredPromise from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
 import rootScope from '@lib/rootScope';
@@ -22,7 +22,6 @@ beforeAll(async() => {
 let previousMyId: PeerId;
 beforeEach(() => {
   vi.clearAllMocks();
-  resetWebAppBridge();
   previousMyId = rootScope.myId;
   rootScope.myId = MY_ID;
 });

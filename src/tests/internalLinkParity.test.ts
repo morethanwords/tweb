@@ -1,6 +1,7 @@
 import {afterEach, beforeAll, describe, expect, test, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import noop from '@helpers/noop';
+import {switchAccountOnCall} from '@/tests/helpers/accountSwitch';
 
 const mocks = vi.hoisted(() => ({
   toastNew: vi.fn(),
@@ -503,19 +504,11 @@ describe('mini app links', () => {
     ['a named app', 'https://t.me/menubot/pay?startapp=ref'],
     ['the main app', 'https://t.me/menubot?startapp=ref']
   ])('open nothing of %s once the tab is leaving the account the question was answered on', async(_, href) => {
-    const {getCurrentAccount, setAccountSwitchingTo} = await import('@lib/accounts/getCurrentAccount');
     arrange({...MENU_BOT, pFlags: {...MENU_BOT.pFlags, bot_has_main_app: true}});
-    mocks.confirmBotWebView.mockImplementation(async() => {
-      setAccountSwitchingTo(getCurrentAccount() === 1 ? 2 : 1);
-    });
-    try {
-      await click('im', href, 'https://telegram.org/blog');
-      expect(mocks.confirmBotWebView).toHaveBeenCalledWith(ASKED);
-    } finally {
-      setAccountSwitchingTo(undefined);
-      mocks.confirmBotWebView.mockReset();
-    }
+    switchAccountOnCall(mocks.confirmBotWebView);
+    await click('im', href, 'https://telegram.org/blog');
 
+    expect(mocks.confirmBotWebView).toHaveBeenCalledWith(ASKED);
     expect(mocks.toggleBotInAttachMenu).not.toHaveBeenCalled();
     expect(mocks.openWebApp).not.toHaveBeenCalled();
   });
@@ -649,17 +642,7 @@ describe('game links', () => {
   });
 
   test('neither send nor open anything once the tab is leaving the account it was confirmed on', async() => {
-    const {getCurrentAccount, setAccountSwitchingTo} = await import('@lib/accounts/getCurrentAccount');
-    try {
-      await shareConfirmed(() => {
-        mocks.confirmationPopup.mockImplementation(async() => {
-          setAccountSwitchingTo(getCurrentAccount() === 1 ? 2 : 1);
-        });
-      });
-    } finally {
-      setAccountSwitchingTo(undefined);
-      mocks.confirmationPopup.mockReset();
-    }
+    await shareConfirmed(() => switchAccountOnCall(mocks.confirmationPopup));
 
     expect(mocks.shareGame).not.toHaveBeenCalled();
     expect(mocks.setInnerPeer).not.toHaveBeenCalled();

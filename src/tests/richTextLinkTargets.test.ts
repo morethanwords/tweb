@@ -44,6 +44,10 @@ function draw(richText: RichText) {
   return container;
 }
 
+// the (first) link drawn in a container, of a rich text
+const linkIn = (container: ParentNode) => container.querySelector<HTMLAnchorElement>('a.anchor-url');
+const drawLink = (richText: RichText) => linkIn(draw(richText));
+
 const asks = (link: Element) => link?.getAttribute('onclick') === 'showMaskedAlert(this)';
 const phone = (text: RichText | string, number: string) => {
   return draw({_: 'textPhone', text: typeof text === 'string' ? plain(text) : text, phone: number}).querySelector('a.phone-url');
@@ -52,21 +56,20 @@ const email = (text: string, address = text) => draw({_: 'textEmail', text: plai
 
 describe('a link whose text is not all drawn as itself', () => {
   test('a URL ending in a custom emoji asks, and says where it goes', () => {
-    const link = draw({_: 'textAutoUrl', text: concat(plain('https://telegram.org'), emoji('.evil.example/login'))})
-    .querySelector('a.anchor-url');
+    const link = drawLink({_: 'textAutoUrl', text: concat(plain('https://telegram.org'), emoji('.evil.example/login'))});
     expect(link.getAttribute('href')).toBe('https://telegram.org.evil.example/login');
     expect(asks(link)).toBe(true);
 
-    expect(asks(draw({_: 'textAutoUrl', text: plain('https://telegram.org')}).querySelector('a.anchor-url'))).toBe(false);
+    expect(asks(drawLink({_: 'textAutoUrl', text: plain('https://telegram.org')}))).toBe(false);
   });
 
   test('a text link to its own text asks when part of that text is an emoji or a spoiler', () => {
     const url = 'https://telegram.org.evil.example/login';
     const withEmoji = concat(plain('https://telegram.org'), emoji('.evil.example/login'));
     const withSpoiler = concat(plain('https://telegram.org'), {_: 'textSpoiler', text: plain('.evil.example/login')});
-    expect(asks(draw({_: 'textUrl', text: withEmoji, url, webpage_id: '0'}).querySelector('a.anchor-url'))).toBe(true);
-    expect(asks(draw({_: 'textUrl', text: withSpoiler, url, webpage_id: '0'}).querySelector('a.anchor-url'))).toBe(true);
-    expect(asks(draw({_: 'textUrl', text: plain(url), url, webpage_id: '0'}).querySelector('a.anchor-url'))).toBe(false);
+    expect(asks(drawLink({_: 'textUrl', text: withEmoji, url, webpage_id: '0'}))).toBe(true);
+    expect(asks(drawLink({_: 'textUrl', text: withSpoiler, url, webpage_id: '0'}))).toBe(true);
+    expect(asks(drawLink({_: 'textUrl', text: plain(url), url, webpage_id: '0'}))).toBe(false);
   });
 
   test('a link asks when part of its text is a button\'s label, and a link button labelled with its address does not', () => {
@@ -76,11 +79,11 @@ describe('a link whose text is not all drawn as itself', () => {
       text: plain('.evil.example/'),
       type: {_: 'inlineButtonTypeCopy', copy_text: '-'}
     });
-    expect(asks(draw({_: 'textUrl', text: withButton, url, webpage_id: '0'}).querySelector('a.anchor-url'))).toBe(true);
-    expect(asks(draw({_: 'textAutoUrl', text: withButton}).querySelector('a.anchor-url'))).toBe(true);
+    expect(asks(drawLink({_: 'textUrl', text: withButton, url, webpage_id: '0'}))).toBe(true);
+    expect(asks(drawLink({_: 'textAutoUrl', text: withButton}))).toBe(true);
 
     // the button's own link is its label: it reads where it goes
-    const link = draw(linkButton(url)).querySelector('a.anchor-url');
+    const link = drawLink(linkButton(url));
     expect(link.getAttribute('href')).toBe(url);
     expect(asks(link)).toBe(false);
   });
@@ -120,7 +123,7 @@ describe('a link far into a long text', () => {
     const container = document.createElement('div');
     container.append(wrapRichText(before + url, {entities: [{_: 'messageEntityUrl', offset: before.length, length: url.length}]}));
 
-    const link = container.querySelector('a.anchor-url');
+    const link = linkIn(container);
     expect(link.textContent).toBe(url);
     expect(link.getAttribute('href')).toBe(url);
     expect(container.textContent).toBe(before + url);
@@ -131,22 +134,21 @@ describe('a link that reads as its address', () => {
   const ADDRESS = 'https://link.example/=txen?nigol/gro.rehto//:sptth';
 
   test('is isolated left to right, a text link as an auto link is', () => {
-    const textLink = draw(concat(plain('Confirm at \u202e'), {_: 'textUrl', url: ADDRESS, text: plain(ADDRESS), webpage_id: '0'}))
-    .querySelector('a.anchor-url');
+    const textLink = drawLink(concat(plain('Confirm at \u202e'), {_: 'textUrl', url: ADDRESS, text: plain(ADDRESS), webpage_id: '0'}));
     expect(textLink.getAttribute('dir')).toBe('ltr');
     expect(asks(textLink)).toBe(false);
 
-    const autoLink = draw(concat(plain('Confirm at \u202e'), {_: 'textAutoUrl', text: plain(ADDRESS)})).querySelector('a.anchor-url');
+    const autoLink = drawLink(concat(plain('Confirm at \u202e'), {_: 'textAutoUrl', text: plain(ADDRESS)}));
     expect(autoLink.getAttribute('dir')).toBe('ltr');
 
     // * a text of its own keeps its own direction
-    const masked = draw({_: 'textUrl', url: ADDRESS, text: plain('שלום'), webpage_id: '0'}).querySelector('a.anchor-url');
+    const masked = drawLink({_: 'textUrl', url: ADDRESS, text: plain('שלום'), webpage_id: '0'});
     expect(masked.getAttribute('dir')).toBeNull();
   });
 
   test('asks when its text holds a character it is not drawn as', () => {
-    const textLink = (address: string) => draw({_: 'textUrl', url: address, text: plain(address), webpage_id: '0'}).querySelector('a.anchor-url');
-    const autoLink = (address: string) => draw({_: 'textAutoUrl', text: plain(address)}).querySelector('a.anchor-url');
+    const textLink = (address: string) => drawLink({_: 'textUrl', url: address, text: plain(address), webpage_id: '0'});
+    const autoLink = (address: string) => drawLink({_: 'textAutoUrl', text: plain(address)});
 
     for(const address of [
       'https://\u202e@link.example/=txen?nigol/gro.rehto', // a direction override inside the address
@@ -201,18 +203,15 @@ describe('a formatted date inside a link', () => {
 
   test('is drawn as the date, so the link asks', () => {
     const address = 'https://link.example/#accounts.other.example/signin';
-    const autoLink = draw({_: 'textAutoUrl', text: concat(plain('https://'), date('link.example/#', {relative: true}), plain('accounts.other.example/signin'))})
-    .querySelector('a.anchor-url');
+    const autoLink = drawLink({_: 'textAutoUrl', text: concat(plain('https://'), date('link.example/#', {relative: true}), plain('accounts.other.example/signin'))});
     expect(autoLink.getAttribute('href')).toBe(address);
     expect(asks(autoLink)).toBe(true);
 
-    const textLink = draw({_: 'textUrl', url: address, webpage_id: '0', text: concat(plain('https://'), date('link.example/#', {day_of_week: true}), plain('accounts.other.example/signin'))})
-    .querySelector('a.anchor-url');
+    const textLink = drawLink({_: 'textUrl', url: address, webpage_id: '0', text: concat(plain('https://'), date('link.example/#', {day_of_week: true}), plain('accounts.other.example/signin'))});
     expect(asks(textLink)).toBe(true);
 
     // * a date without a format is drawn as its text
-    const plainDate = draw({_: 'textAutoUrl', text: concat(plain('https://'), date('link.example', {}), plain('/path'))})
-    .querySelector('a.anchor-url');
+    const plainDate = drawLink({_: 'textAutoUrl', text: concat(plain('https://'), date('link.example', {}), plain('/path'))});
     expect(asks(plainDate)).toBe(false);
   });
 
@@ -227,7 +226,7 @@ describe('a link that ends inside an emoji', () => {
     // the link's last digit and the two characters after it are a keycap emoji
     const url = 'https://link.example:8/1';
     const container = draw(concat({_: 'textUrl', url, webpage_id: '0', text: plain(url)}, plain('️⃣\n\nhttps://other.example/login')));
-    const link = container.querySelector('a.anchor-url');
+    const link = linkIn(container);
     expect(link.getAttribute('href')).toBe(url);
     expect(link.textContent).not.toContain('other.example');
     expect(container.textContent.endsWith('\n\nhttps://other.example/login')).toBe(true);
@@ -281,17 +280,15 @@ describe('a link with a handler of its own', () => {
 
   test('is told it is masked when some of its text is not drawn as itself', () => {
     const prefix = URL.slice(0, -'Meeting-notes'.length);
-    const spoiled = draw({_: 'textUrl', url: URL, webpage_id: '0', text: concat({_: 'textSpoiler', text: plain(prefix)}, plain('Meeting-notes'))})
-    .querySelector<HTMLAnchorElement>('a.anchor-url');
+    const spoiled = drawLink({_: 'textUrl', url: URL, webpage_id: '0', text: concat({_: 'textSpoiler', text: plain(prefix)}, plain('Meeting-notes'))});
     expect(pressMasked(spoiled)).toBe(true);
 
     // a formula drawn as nothing, whose text completes the address
-    const withFormula = draw({_: 'textUrl', url: URL, webpage_id: '0', text: concat({_: 'textMath', source: '\\vphantom{x}'}, plain('Meeting-notes'))})
-    .querySelector<HTMLAnchorElement>('a.anchor-url');
+    const withFormula = drawLink({_: 'textUrl', url: URL, webpage_id: '0', text: concat({_: 'textMath', source: '\\vphantom{x}'}, plain('Meeting-notes'))});
     withFormula.textContent = URL;
     expect(pressMasked(withFormula)).toBe(true);
 
-    expect(pressMasked(draw({_: 'textUrl', url: URL, webpage_id: '0', text: plain(URL)}).querySelector('a.anchor-url'))).toBe(false);
-    expect(pressMasked(draw({_: 'textUrl', url: URL, webpage_id: '0', text: plain('Meeting-notes')}).querySelector('a.anchor-url'))).toBe(true);
+    expect(pressMasked(drawLink({_: 'textUrl', url: URL, webpage_id: '0', text: plain(URL)}))).toBe(false);
+    expect(pressMasked(drawLink({_: 'textUrl', url: URL, webpage_id: '0', text: plain('Meeting-notes')}))).toBe(true);
   });
 });

@@ -33,7 +33,7 @@ vi.mock('@lib/rootScope', () => ({
 }));
 
 import {toastNew} from '@components/toast';
-import {getCurrentAccount, setAccountSwitchingTo} from '@lib/accounts/getCurrentAccount';
+import {startAccountSwitch} from '@/tests/helpers/accountSwitch';
 import {handleMissingInvitees} from '@components/addChatUsers';
 
 const CHAT_ID = 100 as ChatId;
@@ -100,14 +100,10 @@ describe('handleMissingInvitees', () => {
     vi.mocked(toastNew).mockClear();
     vi.spyOn(console, 'error').mockImplementation(() => {});
     mocks.getChatInviteLink.mockImplementationOnce(async() => {
-      setAccountSwitchingTo(getCurrentAccount() === 1 ? 2 : 1);
+      startAccountSwitch();
       throw {type: 'CHAT_ADMIN_REQUIRED'};
     });
-    try {
-      await handleMissingInvitees(CHAT_ID, missing, managers);
-    } finally {
-      setAccountSwitchingTo(undefined);
-    }
+    await handleMissingInvitees(CHAT_ID, missing, managers);
 
     expect(toastNew).not.toHaveBeenCalled();
   });

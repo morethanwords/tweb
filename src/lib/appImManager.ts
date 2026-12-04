@@ -3,6 +3,7 @@ import isTargetAnInput from '@helpers/dom/isTargetAnInput';
 import {isWebPageUrl} from '@lib/richTextProcessor/matchUrlProtocol';
 import type {GroupCallId, MyGroupCall} from '@appManagers/appGroupCallsManager';
 import type {ApiLimitType} from '@appManagers/apiManagerMethods';
+import type {UserTyping} from '@appManagers/appProfileManager';
 import type GroupCallInstance from '@lib/calls/groupCallInstance';
 import type CallInstance from '@lib/calls/callInstance';
 import animationIntersector from '@components/animationIntersector';
@@ -50,7 +51,7 @@ import telegramMeWebManager from '@lib/telegramMeWebManager';
 import {formatDate, ONE_DAY} from '@helpers/date';
 import createTopbarCall, {showOngoingCall, TopbarCallController} from '@components/topbarCall';
 import confirmationPopup from '@components/confirmationPopup';
-import requestPhone from '@components/requestPhone';
+import requestPhone, {type RequestPhoneOptions} from '@components/requestPhone';
 import IS_GROUP_CALL_SUPPORTED from '@environment/groupCallSupport';
 import IS_CONFERENCE_CALL_SUPPORTED from '@environment/conferenceCallSupport';
 import IS_CALL_SUPPORTED from '@environment/callSupport';
@@ -4423,7 +4424,7 @@ export class AppImManager extends EventListenerBase<{
     });
   }
 
-  public requestPhone(options: {peerId: PeerId, threadId?: number, replyToMsgId?: number}) {
+  public requestPhone(options: RequestPhoneOptions) {
     return requestPhone({...options, managers: bindManagersToSession(this.managers)});
   }
 
@@ -4493,12 +4494,15 @@ export class AppImManager extends EventListenerBase<{
       return;
     }
 
-    const typing = typings.find((typing) => typing.action._ === 'sendMessageEmojiInteraction');
-    if(typing?.action?._ !== 'sendMessageEmojiInteraction') {
+    const action = typings.find(
+      (typing): typing is UserTyping & {action: SendMessageAction.sendMessageEmojiInteraction} => {
+        return typing.action._ === 'sendMessageEmojiInteraction';
+      }
+    )?.action;
+    if(!action) {
       return;
     }
 
-    const action = typing.action;
     const bubble = chat.bubbles.getBubble(peerId, action.msg_id);
     if(!bubble?.classList.contains('emoji-big') || !getVisibleRect(bubble, chat.bubbles.scrollable.container)) {
       return;

@@ -81,20 +81,17 @@ describe('getBubbleHeightAtLeast', () => {
     // * a lower bound that drops them keeps a whole page of tall messages for a chat's first screen
     const text = 'intro\n' + 'a\n'.repeat(99) + 'a';
     const offset = 'intro\n'.length;
+    const afterIntro = {offset, length: text.length - offset};
+    const code: MessageEntity = {_: 'messageEntityCode', ...afterIntro};
+    const collapsedQuote: MessageEntity = {_: 'messageEntityBlockquote', pFlags: {collapsed: true}, ...afterIntro};
     expect(getBubbleHeightAtLeast(message({text}))).toBe(101 * 16);
-    expect(getBubbleHeightAtLeast(message({
-      text,
-      entities: [{_: 'messageEntityCode', offset, length: text.length - offset}]
-    }))).toBe(101 * 16);
+    expect(getBubbleHeightAtLeast(message({text, entities: [code]}))).toBe(101 * 16);
     expect(getBubbleHeightAtLeast(message({
       text: 'intro ' + 'a'.repeat(1000),
       entities: [{_: 'messageEntityCode', offset: 'intro '.length, length: 1000}]
     }))).toBe(16);
     // * nor for the lines of code a collapsed quote holds, whichever of the two comes first
-    for(const entities of [
-      [{_: 'messageEntityCode', offset, length: text.length - offset}, {_: 'messageEntityBlockquote', pFlags: {collapsed: true}, offset, length: text.length - offset}],
-      [{_: 'messageEntityBlockquote', pFlags: {collapsed: true}, offset, length: text.length - offset}, {_: 'messageEntityCode', offset, length: text.length - offset}]
-    ] as MessageEntity[][]) {
+    for(const entities of [[code, collapsedQuote], [collapsedQuote, code]]) {
       expect(getBubbleHeightAtLeast(message({text, entities}))).toBe(16 + 14);
     }
   });

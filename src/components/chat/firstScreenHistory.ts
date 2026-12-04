@@ -6,6 +6,7 @@ import canSeeMessageMedia from '@lib/appManagers/utils/messages/canSeeMessageMed
 import getGroupedText from '@appManagers/utils/messages/getGroupedText';
 import getMainGroupedMessage from '@appManagers/utils/messages/getMainGroupedMessage';
 import {richMessageToPlainMessage} from '@lib/richMessage';
+import {compareEntities} from '@lib/richTextProcessor/sortEntities';
 
 type HistoryMessage = Message.message | Message.messageService;
 
@@ -150,7 +151,7 @@ function splitText({text, entities}: LocalTextWithOptionalEntities): TextPart {
   }
 
   // * of two that start together the one around the other first, inline code last: what is inside a block is the block's
-  blocks.sort((a, b) => a.from - b.from || b.to - a.to || +(a.entity._ === 'messageEntityCode') - +(b.entity._ === 'messageEntityCode'));
+  blocks.sort((a, b) => compareEntities(a.entity, b.entity) || +(a.entity._ === 'messageEntityCode') - +(b.entity._ === 'messageEntityCode'));
   // * the line breaks at a chunk's end are a block's edge or the text's end, at its start - after a block - the block's
   const addParagraphs = (chunk: string, afterBlock: boolean) => {
     chunk = trimLineBreaks(chunk, afterBlock);

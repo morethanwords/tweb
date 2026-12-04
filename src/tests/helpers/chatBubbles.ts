@@ -11,7 +11,9 @@
  * its `vi.mock`s only reach the modules loaded after it.
  */
 
+import type {Mock} from 'vitest';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
+import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 
 const moduleMocks = vi.hoisted(() => {
   const noop = vi.fn();
@@ -132,7 +134,8 @@ export function makeRenderMessageHarness(ChatBubbles: ChatBubblesClass, chat: an
 
 /**
  * A hand-built harness `refreshHiddenLinks` goes through: the one rendered `message`, drawn in `bubble`, under
- * `peerSettings`; drawing it anew is `safeRenderMessage`, which never settles. `fields` go over it.
+ * `peerSettings`; drawing it anew is `safeRenderMessage`, which never settles. `fields` go over it (the returned
+ * `safeRenderMessage` included).
  */
 export function makeHiddenLinksRefreshHarness(ChatBubbles: ChatBubblesClass, options: {
   message: any,
@@ -149,11 +152,11 @@ export function makeHiddenLinksRefreshHarness(ChatBubbles: ChatBubblesClass, opt
     solidMessageBodies: new Map(),
     bubbleGroups: {getItemByBubble: () => ({message})},
     chat: {peerId: message.peerId, getMessageByPeer: () => message},
-    getRenderedHistory: () => [`${message.peerId}_${message.mid}`],
+    getRenderedHistory: () => [makeFullMid(message)],
     getBubble: () => bubble,
     shouldForceHideNonContactLinks: () => false,
     safeRenderMessage,
     ...options.fields
   });
-  return {harness, safeRenderMessage};
+  return {harness, safeRenderMessage: harness.safeRenderMessage as Mock};
 }

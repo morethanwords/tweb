@@ -15,6 +15,7 @@ import {
   EMBEDDED_PAGE_URL,
   channelChat,
   checkedGiftCode,
+  makePreparedInlineMessage,
   myBoosts,
   passwordState,
   premiumGiftOptions,
@@ -67,11 +68,7 @@ export async function makePanorama() {
   return new File([await makeGradientPng(3000, 100, [3000, 0], ['#2ea6ff', '#5b2ee5'])], 'sandbox-panorama.png', {type: 'image/png'});
 }
 
-/**
- * The chat of `peerId` (the given chat's own by default) whose Send sends, into the mock managers: what the send path
- * asks of its input, answered as an ordinary chat's would
- */
-// * the share popup of a message a mini app prepared, as `messages.getPreparedInlineMessage` returns it
+// * the share popup of a message a mini app prepared
 async function openPreparedMessage(
   ctx: PopupStoryContext,
   result: Partial<Pick<BotInlineResult.botInlineResult, 'title' | 'description'>> &
@@ -80,17 +77,14 @@ async function openPreparedMessage(
   const {default: showWebAppPreparedMessagePopup} = await import('@components/popups/webAppPreparedMessage');
   showWebAppPreparedMessagePopup({
     botId: ctx.peer('bot').toUserId(),
-    message: {
-      _: 'messages.preparedInlineMessage',
-      query_id: '1',
-      result: {_: 'botInlineResult', id: '1', type: 'article', ...result},
-      peer_types: [{_: 'inlineQueryPeerTypePM'}],
-      cache_time: 300,
-      users: []
-    }
+    message: makePreparedInlineMessage(result)
   });
 }
 
+/**
+ * The chat of `peerId` (the given chat's own by default) whose Send sends, into the mock managers: what the send path
+ * asks of its input, answered as an ordinary chat's would
+ */
 export function makeSendingChat(chat: any, peerId: PeerId = chat.peerId) {
   return {
     ...chat,

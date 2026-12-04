@@ -2,6 +2,7 @@ import '@helpers/peerIdPolyfill';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {ChatType} from '@components/chat/chatType';
+import {makePreparedInlineMessage} from '@components/popupSandbox/fixtures';
 import rootScope from '@lib/rootScope';
 
 /**
@@ -80,19 +81,10 @@ async function share(onScreen: PeerId) {
 
   showWebAppPreparedMessagePopup({
     botId: 777 as BotId,
-    message: {
-      _: 'messages.preparedInlineMessage',
-      query_id: '1',
-      result: {
-        _: 'botInlineResult',
-        id: '1',
-        type: 'article',
-        send_message: {_: 'botInlineMessageText', pFlags: {}, message: 'A shared message'}
-      },
-      peer_types: [{_: 'inlineQueryPeerTypeChat'}],
-      cache_time: 300,
-      users: []
-    }
+    message: makePreparedInlineMessage(
+      {send_message: {_: 'botInlineMessageText', pFlags: {}, message: 'A shared message'}},
+      [{_: 'inlineQueryPeerTypeChat'}]
+    )
   });
 
   expect(await mocks.share()).toBe(true);

@@ -6,6 +6,7 @@ import ListenerSetter from '@helpers/listenerSetter';
 import {render} from 'solid-js/web';
 import ejectBubble from '@components/chat/bubbles/ejectBubble';
 import {markMessageLinkEntity} from '@lib/richTextProcessor/filterDisabledEntities';
+import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 let BubbleGroups: typeof import('@components/chat/bubbleGroups').default;
@@ -37,6 +38,8 @@ afterEach(() => {
 });
 
 const peerId = 10 as PeerId;
+// * a sender the chat still offers to report: the links of its messages are held back
+const REPORT_SPAM_SETTINGS = {_: 'peerSettings', pFlags: {report_spam: true}} as PeerSettings;
 
 function message(): Message.message {
   return {
@@ -1520,29 +1523,19 @@ test('guards the ultimate visible source while a hidden-link candidate is still 
   source.append(anchor);
   candidate.dataset.hiddenLinks = '1';
   document.body.append(source);
-  const bubbles: Record<string, HTMLElement> = {'10_100': candidate};
-  const safeRenderMessage = vi.fn();
-  const harness = Object.assign(Object.create(ChatBubbles.prototype), {
-    peerSettings: {
-      _: 'peerSettings',
-      pFlags: {report_spam: true}
-    },
-    bubbles,
-    bubblesToReplace: new Map([[candidate, {
-      source,
-      fullMid: '10_100',
-      rollbackFullMidBubble: source,
-      previousFullMidSkipped: false
-    }]]),
-    hiddenLinksPendingBubbles: new Set<HTMLElement>(),
-    solidMessageBodies: new Map(),
-    bubbleGroups: {getItemByBubble: () => ({message: currentMessage})},
-    chat: {peerId, getMessageByPeer: () => currentMessage},
-    getRenderedHistory: () => ['10_100'],
-    getBubble: (fullMid: string) => bubbles[fullMid],
-    shouldForceHideNonContactLinks: () => false,
-    safeRenderMessage
-  }) as any;
+  const {harness, safeRenderMessage} = makeHiddenLinksRefreshHarness(ChatBubbles, {
+    message: currentMessage,
+    bubble: candidate,
+    peerSettings: REPORT_SPAM_SETTINGS,
+    fields: {
+      bubblesToReplace: new Map([[candidate, {
+        source,
+        fullMid: makeFullMid(currentMessage),
+        rollbackFullMidBubble: source,
+        previousFullMidSkipped: false
+      }]])
+    }
+  });
 
   source.addEventListener('click', cancelPendingHiddenLinksEvent, {capture: true});
   harness.refreshHiddenLinks(true);
@@ -1570,7 +1563,7 @@ test('keeps the old legacy bubble inert while its async replacement is delayed',
   const {harness, safeRenderMessage} = makeHiddenLinksRefreshHarness(ChatBubbles, {
     message,
     bubble,
-    peerSettings: {_: 'peerSettings', pFlags: {report_spam: true}}
+    peerSettings: REPORT_SPAM_SETTINGS
   });
 
   harness.refreshHiddenLinks(true);
@@ -1598,26 +1591,19 @@ test('does not rerender an already hidden replacement after the pending batch se
   let currentBubble = oldBubble;
   let resolvePendingRender: () => void;
   const messagesQueuePromise = new Promise<void>((resolve) => resolvePendingRender = resolve);
-  const safeRenderMessage = vi.fn(() => {
-    currentBubble = replacementBubble;
-    return Promise.resolve({bubble: replacementBubble});
+  const {harness, safeRenderMessage} = makeHiddenLinksRefreshHarness(ChatBubbles, {
+    message: currentMessage,
+    bubble: oldBubble,
+    peerSettings: REPORT_SPAM_SETTINGS,
+    fields: {
+      batchProcessor: {queuePromise: messagesQueuePromise},
+      getBubble: () => currentBubble,
+      safeRenderMessage: vi.fn(() => {
+        currentBubble = replacementBubble;
+        return Promise.resolve({bubble: replacementBubble});
+      })
+    }
   });
-  const harness = Object.assign(Object.create(ChatBubbles.prototype), {
-    peerSettings: {
-      _: 'peerSettings',
-      pFlags: {report_spam: true}
-    },
-    batchProcessor: {queuePromise: messagesQueuePromise},
-    bubblesToReplace: new Map(),
-    hiddenLinksPendingBubbles: new Set<HTMLElement>(),
-    solidMessageBodies: new Map(),
-    bubbleGroups: {getItemByBubble: () => ({message: currentMessage})},
-    chat: {peerId, isBot: false, getMessageByPeer: () => currentMessage},
-    getRenderedHistory: () => ['10_100'],
-    getBubble: () => currentBubble,
-    shouldForceHideNonContactLinks: () => false,
-    safeRenderMessage
-  }) as any;
 
   harness.handleMessageLinkPolicyChange(false, true);
   await Promise.resolve();
@@ -1648,23 +1634,16 @@ test.each(['cancelled', 'rejected'] as const)(
     bubble.append(anchor, phone, botCommand, timestamp, plainControl);
     document.body.append(bubble);
     bubble.inert = false;
-    const harness = Object.assign(Object.create(ChatBubbles.prototype), {
-      peerSettings: {
-        _: 'peerSettings',
-        pFlags: {report_spam: true}
-      },
-      bubblesToReplace: new Map(),
-      hiddenLinksPendingBubbles: new Set<HTMLElement>(),
-      solidMessageBodies: new Map(),
-      bubbleGroups: {getItemByBubble: () => ({message: currentMessage})},
-      chat: {peerId, getMessageByPeer: () => currentMessage},
-      getRenderedHistory: () => ['10_100'],
-      getBubble: () => bubble,
-      shouldForceHideNonContactLinks: () => false,
-      safeRenderMessage: vi.fn(() => outcome === 'cancelled' ?
-        Promise.resolve(undefined) :
-        Promise.reject(new Error('render failed')))
-    }) as any;
+    const {harness} = makeHiddenLinksRefreshHarness(ChatBubbles, {
+      message: currentMessage,
+      bubble,
+      peerSettings: REPORT_SPAM_SETTINGS,
+      fields: {
+        safeRenderMessage: vi.fn(() => outcome === 'cancelled' ?
+          Promise.resolve(undefined) :
+          Promise.reject(new Error('render failed')))
+      }
+    });
     const plainControlClick = vi.fn();
     const plainControlContextMenu = vi.fn();
     plainControl.addEventListener('click', plainControlClick);
@@ -1689,10 +1668,7 @@ test.each(['cancelled', 'rejected'] as const)(
 );
 
 test('preserves same-peer policy and drops it for another peer', () => {
-  const peerSettings = {
-    _: 'peerSettings',
-    pFlags: {report_spam: true}
-  } as PeerSettings;
+  const peerSettings = REPORT_SPAM_SETTINGS;
   const testPeerNonContactState = {userId: 1 as UserId, isNonContact: true};
 
   expect(retainMessageLinkPolicyOnCleanup(
@@ -1709,10 +1685,7 @@ test('preserves same-peer policy and drops it for another peer', () => {
 
 test('keeps retained chat generations on their captured link policy after a peer switch', () => {
   const trustedPeerId = 11 as PeerId;
-  const suspiciousSettings = {
-    _: 'peerSettings',
-    pFlags: {report_spam: true}
-  } as PeerSettings;
+  const suspiciousSettings = REPORT_SPAM_SETTINGS;
   const oldPolicy = {
     peerId,
     peerSettings: suspiciousSettings,

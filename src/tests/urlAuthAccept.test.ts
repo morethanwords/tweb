@@ -32,23 +32,34 @@ const request: UrlAuthResult.urlAuthResultRequest = {
   domain: 'example.com'
 };
 
+// * a login done: the link it gives
+const LOGGED_IN_URL = 'https://example.com/logged-in';
+const loggedIn = async(): Promise<UrlAuthResult> => ({_: 'urlAuthResultAccepted', url: LOGGED_IN_URL});
+
 const prototype = AppImManager.prototype as any;
 
-function makeHost(acceptUrlAuth: () => Promise<UrlAuthResult>) {
+// * the login the button asks for is answered by `requestUrlAuth`, the user's agreement to it - if there is one to
+// * give - by `acceptUrlAuth`
+function makeHost(requestUrlAuth: () => Promise<UrlAuthResult>, acceptUrlAuth?: () => Promise<UrlAuthResult>) {
   return {
     managers: {
       appSeamlessLoginManager: {
-        requestUrlAuth: vi.fn(async() => request),
-        acceptUrlAuth: vi.fn(acceptUrlAuth)
+        requestUrlAuth: vi.fn(requestUrlAuth),
+        ...(acceptUrlAuth && {acceptUrlAuth: vi.fn(acceptUrlAuth)})
       }
     }
   };
 }
 
+const pressButton = (host: ReturnType<typeof makeHost>) => {
+  return prototype.handleUrlAuth.call(host, {peerId: PEER_ID, mid: 1, buttonId: 2, url: URL});
+};
+
 // * the login the user agreed to; asked again, they would cancel it
-async function logIn(host: ReturnType<typeof makeHost>) {
+async function logIn(acceptUrlAuth: () => Promise<UrlAuthResult>) {
+  const host = makeHost(async() => request, acceptUrlAuth);
   mocks.confirmationPopup.mockResolvedValueOnce([true, false]).mockRejectedValue(new Error('cancelled'));
-  await prototype.handleUrlAuth.call(host, {peerId: PEER_ID, mid: 1, buttonId: 2, url: URL});
+  await pressButton(host);
   await vi.waitFor(() => expect(host.managers.appSeamlessLoginManager.acceptUrlAuth).toHaveBeenCalled());
   await pause(0);
 }
@@ -59,34 +70,30 @@ afterEach(() => {
 
 describe('a login button the user agreed to', () => {
   test('opens the link the login gave', async() => {
-    const host = makeHost(async() => ({_: 'urlAuthResultAccepted', url: 'https://example.com/logged-in'}));
-    await logIn(host);
+    await logIn(loggedIn);
 
-    expect(mocks.safeWindowOpen).toHaveBeenCalledWith('https://example.com/logged-in');
+    expect(mocks.safeWindowOpen).toHaveBeenCalledWith(LOGGED_IN_URL);
   });
 
   test('opens its own link when the server refuses the login', async() => {
-    const host = makeHost(async() => {
+    await logIn(async() => {
       throw {type: 'URL_INVALID'};
     });
-    await logIn(host);
 
     expect(mocks.safeWindowOpen).toHaveBeenCalledWith(URL);
   });
 
   test('opens its own link when the server asks again, instead of asking the user again', async() => {
-    const host = makeHost(async() => request);
-    await logIn(host);
+    await logIn(async() => request);
 
     expect(mocks.confirmationPopup).toHaveBeenCalledTimes(1);
     expect(mocks.safeWindowOpen).toHaveBeenCalledWith(URL);
   });
 
   test('opens nothing for an account left meanwhile', async() => {
-    const host = makeHost(async() => {
+    await logIn(async() => {
       throw {type: 'MIDDLEWARE'};
     });
-    await logIn(host);
 
     expect(mocks.safeWindowOpen).not.toHaveBeenCalled();
   });
@@ -113,9 +120,16 @@ describe('a login button with no login to offer', () => {
   });
 
   const press = async(requestUrlAuth: () => Promise<UrlAuthResult>) => {
-    const host = {managers: {appSeamlessLoginManager: {requestUrlAuth: vi.fn(requestUrlAuth)}}};
-    await prototype.handleUrlAuth.call(host, {peerId: PEER_ID, mid: 1, buttonId: 2, url: URL});
+    await pressButton(makeHost(requestUrlAuth));
     await pause(0);
+  };
+
+  // * the one anchor its link was opened by: of the button's address, clicked in the document
+  const openedBy = () => {
+    expect(clicked).toHaveLength(1);
+    expect(clicked[0].href).toBe(URL);
+    expect(connected).toEqual([true]);
+    return clicked[0];
   };
 
   test.each([
@@ -126,11 +140,9 @@ describe('a login button with no login to offer', () => {
   ])('asks before opening its link when %s', async(_, requestUrlAuth) => {
     await press(requestUrlAuth);
 
-    expect(clicked).toHaveLength(1);
-    expect(clicked[0].href).toBe(URL);
-    expect(clicked[0].getAttribute('onclick')).toBe('showMaskedAlert(this)');
-    expect(connected).toEqual([true]);
-    expect(clicked[0].isConnected).toBe(false);
+    const anchor = openedBy();
+    expect(anchor.getAttribute('onclick')).toBe('showMaskedAlert(this)');
+    expect(anchor.isConnected).toBe(false);
     expect(mocks.safeWindowOpen).not.toHaveBeenCalled();
   });
 
@@ -174,10 +186,7 @@ describe('a login button with no login to offer', () => {
       setAppStateSilent('appConfig', {} as any);
     }
 
-    expect(clicked).toHaveLength(1);
-    expect(clicked[0].href).toBe(URL);
-    expect(clicked[0].getAttribute('onclick')).toBeNull();
-    expect(connected).toEqual([true]);
+    expect(openedBy().getAttribute('onclick')).toBeNull();
   });
 
   test('opens nothing for an account left meanwhile', async() => {
@@ -190,9 +199,9 @@ describe('a login button with no login to offer', () => {
   });
 
   test('opens the link a login it needs no question for gave, as it is', async() => {
-    await press(async() => ({_: 'urlAuthResultAccepted', url: 'https://example.com/logged-in'}));
+    await press(loggedIn);
 
-    expect(mocks.safeWindowOpen).toHaveBeenCalledWith('https://example.com/logged-in');
+    expect(mocks.safeWindowOpen).toHaveBeenCalledWith(LOGGED_IN_URL);
     expect(clicked).toHaveLength(0);
   });
 });
