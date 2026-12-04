@@ -32,7 +32,7 @@ import {render} from 'solid-js/web';
 import {attachClassName} from '@helpers/solid/classname';
 import showWebAppEmojiStatusAccessPopup from '@components/popups/webAppEmojiStatusAccess';
 import {toastNew} from '@components/toast';
-import tsNow from '@helpers/tsNow';
+import {getServerTime} from '@stores/serverTime';
 import {MyDocument} from '@appManagers/appDocsManager';
 import showWebAppLocationAccessPopup from '@components/popups/webAppLocationAccess';
 import {IS_SAFARI} from '@environment/userAgent';
@@ -823,7 +823,7 @@ export default class WebApp {
     // * the period the popup names is the one sent: whole seconds (tdesktop rounds them), none below zero (its
     // * DURATION_INVALID), and none past the last date the request's int can hold, which would wrap to another date
     const asked = data.duration ?? 0;
-    if(typeof(asked) !== 'number' || !(asked >= 0) || asked > 0x7FFFFFFF - tsNow(true)) {
+    if(typeof(asked) !== 'number' || !(asked >= 0) || asked > 0x7FFFFFFF - getServerTime()) {
       telegramWebView.dispatchWebViewEvent('emoji_status_failed', {error: 'DURATION_INVALID'});
       return;
     }
@@ -846,7 +846,7 @@ export default class WebApp {
             await managers.appUsersManager.updateEmojiStatus({
               _: 'emojiStatus',
               document_id: doc.id, // * the emoji the popup showed
-              until: duration ? tsNow(true) + duration : undefined
+              until: duration ? getServerTime() + duration : undefined // * by the server's clock
             });
             toastNew({langPackKey: 'SetAsEmojiStatusInfo'});
             telegramWebView.dispatchWebViewEvent('emoji_status_set', undefined);

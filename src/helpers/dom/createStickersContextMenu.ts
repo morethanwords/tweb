@@ -8,7 +8,7 @@ import {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import ChatInput from '@components/chat/input';
 import {copyTextToClipboard} from '@helpers/clipboard';
 import {getEmojiFromElement} from '@components/emoticonsDropdown/tabs/emoji';
-import tsNow from '@helpers/tsNow';
+import {getServerTime} from '@stores/serverTime';
 import {toastNew} from '@components/toast';
 import {DocumentAttribute, EmojiStatus, InputStickerSet} from '@layer';
 
@@ -71,7 +71,8 @@ export default function createStickersContextMenu({
     updateEmojiStatus({
       _: 'emojiStatus',
       document_id: doc.id,
-      until: tsNow(true) + duration
+      // * the end is by the server's clock, as it takes it off by that (and so does the worker)
+      until: getServerTime() + duration
     });
   };
 

@@ -8,6 +8,7 @@ import getStarGiftChannelPeerId from '@appManagers/utils/gifts/getStarGiftChanne
 import {nanotonToJsNumber} from '@helpers/nanoton';
 import {inputStarGiftEquals} from '@appManagers/utils/gifts/inputStarGiftEquals';
 import getUniqueGiftAttributes from '@appManagers/utils/gifts/getUniqueGiftAttributes';
+import getWornGiftSlug from '@appManagers/utils/gifts/getWornGiftSlug';
 import {randomLong} from '@helpers/random';
 import createSerializedQueue, {SerializedQueue} from '@helpers/createSerializedQueue';
 import noop from '@helpers/noop';
@@ -108,7 +109,6 @@ function mapPremiumOptions(premiumOptions: PremiumGiftCodeOption.premiumGiftCode
 export default class AppGiftsManager extends AppManager {
   private cachedStarGiftOptions?: MyStarGift[];
   private cachedStarGiftOptionsHash = 0;
-  private wearingGiftSlug?: string | null;
   /** a peer's settings of its gifts the screens show before the server takes them, by `${setting}_${peerId}` (`write`) */
   private writeQueues = new Map<string, SerializedQueue>();
   /** how many of those writes have been answered, by the same key (`getReadKey`) */
@@ -143,30 +143,23 @@ export default class AppGiftsManager extends AppManager {
             break;
           }
         }
-      },
-      updateUserEmojiStatus: (upd) => {
-        if(upd.user_id !== this.rootScope.myId) return;
-
-        if(this.wearingGiftSlug) {
-          this.rootScope.dispatchEvent('star_gift_update', {input: {_: 'inputSavedStarGiftSlug', slug: this.wearingGiftSlug}, wearing: false});
-        }
-
-        if(upd.emoji_status._ === 'emojiStatusCollectible') {
-          this.wearingGiftSlug = upd.emoji_status.slug;
-          this.rootScope.dispatchEvent('star_gift_update', {input: {_: 'inputSavedStarGiftSlug', slug: this.wearingGiftSlug}, wearing: true});
-        } else {
-          this.wearingGiftSlug = null;
-        }
       }
     })
   }
 
-  private async ensureHaveWearingGiftSlug() {
-    if(this.wearingGiftSlug === undefined) {
-      const self = this.appUsersManager.getSelf();
-      if(!self) return
-      this.wearingGiftSlug = self.emoji_status?._ === 'emojiStatusCollectible' ? self.emoji_status.slug : null;
+  /**
+   * The gift the signed-in user wears as their emoji status changed - by an update, or by running out (told by the
+   * users manager, which keeps the status)
+   */
+  public onSelfWornGiftChanged(fromSlug: string | undefined, toSlug: string | undefined) {
+    const tell = (slug: string | undefined, wearing: boolean) => {
+      if(slug) {
+        this.rootScope.dispatchEvent('star_gift_update', {input: {_: 'inputSavedStarGiftSlug', slug}, wearing});
+      }
     };
+
+    tell(fromSlug, false);
+    tell(toSlug, true);
   }
 
   public wrapGift(gift: StarGift): MyStarGift {
@@ -214,7 +207,7 @@ export default class AppGiftsManager extends AppManager {
         resellOnlyTon: gift.pFlags.resale_ton_only,
         ownerId: getPeerId(gift.owner_id),
         input: {_:'inputSavedStarGiftSlug', slug: gift.slug},
-        isWearing: gift.slug === this.wearingGiftSlug
+        isWearing: gift.slug === getWornGiftSlug(this.appUsersManager.getSelf()?.emoji_status)
       };
     }
   }
@@ -316,9 +309,6 @@ export default class AppGiftsManager extends AppManager {
   }) {
     // * the settings a page carries as the server has them once their writes on the way are answered
     await this.afterWrites(params.peerId, params.withCollections ? ['notifications', 'collectionsOrder'] : ['notifications']);
-    if(params.peerId === this.rootScope.myId) {
-      await this.ensureHaveWearingGiftSlug();
-    }
 
     const isUser = params.peerId.isUser();
     const inputPeer = this.appPeersManager.getInputPeerById(params.peerId)

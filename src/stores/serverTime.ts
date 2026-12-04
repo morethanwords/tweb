@@ -1,7 +1,7 @@
 import {createRoot, createSignal} from 'solid-js';
 import rootScope from '@lib/rootScope';
 import sessionStorage from '@lib/sessionStorage';
-import {serverNow} from '@helpers/tsNow';
+import {serverNow, serverNowMs} from '@helpers/tsNow';
 import {hotListen} from '@helpers/hotModule';
 import latestAnswer from '@helpers/latestAnswer';
 import noop from '@helpers/noop';
@@ -85,5 +85,5 @@ export function getServerTime() {
 /** Now by the server's clock in milliseconds, as `Date.now()` is the device's: the clock of a date picker of the server's
  * dates (to the millisecond: a minute picked is over as it begins) */
 export function getServerTimeMs() {
-  return Date.now() + getServerTimeOffset() * 1000;
+  return serverNowMs(getServerTimeOffset());
 }

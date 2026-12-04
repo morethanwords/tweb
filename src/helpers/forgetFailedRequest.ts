@@ -1,3 +1,5 @@
+import {MAX_TIMEOUT} from '@lib/constants';
+
 /**
  * A request kept for whoever asks next - while it is on its way, and once answered - but not once it has failed:
  * then it is forgotten, if it is still the one kept, and the next ask goes to the server again instead of getting
@@ -7,9 +9,6 @@
  *
  *   return this.x ??= forgetFailedRequest(this.apiManager.invokeApi(...), () => this.x, () => this.x = undefined);
  */
-// * the longest delay a timer takes
-const MAX_TIMEOUT = 2 ** 31 - 1;
-
 export default function forgetFailedRequest<T>(
   promise: Promise<T>,
   kept: () => unknown,

@@ -26,6 +26,8 @@ import {getUserSortName} from '@appManagers/utils/users/sortContacts';
 import {AppStoragesManager} from '@appManagers/appStoragesManager';
 import deepEqual from '@helpers/object/deepEqual';
 import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
+import EmojiStatusExpiry from '@appManagers/utils/peers/emojiStatusExpiry';
+import getWornGiftSlug from '@appManagers/utils/gifts/getWornGiftSlug';
 import callbackify from '@helpers/callbackify';
 import forgetFailedRequest from '@helpers/forgetFailedRequest';
 import forgetSettledRequest from '@helpers/forgetSettledRequest';
@@ -112,6 +114,16 @@ export class AppUsersManager extends AppManager {
 
   private requirementsToContactPromises: Map<UserId, CancellablePromise<RequirementToContact>>;
   private requirementsToContactProcessing: boolean;
+
+  // * a status set for a time is not taken off by the server when it runs out
+  private emojiStatusExpiry = new EmojiStatusExpiry<UserId>({
+    getServerTimeOffset: () => this.timeManager.getServerTimeOffset(),
+    // * the first difference is asked for once the offset kept on disk is in, and answered by the server's clock
+    isClockChecked: () => !this.apiUpdatesManager.isInitialSync(),
+    whenClockChecked: () => this.apiUpdatesManager.whenInitialSynced(),
+    listen: (event, callback) => this.rootScope.addEventListener(event, callback),
+    onExpire: (userId) => this.onEmojiStatusExpired(userId)
+  });
 
   protected after() {
     this.clear(true);
@@ -271,11 +283,13 @@ export class AppUsersManager extends AppManager {
 
           this.storage.delete(userId);
           delete this.users[userId];
+          this.emojiStatusExpiry.untrack(userId.toUserId());
         }
       }
     } else {
       this.users = {};
       this.usernames = {};
+      this.emojiStatusExpiry.clear();
       this.requirementsToContactPromises = new Map();
       this.requirementsToContactProcessing = false;
     }
@@ -896,9 +910,7 @@ export class AppUsersManager extends AppManager {
     //   user.username = user.usernames.find((username) => username.pFlags.active).username;
     // }
 
-    if(user.emoji_status?._ === 'emojiStatusEmpty') {
-      delete user.emoji_status;
-    }
+    this.emojiStatusExpiry.sync(userId, user);
 
     const peerId = userId.toPeerId(false);
     if(oldUser === undefined) {
@@ -921,6 +933,9 @@ export class AppUsersManager extends AppManager {
       const changedPhoto = oldPhotoId !== newPhotoId;
       const changedEmojiStatus = (oldUser.emoji_status as EmojiStatus.emojiStatus)?.document_id !==
         (user.emoji_status as EmojiStatus.emojiStatus)?.document_id;
+      // * the gift worn as the status, by the status as kept (one that came after its end is not worn); by its slug, as
+      // * gifts of one model show the same emoji
+      const oldWornGift = getWornGiftSlug(oldUser.emoji_status), wornGift = getWornGiftSlug(user.emoji_status);
 
       const changedPremium = oldUser.pFlags.premium !== user.pFlags.premium;
       const changedAnyBadge = changedPremium ||
@@ -976,8 +991,8 @@ export class AppUsersManager extends AppManager {
         this.rootScope.dispatchEvent('peer_title_edit', {peerId});
       }
 
-      if(changedEmojiStatus && user.pFlags.self) {
-        this.rootScope.dispatchEvent('emoji_status_change');
+      if(user.pFlags.self) {
+        this.onSelfEmojiStatusChanged(changedEmojiStatus, oldWornGift, wornGift);
       }
     }
 
@@ -1050,6 +1065,32 @@ export class AppUsersManager extends AppManager {
       if(this.rootScope.premium !== isPremium) {
         this.rootScope.dispatchEvent('premium_toggle_private', {isNew: !oldUser, isPremium});
       }
+    }
+  }
+
+  private onEmojiStatusExpired(userId: UserId) {
+    const user = this.users[userId];
+    if(!user?.emoji_status) {
+      return;
+    }
+
+    const wornGift = getWornGiftSlug(user.emoji_status);
+    delete user.emoji_status;
+    this.onUserChanged(user);
+    this.rootScope.dispatchEvent('peer_title_edit', {peerId: userId.toPeerId(false)});
+    if(user.pFlags.self) {
+      this.onSelfEmojiStatusChanged(true, wornGift, undefined);
+    }
+  }
+
+  /** The signed-in user's emoji status changed: the screens told if its emoji did, the gifts if the gift worn as it did */
+  private onSelfEmojiStatusChanged(changedEmoji: boolean, fromWornGift: string | undefined, toWornGift: string | undefined) {
+    if(changedEmoji) {
+      this.rootScope.dispatchEvent('emoji_status_change');
+    }
+
+    if(fromWornGift !== toWornGift) {
+      this.appGiftsManager.onSelfWornGiftChanged(fromWornGift, toWornGift);
     }
   }
 

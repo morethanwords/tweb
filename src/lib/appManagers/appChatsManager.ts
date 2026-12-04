@@ -18,6 +18,7 @@ import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId'
 import {randomLong} from '@helpers/random';
 import tsNow from '@helpers/tsNow';
 import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
+import EmojiStatusExpiry from '@appManagers/utils/peers/emojiStatusExpiry';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {getUpdatesList} from '@lib/calls/helpers/groupCallUpdates';
@@ -92,6 +93,16 @@ export class AppChatsManager extends AppManager {
   // * the saves of a chat's allowed reactions sent and the newest one applied, see `setChatAvailableReactions`
   private reactionsSaves: {[chatId: ChatId]: {sent: number, applied: {reactions: number, limit: number, paid: number}, values: ChatAvailableReactionsOptions & {reactions?: ChatReactions}}} = {};
 
+  // * a status set for a time is not taken off by the server when it runs out
+  private emojiStatusExpiry = new EmojiStatusExpiry<ChatId>({
+    getServerTimeOffset: () => this.timeManager.getServerTimeOffset(),
+    // * the first difference is asked for once the offset kept on disk is in, and answered by the server's clock
+    isClockChecked: () => !this.apiUpdatesManager.isInitialSync(),
+    whenClockChecked: () => this.apiUpdatesManager.whenInitialSynced(),
+    listen: (event, callback) => this.rootScope.addEventListener(event, callback),
+    onExpire: (chatId) => this.onEmojiStatusExpired(chatId)
+  });
+
   protected after() {
     this.clear(true);
 
@@ -145,11 +156,13 @@ export class AppChatsManager extends AppManager {
 
           this.storage.delete(chatId);
           delete this.chats[chatId];
+          this.emojiStatusExpiry.untrack(chatId.toChatId());
           this.mirrorChat(chatId.toChatId());
         }
       }
     } else {
       this.chats = {};
+      this.emojiStatusExpiry.clear();
     }
 
     this.recommendations = {};
@@ -274,9 +287,7 @@ export class AppChatsManager extends AppManager {
       this.usernames[searchUsername] = chat.id;
     } */
 
-    if((chat as Chat.channel).emoji_status?._ === 'emojiStatusEmpty') {
-      delete (chat as Chat.channel).emoji_status;
-    }
+    this.emojiStatusExpiry.sync(chat.id, chat as Chat.channel);
 
     const peerId = chat.id.toPeerId(true);
     if(oldChat === undefined) {
@@ -350,6 +361,17 @@ export class AppChatsManager extends AppManager {
         communityId
       });
     }
+  }
+
+  private onEmojiStatusExpired(chatId: ChatId) {
+    const chat = this.chats[chatId] as Chat.channel;
+    if(!chat?.emoji_status) {
+      return;
+    }
+
+    delete chat.emoji_status;
+    this.onChatChanged(chat);
+    this.rootScope.dispatchEvent('peer_title_edit', {peerId: chatId.toPeerId(true)});
   }
 
   private mirrorChat(chat: Exclude<Chat, Chat.chatEmpty> | ChatId) {

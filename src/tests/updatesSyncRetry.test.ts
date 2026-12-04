@@ -51,6 +51,8 @@ afterEach(() => {
 describe('the state at the first start', () => {
   test('refused, is asked for again until it comes', async() => {
     const {manager, asked} = setup({'updates.getState': [refused, refused, state]});
+    const synced = vi.fn();
+    manager.whenInitialSynced().then(synced);
 
     manager.attach();
     await vi.advanceTimersByTimeAsync(0);
@@ -62,6 +64,7 @@ describe('the state at the first start', () => {
     expect(manager.updatesState.syncLoading).toBe(null);
     expect(manager.updatesState.pts).toBe(10);
     expect(manager.isInitialSync()).toBe(false);
+    expect(synced).toHaveBeenCalled();
   });
 
   test('refused for a signed out account, is not asked for again', async() => {
@@ -105,16 +108,21 @@ describe('a difference', () => {
 
   test('the first after the start, refused, is asked for again as the first: with its limit, and still the start\'s', async() => {
     const {manager, asked} = setup({'updates.getDifference': [refused, empty]}, {pts: 10, date: 100, seq: 3});
+    // * what waits for the server to have checked the device's clock (an emoji status's end) waits for it too
+    const synced = vi.fn();
+    manager.whenInitialSynced().then(synced);
 
     manager.attach();
     await vi.advanceTimersByTimeAsync(0);
     expect(asked[0].params.pts_total_limit).toBe(1200);
     expect(manager.isInitialSync()).toBe(true);
+    expect(synced).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(1000);
     expect(asked).toHaveLength(2);
     expect(asked[1].params.pts_total_limit).toBe(1200);
     expect(manager.isInitialSync()).toBe(false);
+    expect(synced).toHaveBeenCalled();
   });
 
   test('refused, then refused again meanwhile, is asked for again as the latest refusal says', async() => {

@@ -20,6 +20,7 @@ import formatStarsAmount from '@appManagers/utils/payments/formatStarsAmount';
 import debounce from '@helpers/schedulers/debounce';
 import copy from '@helpers/object/copy';
 import noop from '@helpers/noop';
+import deferredPromise from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
 import {getFloodWaitTime} from '@appManagers/utils/getFloodWaitTime';
 import type {FulfilledReservedStars} from '@lib/rootScope';
@@ -84,7 +85,8 @@ class ApiUpdatesManager {
   private changelogReady = false;
   // * the versions whose message this worker has put in the "Telegram" chat, or is putting there
   private changelogVersions: Set<string> = new Set();
-  private initialSync = true;
+  // * settles with the first difference after the app start (see `whenInitialSynced`)
+  private initialSynced = deferredPromise<void>();
   private syncRetryDelay = SYNC_RETRY_MIN;
   private differenceRetry: number;
 
@@ -634,7 +636,7 @@ class ApiUpdatesManager {
     promise.then(() => {
       state.syncLoading = null;
       if(!channelId) {
-        this.initialSync = false;
+        this.setInitialSynced();
         this.syncRetryDelay = SYNC_RETRY_MIN;
         this.clearDifferenceRetry();
         this.rootScope.dispatchEvent('state_synchronized');
@@ -761,7 +763,20 @@ class ApiUpdatesManager {
 
   /** whether the first difference after the app start is still being applied */
   public isInitialSync() {
-    return this.initialSync;
+    return !this.initialSynced.isFulfilled;
+  }
+
+  /**
+   * Settles once the first difference after the app start is applied: the server has taken requests sent by this
+   * device's clock, so the offset to the server's is the server's word now (it corrects one that is far off), not just
+   * the one kept on disk
+   */
+  public whenInitialSynced(): Promise<void> {
+    return this.initialSynced;
+  }
+
+  private setInitialSynced() {
+    this.initialSynced.resolve();
   }
 
   private processUpdate(update: Update, options: Partial<{
@@ -1185,7 +1200,7 @@ class ApiUpdatesManager {
       // * which notifications treat differently (see appNotificationsManager.routeNotification);
       // * a refused one leaves it so for the one asked for again (setDifferencePromise)
       Promise.resolve(this.updatesState.syncLoading).then(() => {
-        this.initialSync = false;
+        this.setInitialSynced();
       }, noop);
 
       this.apiManager.setUpdatesProcessor(this.processUpdateMessage);

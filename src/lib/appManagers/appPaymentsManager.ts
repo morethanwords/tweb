@@ -22,7 +22,7 @@ import forEachReverse from '@helpers/array/forEachReverse';
 import makeError from '@helpers/makeError';
 import noop from '@helpers/noop';
 import forgetFailedRequest from '@helpers/forgetFailedRequest';
-import tsNow from '@helpers/tsNow';
+import {serverNowMs} from '@helpers/tsNow';
 
 export default class AppPaymentsManager extends AppManager {
   private premiumPromo: MaybePromise<HelpPremiumPromo>;
@@ -175,7 +175,7 @@ export default class AppPaymentsManager extends AppManager {
     return this.apiManager.invokeApi('help.saveAppLog', {
       events: [{
         _: 'inputAppEvent',
-        time: tsNow() / 1000 + this.timeManager.getServerTimeOffset(),
+        time: serverNowMs(this.timeManager.getServerTimeOffset()) / 1000,
         type,
         peer: 0,
         data: toJSONValue(data)

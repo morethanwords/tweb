@@ -26,8 +26,7 @@ import ctx from '@environment/ctx';
 import isSameUserId from '@helpers/isSameUserId';
 import createSerializedQueue, {SerializedQueue} from '@helpers/createSerializedQueue';
 import noop from '@helpers/noop';
-
-const MAX_TIMEOUT = 0x7fffffff;
+import {MAX_TIMEOUT} from '@lib/constants';
 
 export type UpdateConnectedBotOptions = {
   botId?: UserId,

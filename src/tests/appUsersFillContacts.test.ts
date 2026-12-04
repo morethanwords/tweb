@@ -4,7 +4,7 @@ import noop from '@helpers/noop';
 import deferredPromise from '@helpers/cancellablePromise';
 import withTimeout from '@helpers/schedulers/withTimeout';
 import '@helpers/peerIdPolyfill';
-import {makeContactUser, makeContactsAnswer, makeContactsManager, makeUserSavingManager} from '@/tests/helpers/contactsManager';
+import {makeContactUser, makeContactsAnswer, makeContactsManager, makeUserSavingManager, startWithStoredUsers} from '@/tests/helpers/contactsManager';
 import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
 
 // The dialogs of a custom folder wait for the contacts (dialogsStorage.prepareFolderForFilter, before getDialogs
@@ -97,17 +97,14 @@ describe('the contacts kept from the last time', () => {
     const {manager, invokeApi, dispatchEvent} = makeUserSavingManager();
     const any = manager as any;
     Object.assign(any, {
-      appStateManager: {getState: async() => ({contactsListCachedTime: 1}), pushToState: vi.fn()},
-      appStoragesManager: {loadStorage: async() => ({results: stored, storage: {getFromCache: noop, set: vi.fn(), delete: vi.fn()}})},
       appStoriesManager: {saveApiPeerStories: noop},
       appProfileManager: {getCachedFullUser: noop},
       apiUpdatesManager: {addMultipleEventsListeners: vi.fn()}
     });
     Object.assign(any.rootScope, {addEventListener: vi.fn()});
-    Object.assign(any.peersStorage, {addEventListener: vi.fn()});
     vi.useFakeTimers();
     try {
-      await any.after();
+      await startWithStoredUsers(manager, stored, {contactsListCachedTime: 1});
     } finally {
       vi.useRealTimers();
     }

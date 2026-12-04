@@ -1,5 +1,5 @@
 import '@helpers/peerIdPolyfill';
-import {makeGiftsManager} from '@/tests/helpers/giftsManager';
+import {makeGiftsManager, makeUniqueGift} from '@/tests/helpers/giftsManager';
 import {Message, MessageAction, StarGift, TextWithEntities} from '@layer';
 import {SERVER_NOW, makeTimeManager} from '@/tests/helpers/deviceClock';
 import {oneHourInSeconds as HOUR} from '@lib/constants';
@@ -11,26 +11,12 @@ const OWNER_ID = 2 as PeerId;
 const makeManager = (serverTimeOffset?: number) => makeGiftsManager(MY_ID, serverTimeOffset === undefined ? {} : {timeManager: makeTimeManager(serverTimeOffset)});
 
 function makeUnique(originalMessage?: TextWithEntities): StarGift.starGiftUnique {
-  return {
-    _: 'starGiftUnique',
+  return makeUniqueGift('gift-1', originalMessage ? [{
+    _: 'starGiftAttributeOriginalDetails',
     pFlags: {},
-    id: '1',
-    title: 'Gift',
-    slug: 'gift-1',
-    num: 1,
-    attributes: [
-      // wrapGift reads the model attribute for the sticker
-      {_: 'starGiftAttributeModel', name: 'model', document: {_: 'document', id: '1'}, rarity_permille: 1},
-      ...(originalMessage ? [{
-        _: 'starGiftAttributeOriginalDetails',
-        pFlags: {},
-        date: 1,
-        message: originalMessage
-      }] : [])
-    ] as any,
-    availability_issued: 1,
-    availability_total: 1
-  } as StarGift.starGiftUnique;
+    date: 1,
+    message: originalMessage
+  } as any] : []);
 }
 
 function makeMessage(action: MessageAction.messageActionStarGiftUnique): Message.messageService {

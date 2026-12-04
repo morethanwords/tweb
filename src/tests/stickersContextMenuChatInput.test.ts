@@ -1,21 +1,18 @@
 import '@helpers/peerIdPolyfill';
 import type ChatInput from '@components/chat/input';
+import {openContextMenu} from '@/tests/helpers/contextMenuCapture';
 
 const mocks = vi.hoisted(() => ({
-  menuOptions: undefined as any,
   showNewMediaPopup: vi.fn()
 }));
 
-vi.mock('@helpers/dom/createContextMenu', () => ({
-  default: (options: any) => {
-    mocks.menuOptions = options;
-    return {destroy: () => {}};
-  }
-}));
+vi.mock('@helpers/dom/createContextMenu', () => import('@/tests/helpers/contextMenuCapture'));
 vi.mock('@components/popups/newMedia', () => ({default: mocks.showNewMediaPopup}));
 vi.mock('@components/popups/stickers', () => ({default: vi.fn()}));
 vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
 vi.mock('@components/emoticonsDropdown/tabs/emoji', () => ({getEmojiFromElement: vi.fn()}));
+// * the server's clock, which only a status set for a time reads, not needed here
+vi.mock('@stores/serverTime', () => ({getServerTime: vi.fn()}));
 vi.mock('@lib/rootScope', () => ({
   default: {
     myId: 1,
@@ -49,10 +46,7 @@ test('a GIF\'s menu sends with a caption and schedules in the chat on screen whe
   const gif = document.createElement('div');
   gif.classList.add('gif');
   gif.dataset.docId = '5';
-  mocks.menuOptions.findElement({target: gif});
-  await mocks.menuOptions.onOpen();
-
-  const buttons = mocks.menuOptions.buttons as {text: string, onClick: () => void, verify: () => boolean}[];
+  const buttons = await openContextMenu(gif);
   const press = (text: string) => {
     const button = buttons.find((button) => button.text === text);
     expect(button.verify()).toBe(true);
