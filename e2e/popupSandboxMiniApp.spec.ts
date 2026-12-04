@@ -136,6 +136,7 @@ test('a Mini App\'s popup is headed by its bot, whatever title the app gives it'
   await expect(popup.locator('.popup-description b')).toHaveAttribute('dir', 'auto');
 });
 
+// * on screen, into the chat it was opened in (its bot's here), which is opened for it - not the chat open now
 test('a Mini App out of sight writes its inline query into no chat', async({page}) => {
   await preparePopupSandbox(page, false);
   const frame = await openMiniApp(page);
@@ -144,8 +145,10 @@ test('a Mini App out of sight writes its inline query into no chat', async({page
     const {botUser} = await window.e2eImport('/src/components/popupSandbox/fixtures.ts');
     const {default: appImManager} = await window.e2eImport('/src/lib/appImManager.ts');
     (window as any).inlineQueries = [];
+    (window as any).openedChats = [];
     getMockManagers().override({
       appUsersManager: {getUser: () => ({...botUser, bot_inline_placeholder: 'Search'})},
+      appMessagesManager: {canSendToPeer: () => true},
       appInlineBotsManager: {
         switchInlineQuery: (peerId: PeerId, _threadId: number, _botId: BotId, query: string) => {
           (window as any).inlineQueries.push([peerId, query]);
@@ -154,8 +157,12 @@ test('a Mini App out of sight writes its inline query into no chat', async({page
     });
     // * the chat on screen
     appImManager.chats.push({peerId: 4242, threadId: undefined} as any);
+    appImManager.setInnerPeer = async({peerId}: {peerId: PeerId}) => {
+      (window as any).openedChats.push(peerId);
+    };
   });
   const inlineQueries = () => page.evaluate(() => (window as any).inlineQueries);
+  const botPeerId = await page.evaluate(async() => (await window.e2eImport('/src/components/popupSandbox/fixtures.ts')).botUser.id);
 
   await page.getByRole('button', {name: 'Minimize'}).click();
   await expect.poll(() => isBrowserShown(page)).toBe(false);
@@ -166,7 +173,8 @@ test('a Mini App out of sight writes its inline query into no chat', async({page
   await page.getByRole('button', {name: 'Restore'}).click();
   await expect.poll(() => isBrowserShown(page)).toBe(true);
   await post(frame, 'web_app_switch_inline_query', {query: 'on screen'});
-  await expect.poll(inlineQueries).toEqual([[4242, 'on screen']]);
+  await expect.poll(inlineQueries).toEqual([[botPeerId, 'on screen']]);
+  expect(await page.evaluate(() => (window as any).openedChats)).toEqual([botPeerId]);
 });
 
 // * a field of the client the user types into, and what the Mini App's page reads of the keys

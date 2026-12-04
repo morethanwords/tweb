@@ -12,6 +12,8 @@ import {AppManagers} from '@lib/managers';
 import getAttachMenuBotIcon from '@appManagers/utils/attachMenuBots/getAttachMenuBotIcon';
 import I18n from '@lib/langPack';
 import Modes from '@config/modes';
+import {LEFT_COLUMN_ACTIVE_CLASSNAME} from '@lib/appColumns';
+import {ChatType} from '@components/chat/chatType';
 import {EmojiTextTsx} from '@lib/richTextProcessor/wrapEmojiText';
 import wrapEmojiTextSpan from '@lib/richTextProcessor/wrapEmojiTextSpan';
 import rootScope from '@lib/rootScope';
@@ -150,6 +152,9 @@ export function getWebAppCacheKey(options: Partial<RequestWebViewOptions>, joinC
 
   return JSON.stringify(parts); // * a url holds '-' too: joined, it could pass for another key
 }
+
+// * the views of a chat that write into its own input: a query switched into the chat lands there
+const CONVERSATION_TYPES: Set<ChatType> = new Set([ChatType.Chat, ChatType.Discussion, ChatType.Saved]);
 
 export default class WebApp {
   private telegramWebView: TelegramWebView;
@@ -643,7 +648,7 @@ export default class WebApp {
     query,
     chat_types
   }: TelegramWebViewEventMap['web_app_switch_inline_query']) => {
-    // * the query goes into the chat on screen: an app out of sight does not write into one the user is in
+    // * the query opens a chat and writes into it: an app out of sight takes the user nowhere
     if(!this.isOnScreen()) {
       return;
     }
@@ -656,14 +661,47 @@ export default class WebApp {
 
     this.forceHide(true);
 
-    const chat = hotReloadGuard.appImManager.chat;
-    let peerId = chat.peerId, threadId = chat.threadId;
+    const {appImManager} = hotReloadGuard;
+    let peerId: PeerId, threadId: number, canSend = true;
     if(chat_types?.length) {
-      const chosenPeerId = await showPickUser3Popup(chat_types, ['send_inline']);
-      if(peerId !== chosenPeerId) {
-        peerId = chosenPeerId;
-        threadId = undefined;
-        await hotReloadGuard.appImManager.setInnerPeer({peerId});
+      peerId = await showPickUser3Popup(chat_types, ['send_inline']);
+      // * the topic open now, for the chat open now
+      const {chat} = appImManager;
+      threadId = peerId === chat?.peerId ? chat.threadId : undefined;
+    } else {
+      // * into the chat (and topic) the app was opened in, not the one open now; an app opened from none - the side
+      // * menu, or an invite's check, whose peer is the chat not joined yet or its bot - has nowhere to put it
+      // * (tdesktop's botSwitchInlineQuery without a context thread)
+      ({peerId, threadId} = this.webViewOptions);
+      if(!peerId || this.joinChat) {
+        return;
+      }
+
+      // * a basic group upgraded while the app was open is the supergroup now
+      peerId = await managers.appPeersManager.getPeerMigratedTo(peerId) || peerId;
+      // * one it cannot be put in is said so, and not opened (tdesktop's switchInlineQuery); the picker lists only those
+      canSend = await managers.appMessagesManager.canSendToPeer(peerId, threadId, 'send_inline');
+    }
+
+    // * a switch of the account meanwhile takes the app's chat away with it
+    if(isSessionLeaving(getManagersSession(managers))) {
+      return;
+    }
+
+    if(!canSend) {
+      toastNew({langPackKey: 'GlobalAttachInlineRestricted'});
+      return;
+    }
+
+    // * the chat's own conversation in sight takes the query as it is; another view of it (its scheduled messages), or
+    // * one a phone's other column (the bot's profile) or the chat list of a narrow window covers, is left for it
+    const {chat} = appImManager;
+    const isInSight = chat?.peerId === peerId && chat.threadId === threadId && CONVERSATION_TYPES.has(chat.type) &&
+      appImManager.isChatColumnShown() && !document.body.classList.contains(LEFT_COLUMN_ACTIVE_CLASSNAME);
+    if(!isInSight) {
+      await appImManager.setInnerPeer({peerId, threadId});
+      if(isSessionLeaving(getManagersSession(managers))) {
+        return;
       }
     }
 
