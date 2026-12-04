@@ -6,6 +6,7 @@ import {useAutoLock} from '@lib/mainWorker/useAutoLock';
 import {announceAutoLockTime} from '@config/broadcastChannel';
 import pause from '@helpers/schedulers/pause';
 import {installWebLocks, removeWebLocks} from '@/tests/helpers/webLocks';
+import {SiteBroadcastChannel} from '@/tests/helpers/siteBroadcastChannel';
 
 const settings = vi.hoisted(() => ({passcode: {enabled: true, autoLockTimeoutMins: 1}}));
 // * what reading the settings gives: they cannot be read (the database fails) with `unreadable`, the read never ends
@@ -25,28 +26,6 @@ vi.mock('@lib/commonStateStorage', () => ({
 const MINUTE = 60e3;
 // * a lock is granted in a task of its own, a moment later: with fake timers, a millisecond or a few
 const GRANTED = 10;
-
-// * a BroadcastChannel of the origin: what one posts, the others of its name get a moment later
-class SiteBroadcastChannel {
-  private static open = new Set<SiteBroadcastChannel>();
-  public onmessage: (event: {data: unknown}) => void;
-
-  constructor(public name: string) {
-    SiteBroadcastChannel.open.add(this);
-  }
-
-  public postMessage(data: unknown) {
-    SiteBroadcastChannel.open.forEach((other) => {
-      if(other !== this && other.name === this.name) {
-        queueMicrotask(() => other.onmessage?.({data: structuredClone(data)}));
-      }
-    });
-  }
-
-  public close() {
-    SiteBroadcastChannel.open.delete(this);
-  }
-}
 
 describe('auto-lock countdown', () => {
   const started: ReturnType<typeof useAutoLock>[] = [];

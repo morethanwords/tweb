@@ -6,7 +6,7 @@ import IDBStorage from '@lib/files/idb';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import EncryptionKeyStore from '@lib/passcode/keyStore';
 import AppStorage from '@lib/storage';
-import {decryptForTest, encryptForTest, fakeEncryptionKey, setUpFakeIndexedDB} from '@/tests/helpers/fakeLocalEncryption';
+import {changePasscodeKey, decryptForTest, encryptForTest, fakeEncryptionKey, setUpFakeIndexedDB} from '@/tests/helpers/fakeLocalEncryption';
 
 const KEY_A = fakeEncryptionKey(0x2b);
 const KEY_B = fakeEncryptionKey(0x5d);
@@ -74,9 +74,7 @@ test('re-encrypts a store that was never opened when the passcode changes', asyn
 
   const storage = new AppStorage(db, 'webapp');
 
-  await AppStorage.loadEncryptedForAll();
-  EncryptionKeyStore.save(KEY_B);
-  await AppStorage.reEncryptEncrypted();
+  await changePasscodeKey(KEY_B);
   await flush();
 
   expect(await storage.get('bot:device:token')).toBe('secret');

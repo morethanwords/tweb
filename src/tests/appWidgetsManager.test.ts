@@ -13,7 +13,8 @@ const reads = vi.hoisted(() => ({ready: Promise.resolve()}));
  */
 const encrypted = vi.hoisted(() => ({on: false, memory: new Map<string, any>(), saving: Promise.resolve(), running: false, again: false}));
 
-vi.mock('@lib/storage', () => {
+vi.mock('@lib/storage', async() => {
+  const {default: mapDeleteWhere} = await import('@helpers/mapDeleteWhere');
   const save = async(): Promise<void> => {
     if(encrypted.running) {
       encrypted.again = true;
@@ -61,18 +62,23 @@ vi.mock('@lib/storage', () => {
         store().delete(key);
         if(encrypted.on) save();
       };
-      clear = async() => {
-        cache.clear();
-        encrypted.memory.clear();
-        disk.clear();
-      };
       getAllKeys = async() => [...store().keys()];
+      getCache = () => Object.fromEntries(cache);
+      // * encrypted, `kept` goes too: nothing is written after the clear
+      clearAllBut = async(kept: string) => {
+        [cache, store()].forEach((map) => mapDeleteWhere(map, (key) => encrypted.on || key !== kept));
+        if(encrypted.on) save();
+      };
     }
   };
 });
 
 import '@helpers/peerIdPolyfill';
+import {SETTLED_BOT_STORES} from '@/tests/helpers/settledBotStores';
 import AppWidgetsManager from '@appManagers/appWidgetsManager';
+import AppStorage from '@lib/storage';
+import {STORE_OWNER_KEY} from '@config/databases/state';
+import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 import {MESSAGE_ID_OFFSET, WIDGET_POLL_DEFAULT_PERIOD, WIDGET_POLL_MAX_PERIOD, WIDGET_POLL_MIN_PERIOD} from '@appManagers/constants';
 import {MAX_REMEMBERED_HEIGHTS, type StoredWidgetHeight} from '@lib/widgetSandbox/sizing';
 
@@ -93,6 +99,8 @@ function createManager() {
   };
   Object.assign(manager, {
     getAccountNumber: () => 1,
+    // * the store is the account's user's
+    appStoragesManager: {...SETTLED_BOT_STORES, getBotStore: () => new AppStorage(undefined, 'widgets')},
     rootScope: {
       dispatchEvent: (name: string, arg: any) => dispatched.push([name, arg]),
       dispatchEventOfAccount: (accountNumber: number, name: string, arg: any) => dispatched.push([name, arg])
@@ -129,6 +137,54 @@ describe('widget storage on disk (docs/sdk-v1.md §2.8)', () => {
 
     await manager.setWidgetStorage(USER, 7, {});
     expect([...disk.keys()]).toEqual([]);
+  });
+
+  /** A store the user's it is (its owner's mark) with a widget's storage in it */
+  async function createOwnedManager() {
+    const manager = createManager();
+    disk.set(STORE_OWNER_KEY, 1000);
+    await manager.setWidgetStorage(USER, 1, {a: '1'});
+    return manager;
+  }
+
+  test('whose the store is (AppStoragesManager.settleBotStore) is no message\'s storage: it stays through every deletion and "Clear cache"', async() => {
+    const manager = await createOwnedManager();
+    await manager.setWidgetStorage(CHANNEL, MESSAGE_ID_OFFSET + 1, {a: '2'});
+    await manager.setWidgetHeights([[makeFullMid(USER, 1), 100, '904_16']], MAX_REMEMBERED_HEIGHTS);
+
+    await manager.deletePeerWidgetStorage(USER);
+    await manager.deleteWidgetStorageOf(CHANNEL, () => false);
+    expect(Object.fromEntries(disk)).toEqual({
+      [STORE_OWNER_KEY]: 1000,
+      [makeFullMid(CHANNEL, MESSAGE_ID_OFFSET + 1)]: {values: {a: '2'}, message: expect.anything()},
+      heights: []
+    });
+
+    await manager.clearWidgetStorage();
+    expect(Object.fromEntries(disk)).toEqual({[STORE_OWNER_KEY]: 1000});
+  });
+
+  test('whose the store is is never gone through "Clear cache", not even for a moment a write could fail in', async() => {
+    const manager = await createOwnedManager();
+    (manager as any).storage.set = () => Promise.reject(new Error('the quota is exceeded'));
+
+    await manager.clearWidgetStorage();
+
+    expect(Object.fromEntries(disk)).toEqual({[STORE_OWNER_KEY]: 1000});
+  });
+
+  test('"Clear cache" takes what a read brought into this worker that another worker deleted from the store meanwhile: a widget built again here reads nothing of it', async() => {
+    const manager = createManager();
+    await manager.setWidgetStorage(USER, 1, {a: '1'});
+    // * another worker of the site kept the second message's, and deleted it after this one read it
+    disk.set(makeFullMid(USER, 2), {values: {b: '2'}});
+    expect(await manager.getWidgetStorage(USER, 2)).toEqual({b: '2'});
+    disk.delete(makeFullMid(USER, 2));
+
+    await manager.clearWidgetStorage();
+
+    expect(await manager.getWidgetStorage(USER, 1)).toBeUndefined();
+    expect(await manager.getWidgetStorage(USER, 2)).toBeUndefined();
   });
 
   test('remembered heights: of messages the server knows and still has, gone with them', async() => {

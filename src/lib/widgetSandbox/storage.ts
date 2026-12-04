@@ -153,6 +153,9 @@ export function createMessageWidgetStorage(chatManagers: AppManagers, peerId: Pe
     clearedAt.get(getKey()) ?? 0
   );
   let pending: Values, timer: number;
+  // * started from nothing as its area could not be read (the account's store is not settled as its user's yet): what it
+  // * commits, from nothing, would go over what is kept - its `local` stays with the widget, as a run that keeps nothing
+  let unread = false;
 
   const flush = () => {
     clearTimeout(timer);
@@ -169,10 +172,13 @@ export function createMessageWidgetStorage(chatManagers: AppManagers, peerId: Pe
 
   return {
     load: async() => {
-      const stored = unsaved.has(getKey()) ? undefined : await managers.appWidgetsManager.getWidgetStorage(peerId, getMid());
+      const stored = unsaved.has(getKey()) ? undefined : await managers.appWidgetsManager.getWidgetStorage(peerId, getMid())
+      .then((values) => values ?? {}, (): Values => undefined);
       // what the widget before it in the bubble (a restart, a replacement) committed while the worker answered is newer
       const key = getKey();
-      return {local: unsaved.get(key) ?? stored ?? {}, session: sessions.get(key) ?? {}};
+      const local = unsaved.get(key) ?? stored;
+      unread = !local;
+      return {local: local ?? {}, session: sessions.get(key) ?? {}};
     },
     commit: (area, values) => {
       if(isCleared()) return;
@@ -181,6 +187,7 @@ export function createMessageWidgetStorage(chatManagers: AppManagers, peerId: Pe
         return;
       }
 
+      if(unread) return;
       pending = values;
       unsaved.set(getKey(), values);
       pendingFlushes.add(flush);

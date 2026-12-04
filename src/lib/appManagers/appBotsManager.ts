@@ -1,4 +1,4 @@
-import {AccountDatabase, getDatabaseState} from '@config/databases/state';
+import {AccountDatabase} from '@config/databases/state';
 import {TelegramWebViewSendEventMap} from '@types';
 import AppStorage from '@lib/storage';
 import createSerializedQueue from '@helpers/createSerializedQueue';
@@ -40,7 +40,8 @@ export default class AppBotsManager extends AppManager {
   private deviceStorageChanges = createSerializedQueue();
 
   protected after() {
-    this.webAppStorage = new AppStorage(getDatabaseState(this.getAccountNumber()), 'webapp')
+    // * from the start, as it is the account's: turning the passcode on, off or changing it takes every store made by then
+    this.webAppStorage = this.appStoragesManager.getBotStore('webapp');
     this.rootScope.addEventListener('premium_toggle', () => {
       ++this.recommendationsGeneration;
       this.recommendations.clear();
@@ -153,45 +154,57 @@ export default class AppBotsManager extends AppManager {
     });
   }
 
-  private readBotStorage(botId: BotId, scope: 'internal' | 'device', key: string) {
-    return this.webAppStorage.get(`${botId.toString()}:${scope}:${key}`);
+  // * once it is the slot's user's for `userId`, the user the managers acted for as it was asked
+  // * (AppStoragesManager.settleBotStore): while it is not, reads find nothing and writes fail
+  private async getWebAppStorage(userId?: PeerId) {
+    await this.appStoragesManager.assertBotStoreSettled('webapp', userId);
+    return this.webAppStorage;
   }
 
-  public readBotInternalStorage(botId: BotId, key: InternalWebAppStorageKey) {
-    return this.readBotStorage(botId, 'internal', key);
+  private readBotStorage(botId: BotId, scope: 'internal' | 'device', key: string, userId?: PeerId) {
+    return this.getWebAppStorage(userId).then((storage) => storage.get(`${botId.toString()}:${scope}:${key}`), (): string => undefined);
   }
 
-  public readBotDeviceStorage(botId: BotId, key: string) {
-    return this.readBotStorage(botId, 'device', key);
+  public readBotInternalStorage(botId: BotId, key: InternalWebAppStorageKey, userId?: PeerId) {
+    return this.readBotStorage(botId, 'internal', key, userId);
   }
 
-  private writeBotStorage(botId: BotId, scope: 'internal' | 'device', key: string, value: string): Promise<void> {
-    return this.webAppStorage.set({[`${botId.toString()}:${scope}:${key}`]: value});
+  public readBotDeviceStorage(botId: BotId, key: string, userId?: PeerId) {
+    return this.readBotStorage(botId, 'device', key, userId);
   }
 
-  public async deleteBotStorage(botId: BotId, scope: 'internal' | 'device', key: string) {
-    await this.webAppStorage.delete(`${botId.toString()}:${scope}:${key}`);
+  private async writeBotStorage(botId: BotId, scope: 'internal' | 'device', key: string, value: string, userId?: PeerId): Promise<void> {
+    await (await this.getWebAppStorage(userId)).set({[`${botId.toString()}:${scope}:${key}`]: value});
   }
 
-  public writeBotInternalStorage(botId: BotId, key: InternalWebAppStorageKey, value: string) {
-    return this.writeBotStorage(botId, 'internal', key, value);
+  public async deleteBotStorage(botId: BotId, scope: 'internal' | 'device', key: string, userId?: PeerId) {
+    await (await this.getWebAppStorage(userId)).delete(`${botId.toString()}:${scope}:${key}`);
   }
 
+  public writeBotInternalStorage(botId: BotId, key: InternalWebAppStorageKey, value: string, userId?: PeerId) {
+    return this.writeBotStorage(botId, 'internal', key, value, userId);
+  }
+
+  // * a change is of the store of the user the managers act for as it is asked, all through: one signed in to the slot
+  // * through them meanwhile (AppStoragesManager.getBotStoresUser) has it fail
   public writeBotDeviceStorage(botId: BotId, key: string, value: string | null) {
-    return this.deviceStorageChanges.enqueue(() => this.changeBotDeviceStorage(botId, key, value));
+    const userId = this.appStoragesManager.getBotStoresUser();
+    return this.deviceStorageChanges.enqueue(() => this.changeBotDeviceStorage(botId, key, value, userId));
   }
 
-  private async changeBotDeviceStorage(botId: BotId, key: string, value: string | null): Promise<TelegramWebViewSendEventMap['device_storage_failed']['error'] | null> {
+  private async changeBotDeviceStorage(botId: BotId, key: string, value: string | null, userId: PeerId): Promise<TelegramWebViewSendEventMap['device_storage_failed']['error'] | null> {
     if(typeof key !== 'string') return 'KEY_INVALID';
     if(typeof value !== 'string' && value !== null) return 'VALUE_INVALID';
+    // * what it keeps is not read then: a key it has would be taken for one it has not
+    if(!await this.appStoragesManager.settleBotStore('webapp', userId)) return 'UNKNOWN_ERROR';
 
-    const oldValue = await this.readBotDeviceStorage(botId, key);
+    const oldValue = await this.readBotDeviceStorage(botId, key, userId);
     if(oldValue === value) return null;
 
     const existed = !!oldValue;
     if(!existed && !value) return null;
 
-    const prevQuota = Number((await this.readBotInternalStorage(botId, 'deviceStorageUsed')) ?? '0');
+    const prevQuota = Number((await this.readBotInternalStorage(botId, 'deviceStorageUsed', userId)) ?? '0');
     const oldItemQuota = oldValue ? key.length + oldValue.length : 0;
     const newQuota = prevQuota - oldItemQuota + (value ? key.length + value.length : 0);
 
@@ -201,11 +214,11 @@ export default class AppBotsManager extends AppManager {
 
     try {
       if(value) {
-        await this.writeBotStorage(botId, 'device', key, value);
+        await this.writeBotStorage(botId, 'device', key, value, userId);
       } else {
-        await this.deleteBotStorage(botId, 'device', key);
+        await this.deleteBotStorage(botId, 'device', key, userId);
       }
-      await this.writeBotInternalStorage(botId, 'deviceStorageUsed', newQuota.toString());
+      await this.writeBotInternalStorage(botId, 'deviceStorageUsed', newQuota.toString(), userId);
     } catch(err) {
       return 'UNKNOWN_ERROR';
     }
@@ -213,16 +226,18 @@ export default class AppBotsManager extends AppManager {
   }
 
   public clearBotDeviceStorage(botId: BotId) {
-    return this.deviceStorageChanges.enqueue(() => this.emptyBotDeviceStorage(botId));
+    const userId = this.appStoragesManager.getBotStoresUser();
+    return this.deviceStorageChanges.enqueue(() => this.emptyBotDeviceStorage(botId, userId));
   }
 
-  private async emptyBotDeviceStorage(botId: BotId) {
+  private async emptyBotDeviceStorage(botId: BotId, userId: PeerId) {
     const prefix = `${botId.toString()}:device:`;
-    const keys = await this.webAppStorage.getAllKeys()
+    const storage = await this.getWebAppStorage(userId);
+    const keys = await storage.getAllKeys()
 
     const keysToDelete = keys.filter(key => typeof key === 'string' && key.startsWith(prefix)) as string[];
-    await Promise.all(keysToDelete.map(key => this.webAppStorage.delete(key)));
-    await this.writeBotInternalStorage(botId, 'deviceStorageUsed', '0');
+    await Promise.all(keysToDelete.map(key => storage.delete(key)));
+    await this.writeBotInternalStorage(botId, 'deviceStorageUsed', '0', userId);
   }
 
   public async getPreparedMessage(botId: BotId, messageId: string) {

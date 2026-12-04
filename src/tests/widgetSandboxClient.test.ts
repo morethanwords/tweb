@@ -148,6 +148,25 @@ describe('widget storage of a message (docs/sdk-v1.md §5.4)', () => {
     expect(listeners.has('history_delete')).toBe(false);
   });
 
+  test('a widget whose area cannot be read starts from nothing and writes nothing of it: what is kept stays for the next start, which reads it', async() => {
+    widgetsManager.getWidgetStorage.mockRejectedValueOnce({type: 'STORAGE_OFFLINE'});
+    const unread = createMessageWidgetStorage(managers, 30 as PeerId, 90);
+    await expect(unread.load()).resolves.toEqual({local: {}, session: {}});
+    unread.commit('local', {count: '1'});
+    unread.commit('session', {tab: 'a'});
+    unread.flush();
+    vi.advanceTimersByTime(1000);
+    expect(widgetsManager.setWidgetStorage).not.toHaveBeenCalled();
+
+    // * built again once it can be read: from what is kept, and what it commits is written
+    widgetsManager.getWidgetStorage.mockResolvedValueOnce({count: '7'});
+    const again = createMessageWidgetStorage(managers, 30 as PeerId, 90);
+    expect(await again.load()).toEqual({local: {count: '7'}, session: {tab: 'a'}});
+    again.commit('local', {count: '8'});
+    again.flush();
+    expect(widgetsManager.setWidgetStorage).toHaveBeenCalledWith(30, 90, {count: '8'}, expect.any(Number));
+  });
+
   test('a bubble built again before the write starts its widget from what the last one committed', async() => {
     widgetsManager.getWidgetStorage.mockResolvedValue({count: '1'});
     const before = createMessageWidgetStorage(managers, 7 as PeerId, 12);

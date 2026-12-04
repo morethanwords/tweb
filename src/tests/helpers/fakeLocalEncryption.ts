@@ -61,3 +61,18 @@ export async function startWithPasscode(plain: Record<string, any>, key: CryptoK
 
   return {LocalStorageController, LocalStorage, encryptedStore: new IDBStorage(getCommonDatabaseState(), 'localStorage__encrypted')};
 }
+
+/**
+ * The passcode changed to `key`, as the worker's changePasscode changes it: every store open by now is read with the old
+ * key and written with the new one
+ */
+export async function changePasscodeKey(key: CryptoKey) {
+  const [{default: AppStorage}, {default: EncryptionKeyStore}] = await Promise.all([
+    import('@lib/storage'),
+    import('@lib/passcode/keyStore')
+  ]);
+
+  await AppStorage.loadEncryptedForAll();
+  EncryptionKeyStore.save(key);
+  await AppStorage.reEncryptEncrypted();
+}

@@ -440,19 +440,58 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
    * the two: `undefined` leaves it as it is. Resolves with the value read
    */
   public update<T>(entryName: string, update: (current: T) => T | undefined, storeName?: StoreName): Promise<T> {
+    return this.readThenWrite<T>(entryName, update, DEBUG ? 'update: ' + entryName : '', storeName);
+  }
+
+  /**
+   * Makes the store `owner`'s, whose it is being kept under `entryName`, in one transaction - unless whose it is now
+   * `keeps` it: one that was another's is emptied first, one that was nobody's is only marked. With no `owner` one that
+   * was another's is only emptied. Resolves with whose it was, and whose it is then
+   */
+  public claim<T extends IDBValidKey>(entryName: string, owner: T | undefined, keeps: (current: T) => boolean, storeName?: StoreName) {
+    let claimed: T;
+    return this.readThenWrite<T>(entryName, (current, objectStore) => {
+      claimed = current;
+      if(current !== undefined && (current === owner || keeps(current))) {
+        return;
+      }
+
+      if(current !== undefined) {
+        objectStore.clear();
+      }
+
+      return claimed = owner;
+    }, DEBUG ? 'claim: ' + entryName : '', storeName).then((was) => ({was, is: claimed}));
+  }
+
+  /** Everything the store keeps goes but what is under `entryName`, in one transaction */
+  public clearAllBut(entryName: string, storeName?: StoreName) {
+    return this.readThenWrite(entryName, (current, objectStore) => {
+      objectStore.clear();
+      return current;
+    }, DEBUG ? 'clearAllBut: ' + entryName : '', storeName);
+  }
+
+  /** What is under `entryName`, then what `write` gives back put under it, when anything: in one transaction */
+  private readThenWrite<T>(
+    entryName: string,
+    write: (current: T, objectStore: IDBObjectStore) => T | undefined,
+    log: string,
+    storeName?: StoreName
+  ): Promise<T> {
     let current: T;
     return this.getObjectStore<unknown>('readwrite', (objectStore) => {
       const request = objectStore.get(entryName);
       request.onsuccess = () => {
         current = request.result;
-        const value = update(current);
+        const value = write(current, objectStore);
         if(value !== undefined) {
           objectStore.put(value, entryName);
         }
       };
 
       return request;
-    }, DEBUG ? 'update: ' + entryName : '', storeName).then(() => current);
+    }, log, storeName).then(() => current);
   }
 
   // public saveFile(fileName: string, blob: Blob | Uint8Array) {

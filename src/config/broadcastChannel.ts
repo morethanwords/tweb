@@ -4,6 +4,7 @@ import {createBroadcastChannelWrapper} from '@lib/broadcastChannelWrapper';
 import type {BroadcastChannelWrapper} from '@lib/broadcastChannelWrapper';
 import App from '@config/app';
 import makeError from '@helpers/makeError';
+import type {ActiveAccountNumber} from '@lib/accounts/types';
 
 export const unversionedMainBroadcastChannelName = 'webk-main-broadcast-channel';
 
@@ -90,6 +91,16 @@ function underSlotsLock<T>(mode: LockMode, task: () => Promise<T>) {
  */
 export function whileShiftingSlots<T>(task: () => Promise<T>): Promise<T> {
   return whilePasscodeStays(() => underSlotsLock('exclusive', task));
+}
+
+/**
+ * `task` reads which account a slot holds and makes a bots' store of the slot that account's by it, alone for that store:
+ * two workers that read the slot apart - Web A gave it to another account in between - would each make the store the
+ * account it read, the later one emptying what the other one's user kept meanwhile. Taken inside `whileSlotsStay`, never
+ * around it or the passcode's lock
+ */
+export function whileClaimingBotStore<T>(accountNumber: ActiveAccountNumber, storeName: string, task: () => Promise<T>): Promise<T> {
+  return underLock(`tweb-bot-store-claim-${accountNumber}-${storeName}`, 'exclusive', task);
 }
 
 /** Whether another worker's change of the passcode has stopped this one: it does nothing more till it starts again */

@@ -1,5 +1,6 @@
 import pause from '@helpers/schedulers/pause';
 import AppBotsManager from '@appManagers/appBotsManager';
+import {SETTLED_BOT_STORES} from '@/tests/helpers/settledBotStores';
 
 const BOT_ID = 7 as BotId;
 
@@ -7,6 +8,8 @@ const BOT_ID = 7 as BotId;
 function makeManager() {
   const stored = new Map<string, string>();
   const manager = new AppBotsManager() as any;
+  // * the store is the account's user's
+  manager.appStoragesManager = SETTLED_BOT_STORES;
   manager.webAppStorage = {
     get: async(key: string): Promise<string> => (await pause(1), stored.get(key)),
     set: async(values: Record<string, string>) => {

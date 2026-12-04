@@ -1,5 +1,5 @@
 import type {AccountDatabase} from '@config/databases/state';
-import {getDatabaseState} from '@config/databases/state';
+import {STORE_OWNER_KEY} from '@config/databases/state';
 import {AppManager} from '@appManagers/manager';
 import isLegacyMessageId from '@appManagers/utils/messageId/isLegacyMessageId';
 import {getFloodWaitTime} from '@appManagers/utils/getFloodWaitTime';
@@ -35,7 +35,7 @@ const HEIGHTS_KEY = 'heights';
  * none, and goes as its message does, or with the newest kept)
  */
 type StoredHeight = [...StoredWidgetHeight, WidgetMessageScope?];
-type WidgetStore = Record<FullMid, WidgetRecord> & {[HEIGHTS_KEY]: StoredHeight[]};
+type WidgetStore = Record<FullMid, WidgetRecord> & {[HEIGHTS_KEY]: StoredHeight[], [STORE_OWNER_KEY]: UserId};
 /**
  * A part of a chat's history that went (deleteWidgetStorageOf): when, the messages it took, and the records it took by
  * what was kept with them (`taken`: their messages may not be loaded, and the record that told was the one it took)
@@ -56,6 +56,11 @@ type SharedStatePoll = {
 };
 /** How many of them a chat keeps: a widget that runs on through more deletions of parts of its chat is not expected. */
 const MAX_SCOPED_DELETIONS = 20;
+/**
+ * How many deletions wait for the store to be the user's (`unsettledWrites`), at most: the oldest go past it - but "Clear
+ * cache", which takes them all
+ */
+const MAX_UNSETTLED_WRITES = 100;
 
 /**
  * The `localStorage` of HTML widgets (docs/sdk-v1.md §2.8, §5.4): one area per message — (account, chat, message id),
@@ -65,8 +70,12 @@ const MAX_SCOPED_DELETIONS = 20;
  */
 export default class AppWidgetsManager extends AppManager {
   private storage: AppStorage<WidgetStore, AccountDatabase>;
-  /** The keys on disk, read once on the first deletion: most deleted messages had no widget. */
+  /**
+   * The keys on disk, read once on the first deletion: most deleted messages had no widget. Read again for another user
+   * signed in to the slot through the same managers (`keysFor`): what is on disk then is theirs
+   */
   private keys: Promise<Set<FullMid>>;
+  private keysFor: PeerId;
   /** When the history of a chat was cleared, or the chat deleted (Date.now()), while this session ran. */
   private clearedPeers = new Map<PeerId, number>();
   /** The channels whose history was cleared up to a message (its server id) while this session ran. */
@@ -95,10 +104,18 @@ export default class AppWidgetsManager extends AppManager {
    */
   private reads = new Set<Promise<unknown>>();
   /**
-   * What the widgets of messages being sent keep, by their temporary ids, with when their writers were made, until the
-   * server's ids come (onWidgetMessageSent): here, in the account's own worker, whichever account a tab shows by then
+   * The deletions asked for while the store was not the user's (AppStoragesManager.settleBotStore), in their order, at
+   * most MAX_UNSETTLED_WRITES - "Clear cache" in place of all before it: they go the next time it is, before anything else
+   * is read or written; for the user they were asked for, or not at all (runUnsettledWrites)
    */
-  private sending = new Map<FullMid, {values: WidgetValues, boundAt: number}>();
+  private unsettledWrites: {operation: () => Promise<unknown>, takes?: 'deletion' | 'all', userId: PeerId}[] = [];
+  /**
+   * What the widgets of messages being sent keep, by their temporary ids, with when their writers were made and the user
+   * the managers acted for then, until the server's ids come (onWidgetMessageSent): here, in the account's own worker,
+   * whichever account a tab shows by then. Nobody else's: another user signed in to the slot through the same managers
+   * neither reads it nor has it written for them
+   */
+  private sending = new Map<FullMid, {values: WidgetValues, boundAt: number, userId: PeerId}>();
   /** The ids the server gave the widget messages sent while this session ran, by their temporary ones: a write may come late. */
   private sentAs = new Map<FullMid, number>();
   /**
@@ -110,7 +127,7 @@ export default class AppWidgetsManager extends AppManager {
   private sharedStatePolls = new Map<string, SharedStatePoll>();
 
   protected after() {
-    this.storage = new AppStorage(getDatabaseState(this.getAccountNumber()), 'widgets');
+    this.storage = this.appStoragesManager.getBotStore('widgets');
   }
 
   /**
@@ -123,45 +140,91 @@ export default class AppWidgetsManager extends AppManager {
     // what the tabs keep of it too, also in a tab that shows another account by now (it does not hear message_sent then);
     // sent ahead of message_sent, so the bubble built again starts from it
     this.rootScope.dispatchEventOfAccount(this.getAccountNumber(), 'widget_storage_remap', {accountNumber: this.getAccountNumber(), peerId, tempId, mid});
-    const sending = this.sending.get(tempKey);
-    if(!sending) return;
+    const sending = this.getSending(tempKey);
     this.sending.delete(tempKey);
-    this.setWidgetStorage(peerId, mid, sending.values, sending.boundAt);
+    if(sending) this.setWidgetStorage(peerId, mid, sending.values, sending.boundAt);
   }
 
   private getKeys() {
-    return this.keys ??= this.storage.getAllKeys().then((keys) => new Set(keys.filter((key) => key !== HEIGHTS_KEY) as FullMid[]));
+    const userId = this.appStoragesManager.getBotStoresUser();
+    if(this.keysFor !== userId) this.keys = undefined;
+    this.keysFor = userId;
+    return this.keys ??= this.storage.getAllKeys().then((keys) => {
+      return new Set(keys.filter((key) => key !== HEIGHTS_KEY && key !== STORE_OWNER_KEY) as FullMid[]);
+    });
   }
 
-  /** Runs `operation` after the writes before it (`writes`), and after the reads on their way (`reads`). */
-  private write(operation: () => Promise<unknown>) {
+  /**
+   * Runs `operation` after the writes before it (`writes`), and after the reads on their way (`reads`) - once the store is
+   * the slot's user's (AppStoragesManager.settleBotStore). While it is not, what adds to it is refused, as a Mini App's
+   * write is; what takes from it (`takes`: a deletion, or "Clear cache", which all before it is part of) waits for the
+   * next time it is (`unsettledWrites`).
+   */
+  private write(operation: () => Promise<unknown>, takes?: 'deletion' | 'all') {
+    const userId = this.appStoragesManager.getBotStoresUser();
     ++this.writesAsked;
     ++this.writesPending;
     return this.writes.enqueue(async() => {
-      await Promise.all(this.reads);
-      await operation();
+      // * asked for the user the managers acted for before: their store is not theirs any more, nothing of it is done
+      if(userId !== this.appStoragesManager.getBotStoresUser()) return;
+      if(takes === 'all') this.unsettledWrites.length = 0;
+      this.unsettledWrites.push({operation, takes, userId});
+      if(await this.appStoragesManager.settleBotStore('widgets', userId)) {
+        await this.runUnsettledWrites(userId);
+      } else if(!takes) {
+        this.unsettledWrites.pop();
+      } else if(this.unsettledWrites.length > MAX_UNSETTLED_WRITES) {
+        // * the oldest deletion, never "Clear cache": it can only be the first
+        this.unsettledWrites.splice(this.unsettledWrites[0].takes === 'all' ? 1 : 0, 1);
+      }
     }).then(noop, noop).finally(() => --this.writesPending);
+  }
+
+  /**
+   * The writes that waited for the store to be `userId`'s, within a write, once it is: those asked for another user the
+   * managers acted for before go undone. Each stays among them till it is done: a read meanwhile waits for it, as for any
+   * write on its way
+   */
+  private async runUnsettledWrites(userId: PeerId) {
+    if(!this.unsettledWrites.length) return;
+    await Promise.all(this.reads);
+    for(let write: AppWidgetsManager['unsettledWrites'][number]; (write = this.unsettledWrites[0]);) {
+      if(write.userId === userId) await write.operation().catch(noop);
+      this.unsettledWrites.shift();
+    }
   }
 
   /**
    * A record as the writes asked for before the read, and while it reads, leave it: a write on its way, or asked for
    * meanwhile, may change what was read (a commit; "Clear cache", after which a widget built again is newer than it and
    * would write it back), so it is read again once that is done. A read that meets none goes straight to the store.
+   * Nothing is read while the store is not the slot's user's (AppStoragesManager.settleBotStore): that throws, as it is
+   * not a store that keeps nothing. Asked again once the writes are done: it may have been taken from the user meanwhile.
    */
   private async read<K extends keyof WidgetStore>(key: K): Promise<WidgetStore[K]> {
+    const userId = this.appStoragesManager.getBotStoresUser();
+    await this.appStoragesManager.assertBotStoreSettled('widgets', userId);
     const asked = this.writesAsked;
-    if(!this.writesPending) {
+    if(!this.writesPending && !this.unsettledWrites.length) {
       const reading = this.storage.get(key);
       this.reads.add(reading);
       const value = await reading.finally(() => this.reads.delete(reading));
       if(asked === this.writesAsked) return value;
     }
 
-    return this.writes.enqueue(() => this.storage.get(key)).catch((): WidgetStore[K] => undefined);
+    return this.writes.enqueue(async() => {
+      await this.appStoragesManager.assertBotStoreSettled('widgets', userId);
+      await this.runUnsettledWrites(userId);
+      return this.storage.get(key);
+    }).catch((err: ApiError): WidgetStore[K] => {
+      if(err?.type === 'STORAGE_OFFLINE') throw err;
+      return undefined;
+    });
   }
 
   public async getWidgetHeights() {
-    return (await this.read(HEIGHTS_KEY))?.map((entry) => entry.slice(0, 3) as StoredWidgetHeight);
+    const heights = await this.read(HEIGHTS_KEY).catch((): StoredHeight[] => undefined);
+    return heights?.map((entry) => entry.slice(0, 3) as StoredWidgetHeight);
   }
 
   /**
@@ -207,10 +270,20 @@ export default class AppWidgetsManager extends AppManager {
     }
   }
 
+  /**
+   * Throws while it cannot be read as the slot's user's (AppStoragesManager.settleBotStore): a widget that took that for
+   * an area that keeps nothing would write its area from nothing over what it keeps
+   */
   public async getWidgetStorage(peerId: PeerId, mid: number): Promise<WidgetValues | undefined> {
     const key = makeFullMid(peerId, mid);
-    if(!isSentMid(mid)) return this.sending.get(key)?.values;
+    if(!isSentMid(mid)) return this.getSending(key)?.values;
     return (await this.read(key))?.values;
+  }
+
+  /** What a message being sent keeps (`sending`), if it was kept for the user the managers act for */
+  private getSending(key: FullMid) {
+    const sending = this.sending.get(key);
+    return sending?.userId === this.appStoragesManager.getBotStoresUser() ? sending : undefined;
   }
 
   /**
@@ -228,7 +301,7 @@ export default class AppWidgetsManager extends AppManager {
         this.appMessagesManager.isMessageDeleted(peerId, mid) ||
         this.isWriterCleared(peerId, mid, boundAt, message && getWidgetMessageScope(message))
       ) return;
-      if(Object.keys(values).length) this.sending.set(key, {values, boundAt});
+      if(Object.keys(values).length) this.sending.set(key, {values, boundAt, userId: this.appStoragesManager.getBotStoresUser()});
       else this.sending.delete(key);
       return;
     }
@@ -304,7 +377,7 @@ export default class AppWidgetsManager extends AppManager {
         const {peerId, mid} = splitFullMid(key);
         return filter(peerId, mid);
       }));
-    });
+    }, 'deletion');
   }
 
   /** The messages were deleted. */
@@ -315,7 +388,7 @@ export default class AppWidgetsManager extends AppManager {
     return this.write(async() => {
       await this.forgetHeights((_peerId, mid) => _peerId === peerId && gone.has(mid));
       await this.deleteKeys(mids.map((mid) => makeFullMid(peerId, mid)));
-    });
+    }, 'deletion');
   }
 
   /**
@@ -378,7 +451,7 @@ export default class AppWidgetsManager extends AppManager {
       this.tellTabsOfDeletion({peerId, mids: [...mids]});
       await this.forgetHeights((_peerId, mid) => _peerId === peerId && mids.has(mid));
       await this.deleteKeys([...taken]);
-    });
+    }, 'deletion');
   }
 
   /**
@@ -554,13 +627,13 @@ export default class AppWidgetsManager extends AppManager {
     // after the writes on their way, not under one of them
     return this.write(async() => {
       const known = await this.getKeys();
-      // each through the store first: with a passcode it is saved whole a moment after a change, and a save still on its
-      // way would put back what a clear alone took; after a deletion it saves once more (encryptedStorageLayer.ts)
-      const keys: (keyof WidgetStore)[] = [...known, HEIGHTS_KEY];
-      await Promise.all(keys.map((key) => this.storage.delete(key)));
+      // whose the store is stays, not gone for a moment (AppStoragesManager.settleBotStore): what is kept from now on is
+      // that user's too. With the passcode on it goes as well: the store is its slot's user's then, whoever that is, and
+      // marked as the passcode goes off (settleBotStoresOfEverySlot). The rest goes from the disk, what this worker never
+      // read too, and from what it keeps of it (AppStorage's cache): another may have deleted it from the store already
+      await this.storage.clearAllBut(STORE_OWNER_KEY);
       known.clear();
-      await this.storage.clear();
-    });
+    }, 'all');
   }
 }
 

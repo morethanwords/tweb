@@ -409,11 +409,16 @@ export default class AppStorage<
     return this.useStorage ? this.deleteDeferred : Promise.resolve();
   }
 
+  /** Forgets what this thread keeps of the storage in memory: what is read next comes from the disk */
+  public forgetCache() {
+    for(const key in this.cache) {
+      delete this.cache[key];
+    }
+  }
+
   public async clear(saveLocal = false) {
     if(!saveLocal) {
-      for(const i in this.cache) {
-        delete this.cache[i];
-      }
+      this.forgetCache();
     }
 
     // * both stores are wiped directly, without opening the storage: opening the encrypted one waits for
@@ -424,6 +429,32 @@ export default class AppStorage<
         this.isEncryptable && this.getEncryptedStorage().clear()
       ]);
     } catch{}
+  }
+
+  /**
+   * All that `clear` takes but what is under `kept`: what this storage holds, and from the disk - also what this thread
+   * never read, and once a read failed, after which it writes nothing more. The layer in use in the clear keeps `kept`
+   * throughout, in one transaction. Encrypted, it is saved whole, from what this thread keeps of it: cleared, `kept` too,
+   * and nothing written after (what a save on its way would write goes with it) - written back, it would go over what
+   * another thread put there meanwhile. On the disk when this resolves. The other layer whole: the one in the clear with
+   * the passcode on (what a move into the encrypted one left there, folded in at the next open: `encryptLeftovers`), the
+   * encrypted one without it
+   */
+  public async clearAllBut(kept: keyof Storage & string) {
+    const cached = this.cache[kept];
+    this.forgetCache();
+    if(cached !== undefined) this.cache[kept] = cached;
+
+    const storage = await this.getStorage();
+    if(storage instanceof EncryptedStorageLayer) {
+      delete this.cache[kept];
+      await storage.clear();
+    } else {
+      await (storage as IDBStorage<T>).clearAllBut(kept);
+    }
+
+    if(!this.isEncryptable) return;
+    await (storage instanceof EncryptedStorageLayer ? this.getPlainStorage() : this.getEncryptedStorage()).clear();
   }
 
   public async unfreezeAsync(callback: () => Promise<unknown>) {

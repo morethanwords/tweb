@@ -24,6 +24,7 @@ import {ActiveAccountNumber} from '@lib/accounts/types';
 import commonStateStorage, {listenSettingsWrittenElsewhere, PASSCODE_ENABLED_KEY, readIsUsingPasscode, readSettingsWrittenSince, resetPendingNotifications} from '@lib/commonStateStorage';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import AppStorage from '@lib/storage';
+import {AppStoragesManager} from '@appManagers/appStoragesManager';
 import EncryptionKeyStore, {exportEncryptionKey, importEncryptionKey} from '@lib/passcode/keyStore';
 import sessionStorage from '@lib/sessionStorage';
 import CacheStorageController from '@lib/files/cacheStorage';
@@ -302,7 +303,11 @@ port.addMultipleEventsListeners({
       }
 
       const encryptionKey = payload.isUsingPasscode ? await importEncryptionKey(payload.encryptionKey) : undefined;
+      // * who is in the slots as this client keeps them, before Web A sees them again
+      const slots = payload.isUsingPasscode ? undefined : await AppStoragesManager.readSlotsBeforeDecrypting();
       if(payload.isUsingPasscode) {
+        // * as Web A last sees the slots: still in the clear, while this worker reads them there
+        await AppStoragesManager.settleBotStoresOfEverySlot();
         // * what checks the passcode goes with the change it is for, and before the setting that asks for it
         await commonStateStorage.set({passcode: payload.toStore});
         await setIsUsingPasscode();
@@ -323,6 +328,10 @@ port.addMultipleEventsListeners({
       ]);
 
       if(!payload.isUsingPasscode) {
+        // * as Web A first sees the slots again: what was kept with the passcode on goes with its user from now on. Before
+        // * the setting says it is off: it goes off with the stores marked (unless marking them failed) - a worker stopped
+        // * before that starts again with it on
+        await AppStoragesManager.settleBotStoresOfEverySlot(slots);
         EncryptionKeyStore.save(null);
         await setIsUsingPasscode();
       }

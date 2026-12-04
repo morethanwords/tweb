@@ -42,7 +42,8 @@ function createManager(results: {[method: string]: () => unknown}) {
     rootScope: {
       addEventListener: (event: string, callback: () => void) => listeners[event] = callback
     },
-    getAccountNumber: () => 1
+    // * the Mini Apps' store, which none of these reach
+    appStoragesManager: {getBotStore: (): undefined => undefined}
   });
   (manager as any).after();
 

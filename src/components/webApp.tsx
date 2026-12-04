@@ -971,7 +971,14 @@ export default class WebApp {
         botId: this.webViewOptions.botId.toPeerId(),
         onFinish: async(result) => {
           this._requestLocationPopup = false;
-          await this.managers.appBotsManager.writeBotInternalStorage(this.webViewOptions.botId, 'locationPermission', String(result));
+          // * the answer is for this request whether or not it is remembered - in the account it was asked in, while the tab
+          // * is in it
+          try {
+            await this.managers.appBotsManager.writeBotInternalStorage(this.webViewOptions.botId, 'locationPermission', String(result));
+          } catch(err) {
+            if((err as ApiError)?.type === 'MIDDLEWARE') return;
+          }
+
           if(result) {
             sendLocation();
           } else {
@@ -1460,7 +1467,13 @@ export default class WebApp {
         this.telegramWebView.dispatchWebViewEvent('device_storage_key_received', {req_id, value: value ?? null});
       },
       web_app_device_storage_clear: async({req_id}) => {
-        await this.managers.appBotsManager.clearBotDeviceStorage(this.webViewOptions.botId);
+        try {
+          await this.managers.appBotsManager.clearBotDeviceStorage(this.webViewOptions.botId);
+        } catch(err) {
+          this.telegramWebView.dispatchWebViewEvent('device_storage_failed', {req_id, error: 'UNKNOWN_ERROR'});
+          return;
+        }
+
         this.telegramWebView.dispatchWebViewEvent('device_storage_cleared', {req_id});
       },
       web_app_request_fullscreen: () => {
