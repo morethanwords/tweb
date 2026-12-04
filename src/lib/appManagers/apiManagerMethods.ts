@@ -148,6 +148,16 @@ export default abstract class ApiManagerMethods extends AppManager {
             hash,
             result
           };
+        } else if(cached) {
+          // * an answer with no hash (a list emptied of all) is not kept under the hash of the one before: a later
+          // NotModified for that hash — the same list back — would give this one instead. It is kept under hash 0, which
+          // asks as no hash does, so a request asked anew (no hash) still goes on its own rather than joining one asked
+          // as usual. One a later answer kept meanwhile stays
+          if(this.hashes[method][queryJSON] === cached) {
+            cached = this.hashes[method][queryJSON] = {hash: 0, result};
+          } else {
+            cached = undefined;
+          }
         }
 
         if(o.processResult) {
