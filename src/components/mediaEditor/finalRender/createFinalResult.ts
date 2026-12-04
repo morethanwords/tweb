@@ -5,12 +5,11 @@ import {MediaSize} from '@helpers/mediaSize';
 import noop from '@helpers/noop';
 import detectVideoHasSound from '@helpers/video/detectVideoHasSound';
 import {logger} from '@lib/logger';
-import {adjustmentsConfig, AdjustmentsConfig} from '@components/mediaEditor/adjustments';
 import BrushPainter from '@components/mediaEditor/canvas/brushPainter';
 import {useCropOffset} from '@components/mediaEditor/canvas/useCropOffset';
 import {EditingMediaState, useMediaEditorContext} from '@components/mediaEditor/context';
 import {NumberPair} from '@components/mediaEditor/types';
-import {checkIfHasAnimatedStickers, cleanupWebGl, snapToAvailableQuality} from '@components/mediaEditor/utils';
+import {checkIfHasAnimatedStickers, cleanupWebGl, getDrawOptions, snapToAvailableQuality} from '@components/mediaEditor/utils';
 import {draw} from '@components/mediaEditor/webgl/draw';
 import {initWebGL} from '@components/mediaEditor/webgl/initWebGL';
 import getResultSize from '@components/mediaEditor/finalRender/getResultSize';
@@ -169,13 +168,7 @@ export async function createFinalResult(): Promise<MediaEditorFinalResult> {
   const drawToImageCanvas = () => {
     draw(gl, payload, {
       ...finalTransform,
-      imageSize: [payload.media.width, payload.media.height],
-      ...(Object.fromEntries(
-        adjustmentsConfig.map(({key, to100}) => {
-          const value = adjustments[key];
-          return [key, value / (to100 ? 100 : 50)];
-        })
-      ) as Record<AdjustmentsConfig[number]['key'], number>)
+      ...getDrawOptions(context, payload, adjustments)
     });
   };
 

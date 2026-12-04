@@ -1,4 +1,5 @@
 import createMp4VideoEncoder from '@components/mediaEditor/finalRender/createMp4VideoEncoder';
+import {fillWhite} from '@helpers/canvas/fillUnderJpeg';
 
 let supported: boolean;
 
@@ -50,8 +51,7 @@ export default async function gifToVideo(blob: Blob, onProgress?: (progress: num
       const {image} = await decoder.decode({frameIndex: i});
       const frameDuration = image.duration || 1e5; // gifs with no delay play at ~10fps
       // * H.264 has no alpha: transparent spots would show the frame before or come out black
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, width, height);
+      fillWhite(ctx, width, height);
       ctx.drawImage(image, 0, 0, width, height);
       image.close();
 

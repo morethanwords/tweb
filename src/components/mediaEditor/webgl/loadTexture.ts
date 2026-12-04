@@ -51,6 +51,10 @@ export async function loadTexture({gl, mediaSrc, mediaType, videoTime, waitToSee
   const texture = gl.createTexture();
   if(!texture) return;
   gl.bindTexture(gl.TEXTURE_2D, texture);
+  // * premultiplied, as the canvas takes what the shader draws: a transparent picture's edges are filtered without
+  // * the colour of its invisible pixels, and its half-transparent parts keep their colour (the shader adjusts the
+  // * colour itself and premultiplies it again). Kept by the context for the frames of a video, which have no alpha
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, media.video || media.image);
 
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);

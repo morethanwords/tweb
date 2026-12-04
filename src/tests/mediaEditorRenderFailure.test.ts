@@ -94,7 +94,7 @@ vi.stubGlobal('VideoEncoder', function() {
 
 const sticker = (id: number) => ({id, type: 'sticker', scale: 1, sticker: {sticker: StickerType.Lottie}} as any);
 const canvas = () => document.createElement('canvas');
-const ctx = () => ({clearRect: vi.fn(), drawImage: vi.fn()} as any);
+const ctx = () => ({clearRect: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn()} as any);
 
 // * what both renders take: a 100 px square with two animated stickers
 const frameInputs = () => ({

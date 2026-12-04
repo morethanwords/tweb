@@ -1,6 +1,7 @@
 import type {MediaSize} from '@helpers/mediaSize';
 import IS_IMAGE_BITMAP_SUPPORTED from '@environment/imageBitmapSupport';
 import canvasToBlob from '@helpers/canvas/canvasToBlob';
+import fillUnderJpeg from '@helpers/canvas/fillUnderJpeg';
 
 export default async function scaleMediaElement<T extends {
   media: CanvasImageSource,
@@ -23,9 +24,8 @@ export default async function scaleMediaElement<T extends {
   const ctx = canvas.getContext('2d');
 
   const mimeType = options.mimeType ?? 'image/jpeg';
-  if(options.opaque && mimeType === 'image/jpeg') {
-    ctx.fillStyle = '#fff';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if(options.opaque) {
+    fillUnderJpeg(ctx, mimeType, canvas.width, canvas.height);
   }
 
   const {crop} = options;

@@ -1,13 +1,50 @@
-import {HistoryItem, MediaEditorState} from '@components/mediaEditor/context';
+import {AdjustmentKey, adjustmentsConfig} from '@components/mediaEditor/adjustments';
+import {EditingMediaState, HistoryItem, MediaEditorContextValue, MediaEditorState} from '@components/mediaEditor/context';
+import type {RenderingPayload} from '@components/mediaEditor/webgl/initWebGL';
 import {FontInfo, FontKey, NumberPair, ResizableLayer, TextLayerInfo} from '@components/mediaEditor/types';
 import StickerType from '@config/stickerType';
 import {IS_FIREFOX} from '@environment/userAgent';
+import {isEncodedOnWhite} from '@helpers/canvas/fillUnderJpeg';
 import {hexaToHsla} from '@helpers/color';
 import {logger} from '@lib/logger';
 
 export const log = logger('Media editor');
 
 export const delay = (timeout: number) => new Promise((resolve) => setTimeout(resolve, timeout));
+
+/** What the editor's result is made of, as its opener says */
+type ResultContext = Pick<MediaEditorContextValue, 'mediaType' | 'imageType'>;
+
+/** What a still picture is sent as: a JPEG, unless its opener asks for a PNG */
+export function getResultImageType(context: Pick<ResultContext, 'imageType'>) {
+  return context.imageType ?? 'image/jpeg';
+}
+
+/**
+ * Whether the editor draws the picture on white, as it is sent: a still picture goes as a JPEG, and with animated
+ * stickers as a video - neither has alpha. Drawn so while editing too, so that what is shown is what is sent
+ */
+export function isDrawnOnWhite(context: ResultContext) {
+  return context.mediaType === 'image' && isEncodedOnWhite(getResultImageType(context));
+}
+
+/**
+ * What the editor's WebGL `draw` takes besides the transform: the picture's size, whether it goes on white, and the
+ * adjustments as the shader takes them
+ */
+export function getDrawOptions(
+  context: ResultContext,
+  payload: RenderingPayload,
+  adjustments: EditingMediaState['adjustments']
+) {
+  return {
+    imageSize: [payload.media.width, payload.media.height] as NumberPair,
+    onWhite: isDrawnOnWhite(context),
+    ...(Object.fromEntries(
+      adjustmentsConfig.map(({key, to100}) => [key, adjustments[key] / (to100 ? 100 : 50)])
+    ) as Record<AdjustmentKey, number>)
+  };
+}
 
 export function distance(p1: NumberPair, p2: NumberPair) {
   return Math.hypot(p1[0] - p2[0], p1[1] - p2[1]);

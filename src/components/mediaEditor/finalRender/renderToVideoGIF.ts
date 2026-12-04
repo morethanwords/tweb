@@ -2,6 +2,7 @@ import {createSignal, getOwner, runWithOwner} from 'solid-js';
 
 import deferredPromise from '@helpers/cancellablePromise';
 import noop from '@helpers/noop';
+import {fillWhite} from '@helpers/canvas/fillUnderJpeg';
 
 import {useMediaEditorContext} from '@components/mediaEditor/context';
 import {delay} from '@components/mediaEditor/utils';
@@ -64,7 +65,8 @@ export default async function renderToVideoGIF({
     );
     await Promise.all(promises);
 
-    ctx.clearRect(0, 0, scaledWidth, scaledHeight);
+    // * H.264 has no alpha: what nothing covers goes white, as the picture is drawn (`isDrawnOnWhite`), not black
+    fillWhite(ctx, scaledWidth, scaledHeight);
     ctx.drawImage(imageCanvas, 0, 0);
     ctx.drawImage(brushCanvas, 0, 0);
 

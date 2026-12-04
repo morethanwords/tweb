@@ -1,7 +1,6 @@
-import {adjustmentsConfig, AdjustmentsConfig} from '@components/mediaEditor/adjustments';
 import initVideoPlayback from '@components/mediaEditor/canvas/initVideoPlayback';
 import {useMediaEditorContext} from '@components/mediaEditor/context';
-import {cleanupWebGl, snapToAvailableQuality, snapToViewport} from '@components/mediaEditor/utils';
+import {cleanupWebGl, getDrawOptions, snapToAvailableQuality, snapToViewport} from '@components/mediaEditor/utils';
 import {draw} from '@components/mediaEditor/webgl/draw';
 import {initWebGL} from '@components/mediaEditor/webgl/initWebGL';
 import createMiddleware from '@helpers/solid/createMiddleware';
@@ -11,20 +10,15 @@ import {useCropOffset} from './useCropOffset';
 
 
 function drawAdjustedImage(gl: WebGLRenderingContext) {
-  const {editorState, mediaState} = useMediaEditorContext();
+  const context = useMediaEditorContext();
+  const {editorState, mediaState} = context;
 
   const payload = editorState.renderingPayload;
   if(!payload) return;
 
   draw(gl, payload, {
     ...editorState.finalTransform,
-    imageSize: [payload.media.width, payload.media.height],
-    ...(Object.fromEntries(
-      adjustmentsConfig.map(({key, to100}) => {
-        const value = mediaState.adjustments[key];
-        return [key, value / (to100 ? 100 : 50)];
-      })
-    ) as Record<AdjustmentsConfig[number]['key'], number>)
+    ...getDrawOptions(context, payload, mediaState.adjustments)
   });
 }
 

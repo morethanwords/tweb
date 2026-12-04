@@ -1,4 +1,6 @@
 import StickerType from '@config/stickerType';
+import fillUnderJpeg from '@helpers/canvas/fillUnderJpeg';
+import {getResultImageType} from '@components/mediaEditor/utils';
 import {MediaEditorContextValue} from '@components/mediaEditor/context';
 import {MediaEditorFinalResultPayload} from '@components/mediaEditor/finalRender/createFinalResult';
 
@@ -23,8 +25,11 @@ export default async function renderToImage({
   brushCanvas,
   resultCanvas
 }: RenderToImageArgs) {
-  const {editorState: {stickersLayersInfo}, canImageResultInGIF, dontCreatePreview, imageType = 'image/jpeg', imageQuality} = context;
+  const {editorState: {stickersLayersInfo}, canImageResultInGIF, dontCreatePreview, imageQuality} = context;
+  const imageType = getResultImageType(context);
 
+  // * as an attachment is: a transparent picture is not sent on black
+  fillUnderJpeg(ctx, imageType, resultCanvas.width, resultCanvas.height);
   ctx.drawImage(imageCanvas, 0, 0);
   ctx.drawImage(brushCanvas, 0, 0);
 
