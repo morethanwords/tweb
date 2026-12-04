@@ -67,6 +67,7 @@ export function makeChatLogMock(): any {
 export function makeRenderState() {
   return {
     contexts: new Map(),
+    changedMids: new Map<number, number>(),
     updateLocalOnEdit: new Map(),
     solidMessageBodies: new Map(),
     pendingSolidMessageBodyLayouts: new Set(),
