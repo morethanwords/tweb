@@ -1,8 +1,11 @@
-import {afterEach, beforeAll, describe, expect, test, vi, type Mock} from 'vitest';
+import {afterEach, beforeAll, beforeEach, describe, expect, test, vi, type Mock} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import noop from '@helpers/noop';
+import pause from '@helpers/schedulers/pause';
 import {startAccountSwitch, switchAccountOnCall} from '@/tests/helpers/accountSwitch';
 import apiError from '@/tests/helpers/apiError';
+import {makePaymentForm} from '@/tests/mocks/paymentForm';
+import {registerAccountBinder} from '@lib/accounts/bindManagersToAccount';
 
 const mocks = vi.hoisted(() => ({
   toastNew: vi.fn(),
@@ -33,6 +36,9 @@ const mocks = vi.hoisted(() => ({
   confirmBotWebView: vi.fn(),
   confirmBotWebViewInner: vi.fn(),
   getBotApp: vi.fn(),
+  getInputInvoiceBySlug: vi.fn(),
+  getPaymentForm: vi.fn(),
+  createPaymentPopup: vi.fn(),
   anchorListeners: [] as Array<{name: string, protocol?: string}>
 }));
 
@@ -57,7 +63,7 @@ vi.mock('@environment/groupCallSupport', () => ({default: true}));
 // everything the processor can open, none of which these links reach but through the mocks below
 vi.mock('@components/popups/sharedFolderInvite', () => ({default: vi.fn()}));
 vi.mock('@components/popups/joinChatInvite', () => ({default: vi.fn()}));
-vi.mock('@components/popups/payment', () => ({createPaymentPopup: vi.fn()}));
+vi.mock('@components/popups/payment', () => ({createPaymentPopup: mocks.createPaymentPopup}));
 vi.mock('@components/popups/peer', () => ({default: mocks.showPeerPopup}));
 vi.mock('@components/popups/pickUser', () => ({
   showPickUser3Popup: mocks.showPickUser3Popup,
@@ -132,7 +138,8 @@ beforeAll(async() => {
     apiManager: {getDeepLinkInfo: mocks.getDeepLinkInfo},
     appAttachMenuBotsManager: {getBotApp: mocks.getBotApp},
     appGamesManager: {shareGame: mocks.shareGame},
-    appStoriesManager: {getStoryById: mocks.getStoryById}
+    appStoriesManager: {getStoryById: mocks.getStoryById},
+    appPaymentsManager: {getInputInvoiceBySlug: mocks.getInputInvoiceBySlug, getPaymentForm: mocks.getPaymentForm}
   } as any);
   windowFunctions = Object.keys(window).filter((key) => !before.has(key) && typeof (window as any)[key] === 'function');
 });
@@ -906,5 +913,62 @@ describe('links naming a username nobody has', () => {
 
     expect(mocks.resolveUsername).toHaveBeenCalledWith('nobody_here');
     expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'NoUsernameFound'});
+  });
+});
+
+// * one payment form an invoice at a time, as tdesktop's CheckoutProcess::Start: a mini app asking for it twice, or the
+// * link pressed again, opened a second form over the first, each to be paid
+describe('invoice links', () => {
+  const link = (slug: string) => ({_: INTERNAL_LINK_TYPE.INVOICE, slug} as Parameters<Processor['processInvoiceLink']>[0]);
+
+  beforeEach(() => {
+    mocks.getInputInvoiceBySlug.mockImplementation(async(slug: string) => ({_: 'inputInvoiceSlug', slug}));
+    mocks.getPaymentForm.mockResolvedValue({_: 'payments.paymentForm'});
+    mocks.createPaymentPopup.mockImplementation(async() => makePaymentForm());
+  });
+
+  test('open one form a slug while it is being opened or is open, and another once it has ended', async() => {
+    const [a, b] = await Promise.all([processor.processInvoiceLink(link('abc')), processor.processInvoiceLink(link('abc'))]);
+    expect(b).toBe(a);
+    // * open: asked again (the mini app again, the link pressed again), it is the same form
+    expect(await processor.processInvoiceLink(link('abc'))).toBe(a);
+    await processor.processInvoiceLink(link('other'));
+    expect(mocks.createPaymentPopup).toHaveBeenCalledTimes(2);
+
+    (a as ReturnType<typeof makePaymentForm>).dispatchEvent('finish', 'cancelled');
+    await pause(0); // * asked again in a later task: a message, a press
+    expect(await processor.processInvoiceLink(link('abc'))).not.toBe(a);
+    expect(mocks.createPaymentPopup).toHaveBeenCalledTimes(3);
+  });
+
+  test('open the form again in another account session', async() => {
+    const managers = (processor as any).managers;
+    // * the managers of an account session, as bindManagersToSession hands them out
+    const sessionManagers = (accountNumber: number) => {
+      const own = Object.create(managers);
+      registerAccountBinder(own, {bind: () => own, session: () => own, of: {accountNumber: accountNumber as any, ended: false}});
+      return own;
+    };
+    let current = sessionManagers(1);
+    registerAccountBinder(managers, {bind: () => current, session: () => current});
+    try {
+      const first = await processor.processInvoiceLink(link('shared'));
+      current = sessionManagers(2);
+      const second = await processor.processInvoiceLink(link('shared'));
+      expect(second).not.toBe(first);
+      // * back on the first account: a session of its own, which the one before does not answer for
+      current = sessionManagers(1);
+      expect([first, second]).not.toContain(await processor.processInvoiceLink(link('shared')));
+    } finally {
+      registerAccountBinder(managers, undefined);
+    }
+  });
+
+  test('open a form again after one that did not open', async() => {
+    mocks.getInputInvoiceBySlug.mockRejectedValueOnce({type: 'SLUG_INVALID'});
+
+    await expect(processor.processInvoiceLink(link('failed'))).rejects.toMatchObject({type: 'SLUG_INVALID'});
+    await processor.processInvoiceLink(link('failed'));
+    expect(mocks.createPaymentPopup).toHaveBeenCalledOnce();
   });
 });

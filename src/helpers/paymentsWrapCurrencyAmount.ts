@@ -43,7 +43,7 @@ export default function paymentsWrapCurrencyAmount<T extends boolean = false>(
   fractionDigits?: number
 ): T extends true ? string : HTMLElement | string {
   if(currency === TON_CURRENCY) {
-    const str = formatNanoton(amount);
+    const str = formatNanoton(amount, fractionDigits);
     if(plain) return `${str} ${GRAM_CURRENCY_SYMBOL}`;
     const out = document.createElement('span');
     out.classList.add('ton-amount');

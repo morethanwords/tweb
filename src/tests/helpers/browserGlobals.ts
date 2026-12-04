@@ -29,3 +29,12 @@ export function stubBrowserGlobals() {
   vi.stubGlobal('CSS', {supports: () => false, escape: (value: string) => value});
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
 }
+
+/**
+ * The browser for a component imported whole (a mini app, a payment form): {@link stubBrowserGlobals}, and what its
+ * imports load on their own (language data, emoji) answered with nothing - not a test's business
+ */
+export function stubComponentGlobals() {
+  stubBrowserGlobals();
+  vi.stubGlobal('fetch', vi.fn(async() => new Response('', {status: 404})));
+}

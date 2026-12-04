@@ -346,6 +346,7 @@ export function createProfileGiftsStore(props: {
       collectionCache.clear()
 
       const items = unwrap(store.items).slice();
+      const unpinned: MyStarGift[] = [];
       for(let i = 0; i < items.length; i++) {
         const item = items[i];
         const shouldBePinned = event.gifts.some((it) => inputStarGiftEquals(item, it))
@@ -354,6 +355,7 @@ export function createProfileGiftsStore(props: {
         if(shouldBePinned !== wasPinned) {
           items[i] = {...item} // force re-render
           setBooleanFlag(items[i].saved.pFlags, 'pinned_to_top', shouldBePinned)
+          if(wasPinned) unpinned.push(items[i]);
         }
       }
 
@@ -365,8 +367,25 @@ export function createProfileGiftsStore(props: {
           const idxB = event.gifts.findIndex((it) => inputStarGiftEquals(b, it))
           return idxA - idxB
         };
-        return b.saved.date - a.saved.date;
+        // * the rest as the server sorted them, by date or by value, which a stable sort keeps
+        return 0;
       })
+
+      // * an unpinned one goes past the pinned ones and the gifts newer than it, as tdesktop's markUnpinned puts it - all
+      // * of them out first, so one is not placed by another still to go. Past the end of what is loaded of a list that
+      // * has more, it is at that end
+      for(const gift of unpinned) {
+        items.splice(items.indexOf(gift), 1);
+      }
+      for(const gift of unpinned) {
+        let to = 0;
+        while(to < items.length && (items[to].saved.pFlags.pinned_to_top || items[to].saved.date > gift.saved.date)) {
+          ++to;
+        }
+
+        items.splice(to, 0, gift);
+      }
+
       setStore('items', items);
     })
 

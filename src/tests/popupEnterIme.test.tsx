@@ -3,19 +3,10 @@
  * isComposing already false and the key code 229. Nor does it lay the page out for a key that does not confirm it.
  */
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, Mock, test, vi} from 'vitest';
-
-vi.mock('@components/animationIntersector', () => ({
-  default: {checkAnimations2: vi.fn()}
-}));
-
+import {closePopups, settlePopups} from '@/tests/mocks/popupTimers';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
 import {CLICK_EVENT_NAME} from '@helpers/dom/clickEvent';
 import pressKey from '@/tests/helpers/pressKey';
-
-const settle = async() => {
-  await vi.advanceTimersByTimeAsync(100);
-  await vi.advanceTimersByTimeAsync(300);
-};
 
 async function openPopup() {
   const confirm = vi.fn();
@@ -26,7 +17,7 @@ async function openPopup() {
       <PopupElement.Body>body</PopupElement.Body>
     </PopupElement>
   ));
-  await settle();
+  await settlePopups();
   return confirm;
 }
 
@@ -49,11 +40,7 @@ describe('a popup that confirms on Enter', () => {
     confirm = await openPopup();
   });
 
-  afterEach(async() => {
-    PopupElement.POPUPS.slice().forEach((popup) => popup.destroy());
-    await settle();
-    vi.useRealTimers();
-  });
+  afterEach(closePopups);
 
   test('confirms on Enter', () => {
     pressEnter(13);

@@ -895,7 +895,12 @@ PopupElement.Button = (props: {
       }
 
       const preloader = putPreloader(ref);
-      onCleanup(() => preloader.remove());
+      // * the spinner says nothing to a screen reader: the button does
+      ref.setAttribute('aria-busy', 'true');
+      onCleanup(() => {
+        preloader.remove();
+        ref.removeAttribute('aria-busy');
+      });
     });
   });
 

@@ -12,7 +12,8 @@ import {STARS_CURRENCY, TON_CURRENCY} from '@appManagers/constants';
 import {StarGift, TextWithEntities} from '@layer';
 import numberThousandSplitter from '@helpers/number/numberThousandSplitter';
 import {FloatingStarsBalance} from '@components/popups/floatingStarsBalance';
-import {createPaymentPopup, type PopupPaymentResult} from '@components/popups/payment';
+import {createPaymentPopup} from '@components/popups/payment';
+import {paymentFinished} from '@components/popups/paymentHandle';
 import {toastNew} from '@components/toast';
 import {StarGiftTransferPreview} from '@components/stargifts/transferPreview';
 import {ChipTab, ChipTabs} from '@components/chipTabs';
@@ -78,7 +79,7 @@ export default function showBuyResaleGiftPopup(options: {
           {amount: myGift.resellPriceStars, currency: STARS_CURRENCY}
       });
 
-      const result = await new Promise<PopupPaymentResult>((resolve) => popup.addEventListener('finish', resolve));
+      const result = await paymentFinished(popup);
       if(result === 'paid' || result === 'pending') {
         finish(true);
       }

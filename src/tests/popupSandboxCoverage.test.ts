@@ -125,8 +125,10 @@ describe('popup sandbox live-readiness', () => {
         // Inline literals count as well — a hand-built payment form is fixture data with no import.
         // `sandbox-` is how those made-up ids are spelled, whether the literal is the id itself
         // ('sandbox-gift-code') or carries it in a path ('https://t.me/call/sandbox-call-link').
+        // A refusal the story answers with is made up too: live, the real manager answers instead.
         const looksSynthetic = usesFixture ||
           /_: '/.test(story.block) ||
+          /makeError\(|Promise\.reject\(/.test(story.block) ||
           /localhost|location\.origin|['/]sandbox-/.test(story.block);
         if(!looksSynthetic) stale.push(story.id);
       }

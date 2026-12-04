@@ -5,20 +5,10 @@
  * stays right for the popups after it.
  */
 import {afterEach, describe, expect, test, vi} from 'vitest';
-
-vi.mock('@components/animationIntersector', () => ({
-  default: {checkAnimations2: vi.fn()}
-}));
-
+import {closePopups, settlePopups} from '@/tests/mocks/popupTimers';
 import {getAccountSession, setAccountSwitchingTo, setCurrentAccount} from '@lib/accounts/getCurrentAccount';
 import overlayCounter from '@helpers/overlayCounter';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
-
-const settle = async() => {
-  // * doubleRaf for the show, the close transition after it
-  await vi.advanceTimersByTimeAsync(100);
-  await vi.advanceTimersByTimeAsync(300);
-};
 
 const openPopup = () => createPopup(() => (
   <PopupElement>
@@ -27,10 +17,9 @@ const openPopup = () => createPopup(() => (
 ));
 
 describe('a popup and the account session it was asked in', () => {
-  afterEach(() => {
+  afterEach(async() => {
     setAccountSwitchingTo(undefined);
-    PopupElement.POPUPS.slice().forEach((popup) => popup.destroy());
-    vi.useRealTimers();
+    await closePopups();
   });
 
   test('one asked for while a switch away runs is not shown, and holds no overlay', async() => {
@@ -40,7 +29,7 @@ describe('a popup and the account session it was asked in', () => {
 
     setAccountSwitchingTo(2);
     openPopup();
-    await settle();
+    await settlePopups();
     expect(document.querySelector('.popup.active')).toBeNull();
     expect(PopupElement.POPUPS).toHaveLength(0);
     expect(overlayCounter.overlaysActive).toBe(overlays);
@@ -49,7 +38,7 @@ describe('a popup and the account session it was asked in', () => {
     setCurrentAccount(2);
     expect(getAccountSession().accountNumber).toBe(2);
     openPopup();
-    await settle();
+    await settlePopups();
     expect(document.querySelector('.popup.active')).not.toBeNull();
     expect(overlayCounter.overlaysActive).toBe(overlays + 1);
   });

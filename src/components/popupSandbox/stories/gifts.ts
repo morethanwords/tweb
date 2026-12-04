@@ -7,11 +7,26 @@
  */
 
 import noop from '@helpers/noop';
+import makeError from '@helpers/makeError';
 import {defineStories} from '../registry';
 import type {PopupStoryContext} from '@components/popupSandbox/context';
 import {starGiftUpgradePreview, starGiftValueInfo} from '../fixtures';
 import {STARS_CURRENCY} from '@appManagers/constants';
-import type {StarGift} from '@layer';
+import type {SavedStarGift, StarGift} from '@layer';
+
+/** A free transfer of the collectible to a user, with nothing said of when it can be */
+async function openFreeTransfer(ctx: PopupStoryContext) {
+  const {default: transferStarGift} = await import('@components/popups/transferStarGift');
+  const gift = ctx.uniqueGift();
+  const saved: SavedStarGift = {...gift.saved, transfer_stars: undefined, can_transfer_at: undefined};
+  void transferStarGift({...gift, saved}, ctx.peer('private'));
+}
+
+/** The form of an offer to buy the collectible */
+async function openGiftOffer(ctx: PopupStoryContext) {
+  const {showCreateStarGiftOfferPopup} = await import('@components/popups/createStarGiftOffer');
+  await showCreateStarGiftOfferPopup({gift: ctx.uniqueGift()});
+}
 
 defineStories('Star gifts', [
   {
@@ -147,12 +162,47 @@ defineStories('Star gifts', [
     }
   },
   {
+    // * a free transfer the server refuses: the error is said and the form stays
+    id: 'gift/transferError',
+    title: 'Transfer a gift — refused',
+    // * a free transfer made by hand: live, the refusal is not there and a real gift would go
+    fixtureOnly: true,
+    managers: {
+      appGiftsManager: {transferStarGift: () => {
+        throw makeError('STARGIFT_INVALID' as ErrorType);
+      }}
+    },
+    open: openFreeTransfer
+  },
+  {
+    // * refused as too early by the server's clock, which the gift did not say: when it can be is said
+    id: 'gift/transferTooEarly',
+    title: 'Transfer a gift — too early',
+    fixtureOnly: true,
+    managers: {
+      appGiftsManager: {transferStarGift: () => {
+        throw makeError('STARGIFT_TRANSFER_TOO_EARLY_7200' as ErrorType);
+      }}
+    },
+    open: openFreeTransfer
+  },
+  {
     id: 'gift/offer',
     title: 'Offer to buy a gift',
-    open: async(ctx) => {
-      const {showCreateStarGiftOfferPopup} = await import('@components/popups/createStarGiftOffer');
-      await showCreateStarGiftOfferPopup({gift: ctx.uniqueGift()});
-    }
+    open: openGiftOffer
+  },
+  {
+    // * the server refuses the offer (not for want of Stars): the error is said and the form stays
+    id: 'gift/offerError',
+    title: 'Offer to buy a gift — refused',
+    // * live, the refusal is not there and a real offer would go
+    fixtureOnly: true,
+    managers: {
+      appGiftsManager: {createGiftOffer: () => {
+        throw makeError('STARGIFT_OFFER_INVALID' as ErrorType);
+      }}
+    },
+    open: openGiftOffer
   },
   {
     id: 'gift/choose',

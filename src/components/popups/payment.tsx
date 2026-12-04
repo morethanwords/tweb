@@ -78,7 +78,12 @@ export type PopupPaymentResult = 'paid' | 'cancelled' | 'pending' | 'failed';
  * so callers see only what they both have: the `finish` event.
  */
 export type PopupPaymentHandle = {
-  addEventListener(name: 'finish', callback: (result: PopupPaymentResult) => void): void
+  addEventListener(name: 'finish', callback: (result: PopupPaymentResult) => void): void,
+  /**
+   * Takes back a form not shown yet (a checkout whose window closed meanwhile): it never shows, and ends cancelled. One
+   * on screen is the payer's: it stays
+   */
+  cancelIfUnshown(): void
 };
 
 export class InputRightNumber {
@@ -219,7 +224,7 @@ const PaymentRow = (props: {
 );
 
 import {getMiddleware} from '@helpers/middleware';
-import EventListenerBase from '@helpers/eventListenerBase';
+import {createPaymentHandle} from '@components/popups/paymentHandle';
 import ListenerSetter from '@helpers/listenerSetter';
 import {ScrollableContextValue} from '@components/scrollable2';
 import {onCleanup} from 'solid-js';
@@ -252,8 +257,8 @@ export type PopupPaymentOptions = {
 };
 
 export default function showPaymentPopup(options: PopupPaymentOptions): PopupPaymentHandle {
-  const emitter: PopupPaymentHandle & EventListenerBase<{finish: (result: PopupPaymentResult) => void}> =
-    new EventListenerBase() as any;
+  const {handle: emitter, onShow} = createPaymentHandle(() => setShow(false));
+  const emitFinish = () => emitter.dispatchEvent('finish', result);
   const middlewareHelper = getMiddleware();
   const middleware = middlewareHelper.get();
   const listenerSetter = new ListenerSetter();
@@ -290,6 +295,8 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
   const [Prices, setPrices] = createSignal<Component>();
   const [Rows, setRows] = createSignal<Component>();
 
+  // * the popup is there: its close tells how the payment ended
+  let drawn = false;
   function openPopup() {
     if(opened) return;
     opened = true;
@@ -305,9 +312,10 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
           class={'popup-payment' + (loading() ? ' is-loading' : '')}
           closable
           show={show()}
+          onShow={onShow}
           onClose={() => {
             closed = true;
-            emitter.dispatchEvent('finish', result);
+            emitFinish();
           }}
         >
           <PopupElement.Header>
@@ -368,6 +376,7 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
         </PopupElement>
       );
     });
+    drawn = true;
   }
 
   async function build() {
@@ -991,7 +1000,11 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
 
   build().catch((err) => {
     console.error('payment popup error', err);
-    setShow(false);
+    if(drawn) {
+      setShow(false);
+    } else { // * it threw as it was drawn: there is no close to tell how it ended
+      emitFinish();
+    }
   });
 
   return emitter;

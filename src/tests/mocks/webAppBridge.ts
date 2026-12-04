@@ -1,4 +1,4 @@
-import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
+import {stubComponentGlobals} from '@/tests/helpers/browserGlobals';
 
 // * a mini app's frame bridge: what the app asks for (`listeners`) and what it is answered (`dispatched`, and a test's
 // * own record of the answers, among the other steps it keeps: `onDispatch`)
@@ -34,9 +34,7 @@ export const MINI_APP_BOT_ID = 777 as BotId;
 
 /** The mini app's component, imported once the browser globals its imports touch are there */
 export async function importWebApp() {
-  stubBrowserGlobals();
-  // * what the mini app's imports load on their own (language data, emoji) is not a test's business
-  vi.stubGlobal('fetch', vi.fn(async() => new Response('', {status: 404})));
+  stubComponentGlobals();
   return (await import('@components/webApp')).default;
 }
 

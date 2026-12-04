@@ -172,6 +172,9 @@ export default class WebApp {
   private destroyed: boolean;
   private joinChat: WebAppLaunchOptions['joinChat'];
   private joinChatDecisionHandled: boolean;
+  // * the payment forms this app's page asked for: one asked for again while it is being opened is the same form, and
+  // * the page is told of its end once. A page reloaded into a new frame asks anew
+  private invoicesAsked: WeakSet<Promise<unknown>>;
   // private mainButtonText: HTMLElement;
 
   public header: HTMLElement;
@@ -1164,6 +1167,7 @@ export default class WebApp {
   }
 
   protected createWebView() {
+    this.invoicesAsked = new WeakSet();
     const telegramWebView = this.telegramWebView = new TelegramWebView({
       url: this.getWebViewUrl(this.webViewResultUrl.url), // fixme
       origin: this.getSameOrigin(),
@@ -1273,7 +1277,13 @@ export default class WebApp {
           telegramWebView.dispatchWebViewEvent('invoice_closed', {slug, status});
         };
 
-        hotReloadGuard.internalLinkProcessor.processInvoiceLink(link).then((popupPayment) => {
+        const opening = hotReloadGuard.internalLinkProcessor.processInvoiceLink(link);
+        if(this.invoicesAsked.has(opening)) {
+          return;
+        }
+
+        this.invoicesAsked.add(opening);
+        opening.then((popupPayment) => {
           popupPayment.addEventListener('finish', onInvoiceClosed);
         }, () => { // * an invoice that does not open (a bad slug, a form the server refuses) is a failed one, as in tdesktop
           onInvoiceClosed('failed');

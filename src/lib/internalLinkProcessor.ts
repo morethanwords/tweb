@@ -1,7 +1,7 @@
 import type AppMediaViewerBase from '@components/mediaViewer/base';
 import showSharedFolderInvitePopup from '@components/popups/sharedFolderInvite';
 import showJoinChatInvitePopup from '@components/popups/joinChatInvite';
-import {createPaymentPopup} from '@components/popups/payment';
+import {createPaymentPopup, PopupPaymentHandle} from '@components/popups/payment';
 import {confirmOpenLink} from '@components/popups/confirmOpenUrl';
 import {showPickUser3Popup, showSharingPicker2Popup} from '@components/popups/pickUser';
 import showStickersPopup from '@components/popups/stickers';
@@ -64,7 +64,7 @@ import isEphemeralMessage from '@appManagers/utils/messages/isEphemeralMessage';
 import parseChatSpecificTag from '@lib/richTextProcessor/parseChatSpecificTag';
 import searchByTag from '@lib/richTextProcessor/searchByTag';
 import {APP_TABS} from '@lib/appColumns';
-import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {bindManagersToSession, getSessionOf} from '@lib/accounts/bindManagersToAccount';
 import openBankCardMenu from '@components/bankCardMenu';
 import confirmationPopup from '@components/confirmationPopup';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
@@ -74,6 +74,8 @@ import {isWalletReleased} from '@lib/wallet/release';
 import {tryDecodeURIComponent} from '@helpers/string/parseUriParams';
 import type {AppManagers} from '@lib/managers';
 import splitBotLinkList from '@appManagers/utils/bots/splitBotLinkList';
+import forgetSettledRequest from '@helpers/forgetSettledRequest';
+import {paymentFinished} from '@components/popups/paymentHandle';
 
 /**
  * For a lookup whose failure is only a miss: any error is one but MIDDLEWARE, the end of the account
@@ -145,6 +147,10 @@ const parseLinkVideoTimestamp = (t: string) => {
 export class InternalLinkProcessor {
   protected managers: TabManagers;
   private processingAddAiStyleSlugs: Set<string> = new Set();
+  // * the payment form of an invoice, one a slug at a time in an account session (tdesktop's CheckoutProcess::Start):
+  // * asked for again while it is being opened or is open (a mini app asking twice, the link pressed again), the same
+  // * one is the answer
+  private invoicesBySession: WeakMap<object, Map<string, Promise<PopupPaymentHandle>>> = new WeakMap();
   private tagSearchVersion = 0;
 
   public showUsernameResolveError(err: ApiError) {
@@ -1705,8 +1711,18 @@ export class InternalLinkProcessor {
   };
 
   public processInvoiceLink = (link: InternalLink.InternalLinkInvoice) => {
+    const {slug} = link;
     const managers = bindManagersToSession(this.managers);
-    return managers.appPaymentsManager.getInputInvoiceBySlug(link.slug).then((inputInvoice) => {
+    // * an account session's own: another's, or the same account's once switched back to, opens its own form
+    const session: object = getSessionOf(managers) || this;
+    let invoicesBySlug = this.invoicesBySession.get(session);
+    if(!invoicesBySlug) this.invoicesBySession.set(session, invoicesBySlug = new Map());
+    let opening = invoicesBySlug.get(slug);
+    if(opening) {
+      return opening;
+    }
+
+    opening = managers.appPaymentsManager.getInputInvoiceBySlug(slug).then((inputInvoice) => {
       return managers.appPaymentsManager.getPaymentForm(inputInvoice).then((paymentForm) => {
         // const message: Message.message = {
         //   _: 'message',
@@ -1731,6 +1747,12 @@ export class InternalLinkProcessor {
         throw err;
       });
     });
+
+    // * kept as long as the form is (tdesktop's process lives as long as its panel): until it ends - every form does,
+    // * one that could not be made too - or does not open
+    invoicesBySlug.set(slug, opening);
+    const ended = opening.then(paymentFinished);
+    return forgetSettledRequest(invoicesBySlug, slug, opening, ended);
   };
 
   public processAttachMenuBotLink = async(link: InternalLink.InternalLinkAttachMenuBot) => {

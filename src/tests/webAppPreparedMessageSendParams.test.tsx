@@ -1,5 +1,6 @@
+import {popupElement} from '@/tests/mocks/popupElement';
 import '@helpers/peerIdPolyfill';
-import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
+import {stubComponentGlobals} from '@/tests/helpers/browserGlobals';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {ChatType} from '@components/chat/chatType';
 import {makePreparedInlineMessage} from '@components/popupSandbox/fixtures';
@@ -15,26 +16,9 @@ const OTHER = -200 as PeerId;
 const CHANNEL = -300 as PeerId;
 
 const mocks = vi.hoisted(() => ({
-  share: undefined as () => Promise<boolean>,
   sent: [] as Array<[PeerId, any]>
 }));
 
-vi.mock('@components/popups/indexTsx', async() => {
-  const {createRoot} = await import('solid-js');
-  const Part = (props: any) => props.children;
-  const PopupElement = Object.assign((props: any) => props.children, {
-    Header: Part,
-    Body: Part,
-    Footer: Part,
-    CloseButton: (): any => null,
-    Title: (): any => null,
-    FooterButton: (props: any): any => {
-      mocks.share = props.callback;
-      return null;
-    }
-  });
-  return {default: PopupElement, createPopup: (callback: () => any) => createRoot(callback)};
-});
 vi.mock('@components/chat/bubbles/bubbleLayout', () => ({BubbleLayout: (): any => null}));
 vi.mock('@components/chat/bubbles/fakeBubbles', () => ({FakeBubbles: (): any => null}));
 vi.mock('@components/peerTitleTsx', () => ({PeerTitleTsx: (): any => null}));
@@ -45,8 +29,7 @@ vi.mock('@lib/accounts/bindManagersToAccount', () => ({bindManagersToSession: (m
 let showWebAppPreparedMessagePopup: typeof import('@components/popups/webAppPreparedMessage')['default'];
 
 beforeAll(async() => {
-  stubBrowserGlobals();
-  vi.stubGlobal('fetch', vi.fn(async() => new Response('', {status: 404})));
+  stubComponentGlobals();
   ({default: showWebAppPreparedMessagePopup} = await import('@components/popups/webAppPreparedMessage'));
 }, 120_000); // * the popup's module graph, the first time it is transformed
 
@@ -87,7 +70,7 @@ async function share(onScreen: PeerId) {
     )
   });
 
-  expect(await mocks.share()).toBe(true);
+  expect(await popupElement.footerButton.callback()).toBe(true);
   expect(mocks.sent.map(([peerId]) => peerId)).toEqual([CHOSEN]);
   return mocks.sent[0][1];
 }

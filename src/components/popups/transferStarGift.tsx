@@ -8,6 +8,7 @@ import confirmationPopup from '@components/confirmationPopup';
 import {numberThousandSplitterForStars} from '@helpers/number/numberThousandSplitter';
 import {MessageAction, StarGift} from '@layer';
 import {toastNew} from '@components/toast';
+import toastError from '@components/toastError';
 import {wrapFormattedDuration} from '@components/wrappers/wrapDuration';
 import formatDuration from '@helpers/formatDuration';
 import RowTsx from '@components/rowTsx';
@@ -33,6 +34,7 @@ import {useAppConfig} from '@stores/appState';
 import bigInt from 'big-integer';
 import {STARS_CURRENCY, TON_CURRENCY} from '@appManagers/constants';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {getServerTime} from '@stores/serverTime';
 
 export function transferStarGiftConfirmationPopup(options: {
@@ -199,16 +201,21 @@ export function transferStarGiftConfirmationPopup(options: {
   })
 }
 
+// * the gift can be transferred in `seconds`, and not before
+function toastTransferLater(seconds: number) {
+  toastNew({
+    langPackKey: 'StarGiftTransferCooldown',
+    langPackArguments: [wrapFormattedDuration(formatDuration(seconds, 2))]
+  });
+}
+
 export default function transferStarGift(gift: MyStarGift, toPeerId?: PeerId): Promise<boolean> {
   const {saved, input} = gift;
   const raw = gift.raw as StarGift.starGiftUnique;
 
   const now = getServerTime();
   if(saved.can_transfer_at !== undefined && saved.can_transfer_at > now) {
-    toastNew({
-      langPackKey: 'StarGiftTransferCooldown',
-      langPackArguments: [wrapFormattedDuration(formatDuration(saved.can_transfer_at - now, 2))]
-    });
+    toastTransferLater(saved.can_transfer_at - now);
     return Promise.resolve(false);
   }
 
@@ -256,7 +263,18 @@ export default function transferStarGift(gift: MyStarGift, toPeerId?: PeerId): P
         const inputPeer = await managers.appPeersManager.getInputPeerById(peerId);
 
         if(Number(saved?.transfer_stars ?? '0') === 0) {
-          await managers.appGiftsManager.transferStarGift(gift.input, peerId, gift.ownerId);
+          try {
+            await managers.appGiftsManager.transferStarGift(gift.input, peerId, gift.ownerId);
+          } catch(err) {
+            // * said, and the form stays for another try (a refused button keeps it): unsaid, nothing seemed to happen. Too
+            // * early by the server's clock, it says when, as tdesktop does (STARGIFT_TRANSFER_TOO_EARLY_<seconds>) - on
+            // * the account that asked, as toastError does
+            const tooEarly = (err as ApiError).type?.match(/^STARGIFT_TRANSFER_TOO_EARLY_(\d+)$/);
+            if(!tooEarly) toastError(err as ApiError, 'transfer gift error', managers);
+            else if(!isSessionLeaving(getManagersSession(managers))) toastTransferLater(+tooEarly[1]);
+            throw err;
+          }
+
           deferred.resolve(true)
         } else {
           const popup = await createPaymentPopup({
