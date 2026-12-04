@@ -543,6 +543,11 @@ export class AppNavigationController {
     return index === -1 ? undefined : {index, item: this.navigations[index]};
   }
 
+  /** The first entry its owner put up: the one that tagged its entries with `context` */
+  public findItemByContext(context: NavigationItem['context']) {
+    return this.findItem((item) => item.context === context);
+  }
+
   /**
    * Whether the page may reload by itself now, once in `interval` at most: the time it does is kept under `key` in the
    * tab's session. A tab that keeps no time never does - a reload that does not help would come round for good

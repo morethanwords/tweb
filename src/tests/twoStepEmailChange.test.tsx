@@ -14,7 +14,6 @@ import pause from '@helpers/schedulers/pause';
 import deferredPromise from '@helpers/cancellablePromise';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
-import type SidebarSlider from '@components/slider';
 
 const mocks = vi.hoisted(() => ({
   tab: undefined as any,
@@ -65,13 +64,13 @@ vi.mock('@components/sidebarLeft/tabs/changeLoginEmail', () => ({openChangeLogin
 
 let TwoStepVerificationEmailConfirmation: typeof import('@components/sidebarLeft/tabs/2fa/emailConfirmation')['default'];
 let PrivacyAndSecurity: typeof import('@components/sidebarLeft/tabs/privacyAndSecurity')['default'];
-let Slider: typeof SidebarSlider;
+let makeSidebarSlider: typeof import('@/tests/helpers/sidebarSlider')['makeSidebarSlider'];
 // * the screens' graph wants the browser APIs jsdom lacks on import
 beforeAll(async() => {
   stubBrowserGlobals();
   TwoStepVerificationEmailConfirmation = (await import('@components/sidebarLeft/tabs/2fa/emailConfirmation')).default;
   PrivacyAndSecurity = (await import('@components/sidebarLeft/tabs/privacyAndSecurity')).default;
-  Slider = (await import('@components/slider')).default;
+  ({makeSidebarSlider} = await import('@/tests/helpers/sidebarSlider'));
 }, 60_000);
 
 class SettingsTab {}
@@ -91,9 +90,7 @@ const CANCELLED = {_: 'account.password', pFlags: {}} as AccountPassword;
 
 /** the sidebar's slider, its history and how it cuts it as they are, without the screens it would close */
 function makeSlider(history: object[]) {
-  const slider = Object.create(Slider.prototype) as SidebarSlider;
-  Object.assign(slider, {historyTabIds: history, tabs: new Map(), navigationItems: new WeakMap(), onCloseTab: () => {}});
-  return slider;
+  return makeSidebarSlider({historyTabIds: history, onCloseTab: () => {}});
 }
 
 const flush = () => pause(0);

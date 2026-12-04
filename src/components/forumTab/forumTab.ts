@@ -54,11 +54,36 @@ export class ForumTab extends SliderSuperTabEventable {
     });
   }
 
+  /** Opening as a tab of the left column: its first page is on the way, and it is not in the column yet */
+  private isOpening: boolean;
+  /** A reason to close came while it was opening: it closes once it is open */
+  private closeWhenOpen: boolean;
+
+  public async open(...args: Parameters<typeof this['init']>) {
+    this.isOpening = true;
+    try {
+      await super.open(...args);
+    } finally {
+      this.isOpening = false;
+    }
+
+    if(this.closeWhenOpen) {
+      this._close();
+    }
+  }
+
+  /**
+   * Closes the tab the way it was opened: a drawer over the chat list, or a tab of the left column (from the archive).
+   * The latter once: another reason to close (one more update) while the tab is going, or after Back took it, leaves
+   * the tab under it be
+   */
   protected _close = () => {
     if(!this.slider) {
       hotReloadGuard.appDialogsManager.toggleForumTab(undefined, this);
+    } else if(this.isOpening) {
+      this.closeWhenOpen = true;
     } else {
-      this.close();
+      this.slider.closeTabIfOpen(this);
     }
   };
 

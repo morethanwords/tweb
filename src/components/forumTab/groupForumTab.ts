@@ -162,7 +162,7 @@ export class GroupForumTab extends ForumTab {
 
       const chat = apiManagerProxy.getChat(chatId);
       if(!(chat as Chat.channel).pFlags.forum) {
-        hotReloadGuard.appDialogsManager.toggleForumTab(undefined, this);
+        this._close();
       }
     });
 

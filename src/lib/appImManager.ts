@@ -3104,7 +3104,7 @@ export class AppImManager extends EventListenerBase<{
       const prevIdx = whichChild(this.prevTab);
       const idx = whichChild(tab);
       if(idx > prevIdx) {
-        const found = appNavigationController.findItem((item) => item.context === chat);
+        const found = appNavigationController.findItemByContext(chat);
         appNavigationController.spliceItems(
           found ? found.index : appNavigationController.getNextIndex(),
           0,
@@ -3634,7 +3634,7 @@ export class AppImManager extends EventListenerBase<{
       if(id < APP_TABS.PROFILE || !appNavigationController.findItemByType('im')) {
         // * under what the chat shown has put up already (its theme picker, a bot's keyboard): the chat comes in once
         // * its background is ready, which can be well after, and Escape is theirs first - as `chatsSelectTab` has it
-        const found = this.chat && appNavigationController.findItem((item) => item.context === this.chat);
+        const found = this.chat && appNavigationController.findItemByContext(this.chat);
         appNavigationController.spliceItems(
           found ? found.index : appNavigationController.getNextIndex(),
           0,

@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import SidebarSlider from '@components/slider';
+import {makeQuietSidebarSlider} from '@/tests/helpers/sidebarSlider';
 
 // A tab that slides in finishes its opening a transition later (`onOpenAfterTimeout`). Left again before that - the
 // archive opened and closed at once - what the opening finishes must not run: it would clear the chat list
@@ -9,12 +9,7 @@ function setup() {
   const onOpenAfterTimeout = vi.fn();
   const tab = {onOpenAfterTimeout, onOpen: vi.fn(), shown: {resolve: vi.fn()}};
   const historyTabIds: any[] = [];
-  const slider = Object.assign(Object.create(SidebarSlider.prototype), {
-    _selectTab: vi.fn(),
-    pushNavigationItem: vi.fn(),
-    historyTabIds,
-    tabs: new Map([[1, tab]])
-  }) as SidebarSlider;
+  const slider = makeQuietSidebarSlider({historyTabIds, tabs: new Map([[1, tab]])});
 
   return {slider, tab, historyTabIds, onOpenAfterTimeout};
 }

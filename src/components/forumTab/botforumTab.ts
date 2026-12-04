@@ -67,7 +67,7 @@ export class BotforumTab extends ForumTab {
 
       const user = apiManagerProxy.getUser(userId);
       if(user?._ === 'user' && !user?.pFlags?.bot_forum_view) {
-        hotReloadGuard.appDialogsManager.toggleForumTab(undefined, this);
+        this._close();
       }
     });
 

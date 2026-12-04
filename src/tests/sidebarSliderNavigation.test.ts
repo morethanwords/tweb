@@ -1,5 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import SidebarSlider from '@components/slider';
+import {makeQuietSidebarSlider, makeSidebarSlider} from '@/tests/helpers/sidebarSlider';
 import pause from '@helpers/schedulers/pause';
 import appNavigationController from '@components/appNavigationController';
 
@@ -7,6 +7,9 @@ type TestTab = {
   id: string,
   isConfirmationNeededOnClose?: () => Promise<void>
 };
+
+// * the slider's tabs by id: each fake tab is its own id
+const tabsOf = <T>(history: T[]) => new Map(history.map((tab) => [tab, tab]));
 
 function createSlider(historyTabIds: TestTab[]) {
   const onCloseTab = vi.fn();
@@ -23,14 +26,12 @@ function createSlider(historyTabIds: TestTab[]) {
     onCloseTab(id, animate, isNavigation);
     return true;
   });
-  const slider = Object.assign(Object.create(SidebarSlider.prototype), {
-    _selectTab: vi.fn(),
-    canHideFirst: true,
+  const slider = makeQuietSidebarSlider({
     closeTab,
     historyTabIds,
     onCloseTab,
-    tabs: new Map(historyTabIds.map((tab) => [tab, tab]))
-  }) as SidebarSlider;
+    tabs: tabsOf(historyTabIds)
+  });
 
   return {onCloseTab, slider};
 }
@@ -110,17 +111,15 @@ describe('SidebarSlider back history', () => {
     navigations().forEach((item: any) => appNavigationController.removeItem(item));
   });
 
+  // * a tab opened on top of the slider: in its history, with an entry of its own
+  function openTab(slider: any, tab: any) {
+    slider.historyTabIds.push(tab);
+    slider.pushNavigationItem(tab);
+  }
+
   function createRealSlider(history: any[]) {
-    const sidebarEl = document.createElement('div');
-    sidebarEl.innerHTML = '<div class="sidebar-slider"></div>';
-    const slider: any = new SidebarSlider({
-      sidebarEl,
-      canHideFirst: true,
-      navigationType: type,
-      tabs: new Map(history.map((tab) => [tab, tab])) as any
-    });
-    slider.historyTabIds.push(...history);
-    history.forEach((tab) => slider.pushNavigationItem(tab));
+    const slider: any = makeSidebarSlider({tabs: tabsOf(history)}, type);
+    history.forEach((tab) => openTab(slider, tab));
     return slider;
   }
 
@@ -156,5 +155,52 @@ describe('SidebarSlider back history', () => {
     expect(guarded.isConfirmationNeededOnClose).toHaveBeenCalledOnce();
     expect(slider.historyTabIds).toEqual([first, guarded]);
     expect(navigations()).toHaveLength(2);
+  });
+
+  it('a tab closed by the app takes its own entry, not one a popup over the column has put above it', () => {
+    const first = makeTab();
+    const top = makeTab();
+    const slider = createRealSlider([first, top]);
+    slider.onTabsCountChange = vi.fn();
+    // * the next page of a popup over the column (Send Gift, the email setup): Back goes to its first page
+    const popupPage = {type, onPop: () => false};
+    appNavigationController.pushItem(popupPage);
+
+    slider.closeTab(top);
+    expect(slider.historyTabIds).toEqual([first]);
+    expect(navigations()).toHaveLength(2);
+    expect(navigations()).toContain(popupPage);
+
+    // * the last one too: the column has no tab open, the popup's page is still there
+    slider.closeTab(first);
+    expect(navigations()).toEqual([popupPage]);
+    expect(slider.hasTabsInNavigation()).toBe(false);
+    expect(slider.onTabsCountChange).toHaveBeenCalled();
+  });
+
+  it('a tab open twice (Settings opened again over its own page) takes an entry each time it is closed', () => {
+    const settings = makeTab();
+    const page = makeTab();
+    const slider = createRealSlider([settings, page, settings]);
+
+    slider.closeTab();
+    slider.closeTab();
+    slider.closeTab();
+    expect(slider.historyTabIds).toEqual([]);
+    expect(navigations()).toHaveLength(0);
+  });
+
+  it('a tab opened again and again, and taken by Back each time, keeps no entry of the times before', () => {
+    const profile = makeTab();
+    const slider = createRealSlider([]);
+    for(let i = 0; i < 3; ++i) {
+      openTab(slider, profile);
+      slider.onCloseBtnClick();
+      expect(slider.historyTabIds).toEqual([]);
+    }
+
+    // * the profile of the right column is one tab, reused: what it keeps is only what the navigation still has
+    openTab(slider, profile);
+    expect(slider.navigationItemsByTab.get(profile)).toEqual(navigations());
   });
 });
