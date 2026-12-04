@@ -3,7 +3,7 @@
  */
 export function wrapAsyncClickHandler<Args extends any[]>(handler: (...args: Args) => Promise<void>) {
   let isPending = false;
-  return async(...args: Args) => {
+  const wrapped = async(...args: Args) => {
     if(isPending) return;
 
     try {
@@ -13,4 +13,7 @@ export function wrapAsyncClickHandler<Args extends any[]>(handler: (...args: Arg
       isPending = false;
     }
   };
+
+  // * whether a call is on its way, for what may not happen meanwhile
+  return Object.assign(wrapped, {isPending: () => isPending});
 }

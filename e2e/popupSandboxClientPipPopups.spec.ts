@@ -177,6 +177,22 @@ test.describe('popups in the Document PiP window', () => {
     await releaseTabTimers(page);
   });
 
+  test('the attachment popup there sends on a press, while the tab holds its timers back', async({page}) => {
+    const pip = await openSandboxInPip(page);
+    expect(await openStory(page, 'newMedia/paidPhoto')).toBeNull();
+    const popup = pip.locator('.popup-new-media.active');
+    await expect(popup.locator('.popup-item-media img')).toBeVisible();
+    await page.evaluate(() => window.popupSandbox.calls().splice(0));
+    await holdTabTimers(page);
+
+    await popup.locator('.simple-message-input-confirm').click();
+    await expect(popup, 'the popup closed by its send').toHaveCount(0);
+    const sent = await page.evaluate(() => window.popupSandbox.calls()
+    .filter(({manager, method}) => manager === 'appMessagesManager' && method === 'sendGrouped').length);
+    expect(sent, 'the photo sent').toBe(1);
+    await releaseTabTimers(page);
+  });
+
   test('one shown there takes the focus off the field it covers', async({page}) => {
     const pip = await openSandboxInPip(page);
     await focusFieldIn(pip);

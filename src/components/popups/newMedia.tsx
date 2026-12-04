@@ -1,5 +1,5 @@
 import {Portal, render} from 'solid-js/web';
-import {getOverlayRoot} from '@helpers/appWindow';
+import {getOverlayRoot, nodeWindowTimeout} from '@helpers/appWindow';
 import {createStore} from 'solid-js/store';
 
 import type Chat from '@components/chat/chat';
@@ -100,6 +100,7 @@ import {makeDateFromTimestamp} from '@helpers/date/makeDateFromTimestamp';
 import Section from '@components/section';
 import {canAddMultipleRichMessageMedia, isVisualRichMessageMimeType} from '@helpers/files/richMessageMediaInsertPolicy';
 import classNames from '@helpers/string/classNames';
+import {wrapAsyncClickHandler} from '@helpers/wrapAsyncClickHandler';
 import {ScrollableContextValue} from '@components/scrollable2';
 
 type SendFileParams = SendFileDetails & {
@@ -110,6 +111,12 @@ type SendFileParams = SendFileDetails & {
   middlewareHelper: MiddlewareHelper,
   objectURLs: ObjectURLScope,
   editResult?: MediaEditorFinalResult
+};
+
+// * what the sender chose for a file (a spoiler, an edit), as Send found it
+type ChosenAtSend = {
+  spoiler: boolean,
+  editResult: MediaEditorFinalResult
 };
 
 type ConstructorInputFile = {
@@ -270,8 +277,9 @@ export default function showNewMediaPopup(
   // * images whose sides the server takes for no photo's (isValidPhotoDimensions), and animations: files, whatever is
   // * chosen
   const notPhotoFiles = new WeakSet<File | MyDocument>;
-  // * images being told by their headers, an animation from a still picture: what they go as is not known yet. A few
-  // * bytes read each, so Send is not locked for them - a lock would blink on every image added - it sends nothing
+  // * images being told by their headers, an animation from a still picture, and GIFs until their conversion to a video
+  // * is under way: what they go as is not known yet. A few bytes read each, so Send is not locked for them - a lock
+  // * would blink on every image added - it sends nothing
   const pendingAnimationChecks = new Set<Promise<boolean>>;
   const fileConversions = new Map<File, {promise: Promise<void>, progress: Signal<number>, info: Promise<{width: number, height: number} | undefined>}>;
   // * heavy work (conversions) waits for this so it doesn't jank the open animation
@@ -353,11 +361,13 @@ export default function showNewMediaPopup(
     const canSendVideos = canSend.send_videos;
     const canSendDocs = canSend.send_docs;
 
-    attachClickEvent(btnConfirm, async() => (await pause(0), send()), {listenerSetter});
+    attachClickEvent(btnConfirm, () => send(), {listenerSetter});
 
     const btnMenu = ButtonMenuToggle({
       listenerSetter,
       direction: 'bottom-left',
+      // * nothing of the popup changes while a send is on its way: it sends what Send found, and closes once it has
+      canOpen: () => !send.isPending(),
       buttons: [{
         icon: 'plusround',
         text: 'Add',
@@ -536,6 +546,7 @@ export default function showNewMediaPopup(
         element: btnConfirm,
         callback: async(e) => {
           cancelEvent(e);
+          if(send.isPending()) return;
 
           const middleware = context.middlewareHelper.get();
           const element = await ButtonMenu({
@@ -559,7 +570,8 @@ export default function showNewMediaPopup(
           mountSendMenu(element, btnConfirm, 'top-left', middleware);
 
           await fastRafPromise();
-          if(!middleware()) {
+          // * nor once a send is on its way: the time it sets would go with that send
+          if(!middleware() || send.isPending()) {
             element.remove();
             return;
           }
@@ -602,7 +614,7 @@ export default function showNewMediaPopup(
         onContextElement: btnConfirm,
         middleware: context.middlewareHelper.get(),
         canSendWhenOnline: chat.input.canSendWhenOnline,
-        onOpen: () => !ephemeralComposer,
+        onOpen: () => !ephemeralComposer && !send.isPending(),
         withEffects: () => chat.peerId.isUser() && chat.peerId !== rootScope.myId,
         effectsWithinMenu: () => true,
         effect: effectAccessor,
@@ -645,19 +657,19 @@ export default function showNewMediaPopup(
   // * are sent converted to silent videos — an unconvertible GIF can't be paid.
   // * Same for .mov files in browsers that can't play them natively: unconverted
   // * they go out as documents
-  function hasUnpayableMedia() {
-    return !!gifDocument || files.some((file) => {
+  function hasUnpayableMedia(list: (File | MyDocument)[] = files) {
+    return !!gifDocument || list.some((file) => {
       if(notPhotoFiles.has(file)) {
         return true;
       }
 
       const mimeType = getFileMimeType(file);
       if(mimeType === 'image/gif') {
-        return !convertedFiles.has(file) && !canConvertGif(file);
+        return !convertedFiles.has(file as File) && !canConvertGif(file as File);
       }
 
       if(getFileMimeType(file) === 'video/quicktime' && !IS_MOV_SUPPORTED) {
-        return !convertedFiles.has(file) && !canConvertMov(file);
+        return !convertedFiles.has(file as File) && !canConvertMov(file);
       }
 
       return false;
@@ -687,11 +699,11 @@ export default function showNewMediaPopup(
       !!(await context.managers.appProfileManager.getChannelFull(chat.peerId.toChatId())).pFlags.paid_media_allowed;
   }
 
-  function willSendPaidMedia() {
-    return willAttach.stars &&
-      willAttach.type === 'media' &&
-      !hasUnpayableMedia() &&
-      willAttach.sendFileDetails.length <= 10;
+  function willSendPaidMedia(batch = willAttach) {
+    return batch.stars &&
+      batch.type === 'media' &&
+      !hasUnpayableMedia(batch.sendFileDetails.map(({file}) => file)) &&
+      batch.sendFileDetails.length <= 10;
   }
 
   function setPaidMedia(stars: number) {
@@ -738,6 +750,8 @@ export default function showNewMediaPopup(
   };
 
   async function applyMediaSpoiler(item: SendFileParams, noAnimation?: boolean) {
+    // * the choice, at once: a send pressed while its cover is still being drawn goes with it
+    item.spoiler = true;
     const spoilerToggle: HTMLElement = item.itemDiv.querySelector('.spoiler-toggle');
     if(spoilerToggle) spoilerToggle.dataset.disabled = 'true';
 
@@ -819,6 +833,7 @@ export default function showNewMediaPopup(
   }
 
   function removeMediaSpoiler(item: SendFileParams) {
+    item.spoiler = false;
     const spoilerToggle: HTMLElement = item.itemDiv.querySelector('.spoiler-toggle');
     if(spoilerToggle) spoilerToggle.dataset.disabled = 'true';
 
@@ -870,11 +885,11 @@ export default function showNewMediaPopup(
     return mediaCount() > 0;
   }
 
-  function messagesCount() {
+  function messagesCount(batch = willAttach) {
     let count = 0;
     iterate(() => {
       ++count;
-    });
+    }, batch);
 
     return count;
   }
@@ -953,34 +968,46 @@ export default function showNewMediaPopup(
     }
   };
 
-  function prepareEditedFileForSending(params: SendFileParams): File | undefined {
-    const editResult = params.editResult?.getResult();
-    if(!editResult || editResult instanceof Promise) return undefined;
+  function prepareEditedFileForSending(params: SendFileParams, editResult: MediaEditorFinalResult): File | undefined {
+    const result = editResult?.getResult();
+    if(!result || result instanceof Promise) return undefined;
 
-    return wrapMediaEditorBlobInFile(params.file as File, editResult.blob, params.editResult?.isVideo);
+    return wrapMediaEditorBlobInFile(params.file as File, result.blob, editResult.isVideo);
   }
 
-  async function insertRichMessageMedia(caption: string, entities: MessageEntity[]) {
+  // * a file's details as it goes: what the file is made into, and what the sender chose for it as Send found it
+  function prepareFileForSending(params: SendFileParams, {spoiler, editResult}: ChosenAtSend) {
+    return {
+      ...params,
+      file: prepareEditedFileForSending(params, editResult) ||
+        convertedFiles.get(params.file as File)?.file ||
+        params.scaledBlob ||
+        params.file,
+      width: editResult?.width || params.width,
+      height: editResult?.height || params.height,
+      spoiler,
+      editResult: undefined as MediaEditorFinalResult
+    };
+  }
+
+  async function insertRichMessageMedia(
+    caption: string,
+    entities: MessageEntity[],
+    batch: WillAttach,
+    chosen: Map<SendFileParams, ChosenAtSend>
+  ) {
     if(
       richMessageInsert.visualOnly &&
-      willAttach.sendFileDetails.some(({file}) => (
+      batch.sendFileDetails.some(({file}) => (
         !isVisualRichMessageFile(file)
       ))
     ) {
       toastNew({langPackKey: 'RichMessage.Error.UnsupportedContent'});
       return;
     }
-    const sendFileDetails: SendFileDetails[] = willAttach.sendFileDetails.map((params) => ({
-      ...params,
-      file: prepareEditedFileForSending(params) ||
-        convertedFiles.get(params.file as File)?.file ||
-        params.scaledBlob ||
-        params.file,
-      width: params.editResult?.width || params.width,
-      height: params.editResult?.height || params.height,
-      spoiler: !!params.mediaSpoiler,
-      editResult: undefined as MediaEditorFinalResult
-    }));
+    const sendFileDetails: SendFileDetails[] = batch.sendFileDetails.map((params) => {
+      return prepareFileForSending(params, chosen.get(params));
+    });
     const button = btnConfirm as HTMLButtonElement;
     button.disabled = true;
     try {
@@ -993,7 +1020,7 @@ export default function showNewMediaPopup(
       await richMessageInsert.onInsert({
         caption,
         entities,
-        grouped: !!willAttach.group && media.length > 1,
+        grouped: !!batch.group && media.length > 1,
         media
       });
       wasDraft = undefined;
@@ -1009,13 +1036,22 @@ export default function showNewMediaPopup(
   // * ChatInput and only then delegates here, and this path never goes through
   // * onMessageSent — so drop them once the attempt is over, sent or rejected,
   // * otherwise the next message inherits them
-  async function send(force = false) {
+  // * one at a time: pressed again while one is on its way, Send would send its files once more. On its way from the
+  // * press, so that nothing of the popup changes from then on, until the files it found have gone or it has stopped
+  const send = wrapAsyncClickHandler(async(force = false) => {
     try {
-      return await performSend(force);
+      // * the press done with first, as it always was: on the timers of the window the popup is in (the tab's are held
+      // * back while it is hidden under the client's Document PiP window)
+      await new Promise<void>((resolve) => nodeWindowTimeout(() => btnConfirm, resolve));
+      await performSend(force);
     } finally {
       chat.input.resetSendingFlags();
+      // * the popup a send leaves open shows what its caption asked for meanwhile (a bot's command)
+      if(!context.destroyed) {
+        applyEphemeralComposer();
+      }
     }
-  }
+  });
 
   async function performSend(force = false) {
     // * the file to send doesn't exist yet, or what it goes as is not known yet: sent now, an animation would go as a
@@ -1056,13 +1092,22 @@ export default function showNewMediaPopup(
       toastNew({langPackKey: 'Ephemeral.SingleAttachment'});
     }
 
+    // * the files as Send found them, and how they go: what may be sent, the count of messages paid for and what goes
+    // * are told of them, whatever the popup holds once the waits below are over
+    const batch: WillAttach = {...willAttach, sendFileDetails: willAttach.sendFileDetails.slice()};
+    // * and what the sender chose for each: a file's details stay the popup's, which a picture still being drawn fills
+    // * in, but a spoiler or an edit changed in them after Send does not go with it
+    const chosen = new Map(batch.sendFileDetails.map((params): [SendFileParams, ChosenAtSend] => {
+      return [params, {spoiler: !!params.spoiler, editResult: params.editResult}];
+    }));
+
     // * what the field it came from asks before a reply goes (Stealth Mode over a story)
     if(!isEditing() && !(await input.isSendingConfirmed())) {
       return;
     }
 
     const isSlowModeActive = () => input.showSlowModeTooltipIfNeeded({
-      sendingFew: messagesCount() > 1,
+      sendingFew: messagesCount(batch) > 1,
       container: btnConfirm.parentElement,
       element: btnConfirm
     });
@@ -1075,14 +1120,13 @@ export default function showNewMediaPopup(
       ...chat.getMessageSendingParams(),
       onlyVisible: isEphemeral
     });
-    // * and of an image added meanwhile - checked before the paid-message payment is prepared, which a send that stops
-    // * after it would leave held
-    if(pendingAnimationChecks.size) {
+    // * closed meanwhile: what it held goes nowhere
+    if(context.destroyed) {
       return;
     }
 
-    willAttach.isMedia = willAttach.type === 'media' || undefined;
-    const {sendFileDetails, isMedia} = willAttach;
+    batch.isMedia = batch.type === 'media' || undefined;
+    const {sendFileDetails, isMedia} = batch;
 
     let foundBad = false;
     iterate((sendFileParams) => {
@@ -1129,14 +1173,14 @@ export default function showNewMediaPopup(
       }
 
       foundBad ||= !!key;
-    });
+    }, batch);
 
     if(foundBad) {
       return;
     }
 
     if(richMessageInsert) {
-      await insertRichMessageMedia(caption, entities);
+      await insertRichMessageMedia(caption, entities, batch, chosen);
       return;
     }
 
@@ -1161,11 +1205,16 @@ export default function showNewMediaPopup(
 
     // * counted from what the loop below is about to send, not from what the badge was last told:
     // * every file is a message, and so is the caption when the files go out in several batches
-    const messageCount = length + +(!!caption.trim() && messagesCount() > 1);
+    const messageCount = length + +(!!caption.trim() && messagesCount(batch) > 1);
     const preparedPaymentResult = !isEphemeral && !input.editMsgId ?
       await input.paidMessageInterceptor.prepareStarsForPayment(messageCount) :
       undefined;
     if(preparedPaymentResult === PAYMENT_REJECTED) return;
+    // * closed while it was prepared: nothing goes, nor stays held back for it
+    if(context.destroyed) {
+      input.paidMessageInterceptor.takeBackPayment(preparedPaymentResult, messageCount);
+      return;
+    }
     sendingParams.confirmedPaymentResult = preparedPaymentResult;
 
     let effect = effectAccessor?.();
@@ -1182,23 +1231,19 @@ export default function showNewMediaPopup(
         caption = entities = effect = undefined;
       }
 
-      const isPaidMedia = willSendPaidMedia();
+      const isPaidMedia = willSendPaidMedia(batch);
 
       const d: SendFileDetails[] = sendFileParams.map((params) => {
         return {
-          ...params,
-          file: prepareEditedFileForSending(params) || convertedFiles.get(params.file as File)?.file || params.scaledBlob || params.file,
-          width: params.editResult?.width || params.width,
-          height: params.editResult?.height || params.height,
-          spoiler: isPaidMedia ? undefined : !!params.mediaSpoiler,
-          editResult: undefined as MediaEditorFinalResult,
+          ...prepareFileForSending(params, chosen.get(params)),
+          ...(isPaidMedia ? {spoiler: undefined} : {}),
           // * a file of its own among the media
           ...(notPhotoFiles.has(params.file) ? {isMedia: false} : {})
         };
       });
 
       const w = {
-        ...willAttach,
+        ...batch,
         sendFileDetails: d
       };
 
@@ -1222,7 +1267,7 @@ export default function showNewMediaPopup(
           text: caption,
           options: {
             entities,
-            invertMedia: willAttach.invertMedia,
+            invertMedia: batch.invertMedia,
             scheduleDate: sendingParams.scheduleDate,
             isMedia: notPhotoFiles.has(sendFileParams[0].file) ? undefined : isMedia
           },
@@ -1233,7 +1278,7 @@ export default function showNewMediaPopup(
       }
 
       caption = entities = effect = undefined;
-    });
+    }, batch);
 
     if(isEphemeral && !isEditing()) {
       input.onMessageSent(true, true, true);
@@ -1392,8 +1437,15 @@ export default function showNewMediaPopup(
         params.height = converted.height;
         params.duration = converted.duration;
         params.isAnimated = true;
-      } else if(await canConvertGifToVideo()) {
-        return convertGifMedia(params);
+      } else {
+        const starting = canConvertGifToVideo().then(async(canConvert) => {
+          if(canConvert) await convertGifMedia(params);
+          return canConvert;
+        });
+        pendingAnimationChecks.add(starting);
+        if(await starting.finally(() => pendingAnimationChecks.delete(starting))) {
+          return;
+        }
       }
     } else if(canConvertMov(file)) {
       // * .mov files get the same treatment: remuxed/transcoded to mp4 right away,
@@ -1617,7 +1669,7 @@ export default function showNewMediaPopup(
     }
     {
       const createActions = async(forMenu = false) => {
-        if(activeActionsMenuItemDiv === itemDiv || !canShowActions || context.destroyed) return;
+        if(activeActionsMenuItemDiv === itemDiv || !canShowActions || context.destroyed || send.isPending()) return;
         const bcr = itemDiv.getBoundingClientRect();
         if(!forMenu && !canShowActionsForBcr(bcr)) return;
 
@@ -1803,7 +1855,7 @@ export default function showNewMediaPopup(
 
   function removeFile(params: SendFileParams) {
     const idx = files.findIndex((file) => file === params.file);
-    if(idx < 0) return;
+    if(idx < 0 || send.isPending()) return;
     hideActiveActionsMenu();
     files.splice(idx, 1);
     files.length ? attachFiles() : context.destroy();
@@ -2062,8 +2114,8 @@ export default function showNewMediaPopup(
     return params;
   }
 
-  function shouldCompress(file: File | MyDocument) {
-    return willAttach.type === 'media' && isMediaFile(file);
+  function shouldCompress(file: File | MyDocument, type = willAttach.type) {
+    return type === 'media' && isMediaFile(file);
   }
 
   function onRender() {
@@ -2121,10 +2173,8 @@ export default function showNewMediaPopup(
     currentFileSection.append(params.itemDiv);
   }
 
-  function hasGif() {
-    const {sendFileDetails} = willAttach;
-
-    return sendFileDetails.some((params) => params.isAnimated);
+  function hasGif(batch = willAttach) {
+    return batch.sendFileDetails.some((params) => params.isAnimated);
   }
 
   function canCheckIfHasGif() {
@@ -2133,11 +2183,11 @@ export default function showNewMediaPopup(
     return sendFileDetails.every((params) => !(params?.editResult?.getResult() instanceof Promise));
   }
 
-  function iterate(cb: (sendFileDetails: SendFileParams[]) => void) {
-    const {sendFileDetails} = willAttach;
+  function iterate(cb: (sendFileDetails: SendFileParams[]) => void, batch = willAttach) {
+    const {sendFileDetails, type} = batch;
 
     // * paid GIFs go out as plain videos, so they don't break the single paid album
-    if(!willAttach.group || (hasGif() && !willSendPaidMedia())) {
+    if(!batch.group || (hasGif(batch) && !willSendPaidMedia(batch))) {
       sendFileDetails.forEach((p) => cb([p]));
       return;
     }
@@ -2150,7 +2200,7 @@ export default function showNewMediaPopup(
         const file = sendFileDetails[i].file;
         const _isAudio = AUDIO_MIME_TYPES_SUPPORTED.has(getFileMimeType(file) as any);
         isAudio ??= _isAudio;
-        if(_isAudio !== isAudio || shouldCompress(firstFile) !== shouldCompress(file)) {
+        if(_isAudio !== isAudio || shouldCompress(firstFile, type) !== shouldCompress(file, type)) {
           break;
         }
       }
@@ -2227,6 +2277,16 @@ export default function showNewMediaPopup(
   }
 
   function updateEphemeralComposer() {
+    // * a bot's command typed while a send is on its way would take off files the send takes: it applies once the send
+    // * is over, if the popup is still there
+    if(send.isPending()) {
+      return;
+    }
+
+    applyEphemeralComposer();
+  }
+
+  function applyEphemeralComposer() {
     const nextEphemeralComposer = isEphemeralComposerMode();
     const changed = nextEphemeralComposer !== ephemeralComposer;
     ephemeralComposer = nextEphemeralComposer;
@@ -2249,6 +2309,11 @@ export default function showNewMediaPopup(
   }
 
   function addFiles(newFiles: File[]) {
+    // * none while a send is on its way: it goes without them, and closes the popup with them in it once it has
+    if(send.isPending()) {
+      return;
+    }
+
     newFiles = dropEmptyFiles(newFiles.map(normalizeFileMimeType));
     if(richMessageInsert?.visualOnly) newFiles = newFiles.filter(isVisualRichMessageFile);
 

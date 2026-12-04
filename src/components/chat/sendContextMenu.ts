@@ -175,8 +175,8 @@ export default class SendMenu {
           // const menuPadding = ChatContextMenu.getReactionsMenuPadding(reactionsMenuPosition);
         }
 
-        // * the owner went away while the menu was being built
-        if(!menuMiddleware()) {
+        // * the owner went away while the menu was being built, or no longer has it opened
+        if(!menuMiddleware() || (this.options.onOpen && !this.options.onOpen())) {
           middlewareHelper.destroy();
           return;
         }

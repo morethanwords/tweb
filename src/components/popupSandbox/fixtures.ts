@@ -624,7 +624,7 @@ export const chatStub = {
     setDraft: () => {},
     clearHelper: () => {},
     onMessageSent: () => {},
-    paidMessageInterceptor: {prepareStarsForPayment: () => Promise.resolve({})}
+    paidMessageInterceptor: {prepareStarsForPayment: () => Promise.resolve({}), takeBackPayment: () => {}}
   }
 } as any;
 

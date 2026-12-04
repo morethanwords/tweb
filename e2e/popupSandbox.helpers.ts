@@ -207,6 +207,33 @@ export async function openMediaEditor(page: Page, story = 'newMedia') {
   return editor;
 }
 
+export type SentGroup = {stars: number, files: {name: string, size: number, type: string, isMedia: boolean, spoiler: boolean}[]};
+
+/**
+ * The `appMessagesManager.sendGrouped` calls made since the sandbox's calls were last cleared, once there are `count`
+ * of them (without it, those made so far): what each sends, read in the page, since a File comes out of it as `{}`
+ */
+export async function getSentGroups(page: Page, count?: number): Promise<SentGroup[]> {
+  const getCalls = () => page.evaluate(() => window.popupSandbox.calls()
+  .filter(({manager, method}) => manager === 'appMessagesManager' && method === 'sendGrouped')
+  .map(({args: [options]}: {args: any[]}): SentGroup => ({
+    stars: options.stars,
+    files: options.sendFileDetails.map((details: any) => ({
+      name: details.file?.name,
+      size: details.file?.size,
+      type: details.file?.type,
+      // * what the file goes as: the album's, unless it has its own
+      isMedia: 'isMedia' in details ? details.isMedia : options.isMedia,
+      spoiler: !!details.spoiler
+    }))
+  })));
+  if(count !== undefined) {
+    await expect.poll(async() => (await getCalls()).length).toBe(count);
+  }
+
+  return getCalls();
+}
+
 /** A computed colour, `color(srgb r g b / a)` or `rgba(…)` → [r, g, b, a] in 0…1 */
 export function parseColor(value: string) {
   const srgb = value.match(/color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)(?: \/ ([\d.]+))?\)/);

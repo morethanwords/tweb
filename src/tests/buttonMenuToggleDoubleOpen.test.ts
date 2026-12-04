@@ -40,4 +40,32 @@ describe('ButtonMenuToggle', () => {
       expect((menu as HTMLElement).isConnected).toBe(true);
     }
   });
+
+  it('asks whether it may open a menu reopened while it closes, as one opened anew', async() => {
+    openBtnMenu.mockClear();
+    frames.length = 0;
+    let canOpen = true;
+    const button = ButtonMenuToggle({
+      direction: 'bottom-left',
+      buttons: [{icon: 'edit', text: 'Community.Edit', onClick: () => {}}],
+      canOpen: () => canOpen
+    });
+    document.body.append(button);
+
+    simulateClickEvent(button);
+    await vi.waitFor(() => expect(frames.length).toBe(1));
+    frames[0]();
+    await vi.waitFor(() => expect(openBtnMenu).toHaveBeenCalledTimes(1));
+
+    // * closed: the menu stays a moment, for its way out
+    const [[menu, onClose]] = openBtnMenu.mock.calls as [HTMLElement, () => void][];
+    onClose();
+    canOpen = false;
+    simulateClickEvent(button);
+    await pause(20);
+
+    expect(openBtnMenu).toHaveBeenCalledTimes(1);
+    expect(frames.length).toBe(1);
+    menu.remove();
+  });
 });

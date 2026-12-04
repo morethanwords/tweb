@@ -132,9 +132,17 @@ export default class PaidMessagesInterceptor {
     }));
 
     const unsent = accumulate(requests.map(({messageCount}, i) => confirmed[i] ? 0 : messageCount), 0);
+    this.takeBackPayment(preparedPaymentResult, unsent);
+  }
+
+  /**
+   * A payment prepared for `messageCount` messages that this tab is not sending after all: what was held back here for
+   * them is let go, and the batch to undo no longer counts them
+   */
+  public takeBackPayment(preparedPaymentResult: ConfirmedPaymentResult | undefined, messageCount: number) {
     const reservationId = preparedPaymentResult?.reservationId;
-    if(unsent && reservationId) {
-      this.pendingUndoableMessage.takeBack(reservationId, unsent, unsent * preparedPaymentResult.starsAmount);
+    if(messageCount && reservationId) {
+      this.pendingUndoableMessage.takeBack(reservationId, messageCount, messageCount * preparedPaymentResult.starsAmount);
     }
   }
 
