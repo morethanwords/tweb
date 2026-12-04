@@ -31,12 +31,26 @@ export const PASSCODE_CHANGE_LOCK = 'tweb-passcode-change';
 // * without Web Locks, how long another worker's change may take before this one's tabs start again all the same
 export const PASSCODE_CHANGE_WAIT = 30e3;
 
+// * held by a sign-out that moves the accounts' slots (`account1-4`) and their storages, alone: every slot after the
+// * one signed out moves down by one, the records first and then the storages. Whoever reads which account a slot holds
+// * and acts on the slot's storages by it holds it beside others. Always taken inside the passcode's lock - a reader in
+// * `whilePasscodeStays` or in a change of the passcode, a sign-out in `whilePasscodeStays` - and never around it: a
+// * change waits for the passcode's readers, and one that waited for the slots of a worker it has stopped (that worker
+// * reads nothing till the change is over) would wait for good. Web A, which signs its accounts in and out of the same
+// * slots, takes neither
+export const SLOTS_SHIFT_LOCK = 'tweb-slots-shift';
+
+// * aborted once this worker has heard another one change the passcode (`listenPasscodeChangesElsewhere`): it reads
+// * nothing more till its tabs start it again - what it would read waits for a start that never comes - so it takes no
+// * lock of the slots either, which it would hold for good
+const stoppedByPasscodeChange = new AbortController();
+
 const getLocks = () => typeof(navigator) !== 'undefined' ? navigator.locks : undefined;
 
-// * `task` under the passcode's lock, or at once without Web Locks. `signal` drops it while it waits for its turn
-function underPasscodeLock<T>(mode: LockMode, task: () => Promise<T>, signal?: AbortSignal) {
+// * `task` under the lock `name`, or at once without Web Locks. `signal` drops it while it waits for its turn
+export function underLock<T>(name: string, mode: LockMode, task: () => Promise<T>, signal?: AbortSignal) {
   const locks = getLocks();
-  return locks ? locks.request(PASSCODE_CHANGE_LOCK, {mode, signal}, task) as Promise<T> : task();
+  return locks ? locks.request(name, {mode, signal}, task) as Promise<T> : task();
 }
 
 /**
@@ -46,7 +60,41 @@ function underPasscodeLock<T>(mode: LockMode, task: () => Promise<T>, signal?: A
  * of the passcode (the worker's `toggleUsingPasscode`, `changePasscode`): that waits for `task`
  */
 export function whilePasscodeStays<T>(task: () => Promise<T>): Promise<T> {
-  return underPasscodeLock('shared', task);
+  return underLock(PASSCODE_CHANGE_LOCK, 'shared', task);
+}
+
+/**
+ * `task` runs while no sign-out moves the accounts' slots: the account a slot's record holds and what the slot's
+ * storages keep stay together till it is done. Readers run side by side. Taken inside `whilePasscodeStays`, or inside a
+ * change of the passcode, never around them (`SLOTS_SHIFT_LOCK`); `task` must not wait for a sign-out. Refused with
+ * `CANCELED` in a worker another worker's change of the passcode has stopped
+ */
+export function whileSlotsStay<T>(task: () => Promise<T>): Promise<T> {
+  return underSlotsLock('shared', task);
+}
+
+// * refused (`CANCELED`) in a worker another one's change of the passcode has stopped, while it waits and once it is let
+// * in alike
+function underSlotsLock<T>(mode: LockMode, task: () => Promise<T>) {
+  const {signal} = stoppedByPasscodeChange;
+  return underLock(SLOTS_SHIFT_LOCK, mode, () => {
+    signal.throwIfAborted();
+    return task();
+  }, signal);
+}
+
+/**
+ * A sign-out that moves the accounts' slots, alone: no reader of them (`whileSlotsStay`) sees them half way, and no
+ * other sign-out moves them meanwhile. Inside `whilePasscodeStays`, as the slots' lock always is: where the records are
+ * kept stays as it is till `task` is done. Not to be called inside a change of the passcode or a reader of the slots
+ */
+export function whileShiftingSlots<T>(task: () => Promise<T>): Promise<T> {
+  return whilePasscodeStays(() => underSlotsLock('exclusive', task));
+}
+
+/** Whether another worker's change of the passcode has stopped this one: it does nothing more till it starts again */
+export function isStoppedByPasscodeChange() {
+  return stoppedByPasscodeChange.signal.aborted;
 }
 
 // * the channels of the workers that heard another one change the passcode (`listenPasscodeChangesElsewhere`)
@@ -77,7 +125,7 @@ export async function announcePasscodeChange(
     }
   };
 
-  return underPasscodeLock('exclusive', run, signal);
+  return underLock(PASSCODE_CHANGE_LOCK, 'exclusive', run, signal);
 }
 
 /**
@@ -105,6 +153,7 @@ export function listenPasscodeChangesElsewhere(
     }
 
     changedElsewhere.add(channel);
+    stoppedByPasscodeChange.abort(makeError('CANCELED'));
     onChanging();
     if(waiting) {
       return;

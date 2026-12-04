@@ -706,7 +706,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
       rootScope.managers.networkerFactory.forceReconnectTimeout();
     });
 
-    rootScope.addEventListener('logging_out', ({accountNumber, migrateTo}) => {
+    rootScope.addEventListener('logging_out', (loggedOut) => {
       // * to where the sign-out says, not where the worker closing as told (`workerClosing`) would have it
       this.startingAgainForSite = true;
       // const toClear: CacheStorageDbName[] = ['cachedFiles', 'cachedStreamChunks'];
@@ -721,7 +721,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
         this.invokeVoid('terminate', undefined), // * terminate mtproto worker
         this.serviceWorkerRegistration?.unregister().catch(noop) // * release storages
       ]).finally(() => {
-        this.onLoggedOut(accountNumber, migrateTo);
+        this.onLoggedOut(loggedOut);
       });
     });
 
@@ -768,17 +768,14 @@ class ApiManagerProxy extends MTProtoMessagePort {
     });
   }
 
-  private onLoggedOut(
-    accountNumber?: ActiveAccountNumber,
-    migrateTo?: ActiveAccountNumber
-  ) {
+  private onLoggedOut({accountNumber, migrateTo, slotsStay}: BroadcastEvents['logging_out']) {
     let url = new URL(location.href);
 
     const currentAccount = getCurrentAccount();
     if(!accountNumber) {
       url.hash = '';
       url.search = '';
-    } else if(currentAccount > accountNumber) {
+    } else if(currentAccount > accountNumber && !slotsStay) {
       const newAccountNumber = currentAccount - 1;
       url = createAppURLForAccount(newAccountNumber as ActiveAccountNumber, undefined, true);
     } else if(currentAccount === accountNumber) {

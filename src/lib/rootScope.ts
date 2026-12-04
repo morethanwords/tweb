@@ -236,7 +236,8 @@ export type BroadcastEvents = {
 
   'service_notification': Update.updateServiceNotification,
 
-  'logging_out': {accountNumber?: ActiveAccountNumber, migrateTo?: ActiveAccountNumber},
+  // * `slotsStay`: the account had left its slot already (Web A put another one there), and no slot moved
+  'logging_out': {accountNumber?: ActiveAccountNumber, migrateTo?: ActiveAccountNumber, slotsStay?: boolean},
 
   'payment_sent': {peerId: PeerId, mid: number, receiptMessage: Message.messageService},
 

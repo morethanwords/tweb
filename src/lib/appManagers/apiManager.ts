@@ -36,11 +36,13 @@ import AccountController from '@lib/accounts/accountController';
 import {AppStoragesManager} from '@appManagers/appStoragesManager';
 import commonStateStorage from '@lib/commonStateStorage';
 import CacheStorageController from '@lib/files/cacheStorage';
-import {ActiveAccountNumber} from '@lib/accounts/types';
+import {AccountSessionData, ActiveAccountNumber} from '@lib/accounts/types';
 import makeError from '@helpers/makeError';
 import EncryptedStorageLayer from '@lib/encryptedStorageLayer';
 import {getCommonDatabaseState} from '@config/databases/state';
 import {saveEncryptionKeyForHandoff} from '@lib/passcode/keyHandoff';
+import {isStoppedByPasscodeChange, whilePasscodeStays, whileShiftingSlots} from '@config/broadcastChannel';
+import {ACCOUNT_NUMBERS} from '@lib/accounts/constants';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import {MTAuthKey} from '@lib/mtproto/authKey';
 import TempAuthKeys, {StoredTempAuthKey} from '@lib/mtproto/tempAuthKeys';
@@ -126,6 +128,13 @@ export class ApiManager extends ApiManagerMethods {
   private checkingPermAuthKeys: Map<DcId, Promise<void>>;
   // * the permanent keys made anew for those the server had forgotten
   private permAuthKeysMadeAnew: Map<DcId, MTAuthKey>;
+  // * the permanent key this worker talks to each DC over: the one the account's slot had when it first connected there,
+  // * or one made here. The account's session is its own DC's (`holdsSession`)
+  private permAuthKeysInUse: Map<DcId, string>;
+  // * the DCs it has connected to over another key than that one as well: its slot held another account's by then
+  private otherPermAuthKeysUsed: Set<DcId>;
+  // * the keys made here as the account signed out: never written to its slot
+  private unsavedPermAuthKeys: Set<string>;
   private droppedTempAuthKeys: boolean;
   private baseDcId: DcId;
 
@@ -139,6 +148,9 @@ export class ApiManager extends ApiManagerMethods {
   private transportType: TransportType;
 
   private loggingOut: boolean;
+  // * the slot's record the sign-out took for this worker's: its requests go with these keys and no others, whatever the
+  // * slot holds by the time they connect. None when it was not this worker's: nothing goes to the server then
+  private signingOutAs: AccountSessionData;
 
   constructor() {
     super();
@@ -149,6 +161,9 @@ export class ApiManager extends ApiManagerMethods {
     this.tempAuthKeys = {};
     this.checkingPermAuthKeys = new Map();
     this.permAuthKeysMadeAnew = new Map();
+    this.permAuthKeysInUse = new Map();
+    this.otherPermAuthKeysUsed = new Set();
+    this.unsavedPermAuthKeys = new Set();
     this.baseDcId = 0;
     this.afterMessageTempIds = {};
 
@@ -382,6 +397,29 @@ export class ApiManager extends ApiManagerMethods {
     return true;
   }
 
+  /**
+   * Whether the account's slot, as `data` has it, still holds the session this worker acts for: its user, and the key of
+   * its own DC this worker talks over. Web A signs accounts in and out of the same slots, and a worker of another
+   * build, or of a tab without a SharedWorker, lives on meanwhile: the account Web A has put there since (another user,
+   * or the same one signed in anew) is not this worker's to sign out. `exactly`: by the key too - one not connected yet
+   * knows its user only
+   */
+  private holdsSession(data: AccountSessionData, exactly?: boolean) {
+    // * a user's peer id is the user's id
+    if((data.userId || undefined) !== (this.rootScope.myId || undefined)) {
+      return false;
+    }
+
+    const permAuthKeyHex = this.baseDcId ? this.permAuthKeysInUse.get(this.baseDcId) : undefined;
+    if(!permAuthKeyHex) {
+      return !exactly;
+    }
+
+    // * a key made as the account signed out never reached its slot: its own slot is the one with no key there
+    const slotKeyHex = data[getPermAuthKeyFields(this.baseDcId).ak];
+    return slotKeyHex === permAuthKeyHex || (!exactly && !slotKeyHex && this.unsavedPermAuthKeys.has(permAuthKeyHex));
+  }
+
   public async logOut(migrateAccountTo?: ActiveAccountNumber) {
     if(this.loggingOut) {
       return;
@@ -389,17 +427,36 @@ export class ApiManager extends ApiManagerMethods {
 
     this.loggingOut = true;
 
-    const totalAccounts = await AccountController.getTotalAccounts();
     const accountNumber = this.getAccountNumber();
-    const accountData = await AccountController.get(accountNumber);
+    // * what is on its way to the slot lands first: a sign-in dropped as a second one of its account is recorded as it
+    // * is announced
+    await AccountController.whenUpdated(accountNumber);
+    // * this worker's session is in its slot, or - by its key - in the one another sign-out has moved it into since
+    const slots = [accountNumber, ...ACCOUNT_NUMBERS.filter((slot) => slot !== accountNumber)];
+    // * nothing goes to the server with the keys of an account that is not this worker's
+    for(const slot of slots) {
+      const accountData = await AccountController.get(slot, true, true);
+      if(this.holdsSession(accountData, slot !== accountNumber)) {
+        this.signingOutAs = accountData;
+        break;
+      }
+    }
 
     const logoutPromises: Promise<any>[] = [];
 
     for(let dcId = 1; dcId <= 5; dcId++) {
-      const key = `dc${dcId as TrueDcId}_auth_key` as const;
-      if(accountData[key]) {
-        logoutPromises.push(this.invokeApi('auth.logOut', {}, {dcId, ignoreErrors: true}));
+      const authKeyHex = this.signingOutAs?.[`dc${dcId as TrueDcId}_auth_key`];
+      if(!authKeyHex) {
+        continue;
       }
+
+      // * over the session's own key only: a connection the worker opened while its slot held another account's key
+      // * talks over that one, and the sign-out does not go there
+      logoutPromises.push(this.getNetworker(dcId).then(() => {
+        if(this.permAuthKeysInUse.get(dcId) === authKeyHex && !this.otherPermAuthKeysUsed.has(dcId)) {
+          return this.invokeApi('auth.logOut', {}, {dcId, ignoreErrors: true});
+        }
+      }, noop));
     }
 
     let wasCleared = false; // Prevent double logout 2 accounts in a row
@@ -410,56 +467,142 @@ export class ApiManager extends ApiManagerMethods {
       // * a write still on its way would bring the data back after it is gone
       await AccountController.whenUpdated(accountNumber);
 
-      // * the wallet key never outlives the account on this device — nor goes before it: a slot signed out while
-      // * another one still holds the account (a second sign-in to it, dropped by appManagersManager) leaves it here
-      const userId = accountData.userId;
-      if(userId && !await AccountController.findOtherSlotOf(accountNumber, userId)) {
-        await import('@lib/wallet/vault').then(({default: WalletVault}) => new WalletVault(userId).wipe()).catch(noop);
+      let signedOutOf: ActiveAccountNumber, userId: UserId, walletToWipe: 'own' | 'all', walletWiped: 'own' | 'all';
+      let handOff: boolean;
+      const wipeWallet = (which: 'own' | 'all') => {
+        walletWiped ??= which;
+        return import('@lib/wallet/vault').then(({default: WalletVault}): Promise<unknown> => {
+          return which === 'all' ? WalletVault.wipeAll() : new WalletVault(userId).wipe();
+        }).catch(noop);
+      };
+
+      // * the wallet's keys go first, as on master: the worker may be let go of as soon as the slot is gone (a change of
+      // * the passcode elsewhere restarts its tabs), and nothing would wipe them then. And before the slots' lock: the
+      // * wallet's storage has a lock of its own, which a change of the passcode holds as it waits for the passcode's -
+      // * and so for every sign-out holding the slots. They go with this worker's session as it is found now; all of
+      // * them with the last account
+      for(const slot of slots) {
+        const accountData = await AccountController.get(slot, true, true);
+        if(!this.holdsSession(accountData, slot !== accountNumber)) {
+          continue;
+        }
+
+        userId = accountData.userId;
+        const accounts = await AccountController.getAccounts(true);
+        // * as the last one: none other is signed in, and the session is still where it was found
+        if(slot === 1 && !migrateAccountTo && accounts.every(([other, data]) => other === 1 && this.holdsSession(data))) {
+          await wipeWallet('all');
+        } else if(userId && !await AccountController.findOtherSlotOf(slot, userId, true)) {
+          await wipeWallet('own');
+        }
+
+        break;
+      }
+
+      // * the slot goes only while it holds this worker's session, read and removed at once, and no slot moves meanwhile:
+      // * Web A may have put another account into it, or another sign-out moved this one into the slot before. Else
+      // * nothing is touched - no slot, nothing kept of them
+      const signOutOfSlot = async() => {
+        for(const slot of slots) {
+          const removed = await AccountController.removeIf(slot, (data) => {
+            userId = data.userId;
+            return this.holdsSession(data, slot !== accountNumber);
+          });
+
+          if(removed) {
+            signedOutOf = slot;
+            break;
+          }
+        }
+
+        if(!signedOutOf) {
+          return 'slotsStay';
+        }
+
+        // * the wallet key never outlives the account on this device — nor goes before it: a slot signed out while
+        // * another one still holds the account (a second sign-in to it, dropped by appManagersManager) leaves it here
+        if(userId && !await AccountController.findOtherSlotOf(signedOutOf, userId, true)) {
+          walletToWipe = 'own';
+        }
+
+        if(!await AccountController.getTotalAccounts(true) && signedOutOf === 1 && !migrateAccountTo) {
+          await Promise.all([
+            (async() => {
+              const keys: Parameters<typeof sessionStorage['delete']>[0][] = [
+                'dc',
+                'server_time_offset',
+                'xt_instance',
+                'user_auth',
+                // 'state_id',
+                'k_build',
+                'auth_key_fingerprint'
+              ];
+              for(let i = 1; i <= 5; ++i) {
+                keys.push(`dc${i as TrueDcId}_server_salt`);
+                keys.push(`dc${i as TrueDcId}_auth_key`);
+                keys.push(`dc${i as TrueDcId}_hash`); // only for WebA
+              }
+
+              return Promise.all(keys.map((key) => sessionStorage.delete(key)));
+            })(),
+            AppStoragesManager.clearAllStoresForAccount(1),
+            AppStoragesManager.clearSessionStores(),
+            commonStateStorage.clear(),
+            EncryptedStorageLayer.getInstance(getCommonDatabaseState(), 'localStorage__encrypted').clear(),
+            CacheStorageController.deleteAllStorages()
+          ]);
+
+          // * the wallet's storage key too: kept under the passcode, which goes with the last account, it would lock
+          // * out whoever signs in next
+          walletToWipe = 'all';
+          return 'wiped';
+        }
+
+        await AccountController.shiftAccounts(signedOutOf);
+        await AppStoragesManager.shiftStorages(signedOutOf);
+        return 'shifted';
+      };
+
+      const outcome = await whileShiftingSlots(async() => {
+        const outcome = await signOutOfSlot();
+        // * whether the passcode is on is read while it stays: a change of it elsewhere, once the slots are let go,
+        // * stops this worker's reads for good - and the tabs are still told where the accounts went
+        handOff = outcome !== 'wiped' && await DeferredIsUsingPasscode.isUsingPasscode();
+        return outcome;
+      }).catch((error) => {
+        // * another worker's change of the passcode has stopped this one: its tabs start it again, and the server's
+        // * refusal signs the account out then
+        if(isStoppedByPasscodeChange()) return 'stopped' as const;
+        throw error;
+      });
+
+      if(outcome === 'stopped') {
+        return;
+      }
+
+      // * what the slots showed otherwise once they were held (they changed in between), once they are let go. All of
+      // * them again with the last account: a change of the passcode may have sealed the wallets' storage anew meanwhile
+      if(walletToWipe === 'all' || (walletToWipe && walletWiped !== 'all' && walletWiped !== walletToWipe)) {
+        await wipeWallet(walletToWipe);
       }
 
       this.baseDcId = undefined;
-      // * totalAccounts can be 0 somehow
-      if(totalAccounts <= 1 && accountNumber === 1 && !migrateAccountTo) {
-        await Promise.all([
-          (async() => {
-            const keys: Parameters<typeof sessionStorage['delete']>[0][] = [
-              'account1',
-              'dc',
-              'server_time_offset',
-              'xt_instance',
-              'user_auth',
-              // 'state_id',
-              'k_build',
-              'auth_key_fingerprint'
-            ];
-            for(let i = 1; i <= 5; ++i) {
-              keys.push(`dc${i as TrueDcId}_server_salt`);
-              keys.push(`dc${i as TrueDcId}_auth_key`);
-              keys.push(`dc${i as TrueDcId}_hash`); // only for WebA
-            }
-
-            return Promise.all(keys.map((key) => sessionStorage.delete(key)));
-          })(),
-          AppStoragesManager.clearAllStoresForAccount(1),
-          AppStoragesManager.clearSessionStores(),
-          commonStateStorage.clear(),
-          EncryptedStorageLayer.getInstance(getCommonDatabaseState(), 'localStorage__encrypted').clear(),
-          CacheStorageController.deleteAllStorages(),
-          // * the wallet's storage key too: kept under the passcode, which goes with the last account, it would lock
-          // * out whoever signs in next
-          import('@lib/wallet/vault').then(({default: WalletVault}) => WalletVault.wipeAll()).catch(noop)
-        ]);
-      } else {
-        await AccountController.shiftAccounts(accountNumber);
-        await AppStoragesManager.shiftStorages(accountNumber);
-
-        if(await DeferredIsUsingPasscode.isUsingPasscode()) {
-          // Keep the screen unlocked even if the user logs out — tab-scoped, never on disk
-          await saveEncryptionKeyForHandoff();
-        }
+      // Keep the screen unlocked even if the user logs out — tab-scoped, never on disk. With the key as it is once a
+      // change of the passcode that waited for the slots is done: one in a tab of this worker replaces it. One elsewhere
+      // stops this worker, whose key is then never read again, and its restart takes the tabs over
+      if(handOff) {
+        await whilePasscodeStays(async() => {
+          if(!isStoppedByPasscodeChange()) {
+            await saveEncryptionKeyForHandoff();
+          }
+        });
       }
       IDB.closeDatabases();
-      this.rootScope.dispatchEvent('logging_out', {accountNumber, migrateTo: migrateAccountTo});
+      this.rootScope.dispatchEvent('logging_out', {
+        accountNumber: signedOutOf ?? accountNumber,
+        migrateTo: migrateAccountTo,
+        slotsStay: outcome === 'slotsStay' || undefined
+      });
     };
 
     setTimeout(clear, 1e3);
@@ -567,14 +710,18 @@ export class ApiManager extends ApiManagerMethods {
     }
 
     let transport = this.chooseServer(dcId, connectionType, transportType);
-    return this.gettingNetworkers[getKey] = AccountController
-    .get(this.getAccountNumber())
+    // * a sign-out goes with the keys it took for this worker's, whatever the slot holds by now, and makes none
+    const accountDataPromise = this.loggingOut ?
+      Promise.resolve(this.signingOutAs ?? {} as AccountSessionData) :
+      AccountController.get(this.getAccountNumber());
+    return this.gettingNetworkers[getKey] = accountDataPromise
     .then((accountData) => [accountData[ak], accountData[ss]] as const)
     .then(async([authKeyHex, serverSaltHex]) => {
       await fillTimeManagerOffsetPromise;
 
       let networker: MTPNetworker, error: any;
       let permanent: {authKey?: MTAuthKey, serverSalt?: Uint8Array};
+      let permAuthKeyHex = authKeyHex;
       if(authKeyHex?.length === 512) {
         if(serverSaltHex?.length !== 16) {
           serverSaltHex = 'AAAAAAAAAAAAAAAA';
@@ -584,12 +731,31 @@ export class ApiManager extends ApiManagerMethods {
           authKey: await this.getAuthKeyFromHex(authKeyHex),
           serverSalt: bytesFromHex(serverSaltHex)
         };
+      } else if(this.loggingOut) {
+        error = makeError('CANCELED');
       } else {
         try { // if no saved state
           permanent = await this.authorizer.auth(dcId);
-          AccountController.update(this.getAccountNumber(), makePermAuthKeyData(dcId, permanent));
+          const data = makePermAuthKeyData(dcId, permanent);
+          permAuthKeyHex = data[ak];
+          // * not into the slot of an account signing out: the slot is let go, or another account's by then
+          const unsaved = (): undefined => void this.unsavedPermAuthKeys.add(data[ak]);
+          if(this.loggingOut) {
+            unsaved();
+          }
+
+          AccountController.update(this.getAccountNumber(), () => this.loggingOut ? unsaved() : data);
         } catch(_error) {
           error = _error;
+        }
+      }
+
+      if(!error) {
+        const inUse = this.permAuthKeysInUse.get(dcId);
+        if(inUse === undefined) {
+          this.permAuthKeysInUse.set(dcId, permAuthKeyHex);
+        } else if(inUse !== permAuthKeyHex) {
+          this.otherPermAuthKeysUsed.add(dcId);
         }
       }
 
@@ -743,6 +909,7 @@ export class ApiManager extends ApiManagerMethods {
 
     if(kept) {
       this.permAuthKeysMadeAnew.set(dcId, permanent.authKey);
+      this.permAuthKeysInUse.set(dcId, keyHex);
       this.setPermAuthKey(dcId, permanent.authKey);
     }
   }
@@ -930,8 +1097,9 @@ export class ApiManager extends ApiManagerMethods {
 
         if(error.code === 401 && this.baseDcId === dcId) {
           if(error.type !== 'SESSION_PASSWORD_NEEDED') {
-            AccountController.update(this.getAccountNumber(), {
-              dcId: undefined
+            // * the slot's own session only: Web A takes a slot without a DC for one nobody is signed in to
+            AccountController.update(this.getAccountNumber(), (data) => {
+              return this.holdsSession(data) ? {dcId: undefined} : undefined;
             });
           }
           throw error;

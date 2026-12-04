@@ -22,6 +22,12 @@ vi.mock('@lib/accounts/accountController', async(importOriginal) => {
       getTotalAccounts: async() => Object.keys(fake.slots).length,
       // * the real lookup, over the slots above
       findOtherSlotOf: real.findOtherSlotOf,
+      removeIf: async(accountNumber: number, isIt: (data: {userId?: number}) => boolean) => {
+        const data = fake.slots[accountNumber];
+        if(!data || !isIt(data)) return false;
+        delete fake.slots[accountNumber];
+        return true;
+      },
       whenUpdated: async() => {},
       shiftAccounts: async() => {},
       update: async() => {}
@@ -53,7 +59,8 @@ import makeAccountApiManager from '@/tests/helpers/accountApiManager';
 
 async function signOut(accountNumber: number) {
   const {apiManager} = await makeAccountApiManager(accountNumber, {
-    rootScope: {dispatchEvent: () => {}},
+    // * the worker serves the account the slot holds
+    rootScope: {myId: fake.slots[accountNumber]?.userId, dispatchEvent: () => {}},
     invokeApi: async() => true
   });
   await apiManager.logOut(1);

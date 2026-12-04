@@ -2,7 +2,7 @@ import type {BroadcastEvents} from '@lib/rootScope';
 import {LangPackDifference} from '@layer';
 import {CommonDatabase, getCommonDatabaseState} from '@config/databases/state';
 import {MOUNT_CLASS_TO} from '@config/debug';
-import {SETTINGS_CHANNEL, SettingsChannelEvents, SettingsWritten, whilePasscodeStays} from '@config/broadcastChannel';
+import {SETTINGS_CHANNEL, SettingsChannelEvents, SettingsWritten, underLock, whilePasscodeStays} from '@config/broadcastChannel';
 import {StateSettings} from '@config/state';
 import copy from '@helpers/object/copy';
 import deepEqual, {changedDeepPaths} from '@helpers/object/deepEqual';
@@ -292,8 +292,7 @@ whilePasscodeStays(readIsUsingPasscode).then((isUsingPasscode) => {
 const MAX_PENDING_NOTIFICATIONS = 1000;
 
 function withNotificationsLock<T>(task: () => Promise<T>) {
-  const locks = typeof(navigator) !== 'undefined' ? navigator.locks : undefined;
-  return locks ? locks.request('notificationsCount', task) as Promise<T> : task();
+  return underLock('notificationsCount', 'exclusive', task);
 }
 
 /**

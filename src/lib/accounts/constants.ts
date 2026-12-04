@@ -12,6 +12,7 @@ export function setURLAccount(url: URL, accountNumber: ActiveAccountNumber) {
 export const MAX_ACCOUNTS_FREE = 3;
 export const MAX_ACCOUNTS_PREMIUM = 4;
 export const MAX_ACCOUNTS = MAX_ACCOUNTS_PREMIUM;
+export const ACCOUNT_NUMBERS: ActiveAccountNumber[] = [1, 2, 3, 4];
 
 export const DC_IDS: TrueDcId[] = [1, 2, 3, 4, 5];
 

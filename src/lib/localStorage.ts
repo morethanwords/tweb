@@ -107,12 +107,15 @@ export class LocalStorage<Storage extends Record<string, any>> {
 
   /**
    * Removes the value only while it is still `value`, read and removed at once: another client (Web A) may have
-   * written the key since it was last read
+   * written the key since it was last read. Whether it did
    */
   public deleteIfEqual(key: keyof Storage, value: Storage[keyof Storage]) {
-    if(deepEqual(this.get(key, false), value)) {
-      this.delete(key);
+    if(!deepEqual(this.get(key, false), value)) {
+      return false;
     }
+
+    this.delete(key);
+    return true;
   }
 
   public clear(preserveKeys: (keyof Storage)[] = []) {
@@ -353,10 +356,10 @@ export default class LocalStorageController<Storage extends Record<string, any>>
 
   /**
    * Removes the value from localStorage only while it is still `value` (`LocalStorage.deleteIfEqual`): for the keys
-   * another client (Web A) writes as well
+   * another client (Web A) writes as well. Whether it did
    */
   public deleteIfEqual<Key extends keyof Storage>(key: StringKey<Key>, value: Storage[Key]) {
-    return this.localStorageProxy<void>('deleteIfEqual', key, value);
+    return this.localStorageProxy<boolean>('deleteIfEqual', key, value);
   }
 
   public toggleStorage(enabled: boolean, clearWrite: boolean) {

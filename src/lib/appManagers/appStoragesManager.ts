@@ -1,6 +1,7 @@
 import {getDatabaseState} from '@config/databases/state';
 import {MAX_ACCOUNTS} from '@lib/accounts/constants';
 import AppStorage from '@lib/storage';
+import noop from '@helpers/noop';
 import {ResetStoragesPromise} from '@appManagers/appStateManager';
 import {AppManager} from '@appManagers/manager';
 import {ActiveAccountNumber} from '@lib/accounts/types';
@@ -55,8 +56,12 @@ export class AppStoragesManager extends AppManager {
 
       const sourceEntries = await sourceStorage.getAllEntries();
 
-      if(sourceEntries.length)
-        await targetStorage.set(Object.fromEntries(sourceEntries));
+      // * on the disk before the slots are let go (`whileShiftingSlots`): a reader let in next reads it there. A copy
+      // * the disk refuses is lost, as it was, and the sign-out goes on
+      if(sourceEntries.length) {
+        targetStorage.set(Object.fromEntries(sourceEntries));
+        await targetStorage.whenSaved().catch(noop);
+      }
     });
 
     await Promise.all(promises);
