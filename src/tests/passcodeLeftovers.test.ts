@@ -122,6 +122,48 @@ describe('the first open of the encrypted localStorage with the passcode on', ()
   });
 });
 
+// * turning the passcode on moves the accounts' slots out of the clear as they are kept then: Web A signs in to them and out
+// * of them on its own, past what the worker last wrote through its tab
+describe('turning the passcode on', () => {
+  const BOB = {userId: '2', dcId: 4, dc4_auth_key: 'fake-key-of-account-2'};
+
+  test.each([
+    // * it signs that account out of the slot and its own in
+    ['Web A', () => localStorage.setItem('account2', JSON.stringify(WEB_A_ACCOUNT))],
+    // * a tab of its own writes it: another worker's sign-out has moved the next slot's account there
+    ['another worker of the site', async() => {
+      const {LocalStorage} = await import('@lib/localStorage');
+      new LocalStorage<any>().set({account2: WEB_A_ACCOUNT});
+    }]
+  ])('takes a slot as %s has filled it since the worker last wrote it', async(_, fill) => {
+    const {storage, readEncrypted} = await start({plain: {account1: ACCOUNT}});
+    tab.storage.set({account2: BOB});
+    await fill();
+
+    await storage.encryptEncryptable();
+    expect(await readEncrypted()).toEqual({account1: ACCOUNT, account2: WEB_A_ACCOUNT});
+    expect(plainValues()).toEqual({});
+  });
+
+  test('keeps no auth key in the clear that Web A writes anew with the same account as it moves the slots', async() => {
+    const {sessionStorage, readEncrypted} = await start({plain: {account1: ACCOUNT}});
+    tab.beforeNextWrite = () => localStorage.setItem('account1', JSON.stringify({...ACCOUNT, firstName: 'Anna'}));
+
+    await sessionStorage.encryptEncryptable();
+    expect(await readEncrypted()).toEqual({account1: ACCOUNT});
+    expect(plainValues()).toEqual({});
+  });
+
+  test('leaves in the clear what Web A signs in to as it moves the slots', async() => {
+    const {storage, readEncrypted} = await start({plain: {account1: ACCOUNT, account2: BOB}});
+    tab.beforeNextWrite = () => localStorage.setItem('account2', JSON.stringify(WEB_A_ACCOUNT));
+
+    await storage.encryptEncryptable();
+    expect(await readEncrypted()).toEqual({account1: ACCOUNT, account2: BOB});
+    expect(plainValues()).toEqual({account2: WEB_A_ACCOUNT});
+  });
+});
+
 // * every read and write of the worker's localStorage waits while the passcode is turned on, off or changed: one that
 // * failed half way must still let them go, or the worker is without its auth keys until the page reloads
 describe('the worker\'s localStorage after turning the passcode on or changing it failed half way', () => {
@@ -210,5 +252,92 @@ describe('an account written in the clear after it was encrypted', () => {
 
     await sessionStorage.get('account1');
     expect(plainValues()).toEqual(staysInTheClear);
+  });
+});
+
+// * what a sign-out writes as it moves the slots is read, once it lets them go, by a reader elsewhere - from the disk
+describe('a write with the passcode on', () => {
+  test('of an account\'s slot is on the disk once the storage says it is saved', async() => {
+    const {sessionStorage, readEncrypted} = await start({});
+    await sessionStorage.set({account1: ACCOUNT as any});
+
+    await sessionStorage.whenSaved?.();
+    expect(await readEncrypted()).toEqual({account1: ACCOUNT});
+  });
+
+  test('of what is kept of a slot is on the disk once its store says it is saved', async() => {
+    await start({});
+    const [{default: AppStorage}, {default: IDBStorage}, {getDatabaseState}] = await Promise.all([
+      import('@lib/storage'),
+      import('@lib/files/idb'),
+      import('@config/databases/state')
+    ]);
+    const storage = new AppStorage(getDatabaseState(2), 'session');
+    storage.set({kept: ACCOUNT});
+
+    await storage.whenSaved();
+    const bytes = await new IDBStorage(getDatabaseState(2), 'session__encrypted').get('data') as Uint8Array;
+    expect(bytes && decryptForTest(bytes, KEY)).toMatchObject({kept: ACCOUNT});
+  });
+
+  test('is waited for as it is written, not till the store stops being written to', async() => {
+    await start({});
+    const [{default: EncryptedStorageLayer}, {getDatabaseState}, {default: IDBStorage}] = await Promise.all([
+      import('@lib/encryptedStorageLayer'),
+      import('@config/databases/state'),
+      import('@lib/files/idb')
+    ]);
+    const store = EncryptedStorageLayer.getInstance(getDatabaseState(2), 'session__encrypted');
+    // * a write takes the disk a while
+    const write = IDBStorage.prototype.save;
+    vi.spyOn(IDBStorage.prototype, 'save').mockImplementation(async function(this: any, ...args: any[]) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      return write.apply(this, args as Parameters<typeof write>);
+    });
+    await store.ensureLoaded();
+    await store.save('kept', ACCOUNT);
+    const saved = store.whenSaved();
+
+    // * the store is written to all the time meanwhile
+    let writes = 0, writing = true;
+    (async() => {
+      while(writing && writes < 3000) {
+        await store.save(`state${++writes}`, writes);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    })();
+
+    const answered = await Promise.race([
+      saved.then(() => 'saved'),
+      new Promise((resolve) => setTimeout(resolve, 500, 'still written to'))
+    ]);
+    writing = false;
+    vi.restoreAllMocks();
+    expect(answered).toBe('saved');
+  });
+});
+
+describe('a worker\'s copy of what the passcode keeps', () => {
+  // * read once: another worker of the site writes the same store, whole
+  test('is told from the disk\'s once another worker has written it, and only by the keys asked about', async() => {
+    const {sessionStorage} = await start({encrypted: encryptForTest({account1: ACCOUNT, user_auth: USER_AUTH}, KEY)});
+    expect(await sessionStorage.get('account1')).toEqual(ACCOUNT);
+    expect(await sessionStorage.isEncryptedAsStored?.(['account1', 'account2'])).toBe(true);
+
+    const [{default: IDBStorage}, {getCommonDatabaseState}] = await Promise.all([
+      import('@lib/files/idb'),
+      import('@config/databases/state')
+    ]);
+    await new IDBStorage(getCommonDatabaseState(), 'localStorage__encrypted')
+    .save('data', encryptForTest({account1: {...ACCOUNT, userId: '2'}, user_auth: USER_AUTH}, KEY));
+
+    expect(await sessionStorage.isEncryptedAsStored?.(['account1', 'account2'])).toBe(false);
+    expect(await sessionStorage.isEncryptedAsStored?.(['user_auth'])).toBe(true);
+  });
+
+  test('is the disk\'s once its own writes are there', async() => {
+    const {sessionStorage} = await start({encrypted: encryptForTest({account1: ACCOUNT}, KEY)});
+    await sessionStorage.set({account2: {...ACCOUNT, userId: '2'} as any});
+    expect(await sessionStorage.isEncryptedAsStored?.(['account1', 'account2'])).toBe(true);
   });
 });

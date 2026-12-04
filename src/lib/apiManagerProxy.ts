@@ -12,7 +12,7 @@ import webpWorkerController from '@lib/webp/webpWorkerController';
 import DEBUG, {MOUNT_CLASS_TO} from '@config/debug';
 import {isLogBufferEnabled} from '@lib/debug/logsBuffer';
 import sessionStorage from '@lib/sessionStorage';
-import {writeEncryptionKeyHandoff} from '@lib/passcode/keyHandoff';
+import {noteSiteStartingAgain, saveEncryptionKeyForHandoff, writeEncryptionKeyHandoff} from '@lib/passcode/keyHandoff';
 import webPushApiManager from '@lib/webPushApiManager';
 import telegramMeWebManager from '@lib/telegramMeWebManager';
 import pause from '@helpers/schedulers/pause';
@@ -47,6 +47,7 @@ import '@stores/contentSettings';
 import getObjectKeysAndSort from '@helpers/object/getObjectKeysAndSort';
 import {reconcilePeer, reconcilePeers, resetPeers} from '@stores/peers';
 import {getCurrentAccount, setCurrentAccount} from '@lib/accounts/getCurrentAccount';
+import {getCurrentAccountFromURL} from '@lib/accounts/getCurrentAccountFromURL';
 import {ActiveAccountNumber} from '@lib/accounts/types';
 import {createProxiedManagersForAccount, getAccountManagers, getOtherAccountManagers} from '@lib/getProxiedManagers';
 import {takesCallEvent} from '@lib/calls/callAccount';
@@ -58,6 +59,8 @@ import getPeerTitleText from '@components/wrappers/getPeerTitleText';
 import I18n from '@lib/langPack';
 import {NOTIFICATION_BADGE_PATH} from '@config/notifications';
 import {createAppURLForAccount} from '@lib/accounts/createAppURLForAccount';
+import {changeAccount} from '@lib/accounts/changeAccount';
+import {ACCOUNT_NUMBERS} from '@lib/accounts/constants';
 import {setAppSettingsSilent} from '@stores/appSettings';
 import {batch} from 'solid-js';
 import {reconcile} from 'solid-js/store';
@@ -188,6 +191,8 @@ const SERVICE_WORKER_SCOPE = './';
 // * how long a page waits for its worker's first answer, and when it last started again for want of one
 const WORKER_ANSWER_TIMEOUT = 15e3;
 const WORKER_SILENT_KEY = 'tweb-worker-silent';
+// * the account a tab is of as it starts again on its own, in the tab's storage (`expectAccount`)
+const EXPECTED_ACCOUNT_KEY = 'tweb-expected-account';
 
 /**
  * A setting as the worker has changed it, into what the tab shows: as the worker has it - what it no longer has of an
@@ -216,6 +221,11 @@ class ApiManagerProxy extends MTProtoMessagePort {
   public onToggleLock: (isLocked: boolean) => void;
   // * this tab starts again, and says where to itself: every tab of the site was told to, or it signs out
   private startingAgainForSite: boolean;
+  // * the user has asked to lock the client (`willLock`), and the site has been told to start again locked (`lock`)
+  private lockAsked: boolean;
+  private siteLocked: boolean;
+  // * the sign-outs of its worker the tab starts again after, once it has let go of what it holds (`onLoggedOut`)
+  private loggedOut: BroadcastEvents['logging_out'][];
   // * the worker turning the passcode on or off or changing it for this tab (`changePasscodeInWorker`)
   private passcodeChanges = trackPasscodeChanges();
 
@@ -612,11 +622,14 @@ class ApiManagerProxy extends MTProtoMessagePort {
         EncryptionKeyStore.save(encryptionKey);
       },
 
-      // * the worker goes first, so that this tab does not come back to it
+      // * a sign-out of this worker may have moved the slots before, and its tabs not been told yet
       passcodeChangedElsewhere: () => {
-        toggleStorages(false, true);
-        this.invokeVoid('terminate', undefined);
-        appNavigationController.reload();
+        this.startAgainWithoutWorker();
+      },
+
+      // * the passcode stays as it is
+      slotsMovedElsewhere: () => {
+        this.startAgainWithoutWorker(true);
       }
 
       // hello: () => {
@@ -707,6 +720,14 @@ class ApiManagerProxy extends MTProtoMessagePort {
     });
 
     rootScope.addEventListener('logging_out', (loggedOut) => {
+      // * the worker's sign-outs come one after another in the order they were made, each with the slots as the one
+      // * before left them: the tab goes where all of them together have put its account
+      if(this.loggedOut) {
+        this.loggedOut.push(loggedOut);
+        return;
+      }
+
+      this.loggedOut = [loggedOut];
       // * to where the sign-out says, not where the worker closing as told (`workerClosing`) would have it
       this.startingAgainForSite = true;
       // const toClear: CacheStorageDbName[] = ['cachedFiles', 'cachedStreamChunks'];
@@ -721,7 +742,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
         this.invokeVoid('terminate', undefined), // * terminate mtproto worker
         this.serviceWorkerRegistration?.unregister().catch(noop) // * release storages
       ]).finally(() => {
-        this.onLoggedOut(loggedOut);
+        this.onLoggedOut(this.loggedOut);
       });
     });
 
@@ -768,22 +789,45 @@ class ApiManagerProxy extends MTProtoMessagePort {
     });
   }
 
-  private onLoggedOut({accountNumber, migrateTo, slotsStay}: BroadcastEvents['logging_out']) {
-    let url = new URL(location.href);
-
+  /** The tab starts again after its worker's sign-outs (`loggedOut`, in the order they were made) */
+  private onLoggedOut(loggedOut: BroadcastEvents['logging_out'][]) {
     const currentAccount = getCurrentAccount();
+    const userId = rootScope.myId?.toUserId();
+    // * where the tab's account is after each of them: nowhere once it is signed out, or in the slot of the session it
+    // * had there already, when it was signed in to twice (`migrateTo`) - which the later ones move as well
+    let accountNumber: ActiveAccountNumber = currentAccount, migrated = false;
+    for(const event of loggedOut) {
+      if(!event.accountNumber) {
+        accountNumber = undefined;
+        break;
+      }
+
+      // * the slot signed out: by the number the tab has for it after the ones before - but one that moved nothing names
+      // * the number its account had in this worker, the tab's own
+      const ofThisSlot = event.accountNumber === (event.slotsStay ? currentAccount : accountNumber);
+      // * and of the tab's user, when it says: another worker of the site may have moved the slots since this one numbered
+      // * them, and the tab's number is then another account's (which the start finds the tab's account by, `expectAccount`)
+      const ofThisAccount = ofThisSlot && (!event.userId || !userId || event.userId === userId);
+      if(ofThisAccount) {
+        if(!event.migrateTo) {
+          accountNumber = undefined;
+          break;
+        }
+
+        accountNumber = event.migrateTo;
+        migrated = true;
+      } else if(!event.slotsStay && accountNumber > event.accountNumber) {
+        --accountNumber;
+      }
+    }
+
+    let url = new URL(location.href);
     if(!accountNumber) {
       url.hash = '';
       url.search = '';
-    } else if(currentAccount > accountNumber && !slotsStay) {
-      const newAccountNumber = currentAccount - 1;
-      url = createAppURLForAccount(newAccountNumber as ActiveAccountNumber, undefined, true);
-    } else if(currentAccount === accountNumber) {
-      if(migrateTo) url = createAppURLForAccount(migrateTo);
-      else {
-        url.hash = '';
-        url.search = '';
-      }
+    } else {
+      url = migrated ? createAppURLForAccount(accountNumber) : this.addressOf(accountNumber);
+      this.expectAccount(accountNumber);
     }
 
     if(Modes.test) {
@@ -1249,6 +1293,13 @@ class ApiManagerProxy extends MTProtoMessagePort {
 
   public async loadAllStates() {
     const loadedStates = await loadStateForAllAccountsOnce();
+    const movedTo = this.takeExpectedAccount(loadedStates);
+    if(movedTo) {
+      await this.handKeyToStart();
+      changeAccount(movedTo, false, true);
+      // * the page goes
+      return new Promise<never>(noop);
+    }
 
     this.dispatchUserAuth();
 
@@ -1676,8 +1727,23 @@ class ApiManagerProxy extends MTProtoMessagePort {
     return proxy as any;
   }
 
-  public lock() {
-    this.reloadEveryTab();
+  /**
+   * The user locks the client: every tab of the site starts again once the lock screen is in (`lock`). From the moment
+   * they ask no key is handed over, and a start of this tab's own on the way locks the site at once
+   */
+  public willLock() {
+    this.lockAsked = true;
+    noteSiteStartingAgain();
+  }
+
+  /** Once, `url`: where this tab goes */
+  public lock(url?: URL) {
+    if(this.siteLocked) {
+      return;
+    }
+
+    this.siteLocked = true;
+    this.reloadEveryTab(undefined, url);
   }
 
   /**
@@ -1686,9 +1752,100 @@ class ApiManagerProxy extends MTProtoMessagePort {
    * own query string changes more than that
    */
   public reloadEveryTab(dropFlags: string[] = [], url?: URL) {
+    // * counted before the others hear it: a tab whose page is on its way to the next one hears nothing
+    noteSiteStartingAgain();
     this.invokeVoid('terminate', undefined);
     this.mainBroadcastChannel.emit('reload', dropFlags.length ? {dropFlags} : undefined);
     this.startAgainForSite(url ?? getURLWithoutFlags(dropFlags));
+  }
+
+  /**
+   * The worker holds nothing any more - another worker of the site has changed the passcode or moved the slots - and
+   * goes first, so that this tab does not come back to it. The tab starts again with its own account (`expectAccount`);
+   * `handKey`: with the passcode's key, which is as it was
+   */
+  private async startAgainWithoutWorker(handKey?: boolean) {
+    // * already starting again - after its worker's sign-outs, or with the site: that start knows where to go
+    if(this.startingAgainForSite) {
+      return;
+    }
+
+    // * the account and its address as they are now: a switch in place may begin while the key is handed over
+    const accountNumber = getCurrentAccount();
+    const url = this.addressOf(accountNumber);
+    this.expectAccount(accountNumber);
+    if(this.lockAsked) {
+      this.lock(url);
+      return;
+    }
+
+    this.startingAgainForSite = true;
+    toggleStorages(false, true);
+    this.invokeVoid('terminate', undefined);
+    handKey && await this.handKeyToStart();
+    // * or asked for while the key was being handed over: the page goes before the lock screen is in
+    if(this.lockAsked) {
+      this.lock(url);
+      return;
+    }
+
+    appNavigationController.reload(url);
+  }
+
+  /**
+   * The address this tab starts again at as `accountNumber`: the slot the start looks for its account from
+   * (`expectAccount`) is the address's. Its chat goes with it while the address is the account's, as it is in a slot
+   * that moved - not across a switch in place, which changes the account before the address
+   */
+  private addressOf(accountNumber: ActiveAccountNumber) {
+    const addressAccount = getCurrentAccountFromURL(location.href);
+    return createAppURLForAccount(accountNumber, undefined, addressAccount === accountNumber || addressAccount === getCurrentAccount());
+  }
+
+  /** The passcode's key, when this tab has it, for the start it is about to make: it is not asked for again */
+  private async handKeyToStart() {
+    if(EncryptionKeyStore.getUndeferred()) {
+      await saveEncryptionKeyForHandoff().catch(noop);
+    }
+  }
+
+  /**
+   * This tab starts again on its own, as `accountNumber`: its account (`rootScope.myId`) is the one it is to start
+   * with, wherever the slots have put it by then - a worker's sign-out moves the slots after it, and this tab's worker
+   * may not have been the one or been told (`takeExpectedAccount`)
+   */
+  private expectAccount(accountNumber: ActiveAccountNumber, userId = rootScope.myId?.toUserId()) {
+    if(!userId) {
+      return;
+    }
+
+    try {
+      window.sessionStorage.setItem(EXPECTED_ACCOUNT_KEY, accountNumber + ':' + userId);
+    } catch(err) {}
+  }
+
+  /**
+   * The slot its account has, when the start that this tab was to make as another (`expectAccount`) finds it moved
+   * there. Taken once: the next start is the user's own, but for the one it goes to. An account found nowhere is not
+   * looked for
+   */
+  private takeExpectedAccount(loadedStates: Awaited<ReturnType<typeof loadStateForAllAccountsOnce>>) {
+    let expected: string;
+    try {
+      expected = window.sessionStorage.getItem(EXPECTED_ACCOUNT_KEY);
+      window.sessionStorage.removeItem(EXPECTED_ACCOUNT_KEY);
+    } catch(err) {}
+
+    const [accountNumber, userId] = (expected || '').split(':').map(Number);
+    const currentAccount = getCurrentAccount();
+    if(!userId || accountNumber !== currentAccount || loadedStates[currentAccount].userId === userId) {
+      return;
+    }
+
+    const movedTo = ACCOUNT_NUMBERS.find((accountNumber) => loadedStates[accountNumber].userId === userId);
+    // * and looked for there again: the slots may move once more before that start reads them
+    movedTo && this.expectAccount(movedTo, userId);
+    return movedTo;
   }
 
   /**
@@ -1698,6 +1855,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
    */
   private startAgainForSite(url?: URL) {
     this.startingAgainForSite = true;
+    noteSiteStartingAgain();
     const changing = this.passcodeChanges.whenDone();
     callbackify(changing && withTimeout(changing, PASSCODE_CHANGE_WAIT), () => {
       appNavigationController.reload(url);

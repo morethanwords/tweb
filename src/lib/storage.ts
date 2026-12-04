@@ -61,6 +61,7 @@ export default class AppStorage<
   private saveDeferred: CancellablePromise<void>;
   // * the last writes handed to the database: done once they are on the disk (`whenSaved`)
   private saved: Promise<unknown>;
+  private savedTo: StorageLayer;
 
   private keysToDelete: Set<keyof Storage>;
   private deleteThrottled: () => void;
@@ -182,6 +183,7 @@ export default class AppStorage<
 
         const storage = await this.getStorage();
         this.saved = this.write(storage, keys, values);
+        this.savedTo = storage;
         // console.log('setItem: have set', key/* , value */);
       } catch(e) {
         // this.useCS = false;
@@ -339,6 +341,8 @@ export default class AppStorage<
   public async whenSaved() {
     if(this.keysToSet.size) await this.saveDeferred;
     await this.saved;
+    // * an encrypted store answers before its write is on the disk
+    await this.savedTo?.whenSaved?.();
   }
 
   // * whether `set` writes what it is given, or keeps it in the cache only (the storage is off, or saving is frozen)

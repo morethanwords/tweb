@@ -110,7 +110,9 @@ export default class MTProtoMessagePort<Master extends boolean = true> extends S
   resetEncryptableCacheStorages: (payload: void, source: MessageEventSource) => void,
   toggleUsingPasscode: (payload: ToggleUsingPasscodePayload, source: MessageEventSource) => void,
   // * another worker of the site turned the passcode on, changed it or turned it off (see the worker's `passcode`)
-  passcodeChangedElsewhere: (payload: void) => void
+  passcodeChangedElsewhere: (payload: void) => void,
+  // * another worker of the site moved the slots after a sign-out (see the worker's `slotsMoved`)
+  slotsMovedElsewhere: (payload: void) => void
 } & MTProtoBroadcastEvent, Master> {
   private static INSTANCE: MTProtoMessagePort;
   // In Modes.noWorker, both the proxy (master) and the worker-side port live

@@ -50,6 +50,7 @@ const LockButton = () => {
     class="btn-icon sidebar-lock-button"
     aria-label={I18n.format('PasscodeLock.TapToLock', true)}
     onClick={() => {
+      apiManagerProxy.willLock();
       PasscodeLockScreenController.lock(iconWrapper, () => {
         apiManagerProxy.lock();
         clearTooltipVisible();

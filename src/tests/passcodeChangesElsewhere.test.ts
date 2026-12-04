@@ -1,4 +1,4 @@
-import {announcePasscodeChange, listenPasscodeChangesElsewhere, PASSCODE_CHANGE_LOCK, PASSCODE_CHANGE_WAIT} from '@config/broadcastChannel';
+import {announcePasscodeChange, listenPasscodeChangesElsewhere, PASSCODE_CHANGE_LOCK, PASSCODE_CHANGE_WAIT, trackPasscodeChanges, whilePasscodeStays} from '@config/broadcastChannel';
 import {installWebLocks, removeWebLocks} from '@/tests/helpers/webLocks';
 import deferred from '@/tests/helpers/deferred';
 // * the store the settings are in, whether the passcode is on among them
@@ -133,4 +133,53 @@ test('a worker started while another one turns it off takes it for off: it may h
   await changing;
 
   expect(await DeferredIsUsingPasscode.isUsingPasscode()).toBe(false);
+});
+
+// * the worker stops serving its tabs - it closes, or another worker of the site has moved the slots, and it holds its
+// * accounts by the slots' numbers as they were - and its tabs start again: it holds them no longer than it has to
+describe('a worker that lets its changes of the passcode go', () => {
+  // * what the worker has under way: undefined once nothing
+  const settled = async(changes: ReturnType<typeof trackPasscodeChanges>) => {
+    const done = changes.whenDone();
+    let isDone = !done;
+    done?.then(() => isDone = true);
+    await vi.advanceTimersByTimeAsync(0);
+    return isDone;
+  };
+
+  test('makes none still waiting for its turn: a reader elsewhere, frozen, may hold the lock for good', async() => {
+    installWebLocks();
+    const {channel} = createChannel();
+    const changes = trackPasscodeChanges();
+    whilePasscodeStays(() => new Promise<void>(() => {}));
+    await vi.advanceTimersByTimeAsync(0);
+
+    const change = vi.fn(async() => {});
+    const changing = changes.add(announcePasscodeChange(channel, change, changes.signal)).then(() => 'made', () => 'dropped');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await settled(changes)).toBe(false);
+
+    changes.letGo?.();
+    expect(await settled(changes)).toBe(true);
+    expect(await changing).toBe('dropped');
+    expect(change).not.toHaveBeenCalled();
+  });
+
+  test('waits no more for its tabs to hear of the one it made: a frozen page answers only once it is back', async() => {
+    const changes = trackPasscodeChanges();
+    const tell = vi.fn(() => new Promise<void>(() => {}));
+    changes.add((async() => {
+      await (changes.tell ? changes.tell(tell) : tell());
+    })());
+    expect(await settled(changes)).toBe(false);
+
+    changes.letGo?.();
+    expect(await settled(changes)).toBe(true);
+    // * nor tells them of one it makes after
+    changes.add((async() => {
+      await (changes.tell ? changes.tell(tell) : tell());
+    })());
+    expect(await settled(changes)).toBe(true);
+    expect(tell).toHaveBeenCalledTimes(1);
+  });
 });

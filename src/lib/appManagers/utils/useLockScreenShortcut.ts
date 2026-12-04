@@ -68,6 +68,7 @@ const _useLockScreenShortcut = () => {
 
       event.preventDefault();
 
+      apiManagerProxy.willLock();
       PasscodeLockScreenController.lock(true, () => {
         apiManagerProxy.lock();
       });

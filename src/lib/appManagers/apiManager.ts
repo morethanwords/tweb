@@ -41,7 +41,7 @@ import makeError from '@helpers/makeError';
 import EncryptedStorageLayer from '@lib/encryptedStorageLayer';
 import {getCommonDatabaseState} from '@config/databases/state';
 import {saveEncryptionKeyForHandoff} from '@lib/passcode/keyHandoff';
-import {isStoppedByPasscodeChange, whilePasscodeStays, whileShiftingSlots} from '@config/broadcastChannel';
+import {announceSlotsMoved, isStoppedByPasscodeChange, whilePasscodeStays, whileShiftingSlots} from '@config/broadcastChannel';
 import {ACCOUNT_NUMBERS} from '@lib/accounts/constants';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import {MTAuthKey} from '@lib/mtproto/authKey';
@@ -57,6 +57,84 @@ const REGULAR_FILE_NETWORKERS_COUNT = 3;
 const DESTROY_NETWORKERS = true;
 // * how long the server is given to say whether it knows a permanent key
 const CHECK_PERM_AUTH_KEY_TIMEOUT = 30000;
+
+// * this worker's sign-outs under way, from the moment they are asked for till their tabs are told. Told, the tabs end
+// * the worker - they terminate it as they start again - and its databases are closed as they are: with another sign-out
+// * on its way, both wait till that one is done too, or it would be cut half way through moving the slots
+let signOutsUnderWay = 0, signOutsOver: CancellablePromise<void>;
+// * each by its change of the slots (`order`, of `slotsChanged`): one made later says where the slots are after the one
+// * made before
+const toTellOnceDone: {tell: () => void, order: number}[] = [];
+let slotsChanged = 0;
+// * those holding the slots to move them, which closing the worker would leave half moved (`closeSignOuts`). One still
+// * on its way there is cut before it changes anything - it may wait for good, in a worker another one's change of the
+// * passcode has stopped - and so is one that gets there once the worker is closing: the server's refusal signs the
+// * account out at the next start
+let signOutsMovingSlots = 0, slotsLeft: CancellablePromise<void>, closingSignOuts = false;
+
+function beginSignOut() {
+  if(!signOutsUnderWay++) {
+    signOutsOver = deferredPromise();
+  }
+}
+
+/** A sign-out of this worker is over: its tabs are told (`told`, when there is anything to tell) once no other is under way */
+function endSignOut(told?: typeof toTellOnceDone[number]) {
+  told && toTellOnceDone.push(told);
+  if(--signOutsUnderWay) {
+    return;
+  }
+
+  signOutsOver.resolve();
+  if(!toTellOnceDone.length) {
+    return;
+  }
+
+  IDB.closeDatabases();
+  toTellOnceDone.splice(0).sort((a, b) => a.order - b.order).forEach(({tell}) => tell());
+}
+
+/** A sign-out of this worker holds the slots to move them, for as long as `task` runs; not once the worker is closing */
+async function whileMovingSlots<T>(task: () => Promise<T>) {
+  if(closingSignOuts) {
+    return 'stopped' as const;
+  }
+
+  if(!signOutsMovingSlots++) {
+    slotsLeft = deferredPromise();
+  }
+
+  try {
+    return await task();
+  } finally {
+    if(!--signOutsMovingSlots) {
+      slotsLeft.resolve();
+    }
+  }
+}
+
+/**
+ * Another worker of the site has moved the slots: what this one waits for before it retires (nothing: undefined). Its
+ * sign-outs under way go to their end - each finds its slot by its session, and the server may not have it signed out
+ * (no network): cut, its account would stay. Not with the passcode on: the slots' records are then this worker's copy
+ * of the encrypted store, read once, before they moved - and written back whole. Those are cut (`closeSignOuts`), and
+ * the server's refusal signs the account out at the next start, which reads them anew
+ */
+export async function whenSignOutsLetGo() {
+  // * as with it on, when it cannot be told
+  if(signOutsUnderWay && !await DeferredIsUsingPasscode.isUsingPasscode().catch(() => true)) {
+    await signOutsOver;
+  }
+}
+
+/**
+ * The worker closes: the sign-outs holding the slots go to their end - cut, they would leave them half moved - and none
+ * gets to them from now on. What it waits for (nothing: undefined)
+ */
+export function closeSignOuts() {
+  closingSignOuts = true;
+  return signOutsMovingSlots ? slotsLeft : undefined;
+}
 
 /** Where an account's data keeps a DC's permanent auth key and its server salt */
 function getPermAuthKeyFields(dcId: DcId) {
@@ -426,20 +504,30 @@ export class ApiManager extends ApiManagerMethods {
     }
 
     this.loggingOut = true;
+    beginSignOut();
 
     const accountNumber = this.getAccountNumber();
-    // * what is on its way to the slot lands first: a sign-in dropped as a second one of its account is recorded as it
-    // * is announced
-    await AccountController.whenUpdated(accountNumber);
+    // * whose sign-out it is, for the tabs: by the slot's number only, a tab of another worker of the site, which holds
+    // * the slots by the numbers they had, would take another account's for its own
+    // * (a user's peer id is the user's id)
+    const signingOutUser: UserId = this.rootScope.myId || undefined;
     // * this worker's session is in its slot, or - by its key - in the one another sign-out has moved it into since
     const slots = [accountNumber, ...ACCOUNT_NUMBERS.filter((slot) => slot !== accountNumber)];
-    // * nothing goes to the server with the keys of an account that is not this worker's
-    for(const slot of slots) {
-      const accountData = await AccountController.get(slot, true, true);
-      if(this.holdsSession(accountData, slot !== accountNumber)) {
-        this.signingOutAs = accountData;
-        break;
+    try {
+      // * what is on its way to the slot lands first: a sign-in dropped as a second one of its account is recorded as it
+      // * is announced
+      await AccountController.whenUpdated(accountNumber);
+      // * nothing goes to the server with the keys of an account that is not this worker's
+      for(const slot of slots) {
+        const accountData = await AccountController.get(slot, true, true);
+        if(this.holdsSession(accountData, slot !== accountNumber)) {
+          this.signingOutAs = accountData;
+          break;
+        }
       }
+    } catch(error) {
+      endSignOut();
+      throw error;
     }
 
     const logoutPromises: Promise<any>[] = [];
@@ -459,16 +547,13 @@ export class ApiManager extends ApiManagerMethods {
       }, noop));
     }
 
-    let wasCleared = false; // Prevent double logout 2 accounts in a row
-    const clear = async() => {
-      if(wasCleared) return;
-      wasCleared = true;
-
+    // * what its tabs are to be told, once it is done: nothing when this worker has been stopped meanwhile, or is closing
+    const signOut = async(): Promise<typeof toTellOnceDone[number]> => {
       // * a write still on its way would bring the data back after it is gone
       await AccountController.whenUpdated(accountNumber);
 
       let signedOutOf: ActiveAccountNumber, userId: UserId, walletToWipe: 'own' | 'all', walletWiped: 'own' | 'all';
-      let handOff: boolean;
+      let handOff: boolean, order: number;
       const wipeWallet = (which: 'own' | 'all') => {
         walletWiped ??= which;
         return import('@lib/wallet/vault').then(({default: WalletVault}): Promise<unknown> => {
@@ -563,13 +648,32 @@ export class ApiManager extends ApiManagerMethods {
         return 'shifted';
       };
 
-      const outcome = await whileShiftingSlots(async() => {
+      const outcome = await whileShiftingSlots(() => whileMovingSlots(async() => {
+        order = ++slotsChanged;
+        // * with the passcode on, the slots are this worker's copy of the encrypted store, read once: another worker may
+        // * have moved them since, before its word of it comes. Not written back then - stopped as if cut, and the
+        // * server's refusal signs the account out at the next start
+        if(
+          await DeferredIsUsingPasscode.isUsingPasscode() &&
+          !await sessionStorage.isEncryptedAsStored(ACCOUNT_NUMBERS.map((slot) => `account${slot}` as const))
+        ) {
+          return 'stopped' as const;
+        }
+
         const outcome = await signOutOfSlot();
+        if(outcome !== 'slotsStay') {
+          // * the slots' records on the disk before the slots are let go, as what is kept of them (`moveAccountStorages`):
+          // * a reader let in next reads them there
+          await sessionStorage.whenSaved();
+          // * the other workers of the site hold their accounts by the slots' numbers as they were
+          announceSlotsMoved();
+        }
+
         // * whether the passcode is on is read while it stays: a change of it elsewhere, once the slots are let go,
         // * stops this worker's reads for good - and the tabs are still told where the accounts went
         handOff = outcome !== 'wiped' && await DeferredIsUsingPasscode.isUsingPasscode();
         return outcome;
-      }).catch((error) => {
+      })).catch((error) => {
         // * another worker's change of the passcode has stopped this one: its tabs start it again, and the server's
         // * refusal signs the account out then
         if(isStoppedByPasscodeChange()) return 'stopped' as const;
@@ -597,12 +701,28 @@ export class ApiManager extends ApiManagerMethods {
           }
         });
       }
-      IDB.closeDatabases();
-      this.rootScope.dispatchEvent('logging_out', {
-        accountNumber: signedOutOf ?? accountNumber,
-        migrateTo: migrateAccountTo,
-        slotsStay: outcome === 'slotsStay' || undefined
-      });
+      return {
+        tell: () => this.rootScope.dispatchEvent('logging_out', {
+          accountNumber: signedOutOf ?? accountNumber,
+          userId: signingOutUser,
+          migrateTo: migrateAccountTo,
+          slotsStay: outcome === 'slotsStay' || undefined
+        }),
+        order
+      };
+    };
+
+    let wasCleared = false; // Prevent double logout 2 accounts in a row
+    const clear = async() => {
+      if(wasCleared) return;
+      wasCleared = true;
+
+      let told: Awaited<ReturnType<typeof signOut>>;
+      try {
+        told = await signOut();
+      } finally {
+        endSignOut(told);
+      }
     };
 
     setTimeout(clear, 1e3);

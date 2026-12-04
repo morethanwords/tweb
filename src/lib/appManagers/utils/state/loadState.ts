@@ -1,5 +1,5 @@
 import App from '@config/app';
-import {whilePasscodeStays} from '@config/broadcastChannel';
+import {whilePasscodeStays, whileSlotsStay} from '@config/broadcastChannel';
 import DEBUG from '@config/debug';
 import {CommonState as StateCommon, State, COMMON_STATE_INIT, STATE_INIT, AppTheme} from '@config/state';
 import compareVersion from '@helpers/compareVersion';
@@ -662,6 +662,8 @@ let promise: ReturnType<typeof loadStateForAllAccounts>;
 export default function loadStateForAllAccountsOnce() {
   // * a worker of the site turning the passcode on or off moves the accounts and their states between the encrypted
   // * stores and the clear: read half way through, a slot would look signed out - signed out for that start, its old
-  // * keys taken for the first account's, and what is kept of it reset
-  return promise ??= whilePasscodeStays(loadStateForAllAccounts);
+  // * keys taken for the first account's, and what is kept of it reset. So does a sign-out that moves the slots: a slot
+  // * whose record has moved and what is kept of it not yet would be taken for another user's, and the first one's slot
+  // * emptied before its old keys are would be filled from them again
+  return promise ??= whilePasscodeStays(() => whileSlotsStay(loadStateForAllAccounts));
 }

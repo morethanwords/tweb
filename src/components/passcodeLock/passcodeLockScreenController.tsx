@@ -9,6 +9,7 @@ import pause from '@helpers/schedulers/pause';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import {takeEncryptionKeyHandoff} from '@lib/passcode/keyHandoff';
 import EncryptionKeyStore, {importEncryptionKey} from '@lib/passcode/keyStore';
+import sessionStorage from '@lib/sessionStorage';
 import LockScreenHotReloadGuardProvider from '@lib/solidjs/lockScreenHotReloadGuardProvider';
 import StaticUtilityClass from '@lib/staticUtilityClass';
 
@@ -37,6 +38,8 @@ export default class PasscodeLockScreenController extends StaticUtilityClass {
 
       const keyAsBuffer = new Uint8Array(atob(storedBase64Key).split('').map(c => c.charCodeAt(0)));
       const importedKey = await importEncryptionKey(keyAsBuffer);
+      // * another tab may have changed the passcode since it was handed over: the passcode is asked for then
+      if(!await sessionStorage.isEncryptedWith(importedKey)) return false;
 
       await apiManagerProxy.invoke('saveEncryptionKey', keyAsBuffer);
       EncryptionKeyStore.save(importedKey);

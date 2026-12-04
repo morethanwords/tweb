@@ -24,10 +24,39 @@ const HANDOFF_KEY = 'encryption_key_handoff';
  */
 const HANDOFF_TTL = 15e3;
 
-// Only reachable in a window realm; the worker routes here over MTProtoMessagePort.
-export function writeEncryptionKeyHandoff(base64Key: string) {
+/**
+ * Nor for a start after every tab of the site has started again - a lock among the reasons, which no key may outlive.
+ * Those starts are counted in the site's storage, by the tab that asks for them before it asks and by every tab that
+ * hears it: a page on its way to the next one hears nothing, and the next one sees the count it was not handed over at
+ */
+const SITE_STARTS_KEY = 'tweb-site-starts';
+
+const countSiteStarts = () => window.localStorage.getItem(SITE_STARTS_KEY) || '0';
+
+// * this page has started again with the site: it hands no key over any more
+let siteStartingAgain = false;
+
+// * each time: a lock asked for (its screen coming in) and then told to the site are two, and a key handed over between
+// * them, by another tab, is void too
+export function noteSiteStartingAgain() {
+  siteStartingAgain = true;
   try {
-    window.sessionStorage.setItem(HANDOFF_KEY, Date.now() + ':' + base64Key);
+    window.sessionStorage.removeItem(HANDOFF_KEY);
+    window.localStorage.setItem(SITE_STARTS_KEY, '' + (+countSiteStarts() + 1));
+  } catch(err) {}
+}
+
+/**
+ * Only reachable in a window realm; the worker routes here over MTProtoMessagePort. `siteStarts`: the count as it was
+ * when the key was to be handed over - read before anything is awaited
+ */
+export function writeEncryptionKeyHandoff(base64Key: string, siteStarts?: string) {
+  if(siteStartingAgain) {
+    return;
+  }
+
+  try {
+    window.sessionStorage.setItem(HANDOFF_KEY, [Date.now(), siteStarts ?? countSiteStarts(), base64Key].join(':'));
   } catch(err) {
     // storage can be unavailable (private mode, storage disabled) — the user just
     // gets the passcode prompt after the reload, which fails closed
@@ -35,6 +64,7 @@ export function writeEncryptionKeyHandoff(base64Key: string) {
 }
 
 export async function saveEncryptionKeyForHandoff() {
+  const siteStarts = IS_WORKER ? undefined : countSiteStarts();
   const base64Key = await EncryptionKeyStore.getAsBase64();
   if(!base64Key) {
     return;
@@ -45,15 +75,15 @@ export async function saveEncryptionKeyForHandoff() {
     return;
   }
 
-  writeEncryptionKeyHandoff(base64Key);
+  writeEncryptionKeyHandoff(base64Key, siteStarts);
 }
 
 function readEncryptionKeyHandoff() {
   try {
-    const [writtenAt, base64Key] = (window.sessionStorage.getItem(HANDOFF_KEY) || '').split(':');
+    const [writtenAt, siteStarts, base64Key] = (window.sessionStorage.getItem(HANDOFF_KEY) || '').split(':');
     window.sessionStorage.removeItem(HANDOFF_KEY);
     const age = Date.now() - +writtenAt;
-    return base64Key && age >= 0 && age < HANDOFF_TTL ? base64Key : undefined;
+    return base64Key && age >= 0 && age < HANDOFF_TTL ? {base64Key, siteStarts} : undefined;
   } catch(err) {}
 }
 
@@ -62,9 +92,17 @@ function readEncryptionKeyHandoff() {
 // * the disk, where the browser keeps a tab's storage to restore it
 let handedOffKey = IS_WORKER ? undefined : readEncryptionKeyHandoff();
 
+/**
+ * As late as the start can: the page hears the site start again from the moment it is evaluated, and what started
+ * before that is counted
+ */
 export function takeEncryptionKeyHandoff() {
-  const base64Key = handedOffKey;
+  const handedOff = handedOffKey;
   handedOffKey = undefined;
+  let base64Key: string;
+  try {
+    base64Key = handedOff?.siteStarts === countSiteStarts() ? handedOff.base64Key : undefined;
+  } catch(err) {}
 
   // Builds before this fix persisted the key to localStorage; drop whatever they left
   // on disk, otherwise it stays there decrypting the store forever. This runs on every

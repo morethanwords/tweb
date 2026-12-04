@@ -16,7 +16,9 @@
  */
 import {IDBFactory} from 'fake-indexeddb';
 import {getDatabaseState} from '@config/databases/state';
-import {announcePasscodeChange, PASSCODE_CHANGE_LOCK, SLOTS_SHIFT_LOCK, whileSlotsStay} from '@config/broadcastChannel';
+import {announcePasscodeChange, PASSCODE_CHANGE_LOCK, SLOTS_SHIFT_LOCK, unversionedMainBroadcastChannelName, whileSlotsStay} from '@config/broadcastChannel';
+import type {MainBroadcastChannelEvents} from '@config/broadcastChannel';
+import {createBroadcastChannelWrapper} from '@lib/broadcastChannelWrapper';
 import {ACCOUNT_NUMBERS} from '@lib/accounts/constants';
 import IDBStorage from '@lib/files/idb';
 import {MTAuthKey} from '@lib/mtproto/authKey';
@@ -51,9 +53,13 @@ const device = vi.hoisted(() => ({
   // * the worker's tabs all compare and remove, and the first to answer is one that found it gone already
   anotherTabAnswersFirst: false,
   // * the server making a worker a key for a DC it has none for
-  authorize: undefined as (dcId: number) => Promise<unknown>
+  authorize: undefined as (dcId: number) => Promise<unknown>,
+  // * what the workers tell their tabs of their sign-outs, in the order told
+  told: [] as {accountNumber: number}[]
 }));
 
+// * with the passcode on, what is kept of a slot is encrypted as it moves
+vi.mock('@lib/crypto/cryptoMessagePort', async() => (await import('@/tests/helpers/fakeLocalEncryption')).fakeCryptoMessagePort);
 vi.mock('@lib/passcode/deferredIsUsingPasscode', () => ({
   default: {
     isUsingPasscode: async() => false,
@@ -62,11 +68,16 @@ vi.mock('@lib/passcode/deferredIsUsingPasscode', () => ({
     resetDeferred: () => {}
   }
 }));
+// * the settings, as a tab starting reads them: none kept
 vi.mock('@lib/commonStateStorage', () => ({
   default: {
     clear: async() => {
       ++device.commonCleared;
-    }
+    },
+    get: async(): Promise<any> => undefined,
+    getFromCache: (): any => undefined,
+    set: async() => {},
+    isAvailable: () => true
   },
   readIsUsingPasscode: async() => false
 }));
@@ -97,11 +108,6 @@ vi.mock('@lib/wallet/vault', () => ({
     }
   }
 }));
-// * no temporary keys: the permanent ones talk
-vi.mock('@config/modes', async(importOriginal) => {
-  const {default: Modes} = await importOriginal<typeof import('@config/modes')>();
-  return {default: {...Modes, pfs: false}};
-});
 
 const ALICE = 1000;
 const BOB = 2000;
@@ -131,14 +137,18 @@ const BOB_RECORD = record(BOB, 4, {4: BOB_KEY, 2: BOB_KEY_ON_2});
 const CAROL_KEY_ON_4 = key(0xc2);
 const CAROL_RECORD = record(CAROL, 2, {2: CAROL_KEY, 4: CAROL_KEY_ON_4});
 const MADE_KEY = key(0xd1);
+const DAN = 4000;
+const DAN_RECORD = record(DAN, 2, {2: key(0xd3)});
 
 /**
  * A worker's session storage (`@lib/sessionStorage`): localStorage, through the tab answering the worker, which keeps
  * what it wrote and answers with it unless asked past it (LocalStorage). A worker that heard another one change the
- * passcode reads and writes nothing till it starts again (`stalled`)
+ * passcode reads and writes nothing till it starts again (`stalled`). With the passcode on (`encrypted`) the records are
+ * the worker's encrypted store: a write is in its memory at once, and on the disk - where another worker reads - a
+ * moment later (`whenSaved`)
  */
 function makeSessionStorage() {
-  const worker = {stalled: undefined as Promise<unknown>, passcode: false};
+  const worker = {stalled: undefined as Promise<unknown>, passcode: false, encrypted: false};
   const cache: Record<string, any> = {};
   const clone = (value: any) => value === undefined ? undefined : JSON.parse(JSON.stringify(value));
   const remove = (key: string) => {
@@ -147,20 +157,51 @@ function makeSessionStorage() {
     device.onDelete?.(key);
   };
 
+  const GONE = Symbol('gone');
+  // * with the passcode on, the slots' records are the worker's copy of the encrypted store: read from the disk once,
+  // * and written back whole, a moment after it is changed
+  let copy: Record<string, any>;
+  const encryptedCopy = () => copy ??= clone(device.values);
+  let landing: Promise<void>;
+  const write = (key: string, value: any) => {
+    if(!worker.encrypted) {
+      value === GONE ? remove(key) : device.values[key] = value;
+      return;
+    }
+
+    value === GONE ? delete encryptedCopy()[key] : encryptedCopy()[key] = value;
+    landing ??= pause(50).then(() => {
+      landing = undefined;
+      for(const key in device.values) if(!(key in copy)) remove(key);
+      Object.assign(device.values, clone(copy));
+    });
+  };
+
   const storage = {
     get: async(key: string, useCache?: boolean) => {
       await worker.stalled;
-      const value = clone(useCache !== false && key in cache ? cache[key] : device.values[key]);
+      const value = clone(worker.encrypted ?
+        encryptedCopy()[key] :
+        useCache !== false && key in cache ? cache[key] : device.values[key]);
       await device.afterRead?.(key);
       return value;
     },
     set: async(obj: Record<string, any>) => {
       await worker.stalled;
-      for(const key in obj) device.values[key] = cache[key] = clone(obj[key]);
+      for(const key in obj) write(key, cache[key] = clone(obj[key]));
     },
     delete: async(key: string) => {
       await worker.stalled;
-      remove(key);
+      delete cache[key];
+      write(key, GONE);
+    },
+    whenSaved: async() => {
+      while(landing) await landing;
+    },
+    isEncryptedAsStored: async(keys: string[]) => {
+      await worker.stalled;
+      while(landing) await landing;
+      return !worker.encrypted || keys.every((key) => JSON.stringify(encryptedCopy()[key]) === JSON.stringify(device.values[key]));
     },
     deleteIfEqual: async(key: string, value: any) => {
       await worker.stalled;
@@ -180,7 +221,11 @@ const store = (accountNumber: ActiveAccountNumber, name: typeof KEPT_STORES[numb
 };
 
 async function keep(accountNumber: ActiveAccountNumber, userId: number) {
-  await Promise.all(KEPT_STORES.map((name) => store(accountNumber, name).save('kept', {userId})));
+  await Promise.all([
+    ...KEPT_STORES.map((name) => store(accountNumber, name).save('kept', {userId})),
+    // * whose state it is, as a start reads it
+    store(accountNumber, 'session').save('userId', userId)
+  ]);
 }
 
 /** Whose what is kept in the slot is, by store (undefined: nothing) */
@@ -227,15 +272,18 @@ let networkerFactory: ReturnType<typeof makeServer>['networkerFactory'];
 
 type Worker = Awaited<ReturnType<typeof startWorker>>;
 
-/**
- * A worker of its own - another build's, or a tab's without a SharedWorker - serving the account in the slot `userId`
- * is signed in to there: its first request goes to the account's DC over the key the slot has
- */
-async function startWorker(accountNumber: ActiveAccountNumber, userId: number, {waitFirst = true} = {}) {
+/** A worker's own modules, as it imports them from here on: its session storage, and whether the passcode is on */
+function startModules() {
   vi.resetModules();
   // * a mock made by vi.mock outlives vi.resetModules: every worker would share one tab
   const {worker: storage, storage: sessionStorage} = makeSessionStorage();
   vi.doMock('@lib/sessionStorage', () => ({default: sessionStorage}));
+  // * the modes of its own - a worker of the test servers is one of a page that has the flag in its address - with no
+  // * temporary keys: the permanent ones talk
+  vi.doMock('@config/modes', async(importOriginal) => {
+    const {default: Modes} = await importOriginal<typeof import('@config/modes')>();
+    return {default: {...Modes, pfs: false}};
+  });
   // * whether the passcode is on, which a worker stopped by another one's change of it waits to learn as it restarts
   vi.doMock('@lib/passcode/deferredIsUsingPasscode', () => ({
     default: {
@@ -245,22 +293,43 @@ async function startWorker(accountNumber: ActiveAccountNumber, userId: number, {
       resetDeferred: noop
     }
   }));
+
+  return storage;
+}
+
+/**
+ * A worker of its own - another build's, or a tab's without a SharedWorker - serving the account in the slot `userId`
+ * is signed in to there: its first request goes to the account's DC over the key the slot has. `alongside`: the worker
+ * serves it beside that one's account
+ */
+async function startWorker(
+  accountNumber: ActiveAccountNumber,
+  userId: number,
+  {waitFirst = true, alongside}: {waitFirst?: boolean, alongside?: {storage: ReturnType<typeof startModules>}} = {}
+) {
+  const storage = alongside?.storage ?? startModules();
   const loggedOut = deferredPromise<BroadcastEvents['logging_out']>();
   const {apiManager} = await makeAccountApiManager(accountNumber, {
     rootScope: {
       myId: userId,
-      dispatchEvent: (name: string, payload: any) => name === 'logging_out' && loggedOut.resolve(payload)
+      dispatchEvent: (name: string, payload: any) => {
+        if(name !== 'logging_out') return;
+        device.told.push(payload);
+        loggedOut.resolve(payload);
+      }
     },
     networkerFactory,
     authorizer: {auth: (dcId: number) => device.authorize ? device.authorize(dcId) : Promise.reject(new Error('NO_KEYS_MADE'))},
     getAuthKeyFromHex: async(hex: string) => new MTAuthKey(bytesFromHex(hex), new Uint8Array(8))
   });
   // * this worker's own, as it imports them
-  const [{default: AccountController}, {listenPasscodeChangesElsewhere}, {default: EncryptionKeyStore}] = await Promise.all([
+  const [{default: AccountController}, channels, {default: EncryptionKeyStore}, {default: modes}] = await Promise.all([
     import('@lib/accounts/accountController'),
-    import('@config/broadcastChannel'),
-    import('@lib/passcode/keyStore')
+    import('@config/broadcastChannel') as Promise<Partial<typeof import('@config/broadcastChannel')>>,
+    import('@lib/passcode/keyStore'),
+    import('@config/modes')
   ]);
+  const {listenPasscodeChangesElsewhere} = channels;
 
   // * what this worker hears of another one changing the passcode: it reads and writes nothing more, till its tabs
   // * start it again
@@ -277,7 +346,7 @@ async function startWorker(accountNumber: ActiveAccountNumber, userId: number, {
   // * the first request, which a worker of a sign-in still under way may send before it has its key
   const first = apiManager.invokeApi('help.getConfig');
   if(waitFirst) await first;
-  return {apiManager, loggedOut, storage, AccountController, EncryptionKeyStore, hear, first};
+  return {apiManager, loggedOut, storage, AccountController, EncryptionKeyStore, hear, first, channels, modes};
 }
 
 /** Alice in the first slot and Carol in the second, with what is kept of them, and a worker serving Alice */
@@ -319,6 +388,32 @@ const waitsToShiftSlots = async() => (await navigator.locks.query()).pending.som
 const waitsForPasscode = async() => (await navigator.locks.query()).pending.some(({name, mode}) => {
   return name === PASSCODE_CHANGE_LOCK && mode === 'shared';
 });
+// * a reader of the slots waits for a sign-out to have moved them
+const waitsToReadSlots = async() => (await navigator.locks.query()).pending.some(({name, mode}) => {
+  return name === SLOTS_SHIFT_LOCK && mode === 'shared';
+});
+
+/**
+ * A tab of another worker starts - another build's, or one without a SharedWorker: it loads the accounts, reading their
+ * slots and what is kept of them itself. Settles once it has loaded them, or waits for its turn to
+ */
+async function startTab() {
+  vi.resetModules();
+  const {storage: sessionStorage} = makeSessionStorage();
+  vi.doMock('@lib/sessionStorage', () => ({default: sessionStorage}));
+  const {default: loadStateForAllAccountsOnce} = await import('@appManagers/utils/state/loadState');
+  let loaded = false;
+  const loading = loadStateForAllAccountsOnce().finally(() => loaded = true);
+  await vi.waitFor(async() => expect(loaded || await waitsToReadSlots()).toBe(true));
+  // * what it has loaded, once it has: it gets stuck no longer than a sign-out does
+  return {
+    loaded: async() => {
+      const states = await within(loading);
+      expect(states, 'the tab has loaded the accounts').not.toBe(STUCK);
+      return states as Awaited<typeof loading>;
+    }
+  };
+}
 
 // * one device for the file: this file's own connections to its databases stay open from one test to the next
 beforeAll(() => {
@@ -335,7 +430,7 @@ beforeEach(async() => {
   for(const key in device.values) delete device.values[key];
   Object.assign(device, {
     wiped: [], wipedAll: 0, walletSealed: false, commonCleared: 0, cachesDeleted: 0,
-    onDelete: undefined, afterRead: undefined, anotherTabAnswersFirst: false, authorize: undefined
+    onDelete: undefined, afterRead: undefined, anotherTabAnswersFirst: false, authorize: undefined, told: []
   });
 });
 
@@ -374,7 +469,7 @@ describe('a worker the server has ended the session of', () => {
       expect(sentOver(BOB_KEY, BOB_KEY_ON_2, ALICE_KEY_ANEW, CAROL_KEY)).toEqual([]);
       expect(device.wiped).toEqual([]);
       // * its tabs start again where they are: no slot has moved
-      expect(loggedOut).toEqual({accountNumber: 1, migrateTo: undefined, slotsStay: true});
+      expect(loggedOut).toEqual({accountNumber: 1, userId: ALICE, migrateTo: undefined, slotsStay: true});
     });
   });
 
@@ -461,7 +556,7 @@ describe('a worker the server has ended the session of', () => {
 
     // * Bob signs out in his own: his slot goes, Carol's moves into it with what is kept of her
     bobs.apiManager.logOut();
-    expect(await within(bobs.loggedOut)).toEqual({accountNumber: 1, migrateTo: undefined, slotsStay: undefined});
+    expect(await within(bobs.loggedOut)).toEqual({accountNumber: 1, userId: BOB, migrateTo: undefined, slotsStay: undefined});
     expect(sentOver(BOB_KEY).map(({method}) => method)).toContain('auth.logOut');
     expect(device.values.account1).toMatchObject(CAROL_RECORD);
     expect(device.values.account2).toBeUndefined();
@@ -517,7 +612,7 @@ describe('a worker signing out', () => {
     device.anotherTabAnswersFirst = true;
 
     alices.apiManager.logOut();
-    expect(await within(alices.loggedOut)).toEqual({accountNumber: 1, migrateTo: undefined, slotsStay: undefined});
+    expect(await within(alices.loggedOut)).toEqual({accountNumber: 1, userId: ALICE, migrateTo: undefined, slotsStay: undefined});
     expect(device.values.account1).toMatchObject(CAROL_RECORD);
     expect(device.values.account2).toBeUndefined();
     expect(await keptOf(1)).toEqual([CAROL, CAROL]);
@@ -607,11 +702,35 @@ describe('a worker signing out', () => {
     };
 
     alices.apiManager.logOut();
-    expect(await within(alices.loggedOut)).toEqual({accountNumber: 1, migrateTo: undefined, slotsStay: undefined});
+    expect(await within(alices.loggedOut)).toEqual({accountNumber: 1, userId: ALICE, migrateTo: undefined, slotsStay: undefined});
     expect(wipedAllAsSlotWent).toBe(1);
     // * and once more after: a change of the passcode may seal them anew meanwhile
     expect([device.wipedAll, device.commonCleared]).toEqual([2, 1]);
     expect(device.values.account1).toBeUndefined();
+  });
+
+  test('as the last account of the device, with nothing of it brought back by a tab that starts as its slot goes', async() => {
+    device.values.account1 = ALICE_RECORD;
+    await keep(1, ALICE);
+    const alices = await startWorker(1, ALICE);
+    // * the first account's keys the old way too, as the client keeps them beside its slot for Web A
+    await alices.AccountController.update(1, {});
+    expect(device.values.user_auth).toMatchObject({id: ALICE});
+
+    // * her slot has gone, the rest of what is kept of her not yet: a tab of another worker starts
+    let tab: Awaited<ReturnType<typeof startTab>>;
+    device.afterRead = async(key) => {
+      if(key !== 'account1' || device.values.account1 || !await isShiftingSlots()) return;
+      device.afterRead = undefined;
+      tab = await startTab();
+    };
+
+    alices.apiManager.logOut();
+    expect(await within(alices.loggedOut)).toEqual({accountNumber: 1, userId: ALICE, migrateTo: undefined, slotsStay: undefined});
+    const loaded = await tab.loaded();
+    expect(device.values.account1?.userId).toBeUndefined();
+    expect([device.values.user_auth, device.values.dc2_auth_key]).toEqual([undefined, undefined]);
+    expect(loaded[1].userId).toBeUndefined();
   });
 
   test('as the last account of the device, with nothing left of the wallets a change of the passcode elsewhere seals anew meanwhile', async() => {
@@ -634,7 +753,7 @@ describe('a worker signing out', () => {
     };
 
     alices.apiManager.logOut();
-    expect(await within(alices.loggedOut)).toEqual({accountNumber: 1, migrateTo: undefined, slotsStay: undefined});
+    expect(await within(alices.loggedOut)).toEqual({accountNumber: 1, userId: ALICE, migrateTo: undefined, slotsStay: undefined});
     await change;
     expect(device.walletSealed).toBe(false);
   });
@@ -724,7 +843,7 @@ describe('a worker signing out', () => {
     };
 
     alices.apiManager.logOut();
-    expect(await within(alices.loggedOut)).toEqual({accountNumber: 1, migrateTo: undefined, slotsStay: undefined});
+    expect(await within(alices.loggedOut)).toEqual({accountNumber: 1, userId: ALICE, migrateTo: undefined, slotsStay: undefined});
     expect(writes).toBe(2);
     expect(device.values.account1).toMatchObject(CAROL_RECORD);
     expect(device.values.account2).toBeUndefined();
@@ -784,6 +903,82 @@ describe('a worker signing out', () => {
     expect(device.values.account1).toMatchObject(ALICE_RECORD);
   });
 
+  test('of two accounts of one worker at once, before its tabs end it: the slots after them move whole', async() => {
+    device.values.account1 = ALICE_RECORD;
+    device.values.account2 = BOB_RECORD;
+    device.values.account3 = CAROL_RECORD;
+    await keep(1, ALICE);
+    await keep(2, BOB);
+    await keep(3, CAROL);
+    const worker = await startWorker(1, ALICE);
+    const bobs = await startWorker(2, BOB, {alongside: worker});
+    const [{IDB}, {AppStoragesManager}] = await Promise.all([import('@lib/files/idb'), import('@appManagers/appStoragesManager')]);
+
+    // * its tabs end the worker as soon as they are told of a sign-out, the moment the second one has moved the
+    // * slots' records: it reads and writes nothing more
+    const recordsMoved = deferredPromise<void>(), ended = deferredPromise<void>();
+    const shiftStorages = AppStoragesManager.shiftStorages.bind(AppStoragesManager);
+    let shifts = 0;
+    vi.spyOn(AppStoragesManager, 'shiftStorages').mockImplementation(async(upTo) => {
+      if(++shifts === 2) {
+        recordsMoved.resolve();
+        await Promise.race([ended, pause(50)]);
+      }
+
+      await shiftStorages(upTo);
+    });
+    Promise.race([worker.loggedOut, bobs.loggedOut]).then(async() => {
+      await recordsMoved;
+      worker.storage.stalled = new Promise(noop);
+      IDB.closeDatabases();
+      ended.resolve();
+    });
+
+    worker.apiManager.logOut();
+    bobs.apiManager.logOut();
+    await Promise.race([Promise.all([worker.loggedOut, bobs.loggedOut]), pause(1000)]);
+    // * whoever's record a slot holds, what is kept in it is theirs
+    for(const accountNumber of [1, 2, 3] as const) {
+      const userId = device.values[`account${accountNumber}`]?.userId;
+      expect(await keptOf(accountNumber), `slot ${accountNumber}`).toEqual(userId ? [+userId, +userId] : [undefined, undefined]);
+    }
+    expect(device.values.account1).toMatchObject(CAROL_RECORD);
+  });
+
+  test('of two accounts of one worker, its tabs are told of in the order they moved the slots, however long each takes after', async() => {
+    device.values.account1 = ALICE_RECORD;
+    device.values.account2 = BOB_RECORD;
+    device.values.account3 = CAROL_RECORD;
+    device.values.account4 = DAN_RECORD;
+    await keep(1, ALICE);
+    await keep(4, DAN);
+    const worker = await startWorker(1, ALICE);
+    const dans = await startWorker(4, DAN, {alongside: worker});
+
+    // * the passcode is on as Alice's sign-out moves the slots, and off as Dan's does: the first hands its key to the
+    // * tabs, which it has once one is entered
+    const {AppStoragesManager} = await import('@appManagers/appStoragesManager');
+    const shiftStorages = AppStoragesManager.shiftStorages.bind(AppStoragesManager);
+    let shifts = 0;
+    vi.spyOn(AppStoragesManager, 'shiftStorages').mockImplementation(async(upTo) => {
+      await shiftStorages(upTo);
+      worker.storage.passcode = ++shifts === 1;
+    });
+
+    worker.apiManager.logOut();
+    await vi.waitFor(() => expect(shifts).toBe(1));
+    dans.apiManager.logOut();
+    // * Dan's slot - the third, by then - goes
+    await vi.waitFor(() => expect(shifts).toBe(2));
+    await vi.waitFor(() => expect(device.values.account3).toBeUndefined());
+    await pause(50);
+    worker.EncryptionKeyStore.save(await passcodeKey(2));
+
+    await within(Promise.all([worker.loggedOut, dans.loggedOut]));
+    expect(device.told.map(({accountNumber}) => accountNumber)).toEqual([1, 3]);
+    window.sessionStorage.removeItem(HANDOFF);
+  });
+
   test('leaves the slot another sign-out has moved it into', async() => {
     device.values.account1 = ALICE_RECORD;
     device.values.account2 = BOB_RECORD;
@@ -806,7 +1001,7 @@ describe('a worker signing out', () => {
     expect(device.values.account1).toMatchObject(BOB_RECORD);
 
     answer.resolve();
-    expect(await within(bobs.loggedOut)).toEqual({accountNumber: 1, migrateTo: undefined, slotsStay: undefined});
+    expect(await within(bobs.loggedOut)).toEqual({accountNumber: 1, userId: BOB, migrateTo: undefined, slotsStay: undefined});
     expect(device.values.account1).toMatchObject(CAROL_RECORD);
     expect(device.values.account2).toBeUndefined();
     expect(await keptOf(1)).toEqual([CAROL, CAROL]);
@@ -849,6 +1044,260 @@ describe('the slots move after a sign-out', () => {
     bobs.apiManager.logOut();
     await within(bobs.loggedOut);
     expect(await seen).toEqual([CAROL, CAROL, CAROL]);
+  });
+
+  test('on the disk as a reader that waited for them reads them, with the passcode on', async() => {
+    const bobs = await startWorker(1, BOB);
+    bobs.storage.encrypted = true;
+
+    // * a tab of another worker starts as they move: its worker reads the disk
+    let seen: Promise<number[]>;
+    device.afterRead = async() => {
+      if(!await isShiftingSlots()) return;
+      device.afterRead = undefined;
+      seen = readSlot();
+    };
+
+    bobs.apiManager.logOut();
+    await within(bobs.loggedOut);
+    expect(await seen).toEqual([CAROL, CAROL, CAROL]);
+  });
+
+  describe('whole, though the worker closes meanwhile - every tab of the site starts again', () => {
+    // * the worker begins to close: settles once what it waits for is done - nothing, on a build that waits for none of it
+    const beginToClose = async() => {
+      const apiManagerModule = await import('@appManagers/apiManager');
+      await (apiManagerModule as Partial<typeof apiManagerModule>).closeSignOuts?.();
+    };
+    // * and is gone: it reads and writes nothing more, and holds nothing - the first slot as it is left then
+    const slotLeft = async() => [device.values.account1?.userId, ...await keptOf(1)].map(Number);
+    const end = async(worker: Worker) => {
+      const {IDB} = await import('@lib/files/idb');
+      worker.storage.stalled = new Promise(noop);
+      IDB.closeDatabases();
+    };
+
+    test('as it moves them', async() => {
+      const bobs = await startWorker(1, BOB);
+      let closed: Promise<void>;
+      device.onDelete = (key) => {
+        if(key === 'account1') closed ??= beginToClose().then(() => end(bobs));
+      };
+
+      bobs.apiManager.logOut();
+      await Promise.race([bobs.loggedOut, pause(500)]);
+      await closed;
+      expect(await slotLeft()).toEqual([CAROL, CAROL, CAROL]);
+    });
+
+    test('and not at all once it has begun to close: it may be gone the moment after', async() => {
+      const bobs = await startWorker(1, BOB);
+      const answer = server.signOutAnswered = deferredPromise<void>();
+      bobs.apiManager.logOut();
+      await vi.waitFor(() => expect(signOutsOver(BOB_KEY, BOB_KEY_ON_2)).toHaveLength(2));
+
+      await beginToClose();
+      let ended: Promise<void>;
+      device.onDelete = (key) => {
+        if(key === 'account1') ended ??= end(bobs);
+      };
+      answer.resolve();
+      await Promise.race([bobs.loggedOut, pause(200)]);
+      await ended;
+      expect(await slotLeft()).toEqual([BOB, BOB, BOB]);
+      expect(device.values.account2).toMatchObject(CAROL_RECORD);
+    });
+
+    test('but retiring as another worker has moved them, lets its own sign-out under way get to them: the server may not have it signed out', async() => {
+      const bobs = await startWorker(1, BOB);
+      const carols = await startWorker(2, CAROL);
+      // * this worker's, the one started last
+      const apiManagerModule: Partial<typeof import('@appManagers/apiManager')> = await import('@appManagers/apiManager');
+
+      // * Carol signs out: the server is slow to answer, and her sign-out waits for it
+      const answer = server.signOutAnswered = deferredPromise<void>();
+      carols.apiManager.logOut();
+      await vi.waitFor(() => expect(signOutsOver(CAROL_KEY, CAROL_KEY_ON_4)).toHaveLength(2));
+      server.signOutAnswered = undefined;
+
+      // * Bob signs out meanwhile, and his worker moves the slots: Carol's hears it and retires
+      bobs.apiManager.logOut();
+      await within(bobs.loggedOut);
+      const retired = (async() => {
+        await apiManagerModule.whenSignOutsLetGo?.();
+        await apiManagerModule.closeSignOuts?.();
+        await end(carols);
+      })();
+      answer.resolve();
+
+      await retired;
+      await Promise.race([carols.loggedOut, pause(1500)]);
+      expect(device.values.account1).toBeUndefined();
+      expect(device.values.account2).toBeUndefined();
+    });
+
+    test('but not with the passcode on: it would write them back as its worker read them before they moved', async() => {
+      const bobs = await startWorker(1, BOB);
+      const carols = await startWorker(2, CAROL);
+      const apiManagerModule: Partial<typeof import('@appManagers/apiManager')> = await import('@appManagers/apiManager');
+      for(const {storage, EncryptionKeyStore} of [bobs, carols]) {
+        storage.passcode = storage.encrypted = true;
+        EncryptionKeyStore.save(await passcodeKey(1));
+      }
+
+      // * Carol signs out, and her worker reads the slots as they are: the server is slow to answer
+      const answer = server.signOutAnswered = deferredPromise<void>();
+      carols.apiManager.logOut();
+      await vi.waitFor(() => expect(signOutsOver(CAROL_KEY, CAROL_KEY_ON_4)).toHaveLength(2));
+      server.signOutAnswered = undefined;
+
+      // * Bob signs out meanwhile, and his worker moves the slots: Carol's hears it and retires
+      bobs.apiManager.logOut();
+      await within(bobs.loggedOut);
+      const retired = (async() => {
+        await apiManagerModule.whenSignOutsLetGo?.();
+        await apiManagerModule.closeSignOuts?.();
+      })();
+      answer.resolve();
+
+      await retired;
+      await Promise.race([carols.loggedOut, pause(1500)]);
+      // * as Bob's sign-out left them: Carol's goes at the next start, the server refusing her session
+      expect(device.values.account1).toMatchObject(CAROL_RECORD);
+      expect(device.values.account2).toBeUndefined();
+    });
+
+    test('nor, with the passcode on, as its worker has not heard yet that another one moved them', async() => {
+      const bobs = await startWorker(1, BOB);
+      const carols = await startWorker(2, CAROL);
+      for(const {storage, EncryptionKeyStore} of [bobs, carols]) {
+        storage.passcode = storage.encrypted = true;
+        EncryptionKeyStore.save(await passcodeKey(1));
+      }
+
+      // * Carol signs out, and her worker reads the slots as they are: the server is slow to answer
+      const answer = server.signOutAnswered = deferredPromise<void>();
+      carols.apiManager.logOut();
+      await vi.waitFor(() => expect(signOutsOver(CAROL_KEY, CAROL_KEY_ON_4)).toHaveLength(2));
+      server.signOutAnswered = undefined;
+
+      // * Bob signs out meanwhile, and his worker moves the slots: Carol's has not heard it as her sign-out goes on
+      bobs.apiManager.logOut();
+      await within(bobs.loggedOut);
+      answer.resolve();
+
+      await Promise.race([carols.loggedOut, pause(1500)]);
+      // * as Bob's sign-out left them: Carol's goes at the next start, the server refusing her session
+      expect(device.values.account1).toMatchObject(CAROL_RECORD);
+      expect(device.values.account2).toBeUndefined();
+    });
+
+    test('nor for one still on its way to them: it may never get there', async() => {
+      const bobs = await startWorker(1, BOB);
+      // * a tab of another worker reads the slots as it starts: Bob's sign-out waits to move them
+      const read = deferredPromise<void>();
+      const reading = whileSlotsStay(() => read);
+      const waitsForSlots = async() => (await navigator.locks.query()).pending.some(({name}) => name === SLOTS_SHIFT_LOCK);
+      bobs.apiManager.logOut();
+      await vi.waitFor(async() => expect(await waitsForSlots()).toBe(true), {timeout: 2000});
+
+      expect(await within(beginToClose())).not.toBe(STUCK);
+      read.resolve();
+      await reading;
+      // * whatever the sign-out does once the slots are let go
+      await vi.waitFor(async() => expect((await navigator.locks.query()).held).toEqual([]));
+      await pause(100);
+      expect(await slotLeft()).toEqual([BOB, BOB, BOB]);
+      expect(device.values.account2).toMatchObject(CAROL_RECORD);
+    });
+  });
+
+  test('to a tab that starts while they move, each slot with what is kept of its own account', async() => {
+    const bobs = await startWorker(1, BOB);
+    // * the records have moved, what is kept of them is about to: a tab of another worker starts
+    const {AppStoragesManager} = await import('@appManagers/appStoragesManager');
+    const shiftStorages = AppStoragesManager.shiftStorages.bind(AppStoragesManager);
+    let tab: Awaited<ReturnType<typeof startTab>>;
+    vi.spyOn(AppStoragesManager, 'shiftStorages').mockImplementation(async(upTo) => {
+      tab = await startTab();
+      await shiftStorages(upTo);
+    });
+
+    bobs.apiManager.logOut();
+    await within(bobs.loggedOut);
+    const loaded = await tab.loaded();
+    expect([loaded[1].userId, loaded[1].state.userId]).toEqual([CAROL, CAROL]);
+    expect([...loaded[1].resetStorages.keys()], 'nothing kept of her is reset').toEqual([]);
+    expect(await keptOf(1)).toEqual([CAROL, CAROL]);
+  });
+
+  test.each([
+    ['moved down', false, [CAROL, CAROL, CAROL]],
+    // * Carol has signed out before, elsewhere: Bob's is the last account, and another worker still holds him
+    ['emptied as the last account goes', true, [NaN, NaN, NaN]]
+  ] as const)('and the other workers of the site are told, which hold the accounts by the slots\' numbers as they were: %s', async(_, last, slotAfter) => {
+    if(last) {
+      delete device.values.account2;
+    }
+
+    const bobs = await startWorker(1, BOB);
+    const another = last ? await startWorker(1, BOB) : await startWorker(2, CAROL);
+    const heard = new Map<Worker, number>([[bobs, 0], [another, 0]]);
+    const channels = [...heard.keys()].map((worker) => {
+      const channel = createBroadcastChannelWrapper<MainBroadcastChannelEvents>(unversionedMainBroadcastChannelName);
+      worker.channels.listenSlotsMovedElsewhere?.(channel, () => heard.set(worker, heard.get(worker) + 1));
+      return channel;
+    });
+
+    try {
+      bobs.apiManager.logOut();
+      await within(bobs.loggedOut);
+      expect(await readSlot()).toEqual(slotAfter);
+      await vi.waitFor(() => expect(heard.get(another), 'the other worker').toBe(1));
+      await pause(50);
+      expect(heard.get(bobs), 'the one that moved them').toBe(0);
+    } finally {
+      channels.forEach((channel) => channel.close());
+    }
+  });
+
+  test('and not the workers of the other servers: those of the test servers keep slots of their own', async() => {
+    const bobs = await startWorker(1, BOB);
+    const carols = await startWorker(2, CAROL);
+    // * Bob's worker is of the test servers
+    expect(bobs.modes).not.toBe(carols.modes);
+    bobs.modes.test = true;
+    let heard = 0;
+    const channel = createBroadcastChannelWrapper<MainBroadcastChannelEvents>(unversionedMainBroadcastChannelName);
+    carols.channels.listenSlotsMovedElsewhere?.(channel, () => ++heard);
+
+    try {
+      bobs.apiManager.logOut();
+      await within(bobs.loggedOut);
+      await pause(50);
+      expect(heard).toBe(0);
+    } finally {
+      channel.close();
+    }
+  });
+
+  test('and not when they stay: the account was not in its slot any more', async() => {
+    const bobs = await startWorker(1, BOB);
+    const carols = await startWorker(2, CAROL);
+    let heard = 0;
+    const channel = createBroadcastChannelWrapper<MainBroadcastChannelEvents>(unversionedMainBroadcastChannelName);
+    carols.channels.listenSlotsMovedElsewhere?.(channel, () => ++heard);
+
+    try {
+      // * Web A has put Alice in Bob's slot
+      device.values.account1 = ALICE_RECORD;
+      bobs.apiManager.logOut();
+      expect(await within(bobs.loggedOut)).toMatchObject({slotsStay: true});
+      await pause(50);
+      expect(heard).toBe(0);
+    } finally {
+      channel.close();
+    }
   });
 
   test('only once a reader that was there before them is done', async() => {
@@ -955,7 +1404,7 @@ describe('the slots move after a sign-out', () => {
     bobs.apiManager.logOut();
     expect(await within(bobs.loggedOut)).toMatchObject({accountNumber: 1});
     await change;
-    expect(window.sessionStorage.getItem(HANDOFF)?.split(':')[1]).toBe(passcodeKeyBase64(2));
+    expect(window.sessionStorage.getItem(HANDOFF)?.split(':').pop()).toBe(passcodeKeyBase64(2));
     window.sessionStorage.removeItem(HANDOFF);
   });
 
@@ -993,7 +1442,7 @@ describe('the slots move after a sign-out', () => {
     vi.spyOn(AppStorage.prototype as any, 'write').mockRejectedValueOnce(new Error('QuotaExceededError'));
 
     bobs.apiManager.logOut();
-    expect(await within(bobs.loggedOut)).toEqual({accountNumber: 1, migrateTo: undefined, slotsStay: undefined});
+    expect(await within(bobs.loggedOut)).toEqual({accountNumber: 1, userId: BOB, migrateTo: undefined, slotsStay: undefined});
     expect(device.values.account1).toMatchObject(CAROL_RECORD);
     expect(device.values.account2).toBeUndefined();
   });

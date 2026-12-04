@@ -5,6 +5,8 @@ import convertToUint8Array from '@helpers/bytes/convertToUint8Array';
 import {IS_WORKER} from '@helpers/context';
 import formatBytesPure from '@helpers/formatBytesPure';
 import asyncThrottle from '@helpers/schedulers/asyncThrottle';
+import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
+import noop from '@helpers/noop';
 
 import cryptoMessagePort from '@lib/crypto/cryptoMessagePort';
 import IDBStorage from '@lib/files/idb';
@@ -22,6 +24,8 @@ export interface StorageLayer {
   getAllKeys: () => Promise<IDBValidKey[]>;
   delete: (entryName: string | string[]) => Promise<void>;
   clear: () => Promise<void>;
+  // * once what was written is on the disk, for a layer that answers before
+  whenSaved?: () => Promise<void>;
 };
 
 type StoredData = Record<string, any>;
@@ -99,10 +103,10 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
   }
 
   /**
-   * Transfers `data`'s buffer
+   * `data` decrypted with `key`, the passcode's key unless given. Transfers `data`'s buffer
    */
-  public static async decrypt(data: Uint8Array): Promise<StoredData> {
-    const key = await EncryptionKeyStore.get();
+  public static async decrypt(data: Uint8Array, key?: CryptoKey): Promise<StoredData> {
+    key ??= await EncryptionKeyStore.get();
 
     const result = await cryptoMessagePort.invokeCryptoNew({
       method: 'aes-local-decrypt',
@@ -115,6 +119,28 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
 
     const decoded = new TextDecoder().decode(result);
     return JSON.parse(decoded);
+  }
+
+  /**
+   * Whether `key` opens what the store keeps - nothing kept opens with any. One of a passcode changed since it was taken
+   * does not: read with it, the store would be taken for an empty one, and what is written then would take the place of
+   * all it keeps
+   */
+  public static async opensWith<T extends Database<any>>(
+    db: T,
+    encryptedStoreName: T['stores'][number]['encryptedName'],
+    key: CryptoKey
+  ) {
+    try {
+      const storageData = await new IDBStorage(db, encryptedStoreName).get<Uint8Array>(EncryptedStorageLayer.STORAGE_KEY);
+      if(storageData !== null && storageData !== undefined) {
+        await EncryptedStorageLayer.decrypt(storageData, key);
+      }
+
+      return true;
+    } catch(error) {
+      return false;
+    }
   }
 
   public loadEncrypted() {
@@ -230,10 +256,48 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
     }
   };
 
-  private saveToIDBThrottled = asyncThrottle(
-    () => this.saveToIDB(true),
-    EncryptedStorageLayer.STORAGE_THROTTLE_TIME_MS
-  );
+  // * the changes asked to be written and not on the disk yet, and the write under way (`whenSaved`)
+  private unsaved: CancellablePromise<void>;
+  private saving: Promise<void>;
+
+  private saveToIDBThrottled = asyncThrottle(async() => {
+    // * this write carries every change made till now
+    const unsaved = this.unsaved;
+    this.unsaved = undefined;
+    const saving = this.saving = this.saveToIDB(true);
+    try {
+      await saving;
+    } finally {
+      if(this.saving === saving) this.saving = undefined;
+      unsaved?.resolve();
+    }
+  }, EncryptedStorageLayer.STORAGE_THROTTLE_TIME_MS);
+
+  /** A change is written, a moment later (`whenSaved`) */
+  private saveChange() {
+    this.unsaved ??= deferredPromise();
+    this.saveToIDBThrottled();
+  }
+
+  /**
+   * Once the changes made so far are on the disk - or will not be, the store could not be read: `save` and `delete`
+   * answer once they are in memory, and a reader elsewhere reads the disk. The write that carries them, not the store
+   * gone quiet: one kept busy would keep it waiting
+   */
+  public async whenSaved() {
+    await (this.unsaved ?? this.saving)?.catch(noop);
+  }
+
+  /**
+   * Whether this copy holds `keys` as the disk does, once its own writes are there: it is read once, and another
+   * worker of the site writes the same store
+   */
+  public async isAsStored(keys: string[]) {
+    await this.ensureLoaded();
+    await this.whenSaved();
+    const stored = await this.readStored();
+    return keys.every((key) => JSON.stringify(stored[key]) === JSON.stringify(this.data[key]));
+  }
 
   /**
    * What is kept, decrypted: nothing when nothing is kept or it cannot be decrypted. Throws when the store cannot be read
@@ -312,7 +376,7 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
       this.mergedWhileUnread.delete(name);
     });
 
-    this.saveToIDBThrottled();
+    this.saveChange();
   }
 
   public async get<T>(entryNames: string[]): Promise<T[]> {
@@ -355,7 +419,7 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
       if(this.unread) this.deletedWhileUnread.add(name);
     });
 
-    this.saveToIDBThrottled();
+    this.saveChange();
   }
 
   public async clear(): Promise<void> {

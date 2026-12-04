@@ -11,8 +11,7 @@ import makeError from '@helpers/makeError';
 import safeAssign from '@helpers/object/safeAssign';
 import {logger} from '@lib/logger';
 import App from '@config/app';
-import {MainBroadcastChannelEvents, unversionedMainBroadcastChannelName} from '@config/broadcastChannel';
-import {createBroadcastChannelWrapper} from '@lib/broadcastChannelWrapper';
+import {emitOnMainChannel} from '@config/broadcastChannel';
 import pause from '@helpers/schedulers/pause';
 import noop from '@helpers/noop';
 import forgetFailedRequest from '@helpers/forgetFailedRequest';
@@ -62,9 +61,7 @@ function askOlderVersionsToReload() {
 
   askedOlderVersionsToReload = true;
   try {
-    const channel = createBroadcastChannelWrapper<MainBroadcastChannelEvents>(unversionedMainBroadcastChannelName);
-    channel.emit('reload', {dropFlags: [], olderThan: App.build});
-    channel.close();
+    emitOnMainChannel('reload', {dropFlags: [], olderThan: App.build});
   } catch(err) {}
 }
 

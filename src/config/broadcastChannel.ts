@@ -3,6 +3,7 @@ import noop from '@helpers/noop';
 import {createBroadcastChannelWrapper} from '@lib/broadcastChannelWrapper';
 import type {BroadcastChannelWrapper} from '@lib/broadcastChannelWrapper';
 import App from '@config/app';
+import Modes from '@config/modes';
 import makeError from '@helpers/makeError';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
 
@@ -22,6 +23,10 @@ export type MainBroadcastChannelEvents = {
   // * is done with it. The site has more than one when its tabs are of other URLs (a SharedWorker is one per URL) or
   // * have no SharedWorker, and each reads the passcode once, at its start (see listenPasscodeChangesElsewhere)
   passcode: 'changing' | 'changed';
+  // * for the MTProto workers: one of them has signed an account out of its slot and moved the slots after it, or left
+  // * none. Each worker reads the slots and what is kept of them by their numbers once, as it starts. `from` marks the
+  // * thread that tells it, `test` the slots it moved: those of the test servers are kept apart (`announceSlotsMoved`)
+  slotsMoved: {from: string, test: boolean};
 };
 
 // * held by the worker that changes the passcode for as long as it does, alone: whether it is on (the setting) and
@@ -103,6 +108,36 @@ export function whileClaimingBotStore<T>(accountNumber: ActiveAccountNumber, sto
   return underLock(`tweb-bot-store-claim-${accountNumber}-${storeName}`, 'exclusive', task);
 }
 
+/** `name` told once on the site's main channel, by a thread that does not listen on it */
+export function emitOnMainChannel<E extends keyof MainBroadcastChannelEvents>(name: E, payload: MainBroadcastChannelEvents[E]) {
+  const channel = createBroadcastChannelWrapper<MainBroadcastChannelEvents>(unversionedMainBroadcastChannelName);
+  channel.emit(name, payload);
+  channel.close();
+}
+
+// * this thread's mark on what it tells the others: a channel does not hear what it sends itself, but another one of
+// * the same thread does
+const THREAD_MARK = Math.random().toString(36).slice(2);
+
+/**
+ * A sign-out has moved the slots - every one after the slot it signed out of is down by one - or emptied the last one.
+ * The other workers of the site are told: they hold the accounts by the slots' numbers as they were
+ */
+export function announceSlotsMoved() {
+  emitOnMainChannel('slotsMoved', {from: THREAD_MARK, test: Modes.test});
+}
+
+/**
+ * Another worker of the site has moved the slots this one keeps (`announceSlotsMoved`): its accounts are where they were
+ * no more
+ */
+export function listenSlotsMovedElsewhere(
+  channel: BroadcastChannelWrapper<MainBroadcastChannelEvents>,
+  onMoved: () => void
+) {
+  return channel.on('slotsMoved', ({from, test}) => from !== THREAD_MARK && test === Modes.test && onMoved());
+}
+
 /** Whether another worker's change of the passcode has stopped this one: it does nothing more till it starts again */
 export function isStoppedByPasscodeChange() {
   return stoppedByPasscodeChange.signal.aborted;
@@ -182,10 +217,15 @@ export function listenPasscodeChangesElsewhere(
 
 /**
  * The changes of the passcode a thread has under way (a tab's asked of its worker, a worker's made for its tabs): what
- * would cut one - the tab starting again, the worker closing - waits for them all (`whenDone`, nothing with none)
+ * would cut one - the tab starting again, the worker closing - waits for them all (`whenDone`, nothing with none).
+ * A worker that stops serving its tabs lets them go (`letGo`): one still waiting for its turn is not made (`signal`, for
+ * `announcePasscodeChange`) - a page that holds the lock, frozen as it reads, would hold the worker for as long - and one
+ * under way tells the tabs nothing more (`tell`): a frozen page answers only once it is back, and they start again anyway
  */
 export function trackPasscodeChanges() {
   let all: Promise<unknown>;
+  const letGo = deferredPromise<void>();
+  const dropWaiting = new AbortController();
   return {
     add<T>(change: Promise<T>) {
       const together = all = Promise.all([all, change.catch(noop)]);
@@ -195,7 +235,15 @@ export function trackPasscodeChanges() {
 
       return change;
     },
-    whenDone: () => all
+    whenDone: () => all,
+    signal: dropWaiting.signal,
+    tell: (tell: () => Promise<unknown>) => letGo.isFulfilled ? undefined : Promise.race([tell(), letGo]),
+    letGo: () => {
+      if(letGo.isFulfilled) return;
+      letGo.resolve();
+      dropWaiting.abort(makeError('CANCELED'));
+    },
+    isLetGo: () => letGo.isFulfilled
   };
 }
 

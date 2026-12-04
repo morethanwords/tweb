@@ -28,11 +28,11 @@ import {AppStoragesManager} from '@appManagers/appStoragesManager';
 import EncryptionKeyStore, {exportEncryptionKey, importEncryptionKey} from '@lib/passcode/keyStore';
 import sessionStorage from '@lib/sessionStorage';
 import CacheStorageController from '@lib/files/cacheStorage';
-import {ApiManager} from '@appManagers/apiManager';
+import {ApiManager, closeSignOuts, whenSignOutsLetGo} from '@appManagers/apiManager';
 import {useAutoLock} from '@lib/mainWorker/useAutoLock';
 import pushSingleManager from '@appManagers/pushSingleManager';
 import {createBroadcastChannelWrapper} from '@lib/broadcastChannelWrapper';
-import {announcePasscodeChange, isReloadForThisBuild, listenPasscodeChangesElsewhere, MainBroadcastChannelEvents, trackPasscodeChanges, unversionedMainBroadcastChannelName} from '@config/broadcastChannel';
+import {announcePasscodeChange, isReloadForThisBuild, listenPasscodeChangesElsewhere, listenSlotsMovedElsewhere, MainBroadcastChannelEvents, trackPasscodeChanges, unversionedMainBroadcastChannelName} from '@config/broadcastChannel';
 import objectUrlRegistry from '@lib/mainWorker/objectUrlRegistry';
 import SharedObjectUrlCache, {getSharedObjectURLCacheStats, resetSharedObjectURLCaches} from '@lib/mainWorker/sharedObjectUrlCache';
 import TabIntervals from '@lib/mainWorker/tabIntervals';
@@ -59,9 +59,14 @@ const tabIntervals = new TabIntervals((intervalId, source) => {
   port.invokeVoid('intervalCallback', intervalId, source);
 });
 
-// * another worker of the site changed the passcode: this one holds nothing of it any more, and a tab that connects
-// * still is sent to start again, with a worker of its own (listenPasscodeChangesElsewhere)
-let isRetired = false;
+// * another worker of the site changed the passcode, or moved the slots: this one holds nothing of it any more, and a
+// * tab that connects still is sent to start again, with a worker of its own - told what its tabs were (`retire`)
+let retiredWith: 'passcodeChangedElsewhere' | 'slotsMovedElsewhere';
+
+function retire(tell: typeof retiredWith) {
+  retiredWith = tell;
+  port.invokeVoid(tell, undefined);
+}
 
 const singleManagers = {
   [pushSingleManager.name]: pushSingleManager
@@ -473,7 +478,7 @@ const passcodeChanges = trackPasscodeChanges();
  * answered (`selfTerminate`), and begins none once it is closing - the site starts again, and the tab goes with it
  */
 function answerPasscodeChange<T>(change: () => Promise<T>): Promise<T> {
-  if(closingForReload.isFulfilled) {
+  if(passcodeChanges.isLetGo()) {
     return Promise.reject(makeError('CANCELED'));
   }
 
@@ -481,27 +486,23 @@ function answerPasscodeChange<T>(change: () => Promise<T>): Promise<T> {
 }
 
 /**
- * The worker's other tabs told of a change it made (`tell`, with its key): not by a worker that closes - locked, it
- * hands no key out, and every tab starts again anyway - nor waited for once it does: a frozen page answers only once
- * it is back
+ * The worker's other tabs told of a change it made (`tell`, with its key): not by a worker that closes or retires -
+ * every tab starts again anyway, and a closing one, locked, hands no key out - nor waited for once it does
  */
 function tellOtherTabs(tell: () => Promise<unknown>) {
-  return closingForReload.isFulfilled ? undefined : Promise.race([tell(), closingForReload]);
+  return passcodeChanges.tell(tell);
 }
 
 /**
  * Turning the passcode on, off or changing it. The keys of the notifications not read yet go: kept encrypted with the
  * passcode on and in the clear with it off, those of before would not be read
  */
-// * the changes still waiting for their turn as the worker closes are not made (`closeForReload`): a page that holds
-// * the lock (frozen as it reads) would keep the worker from closing, and its tabs from starting again, for as long
-const dropWaitingChanges = new AbortController();
-
+// * the changes still waiting for their turn as the worker closes or retires are not made (`passcodeChanges.letGo`)
 function whileChangingPasscode(change: () => Promise<void>) {
   return announcePasscodeChange(mainBroadcastChannel, async() => {
     resetPendingNotifications();
     await change();
-  }, dropWaitingChanges.signal);
+  }, passcodeChanges.signal);
 }
 
 const autoLockControls = useAutoLock({
@@ -524,9 +525,34 @@ listenPasscodeChangesElsewhere(mainBroadcastChannel, {
     autoLockControls.setIsLocked(true);
   },
   onChanged: () => {
-    isRetired = true;
-    port.invokeVoid('passcodeChangedElsewhere', undefined);
+    retire('passcodeChangedElsewhere');
   }
+});
+
+// * another worker of the site has signed an account out and moved the slots after it: this one holds its accounts by
+// * the slots' numbers as they were, and would write one's keys and what is kept of it into another's slot. What it
+// * has under way there goes to its end - a sign-out finds its slot by its session - and begins no more, a change of
+// * the passcode still waiting for its turn is not made, then it reads and writes nothing, and its tabs start again,
+// * each with its account wherever it is now (one that connects later starts again too)
+let slotsMovedElsewhere = false;
+listenSlotsMovedElsewhere(mainBroadcastChannel, () => {
+  if(slotsMovedElsewhere || retiredWith || closingForReload.isFulfilled) {
+    return;
+  }
+
+  slotsMovedElsewhere = true;
+  // * a change of the passcode would carry the slots as this worker read them into what it writes
+  passcodeChanges.letGo();
+  // * its sign-outs under way first, then as it closes: one begun meanwhile is not cut half way
+  whenSignOutsLetGo().then(() => callbackify(whenNothingIsCut(), () => {
+    // * closing meanwhile, or retired, its tabs are told so
+    if(retiredWith || closingForReload.isFulfilled) {
+      return;
+    }
+
+    toggleStorages(false, true);
+    retire('slotsMovedElsewhere');
+  }));
 });
 
 // * a setting changed in a tab of another worker of the site: this one's tabs show it too. The settings are kept for all
@@ -556,9 +582,9 @@ function closeForReload() {
   }
 
   closingForReload.resolve();
-  dropWaitingChanges.abort(makeError('CANCELED'));
+  passcodeChanges.letGo();
   autoLockControls.setIsLocked(true);
-  callbackify(passcodeChanges.whenDone(), () => {
+  callbackify(whenNothingIsCut(), () => {
     toldClosing = true;
     port.invokeVoid('workerClosing', undefined);
     // * once what is sent has gone (a microtask later)
@@ -590,8 +616,8 @@ const onTabConnect = (source: MessageEventSource) => {
 
   objectUrlRegistry.registerSource(source);
   appTabsManager.addTab(source);
-  if(isRetired) {
-    port.invokeVoid('passcodeChangedElsewhere', undefined, source);
+  if(retiredWith) {
+    port.invokeVoid(retiredWith, undefined, source);
     return;
   }
 
@@ -643,10 +669,19 @@ export function connectInProcessTab(p: MessagePort) {
 }
 
 
+/**
+ * What closing would cut half way, till it is done: the passcode changes this worker makes, and its sign-outs moving
+ * the slots - none begins from now on (nothing to wait for: undefined)
+ */
+function whenNothingIsCut() {
+  const underWay = [passcodeChanges.whenDone(), closeSignOuts()].filter(Boolean);
+  return underWay.length ? Promise.all(underWay) : undefined;
+}
+
 function selfTerminate() {
-  // * not half way through a passcode change: what it moves would be left half moved. It closes as for a reload, once
-  // * the change is done
-  if(passcodeChanges.whenDone()) {
+  // * not half way through a passcode change or moving the slots: what they move would be left half moved. It closes as
+  // * for a reload, once they are done
+  if(whenNothingIsCut()) {
     closeForReload();
     return;
   }

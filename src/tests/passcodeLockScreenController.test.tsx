@@ -9,6 +9,7 @@ vi.mock('@helpers/appWindow', () => ({
 vi.mock('@components/appNavigationController', () => ({default: {overrideHash: () => {}}}));
 vi.mock('@config/debug', () => ({MOUNT_CLASS_TO: {}}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {}}));
+vi.mock('@lib/sessionStorage', () => ({default: {}}));
 vi.mock('@lib/passcode/keyHandoff', () => ({takeEncryptionKeyHandoff: (): any => undefined}));
 vi.mock('@lib/passcode/keyStore', () => ({default: {}, importEncryptionKey: async(): Promise<any> => undefined}));
 vi.mock('@lib/solidjs/lockScreenHotReloadGuardProvider', () => ({
