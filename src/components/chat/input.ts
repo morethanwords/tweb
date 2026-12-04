@@ -655,6 +655,10 @@ export default class ChatInput {
   private peerChanging: boolean;
   // * the chat the composer was last laid out for (`finishPeerChange`): while another opens, it still shows this one
   private laidOutPeerId: PeerId;
+  // * the composer's layouts under way (finishPeerChange) share one middleware until the open chat's profile changes,
+  // * which cleans it: each layout begun before the change - one still on its way too - draws it anew once it is done
+  private profileLayouts = getMiddleware();
+  private profileChangedPeerId: PeerId;
   public onFocusChange: (isFocused: boolean) => void;
   public onMenuToggle: (isOpen: boolean) => void;
   public onUpdateSendBtn: (icon: ChatSendBtnIcon) => void;
@@ -2122,6 +2126,9 @@ export default class ChatInput {
       if(peerId === this.chat?.peerId) {
         this.updateGiftButtonVisibility();
         this.updateEphemeralComposer();
+        // * every layout under way read the profile before it changed (laidOut)
+        this.profileChangedPeerId = peerId;
+        this.profileLayouts.clean();
         this.refreshBotCommands(peerId);
         if(this.previousQuery?.startsWith('/')) {
           this.previousQuery = undefined;
@@ -3286,7 +3293,7 @@ export default class ChatInput {
   public async finishPeerChange(options: Parameters<Chat['finishPeerChange']>[0]) {
     const {peerId, startParam, middleware} = options;
 
-    this.peerChanging = true;
+    const profileUnchanged = this.layingOut();
     this.welcomeLimitReached = undefined;
 
     const {
@@ -3600,8 +3607,7 @@ export default class ChatInput {
         isReplying: !!this.helperType
       });
 
-      this.peerChanging = false;
-      this.laidOutPeerId = peerId;
+      this.laidOut(peerId, profileUnchanged);
       this.refreshStreamStoppable();
       // after the chat is shown, never on its way: the count comes with the list
       if(this.isWelcomeComposer) void this.updateWelcomeMessagesLimit(true);
@@ -3683,10 +3689,28 @@ export default class ChatInput {
     this.btnSendGift.classList.toggle('hide', isBot || !this.shouldShowGiftButton(userFull, globalPrivacy));
   }
 
+  /** The composer starts laying out for a chat: whether the chat's profile is still the one the layout reads */
+  private layingOut() {
+    this.peerChanging = true;
+    return this.profileLayouts.get();
+  }
+
+  /**
+   * The composer is laid out for the chat: a bot's profile that changed under it after this layout had begun is drawn
+   * now - also when another layout of the chat, begun meanwhile, is done before it and has drawn it already
+   */
+  private laidOut(peerId: PeerId, profileUnchanged: Middleware) {
+    this.peerChanging = false;
+    this.laidOutPeerId = peerId;
+    if(!profileUnchanged() && this.profileChangedPeerId === peerId) {
+      void this.refreshBotCommands(peerId);
+    }
+  }
+
   /**
    * The bot's commands or menu button changed while its chat is open (updateBotCommands, updateBotMenuButton). Not before
    * the composer is laid out for it: until then it shows the chat being left, and the layout draws them from the profile
-   * it read
+   * it read - one that changed after that read is drawn once the layout is done (laidOut)
    */
   private async refreshBotCommands(peerId: PeerId) {
     const isOpening = () => this.peerChanging || this.laidOutPeerId !== peerId;
@@ -3703,17 +3727,23 @@ export default class ChatInput {
   private updateBotCommands(userFull: UserFull.userFull, skipAnimation?: boolean) {
     const botInfo = userFull.bot_info;
     const menuButton = botInfo?.menu_button;
-    this.hasBotCommands = !!botInfo?.commands?.length;
-    this.botMenuButton = menuButton?._ === 'botMenuButton' ? menuButton : undefined;
+    const hasBotCommands = !!botInfo?.commands?.length;
+    const botMenuButton = menuButton?._ === 'botMenuButton' ? menuButton : undefined;
+    // * in the language shown now, whatever else is drawn
+    this.botCommandsToggle.setAttribute('aria-label', botMenuButton?.text || I18n.format('Chat.BotCommands', true));
+    // * what the composer shows already (the layout's own read of the profile heard again, or another part of it changed):
+    // * nothing is drawn again
+    if(hasBotCommands === this.hasBotCommands && deepEqual(botMenuButton, this.botMenuButton)) {
+      return;
+    }
+
+    this.hasBotCommands = hasBotCommands;
+    this.botMenuButton = botMenuButton;
     // * the open list closes when a menu button takes its place, or when the bot has no commands left for it to show
     if((this.botMenuButton || !this.hasBotCommands) && this.botCommandsIcon.classList.contains('state-back')) {
       this.botCommands.toggle(true);
     }
     replaceContent(this.botCommandsView, this.botMenuButton ? wrapEmojiText(this.botMenuButton.text) : '');
-    this.botCommandsToggle.setAttribute(
-      'aria-label',
-      this.botMenuButton?.text || I18n.format('Chat.BotCommands', true)
-    );
     if(this.botMenuButton) {
       this.botCommandsToggle.removeAttribute('aria-haspopup');
       this.botCommandsToggle.removeAttribute('aria-controls');

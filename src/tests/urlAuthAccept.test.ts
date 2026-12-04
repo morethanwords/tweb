@@ -2,8 +2,11 @@
  * A login button (keyboardButtonUrlAuth) the user agrees to log in with opens its link whatever the server answers to
  * the agreement, as tdesktop's UrlAuthBox does (boxes/url_auth_box.cpp): the link the login gave, else the button's
  * own - when the server refuses, or asks the same question again - and nothing for an account left meanwhile.
+ * A login that gives no link opens nothing: agreed to, it says the user is logged in (Android's OAuthSheet,
+ * tdesktop's toast); taken without asking, it is just done (tdesktop's url_auth_box).
  */
 
+import {toastNew} from '@/tests/mocks/toastSpy';
 import '@/tests/mocks/chatInputIntegrationUi';
 
 const mocks = vi.hoisted(() => ({
@@ -20,6 +23,7 @@ import '@helpers/peerIdPolyfill';
 import type {UrlAuthResult} from '@layer';
 import pause from '@helpers/schedulers/pause';
 import {setAppStateSilent} from '@stores/appState';
+import {startAccountSwitch} from '@/tests/helpers/accountSwitch';
 
 const URL = 'https://example.com/login';
 const BOT_ID = 7 as BotId;
@@ -32,9 +36,15 @@ const request: UrlAuthResult.urlAuthResultRequest = {
   domain: 'example.com'
 };
 
-// * a login done: the link it gives
+// * a login done: the link it gives, and one that gives none; and the server's answer of no login to offer
 const LOGGED_IN_URL = 'https://example.com/logged-in';
 const loggedIn = async(): Promise<UrlAuthResult> => ({_: 'urlAuthResultAccepted', url: LOGGED_IN_URL});
+const loggedInNoLink = async(): Promise<UrlAuthResult> => ({_: 'urlAuthResultAccepted'});
+const noLogin = async(): Promise<UrlAuthResult> => ({_: 'urlAuthResultDefault'});
+
+// * a press of the login button, and the login link of the same address
+const BUTTON = {peerId: PEER_ID, mid: 1, buttonId: 2, url: URL};
+const LINK = {url: URL};
 
 const prototype = AppImManager.prototype as any;
 
@@ -51,15 +61,15 @@ function makeHost(requestUrlAuth: () => Promise<UrlAuthResult>, acceptUrlAuth?: 
   };
 }
 
-const pressButton = (host: ReturnType<typeof makeHost>) => {
-  return prototype.handleUrlAuth.call(host, {peerId: PEER_ID, mid: 1, buttonId: 2, url: URL});
+const pressButton = (host: ReturnType<typeof makeHost>, button: object = BUTTON) => {
+  return prototype.handleUrlAuth.call(host, button);
 };
 
 // * the login the user agreed to; asked again, they would cancel it
-async function logIn(acceptUrlAuth: () => Promise<UrlAuthResult>) {
+async function logIn(acceptUrlAuth: () => Promise<UrlAuthResult>, button = BUTTON) {
   const host = makeHost(async() => request, acceptUrlAuth);
   mocks.confirmationPopup.mockResolvedValueOnce([true, false]).mockRejectedValue(new Error('cancelled'));
-  await pressButton(host);
+  await pressButton(host, button);
   await vi.waitFor(() => expect(host.managers.appSeamlessLoginManager.acceptUrlAuth).toHaveBeenCalled());
   await pause(0);
 }
@@ -97,6 +107,33 @@ describe('a login button the user agreed to', () => {
 
     expect(mocks.safeWindowOpen).not.toHaveBeenCalled();
   });
+
+  test('that gives no link opens nothing and says the user is logged in to the site', async() => {
+    await logIn(loggedInNoLink);
+
+    expect(mocks.safeWindowOpen).not.toHaveBeenCalled();
+    expect(toastNew).toHaveBeenCalledTimes(1);
+    const [{langPackKey, langPackArguments}] = toastNew.mock.calls[0];
+    expect(langPackKey).toBe('BotAuthLoggedInSuccess');
+    const domain = langPackArguments[0] as HTMLElement;
+    expect(domain.textContent).toBe('example.com');
+    // * a host reads left to right in a right-to-left sentence too
+    expect(domain.dir).toBe('ltr');
+  });
+
+  test.each([
+    // * tdesktop's url_auth_box: a login with no link said to have gone through only when the server took it
+    ['of no link of its own that the server does not take opens nothing and says nothing of a login', noLogin, {...BUTTON, url: ''}],
+    ['that gives no link while the tab switches to another account says nothing over that one', () => {
+      startAccountSwitch();
+      return loggedInNoLink();
+    }, BUTTON]
+  ])('%s', async(_, acceptUrlAuth, button) => {
+    await logIn(acceptUrlAuth, button);
+
+    expect(toastNew).not.toHaveBeenCalled();
+    expect(mocks.safeWindowOpen).not.toHaveBeenCalled();
+  });
 });
 
 // * a login button the server has no login to offer for - its default answer, or a refusal - is a link whose address the
@@ -119,8 +156,9 @@ describe('a login button with no login to offer', () => {
     click.mockRestore();
   });
 
-  const press = async(requestUrlAuth: () => Promise<UrlAuthResult>) => {
-    await pressButton(makeHost(requestUrlAuth));
+  // * a press of the login button (or of its link) the server answers with `requestUrlAuth`, asked nothing
+  const press = async(requestUrlAuth: () => Promise<UrlAuthResult>, button: object = BUTTON) => {
+    await pressButton(makeHost(requestUrlAuth), button);
     await pause(0);
   };
 
@@ -133,7 +171,7 @@ describe('a login button with no login to offer', () => {
   };
 
   test.each([
-    ['the server has none for it', async(): Promise<UrlAuthResult> => ({_: 'urlAuthResultDefault'})],
+    ['the server has none for it', noLogin],
     ['the server refuses', async(): Promise<UrlAuthResult> => {
       throw {type: 'URL_INVALID'};
     }]
@@ -159,7 +197,7 @@ describe('a login button with no login to offer', () => {
     prototype.handleAutologinDomains.call(host);
     await pause(0);
 
-    await press(async() => ({_: 'urlAuthResultDefault'}));
+    await press(noLogin);
     click.mockRestore();
     const copy = clicked[0].cloneNode(true) as HTMLAnchorElement;
     copy.removeAttribute('onclick');
@@ -181,7 +219,7 @@ describe('a login button with no login to offer', () => {
   test('opens a link of a host the server vouches for without asking', async() => {
     setAppStateSilent('appConfig', {whitelisted_domains: ['example.com']} as any);
     try {
-      await press(async() => ({_: 'urlAuthResultDefault'}));
+      await press(noLogin);
     } finally {
       setAppStateSilent('appConfig', {} as any);
     }
@@ -198,10 +236,22 @@ describe('a login button with no login to offer', () => {
     expect(mocks.safeWindowOpen).not.toHaveBeenCalled();
   });
 
-  test('opens the link a login it needs no question for gave, as it is', async() => {
-    await press(loggedIn);
+  // * a login the server takes without asking: a login link (`{url}`) as a login button
+  const PRESSES = [['a login button', BUTTON], ['a login link', LINK]] as const;
+
+  test.each(PRESSES)('%s opens the link a login it needs no question for gave, as it is', async(_, button) => {
+    await press(loggedIn, button);
 
     expect(mocks.safeWindowOpen).toHaveBeenCalledWith(LOGGED_IN_URL);
     expect(clicked).toHaveLength(0);
+  });
+
+  test.each(PRESSES)('%s opens nothing and asks nothing for a login it needs no question for that gave no link', async(_, button) => {
+    await press(loggedInNoLink, button);
+
+    expect(clicked).toHaveLength(0);
+    expect(mocks.safeWindowOpen).not.toHaveBeenCalled();
+    expect(toastNew).not.toHaveBeenCalled();
+    expect(mocks.confirmationPopup).not.toHaveBeenCalled();
   });
 });

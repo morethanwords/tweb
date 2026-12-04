@@ -33,6 +33,7 @@ import PeerTitle from '@components/peerTitle';
 import {PopupPeerCheckboxOptions} from '@components/popups/peer';
 import blurActiveElement from '@helpers/dom/blurActiveElement';
 import cancelEvent from '@helpers/dom/cancelEvent';
+import keepLeftToRight from '@helpers/dom/keepLeftToRight';
 import {setLinkHandler} from '@helpers/addAnchorListener';
 import openTextLinkMenu from '@helpers/dom/openTextLinkMenu';
 import disableTransition from '@helpers/dom/disableTransition';
@@ -1536,9 +1537,12 @@ export class AppImManager extends EventListenerBase<{
 
     // ! the url comes off a keyboard button, i.e. off the wire, so it opens through the same helper
     // ! as every other url in the client — protocol filter and lookalike-host confirmation included
-    // * the link the login gave, else the button's own
+    // * the link the login gave, else the button's own; a login that gave none has nothing to open (tdesktop, Android).
+    // * Says whether it opened one
     const openUrlAuthResult = (urlAuthResult?: UrlAuthResult) => {
-      safeWindowOpen(urlAuthResult?._ === 'urlAuthResultAccepted' ? urlAuthResult.url : url);
+      const link = urlAuthResult?._ === 'urlAuthResultAccepted' ? urlAuthResult.url : url;
+      if(link) safeWindowOpen(link);
+      return !!link;
     };
     // * a request the server refused opens the link all the same, as tdesktop does (but for an account left meanwhile)
     const onRefused = (open: () => void) => (err: ApiError) => {
@@ -1564,6 +1568,7 @@ export class AppImManager extends EventListenerBase<{
 
     const onUrlAuthResult = async(urlAuthResult: UrlAuthResult): Promise<void> => {
       const managers = bindManagersToSession(this.managers);
+      const session = getManagersSession(managers);
       if(urlAuthResult._ === 'urlAuthResultRequest') {
         const b = document.createElement('b');
         b.append(urlAuthResult.domain);
@@ -1623,7 +1628,16 @@ export class AppImManager extends EventListenerBase<{
           mid,
           buttonId,
           allowMessagesChecked
-        ).then(openUrlAuthResult, onUrlAuthError);
+        ).then((acceptedResult) => {
+          // * a login the server took, with no link to go on to: the user is told it went through (Android's
+          // * OAuthSheet, tdesktop's url_auth_box) - on the account that logged in, not over the one a switch is bringing in
+          const opened = openUrlAuthResult(acceptedResult);
+          if(!opened && acceptedResult._ === 'urlAuthResultAccepted' && !isSessionLeaving(session)) {
+            const domain = b.cloneNode(true) as HTMLElement;
+            keepLeftToRight(domain);
+            toastNew({langPackKey: 'BotAuthLoggedInSuccess', langPackArguments: [domain]});
+          }
+        }, onUrlAuthError);
       } else if(urlAuthResult._ === 'urlAuthResultAccepted') {
         openUrlAuthResult(urlAuthResult);
       } else {

@@ -1,13 +1,12 @@
+import {toastNew} from '@/tests/mocks/toastSpy';
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
 import {afterEach, describe, expect, test, vi} from 'vitest';
 
 const mocks = vi.hoisted(() => ({
-  datePicker: vi.fn(),
-  toastNew: vi.fn()
+  datePicker: vi.fn()
 }));
 vi.mock('@components/popups/datePicker', () => ({default: mocks.datePicker}));
-vi.mock('@components/toast', async(importOriginal) => ({...await importOriginal<object>(), toastNew: mocks.toastNew}));
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
 
 import ChatInput from '@components/chat/input';
@@ -39,7 +38,7 @@ describe('scheduling a message for a time already gone', () => {
     expect(picker.onPick(tsNow(true) - 3600)).toBe(false);
     expect(picker.onPick(tsNow(true))).toBe(false);
     expect(onPick).not.toHaveBeenCalled();
-    expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'Schedule.TimeInPast'});
+    expect(toastNew).toHaveBeenCalledWith({langPackKey: 'Schedule.TimeInPast'});
 
     const later = tsNow(true) + 3600;
     expect(picker.onPick(later)).not.toBe(false);
@@ -56,7 +55,7 @@ describe('scheduling a message for a time already gone', () => {
     host.setScheduleTimestamp(tsNow(true) - 60, callback);
     expect(callback).not.toHaveBeenCalled();
     expect(host.scheduleDate).toBeUndefined();
-    expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'Schedule.TimeInPast'});
+    expect(toastNew).toHaveBeenCalledWith({langPackKey: 'Schedule.TimeInPast'});
 
     const later = tsNow(true) + 3600;
     host.setScheduleTimestamp(later, callback);

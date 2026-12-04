@@ -2412,6 +2412,7 @@ const lang = {
   'Open': 'Open',
   'OpenUrlTitle': 'Open Link',
   'OpenUrlAlert2': 'Do you want to open %1$s?',
+  'BotAuthLoggedInSuccess': 'You\'re now logged in to %1$s.',
   'FilterNoChatsToDisplay': 'Folder is empty',
   'FilterNoChatsToDisplayInfo': 'No chats currently belong to this folder.',
   'SupportStatus': 'support',

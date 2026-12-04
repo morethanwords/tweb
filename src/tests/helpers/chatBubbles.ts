@@ -119,13 +119,18 @@ export function anything(): any {
   });
 }
 
+/** `target` as it is, and `anything()` for what it does not have */
+export function orAnything<T extends object>(target: T): T {
+  return new Proxy(target, {get: (target, key, receiver) => key in target ? Reflect.get(target, key, receiver) : anything()});
+}
+
 /**
  * The bubbles made as a chat makes them, of `chat` (what it does not have is `anything()`), with managers whose every
  * method answers later.
  */
 export function constructChatBubbles(ChatBubbles: ChatBubblesClass, chat: Record<string, any>) {
   const managers = new Proxy({}, {get: () => new Proxy({}, {get: () => () => new Promise(() => {})})});
-  return new ChatBubbles(new Proxy(chat, {get: (target, key) => key in target ? target[key as string] : anything()}) as any, managers as any);
+  return new ChatBubbles(orAnything(chat) as any, managers as any);
 }
 
 /** A hand-built harness `renderMessage` draws a message of `chat` into: the state it reads, and `fields` over it */

@@ -1,9 +1,8 @@
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
-import ChatInput from '@components/chat/input';
+import type ChatInput from '@components/chat/input';
 import {makeAnsweringManagers} from '@/tests/helpers/answeringManagers';
-import {ChatType} from '@components/chat/chatType';
-import apiManagerProxy from '@lib/apiManagerProxy';
+import {layoutChat, makeLayoutComposer} from '@/tests/helpers/composerLayout';
 import type {ChatSendAsOptions} from '@components/chat/sendAs';
 
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
@@ -68,24 +67,12 @@ vi.mock('@components/chat/sendAs', () => ({default: class {
 function createInput() {
   controls.length = 0;
   const managers = makeAnsweringManagers();
-  const chat = {
-    peerId: undefined as PeerId,
-    type: ChatType.Chat,
-    isChannel: true,
-    isMonoforum: false,
-    canSend: async() => true,
-    isPremiumRequiredToContact: async() => false,
-    getAutoDeletePeriod: async() => ({cached: true, result: 0}),
-    canManageAutoDelete: async() => false
-  };
+  const chat = layoutChat({peerId: undefined as PeerId, isChannel: true, isMonoforum: false});
   const newMessageWrapper = document.createElement('div');
-  const input = Object.assign(Object.create(ChatInput.prototype), {
+  const input = makeLayoutComposer({
     chat,
     managers,
-    chatInput: document.createElement('div'),
     newMessageWrapper,
-    getNeededFakeContainer: async(): Promise<HTMLElement> => undefined,
-    filterAttachMenuButtons: () => {},
     updateOffset: () => {},
     getPlaceholderParams: async() => ({}),
     updateMessageInputPlaceholder: () => {}
@@ -113,7 +100,6 @@ function createInput() {
 }
 
 beforeAll(() => {
-  (apiManagerProxy as any).getAppConfig = async() => ({});
   defaultSendAs.set(GROUP_A, MY_ID);
   defaultSendAs.set(GROUP_B, MY_ID);
   defaultSendAs.set(GROUP_C, MY_CHANNEL_ID);

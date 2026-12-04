@@ -6,6 +6,7 @@
  * whether to leave it (confirmLeaveCurrent).
  */
 
+import {toastNew} from '@/tests/mocks/toastSpy';
 import '@/tests/mocks/chatInputIntegrationUi';
 
 const mocks = vi.hoisted(() => ({
@@ -13,8 +14,7 @@ const mocks = vi.hoisted(() => ({
   confirmGroupCallJoin: vi.fn(),
   confirmationPopup: vi.fn(),
   showCallAccount: vi.fn(async(_accountNumber: number) => {}),
-  showOngoingCall: vi.fn(),
-  toastNew: vi.fn()
+  showOngoingCall: vi.fn()
 }));
 
 vi.mock('@environment/groupCallSupport', () => ({default: true}));
@@ -28,10 +28,6 @@ vi.mock('@components/groupCall/joinAs', () => ({
 }));
 vi.mock('@components/confirmationPopup', () => ({default: mocks.confirmationPopup}));
 vi.mock('@components/wrappers/peerTitle', () => ({default: vi.fn(async() => document.createElement('span'))}));
-vi.mock('@components/toast', async(importOriginal) => ({
-  ...await importOriginal<typeof import('@components/toast')>(),
-  toastNew: mocks.toastNew
-}));
 vi.mock('@lib/calls/callAccount', async(importOriginal) => ({
   ...await importOriginal<typeof import('@lib/calls/callAccount')>(),
   showCallAccount: mocks.showCallAccount
@@ -160,7 +156,7 @@ describe('a video chat a link points at', () => {
 
     await joinCallFromLink(host, id);
 
-    expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'VoiceChat.LinkInvalid'});
+    expect(toastNew).toHaveBeenCalledWith({langPackKey: 'VoiceChat.LinkInvalid'});
     expect(mocks.chooseGroupCallJoinAs).not.toHaveBeenCalled();
     expect(mocks.confirmGroupCallJoin).not.toHaveBeenCalled();
     expect(mocks.confirmationPopup).not.toHaveBeenCalled();
