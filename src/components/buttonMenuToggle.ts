@@ -119,7 +119,8 @@ export default function ButtonMenuToggle({
   listenerSetter?: ListenerSetter,
   container?: HTMLElement
   appendTo?: HTMLElement,
-  direction: ButtonMenuDirection,
+  // * a function is asked as the menu opens, for a trigger that changes place
+  direction: ButtonMenuDirection | (() => ButtonMenuDirection),
   floatingDirection?: FloatingMenuDirection,
   buttons: ButtonMenuItemOptionsVerifiable[],
   onOpenBefore?: (e: Event) => any,
@@ -198,8 +199,9 @@ export default function ButtonMenuToggle({
         listenerSetter
       });
       if(_tempId !== tempId) return;
-      _element.classList.add(direction);
-      if(direction === 'bottom-center') {
+      const _direction = typeof(direction) === 'function' ? direction() : direction;
+      _element.classList.add(_direction);
+      if(_direction === 'bottom-center') {
         _element.style.setProperty('--parent-half-width', ((container ?? button).clientWidth / 2) + 'px');
       }
 
@@ -233,7 +235,7 @@ export default function ButtonMenuToggle({
           positionMenuTrigger(
             button,
             _element,
-            direction,
+            _direction,
             positionPadding ?? {top: 8, bottom: 8}
           );
         }

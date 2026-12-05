@@ -1157,7 +1157,8 @@ export class AppSidebarLeft extends SidebarSlider {
 
   private createNewChatsMenuButton() {
     const btnMenu = ButtonMenuToggle({
-      direction: 'top-left',
+      // * beside a forum's topics the button stands in the rail, at the column's start (`_chatlistRail.scss`)
+      direction: () => appDialogsManager.forumTab ? 'top-right' : 'top-left',
       buttons: this.createNewChatsMenuOptions(false),
       noIcon: true,
       buttonOptions: {ariaLabel: 'ChatAutomation.NewChats'},

@@ -19,6 +19,9 @@ import {isDialog} from '@lib/appManagers/utils/dialogs/isDialog';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 
+/** How long the topics take to come over the chat list and to leave it: `--layer-transition` */
+export const FORUM_TAB_TRANSITION_DURATION = 200;
+
 export class ForumTab extends SliderSuperTabEventable {
   public static register: Register<PeerId, typeof ForumTab> = new Register;
 
@@ -46,7 +49,7 @@ export class ForumTab extends SliderSuperTabEventable {
       element: this.container,
       className: 'is-visible',
       forwards: value,
-      duration: 300,
+      duration: FORUM_TAB_TRANSITION_DURATION,
       onTransitionEnd: !value ? () => {
         this.onCloseAfterTimeout();
       } : undefined,

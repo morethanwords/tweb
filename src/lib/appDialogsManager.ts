@@ -107,7 +107,7 @@ import {useAppState} from '@stores/appState';
 import {BADGE_TRANSITION_TIME} from '@components/autonomousDialogList/constants';
 import {AutonomousDialogList} from '@components/autonomousDialogList/dialogs';
 import {PossibleDialog, setDialogTyping} from '@components/autonomousDialogList/base';
-import {ForumTab} from '@components/forumTab/forumTab';
+import {FORUM_TAB_TRANSITION_DURATION, ForumTab} from '@components/forumTab/forumTab';
 import findForumTabByPeerId from '@components/forumTab/findForumTabByPeerId';
 import shouldOpenForumAsNavigationTab from '@components/forumTab/communityOpenMode';
 import isCommunityChat from '@appManagers/utils/communities/isCommunity';
@@ -1639,7 +1639,7 @@ export class AppDialogsManager {
 
   private transitionDrawersParent(forwards: boolean, useRafs?: number) {
     const deferred = deferredPromise<void>();
-    const duration = 300;
+    const duration = FORUM_TAB_TRANSITION_DURATION;
     SetTransition({
       element: appSidebarLeft.sidebarEl,
       className: 'is-forum-visible',
