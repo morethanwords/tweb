@@ -18,7 +18,9 @@ type DownloadItem = ServiceDownloadTaskPayload & {
   controller: ReadableStreamController<Uint8Array>,
   promise: CancellablePromise<void>,
   // downloadPromise: Promise<void>,
-  used?: boolean
+  used?: boolean,
+  // * the MTProto worker's port its parts come through
+  port: MessageEventSource
 };
 const downloadMap: Map<string, DownloadItem> = new Map();
 // * a download is made in the MTProto worker after the tab has heard of its request (downloadRequestReceived): two
@@ -33,7 +35,7 @@ const DOWNLOAD_TEST = false;
 type A = Parameters<ServiceMessagePort<false>['addMultipleEventsListeners']>[0];
 
 const events: A = {
-  download: (payload) => {
+  download: (payload, source) => {
     const {id} = payload;
     if(downloadMap.has(id)) {
       return Promise.reject(DOWNLOAD_ERROR);
@@ -91,7 +93,8 @@ const events: A = {
       // downloadPromise,
       promise,
       controller,
-      log
+      log,
+      port: source
     };
 
     downloadMap.set(id, item);
@@ -149,8 +152,21 @@ export default function handleDownload(serviceMessagePort: ServiceMessagePort<fa
 
   return {
     onDownloadFetch,
-    onClosedWindows: cancelAllDownloads
+    onClosedWindows: cancelAllDownloads,
+    onPortGone: cancelDownloadsThrough
   };
+}
+
+// * the port the parts of these come through is gone, and no more of them comes: they fail rather than wait for good. One
+// * that has all its parts (finalized) is read to its end
+function cancelDownloadsThrough(port: MessageEventSource) {
+  for(const item of downloadMap.values()) {
+    if(item.port === port && !item.promise.isFulfilled) {
+      item.log('its port has gone');
+      item.promise.reject(DOWNLOAD_ERROR);
+      item.controller.error(DOWNLOAD_ERROR);
+    }
+  }
 }
 
 function onDownloadFetch(event: FetchEvent, params: string) {

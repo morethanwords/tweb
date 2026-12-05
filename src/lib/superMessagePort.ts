@@ -90,12 +90,14 @@ type ListenPort = WindowProxy | MessagePort | ServiceWorker | Worker | ServiceWo
 type SendPort = Pick<MessageEventSource, 'postMessage'>/* WindowProxy | MessagePort | ServiceWorker | Worker */;
 
 export type MessageListenPort = ListenPort;
-export type MessageSendPort = SendPort;
 
 type ListenerCallback = (payload: any, source: MessageEventSource, event: MessageEvent<any>) => any;
 type Listeners = Record<string, ListenerCallback>;
 
 const USE_LOCKS = true;
+// * how long a page waits for its worker's first answer, and the service worker for the MTProto worker it hands its
+// * port to
+export const WORKER_ANSWER_TIMEOUT = 15e3;
 const USE_BATCHING = true;
 
 // * how long the lock a page told can take to show among the origin's locks: one that never does is of a page gone
@@ -276,16 +278,7 @@ class SuperMessagePort<
 
     if(typeof(window) !== 'undefined' && USE_LOCKS) {
       if('locks' in navigator) {
-        const id = ['lock', tabId, this.logSuffix || '', Math.random() * 0x7FFFFFFF | 0].join('-');
-        this.log.warn('created lock', id);
-        const promise = new Promise<void>((resolve) => this.heldLocks.set(port, {resolve, id}))
-        .then(() => this.heldLocks.delete(port));
-        navigator.locks.request(id, () => promise);
-        // * told at once, not once granted: a shared worker has the page from `new SharedWorker()` on, and a page closed
-        // * or reloaded in between was never detached there - every call that waits for all the pages
-        // * (`invokeExceptSourceAsync`) waited for it forever. The other side asks for it only once this request is
-        // * there (`processLockTask`), or it could be granted it first and take this page for a gone one
-        this.resendLockTask(port);
+        this.holdLock(port);
       } else {
         // * not on beforeunload: the page can ask there to be stayed on (a call), and stays with its ports closed
         window.addEventListener('pagehide', () => {
@@ -296,6 +289,39 @@ class SuperMessagePort<
     }
 
     this.releasePending();
+  }
+
+  /**
+   * A lock held for as long as this side has the port, told to the other side, which lets go of the port once the
+   * lock is let go of (`processLockTask`): this side has gone, or let go of the port itself. A page holds one for every
+   * port it attaches; a worker, for a port it is to be known gone by
+   */
+  public holdLock(port: SendPort) {
+    if(!USE_LOCKS || !('locks' in navigator) || this.heldLocks.has(port)) {
+      return;
+    }
+
+    const id = ['lock', tabId, this.logSuffix || '', Math.random() * 0x7FFFFFFF | 0].join('-');
+    this.log.warn('created lock', id);
+    const promise = new Promise<void>((resolve) => this.heldLocks.set(port, {resolve, id}))
+    .then(() => this.heldLocks.delete(port));
+    navigator.locks.request(id, () => promise);
+    // * told at once, not once granted: a shared worker has the page from `new SharedWorker()` on, and a page closed
+    // * or reloaded in between was never detached there - every call that waits for all the pages
+    // * (`invokeExceptSourceAsync`) waited for it forever. The other side asks for it only once this request is
+    // * there (`processLockTask`), or it could be granted it first and take this page for a gone one
+    this.resendLockTask(port);
+  }
+
+  /** Whether the side at this port has told the lock it holds for it: it is let go of once that side goes */
+  public isLockTold(port: MessageEventSource) {
+    for(const source of this.requestedLocks.values()) {
+      if(source === port) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   public resendLockTask(port: SendPort) {
@@ -317,6 +343,12 @@ class SuperMessagePort<
     });
 
     return withTimeout(answered, timeout, false).finally(() => this.pingResolves.delete(port));
+  }
+
+  /** Lets go of the port and tells the other side to: what waits on it there fails as well, and that side lets go of it */
+  public closePort(port: SendPort) {
+    this.postMessage(port, this.createTask('close', undefined));
+    this.detachPort(port as ListenPort);
   }
 
   public detachPort(port: ListenPort) {

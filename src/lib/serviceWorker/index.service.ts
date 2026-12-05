@@ -9,7 +9,6 @@ import {clearLogBuffer, getLogEntries, setLogBufferEnabled} from '@lib/debug/log
 import listenMessagePort from '@helpers/listenMessagePort';
 import {deleteClientAccount, setClientAccount} from '@lib/serviceWorker/clientAccounts';
 import {getWindowClients} from '@helpers/context';
-import {MessageSendPort} from '@lib/superMessagePort';
 import handleDownload from '@lib/serviceWorker/download';
 import onShareFetch, {checkWindowClientForDeferredShare} from '@lib/serviceWorker/share';
 import {onRtmpFetch, onRtmpLeftCall} from '@lib/serviceWorker/rtmp';
@@ -19,6 +18,7 @@ import {onHlsStreamFetch} from '@lib/hls/onHlsStreamFetch';
 import {onHlsPlaylistFetch} from '@lib/hls/onHlsPlaylistFetch';
 import {setEnvironment} from '@environment/utils';
 import cryptoMessagePort from '@lib/crypto/cryptoMessagePort';
+import {WORKER_ANSWER_TIMEOUT} from '@lib/superMessagePort';
 import EncryptionKeyStore from '@lib/passcode/keyStore';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import {watchMtprotoOnDev} from '@lib/serviceWorker/watchMtprotoOnDev';
@@ -32,10 +32,23 @@ export const log = logger('SW', LogTypes.Error | LogTypes.Debug | LogTypes.Log |
 const ctx = self as any as ServiceWorkerGlobalScope;
 
 // #if !MTPROTO_SW
+// * The site may run more than one MTProto worker - a SharedWorker is one per URL, and a tab's query string goes into its
+// * worker's - and this port leads to one of them: the worker of the tab it went through, which holds a lock for it.
+// * It is let go of once that worker goes, or once the tab goes before any worker took it, and the next tab to answer
+// * gets a new one: a tab of another worker may be left
 let _mtprotoMessagePort: MessagePort;
+let mtprotoPortWindowId: string;
 export const getMtprotoMessagePort = () => _mtprotoMessagePort;
+// * the tabs whose workers did not answer through the ports they were handed, in the order they last did not: another
+// * tab that answers in this while gets the next one
+const unansweredWindowIds: Set<string> = new Set();
+let waitingWindows: Map<string, WindowClient>;
+const UNANSWERED_WINDOW_WAIT = 1e3;
 
+// * the crypto port goes to the crypto worker of the tab it went through, and is there as long as that tab is: not with
+// * the MTProto worker, whose port may move to another tab's - one with no crypto worker, which hands it on to nobody
 let _cryptoMessagePort: MessagePort;
+let cryptoPortWindowId: string;
 
 export const invokeVoidAll: ServiceMessagePort['invokeVoid'] = (...args) => {
   getWindowClients().then((windowClients) => {
@@ -70,21 +83,90 @@ log('init');
 //   log('hello from sw data:>>', enc);
 // }, 1000);
 
-const sendMessagePort = (source: MessageSendPort) => {
+const sendMessagePort = (source: WindowClient) => {
   const channel = new MessageChannel();
-  serviceMessagePort.attachPort(_mtprotoMessagePort = channel.port1);
+  const port = channel.port1;
+  serviceMessagePort.attachPort(_mtprotoMessagePort = port);
+  mtprotoPortWindowId = source.id;
   serviceMessagePort.invokeVoid('port', undefined, source, [channel.port2]);
+  !_cryptoMessagePort && sendCryptoPort(source);
 
-  const channel2 = new MessageChannel();
-  cryptoMessagePort.attachPort(_cryptoMessagePort = channel2.port1);
-  serviceMessagePort.invokeVoid('serviceCryptoPort', undefined, source, [channel2.port2]);
+  // * the tab answered hello, not its worker: one whose worker has gone (or does not answer) answers all the same, and
+  // * may stay. Another tab that answers gets a new port then. As long as a tab gives its own worker as it starts: the
+  // * port may be one of its first messages. (Not the crypto port: a tab with no crypto worker, which runs it in its own
+  // * thread, never hands it on)
+  serviceMessagePort.whenAnswers(port, WORKER_ANSWER_TIMEOUT).then((answered) => {
+    unansweredWindowIds.delete(source.id);
+    if(!answered && port === _mtprotoMessagePort) {
+      unansweredWindowIds.add(source.id);
+      replaceMessagePorts('mtproto port not answered');
+    }
+  });
 };
 
-const sendMessagePortIfNeeded = (source: MessageSendPort) => {
-  if(!connectedWindows.size && !_mtprotoMessagePort) {
-    log('sending message port for mtproto');
-    sendMessagePort(source);
+const sendCryptoPort = (source: WindowClient) => {
+  const channel = new MessageChannel();
+  cryptoMessagePort.attachPort(_cryptoMessagePort = channel.port1);
+  cryptoPortWindowId = source.id;
+  serviceMessagePort.invokeVoid('serviceCryptoPort', undefined, source, [channel.port2]);
+};
+
+const sendMessagePortIfNeeded = (source: WindowClient) => {
+  if(_mtprotoMessagePort) {
+    // * the tab the crypto port went through has gone
+    !_cryptoMessagePort && sendCryptoPort(source);
+    return;
   }
+
+  if(unansweredWindowIds.has(source.id)) {
+    // * however often they answer in the while; after it, should no other tab have answered, the one of them that did
+    // * not the longest ago gets it - its worker may only have been slow - and should none be left, every tab is asked
+    if(!waitingWindows) {
+      waitingWindows = new Map();
+      setTimeout(() => {
+        const windows = waitingWindows;
+        waitingWindows = undefined;
+        if(_mtprotoMessagePort) {
+          return;
+        }
+
+        const id = [...unansweredWindowIds].find((id) => windows.has(id) && connectedWindows.has(id));
+        id ? sendMessagePort(windows.get(id)) : checkWindows('unanswered windows gone');
+      }, UNANSWERED_WINDOW_WAIT);
+    }
+
+    waitingWindows.set(source.id, source);
+    return;
+  }
+
+  log('sending message port for mtproto');
+  sendMessagePort(source);
+};
+
+// * what waits on it fails on both sides - the saves to disk coming through the port too - and is asked again of the
+// * next ones. The other sides let go of them as well (the crypto worker keeps every port it is given)
+const letGoOfCryptoPort = () => {
+  const cryptoPort = _cryptoMessagePort;
+  _cryptoMessagePort = cryptoPortWindowId = undefined;
+  cryptoPort && cryptoMessagePort.closePort(cryptoPort);
+};
+
+const letGoOfMessagePorts = () => {
+  const mtprotoPort = _mtprotoMessagePort;
+  _mtprotoMessagePort = mtprotoPortWindowId = undefined;
+  if(mtprotoPort) {
+    serviceMessagePort.closePort(mtprotoPort);
+    onDownloadPortGone(mtprotoPort);
+  }
+
+  !connectedWindows.has(cryptoPortWindowId) && letGoOfCryptoPort();
+};
+
+// * the worker the ports lead to has gone, or never took them: the next tab to answer gets new ones
+const replaceMessagePorts = (reason: string) => {
+  log.warn(reason);
+  letGoOfMessagePorts();
+  checkWindows(reason);
 };
 
 const onWindowConnected = (source: WindowClient, from: string) => {
@@ -98,6 +180,8 @@ const onWindowConnected = (source: WindowClient, from: string) => {
 
   if(connectedWindows.has(source.id)) {
     _log('already connected', source.id);
+    // * the port it may have handed on is gone with its worker
+    sendMessagePortIfNeeded(source);
     return;
   }
 
@@ -184,7 +268,8 @@ serviceMessagePort.addMultipleEventsListeners({
 
 const {
   onDownloadFetch,
-  onClosedWindows: onDownloadClosedWindows
+  onClosedWindows: onDownloadClosedWindows,
+  onPortGone: onDownloadPortGone
 } = handleDownload(serviceMessagePort);
 
 const helloAwaiting: Set<string> = new Set();
@@ -230,13 +315,22 @@ const connectedWindows: Map<string, WindowClient> = new Map();
 (self as any).connectedWindows = connectedWindows;
 listenMessagePort(serviceMessagePort, undefined, (source) => {
   log('something has disconnected', source);
-  const isWindowClient = source instanceof WindowClient;
-  if(!isWindowClient || !connectedWindows.has(source.id)) {
-    log.warn('it is not a window');
+  if(!(source instanceof WindowClient)) {
+    // * the MTProto worker the port leads to has let go of it: it has gone (`holdLock`)
+    if(source && source === _mtprotoMessagePort) {
+      replaceMessagePorts('mtproto worker gone');
+    }
+
+    return;
+  }
+
+  if(!connectedWindows.has(source.id)) {
+    log.warn('it is not a connected window');
     return;
   }
 
   connectedWindows.delete(source.id);
+  unansweredWindowIds.delete(source.id);
   deleteClientAccount(source.id);
   log('window disconnected, left', connectedWindows.size);
   if(!connectedWindows.size) {
@@ -249,16 +343,20 @@ listenMessagePort(serviceMessagePort, undefined, (source) => {
     EncryptionKeyStore.resetDeferred();
     DeferredIsUsingPasscode.resetDeferred();
 
-    if(_mtprotoMessagePort) {
-      serviceMessagePort.detachPort(_mtprotoMessagePort);
-      _mtprotoMessagePort = undefined;
-    }
-    if(_cryptoMessagePort) {
-      cryptoMessagePort.detachPort(_cryptoMessagePort);
-      _cryptoMessagePort = undefined;
-    }
+    letGoOfMessagePorts();
 
     onDownloadClosedWindows();
+  } else {
+    if(source.id === mtprotoPortWindowId && !serviceMessagePort.isLockTold(_mtprotoMessagePort)) {
+      // * the port went through this tab, and no worker has taken it: the tab's had gone, or the tab went first
+      replaceMessagePorts('mtproto port not taken');
+    }
+
+    if(source.id === cryptoPortWindowId) {
+      // * its crypto worker has gone with it
+      letGoOfCryptoPort();
+      checkWindows('crypto port gone');
+    }
   }
 });
 // #endif

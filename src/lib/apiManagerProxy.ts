@@ -20,7 +20,7 @@ import loadStateForAllAccountsOnce from '@appManagers/utils/state/loadState';
 import opusDecodeController, {getReceivedOpusMaxSize} from '@lib/opusDecodeController';
 import MTProtoMessagePort, {ThreadedWorkerEvents} from '@lib/mainWorker/mainMessagePort';
 import cryptoMessagePort from '@lib/crypto/cryptoMessagePort';
-import SuperMessagePort from '@lib/superMessagePort';
+import SuperMessagePort, {WORKER_ANSWER_TIMEOUT} from '@lib/superMessagePort';
 import IS_SHARED_WORKER_SUPPORTED from '@environment/sharedWorkerSupport';
 import {IS_SAFARI} from '@environment/userAgent';
 import toggleStorages from '@helpers/toggleStorages';
@@ -187,8 +187,7 @@ export type TabState = {
 
 // * this client's own registration, of all the origin has
 const SERVICE_WORKER_SCOPE = './';
-// * how long a page waits for its worker's first answer, and when it last started again for want of one
-const WORKER_ANSWER_TIMEOUT = 15e3;
+// * when a page last started again for want of its worker's first answer (`WORKER_ANSWER_TIMEOUT`)
 const WORKER_SILENT_KEY = 'tweb-worker-silent';
 // * the account a tab is of as it starts again on its own, in the tab's storage (`expectAccount`)
 const EXPECTED_ACCOUNT_KEY = 'tweb-expected-account';

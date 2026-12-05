@@ -61,6 +61,9 @@ export async function signInTo(page: Page, url: string, sessions: {userId: numbe
   await chatsShown(page);
 }
 
+// * what the second tab's URL has, and so its worker's: the first one's has none
+export const SECOND_WORKER_FLAG = 'e2eSecondWorker';
+
 /**
  * A tab of the site on each of two MTProto workers (`run`), with the browser's CDP session that sees them. `beforeSecond`
  * runs once the first tab is open, before the second one opens
@@ -76,7 +79,7 @@ export const onTwoWorkers = async(
     const tabs = [await context.newPage(), await context.newPage()];
     await openClient(tabs[0], '/');
     await beforeSecond?.(tabs);
-    await openClient(tabs[1], '/?e2eSecondWorker=1');
+    await openClient(tabs[1], `/?${SECOND_WORKER_FLAG}=1`);
     await expect.poll(async() => (await mtprotoWorkers(cdp)).length, {timeout: 30_000}).toBe(2);
     await run(tabs, cdp);
   } finally {

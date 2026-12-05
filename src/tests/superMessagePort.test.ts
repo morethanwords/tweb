@@ -1,6 +1,7 @@
 import SuperMessagePort from '@lib/superMessagePort';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import filterUnique from '@helpers/array/filterUnique';
+import pause from '@helpers/schedulers/pause';
 
 type TestMethods = {
   call: (payload: {
@@ -238,19 +239,22 @@ class TabMessagePort extends TestMessagePort {
   }
 }
 
-// * a page as it connects: its port is the other side's at once, and the page asks for its lock then
-function connectPage() {
+// * a page as it connects: its port is the other side's at once, and the page asks for its lock then. `asWorker`: out of a
+// * page (no `window`), which asks for none of its own accord - before the locks are stubbed, which go with the globals
+function connectPage(asWorker?: boolean) {
   const [pagePort, otherPort] = createPorts();
 
   const page = new TabMessagePort();
   const other = new TabMessagePort();
   other.connect(otherPort);
+  asWorker && vi.stubGlobal('window', undefined);
   page.attachPort(pagePort as any);
+  asWorker && vi.unstubAllGlobals();
 
-  return {page, other};
+  return {page, other, pagePort, otherPort};
 }
 
-describe('SuperMessagePort: a page that goes is detached', () => {
+function useFakeTimersAndStubs() {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -259,6 +263,10 @@ describe('SuperMessagePort: a page that goes is detached', () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
+}
+
+describe('SuperMessagePort: a page that goes is detached', () => {
+  useFakeTimersAndStubs();
 
   test('when it goes before its lock is granted', async() => {
     const locks = stubLocks();
@@ -313,6 +321,63 @@ describe('SuperMessagePort: a page that goes is detached', () => {
     locks.pageGone(locks.names()[0]);
     await vi.advanceTimersByTimeAsync(0);
     expect(told).toBe(true);
+  });
+});
+
+// * A worker holds no lock for a port of its own accord, as a page does: the service worker's port, which leads to the
+// * MTProto worker it went to, is one it holds a lock for, so that the service worker knows when that worker has gone
+describe('SuperMessagePort: a worker that holds a lock for a port', () => {
+  useFakeTimersAndStubs();
+
+  test('is known to the other side, which lets go of the port once the worker goes', async() => {
+    const {page: worker, other, pagePort: workerPort, otherPort} = connectPage(true);
+    const locks = stubLocks();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(locks.names(), 'none of its own accord').toHaveLength(0);
+    expect(other.isLockTold(otherPort as any)).toBe(false);
+
+    worker.holdLock(workerPort as any);
+    worker.holdLock(workerPort as any);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(locks.names(), 'one for the port').toHaveLength(1);
+    expect(other.isLockTold(otherPort as any)).toBe(true);
+    expect(other.sendPortsCount).toBe(1);
+
+    locks.pageGone(locks.names()[0]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(other.sendPortsCount).toBe(0);
+  });
+
+  test('lets go of it with the port, and the other side lets go of the port', async() => {
+    const {page: worker, other, pagePort: workerPort} = connectPage(true);
+    const locks = stubLocks();
+    worker.holdLock(workerPort as any);
+    await vi.advanceTimersByTimeAsync(0);
+
+    // * a newer port took its place
+    worker.detachPort(workerPort as any);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(locks.names()).toHaveLength(0);
+    expect(other.sendPortsCount).toBe(0);
+  });
+});
+
+describe('SuperMessagePort: a port one side closes', () => {
+  test('is let go of by the other side too, and what waits on it there fails', async() => {
+    const {client, worker, clientPort, workerPort} = createPair();
+    // * asked of the side that closes, through this port, and never answered
+    client.addEventListener('call', () => new Promise(() => {}));
+    let failedWith: string;
+    worker.invoke('call', {kind: 'value', value: 'never answered'}, undefined, workerPort as any)
+    .catch((error: ApiError) => failedWith = error.type);
+    await pause(0);
+
+    client.closePort(clientPort as any);
+    await pause(0);
+
+    expect(failedWith).toBe('PORT_DISCONNECTED');
+    expect(worker.awaitingCount).toBe(0);
+    expect((worker as TabMessagePort as any).sendPorts).toHaveLength(0);
   });
 });
 

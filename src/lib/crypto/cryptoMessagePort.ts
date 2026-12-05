@@ -56,24 +56,28 @@ export class CryptoMessagePort<Master extends boolean = false> extends SuperMess
     }
 
     const isSpread = method === 'aes-encrypt' || method === 'aes-decrypt';
-    const sendPortIndex = isSpread ?
-      this.lastIndex = (this.lastIndex + 1) % this.sendPorts.length :
-      0;
-    const port = this.sendPorts[sendPortIndex];
+    const getPort = () => this.sendPorts[isSpread ? this.lastIndex = (this.lastIndex + 1) % this.sendPorts.length : 0];
+    // * with no port there (the service worker's, handed over again) the call waits for the next one, and is asked again
+    // * should that one go unanswered - which a call that hands its buffers over cannot be: they are copied then
+    const getTransfer = (port: unknown) => port ? transfer : undefined;
 
-    // * the local data key goes over as its bytes: see `LocalDataKey`
+    // * the local data key goes over as its bytes: see `LocalDataKey`. The port is the one there once they are: one let
+    // * go of in the while (the service worker's, handed over again) would keep the call for good
     const keyArgs = (method === 'aes-local-encrypt' || method === 'aes-local-decrypt') && args[0] as EncryptLocalDataArgs;
     if(keyArgs && !ArrayBuffer.isView(keyArgs.key)) {
       return toLocalDataKeyBytes(keyArgs.key).then((key) => {
         // @ts-ignore
-        return this.invoke('invoke', {method, args: [{...keyArgs, key}]}, undefined, port, transfer);
+        const port = getPort();
+        return this.invoke('invoke', {method, args: [{...keyArgs, key}]}, undefined, port, getTransfer(port));
       }) as Promise<any>;
     }
+
+    const port = getPort();
 
     // * read before the call: a transferred buffer is empty after it
     const aesBytes = isSpread && this.onBusy ? (args[0] as Uint8Array)?.byteLength || 0 : 0;
     // @ts-ignore
-    const promise: Promise<any> = this.invoke('invoke', payload, undefined, port, transfer);
+    const promise: Promise<any> = this.invoke('invoke', payload, undefined, port, getTransfer(port));
     if(aesBytes) {
       this.aesBytesInFlight += aesBytes;
       if(this.aesBytesInFlight > AES_BYTES_PER_WORKER * this.sendPorts.length) {

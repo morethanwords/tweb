@@ -85,7 +85,7 @@ export default class ServiceMessagePort<Master extends boolean = false> extends 
   clearLogs: (payload: void) => void
 
   // from mtproto worker
-  download: (payload: ServiceDownloadTaskPayload) => void,
+  download: (payload: ServiceDownloadTaskPayload, source: MessageEventSource) => void,
   downloadChunk: (payload: {id: ServiceDownloadTaskPayload['id'], chunk: Uint8Array}) => void
   downloadFinalize: (payload: ServiceDownloadTaskPayload['id']) => void,
   downloadCancel: (payload: ServiceDownloadTaskPayload['id']) => void,

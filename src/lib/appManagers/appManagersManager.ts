@@ -242,8 +242,9 @@ export class AppManagersManager {
     this._isServiceWorkerOnline = CAN_USE_SERVICE_WORKER ? value : false;
   }
 
+  // * none while no port of the service worker is attached: what is saved to disk is made in the tab then
   public getServiceMessagePort() {
-    return this._isServiceWorkerOnline ? this.serviceMessagePort : undefined;
+    return this._isServiceWorkerOnline && this._serviceMessagePort ? this.serviceMessagePort : undefined;
   }
 
   /**
@@ -258,7 +259,8 @@ export class AppManagersManager {
 
   public onServiceWorkerPort(event: MessageEvent<any>) {
     if(this.serviceMessagePort) {
-      this.serviceMessagePort.detachPort(this._serviceMessagePort);
+      // * none when the service worker let go of the one before
+      this._serviceMessagePort && this.serviceMessagePort.detachPort(this._serviceMessagePort);
       this._serviceMessagePort = undefined;
     } else {
       this.serviceMessagePort = new ServiceMessagePort();
@@ -308,11 +310,22 @@ export class AppManagersManager {
           return pushSingleManager.decryptPush(payload.p, payload.keyIdBase64);
         }
       });
+
+      // * the service worker let go of the port (it was taken from this worker for another one): nothing more is sent
+      // * through it
+      this.serviceMessagePort.setOnPortDisconnect((port) => {
+        if(port === this._serviceMessagePort) {
+          this._serviceMessagePort = undefined;
+        }
+      });
     }
 
     // * port can be undefined in the future
     if(this._serviceMessagePort = event.ports[0]) {
       this.serviceMessagePort.attachPort(this._serviceMessagePort);
+      // * the service worker streams through this worker while it holds the port, and once it is gone hands a tab of
+      // * another worker of the site a new one
+      this.serviceMessagePort.holdLock(this._serviceMessagePort);
     }
   }
 }
