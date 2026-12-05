@@ -1,4 +1,4 @@
-import type {TrueDcId} from '@types';
+import type {DcAuthKey, DcId, DcServerSalt, TrueDcId} from '@types';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
 
 export const CURRENT_ACCOUNT_QUERY_PARAM = 'account';
@@ -15,6 +15,13 @@ export const MAX_ACCOUNTS = MAX_ACCOUNTS_PREMIUM;
 export const ACCOUNT_NUMBERS: ActiveAccountNumber[] = [1, 2, 3, 4];
 
 export const DC_IDS: TrueDcId[] = [1, 2, 3, 4, 5];
+
+/** Where an account's data keeps a DC's permanent auth key and its server salt */
+export function getPermAuthKeyFields(dcId: DcId) {
+  const ak: DcAuthKey = `dc${dcId}_auth_key` as any;
+  const ss: DcServerSalt = `dc${dcId}_server_salt` as any;
+  return {ak, ss};
+}
 
 // * what the session's storage keeps of the accounts' sign-ins: encrypted with the passcode on, in the clear with it off
 export const SIGN_IN_KEYS = ['account1', 'account2', 'account3', 'account4', 'auth_key_fingerprint', 'user_auth', 'dc'] as const;

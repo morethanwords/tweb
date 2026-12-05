@@ -316,28 +316,3 @@ describe('a write with the passcode on', () => {
     expect(answered).toBe('saved');
   });
 });
-
-describe('a worker\'s copy of what the passcode keeps', () => {
-  // * read once: another worker of the site writes the same store, whole
-  test('is told from the disk\'s once another worker has written it, and only by the keys asked about', async() => {
-    const {sessionStorage} = await start({encrypted: encryptForTest({account1: ACCOUNT, user_auth: USER_AUTH}, KEY)});
-    expect(await sessionStorage.get('account1')).toEqual(ACCOUNT);
-    expect(await sessionStorage.isEncryptedAsStored?.(['account1', 'account2'])).toBe(true);
-
-    const [{default: IDBStorage}, {getCommonDatabaseState}] = await Promise.all([
-      import('@lib/files/idb'),
-      import('@config/databases/state')
-    ]);
-    await new IDBStorage(getCommonDatabaseState(), 'localStorage__encrypted')
-    .save('data', encryptForTest({account1: {...ACCOUNT, userId: '2'}, user_auth: USER_AUTH}, KEY));
-
-    expect(await sessionStorage.isEncryptedAsStored?.(['account1', 'account2'])).toBe(false);
-    expect(await sessionStorage.isEncryptedAsStored?.(['user_auth'])).toBe(true);
-  });
-
-  test('is the disk\'s once its own writes are there', async() => {
-    const {sessionStorage} = await start({encrypted: encryptForTest({account1: ACCOUNT}, KEY)});
-    await sessionStorage.set({account2: {...ACCOUNT, userId: '2'} as any});
-    expect(await sessionStorage.isEncryptedAsStored?.(['account1', 'account2'])).toBe(true);
-  });
-});

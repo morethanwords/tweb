@@ -110,11 +110,30 @@ export class LocalStorage<Storage extends Record<string, any>> {
    * written the key since it was last read. Whether it did
    */
   public deleteIfEqual(key: keyof Storage, value: Storage[keyof Storage]) {
-    if(!deepEqual(this.get(key, false), value)) {
-      return false;
+    return this.setIfEqual(key, undefined, value);
+  }
+
+  /**
+   * Writes `value` (none: removes the key) only while the key still holds `expected`, read and written at once: another
+   * client (Web A), or another worker of the site through its tab, may have written it since it was read. Whether the key
+   * holds `value` by then: every tab of a worker is asked, and the worker hears the first to answer - one that compared
+   * after another tab wrote it among them
+   */
+  public setIfEqual<T extends keyof Storage>(key: T, value: Storage[T] | undefined, expected: Storage[T] | undefined) {
+    const current = this.get(key, false);
+    if(!deepEqual(current, value)) {
+      if(!deepEqual(current, expected)) {
+        return false;
+      }
+
+      if(value === undefined) this.delete(key);
+      else this.set({[key]: value} as unknown as Partial<Storage>);
+      return true;
     }
 
-    this.delete(key);
+    // * written by another tab: what this one answers from keeps up with it
+    if(value === undefined) delete this.cache[key];
+    else this.cache[key] = value;
     return true;
   }
 
@@ -156,12 +175,12 @@ export class LocalStorage<Storage extends Record<string, any>> {
 export interface LocalStorageProxyTask extends WorkerTaskTemplate {
   type: 'localStorageProxy',
   payload: {
-    type: 'set' | 'get' | 'delete' | 'deleteIfEqual' | 'clear' | 'toggleStorage',
+    type: 'set' | 'get' | 'delete' | 'deleteIfEqual' | 'setIfEqual' | 'clear' | 'toggleStorage',
     args: any[]
   }
 };
 
-type EncryptedLocalStorageProxyTaskType = 'save' | 'get' | 'delete';
+type EncryptedLocalStorageProxyTaskType = 'get' | 'writeAsStored' | 'getClears';
 
 export interface LocalStorageEncryptedProxyTaskPayload {
   type: EncryptedLocalStorageProxyTaskType;
@@ -332,11 +351,15 @@ export default class LocalStorageController<Storage extends Record<string, any>>
   }
 
 
+  /**
+   * `useCache: false` - as it is stored, past what the tab that answers last wrote of it, and past the worker's copy of
+   * the encrypted part, read once: Web A and the other workers of the site write the same keys
+   */
   public async get<Key extends keyof Storage>(key: StringKey<Key>, useCache?: boolean) {
     await this.waitEncryptionToFinish();
 
     if(await this.shouldUseEncryptableStorage(key)) {
-      const result = await this.encryptedStorageProxy('get', [key]); // uses cache by default
+      const result = await this.encryptedStorageProxy('get', [key], useCache === false);
       return result[0] as Storage[Key];
     }
 
@@ -351,8 +374,8 @@ export default class LocalStorageController<Storage extends Record<string, any>>
     const encryptableKeys = Object.keys(obj).filter(key => this.encryptableKeys.has(key));
 
     if(encryptableKeys.length && await this.shouldUseEncryptableStorage(encryptableKeys[0])) {
-      const values = encryptableKeys.map((key) => obj[key]);
-      await this.encryptedStorageProxy('save', encryptableKeys, values);
+      // * over what the encrypted part keeps, past the worker's copy of it (`writeAsStored`)
+      await this.encryptedStorageProxy('writeAsStored', Object.fromEntries(encryptableKeys.map((key) => [key, obj[key]])));
       encryptableKeys.forEach((key) => {
         delete obj[key];
       });
@@ -367,10 +390,44 @@ export default class LocalStorageController<Storage extends Record<string, any>>
     await this.waitEncryptionToFinish();
 
     if(await this.shouldUseEncryptableStorage(key)) {
-      return this.encryptedStorageProxy('delete', key);
+      await this.encryptedStorageProxy('writeAsStored', {[key]: undefined});
+      return;
     }
 
     return this.localStorageProxy<void>('delete', key);
+  }
+
+  /**
+   * Writes `value` (none: removes it) only while the key, as it is stored, still holds `expected`, read and written at
+   * once, wherever it is kept: Web A and the other workers of the site write the same keys. Whether it did; nothing when
+   * the store was cleared under it (the last account signed out) - since it was asked for, or since `clears` were
+   * counted (`clearsOf`): what was read or asked for before is not written after
+   */
+  public async setIfEqual<Key extends keyof Storage>(
+    key: StringKey<Key>,
+    value: Storage[Key] | undefined,
+    expected: Storage[Key] | undefined,
+    clears?: number
+  ) {
+    await this.waitEncryptionToFinish();
+
+    if(await this.shouldUseEncryptableStorage(key)) {
+      return this.encryptedStorageProxy('writeAsStored', {[key]: value}, {[key]: expected}, clears);
+    }
+
+    return this.localStorageProxy<boolean>('setIfEqual', key, value, expected);
+  }
+
+  /**
+   * How many times the store `key` is kept in has been cleared so far, for `setIfEqual`. Nothing where they are not
+   * counted: in localStorage
+   */
+  public async clearsOf<Key extends keyof Storage>(key: StringKey<Key>): Promise<number | undefined> {
+    await this.waitEncryptionToFinish();
+
+    if(await this.shouldUseEncryptableStorage(key)) {
+      return this.encryptedStorageProxy('getClears');
+    }
   }
 
   /**
@@ -400,12 +457,6 @@ export default class LocalStorageController<Storage extends Record<string, any>>
   }
 
   /** Whether `key` opens the encrypted store (`EncryptedStorageLayer.opensWith`) */
-  /** Whether this worker's copy of the encrypted part holds `keys` as the disk does (`EncryptedStorageLayer.isAsStored`) */
-  public async isEncryptedAsStored(keys: StringKey<keyof Storage>[]) {
-    const encryptedStorage = await this.getEncryptedStorage();
-    return encryptedStorage.isAsStored(keys);
-  }
-
   public isEncryptedWith(key: CryptoKey) {
     return EncryptedStorageLayer.opensWith(
       LocalStorageController.ENCRYPTION_DB, LocalStorageController.ENCRYPTION_DB_STORE_NAME, key
@@ -436,13 +487,27 @@ export default class LocalStorageController<Storage extends Record<string, any>>
   }
 
   /**
-   * Reads the encrypted store into memory with the current key, to be awaited before that key is replaced
+   * Reads the encrypted store into memory with the current key, to be awaited before that key is replaced: from the disk,
+   * not as this worker read it at its start - it is written whole with the new key, and another worker may have written
+   * it since (moved the slots, signing an account out)
    */
   public async loadEncryptable() {
     if(this.warnAboutEncrypting('loadEncryptable')) return;
 
     const encryptedStorage = await this.getEncryptedStorage();
-    await encryptedStorage.ensureLoaded();
+    await encryptedStorage.reload();
+  }
+
+  /**
+   * `change` - the passcode's key replaced: the encrypted part read with the old key (`loadEncryptable`) and written
+   * whole with the new one (`reEncryptEncryptable`) - with none of it written over or read from the disk meanwhile
+   * (`EncryptedStorageLayer.whileKeyChanges`): a write between would go with the old key, or under the whole one
+   */
+  public async whileKeyChanges(change: () => Promise<void>) {
+    if(this.warnAboutEncrypting('whileKeyChanges')) return change();
+
+    const encryptedStorage = await this.getEncryptedStorage();
+    await encryptedStorage.whileKeyChanges(change);
   }
 
   public async reEncryptEncryptable() {
@@ -460,7 +525,8 @@ export default class LocalStorageController<Storage extends Record<string, any>>
     await this.whileEncrypting(async() => {
       const encryptedStorage = await this.getEncryptedStorage();
 
-      const entries = await encryptedStorage.getAllEntries();
+      // * as kept, not as this worker read it at its start: another worker may have written it since
+      const entries = await encryptedStorage.getAllEntries(true);
       const filteredEntries = entries.filter((entry) => this.encryptableKeys.has(entry[0] as any)); // just in case
 
       const data = Object.fromEntries(filteredEntries);

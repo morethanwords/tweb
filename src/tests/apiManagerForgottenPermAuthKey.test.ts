@@ -9,8 +9,9 @@ vi.mock('@lib/accounts/accountController', () => ({
   default: {
     shifting: false,
     get: async() => accounts.data,
+    // * with the record as it is then, as the real one answers
     update: async(_accountNumber: number, patch: any) => {
-      Object.assign(accounts.data, typeof(patch) === 'function' ? patch(accounts.data) : patch);
+      return Object.assign(accounts.data, typeof(patch) === 'function' ? patch(accounts.data) : patch);
     }
   }
 }));
@@ -90,21 +91,30 @@ function makeServer(knownPermAuthKeys: MTAuthKey[], refusedBindings = 0) {
   return {server, networkerFactory, authorizer};
 }
 
-async function startAccount(permAuthKey: MTAuthKey, server: ReturnType<typeof makeServer>) {
+/**
+ * An account whose key of `dcId` is `permAuthKey`; of another DC than its own, its own DC keeps a key of the session the
+ * worker talks over (`overrides`: the worker's)
+ */
+async function startAccount(permAuthKey: MTAuthKey, server: ReturnType<typeof makeServer>, dcId = DC_ID, overrides = {}) {
   for(const key in accounts.data) delete accounts.data[key];
+  const ownDcKey = dcId === DC_ID ? permAuthKey : newKey();
   Object.assign(accounts.data, {
-    [`dc${DC_ID}_auth_key`]: bytesToHex(permAuthKey.key),
+    [`dc${DC_ID}_auth_key`]: bytesToHex(ownDcKey.key),
     [`dc${DC_ID}_server_salt`]: bytesToHex(randomBytes(8)),
-    auth_key_fingerprint: getAuthKeyFingerprint(bytesToHex(permAuthKey.key))
+    [`dc${dcId}_auth_key`]: bytesToHex(permAuthKey.key),
+    [`dc${dcId}_server_salt`]: bytesToHex(randomBytes(8)),
+    auth_key_fingerprint: getAuthKeyFingerprint(bytesToHex(ownDcKey.key))
   });
 
   const {apiManager} = await makeAccountApiManager(1, {
     createLogger: (prefix: string) => logger(prefix),
     networkerFactory: server.networkerFactory,
-    authorizer: server.authorizer
+    authorizer: server.authorizer,
+    ...overrides
   });
+  (apiManager as any).permAuthKeysInUse.set(DC_ID, bytesToHex(ownDcKey.key));
 
-  const getTempAuthKeys = (media: boolean): TempAuthKeys => (apiManager as any).getTempAuthKeys(DC_ID, media, permAuthKey);
+  const getTempAuthKeys = (media: boolean): TempAuthKeys => (apiManager as any).getTempAuthKeys(dcId, media, permAuthKey);
   return {apiManager, getTempAuthKeys};
 }
 
@@ -175,6 +185,21 @@ describe('a permanent auth key the server has forgotten', () => {
     expect(shifted.server.boundTo).toBeUndefined();
     expect(shifted.server.madeAnew).toBe(0);
     shifted.server.halted = true;
+  });
+
+  test('made anew by another worker of the session first, on a DC of files: the one it made is taken', async() => {
+    const FILES_DC_ID = 4;
+    const forgotten = newKey();
+    const anothers = newKey();
+    const dc = makeServer([anothers]);
+    const {getTempAuthKeys} = await startAccount(forgotten, dc, FILES_DC_ID, {rootScope: {}, baseDcId: DC_ID});
+    dc.server.whileMaking = () => accounts.data[`dc${FILES_DC_ID}_auth_key`] = bytesToHex(anothers.key);
+
+    await whenReady(getTempAuthKeys(false));
+    expect(dc.server.madeAnew).toBe(1);
+    expect(dc.server.boundTo.key).toEqual(anothers.key);
+    expect(accounts.data[`dc${FILES_DC_ID}_auth_key`]).toBe(bytesToHex(anothers.key));
+    dc.server.halted = true;
   });
 });
 

@@ -18,7 +18,18 @@ const storage = vi.hoisted(() => {
     delete: vi.fn(async(key: string) => {
       await tick();
       delete values[key];
-    })
+    }),
+    // * read and written at once, as the tab and the encrypted store do
+    setIfEqual: vi.fn(async(key: string, value: any, expected: any) => {
+      await tick();
+      const {default: compareAndWrite} = await import('@/tests/helpers/compareAndWrite');
+      return compareAndWrite(values[key], value, expected, () => {
+        if(value === undefined) delete values[key];
+        else values[key] = structuredClone(value);
+      });
+    }),
+    // * the clears of the store are not counted, as in localStorage
+    clearsOf: async(): Promise<number> => undefined
   };
 });
 
@@ -44,6 +55,15 @@ describe('AccountController.update', () => {
       temp_auth_keys: {'2': {key: 'bb'}},
       dcId: 2
     });
+  });
+
+  test('what a record read lacks is made once: the record answered is the one kept', async() => {
+    storage.values.account2 = {userId: '2', dcId: 2};
+
+    const data = await AccountController.get(2);
+
+    expect(data.push_key).toBeTruthy();
+    expect(data).toEqual({...storage.values.account2, userId: 2});
   });
 
   test('a function sees the data as it is by then, and writes nothing when it returns nothing', async() => {

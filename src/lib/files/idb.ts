@@ -461,6 +461,26 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
     }, DEBUG ? 'claim: ' + entryName : '', storeName).then((was) => ({was, is: claimed}));
   }
 
+  /**
+   * Puts `value` under `entryName` - removes what is there, for none - only while what is there `isAsRead` takes for what
+   * was read before, in one transaction with that check. Whether it did
+   */
+  public replaceIf<T>(entryName: string, isAsRead: (current: T) => boolean, value: T | undefined, storeName?: StoreName) {
+    let replaced = false;
+    return this.readThenWrite<T>(entryName, (current, objectStore) => {
+      if(!isAsRead(current)) {
+        return;
+      }
+
+      replaced = true;
+      if(value === undefined) {
+        objectStore.delete(entryName);
+      }
+
+      return value;
+    }, DEBUG ? 'replaceIf: ' + entryName : '', storeName).then(() => replaced);
+  }
+
   /** Everything the store keeps goes but what is under `entryName`, in one transaction */
   public clearAllBut(entryName: string, storeName?: StoreName) {
     return this.readThenWrite(entryName, (current, objectStore) => {

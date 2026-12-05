@@ -308,6 +308,12 @@ port.addMultipleEventsListeners({
       }
 
       const encryptionKey = payload.isUsingPasscode ? await importEncryptionKey(payload.encryptionKey) : undefined;
+      // * the accounts are moved out of the encrypted store as it is kept, read anew: read before anything changes, so
+      // * that a store that cannot be read stops the change here
+      if(!payload.isUsingPasscode) {
+        await sessionStorage.loadEncryptable();
+      }
+
       // * who is in the slots as this client keeps them, before Web A sees them again
       const slots = payload.isUsingPasscode ? undefined : await AppStoragesManager.readSlotsBeforeDecrypting();
       if(payload.isUsingPasscode) {
@@ -352,20 +358,25 @@ port.addMultipleEventsListeners({
   changePasscode: ({toStore, encryptionKey: encryptionKeyBytes}, source) => answerPasscodeChange(async() => {
     await whileChangingPasscode(async() => {
       const encryptionKey = await importEncryptionKey(encryptionKeyBytes);
-      await commonStateStorage.set({passcode: toStore});
 
-      // * the storages have to be read while the old key is still around, the ones that were never
-      // * opened would otherwise stay encrypted with it and become unreadable
-      await Promise.all([
-        AppStorage.loadEncryptedForAll(),
-        sessionStorage.loadEncryptable()
-      ]);
+      // * the accounts' records are written over what is kept: none goes between the read with the old key and the
+      // * write with the new one
+      await sessionStorage.whileKeyChanges(async() => {
+        // * the storages have to be read while the old key is still around, the ones that were never
+        // * opened would otherwise stay encrypted with it and become unreadable
+        await Promise.all([
+          AppStorage.loadEncryptedForAll(),
+          sessionStorage.loadEncryptable()
+        ]);
 
-      EncryptionKeyStore.save(encryptionKey);
-      await Promise.all([
-        AppStorage.reEncryptEncrypted(),
-        sessionStorage.reEncryptEncryptable()
-      ]);
+        // * once they are read: a change that fails reading them leaves the passcode they open with
+        await commonStateStorage.set({passcode: toStore});
+        EncryptionKeyStore.save(encryptionKey);
+        await Promise.all([
+          AppStorage.reEncryptEncrypted(),
+          sessionStorage.reEncryptEncryptable()
+        ]);
+      });
     });
 
     await tellOtherTabs(() => port.invokeExceptSourceAsync('saveEncryptionKey', encryptionKeyBytes, source));

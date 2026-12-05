@@ -121,7 +121,9 @@ export class AppStoragesManager extends AppManager {
       const sourceStorage = new AppStorage(getDatabaseState(fromAccount), storeName);
       const targetStorage = new AppStorage(getDatabaseState(toAccount), storeName);
 
-      const sourceEntries = await sourceStorage.getAllEntries();
+      // * as the disk keeps them: another worker of the site may have moved the slots' stores since this one read its
+      // * copy of them (with the passcode on)
+      const sourceEntries = await sourceStorage.getAllEntries(true);
 
       // * on the disk before the slots are let go (`whileShiftingSlots`): a reader let in next reads it there. A copy
       // * the disk refuses is lost, as it was, and the sign-out goes on

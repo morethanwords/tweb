@@ -315,8 +315,19 @@ export default class AppStorage<
     return storage.getAllKeys().catch(() => [] as IDBValidKey[]);
   }
 
-  public async getAllEntries() {
+  /**
+   * `fresh`: as the disk keeps them, past the copy the encrypted layer keeps (another thread writes the same store). A disk
+   * that cannot be read now is not taken for an empty one: the copy is, as without `fresh`
+   */
+  public async getAllEntries(fresh?: boolean) {
     const storage = await this.getStorage();
+    if(fresh && storage instanceof EncryptedStorageLayer) {
+      const entries = await storage.getAllEntries(true).catch((): IDBStorage.Entries => undefined);
+      if(entries) {
+        return entries;
+      }
+    }
+
     return storage.getAllEntries().catch(() => [] as IDBStorage.Entries);
   }
 

@@ -7,6 +7,8 @@ import formatBytesPure from '@helpers/formatBytesPure';
 import asyncThrottle from '@helpers/schedulers/asyncThrottle';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import noop from '@helpers/noop';
+import deepEqual from '@helpers/object/deepEqual';
+import compareUint8Arrays from '@helpers/bytes/compareUint8Arrays';
 
 import cryptoMessagePort from '@lib/crypto/cryptoMessagePort';
 import IDBStorage from '@lib/files/idb';
@@ -29,6 +31,16 @@ export interface StorageLayer {
 };
 
 type StoredData = Record<string, any>;
+
+/** `changes` made to `data`: a name with nothing goes */
+function applyChanges(data: StoredData, changes: StoredData) {
+  for(const name in changes) {
+    if(changes[name] === undefined) delete data[name];
+    else data[name] = changes[name];
+  }
+
+  return data;
+}
 
 export default class EncryptedStorageLayer<T extends Database<any>> implements StorageLayer
 {
@@ -282,36 +294,150 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
   /**
    * Once the changes made so far are on the disk - or will not be, the store could not be read: `save` and `delete`
    * answer once they are in memory, and a reader elsewhere reads the disk. The write that carries them, not the store
-   * gone quiet: one kept busy would keep it waiting
+   * gone quiet: one kept busy would keep it waiting. And the writes over the disk under way (`writeAsStored`)
    */
   public async whenSaved() {
-    await (this.unsaved ?? this.saving)?.catch(noop);
+    await Promise.all([
+      (this.unsaved ?? this.saving)?.catch(noop),
+      ...Array.from(this.writesAsStored, (writing) => writing.catch(noop))
+    ]);
+  }
+
+  // * the writes over what the disk keeps under way (`writeAsStored`), and the reads of it past this copy
+  private writesAsStored: Set<Promise<unknown>> = new Set();
+  private readsAsStored: Set<Promise<unknown>> = new Set();
+  // * a change of the key under way (`whileKeyChanges`)
+  private keyChanging: Promise<unknown>;
+
+  /**
+   * `operation` over the disk, past this copy, kept in `under` while it goes: not while the key changes - it would read
+   * with one key and write with the other - and waited for by a change of it. Checked and kept at once
+   */
+  private async overTheDisk<T>(under: Set<Promise<unknown>>, operation: () => Promise<T>): Promise<T> {
+    while(this.keyChanging) {
+      await this.keyChanging.catch(noop);
+    }
+
+    const promise = operation();
+    under.add(promise);
+    promise.catch(noop).finally(() => under.delete(promise));
+    return promise;
   }
 
   /**
-   * Whether this copy holds `keys` as the disk does, once its own writes are there: it is read once, and another
-   * worker of the site writes the same store
+   * `change` - the key replaced: the store read with the old one (`reload`) and written whole with the new one - with
+   * nothing written over the disk or read from it past this copy meanwhile: what is asked for waits for it, what is
+   * under way is done first. Over once `change` is, settled either way
    */
-  public async isAsStored(keys: string[]) {
+  public async whileKeyChanges<T>(change: () => Promise<T>): Promise<T> {
+    const changing = (async() => {
+      await Promise.all([this.whenSaved(), ...Array.from(this.readsAsStored, (reading) => reading.catch(noop))]);
+      return change();
+    })();
+    this.keyChanging = changing;
+    try {
+      return await changing;
+    } finally {
+      if(this.keyChanging === changing) this.keyChanging = undefined;
+    }
+  }
+
+  /** `bytes` as the store keeps them, decrypted: nothing for nothing kept. `copy`: the bytes stay as they are */
+  private async decryptStored(bytes: Uint8Array, copy?: boolean): Promise<StoredData> {
+    if(bytes === null || bytes === undefined) return {};
+    if(!(bytes instanceof Uint8Array)) throw new Error('Stored data in encrypted store is not a Uint8Array'); // Should not happen but anyway))
+
+    // * decrypting hands the bytes over to the crypto worker
+    return EncryptedStorageLayer.decrypt(copy ? new Uint8Array(bytes) : bytes);
+  }
+
+  /**
+   * What the disk keeps, as it is and decrypted. Throws when it cannot be read or decrypted - kept with another key (the
+   * passcode changed elsewhere), it is not nothing
+   */
+  private async readAsStored(): Promise<{bytes?: Uint8Array, data: StoredData}> {
+    const bytes = await this.storage.get<Uint8Array>(EncryptedStorageLayer.STORAGE_KEY);
+    return {bytes, data: await this.decryptStored(bytes, true)};
+  }
+
+  /** What the disk keeps once this worker's writes are there, past this copy */
+  private readFresh() {
+    return this.overTheDisk(this.readsAsStored, async() => {
+      await this.whenSaved();
+      return (await this.readAsStored()).data;
+    });
+  }
+
+  /**
+   * Writes `changes` (a name with nothing goes) over what the disk keeps, not over this copy: it is read once, and another
+   * worker of the site writes the same store. `expected`: only while the disk keeps these values, else nothing is
+   * written (false). Nor once the store is cleared (signing out) after it was asked for - or after the `clears` counted
+   * then (`getClears`), when what is written was read before: nothing is written, and the answer is nothing - not to be
+   * asked again. What is kept is read and written in one transaction, and read again when another write comes in
+   * between; this copy takes only the names written. Throws when what is kept cannot be read: taken for nothing, it would
+   * be written over
+   */
+  public writeAsStored(changes: StoredData, expected?: StoredData, clears = this.clears): Promise<boolean | undefined> {
+    const middleware = () => this.clears === clears;
+    return this.overTheDisk(this.writesAsStored, () => this.writeOverStored(middleware, changes, expected));
+  }
+
+  private async writeOverStored(middleware: () => boolean, changes: StoredData, expected?: StoredData) {
+    await this.waitToLoad();
+    for(;;) {
+      const {bytes, data: stored} = await this.readAsStored();
+      if(!middleware()) {
+        return undefined;
+      }
+
+      if(expected && Object.keys(expected).some((name) => !deepEqual(stored[name], expected[name]))) {
+        return false;
+      }
+
+      const encryptedData = await EncryptedStorageLayer.encrypt(applyChanges({...stored}, changes));
+      const isAsRead = (current: Uint8Array) => {
+        return middleware() && (!current || !bytes ? !current === !bytes : compareUint8Arrays(current, bytes));
+      };
+      if(await this.storage.replaceIf(EncryptedStorageLayer.STORAGE_KEY, isAsRead, encryptedData ?? undefined)) {
+        // * cleared meanwhile, the copy keeps nothing
+        if(this.data && middleware()) {
+          this.takeInMemory(changes);
+        }
+
+        return true;
+      }
+    }
+  }
+
+  /**
+   * The copy read from the disk anew, once its own writes are there: what is to be written whole next (re-encrypted, or
+   * moved out with the passcode turned off) is what is kept, not what this worker read at its start
+   */
+  public async reload() {
     await this.ensureLoaded();
-    await this.whenSaved();
-    const stored = await this.readStored();
-    return keys.every((key) => JSON.stringify(stored[key]) === JSON.stringify(this.data[key]));
+    for(;;) {
+      await this.whenSaved();
+      const changes = this.changes;
+      const {data} = await this.readAsStored();
+      // * written meanwhile: read again
+      if(changes === this.changes && !this.unsaved && !this.saving && !this.writesAsStored.size) {
+        this.data = data;
+        this.setRead();
+        return;
+      }
+    }
   }
 
   /**
    * What is kept, decrypted: nothing when nothing is kept or it cannot be decrypted. Throws when the store cannot be read
    */
   private async readStored(): Promise<StoredData> {
-    const storageData = await this.storage.get(EncryptedStorageLayer.STORAGE_KEY);
+    const storageData = await this.storage.get<Uint8Array>(EncryptedStorageLayer.STORAGE_KEY);
 
     try {
-      if(storageData === null || storageData === undefined) throw null;
-      if(!(storageData instanceof Uint8Array)) throw new Error('Stored data in encrypted store is not a Uint8Array'); // Should not happen but anyway))
-
-      return await EncryptedStorageLayer.decrypt(storageData);
+      return await this.decryptStored(storageData);
     } catch(error) {
-      if(error) this.log(error);
+      this.log(error);
       return {};
     }
   }
@@ -364,38 +490,55 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
     await this.saveToIDB();
   }
 
+  // * how many times the copy has been changed: a read of the disk that a change came during is not the copy's
+  private changes = 0;
+
+  /** `changes` (a name with nothing goes) into the copy, to be written by whoever writes it */
+  private takeInMemory(changes: StoredData) {
+    ++this.changes;
+    applyChanges(this.data, changes);
+    for(const name in changes) {
+      if(changes[name] !== undefined) {
+        this.deletedWhileUnread.delete(name);
+        this.mergedWhileUnread.delete(name);
+      } else if(this.unread) {
+        this.deletedWhileUnread.add(name);
+      }
+    }
+  }
+
   public async save(entryName: string | string[], value: any | any[]): Promise<void> {
     await this.waitToLoad();
 
-    const names = toArray(entryName);
     const values = toArray(value);
-
-    names.forEach((name, idx) => {
-      this.data[name] = values[idx];
-      this.deletedWhileUnread.delete(name);
-      this.mergedWhileUnread.delete(name);
-    });
-
+    this.takeInMemory(Object.fromEntries(toArray(entryName).map((name, idx) => [name, values[idx]])));
     this.saveChange();
   }
 
-  public async get<T>(entryNames: string[]): Promise<T[]> {
-    await this.waitToLoad();
+  /** `fresh`: as the disk keeps them, past this copy (`writeAsStored`) */
+  public async get<T>(entryNames: string[], fresh?: boolean): Promise<T[]> {
+    let data: StoredData;
+    if(fresh) {
+      data = await this.readFresh();
+    } else {
+      await this.waitToLoad();
+      data = this.data;
+    }
 
-    return entryNames.map((entryName) => this.data[entryName]);
+    return entryNames.map((entryName) => data[entryName]);
   }
 
   /**
    * Everything kept - what moving the store out (the passcode turned off) copies before it clears the store. One that
    * could not be read is read again here, and throws while it still cannot: taken for an empty one, nothing would be
-   * copied and what it keeps would be cleared for good
+   * copied and what it keeps would be cleared for good. `fresh`: as the disk keeps it, past this copy
    */
-  public async getAllEntries(): Promise<IDBStorage.Entries> {
-    if(!(await this.loadReadable())) {
+  public async getAllEntries(fresh?: boolean): Promise<IDBStorage.Entries> {
+    if(!fresh && !(await this.loadReadable())) {
       throw new Error('the store cannot be read');
     }
 
-    return Object.entries(this.data);
+    return Object.entries(fresh ? await this.readFresh() : this.data);
   }
 
   public async getAll<T>(): Promise<T[]> {
@@ -413,18 +556,21 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
   public async delete(entryName: string | string[]): Promise<void> {
     await this.waitToLoad();
 
-    const names = toArray(entryName);
-    names.forEach(name => {
-      delete this.data[name];
-      if(this.unread) this.deletedWhileUnread.add(name);
-    });
-
+    this.takeInMemory(Object.fromEntries(toArray(entryName).map((name): [string, undefined] => [name, undefined])));
     this.saveChange();
+  }
+
+  // * how many times the store has been cleared (`clear`): what was read before one is not written after it
+  private clears = 0;
+
+  public getClears() {
+    return this.clears;
   }
 
   public async clear(): Promise<void> {
     // await this.waitToLoad();
 
+    ++this.clears;
     this.clearsMiddleware.clean();
     this.data = {};
     this.setRead(); // * nothing kept is to come back

@@ -1,6 +1,8 @@
 // * The session's storage (@lib/sessionStorage) kept in memory, as localStorage keeps it: JSON. Import it before the
 // * code under test; `storage.values` is what is kept, and it survives `vi.resetModules()` - as the device's storage
 // * outlives a worker.
+import compareAndWrite from '@/tests/helpers/compareAndWrite';
+
 // * plain values (vi.hoisted ones cannot be exported): the mock below reads them only once the code under test
 // * imports what it stands for, by when they are made
 const values: Record<string, any> = {};
@@ -17,6 +19,12 @@ export function keptAsJSON(recordOf: (key: string) => Record<string, any>) {
     },
     delete: async(key: string) => {
       delete recordOf(key)[key];
+    },
+    // * none written removes it
+    setIfEqual: async(key: string, value: any, expected: any) => {
+      return compareAndWrite(clone(recordOf(key)[key]), value, expected, () => {
+        value === undefined ? delete recordOf(key)[key] : recordOf(key)[key] = clone(value);
+      });
     }
   };
 }
@@ -27,9 +35,10 @@ export const storage = {
   get: vi.fn(kept.get),
   set: vi.fn(kept.set),
   delete: vi.fn(kept.delete),
-  deleteIfEqual: vi.fn(async(key: string, value: any) => {
-    if(JSON.stringify(values[key]) === JSON.stringify(value)) delete values[key];
-  })
+  setIfEqual: vi.fn(kept.setIfEqual),
+  deleteIfEqual: vi.fn((key: string, value: any) => kept.setIfEqual(key, undefined, value)),
+  // * the clears of the store are not counted, as in localStorage
+  clearsOf: async(): Promise<number> => undefined
 };
 
 export function clearStorage() {

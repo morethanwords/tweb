@@ -10,6 +10,7 @@ import App from '@config/app';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import {AppManager} from '@appManagers/manager';
 import AccountController from '@lib/accounts/accountController';
+import {getPermAuthKeyFields} from '@lib/accounts/constants';
 import bytesToHex from '@helpers/bytes/bytesToHex';
 import {getEnvironment} from '@environment/utils';
 
@@ -77,8 +78,12 @@ export class NetworkerFactory extends AppManager {
         this.rootScope.dispatchEvent('connection_status_change', status);
       },
       onServerSalt: (serverSalt) => {
-        AccountController.update(this.getAccountNumber(), {
-          [`dc${options.dcId}_server_salt`]: bytesToHex(serverSalt)
+        // * the salt of the key it talks over, into a slot that keeps that key still: the slots may have moved since
+        // * (another worker's sign-out), and another account's would be in this one's
+        const {ak, ss} = getPermAuthKeyFields(options.dcId);
+        const permAuthKeyHex = bytesToHex(options.permAuthKey.key);
+        AccountController.update(this.getAccountNumber(), (data) => {
+          return data[ak] === permAuthKeyHex ? {[ss]: bytesToHex(serverSalt)} : undefined;
         });
       }
     });

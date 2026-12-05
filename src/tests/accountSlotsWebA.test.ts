@@ -79,11 +79,15 @@ describe('account slots shared with Web A', () => {
 describe('the DC of a slot', () => {
   beforeEach(clearStorage);
 
-  async function createApiManager(accountNumber: 1 | 2 | 3) {
+  // * managers of the slot's session: `userId`'s, none for a sign-in, with no key in use yet
+  async function createApiManager(accountNumber: 1 | 2 | 3, userId?: UserId) {
     const {ApiManager} = await import('@appManagers/apiManager');
     const apiManager = Object.create(ApiManager.prototype);
     Object.assign(apiManager, {
       baseDcId: 0,
+      rootScope: {myId: userId},
+      permAuthKeysInUse: new Map(),
+      unsavedPermAuthKeys: new Set(),
       getAccountNumber: () => accountNumber,
       // * a move to another DC lets the previous one's connection drain
       getNetworker: () => new Promise(() => {}),
@@ -108,7 +112,7 @@ describe('the DC of a slot', () => {
     await AccountController.update(2, {userId: 20, dcId: 5});
     expect(await (await createApiManager(2)).getBaseDcId()).toBe(5);
 
-    const apiManager = await createApiManager(2);
+    const apiManager = await createApiManager(2, 20);
     await apiManager.getBaseDcId();
     apiManager.setBaseDcId(1);
     await AccountController.whenUpdated(2);

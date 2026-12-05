@@ -32,6 +32,8 @@ import apiError from '@/tests/helpers/apiError';
 import makeAccountApiManager from '@/tests/helpers/accountApiManager';
 import {installWebLocks, removeWebLocks} from '@/tests/helpers/webLocks';
 import {setUpFakeIndexedDB} from '@/tests/helpers/fakeLocalEncryption';
+import {accountRecord as record, authKeyOf as key} from '@/tests/fixtures/authKey';
+import compareAndWrite from '@/tests/helpers/compareAndWrite';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
 import type {BroadcastEvents} from '@lib/rootScope';
 
@@ -113,23 +115,11 @@ const ALICE = 1000;
 const BOB = 2000;
 const CAROL = 3000;
 
-const key = (byte: number) => byte.toString(16).padStart(2, '0').repeat(256);
 const ALICE_KEY = key(0xa1);
 const ALICE_KEY_ANEW = key(0xa2);
 const BOB_KEY = key(0xb1);
 const BOB_KEY_ON_2 = key(0xb2);
 const CAROL_KEY = key(0xc1);
-
-/** An account's record in its slot, as Web A writes it: its user, its DC, and its keys by DC */
-function record(userId: number, dcId: number, keys: Record<number, string>) {
-  const data: Record<string, any> = {userId: '' + userId, dcId};
-  for(const dc in keys) {
-    data[`dc${dc}_auth_key`] = keys[dc];
-    data[`dc${dc}_server_salt`] = '00'.repeat(8);
-  }
-
-  return data;
-}
 
 const ALICE_RECORD = record(ALICE, 2, {2: ALICE_KEY});
 const ALICE_ANEW_RECORD = record(ALICE, 2, {2: ALICE_KEY_ANEW});
@@ -144,8 +134,8 @@ const DAN_RECORD = record(DAN, 2, {2: key(0xd3)});
  * A worker's session storage (`@lib/sessionStorage`): localStorage, through the tab answering the worker, which keeps
  * what it wrote and answers with it unless asked past it (LocalStorage). A worker that heard another one change the
  * passcode reads and writes nothing till it starts again (`stalled`). With the passcode on (`encrypted`) the records are
- * the worker's encrypted store: a write is in its memory at once, and on the disk - where another worker reads - a
- * moment later (`whenSaved`)
+ * in the worker's encrypted store: what it reads of them is its copy, read from the disk once - and the disk when asked
+ * past it - and what it writes goes over the disk, a key at a time, and into its copy (`writeAsStored`)
  */
 function makeSessionStorage() {
   const worker = {stalled: undefined as Promise<unknown>, passcode: false, encrypted: false};
@@ -157,58 +147,47 @@ function makeSessionStorage() {
     device.onDelete?.(key);
   };
 
-  const GONE = Symbol('gone');
-  // * with the passcode on, the slots' records are the worker's copy of the encrypted store: read from the disk once,
-  // * and written back whole, a moment after it is changed
+  // * read as the store is first opened, whatever is asked of it then
   let copy: Record<string, any>;
   const encryptedCopy = () => copy ??= clone(device.values);
-  let landing: Promise<void>;
+  // * none: removed
   const write = (key: string, value: any) => {
-    if(!worker.encrypted) {
-      value === GONE ? remove(key) : device.values[key] = value;
-      return;
+    if(worker.encrypted) {
+      value === undefined ? delete encryptedCopy()[key] : encryptedCopy()[key] = clone(value);
     }
 
-    value === GONE ? delete encryptedCopy()[key] : encryptedCopy()[key] = value;
-    landing ??= pause(50).then(() => {
-      landing = undefined;
-      for(const key in device.values) if(!(key in copy)) remove(key);
-      Object.assign(device.values, clone(copy));
-    });
+    value === undefined ? remove(key) : device.values[key] = cache[key] = clone(value);
   };
 
   const storage = {
     get: async(key: string, useCache?: boolean) => {
       await worker.stalled;
-      const value = clone(worker.encrypted ?
-        encryptedCopy()[key] :
-        useCache !== false && key in cache ? cache[key] : device.values[key]);
+      const copied = worker.encrypted && encryptedCopy();
+      const value = clone(useCache === false ?
+        device.values[key] :
+        copied ? copied[key] : key in cache ? cache[key] : device.values[key]);
       await device.afterRead?.(key);
       return value;
     },
     set: async(obj: Record<string, any>) => {
       await worker.stalled;
-      for(const key in obj) write(key, cache[key] = clone(obj[key]));
+      for(const key in obj) write(key, obj[key]);
     },
     delete: async(key: string) => {
       await worker.stalled;
-      delete cache[key];
-      write(key, GONE);
+      write(key, undefined);
     },
-    whenSaved: async() => {
-      while(landing) await landing;
-    },
-    isEncryptedAsStored: async(keys: string[]) => {
+    whenSaved: async() => {},
+    // * every tab of the worker compares and writes, and the first to answer may be one that compared after another wrote
+    setIfEqual: async(key: string, value: any, expected: any) => {
       await worker.stalled;
-      while(landing) await landing;
-      return !worker.encrypted || keys.every((key) => JSON.stringify(encryptedCopy()[key]) === JSON.stringify(device.values[key]));
+      const answer = () => compareAndWrite(clone(device.values[key]), value, expected, () => write(key, value));
+      const first = answer();
+      return worker.encrypted || !device.anotherTabAnswersFirst ? first : answer();
     },
-    deleteIfEqual: async(key: string, value: any) => {
-      await worker.stalled;
-      if(JSON.stringify(device.values[key]) !== JSON.stringify(value)) return false;
-      remove(key);
-      return !device.anotherTabAnswersFirst;
-    }
+    deleteIfEqual: (key: string, value: any) => storage.setIfEqual(key, undefined, value),
+    // * the clears of the store are not counted, as in localStorage
+    clearsOf: async(): Promise<number> => undefined
   };
 
   return {worker, storage};
@@ -1108,9 +1087,14 @@ describe('the slots move after a sign-out', () => {
       expect(device.values.account2).toMatchObject(CAROL_RECORD);
     });
 
-    test('but retiring as another worker has moved them, lets its own sign-out under way get to them: the server may not have it signed out', async() => {
+    // * with the passcode on as without: what its worker read of them before they moved is not written
+    test.each([false, true])('but retiring as another worker has moved them, lets its own sign-out under way get to them: the server may not have it signed out (passcode: %s)', async(passcode) => {
       const bobs = await startWorker(1, BOB);
       const carols = await startWorker(2, CAROL);
+      for(const {storage, EncryptionKeyStore} of passcode ? [bobs, carols] : []) {
+        storage.passcode = storage.encrypted = true;
+        EncryptionKeyStore.save(await passcodeKey(1));
+      }
       // * this worker's, the one started last
       const apiManagerModule: Partial<typeof import('@appManagers/apiManager')> = await import('@appManagers/apiManager');
 
@@ -1136,38 +1120,7 @@ describe('the slots move after a sign-out', () => {
       expect(device.values.account2).toBeUndefined();
     });
 
-    test('but not with the passcode on: it would write them back as its worker read them before they moved', async() => {
-      const bobs = await startWorker(1, BOB);
-      const carols = await startWorker(2, CAROL);
-      const apiManagerModule: Partial<typeof import('@appManagers/apiManager')> = await import('@appManagers/apiManager');
-      for(const {storage, EncryptionKeyStore} of [bobs, carols]) {
-        storage.passcode = storage.encrypted = true;
-        EncryptionKeyStore.save(await passcodeKey(1));
-      }
-
-      // * Carol signs out, and her worker reads the slots as they are: the server is slow to answer
-      const answer = server.signOutAnswered = deferredPromise<void>();
-      carols.apiManager.logOut();
-      await vi.waitFor(() => expect(signOutsOver(CAROL_KEY, CAROL_KEY_ON_4)).toHaveLength(2));
-      server.signOutAnswered = undefined;
-
-      // * Bob signs out meanwhile, and his worker moves the slots: Carol's hears it and retires
-      bobs.apiManager.logOut();
-      await within(bobs.loggedOut);
-      const retired = (async() => {
-        await apiManagerModule.whenSignOutsLetGo?.();
-        await apiManagerModule.closeSignOuts?.();
-      })();
-      answer.resolve();
-
-      await retired;
-      await Promise.race([carols.loggedOut, pause(1500)]);
-      // * as Bob's sign-out left them: Carol's goes at the next start, the server refusing her session
-      expect(device.values.account1).toMatchObject(CAROL_RECORD);
-      expect(device.values.account2).toBeUndefined();
-    });
-
-    test('nor, with the passcode on, as its worker has not heard yet that another one moved them', async() => {
+    test('and, with the passcode on, as its worker has not heard yet that another one moved them: from where they are', async() => {
       const bobs = await startWorker(1, BOB);
       const carols = await startWorker(2, CAROL);
       for(const {storage, EncryptionKeyStore} of [bobs, carols]) {
@@ -1187,8 +1140,8 @@ describe('the slots move after a sign-out', () => {
       answer.resolve();
 
       await Promise.race([carols.loggedOut, pause(1500)]);
-      // * as Bob's sign-out left them: Carol's goes at the next start, the server refusing her session
-      expect(device.values.account1).toMatchObject(CAROL_RECORD);
+      // * Bob's sign-out moved Carol into the first slot, and hers signs her out of it
+      expect(device.values.account1).toBeUndefined();
       expect(device.values.account2).toBeUndefined();
     });
 

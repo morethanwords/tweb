@@ -31,10 +31,10 @@ export function setUpFakeIndexedDB() {
 }
 
 /**
- * A page started anew with `plain` in its localStorage and the passcode on, entered with `key`: the storage's modules,
- * fresh, and the store localStorage's encrypted values are kept in
+ * A device started anew with `plain` in its localStorage, nothing else kept: the storage's modules, fresh, and the store
+ * localStorage's encrypted values are kept in
  */
-export async function startWithPasscode(plain: Record<string, any>, key: CryptoKey) {
+export async function startDevice(plain: Record<string, any> = {}) {
   vi.resetModules();
   (globalThis as any).indexedDB = new IDBFactory();
   localStorage.clear();
@@ -45,13 +45,23 @@ export async function startWithPasscode(plain: Record<string, any>, key: CryptoK
   const [
     {default: LocalStorageController, LocalStorage},
     {default: IDBStorage},
-    {getCommonDatabaseState},
-    {default: DeferredIsUsingPasscode},
-    {default: EncryptionKeyStore}
+    {getCommonDatabaseState}
   ] = await Promise.all([
     import('@lib/localStorage'),
     import('@lib/files/idb'),
-    import('@config/databases/state'),
+    import('@config/databases/state')
+  ]);
+
+  return {LocalStorageController, LocalStorage, encryptedStore: new IDBStorage(getCommonDatabaseState(), 'localStorage__encrypted')};
+}
+
+/**
+ * A page started anew with `plain` in its localStorage and the passcode on, entered with `key`: the storage's modules,
+ * fresh, and the store localStorage's encrypted values are kept in
+ */
+export async function startWithPasscode(plain: Record<string, any>, key: CryptoKey) {
+  const device = await startDevice(plain);
+  const [{default: DeferredIsUsingPasscode}, {default: EncryptionKeyStore}] = await Promise.all([
     import('@lib/passcode/deferredIsUsingPasscode'),
     import('@lib/passcode/keyStore')
   ]);
@@ -59,7 +69,7 @@ export async function startWithPasscode(plain: Record<string, any>, key: CryptoK
   DeferredIsUsingPasscode.resolveDeferred(true);
   EncryptionKeyStore.save(key);
 
-  return {LocalStorageController, LocalStorage, encryptedStore: new IDBStorage(getCommonDatabaseState(), 'localStorage__encrypted')};
+  return device;
 }
 
 /**

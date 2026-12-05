@@ -6,7 +6,7 @@
  */
 
 import type {UserAuth} from '@appManagers/constants';
-import type {DcAuthKey, DcId, DcServerSalt, InvokeApiOptions, TrueDcId} from '@types';
+import type {DcId, InvokeApiOptions, TrueDcId} from '@types';
 import type {MethodDeclMap} from '@layer';
 import type TcpObfuscated from '@lib/mtproto/transports/tcpObfuscated';
 import sessionStorage from '@lib/sessionStorage';
@@ -42,7 +42,7 @@ import EncryptedStorageLayer from '@lib/encryptedStorageLayer';
 import {getCommonDatabaseState} from '@config/databases/state';
 import {saveEncryptionKeyForHandoff} from '@lib/passcode/keyHandoff';
 import {announceSlotsMoved, isStoppedByPasscodeChange, whilePasscodeStays, whileShiftingSlots} from '@config/broadcastChannel';
-import {ACCOUNT_NUMBERS} from '@lib/accounts/constants';
+import {ACCOUNT_NUMBERS, getPermAuthKeyFields} from '@lib/accounts/constants';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import {MTAuthKey} from '@lib/mtproto/authKey';
 import TempAuthKeys, {StoredTempAuthKey} from '@lib/mtproto/tempAuthKeys';
@@ -115,15 +115,13 @@ async function whileMovingSlots<T>(task: () => Promise<T>) {
 }
 
 /**
- * Another worker of the site has moved the slots: what this one waits for before it retires (nothing: undefined). Its
- * sign-outs under way go to their end - each finds its slot by its session, and the server may not have it signed out
- * (no network): cut, its account would stay. Not with the passcode on: the slots' records are then this worker's copy
- * of the encrypted store, read once, before they moved - and written back whole. Those are cut (`closeSignOuts`), and
- * the server's refusal signs the account out at the next start, which reads them anew
+ * Another worker of the site has moved the slots: what this one waits for before it retires. Its sign-outs under way go
+ * to their end - each finds its slot by its session, and the server may not have it signed out (no network): cut, its
+ * account would stay. With the passcode on as without: what they read and write of the slots is what the disk keeps,
+ * not this worker's copy of it
  */
 export async function whenSignOutsLetGo() {
-  // * as with it on, when it cannot be told
-  if(signOutsUnderWay && !await DeferredIsUsingPasscode.isUsingPasscode().catch(() => true)) {
+  if(signOutsUnderWay) {
     await signOutsOver;
   }
 }
@@ -135,13 +133,6 @@ export async function whenSignOutsLetGo() {
 export function closeSignOuts() {
   closingSignOuts = true;
   return signOutsMovingSlots ? slotsLeft : undefined;
-}
-
-/** Where an account's data keeps a DC's permanent auth key and its server salt */
-function getPermAuthKeyFields(dcId: DcId) {
-  const ak: DcAuthKey = `dc${dcId}_auth_key` as any;
-  const ss: DcServerSalt = `dc${dcId}_server_salt` as any;
-  return {ak, ss};
 }
 
 /** The account's data that keeps a permanent auth key made for a DC */
@@ -214,6 +205,8 @@ export class ApiManager extends ApiManagerMethods {
   private otherPermAuthKeysUsed: Set<DcId>;
   // * the keys made here as the account signed out: never written to its slot
   private unsavedPermAuthKeys: Set<string>;
+  // * the user signed in through these managers while the record of it is on its way to the slot (`setUserAuth`)
+  private userBeingRecorded: PeerId;
   private droppedTempAuthKeys: boolean;
   private baseDcId: DcId;
 
@@ -424,20 +417,31 @@ export class ApiManager extends ApiManagerMethods {
       userAuth = {dcID: 0, date: tsNow(true), id: userAuth.toPeerId(false)};
     }
 
-    this.rootScope.dispatchEvent('user_auth', userAuth);
+    const recording = this.userBeingRecorded = userAuth.id;
+    try {
+      this.rootScope.dispatchEvent('user_auth', userAuth);
 
-    if(!userAuth.dcID) {
-      const baseDcId = await this.getBaseDcId();
-      userAuth.dcID = baseDcId;
+      if(!userAuth.dcID) {
+        const baseDcId = await this.getBaseDcId();
+        userAuth.dcID = baseDcId;
+      }
+
+      // * a sign-in is over once the account is recorded: a tab that switches to it right after reads it. Into the slot
+      // * of this session only - its user's, or nobody's yet for a sign-in: another worker's sign-out may have moved the
+      // * slots
+      const {date, id: userId, dcID} = userAuth as UserAuth;
+      await AccountController.update(this.getAccountNumber(), (data) => {
+        if(!this.holdsSession({...data, userId: data.userId || this.rootScope.myId})) {
+          return;
+        }
+
+        return {date, userId, dcId: dcID as TrueDcId, sign_in_dc_id: undefined};
+      });
+    } finally {
+      if(this.userBeingRecorded === recording) {
+        this.userBeingRecorded = undefined;
+      }
     }
-
-    // * a sign-in is over once the account is recorded: a tab that switches to it right after reads it
-    await AccountController.update(this.getAccountNumber(), {
-      date: (userAuth as UserAuth).date,
-      userId: (userAuth as UserAuth).id,
-      dcId: (userAuth as UserAuth).dcID as TrueDcId,
-      sign_in_dc_id: undefined
-    });
 
     this.appAccountManager.saveSessionUser();
   }
@@ -466,6 +470,11 @@ export class ApiManager extends ApiManagerMethods {
     // * (setUserAuth), the DC is kept apart, for a sign-in that goes on after a reload
     AccountController.update(this.getAccountNumber(), (data) => {
       const dcId = this.baseDcId as TrueDcId;
+      // * the slot of this session only: the slots may have moved since
+      if(!this.holdsSession(data)) {
+        return;
+      }
+
       if(data.userId) {
         return data.dcId === dcId ? undefined : {dcId};
       }
@@ -484,8 +493,7 @@ export class ApiManager extends ApiManagerMethods {
    * knows its user only
    */
   private holdsSession(data: AccountSessionData, exactly?: boolean) {
-    // * a user's peer id is the user's id
-    if((data.userId || undefined) !== (this.rootScope.myId || undefined)) {
+    if(!this.isOfUser(data)) {
       return false;
     }
 
@@ -497,6 +505,18 @@ export class ApiManager extends ApiManagerMethods {
     // * a key made as the account signed out never reached its slot: its own slot is the one with no key there
     const slotKeyHex = data[getPermAuthKeyFields(this.baseDcId).ak];
     return slotKeyHex === permAuthKeyHex || (!exactly && !slotKeyHex && this.unsavedPermAuthKeys.has(permAuthKeyHex));
+  }
+
+  /**
+   * Whether nobody is signed in to the slot, as `data` has it, or the user these managers act for. Nobody, too, while the
+   * record of the user they have just signed in is on its way there: a write of the slot asked for before, made in its
+   * turn before that record, finds it so
+   */
+  private isOfUser(data: AccountSessionData) {
+    // * a user's peer id is the user's id
+    const userId = data.userId || undefined;
+    const myId = this.rootScope.myId || undefined;
+    return userId === myId || (!userId && myId !== undefined && this.userBeingRecorded === myId);
   }
 
   /**
@@ -698,16 +718,6 @@ export class ApiManager extends ApiManagerMethods {
 
       const outcome = await whileShiftingSlots(() => whileMovingSlots(async() => {
         order = ++slotsChanged;
-        // * with the passcode on, the slots are this worker's copy of the encrypted store, read once: another worker may
-        // * have moved them since, before its word of it comes. Not written back then - stopped as if cut, and the
-        // * server's refusal signs the account out at the next start
-        if(
-          await DeferredIsUsingPasscode.isUsingPasscode() &&
-          !await sessionStorage.isEncryptedAsStored(ACCOUNT_NUMBERS.map((slot) => `account${slot}` as const))
-        ) {
-          return 'stopped' as const;
-        }
-
         const outcome = await signOutOfSlot();
         if(outcome !== 'slotsStay') {
           // * the slots' records on the disk before the slots are let go, as what is kept of them (`moveAccountStorages`):
@@ -909,7 +919,16 @@ export class ApiManager extends ApiManagerMethods {
             unsaved();
           }
 
-          AccountController.update(this.getAccountNumber(), () => this.loggingOut ? unsaved() : data);
+          AccountController.update(this.getAccountNumber(), (slot) => {
+            if(this.loggingOut) {
+              return unsaved();
+            }
+
+            // * only over what was there when it was read (nothing, or a key that is not one), and not into a slot of
+            // * another session: the slots may have moved since. The first key of a sign-in is all its session has
+            const isOwn = dcId === this.baseDcId ? this.isOfUser(slot) : this.holdsSession(slot);
+            return slot[ak] === authKeyHex && isOwn ? data : undefined;
+          });
         } catch(_error) {
           error = _error;
         }
@@ -1057,14 +1076,13 @@ export class ApiManager extends ApiManagerMethods {
     const permanent = await this.authorizer.auth(dcId, true);
     const forgottenHex = bytesToHex(permAuthKey.key);
     const keyHex = bytesToHex(permanent.authKey.key);
-    let kept = false;
-    await AccountController.update(this.getAccountNumber(), (data) => {
+    // * made again, should the slot change meanwhile: whether the new key is the slot's is what was written last
+    const written = await AccountController.update(this.getAccountNumber(), (data) => {
       // * nothing is written for an account that is logging out, nor into a slot another account has moved to
       if(this.loggingOut || AccountController.shifting || data[ak] !== forgottenHex) {
         return;
       }
 
-      kept = true;
       return {
         ...makePermAuthKeyData(dcId, permanent),
         // * the account's state is kept under this DC's key (loadState's CHANGED_AUTH), and the account is the same
@@ -1072,10 +1090,22 @@ export class ApiManager extends ApiManagerMethods {
       };
     });
 
-    if(kept) {
-      this.permAuthKeysMadeAnew.set(dcId, permanent.authKey);
-      this.permAuthKeysInUse.set(dcId, keyHex);
-      this.setPermAuthKey(dcId, permanent.authKey);
+    // * or another worker of the session made one anew first, over the same key: that one is the slot's, and talks from
+    // * now on - temporary keys are bound to it as they are to the one before. Not on the account's DC: the key there is
+    // * what tells the session, and another one may be of a session signed in anew in Web A
+    const keptHex = written[ak] === keyHex ? keyHex : (
+      dcId !== this.baseDcId &&
+      !this.loggingOut &&
+      !AccountController.shifting &&
+      written[ak]?.length === 512 &&
+      written[ak] !== forgottenHex &&
+      this.holdsSession(written) ? written[ak] : undefined
+    );
+    if(keptHex) {
+      const kept = keptHex === keyHex ? permanent.authKey : await this.getAuthKeyFromHex(keptHex);
+      this.permAuthKeysMadeAnew.set(dcId, kept);
+      this.permAuthKeysInUse.set(dcId, keptHex);
+      this.setPermAuthKey(dcId, kept);
     }
   }
 
@@ -1085,13 +1115,20 @@ export class ApiManager extends ApiManagerMethods {
     }
   }
 
+  /**
+   * Whether the temporary keys may be written into the slot's record, as `data` has it: nothing is written for an
+   * account that is logging out, nor while the accounts move to other slots after a log out - this one may no longer be
+   * in its own - nor into a slot of another session: the slots may have moved since (another worker's sign-out)
+   */
+  private keepsTempAuthKeysIn(data: AccountSessionData) {
+    return !this.loggingOut && !AccountController.shifting && this.holdsSession(data);
+  }
+
   // * Kept in the account's data next to the permanent keys they are bound to: encrypted with them
   // * under a passcode, and gone with them at log out
   private storeTempAuthKey(key: string, stored: StoredTempAuthKey) {
     AccountController.update(this.getAccountNumber(), (data) => {
-      // * nothing is written for an account that is logging out, nor while the accounts move to
-      // * other slots after a log out - this one may no longer be in its own
-      if(this.loggingOut || AccountController.shifting) {
+      if(!this.keepsTempAuthKeysIn(data)) {
         return;
       }
 
@@ -1116,7 +1153,7 @@ export class ApiManager extends ApiManagerMethods {
 
     this.droppedTempAuthKeys = true;
     AccountController.update(this.getAccountNumber(), (data) => {
-      return !this.loggingOut && !AccountController.shifting && data.temp_auth_keys ? {temp_auth_keys: undefined} : undefined;
+      return data.temp_auth_keys && this.keepsTempAuthKeysIn(data) ? {temp_auth_keys: undefined} : undefined;
     }).catch(noop);
   }
 
