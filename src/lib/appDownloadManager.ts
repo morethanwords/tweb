@@ -42,6 +42,21 @@ export type ProgressCallback = (details: Progress) => void;
 
 type DownloadType = 'url' | 'blob' | 'void' | 'disc';
 
+/** The name a file saved to the disk gets: its own, or one made of where it is stored and its type. */
+function getDiscFileName(options: DownloadMediaOptions) {
+  if(options.fileName) return options.fileName;
+  const {media} = options;
+  const downloadOptions = media._ === 'document' ?
+    getDocumentDownloadOptions(media) :
+    getPhotoDownloadOptions(media as any, options.thumb as PhotoSize.photoSize);
+  const docFileName = (media as MyDocument).file_name;
+  if(docFileName) return docFileName;
+  let name = getFileNameByLocation(downloadOptions.location);
+  const ext = MIME_TYPE_EXTENSION_MAP[downloadOptions.mimeType];
+  if(ext) name += '.' + ext;
+  return name;
+}
+
 // * Resolved downloads are kept only to dedup a repeat request for the same media (the media viewer
 // * paging back and forth, a bubble re-rendering). Without a bound they never left `downloads` at
 // * all - only a REJECTED download was cleared - so a day-old tab held every Blob it had ever
@@ -54,6 +69,8 @@ export class AppDownloadManager {
   // * Insertion-ordered = LRU order; re-inserting on read moves an entry to the end
   private resolved: Map<string, {fileName: string, type: DownloadType, size: number}> = new Map();
   private resolvedBytes = 0;
+  // * whole downloads their callers keep themselves (forgetDownload): let go of as they come, never counted
+  private unkept: WeakSet<Download> = new WeakSet();
   // private downloadsToDisc: {[fileName: string]: Download} = {};
   private progress: {[fileName: string]: Progress} = {};
   // * A download to disc whose service worker handshake fails goes on as a plain download, under the
@@ -190,6 +207,11 @@ export class AppDownloadManager {
   private trackResolved(fileName: string, type: DownloadType, deferred: Download, value: any) {
     // * already cleared while settling (the 'disc' path does that), or let go with an account switch
     if(this.downloads[fileName]?.[type] !== deferred) {
+      return;
+    } else if(this.unkept.has(deferred)) { // * (before it could push the ones kept out)
+      this.clearDownload(fileName, type);
+      // * (its record gone already, the settling download's own cleanup takes it for another's)
+      if(!this.downloads[fileName]) delete this.progress[fileName];
       return;
     }
 
@@ -355,6 +377,21 @@ export class AppDownloadManager {
     }, type) as any;
   }
 
+  /**
+   * Lets go of a file downloaded whole (`downloadMedia`) that would be kept for the next ask of it: now if it is in, or
+   * as it comes, never counted among the downloads kept (a large one would push them all out). For one its caller keeps
+   * itself, for as long as it needs it; asked again, it is read anew (from the cache, or the network)
+   */
+  public forgetDownload(options: DownloadMediaOptions) {
+    const {fileName} = getDownloadMediaDetails(options);
+    const download = this.downloads[fileName]?.blob;
+    if(download?.isFulfilled) {
+      this.clearDownload(fileName, 'blob');
+    } else if(download) {
+      this.unkept.add(download);
+    }
+  }
+
   public downloadMediaURL(options: DownloadMediaOptions): DownloadUrl {
     return this.downloadMedia(options, 'url') as any;
   }
@@ -452,6 +489,17 @@ export class AppDownloadManager {
     return deferred;
   }
 
+  /**
+   * Saves what the app already holds of a file, whole (a document read in the app), under the name downloadToDisc gives
+   * it: nothing is downloaded again
+   */
+  public saveBlobToDisc(options: DownloadMediaOptions, blob: Blob) {
+    const url = URL.createObjectURL(blob);
+    createDownloadAnchor(url, getDiscFileName(options), () => {
+      URL.revokeObjectURL(url);
+    });
+  }
+
   public downloadToDisc(options: DownloadMediaOptions, justAttach?: boolean) {
     const media = options.media;
     const isDocument = media._ === 'document';
@@ -462,19 +510,6 @@ export class AppDownloadManager {
 
     const USE_SW = this.canSaveViaServiceWorker();
     // const USE_SW = true;
-
-    const getOutFileName = () => {
-      if(options.fileName) return options.fileName;
-      const downloadOptions = isDocument ?
-        getDocumentDownloadOptions(media) :
-        getPhotoDownloadOptions(media as any, options.thumb as PhotoSize.photoSize);
-      const docFileName = (options.media as MyDocument).file_name;
-      if(docFileName) return docFileName;
-      let name = getFileNameByLocation(downloadOptions.location);
-      const ext = MIME_TYPE_EXTENSION_MAP[downloadOptions.mimeType];
-      if(ext) name += '.' + ext;
-      return name;
-    };
 
     // const {fileName: cacheFileName} = getDownloadMediaDetails(options);
     // if(justAttach) {
@@ -560,10 +595,7 @@ export class AppDownloadManager {
         return;
       }
 
-      const url = URL.createObjectURL(blob);
-      createDownloadAnchor(url, getOutFileName(), () => {
-        URL.revokeObjectURL(url);
-      });
+      this.saveBlobToDisc(options, blob);
     }).catch(noop).finally(() => {
       if(!hadProgress) {
         onProgress();

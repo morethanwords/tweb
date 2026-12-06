@@ -16,12 +16,15 @@ export default class MovablePanel {
   private listenerSetter: ListenerSetter;
   private previousState: MovableState;
   private onResize: () => void;
+  private onChange: (state: MovableState) => void;
   private movableOptions: MovableElementOptions;
 
   constructor(options: {
     listenerSetter: ListenerSetter,
     previousState: MovableState,
     onResize?: (state: MovableState) => void,
+    // * a move or a resize the user made
+    onChange?: (state: MovableState) => void,
     movableOptions: MovableElementOptions
   }) {
     safeAssign(this, options);
@@ -70,6 +73,10 @@ export default class MovablePanel {
 
       if(this.onResize) {
         this.listenerSetter.add(movable)('resize', this.onResize);
+      }
+
+      if(this.onChange) {
+        this.listenerSetter.add(movable)('change', this.onChange);
       }
     } else {
       if(!movable) {

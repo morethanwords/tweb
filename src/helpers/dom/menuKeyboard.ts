@@ -4,7 +4,13 @@ import getInlineArrowKeys from '@helpers/dom/getInlineArrowKeys';
 export function getEnabledMenuItems(menu: HTMLElement) {
   return Array.from(menu.querySelectorAll<HTMLElement>('.btn-menu-item'))
   .filter((item) => item.closest('.btn-menu') === menu)
-  .map((item) => item.querySelector<HTMLElement>('input[role="menuitemcheckbox"], input[role="menuitemradio"]') || item)
+  .flatMap((item) => {
+    const input = item.querySelector<HTMLElement>('input[role="menuitemcheckbox"], input[role="menuitemradio"]');
+    if(input) return [input];
+    // * a row of several actions (a zoom's smaller and bigger) offers each of them, and is no item itself
+    const actions = item.hasAttribute('role') ? [] : Array.from(item.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+    return actions.length ? actions : [item];
+  })
   .filter((item) => {
     if(!item.getAttribute('role')?.startsWith('menuitem') ||
       item.matches(':disabled, [aria-disabled="true"]') || item.closest('[hidden], [inert], [aria-hidden="true"], .hide')) return false;
@@ -26,7 +32,8 @@ export function handleMenuKeyDown(event: KeyboardEvent, menu = event.currentTarg
     }
     return;
   }
-  const activate = (item: HTMLElement) => item.closest<HTMLElement>('.btn-menu-item').click();
+  // * a row's own action is pressed itself, the row a checkbox or radio is in as a whole
+  const activate = (item: HTMLElement) => (item.matches('.btn-menu-item [role="menuitem"]') ? item : item.closest<HTMLElement>('.btn-menu-item')).click();
 
   if(event.key === 'Enter' || event.key === ' ') {
     if(current.getAttribute('aria-haspopup') === 'menu') return;

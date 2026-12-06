@@ -1592,6 +1592,7 @@ export default class ChatBubbles {
             } else {
               element.dataset.docId = '' + doc.id;
               (element as any).doc = doc;
+              (element as any).message = message; // * (the sent one: a PDF opened from the row goes with it)
             }
           }
         } else if(webPage?._ === 'webPage' && !bubble.querySelector('.web')) {

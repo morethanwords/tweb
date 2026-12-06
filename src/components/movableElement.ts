@@ -30,7 +30,9 @@ export type MovableElementOptions = {
 };
 
 export default class MovableElement extends EventListenerBase<{
-  resize: (state: MovableState) => void
+  resize: (state: MovableState) => void,
+  // * a move or a resize the user made, once it is done: `resize` tells the window's own clamps as well
+  change: (state: MovableState) => void
 }> {
   private minWidth: number;
   private minHeight: number;
@@ -226,6 +228,7 @@ export default class MovableElement extends EventListenerBase<{
         }
 
         this.overlay.remove();
+        this.dispatchEvent('change', this.state);
       },
       setCursorTo: getOverlayRoot()
     });

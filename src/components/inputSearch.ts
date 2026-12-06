@@ -1,3 +1,4 @@
+import {onBeforeAppWindowChange, setAppWindowTimeout} from '@helpers/appWindow';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import ListenerSetter from '@helpers/listenerSetter';
 import I18n, {LangPackKey, i18n} from '@lib/langPack';
@@ -18,7 +19,11 @@ export default class InputSearch {
   public backBtn: HTMLElement;
 
   public prevValue = '';
-  public timeout = 0;
+  // * the debounce's, in the window the app is in (the tab's own is held back while the client is in a PiP window); a
+  // * move into or out of a PiP window, whose closing would take the timer with it, makes the change at once
+  private cancelTimeout: () => void;
+  private debounced: () => void;
+  private unbindWindowChange: () => void;
   public onChange: (value: string) => void;
   public onClear: (e?: MouseEvent, wasEmpty?: boolean) => void;
   public onDebounce: (start: boolean) => void;
@@ -218,10 +223,12 @@ export default class InputSearch {
     }
 
     this.clearTimeout(true);
-    this.timeout = window.setTimeout(() => {
+    this.debounced = () => {
       this.onDebounce?.(false);
       this.onChange(value);
-    }, this.debounceTime);
+    };
+    this.cancelTimeout = setAppWindowTimeout(this.flushDebounce, this.debounceTime);
+    this.unbindWindowChange ??= onBeforeAppWindowChange(this.flushDebounce);
   };
 
   onKeyDown = (e: KeyboardEvent) => {
@@ -238,8 +245,20 @@ export default class InputSearch {
     this.onClear?.(e, isEmpty);
   };
 
+  private dropDebounce() {
+    this.cancelTimeout?.();
+    this.unbindWindowChange?.();
+    this.cancelTimeout = this.debounced = this.unbindWindowChange = undefined;
+  }
+
+  private flushDebounce = () => {
+    const debounced = this.debounced;
+    this.dropDebounce();
+    debounced?.();
+  };
+
   clearTimeout = (debounceStart: boolean) => {
-    clearTimeout(this.timeout);
+    this.dropDebounce();
     this.onDebounce?.(debounceStart);
   };
 

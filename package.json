@@ -120,6 +120,7 @@
     "oxlint": "^1.75.0",
     "oxlint-tsgolint": "^7.0.2001",
     "parse5": "^8.0.0",
+    "pdfjs-dist": "^6.5.438",
     "pngjs": "^7.0.0",
     "prismjs": "^1.30.0",
     "qr-code-styling": "^1.9.2",

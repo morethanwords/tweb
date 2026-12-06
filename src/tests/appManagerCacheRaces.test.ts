@@ -2402,6 +2402,53 @@ describe('manager cache race guards', () => {
       }
     });
 
+    test('recheckMessages counts as gone only the messages the server said are not there', async() => {
+      vi.useFakeTimers();
+      try {
+        const manager = new AppMessagesManager() as any;
+        const channelId = 61 as ChatId;
+        const channelPeerId = channelId.toPeerId(true);
+        const transports = [deferred<any>(), deferred<any>()];
+        let transportIndex = 0;
+        Object.assign(manager, {
+          middleware: {get: () => () => true, clean: () => {}},
+          apiManager: {invokeApiSingle: vi.fn(() => transports[transportIndex++].promise)},
+          appPeersManager: {isChannel: () => true},
+          appChatsManager: {getChannelInput: () => ({_: 'inputChannel', channel_id: channelId, access_hash: '1'})},
+          appMessagesIdsManager: {
+            generateMessageId: (id: number) => id >= MESSAGE_ID_OFFSET ? id : MESSAGE_ID_OFFSET + id
+          },
+          rootScope: {dispatchEvent: vi.fn()},
+          saveApiResult: vi.fn(),
+          getMessageByPeer: (): undefined => undefined,
+          waitingTranscriptions: new Map()
+        });
+
+        const there = MESSAGE_ID_OFFSET + 5, missing = MESSAGE_ID_OFFSET + 6;
+        const asked = manager.recheckMessages(channelPeerId, [there, missing]);
+        await vi.runOnlyPendingTimersAsync();
+        transports[0].resolve({
+          _: 'messages.channelMessages', pFlags: {}, pts: 1, count: 1, offset_id_offset: 0,
+          messages: [
+            {...makeMessage(undefined), id: 5, peer_id: {_: 'peerChannel', channel_id: channelId}},
+            {_: 'messageEmpty', id: 6, peer_id: {_: 'peerChannel', channel_id: channelId}}
+          ],
+          topics: [], chats: [], users: []
+        });
+        const {messages, gone} = await asked;
+        expect(gone).toEqual([missing]);
+        expect(messages[0]).toMatchObject({_: 'message', id: 5});
+
+        // * a request that fails tells nothing of its messages
+        const failed = manager.recheckMessages(channelPeerId, [MESSAGE_ID_OFFSET + 7]);
+        await vi.runOnlyPendingTimersAsync();
+        transports[1].reject(new Error('NETWORK'));
+        await expect(failed).resolves.toMatchObject({gone: []});
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     test('peer flush owns its in-flight singles without disturbing another peer in the batch', async() => {
       vi.useFakeTimers();
       try {

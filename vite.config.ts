@@ -227,6 +227,35 @@ function compileHintsPlugin(): Plugin {
   };
 }
 
+// pdf.js and the files it asks for by name (@components/pdfViewer/assets) ship with the notices their licences ask to go
+// with them: the build serves them under pdfjs-licenses/, laid out as in the package. Those of the files it serves, and
+// none other: the decoders of colour profiles and scripts stay out of the build
+function pdfjsLicensesPlugin(): Plugin {
+  const licenses = [
+    'LICENSE',
+    'cmaps/LICENSE',
+    'standard_fonts/LICENSE_FOXIT',
+    'standard_fonts/LICENSE_LIBERATION',
+    'wasm/LICENSE_JBIG2',
+    'wasm/LICENSE_PDFJS_JBIG2',
+    'wasm/LICENSE_OPENJPEG',
+    'wasm/LICENSE_PDFJS_OPENJPEG'
+  ];
+  return {
+    name: 'pdfjs-licenses',
+    apply: 'build',
+    generateBundle() {
+      for(const license of licenses) {
+        this.emitFile({
+          type: 'asset',
+          fileName: 'pdfjs-licenses/' + license,
+          source: readFileSync(path.join(rootDir, 'node_modules/pdfjs-dist', license))
+        });
+      }
+    }
+  };
+}
+
 // Vite's preload helper waits for a lazy chunk's CSS with listeners it leaves on the <link> for good,
 // and makes them inside `__vitePreload`, so their closures hold its scope: the `() => import(...)`
 // it was called with, and through that whatever the caller's scope held — the first popup, tab or
@@ -272,6 +301,7 @@ export default defineConfig({
     handlebarsPlugin as any,
     compileHintsPlugin(),
     preloadHelperCssWaitPlugin(),
+    pdfjsLicensesPlugin(),
     USE_SELF_SIGNED_CERTS ? basicSsl(BASIC_SSL_CONFIG) : undefined,
     // Only emit the bundle treemap (stats.html) when explicitly analyzing (ANALYZE=1):
     // it adds build time and writes a ~1.3MB file that otherwise gets globbed into the

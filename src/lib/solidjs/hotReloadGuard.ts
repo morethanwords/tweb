@@ -3,7 +3,7 @@ import {createContext, useContext} from 'solid-js';
 import AppMediaViewer, {onMediaCaptionClick} from '@components/mediaViewer';
 import AppMediaViewerStatic from '@components/mediaViewer/static';
 import {AutonomousMonoforumThreadList} from '@components/autonomousDialogList/monoforumThreads';
-import {openInstantViewInAppBrowser} from '@components/browser';
+import {openInstantViewInAppBrowser, openPdfInAppBrowser, showOpenPdf} from '@components/browser';
 import {avatarNew, AvatarNewTsx, StoriesSegments} from '@components/avatarNew';
 import BusinessHours from '@components/businessHours';
 import ButtonMenu, {ButtonMenuSync} from '@components/buttonMenu';
@@ -180,6 +180,8 @@ export type SolidJSHotReloadGuardContextValue = {
   createStoriesViewerWithPeer: typeof createStoriesViewerWithPeer;
   createStoriesViewerWithProvider: typeof createStoriesViewerWithProvider;
   openInstantViewInAppBrowser: typeof openInstantViewInAppBrowser;
+  openPdfInAppBrowser: typeof openPdfInAppBrowser;
+  showOpenPdfInAppBrowser: typeof showOpenPdf;
   /** the panel of a call the user is in: the call popups open each other through it */
   showOngoingCall: typeof showOngoingCall;
   /** it closes and reopens the app's screens, so it is the top level too */

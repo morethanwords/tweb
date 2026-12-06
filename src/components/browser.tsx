@@ -5,6 +5,7 @@ import {ButtonIconTsx} from '@components/buttonIconTsx';
 import getTextWidth from '@helpers/canvas/getTextWidth';
 import forgetSettledRequest from '@helpers/forgetSettledRequest';
 import {FontFull, FontFullBold} from '@config/font';
+import Modes from '@config/modes';
 import {createStore, reconcile, unwrap} from 'solid-js/store';
 import untrackActions from '@helpers/solid/untrackActions';
 import classNames from '@helpers/string/classNames';
@@ -16,7 +17,7 @@ import {attachContextMenuListener} from '@helpers/dom/attachContextMenuListener'
 import ListenerSetter from '@helpers/listenerSetter';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import contextMenuController from '@helpers/contextMenuController';
-import positionMenu from '@helpers/positionMenu';
+import positionMenu, {getMenuPointUnder} from '@helpers/positionMenu';
 import copy from '@helpers/object/copy';
 import {filterButtonMenuItems} from '@components/buttonMenuToggle';
 import Animated from '@helpers/solid/animations';
@@ -40,10 +41,10 @@ import SearchIndex from '@lib/searchIndex';
 import {useUser} from '@stores/peers';
 import {Game, Message, Page, User} from '@layer';
 import TelegramWebView from '@components/telegramWebView';
-import {bindActiveWindowListener, getOverlayRoot} from '@helpers/appWindow';
+import {bindActiveWindowListener, getAppWindow, getOverlayRoot, requestAppWindowFrame} from '@helpers/appWindow';
 import {addFullScreenListener, cancelFullScreen, getFullScreenElement} from '@helpers/dom/fullScreen';
 import {fullScreenPopupHolder, isUnderModalPopup} from '@components/popups/indexTsx';
-import {refocusIfLost} from '@helpers/dom/focusTrap';
+import {isFocusWithinOrLost, refocusIfLost} from '@helpers/dom/focusTrap';
 import overlayCounter from '@helpers/overlayCounter';
 import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
 import {INTERNAL_LINK_TYPE} from '@lib/internalLink';
@@ -63,8 +64,11 @@ import clamp from '@helpers/number/clamp';
 import windowSize from '@helpers/windowSize';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
-import {getAccountSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
+import {AccountSession, getAccountSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {I18nTsx} from '@helpers/solid/i18n';
+import A11yButton from '@components/a11yButton';
+import noop from '@helpers/noop';
+import type {PdfPageState} from '@components/pdfViewer/files';
 
 type BrowserPageProps<T = {}> = T & {
   title: string, // plain text
@@ -78,6 +82,8 @@ type BrowserPageProps<T = {}> = T & {
   cacheKey?: string,
 
   isCatalogue?: boolean,
+  // * a page to read (a PDF): the browser stands as tall as the window and a page wide for it
+  isDocument?: boolean,
 
   isConfirmationNeededOnClose?: () => void | Promise<boolean>,
   needBackButton?: boolean,
@@ -90,6 +96,40 @@ function BrowserHeaderTipSvg(props: {left?: boolean, right?: boolean}) {
       <path fill-rule="evenodd" clip-rule="evenodd" d="M16 16V0C16 8.83656 8.83656 16 0 16H16Z" fill="var(--surface-color)"/>
     </svg>
   );
+}
+
+/**
+ * The menu's "A 100% A": what a page shows made smaller or bigger, a step at a time. Each A is an item of the menu
+ * of its own, which the arrow keys reach (getEnabledMenuItems); the row itself does nothing.
+ */
+function scaleMenuButton(props: {scale: () => number, onChange: (bigger: boolean) => void}): ButtonMenuItemOptionsVerifiable {
+  const onClick = (bigger: boolean, e: MouseEvent) => {
+    cancelEvent(e);
+    props.onChange(bigger);
+  };
+
+  const element = (
+    <span class={classNames('btn-menu-item', styles.ScaleMenu)}>
+      <A11yButton
+        as="span"
+        role="menuitem"
+        class={classNames(styles.ScaleMenuSmaller, 'hover-effect')}
+        aria-label={I18n.format('MediaZoomOut', true)}
+        onClick={(e) => onClick(false, e)}
+      >A</A11yButton>
+      {/* told as it changes, the focus staying on the A pressed */}
+      <span class={styles.ScaleMenuScale} aria-live="polite" aria-atomic="true">{Math.round(props.scale() * 100) + '%'}</span>
+      <A11yButton
+        as="span"
+        role="menuitem"
+        class={classNames(styles.ScaleMenuBigger, 'hover-effect')}
+        aria-label={I18n.format('MediaZoomIn', true)}
+        onClick={(e) => onClick(true, e)}
+      >A</A11yButton>
+    </span>
+  ) as HTMLElement;
+
+  return {element, onClick: noop};
 }
 
 function BrowserHeaderButton(props: Parameters<typeof ButtonIconTsx>[0]) {
@@ -123,6 +163,7 @@ function BrowserHeaderTab(props: {
   return (
     <div
       ref={props.ref}
+      data-page-id={props.page.id}
       class={classNames(
         styles.BrowserHeaderTab,
         isActive() && styles.active,
@@ -135,7 +176,14 @@ function BrowserHeaderTab(props: {
       }}
       onClick={() => actions.select(props.page)}
     >
-      <BrowserHeaderButton class={styles.BrowserHeaderTabIcon} aria-label={props.page.title}>
+      {/* the shown page's button opens its menu (where its ⋯ comes up), for a reader with no pointer to bring it up by */}
+      <BrowserHeaderButton
+        class={styles.BrowserHeaderTabIcon}
+        aria-label={props.page.title}
+        aria-haspopup={isActive() ? 'menu' : undefined}
+        aria-expanded={isActive() ? 'false' : undefined}
+        onClick={(e) => isActive() && props.openPageMenu(e)}
+      >
         <span class={styles.BrowserHeaderTabIconInner}>{props.page.icon}</span>
         <IconTsx
           icon="more"
@@ -224,13 +272,36 @@ function BrowserHeader(props: {
 
     getOverlayRoot().append(element);
 
-    positionMenu(e, element);
+    // * opened from what was pressed: from the keyboard (Shift+F10 or the Menu key, whose contextmenu
+    // * attachContextMenuListener makes, untrusted; a focused tab's button) or by an assistive technology (a click of no
+    // * pointer: `detail` 0, as buttonMenuToggle tells it) it opens under it, takes the focus in and gives it back there, a
+    // * touch screen's included
+    // * (pressed on the tab's title, which takes no focus: its button)
+    const trigger = ((e.target as Element).closest?.('button') ?? target.querySelector(`.${styles.BrowserHeaderTabIcon}`) ?? e.target) as HTMLElement;
+    const activatedWithoutPointer = (e.type === 'click' && (e as MouseEvent).detail === 0) || (e.type === 'contextmenu' && !e.isTrusted);
+    const noPoint = activatedWithoutPointer || (!(e as TouchEvent).touches && !(e as MouseEvent).clientX && !(e as MouseEvent).clientY);
+    positionMenu(noPoint ? getMenuPointUnder(trigger) : e, element);
+    // * the tab's button, which says it opens the menu, says whether it is open, however the menu was opened (a right
+    // * click on the tab's title too)
+    const menuButton = target.querySelector<HTMLElement>(`.${styles.BrowserHeaderTabIcon}[aria-expanded]`);
+    menuButton?.setAttribute('aria-expanded', 'true');
+    // * a page that closes on its own (a PDF whose messages are gone, a mini app closing itself), or is replaced (the
+    // * catalogue by what opens in its place, under its id), or the browser going, takes its menu with it
+    const pageDispose = page.dispose;
+    const stopWatchingPage = createRoot((dispose) => {
+      createEffect(on(() => !state.destroyed && state.pages.some((_page) => _page.id === page.id && _page.dispose === pageDispose), (open) => {
+        if(!open) contextMenuController.close();
+      }, {defer: true}));
+      return dispose;
+    });
     contextMenuController.openBtnMenu(element, () => {
+      stopWatchingPage();
+      menuButton?.setAttribute('aria-expanded', 'false');
       setTimeout(() => {
         element.remove();
         listenerSetter.removeAll();
       }, 1e3);
-    });
+    }, trigger, activatedWithoutPointer || !IS_TOUCH_SUPPORTED || !!trigger?.matches?.(':focus-visible'));
   };
 
   onMount(() => {
@@ -287,6 +358,7 @@ function BrowserHeader(props: {
           </div>
           <Animated type="grow-width" mode="add-remove">
             <For each={state.pages}>{(page, index) => {
+              onCleanup(() => tabMap.delete(page.id)); // * a closed page's tab holds nothing of it (a PDF's file) any more
               return (
                 <BrowserHeaderTab
                   page={page}
@@ -317,7 +389,13 @@ function BrowserHeader(props: {
         <BrowserHeaderButton
           icon={state.collapsed ? 'app_expand' : 'app_shrink'}
           aria-label={I18n.format(state.collapsed ? 'InAppBrowser.Restore' : 'InAppBrowser.Minimize', true)}
-          onClick={() => actions.toggleCollapsed()}
+          data-browser-collapse
+          onClick={() => {
+            actions.toggleCollapsed();
+            // * brought back by the reader: the page it shows is the one they are on now (a PDF asked for before goes in
+            // * behind it); a page an open brings forward marks itself, by when it was asked for
+            if(!state.collapsed) markPageShown();
+          }}
         />
       </Show>
     </div>
@@ -333,7 +411,7 @@ type BrowserContextState = {
   canCollapse: boolean
 };
 type BrowserContextActions = {
-  add: (page: BrowserPageProps) => void,
+  add: (page: BrowserPageProps, select?: boolean) => void,
   select: (page: BrowserPageProps | number) => void,
   close: (page: BrowserPageProps, withoutConfirmation?: boolean) => Promise<void>,
   destroy: () => void,
@@ -364,12 +442,12 @@ function createBrowserStore(props: {
   const [state, setState] = createStore<BrowserContextState>(initialState);
 
   const actions: BrowserContextActions = untrackActions({
-    add: (page) => {
+    add: (page, select = true) => {
       page = makeBrowserPage(page);
       setState('pages', (pages) => {
         return [...pages, page];
       });
-      actions.select(state.pages.length - 1);
+      if(select) actions.select(state.pages.length - 1);
     },
     select: (page) => {
       let newIndex: number;
@@ -390,6 +468,7 @@ function createBrowserStore(props: {
       batch(() => {
         const currentPage = state.page;
         const newPage = state.pages[newIndex];
+        markPageShown();
         setState('index', newIndex);
         setState('pages', newIndex, 'scrollFromPage', currentPage);
 
@@ -416,9 +495,14 @@ function createBrowserStore(props: {
       }
 
       if(state.pages.length === 1) {
+        // * closed by the reader, the browser is the reader's moving on: what was asked for before is not brought back up
+        // * (a PDF still loading). A page that closes itself (a Mini App, `withoutConfirmation`) is not the reader's doing
+        if(!withoutConfirmation) markPageShown();
         actions.destroy();
         return;
       }
+
+      const wasShown = index === state.index && !state.collapsed; // * (a minimized browser shows none)
 
       const pages = state.pages.slice();
       pages.splice(index, 1);
@@ -428,6 +512,8 @@ function createBrowserStore(props: {
         newIndex = state.index - 1;
       } else if(index === state.index) {
         newIndex = Math.min(state.index, pages.length - 1);
+        // * the shown page closed by the reader: another comes up (one that closes itself is not the reader's doing)
+        if(!withoutConfirmation) markPageShown();
       }
 
       setState({
@@ -435,7 +521,9 @@ function createBrowserStore(props: {
         ...(newIndex !== undefined && {index: newIndex})
       });
 
+      disposingPageShown = wasShown;
       page.dispose();
+      disposingPageShown = undefined;
     },
     destroy: () => {
       if(state.destroyed) {
@@ -450,8 +538,10 @@ function createBrowserStore(props: {
       }
 
       setState('collapsed', collapse ?? ((v) => !v));
+      if(state.collapsed) markPageShown(); // * put away: what was asked for before stays behind (a PDF still loading)
     },
     replace: (page, originalPage) => {
+      if(state.page?.id === originalPage.id) markPageShown();
       page.id = originalPage.id;
       page = makeBrowserPage(page);
       originalPage.dispose();
@@ -465,7 +555,7 @@ function createBrowserStore(props: {
     }
   });
 
-  props.pages.forEach(actions.add);
+  props.pages.forEach((page) => actions.add(page));
   setState('index', 0);
 
   onCleanup(() => {
@@ -473,6 +563,38 @@ function createBrowserStore(props: {
   });
 
   return [state, actions];
+}
+
+// * an A4 page at about 90%, with the room pdf.js leaves around it; and the gap kept from the window's edges
+const DOCUMENT_WIDTH = 760;
+const WINDOW_MARGIN = 16;
+// * where the user last had the browser while it showed a document, and how big, in the direction the app was laid out
+// * in then: the next document opens so, the way a call's panel keeps its place. Pages made for a phone's screen
+// * (mini apps, games, articles) keep their size
+let documentState: {state: MovableState, rtl: boolean};
+
+/** The height of a browser that stands as tall as the window allows. */
+const getFullHeight = () => windowSize.height - WINDOW_MARGIN * 2;
+
+/**
+ * The browser's place for a document: as tall as the window and a page wide, over the chat list, so the
+ * conversation stays in sight beside it.
+ */
+function getDocumentState(): MovableState {
+  const rtl = I18n.getIsRTL();
+  if(documentState) {
+    const {state} = documentState;
+    // * the app turned the other way since: mirrored, so it keeps to the side it was on
+    return documentState.rtl === rtl ? state : {...state, left: windowSize.width - state.left - state.width};
+  }
+
+  const width = Math.min(DOCUMENT_WIDTH, windowSize.width - WINDOW_MARGIN * 2);
+  return {
+    top: WINDOW_MARGIN,
+    left: rtl ? windowSize.width - width - WINDOW_MARGIN : WINDOW_MARGIN,
+    width,
+    height: getFullHeight()
+  };
 }
 
 const BrowserContext = createContext<BrowserContextValue>();
@@ -503,7 +625,7 @@ function Browser(props: {
     appNavigationController.pushItem(navigationItem);
     onCleanup(() => appNavigationController.removeItem(navigationItem));
   }
-  const [movableState, setMovableState] = createSignal<MovableState>({
+  const [movableState, setMovableState] = createSignal<MovableState>(untrack(() => state.page?.isDocument) ? getDocumentState() : {
     width,
     height: height + additionalHeight
   });
@@ -541,6 +663,9 @@ function Browser(props: {
 
   onMount(() => {
     const listenerSetter = new ListenerSetter();
+    // * where the app's turning the other way put the minimized strip: restored from there, the browser takes its own
+    // * mirrored place (each is mirrored by its own width); moved since, it grows from where the strip is, as always
+    let stripLeftAfterTurn: number;
     const movablePanel = new MovablePanel({
       listenerSetter,
       movableOptions: {
@@ -569,16 +694,26 @@ function Browser(props: {
 
         setMovableState(movableState);
       },
+      // * what the reader chose for a document, and nothing the window's size or the app did to it
+      onChange: (movableState) => {
+        if(state.page?.isDocument && !state.collapsed) {
+          documentState = {state: movableState, rtl: I18n.getIsRTL()};
+        }
+      },
       previousState: movableState()
     });
 
     createEffect(() => {
       const {movable} = movablePanel;
       if(!movable) {
+        // * a document is read as tall as the window allows: from when one is shown (not one gone in behind), and on
+        const [documentShown, setDocumentShown] = createSignal(false);
+        createEffect(() => state.page?.isDocument && setDocumentShown(true));
         createEffect(() => {
+          const tall = documentShown();
           setMovableState({
             width: windowSize.width - 16,
-            height: Math.min(688, windowSize.height - 16 * 2)
+            height: tall ? getFullHeight() : Math.min(688, getFullHeight())
           });
 
           ref.style.width = movableState().width + 'px';
@@ -604,16 +739,67 @@ function Browser(props: {
       );
 
       const previousMovableState = untrack(movableState);
+      const stripTurned = !collapsed && stripLeftAfterTurn !== undefined && movable.state.left === stripLeftAfterTurn;
+      stripLeftAfterTurn = undefined;
       movable.state = collapsed ? {
         ...previousMovableState,
         width: collapsedWidth,
         height: collapsedHeight
       } : {
         ...movable.state,
+        ...(stripTurned && {left: previousMovableState.left}),
         width: previousMovableState.width,
         height: previousMovableState.height
       };
     });
+
+    // * a document shown in the browser made for a phone's screen takes its own place and size; a page shown after it
+    // * does not take the browser back, which would jump at every switch between the two
+    createEffect(on(() => !state.collapsed && state.page?.isDocument, (isDocument) => {
+      const {movable} = movablePanel;
+      if(!isDocument || !movable) {
+        return;
+      }
+
+      // * each side grows on its own: a browser wider than a page stays as wide, at the edge it would stand at
+      const target = getDocumentState();
+      const current = movable.state;
+      if(current.width >= target.width && current.height >= target.height) {
+        return;
+      }
+
+      const width = Math.max(current.width, target.width); // * (the window clamps what does not fit it)
+      movable.state = {
+        ...target,
+        left: I18n.getIsRTL() ? target.left + target.width - width : target.left,
+        width,
+        height: Math.max(current.height, target.height)
+      };
+    }, {defer: true}));
+
+    // * the app turned the other way while the browser is open: what is in sight goes to the mirrored place, as the rest
+    // * of the app does, by its own width — minimized, the strip and the browser it restores to each by their own (the
+    // * strip by the browser's could be put off the window, and clamped, lose its place)
+    createEffect(on(I18n.isRTL, () => {
+      const {movable} = movablePanel;
+      const current = movable?.state;
+      if(current?.left === undefined) {
+        return;
+      }
+
+      const left = windowSize.width - current.left - current.width;
+      if(state.collapsed) {
+        // * (a strip moved since it was minimized, or since the last turn, is where the browser comes back: its place is
+        // * the strip's then. Kept unclamped, so that turning back gives it back exactly; restoring clamps it)
+        const expanded = movableState();
+        const stripMoved = current.left !== (stripLeftAfterTurn ?? expanded.left);
+        const expandedLeft = stripMoved ? current.left : expanded.left;
+        setMovableState({...expanded, left: windowSize.width - expandedLeft - expanded.width});
+        stripLeftAfterTurn = left;
+      }
+
+      movable.state = {...current, left};
+    }, {defer: true}));
 
     onCleanup(() => {
       listenerSetter.removeAll();
@@ -703,8 +889,9 @@ function Browser(props: {
     }
   });
 
+  // * in the window the app is in: a browser made while the client is in a PiP window comes up there
   return (
-    <Portal>
+    <Portal mount={getOverlayRoot()}>
       {animated}
     </Portal>
   );
@@ -725,10 +912,26 @@ function makeBrowserPage(props: BrowserPageProps): BrowserPageProps {
 }
 
 let lastContext: BrowserContextValue;
-export function openInAppBrowser(page?: BrowserPageProps) {
-  if(lastContext) {
-    lastContext[1].add(page);
-    lastContext[1].toggleCollapsed(false);
+// * when the page the browser shows last was asked for (a PDF by its press, any other page or tab as it came up): a PDF
+// * the reader pressed before that opens behind it (openPdfInAppBrowser). Marked by what changes the page shown —
+// * selecting, replacing the shown one, closing it — and nothing else (a page added behind shows nothing new)
+let pageShownAt = 0, nextShownRequestedAt: number;
+// * whether the page being closed was the one shown (a tab behind it closed from the header keeps the keyboard there)
+let disposingPageShown: boolean;
+function markPageShown() {
+  pageShownAt = nextShownRequestedAt ?? performance.now();
+  nextShownRequestedAt = undefined;
+}
+
+/**
+ * `behind`: a page the reader asked for before moving on to another goes in as a tab of its own, not shown over the one
+ * they are on.
+ */
+export function openInAppBrowser(page?: BrowserPageProps, behind?: boolean) {
+  // * not into one on its way out (its close still fading): whatever went into it would go with it
+  if(lastContext && !lastContext[0].destroyed) {
+    lastContext[1].add(page, !behind);
+    if(!behind) lastContext[1].toggleCollapsed(false);
     return;
   }
 
@@ -743,7 +946,8 @@ export function openInAppBrowser(page?: BrowserPageProps) {
       <BrowserContext.Provider value={store}>
         <Browser
           onExit={() => {
-            lastContext = undefined;
+            // * a browser opened while this one faded out is the one there is now
+            if(lastContext === store) lastContext = undefined;
             dispose();
           }}
         />
@@ -755,6 +959,11 @@ export function openInAppBrowser(page?: BrowserPageProps) {
 /** Whether the in-app browser is open and not minimized: it may stand over the chat. */
 export function isInAppBrowserShown() {
   return !!lastContext && !lastContext[0].destroyed && !lastContext[0].collapsed;
+}
+
+/** Whether this page is the one the browser shows, in a browser not minimized. */
+function isPageShown(page: BrowserPageProps) {
+  return !!page && isInAppBrowserShown() && lastContext[0].page?.id === page.id;
 }
 
 /** Takes the in-app browser down with every page in it, the way its own close button does. */
@@ -788,14 +997,18 @@ export function launchWebAppOnce<T>(cacheKey: string, launch: (release: () => vo
   return held.launch;
 }
 
+/** The page the browser has open for this cacheKey: none in a browser on its way out (its close still fading). */
+function findOpenPage(cacheKey: string) {
+  const state = lastContext?.[0];
+  return state && !state.destroyed ? state.pages.find((page) => page.cacheKey === cacheKey) : undefined;
+}
+
 /**
  * The page the browser has open for this cacheKey comes forward, shown even when the browser is minimized: false when
  * there is none
  */
 function showOpenPage(cacheKey: string) {
-  // * none in a browser on its way out (its close still fading): the app opens anew
-  const state = lastContext?.[0];
-  const page = state && !state.destroyed && state.pages.find((page) => page.cacheKey === cacheKey);
+  const page = findOpenPage(cacheKey);
   if(!page) {
     return false;
   }
@@ -803,6 +1016,19 @@ function showOpenPage(cacheKey: string) {
   lastContext[1].select(page);
   lastContext[1].toggleCollapsed(false);
   return true;
+}
+
+/** Opens a page — in place of the catalogue, when the catalogue is what the browser shows (`behind`: openInAppBrowser's). */
+function openPageInAppBrowser(page: BrowserPageProps, behind?: boolean) {
+  const state = lastContext?.[0];
+  if(behind) {
+    openInAppBrowser(page, true);
+  } else if(state && !state.destroyed && state.page?.isCatalogue) {
+    lastContext[1].replace(page, lastContext[0].page);
+    lastContext[1].toggleCollapsed(false); // * a minimized catalogue: shown, as openInAppBrowser shows the browser
+  } else {
+    openInAppBrowser(page);
+  }
 }
 
 // * its page open already comes forward in launchWebAppOnce, which every launch of a page goes through
@@ -814,8 +1040,6 @@ export async function openWebAppInAppBrowser(options: WebAppLaunchOptions) {
   // * who closes it: the app's own close asks nothing, and goes ahead even while the user is asked about theirs
   const [destroy, setDestroy] = createSignal<false | 'user' | 'app'>(false);
   let page: BrowserPageProps;
-  // * its page is the one shown, in a browser not minimized
-  const isPageShown = () => !!page && isInAppBrowserShown() && lastContext[0].page?.id === page.id;
   const webApp = new WebApp({
     ...options,
     header: document.createElement('div'),
@@ -826,7 +1050,7 @@ export async function openWebAppInAppBrowser(options: WebAppLaunchOptions) {
       setDestroy((closing) => byApp ? 'app' : closing || 'user');
     },
     onBackStatus: setNeedBackButton,
-    isInForeground: () => isPageShown() && !isUnderModalPopup(webApp.body),
+    isInForeground: () => isPageShown(page) && !isUnderModalPopup(webApp.body),
     collapse: () => lastContext?.[1].toggleCollapsed(true)
   });
 
@@ -886,14 +1110,9 @@ export async function openWebAppInAppBrowser(options: WebAppLaunchOptions) {
 
     queueMicrotask(() => deferred.resolve());
     // const [state, setState] = createStore<BrowserPageProps>(initialState);
-    const lastState = lastContext?.[0];
-    if(lastState && lastState?.page.isCatalogue) {
-      lastContext[1].replace(initialState, lastContext[0].page);
-    } else {
-      openInAppBrowser(initialState);
-    }
+    openPageInAppBrowser(initialState);
 
-    createEffect(on(isPageShown, (shown) => {
+    createEffect(on(() => isPageShown(page), (shown) => {
       webApp.notifyVisible(shown);
     }))
   });
@@ -992,13 +1211,211 @@ export async function openGameInAppBrowser(options: {
     });
 
     queueMicrotask(() => telegramWebView.onMount());
+    openPageInAppBrowser(initialState);
+  });
+}
 
-    const lastState = lastContext?.[0];
-    if(lastState && lastState?.page.isCatalogue) {
-      lastContext[1].replace(initialState, lastContext[0].page);
-    } else {
-      openInAppBrowser(initialState);
+// * the PDFs open, by cacheKey: what gives each the keyboard, pressed from it
+const pdfKeyboardTakers = new Map<string, (opener: HTMLElement) => void>();
+
+/**
+ * Brings forward the PDF open for this key, if there is one — false when there is none. Pressed from the keyboard
+ * (`opener`), the keyboard goes into it too.
+ */
+export function showOpenPdf(cacheKey: string, opener?: HTMLElement) {
+  if(!showOpenPage(cacheKey)) {
+    return false;
+  }
+
+  if(opener) {
+    pdfKeyboardTakers.get(cacheKey)?.(opener);
+  }
+
+  return true;
+}
+
+/**
+ * A PDF in a page of its own, read only — as Telegram for iOS shows one. pdf.js renders it in a
+ * sandboxed frame (`@components/pdfViewer`); its code loads with the first PDF opened.
+ */
+export async function openPdfInAppBrowser(options: {
+  // * the file, at every load of the document (`@components/pdfViewer/files`: kept a while, or read again)
+  loadFile: () => Promise<Blob>,
+  // * told whenever the document comes into sight or goes out of it, and when its page closes; handed what closes the
+  // * page (the file gone with its message)
+  onPageChange?: (state: PdfPageState, close: () => void) => void,
+  // * whether the messages it was opened from are gone (while it downloaded, or the viewer's code came): nothing is
+  // * opened then, nor saved
+  isGone?: () => boolean,
+  fileName: string,
+  cacheKey: string,
+  onDownload: () => void,
+  // * the account session the file was opened in, as it was pressed: none is opened once the tab is on its way to another
+  session: AccountSession,
+  // * what was pressed from the keyboard to open it (with the a11y layer): the keyboard goes into the document, and back
+  // * there when the document closes holding it
+  opener?: HTMLElement,
+  // * the file's button (with the a11y layer), however it was pressed: what the keyboard goes back to once the browser is
+  // * gone with the document, when nothing else is there to take it
+  returnFocusTo?: HTMLElement,
+  // * when the reader pressed it (performance.now()): a browser that has shown another page since keeps it, and the
+  // * document goes in behind as a tab of its own — a file that took a while does not take over what they went on to
+  pressedAt?: number
+}) {
+  const {session} = options;
+  // * asked for before the browser showed another page (the file took a while): it goes in behind, and if it is open
+  // * already (another press of it came first), that is all — the reader's page stays the one shown
+  // * asked for before the reader moved on (showed another page, put the browser away or closed it): behind the page
+  // * shown, or nowhere once there is no browser left to go in behind
+  const isSuperseded = () => options.pressedAt !== undefined && pageShownAt > options.pressedAt;
+  const hasBrowser = () => !!lastContext && !lastContext[0].destroyed;
+  const isBehind = () => isSuperseded() && hasBrowser();
+  const isDropped = () => isSuperseded() && !hasBrowser();
+  const isOpen = () => {
+    if(isBehind()) {
+      return !!findOpenPage(options.cacheKey);
     }
+
+    nextShownRequestedAt = options.pressedAt; // * brought forward, it counts from its own press
+    const shown = showOpenPdf(options.cacheKey, options.opener);
+    nextShownRequestedAt = undefined;
+    return shown;
+  };
+  if(isSessionLeaving(session) || options.isGone?.() || isDropped() || isOpen()) {
+    return;
+  }
+
+  const viewerModule = await import('@components/pdfViewer').catch((): undefined => undefined);
+  // * asked again while the code loaded: the page the first ask opened is the one
+  if(isSessionLeaving(session) || options.isGone?.() || isDropped() || isOpen()) {
+    return;
+  }
+
+  // * the viewer's code did not load (offline, a newer build on the server): the file is saved, as a click on it did
+  if(!viewerModule) {
+    options.onDownload();
+    return;
+  }
+
+  const {default: createPdfViewer} = viewerModule;
+
+  createRoot((dispose) => {
+    // * the page the viewer is in, once it is in the browser (below): what tells whether it is shown follows it from then
+    const [openPage, setOpenPage] = createSignal<BrowserPageProps>();
+    const viewer = createPdfViewer({
+      loadFile: options.loadFile,
+      title: options.fileName,
+      onDownload: options.onDownload,
+      isShown: () => isPageShown(openPage()),
+      // * where the browser is a screen of its own (a touch screen), Escape in the document is its back, as anywhere
+      // * else in it; a panel beside the chat stays, as it does for an Escape in any frame
+      onEscape: IS_MOVABLE_PANEL ? undefined : () => {
+        const win = getAppWindow() as typeof window; // * (the PiP window's own event class, while the client is in one)
+        win.dispatchEvent(new win.KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
+      }
+    });
+
+    const initialState: BrowserPageProps = {
+      title: options.fileName,
+      // * a file's name can be long: its tab takes as much as the collapsed browser's title (10.25rem), and the rest of it
+      // * fades out at the tab's end (its button's label and the Download keep it whole)
+      titleWidth: () => Math.min(getTextWidth(options.fileName, FontFullBold), 164),
+      icon: <IconTsx icon="document" />,
+      menuButtons: [{...scaleMenuButton({scale: viewer.scale, onChange: viewer.zoom}), verify: viewer.isReadable}, {
+        icon: 'search',
+        verify: viewer.isReadable,
+        text: 'Search',
+        // * in its own page, brought forward (the menu of a tab in the background acts on it), once the menu has closed:
+        // * before that its focus trap takes the field's focus back, and gives it to the menu's opener
+        onClick: () => queueMicrotask(() => {
+          if(!viewer.isReadable()) return; // * (a menu opened before the document failed)
+          showOpenPage(options.cacheKey);
+          viewer.toggleSearch(true);
+        }),
+        separator: true
+      }, {
+        icon: 'download',
+        text: 'MediaViewer.Context.Download',
+        onClick: options.onDownload
+      }],
+      dispose,
+      content: viewer.element,
+      cacheKey: options.cacheKey,
+      isDocument: true
+    };
+
+    const behind = isBehind();
+    if(!behind) nextShownRequestedAt = options.pressedAt;
+    openPageInAppBrowser(initialState, behind);
+    setOpenPage(initialState);
+
+    // * (closing itself: not the reader's doing, nor from the header, whatever has the keyboard there)
+    let closingItself = false;
+    const closePage = () => {
+      closingItself = true;
+      return lastContext?.[1].close(initialState, true);
+    };
+    createEffect(on(viewer.inSight, (shown) => options.onPageChange?.(shown ? 'shown' : 'hidden', closePage)));
+    onCleanup(() => options.onPageChange?.('closed', closePage));
+
+    // * pressed from the keyboard (now, or again while it is open): the keyboard goes into the document, once the page
+    // * is in, in the window the app is in, and back to what was pressed when the document closes holding it
+    // * (both held weakly: a file's row the chat has let go of, its message with it, is not kept for them while the tab is
+    // * open; one still in the page is there to take the keyboard)
+    let opener: WeakRef<HTMLElement>;
+    const returnFocusTo = options.returnFocusTo && new WeakRef(options.returnFocusTo);
+    const takeKeyboard = (from: HTMLElement) => {
+      opener = new WeakRef(from);
+      requestAppWindowFrame(() => {
+        // * not if the reader has gone elsewhere meanwhile (the file took a while), or another page is shown
+        if(from.ownerDocument.activeElement === from && isPageShown(initialState)) {
+          viewer.focusDocument();
+        }
+      });
+    };
+    if(options.opener) takeKeyboard(options.opener);
+    options.opener = options.returnFocusTo = undefined;
+    pdfKeyboardTakers.set(options.cacheKey, takeKeyboard);
+    onCleanup(() => {
+      if(pdfKeyboardTakers.get(options.cacheKey) === takeKeyboard) pdfKeyboardTakers.delete(options.cacheKey);
+      // * held by the document, by nothing, or by the browser's header it was closed from (its tab's Close, which goes
+      // * with the tab): back to what was pressed — but a document behind the page shown, closed from its tab, leaves the
+      // * keyboard in the browser, on the shown page's tab, and so does the shown one when there is nothing to go back to
+      // * (opened by no key) and other pages stay (closed from its tab, by Escape on a touch screen)
+      if(!Modes.a11y) return;
+      const doc = viewer.element.ownerDocument;
+      const focused = doc.activeElement as HTMLElement;
+      // * (one closing itself: from its own tab only, which goes with it — not from what else of the header has it)
+      const closedFromHeader = closingItself ?
+        !!doc.querySelector(`[data-page-id="${initialState.id}"]`)?.contains(focused) :
+        !!focused?.closest?.(`.${styles.BrowserHeader}`);
+      const keyboardWasHere = closedFromHeader || isFocusWithinOrLost(viewer.element);
+      // * (each tried in turn until one takes it: one in the page can still be hidden — the search tab it was opened
+      // * from, gone behind another)
+      const takesFocus = (element: HTMLElement) => {
+        if(!element?.isConnected) return false;
+        element.focus({preventScroll: true});
+        return element.ownerDocument.activeElement === element;
+      };
+      const focusShownTab = () => {
+        // * the tab of the page the browser shows now, by that page (a closing tab keeps its classes while it goes); a
+        // * minimized browser shows none as its own: its Restore then
+        const browserState = lastContext?.[0];
+        const shownPageId = !browserState?.collapsed && browserState?.page?.id;
+        const shownTab = shownPageId && doc.querySelector<HTMLElement>(`[data-page-id="${shownPageId}"] .${styles.BrowserHeaderTabIcon}`);
+        return takesFocus(shownTab || doc.querySelector<HTMLElement>(`.${styles.BrowserHeader} [data-browser-collapse]`));
+      };
+      if(closedFromHeader && disposingPageShown === false) {
+        focusShownTab();
+      } else if(keyboardWasHere && closingItself) {
+        // * (what it was opened from goes with it, its message gone, even if the chat has not taken its row out yet)
+        focusShownTab();
+      } else if(keyboardWasHere) {
+        takesFocus(opener?.deref()) ||
+          (disposingPageShown && focusShownTab()) ||
+          takesFocus(returnFocusTo?.deref());
+      }
+    });
   });
 }
 
@@ -1260,8 +1677,9 @@ export function openInstantViewInAppBrowser({
     cachedPage = undefined;
     anchor = new URL(url).hash;
 
-    if(/* anchor &&  */lastContext && lastContext[0].page) {
-      const page = lastContext[0].page as BrowserPageProps<InstantViewPageExtraProps>;
+    // * the same article open already goes to the anchor; any other page shown (an app, a document) opens it anew
+    const page = lastContext?.[0].page as BrowserPageProps<InstantViewPageExtraProps>;
+    if(/* anchor &&  */page?.setAnchor && page.url) {
       const u1 = new URL(page.url);
       const u2 = new URL(url);
       u2.hash = u1.hash = '';
@@ -1318,14 +1736,12 @@ export function openInstantViewInAppBrowser({
     };
 
     const scaleModifier = 0.1;
-    const changeScale = (add: boolean, e: MouseEvent) => {
-      cancelEvent(e);
+    const changeScale = (add: boolean) => {
       setAppSettings(
         'instantView',
         'scale',
         (value) => clamp(+(value + (add ? scaleModifier : -scaleModifier)).toFixed(2), 0.5, 1.5)
       );
-      return false;
     };
 
     const initialState: BrowserPageProps<InstantViewPageExtraProps> = {
@@ -1342,16 +1758,7 @@ export function openInstantViewInAppBrowser({
         const textWithEntities = wrapTelegramRichText(block.text);
         return limitSymbols(textWithEntities.text, 20);
       },
-      menuButtons: [{
-        element: (
-          <span class={classNames('btn-menu-item', styles.ScaleMenu)}>
-            <span class={classNames(styles.ScaleMenuSmaller, 'hover-effect')} onClick={changeScale.bind(null, false)}>A</span>
-            <span class={styles.ScaleMenuScale}>{Math.round(appSettings.instantView.scale * 100) + '%'}</span>
-            <span class={classNames(styles.ScaleMenuBigger, 'hover-effect')} onClick={changeScale.bind(null, true)}>A</span>
-          </span>
-        ) as HTMLElement,
-        onClick: () => {}
-      }, {
+      menuButtons: [scaleMenuButton({scale: () => appSettings.instantView.scale, onChange: changeScale}), {
         icon: 'newtab',
         text: 'OpenInNewTab',
         onClick: () => safeWindowOpen(url),

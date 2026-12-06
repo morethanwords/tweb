@@ -299,6 +299,8 @@ function setButtonMenuTabStops(buttons: ButtonMenuItemOptions[]) {
   if(Modes.a11y) return;
   buttons.forEach(({element, onClick, checkboxField}) => {
     if(!onClick || checkboxField || !element?.classList.contains('btn-menu-item')) return;
+    // * a row of actions of its own (a zoom's smaller and bigger) does nothing itself
+    if(!element.hasAttribute('role') && element.querySelector('[role="menuitem"]')) return;
     element.tabIndex = 0;
   });
 }

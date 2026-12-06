@@ -214,6 +214,13 @@ $transition: .2s var(--transition-standard-easing);
         opacity: 1;
         pointer-events: all;
       }
+
+      // where the app takes no hover (a touch screen, `is-touch`) the active page's menu stays in sight, as iOS's browser
+      // keeps its ⋯
+      :global(html.is-touch) &.active .BrowserHeaderTabMore {
+        opacity: 1;
+        pointer-events: all;
+      }
     }
 
     &Selector {

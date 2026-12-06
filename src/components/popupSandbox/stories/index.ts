@@ -17,6 +17,7 @@ import './calls';
 import './callRating';
 import './richEditor';
 import './memberTags';
+import './pdfViewer';
 import './wallet';
 import './walletTonConnect';
 import './wallpapers';

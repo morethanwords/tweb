@@ -48,6 +48,7 @@ You can use `docker build -f ./.docker/Dockerfile_production -t {dockerhub-usern
 * fastBlur
 * [Mediabunny](https://github.com/Vanilagy/mediabunny) ([Mozilla Public License 2.0](https://github.com/Vanilagy/mediabunny/blob/main/LICENSE))
 * [Temml](https://github.com/ronkok/Temml) ([MIT License](https://github.com/ronkok/Temml/blob/main/LICENSE))
+* [PDF.js](https://github.com/mozilla/pdf.js) ([Apache License 2.0](https://github.com/mozilla/pdf.js/blob/master/LICENSE)); the character maps, fonts and image decoders it comes with are under their own licences, which the build serves in `pdfjs-licenses/`
 
 ### Debugging
 You are welcome in helping to minimize the impact of bugs. There are classes, binded to global context. Look through the code for certain one and just get it by its name in developer tools.

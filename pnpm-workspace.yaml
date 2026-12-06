@@ -30,6 +30,8 @@ overrides:
   # It only uses it, through bundle-require, to load an optional config file we do not have,
   # so it gets the app's own esbuild instead (keep in step with package.json)
   'typed-scss-modules>esbuild': 0.28.2
+  # pdfjs-dist renders through it only under Node; the app runs pdf.js in the browser
+  '@napi-rs/canvas': '-'
 
 allowBuilds:
   '@parcel/watcher@2.6.0': true

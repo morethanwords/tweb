@@ -1,9 +1,8 @@
 import {ButtonMenuItemOptions, ButtonMenuSync} from '@components/buttonMenu';
 import contextMenuController from '@helpers/contextMenuController';
-import positionMenu from '@helpers/positionMenu';
+import positionMenu, {getMenuPointUnder} from '@helpers/positionMenu';
 import {getOverlayRoot} from '@helpers/appWindow';
 import {holdLinkPlate} from '@helpers/dom/linkPress';
-import I18n from '@lib/langPack';
 
 /**
  * The menu a link in the text opens when it is clicked (a formatted date, a bank card number): at the
@@ -22,11 +21,7 @@ export default function openTextLinkMenu(options: {
   getOverlayRoot().append(menu);
 
   // a click a key made has no point of its own: the menu opens at the link's inline start
-  let point: Pick<Touch, 'pageX' | 'pageY'> = event;
-  if(!event.detail) {
-    const rect = link.getBoundingClientRect();
-    point = {pageX: I18n.getIsRTL() ? rect.right : rect.left, pageY: rect.bottom};
-  }
+  const point: Pick<Touch, 'pageX' | 'pageY'> = event.detail ? event : getMenuPointUnder(link);
 
   const reposition = () => positionMenu(point as Touch, menu);
   reposition();

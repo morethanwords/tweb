@@ -1,12 +1,13 @@
 import {isIpRevealingExtension, isIpRevealingMimeType} from '@environment/ipRevealingDocuments';
 import MEDIA_MIME_TYPES_SUPPORTED from '@environment/mediaMimeTypesSupport';
+import {EXTENSION_MIME_TYPE_MAP} from '@environment/mimeTypeMap';
+import IS_PDF_VIEWER_SUPPORTED from '@environment/pdfViewerSupport';
 import {CancellablePromise} from '@helpers/cancellablePromise';
 import {clearBadCharsAndTrim} from '@helpers/cleanSearchText';
 import {formatFullSentTime} from '@helpers/date';
 import {simulateClickEvent, attachClickEvent} from '@helpers/dom/clickEvent';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import formatBytes from '@helpers/formatBytes';
-import liteMode from '@helpers/liteMode';
 import {MediaSizeType} from '@helpers/mediaSizes';
 import noop from '@helpers/noop';
 import {Message, MessageMedia, WebPage} from '@layer';
@@ -37,8 +38,13 @@ import {Middleware} from '@helpers/middleware';
 import readBlobAsText from '@helpers/blob/readBlobAsText';
 import SolidJSHotReloadGuardProvider, {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {openMarkdownInstantView} from '@components/markdownInstantView';
+import {addPdfFileMessage, readPdfFile} from '@components/pdfViewer/files';
+import {getManagersSession} from '@lib/accounts/getCurrentAccount';
+import isLastInputPointer from '@helpers/dom/inputModality';
 import isPlayableDocument from '@appManagers/utils/docs/isPlayableDocument';
 import {hotListen} from '@helpers/hotModule';
+import cancelEvent from '@helpers/dom/cancelEvent';
+import cancelClickOrNextIfNotClick from '@helpers/dom/cancelClickOrNextIfNotClick';
 
 // * a file shown in more than one place (another message, shared media, another tab) shows a download of it started
 // * in one of them everywhere: the other rows join it and never start one
@@ -48,6 +54,47 @@ hotListen(import.meta.hot, rootScope, 'document_downloading', (docId) => {
   const elements = Array.from(document.querySelectorAll(`.document[data-doc-id="${docId}"]`)) as HTMLElement[];
   elements.forEach((element) => attachToDownloadOfRow.get(element)?.());
 });
+
+// * a larger PDF is downloaded to the disk, as a file the app does not open is
+const MAX_PDF_READ_SIZE = 40 * 1024 * 1024;
+// * the types a PDF is sent with: its own, and the alias some apps still give it
+const PDF_MIME_TYPES = new Set([EXTENSION_MIME_TYPE_MAP.pdf, 'application/x-pdf']);
+
+// * a press on a file the app opens itself is the file's, all of it: nothing of the message around it acts on it (the
+// * media viewer of an album of files), nor on the click a touch screen's press (a `mousedown`) is followed by (a link
+// * around the file, a web page's preview). Never window.event's when no press is given
+function takePress(e?: Event) {
+  if(!e) return;
+  cancelEvent(e);
+  cancelClickOrNextIfNotClick(e);
+}
+
+// * a file that reaches the network when opened from the disk (an SVG, a web page) is saved with a word about it
+function warnOfSavedIpRevealing() {
+  confirmationPopup({
+    descriptionLangKey: 'Chat.File.QuickLook.Svg',
+    button: {
+      langKey: 'OK',
+      isCancel: true
+    }
+  });
+}
+
+// * the Download of a PDF read in the app: the bytes kept for it, saved at once (nothing downloaded again), or saved as any
+// * file is once they have been let go of. Made out here, so that what a PDF tab keeps for it holds the file, not the
+// * message's row (a closure made in wrapDocument would)
+function makePdfSave(doc: MyDocument, pdfFile: ReturnType<typeof readPdfFile>, ipRevealing: boolean) {
+  return () => {
+    if(pdfFile.isGone()) {
+      return; // * (its messages gone: from a menu opened before)
+    }
+
+    const blob = pdfFile.kept();
+    if(blob) appDownloadManager.saveBlobToDisc({media: doc}, blob);
+    else appDownloadManager.downloadToDisc({media: doc}).catch(noop);
+    if(ipRevealing) warnOfSavedIpRevealing();
+  };
+}
 
 export default async function wrapDocument({
   message,
@@ -170,19 +217,33 @@ export default async function wrapDocument({
   docDiv.classList.add('document', `ext-${ext}`);
   docDiv.dataset.docId = '' + doc.id;
   (docDiv as any).doc = doc;
+  (docDiv as any).message = message;
 
   // return docDiv;
 
   const canActivate = !(!uploadingFileName && message.pFlags.is_outgoing && !message.mid);
   const canOpen = canActivate && !draft;
-  // * what a click does with the file (`load` takes the same turns): a Markdown one opens in Instant View, a
-  // * medium the viewer plays is kept for the bubble to open it there, and any other is downloaded to the disk
+  // * what a click does with the file (`load` takes the same turns): a Markdown one opens in Instant View, a PDF
+  // * of up to 40 MB in the in-app browser, a medium the viewer plays is kept for the bubble to open it there, and
+  // * any other is downloaded to the disk
   const canSaveToCache = doc.size <= MAX_FILE_SAVE_SIZE;
-  const isMarkdown = (doc: MyDocument) => ext === 'md' || ext === 'markdown' || /^text\/(x-)?markdown\b/i.test(doc.mime_type || '');
+  // * a PDF by its type, or by its name when its type says nothing (none, or any bytes at all); the viewer holds the whole
+  // * file in memory and draws in the app's own process: a heavy one would take the app down too
+  // * (a MIME type is the same in any case, and with any parameters after it)
+  const mimeTypeOf = (doc: MyDocument) => doc.mime_type?.split(';')[0].trim().toLowerCase();
+  const isTypedPdf = (doc: MyDocument) => doc.type === 'pdf' || PDF_MIME_TYPES.has(mimeTypeOf(doc));
+  const isPdf = (doc: MyDocument) => {
+    const mimeType = mimeTypeOf(doc);
+    return isTypedPdf(doc) || (ext === 'pdf' && (!mimeType || mimeType === 'application/octet-stream'));
+  };
+  // * (a PDF by its type is no text, whatever its name: read or downloaded as a PDF)
+  const isMarkdown = (doc: MyDocument) => !isTypedPdf(doc) &&
+    (ext === 'md' || ext === 'markdown' || /^text\/(x-)?markdown\b/i.test(doc.mime_type || ''));
+  const isReadable = (doc: MyDocument) => IS_PDF_VIEWER_SUPPORTED && isPdf(doc) && doc.size <= MAX_PDF_READ_SIZE;
   const isViewable = (doc: MyDocument) => MEDIA_MIME_TYPES_SUPPORTED.has(doc.mime_type) && !!doc.thumbs?.length && canSaveToCache;
   const icoDiv = canOpen && Modes.a11y ? Button('', {noRipple: true}) : document.createElement('div');
   if(canOpen && Modes.a11y) {
-    const opens = isMarkdown(doc) || isViewable(doc);
+    const opens = isMarkdown(doc) || isReadable(doc) || isViewable(doc);
     icoDiv.setAttribute('aria-label', I18n.format(opens ? 'AccDescr.OpenDocument' : 'AccDescr.DownloadDocument', true, [doc.file_name || 'Unknown.file']));
   }
   icoDiv.classList.add('document-ico');
@@ -366,14 +427,27 @@ export default async function wrapDocument({
   const load = (e?: Event, onlyAttach?: boolean) => {
     const save = !e || e.isTrusted;
     const doc = (docDiv as any).doc;
+    // * (the message the row stands for now: the sent one, once a row of one being sent is kept for it)
+    const rowMessage: Message.message = (docDiv as any).message;
     // const doc = await managers.appDocsManager.getDoc(docDiv.dataset.docId);
     let download: CancellablePromise<any>;
     const queueId = hotReloadGuard.appImManager.chat?.bubbles?.lazyLoadQueue.queueId;
+    // * (whatever its type says it is)
+    const ipRevealing = isIpRevealingMimeType(doc.mime_type) || isIpRevealingExtension(ext);
+    const warnOfSaved = () => {
+      if(ipRevealing) warnOfSavedIpRevealing();
+    };
+
+    const pdfCacheKey = `pdf-${doc.id}`;
+    // * pressed from the keyboard: the keyboard follows it into the document, and comes back here after
+    // * (or by an assistive technology, whose click no pointer made: `detail` 0, whatever input came last)
+    const pdfOpener = Modes.a11y && (!isLastInputPointer() || (e?.type === 'click' && (e as MouseEvent).detail === 0)) ? icoDiv : undefined;
     if(onlyAttach) {
       download = appDownloadManager.attachToDownloadToDisc(doc);
     } else if(!save) {
       download = appDownloadManager.downloadToDisc({media: doc, queueId}, true);
     } else if(isMarkdown(doc)) {
+      takePress(e); // * opened here: nothing else of the message (the media viewer of its album) takes the press too
       download = appDownloadManager.downloadMedia({media: doc, queueId});
       download.then(readBlobAsText).then((raw) => {
         openMarkdownInstantView({
@@ -381,31 +455,37 @@ export default async function wrapDocument({
           HotReloadGuardProvider: SolidJSHotReloadGuardProvider
         });
       }).catch(noop);
-    } else if(doc.type === 'pdf' && false) {
-      const canOpenAfter = /* managers.appDocsManager.downloading.has(doc.id) ||  */!preloader || preloader.detached;
-      download = appDownloadManager.downloadMediaURL({media: doc, queueId});
-      if(canOpenAfter) {
-        download.then(() => {
-          setTimeout(async() => { // wait for preloader animation end
-            const url = (getCacheContext()).url;
-            window.open(url);
-          }, liteMode.isAvailable('animations') ? 250 : 0);
-        });
-      }
+    } else if(isReadable(doc) && hotReloadGuard.showOpenPdfInAppBrowser(pdfCacheKey, pdfOpener)) {
+      takePress(e);
+      addPdfFileMessage(doc, rowMessage); // * (it stays open while this message has it too)
+      return; // * open already: brought forward, not downloaded again
+    } else if(isReadable(doc)) {
+      takePress(e);
+      // never through a URL of this origin (a blob or the service worker): whatever the browser
+      // renders there is a document of the app's own — the viewer reads the bytes in a sandbox
+      // * the account it is opened in, as it is pressed: a switch while it downloads opens nothing on the other one
+      const session = getManagersSession(managers);
+      const pressedAt = performance.now();
+      // * (kept from its last reading, if it was not long ago, and let go of once nothing shows it, or its message goes)
+      const pdfFile = readPdfFile(doc, rowMessage);
+      download = pdfFile.load(queueId);
+      download.then(() => hotReloadGuard.openPdfInAppBrowser({
+        loadFile: pdfFile.load,
+        onPageChange: pdfFile.setPage,
+        isGone: pdfFile.isGone,
+        fileName: doc.file_name || 'PDF',
+        cacheKey: pdfCacheKey,
+        onDownload: makePdfSave(doc, pdfFile, ipRevealing),
+        session,
+        opener: pdfOpener,
+        returnFocusTo: Modes.a11y ? icoDiv : undefined,
+        pressedAt
+      })).catch(noop);
     } else if(isViewable(doc)) {
       download = appDownloadManager.downloadMediaURL({media: doc, queueId});
     } else {
       download = appDownloadManager.downloadToDisc({media: doc, queueId});
-
-      if(isIpRevealingMimeType(doc.mime_type) || isIpRevealingExtension(ext)) {
-        confirmationPopup({
-          descriptionLangKey: 'Chat.File.QuickLook.Svg',
-          button: {
-            langKey: 'OK',
-            isCancel: true
-          }
-        });
-      }
+      warnOfSaved();
     }
 
     download.catch(() => {
@@ -418,8 +498,9 @@ export default async function wrapDocument({
     }
   };
 
-  const {fileName: downloadFileName} = getDownloadMediaDetails({media: doc, downloadId: '1'});
-  if(await managers.apiFileManager.isDownloading(downloadFileName)) {
+  // * the file on its way when the row is drawn: saved to the disk (streamed), or downloaded whole (read in the app)
+  const downloadFileNames = ['1', undefined].map((downloadId) => getDownloadMediaDetails({media: doc, downloadId}).fileName);
+  if(await managers.apiFileManager.isDownloading(downloadFileNames)) {
     downloadDiv = docDiv.querySelector('.document-download') || icoDiv;
     // * the save may be over by the time this reaches it: then the file waits for a click
     const promise = appDownloadManager.attachToDownloadToDisc(doc);
@@ -454,6 +535,8 @@ export default async function wrapDocument({
   attachClickEvent(docDiv, (e) => {
     if(findUpClassName(e.target, 'time')) { // prevent downloading by clicking on time
       return;
+    } else if(docDiv.closest('.is-selecting')) {
+      return; // * a list selecting its messages takes the press (one from the keyboard too): it selects, nothing opens
     }
 
     if(preloader) {

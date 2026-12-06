@@ -32,6 +32,7 @@ overrides:
   '@tiptap/pm': 3.31.3
   '@tiptap/starter-kit': 3.31.3
   typed-scss-modules>esbuild: 0.28.2
+  '@napi-rs/canvas': '-'
 
 patchedDependencies:
   mediabunny: 580a9b1f526d2a7d0da1f7c2b33384da7faacd0c2ae021de636a152c4c9c4147
@@ -237,6 +238,9 @@ importers:
       parse5:
         specifier: ^8.0.0
         version: 8.0.1
+      pdfjs-dist:
+        specifier: ^6.5.438
+        version: 6.5.438
       pngjs:
         specifier: ^7.0.0
         version: 7.0.0
@@ -3179,6 +3183,10 @@ packages:
 
   pathe@2.0.3:
     resolution: {integrity: sha512-WUjGcAqP1gQacoQe+OBJsFA7Ld4DyXuUIjZ5cc75cLHvJ7dtNsTugphxIADwspS+AraAUePCKrSVtPLFj/F88w==}
+
+  pdfjs-dist@6.5.438:
+    resolution: {integrity: sha512-vg8Pw1x+AFKy4AMDvhuWl5cOYV8d698UoEANoFFhc79hqXDnZQqnOXoxw3HG907WHOg1JYOvLhP756boddFxpA==}
+    engines: {node: '>=22.13.0 || >=24'}
 
   picocolors@1.1.1:
     resolution: {integrity: sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==}
@@ -6628,6 +6636,8 @@ snapshots:
   path-to-regexp@8.4.2: {}
 
   pathe@2.0.3: {}
+
+  pdfjs-dist@6.5.438: {}
 
   picocolors@1.1.1: {}
 

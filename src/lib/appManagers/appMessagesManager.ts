@@ -15486,6 +15486,22 @@ export class AppMessagesManager extends AppManager {
     }), (messages) => messages);
   }
 
+  /**
+   * These messages as they are, asked for again unless loaded, and those of them the server says are not there (`gone`:
+   * deleted, cut off, or missing when asked for). One whose request failed is not gone: that tells nothing of it
+   */
+  public async recheckMessages(peerId: PeerId, mids: number[]) {
+    const messages = await this.reloadMessages(peerId, mids);
+    const gone = mids.filter((mid) => {
+      const messagePeerId = this.getMessageIdPeerId(peerId, mid);
+      const key = `${messagePeerId}_${mid}`;
+      return this.deletedMessages.has(key) ||
+        this.missingMessages.has(key) ||
+        this.isMessageIdUnavailableByChannelCutoff(messagePeerId, mid);
+    });
+    return {messages, gone};
+  }
+
   public getExtendedMedia(peerId: PeerId, mids: number[]) {
     mids = mids.filter((mid) => (
       !this.isEphemeralMessageId(mid) &&

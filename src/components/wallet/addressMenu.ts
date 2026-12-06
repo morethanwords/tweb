@@ -8,11 +8,10 @@ import {ButtonMenuItemOptions, ButtonMenuSync} from '@components/buttonMenu';
 import ButtonMenuPeerText from '@components/buttonMenuPeerText';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 import contextMenuController from '@helpers/contextMenuController';
-import positionMenu from '@helpers/positionMenu';
+import positionMenu, {getMenuPointUnder} from '@helpers/positionMenu';
 import ListenerSetter from '@helpers/listenerSetter';
 import {getOverlayRoot} from '@helpers/appWindow';
 import safeWindowOpen from '@helpers/dom/safeWindowOpen';
-import isDocumentRTL from '@helpers/dom/isDocumentRTL';
 import {i18n} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
@@ -164,11 +163,7 @@ export default async function openTonAddressMenu(options: {
 
   // * a key press clicks the link without a pointer: the menu opens under the address then, from its inline start
   const event = options.event as MouseEvent;
-  let point: MouseEvent | Touch = event;
-  if(!(event?.clientX || event?.clientY)) {
-    const rect = element.getBoundingClientRect();
-    point = {pageX: isDocumentRTL(element.ownerDocument) ? rect.right : rect.left, pageY: rect.bottom} as Touch;
-  }
+  const point: MouseEvent | Touch = event?.clientX || event?.clientY ? event : getMenuPointUnder(element);
 
   positionMenu(point, menu);
   contextMenuController.openBtnMenu(menu, () => {

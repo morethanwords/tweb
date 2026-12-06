@@ -44,6 +44,7 @@ import insertInDescendSortedArray from '@helpers/array/insertInDescendSortedArra
 import {ActiveAccountNumber} from '@lib/accounts/types';
 import assumeType from '@helpers/assumeType';
 import pause from '@helpers/schedulers/pause';
+import toArray from '@helpers/array/toArray';
 
 export type DownloadOptions = {
   dcId: DcId,
@@ -747,8 +748,9 @@ export class ApiFileManager extends AppManager {
     return deferred;
   }
 
-  public isDownloading(fileName: string) {
-    return !!this.downloadPromises[fileName];
+  // * (any of several names: one row asks for the ways its file can be on its way at once)
+  public isDownloading(fileName: string | string[]) {
+    return toArray(fileName).some((fileName) => !!this.downloadPromises[fileName]);
   }
 
   public getDownload(fileName: string) {

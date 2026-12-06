@@ -207,6 +207,11 @@
     z-index: 1;
   }
 
+  // * the back arrow stands where the icon does, but is a button: it takes the taps the icon lets through
+  &-back {
+    pointer-events: all;
+  }
+
   &-button {
     padding: .375rem !important;
   }

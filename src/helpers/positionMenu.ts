@@ -3,6 +3,7 @@ import mediaSizes from '@helpers/mediaSizes';
 import I18n from '@lib/langPack';
 import clamp from './number/clamp';
 import {getAppWindow} from '@helpers/appWindow';
+import isDocumentRTL from '@helpers/dom/isDocumentRTL';
 
 export type MenuPositionPadding = {
   top?: number,
@@ -164,6 +165,12 @@ function mirrorFloatingDirection(direction: FloatingMenuDirection, isRTL: boolea
 
   const mirroredAlignment: FloatingMenuAlignment = alignment === 'start' ? 'end' : alignment === 'end' ? 'start' : alignment;
   return `${side}-${mirroredAlignment}`;
+}
+
+// * a menu a key opened has no point of its own: it opens under the element it was opened from, from its inline start
+export function getMenuPointUnder(element: Element) {
+  const rect = element.getBoundingClientRect();
+  return {pageX: isDocumentRTL(element.ownerDocument) ? rect.right : rect.left, pageY: rect.bottom} as Touch;
 }
 
 export default function positionMenu(e: MouseEvent | Touch | TouchEvent, elem: HTMLElement, side?: 'left' | 'right' | 'center', additionalPadding?: MenuPositionPadding) {
