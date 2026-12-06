@@ -8,8 +8,8 @@
 
 import {describe, expect, it} from 'vitest';
 import {isSdpSafeSetup, isSdpSafeString} from '@lib/calls/helpers/sdpSafety';
-import {P2PSdpOptions, SDPBuilder} from '@lib/calls/sdpBuilder';
-import {P2P_MIDS} from '@/tests/helpers/p2pSdp';
+import {SDPBuilder} from '@lib/calls/sdpBuilder';
+import {setupOnlyP2pSdpOptions} from '@/tests/helpers/p2pSdp';
 
 const setup = (over: any = {}) => ({
   '@type': 'InitialSetup' as const,
@@ -103,20 +103,8 @@ describe('isSdpSafeSetup', () => {
 });
 
 describe('SDPBuilder InitialSetup boundary', () => {
-  const options = (initialSetup: unknown): P2PSdpOptions => ({
-    setup: initialSetup as P2PSdpOptions['setup'],
-    mids: P2P_MIDS,
-    isAnswer: false,
-    entries: [],
-    audioPayloadTypes: [],
-    audioExtensions: [],
-    videoPayloadTypes: [],
-    videoExtensions: [],
-    shouldKeepRemoteReceiveSection: () => false
-  });
-
   it('refuses an unsafe setup even when a caller bypasses CallInstance', () => {
     const malicious = setup({ufrag: ['x\r\na=candidate:evil']});
-    expect(() => SDPBuilder.fromP2p(options(malicious))).toThrow(/Invalid P2P transport setup/);
+    expect(() => SDPBuilder.fromP2p(setupOnlyP2pSdpOptions(malicious))).toThrow(/Invalid P2P transport setup/);
   });
 });

@@ -11,6 +11,8 @@ import gzipCompress from '@helpers/gzipCompress';
 import updateSenderParameters, {preferScreencastResolution} from '@lib/calls/helpers/updateSenderParameters';
 import gzipUncompress from '@helpers/gzipUncompress';
 import ctx from '@environment/ctx';
+import {IS_FIREFOX} from '@environment/userAgent';
+import settleOnClose, {replaceTrackUntilClosed} from '@lib/calls/helpers/settleOnClose';
 import assumeType from '@helpers/assumeType';
 import safeAssign from '@helpers/object/safeAssign';
 import {InputPhoneCall, PhoneCall, PhoneCallDiscardReason, PhoneCallProtocol, PhoneConnection} from '@layer';
@@ -48,6 +50,7 @@ import {
   Connection,
   filterRemoteAudioPayloadTypes,
   filterRemoteVideoPayloadTypes,
+  toSectionPayloadTypes,
   getCandidateUfrag,
   getDefaultAudioPayloadTypes,
   getDefaultVideoPayloadTypes,
@@ -86,7 +89,7 @@ import {
 } from '@lib/calls/p2P/sdpCommon';
 import {SDPBuilder} from '@lib/calls/sdpBuilder';
 import StreamManager from '@lib/calls/streamManager';
-import {CallMediaState, DiffieHellmanInfo, P2PMediaContent, P2PMessage} from '@lib/calls/types';
+import {CallMediaState, DiffieHellmanInfo, P2PMediaContent, P2PMessage, PayloadType} from '@lib/calls/types';
 import {isSdpSafeCandidates, isSdpSafeContents, isSdpSafeExchangeId, isSdpSafeSetup} from '@lib/calls/helpers/sdpSafety';
 import OpusDredCall, {DRED_SOURCE_BITRATE} from '@lib/calls/opusDred/opusDredCall';
 import getP2PDredSendUpdate from '@lib/calls/opusDred/p2pDredSendUpdate';
@@ -319,12 +322,12 @@ export default class CallInstance extends CallInstanceBase<{
         if(!sender || !oldTrack) return undefined;
         return {
           oldTrack,
-          swap: () => sender.replaceTrack(newTrack),
+          swap: () => replaceTrackUntilClosed(state.connection, sender, newTrack),
           rollback: async() => {
             // Only restore a sender that still belongs to this p2p state and
             // still carries the replacement track.
             if(this.p2p === state && !this.isClosing && sender.track === newTrack) {
-              await sender.replaceTrack(oldTrack);
+              await replaceTrackUntilClosed(state.connection, sender, oldTrack);
             }
           }
         };
@@ -1198,6 +1201,7 @@ export default class CallInstance extends CallInstanceBase<{
       return;
     }
 
+    const {connection} = this.p2p;
     const sender = this.getSender('video');
     if(!sender) {
       this.log('switch camera skipped: missing sender');
@@ -1216,7 +1220,7 @@ export default class CallInstance extends CallInstanceBase<{
       }
 
       const oldStream = this.p2p.streams.ownVideo;
-      await sender.replaceTrack(newTrack);
+      await replaceTrackUntilClosed(connection, sender, newTrack);
       this.p2p.facingMode = nextFacingMode;
       this.p2p.streams.ownVideo = newStream;
       this.releaseOnTrackEnded('video', newTrack);
@@ -1321,10 +1325,10 @@ export default class CallInstance extends CallInstanceBase<{
             // both sides share while the device opens or the track goes on
             // (bindLocalAudioToSharedRemoteOffer).
             let target = streamType === 'audio' ? this.getSender('audio') : sender;
-            await target!.replaceTrack(newTrack);
+            await replaceTrackUntilClosed(initialState.connection, target!, newTrack);
             while(streamType === 'audio' && this.p2p === initialState && this.getSender('audio') !== target) {
               target = this.getSender('audio');
-              await target.replaceTrack(newTrack);
+              await replaceTrackUntilClosed(initialState.connection, target, newTrack);
             }
           }
           // stopPhoneCall clears `this.p2p` and only stops streams already
@@ -1365,7 +1369,7 @@ export default class CallInstance extends CallInstanceBase<{
               if(this.p2p === initialState) {
                 if(enabledSender) {
                   try {
-                    await enabledSender.replaceTrack(track);
+                    await replaceTrackUntilClosed(initialState.connection, enabledSender, track);
                   } catch(rollbackError) {
                     this.log('exclusive stream rollback failed', {
                       streamType,
@@ -1413,7 +1417,7 @@ export default class CallInstance extends CallInstanceBase<{
         }
 
         try {
-          await sender.replaceTrack(fallbackTrack);
+          await replaceTrackUntilClosed(initialState.connection, sender, fallbackTrack);
         } catch(err) {
           // * a sender whose section the other side's answer rejected is stopped: it sends nothing and takes no
           // * track any more, so the capture ends all the same (turning it on again makes a new transceiver)
@@ -1522,13 +1526,13 @@ export default class CallInstance extends CallInstanceBase<{
     isP2p: boolean
   ) {
     const {isOutgoing} = this;
-    const conn = new RTCPeerConnection({
+    const conn = settleOnClose(new RTCPeerConnection({
       iceServers: buildIceServers(connections, isP2p),
       iceTransportPolicy: isP2p ? 'all' : 'relay',
       bundlePolicy: 'max-bundle',
       rtcpMuxPolicy: 'require',
       iceCandidatePoolSize: ICE_CANDIDATE_POOL_SIZE
-    });
+    }));
 
     const audioContext = new AudioContext();
     const silentStream = silence(audioContext);
@@ -2120,6 +2124,10 @@ export default class CallInstance extends CallInstanceBase<{
     } finally {
       if(this.p2p) {
         this.p2p.isMakingOffer = false;
+        // The candidates held back for an offer that was not made go in now.
+        if(IS_FIREFOX && connection.signalingState !== 'have-local-offer') {
+          void this.commitPendingIceCandidates();
+        }
       }
     }
   }
@@ -2464,7 +2472,7 @@ export default class CallInstance extends CallInstanceBase<{
     this.p2p.transceivers.remoteAudio = undefined;
     // Opus DRED's transform goes on before the sender's first frame.
     this.p2p.opusDred?.attachSend(transceiver.sender);
-    await transceiver.sender.replaceTrack(audioTrack);
+    await replaceTrackUntilClosed(this.p2p.connection, transceiver.sender, audioTrack);
     this.log('bound local audio to shared remote offer transceiver', {
       mid: transceiver.mid,
       track: summarizeTrack(audioTrack),
@@ -2494,15 +2502,29 @@ export default class CallInstance extends CallInstanceBase<{
       this.p2p.connection.localDescription.sdp : undefined;
     const sharedAudioDirection: RTCRtpTransceiverDirection | undefined = shouldUseSharedAudioSection ?
       'sendrecv' : undefined;
+    const localOfferSections = isAnswer ? this.getLocalOfferSections() : undefined;
+    // A video stream's own codecs, not the first stream's: a sender numbers its sections its own way (Firefox those
+    // it adds). An answer keeps those our offer had in the stream's section, and rejects a section left with none.
+    const withOwnCodecs = (entry: SsrcEntry, content: P2PMediaContent | undefined): SsrcEntry => {
+      if(content?.type !== 'video') {
+        return entry;
+      }
+
+      const offered = localOfferSections?.find((section) => section.mid === entry.mid);
+      const payloadTypes = filterRemoteVideoPayloadTypes(content, {
+        allowed: offered && parsePayloadTypes(offered)
+      })?.map(payloadTypeToConference);
+      return (payloadTypes || isAnswer) ? {...entry, payloadTypes: payloadTypes || []} : entry;
+    };
     const entries: SsrcEntry[] = isAnswer ?
-      this.buildAnswerSsrcs(contents, mids) :
+      this.buildAnswerSsrcs(contents, mids).map((entry, index) => withOwnCodecs(entry, contents[index])) :
       [
         {
           ...buildSsrc(audioContent, remoteAudioMid, false),
           direction: sharedAudioDirection
         },
-        buildSsrc(mainVideoContent, remoteVideoMid, true),
-        buildSsrc(presentationContent, remotePresentationMid, true, true)
+        withOwnCodecs(buildSsrc(mainVideoContent, remoteVideoMid, true), mainVideoContent),
+        withOwnCodecs(buildSsrc(presentationContent, remotePresentationMid, true, true), presentationContent)
       ];
     if(!isAnswer && this.shouldAddLocalAudioOfferSection(entries, mids)) {
       entries.push({
@@ -2530,20 +2552,18 @@ export default class CallInstance extends CallInstanceBase<{
       sectionOrder: isAnswer ? this.getLocalOfferSections() : this.getEstablishedSections(),
       bundleMids: isAnswer && localOfferSdp ? parseBundleMids(localOfferSdp) : undefined,
       shouldKeepRemoteReceiveSection: (section) => this.shouldKeepRemoteReceiveSection(section),
-      getEstablishedRemoteSources: isAnswer ? this.getEstablishedRemoteSources() : undefined
+      ...(isAnswer ? this.getEstablishedRemoteSections() : {}),
+      getSectionPayloadTypes: toSectionPayloadTypes
     });
   }
 
-  // The peer's outgoing sources per mid, from the remote description in force:
-  // what our next remote answer has to keep describing (see SDPBuilder.addP2p).
-  private getEstablishedRemoteSources() {
+  // The peer's outgoing sections per mid, from the remote description in force: what our next remote answer has
+  // to keep describing (see SDPBuilder.addP2p) — their sources, and the codecs they were negotiated in.
+  private getEstablishedRemoteSections() {
     const sdp = this.p2p?.connection.remoteDescription?.sdp;
     const sources = new Map<string, string[]>();
-    if(!sdp) {
-      return (): string[] | undefined => undefined;
-    }
-
-    parseSdpSections(sdp).forEach((section) => {
+    const payloadTypes = new Map<string, PayloadType[]>();
+    (sdp ? parseSdpSections(sdp) : []).forEach((section) => {
       const direction = getSdpDirection(section);
       if(!section.mid || getSdpPort(section) === 0 || (direction !== 'sendrecv' && direction !== 'sendonly')) {
         return;
@@ -2553,9 +2573,17 @@ export default class CallInstance extends CallInstanceBase<{
       if(lines.length) {
         sources.set(section.mid, lines);
       }
+
+      const codecs = parsePayloadTypes(section).map(payloadTypeToConference);
+      if(codecs.length) {
+        payloadTypes.set(section.mid, codecs);
+      }
     });
 
-    return (mid: string) => sources.get(mid);
+    return {
+      getEstablishedRemoteSources: (mid: string) => sources.get(mid),
+      getEstablishedRemotePayloadTypes: (mid: string) => payloadTypes.get(mid)
+    };
   }
 
   private getLocalOfferSections() {
@@ -2874,6 +2902,13 @@ export default class CallInstance extends CallInstanceBase<{
 
   private getCandidateCommitDecision(candidate: PendingCandidate): 'add' | 'queue' | 'drop' {
     if(!this.p2p?.connection.remoteDescription) {
+      return 'queue';
+    }
+
+    // Firefox loses a candidate given while its own offer waits for the answer: it never becomes a remote
+    // candidate, the answer does not bring it back, and ICE fails until a restart. There it waits for the answer,
+    // from the moment the offer is being made (a candidate given then is applied after the offer).
+    if(IS_FIREFOX && (this.p2p.isMakingOffer || this.p2p.connection.signalingState === 'have-local-offer')) {
       return 'queue';
     }
 

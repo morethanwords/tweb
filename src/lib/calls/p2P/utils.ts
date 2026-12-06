@@ -29,6 +29,7 @@ import {
   SdpSection
 } from '@lib/calls/p2P/sdpCommon';
 import {P2PMediaContent, P2PMessage, P2PPayloadType, PayloadType, RtpHdrexts} from '@lib/calls/types';
+import {VIDEO_RTP_CLOCKRATE} from '@lib/calls/constants';
 
 export const IS_ECHO_CANCELLATION_SUPPORTED = navigator?.mediaDevices?.getSupportedConstraints().echoCancellation;
 export const IS_NOISE_SUPPRESSION_SUPPORTED = navigator?.mediaDevices?.getSupportedConstraints().noiseSuppression;
@@ -86,6 +87,7 @@ export type ActiveLocalMedia = {
 export type SsrcEntry = ConferenceSsrc & {
   direction?: RTCRtpTransceiverDirection;
   isLocalOnly?: boolean;
+  payloadTypes?: PayloadType[];
 };
 
 type CandidatesMessage = Extract<P2PMessage, {'@type': 'Candidates'}>;
@@ -373,7 +375,7 @@ export function getDefaultVideoPayloadTypes(): Conference['videoPayloadTypes'] {
   return [{
     id: 96,
     name: 'VP8',
-    clockrate: 90000,
+    clockrate: VIDEO_RTP_CLOCKRATE,
     channels: 0
   }];
 }
@@ -586,8 +588,15 @@ function parseFmtpLine(line: string | undefined) {
   return toLowerCaseParameters(parseFmtpParameters(line));
 }
 
-function getPayloadParameters(payloadType: P2PPayloadType) {
+function getPayloadParameters(payloadType: Pick<P2PPayloadType | PayloadType, 'parameters'>) {
   return toLowerCaseParameters(payloadType.parameters as Record<string, string | number>);
+}
+
+// The RTX that retransmits the codec of `id`.
+function findRtx<T extends P2PPayloadType | PayloadType>(payloadTypes: T[], id: number) {
+  return payloadTypes.find((payloadType) => {
+    return payloadType.name.toUpperCase() === RTX_CODEC && Number(getPayloadParameters(payloadType).apt) === id;
+  });
 }
 
 function getCapabilityName(capability: VideoCodecCapability) {
@@ -611,6 +620,66 @@ function isSameVideoFormat(name: string, a: Record<string, string>, b: Record<st
     default:
       return true;
   }
+}
+
+// The codecs for one section, under the numbers that section already gives them (our offer, for an answer; the
+// description in force, for an offer). A browser keeps a section's numbers when it renegotiates, and Firefox
+// numbers the sections it adds its own way (VP8 is 96 in one and 120 in another), so one list for every section,
+// as the signaling has, would make the peer send under numbers the section does not decode. A codec the section
+// does not have is left out, its RTX with it: no media codec in common leaves none.
+export function toSectionPayloadTypes(payloadTypes: PayloadType[], section: SdpSection): PayloadType[] {
+  const offered = parsePayloadTypes(section);
+  const isSame = (payloadType: PayloadType, offer: P2PPayloadType) => {
+    const name = payloadType.name.toUpperCase();
+    return name === offer.name.toUpperCase() &&
+      payloadType.clockrate === offer.clockrate &&
+      (payloadType.channels || 1) === (offer.channels || 1) &&
+      isSameVideoFormat(name, getPayloadParameters(payloadType), getPayloadParameters(offer));
+  };
+
+  // A codec keeps its number where the section gives it that number; only then do the others take a number of
+  // their format the section has left, so two of one format (H.264 of one profile) never end up on one.
+  const codecs = payloadTypes.filter((payloadType) => payloadType.name.toUpperCase() !== RTX_CODEC);
+  const ids = new Map<number, number>();
+  codecs.forEach((payloadType) => {
+    if(offered.some((item) => item.id === payloadType.id && isSame(payloadType, item))) {
+      ids.set(payloadType.id, payloadType.id);
+    }
+  });
+  codecs.forEach((payloadType) => {
+    if(ids.has(payloadType.id)) {
+      return;
+    }
+
+    const taken = new Set(ids.values());
+    const offer = offered.find((item) => !taken.has(item.id) && isSame(payloadType, item));
+    if(offer) {
+      ids.set(payloadType.id, offer.id);
+    }
+  });
+
+  const mapped = payloadTypes.flatMap((payloadType): PayloadType[] => {
+    if(payloadType.name.toUpperCase() !== RTX_CODEC) {
+      const id = ids.get(payloadType.id);
+      return id === undefined ? [] : [{...payloadType, id}];
+    }
+
+    const apt = ids.get(Number(getPayloadParameters(payloadType).apt));
+    const rtx = apt !== undefined && findRtx(offered, apt);
+    if(!rtx) {
+      return [];
+    }
+
+    // The association is written anew, whatever case the peer wrote its key in.
+    const parameters = Object.entries(payloadType.parameters || {}).filter(([key]) => key.toLowerCase() !== 'apt');
+    return [{...payloadType, id: rtx.id, parameters: {...Object.fromEntries(parameters), apt}}];
+  });
+
+  // RTX, FEC or DTMF alone carries no media.
+  return mapped.some((payloadType) => {
+    const name = payloadType.name.toUpperCase();
+    return name !== RTX_CODEC && !FEC_CODECS.has(name) && !AUXILIARY_AUDIO_CODECS.has(name);
+  }) ? mapped : [];
 }
 
 function isVideoFormatSupported(
@@ -640,9 +709,7 @@ function selectLegacyVideoPayloadTypes(payloadTypes: P2PPayloadType[], capabilit
   }
 
   const result = [preferredCodec];
-  const rtxPayload = payloadTypes.find((payloadType) => {
-    return payloadType.name.toUpperCase() === RTX_CODEC && Number(payloadType.parameters?.apt) === preferredCodec.id;
-  });
+  const rtxPayload = findRtx(payloadTypes, preferredCodec.id);
   if(rtxPayload) {
     result.push(rtxPayload);
   }
@@ -690,10 +757,6 @@ export function filterRemoteVideoPayloadTypes(
     return isVideoFormatSupported(name, parameters, capabilities.send) &&
       isVideoFormatSupported(name, parameters, capabilities.receive);
   };
-  const getRtx = (payloadType: P2PPayloadType) => payloadTypes.find((item) => {
-    return item.name.toUpperCase() === RTX_CODEC && Number(item.parameters?.apt) === payloadType.id;
-  });
-
   const codecs = payloadTypes.filter((payloadType) => {
     const name = payloadType.name.toUpperCase();
     return name !== RTX_CODEC && !FEC_CODECS.has(name) && isSupported(payloadType);
@@ -710,11 +773,11 @@ export function filterRemoteVideoPayloadTypes(
     codecs.splice(firstVp8Index, 0, ...h264);
   }
 
-  const canSendRtx = isSupported({id: 0, name: RTX_CODEC, clockrate: 90000});
+  const canSendRtx = isSupported({id: 0, name: RTX_CODEC, clockrate: VIDEO_RTP_CLOCKRATE});
   const result: P2PPayloadType[] = [];
   const pushWithRtx = (payloadType: P2PPayloadType) => {
     result.push(payloadType);
-    const rtx = canSendRtx && getRtx(payloadType);
+    const rtx = canSendRtx && findRtx(payloadTypes, payloadType.id);
     if(rtx) {
       result.push(rtx);
     }

@@ -8,7 +8,10 @@
 import {logger} from '@lib/logger';
 import stopTrack from '@lib/calls/helpers/stopTrack';
 import LocalConferenceDescription from '@lib/calls/localConferenceDescription';
-import {fixMediaLineType, WebRTCLineType} from '@lib/calls/sdpBuilder';
+import {fixMediaLineType, WebRTCLineType, WebRTCLineTypeTrue} from '@lib/calls/sdpBuilder';
+import ANSWER_SERVER_OFFERS from '@lib/calls/answerServerOffers';
+import {black} from '@lib/calls/p2P/fallbackMedia';
+import {replaceTrackUntilClosed} from '@lib/calls/helpers/settleOnClose';
 import {toTelegramSource} from '@lib/calls/utils';
 import getRms from '@helpers/audio/getRms';
 
@@ -158,6 +161,25 @@ export default class StreamManager {
     }
 
     return this.context.state === 'closed' ? undefined : this.context;
+  }
+
+  // A track addTrack can make a sender with while there is no camera or microphone yet (ANSWER_SERVER_OFFERS),
+  // and the way to let go of it: an audio one keeps a context of its own only that long.
+  private createStandInTrack(kind: WebRTCLineTypeTrue) {
+    if(kind === 'video') {
+      const track = black({width: 2, height: 2}).getVideoTracks()[0];
+      return {track, release: () => track.stop()};
+    }
+
+    const context = new AudioContext();
+    const track = context.createMediaStreamDestination().stream.getAudioTracks()[0];
+    return {
+      track,
+      release: () => {
+        track.stop();
+        void context.close().catch(() => {});
+      }
+    };
   }
 
   private createAnalyser(stream: MediaStream): AudioStreamAnalyser | undefined {
@@ -318,42 +340,57 @@ export default class StreamManager {
         entry.transceiver = transceivers.find((transceiver) => transceiver.mid === entry.mid);
       } */
 
-      let {transceiver} = entry;
-      let newlyCreated = false;
-      if(!transceiver) {
-        transceiver = entry.createTransceiver(conference.connection, transceiverInit);
-        newlyCreated = true;
-
-        /* if(this.isScreenSharingManager) {
-          transceiver.sender.setParameters({
-            ...transceiver.sender.getParameters(),
-            degradationPreference: 'maintain-resolution'
-          });
-        } */
-      }
-
-      if(entry.direction !== transceiver.direction) {
-        transceiver.direction = entry.direction;
-      }
-
       const mediaTrackType = fixMediaLineType(type);
       const trackIdx = tracks.findIndex((track) => track.kind === mediaTrackType);
       const track = trackIdx !== -1 ? tracks.splice(trackIdx, 1)[0] : undefined;
-      const sender = transceiver.sender;
 
-      // Critical: attach the e2e script transform IN BETWEEN createTransceiver
-      // and replaceTrack — the only window Chrome's script-transform machinery
-      // accepts. Once `replaceTrack` wires a real track into the sender, the
-      // encoder produces its first frame and Chrome silently rejects any
-      // transform assigned after that (the parallel createEncodedStreams API
-      // surfaces this as an explicit "Too late to create encoded streams").
-      //
-      // Fire the hook BEFORE the `sender.track === track` skip below — when
-      // both sides are undefined (e.g. preview without mic / mic denied) the
-      // skip would otherwise hide the hook entirely, and no transform would
-      // ever attach.
-      if(newlyCreated && onSenderCreated) {
-        onSenderCreated(sender);
+      let {transceiver} = entry;
+      let newlyCreated = false;
+      // Let go of by the replacement with `track` below, or here if the sender is not made.
+      let standIn: ReturnType<StreamManager['createStandInTrack']>;
+      let sender: RTCRtpSender;
+      try {
+        if(!transceiver) {
+          if(ANSWER_SERVER_OFFERS && !track) {
+            standIn = this.createStandInTrack(mediaTrackType);
+          }
+
+          transceiver = entry.createTransceiver(conference.connection, transceiverInit, ANSWER_SERVER_OFFERS ? track || standIn.track : undefined);
+          newlyCreated = true;
+
+          /* if(this.isScreenSharingManager) {
+            transceiver.sender.setParameters({
+              ...transceiver.sender.getParameters(),
+              degradationPreference: 'maintain-resolution'
+            });
+          } */
+        }
+
+        if(entry.direction !== transceiver.direction) {
+          transceiver.direction = entry.direction;
+        }
+
+        sender = transceiver.sender;
+
+        // Critical: attach the e2e script transform IN BETWEEN createTransceiver
+        // and replaceTrack — the only window Chrome's script-transform machinery
+        // accepts. Once `replaceTrack` wires a real track into the sender, the
+        // encoder produces its first frame and Chrome silently rejects any
+        // transform assigned after that (the parallel createEncodedStreams API
+        // surfaces this as an explicit "Too late to create encoded streams").
+        // (Firefox's sender, made by addTrack with its track, encodes nothing
+        // before the negotiation that follows: the transform is in time there.)
+        //
+        // Fire the hook BEFORE the `sender.track === track` skip below — when
+        // both sides are undefined (e.g. preview without mic / mic denied) the
+        // skip would otherwise hide the hook entirely, and no transform would
+        // ever attach.
+        if(newlyCreated && onSenderCreated) {
+          onSenderCreated(sender);
+        }
+      } catch(err) {
+        standIn?.release();
+        throw err;
       }
 
       if(sender.track === track) {
@@ -367,9 +404,12 @@ export default class StreamManager {
       const previousTrack = sender.track;
       let replacement: Promise<void>;
       try {
-        replacement = sender.replaceTrack(track);
+        replacement = replaceTrackUntilClosed(conference.connection, sender, track);
       } catch(err) {
         replacement = Promise.reject(err);
+      }
+      if(standIn) {
+        void replacement.finally(standIn.release).catch(() => {});
       }
       replacements.push({
         sender,
@@ -388,7 +428,7 @@ export default class StreamManager {
       // senders already carrying the new stream. Restore the complete previous
       // sender set before the caller removes/stops the rejected local tracks.
       const rollbackResults = await Promise.allSettled(replacements.map(({sender, previousTrack}) => {
-        return sender.replaceTrack(previousTrack);
+        return replaceTrackUntilClosed(conference.connection, sender, previousTrack);
       }));
       rollbackResults.forEach((result) => {
         if(result.status === 'rejected') this.log.error('replaceTrack rollback failed', result.reason);
@@ -418,10 +458,13 @@ export default class StreamManager {
 
     // Only the tracks used to be stopped, so each call leaked a running
     // context — an audio thread per leftover manager. Close it; `state` and
-    // `close` are guarded for environments without Web Audio.
+    // `close` are guarded for environments without Web Audio. Once only: the
+    // state says `closed` only after the close is done, and Firefox refuses a
+    // second close before that.
+    const wasStopped = this.stopped;
     this.stopped = true;
     const {context} = this;
-    if(context && context.state !== 'closed' && typeof context.close === 'function') {
+    if(!wasStopped && context && context.state !== 'closed' && typeof context.close === 'function') {
       context.close().catch((err) => {
         this.log.error('closing the audio context failed', err);
       });

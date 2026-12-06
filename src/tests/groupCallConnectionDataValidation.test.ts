@@ -16,11 +16,10 @@ vi.mock('@lib/calls/helpers/processMediaSection', () => ({default: joinMocks.pro
 vi.mock('@lib/calls/helpers/filterServerCodecs', () => ({default: joinMocks.filterServerCodecs}));
 vi.mock('@lib/calls/helpers/fixLocalOffer', () => ({default: joinMocks.fixLocalOffer}));
 
-import GroupCallConnectionInstance from '@lib/calls/groupCallConnectionInstance';
 import {isSdpSafeConnectionData} from '@lib/calls/helpers/sdpSafety';
 import type {UpdateGroupCallConnectionData} from '@lib/calls/types';
 import mockConnectionData from '@/mock/webrtc/data';
-import makeSpyLogger from '@/tests/helpers/spyLogger';
+import {localOfferWithAudio, mainAudioChannel, makeJoiningGroupCall} from '@/tests/helpers/groupCallJoin';
 
 function answer(): UpdateGroupCallConnectionData {
   return JSON.parse(JSON.stringify(mockConnectionData));
@@ -36,30 +35,10 @@ function makeInstance(rawAnswer: string) {
     setLocalDescription: vi.fn(async() => {}),
     setRemoteDescription: vi.fn(async() => {})
   } as any;
-  const log = Object.assign(makeSpyLogger(), {info: vi.fn()});
-  const joinGroupCall = vi.fn(async() => ({
-    _: 'updateGroupCallConnection',
-    pFlags: {},
-    params: {_: 'dataJSON', data: rawAnswer}
-  }));
-  const groupCall = {
-    id: '700',
-    groupCall: {_: 'groupCall', id: '700', access_hash: '701'},
-    connections: {main: {description: {audio: undefined as unknown}}},
-    toInputGroupCall: () => ({_: 'inputGroupCall', id: '700', access_hash: '701'})
-  };
-  const instance = new GroupCallConnectionInstance({
-    connection,
-    streamManager: {} as any,
-    log,
-    groupCall: groupCall as any,
-    type: 'main',
-    options: {type: 'main', isMuted: true, joinVideo: false},
-    managers: {appGroupCallsManager: {joinGroupCall}} as any
-  });
+  const {instance, joinGroupCall} = makeJoiningGroupCall(connection, rawAnswer);
   const description = {
     entries: [] as unknown[],
-    getEntryByMid: vi.fn(() => ({source: undefined})),
+    getEntryByMid: vi.fn(() => ({source: undefined, shouldBeSkipped: () => false})),
     setData: vi.fn(),
     generateSdp: vi.fn(() => 'v=0'),
     deleteEntry: vi.fn()
@@ -70,18 +49,9 @@ function makeInstance(rawAnswer: string) {
 
 describe('GroupCallConnectionInstance connection data validation', () => {
   beforeEach(() => {
-    joinMocks.processMediaSection.mockReset().mockReturnValue({
-      entry: {type: 'audio'},
-      media: {mediaType: 'audio'},
-      source: 777,
-      sourceGroups: undefined,
-      params: {_: 'dataJSON', data: '{}'}
-    });
+    joinMocks.processMediaSection.mockReset().mockReturnValue(mainAudioChannel());
     joinMocks.filterServerCodecs.mockReset();
-    joinMocks.fixLocalOffer.mockReset().mockImplementation(({offer}) => ({
-      offer,
-      sdp: {media: [{mediaType: 'audio', isSending: true, mid: '0'}], bundle: []}
-    }));
+    joinMocks.fixLocalOffer.mockReset().mockImplementation(localOfferWithAudio);
   });
 
   afterEach(() => {

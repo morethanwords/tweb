@@ -10,6 +10,7 @@ import safeAssign from '@helpers/object/safeAssign';
 import {GroupCallParticipantVideoSourceGroup} from '@layer';
 import {fixMediaLineType, SDPBuilder, WebRTCLineType, WEBRTC_MEDIA_PORT} from '@lib/calls/sdpBuilder';
 import {AudioCodec, GroupCallConnectionTransport, Ssrc, UpdateGroupCallConnectionData, VideoCodec} from '@lib/calls/types';
+import {findSenderTransceiver} from '@lib/calls/helpers/senderKind';
 
 type ResolvedSource = {
   source: number,
@@ -64,9 +65,17 @@ export class ConferenceEntry {
     return this.peerId = peerId;
   }
 
-  public createTransceiver(connection: RTCPeerConnection, init?: RTCRtpTransceiverInit) {
+  /**
+   * With `track`, the transceiver is addTrack's: the only kind a remote offer binds its sections to, so
+   * the one Firefox's sending goes through (it answers the server's offers, see ANSWER_SERVER_OFFERS).
+   */
+  public createTransceiver(connection: RTCPeerConnection, init?: RTCRtpTransceiverInit, track?: MediaStreamTrack) {
     if(init?.direction) {
       this.setDirection(init.direction);
+    }
+
+    if(track) {
+      return this.transceiver = findSenderTransceiver(connection, connection.addTrack(track, ...(init?.streams || [])));
     }
 
     return this.transceiver = connection.addTransceiver(fixMediaLineType(this.type), init);

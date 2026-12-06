@@ -20,6 +20,8 @@ import {E2E_MAIN_CHANNEL_ID, E2E_SCREENCAST_CHANNEL_ID} from '@lib/calls/constan
 import {ConferenceEntry} from '@lib/calls/localConferenceDescription';
 import SDP from '@lib/calls/sdp';
 import SDPMediaSection from '@lib/calls/sdp/mediaSection';
+import {parseSdp} from '@lib/calls/sdp/utils';
+import ANSWER_SERVER_OFFERS from '@lib/calls/answerServerOffers';
 import {WebRTCLineType} from '@lib/calls/sdpBuilder';
 import {UpdateGroupCallConnectionData} from '@lib/calls/types';
 import {InputGroupCall} from '@layer';
@@ -109,6 +111,8 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
   public joinAccepted = false;
   /** Exact call reference accepted by phone.joinGroupCall, retained for rollback. */
   public acceptedCallInput?: InputGroupCall;
+  /** The entries a server's offer being applied makes receivers for, by mid (negotiateRemoteOffer). */
+  private offeredEntries?: Map<string, ConferenceEntry>;
 
   constructor(options: CallConnectionInstanceOptions & {
     groupCall: GroupCallConnectionInstance['groupCall'],
@@ -157,7 +161,11 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
   }
 
   public createPeerConnection() {
-    return this.connection || super.createPeerConnection({
+    if(this.connection) {
+      return this.connection;
+    }
+
+    const connection = super.createPeerConnection({
       iceServers: [],
       iceTransportPolicy: 'all',
       bundlePolicy: 'max-bundle',
@@ -166,6 +174,25 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
       // sdpSemantics: "unified-plan",
       // extmapAllowMixed: true,
     });
+
+    // Registered before anyone else's `track` listener (the conference's checks that every receiver has its
+    // transform): a receiver the server's offer makes takes its entry and transforms while that offer is being
+    // applied, before the answer lets a frame reach it.
+    if(ANSWER_SERVER_OFFERS) {
+      connection.addEventListener('track', (event) => this.bindOfferedReceiver(event.transceiver));
+    }
+
+    return connection;
+  }
+
+  private bindOfferedReceiver(transceiver: RTCRtpTransceiver) {
+    const entry = this.offeredEntries?.get(transceiver.mid);
+    if(!entry || entry.transceiver) {
+      return;
+    }
+
+    entry.transceiver = transceiver;
+    this.groupCall.attachReceiveTransforms(entry);
   }
 
   public createDataChannel() {
@@ -223,9 +250,13 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
     return this.type === 'presentation' ? 'screencast' : 'camera';
   }
 
-  /** How many simulcast layers this connection's video is offered with. */
+  /**
+   * How many simulcast layers this connection's video is offered with. One in Firefox: the layers are written
+   * into the offer the join is read from, which Firefox never applies (ANSWER_SERVER_OFFERS), so it would send
+   * none of the others while the server, told of them, could forward them.
+   */
   public get simulcastLayers() {
-    return getVideoSimulcastLayerCount(this.videoSendContent, !!this.groupCall?.isConference);
+    return ANSWER_SERVER_OFFERS ? 1 : getVideoSimulcastLayerCount(this.videoSendContent, !!this.groupCall?.isConference);
   }
 
   private getVideoSender(): RTCRtpSender | undefined {
@@ -507,9 +538,87 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
     return data;
   }
 
+  // The entry of each section of a negotiated SDP, in its order; one whose entry is gone stays, rejected.
+  private getSectionEntries(sections: SDPMediaSection[]) {
+    return sections.map((section) => {
+      let entry = this.description.getEntryByMid(section.mid);
+      if(!entry) {
+        entry = new ConferenceEntry(section.mid, section.mediaType);
+        entry.setDirection('inactive');
+      }
+
+      return entry;
+    });
+  }
+
+  /**
+   * The server's side of the call, as its answers describe it — the SFU's answer to our offer, or (Firefox) the
+   * offer made for it. It rejects the sections whose participants left or stopped the stream: their entries and
+   * playback elements go with them rather than lingering (one media player each) until hang-up — even if
+   * applying the SDP fails.
+   */
+  private generateServerSdp(bundle: string[], entries: ConferenceEntry[]) {
+    const {description} = this;
+    const sdp = description.generateSdp({bundle, entries, isAnswer: true});
+    const rejected = entries.filter((entry) => entry.shouldBeSkipped(true) && description.getEntryByMid(entry.mid) === entry);
+    rejected.forEach((entry) => description.deleteEntry(entry));
+    if(rejected.length) {
+      this.groupCall?.releaseRemovedEntries?.(rejected);
+    }
+
+    return sdp;
+  }
+
+  // Firefox (ANSWER_SERVER_OFFERS): the server's side, offered, with a section for every stream added since
+  // the last negotiation (all of them at the join), which Firefox answers.
+  private async negotiateRemoteOffer() {
+    const {connection, description} = this;
+    const log = this.log.bindPrefix('remoteOffer');
+    const negotiatedSections = connection.remoteDescription ? parseSdp(connection.remoteDescription.sdp).media : [];
+    const negotiatedMids = new Set(negotiatedSections.map((section) => section.mid));
+    const entries = this.getSectionEntries(negotiatedSections);
+    description.entries.filter((entry) => !negotiatedMids.has(entry.mid)).forEach((entry) => {
+      // A stream gone before it was ever offered needs no section.
+      if(entry.direction === 'inactive') {
+        description.deleteEntry(entry);
+        return;
+      }
+
+      // A section rejected before takes a new stream of its kind, as a browser's own offer reuses one, rather
+      // than the call growing a section for every participant that ever came and went.
+      const rejected = entries.findIndex((section) => section.type === entry.type && !description.getEntryByMid(section.mid));
+      if(rejected !== -1) entries[rejected] = entry;
+      else entries.push(entry);
+    });
+
+    const sdp = this.generateServerSdp(
+      entries.filter((entry) => !entry.shouldBeSkipped(true)).map((entry) => entry.mid),
+      entries
+    );
+
+    this.offeredEntries = new Map(entries.filter((entry) => !entry.transceiver).map((entry) => [entry.mid, entry]));
+    try {
+      log('[sdp] setRemoteDescription', sdp);
+      await connection.setRemoteDescription({type: 'offer', sdp});
+      // A receiver that fired no `track` still takes its entry before the answer lets a frame through.
+      connection.getTransceivers().forEach((transceiver) => this.bindOfferedReceiver(transceiver));
+    } finally {
+      this.offeredEntries = undefined;
+    }
+
+    const answer = await connection.createAnswer();
+    log('[sdp] setLocalDescription', answer.sdp);
+    await connection.setLocalDescription(answer);
+    log('end');
+  }
+
   protected async negotiateInternal() {
     const {connection, description} = this;
     const isNewConnection = connection.iceConnectionState === 'new' && !description.getEntryByMid('0').source;
+    if(ANSWER_SERVER_OFFERS && !isNewConnection) {
+      return this.negotiateRemoteOffer();
+    }
+
     const log = this.log.bindPrefix('startNegotiation');
     log('start');
 
@@ -526,8 +635,11 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
       simulcastLayers: this.simulcastLayers
     });
 
-    log('[sdp] setLocalDescription', offer.sdp);
-    await connection.setLocalDescription(offer);
+    // Firefox only reads its offer for the join: the server's side is offered to it after.
+    if(!ANSWER_SERVER_OFFERS) {
+      log('[sdp] setLocalDescription', offer.sdp);
+      await connection.setLocalDescription(offer);
+    }
 
     const mainChannels = localSdp.media.filter((media) => {
       return media.mediaType !== 'application' && media.isSending;
@@ -536,6 +648,10 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
     if(isNewConnection) {
         await this.invokeGroupCallConnection(localSdp, mainChannels, this.options);
       this.clearE2eJoinSecrets();
+    }
+
+    if(ANSWER_SERVER_OFFERS) {
+      return this.negotiateRemoteOffer();
     }
 
     /* if(!data) {
@@ -557,7 +673,6 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
 
     const isAnswer = true;
     // const _bundleMids = bundleMids.slice();
-    const entriesToDelete: ConferenceEntry[] = [];
     const bundle = localSdp.bundle;
     forEachReverse(bundle, (mid, idx, arr) => {
       const entry = description.getEntryByMid(mid);
@@ -568,7 +683,6 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
       // generated SDP for them is already valid.
       if(entry && entry.shouldBeSkipped(isAnswer)) {
         arr.splice(idx, 1);
-        entriesToDelete.push(entry);
       }
     });
 
@@ -581,37 +695,10 @@ export default class GroupCallConnectionInstance extends CallConnectionInstanceB
       }
     }); */
 
-    const entries = localSdp.media.map((section) => {
-      const mid = section.mid;
-      let entry = description.getEntryByMid(mid);
-      if(!entry) {
-        entry = new ConferenceEntry(mid, section.mediaType);
-        entry.setDirection('inactive');
-      }
-
-      return entry;
-    });
-
     const answerDescription: RTCSessionDescriptionInit = {
       type: 'answer',
-      sdp: description.generateSdp({
-        bundle,
-        entries,
-        isAnswer
-      })
+      sdp: this.generateServerSdp(bundle, this.getSectionEntries(localSdp.media))
     };
-
-    entriesToDelete.forEach((entry) => {
-      description.deleteEntry(entry);
-    });
-
-    // The answer rejects these m-lines: their participants left or stopped the
-    // stream. Their playback elements go with them rather than lingering (one
-    // media player each) until hang-up — even if the answer below fails, as the
-    // entries are already gone from the description.
-    if(entriesToDelete.length) {
-      this.groupCall?.releaseRemovedEntries?.(entriesToDelete);
-    }
 
     log(`[sdp] setRemoteDescription signaling=${connection.signalingState} ice=${connection.iceConnectionState} gathering=${connection.iceGatheringState} connection=${connection.connectionState}`, answerDescription.sdp);
     await connection.setRemoteDescription(answerDescription);

@@ -67,10 +67,14 @@ export function parseSdpSections(sdp: string): SdpSection[] {
   return sections;
 }
 
-export function parseBundleMids(sdp: string) {
-  const sessionAttributes = new SDPAttributes(parseSdp(sdp).session.lines);
+// The mids of the BUNDLE group, from a session's attributes.
+function readBundleMids(sessionAttributes: SDPAttributes) {
   const bundle = sessionAttributes.get('group').lines.find((line) => line.startsWith('BUNDLE '));
   return bundle?.slice('BUNDLE '.length).split(' ').filter(Boolean);
+}
+
+export function parseBundleMids(sdp: string) {
+  return readBundleMids(new SDPAttributes(parseSdp(sdp).session.lines));
 }
 
 function readAttributeValue(section: SdpSection, key: string) {
@@ -111,29 +115,26 @@ export function getSdpPort(section: SdpSection) {
   return section.port;
 }
 
+// The DTLS role is the transport's, so it is read from the section that carries the BUNDLE transport (the
+// group's first mid), never from every section: Firefox, answering a re-offer, writes `a=setup:active` into
+// each section the offer added while the transport they are bundled on keeps its role, and its fingerprint
+// stands at the session level only.
 export function parseFingerprints(sections: SdpSection[]): P2PFingerprint[] {
-  const values = new Map<string, P2PFingerprint>();
+  const session = sections.find((section) => section.kind === 'session');
+  const media = sections.filter((section) => section !== session);
+  const bundleTag = session && readBundleMids(session.attributes)?.[0];
+  const transport = media.find((section) => section.mid === bundleTag) || media[0];
+  const fingerprint = transport && findSdpLineValue(sections, 'a=fingerprint:', transport);
+  const [hash, value] = fingerprint?.split(' ') || [];
+  if(!hash || !value) {
+    return [];
+  }
 
-  sections.forEach((section) => {
-    const fingerprint = findSdpLineValue(sections, 'a=fingerprint:', section);
-    if(!fingerprint) {
-      return;
-    }
-
-    const [hash, value] = fingerprint.split(' ');
-    const setup = findSdpLineValue(sections, 'a=setup:', section) || 'actpass';
-    if(!hash || !value) {
-      return;
-    }
-
-    values.set(`${hash}:${value}:${setup}`, {
-      hash,
-      setup,
-      fingerprint: value
-    });
-  });
-
-  return Array.from(values.values());
+  return [{
+    hash,
+    setup: findSdpLineValue(sections, 'a=setup:', transport) || 'actpass',
+    fingerprint: value
+  }];
 }
 
 export function parseSsrcGroups(section: SdpSection): SdpSsrcGroup[] {

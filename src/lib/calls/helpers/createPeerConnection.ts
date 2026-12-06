@@ -1,4 +1,5 @@
 import {Logger, logger} from '@lib/logger';
+import settleOnClose from '@lib/calls/helpers/settleOnClose';
 
 export default function createPeerConnection(config: RTCConfiguration, log?: Logger) {
   if(!log) {
@@ -8,7 +9,7 @@ export default function createPeerConnection(config: RTCConfiguration, log?: Log
   log('constructor');
 
   // @ts-ignore
-  const connection = new RTCPeerConnection(config);
+  const connection = settleOnClose(new RTCPeerConnection(config));
   connection.addEventListener('track', (event) => {
     log('ontrack', event);
   });

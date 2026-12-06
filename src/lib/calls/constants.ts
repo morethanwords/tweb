@@ -10,6 +10,9 @@ export const enum GroupCallVideoQuality {
   Full = 2
 };
 
+// The RTP clock of every video payload format (RFC 6184, RFC 7741, ...).
+export const VIDEO_RTP_CLOCKRATE = 90000;
+
 export const RTMP_UNIFIED_CHANNEL_ID = 1;
 export const RTMP_UNIFIED_QUALITY = GroupCallVideoQuality.Full;
 

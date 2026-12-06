@@ -11,6 +11,8 @@ import rootScope from '@lib/rootScope';
 import CallInstanceBase, {DEFAULT_OUTPUT_AUDIO_STATE, OutputAudioState, TryAddTrackOptions} from '@lib/calls/callInstanceBase';
 import SpeakingDetector from '@lib/calls/helpers/speakingDetector';
 import GroupCallConnectionInstance from '@lib/calls/groupCallConnectionInstance';
+import ANSWER_SERVER_OFFERS from '@lib/calls/answerServerOffers';
+import {replaceTrackUntilClosed} from '@lib/calls/helpers/settleOnClose';
 import GROUP_CALL_STATE from '@lib/calls/groupCallState';
 import getScreenConstraints from '@lib/calls/helpers/getScreenConstraints';
 import getScreenStream from '@lib/calls/helpers/getScreenStream';
@@ -1906,6 +1908,19 @@ export default class GroupCallInstance extends CallInstanceBase<{
     });
   }
 
+  /**
+   * A remote stream's receiver gets its transforms before a frame can reach it: a conference's encryption
+   * (no-op for a voice chat — attachE2eRecvTransform returns early unless `this.e2e` is set), and a voice
+   * chat's audio Opus DRED's (a conference runs DRED in its encryption transform).
+   */
+  public attachReceiveTransforms(entry: ConferenceEntry) {
+    const {receiver} = entry.transceiver;
+    this.attachE2eRecvTransform(receiver, entry.type === 'video' ? 'video' : 'audio');
+    if(!this.e2e && entry.type === 'audio') {
+      this.opusDred?.attachReceive(receiver);
+    }
+  }
+
   // Attach a recv transform to ONE receiver. Used by the pre-emptive
   // `addTransceiver` path in groupCallsController — receivers must have
   // their transform attached BEFORE the codec produces a frame, or Chrome
@@ -3568,7 +3583,7 @@ export default class GroupCallInstance extends CallInstanceBase<{
       if(!connection) continue;
       for(const sender of connection.getSenders()) {
         if(sender.track === oldTrack) {
-          replacements.push(sender.replaceTrack(newTrack));
+          replacements.push(replaceTrackUntilClosed(connection, sender, newTrack));
         }
       }
     }
@@ -4162,25 +4177,22 @@ export default class GroupCallInstance extends CallInstanceBase<{
       //   entry.setDirection('recvonly');
       // } else {
       ssrc.type === 'video' && entry.setEndpoint(ssrc.endpoint);
-      entry.createTransceiver(connection, {direction: 'recvonly'});
-
-      // Conference (e2e) only: attach the receive-side RTCRtpScriptTransform
-      // RIGHT NOW — in the gap between createTransceiver and the next
-      // negotiate() that binds the decoder. This is the only window Chrome
-      // accepts a recv transform, mirroring the sender-side constraint.
-      // Attaching it later (in the connection's `track` event, after the
-      // decoder has produced its first frame) makes Chrome silently bypass it
-      // — frames reach the decoder still encrypted and the peer hears noise
-      // (the long-standing "recv pumps ~5 frames then halts" symptom). One
-      // transceiver per SSRC (this loop) ⇒ one decoder + one transform per
-      // remote stream, exactly like the legacy SFU path: the server signals
-      // only SSRCs, we mint the m-lines. No-op for legacy voice chats —
-      // attachE2eRecvTransform returns early unless `this.e2e` is set.
-      this.attachE2eRecvTransform(entry.transceiver.receiver, entry.type === 'video' ? 'video' : 'audio');
-      // A voice chat's audio gets Opus DRED's transform at the same moment;
-      // a conference's runs DRED in its encryption transform above.
-      if(!this.e2e && entry.type === 'audio') {
-        this.opusDred?.attachReceive(entry.transceiver.receiver);
+      if(ANSWER_SERVER_OFFERS) {
+        // The receiver comes from the server's offer, and its transforms with it (negotiateRemoteOffer).
+        entry.setDirection('recvonly');
+      } else {
+        entry.createTransceiver(connection, {direction: 'recvonly'});
+        // RIGHT NOW — in the gap between createTransceiver and the next
+        // negotiate() that binds the decoder. This is the only window Chrome
+        // accepts a recv transform, mirroring the sender-side constraint.
+        // Attaching it later (in the connection's `track` event, after the
+        // decoder has produced its first frame) makes Chrome silently bypass it
+        // — frames reach the decoder still encrypted and the peer hears noise
+        // (the long-standing "recv pumps ~5 frames then halts" symptom). One
+        // transceiver per SSRC (this loop) ⇒ one decoder + one transform per
+        // remote stream, exactly like the legacy SFU path: the server signals
+        // only SSRCs, we mint the m-lines.
+        this.attachReceiveTransforms(entry);
       }
       // }
 
@@ -4199,11 +4211,19 @@ export default class GroupCallInstance extends CallInstanceBase<{
       }
 
       this.remoteNegotiationPending = true;
+      // Firefox makes no transceiver for a change of the roster (its receivers come from the server's offer), so
+      // the browser never asks for this negotiation: it is asked for here, and the controller negotiates on it and
+      // recovers the call if that fails once the join is in.
+      if(ANSWER_SERVER_OFFERS) {
+        connection.dispatchEvent(new Event('negotiationneeded'));
+      }
       void connectionInstance.requestNegotiation().then(() => {
         if(this.connections.main === connectionInstance) {
           this.remoteNegotiationPending = false;
         }
       }, (err) => {
+        // ended by the connection's close (settleOnClose), not failed
+        if(connection.signalingState === 'closed') return;
         this.log.error('remote participant renegotiation failed', err);
       });
     }

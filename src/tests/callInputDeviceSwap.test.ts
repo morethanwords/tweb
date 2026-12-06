@@ -34,6 +34,7 @@ import {makeSender, makeStream} from '@/tests/helpers/callMedia';
 import {setAppWindow} from '@helpers/appWindow';
 import createSerializedQueue from '@helpers/createSerializedQueue';
 import pause from '@helpers/schedulers/pause';
+import settleOnClose from '@lib/calls/helpers/settleOnClose';
 
 type FakeTrack = MediaStreamTrack & {enabled: boolean, stop: ReturnType<typeof vi.fn>};
 
@@ -813,6 +814,28 @@ describe('P2P microphone device swap', () => {
     replacement.resolve();
 
     await expect(enable).rejects.toThrow(/closed during sender replacement/);
+    expect(newTrack.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases a newly enabled microphone when the call\'s close overtakes its sender replacement', async() => {
+    const fallbackTrack = makeTrack();
+    fallbackTrack.enabled = false;
+    const newTrack = makeTrack();
+    const {instance, sender, state} = makeP2pInstance(fallbackTrack);
+    state.silence = state.streams.ownAudio;
+    // Firefox never settles a replacement that the close of its connection overtakes.
+    sender.replaceTrack.mockReturnValueOnce(new Promise<void>(() => {}));
+    const connection = settleOnClose({close: vi.fn()} as unknown as RTCPeerConnection);
+    Object.assign(state, {connection});
+    mocks.getStream.mockResolvedValue(makeStream(newTrack));
+
+    const enable = (instance as any).toggleStream('audio', true);
+    await vi.waitFor(() => expect(sender.replaceTrack).toHaveBeenCalledWith(newTrack));
+    (instance as any).p2pConnectionState = 'closed';
+    (instance as any).p2p = undefined;
+    connection.close();
+
+    await expect(enable).rejects.toMatchObject({name: 'InvalidStateError'});
     expect(newTrack.stop).toHaveBeenCalledTimes(1);
   });
 

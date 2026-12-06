@@ -1,3 +1,7 @@
+export function findSenderTransceiver(connection: RTCPeerConnection, sender: RTCRtpSender) {
+  return connection.getTransceivers().find((transceiver) => transceiver.sender === sender);
+}
+
 // Infer the media kind of a freshly-created RTCRtpSender from its transceiver's
 // receiver track. Used by the onSenderCreated hooks that attach e2e script
 // transforms in the createTransceiver→replaceTrack gap: there `sender.track`
@@ -6,6 +10,6 @@
 // groupCallsController + groupCallConnectionInstance; the previous `_kindHint`
 // fallback was dead code (that property is never assigned anywhere).
 export default function senderKind(connection: RTCPeerConnection, sender: RTCRtpSender): 'audio' | 'video' {
-  const transceiver = connection.getTransceivers().find((t) => t.sender === sender);
+  const transceiver = findSenderTransceiver(connection, sender);
   return transceiver?.receiver?.track?.kind === 'video' ? 'video' : 'audio';
 }

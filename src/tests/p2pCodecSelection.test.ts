@@ -331,6 +331,67 @@ describe('P2P remote SDP with a native peer\'s video', () => {
   });
 });
 
+describe('P2P answer to our camera and screen in sections numbered apart', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const section = (mid: string, direction: string, ssrc: string, ...codecs: [number, string][]) => [
+    `m=video 9 UDP/TLS/RTP/SAVPF ${codecs.map(([id]) => id).join(' ')}`,
+    'c=IN IP4 0.0.0.0',
+    'a=ice-ufrag:local',
+    'a=ice-pwd:localpassword',
+    'a=fingerprint:sha-256 AA:BB',
+    'a=setup:actpass',
+    `a=mid:${mid}`,
+    `a=${direction}`,
+    'a=rtcp-mux',
+    ...codecs.map(([id, name]) => `a=rtpmap:${id} ${name}/90000`),
+    `a=ssrc:${ssrc} cname:local`
+  ];
+
+  it('takes each stream\'s codecs from what our offer had in its own section', () => {
+    // Firefox numbers the camera's section, from the peer's offer, 96/98 and the screen's, its own, 120/121.
+    const localOffer = [
+      'v=0', 'o=- 1 2 IN IP4 127.0.0.1', 's=-', 't=0 0',
+      'a=group:BUNDLE 1 2',
+      ...section('1', 'sendrecv', '2222', [96, 'VP8'], [98, 'VP9']),
+      ...section('2', 'sendonly', '4444', [120, 'VP8'], [121, 'VP9']),
+      ''
+    ].join('\r\n');
+    const instance = makeInstance({type: 'offer', sdp: localOffer});
+    (instance as any).p2p.pendingLocalContentMids = {'2222': '1', '4444': '2'};
+    // The peer takes the screen in VP9 only, and the camera in VP8 only.
+    const screen = video([codec(121, 'VP9')], '4444');
+    const camera = video([codec(96, 'VP8')], '2222');
+
+    const sdp: string = (instance as any).buildRemoteSdp(REMOTE_SETUP, [camera, screen], true);
+    const mLines = sdp.split('\r\n').filter((line) => line.startsWith('m=video'));
+
+    expect(mLines).toEqual(['m=video 9 UDP/TLS/RTP/SAVPF 96', 'm=video 9 UDP/TLS/RTP/SAVPF 121']);
+  });
+
+  it('rejects a stream\'s section where the peer took none of what our offer had there', () => {
+    const localOffer = [
+      'v=0', 'o=- 1 2 IN IP4 127.0.0.1', 's=-', 't=0 0',
+      'a=group:BUNDLE 1 2',
+      ...section('1', 'sendrecv', '2222', [96, 'VP8'], [98, 'VP9']),
+      ...section('2', 'sendonly', '4444', [120, 'VP8'], [121, 'VP9']),
+      ''
+    ].join('\r\n');
+    const instance = makeInstance({type: 'offer', sdp: localOffer});
+    (instance as any).p2p.pendingLocalContentMids = {'2222': '1', '4444': '2'};
+    // The screen's answer in the camera's numbers: nothing of its own section.
+    const screen = video([codec(98, 'VP9')], '4444');
+    const camera = video([codec(96, 'VP8')], '2222');
+
+    const sdp: string = (instance as any).buildRemoteSdp(REMOTE_SETUP, [camera, screen], true);
+    const mLines = sdp.split('\r\n').filter((line) => line.startsWith('m=video'));
+
+    expect(mLines[1]).toMatch(/^m=video 0 /);
+  });
+});
+
 const audioCodec = (id: number, name: string, clockrate: number, channels?: number): P2PPayloadType => ({
   id,
   name,
