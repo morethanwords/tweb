@@ -11,6 +11,8 @@ export function makeDraftSyncManager(managers: Record<string, unknown> = {}) {
   Object.assign(manager, {
     apiManager: {invokeApi},
     appPeersManager: {getInputPeerById: () => ({_: 'inputPeerUser', user_id: 42, access_hash: '1'}), isMonoforum: () => false},
+    // * a draft's reply is to a message of the server's
+    appMessagesManager: {getMessageByPeer: (): undefined => undefined, isEphemeralMessage: () => false},
     dialogsStorage: {getDialogOnly: () => ({top_message: 1})},
     drafts: {},
     timeManager: {getServerTimeOffset: () => 0, getServerTime: () => Math.floor(Date.now() / 1000)},

@@ -318,6 +318,7 @@ import captureBubbleTransition, {
   noteGrowth
 } from '@components/chat/bubbleTransitions';
 import {fromOrigin, layOut} from '@components/chat/bubbleShape';
+import {ChatTarget, getChatTarget, isSameChatTarget} from '@components/chat/chatTarget';
 
 // TODO: fix new message won't be rendered if an old one is rendering in the moment
 
@@ -984,7 +985,7 @@ export default class ChatBubbles {
   // later, so anything deferred (focus promise, late IntersectionObserver entries) must compare
   // against this snapshot instead of trusting `this.chat` — otherwise mids collected in the old
   // chat get read against the new peer, poisoning its historyStorage with foreign-namespace mids.
-  private unreadedChat: {peerId: PeerId, threadId: number, monoforumThreadId: PeerId};
+  private unreadedChat: ChatTarget;
   private readPromise: Promise<void>;
   private readContentPromise: Promise<void>;
 
@@ -4032,11 +4033,7 @@ export default class ChatBubbles {
   // sets still hold the previous chat's mids there and must not be read against the new peer.
   private isUnreadedChatChanged() {
     const {unreadedChat, chat} = this;
-    return unreadedChat && (
-      unreadedChat.peerId !== chat.peerId ||
-      unreadedChat.threadId !== chat.threadId ||
-      unreadedChat.monoforumThreadId !== chat.monoforumThreadId
-    );
+    return unreadedChat && !isSameChatTarget(unreadedChat, chat);
   }
 
   private readUnreaded(type: 'history' | 'content') {
@@ -9040,8 +9037,7 @@ export default class ChatBubbles {
     mid ??= (bubble as any).maxBubbleMid;
     // registration always happens while rendering the current chat, so this snapshot is the
     // authoritative owner of every mid in the unreaded maps/sets
-    const {peerId, threadId, monoforumThreadId} = this.chat;
-    this.unreadedChat = {peerId, threadId, monoforumThreadId};
+    this.unreadedChat = getChatTarget(this.chat);
     // this.log('not our message', message, message.pFlags.unread);
     this.observer.observe(element, type === 'history' ? this.unreadedObserverCallback : this.unreadedContentObserverCallback);
     (type === 'history' ? this.unreaded : this.unreadedContent).set(element, mid);

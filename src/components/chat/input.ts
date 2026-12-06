@@ -226,6 +226,8 @@ import resolveEphemeralCommand, {
 import generatePremiumIcon from '@components/generatePremiumIcon';
 import deriveEditorDraftContent from '@components/chat/inputEditor/draftContent';
 import captureInputContent from '@components/chat/inputEditor/captureInputContent';
+import {getFieldDocumentRevision} from '@components/chat/inputEditor/reload';
+import {ChatTarget, getChatTarget, isSameChatTarget} from '@components/chat/chatTarget';
 import getRichMessagePostingChoice from '@components/chat/inputEditor/richMessagePostingChoice';
 import {APP_TABS} from '@lib/appColumns';
 import verifyMenuItem from '@helpers/verifyMenuItem';
@@ -523,6 +525,19 @@ export default class ChatInput {
   private appliedInputDraft?: {value?: DraftMessage.draftMessage};
   /** counts the field's saves: one gone out while a draft from elsewhere waited is newer than that draft */
   private draftSaveRevision = 0;
+  /**
+   * The chat whose content the field holds: given it as the field is cleared to take that chat's draft back
+   * (`clearInput`, which the chat's opening does), and the only one the field's draft is saved for (`getFieldOwner`).
+   * `Chat.setPeer` changes the chat's ids before the next chat's opening clears the field, so a save in between (the
+   * chat left again at once, a save that waited) would write the field under the next chat's ids. tdesktop's field is
+   * the draft source of its own history alone (`HistoryWidget::registerDraftSource`)
+   */
+  private fieldOwner: ChatTarget;
+  /**
+   * The field as `clearInput` left it to take the chat's draft back, until that restore is through: while it is so, it
+   * holds nothing of the draft yet, and saved then it would erase it. What is written in it meanwhile is saved as ever
+   */
+  private fieldRefill: ReturnType<ChatInput['captureFieldRefill']>;
   private noWebPage: true;
   public scheduleDate: number;
   public scheduleRepeatPeriod: number;
@@ -2158,7 +2173,7 @@ export default class ChatInput {
         return;
       }
 
-      if(this.chat.threadId !== threadId || this.chat.monoforumThreadId !== monoforumThreadId || this.chat.peerId !== peerId || PEER_EXCEPTIONS.has(this.chat.type)) return;
+      if(!isSameChatTarget(this.chat, {peerId, threadId, monoforumThreadId}) || PEER_EXCEPTIONS.has(this.chat.type)) return;
       // a forced clear is our OWN send completing (clearDraft: true): what was still to be saved went with it, and
       // it clears the field whatever it holds - otherwise the input never clears after sending while typing. Any
       // other draft takes the field only while it holds what the server has (`canTakeDraftFromElsewhere`)
@@ -2944,9 +2959,41 @@ export default class ChatInput {
     this.suppressDraftSyncForUnsupportedRichMessage = false;
   }
 
+  /**
+   * The field as `clearInput` leaves it for the chat's draft to come back: untouched while nothing is written in it. An
+   * editor of another schema put in its place (`requireRich`, the composer collapsing after an edit) writes nothing:
+   * the field's document is counted across its editors (`getFieldDocumentRevision`)
+   */
+  private captureFieldRefill() {
+    const editor = this.messageInputEditor;
+    if(!editor) {
+      const isCurrent = captureInputContent(this.messageInput);
+      return () => isCurrent(this.messageInputEditor);
+    }
+
+    const revision = getFieldDocumentRevision(editor);
+    return () => {
+      const current = this.messageInputEditor;
+      return !!current && getFieldDocumentRevision(current) === revision;
+    };
+  }
+
+  /**
+   * The chat a save of the field's draft goes to: the field's owner, while it is the chat open here and the field holds
+   * its content - not while the field, cleared to take its draft back, holds nothing of it yet
+   */
+  private getFieldOwner(): ChatTarget {
+    const owner = this.fieldOwner;
+    if(!owner || !isSameChatTarget(this.chat, owner)) return;
+    if(this.fieldRefill?.()) return;
+    return owner;
+  }
+
   public saveDraft() {
+    const owner = this.getFieldOwner();
     const isMonoforumParent = this.chat.isMonoforum && !this.chat.monoforumThreadId;
     if(
+      !owner ||
       !this.chat.peerId ||
       this.editMsgId ||
       this.suppressDraftSyncForUnsupportedRichMessage ||
@@ -2966,9 +3013,7 @@ export default class ChatInput {
     const generation = this.inputValueGeneration;
     const middleware = this.getMiddleware();
     Promise.resolve(this.managers.appDraftsManager.syncDraft({
-      peerId: this.chat.peerId,
-      threadId: this.chat.threadId,
-      monoforumThreadId: this.chat.monoforumThreadId,
+      ...owner,
       localDraft: draft,
       inputRichMessage: richMessage?.input
     })).then((saved) => {
@@ -3083,19 +3128,27 @@ export default class ChatInput {
 
   public async setDraft(draft?: MyDraftMessage, fromUpdate = true, force = false) {
     if(PEER_EXCEPTIONS.has(this.chat.type)) return false;
+    // * the field takes a chat's draft once the chat's opening has given it the field (`clearInput`): till then it holds
+    // * the last chat's, and a draft put into it - one from elsewhere, a layout's restore - would be saved for neither.
+    // * The opening takes the drafts' latest
+    if(this.fieldOwner && !isSameChatTarget(this.fieldOwner, this.chat)) return false;
 
     const middleware = this.getMiddleware();
     const generation = this.inputValueGeneration;
     const saveRevision = this.draftSaveRevision;
+    // * the chat the draft is for: its ids change before its parts are let go (`Chat.setPeer`), and the next chat's
+    // * draft read into the field then would be the last chat's to save
+    const target = getChatTarget(this.chat);
     // * a draft from elsewhere is measured against the field as it comes: a save of the field's own ending while it
     // * waits says nothing of a draft that came before it ended
     const inStepOnArrival = fromUpdate && this.canTakeDraftFromElsewhere(saveRevision);
     // the field settles on the schema rich posting calls for first: an editor replaced while the
     // draft is fetched would drop it as stale, and an untouched rich draft would be converted
     await this.richMessageInput?.richReady;
-    if(!middleware() || generation !== this.inputValueGeneration) return false;
+    if(!middleware() || generation !== this.inputValueGeneration || !isSameChatTarget(this.chat, target)) return false;
     const contentIsCurrent = captureInputContent(this.messageInput, this.messageInputEditor);
-    const isCurrent = () => middleware() && generation === this.inputValueGeneration && contentIsCurrent(this.messageInputEditor);
+    const isCurrent = () => middleware() && generation === this.inputValueGeneration && contentIsCurrent(this.messageInputEditor) &&
+      isSameChatTarget(this.chat, target);
 
     if(!draft) {
       const isMonoforumParent = this.chat.isMonoforum && !this.chat.monoforumThreadId;
@@ -5225,7 +5278,19 @@ export default class ChatInput {
 
     let set = false;
     if(canSetDraft) {
-      set = await this.setDraft(undefined, false);
+      // * the field is the open chat's now: its draft comes back into it, and what is written there is saved for it. A
+      // * chat with no drafts (`setDraft` and `saveDraft` keep away from it) has it for nobody's: one of them (its
+      // * scheduled messages) is of a chat's ids, and what is written there is no draft of that chat's
+      const owner = this.fieldOwner = PEER_EXCEPTIONS.has(this.chat.type) ? undefined : getChatTarget(this.chat);
+      const refill = this.fieldRefill = owner && this.captureFieldRefill();
+      try {
+        set = await this.setDraft(undefined, false);
+      } finally {
+        // * the restore through, the field holds the chat's draft or what the user wrote. One cut short by the chat
+        // * changing leaves it holding nothing of the chat's yet, held till it is written in or cleared again (the list
+        // * replaced within the chat, a jump, cuts it short too: the field is the chat's, as on its own)
+        if(refill && this.fieldRefill === refill && isSameChatTarget(this.chat, owner)) this.fieldRefill = undefined;
+      }
     }
 
     if(!set && fireEvent) {

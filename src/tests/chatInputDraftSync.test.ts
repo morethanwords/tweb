@@ -49,6 +49,8 @@ function setup({canWriteRich = true} = {}) {
   });
   const host = Object.assign(Object.create(ChatInput.prototype), {
     chat: {type: ChatType.Chat, peerId: 42, threadId: undefined},
+    // * the chat opened (`clearInput`): the field is its own
+    fieldOwner: {peerId: 42, threadId: undefined, monoforumThreadId: undefined},
     messageInput: input,
     richMessageInput: {
       editor,

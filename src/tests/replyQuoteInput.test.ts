@@ -39,12 +39,7 @@ describe('a reply\'s quote asked for', () => {
 // * after a reload, opens the reply with it
 describe('a draft\'s reply\'s quote', () => {
   async function saveDraft(replyTo: InputReplyTo.inputReplyToMessage) {
-    const {manager, invokeApi} = makeDraftSyncManager({
-      appMessagesManager: {
-        getMessageByPeer: (): undefined => undefined,
-        isEphemeralMessage: () => false
-      }
-    });
+    const {manager, invokeApi} = makeDraftSyncManager();
 
     await manager.syncDraft({peerId: PEER_ID, localDraft: draftMessage({message: 'answer', reply_to: replyTo})});
     const [method, params] = invokeApi.mock.calls[0];

@@ -1,6 +1,7 @@
 import {keepsKeyFromComposer, shouldPreserveKeyboardFocus} from '@helpers/dom/isKeyboardControl';
 import isTargetAnInput from '@helpers/dom/isTargetAnInput';
 import {isWebPageUrl} from '@lib/richTextProcessor/matchUrlProtocol';
+import {type ChatTarget, isSameChatTarget} from '@components/chat/chatTarget';
 import type {GroupCallId, MyGroupCall} from '@appManagers/appGroupCallsManager';
 import type {ApiLimitType} from '@appManagers/apiManagerMethods';
 import type {UserTyping} from '@appManagers/appProfileManager';
@@ -4468,10 +4469,8 @@ export class AppImManager extends EventListenerBase<{
     chat.managers.appMessagesManager.setTyping(chat.peerId, {_: cancel ? 'sendMessageCancelAction' : 'sendMessageChooseStickerAction'}, undefined, chat.threadId);
   }
 
-  public isSamePeer(options1: {peerId: PeerId, threadId?: number, monoforumThreadId?: PeerId, type?: ChatType}, options2: typeof options1) {
-    return options1.peerId === options2.peerId &&
-      options1.threadId === options2.threadId &&
-      options1.monoforumThreadId === options2.monoforumThreadId &&
+  public isSamePeer(options1: ChatTarget & {type?: ChatType}, options2: typeof options1) {
+    return isSameChatTarget(options1, options2) &&
       (options1.type !== ChatType.Static && options2.type !== ChatType.Static) &&
       (options1.type !== ChatType.Logs && options2.type !== ChatType.Logs) &&
       (typeof(options1.type) !== typeof(options2.type) || options1.type === options2.type);
