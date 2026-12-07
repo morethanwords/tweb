@@ -1,9 +1,11 @@
 import {Accessor, createEffect, createSignal, JSX, on, onCleanup, untrack} from 'solid-js';
+import moveArrayItem from '@helpers/array/moveArrayItem';
 import {Portal} from 'solid-js/web';
 import Sortable, {PRESSABLE_DRAG_THRESHOLD, SortableAxis} from '@helpers/dom/sortable';
 import getSortableRun from '@helpers/dom/sortableRun';
 import findUpAsChild from '@helpers/dom/findUpAsChild';
 import getInlineArrowKeys from '@helpers/dom/getInlineArrowKeys';
+import reorderByKey from '@helpers/dom/reorderByKey';
 import {isElementRTL} from '@helpers/dom/isDocumentRTL';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import {I18nTsx} from '@helpers/solid/i18n';
@@ -69,7 +71,7 @@ export function createReorderMode(options?: {onStart?: () => void}): ReorderMode
 /** The ids of a run of items, `dataset[key]`, with the one at `from` put at `to` */
 export function moveInRun(items: HTMLElement[], from: number, to: number, key: 'mid' | 'value') {
   const ids = items.map((item) => +item.dataset[key]);
-  ids.splice(to, 0, ...ids.splice(from, 1));
+  moveArrayItem(ids, from, to);
   return ids;
 }
 
@@ -124,28 +126,22 @@ export function attachReorder({list, axis, scrollable, active, key, onMove}: {
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
-    if(!Modes.a11y || !active() || !e.altKey || e.defaultPrevented) {
+    if(!active()) {
       return;
     }
 
     const {next, previous} = getInlineArrowKeys(isElementRTL(list));
-    const step = e.key === next ? 1 : e.key === previous ? -1 : 0;
-    const item = findUpAsChild(e.target as HTMLElement, list);
-    if(!step || !item?.classList.contains(REORDERABLE_CLASS_NAME)) {
-      return;
-    }
-
-    e.preventDefault();
-    const items = getSortableRun(item, REORDERABLE_CLASS_NAME);
-    const from = items.indexOf(item);
-    const to = from + step;
-    if(to < 0 || to >= items.length) {
-      return;
-    }
-
-    onMove(moveInRun(items, from, to, key));
-    // * the element is moved in the document, which takes the focus off it
-    item.focus();
+    reorderByKey(e, {
+      previous: [previous],
+      next: [next],
+      getRun: (target) => {
+        const item = findUpAsChild(target, list);
+        return item?.classList.contains(REORDERABLE_CLASS_NAME) ?
+          {item, items: getSortableRun(item, REORDERABLE_CLASS_NAME)} :
+          undefined;
+      },
+      move: (items, from, to) => onMove(moveInRun(items, from, to, key))
+    });
   };
 
   list.addEventListener('keydown', onKeyDown);

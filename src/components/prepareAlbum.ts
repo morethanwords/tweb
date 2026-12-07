@@ -13,6 +13,11 @@ type AlbumOptions = {
   maxHeight?: number
 };
 
+/** A cell's corners rounded as an outer one of its album, taken off: as a new layout puts it elsewhere, or out of it */
+export function resetAlbumItemCorners(div: HTMLElement) {
+  div.style.borderStartStartRadius = div.style.borderEndStartRadius = div.style.borderStartEndRadius = div.style.borderEndEndRadius = '';
+}
+
 function layoutAlbum({items, maxWidth, minWidth, spacing, maxHeight}: AlbumOptions) {
   const layout = new Layouter(items, maxWidth, minWidth, spacing, maxHeight).layout();
 
@@ -88,7 +93,7 @@ export default function prepareAlbum(options: AlbumOptions & {
     div.style.insetInlineStart = (geometry.x / width * 100) + '%';
 
     // * a cell reused by a new layout (reorder, resize) drops the corners it had as an outer one
-    div.style.borderStartStartRadius = div.style.borderEndStartRadius = div.style.borderStartEndRadius = div.style.borderEndEndRadius = '';
+    resetAlbumItemCorners(div);
 
     if(sides & RectPart.Left && sides & RectPart.Top) {
       div.style.borderStartStartRadius = `calc(var(--border-start-start-radius) - ${options.spacing}px)`;

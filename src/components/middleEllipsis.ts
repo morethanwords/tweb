@@ -29,6 +29,11 @@ const map: Map<HTMLElement, {
   elementWidth: number
 }> = new Map();
 
+// * the whole text an element was cut from, what it shows cut, and the width it was cut for: one taken out of the
+// * document and put back (a list laid out anew) is cut from its whole text again - unless its text has been changed
+// * meanwhile, and only if its width has: at the same one, it stays as it is
+const cutTexts: WeakMap<HTMLElement, {text: string, shown: string, width: number}> = new WeakMap();
+
 const testQueue: Set<HTMLElement> = new Set();
 const fontSize = '16px';
 let pendingTest = false;
@@ -99,8 +104,11 @@ function testElement(element: HTMLElement) {
   let {text, textLength, from, multiplier, font, textWidth, elementWidth} = mapped || {};
   // console.log('[MEE] testElement got mapped', mapped);
 
+  let isCut = false;
   if(firstTime) {
-    text = element.textContent;
+    const cut = cutTexts.get(element);
+    isCut = cut?.shown === element.textContent;
+    text = isCut ? cut.text : element.textContent;
     textLength = text.length;
     from = /* parseFloat(element.getAttribute(attributeName)) ||  */50;
     multiplier = from > 0 && from / 100;
@@ -121,6 +129,9 @@ function testElement(element: HTMLElement) {
     map.set(element, mapped);
 
     // console.log('[MEE] testElement map set', element);
+    if(isCut && cutTexts.get(element).width === elementWidth) {
+      return;
+    }
   }
 
   const newElementWidth = getElementWidth(element);
@@ -143,6 +154,7 @@ function testElement(element: HTMLElement) {
         smallerWidth = getTextWidth(smallerText + ellipsis, font);
         if(smallerWidth < elementWidth) {
           element.textContent = half1 + ellipsis + half2;
+          cutTexts.set(element, {text, shown: element.textContent, width: elementWidth});
           break;
         }
       }
@@ -152,6 +164,14 @@ function testElement(element: HTMLElement) {
       // mapped.textWidth = smallerWidth;
     } else {
       element.removeAttribute('title');
+      // * one cut before (narrower then) fits whole now: the text it was cut from goes back, if what it shows is still
+      // * that cut (not a text put in since)
+      const cut = cutTexts.get(element);
+      if(cut && cut.shown === element.textContent) {
+        element.textContent = cut.text;
+        cutTexts.delete(element);
+        mapped.elementWidth = getElementWidth(element);
+      }
     }
   }
 

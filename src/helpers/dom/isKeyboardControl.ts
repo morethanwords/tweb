@@ -18,10 +18,15 @@ export function keepsKeyFromComposer(event: KeyboardEvent) {
     (event.key === 'Insert' && event.ctrlKey);
 }
 
+/** A key that changes what other keys do and does nothing by itself: Shift, Control, Alt, Meta, Caps Lock. */
+export function isModifierKey(event: KeyboardEvent) {
+  return ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(event.key);
+}
+
 export function shouldPreserveKeyboardFocus(event: KeyboardEvent) {
   const target = event.target as HTMLElement;
   return event.defaultPrevented || event.isComposing ||
-    ['Tab', 'Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'ContextMenu'].includes(event.key) ||
+    event.key === 'Tab' || event.key === 'ContextMenu' || isModifierKey(event) ||
     /^F\d+$/.test(event.key) || isKeyboardControl(target) ||
     (!event.altKey && !event.ctrlKey && !event.metaKey &&
       ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key) &&

@@ -31,11 +31,16 @@ const bindMouseDownTracker = (win: Window) => {
 bindMouseDownTracker(getAppWindow());
 onAppWindowChange((win) => bindMouseDownTracker(win));
 
+/**
+ * A click no pointer made: native controls activated from the keyboard (and by assistive technology) dispatch a trusted
+ * click without a preceding mousedown, and `detail === 0` tells that path from a pointer's
+ */
+export function isKeyboardClick(e: Event) {
+  return e.type === 'click' && (e as MouseEvent).detail === 0;
+}
+
 export function hasMouseMovedSinceDown(e: Event) {
-  // Native controls activated from the keyboard dispatch a trusted click
-  // without a preceding mousedown. `detail === 0` distinguishes that path
-  // (and assistive-technology activation) from a pointer click.
-  if(Modes.a11y && e.type === 'click' && (e as MouseEvent).detail === 0) {
+  if(Modes.a11y && isKeyboardClick(e)) {
     return false;
   }
 

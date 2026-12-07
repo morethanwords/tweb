@@ -1,3 +1,4 @@
+import {resolve} from 'path';
 import {expect, type Locator, type Page} from '@playwright/test';
 
 type Story = {id: string, title: string, group: string, surface?: string};
@@ -192,6 +193,51 @@ export async function closeStory(page: Page, story: Pick<Story, 'surface'>, {tim
   return true;
 }
 
+/** Opens an attach popup's story (`newMedia/…`), with the keyboard layer on when asked; returns the popup */
+export async function openNewMediaStory(page: Page, id: string, {a11y = false}: {a11y?: boolean} = {}) {
+  await preparePopupSandbox(page, false, {a11y});
+  expect(await openStory(page, id)).toBeNull();
+  const popup = page.locator('.popup-new-media.active');
+  await expect(popup).toBeVisible();
+  // * its items are taken up by a drag only once it has come into place
+  await popupSettled(page, '.popup-new-media.active');
+  return popup;
+}
+
+/**
+ * Sends what the attach popup holds - by Enter, or as `press` does - and tells of the `sendGrouped` calls it made, `count`
+ * of them, what each sends
+ */
+export async function sendGrouped(page: Page, count: number, press: () => Promise<unknown> = () => page.keyboard.press('Enter')): Promise<SentGroup[]> {
+  await page.evaluate(() => window.popupSandbox.calls().splice(0));
+  await press();
+  return getSentGroups(page, count);
+}
+
+/** An animated GIF of 160 × 120, of the repository's fixtures */
+export const ANIMATION_GIF_PATH = resolve(__dirname, '../src/tests/fixtures/ephemeralBot/media/animation.gif');
+
+/** Puts the open attach popup's photos behind a price of 25 Stars */
+export async function putBehindPrice(page: Page, popup: Locator) {
+  await popup.locator('.btn-menu-toggle').click();
+  await page.locator('.btn-menu.active .btn-menu-item').filter({hasText: 'Make this content paid'}).click();
+  const makePaid = page.locator('.popup-make-paid.active');
+  await makePaid.locator('.input-field-input').fill('25');
+  await makePaid.getByRole('button', {name: 'Make This Media Paid'}).click();
+  await expect(makePaid).toHaveCount(0);
+  await expect(popup.locator('.extended-media-buy')).toHaveCount(1);
+}
+
+export type TouchPoint = {x: number, y: number, id?: number};
+
+/** Touches dispatched over CDP (Chromium): `touch(type, points)`, where a touchEnd names the points lifted */
+export async function createTouchDispatcher(page: Page) {
+  const cdp = await page.context().newCDPSession(page);
+  return (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', points: TouchPoint[] = []) => {
+    return cdp.send('Input.dispatchTouchEvent', {type, touchPoints: points});
+  };
+}
+
 /** Opens a new-media story and its media editor, with the keyboard layer on; returns the editor's dialog */
 export async function openMediaEditor(page: Page, story = 'newMedia') {
   page.setDefaultTimeout(30_000);
@@ -207,7 +253,10 @@ export async function openMediaEditor(page: Page, story = 'newMedia') {
   return editor;
 }
 
-export type SentGroup = {stars: number, files: {name: string, size: number, type: string, isMedia: boolean, spoiler: boolean}[]};
+export type SentGroup = {
+  stars: number,
+  files: {name: string, size: number, type: string, isMedia: boolean, spoiler: boolean, width: number, height: number}[]
+};
 
 /**
  * The `appMessagesManager.sendGrouped` calls made since the sandbox's calls were last cleared, once there are `count`
@@ -224,7 +273,10 @@ export async function getSentGroups(page: Page, count?: number): Promise<SentGro
       type: details.file?.type,
       // * what the file goes as: the album's, unless it has its own
       isMedia: 'isMedia' in details ? details.isMedia : options.isMedia,
-      spoiler: !!details.spoiler
+      spoiler: !!details.spoiler,
+      // * the size it is sent at, which tells one photo from another
+      width: details.width,
+      height: details.height
     }))
   })));
   if(count !== undefined) {

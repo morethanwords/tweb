@@ -53,6 +53,19 @@ function canFitSide(
 }
 
 /**
+ * Keeps a floating menu within the app's window, a margin off its edges each side: one taller (or wider) than that
+ * scrolls. Before `positionFloatingMenu`, which places it by its size
+ */
+export function fitFloatingMenuToWindow(menu: HTMLElement) {
+  const appWindow = getAppWindow();
+  const margin = DEFAULT_MENU_WINDOW_MARGIN * 2;
+  menu.style.inset = 'auto';
+  menu.style.maxHeight = `${Math.max(0, appWindow.innerHeight - margin)}px`;
+  menu.style.maxWidth = `${Math.max(0, appWindow.innerWidth - margin)}px`;
+  menu.style.overflowY = 'auto';
+}
+
+/**
  * Positions a floating menu next to a trigger element.
  * - `side` is the side of the trigger the menu opens on.
  * - `alignment` aligns the menu along the perpendicular axis.

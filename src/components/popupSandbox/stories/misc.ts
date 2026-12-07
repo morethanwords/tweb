@@ -5,6 +5,7 @@
  */
 
 import noop from '@helpers/noop';
+import {MESSAGES_ALBUM_MAX_SIZE} from '@appManagers/constants';
 import browserStyles from '@components/browser.module.scss';
 import type {AiSendStyle} from '@components/chat/aiSendStyles';
 import type {BotInlineResult} from '@layer';
@@ -63,6 +64,27 @@ async function makeGradientPng(width: number, height: number, [x1, y1]: [number,
   return canvasToBlob(canvas, 'image/png');
 }
 
+/**
+ * Photos of `count` shapes and colours, an album's worth or more, named `<name>-<n>.png`: which is which shows at a
+ * glance, and each is told from the others by its size
+ */
+/** a picture `width` × `height`, as a PNG file named `name` (tests add them to the popups they open) */
+export async function makeSandboxPicture(width: number, height: number, name: string) {
+  return new File([await makeGradientPng(width, height, [width, height], ['#2ea6ff', '#5b2ee5'])], name, {type: 'image/png'});
+}
+
+export async function makeSandboxPhotos(name: string, count: number) {
+  const shapes: [number, number][] = [[600, 400], [300, 500], [400, 400], [800, 350]];
+  const colors: [string, string][] = [['#ff5f6d', '#ffc371'], ['#11998e', '#38ef7d'], ['#2ea6ff', '#5b2ee5'], ['#f7971e', '#ffd200']];
+  return Promise.all(Array.from({length: count}, async(_, idx) => {
+    const [width, height] = shapes[idx % shapes.length];
+    // * past the shapes, each a few pixels apart: still told from the others by its size
+    const extra = Math.floor(idx / shapes.length) * 10;
+    const blob = await makeGradientPng(width + extra, height + extra, [width, height], colors[idx % colors.length]);
+    return new File([blob], `${name}-${idx + 1}.png`, {type: 'image/png'});
+  }));
+}
+
 /** an image more than 20 times as wide as it is tall: no photo to the server */
 export async function makePanorama() {
   return new File([await makeGradientPng(3000, 100, [3000, 0], ['#2ea6ff', '#5b2ee5'])], 'sandbox-panorama.png', {type: 'image/png'});
@@ -105,6 +127,12 @@ async function loadSandboxFile(url: string, name: string, type: string) {
   const response = await fetch(url);
   if(!response.ok) throw new Error('Sandbox media fixture could not be loaded');
   return new File([await response.blob()], name, {type});
+}
+
+/** The attach popup over a chat whose Send sends (makeSendingChat), with `files` to go as `type` */
+async function openSendingAttach(ctx: PopupStoryContext, files: File[], type: 'media' | 'document') {
+  const {default: showNewMediaPopup} = await import('@components/popups/newMedia');
+  showNewMediaPopup(makeSendingChat(ctx.chat()), files, type);
 }
 
 // * a real photo: a real preview size also exercises the edit/spoiler/delete controls
@@ -177,14 +205,37 @@ defineStories('Composer & bots', [
     }
   },
   {
+    // an album's photos, in the order the user puts them in: one is dragged onto another's place
+    id: 'newMedia/album',
+    fixtureOnly: true,
+    title: 'Attach several photos',
+    open: async(ctx) => openSendingAttach(ctx, await makeSandboxPhotos('sandbox-photo', 4), 'media')
+  },
+  {
+    // more photos than an album holds: an album and a photo of its own after it, a photo going from one to the other
+    id: 'newMedia/albums',
+    fixtureOnly: true,
+    title: 'Attach more photos than an album holds',
+    open: async(ctx) => openSendingAttach(ctx, await makeSandboxPhotos('sandbox-photo', MESSAGES_ALBUM_MAX_SIZE + 1), 'media')
+  },
+  {
+    // files, in the order the user puts them in: one is dragged to another place among them. The last one's name is
+    // too long for its row, cut in the middle
+    id: 'newMedia/files',
+    fixtureOnly: true,
+    title: 'Attach several files',
+    open: (ctx) => openSendingAttach(ctx, [
+      'sandbox-first.txt',
+      'sandbox-second.txt',
+      'sandbox-third-with-a-name-far-too-long-to-be-shown-whole-in-its-row.txt'
+    ].map((name) => new File([name], name, {type: 'text/plain'})), 'document')
+  },
+  {
     // an image more than 20 times as wide as it is tall is no photo to the server: it is shown and sent as a file
     id: 'newMedia/panorama',
     fixtureOnly: true,
     title: 'Attach a photo and a panorama too wide for a photo',
-    open: async(ctx) => {
-      const {default: showNewMediaPopup} = await import('@components/popups/newMedia');
-      showNewMediaPopup(makeSendingChat(ctx.chat()), [await loadSandboxPhoto('sandbox-photo.jpg'), await makePanorama()], 'media');
-    }
+    open: async(ctx) => openSendingAttach(ctx, [await loadSandboxPhoto('sandbox-photo.jpg'), await makePanorama()], 'media')
   },
   {
     // a photo is one still picture: an animated WebP is shown and sent as a file, keeping its animation, while a still

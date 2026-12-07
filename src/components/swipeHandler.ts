@@ -67,7 +67,8 @@ export type SwipeHandlerOptions = {
   cursor?: SwipeHandler['cursor'],
   cancelEvent?: SwipeHandler['cancelEvent'],
   listenerOptions?: SwipeHandler['listenerOptions'],
-  setCursorTo?: HTMLElement,
+  /** what wears the cursor of the gesture: a function is asked at its start, for what can move to another window */
+  setCursorTo?: HTMLElement | (() => HTMLElement),
   middleware?: Middleware,
   withDelay?: boolean,
   // a two-finger trackpad swipe (wheel events) drags as a mouse drag does
@@ -105,7 +106,9 @@ export default class SwipeHandler {
   private cursor: 'grabbing' | 'move' | 'row-resize' | 'col-resize' | 'nesw-resize' | 'nwse-resize' | 'ne-resize' | 'se-resize' | 'sw-resize' | 'nw-resize' | 'n-resize' | 'e-resize' | 's-resize' | 'w-resize' | '';
   private cancelEvent: boolean;
   private listenerOptions: ListenerOptions;
-  private setCursorTo: HTMLElement;
+  private setCursorTo: HTMLElement | (() => HTMLElement);
+  /** the one the gesture under way set its cursor on */
+  private cursorTarget: HTMLElement;
 
   private isMouseDown: boolean;
   private tempId: number;
@@ -177,7 +180,9 @@ export default class SwipeHandler {
             this.handleStart(e);
           },
           listenerSetter: this.listenerSetter,
-          listenerOptions: this.listenerOptions
+          listenerOptions: this.listenerOptions,
+          // * a hold that starts a gesture is no menu: the keys for one stay the focused control's
+          keyboard: false
         });
       } else {
         // @ts-ignore
@@ -200,11 +205,15 @@ export default class SwipeHandler {
     this.listenerSetter.removeAll();
   }
 
+  private getCursorTarget() {
+    return this.cursorTarget ??= typeof(this.setCursorTo) === 'function' ? this.setCursorTo() : this.setCursorTo;
+  }
+
   public setCursor(cursor: SwipeHandler['cursor'] = '') {
     this.cursor = cursor;
 
     if(!IS_TOUCH_SUPPORTED && this.hadMove) {
-      this.setCursorTo.style.setProperty('cursor', this.cursor, 'important');
+      this.getCursorTarget().style.setProperty('cursor', this.cursor, 'important');
     }
   }
 
@@ -250,7 +259,7 @@ export default class SwipeHandler {
       this.listenerSetter.removeManual(this.element.ownerDocument, 'touchmove', this.handleMove, TOUCH_MOVE_OPTIONS);
     } else {
       this.listenerSetter.removeManual(this.element.ownerDocument, 'mousemove', this.handleMove, MOUSE_MOVE_OPTIONS);
-      this.setCursorTo.style.cursor = '';
+      this.getCursorTarget().style.cursor = '';
     }
 
     if(this.endListener) {
@@ -266,13 +275,15 @@ export default class SwipeHandler {
     this.releaseWheelZoom?.clearTimeout();
 
     this.resetValues();
+    // * the next gesture asks for its own
+    this.cursorTarget = undefined;
   };
 
   protected setHadMove(_e: EE) {
     if(!this.hadMove) {
       this.log('had move');
       this.hadMove = true;
-      this.setCursorTo.style.setProperty('cursor', this.cursor, 'important');
+      this.getCursorTarget().style.setProperty('cursor', this.cursor, 'important');
       this.onFirstSwipe?.(_e);
     }
   }
@@ -349,10 +360,15 @@ export default class SwipeHandler {
 
     this.isMouseDown = true;
 
+    // * the move that ends the wait is a move of the gesture too: a quick one may have no other before its release
+    let firstMove: MouseEvent;
     if(this.withDelay && !IS_TOUCH_SUPPORTED) {
       const options = {...MOUSE_MOVE_OPTIONS, once: true};
       const deferred = deferredPromise<void>();
-      const cb = () => deferred.resolve();
+      const cb = (e: MouseEvent) => {
+        firstMove = e;
+        deferred.resolve();
+      };
       const listener = this.listenerSetter.add(this.element.ownerDocument)('mousemove', cb, options) as any as Listener;
 
       await Promise.race([
@@ -386,6 +402,10 @@ export default class SwipeHandler {
       // have to initiate move instantly
       this.hadMove = true;
       this.handleMove(e);
+    }
+
+    if(firstMove && this.tempId === tempId) {
+      this.handleMove(firstMove as any as EE);
     }
   };
 

@@ -16,9 +16,17 @@ export default function reorderIndexes<Id>(
   keys: Id[],
   descending?: boolean
 ): number[] {
+  // * once over the list, not once a key: a long one and many keys alike
+  const byId = new Map<Id, number>();
+  for(const {id, index} of items) {
+    if(!byId.has(id)) {
+      byId.set(id, index);
+    }
+  }
+
   const indexes: number[] = [];
   for(const key of keys) {
-    const index = items.find((item) => item.id === key)?.index;
+    const index = byId.get(key);
     if(index === undefined) {
       return;
     }

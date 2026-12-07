@@ -5,7 +5,7 @@ import ListenerSetter from '@helpers/listenerSetter';
 import {getMiddleware, Middleware} from '@helpers/middleware';
 import positionMenu from '@helpers/positionMenu';
 import {attachContextMenuListener} from '@helpers/dom/attachContextMenuListener';
-import {attachClickEvent} from '@helpers/dom/clickEvent';
+import {attachClickEvent, isKeyboardClick} from '@helpers/dom/clickEvent';
 import {logger} from '@lib/logger';
 import {getOverlayRoot} from '@helpers/appWindow';
 import ensureButtonSemantics from '@helpers/dom/ensureButtonSemantics';
@@ -81,6 +81,9 @@ export default function createContextMenu<T extends ButtonMenuItemOptionsVerifia
 
     let _element: HTMLElement;
     const generation = ++openGeneration;
+    // * a click with no pointer to it (a key, or assistive technology activating the button without focusing it) opens
+    // * a menu that takes the focus on touch too, as ButtonMenuToggle's does
+    const activatedWithKeyboard = isKeyboardClick(e);
     // Duck-type instead of `instanceof MouseEvent`: the event from a Document PiP window is a
     // pip-realm MouseEvent, which is NOT `instanceof` the main realm's MouseEvent (cross-realm
     // instanceof is always false) — so the native context menu wasn't being suppressed in the pip.
@@ -146,7 +149,7 @@ export default function createContextMenu<T extends ButtonMenuItemOptionsVerifia
           onCloseAfter?.();
           destroy();
         }, 300);
-      }, target);
+      }, target, activatedWithKeyboard || undefined);
       onOpenAfter?.(_element, target);
     };
 

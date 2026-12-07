@@ -25,17 +25,20 @@ export function attachContextMenuListener({
   element,
   callback,
   listenerSetter,
-  listenerOptions
+  listenerOptions,
+  keyboard = true
 }: {
   element: HTMLElement,
   callback: (e: TouchEvent | MouseEvent) => void,
   listenerSetter?: ListenerSetter,
-  listenerOptions?: ListenerOptions
+  listenerOptions?: ListenerOptions,
+  /** with the layer, the keys that ask for a menu (Menu, Shift+F10) are one too: not for a long press that is no menu */
+  keyboard?: boolean
 }) {
   const add = listenerSetter ? listenerSetter.add(element) : element.addEventListener.bind(element);
   const remove = listenerSetter ? listenerSetter.removeManual.bind(listenerSetter, element) : element.removeEventListener.bind(element);
 
-  if(Modes.a11y) add('keydown', (event: KeyboardEvent) => {
+  if(Modes.a11y && keyboard) add('keydown', (event: KeyboardEvent) => {
     if(event.defaultPrevented || event.repeat ||
       event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
     const target = event.target as HTMLElement;
@@ -55,7 +58,7 @@ export function attachContextMenuListener({
   if((IS_APPLE && IS_TOUCH_SUPPORTED) || listenerOptions) {
     // The keyboard path above also exists on touch-capable devices. Their
     // long-press listener must not swallow the synthetic contextmenu event.
-    if(Modes.a11y) add('contextmenu', (event: MouseEvent) => {
+    if(Modes.a11y && keyboard) add('contextmenu', (event: MouseEvent) => {
       if(!event.isTrusted && event.button === 0) callback(event);
     }, listenerOptions);
     let timeout: number;
@@ -65,8 +68,10 @@ export function attachContextMenuListener({
       capture: true
     };
 
+    // * timed in the window the element is in (a Document PiP one), whose timers its touches go with
+    let timeoutWindow: Window;
     const onCancel = () => {
-      clearTimeout(timeout);
+      timeoutWindow?.clearTimeout(timeout);
       // @ts-ignore
       remove('touchmove', onCancel, options);
       // @ts-ignore
@@ -85,7 +90,8 @@ export function attachContextMenuListener({
       add('touchend', onCancel, options);
       add('touchcancel', onCancel, options);
 
-      timeout = window.setTimeout(() => {
+      timeoutWindow = element.ownerDocument.defaultView || window;
+      timeout = timeoutWindow.setTimeout(() => {
         if(_cancelContextMenuOpening) {
           onCancel();
           return;

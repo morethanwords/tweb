@@ -34,13 +34,18 @@ const spoilerVideos = new WeakMap<HTMLElement, HTMLVideoElement>();
 // * a link with a spoiler in it: the button beside it that reveals the spoiler from the keyboard
 const linkRevealButtons = new WeakMap<HTMLElement, HTMLElement>();
 
+/** A spoiler gone at once, and nothing around it touched: for one that another, made for a new size, takes the place of */
+export function destroyMediaSpoiler(mediaSpoiler: HTMLElement) {
+  mediaSpoiler.remove();
+  mediaSpoiler.middlewareHelper?.destroy();
+}
+
 function removeSpoiler(mediaSpoiler: HTMLElement) {
   const restoreFocus = Modes.a11y && mediaSpoiler.contains(mediaSpoiler.ownerDocument.activeElement);
   const preview = getSpoilerMediaPreview(mediaSpoiler);
   const link = mediaSpoiler.closest<HTMLElement>('a');
   if(link) linkRevealButtons.get(link)?.remove();
-  mediaSpoiler.remove();
-  mediaSpoiler.middlewareHelper?.destroy();
+  destroyMediaSpoiler(mediaSpoiler);
   if(preview) {
     makeMediaPreviewsAccessible(preview);
     if(restoreFocus) {
@@ -100,6 +105,16 @@ export function toggleMediaSpoiler(options: {
       }
     }
   });
+}
+
+/**
+ * A spoiler revealed to look under it, or on its way to it: gone, or going - with the reveal's own animation
+ * (onMediaSpoilerClick) or the plain one (toggleMediaSpoiler)
+ */
+export function isMediaSpoilerRevealed(mediaSpoiler: HTMLElement) {
+  return !mediaSpoiler.isConnected ||
+    !!mediaSpoiler.dataset.isRevealing ||
+    mediaSpoiler.matches('.is-revealing.forwards.animating');
 }
 
 export async function concealMediaSpoilerWithAnimation(options: {

@@ -7,7 +7,9 @@ import LIMIT_DEFAULTS from '@config/limitDefaults';
 export type MovVideoInfo = {
   width: number,
   height: number,
-  duration: number
+  duration: number,
+  /** whether it has a sound track at all */
+  hasAudio: boolean
 };
 
 // remuxing is I/O-bound, so even a huge H.264 file converts in moments — the
@@ -64,18 +66,20 @@ export default async function movToVideo(
     throw new Error('mov has no video track');
   }
 
-  const [width, height, duration, videoCodec] = await Promise.all([
+  const [width, height, duration, videoCodec, audioTrack] = await Promise.all([
     videoTrack.getDisplayWidth(),
     videoTrack.getDisplayHeight(),
     input.computeDuration(),
-    videoTrack.getCodec()
+    videoTrack.getCodec(),
+    input.getPrimaryAudioTrack()
   ]);
+  const hasAudio = !!audioTrack;
 
   if(videoCodec !== 'avc' && file.size > MAX_TRANSCODABLE_SIZE) {
     throw new Error('the video needs an actual transcode and is too big for one');
   }
 
-  onInfo?.({width, height, duration});
+  onInfo?.({width, height, duration, hasAudio});
 
   // the metadata read above is cheap; the conversion below isn't — the caller
   // can postpone it (e.g. until the popup open animation has finished)
@@ -110,6 +114,7 @@ export default async function movToVideo(
     blob: new Blob([output.target.buffer], {type: 'video/mp4'}),
     width,
     height,
-    duration
+    duration,
+    hasAudio
   };
 }

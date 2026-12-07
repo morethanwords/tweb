@@ -1,6 +1,6 @@
 import contextMenuController from '@helpers/contextMenuController';
 import cancelEvent from '@helpers/dom/cancelEvent';
-import {AttachClickOptions, attachClickEvent, hasMouseMovedSinceDown} from '@helpers/dom/clickEvent';
+import {AttachClickOptions, attachClickEvent, hasMouseMovedSinceDown, isKeyboardClick} from '@helpers/dom/clickEvent';
 import ListenerSetter from '@helpers/listenerSetter';
 import ButtonIcon from '@components/buttonIcon';
 import ButtonMenu, {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
@@ -8,13 +8,13 @@ import filterAsync from '@helpers/array/filterAsync';
 import {doubleRaf} from '@helpers/schedulers';
 import callbackify from '@helpers/callbackify';
 import {
-  DEFAULT_MENU_WINDOW_MARGIN,
+  fitFloatingMenuToWindow,
   FloatingMenuDirection,
   MenuPositionPadding,
   positionFloatingMenu,
   positionMenuTrigger
 } from '@helpers/positionMenu';
-import {getAppWindow, getOverlayRoot} from '@helpers/appWindow';
+import {getOverlayRoot} from '@helpers/appWindow';
 import {getFullScreenElement} from '@helpers/dom/fullScreen';
 import I18n from '@lib/langPack';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
@@ -60,7 +60,7 @@ export function ButtonMenuToggleHandler({
         }
 
         el.setAttribute('aria-expanded', 'true');
-        const activatedWithKeyboard = e.type === 'click' && (e as MouseEvent).detail === 0;
+        const activatedWithKeyboard = isKeyboardClick(e);
         contextMenuController.openBtnMenu(openedMenu, () => {
           el.setAttribute('aria-expanded', 'false');
           onClose?.();
@@ -217,12 +217,7 @@ export default function ButtonMenuToggle({
       mountTarget.append(_element);
       if(autoPosition) {
         if(floatingDirection) {
-          const appWindow = getAppWindow();
-          const margin = DEFAULT_MENU_WINDOW_MARGIN * 2;
-          _element.style.inset = 'auto';
-          _element.style.maxHeight = `${Math.max(0, appWindow.innerHeight - margin)}px`;
-          _element.style.maxWidth = `${Math.max(0, appWindow.innerWidth - margin)}px`;
-          _element.style.overflowY = 'auto';
+          fitFloatingMenuToWindow(_element);
           positionFloatingMenu(
             button.getBoundingClientRect(),
             _element,

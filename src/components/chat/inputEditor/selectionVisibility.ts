@@ -1,22 +1,11 @@
 import {NodeSelection} from '@tiptap/pm/state';
 import type {EditorView} from '@tiptap/pm/view';
+import getVerticalVisibilityAdjustment from '@helpers/dom/getVerticalVisibilityAdjustment';
 
 type VerticalRect = {
   bottom: number,
   top: number
 };
-
-export function getVerticalVisibilityAdjustment(
-  target: VerticalRect,
-  viewport: VerticalRect
-) {
-  if(target.bottom - target.top > viewport.bottom - viewport.top) {
-    return target.top - viewport.top;
-  }
-  if(target.top < viewport.top) return target.top - viewport.top;
-  if(target.bottom > viewport.bottom) return target.bottom - viewport.bottom;
-  return 0;
-}
 
 function getSelectionRect(view: EditorView): VerticalRect | undefined {
   const {selection} = view.state;

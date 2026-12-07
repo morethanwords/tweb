@@ -553,6 +553,11 @@
 "Popup.Attach.AsMedia" = "Send as media";
 "Popup.Attach.EnableSpoilers" = "Hide all with spoilers";
 "Popup.Attach.RemoveSpoilers" = "Remove all spoilers";
+"Popup.Attach.MoveEarlier" = "Move earlier";
+"Popup.Attach.MoveLater" = "Move later";
+"Popup.Attach.FileActions" = "File actions";
+"Popup.Attach.ItemPosition" = "%1$s, %2$d of %3$d";
+"Popup.Attach.Moved" = "Moved to %1$d of %2$d";
 "TwoStepAuth.EmailCodeChangeEmail" = "Change Email";
 "MediaViewer.Context.Download" = "Download";
 "MediaViewer.Context.Copy" = "Copy Media";

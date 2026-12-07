@@ -1,17 +1,7 @@
 import {readFileSync} from 'fs';
-import {resolve} from 'path';
 import {expect, type Locator, type Page} from '@playwright/test';
 import {test} from './workerContext';
-import {closeStory, getSentGroups, openStory, preparePopupSandbox, type SentGroup} from './popupSandbox.helpers';
-
-const GIF_PATH = resolve(__dirname, '../src/tests/fixtures/ephemeralBot/media/animation.gif');
-
-/** Sends what the popup holds and tells of the `sendGrouped` calls it made, `count` of them */
-async function sendGrouped(page: Page, count: number): Promise<SentGroup[]> {
-  await page.evaluate(() => window.popupSandbox.calls().splice(0));
-  await page.keyboard.press('Enter');
-  return getSentGroups(page, count);
-}
+import {ANIMATION_GIF_PATH, closeStory, getSentGroups, openStory, preparePopupSandbox, putBehindPrice, sendGrouped} from './popupSandbox.helpers';
 
 /** Opens the story of a photo for a channel that takes paid media; returns its popup */
 async function openPaidPhoto(page: Page) {
@@ -20,17 +10,6 @@ async function openPaidPhoto(page: Page) {
   const popup = page.locator('.popup-new-media.active');
   await expect(popup.locator('.popup-item-media')).toHaveCount(1);
   return popup;
-}
-
-/** Puts the popup's photos behind a price of 25 Stars */
-async function putBehindPrice(page: Page, popup: Locator) {
-  await popup.locator('.btn-menu-toggle').click();
-  await page.locator('.btn-menu.active .btn-menu-item').filter({hasText: 'Make this content paid'}).click();
-  const makePaid = page.locator('.popup-make-paid.active');
-  await makePaid.locator('.input-field-input').fill('25');
-  await makePaid.getByRole('button', {name: 'Make This Media Paid'}).click();
-  await expect(makePaid).toHaveCount(0);
-  await expect(popup.locator('.extended-media-buy')).toHaveCount(1);
 }
 
 // * the popup shows a photo and a file named `name` beside it, and counts both as files: "Send 2 Photos" would be wrong
@@ -93,7 +72,9 @@ test('an animated WebP is shown and sent as a file, a still one as a photo', asy
   // * the still one as a photo, made of it as of any; the animation as it is
   const [stillSent, animationSent] = await sendGrouped(page, 2);
   expect(stillSent.files.map(({isMedia}) => isMedia)).toEqual([true]);
-  expect(animationSent.files).toEqual([{name: 'sandbox-animation.webp', size: animation.size, type: 'image/webp', isMedia: false, spoiler: false}]);
+  expect(animationSent.files.map(({name, size, type, isMedia, spoiler}) => ({name, size, type, isMedia, spoiler}))).toEqual([
+    {name: 'sandbox-animation.webp', size: animation.size, type: 'image/webp', isMedia: false, spoiler: false}
+  ]);
 
   await closeStory(page, {surface: undefined});
 });
@@ -297,7 +278,7 @@ test('Send pressed before a GIF is known to be converted sends nothing until it 
     const {canConvertGifToVideo} = await window.e2eImport('/src/helpers/gifToVideo.ts');
     return canConvertGifToVideo();
   })), 'this browser cannot make a video of a GIF: it goes as one');
-  const gif = readFileSync(GIF_PATH).toString('base64');
+  const gif = readFileSync(ANIMATION_GIF_PATH).toString('base64');
 
   await page.evaluate(async(gif) => {
     const {createObjectURL} = URL;

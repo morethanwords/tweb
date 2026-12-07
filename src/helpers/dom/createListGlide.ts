@@ -103,6 +103,16 @@ export default function createListGlide(list: HTMLElement, options: ListGlideOpt
       callback();
     },
 
+    /** Every glide under way taken to its end: the rows stand at their places (the list going to another window) */
+    finish() {
+      glides.forEach((animation) => animation.finish());
+    },
+
+    /** Whether a row glides now (or is about to, a change made in this task): its place is not where it is drawn */
+    isGliding() {
+      return !!before || glides.size > 0;
+    },
+
     /** Changes made until the returned callback is called just happen, as the first fill of a list. */
     block() {
       ++blocked;

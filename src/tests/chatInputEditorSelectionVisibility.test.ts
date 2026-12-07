@@ -1,6 +1,4 @@
-import {
-  getVerticalVisibilityAdjustment
-} from '@components/chat/inputEditor/selectionVisibility';
+import getVerticalVisibilityAdjustment from '@helpers/dom/getVerticalVisibilityAdjustment';
 
 describe('chat input editor selection visibility', () => {
   const viewport = {top: 56, bottom: 244};

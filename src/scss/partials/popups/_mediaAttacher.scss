@@ -61,6 +61,40 @@
     border: none !important;
   }
 
+  // * what scrolls on past an edge, under the header or over the caption, goes under the popup's background fading
+  // * out, as a list goes under the forward picker's search (Tabs.MenuGradient): at an edge it goes on past only
+  // * (Scrollable2's `withBorders="manual"` tells which ends are reached)
+  .popup-new-media-fade-top,
+  .popup-new-media-fade-bottom {
+    &-container {
+      position: sticky;
+      height: 0;
+      z-index: 3;
+      pointer-events: none;
+      opacity: 0;
+      @include animation-level-transition(opacity var(--transition-standard-in));
+    }
+  }
+
+  .popup-new-media-fade-top-container {
+    top: 0;
+  }
+
+  .popup-new-media-fade-bottom-container {
+    bottom: 0;
+  }
+
+  // * the same gradient, from the bottom edge up
+  .popup-new-media-fade-bottom {
+    bottom: 0;
+    transform: scaleY(-1);
+  }
+
+  .popup-scrollable:not(.scrolled-start-manual) > .popup-new-media-fade-top-container,
+  .popup-scrollable:not(.scrolled-end-manual) > .popup-new-media-fade-bottom-container {
+    opacity: 1;
+  }
+
   .checkbox-field {
     margin-bottom: 0;
     margin-inline-start: 0;
@@ -69,9 +103,28 @@
   .popup-item-album {
     position: relative;
     margin: 0 auto;
+    // * the cells round their outer corners themselves (prepareAlbum, which takes the album's spacing off them, the one
+    // * the popup sets as --album-spacing), so that the album can let one out: taken up and dragged off it, or on its way
+    // * to its place in another
+    --border-start-start-radius: calc(#{$section-rounded-border-radius} + var(--album-spacing, 0px));
+    --border-start-end-radius: calc(#{$section-rounded-border-radius} + var(--album-spacing, 0px));
+    --border-end-start-radius: calc(#{$section-rounded-border-radius} + var(--album-spacing, 0px));
+    --border-end-end-radius: calc(#{$section-rounded-border-radius} + var(--album-spacing, 0px));
 
     .album-item {
       position: absolute;
+      overflow: hidden;
+
+      // * the media in it are rounded with it by themselves (border-radius: inherit), a spoiler over them too
+      .media-spoiler-container {
+        overflow: hidden;
+      }
+    }
+
+    // * with the layer, a cell too small to hold its actions button (a photo many times as tall as it is wide) does not
+    // * cut it off: it stands out of the cell rather than out of reach
+    :where(.a11y) & .album-item {
+      overflow: visible;
     }
 
     img,
@@ -80,6 +133,49 @@
       width: 100%;
       height: 100%;
     }
+  }
+
+  .popup-photo:is(.is-reordering, .is-moving-items) > .popup-item-album {
+    overflow: visible;
+  }
+
+  // * the price of an album to be paid for stands over its cells, which a press on it takes up: it is only told here
+  .popup-item-album > .extended-media-buy {
+    pointer-events: none;
+  }
+
+  // * a drag starts with the mouse where there is no touch (a long press starts it on touch); while one is held, the
+  // * drag's own cursor is over everything
+  .no-touch & .popup-photo.is-sortable:not(.is-reordering) .popup-item-media {
+    cursor: grab;
+  }
+
+  .popup-item-media {
+    &.is-dragging,
+    &.is-dropping {
+      z-index: 4;
+    }
+
+    &.is-dragging {
+      opacity: .8;
+    }
+
+    // * the one the dragged item is held over: the place it takes when let go
+    &.is-sortable-target:after {
+      content: " ";
+      position: absolute;
+      inset: 0;
+      z-index: 3;
+      border-radius: inherit;
+      box-shadow: inset 0 0 0 2px var(--primary-color);
+      background-color: rgba(0, 0, 0, .2);
+      pointer-events: none;
+    }
+  }
+
+  .popup-item-document.is-dragging {
+    z-index: 2;
+    background-color: var(--surface-color);
   }
 
   .popup-item-media:not(.album-item) {
@@ -155,13 +251,21 @@
 
   .popup-item-document {
     @include hover() {
-      .popup-item-document-delete {
+      .popup-item-document-delete,
+      .popup-item-document-more {
         opacity: 1;
       }
     }
+
+    // * room for the actions menu's button too, beside the delete one (with the layer)
+    &.has-more-button .document,
+    &.has-more-button .audio {
+      padding-inline-end: 6rem;
+    }
   }
 
-  .popup-item-document-delete {
+  .popup-item-document-delete,
+  .popup-item-document-more {
     position: absolute;
     top: 50%;
     inset-inline-end: .5rem;
@@ -174,6 +278,10 @@
     }
 
     @include reveal-on-focus;
+  }
+
+  .popup-item-document-more {
+    inset-inline-end: 3rem;
   }
 
   .document {
@@ -218,6 +326,13 @@
   &-documents {
     --section-padding-bottom: 0;
   }
+}
+
+// * the files make way for one dragged among them, and a medium let go where it was taken goes back (outside the
+// * popup's block: the mixin puts the list that is reordering before the selector it is given)
+.popup-item-media,
+.popup-item-document {
+  @include sortable-item-transition();
 }
 
 .popup-item-media-action-menu {
@@ -304,6 +419,12 @@
   z-index: 3;
   color: #fff;
   background-color: rgba(0, 0, 0, .5);
+}
+
+// * an actions button hidden: its own display would show it
+.popup-item-document-more[hidden],
+.popup-item-media-more[hidden] {
+  display: none;
 }
 
 .spoiler-toggle {

@@ -1,4 +1,5 @@
 import type SortedDialogList from '@components/sortedDialogList';
+import moveArrayItem from '@helpers/array/moveArrayItem';
 import type {ScrollableBase} from '@components/scrollable';
 import Sortable, {DRAG_SLACK, PRESSABLE_DRAG_THRESHOLD} from '@helpers/dom/sortable';
 import {Middleware} from '@helpers/middleware';
@@ -69,7 +70,7 @@ export default function attachPinnedDialogsReorder({list, scrollable, middleware
       const filterId = getFilterId();
       const keys = items.map(getDialogKey);
       const reordered = keys.slice();
-      reordered.splice(to, 0, ...reordered.splice(from, 1));
+      moveArrayItem(reordered, from, to);
 
       // * the rows are already where the drag left them, so the model is put there in the same
       // * task - a repaint in between would show them jumping back. The managers answer with the

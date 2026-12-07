@@ -607,7 +607,8 @@ export const chatStub = {
     editMessage: undefined as any,
     messageInputField: undefined as any,
     sendSilent: false,
-    scheduleSending: undefined as any,
+    // * the time to send at is not asked for: nothing is sent
+    scheduleSending: () => Promise.resolve(),
     isEphemeralComposerMode: () => false,
     getEphemeralCommandResolution: () => ({state: 'none'}) as any,
     getCurrentInputAsDraft: () => undefined as any,
