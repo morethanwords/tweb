@@ -5,7 +5,7 @@ import chunk from '@helpers/array/chunk';
 // the gap between an album's items, in px — a message's album and a rich message's collage alike
 export const ALBUM_ITEM_SPACING = 1;
 
-type AlbumOptions = {
+export type AlbumOptions = {
   items: {w: number, h: number}[],
   maxWidth: number,
   minWidth: number,
@@ -18,7 +18,8 @@ export function resetAlbumItemCorners(div: HTMLElement) {
   div.style.borderStartStartRadius = div.style.borderEndStartRadius = div.style.borderStartEndRadius = div.style.borderEndEndRadius = '';
 }
 
-function layoutAlbum({items, maxWidth, minWidth, spacing, maxHeight}: AlbumOptions) {
+/** An album's cells and the box they stand in, as the layout puts them — what `prepareAlbum` then draws */
+export function layoutAlbum({items, maxWidth, minWidth, spacing, maxHeight}: AlbumOptions) {
   const layout = new Layouter(items, maxWidth, minWidth, spacing, maxHeight).layout();
 
   const widthItem = layout.find((item) => item.sides & RectPart.Right);

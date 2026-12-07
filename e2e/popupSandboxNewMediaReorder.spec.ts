@@ -113,11 +113,13 @@ test('a photo dragged onto another takes its place in the album', async({page}) 
   await closeStory(page, {surface: undefined});
 });
 
-// * four photos whose album, in the order a drag puts them in (the first one last), has a cell its layout gives no width
-// * of its own, whose spoiler drawn for its old size stays as it is; or a cell a pixel wide, whose spoiler is drawn anew
+// * four photos whose album, in the order a drag puts them in (the first one last), had a cell its layout gave no width
+// * of its own, whose spoiler drawn for its old size stayed as it was; or a cell a pixel wide, whose spoiler was drawn
+// * anew. The layout holds every cell to a minimum now (`fitLine` in `components/groupedLayout`), so these are albums
+// * whose cells move and change size the most when put in another order — and the popup still stands either way
 for(const [cell, sizes] of [
-  ['with no width', [[600, 400], [800, 400], [100, 1000], [100, 1000]]],
-  ['a pixel wide', [[550, 1000], [800, 400], [100, 1000], [100, 1000]]]
+  ['once of no width', [[600, 400], [800, 400], [100, 1000], [100, 1000]]],
+  ['once a pixel wide', [[550, 1000], [800, 400], [100, 1000], [100, 1000]]]
 ] as const) test(`an album put in another order (a cell ${cell}) is laid out as the same photos attached in that order are`, async({page}) => {
   const reordered = [...sizes.slice(1), sizes[0]];
   // * the sandbox's managers, which the story sets, answer the popups opened here as well
