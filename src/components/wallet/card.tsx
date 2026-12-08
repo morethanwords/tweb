@@ -11,9 +11,10 @@ import {i18n} from '@lib/langPack';
 import I18n from '@lib/langPack';
 import classNames from '@helpers/string/classNames';
 import {WalletCard} from '@components/wallet/visual/card/card';
-import {cardGemCenter, DESIGN} from '@components/wallet/visual/card/layout';
+import {cardGemCenter, CHIP_BOX, DESIGN} from '@components/wallet/visual/card/layout';
+import {QR_PATH} from '@components/wallet/visual/card/textures';
 import {addWalletFrameClient, requestWalletFrame} from '@components/wallet/frameLoop';
-import {WalletCardScroll, WalletCardScrollHeader} from '@components/wallet/cardScroll';
+import {TICKER_CHIP_APPROACH, WalletCardScroll, WalletCardScrollHeader} from '@components/wallet/cardScroll';
 import {formatFiat, groupAddress, splitGrams} from '@components/wallet/format';
 import styles from '@components/wallet/wallet.module.scss';
 
@@ -65,7 +66,7 @@ export default function WalletCardView(props: {
     face: HTMLDivElement, design: HTMLDivElement, shading: HTMLDivElement, gem: HTMLCanvasElement,
     balance: HTMLDivElement, gemSlot: HTMLSpanElement, gemClip: HTMLDivElement, amount: HTMLSpanElement,
     fraction: HTMLSpanElement, currency: HTMLSpanElement, fiat: HTMLDivElement, fiatValue: HTMLSpanElement,
-    name: HTMLDivElement, address: HTMLDivElement;
+    name: HTMLDivElement, address: HTMLDivElement, chip: HTMLSpanElement;
 
   const [flat, setFlat] = createSignal(!liteMode.isAvailable('animations'));
   let card: WalletCard;
@@ -110,6 +111,16 @@ export default function WalletCardView(props: {
 
   let scroll: WalletCardScroll;
 
+  // * a balance long enough to reach the flat card's chip would run over it: the chip goes then (iOS fits the balance
+  // * in before the chip; both cards are still to learn that). On a card that folds its ticker comes nearer the chip,
+  // * so the balance has to leave it that room too - with every animation level, which can change while the card shows
+  const fitFlatChip = () => {
+    // * a card on a hidden screen has no layout to measure: it is measured once it shows (the resize observer)
+    if(!root.clientWidth) return;
+    const end = I18n.getIsRTL() ? DESIGN.width - balance.offsetLeft : balance.offsetLeft + balance.offsetWidth;
+    chip.style.visibility = end > CHIP_BOX.x - (scroll ? TICKER_CHIP_APPROACH : 0) ? 'hidden' : '';
+  };
+
   onMount(() => {
     if(!flat()) {
       try {
@@ -125,7 +136,8 @@ export default function WalletCardView(props: {
     // * balance's flight is measured again (the direction is put on the document after the signal changes)
     createEffect(on(I18n.isRTL, (rtl) => {
       const cancel = requestWalletFrame(() => {
-        card?.setMirrored(rtl);
+        if(card) card.setMirrored(rtl);
+        else fitFlatChip();
         scroll?.measure();
         scroll?.update();
       });
@@ -140,7 +152,7 @@ export default function WalletCardView(props: {
         room: props.room(),
         card: {
           root, fold, shadow, shading, design, balance, gemSlot, gemClip, amount, fraction, currency, fiat,
-          details: [name, address],
+          details: [name, address, chip],
           card
         },
         flight: {
@@ -178,13 +190,18 @@ export default function WalletCardView(props: {
     if(!card) {
       // * the flat card's design units follow its width too, as the 3D card's do
       const resizeObserver = new ResizeObserver(() => {
-        if(root.clientWidth) design.style.transform = `scale(${root.clientWidth / DESIGN.width})`;
+        if(!root.clientWidth) return;
+        design.style.transform = `scale(${root.clientWidth / DESIGN.width})`;
+        fitFlatChip();
       });
       resizeObserver.observe(root);
+      // * the balance's own width changes without the card's when its font comes late
+      resizeObserver.observe(balance);
       onCleanup(() => resizeObserver.disconnect());
       createEffect(() => {
         showStaticBalance();
         scroll?.syncText();
+        fitFlatChip();
       });
       return;
     }
@@ -251,6 +268,24 @@ export default function WalletCardView(props: {
         <canvas ref={background} class={styles.cardBackground} aria-hidden="true" />
         <div ref={face} class={styles.cardFace}>
           <div ref={design} class={styles.cardDesign}>
+            {/* * the flat card's QR chip, iOS's picture of it where the metal is not drawn (the 3D card draws its own),
+              * under the fold's shade and the balance as the 3D card's is */}
+            <span
+              ref={chip}
+              class={styles.cardChip}
+              style={{
+                'inset-inline-start': CHIP_BOX.x + 'px',
+                'top': CHIP_BOX.y + 'px',
+                'width': CHIP_BOX.width + 'px',
+                'height': CHIP_BOX.height + 'px'
+              }}
+              aria-hidden="true"
+            >
+              <svg viewBox={`0 0 ${CHIP_BOX.width} ${CHIP_BOX.height}`}>
+                <path class={styles.cardChipLip} d={QR_PATH} transform="translate(0 1)" />
+                <path d={QR_PATH} />
+              </svg>
+            </span>
             <div ref={shading} class={styles.cardShading} />
             <div ref={balance} class={styles.cardBalance}>
               <span ref={gemSlot} class={styles.cardGemSlot}>

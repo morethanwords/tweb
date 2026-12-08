@@ -362,7 +362,8 @@ for(const currency of ['USD', 'EUR']) {
       await openCard(page);
       await expect(page.locator(CARD)).toContainText(currency === 'EUR' ? '€' : '$');
       const addressColor = await page.locator(CARD).locator('[dir="ltr"]').last().evaluate((address) => getComputedStyle(address).color);
-      expect(addressColor).toBe('rgba(0, 0, 0, 0.14)');
+      // * the card's address as iOS writes it: #055ac4 at 80% (WalletCardComponent's giftAddressColor)
+      expect(addressColor).toBe('rgba(5, 90, 196, 0.8)');
     } finally {
       // * the wallet's own default
       await setCurrency(page, 'USD');

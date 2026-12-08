@@ -36,6 +36,12 @@ const CAMERA = 650;
 const LAG = 0.6;
 const DETAILS_BLUR = 8;
 const TITLE_BLUR = 8;
+/**
+ * How much nearer the flat card's QR chip the ticker comes before it has faded, in design units: the card shrinks
+ * under it as the balance flies to the header (~17 for a balance that ends by the chip, measured; a shorter one heads
+ * for the header's middle from further away). The flat card keeps its chip only for a balance that leaves this room
+ */
+export const TICKER_CHIP_APPROACH = 20;
 /** the header's edge is fully there after this much scroll */
 const EDGE_DISTANCE = 20;
 /** a row revealed by the scroll stands this far below the header, and this far above the bottom (iOS) */
