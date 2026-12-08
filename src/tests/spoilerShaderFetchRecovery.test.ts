@@ -1,6 +1,7 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import DotRendererCore from '@components/dotRendererCore';
 import withTimeout from '@helpers/schedulers/withTimeout';
+import {FakeCanvas} from '@/tests/helpers/fakeWebGL';
 
 const VERTEX_URL = 'https://tweb.test/vertex.glsl';
 const FRAGMENT_URL = 'https://tweb.test/fragment.glsl';
@@ -8,19 +9,7 @@ const FRAGMENT_URL = 'https://tweb.test/fragment.glsl';
 const getShaderTexts = () => (DotRendererCore as any).shaderTexts as {[url: string]: unknown};
 
 function makeCore() {
-  const context = {
-    VERTEX_SHADER: 1,
-    FRAGMENT_SHADER: 2,
-    COMPILE_STATUS: 3,
-    createShader: () => ({}),
-    shaderSource: () => {},
-    compileShader: () => {},
-    getShaderParameter: () => true,
-    getShaderInfoLog: () => ''
-  };
-
-  const canvas = {getContext: () => context} as any;
-  return new DotRendererCore(canvas, {vertex: VERTEX_URL, fragment: FRAGMENT_URL});
+  return new DotRendererCore(new FakeCanvas(0, 0) as any, {vertex: VERTEX_URL, fragment: FRAGMENT_URL});
 }
 
 describe('withTimeout', () => {
@@ -108,7 +97,7 @@ describe('withTimeout timer hygiene', () => {
 describe('a spoiler without WebGL', () => {
   // a GPU on the blocklist, WebGL turned off, Firefox headless: `getContext('webgl2')` answers null
   const makeContextlessCore = () => new DotRendererCore(
-    {getContext: (): null => null} as any,
+    new FakeCanvas(0, 0, null) as any,
     {vertex: VERTEX_URL, fragment: FRAGMENT_URL}
   );
 

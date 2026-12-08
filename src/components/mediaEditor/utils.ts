@@ -137,14 +137,8 @@ export function traverseObjectDeep(obj: any) {
   else if(obj instanceof Object) Object.values(obj).forEach(val => traverseObjectDeep(val));
 }
 
-/**
- * Frees the context's GPU memory now rather than at collection. A canvas that got no context (no
- * WebGL: a blocked GPU, a headless browser) has nothing to free; throwing here stopped the editor's
- * cleanup halfway, and the editor could not be closed.
- */
-export function cleanupWebGl(gl: WebGLRenderingContext | null) {
-  gl?.getExtension('WEBGL_lose_context')?.loseContext();
-}
+// * a cleanup that threw on a canvas with no context stopped halfway, and the editor could not be closed
+export {default as cleanupWebGl} from '@helpers/canvas/loseWebGLContext';
 
 export const availableQualityHeights = [
   240,

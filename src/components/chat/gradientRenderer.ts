@@ -6,6 +6,7 @@ import {animateSingle, cancelAnimationByKey} from '@helpers/animation';
 import {hexToRgb} from '@helpers/color';
 import {easeOutQuadApply} from '@helpers/easing/easeOutQuad';
 import {getGradientPixels, GRADIENT_PHASES, GRADIENT_POSITIONS, GRADIENT_SIZE, GradientPoint} from '@helpers/freeformGradient';
+import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
 
 const WIDTH = GRADIENT_SIZE;
 const HEIGHT = WIDTH;
@@ -45,6 +46,7 @@ export default class ChatBackgroundGradientRenderer {
   // Additional output canvases that mirror the main one — used to render the same gradient
   // somewhere else (e.g. the folders sidebar background, as a cheap stand-in for backdrop-filter).
   private _mirrors = new Set<CanvasRenderingContext2D>();
+  private _stopRestoring: () => void;
 
   // private _addedScrollListener: boolean;
   private _animatingToNextPosition: boolean;
@@ -253,8 +255,18 @@ export default class ChatBackgroundGradientRenderer {
 
     this._canvas = el;
     this._ctx = this._canvas.getContext('2d', {alpha: false});
+    this._stopRestoring?.();
+    // * drawn once and kept: a lost GPU leaves it black
+    this._stopRestoring = onCanvasRestored([el, this._hc], this.redraw);
     this.update();
   }
+
+  /** What it shows now, drawn again; a move under way draws its next frame itself. */
+  private redraw = () => {
+    if(!this._animatingToNextPosition) {
+      this.update();
+    }
+  };
 
   private update() {
     if(this._colors.length < 2) {
@@ -283,6 +295,7 @@ export default class ChatBackgroundGradientRenderer {
     canvas.height = this._height;
     const ctx = canvas.getContext('2d', {alpha: false});
     this._mirrors.add(ctx);
+    const stopRestoring = onCanvasRestored([canvas, this._hc], this.redraw);
 
     if(this._colors?.length >= 2 && this._hc) {
       ctx.drawImage(this._hc, 0, 0, this._width, this._height);
@@ -294,6 +307,7 @@ export default class ChatBackgroundGradientRenderer {
 
     return () => {
       this._mirrors.delete(ctx);
+      stopRestoring();
     };
   }
 
@@ -386,6 +400,8 @@ export default class ChatBackgroundGradientRenderer {
     // * a move whose progress stopped short of the end (its owner gone) would draw nothing in every
     // * frame for good
     cancelAnimationByKey(this);
+    this._stopRestoring?.();
+    this._stopRestoring = undefined;
   }
 
   public static createCanvas(colors?: string) {

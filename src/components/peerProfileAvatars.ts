@@ -39,6 +39,7 @@ import Modes from '@config/modes';
 import isDocumentRTL from '@helpers/dom/isDocumentRTL';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import setStyleProperty from '@helpers/dom/setStyleProperty';
+import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
 
 const LOAD_NEAREST = 3;
 export const SHOW_NO_AVATAR = true;
@@ -733,11 +734,21 @@ export default class PeerProfileAvatars {
         ctx.fill();
       };
 
-      if(hasBgColor) {
-        drawHalo();
-      } else {
+      if(!hasBgColor) {
         canvas.style.mixBlendMode = 'unset';
       }
+
+      let pattern: HTMLCanvasElement;
+      const draw = () => {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        if(hasBgColor) drawHalo();
+        if(pattern) ctx.drawImage(pattern, 0, 0);
+      };
+
+      draw();
+      // * drawn once: a lost GPU (a laptop put to sleep) empties it, and the pattern it is drawn from, which draws itself
+      // * again
+      let stopRestoring = onCanvasRestored([canvas], draw);
 
       const deferred = deferredPromise<void>();
       const MIN_SIZE = 18;
@@ -781,9 +792,12 @@ export default class PeerProfileAvatars {
           }
         }
       }).then((_canvas) => {
-        if(!middleware()) return;
+        if(!middleware() || !_canvas) return;
 
-        ctx.drawImage(_canvas, 0, 0);
+        pattern = _canvas;
+        stopRestoring();
+        stopRestoring = onCanvasRestored([canvas, pattern], draw);
+        draw();
       });
 
       this.container.prepend(this.emojiPatternCanvas);

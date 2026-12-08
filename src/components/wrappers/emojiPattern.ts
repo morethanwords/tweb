@@ -5,6 +5,7 @@ import {MyDocument} from '@appManagers/appDocsManager';
 import {applyColorOnContext} from '@lib/lottie/lottiePlayer';
 import rootScope from '@lib/rootScope';
 import wrapSticker from '@components/wrappers/sticker';
+import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
 
 /** The still frame of a custom emoji, loaded once for drawing it on a canvas. */
 export async function loadEmojiStill({docId, middleware, emojiSize, onCacheStatus}: {
@@ -78,13 +79,19 @@ export default async function wrapEmojiPattern({
     const dpr = canvas.dpr = window.devicePixelRatio;
     canvas.width = canvasWidth * dpr;
     canvas.height = canvasHeight * dpr;
-    positions.forEach(([x, y, size, alpha]) => {
-      ctx.globalAlpha = alpha;
-      ctx.drawImage(image, x * dpr, y * dpr, size * dpr, size * dpr);
-    });
-    ctx.globalAlpha = 1;
+    const draw = () => {
+      positions.forEach(([x, y, size, alpha]) => {
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(image, x * dpr, y * dpr, size * dpr, size * dpr);
+      });
+      ctx.globalAlpha = 1;
 
-    if(color) applyColorOnContext(ctx, color, 0, 0, canvas.width, canvas.height);
+      if(color) applyColorOnContext(ctx, color, 0, 0, canvas.width, canvas.height);
+    };
+
+    draw();
+    // * drawn once: a lost GPU leaves it empty
+    onCanvasRestored([canvas], draw);
     if(container) container.prepend(canvas);
     return canvas;
   }).catch(noop) as Promise<HTMLCanvasElement>;

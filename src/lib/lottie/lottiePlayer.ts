@@ -17,6 +17,7 @@ import applyColorOnContext, {LottieColor, lottieColorToString} from '@helpers/ca
 import {ensureCompositor, ensureDecodeChannel} from '@lib/customEmoji/compositorChannels';
 import compositorMessagePort from '@lib/customEmoji/compositorMessagePort';
 import IS_SHARED_WORKER_OFFSCREEN_CANVAS_SUPPORTED from '@environment/sharedWorkerOffscreenCanvasSupport';
+import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
 
 export type LottieOptions = {
   container: HTMLElement | HTMLElement[],
@@ -141,6 +142,9 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
 
   public overrideRender: (frame: ImageData | HTMLCanvasElement | ImageBitmap) => void;
   private renderedFirstFrame: boolean;
+  // * the frame its own canvases show, and how many it has painted
+  private paintedFrameNo: number;
+  private paints = 0;
 
   private raw: boolean;
   private clearCacheOnRafId: number;
@@ -287,6 +291,7 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
   // shared by the constructor and the offscreen-load retry belt so they cannot drift
   private initLegacySurfaces() {
     this.contexts = this.canvas.map((canvas) => canvas.getContext('2d'));
+    onCanvasRestored(this.canvas, this.repaintAfterLoss);
 
     if(!IS_IMAGE_BITMAP_SUPPORTED || this.raw) {
       this.imageData = new ImageData(this.width, this.height);
@@ -299,6 +304,24 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
       this.cache ??= FramesCache.createCache();
     }
   }
+
+  // * a lost GPU (a laptop put to sleep) empties the canvases: the frame they showed (which playback may have moved past)
+  // * is painted again, from frames kept in memory or the worker's, as no frame of the playback - unless one is painted
+  // * first, even by a player that plays: a pause may yet cancel its next frame
+  private repaintAfterLoss = () => {
+    // * one rendered elsewhere (`overrideRender`, a reaction's effect) is drawn there by its owner, whose own frames it
+    // * counts
+    if(this.destroyed || this.overrideRender || this.paintedFrameNo === undefined) {
+      return;
+    }
+
+    const paints = this.paints;
+    this.requestFrame(this.paintedFrameNo, (frame, frameNo) => {
+      if(this.paints === paints) {
+        this.paintFrame(frame, frameNo);
+      }
+    });
+  };
 
   public setSize(width: number, height: number) {
     this.width = width;
@@ -854,55 +877,61 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
       return;
     }
 
-    let cachedSource: HTMLCanvasElement | ImageBitmap;
     try {
-      if(frame instanceof Uint8ClampedArray) {
-        this.imageData.data.set(frame);
-      }
-
-      // this.context.putImageData(new ImageData(frame, this.width, this.height), 0, 0);
-      this.contexts.forEach((context, idx) => {
-        cachedSource = this.cache.framesNew.get(frameNo);
-        if(!(frame instanceof Uint8ClampedArray)) {
-          cachedSource = frame;
-        } else if(idx > 0) {
-          cachedSource = this.canvas[0];
-        }
-
-        if(!cachedSource) {
-          const c = document.createElement('canvas');
-          c.width = context.canvas.width;
-          c.height = context.canvas.height;
-          c.getContext('2d').putImageData(this.imageData, 0, 0);
-          this.cache.framesNew.set(frameNo, c);
-          cachedSource = c;
-        }
-
-        if(this.overrideRender && this.renderedFirstFrame) {
-          this.overrideRender(cachedSource || this.imageData);
-        } else if(cachedSource) {
-          context.clearRect(0, 0, cachedSource.width, cachedSource.height);
-          context.drawImage(cachedSource, 0, 0);
-        } else {
-          context.putImageData(this.imageData, 0, 0);
-        }
-
-        if(this.color || this.textColor) {
-          this.applyColor(context);
-        }
-
-        if(!this.renderedFirstFrame) {
-          this.renderedFirstFrame = true;
-        }
-      });
-
+      this.paintFrame(frame, frameNo);
       this.dispatchEvent('enterFrame', frameNo);
     } catch(err) {
-      console.error('LottiePlayer renderFrame error:', err/* , frame */, this, cachedSource);
+      console.error('LottiePlayer renderFrame error:', err/* , frame */, this);
       this.autoplay = false;
       this.pause();
       this.fail(err);
     }
+  }
+
+  // * the frame on the player's own canvases
+  private paintFrame(frame: Parameters<LottiePlayer['renderFrame2']>[0], frameNo: number) {
+    if(frame instanceof Uint8ClampedArray) {
+      this.imageData.data.set(frame);
+    }
+
+    // this.context.putImageData(new ImageData(frame, this.width, this.height), 0, 0);
+    this.contexts.forEach((context, idx) => {
+      let cachedSource: HTMLCanvasElement | ImageBitmap = this.cache.framesNew.get(frameNo);
+      if(!(frame instanceof Uint8ClampedArray)) {
+        cachedSource = frame;
+      } else if(idx > 0) {
+        cachedSource = this.canvas[0];
+      }
+
+      if(!cachedSource) {
+        const c = document.createElement('canvas');
+        c.width = context.canvas.width;
+        c.height = context.canvas.height;
+        c.getContext('2d').putImageData(this.imageData, 0, 0);
+        this.cache.framesNew.set(frameNo, c);
+        cachedSource = c;
+      }
+
+      if(this.overrideRender && this.renderedFirstFrame) {
+        this.overrideRender(cachedSource || this.imageData);
+      } else if(cachedSource) {
+        context.clearRect(0, 0, cachedSource.width, cachedSource.height);
+        context.drawImage(cachedSource, 0, 0);
+      } else {
+        context.putImageData(this.imageData, 0, 0);
+      }
+
+      if(this.color || this.textColor) {
+        this.applyColor(context);
+      }
+
+      if(!this.renderedFirstFrame) {
+        this.renderedFirstFrame = true;
+      }
+    });
+
+    this.paintedFrameNo = frameNo;
+    ++this.paints;
   }
 
   public renderFrame(frame: Parameters<LottiePlayer['renderFrame2']>[0], frameNo: number) {
@@ -946,7 +975,8 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
     this.renderFrame2(frame, frameNo);
   }
 
-  public requestFrame(frameNo: number) {
+  public requestFrame(frameNo: number, paint?: (frame: Parameters<LottiePlayer['renderFrame2']>[0], frameNo: number) => void) {
+    const render = paint || ((frame: Parameters<LottiePlayer['renderFrame2']>[0], frameNo: number) => this.renderFrame(frame, frameNo));
     if(this.offscreen) {
       this.sendQuery('renderFrame', {frameNo}).then(({frameNo}) => {
         if(this.destroyed) {
@@ -961,9 +991,9 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
     const frame = this.cache.frames.get(frameNo);
     const frameNew = this.cache.framesNew.get(frameNo);
     if(frameNew) {
-      this.renderFrame(frameNew, frameNo);
+      render(frameNew, frameNo);
     } else if(frame) {
-      this.renderFrame(frame, frameNo);
+      render(frame, frameNo);
     } else {
       if(this.clamped && !this.clamped.length) { // fix detached
         this.clamped = new Uint8ClampedArray(this.width * this.height * 4);
@@ -979,7 +1009,7 @@ export default class LottiePlayer extends EventListenerBase<LottiePlayerEvents> 
           this.clamped = frame;
         }
 
-        this.renderFrame(frame, frameNo);
+        render(frame, frameNo);
       }).catch((err) => this.fail(err));
     }
   }

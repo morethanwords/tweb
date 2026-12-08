@@ -278,6 +278,7 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
       animationGroup: props.animationGroup,
       canvas: tile.canvas,
       draw: () => drawTile(tile),
+      sources: [tile.offScreenCanvas],
       middleware: middlewareHelper.get()
     });
     tile.animation = initResult.animation;

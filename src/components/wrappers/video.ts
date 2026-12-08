@@ -49,6 +49,7 @@ import {ChatAutoDownloadSettings} from '@hooks/useAutoDownloadSettings';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {hotListen} from '@helpers/hotModule';
 import ListenerSetter from '@helpers/listenerSetter';
+import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
 
 const MAX_VIDEO_AUTOPLAY_SIZE = 50 * 1024 * 1024; // 50 MB
 export const USE_VIDEO_OBSERVER = false;
@@ -293,6 +294,13 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
         return !globalVideo.paused;
       };
 
+      // * a paused one stands on the frame drawn last; a playing one draws its every frame
+      const drawIfPaused = () => {
+        if(globalVideo.paused) {
+          onFrame();
+        }
+      };
+
       const onTimeUpdate = () => {
         if(!globalVideo.duration) {
           return;
@@ -303,9 +311,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
           return;
         }
 
-        if(globalVideo.paused) {
-          onFrame();
-        }
+        drawIfPaused();
 
         spanTime.firstChild.nodeValue = toHHMMSS(globalVideo.duration - globalVideo.currentTime, false);
       };
@@ -359,6 +365,8 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
       listenerSetter.add(globalVideo)('timeupdate', throttledTimeUpdate);
       listenerSetter.add(globalVideo)('pause', onPaused);
       listenerSetter.add(globalVideo)('ended', onEnded);
+      // * a lost GPU (a laptop put to sleep) empties the frame a paused video stands on
+      middleware.onClean(onCanvasRestored([canvas], drawIfPaused));
       // * the video is the player's and outlives this row while it plays (the chat opened again, the bubble
       // * scrolled out and back), in the player's container all the while: `clear` never sees it out of the
       // * page, so the row takes its listeners with it

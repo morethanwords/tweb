@@ -21,7 +21,8 @@ import type {MediaPlacement, MediaRect, SpoilerOverlayRect, SpoilerOverlayUnwrap
 import {animateValue, simpleEasing} from '@helpers/animateValue';
 import {CancellablePromise} from '@helpers/cancellablePromise';
 import withTimeout from '@helpers/schedulers/withTimeout';
-import {doubleRaf} from '@helpers/schedulers';
+import {appFrame, doubleRaf} from '@helpers/schedulers';
+import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
 
 const SHADER_URLS: DotRendererShaderURLs = {
   vertex: 'assets/img/spoiler_vertex.glsl',
@@ -106,8 +107,10 @@ export default class DotRenderer implements AnimationItemWrapper {
 
   private drawCallbacks: Map<HTMLElement, () => void> = new Map();
   private targetCanvasesCount = 0;
+  // * every target's draw, playing or not, and those a lost GPU left to draw again
+  private targetDraws: Map<HTMLCanvasElement, () => void> = new Map();
+  private targetsToRedraw: Set<HTMLCanvasElement> = new Set();
 
-  public canvas: HTMLCanvasElement;
   private core: DotRendererCore;
 
   public paused: boolean;
@@ -120,7 +123,7 @@ export default class DotRenderer implements AnimationItemWrapper {
   private initPromise: MaybePromise<boolean>;
 
   constructor() {
-    const canvas = this.canvas = document.createElement('canvas');
+    const canvas = document.createElement('canvas');
     this.dpr = window.devicePixelRatio;
     canvas.classList.add('canvas-thumbnail', 'canvas-dots');
 
@@ -128,6 +131,45 @@ export default class DotRenderer implements AnimationItemWrapper {
     this.autoplay = true;
     this.tempId = 0;
     this.core = new DotRendererCore(canvas, SHADER_URLS);
+    this.core.onRestored = () => this.redrawTargets(this.targetDraws.keys());
+  }
+
+  // * a lost GPU (a laptop put to sleep) empties the targets, playing or not, and the simulation is made again
+  // * (DotRendererCore): drawn again, those that come back together in one frame
+  // * drawn when the target is back (its cover), and again when what it draws through is (the particles)
+  private addTarget(canvas: HTMLCanvasElement, draw: () => void, sources: HTMLCanvasElement[] = []) {
+    this.targetDraws.set(canvas, draw);
+    const stops = [canvas, ...sources].map((restored) => onCanvasRestored([restored], () => this.redrawTargets([canvas])));
+    return () => {
+      this.targetDraws.delete(canvas);
+      stops.forEach((stop) => stop());
+    };
+  }
+
+  private redrawTargets(canvases: Iterable<HTMLCanvasElement>) {
+    const wasEmpty = !this.targetsToRedraw.size;
+    for(const canvas of canvases) {
+      this.targetsToRedraw.add(canvas);
+    }
+
+    if(!wasEmpty) {
+      return;
+    }
+
+    // * in a frame of the window the app is in (a Document PiP one over a tab gone behind it)
+    appFrame(() => {
+      const canvases = [...this.targetsToRedraw];
+      this.targetsToRedraw.clear();
+      // * in this task: the simulation's canvas keeps nothing after it. A target is drawn without it too (no WebGL
+      // * after the loss): what covers its text is its own
+      this.core.draw();
+      canvases.forEach((canvas) => this.targetDraws.get(canvas)?.());
+    });
+  }
+
+  // * the simulation, drawn from: a lost GPU replaces it with another (DotRendererCore)
+  public get canvas() {
+    return this.core.canvas as HTMLCanvasElement;
   }
 
   private resize(width: number, height: number, multiply?: number, config: Partial<DotRendererConfig> = {}) {
@@ -271,8 +313,11 @@ export default class DotRenderer implements AnimationItemWrapper {
     };
 
     ++instance.targetCanvasesCount;
+    // * drawn again after a lost GPU once it has been drawn: one that never played shows no dots
+    let removeTarget: () => void;
     const animation = new AnimationItemNested({
       onPlay: () => {
+        removeTarget ??= instance.addTarget(canvas, draw);
         instance.drawCallbacks.set(canvas, draw);
         instance.play();
       },
@@ -283,6 +328,7 @@ export default class DotRenderer implements AnimationItemWrapper {
         }
       },
       onDestroy: () => {
+        removeTarget?.();
         if(!--instance.targetCanvasesCount) {
           instance.remove();
           this.imageSpoilerInstance = undefined;
@@ -648,11 +694,14 @@ export default class DotRenderer implements AnimationItemWrapper {
     animationGroup,
     canvas,
     draw,
+    sources,
     observeElement = canvas,
     onDestroy
   }: {
     canvas: HTMLCanvasElement,
     draw: () => void,
+    // * the canvases `draw` draws through, which a lost GPU empties too
+    sources?: HTMLCanvasElement[],
     middleware?: Middleware,
     animationGroup: AnimationItemGroup,
     observeElement?: HTMLElement,
@@ -661,6 +710,7 @@ export default class DotRenderer implements AnimationItemWrapper {
     const instance = this.getTextSpoilerInstance();
 
     ++instance.targetCanvasesCount;
+    const removeTarget = instance.addTarget(canvas, draw, sources);
 
     const animation = new AnimationItemNested({
       onPlay: () => {
@@ -674,6 +724,7 @@ export default class DotRenderer implements AnimationItemWrapper {
         }
       },
       onDestroy: () => {
+        removeTarget();
         if(!--instance.targetCanvasesCount) {
           instance.remove();
           this.textSpoilerInstance = undefined;
@@ -692,7 +743,9 @@ export default class DotRenderer implements AnimationItemWrapper {
 
     return {
       animation,
-      sourceCanvas: instance.canvas,
+      get sourceCanvas() {
+        return instance.canvas;
+      },
       dpr: instance.dpr,
       readyResult: instance.init()
     };

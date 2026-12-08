@@ -12,6 +12,7 @@ import {pinObjectURL} from '@helpers/objectUrl';
 import type {MyDocument} from '@appManagers/appDocsManager';
 import {chooseGiftSymbolIndex, GiftPatternSymbol, parseGiftPatternSymbols} from '@components/chat/giftPatternSymbols';
 import {WALLPAPER_MAX_ASPECT} from '@helpers/files/prepareWallPaperImage';
+import onCanvasRestored, {RestorableCanvas} from '@helpers/canvas/onCanvasRestored';
 
 const SCALE_PATTERN = false;
 const USE_BITMAP = IS_IMAGE_BITMAP_SUPPORTED && IS_FIREFOX;
@@ -74,11 +75,13 @@ export default class ChatBackgroundPatternRenderer {
   private giftSymbols: GiftSymbols;
   private giftSymbolsMiddlewareHelper: ReturnType<typeof getMiddleware>;
   private giftAreaListeners: Map<HTMLCanvasElement, (area: GiftPatternArea | undefined) => void>;
+  private stopRestoring: Map<RestorableCanvas, () => void>;
 
   constructor() {
     this.canvases = new Set();
     this.giftAreaListeners = new Map();
     this.drawnAt = new WeakMap();
+    this.stopRestoring = new Map();
   }
 
   public static getInstance(options: ChatBackgroundPatternRendererInitOptions) {
@@ -157,6 +160,8 @@ export default class ChatBackgroundPatternRenderer {
       }
 
       this.giftSymbols = {symbols, image, giftIndex: chooseGiftSymbolIndex(symbols)};
+      // * it is drawn from, so a lost GPU empties the pattern drawn after it: drawn again once it is back
+      this.restoreOnLoss(image);
       return this.redrawAll(true);
     }).catch(noop);
   }
@@ -297,12 +302,26 @@ export default class ChatBackgroundPatternRenderer {
     });
   } */
 
+  /** Draws every canvas again once `canvas` (one of them, or the gift's symbol) is back after a lost GPU. */
+  private restoreOnLoss(canvas: RestorableCanvas) {
+    this.stopRestoring.set(canvas, onCanvasRestored([canvas], () => {
+      // * none shows what it was drawn at now: a drawing that fails (the picture not loaded again) is done by the next
+      // * resize. The canvases come back one by one, and the last one's drawing is the one done
+      this.canvases.forEach((drawn) => this.drawnAt.delete(drawn));
+      this.redrawAll(true).catch(noop);
+    }));
+  }
+
   public cleanup(canvas: HTMLCanvasElement) {
     this.canvases.delete(canvas);
     this.giftAreaListeners.delete(canvas);
+    this.stopRestoring.get(canvas)?.();
+    this.stopRestoring.delete(canvas);
 
     if(!this.canvases.size) {
       indexOfAndSplice(ChatBackgroundPatternRenderer.INSTANCES, this);
+      this.stopRestoring.forEach((stop) => stop());
+      this.stopRestoring.clear();
 
       this.releaseSource();
       this.unpinUrl?.();
@@ -424,6 +443,7 @@ export default class ChatBackgroundPatternRenderer {
     const canvas = document.createElement('canvas');
     this.canvases.add(canvas);
     this.setCanvasDimensions(canvas);
+    this.restoreOnLoss(canvas);
     return canvas;
   }
 

@@ -1,3 +1,5 @@
+import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
+
 export type DashedCircleSection = {
   color: CanvasFillStrokeStyles['strokeStyle'],
   length: number,
@@ -16,11 +18,18 @@ export default class DashedCircle {
   private gapLength: number;
   private totalLength: number;
   private startAngle: number;
+  private sections: DashedCircleSection[];
 
   constructor() {
     this.canvas = document.createElement('canvas');
     this.context = this.canvas.getContext('2d');
     this.dpr = window.devicePixelRatio;
+    // * drawn on demand: a lost GPU (a laptop put to sleep) empties it, and it is drawn again as it was
+    onCanvasRestored([this.canvas], () => {
+      if(this.sections) {
+        this.render(this.sections);
+      }
+    });
   }
 
   public prepare(options: {
@@ -42,6 +51,7 @@ export default class DashedCircle {
   }
 
   public render(sections: DashedCircleSection[]) {
+    this.sections = sections;
     this.context.clearRect(0, 0, this.width, this.height);
 
     const totalSegments = sections.reduce((acc, section) => acc + section.length, 0);

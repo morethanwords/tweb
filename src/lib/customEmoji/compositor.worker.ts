@@ -3,11 +3,13 @@ import {readThreadMemory, sumCanvasBytes} from '@lib/debug/memoryStats';
 import listenMessagePort from '@helpers/listenMessagePort';
 import compositorMessagePort from '@lib/customEmoji/compositorMessagePort';
 import {CUSTOM_EMOJI_FADE_IN_DURATION, CUSTOM_EMOJI_FRAME_INTERVAL} from '@lib/customEmoji/constants';
+import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
 
 type CompositorGroup = {playerReqId: number, textColored: boolean, skipFade: boolean, offsets: number[], fadeStartTime: number, painted: boolean};
 // * a canvas of a renderer: the one it was attached with, over the whole box, or (a box taller than a band,
 // * `@helpers/dom/nearBands`) the one of a band, `top` device pixels below the box's top
-type CompositorTile = {canvas: OffscreenCanvas, context: OffscreenCanvasRenderingContext2D, top: number};
+// * `cleared`: blanked on purpose, and left blank by a lost GPU's restore until painted again
+type CompositorTile = {canvas: OffscreenCanvas, context: OffscreenCanvasRenderingContext2D, top: number, cleared?: boolean};
 type CompositorRenderer = {tiles: CompositorTile[], dpr: number, color: string, fadeEnabled: boolean, groups: Map<DocId, CompositorGroup>, dirty: boolean, suspended: boolean};
 
 const renderers: Map<number, CompositorRenderer> = new Map();
@@ -77,12 +79,27 @@ const clearTiles = (tiles: CompositorTile[]) => {
   }
 };
 
-const makeTile = (canvas: OffscreenCanvas): CompositorTile => ({canvas, context: canvas.getContext('2d'), top: 0});
+const makeTile = (rendererId: number, canvas: OffscreenCanvas): CompositorTile => {
+  const tile: CompositorTile = {canvas, context: canvas.getContext('2d'), top: 0};
+  // * a lost GPU empties it, and emoji held still send no frame that would draw them again: drawn with the frames
+  // * kept here, as a band that comes near is
+  onCanvasRestored([canvas], () => withRenderer(rendererId, (renderer) => {
+    if(!tile.cleared && renderer.tiles.includes(tile)) {
+      paintRenderer(rendererId, renderer, [tile]);
+    }
+  }));
+
+  return tile;
+};
 
 // the exact op sequence of the UI renderer paint (customEmoji/renderer.ts render()) minus DOM, on its canvases or
 // (`tiles`) some of them; returns whether a fade is still in progress (so the flush loop keeps repainting for alpha)
 const paintRenderer = (rendererId: number, renderer: CompositorRenderer, tiles = renderer.tiles) => {
   const {dpr} = renderer;
+  for(const tile of tiles) {
+    tile.cleared = false;
+  }
+
   clearTiles(tiles);
 
   let fading = false;
@@ -244,7 +261,7 @@ const onDecodedFrame = ({data}: MessageEvent<{reqId: number, frame: ImageBitmap}
 compositorMessagePort.addMultipleEventsListeners({
   attachRenderer: ({rendererId, canvas, dpr, fadeEnabled}) => {
     renderers.set(rendererId, {
-      tiles: [makeTile(canvas)],
+      tiles: [makeTile(rendererId, canvas)],
       dpr,
       color: undefined,
       fadeEnabled,
@@ -269,7 +286,7 @@ compositorMessagePort.addMultipleEventsListeners({
     const shown: CompositorTile[] = [];
     sizes.forEach((size, index) => {
       if(size.canvas) {
-        renderer.tiles[index] = makeTile(size.canvas);
+        renderer.tiles[index] = makeTile(rendererId, size.canvas);
       }
 
       const tile = renderer.tiles[index];
@@ -380,6 +397,9 @@ compositorMessagePort.addMultipleEventsListeners({
   clearRenderer: ({rendererId}) => withRenderer(rendererId, (renderer) => {
     clearTiles(renderer.tiles);
     renderer.dirty = false;
+    for(const tile of renderer.tiles) {
+      tile.cleared = true;
+    }
   }),
 
   // legacy freeze parity for "every element paused but still on-screen" (groups keep their
@@ -397,6 +417,12 @@ compositorMessagePort.addMultipleEventsListeners({
     const surfaces = canvases.map((canvas) => ({canvas, context: canvas.getContext('2d')}));
     const sticker: StickerRenderer = {surfaces, color};
     stickerRenderers.set(reqId, sticker);
+    // * a lost GPU empties them, and one that stands still sends no frame that would draw it again
+    onCanvasRestored(canvases, () => {
+      if(stickerRenderers.get(reqId) === sticker) {
+        paintSticker(sticker);
+      }
+    });
     paintSticker(sticker); // paint immediately if a frame is already staged (re-attach); no-op otherwise
   },
 

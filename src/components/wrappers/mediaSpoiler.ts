@@ -19,6 +19,7 @@ import {Middleware} from '@helpers/middleware';
 import noop from '@helpers/noop';
 import getRectMiddle from '@helpers/dom/getRectMiddle';
 import animationIntersector from '@components/animationIntersector';
+import {KEPT_IN_MEMORY} from '@helpers/canvas/onCanvasRestored';
 
 // * the dot canvas is decoration on top of an already-covering blurred thumbnail; never let it
 // * hold up the message batch for longer than this
@@ -446,7 +447,8 @@ export default async function wrapMediaSpoiler(
     // * with nothing to blur, or what there was failed to load, it still covers the media: the dots over a plain fill
     image = document.createElement('canvas');
     image.width = image.height = 1;
-    const context = image.getContext('2d');
+    // * a lost GPU (a laptop put to sleep) would leave nothing over the media
+    const context = image.getContext('2d', KEPT_IN_MEMORY);
     context.fillStyle = SPOILER_FALLBACK_COLOR;
     context.fillRect(0, 0, 1, 1);
   }

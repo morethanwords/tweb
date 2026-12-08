@@ -1,5 +1,6 @@
 import callbackify from '@helpers/callbackify';
 import applyColorOnContext from '@helpers/canvas/applyColorOnContext';
+import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
 import {defaultEasing, simpleEasing, unwrapEasing} from '@helpers/easings';
 import DotRendererCore, {drawClippingCircle, DotRendererConfig} from '@components/dotRendererCore';
 import {drawImageFromSource} from '@components/messageSpoilerOverlay/drawImageFromSource';
@@ -246,6 +247,8 @@ type MediaTarget = {
   tintedThumbnail?: OffscreenCanvas,
   softImage?: OffscreenCanvas,
   playing?: boolean,
+  painted?: boolean, // * drawn at least once: a lost GPU's empty canvas is drawn again, even one standing still
+  needsRedraw?: boolean,
   revealed?: boolean,
   reveal?: {
     coords: {x: number, y: number},
@@ -310,19 +313,62 @@ const reportDustError = (err: any) => {
 };
 
 // Tabs may live on displays with different pixel ratios — each ratio gets its own
-// simulation, in practice there is one
-type Sim = {core: DotRendererCore, canvas: OffscreenCanvas};
+// simulation, in practice there is one; drawn from `core.canvas`, which a lost GPU replaces
+type Sim = {core: DotRendererCore};
 const textSims = new Map<number, Sim>();
 const mediaSims = new Map<number, Sim>();
 
 let timerId: number;
 
-const createSim = (init: SpoilerRendererSimInit): Sim => {
+// * a lost GPU (a laptop put to sleep) empties every canvas here and takes the simulations' contexts: a target is drawn
+// * again when its canvas comes back, and all of them when a simulation they are drawn from is made again
+// * (DotRendererCore), whichever comes back last
+const redrawOverlayTarget = (target: OverlayTarget) => {
+  target.needsRedraw = true;
+};
+
+const redrawMediaTarget = (target: MediaTarget) => {
+  target.needsRedraw = target.painted;
+};
+
+// * those drawn from the simulation of a kind and a pixel ratio
+const onTextSimRestored = (dpr: number) => {
+  ports.forEach((state) => {
+    state.overlayTargets.forEach((target) => target.dpr === dpr && redrawOverlayTarget(target));
+  });
+
+  redrawRestored();
+};
+
+const onMediaSimRestored = (dpr: number) => {
+  ports.forEach((state) => {
+    if(state.mediaDpr === dpr) state.mediaTargets.forEach(redrawMediaTarget);
+  });
+
+  redrawRestored();
+};
+
+// * the canvases come back one by one, each in a task of its own: what they ask for is drawn in one frame
+let restoredTimeout: number;
+const redrawRestored = () => {
+  restoredTimeout ??= ctx.setTimeout(() => {
+    restoredTimeout = undefined;
+    ensureLoop();
+  }, FRAME_INTERVAL);
+};
+
+// * what a media target makes of its pictures, made again when asked for
+const dropMediaLayers = (target: MediaTarget) => {
+  target.tintedThumbnail = target.softImage = undefined;
+};
+
+const createSim = (init: SpoilerRendererSimInit, onRestored: (dpr: number) => void): Sim => {
   const canvas = new OffscreenCanvas(init.width * init.dpr, init.height * init.dpr);
   const core = new DotRendererCore(canvas, {vertex: init.vertexURL, fragment: init.fragmentURL});
+  core.onRestored = () => onRestored(init.dpr);
   core.resize(init.width, init.height, init.dpr, init.config);
   core.init();
-  return {core, canvas};
+  return {core};
 };
 
 type RectGroup = {left: number, top: number, width: number, height: number, rects: SpoilerOverlayRect[]};
@@ -811,8 +857,7 @@ const drawMediaDust = (sim: Sim, target: MediaTarget, dpr: number) => {
     target.revealed = true;
     target.mediaDust = undefined;
     target.mediaAssembly = undefined;
-    target.tintedThumbnail = undefined;
-    target.softImage = undefined;
+    dropMediaLayers(target);
     return;
   }
 
@@ -820,7 +865,7 @@ const drawMediaDust = (sim: Sim, target: MediaTarget, dpr: number) => {
   const push = progress * progress * MEDIA_DUST_PUSH;
   drawImageFromSource(
     context,
-    sim.canvas,
+    sim.core.canvas,
     x + (reveal ? reveal.coords.x * push : 0),
     y + (reveal ? reveal.coords.y * push : 0),
     width * (1 - push),
@@ -872,13 +917,13 @@ const drawMediaTarget = (sim: Sim, target: MediaTarget, dpr: number) => {
   context.clearRect(0, 0, width, height);
 
   if(!reveal) {
-    drawImageFromSource(context, sim.canvas, x, y, width, height, 0, 0, width, height);
+    drawImageFromSource(context, sim.core.canvas, x, y, width, height, 0, 0, width, height);
   } else {
     const progress = simpleEasing(Math.min((Date.now() - reveal.startTime) / reveal.duration, 1));
 
     // Zoom (push) the particles
     const scaledProgress = progress ** 2 * 0.5;
-    drawImageFromSource(context, sim.canvas,
+    drawImageFromSource(context, sim.core.canvas,
       x + reveal.coords.x * scaledProgress, y + reveal.coords.y * scaledProgress, width * (1 - scaledProgress), height * (1 - scaledProgress),
       0, 0, width, height
     );
@@ -1020,9 +1065,8 @@ const paintOverlayRect = (
 };
 
 // * a reveal of a text spoiler, or its way back; at rest (false) the dust is drawn the classic way, the same pixels
-const drawDustOverlay = (sim: Sim | undefined, target: OverlayTarget) => {
+const drawDustOverlay = (sourceCanvas: OffscreenCanvas | undefined, target: OverlayTarget) => {
   const {canvas, context, scratchContext, dpr, rects} = target;
-  const sourceCanvas = sim?.core.inited ? sim.canvas : undefined;
 
   let {unwrap} = target;
   if(unwrap && !unwrap.to && isUnwrapSettled(unwrap)) {
@@ -1094,9 +1138,10 @@ const dropRevealBuffers = (target: OverlayTarget) => {
 };
 
 const drawOverlayTarget = (sim: Sim | undefined, target: OverlayTarget) => {
+  const sourceCanvas = sim?.core.inited ? sim.core.canvas as OffscreenCanvas : undefined;
   if(target.dust) {
     try {
-      if(drawDustOverlay(sim, target)) return;
+      if(drawDustOverlay(sourceCanvas, target)) return;
     } catch(err) {
       reportDustError(err);
       target.dust = false;
@@ -1105,7 +1150,6 @@ const drawOverlayTarget = (sim: Sim | undefined, target: OverlayTarget) => {
   }
 
   const {canvas, context, scratch, dpr, rects} = target;
-  const sourceCanvas = sim?.core.inited ? sim.canvas : undefined;
 
   let {unwrap} = target;
   if(unwrap && !unwrap.to && isUnwrapSettled(unwrap)) { // the wrap-back has finished
@@ -1142,7 +1186,7 @@ const drawOverlayTarget = (sim: Sim | undefined, target: OverlayTarget) => {
   target.needsRedraw = false;
 };
 
-const isMediaTargetActive = (target: MediaTarget) => !target.revealed && (target.playing || !!target.reveal);
+const isMediaTargetActive = (target: MediaTarget) => !target.revealed && (target.playing || !!target.reveal || target.needsRedraw);
 const isOverlayTargetActive = (target: OverlayTarget) =>
   target.playing || target.needsRedraw || (target.unwrap && (!target.unwrap.to || !isUnwrapSettled(target.unwrap)));
 
@@ -1184,8 +1228,10 @@ const frame = () => {
       state.mediaTargets.forEach((target, id) => {
         if(!isMediaTargetActive(target)) return;
         const wasRevealed = target.revealed;
+        target.needsRedraw = false;
         try {
           drawMediaTarget(mediaSim, target, state.mediaDpr);
+          target.painted = true;
         } catch(err) {
           reportDustError(err);
           target.dust = false;
@@ -1263,7 +1309,7 @@ const handleMessage = (state: PortState, message: SpoilerRendererInMessage) => {
     case 'text-init': {
       state.textDpr = message.dpr;
       let sim = textSims.get(message.dpr);
-      if(!sim) textSims.set(message.dpr, sim = createSim(message));
+      if(!sim) textSims.set(message.dpr, sim = createSim(message, onTextSimRestored));
       pruneSims();
       callbackify(sim.core.init(), () => state.port.postMessage({type: 'text-inited'}));
       break;
@@ -1272,20 +1318,27 @@ const handleMessage = (state: PortState, message: SpoilerRendererInMessage) => {
     case 'media-init': {
       state.mediaDpr = message.dpr;
       let sim = mediaSims.get(message.dpr);
-      if(!sim) mediaSims.set(message.dpr, sim = createSim(message));
+      if(!sim) mediaSims.set(message.dpr, sim = createSim(message, onMediaSimRestored));
       pruneSims();
       callbackify(sim.core.init(), () => state.port.postMessage({type: 'media-inited'}));
       break;
     }
 
     case 'media-attach': {
-      state.mediaTargets.set(message.id, {
+      const target: MediaTarget = {
         canvas: message.canvas,
         context: message.canvas.getContext('2d'),
         x: message.x,
         y: message.y,
         color: message.color,
         dust: true
+      };
+      state.mediaTargets.set(message.id, target);
+      onCanvasRestored([message.canvas], () => {
+        if(state.mediaTargets.get(message.id) !== target) return;
+        dropMediaLayers(target);
+        redrawMediaTarget(target);
+        redrawRestored();
       });
       break;
     }
@@ -1352,7 +1405,7 @@ const handleMessage = (state: PortState, message: SpoilerRendererInMessage) => {
 
     case 'overlay-attach': {
       const scratch = new OffscreenCanvas(message.canvas.width, message.canvas.height);
-      state.overlayTargets.set(message.id, {
+      const target: OverlayTarget = {
         canvas: message.canvas,
         context: message.canvas.getContext('2d'),
         scratch,
@@ -1362,7 +1415,16 @@ const handleMessage = (state: PortState, message: SpoilerRendererInMessage) => {
         rects: [],
         backgroundColor: 'transparent',
         particleColor: 'white'
-      });
+      };
+      state.overlayTargets.set(message.id, target);
+      // * drawn when it is back (its cover), and again when its scratch is (the particles)
+      const redraw = () => {
+        if(state.overlayTargets.get(message.id) !== target) return;
+        redrawOverlayTarget(target);
+        redrawRestored();
+      };
+      onCanvasRestored([message.canvas], redraw);
+      onCanvasRestored([scratch], redraw);
       break;
     }
 

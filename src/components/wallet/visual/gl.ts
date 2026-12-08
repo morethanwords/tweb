@@ -43,6 +43,4 @@ export function getWebGL2Context(canvas: HTMLCanvasElement, attributes: WebGLCon
 }
 
 /** Releases the GPU side of a context at once instead of waiting for GC. */
-export function loseContext(gl: WebGL2RenderingContext) {
-  gl.getExtension('WEBGL_lose_context')?.loseContext();
-}
+export {default as loseContext} from '@helpers/canvas/loseWebGLContext';
