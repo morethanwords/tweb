@@ -65,11 +65,14 @@ import AppAccountManager from '@appManagers/appAccountManager';
 import {AiTonesManager} from '@lib/appManagers/aiTonesManager';
 import AppWalletManager from '@appManagers/appWalletManager';
 
-export default function createManagers(
+/**
+ * The managers of an account made and wired to each other, nothing of them run yet: what does not wait for the account's
+ * storages or its state from the tab, made while those are read (startManagers runs them)
+ */
+export function constructManagers(
   appStoragesManager: AppStoragesManager,
   stateManager: AppStateManager,
-  accountNumber: ActiveAccountNumber,
-  userId: UserId
+  accountNumber: ActiveAccountNumber
 ) {
   const managers = {
     appPeersManager: new AppPeersManager,
@@ -160,6 +163,14 @@ export default function createManagers(
 
   Object.assign(managers.rootScope, {managers});
 
+  return managers;
+}
+
+export type Managers = ReturnType<typeof constructManagers>;
+
+/** Every manager's `after()`, once the account's storages are loaded and its state is in: ready when they are all done */
+export function startManagers(managers: Managers, userId: UserId) {
+  type T = Managers;
   const promises: Array<Promise<(() => void) | void> | void>[] = [];
   let names = Object.keys(managers) as (keyof T)[];
   names.unshift(
@@ -194,4 +205,13 @@ export default function createManagers(
     managers.rootScope.dispatchEventSingle('managers_ready');
     return managers;
   });
+}
+
+export default function createManagers(
+  appStoragesManager: AppStoragesManager,
+  stateManager: AppStateManager,
+  accountNumber: ActiveAccountNumber,
+  userId: UserId
+) {
+  return startManagers(constructManagers(appStoragesManager, stateManager, accountNumber), userId);
 }

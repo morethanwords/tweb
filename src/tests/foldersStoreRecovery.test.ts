@@ -28,7 +28,7 @@ const mocks = vi.hoisted(() => {
           unreadCount: unread.count,
           unreadMentionsCount: 0
         })),
-        getFolder: vi.fn(() => read({dialogs: []}))
+        getFolderDialogsCount: vi.fn(() => read(0))
       },
       filtersStorage: {
         isFilterIdAvailable: vi.fn(async() => true)
@@ -157,6 +157,23 @@ describe('folders store under a burst of folder events', () => {
     await pause(0);
 
     expect(store.folderItems[1].notifications.count).toBe(5);
+  });
+
+  it('publishes no tab for a folder removed while the first tabs were being read', async() => {
+    const folder = makeDialogFilter(2, 2);
+    const useFolders = (await import('@stores/folders')).default;
+    const store = useFolders();
+    store.setOnClick(() => vi.fn());
+
+    // * the start reads the tabs of the folders it keeps; the server removes the first one meanwhile
+    mocks.hold();
+    const hydrating = store.hydrateFilters([allChats, folder]);
+    await pause(0);
+    await mocks.emit('filter_delete', folder);
+    await mocks.release();
+    await hydrating;
+
+    expect(folderIds(store)).toEqual([0]);
   });
 
   it('shows the unread count All chats got while the tabs were first being read', async() => {

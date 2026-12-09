@@ -5,6 +5,7 @@
  */
 
 import liteMode from '@helpers/liteMode';
+import {SVG_NS} from '@helpers/dom/namespaces';
 import {i18n} from '@lib/langPack';
 import {appSettings, setAppSettings} from '@stores/appSettings';
 import {linearEasing, spring} from '@components/wallet/visual/motion';
@@ -63,11 +64,11 @@ export function showWalletGramTooltip(options: {
   const bubble = document.createElement('div');
   bubble.classList.add(styles.bubble);
   bubble.append(i18n('Wallet.GramTooltip'));
-  const arrow = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const arrow = document.createElementNS(SVG_NS, 'svg');
   arrow.classList.add(styles.arrow);
   arrow.setAttribute('viewBox', `0 0 ${ARROW_WIDTH} ${ARROW_HEIGHT}`);
   arrow.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  const path = document.createElementNS(SVG_NS, 'path');
   path.setAttribute('d', ARROW_PATH);
   arrow.append(path);
   tooltip.append(bubble, arrow);

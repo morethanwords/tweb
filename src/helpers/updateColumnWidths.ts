@@ -65,6 +65,7 @@ import rootScope from '@lib/rootScope';
 import clamp from '@helpers/number/clamp';
 import throttle from '@helpers/schedulers/throttle';
 import {getAppWindow} from '@helpers/appWindow';
+import {SIDEBAR_LEFT_WIDTH_KEY} from '@helpers/sidebarLeftWidthKey';
 
 // Default and resize range for the left & right columns.
 export const DEFAULT_COLUMN_WIDTH = 360;
@@ -100,7 +101,7 @@ const CHAT_WIDTH_MAX = 696;
 // shift.
 const RIGHT_SIDEBAR_FITS_EXTRA = 64;
 
-const STORAGE_KEY_LEFT = 'sidebar-left-width';
+const STORAGE_KEY_LEFT = SIDEBAR_LEFT_WIDTH_KEY;
 const STORAGE_KEY_RIGHT = 'sidebar-right-width';
 
 // User-preferred widths for the docked sidebars. Persisted in localStorage.

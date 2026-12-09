@@ -122,7 +122,7 @@ describe('a start whose import fails', () => {
 
 describe('bootstrapIm', () => {
   afterEach(() => {
-    for(const path of ['@/pages/deactivatedScreen', '@/pages/appTopLevel', '@/pages/mountAuthFlow', '@lib/rootScope', '@helpers/voiceRecorder/isNativeSupported']) {
+    for(const path of ['@/pages/deactivatedScreen', '@/pages/appTopLevel', '@lib/rootScope', '@helpers/voiceRecorder/isNativeSupported']) {
       vi.doUnmock(path);
     }
   });
@@ -134,7 +134,6 @@ describe('bootstrapIm', () => {
     });
     const disposeActiveAuthFlow = vi.fn();
     vi.doMock('@/pages/deactivatedScreen', () => ({onStartImportFailed}));
-    vi.doMock('@/pages/mountAuthFlow', () => ({disposeActiveAuthFlow}));
     vi.doMock('@lib/rootScope', () => ({default: {managers: {appStateManager: {pushToState: async() => {}}}}}));
     vi.doMock('@helpers/voiceRecorder/isNativeSupported', () => ({default: () => true}));
     vi.doMock('@/pages/appTopLevel', () => {
@@ -142,7 +141,7 @@ describe('bootstrapIm', () => {
     });
 
     const {bootstrapIm} = await import('@/pages/bootstrapIm');
-    await expect(bootstrapIm()).rejects.toThrow();
+    await expect(bootstrapIm(disposeActiveAuthFlow)).rejects.toThrow();
 
     expect(onStartImportFailed).toHaveBeenCalledTimes(1);
     expect(disposeActiveAuthFlow).not.toHaveBeenCalled();

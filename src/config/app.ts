@@ -7,8 +7,8 @@
 
 import type {TrueDcId} from '@types';
 import {BASE_DC_ID} from '@lib/accounts/authKeyFingerprint';
+import {isMainDomain} from '@lib/accounts/redirectedStart';
 
-export const MAIN_DOMAINS = ['web.telegram.org', 'webk.telegram.org'];
 export const DEFAULT_BACKGROUND_SLUG = 'pattern';
 
 const threads = Math.min(4, navigator.hardwareConcurrency ?? 4);
@@ -23,9 +23,8 @@ const App = {
   langPackVersion: +import.meta.env.VITE_LANG_PACK_VERSION,
   langPack: 'webk',
   langPackCode: 'en',
-  domains: MAIN_DOMAINS,
   baseDcId: BASE_DC_ID as TrueDcId,
-  isMainDomain: MAIN_DOMAINS.includes(location.hostname),
+  isMainDomain: isMainDomain(),
   suffix: 'K',
   threads,
   lottieWorkers: threads,

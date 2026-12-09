@@ -20,6 +20,7 @@ import noop from '@helpers/noop';
 import getRectMiddle from '@helpers/dom/getRectMiddle';
 import animationIntersector from '@components/animationIntersector';
 import {KEPT_IN_MEMORY} from '@helpers/canvas/onCanvasRestored';
+import {MEDIA_SPOILER_CLASS} from '@components/wrappers/mediaSpoilerClass';
 
 // * the dot canvas is decoration on top of an already-covering blurred thumbnail; never let it
 // * hold up the message batch for longer than this
@@ -326,10 +327,10 @@ function createSpoilerContainer(middleware: Middleware, plain?: boolean) {
   // without the a11y layer the spoiler is a plain box again, revealed by its owner's delegated click
   if(plain || !Modes.a11y) {
     container = document.createElement('div');
-    container.classList.add('media-spoiler-container');
+    container.classList.add(MEDIA_SPOILER_CLASS);
     container.middlewareHelper = middleware.create();
   } else {
-    container = Button('media-spoiler-container', {noRipple: true, ariaLabel: 'AccDescr.RevealMedia'});
+    container = Button(MEDIA_SPOILER_CLASS, {noRipple: true, ariaLabel: 'AccDescr.RevealMedia'});
     container.middlewareHelper = middleware.create();
     container.middlewareHelper.get().onClean(attachClickEvent(container, (event) => {
       onMediaSpoilerClick({mediaSpoiler: container, event});
@@ -380,7 +381,7 @@ export function attachLinkSpoilerRevealButton(link: HTMLElement, middleware: Mid
   button.classList.add('sr-only', 'sr-only-focusable');
   button.append(i18n('AccDescr.RevealMedia'));
   middleware.onClean(attachClickEvent(button, (event) => {
-    const mediaSpoiler = link.querySelector<HTMLElement>('.media-spoiler-container');
+    const mediaSpoiler = link.querySelector<HTMLElement>('.' + MEDIA_SPOILER_CLASS);
     if(!mediaSpoiler) {
       return;
     }
@@ -401,11 +402,11 @@ export function getLinkSpoilerRevealButton(link: HTMLElement) {
 
 // * still hidden behind a spoiler: a revealed one is removed
 export function hasMediaSpoiler(container: HTMLElement) {
-  return container.querySelector('.media-spoiler-container') != null;
+  return container.querySelector('.' + MEDIA_SPOILER_CLASS) != null;
 }
 
 export function hasSensitiveSpoiler(container: HTMLElement) {
-  return container.querySelector('.media-spoiler-container[data-is-sensitive]') != null;
+  return container.querySelector(`.${MEDIA_SPOILER_CLASS}[data-is-sensitive]`) != null;
 }
 
 export default async function wrapMediaSpoiler(

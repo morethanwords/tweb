@@ -2,6 +2,8 @@ import {MessageEntity, PageBlock, TextWithEntities} from '@layer';
 import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import parseEntities from '@lib/richTextProcessor/parseEntities';
 import documentFragmentToHTML from '@helpers/dom/documentFragmentToHTML';
+import {parseHtmlFragment} from '@helpers/dom/htmlToDocumentFragment';
+import {parseStoredJSON} from '@helpers/storedChoice';
 import encodeEntities from '@helpers/string/encodeEntities';
 
 type TextWithEntitiesForCopying = Omit<TextWithEntities, '_'>;
@@ -132,12 +134,7 @@ export function getCopiedTextWithEntities(root: ParentNode) {
     return;
   }
 
-  let copied: CopiedTextWithEntities;
-  try {
-    copied = JSON.parse(element.getAttribute(COPIED_ATTRIBUTE));
-  } catch(err) {
-    return;
-  }
+  const copied = parseStoredJSON<CopiedTextWithEntities>(element.getAttribute(COPIED_ATTRIBUTE));
 
   // any page can put this on the clipboard: an entity off the text's characters would not be the
   // message's, and a fractional range never ends a loop over it
@@ -204,11 +201,9 @@ export default function prepareTextWithEntitiesForCopying(
   }).join('<br><br>');
 
   // read back as a paste reads it
-  const template = document.createElement('template');
-  template.innerHTML = html;
   const metadata: CopiedTextWithEntities = {
     ...copied,
-    shape: getContentShape(template.content),
+    shape: getContentShape(parseHtmlFragment(html)),
     ...(blocks?.length && {blocks})
   };
 

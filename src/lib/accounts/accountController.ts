@@ -10,7 +10,7 @@ import StaticUtilityClass from '@lib/staticUtilityClass';
 
 import {AccountSessionData, ActiveAccountNumber, SessionUserFields, StoredAccountSessionData} from '@lib/accounts/types';
 import getAuthKeyFingerprint from '@lib/accounts/authKeyFingerprint';
-import {ACCOUNT_NUMBERS, DC_IDS, MAX_ACCOUNTS} from '@lib/accounts/constants';
+import {ACCOUNT_NUMBERS, DC_IDS, MAX_ACCOUNTS, getAccountKey, isForeignAccount} from '@lib/accounts/constants';
 import bytesToHex from '@helpers/bytes/bytesToHex';
 import randomize from '@helpers/array/randomize';
 import noop from '@helpers/noop';
@@ -100,7 +100,7 @@ export class AccountController extends StaticUtilityClass {
    * leaves it as it is
    */
   static isForeign(accountData: AccountSessionData) {
-    return !!accountData.isTest && !Modes.test;
+    return isForeignAccount(accountData, Modes.test);
   }
 
   /**
@@ -139,7 +139,7 @@ export class AccountController extends StaticUtilityClass {
 
   /** `fresh`: as it is stored now, past what the tab answering keeps of it - Web A writes it in another */
   static async get(accountNumber: ActiveAccountNumber, updating?: boolean, fresh?: boolean) {
-    const key = `account${accountNumber}` as const;
+    const key = getAccountKey(accountNumber);
     const stored: StoredAccountSessionData = await (fresh ? sessionStorage.get(key, false) : sessionStorage.get(key));
     const data = this.fromStored(stored);
 
@@ -203,7 +203,7 @@ export class AccountController extends StaticUtilityClass {
       unwritten?: T
     }
   ): Promise<T> {
-    const key = `account${accountNumber}` as const;
+    const key = getAccountKey(accountNumber);
     const counted = await clears;
     for(let attempt = 0; ; ++attempt) {
       const stored: StoredAccountSessionData = await sessionStorage.get(key, false);
@@ -263,7 +263,7 @@ export class AccountController extends StaticUtilityClass {
    * last account signed out) takes nothing of it either
    */
   private static queue<T>(accountNumber: ActiveAccountNumber, task: (clears: Clears) => Promise<T>) {
-    const clears: Clears = sessionStorage.clearsOf(`account${accountNumber}`).catch((): undefined => undefined);
+    const clears: Clears = sessionStorage.clearsOf(getAccountKey(accountNumber)).catch((): undefined => undefined);
     const promise = (this.updates.get(accountNumber) || Promise.resolve()).catch(noop).then(() => task(clears));
     this.updates.set(accountNumber, promise);
     return promise;
@@ -341,7 +341,7 @@ export class AccountController extends StaticUtilityClass {
     for(let i = upTo; i <= MAX_ACCOUNTS; i++) {
       // * removed while it still held the account signed out: deleted again, it would take what Web A has put there since
       if(i > upTo) {
-        await sessionStorage.delete(`account${i as ActiveAccountNumber}`);
+        await sessionStorage.delete(getAccountKey(i as ActiveAccountNumber));
       }
 
       if(i < MAX_ACCOUNTS) {

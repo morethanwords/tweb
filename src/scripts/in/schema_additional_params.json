@@ -274,6 +274,10 @@
       {
         "name": "exclude_unarchived",
         "type": "true"
+      },
+      {
+        "name": "serverListKnown",
+        "type": "boolean"
       }
     ]
   },

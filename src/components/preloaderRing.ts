@@ -37,6 +37,7 @@ import liteMode from '@helpers/liteMode';
 import {animate} from '@helpers/animation';
 import {defaultEasing} from '@helpers/easings';
 import clamp from '@helpers/number/clamp';
+import round from '@helpers/number/roundToHundredths';
 import htmlToDocumentFragment from '@helpers/dom/htmlToDocumentFragment';
 import createAppWindowIntersectionObserver from '@helpers/dom/createAppWindowIntersectionObserver';
 import {createEffect, createRoot, on} from 'solid-js';
@@ -46,7 +47,6 @@ const R = 19;
 const CIRCUMFERENCE = 2 * Math.PI * R;
 const DEG = Math.PI / 180;
 
-const round = (x: number) => Math.round(x * 100) / 100;
 const clamp01 = (x: number) => clamp(x, 0, 1);
 const smooth = (x: number) => x * x * (3 - 2 * x);
 const ringPoint = (a: number) => [round(27 + R * Math.cos(a)), round(27 + R * Math.sin(a))];

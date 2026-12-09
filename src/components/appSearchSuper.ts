@@ -129,6 +129,7 @@ import type appSidebarRight from '@components/sidebarRight';
 import type AppMediaViewer from '@components/mediaViewer';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import verifyMenuItem from '@helpers/verifyMenuItem';
+import {MEDIA_SPOILER_CLASS} from '@components/wrappers/mediaSpoilerClass';
 
 // The call log is searched by the Calls tab, never by shared media — and unlike
 // every other filter its constructor is not just its id (it carries `pFlags`),
@@ -989,7 +990,7 @@ export default class AppSearchSuper {
 
     // * a media still behind its spoiler (a sensitive one's included) is revealed by the click, not opened
     const revealMediaSpoiler = (target: HTMLElement, e: MouseEvent) => {
-      const mediaSpoiler: HTMLElement = target.querySelector('.media-spoiler-container');
+      const mediaSpoiler: HTMLElement = target.querySelector('.' + MEDIA_SPOILER_CLASS);
       if(mediaSpoiler) {
         onMediaSpoilerClick({
           event: e,

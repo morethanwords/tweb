@@ -116,16 +116,25 @@ export class WebPushApiManager extends EventListenerBase<{
     });
   }
 
-  public unsubscribe() {
+  /**
+   * `shouldRemove` is asked once the subscription is in hand, right before it goes: waiting for the service worker
+   * takes a while, and a sign-in that finished meanwhile has registered this very subscription
+   */
+  public unsubscribe(shouldRemove?: () => MaybePromise<boolean>) {
     if(!this.isAvailable) {
       return;
     }
 
     this.log('unsubscribing');
     return navigator.serviceWorker.ready.then((reg) => {
-      return reg.pushManager.getSubscription().then((subscription) => {
+      return reg.pushManager.getSubscription().then(async(subscription) => {
         if(!subscription) {
           this.log('no subscription to unsubscribe from');
+          return;
+        }
+
+        if(shouldRemove && !(await shouldRemove())) {
+          this.log('unsubscription skipped: signed in again');
           return;
         }
 

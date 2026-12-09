@@ -5,7 +5,7 @@
  * https://github.com/zhukov/webogram/blob/master/LICENSE
  */
 
-import type {Chat, Dialog as MTDialog, ForumTopic as MTForumTopic, DialogPeer, Message, MessagesForumTopics, MessagesPeerDialogs, Update, Peer, MessagesMessages, MessagesSavedDialogs} from '@layer';
+import type {Chat, Dialog as MTDialog, ForumTopic as MTForumTopic, DialogPeer, Message, MessagesForumTopics, MessagesPeerDialogs, Update, Peer, MessagesMessages, MessagesSavedDialogs, DialogFilter} from '@layer';
 import type {AppMessagesManager, Dialog, ForumTopic, MyMessage, SavedDialog} from '@appManagers/appMessagesManager';
 import type {AccountDatabase} from '@config/databases/state';
 import tsNow from '@helpers/tsNow';
@@ -38,7 +38,7 @@ import assumeType from '@helpers/assumeType';
 import makeError from '@helpers/makeError';
 import callbackify from '@helpers/callbackify';
 import getPeerId from '@appManagers/utils/peers/getPeerId';
-import {isDialog, isSavedDialog, isForumTopic} from '@appManagers/utils/dialogs/isDialog';
+import {isDialog, isSavedDialog, isForumTopic, isTopicSkipped} from '@appManagers/utils/dialogs/isDialog';
 import getDialogKey from '@appManagers/utils/dialogs/getDialogKey';
 import getDialogThreadId from '@appManagers/utils/dialogs/getDialogThreadId';
 import {isTempId} from '@appManagers/utils/messages/isTempId';
@@ -539,6 +539,63 @@ export default class DialogsStorage extends AppManager {
     return this.dialogsPaginationOffsets?.[folderId];
   }
 
+  /**
+   * Whether the top of the list is known: a page of it was received from the server (its offsets are kept from it,
+   * the state's after a reload) - of the folder itself, or one of every chat. A dialog saved by itself sets the list's
+   * offset date too, and so makes All paged by the global list (`getDialogs`), so neither tells anything of it, and a
+   * page of another folder (the archive's for All) tells nothing of its top
+   */
+  private hasPagedDialogs(filterId: number) {
+    const offsets = this.dialogsPaginationOffsets;
+    const hasPage = (folderId: number) => this.isDialogsLoaded(folderId) || !!offsets?.[folderId];
+    if(this.isDialogsLoaded(GLOBAL_FOLDER_ID)) {
+      return true;
+    }
+
+    if(REAL_FOLDERS.has(filterId) || this.isVirtualFilter(filterId)) {
+      return hasPage(filterId);
+    }
+
+    // * the global pages go on from the folders' first ones (`getOffsetDate`), so one of them is no top of any list by itself.
+    // * A pinned chat stands at the folder's top whatever its date: one not known yet leaves the top unknown until the
+    // * folder is prepared (`prepareFolderForFilter`), which reloads it
+    return this.getChatFolderSources(filterId).every(hasPage) && !this.filtersStorage.hasUnresolvedPeerIds(filterId);
+  }
+
+  /**
+   * The real folders a chat folder takes its chats from: every one, or All alone when it leaves the archived ones out
+   * and names no chat of its own - one it names is its own archived or not (`testDialogForFilter`)
+   */
+  private getChatFolderSources(filterId: number): number[] {
+    const filter = this.filtersStorage.getFilter(filterId) as DialogFilter.dialogFilter;
+    return filter?.pFlags?.exclude_archived && !filter.include_peers?.length ? [FOLDER_ID_ALL] : Array.from(REAL_FOLDERS);
+  }
+
+  /**
+   * How far down a folder's kept chats are its own: the lowest index above which every source folder's chats were
+   * received (past the second of the cursor of each one not loaded in full, the latest of them). Below it a chat of the source
+   * whose page ends higher may be missing - a newer chat of All past its page above an old archived one, or one past
+   * the last page above a chat fetched by itself. A real folder is its own source
+   */
+  private getKnownTopIndex(filterId: number) {
+    if(this.isDialogsLoaded(GLOBAL_FOLDER_ID)) {
+      return 0;
+    }
+
+    let date = 0;
+    for(const folderId of REAL_FOLDERS.has(filterId) ? [filterId] : this.getChatFolderSources(filterId)) {
+      const offsetDate = !this.isDialogsLoaded(folderId) && this.dialogsPaginationOffsets?.[folderId]?.date;
+      if(offsetDate > date) {
+        date = offsetDate;
+      }
+    }
+
+    // * the cursors' dates are the server's, the kept dialogs' local (`getTopMessages`). The cursor's own second is left
+    // * out: the server orders a second's chats by the rest of its cursor (message, chat), the kept list by when they
+    // * were saved, so a chat of that second fetched by itself may belong past the cursor, chats not received above it
+    return date && (date + 1 - this.timeManager.getServerTimeOffset()) * 0x10000;
+  }
+
   public setDialogsPaginationOffsets(folderId: number, offsets: DialogsPaginationOffsets) {
     (this.dialogsPaginationOffsets ??= {})[folderId] = offsets;
     this.requestPaginationOffsetsPeer(String(folderId), offsets);
@@ -593,6 +650,11 @@ export default class DialogsStorage extends AppManager {
     return this.folders[id] ??= this.generateFolder(id);
   }
 
+  /** How many dialogs the folder holds - what a folder's tab tells of it, without the dialogs themselves */
+  public getFolderDialogsCount(id: number) {
+    return this.getFolder(id).dialogs.length;
+  }
+
   public isVirtualFilter(filterId: number) {
     return this.getFilterType(filterId) !== FilterType.Folder;
   }
@@ -619,7 +681,7 @@ export default class DialogsStorage extends AppManager {
     const folder = this.getFolder(id);
     const filterType = this.getFilterType(id);
     if(filterType === FilterType.Forum) {
-      return skipMigrated ? folder.dialogs.filter((forumTopic) => !(forumTopic as ForumTopic).pFlags.hidden) : folder.dialogs;
+      return skipMigrated ? folder.dialogs.filter((forumTopic) => !isTopicSkipped(forumTopic as ForumTopic, skipMigrated)) : folder.dialogs;
     } else if(filterType === FilterType.Saved) {
       return folder.dialogs;
     }
@@ -778,7 +840,10 @@ export default class DialogsStorage extends AppManager {
         const dialog = folder[i];
         if(verify(dialog)) {
           return [dialog, i - skipped];
-        } else if(skipMigrated && ((dialog as ForumTopic).pFlags.hidden || (dialog as Dialog).migratedTo !== undefined)) {
+        } else if(
+          isTopicSkipped(dialog as ForumTopic, skipMigrated) ||
+          (skipMigrated && (dialog as Dialog).migratedTo !== undefined)
+        ) {
           ++skipped;
         }
       }
@@ -2035,7 +2100,9 @@ export default class DialogsStorage extends AppManager {
     skipMigrated?: boolean,
     forceLocal?: boolean,
     recursion?: boolean,
-    filterType?: FilterType
+    filterType?: FilterType,
+    // * the start's page of a list whose top is not known, after the folder is prepared: what is kept is not its top
+    needsTop?: boolean
   }): MaybePromise<{
     dialogs: Folder['dialogs'],
     count: number,
@@ -2050,13 +2117,17 @@ export default class DialogsStorage extends AppManager {
       filterType = this.getFilterType(filterId),
       skipMigrated = filterType === FilterType.Forum,
       forceLocal,
-      recursion
+      recursion,
+      needsTop
     } = options;
 
     const isForum = this.isFilterIdForForum(filterId);
     const isBotforum = this.appPeersManager.isBotforum(filterId);
     const isVirtualFilter = this.isVirtualFilter(filterId);
-    const preparePromise = this.prepareFolderForFilter(filterId);
+    // * the start's page of what the worker keeps (forceLocal) does not wait for what a chat folder needs of the server
+    // * (its contacts, the pinned chats it lacks): the page asked for after it, from the server, prepares it
+    const isStartPage = forceLocal && !query;
+    const preparePromise = isStartPage ? undefined : this.prepareFolderForFilter(filterId);
     if(preparePromise) {
       return preparePromise.then(() => {
         return this.getDialogs(options);
@@ -2111,16 +2182,45 @@ export default class DialogsStorage extends AppManager {
 
     let offset = this.getOffsetByIndex(curDialogStorage, offsetIndex, indexKey);
 
-    const loadedAll = this.isDialogsLoaded(realFolderId);
-    const isEnoughDialogs = curDialogStorage.length >= (offset + limit);
-    if((isServerSearchSupported ? false : query) || loadedAll || isEnoughDialogs || forceLocal) {
-      const dialogs = curDialogStorage.slice(offset, offset + limit);
+    // * a real folder paged by the global list (All, once paged) is whole here when it was loaded to its own end, whether
+    // * the global list - the archive too - was or not
+    const loadedAll = this.isDialogsLoaded(realFolderId) || (REAL_FOLDERS.has(filterId) && this.isDialogsLoaded(filterId));
+    // * what is kept of a list no page of which was received (the first start: a chat or two saved by themselves, out of
+    // * their place in it; a chat folder's chats of All, newer archived ones missing) is not its top, however many: the
+    // * server is asked
+    const hasTop = !!query || this.hasPagedDialogs(filterId);
+    const isEnoughDialogs = (!(isStartPage || needsTop) || isVirtualFilter || hasTop) &&
+      curDialogStorage.length >= (offset + limit);
+    const isLocalList = forceLocal && hasTop;
+    // * a pinned chat not kept stands at a chat folder's top, whatever list was loaded to its end: the start's page waits
+    // * for the folder to be prepared (`prepareFolderForFilter` reloads it)
+    const pinsUnknown = isStartPage && !isVirtualFilter && !REAL_FOLDERS.has(filterId) &&
+      this.filtersStorage.hasUnresolvedPeerIds(filterId);
+    let dialogs: Folder['dialogs'];
+    if(!pinsUnknown && ((isServerSearchSupported ? false : query) || loadedAll || isEnoughDialogs || isLocalList)) {
+      dialogs = curDialogStorage.slice(offset, offset + limit);
+      // * a folder's start page shows only what is known to be its top: its last row is the next page's cursor, which a
+      // * chat fetched by itself below the pages received would put past chats not received yet. With none of its rows
+      // * known the server is asked
+      const knownIndex = (isStartPage || needsTop) && !loadedAll && !isVirtualFilter && this.getKnownTopIndex(filterId);
+      const knownLength = knownIndex ? dialogs.findIndex((dialog) => this.getDialogIndex(dialog, indexKey) < knownIndex) : -1;
+      if(knownLength !== -1) {
+        dialogs = knownLength ? dialogs.slice(0, knownLength) : undefined;
+      }
+    }
+
+    if(dialogs) {
       return {
         dialogs,
         count: loadedAll ? curDialogStorage.length : this.getFolder(filterId).count,
         isTopEnd: curDialogStorage.length && ((dialogs[0] && dialogs[0] === curDialogStorage[0]) || this.getDialogIndex(curDialogStorage[0], indexKey) < offsetIndex),
         isEnd: ((isServerSearchSupported ? false : query) || loadedAll) && (offset + limit) >= curDialogStorage.length
       };
+    }
+
+    // * no page of the list to show without the server: it is asked for as any other, prepared first
+    if(isStartPage && !isVirtualFilter && !REAL_FOLDERS.has(filterId)) {
+      return this.getDialogs({...options, forceLocal: false, needsTop: true});
     }
 
     return this.appMessagesManager.getTopMessages({

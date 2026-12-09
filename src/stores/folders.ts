@@ -4,6 +4,7 @@ import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import rootScope from '@lib/rootScope';
 import {FOLDER_ID_ALL, FOLDER_ID_ARCHIVE, REAL_FOLDERS} from '@appManagers/constants';
 import type {MyDialogFilter} from '@lib/storages/filters';
+import getFolderTabsOrder from '@appManagers/utils/dialogs/getFolderTabsOrder';
 import type {ReadingManagers} from '@lib/managers';
 
 export type StoredFolder = {
@@ -109,15 +110,15 @@ const useFoldersStore = createRoot(() => {
   }
 
   async function makeFolderItemPayload(filter: MyDialogFilter): Promise<StoredFolder> {
-    const [notifications, folder] = await Promise.all([
+    const [notifications, chatsCount] = await Promise.all([
       getNotificationCountForFilter(filter.id, rootScope.managers),
-      rootScope.managers.dialogsStorage.getFolder(filter.id)
+      rootScope.managers.dialogsStorage.getFolderDialogsCount(filter.id)
     ]);
 
     return {
       id: filter.id,
       notifications: notifications,
-      chatsCount: folder?.dialogs?.length || 0,
+      chatsCount: chatsCount || 0,
       filter
     };
   }
@@ -176,10 +177,14 @@ const useFoldersStore = createRoot(() => {
     changedWhileReading = new Set();
     allChangedWhileReading = false;
     initNotificationListeners();
+    // * before the reads start: a folder's event that comes while they run (one removed by the server, the start's
+    // * first among them) marks it, and the hydration's copy of it is dropped rather than published as a tab
+    if(!listenersInited) {
+      listenersInited = true;
+      initListeners();
+    }
 
-    const folderFilters = filters
-    .filter((filter) => filter.id !== FOLDER_ID_ARCHIVE)
-    .sort((a, b) => a.localId - b.localId);
+    const folderFilters = getFolderTabsOrder(filters);
 
     // * the hydration is the word on every folder known: the ones it has are written, the rest go - each unless an
     // * event of its own comes after
@@ -223,10 +228,6 @@ const useFoldersStore = createRoot(() => {
     });
 
     setFolderItems(sortByOrder(nextItems));
-    if(!listenersInited) {
-      listenersInited = true;
-      initListeners();
-    }
 
     if(allChangedWhileReading) {
       folderItems.forEach((item) => updateFolderNotifications(item.id));

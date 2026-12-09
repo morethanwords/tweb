@@ -1,4 +1,5 @@
-import {readStoredText, storeChoice} from '@helpers/storedChoice';
+import {readStoredJSON, storeChoice} from '@helpers/storedChoice';
+import {BOOT_THEME_KEY, SYSTEM_DARK_QUERY} from '@helpers/bootTheme';
 import type {AppTheme, AppThemeSettings} from '@config/state';
 import type {AccentPreset} from '@config/themePresets';
 import type {BaseTheme, Theme, ThemeSettings, WallPaper} from '@layer';
@@ -25,8 +26,7 @@ import Transitions, {getTransition} from '@config/transitions';
 import {dispatchHeavyAnimationEvent} from '@hooks/useHeavyAnimationCheck';
 import noop from '@helpers/noop';
 
-// * read by the script in index.html's head, which runs before any module: keep the two in step
-export const BOOT_THEME_KEY = 'tweb-boot-theme';
+export {BOOT_THEME_KEY};
 
 // Hard cap for the theme-switch view transition: how long heavy rendering (videos/stickers/
 // lottie) stays paused, and the deadline after which a stalled transition is force-finished so
@@ -296,7 +296,7 @@ export class ThemeController {
 
   public setThemeListener() {
     try {
-      const darkModeMediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
+      const darkModeMediaQuery = window.matchMedia(SYSTEM_DARK_QUERY);
       const checkDarkMode = () => {
         // const theme = this.getTheme();
         this.systemTheme = darkModeMediaQuery.matches ? 'night' : 'day';
@@ -390,10 +390,7 @@ export class ThemeController {
    */
   private saveBootTheme(isNight: boolean) {
     const scheme = isNight ? 'dark' : 'light';
-    let kept: Record<string, unknown>;
-    try {
-      kept = JSON.parse(readStoredText(BOOT_THEME_KEY, '{}'));
-    } catch(err) {}
+    const kept = readStoredJSON<Record<string, unknown>>(BOOT_THEME_KEY);
 
     storeChoice(BOOT_THEME_KEY, JSON.stringify({
       ...(kept && typeof(kept) === 'object' ? kept : {}),

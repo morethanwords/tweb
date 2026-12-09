@@ -1,5 +1,5 @@
 import isAnyChat from '@appManagers/utils/peers/isAnyChat';
-import isUser from '@appManagers/utils/peers/isUser';
+import isUser, {isPeerIdText} from '@appManagers/utils/peers/isUser';
 
 String.prototype.toUserId = function() {
   return (+this).toUserId();
@@ -14,7 +14,7 @@ String.prototype.toPeerId = function(isChat?: boolean) {
 };
 
 String.prototype.isPeerId = function(): this is string {
-  return /^-?\d+$/.test(this.toString());
+  return isPeerIdText(this.toString());
 };
 
 // * don't return just 'this', because Firefox returns empty `Number` class

@@ -36,6 +36,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {reachable, stronglyConnected} from './graph.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 if(process.cwd() !== ROOT) process.chdir(ROOT);
@@ -90,54 +91,16 @@ async function importGraph(entryPoints) {
   return graph;
 }
 
+/** the modules `u` imports in the graph; skip(u, v) drops an edge */
+const edgesOf = (graph, skip) => (u) => (graph.get(u) || []).filter((e) => !skip?.(u, e.to)).map((e) => e.to);
+
 export function closure(graph, start, skip) {
-  const seen = new Set([start]);
-  const stack = [start];
-  while(stack.length) {
-    const u = stack.pop();
-    for(const {to} of graph.get(u) || []) {
-      if(!seen.has(to) && !skip?.(u, to)) seen.add(to), stack.push(to);
-    }
-  }
-  return seen;
+  return reachable([start], edgesOf(graph, skip));
 }
 
 /** strongly connected components, largest first; skip(u, v) drops an edge */
 export function cycles(graph, skip) {
-  let index = 0;
-  const idx = new Map(), low = new Map(), on = new Set(), stack = [], out = [];
-  for(const v of graph.keys()) {
-    if(idx.has(v)) continue;
-    const work = [[v, 0]];
-    idx.set(v, index); low.set(v, index); index++; stack.push(v); on.add(v);
-    while(work.length) {
-      const top = work[work.length - 1];
-      const u = top[0];
-      const edges = graph.get(u) || [];
-      if(top[1] < edges.length) {
-        const w = edges[top[1]++].to;
-        if(skip?.(u, w)) continue;
-        if(!idx.has(w)) {
-          idx.set(w, index); low.set(w, index); index++; stack.push(w); on.add(w); work.push([w, 0]);
-        } else if(on.has(w)) {
-          low.set(u, Math.min(low.get(u), idx.get(w)));
-        }
-      } else {
-        work.pop();
-        if(work.length) {
-          const p = work[work.length - 1][0];
-          low.set(p, Math.min(low.get(p), low.get(u)));
-        }
-        if(low.get(u) === idx.get(u)) {
-          const c = [];
-          let w;
-          do { w = stack.pop(); on.delete(w); c.push(w); } while(w !== u);
-          out.push(c);
-        }
-      }
-    }
-  }
-  return out.sort((a, b) => b.length - a.length);
+  return stronglyConnected(graph.keys(), edgesOf(graph, skip)).sort((a, b) => b.length - a.length);
 }
 
 const staticOnly = (graph) => new Map([...graph].map(([k, v]) => [k, v.filter((e) => e.kind !== 'dynamic-import')]));

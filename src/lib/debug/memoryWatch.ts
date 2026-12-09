@@ -27,6 +27,7 @@
 import {MOUNT_CLASS_TO} from '@config/debug';
 import Modes from '@config/modes';
 import createDownloadAnchor from '@helpers/dom/createDownloadAnchor';
+import {readStoredJSON} from '@helpers/storedChoice';
 import {LogTypes} from '@lib/logger';
 import type {MemoryEvent} from './memoryStats';
 import type {LogEntry} from './logsBuffer';
@@ -60,21 +61,12 @@ let firstSampleTimeout: number;
 let lastSampleAt = 0;
 let sampling = false;
 
-// * Raw localStorage on purpose, NOT @lib/localStorage: that controller is schema-typed, routes
+// * Raw localStorage on purpose (readStoredJSON), NOT @lib/localStorage: that controller is schema-typed, routes
 // * through the passcode/encryption layer and disables itself on the first error - all of which a
 // * crash-proof diagnostic must not depend on. The browser process owns this store, which is why
 // * the samples outlive the renderer that wrote them
-function readJSON<T>(key: string): T {
-  try {
-    const value = localStorage.getItem(key);
-    return value ? JSON.parse(value) : undefined;
-  } catch(e) {
-    return undefined;
-  }
-}
-
 function readRaw(): WatchLog {
-  const log = readJSON<WatchLog>(LOG_KEY);
+  const log = readStoredJSON<WatchLog>(LOG_KEY);
   return log?.v === 1 && Array.isArray(log.keys) && Array.isArray(log.rows) ? log : {v: 1, keys: [], rows: []};
 }
 
@@ -133,7 +125,7 @@ function readContext(): MemoryMetrics {
 }
 
 function readEvents(): MemoryEvent[] {
-  const events = readJSON<MemoryEvent[]>(EVENTS_KEY);
+  const events = readStoredJSON<MemoryEvent[]>(EVENTS_KEY);
   return Array.isArray(events) ? events : [];
 }
 
@@ -200,7 +192,7 @@ export function startMemoryWatch(intervalMinutes = DEFAULT_INTERVAL_MINUTES, byF
   if(!byFlag) {
     // * keep the original start time across reloads - it dates the series, and a resumed watch is
     // * still the same observation
-    const previous = readJSON<WatchConfig>(CONFIG_KEY);
+    const previous = readStoredJSON<WatchConfig>(CONFIG_KEY);
     const config: WatchConfig = {intervalMinutes, startedAt: previous?.startedAt || Date.now()};
     try {
       localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
@@ -296,7 +288,7 @@ async function download(filename?: string) {
   // * import must not be reachable from a module a worker bundle might pull in
   const {buildExportMeta} = await import('./exportLogs');
   const events = readEvents();
-  const meta = buildExportMeta(log.length, {watch: readJSON<WatchConfig>(CONFIG_KEY), events: events.length});
+  const meta = buildExportMeta(log.length, {watch: readStoredJSON<WatchConfig>(CONFIG_KEY) ?? undefined, events: events.length});
 
   // * the records after the samples, one per line too: {t, e: {thread, name, value, details}}
   const lines = log.map((entry) => JSON.stringify(entry))
@@ -333,7 +325,7 @@ if(MOUNT_CLASS_TO) {
 
   // * resume by itself, otherwise the series ends at the first reload - which is exactly when a tab
   // * that has been observed for days is most likely to be restarted
-  const config = readJSON<WatchConfig>(CONFIG_KEY);
+  const config = readStoredJSON<WatchConfig>(CONFIG_KEY);
   if(config?.intervalMinutes) {
     startMemoryWatch(config.intervalMinutes);
   } else if(Modes.memoryWatch) {

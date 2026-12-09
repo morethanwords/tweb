@@ -1,3 +1,5 @@
+import {SVG_NS} from '@helpers/dom/namespaces';
+
 export default function SVGIcon(props: {
   class?: string,
   width: number,
@@ -7,7 +9,7 @@ export default function SVGIcon(props: {
   return (
     <svg
       class={props.class}
-      xmlns="http://www.w3.org/2000/svg"
+      xmlns={SVG_NS}
       width={props.width}
       height={props.height}
       viewBox={`0 0 ${props.width} ${props.height}`}

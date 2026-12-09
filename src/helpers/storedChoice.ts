@@ -22,9 +22,31 @@ export function readStoredText(key: string, fallback = '') {
   }
 }
 
-/** Keeps `value` under `key`. */
+/** Keeps `value` under `key`, and says whether it is kept. */
 export function storeChoice(key: string, value: string) {
   try {
     localStorage.setItem(key, value);
+    return true;
+  } catch{
+    return false;
+  }
+}
+
+/** Nothing kept under `key` any more. */
+export function removeStored(key: string) {
+  try {
+    localStorage.removeItem(key);
   } catch{}
+}
+
+/** `value` read as JSON, else nothing (none, or not JSON). */
+export function parseStoredJSON<T = any>(value: string): T {
+  try {
+    return JSON.parse(value);
+  } catch{}
+}
+
+/** What is stored under `key` as JSON, else nothing (none, or not JSON). */
+export function readStoredJSON<T = any>(key: string): T {
+  return parseStoredJSON(readStoredText(key, null));
 }

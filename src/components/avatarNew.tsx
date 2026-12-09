@@ -54,6 +54,7 @@ import {MOUNT_CLASS_TO} from '@config/debug';
 import WeakRefSet from '@helpers/weakRefSet';
 import {hotListen} from '@helpers/hotModule';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import drawMediaCrop from '@helpers/canvas/drawMediaCrop';
 
 const FADE_IN_DURATION = 200;
 const TEST_SWAPPING = 0;
@@ -481,12 +482,7 @@ export const AvatarNew = (props: {
     const imgW = mediaElement.naturalWidth;
     const imgH = mediaElement.naturalHeight;
 
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(
-      mediaElement,
-      imgW * 0.75, imgH * 0.75, imgW * 0.25, imgH * 0.25,
-      0, 0, smallSize, smallSize
-    );
+    drawMediaCrop(canvas.getContext('2d'), mediaElement, {x: imgW * 0.75, y: imgH * 0.75, width: imgW * 0.25, height: imgH * 0.25});
 
     return computeLockColor(canvas);
   });
@@ -907,6 +903,13 @@ export const AvatarNew = (props: {
     if(avatarAvailable/*  && false */) {
       const promise = putAvatar({photo, size, onlyThumb});
       if(isSet) {
+        // * the initials stand in for the picture until it comes, which may be from the network: a picture with no
+        // * preview of its own to draw first leaves whoever waits for the thumb (a chat list's page, a chat's
+        // * avatars) nothing more to wait for, and it fades in over them
+        if(!photo.stripped_thumb) {
+          readyThumbPromise.resolve();
+        }
+
         return promise;
       }
 

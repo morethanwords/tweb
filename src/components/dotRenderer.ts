@@ -23,6 +23,7 @@ import {CancellablePromise} from '@helpers/cancellablePromise';
 import withTimeout from '@helpers/schedulers/withTimeout';
 import {appFrame, doubleRaf} from '@helpers/schedulers';
 import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
+import {getCoverScale, placeAtMiddle} from '@helpers/canvas/getCoverCrop';
 
 const SHADER_URLS: DotRendererShaderURLs = {
   vertex: 'assets/img/spoiler_vertex.glsl',
@@ -58,18 +59,19 @@ function getMediaPlacement(source: CanvasImageSource, canvasRect: DOMRect, dpr: 
   const fit = getComputedStyle(source).objectFit;
   const contain = Math.min(box.width / naturalWidth, box.height / naturalHeight);
   const scale =
-    fit === 'cover' ? Math.max(box.width / naturalWidth, box.height / naturalHeight) :
+    fit === 'cover' ? getCoverScale(naturalWidth, naturalHeight, box.width, box.height) :
     fit === 'contain' ? contain :
     fit === 'scale-down' ? Math.min(1, contain) :
     fit === 'none' ? 1 :
     undefined; // * fill: stretched over the box
-  const width = scale === undefined ? box.width : naturalWidth * scale;
-  const height = scale === undefined ? box.height : naturalHeight * scale;
+  const placed = scale === undefined ?
+    {x: 0, y: 0, width: box.width, height: box.height} :
+    placeAtMiddle(naturalWidth, naturalHeight, box.width, box.height, scale);
   const toCanvas = (x: number, y: number, width: number, height: number): MediaRect =>
     ({x: (x - canvasRect.left) * dpr, y: (y - canvasRect.top) * dpr, width: width * dpr, height: height * dpr});
 
   return {
-    rect: toCanvas(box.left + (box.width - width) / 2, box.top + (box.height - height) / 2, width, height),
+    rect: toCanvas(box.left + placed.x, box.top + placed.y, placed.width, placed.height),
     clip: toCanvas(box.left, box.top, box.width, box.height)
   };
 }

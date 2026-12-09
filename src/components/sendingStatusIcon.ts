@@ -28,6 +28,7 @@ import sequentialDom from '@helpers/sequentialDom';
 import isInSight from '@helpers/dom/isInSight';
 import Icon, {getIconContent} from '@components/icon';
 import styles from '@components/sendingStatusIcon.module.scss';
+import {SVG_NS} from '@helpers/dom/namespaces';
 
 export type SendingStatusIconState = 'sending' | 'sent' | 'read' | 'error';
 
@@ -73,7 +74,7 @@ function checkPath({j: [x, y], ls, ll}: Check) {
 }
 
 // each layer as an svg of the glyph's 1em box with the 19×14 drawing centred in it
-const svg = (content: string) => '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -2.5 19 19" fill="none" ' +
+const svg = (content: string) => `<svg xmlns="${SVG_NS}" viewBox="0 -2.5 19 19" fill="none" ` +
   `stroke="#000" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">${content}</svg>`;
 const path = (d: string) => `<path d="${d}"/>`;
 const DRAWINGS = {

@@ -23,6 +23,7 @@ import {toastNew} from '@components/toast';
 import styles from '@components/wallet/wallet.module.scss';
 import {isWalletAvailable} from '@lib/wallet/release';
 import withTimeout from '@helpers/schedulers/withTimeout';
+import {loadQRCodeStyling} from '@helpers/qrCode/paintQrCode';
 import noop from '@helpers/noop';
 
 const WalletReceiveScreen = lazy(() => import('@components/wallet/screens/receive'));
@@ -166,7 +167,7 @@ function WalletWindow(props: {options: ShowWalletPopupOptions, handle: WalletWin
     LAZY_SCREENS.receive.preload();
     LAZY_SCREENS.recipient.preload();
     LAZY_SCREENS.amount.preload();
-    import('qr-code-styling' as any).catch(() => {});
+    loadQRCodeStyling().catch(() => {});
   }, PRELOAD_DELAY);
   onCleanup(() => clearTimeout(preloadTimeout));
   // * and, once it shows, the engine a send's fee, a comment or a key needs; not if it closes before that is asked for

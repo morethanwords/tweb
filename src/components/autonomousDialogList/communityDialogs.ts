@@ -233,15 +233,12 @@ export class AutonomousCommunityDialogList
         return;
       }
 
-      const status = await this.managers.appUsersManager
-      .getUserStatus(userId)
-      .catch((): undefined => undefined);
-      if(this.dialogElements.get(peerId) === dialogElement) {
-        this.appDialogsManager.xd?.setOnlineStatus(
-          dialogElement.dom.avatarEl.node,
-          status?._ === 'userStatusOnline'
-        );
-      }
+      await this.appDialogsManager.xd?.refreshOnlineStatus(
+        this.managers,
+        userId,
+        dialogElement.dom.avatarEl.node,
+        () => this.dialogElements.get(peerId) === dialogElement
+      );
     });
 
     this.listenerSetter.add(rootScope)('chat_update', (chatId) => {

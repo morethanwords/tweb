@@ -6,6 +6,7 @@ import App from '@config/app';
 import Modes from '@config/modes';
 import makeError from '@helpers/makeError';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
+import {PASSCODE_CHANGE_LOCK} from '@lib/bootSnapshot/common';
 
 export const unversionedMainBroadcastChannelName = 'webk-main-broadcast-channel';
 
@@ -32,8 +33,10 @@ export type MainBroadcastChannelEvents = {
 // * held by the worker that changes the passcode for as long as it does, alone: whether it is on (the setting) and
 // * where the accounts and their states are kept (in the clear or encrypted, with which key) change under it only. The
 // * others' tabs start again once it is let go - the change is done, or that worker is gone with its last tab. Whoever
-// * reads where the accounts are holds it beside other readers (`whilePasscodeStays`)
-export const PASSCODE_CHANGE_LOCK = 'tweb-passcode-change';
+// * reads where the accounts are holds it beside other readers (`whilePasscodeStays`), and so does a tab writing the
+// * chat list it keeps in the clear for a quick start, only while it is free (lib/bootSnapshot/lock); its name is
+// * where the snapshot's reader, which runs before any module, has it too
+export {PASSCODE_CHANGE_LOCK};
 // * without Web Locks, how long another worker's change may take before this one's tabs start again all the same
 export const PASSCODE_CHANGE_WAIT = 30e3;
 

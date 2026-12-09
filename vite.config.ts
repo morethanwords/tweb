@@ -15,6 +15,8 @@ import devChecks from './scripts/dev-checks.mjs';
 import settingsSearchPlugin from './scripts/settings-search-plugin.mjs';
 import watchTransformCache from './scripts/watch-transform-cache.mjs';
 import hotReloadPlugin from './scripts/hot-reload-plugin.mjs';
+import {reachable, stronglyConnected} from './scripts/graph.mjs';
+import inlineScriptsPlugin from './scripts/inline-scripts-plugin';
 import widgetSandboxPlugin, {widgetSandboxBundlesPlugin, widgetSandboxQuickjsPlugin} from './scripts/widget-sandbox-plugin.mjs';
 import path from 'path';
 import {createRequire} from 'module';
@@ -227,6 +229,174 @@ function compileHintsPlugin(): Plugin {
   };
 }
 
+// Chrome never reads a V8 code cache for the module graph a worker starts with: it writes one on every start (1.3 MB
+// for the MTProto worker) and compiles the whole script again the next time — ~100 ms of compile and ~130 ms of lazy
+// compiles on every page load, since the worker dies with the last tab. A module the worker imports with `import()`
+// gets its cache like any page module. So the worker's entry is a stub that imports the worker with `import()`,
+// and the events that come before the worker's own listeners are on wait for them, in their order. It also gives the
+// worker's lazy chunks (the wallet's vault) the same module to import from: the entry is loaded by a URL with the
+// worker's flags in its query, and a chunk's `./index.worker-….js` without them evaluated a second copy of the worker.
+// Only the workers that start with every page: the threaded ones (crypto, lottie) are also started from a blob URL,
+// where a relative `import()` has nothing to resolve against.
+const CODE_CACHED_WORKERS = /[\\/]src[\\/]lib[\\/]mainWorker[\\/]index\.worker\.ts$/;
+function workerCodeCachePlugin(): Plugin {
+  const prefix = '\0worker-code-cache:';
+  return {
+    name: 'worker-code-cache',
+    apply: 'build',
+    // before vite:resolve, which would answer for the entry itself
+    enforce: 'pre',
+    async resolveId(source, importer, options) {
+      if(!options.isEntry || source.startsWith(prefix)) return;
+      const resolved = await this.resolve(source, importer, {...options, skipSelf: true});
+      if(!resolved || resolved.external || !CODE_CACHED_WORKERS.test(resolved.id.split('?')[0])) return;
+      return prefix + resolved.id;
+    },
+    load(id) {
+      if(!id.startsWith(prefix)) return;
+      // the hold listener is the first one on, so the worker's own never see an event twice
+      return `const types = ['connect', 'message'];
+const held = [];
+const hold = (event) => {
+  event.stopImmediatePropagation();
+  held.push(event);
+};
+types.forEach((type) => self.addEventListener(type, hold));
+import(${JSON.stringify(id.slice(prefix.length))}).then(() => {
+  types.forEach((type) => self.removeEventListener(type, hold));
+  // a copy: Chrome hands an event dispatched once more to no listener
+  held.forEach((event) => self.dispatchEvent(new MessageEvent(event.type, {
+    data: event.data,
+    origin: event.origin,
+    lastEventId: event.lastEventId,
+    source: event.source,
+    ports: [...event.ports]
+  })));
+}, (err) => {
+  setTimeout(() => {
+    throw err;
+  });
+});
+`;
+    }
+  };
+}
+
+// Rolldown's automatic splitting cut the modules every page evaluates first — the entry's static graph — into ~150
+// chunks, which a first visit fetched one by one before the sign-in card could show. They go together into the entry
+// chunk instead: what loads and runs at the start stays the same, in the same order (one chunk keeps the graph's
+// order), and a lazy chunk that needs one of them imports it from the entry, already evaluated. The build only: the
+// dev server's bundled mode (the sandbox suites) keeps its own chunks.
+//
+// The signed-in app's top level (pages/appTopLevel) is the same: its static graph, ~1500 modules past the entry's, came
+// in ~390 chunks fetched through the ServiceWorker one by one as their imports were parsed (~220 ms, ~1 s at 4x CPU).
+// They go into a few chunks (~7), but for those that a page can load without the app — the sign-in screens, the worker
+// run in the page (?noSharedWorker=1), a lazy import made before the app is up — and what those import: a chunk is
+// evaluated whole, so the sign-in screen importing one of its modules would run the whole app. Those keep the automatic
+// chunks. Nothing outside the app's chunks imports them statically, and each of them imports only those before it (a
+// cycle stays in one), so the chunks make no cycle and every module still runs after what it imports.
+const APP_TOP_LEVEL = /[\\/]src[\\/]pages[\\/]appTopLevel\.ts$/;
+// The sandboxes a preview's bundle has (a production build has none) reach most of the app through their stories:
+// they load its chunk rather than keep it apart for every preview
+const DEBUG_TOOLS = /[\\/]src[\\/](components[\\/](popupSandbox|bubbleSandbox|widgetSandbox)|lib[\\/]widgetSandbox[\\/]debug)[\\/.]/;
+// of source as it is transformed, ~600 KB minified
+const APP_CHUNK_SIZE = 1.3 * 1024 * 1024;
+function bootChunkPlugin(): Plugin {
+  let appModules: Map<string, string>;
+  return {
+    name: 'boot-chunk',
+    apply: 'build',
+    config: () => ({
+      build: {
+        rolldownOptions: {
+          output: {
+            codeSplitting: {
+              groups: [
+                {name: 'boot', tags: ['$initial']},
+                // the set is complete as it is: a module's imports outside it are in another chunk on purpose
+                {name: (id) => appModules?.get(id) ?? null, includeDependenciesRecursively: false}
+              ]
+            }
+          }
+        }
+      }
+    }),
+    buildEnd() {
+      appModules = undefined;
+      const ids = [...this.getModuleIds()];
+      const topLevel = ids.find((id) => APP_TOP_LEVEL.test(id));
+      if(!topLevel) return;
+
+      const info = (id: string) => this.getModuleInfo(id);
+      const staticClosure = (from: string[], stop?: Set<string>) => reachable(
+        from,
+        (id: string) => info(id).importedIds,
+        (id: string) => !!info(id) && !stop?.has(id)
+      );
+
+      const initial = staticClosure(ids.filter((id) => info(id)?.isEntry));
+      const app = staticClosure([topLevel], initial);
+
+      // what a page can load without the app: what the entry reaches through every import but the app's own ways in
+      // (bootstrapIm: the top level, or its two parts after a failed load)
+      const ways = new Set([topLevel, ...info(topLevel).importedIds]);
+      const outside = reachable(initial, (id: string) => [
+        ...info(id).importedIds.filter((imported) => !ways.has(imported)),
+        ...info(id).dynamicallyImportedIds.filter((imported) => !ways.has(imported) && !DEBUG_TOOLS.test(imported))
+      ], (id: string) => !!info(id));
+
+      const own = new Set([...app].filter((id) => !outside.has(id)));
+
+      // the order the modules run in: depth first from the top level, each after its imports
+      const order: string[] = [];
+      const visited = new Set(initial);
+      const walk: [string, number][] = [[topLevel, 0]];
+      visited.add(topLevel);
+      while(walk.length) {
+        const frame = walk[walk.length - 1];
+        const imported = this.getModuleInfo(frame[0]).importedIds;
+        if(frame[1] < imported.length) {
+          const id = imported[frame[1]++];
+          if(!visited.has(id) && this.getModuleInfo(id)) {
+            visited.add(id);
+            walk.push([id, 0]);
+          }
+        } else {
+          walk.pop();
+          if(own.has(frame[0])) order.push(frame[0]);
+        }
+      }
+
+      // the cycles (Tarjan's strongly connected components) — a cycle stays in one chunk, after the last of its
+      // modules in that order: every module comes after what it imports, so a chunk imports only those before it
+      const position = new Map(order.map((id, i) => [id, i]));
+      const component = new Map<string, number>();
+      const componentEnd: number[] = [];
+      const ownImports = (id: string) => info(id).importedIds.filter((imported) => own.has(imported));
+      for(const members of stronglyConnected(order, ownImports)) {
+        for(const member of members) component.set(member, componentEnd.length);
+        componentEnd.push(Math.max(...members.map((member) => position.get(member))));
+      }
+
+      // a few chunks of about the same size rather than one: V8 compiles each on a thread of its own when it has no
+      // code cache for it, and a big code cache is read too late to be used (a 4 MB chunk's 11 MB cache was used on
+      // one load in six)
+      let size = 0;
+      const startOf = order.map((id) => {
+        const start = size;
+        size += this.getModuleInfo(id).code?.length ?? 0;
+        return start;
+      });
+      const slices = Math.max(1, Math.round(size / APP_CHUNK_SIZE));
+      const sliceOf = (i: number) => Math.min(slices - 1, Math.floor(i * slices / size));
+      appModules = new Map();
+      for(const id of order) {
+        appModules.set(id, 'app' + sliceOf(startOf[componentEnd[component.get(id)]]));
+      }
+    }
+  };
+}
+
 // pdf.js and the files it asks for by name (@components/pdfViewer/assets) ship with the notices their licences ask to go
 // with them: the build serves them under pdfjs-licenses/, laid out as in the package. Those of the files it serves, and
 // none other: the decoders of colour profiles and scripts stay out of the build
@@ -286,6 +456,9 @@ function __waitForPreloadedCss(link, dep) {
   };
 }
 
+// past this many chunks, a lazy import's preload links cost more than they save (see build.modulePreload)
+const MODULE_PRELOAD_LIMIT = 100;
+
 export default defineConfig({
   plugins: [
     // devtools({
@@ -299,8 +472,10 @@ export default defineConfig({
     solidPlugin(),
     widgetSandboxPlugin(rootDir),
     handlebarsPlugin as any,
+    inlineScriptsPlugin(rootDir),
     compileHintsPlugin(),
     preloadHelperCssWaitPlugin(),
+    bootChunkPlugin(),
     pdfjsLicensesPlugin(),
     USE_SELF_SIGNED_CERTS ? basicSsl(BASIC_SSL_CONFIG) : undefined,
     // Only emit the bundle treemap (stats.html) when explicitly analyzing (ANALYZE=1):
@@ -394,6 +569,16 @@ export default defineConfig({
     // which index.ts sets on every language, not off `:lang()`.
     cssTarget: ['chrome87', 'edge87', 'firefox78', 'safari14.1'],
     sourcemap: true,
+    // Before a lazy import, Vite's preload helper puts a <link rel=modulepreload> in the head for every chunk it
+    // needs. The signed-in app's import needs ~450, and appending them was a ~190 ms long task right before the
+    // chat list. A long list keeps only its stylesheets (which the helper waits for so that nothing shows unstyled):
+    // the browser finds the chunks itself as the imports are parsed, which cost no measurable time even on a cold
+    // load with 40 ms of latency. A short list (the sign-in cards, a popup) is cheap to append and keeps its preloads.
+    modulePreload: {
+      resolveDependencies: (_filename, deps, {hostType}) => {
+        return hostType === 'js' && deps.length > MODULE_PRELOAD_LIMIT ? deps.filter((dep) => dep.endsWith('.css')) : deps;
+      }
+    },
     assetsDir: '',
     copyPublicDir: false,
     emptyOutDir: true,
@@ -413,7 +598,7 @@ export default defineConfig({
     format: 'es',
     // a build makes the workers with these alone: the engine worker's QuickJS is this checkout's, as the page's is, and
     // the workers import the sandbox bundle themselves
-    plugins: () => [widgetSandboxQuickjsPlugin(rootDir), widgetSandboxBundlesPlugin(rootDir)]
+    plugins: () => [widgetSandboxQuickjsPlugin(rootDir), widgetSandboxBundlesPlugin(rootDir), workerCodeCachePlugin()]
   },
   css: {
     devSourcemap: true,

@@ -1,6 +1,7 @@
 import type {MessageMedia} from '@layer';
 import clamp from '@helpers/number/clamp';
 import mapDeleteWhere from '@helpers/mapDeleteWhere';
+import mapSetNewest, {trimMapOldest} from '@helpers/mapSetNewest';
 
 /** The bubble sizing constants of widgets v0.1.0, the same on every client (docs/integration.md, "Bubble sizing"). */
 export const WIDGET_MIN_WIDTH = 200;
@@ -47,14 +48,8 @@ export function onWidgetHeightRemembered(listener: (key?: string) => void) {
   };
 }
 
-const trimHeights = () => {
-  while(heights.size > MAX_REMEMBERED_HEIGHTS) heights.delete(heights.keys().next().value);
-};
-
 export function rememberWidgetHeight(key: string, height: number, layout?: string) {
-  heights.delete(key);
-  heights.set(key, {height, layout});
-  trimHeights();
+  mapSetNewest(heights, key, {height, layout}, MAX_REMEMBERED_HEIGHTS);
   listeners.forEach((listener) => listener(key));
 }
 
@@ -65,12 +60,8 @@ export function restoreWidgetHeights(accountNumber: number, stored: StoredWidget
   const remembered = [...heights];
   heights.clear();
   for(const [fullMid, height, layout] of stored) heights.set(accountPrefix(accountNumber) + fullMid, {height, layout});
-  for(const [key, entry] of remembered) {
-    heights.delete(key);
-    heights.set(key, entry);
-  }
-
-  trimHeights();
+  for(const [key, entry] of remembered) mapSetNewest(heights, key, entry);
+  trimMapOldest(heights, MAX_REMEMBERED_HEIGHTS);
   listeners.forEach((listener) => listener());
 }
 

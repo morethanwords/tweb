@@ -113,16 +113,6 @@ export function navigateAuth(spec: CardSpec): void {
   setCurrentCard(spec);
 }
 
-/**
- * Type-narrowed payload accessor — useful inside `<Match when={matchCard('authCode')}>`.
- * Returns the spec when the current card matches, else `null`.
- */
-export function matchCard<K extends CardName>(name: K): Extract<CardSpec, {name: K}> | null {
-  const c = currentCard();
-  if(!c || c.name !== name) return null;
-  return c as Extract<CardSpec, {name: K}>;
-}
-
 /* ------------------------------------------------------------------ */
 /* Solid context                                                      */
 /* ------------------------------------------------------------------ */

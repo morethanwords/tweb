@@ -4,6 +4,7 @@ import getDeepProperty from '@helpers/object/getDeepProperty';
 import rootScope from '@lib/rootScope';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import simulateEvent from '@helpers/dom/dispatchEvent';
+import {SVG_NS} from '@helpers/dom/namespaces';
 
 export type CheckboxFieldColor = 'white' | 'secondary';
 
@@ -129,10 +130,10 @@ export default class CheckboxField {
       const box = document.createElement('div');
       box.classList.add('checkbox-box');
 
-      const checkSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      const checkSvg = document.createElementNS(SVG_NS, 'svg');
       checkSvg.classList.add('checkbox-box-check');
       checkSvg.setAttributeNS(null, 'viewBox', '0 0 24 24');
-      const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+      const use = document.createElementNS(SVG_NS, 'use');
       use.setAttributeNS(null, 'href', '#check');
       use.setAttributeNS(null, 'x', '-1');
       checkSvg.append(use);

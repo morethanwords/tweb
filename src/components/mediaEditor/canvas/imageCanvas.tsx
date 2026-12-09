@@ -6,6 +6,7 @@ import {initWebGL} from '@components/mediaEditor/webgl/initWebGL';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import {withCurrentOwner} from '@helpers/solid/withCurrentOwner';
 import {batch, createEffect, createReaction, onCleanup, onMount} from 'solid-js';
+import {getCoverScale} from '@helpers/canvas/getCoverCrop';
 import {useCropOffset} from './useCropOffset';
 
 
@@ -68,7 +69,7 @@ export default function ImageCanvas() {
         const [w1, h1] = snapToViewport(editorState.mediaRatio, cropOffset().width, cropOffset().height);
         const [w2, h2] = snapToViewport(squareRatio, cropOffset().width, cropOffset().height);
 
-        mediaState.scale = Math.max(w2 / w1, h2 / h1);
+        mediaState.scale = getCoverScale(w1, h1, w2, h2);
         mediaState.currentImageRatio = squareRatio;
 
         editorState.fixedImageRatioKey = '1x1';

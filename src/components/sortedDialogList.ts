@@ -17,6 +17,14 @@ import rootScope from '@lib/rootScope';
 import useElementSize from '@hooks/useElementSize';
 import {DIALOG_WITH_FOLDER_TAGS_HEIGHT, DialogFolderTagsContext} from '@components/folderTags/dialogFolderTags';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import type {AnyDialog} from '@lib/storages/dialogs';
+import type {PossibleDialog} from '@components/autonomousDialogList/base';
+import {isDialog} from '@appManagers/utils/dialogs/isDialog';
+
+/** The timer an avatar of the main list shows: the dialog's auto-delete period, nothing when it is off */
+export function getDialogAutoDeletePeriod(dialog: PossibleDialog) {
+  return isDialog(dialog) ? dialog.ttl_period || undefined : undefined;
+}
 
 export default class SortedDialogList {
   private appDialogsManager: typeof appDialogsManager;
@@ -27,6 +35,8 @@ export default class SortedDialogList {
   public onListLengthChange: () => void;
   public virtualFilterId: PeerId;
   public monoforumParentPeerId: PeerId;
+  /** how tall a row is, but for one with folder tags */
+  public itemSize: LoadingDialogSkeletonSize;
 
   /**
    * Whether this is the chat list of a folder (any folder - All, a custom one, the archive), as
@@ -77,7 +87,8 @@ export default class SortedDialogList {
       'indexKey',
       'virtualFilterId',
       'monoforumParentPeerId',
-      'onListLengthChange'
+      'onListLengthChange',
+      'itemSize'
     ]));
 
     this.virtualList = createDeferredSortedVirtualList({
@@ -186,7 +197,11 @@ export default class SortedDialogList {
   }
 
 
-  public async getIndexForKey(key: any) {
+  /**
+   * @param dialog the key's dialog as the page that brought it has it - its index is read off it then, as the
+   * worker would read it off the same dialog, instead of being asked for
+   */
+  public async getIndexForKey(key: any, dialog?: PossibleDialog) {
     const managers = bindManagersToSession(this.managers);
     if(key instanceof CustomPinnedDialog) return 0;
     if(key instanceof CustomSortedDialog) {
@@ -197,6 +212,10 @@ export default class SortedDialogList {
     }
     if(key === this.monoforumParentPeerId) return 0;
     if(key === this.virtualFilterId && key !== rootScope.myId) return 0;
+
+    if(dialog) {
+      return getDialogIndex(dialog, this.indexKey);
+    }
 
     if(this.monoforumParentPeerId) {
       const dialog = await managers.monoforumDialogsStorage.getDialogByParent(this.monoforumParentPeerId, key);
@@ -210,10 +229,19 @@ export default class SortedDialogList {
     )
   }
 
-  public async createItemForKey(key: any) {
+  /**
+   * @param dialog the key's dialog, when a page of dialogs brings it: the row is built from it without asking the
+   * worker for it again
+   */
+  public async createItemForKey(key: any, dialog?: PossibleDialog) {
+    // * a monoforum's row is read off the worker's own copy of its dialog, not the page's
+    if(this.monoforumParentPeerId) {
+      dialog = undefined;
+    }
+
     const {index, value} = await namedPromises({
-      index: this.getIndexForKey(key),
-      value: this.createElementForKey(key)
+      index: this.getIndexForKey(key, dialog),
+      value: this.createElementForKey(key, dialog)
     });
 
     return {id: key, index, value};
@@ -248,7 +276,7 @@ export default class SortedDialogList {
     return key === this.monoforumParentPeerId ? 'monoforum' : key === this.virtualFilterId ? 'topics' : undefined;
   }
 
-  public async createElementForKey(key: any): Promise<SortedDialogListItem> {
+  public async createElementForKey(key: any, dialog?: PossibleDialog): Promise<SortedDialogListItem> {
     if(key instanceof CustomPinnedDialog) return {
       type: 'custom-pinned-dialog',
       value: key
@@ -261,8 +289,11 @@ export default class SortedDialogList {
 
     const {options, loadPromises} = this.getDialogOptions(key);
 
-    const autoDeletePeriod = await this.getDialogAutoDeletePeriod(key);
+    const autoDeletePeriod = await this.loadDialogAutoDeletePeriod(key, dialog);
     options.autoDeletePeriod = autoDeletePeriod;
+    if(dialog) {
+      options.dialog = dialog as AnyDialog;
+    }
 
     const dialogElement = this.appDialogsManager.addListDialog(options);
     if(this.isMainList) {
@@ -277,17 +308,17 @@ export default class SortedDialogList {
     };
   }
 
-  private async getDialogAutoDeletePeriod(key: any) {
+  private async loadDialogAutoDeletePeriod(key: any, dialog?: PossibleDialog) {
     if(
       key instanceof CustomPinnedDialog ||
       key instanceof CustomSortedDialog ||
       !this.isMainList
     ) return;
 
-    const dialog = await this.managers.dialogsStorage.getDialogOnly(key);
+    dialog ??= await this.managers.dialogsStorage.getDialogOnly(key);
     if(!dialog) return;
 
-    return dialog.ttl_period || undefined;
+    return getDialogAutoDeletePeriod(dialog);
   }
 
   public addDeferredItems(items: DeferredSortedVirtualListItem<SortedDialogListItem>[], totalCount: number) {
@@ -425,8 +456,11 @@ export default class SortedDialogList {
     return true;
   }
 
-  public async update(key: any, canFinish: () => boolean = () => true) {
-    const index = await this.getIndexForKey(key);
+  /**
+   * @param dialog the key's dialog as a page brought it: its place is read off it (getIndexForKey)
+   */
+  public async update(key: any, canFinish: () => boolean = () => true, dialog?: PossibleDialog) {
+    const index = await this.getIndexForKey(key, dialog);
     if(!canFinish()) {
       return;
     }
@@ -500,7 +534,7 @@ export class CustomSortedDialog {
   }
 }
 
-type SortedDialogListItem = {
+export type SortedDialogListItem = {
   type: 'custom-pinned-dialog',
   value: CustomPinnedDialog;
 } | {

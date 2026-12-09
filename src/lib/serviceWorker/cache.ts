@@ -16,14 +16,15 @@ function timeoutRace<T extends Promise<any>>(promise: T) {
 
 export async function requestCache(event: FetchEvent) {
   try {
-    // const cache = await ctx.caches.open(CACHE_ASSETS_NAME);
-    const cache = await timeoutRace(ctx.caches.open(CACHE_ASSETS_NAME));
-    const file = await timeoutRace(cache.match(event.request, {ignoreVary: true}));
+    // * one round trip to the browser for each of the app's ~550 module scripts: opening the cache is a second one,
+    // * needed only to put what is not there yet
+    const file = await timeoutRace(ctx.caches.match(event.request, {cacheName: CACHE_ASSETS_NAME, ignoreVary: true}));
 
     if(file && isCorrectResponse(file)) {
       return file;
     }
 
+    const cache = await timeoutRace(ctx.caches.open(CACHE_ASSETS_NAME));
     const headers: HeadersInit = {'Vary': '*'};
     let response = await fetch(event.request, {headers});
     if(isCorrectResponse(response)) {

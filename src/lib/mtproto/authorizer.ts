@@ -29,9 +29,17 @@ import safeAssign from '@helpers/object/safeAssign';
 import getTransportError from '@lib/mtproto/transports/getTransportError';
 import withTimeout from '@helpers/schedulers/withTimeout';
 import noop from '@helpers/noop';
+import {PREPARED_TEMP_GRACE, TEMP_AUTH_KEY_EXPIRES_IN} from '@lib/mtproto/tempAuthKeys';
+import {KNOWN_DH_PRIME_HEX as DH_PRIME_HEX} from '@lib/crypto/dhPrime';
 
-// * how long a try at a permanent key made anew, on a connection of its own, waits for the server
-const AUTH_ANEW_ATTEMPT_TIMEOUT = 30e3;
+// * how long a handshake on a connection of its own (a permanent key made anew, a temporary key made beside a new
+// * permanent one) waits for the server
+const OWN_CONNECTION_TIMEOUT = 30e3;
+
+// * the only DH group the server may use, with g = 3
+const DH_G = 3;
+
+type ClientDh = {b: Uint8Array, gB: Promise<Uint8Array>};
 
 type AuthOptions = {
   dcId: number,
@@ -57,7 +65,8 @@ type AuthOptions = {
   retry?: number,
 
   b?: Uint8Array,
-  g?: number,
+  // * b and g^b made while the server answers req_DH_params, for the one group it may answer with
+  clientDh?: ClientDh,
   gA?: Uint8Array,
   dhPrime?: Uint8Array,
 
@@ -113,6 +122,10 @@ export class Authorizer {
     [dcId: DcId]: Promise<AuthOptions>
   };
 
+  private preparedTemp: {
+    [dcId: string]: Promise<AuthOptions>
+  };
+
   private transportType: TransportType;
 
   private getTransportTypePromise: Promise<void>;
@@ -128,6 +141,7 @@ export class Authorizer {
     safeAssign(this, options);
     this.log = logger('AUTHORIZER');
     this.cached = {};
+    this.preparedTemp = {};
   }
 
   private sendPlainRequest(transport: MTTransport, requestArray: Uint8Array) {
@@ -354,7 +368,9 @@ export class Authorizer {
 
     let deserializer: Awaited<ReturnType<Authorizer['sendPlainRequest']>>;
     try {
-      deserializer = await this.sendPlainRequest(auth.transport, requestBytes);
+      const promise = this.sendPlainRequest(auth.transport, requestBytes);
+      auth.clientDh = this.makeClientDh();
+      deserializer = await promise;
     } catch(error) {
       this.log.error('Send req_DH_params FAIL!', error);
       throw error;
@@ -433,13 +449,12 @@ export class Authorizer {
     if(DEBUG) {
       this.log('Done decrypting answer');
     }
-    auth.g = response.g;
     auth.dhPrime = response.dh_prime;
     auth.gA = response.g_a;
     auth.serverTime = response.server_time;
     auth.retry = 0;
 
-    this.verifyDhParams(auth.g, auth.dhPrime, auth.gA);
+    this.verifyDhParams(response.g, auth.dhPrime, auth.gA);
 
     const offset = deserializer.getOffset();
 
@@ -461,7 +476,7 @@ export class Authorizer {
     }
 
     const dhPrimeHex = bytesToHex(dhPrime);
-    if(g !== 3 || dhPrimeHex !== 'c71caeb9c6b1c9048e6c522f70f13f73980d40238e3e21c14934d037563d930f48198a0aa7c14058229493d22530f4dbfa336f6e0ac925139543aed44cce7c3720fd51f69458705ac68cd4fe6b6b13abdc9746512969328454f18faf8c595f642477fe96bb2a941d5bcd1d4ac8cc49880708fa9b378e3c4f3a9060bee67cf9a4a4a695811051907e162753b56b0f6b410dba74d8a84b2a14b3144e0ef1284754fd17ed950d5965b4b9dd46582db1178d169c6bc465b0d6ff9ca3928fef5b9ae4e418fc15e83ebea0f87fa9ff5eed70050ded2849f47bf959d956850ce929851f0d8115f635b105ee2e4e15d04b2454bf6f4fadf034b10403119cd8e3b92fcc5b') {
+    if(g !== DH_G || dhPrimeHex !== DH_PRIME_HEX) {
       // The verified value is from https://core.telegram.org/mtproto/security_guidelines
       throw new Error('[MT] DH params are not verified: unknown dhPrime');
     }
@@ -501,17 +516,19 @@ export class Authorizer {
     return true;
   }
 
+  private makeClientDh(): ClientDh {
+    const b = randomBytes(256);
+    const gB = CryptoWorker.invokeCrypto('mod-pow', [DH_G], b, bytesFromHex(DH_PRIME_HEX));
+    gB.catch(noop);
+    return {b, gB};
+  }
+
   private async sendSetClientDhParams(auth: AuthOptions): Promise<AuthOptions> {
-    const gBytes = bytesFromHex(auth.g.toString(16));
-
-    auth.b = randomBytes(256);
-
-    // let gB: Awaited<ReturnType<typeof CryptoWorker['modPow']>>;
-    try {
-      var gB = await CryptoWorker.invokeCrypto('mod-pow', gBytes, auth.b, auth.dhPrime);
-    } catch(error) {
-      throw error;
-    }
+    // * the group is the verified one (verifyDhParams), so the b made ahead for it serves, once
+    const clientDh = auth.clientDh ?? this.makeClientDh();
+    auth.clientDh = undefined;
+    auth.b = clientDh.b;
+    const gB = await clientDh.gB;
 
     const data = new TLSerialization({mtproto: true});
     data.storeObject({
@@ -617,46 +634,53 @@ export class Authorizer {
     }
 
     if(this.getTransportTypePromise) return this.getTransportTypePromise;
-    return this.getTransportTypePromise = transportController.pingTransports().then(({websocket}) => {
+    return this.getTransportTypePromise = transportController.pingTransportsRecent().then(({websocket}) => {
       this.transportType = websocket ? 'websocket' : 'https';
       this.log('will use transport:', this.transportType);
     });
   };
 
+  /**
+   * One handshake over a connection of its own, which has no deadline but this one: a handshake that hears nothing
+   * is given up and its connection closed
+   */
+  private async authOnOwnConnection(auth: Omit<AuthOptions, 'transport'>) {
+    const transport = this.dcConfigurator.chooseServer(auth.dcId, 'client', this.transportType, false);
+    try {
+      const promise = this.sendReqPQ({...auth, transport});
+      promise.catch(noop);
+      const made = await withTimeout(promise, OWN_CONNECTION_TIMEOUT);
+      if(!made) {
+        throw {type: 'TIMEOUT'} as ApiError;
+      }
+
+      return made;
+    } finally {
+      transport.destroy();
+    }
+  }
+
   private async _auth(dcId: DcId, anew?: boolean) {
     await this.getTransportType();
 
+    // * the permanent key's handshake
+    const auth = {dcId, temp: false, media: false} as const;
     let error: ApiError;
     let retries = 0;
     while(++retries <= 3) {
-      // * a key made anew goes over a connection of its own: the DC's networkers are on the shared one by then
-      const transport = this.dcConfigurator.chooseServer(dcId, 'client', this.transportType, !anew);
       try {
-        const auth = this.sendReqPQ({
-          dcId,
-          temp: false,
-          transport,
-          media: false
+        // * a key made anew goes over a connection of its own: the DC's networkers are on the shared one by then. It
+        // * is tried again when it hears nothing - the DC waits for this key
+        if(anew) {
+          return await this.authOnOwnConnection(auth);
+        }
+
+        return await this.sendReqPQ({
+          ...auth,
+          transport: this.dcConfigurator.chooseServer(dcId, 'client', this.transportType, true)
         });
-        if(!anew) {
-          return await auth;
-        }
-
-        // * that connection has no deadline but this one: a handshake that hears nothing is given up, its connection
-        // * closed (below), and tried again - the DC waits for this key
-        auth.catch(noop);
-        const made = await withTimeout(auth, AUTH_ANEW_ATTEMPT_TIMEOUT);
-        if(!made) {
-          throw {type: 'TIMEOUT'} as ApiError;
-        }
-
-        return made;
       } catch(err) {
         error = err as ApiError;
-      } finally {
-        if(anew) {
-          transport.destroy();
-        }
       }
     }
 
@@ -671,22 +695,73 @@ export class Authorizer {
   public auth(dcId: DcId, anew?: boolean) {
     if(anew) {
       delete this.cached[dcId];
+    } else if(this.cached[dcId]) {
+      return this.cached[dcId];
     }
 
-    return this.cached[dcId] ??= this._auth(dcId, anew).catch((err) => {
+    const promise = this.cached[dcId] = this._auth(dcId, anew).catch((err) => {
       delete this.cached[dcId];
       throw err;
     });
+
+    // * after the permanent key's handshake, which is first on the wire: the binding waits for it anyway
+    if(!anew && Modes.pfs) {
+      this.prepareTemp(dcId);
+    }
+
+    return promise;
   }
 
   /**
-   * One attempt at a temporary key over `transport`. The caller owns the
-   * connection: binding the key goes over the same one.
+   * With PFS a new permanent key is followed by a temporary one to talk over. The two handshakes
+   * have nothing in common - only the binding needs both keys - so the temporary key of the DC's
+   * main cluster is made beside the permanent one, over a connection of its own, and handed to
+   * the first `authTemp` that asks for it.
+   */
+  private prepareTemp(dcId: DcId) {
+    const key = '' + dcId;
+    if(this.preparedTemp[key]) {
+      return;
+    }
+
+    const promise = this.preparedTemp[key] = (async() => {
+      await this.getTransportType();
+      return this.authOnOwnConnection({dcId, temp: true, media: false, expiresIn: TEMP_AUTH_KEY_EXPIRES_IN});
+    })();
+
+    promise.catch(() => {
+      if(this.preparedTemp[key] === promise) {
+        delete this.preparedTemp[key];
+      }
+    });
+  }
+
+  // * the prepared temporary key, if there is one for this DC, it is ready in a moment and still has most of its life.
+  // * One that is not is left to itself: the caller's connection makes another, and the sign-in never waits on it
+  private async takePreparedTemp(dcId: DcId, media: boolean, expiresIn: number) {
+    const key = '' + dcId;
+    const promise = this.preparedTemp[key];
+    if(!promise || media || expiresIn !== TEMP_AUTH_KEY_EXPIRES_IN) {
+      return;
+    }
+
+    delete this.preparedTemp[key];
+    const prepared = await withTimeout(promise.catch(noop as () => undefined), PREPARED_TEMP_GRACE);
+    if(!prepared?.authKey || (prepared.expiresAt - this.timeManager.getServerTime()) < expiresIn / 2) {
+      return;
+    }
+
+    return prepared;
+  }
+
+  /**
+   * One attempt at a temporary key over `transport` - or the one prepared beside
+   * the permanent key. The caller owns the connection: binding the key goes over it.
    *
    * @param media for the media cluster of the DC, which has keys of its own
    */
-  public authTemp(dcId: DcId, media: boolean, transport: MTTransport, expiresIn: number) {
-    return this.sendReqPQ({
+  public async authTemp(dcId: DcId, media: boolean, transport: MTTransport, expiresIn: number) {
+    return await this.takePreparedTemp(dcId, media, expiresIn) ?? this.sendReqPQ({
       dcId,
       temp: true,
       transport,

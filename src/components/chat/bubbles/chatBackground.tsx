@@ -39,6 +39,7 @@ import {getChatBackgroundFromFullPeer, getGiftChatTheme} from '@components/chat/
 import classNames from '@helpers/string/classNames';
 import noop from '@helpers/noop';
 import liteMode from '@helpers/liteMode';
+import {placeCoverAtMiddle} from '@helpers/canvas/getCoverCrop';
 
 import styles from '@components/chat/bubbles/chatBackground.module.scss';
 
@@ -236,9 +237,10 @@ function createGiftModel(
 
     const dpr = patternCanvas.dpr || 1;
     const drawnWidth = patternCanvas.width / dpr, drawnHeight = patternCanvas.height / dpr;
-    const scale = Math.max(shown.width / drawnWidth, shown.height / drawnHeight);
-    const centerX = (shown.width - drawnWidth * scale) / 2 + (area.left + area.width / 2) * scale;
-    const centerY = (shown.height - drawnHeight * scale) / 2 + (area.top + area.height / 2) * scale;
+    const placed = placeCoverAtMiddle(drawnWidth, drawnHeight, shown.width, shown.height);
+    const scale = placed.scale;
+    const centerX = placed.x + (area.left + area.width / 2) * scale;
+    const centerY = placed.y + (area.top + area.height / 2) * scale;
     el.style.transform = `translate(${centerX - size / 2}px, ${centerY - size / 2}px) rotate(${area.rotation}deg) scale(${area.width * scale / size})`;
   };
 

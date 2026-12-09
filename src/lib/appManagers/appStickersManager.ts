@@ -2,8 +2,8 @@ import type {MyDocument} from '@appManagers/appDocsManager';
 import type {DownloadOptions} from '@appManagers/apiFileManager';
 import {Document, InputFileLocation, InputStickerSet, MessageEntity, MessagesAllStickers, MessagesFavedStickers, MessagesFeaturedStickers, MessagesFoundStickerSets, MessagesRecentStickers, MessagesStickers, MessagesStickerSet, PhotoSize, StickerPack, StickerSet, StickerSetCovered, Update, VideoSize} from '@layer';
 import {Modify} from '@types';
-import AppStorage from '@lib/storage';
-import {AccountDatabase, getDatabaseState} from '@config/databases/state';
+import type AppStorage from '@lib/storage';
+import type {AccountDatabase} from '@config/databases/state';
 import assumeType from '@helpers/assumeType';
 import fixBase64String from '@helpers/fixBase64String';
 import forEachReverse from '@helpers/array/forEachReverse';
@@ -92,7 +92,7 @@ export class AppStickersManager extends AppManager {
   }>;
 
   protected after() {
-    this.storage = new AppStorage(getDatabaseState(this.getAccountNumber()), 'stickerSets');
+    this.storage = this.appStoragesManager.getStickerSetsStore();
     this.clear(true);
 
     this.rootScope.addEventListener('user_auth', () => {

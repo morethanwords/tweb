@@ -114,6 +114,7 @@ import NBSP from '@helpers/string/nbsp';
 import {makeMediaSize, MediaSize} from '@helpers/mediaSize';
 import {MiddleEllipsisElement} from '@components/middleEllipsis';
 import parseUriParams from '@helpers/string/parseUriParams';
+import getChatRoutePeer from '@lib/getChatRoutePeer';
 import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
 import isLocalMessage from '@appManagers/utils/messages/isLocalMessage';
 import findUpTag from '@helpers/dom/findUpTag';
@@ -2114,24 +2115,16 @@ export class AppImManager extends EventListenerBase<{
     }
 
     switch(splitted[0]) {
-      default: {
-        const p = splitted[0].slice(1);
+      default:
+      case '#/im': {
         // Only a username or a peer id is a route. Any other bare fragment (an
         // in-page anchor such as the skip link's #column-center) would otherwise
-        // fall through to '#/im' and open a NaN peer.
-        if(p[0] !== '@' && !p.isPeerId()) {
-          return;
-        }
-
-        params.p = p;
-      }
-
-      case '#/im': {
-        if(!Object.keys(params).length) {
+        // open a NaN peer.
+        const p = getChatRoutePeer(splitted[0], params.p);
+        if(!p) {
           break;
         }
 
-        const p: string = params.p;
         const postId = params.post !== undefined ? +params.post : undefined;
         const messageId = postId || (params.message !== undefined ? +params.message : undefined);
         const threadId = params.thread !== undefined ? +params.thread : undefined;

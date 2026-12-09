@@ -27,6 +27,8 @@
 
 import {IS_APPLE_MOBILE, IS_SAFARI} from '@environment/userAgent';
 import acquireStream, {StreamAcquisition} from '@lib/calls/helpers/acquireStream';
+import drawMediaCrop from '@helpers/canvas/drawMediaCrop';
+import getCoverCrop from '@helpers/canvas/getCoverCrop';
 
 export interface NativeVideoRecorderConfig {
   // Square output dimensions written to the encoded file. 400 = the larger of
@@ -309,10 +311,9 @@ export default class NativeVideoRecorder {
     if(!v || !ctx) return;
     const vw = v.videoWidth, vh = v.videoHeight;
     if(!vw || !vh) return;
+    // * a square box the size of the shorter side: the crop is that square, to the pixel
     const side = Math.min(vw, vh);
-    const sx = (vw - side) / 2;
-    const sy = (vh - side) / 2;
-    ctx.drawImage(v, sx, sy, side, side, 0, 0, this.config.width, this.config.height);
+    drawMediaCrop(ctx, v, getCoverCrop(vw, vh, side, side));
   }
 
   private startDrawLoop() {

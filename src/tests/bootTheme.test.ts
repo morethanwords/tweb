@@ -3,9 +3,13 @@ import {resolve} from 'node:path';
 import {SETTINGS_INIT} from '@config/state';
 import themeController, {BOOT_THEME_KEY} from '@helpers/themeController';
 import {setAppSettingsSilent} from '@stores/appSettings';
+import {inlineScriptsForTest} from '@/tests/helpers/inlineScript';
+import {stubSystemDark} from '@/tests/helpers/systemColorScheme';
 
-// * index.html as served: its inline scripts are all a page runs before the app is loaded
-const html = readFileSync(resolve(__dirname, '../../index.html'), 'utf8');
+// * index.html as served: its inline scripts are all a page runs before the app is loaded - those written in its text,
+// * and those built into it from their sources (scripts/inline-scripts-plugin.ts), as the page gets them; but the boot
+// * snapshot's reader (the one with an id), which paints nothing of the theme
+const html = inlineScriptsForTest(readFileSync(resolve(__dirname, '../../index.html'), 'utf8'));
 const inlineScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
 const META_NAMES = ['theme-color', 'color-scheme'] as const;
 const servedMeta = (name: typeof META_NAMES[number]) => html.match(new RegExp(`<meta name="${name}" content="([^"]*)">`))[1];
@@ -33,9 +37,7 @@ function openPage() {
   return whatIsPainted();
 }
 
-const setSystemDark = (dark: boolean) => {
-  window.matchMedia = ((query: string) => ({matches: dark && query.includes('dark')})) as any;
-};
+const setSystemDark = (dark: boolean) => stubSystemDark(window, dark);
 
 const asServed = {background: '', scheme: servedMeta('color-scheme'), themeColor: servedMeta('theme-color')};
 

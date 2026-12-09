@@ -4,6 +4,7 @@ import type {AnyDialog} from '@lib/storages/dialogs';
 import {REAL_FOLDERS} from '@appManagers/constants';
 import getDialogIndexKey from '@appManagers/utils/dialogs/getDialogIndexKey';
 import getDialogIndex from '@appManagers/utils/dialogs/getDialogIndex';
+import {sortFoldersByPlace} from '@appManagers/utils/dialogs/getFolderTabsOrder';
 import {DialogColors} from '@appManagers/utils/peers/dialogColors';
 import {appState} from '@stores/appState';
 import usePremium from '@stores/premium';
@@ -59,9 +60,8 @@ const store = createRoot(() => {
   // * the state's copy of the folders is the one the dialogs' indexes are made for: its local ids
   // * are renumbered on a reorder, the folder tabs keep theirs
   const filters = createMemo(() => {
-    return (appState.filtersArr || [])
-    .filter((filter) => !REAL_FOLDERS.has(filter.id) && getFolderTagColor(filter) !== undefined)
-    .sort((a, b) => a.localId - b.localId);
+    return sortFoldersByPlace((appState.filtersArr || [])
+    .filter((filter) => !REAL_FOLDERS.has(filter.id) && getFolderTagColor(filter) !== undefined));
   });
 
   return {shown, filters, chatListNarrow, setForumOpen};

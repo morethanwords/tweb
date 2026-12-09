@@ -3,11 +3,12 @@ import {getGradientPixels, GRADIENT_PHASES, GRADIENT_SIZE} from '@helpers/freefo
 import clamp from '@helpers/number/clamp';
 import bytesToDataURL from '@helpers/bytes/bytesToDataURL';
 import crc32 from '@helpers/number/crc32';
-import {zlibSync} from 'fflate';
+import type {zlibSync as ZlibSync} from 'fflate';
 import {holdCount, releaseCount} from '@helpers/holdCount';
 import {lerp} from '@helpers/lerp';
 import setStyleProperty from '@helpers/dom/setStyleProperty';
 import accumulate from '@helpers/array/accumulate';
+import noop from '@helpers/noop';
 
 // * the outgoing bubbles' fill when the theme gives them more than one colour: a gradient over the chat's frame
 // * (`.bubbles`), of which every bubble shows the part it stands over, as on Android, iOS and Desktop
@@ -297,6 +298,25 @@ export function makeOutgoingMessageGradient(colors: ColorRgb[] | undefined) {
 // * without it
 const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
 
+// * fflate deflates the pictures, and comes on its own, not in the app's start: the chat list it starts with has no
+// * bubbles. It is fetched once a gradient is applied, or soon after a theme without one (a chat's own theme may have
+// * one), and a gradient applied before it is here is applied as it comes
+let zlibSync: typeof ZlibSync;
+let deflateLoading: Promise<void>;
+function loadDeflate() {
+  return deflateLoading ??= import('fflate').then((fflate) => {
+    zlibSync = fflate.zlibSync;
+  });
+}
+
+const DEFLATE_PRELOAD_DELAY = 2000;
+let deflatePreloading = false;
+function preloadDeflate() {
+  if(deflatePreloading || zlibSync) return;
+  deflatePreloading = true;
+  setTimeout(() => loadDeflate().catch(noop), DEFLATE_PRELOAD_DELAY);
+}
+
 function makePicture(width: number, height: number, pixels: Uint8ClampedArray) {
   // * a byte of the filter (2, the row above), then red, green and blue of each pixel, less those above it
   const stride = width * 3 + 1;
@@ -471,6 +491,7 @@ function setClasses(frame: HTMLElement, phase: number, advance?: number) {
 // * what draws the gradient for a whole chat (`OutgoingGradientUnion`), told of a theme applied: it may give the chat a
 // * gradient or take it away
 const appliedListeners = new Set<VoidFunction>();
+const waitingGradients = new WeakMap<HTMLElement, OutgoingMessageGradient>();
 export function subscribeOutgoingMessageGradient(callback: VoidFunction) {
   appliedListeners.add(callback);
   return (): void => void appliedListeners.delete(callback);
@@ -484,6 +505,22 @@ export function hasOutgoingMessageGradient(element: Element) {
 
 /** the outgoing bubbles' gradient of a theme on the element it is applied on (`themeController`) */
 export function applyOutgoingMessageGradient(element: HTMLElement, gradient: OutgoingMessageGradient | undefined) {
+  if(gradient && !zlibSync) {
+    // * the last one asked for this element is applied once its pictures can be made
+    const isWaiting = waitingGradients.has(element);
+    waitingGradients.set(element, gradient);
+    if(!isWaiting) loadDeflate().then(() => {
+      if(!waitingGradients.has(element)) return;
+      const waiting = waitingGradients.get(element);
+      waitingGradients.delete(element);
+      applyOutgoingMessageGradient(element, waiting);
+    }, noop);
+    return;
+  }
+
+  waitingGradients.delete(element);
+  if(!gradient) preloadDeflate();
+
   let background = 'none';
   const images = new Array<string>(GRADIENT_PHASES).fill('none');
   if(gradient?.freeform) {

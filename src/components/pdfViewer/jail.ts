@@ -23,6 +23,7 @@
 import pdfFrameMain from '@components/pdfViewer/frame';
 import sha256 from '@lib/crypto/utils/sha256';
 import bytesToBase64 from '@helpers/bytes/bytesToBase64';
+import {escapeHtmlQuotes} from '@helpers/string/encodeEntities';
 
 const INNER_CSP = [
   `default-src 'none'`,
@@ -81,8 +82,6 @@ html, body {
 }
 `;
 
-const escapeAttribute = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-
 // where each viewer's token goes into the markup built once for all of them; the script reads it from there, so
 // its hash stays the same
 const TOKEN_PLACEHOLDER = '%VIEWER_TOKEN%';
@@ -112,9 +111,9 @@ function getInnerHtml() {
  * its `init` by (`PdfFrameInit`).
  */
 export default async function getPdfJailHtml(title: string, token: string) {
-  const inner = (await getInnerHtml()).replace(TOKEN_PLACEHOLDER, escapeAttribute(token));
+  const inner = (await getInnerHtml()).replace(TOKEN_PLACEHOLDER, escapeHtmlQuotes(token));
   return `<!doctype html><html><head><meta charset="utf-8">` +
     `<meta http-equiv="Content-Security-Policy" content="frame-src 'none'">` +
     `<style>html, body, iframe { display: block; margin: 0; border: 0; width: 100%; height: 100%; overflow: hidden; }</style></head>` +
-    `<body><iframe sandbox="allow-scripts" title="${escapeAttribute(title)}" srcdoc="${escapeAttribute(inner)}"></iframe></body></html>`;
+    `<body><iframe sandbox="allow-scripts" title="${escapeHtmlQuotes(title)}" srcdoc="${escapeHtmlQuotes(inner)}"></iframe></body></html>`;
 }

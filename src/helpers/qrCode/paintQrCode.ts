@@ -35,9 +35,20 @@ export type PaintQrOptions = {
    * the canvas filling its container during that window).
    */
   canvasClass?: string;
-  /** Already-loaded `qr-code-styling` constructor; loaded lazily by the caller. */
-  QRCodeStylingCtor: any;
+  /** The canvas is appended hidden (`visibility`), for the caller to show once it has decided to */
+  hidden?: boolean;
+  /** Already-loaded `qr-code-styling` constructor; loaded here (`loadQRCodeStyling`) when none is given. */
+  QRCodeStylingCtor?: any;
 };
+
+// * the `qr-code-styling` constructor, loaded once (again after a failed load): a caller starts it as early as it likes
+let constructorPromise: Promise<any>;
+export function loadQRCodeStyling(): Promise<any> {
+  return constructorPromise ??= import('qr-code-styling' as any).then((module) => module.default, (err) => {
+    constructorPromise = undefined;
+    throw err;
+  });
+}
 
 // The Telegram logo SVG is identical for a given tint every paint; fetch +
 // recolor + data-URL it once per colour instead of on every QR regenerate.
@@ -54,9 +65,12 @@ function getLogoUrl(logoColor: string): Promise<string> {
 }
 
 export async function paintQrCode(options: PaintQrOptions) {
-  const {data, size, host, background, foreground, logoColor, pixelRatio = window.devicePixelRatio, QRCodeStylingCtor} = options;
+  const {data, size, host, background, foreground, logoColor, pixelRatio = window.devicePixelRatio} = options;
 
-  const logoUrl = await getLogoUrl(logoColor);
+  const [QRCodeStylingCtor, logoUrl] = await Promise.all([
+    options.QRCodeStylingCtor ?? loadQRCodeStyling(),
+    getLogoUrl(logoColor)
+  ]);
 
   const qrCode = new QRCodeStylingCtor({
     width: size * pixelRatio,
@@ -73,6 +87,7 @@ export async function paintQrCode(options: PaintQrOptions) {
   qrCode.append(host);
   const canvas = host.lastChild as HTMLCanvasElement;
   if(options.canvasClass) canvas.classList.add(options.canvasClass);
+  if(options.hidden) canvas.style.visibility = 'hidden';
 
   // qr-code-styling races the image-load against a 1s upper bound — matches the
   // legacy behaviour so we don't leave the host stuck behind a never-loading logo.

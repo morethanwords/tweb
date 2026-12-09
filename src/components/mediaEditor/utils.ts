@@ -5,6 +5,7 @@ import {FontInfo, FontKey, NumberPair, ResizableLayer, TextLayerInfo} from '@com
 import StickerType from '@config/stickerType';
 import {IS_FIREFOX} from '@environment/userAgent';
 import {isEncodedOnWhite} from '@helpers/canvas/fillUnderJpeg';
+import {getCoverScale} from '@helpers/canvas/getCoverCrop';
 import {hexaToHsla} from '@helpers/color';
 import {logger} from '@lib/logger';
 
@@ -73,7 +74,7 @@ export function getSnappedViewportsScale(ratio: number, vw1: number, vh1: number
   [vw1, vh1] = snapToViewport(ratio, vw1, vh1);
   [vw2, vh2] = snapToViewport(ratio, vw2, vh2);
 
-  return Math.max(vw1 / vw2, vh1 / vh2);
+  return getCoverScale(vw2, vh2, vw1, vh1);
 }
 
 export function getContrastColor(color: string) {

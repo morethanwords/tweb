@@ -1,6 +1,7 @@
 import {createMemo, JSX} from 'solid-js';
 import {ButtonIconTsx} from '@components/buttonIconTsx';
 import {I18n, i18n, LangPackKey} from '@lib/langPack';
+import {CHAT_LIST_SELECTION_HEADER_CLASS} from '@lib/bootSnapshot/pageMarks';
 
 /**
  * The header the left sidebar wears while rows are being selected: what is held, and what can be
@@ -28,7 +29,7 @@ export default function DialogsSelectionHeader(props: {
   const title = <div class="sidebar-header__title">{count()}</div>;
 
   return (
-    <div class="sidebar-header chatlist-selection-header">
+    <div class={`sidebar-header ${CHAT_LIST_SELECTION_HEADER_CLASS}`}>
       <ButtonIconTsx
         class="close sidebar-close-button"
         icon="close"

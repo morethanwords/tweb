@@ -34,6 +34,7 @@ import liteMode from '@helpers/liteMode';
 import pause from '@helpers/schedulers/pause';
 import {doubleRaf} from '@helpers/schedulers';
 import noop from '@helpers/noop';
+import {onAccountSwitchStart} from '@lib/bootSnapshot';
 import type AppMediaViewerBase from '@components/mediaViewer/base';
 
 // * how long the switch waits at most for what closed screens save on their way out: a save that hangs
@@ -102,6 +103,10 @@ async function _switchAccount(to: ActiveAccountNumber, options: SwitchAccountOpt
   if(to === from) {
     return true;
   }
+
+  // * the list the last session left of the account it leaves, if it is still up, goes now: not to be seen over the
+  // * next account's, nor pressed on it
+  onAccountSwitchStart();
 
   const accountData = await AccountController.get(to);
   if(!accountData.userId) {

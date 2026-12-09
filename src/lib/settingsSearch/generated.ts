@@ -219,6 +219,7 @@ const generated: GeneratedSettingsSearchData = {
     {id: 'AppExperimentalTab:Experimental.Engine', sectionId: 'AppExperimentalTab', kind: 'subsection', titleLangKey: 'Experimental.Engine'},
     {id: 'AppExperimentalTab:Experimental.HideNonContactLinks', sectionId: 'AppExperimentalTab', kind: 'row', titleLangKey: 'Experimental.HideNonContactLinks'},
     {id: 'AppExperimentalTab:Experimental.IconLibrary', sectionId: 'AppExperimentalTab', kind: 'option', titleLangKey: 'Experimental.IconLibrary'},
+    {id: 'AppExperimentalTab:Experimental.InstantChatList', sectionId: 'AppExperimentalTab', kind: 'row', titleLangKey: 'Experimental.InstantChatList'},
     {id: 'AppExperimentalTab:Experimental.Interface', sectionId: 'AppExperimentalTab', kind: 'subsection', titleLangKey: 'Experimental.Interface'},
     {id: 'AppExperimentalTab:Experimental.Logs', sectionId: 'AppExperimentalTab', kind: 'subsection', titleLangKey: 'Experimental.Logs'},
     {id: 'AppExperimentalTab:Experimental.Logs.Clear', sectionId: 'AppExperimentalTab', kind: 'row', titleLangKey: 'Experimental.Logs.Clear'},

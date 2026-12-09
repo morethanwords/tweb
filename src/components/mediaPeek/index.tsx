@@ -19,6 +19,7 @@ import findUpClassName from '@helpers/dom/findUpClassName';
 import isDocumentRTL from '@helpers/dom/isDocumentRTL';
 import ListenerSetter from '@helpers/listenerSetter';
 import {MediaSize, makeMediaSize} from '@helpers/mediaSize';
+import getCoverCrop, {getCoverScale} from '@helpers/canvas/getCoverCrop';
 import {getMiddleware, Middleware, MiddlewareHelper} from '@helpers/middleware';
 import classNames from '@helpers/string/classNames';
 import windowSize from '@helpers/windowSize';
@@ -173,7 +174,7 @@ function getEntryLayout(kind: MediaPeekKind, media: MediaPeekSource['media'], re
   if(kind === 'photo' || kind === 'video') {
     const dimensions = getMediaDimensions(media) || makeMediaSize(rect.width, rect.height);
     // * never smaller than what it is opened on, never bigger than the window
-    const scale = Math.max(1, rect.width / dimensions.width, rect.height / dimensions.height);
+    const scale = Math.max(1, getCoverScale(dimensions.width, dimensions.height, rect.width, rect.height));
     const size = makeMediaSize(dimensions.width * scale, dimensions.height * scale)
     .aspectFitted(makeMediaSize(windowWidth - MEDIA_MARGIN * 2, windowHeight - MEDIA_MARGIN * 2));
     return {box: size, size, shift: 0};
@@ -227,14 +228,15 @@ function getEntryOrigin(
   }
 
   // * a cropped thumbnail grows into the whole picture
-  const scale = Math.max(rect.width / size.width, rect.height / size.height);
+  const cover = getCoverCrop(size.width, size.height, rect.width, rect.height);
+  const {scale} = cover;
   return {
     x,
     y,
     scale,
     crop: {
-      x: Math.max(0, (size.width - rect.width / scale) / 2),
-      y: Math.max(0, (size.height - rect.height / scale) / 2),
+      x: cover.x,
+      y: cover.y,
       radii: getEffectiveCornerRadii(originElement, rect, overflowElement).map((radius) => radius / scale)
     },
     edges

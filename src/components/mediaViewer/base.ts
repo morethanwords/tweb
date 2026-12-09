@@ -102,6 +102,7 @@ import {getMoverTransform, MOVER_TRANSFORM_PROPERTY, MOVER_TRANSFORM_SYNCED_CLAS
 import createSourceFloatings from '@components/mediaViewer/sourceFloatings';
 import {bindManagersToSession, getSessionOf} from '@lib/accounts/bindManagersToAccount';
 import {isSessionLeaving} from '@lib/accounts/getCurrentAccount';
+import {SVG_NS} from '@helpers/dom/namespaces';
 
 const ZOOM_STEP = 0.5;
 const ZOOM_INITIAL_VALUE = 1;
@@ -1682,7 +1683,7 @@ export default class AppMediaViewerBase<
 
         const {width, height} = containerRect;
 
-        const newSvg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+        const newSvg = document.createElementNS(SVG_NS, 'svg');
         newSvg.setAttributeNS(null, 'width', '' + width);
         newSvg.setAttributeNS(null, 'height', '' + height);
 

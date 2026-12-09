@@ -6,8 +6,11 @@
 // a non-painting tab still boots
 import '@helpers/dom/previewUnfreeze';
 import '@helpers/dom/previewRaf';
+// * the MTProto worker starts here, before the rest of the entry is evaluated; apiManagerProxy takes it
+import '@lib/mainWorker/startMainWorker';
 import App from '@config/app';
 import blurActiveElement from '@helpers/dom/blurActiveElement';
+import toViewportUnit from '@helpers/dom/toViewportUnit';
 import {IS_STICKY_INPUT_BUGGED} from '@helpers/dom/fixSafariStickyInputFocusing';
 import loadFonts from '@helpers/dom/loadFonts';
 import IS_EMOJI_SUPPORTED from '@environment/emojiSupport';
@@ -15,6 +18,7 @@ import {IS_ANDROID, IS_APPLE, IS_APPLE_MOBILE, IS_FIREFOX, IS_MOBILE, IS_SAFARI}
 import '@/materialize.scss';
 import '@/scss/style.scss';
 import pause from '@helpers/schedulers/pause';
+import noop from '@helpers/noop';
 import setWorkerProxy from '@helpers/setWorkerProxy';
 import toggleAttributePolyfill from '@helpers/dom/toggleAttributePolyfill';
 import rootScope from '@lib/rootScope';
@@ -50,6 +54,8 @@ import {getCurrentAccount} from '@lib/accounts/getCurrentAccount';
 import AccountController from '@lib/accounts/accountController';
 import {changeAccount} from '@lib/accounts/changeAccount';
 import {getValidatedAccount} from '@lib/accounts/getValidatedAccount';
+import {isOpenedFromTMe} from '@lib/accounts/redirectedStart';
+import {deleteLeftBootSnapshots, dropBootSnapshotsOfOtherDirection, purgeBootSnapshotsOfOthers, settleBootSnapshotOnStart} from '@lib/bootSnapshot/common';
 import isSlotServed, {takeAddAccountAfterStart} from '@lib/accounts/slotManagers';
 import {MAX_ACCOUNTS_FREE, MAX_ACCOUNTS_PREMIUM} from '@lib/accounts/constants';
 import sessionStorage from '@lib/sessionStorage';
@@ -58,8 +64,9 @@ import listenForWindowPrint from '@helpers/dom/windowPrint';
 import cancelImageEvents from '@helpers/dom/cancelImageEvents';
 import listenForLinkPress from '@helpers/dom/linkPress';
 import {DeactivatedScreen, onStartImportFailed, showDeactivatedScreen} from '@/pages/deactivatedScreen';
+import {bootstrapIm, importAppTopLevel} from '@/pages/bootstrapIm';
 import PasscodeLockScreenController from '@components/passcodeLock/passcodeLockScreenController'; PasscodeLockScreenController;
-import commonStateStorage from '@lib/commonStateStorage';
+import commonStateStorage, {readIsUsingPasscode} from '@lib/commonStateStorage';
 import {useAppSettings, setAppSettingsSilent} from '@stores/appSettings';
 import {isUserCollapsedLeft} from '@helpers/updateColumnWidths';
 import {useMediaSizes} from '@helpers/mediaSizes';
@@ -120,13 +127,14 @@ function getPermanentWebVersion() {
   }
 }
 
+// * the sign-in page's code: loaded ahead as the start knows it goes there, and taken as it mounts
+function importAuthFlow() {
+  return import('./pages/mountAuthFlow');
+}
+
 async function checkLastActiveAccountFromTMe() {
   try {
-    if(
-      App.isMainDomain &&
-      document.referrer &&
-      /^(t|telegram)\.me/i.test(new URL(document.referrer).host)
-    ) {
+    if(isOpenedFromTMe()) {
       const [totalAccounts, {accountNumber}] = await Promise.all([
         AccountController.getUnencryptedTotalAccounts(),
         sessionStorage.get('xt_instance')
@@ -150,8 +158,7 @@ function setViewportHeightListeners() {
   let setViewportVH = false/* , hasFocus = false */;
   let lastVH: number;
   const setVH = () => {
-    let vh = (setViewportVH && !overlayCounter.isOverlayActive ? (w as VisualViewport).height || (w as Window).innerHeight : getAppWindow().innerHeight) * 0.01;
-    vh = +vh.toFixed(2);
+    const vh = toViewportUnit(setViewportVH && !overlayCounter.isOverlayActive ? (w as VisualViewport).height || (w as Window).innerHeight : getAppWindow().innerHeight);
     if(lastVH === vh) {
       return;
     } else if(IS_TOUCH_SUPPORTED && lastVH < vh && (vh - lastVH) > 1) {
@@ -474,9 +481,15 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
 
   // the media editor the sign-up screen opens for the new account's photo mounts the app's top level, which nothing
   // has loaded yet then
-  setHotReloadGuardLoader(() => import('./pages/bootstrapIm').then(({importAppTopLevel}) => importAppTopLevel()));
+  setHotReloadGuardLoader(importAppTopLevel);
 
   rootScope.managers = getProxiedManagers();
+  // * with the passcode on, or a change of it under way, no account's chat list is kept in the clear, nor shown: one left
+  // * from before goes with every other, and one on the screen at once (lib/bootSnapshot/common). With the snapshot off
+  // * (Modes.snapshot), what a start with it on left goes. The snapshots are the production servers' alone: a start on the
+  // * test servers, with accounts and a passcode of their own, leaves them be
+  if(Modes.snapshot) settleBootSnapshotOnStart(readIsUsingPasscode);
+  else if(!Modes.test) deleteLeftBootSnapshots();
   await checkLastActiveAccountFromTMe();
 
   if(IS_INSTALL_PROMPT_SUPPORTED) {
@@ -497,7 +510,6 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
 
     await I18n.getCacheLangPackAndApply();
 
-    if(IS_BETA) import('./pages/bootstrapIm'); // cache it
     // const settings = await commonStateStorage.get('settings');
     // const timeFormat =
     // I18n.setTimeFormat(settings?.timeFormat || STATE_INIT.settings?.timeFormat);
@@ -513,6 +525,9 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
   // * (1)
   const allStates = await apiManagerProxy.loadAllStates();
   const stateResult = allStates[getCurrentAccount()];
+  // * the snapshots of slots signed out of, or into by another user, elsewhere: Web A, or a tab of another slot - of the
+  // * production servers' slots, which the test servers' states are not
+  Modes.snapshot && purgeBootSnapshotsOfOthers(allStates);
 
   // console.log(stateResult);
   // await pause(10000000);
@@ -541,6 +556,9 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
   const onLanguageApply = () => {
     fillLocalizedDates();
     setUnreadMessagesText();
+    // * the start's first apply included: a snapshot painted in the other direction is not left on the screen till the
+    // * real list comes. With the snapshot on alone, as above
+    Modes.snapshot && dropBootSnapshotsOfOtherDirection();
   };
 
   const langPack = await I18n.getCacheLangPackAndApply();
@@ -555,10 +573,19 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
     return;
   }
 
-  apiManagerProxy.onLanguageChange(I18n.getLastRequestedLangCode());
-  await apiManagerProxy.sendAllStates(allStates);
+  // * the screen the tab is going to show is known from the state it has read: its code is loaded and run now, while
+  // * the worker makes the managers and the slot is checked, rather than after. The choice below is made as it was, and
+  // * goes the other way now and then (a slot served to another account, a sign-in handed over): that screen's code
+  // * loads then as it did
+  const startingAuthState = stateResult.state.authState;
+  (startingAuthState._ === 'authStateSignedIn' ?
+    importAppTopLevel() :
+    // * and the card it opens on, after it as the host loads it: the phone's form or the QR code
+    importAuthFlow().then(({preloadAuthFlow}) => preloadAuthFlow(startingAuthState))
+  ).catch(noop);
 
-  console.timeLog(TIME_LABEL, 'sent all states (2)');
+  // * the worker has the states since (3): it takes nothing more from them sent again
+  apiManagerProxy.onLanguageChange(I18n.getLastRequestedLangCode());
 
   // * a worker the tab joins may have made the managers of its slot for an account Web A has signed out of the slot
   // * since, or put another one in its place: they go then, and every tab of the worker starts again - this one at its
@@ -677,24 +704,19 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
       }
     })();
 
-    try {
-      // * the push subscription and what t.me knows of the sign-in are the browser's, shared by every slot and by the
-      // * tabs of the test servers, which do not see the accounts here: they end with the last account, not with a
-      // * tab opened on a slot nobody is signed in to
-      if(!Modes.test && !(await accountNumbersPromise).length) {
-        await Promise.all([
-          import('./lib/telegramMeWebManager'),
-          import('./lib/webPushApiManager')
-        ]).then(([meModule, pushModule]) => {
-          meModule.default.setAuthorized(false);
-          pushModule.default.unsubscribe();
-        });
-      }
-    } catch(err) {
-
+    // * the push subscription and what t.me knows of the sign-in are the browser's, shared by every slot and by the
+    // * tabs of the test servers, which do not see the accounts here: they end with the last account, not with a
+    // * tab opened on a slot nobody is signed in to. Beside the sign-in, which waits for none of it
+    if(!Modes.test) {
+      accountNumbersPromise.then((accountNumbers) => {
+        if(accountNumbers.length) return;
+        return import('./lib/accounts/signedOutCleanup').then(({default: cleanUpSignedOut}) => cleanUpSignedOut());
+      }).catch(noop);
     }
 
-    const {mountAuthFlow} = await import('./pages/mountAuthFlow').catch(onStartImportFailed);
+    const {mountAuthFlow, disposeActiveAuthFlow, onPreloadedCardFailed} = await importAuthFlow().catch(onStartImportFailed);
+    // * the card it opens on, loaded ahead (above): a failed load of it is one of the start's
+    onPreloadedCardFailed(authState, onStartImportFailed);
     const accountNumber = getCurrentAccount();
     mountAuthFlow(authState, {
       accountNumber,
@@ -707,7 +729,7 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
         await host.leave();
         changeAccount(previousAccount);
       } : undefined,
-      toIm: () => import('./pages/bootstrapIm').catch(onStartImportFailed).then(({bootstrapIm}) => bootstrapIm()),
+      toIm: () => bootstrapIm(disposeActiveAuthFlow),
       openAccount: (accountNumber) => changeAccount(accountNumber)
     });
   } else {
@@ -716,10 +738,7 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
     const fontsPromise = loadFonts();
     fadeInWhenFontsReady(document.getElementById('main-columns'), fontsPromise);
 
-    const [{bootstrapIm}, shouldAnimate] = await Promise.all([
-      import('./pages/bootstrapIm').catch(onStartImportFailed),
-      sessionStorage.get('should_animate_main')
-    ]);
+    const shouldAnimate = await sessionStorage.get('should_animate_main');
 
     const pageChatsEl = document.getElementById('page-chats') as HTMLDivElement;
 

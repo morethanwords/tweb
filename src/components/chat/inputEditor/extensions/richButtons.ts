@@ -20,6 +20,7 @@ import {
   richButtonInlineType,
   richButtonLabelText
 } from '@components/chat/inputEditor/richButtonModel';
+import {parseStoredJSON} from '@helpers/storedChoice';
 import ListenerSetter from '@helpers/listenerSetter';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import classNames from '@helpers/string/classNames';
@@ -52,9 +53,7 @@ function parseButtonAttributes(value: unknown): RichButtonAttributes | undefined
 }
 
 function parseJSONAttribute(element: HTMLElement, name: string) {
-  try {
-    return JSON.parse(element.getAttribute(name) || '');
-  } catch{}
+  return parseStoredJSON(element.getAttribute(name) || '');
 }
 
 /**

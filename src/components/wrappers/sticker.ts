@@ -46,6 +46,7 @@ import {createEffect, createRoot, on, onCleanup, Ref, untrack} from 'solid-js';
 import createMiddleware from '@helpers/solid/createMiddleware';
 import StickerType from '@config/stickerType';
 import readValue from '@helpers/solid/readValue';
+import {MEDIA_SPOILER_CLASS} from '@components/wrappers/mediaSpoilerClass';
 
 // https://github.com/telegramdesktop/tdesktop/blob/master/Telegram/SourceFiles/history/view/media/history_view_sticker.cpp#L40
 export const STICKER_EFFECT_MULTIPLIER = 1 + 0.245 * 2;
@@ -59,7 +60,7 @@ export const videosCache: {[key: string]: Promise<any>} = {};
 // * neither the premium lock nor a spoiler over the sticker is its thumbnail
 const getThumbFromContainer = (container: HTMLElement) => {
   let element = container.firstElementChild as HTMLElement;
-  while(element && (element.classList.contains('premium-sticker-lock') || element.classList.contains('media-spoiler-container'))) {
+  while(element && (element.classList.contains('premium-sticker-lock') || element.classList.contains(MEDIA_SPOILER_CLASS))) {
     element = element.nextElementSibling as HTMLElement;
   }
 

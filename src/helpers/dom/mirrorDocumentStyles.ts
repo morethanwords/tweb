@@ -4,6 +4,8 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
+import cssRulesToText from '@helpers/dom/cssRulesToText';
+
 /**
  * A Document Picture-in-Picture window starts as a blank document — none of the app's CSS reaches it.
  * This clones every stylesheet from `source` into `target` and keeps them live:
@@ -30,7 +32,7 @@ export default function mirrorDocumentStyles(source: Document, target: Document)
       let node = mirrored.get(owner);
       let cssText: string | undefined;
       try {
-        cssText = Array.from(sheet.cssRules).map((rule) => rule.cssText).join('\n');
+        cssText = cssRulesToText(sheet.cssRules);
       } catch{
         // Cross-origin sheet — cssRules throws. Re-link it by href instead of inlining.
       }

@@ -1,6 +1,7 @@
 import generatePathData from '@helpers/generatePathData';
 import {FormatterArguments, i18n, LangPackKey} from '@lib/langPack';
 import Icon from '@components/icon';
+import {SVG_NS} from '@helpers/dom/namespaces';
 
 export default class ChatDragAndDrop {
   container: HTMLDivElement;
@@ -21,10 +22,10 @@ export default class ChatDragAndDrop {
     this.outlineWrapper = document.createElement('div');
     this.outlineWrapper.classList.add('drop-outline-wrapper', 'disable-hover');
 
-    this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    this.svg = document.createElementNS(SVG_NS, 'svg');
     this.svg.classList.add('drop-outline');
 
-    this.path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    this.path = document.createElementNS(SVG_NS, 'path');
     this.path.classList.add('drop-outline-path');
 
     let dropIcon: HTMLElement;

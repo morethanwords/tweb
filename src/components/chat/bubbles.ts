@@ -319,6 +319,7 @@ import captureBubbleTransition, {
 } from '@components/chat/bubbleTransitions';
 import {fromOrigin, layOut} from '@components/chat/bubbleShape';
 import {ChatTarget, getChatTarget, isSameChatTarget} from '@components/chat/chatTarget';
+import {MEDIA_SPOILER_CLASS} from '@components/wrappers/mediaSpoilerClass';
 
 // TODO: fix new message won't be rendered if an old one is rendering in the moment
 
@@ -4347,7 +4348,7 @@ export default class ChatBubbles {
       return;
     }
 
-    const mediaSpoiler: HTMLElement = findUpClassName(target, 'media-spoiler-container');
+    const mediaSpoiler: HTMLElement = findUpClassName(target, MEDIA_SPOILER_CLASS);
     if(mediaSpoiler) {
       onMediaSpoilerClick({
         event: e,
@@ -8647,7 +8648,7 @@ export default class ChatBubbles {
   public dispatchWebPageClick(webPageContainer: HTMLAnchorElement, event: MouseEvent) {
     const target = event.target instanceof Element ? event.target : undefined;
     // * as in the chat, which sees it first: a spoiler over the preview's media is revealed, the link is not followed
-    const mediaSpoiler = target?.closest<HTMLElement>('.media-spoiler-container');
+    const mediaSpoiler = target?.closest<HTMLElement>('.' + MEDIA_SPOILER_CLASS);
     if(mediaSpoiler) {
       onMediaSpoilerClick({mediaSpoiler, event});
       cancelWebPageLink(event);

@@ -20,6 +20,7 @@ import {createSignal} from 'solid-js';
 import commonStateStorage from '@lib/commonStateStorage';
 import Icon from '@components/icon';
 import currencyStarIcon from '@components/currencyStarIcon';
+import whenIdle from '@helpers/schedulers/whenIdle';
 
 export const langPack: {[actionType: string]: LangPackKey} = {
   'messageActionChatCreate': 'ActionCreateGroup',
@@ -794,7 +795,7 @@ namespace I18n {
 
   function scheduleWarmTimeStrings(dateTimeFormat: Intl.DateTimeFormat, timeStrings: Map<number, string>) {
     const warm = () => warmTimeStrings(dateTimeFormat, timeStrings);
-    globalThis.requestIdleCallback ? globalThis.requestIdleCallback(warm) : setTimeout(warm, 100);
+    whenIdle(warm);
   }
 
   function formatTimeString(date: Date) {

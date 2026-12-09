@@ -19,14 +19,17 @@ function createStickersManager() {
   });
   const answers: {[method: string]: (params: any) => any} = {};
   const manager = new AppStickersManager();
+  const storage = {
+    getFromCache: (): any => undefined,
+    setToCache: (_key: string, value: any) => value,
+    set: vi.fn()
+  };
   Object.assign(manager as any, {
     apiManager: {invokeApi, invokeApiSingleProcess, invokeApiHashable},
     appDocsManager: {saveDoc: (doc: any) => doc},
-    storage: {
-      getFromCache: (): any => undefined,
-      setToCache: (_key: string, value: any) => value,
-      set: vi.fn()
-    }
+    // * the account's store of sticker sets, which after() takes
+    appStoragesManager: {getStickerSetsStore: () => storage},
+    storage
   });
   manager.clear(true);
   return {manager, invokeApi, invokeApiSingleProcess, answers};

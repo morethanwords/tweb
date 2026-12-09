@@ -43,6 +43,7 @@ import setCurrentTime from '@helpers/dom/setCurrentTime';
 import makeError from '@helpers/makeError';
 import {Middleware} from '@helpers/middleware';
 import {hotListen} from '@helpers/hotModule';
+import {SVG_NS} from '@helpers/dom/namespaces';
 
 
 const UNMOUNT_PRELOADER = true;
@@ -140,7 +141,7 @@ function createWaveformBars(waveform: Uint8Array, duration: number) {
     container = document.createElement('div');
     container.classList.add('audio-waveform');
 
-    svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg = document.createElementNS(SVG_NS, 'svg');
     svg.classList.add('audio-waveform-bars');
     svg.setAttributeNS(null, 'width', '' + availW);
     svg.setAttributeNS(null, 'height', '' + barHeightMax);

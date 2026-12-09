@@ -22,6 +22,7 @@ import {showWalletAlert} from '@components/wallet/alerts';
 import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import formatDuration from '@helpers/formatDuration';
+import {readStoredJSON} from '@helpers/storedChoice';
 import {wrapFormattedDuration} from '@components/wrappers/wrapDuration';
 import styles from '@components/wallet/vaultPrompts.module.scss';
 
@@ -207,10 +208,8 @@ type UnlockThrottle = {fails: number, until: number};
 const unlockThrottleKey = (vault: WalletVault) => 'tweb-wallet-unlock:' + vault.ownerId;
 
 function readUnlockThrottle(vault: WalletVault): UnlockThrottle {
-  try {
-    const value = JSON.parse(localStorage.getItem(unlockThrottleKey(vault)));
-    if(Number.isFinite(value?.fails) && Number.isFinite(value?.until)) return value;
-  } catch(err) {}
+  const value = readStoredJSON<UnlockThrottle>(unlockThrottleKey(vault));
+  if(Number.isFinite(value?.fails) && Number.isFinite(value?.until)) return value;
   return {fails: 0, until: 0};
 }
 

@@ -55,7 +55,7 @@ export default class TcpObfuscated implements MTTransport {
     this.connected = true;
 
     if(import.meta.env.VITE_MTPROTO_AUTO && Modes.multipleTransports) {
-      transportController.setTransportOpened('websocket');
+      transportController.setTransportOpened('websocket', this);
     }
 
     const initPayload = await this.obfuscation.init(this.codec);
@@ -136,7 +136,7 @@ export default class TcpObfuscated implements MTTransport {
   public clear() {
     if(import.meta.env.VITE_MTPROTO_AUTO && Modes.multipleTransports) {
       if(this.connected) {
-        transportController.setTransportClosed('websocket');
+        transportController.setTransportClosed('websocket', this);
       }
     }
 

@@ -6,11 +6,13 @@ import copy from '@helpers/object/copy';
 import {AppManager} from '@appManagers/manager';
 import findAndSplice from '@helpers/array/findAndSplice';
 import assumeType from '@helpers/assumeType';
+import getFolderTabsOrder, {sortFoldersByPlace} from '@appManagers/utils/dialogs/getFolderTabsOrder';
 import {FOLDER_ID_ALL, FOLDER_ID_ARCHIVE, REAL_FOLDERS, REAL_FOLDER_ID, START_LOCAL_ID} from '@appManagers/constants';
 import noop from '@helpers/noop';
 import makeError from '@helpers/makeError';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import {isDialog} from '@appManagers/utils/dialogs/isDialog';
+import isFolderListKnown from '@appManagers/utils/dialogs/isFolderListKnown';
 
 export type MyDialogFilter = Exclude<DialogFilter, DialogFilter.dialogFilterDefault>;
 
@@ -99,6 +101,11 @@ export default class FiltersStorage extends AppManager {
 
     return this.stateLoaded = this.appStateManager.getState().then((state) => {
       this.tagsEnabled = state.filtersTagsEnabled;
+      // * the mark goes with the kept folders: a state whose folders were dropped (the daily refresh) has it no more
+      if(isFolderListKnown(state.filtersArr)) {
+        this.markServerListKnown();
+      }
+
       const filtersArr = this.prependFilters(state.filtersArr);
       filtersArr.map((filter) => {
         this.saveDialogFilter(filter, false, true);
@@ -334,6 +341,14 @@ export default class FiltersStorage extends AppManager {
   }
 
   public clearFilters() {
+    // * the folders kept are the server's word no more: All alone is not, until they come again (`markServerListKnown`)
+    delete (this.localFilters[FOLDER_ID_ALL] as DialogFilter.dialogFilter).serverListKnown;
+    const allChatsFilter = this.filters[FOLDER_ID_ALL] as DialogFilter.dialogFilter;
+    if(allChatsFilter) {
+      delete allChatsFilter.serverListKnown;
+      this.pushToState();
+    }
+
     const filters = this.getFilters();
     for(const filterId in filters) { // delete filters
       if(REAL_FOLDERS.has(+filterId)) {
@@ -464,9 +479,8 @@ export default class FiltersStorage extends AppManager {
       });
 
       if(prepend) {
-        const order = this.getOrderedFilterIds();
+        const order = this.getOrderedFolderTabIds();
         indexOfAndSplice(order, filter.id);
-        indexOfAndSplice(order, FOLDER_ID_ARCHIVE);
         order.splice(order[0] === FOLDER_ID_ALL ? 1 : 0, 0, filter.id);
         this.onUpdateDialogFilterOrder({
           _: 'updateDialogFilterOrder',
@@ -561,6 +575,21 @@ export default class FiltersStorage extends AppManager {
   //   }
   // }
 
+  // * a chat the folder names whose dialog is neither kept nor was reloaded (`reloadMissingPeerIds`)
+  private isPeerUnresolved(inputPeer: InputPeer) {
+    const peerId = this.appPeersManager.getPeerId(inputPeer);
+    return !this.reloadedPeerIds.has(peerId) && !this.appMessagesManager.getDialogOnly(peerId);
+  }
+
+  /** Whether a chat the folder names is not known yet: `reloadMissingPeerIds` would reload it */
+  public hasUnresolvedPeerIds(
+    filterId: number,
+    type: 'pinned_peers' | 'include_peers' | 'exclude_peers' = 'pinned_peers'
+  ) {
+    const peers = (this.getFilter(filterId) as DialogFilter.dialogFilter)?.[type];
+    return !!peers?.some((inputPeer) => this.isPeerUnresolved(inputPeer));
+  }
+
   public reloadMissingPeerIds(
     filterId: number,
     type: 'pinned_peers' | 'include_peers' | 'exclude_peers' = 'pinned_peers'
@@ -572,17 +601,7 @@ export default class FiltersStorage extends AppManager {
     }
 
     // const missingPeerIds: PeerId[] = [];
-    const reloadDialogs = peers.filter((inputPeer) => {
-      const peerId = this.appPeersManager.getPeerId(inputPeer);
-      const isAlreadyReloaded = this.reloadedPeerIds.has(peerId);
-      const dialog = this.appMessagesManager.getDialogOnly(peerId);
-      // if(isAlreadyReloaded && !dialog) {
-      //   missingPeerIds.push(peerId);
-      // }
-
-      const reload = !isAlreadyReloaded && !dialog;
-      return reload;
-    });
+    const reloadDialogs = peers.filter((inputPeer) => this.isPeerUnresolved(inputPeer));
 
     if(!reloadDialogs.length) {
       // if(missingPeerIds.length) {
@@ -618,12 +637,12 @@ export default class FiltersStorage extends AppManager {
 
   /** The kept folders, in their order */
   private getKeptFilters() {
-    return Object.values(this.filters).sort((a, b) => a.localId - b.localId);
+    return sortFoldersByPlace(Object.values(this.filters));
   }
 
-  /** The kept folders' ids, in their order */
-  private getOrderedFilterIds() {
-    return this.getKeptFilters().map((filter) => filter.id);
+  /** The ids of the kept folders whose tabs are over the chat list, in the tabs' order */
+  private getOrderedFolderTabIds() {
+    return getFolderTabsOrder(Object.values(this.filters)).map((filter) => filter.id);
   }
 
   public async getDialogFilters(overwrite = false, fetched?: MessagesDialogFilters): Promise<MyDialogFilter[]> {
@@ -649,9 +668,33 @@ export default class FiltersStorage extends AppManager {
   /** The folders as the server has them - and with them whether their tags are on */
   private fetchDialogFilters() {
     return this.apiManager.invokeApiSingle('messages.getDialogFilters').then((dialogFilters) => {
-      this.setTagsEnabled(!!dialogFilters.pFlags?.tags_enabled);
+      this.applyServerFiltersMeta(dialogFilters);
       return dialogFilters;
     });
+  }
+
+  // * what an accepted answer of the server's folders says besides them: the tags' switch, and that the list is known
+  private applyServerFiltersMeta(dialogFilters: MessagesDialogFilters) {
+    this.setTagsEnabled(!!dialogFilters.pFlags?.tags_enabled);
+    this.markServerListKnown();
+  }
+
+  /**
+   * The list of folders kept is the server's word now, not what a start puts in by itself (All and the archive): the
+   * chat list's start shows the list of the first of them at once (`AppDialogsManager.onStateLoaded`). Marked on All's
+   * folder, so that the mark goes with the list it is about
+   */
+  private markServerListKnown() {
+    const allChatsFilter = this.localFilters[FOLDER_ID_ALL] as DialogFilter.dialogFilter;
+    if(allChatsFilter.serverListKnown) {
+      return;
+    }
+
+    allChatsFilter.serverListKnown = true;
+    if(this.filters[FOLDER_ID_ALL]) {
+      (this.filters[FOLDER_ID_ALL] as DialogFilter.dialogFilter).serverListKnown = true;
+      this.pushToState();
+    }
   }
 
   /**
@@ -693,7 +736,7 @@ export default class FiltersStorage extends AppManager {
     }
 
     // * taken whole, the tags' switch with the folders
-    this.setTagsEnabled(!!fetched.pFlags?.tags_enabled);
+    this.applyServerFiltersMeta(fetched);
     if(!this.isKeptAsServer(fetched.filters)) {
       return this.reloadDialogFilters(fetched);
     }
@@ -701,8 +744,7 @@ export default class FiltersStorage extends AppManager {
 
   /** Whether the kept folders are the server's ones, in its order: what an edit would send would say the same */
   private isKeptAsServer(serverFilters: DialogFilter[]) {
-    const keptIds = this.getOrderedFilterIds();
-    indexOfAndSplice(keptIds, FOLDER_ID_ARCHIVE);
+    const keptIds = this.getOrderedFolderTabIds();
     const serverIds = serverFilters.map((filter) => filter._ === 'dialogFilterDefault' ? FOLDER_ID_ALL : filter.id);
     if(!serverIds.includes(FOLDER_ID_ALL)) {
       serverIds.unshift(FOLDER_ID_ALL);

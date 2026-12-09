@@ -4,7 +4,6 @@ import {doubleRaf} from '@helpers/schedulers';
 import isNativeVoiceRecorderSupported from '@helpers/voiceRecorder/isNativeSupported';
 import rootScope from '@lib/rootScope';
 
-import {disposeActiveAuthFlow} from '@/pages/mountAuthFlow';
 import {onStartImportFailed} from '@/pages/deactivatedScreen';
 
 let bootstrapped = false;
@@ -13,13 +12,14 @@ let bootstrapped = false;
  * Procedural replacement for the legacy `pageIm` `Page` instance.
  *
  * Marks the user as signed-in, shows the `#page-chats` container, kicks off
- * `appDialogsManager`, and tears down any active `<AuthCardsHost>`.
+ * `appDialogsManager`, and tears down the `<AuthCardsHost>` it came from (`disposeAuthFlow`, handed over by the
+ * sign-in: a start already signed in has none, and does not load the sign-in screens' code for it).
  *
  * Idempotent — calling it twice (e.g. once from inside the auth flow on success,
  * once from `src/index.ts` on a directly-signed-in boot) is a no-op the second
  * time.
  */
-export async function bootstrapIm(): Promise<void> {
+export async function bootstrapIm(disposeAuthFlow?: (delay: number) => void): Promise<void> {
   if(bootstrapped) return;
   bootstrapped = true;
 
@@ -63,7 +63,7 @@ export async function bootstrapIm(): Promise<void> {
 
   // Tear down the auth UI 1s after IM appears — same delay the legacy
   // `pageIm.onFirstMount` used so the cross-fade looks right.
-  disposeActiveAuthFlow(1000);
+  disposeAuthFlow?.(1000);
 }
 
 let topLevel: Promise<typeof import('@lib/appDialogsManager')['default']>;

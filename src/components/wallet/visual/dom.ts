@@ -2,6 +2,7 @@
 // offsets, and the hidden <svg> that holds the SVG filters of the amount line.
 
 import {getAppWindow, getOverlayRoot, onAppWindowChange} from '@helpers/appWindow';
+import {SVG_NS} from '@helpers/dom/namespaces';
 
 /** Pixels per CSS pixel of the window the app is in (a Document PiP one may stand on another screen), capped at 3. */
 export function pixelRatio(): number {
@@ -28,7 +29,6 @@ export function layoutWidth(el: Element): number {
 
 // MARK: SVG filters
 
-const SVG_NS = 'http://www.w3.org/2000/svg';
 let filterHost: SVGSVGElement = null;
 let filterSeed = 0;
 let unfollowWindow: () => void;

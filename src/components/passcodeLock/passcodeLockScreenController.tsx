@@ -10,7 +10,6 @@ import apiManagerProxy from '@lib/apiManagerProxy';
 import {takeEncryptionKeyHandoff} from '@lib/passcode/keyHandoff';
 import EncryptionKeyStore, {importEncryptionKey} from '@lib/passcode/keyStore';
 import sessionStorage from '@lib/sessionStorage';
-import LockScreenHotReloadGuardProvider from '@lib/solidjs/lockScreenHotReloadGuardProvider';
 import StaticUtilityClass from '@lib/staticUtilityClass';
 
 
@@ -91,10 +90,15 @@ export default class PasscodeLockScreenController extends StaticUtilityClass {
 
     const shouldAnimateIn = !!fromLockIcon;
 
-    const importPasscodeLockScreen = () => import('./passcodeLockScreen');
+    // * with the provider: what it hands down (the inputs, the monkey) is most of the screen's code, which a start that
+    // * is not locked does not load
+    const lockScreenImport = Promise.all([
+      import('./passcodeLockScreen'),
+      import('@lib/solidjs/lockScreenHotReloadGuardProvider')
+    ]);
 
     try {
-      await Promise.race([pause(100), importPasscodeLockScreen()]);
+      await Promise.race([pause(100), lockScreenImport]);
     } finally {
       this.isLocking = false;
     }
@@ -111,7 +115,7 @@ export default class PasscodeLockScreenController extends StaticUtilityClass {
     }
     getOverlayRoot().append(this.mountedElement);
 
-    const {default: PasscodeLockScreen} = await importPasscodeLockScreen();
+    const [{default: PasscodeLockScreen}, {default: LockScreenHotReloadGuardProvider}] = await lockScreenImport;
 
     this.dispose = render(() => (
       <LockScreenHotReloadGuardProvider>

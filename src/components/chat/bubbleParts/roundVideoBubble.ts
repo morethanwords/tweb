@@ -15,6 +15,7 @@ import {SpinnerElement} from '@components/spinner';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {getBubbleBackground} from '@components/chat/bubbleShape';
 import {onMediaSpoilerClick} from '@components/wrappers/mediaSpoiler';
+import {MEDIA_SPOILER_CLASS} from '@components/wrappers/mediaSpoilerClass';
 
 
 type WrapRoundVideoBubbleOptions = {
@@ -397,7 +398,7 @@ export function wrapRoundVideoBubble({
 
   transcribe.addEventListener('click', (event) => {
     // * the text shows the video's frames: one still under its spoiler is revealed first
-    const mediaSpoiler = mediaContainer.querySelector<HTMLElement>('.media-spoiler-container');
+    const mediaSpoiler = mediaContainer.querySelector<HTMLElement>('.' + MEDIA_SPOILER_CLASS);
     if(mediaSpoiler) {
       onMediaSpoilerClick({mediaSpoiler, event});
       return;

@@ -2,6 +2,7 @@ import type {ComposeMessageWithAiArgs} from '@appManagers/aiTonesManager';
 import type {MessageEntity} from '@layer';
 import getPeerThreadKey from '@appManagers/utils/messages/getPeerThreadKey';
 import LETTER_REG_EXP from '@helpers/string/letterRegExp';
+import {parseStoredJSON} from '@helpers/storedChoice';
 import I18n, {LangPackKey} from '@lib/langPack';
 import parseEntities from '@lib/richTextProcessor/parseEntities';
 
@@ -47,9 +48,7 @@ export function keepAiSendStyle(style: AiSendStyle | undefined) {
 
 export function readKeptAiSendStyle(kept: string | undefined): AiSendStyle {
   if(typeof(kept) !== 'string') return;
-  try {
-    return JSON.parse(kept);
-  } catch{}
+  return parseStoredJSON(kept);
 }
 
 /** A chat of an account (by its own peer), or a topic of it, or a conversation of a channel's direct messages */

@@ -21,6 +21,7 @@
 import {getAppWindow, onAppWindowChange, requestAppWindowFrame} from '@helpers/appWindow';
 import {hasOutgoingMessageGradient, subscribeOutgoingMessageGradient} from '@helpers/outgoingMessageGradient';
 import {getRadii, Radii} from '@components/chat/bubbleShape';
+import round from '@helpers/number/roundToHundredths';
 
 const JOINED_CLASS = 'is-gradient-joined';
 // * the elements a bubble comes or goes in, and those whose class or style may move a bubble, fade it or paint under
@@ -34,7 +35,6 @@ const OWN_SELECTOR = OWN_CLASSES.map((name) => '.' + name).join(', ');
 // * a part of a bubble that paints under its piece, a document's selection in an album of them
 const OWN_PART_SELECTOR = '.document-container:is(.is-highlighted, .is-selected, .is-active, .is-active-backwards)';
 
-const round = (value: number) => Math.round(value * 100) / 100;
 
 // * an SVG path (a tail's shape, as the stylesheet cuts it) moved by `x`, `y`: what of its commands is absolute. And
 // * the way it goes round, by the area of the points its commands end at: 1 the way of the clock on the page, -1 the

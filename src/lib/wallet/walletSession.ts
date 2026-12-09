@@ -49,6 +49,7 @@ import {
   WalletRotationVerdict
 } from '@lib/wallet/rotation';
 import pause from '@helpers/schedulers/pause';
+import whenIdle from '@helpers/schedulers/whenIdle';
 import noop from '@helpers/noop';
 import {getAppWindow, onAppWindowChange, setAppWindowTimeout} from '@helpers/appWindow';
 import createSerializedQueue from '@helpers/createSerializedQueue';
@@ -95,12 +96,9 @@ function whenWarmable(run: () => void): () => void {
     cancelScheduled = noop;
   };
 
-  const whenIdle = () => {
+  const startWhenIdle = () => {
     unschedule();
-    const win = getAppWindow();
-    if(!win.requestIdleCallback) return start();
-    const idle = win.requestIdleCallback(start, {timeout: ENGINE_WARM_TIMEOUT});
-    cancelScheduled = () => win.cancelIdleCallback?.(idle);
+    cancelScheduled = whenIdle(start, {timeout: ENGINE_WARM_TIMEOUT, fallback: false, win: getAppWindow()});
   };
 
   // * the delay's rest, then the page's idle time, on the window the app is in now
@@ -108,8 +106,8 @@ function whenWarmable(run: () => void): () => void {
   const wait = () => {
     unschedule();
     const rest = deadline - Date.now();
-    if(rest > 0) cancelScheduled = setAppWindowTimeout(whenIdle, rest);
-    else whenIdle();
+    if(rest > 0) cancelScheduled = setAppWindowTimeout(startWhenIdle, rest);
+    else startWhenIdle();
   };
 
   // * seen, or the app moved to another window, whose document may be seen without a word to this one

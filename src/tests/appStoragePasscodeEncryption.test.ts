@@ -6,7 +6,7 @@ import IDBStorage from '@lib/files/idb';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import EncryptionKeyStore from '@lib/passcode/keyStore';
 import AppStorage from '@lib/storage';
-import {changePasscodeKey, decryptForTest, encryptForTest, fakeEncryptionKey, setUpFakeIndexedDB} from '@/tests/helpers/fakeLocalEncryption';
+import {changePasscodeKey, decryptForTest, encryptForTest, fakeEncryptionKey, setUpFakeIndexedDB, turnPasscodeOn} from '@/tests/helpers/fakeLocalEncryption';
 
 const KEY_A = fakeEncryptionKey(0x2b);
 const KEY_B = fakeEncryptionKey(0x5d);
@@ -35,9 +35,7 @@ test('encrypts a store that was never opened before the passcode was enabled', a
   // * the storage exists, but nothing has opened it in this session
   const storage = new AppStorage(db, 'webapp');
 
-  DeferredIsUsingPasscode.resolveDeferred(true);
-  EncryptionKeyStore.save(KEY_A);
-  await AppStorage.toggleEncryptedForAll(true);
+  await turnPasscodeOn(KEY_A);
 
   expect(await plainEntries(1)).toEqual([]);
   expect(await encryptedEntries(1)).toHaveLength(1);

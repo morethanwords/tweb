@@ -13,6 +13,9 @@ import withTimeout from '@helpers/schedulers/withTimeout';
 export const TEMP_AUTH_KEY_EXPIRES_IN = 86400;
 // * making, binding and introducing a key, all over one connection
 const MAKE_TIMEOUT = 30000;
+// * how long a key that is asked for waits for the one made beside a new permanent key (Authorizer.prepareTemp) to be
+// * ready, before its own connection makes one: it is waited for on top of the connection's own budget
+export const PREPARED_TEMP_GRACE = 1500;
 const MAX_RETRY_DELAY = 16000;
 // * a kept key with less than this left is not worth picking up: a fresh one is made instead
 const RESTORE_MIN_LIFETIME = 10 * 60;
@@ -218,7 +221,7 @@ export default class TempAuthKeys {
     };
 
     try {
-      const authKey = await withTimeout(make(), MAKE_TIMEOUT);
+      const authKey = await withTimeout(make(), MAKE_TIMEOUT + PREPARED_TEMP_GRACE);
       if(!authKey) {
         throw makeError('TIMEOUT');
       }

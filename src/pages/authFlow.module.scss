@@ -275,6 +275,19 @@ $corner-button-size: 2.5rem;
   height: 100%;
 }
 
+// * the first code drawn takes the spinner's place: popping, fading when reduced, at once with animations off
+.qrCanvasIn {
+  @include animation-level-icon-in($global: true, $easing: ease);
+}
+
+.qrPreloaderOut {
+  @include animation-level-icon-out($global: true, $easing: ease);
+
+  @include animation-level-global(0) {
+    display: none;
+  }
+}
+
 // ----- Page-specific modifiers --------------------------------------
 
 .pageSignUp {

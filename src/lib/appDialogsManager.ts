@@ -17,6 +17,7 @@ import {formatDateAccordingToTodayNew} from '@helpers/date';
 import {IS_MOBILE_SAFARI} from '@environment/userAgent';
 import {logger, LogTypes} from '@lib/logger';
 import rootScope from '@lib/rootScope';
+import canOpenFolder from '@lib/canOpenFolder';
 import appImManager, {AppImManager} from '@lib/appImManager';
 import {APP_TABS} from '@lib/appColumns';
 import Button from '@components/button';
@@ -62,7 +63,7 @@ import getMediaFromMessage from '@appManagers/utils/messages/getMediaFromMessage
 import getMessageSenderPeerIdOrName from '@appManagers/utils/messages/getMessageSenderPeerIdOrName';
 import wrapStickerEmoji from '@components/wrappers/stickerEmoji';
 import getProxiedManagers from '@lib/getProxiedManagers';
-import deferredPromise from '@helpers/cancellablePromise';
+import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import middlewarePromise from '@helpers/middlewarePromise';
 import appDownloadManager from '@lib/appDownloadManager';
 import groupCallsController from '@lib/calls/groupCallsController';
@@ -77,6 +78,8 @@ import {getMiddleware, MiddlewareHelper} from '@helpers/middleware';
 import getDialogMentionBadgeState from '@helpers/dialogMentionBadgeState';
 import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
 import formatNumber from '@helpers/number/formatNumber';
+import {onFolderLayoutSettled} from '@lib/bootSnapshot';
+import {LIST_HELD_CLASS} from '@lib/bootSnapshot/pageMarks';
 import AppSharedMediaTab from '@components/sidebarRight/tabs/sharedMediaTab';
 import {dispatchHeavyAnimationEvent} from '@hooks/useHeavyAnimationCheck';
 import shake from '@helpers/dom/shake';
@@ -90,6 +93,7 @@ import StoriesList from '@components/stories/list';
 import {render} from 'solid-js/web';
 import Icon from '@components/icon';
 import {isDialog, isForumTopic, isMonoforumDialog, isSavedDialog} from '@appManagers/utils/dialogs/isDialog';
+import isFolderListKnown from '@appManagers/utils/dialogs/isFolderListKnown';
 import {ChatType} from '@components/chat/chatType';
 import rtmpCallsController from '@lib/calls/rtmpCallsController';
 import IS_LIVE_STREAM_SUPPORTED from '@environment/liveStreamSupport';
@@ -137,6 +141,7 @@ import createStyleRule from '@helpers/dom/createStyleRule';
 import forgetSettledRequest from '@helpers/forgetSettledRequest';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
+import getFolderTabsOrder from '@appManagers/utils/dialogs/getFolderTabsOrder';
 
 // below this many dialogs the sidebar looks empty, so contacts are offered under the chat list
 const MIN_DIALOGS_WITHOUT_CONTACTS = 10;
@@ -239,10 +244,40 @@ export class AppDialogsManager {
 
   private managers: TabManagers;
 
-  public doNotRenderChatList: boolean;
+  /**
+   * the start's pick of a folder (`pickForStart`), handed to `pickFolder` through the tabs' slider, which calls it at
+   * once: the start it is of, and whether it only marks the tab of the list on screen
+   */
+  private startPick: {start: AppDialogsManager['startAttempt'], marking?: boolean};
+  /**
+   * the folder whose tab comes first, as the state keeps the folders: its list is the one the start shows, before its
+   * tab is there (`onStateLoaded`). The first folder is always within the limit of folders, so nothing is asked for it
+   */
+  private startFolderId: number;
+  // * the folder open before the start picked its first one (`onStateLoaded`)
+  private filterIdBeforeStart: number;
+  /**
+   * what holds the chat list unseen until the folders' tabs are over it (`onStateLoaded`) - or, when which folder comes
+   * first is not known yet, until that folder's list is the one open (`folderId`, `onTabChange`). `shown` settles as it
+   * is lifted: the skeleton of the list held unseen stays up until then (`placeholderUntilShown`)
+   */
+  private listGate: {folderId?: number, shown: CancellablePromise<void>};
+  /** what shows one folder's list at a time, and marks its tab */
+  private foldersSlider: ReturnType<typeof horizontalMenuObjArgs>;
   public isFirstDialogsLoad: boolean;
 
   private stateMiddlewareHelper: MiddlewareHelper;
+  /**
+   * The start of the chat list under way (`onStateLoaded`). One start replaces another: the state cleared and the
+   * account's next start, an account switch (`closeForAccountSwitch`, then the next account's start), the account
+   * session ending. The rule, for every wait of a start - the folders read (`getDialogFiltersToStart`), their tabs
+   * hydrated, the left sidebar asked to close (`canOpenFolder` in `pickFolder`), the folders' layout - is that what comes
+   * after it changes the UI only while `isStartCurrent(start)`, and otherwise does nothing at all: the gate, the open
+   * folder and its tab are the newer start's. The first page is its list's own: the pick clears the list (`clear`),
+   * which calls off a page on its way. A folder removed while a start waits is gone from the tabs (the folders' store
+   * listens before it reads them, `hydrateFilters`) and from the lists: the pick takes the folder at its place then
+   */
+  private startAttempt: {middleware: ReturnType<MiddlewareHelper['get']>, managers: AppManagers};
 
   private forumsTabs: Map<PeerId, ForumTab>;
   private forumsSlider: HTMLElement;
@@ -451,6 +486,7 @@ export class AppDialogsManager {
    */
   public closeForAccountSwitch() {
     this.stateMiddlewareHelper.clean();
+    this.startAttempt = undefined;
     this.selection.cancelSelection();
     this.cancelChatlistUpdatesFetching?.();
     this.cancelChatlistUpdatesFetching =
@@ -483,6 +519,12 @@ export class AppDialogsManager {
     for(const id in this.filtersRendered) {
       +id !== FOLDER_ID_ALL && this.destroyFilter(+id);
     }
+
+    // * the start of this account's list may be cut short before it showed it (`onStateLoaded`): the next account's
+    // * starts with nothing held unseen, and no tab merely marked
+    this.listGate && this.liftListGate(this.listGate);
+    this.startPick = undefined;
+    this.startFolderId = undefined;
 
     // * the folders sidebar lists them too: at once, with their lists
     useFolders().resetForAccountSwitch();
@@ -530,47 +572,8 @@ export class AppDialogsManager {
     this.setFilterId(FOLDER_ID_ALL);
     this.addAllChatsFilter();
 
-    const {setSelectedFolderId, onClick, setOnClick, folderItems} = useFolders();
-    const selectFolderByIndex = async(index: number) => {
-      const id = folderItems[index]?.filter.id ?? FOLDER_ID_ALL;
-      const wasFilterId = this.filterId;
-
-      if(!await this.canOpenFolder(id)) {
-        return false;
-      }
-
-      if(!IS_MOBILE_SAFARI) {
-        if(index) {
-          if(!this.filtersNavigationItem) {
-            this.filtersNavigationItem = {
-              type: 'filters',
-              onPop: () => {
-                onClick()(0);
-                this.filtersNavigationItem = undefined;
-              }
-            };
-
-            appNavigationController.spliceItems(1, 0, this.filtersNavigationItem);
-          }
-        } else if(this.filtersNavigationItem) {
-          appNavigationController.removeItem(this.filtersNavigationItem);
-          this.filtersNavigationItem = undefined;
-        }
-      }
-
-      if(wasFilterId === id) {
-        fastSmoothScrollToStart(this.xds[id].scrollable.container, 'y');
-        return;
-      }
-
-      setSelectedFolderId(id);
-
-      this.xds[id].clear();
-      const promise = this.setFilterIdAndChangeTab(id);
-      if(wasFilterId !== -1) {
-        return promise;
-      }
-    };
+    const {setOnClick} = useFolders();
+    const selectFolderByIndex = (index: number) => this.pickFolder(index);
 
     this.foldersOverlay.append(this.folders.menuScrollContainer);
     const selectTab = horizontalMenuObjArgs({
@@ -591,6 +594,7 @@ export class AppDialogsManager {
       }
     });
 
+    this.foldersSlider = selectTab;
     setOnClick(() => selectTab);
 
     createFolderContextMenu({
@@ -602,6 +606,139 @@ export class AppDialogsManager {
       className: 'menu-horizontal-div-item',
       listenTo: this.folders.menu
     });
+  }
+
+  /**
+   * The pick of the folder at `index` of the tabs: its list is opened (`horizontalMenuObjArgs`'s `onClick`). The start
+   * picks the first one (`onStateLoaded`) before the tabs come
+   */
+  private async pickFolder(index: number) {
+    const {setSelectedFolderId, onClick, folderItems} = useFolders();
+    const hadTab = !!folderItems[index];
+    // * the folder at that place: its tab, or - before the tabs come - for the start's own pick its first folder, if it
+    // * is still there (any other pick then is of All: the open folder removed, the folder limit lowered)
+    const folderAt = () => folderItems[index]?.filter.id ?? (
+      !index && this.filterId === -1 && this.filtersRendered[this.startFolderId] ? this.startFolderId : FOLDER_ID_ALL
+    );
+    let id = folderAt();
+    const wasFilterId = this.filterId;
+    const startPick = this.startPick;
+    this.startPick = undefined;
+    // * the tab of a list already on screen is marked, nothing more (`onStateLoaded`)
+    const isMarking = !!startPick?.marking;
+    if(isMarking && wasFilterId === id) {
+      return;
+    }
+
+    // * the start's own pick of the first folder is within the limit; one that cannot open shows a list held unseen
+    // * until the first folder's is open as it is
+    // * a pick of a start - the start's own (`pickForStart`), or one made while the start has no folder open - is of
+    // * that start: one replaced while it waited changes nothing (`startAttempt`)
+    const start = startPick ? startPick.start : wasFilterId === -1 ? this.startAttempt : undefined;
+    const canOpen = await this.canOpenFolder(id, isMarking);
+    if(start && !this.isStartCurrent(start)) {
+      return false;
+    }
+
+    // * the start's pick that waited (a tab of the sidebar asked about its unsaved edits) while the folders' tabs came:
+    // * the folder now at its place is the one opened - the start's gate waits for it, not for the one the pick was
+    // * given before - and its tab is marked, as the start marks it for a pick that did not wait (`onStateLoaded`)
+    const tabCameMeanwhile = !hadTab && !!start && this.filterId === -1 && !!folderItems[index];
+    // * a pick made with no tab takes the folder at its place now: a tab came, or the folder it was given went
+    if(!hadTab) {
+      id = folderAt();
+    }
+
+    // * a folder removed while the pick waited is not opened
+    if(!canOpen || !this.xds[id]) {
+      if(start && this.filterId === -1) {
+        // * declined (a tab of the sidebar with unsaved edits kept open): the folder on screen stays the open one, and
+        // * its list is seen - the start's gate waits for no folder to open
+        const filterIdBeforeStart = this.filterIdBeforeStart;
+        if(this.xds[filterIdBeforeStart]) this.filterId = filterIdBeforeStart;
+        this.listGate && this.liftListGate(this.listGate);
+      } else {
+        this.liftFolderGate();
+      }
+
+      return false;
+    }
+
+    if(!IS_MOBILE_SAFARI) {
+      if(index) {
+        if(!this.filtersNavigationItem) {
+          this.filtersNavigationItem = {
+            type: 'filters',
+            onPop: () => {
+              onClick()(0);
+              this.filtersNavigationItem = undefined;
+            }
+          };
+
+          appNavigationController.spliceItems(1, 0, this.filtersNavigationItem);
+        }
+      } else if(this.filtersNavigationItem) {
+        appNavigationController.removeItem(this.filtersNavigationItem);
+        this.filtersNavigationItem = undefined;
+      }
+    }
+
+    if(wasFilterId === id) {
+      fastSmoothScrollToStart(this.xds[id].scrollable.container, 'y');
+      return;
+    }
+
+    setSelectedFolderId(id);
+
+    this.xds[id].clear();
+    const promise = this.setFilterIdAndChangeTab(id);
+    // * no tab to pick yet - the list comes before the folders' tabs (`onStateLoaded`): the slider is handed the
+    // * list itself, so that it is the one to put it away when another is picked
+    if(!folderItems[index] || tabCameMeanwhile) {
+      this.showFolderWithoutTab(id);
+    }
+
+    if(tabCameMeanwhile) {
+      this.pickForStart(start, index, true);
+    }
+    // * the first pick - and the one that takes the place of a list shown before its tab came - shows its list at once
+    if(wasFilterId !== -1 && !isMarking) {
+      return promise;
+    }
+  }
+
+  /**
+   * The start's pick of the folder at `index` (`pickFolder`), of `start`: whatever it waits for, it changes nothing once
+   * another start took its place. `marking`: the list of that folder is on screen already, its tab is marked - the
+   * slider marks a tab only when told of no list on screen, and then takes the list for the one it put there. A tab
+   * marked already is left as it is, and so is the list the slider knows is on screen: it is the one the next pick
+   * puts away
+   */
+  private pickForStart(start: AppDialogsManager['startAttempt'], index: number, marking?: boolean) {
+    const {onClick, folderItems} = useFolders();
+    if(
+      marking &&
+      untrack(() => folderItems[index]?.id) === this.filterId &&
+      !this.folders.menu?.children[index]?.classList.contains('active')
+    ) {
+      this.foldersSlider.setFrom(undefined);
+    }
+
+    this.startPick = {start, marking};
+    try {
+      untrack(onClick)(index, false);
+    } finally {
+      this.startPick = undefined;
+    }
+  }
+
+  /** Whether `start` is the start under way, of the account session it was made in (`startAttempt`) */
+  private isStartCurrent(start: AppDialogsManager['startAttempt']) {
+    return !!start && this.startAttempt === start && start.middleware() && !isSessionLeaving(getManagersSession(start.managers));
+  }
+
+  private showFolderWithoutTab(filterId: number) {
+    this.foldersSlider.showInstantly(this.filtersRendered[filterId]?.container);
   }
 
   /**
@@ -664,20 +801,17 @@ export class AppDialogsManager {
   }
 
   /**
-   * Whether the folder can be opened - it may be over the limit, and whatever is open in the left
-   * sidebar (a global search, stacked tabs) is closed first, the natural way: a tab that needs
-   * confirmation still asks, and declined, the folder stays closed
+   * Whether the folder can be opened (`@lib/canOpenFolder`): a tab that needs confirmation (a global search, stacked
+   * tabs) still asks, and declined, the folder stays closed. The start's own pick of the first folder (`withinLimit`)
+   * looks up no limit
    */
-  private async canOpenFolder(filterId: number) {
-    const available = this.filterId === -1 ||
-      REAL_FOLDERS.has(filterId) ||
-      (await rootScope.managers.filtersStorage.isFilterIdAvailable(filterId) ?? true);
-    if(!available) {
-      showLimitPopup('folders');
-      return false;
-    }
-
-    return appSidebarLeft.closeEverythingInsideNaturally();
+  private canOpenFolder(filterId: number, withinLimit?: boolean) {
+    return canOpenFolder({
+      withinLimit: withinLimit || this.filterId === -1 || REAL_FOLDERS.has(filterId),
+      isFilterIdAvailable: () => rootScope.managers.filtersStorage.isFilterIdAvailable(filterId),
+      onOverLimit: () => showLimitPopup('folders'),
+      closeOthers: () => appSidebarLeft.closeEverythingInsideNaturally()
+    });
   }
 
   /**
@@ -751,19 +885,15 @@ export class AppDialogsManager {
    * Builds the list again, and waits for its first page - or, when that takes its time (every
    * dialog is still being loaded), brings the skeleton of a loading list in and waits no more
    */
-  private async rebuildList(xd: AutonomousDialogList, generation: number) {
-    let isLoaded = false;
-    const loading = xd.fullReset()?.then(() => isLoaded = true, () => isLoaded = true);
-    const isSlow = await Promise.race([
-      loading?.then(() => false),
-      pause(200).then(() => true)
-    ]);
-
+  private rebuildList(xd: AutonomousDialogList, generation: number) {
+    const loading = xd.fullReset();
     // * the loading lets go of the skeleton when it ends, so it is never left over the list
-    if(isSlow && !isLoaded && generation === this.listRefillGeneration) {
-      xd.loadedDialogsAtLeastOnce = false;
-      xd.checkForDialogsPlaceholder();
-    }
+    return loading && xd.placeholderWhenLate({
+      loading,
+      isValid: () => generation === this.listRefillGeneration,
+      // * the list was loaded before it was built again
+      prepare: () => xd.loadedDialogsAtLeastOnce = false
+    });
   }
 
   // * nothing held by a refill any more: the cover goes, and the bar is at its own opacity
@@ -865,10 +995,25 @@ export class AppDialogsManager {
       return;
     }
 
+    const managers = bindManagersToSession(this.managers);
+    // * the rows of one peer, handed its dialog with one fetch
+    const refresh = (peerId: PeerId, elements: DialogElement[]) => {
+      managers.appMessagesManager.getDialogOnly(peerId).then((dialog) => {
+        if(!dialog) return;
+        elements.forEach((element) => element.folderTags?.setDialog(dialog));
+      }, noop);
+    };
+
     const elementsByPeerId = new Map<PeerId, DialogElement[]>();
     for(const filterId in this.xds) {
-      const sortedList = this.xds[filterId].sortedList;
+      const xd = this.xds[filterId];
+      const sortedList = xd.sortedList;
       if(!sortedList) continue;
+      // * a row a page on its way builds has the folders of the copy the page was read with
+      xd.noteRowsChange('folderTags', (peerId, element) => {
+        element.folderTags && refresh(peerId, [element]);
+      });
+
       for(const [peerId, element] of sortedList.getAllDialogElementsMap()) {
         if(!element.folderTags) continue;
         let elements = elementsByPeerId.get(peerId);
@@ -877,12 +1022,7 @@ export class AppDialogsManager {
       }
     }
 
-    for(const [peerId, elements] of elementsByPeerId) {
-      this.managers.appMessagesManager.getDialogOnly(peerId).then((dialog) => {
-        if(!dialog) return;
-        elements.forEach((element) => element.folderTags?.setDialog(dialog));
-      });
-    }
+    elementsByPeerId.forEach((elements, peerId) => refresh(peerId, elements));
   }
 
   /** The selection a row belongs to, or nothing when its list has none (a picker, a panel) */
@@ -907,17 +1047,14 @@ export class AppDialogsManager {
   }
 
   private initListeners() {
-    rootScope.addEventListener('folder_unread', async(folder) => {
-      if(folder.id < 0) {
-        const dialogElement = this.xd.getDialogElement(folder.id);
-        if(!dialogElement) {
-          return;
-        }
-
-        this.setUnreadMessagesN({
-          dialog: await this.managers.dialogsStorage.getDialogOnly(folder.id),
-          dialogElement
-        });
+    rootScope.addEventListener('folder_unread', (folder) => {
+      if(folder.id < 0 && this.xd) {
+        const managers = bindManagersToSession(this.managers);
+        // * also for the row a page on its way builds from the counts of before
+        const xd = this.xd;
+        xd.changeRows('folderUnread', (id, dialogElement) => {
+          xd.paintUnreadFrom(managers.dialogsStorage.getDialogOnly(id), dialogElement);
+        }, folder.id);
       }
     });
 
@@ -945,18 +1082,24 @@ export class AppDialogsManager {
         )
       ].filter(Boolean);
 
+      const isActive = (element: HTMLElement) => {
+        const optionsForElement = getDialogElementChat(element);
+        return appImManager.isSamePeer(optionsForElement, options) ||
+          (apiManagerProxy.isBotforum(optionsForElement.peerId) && optionsForElement.peerId === options.peerId);
+      };
+
       dialogElements.forEach(dialogElement => {
         const element = dialogElement?.dom?.listEl;
-        if(!element) return;
-
-        const optionsForElement = getDialogElementChat(element);
-        if(
-          appImManager.isSamePeer(optionsForElement, options) ||
-          apiManagerProxy.isBotforum(optionsForElement.peerId) && optionsForElement.peerId === options.peerId
-        ) {
+        if(element && isActive(element)) {
           this.setDialogActive(element, true);
         }
       });
+
+      // * a row a page on its way builds took the chat open before as the active one
+      [this.xd, this.forumTab?.xd].forEach((xd) => xd?.noteRowsChange('active', (key, dialogElement) => {
+        const element = dialogElement.dom?.listEl;
+        element && this.setDialogActive(element, isActive(element));
+      }));
       // this.log('peer_changed total time:', performance.now() - perf);
     });
 
@@ -1068,6 +1211,8 @@ export class AppDialogsManager {
     const managers = bindManagersToSession(this.managers);
     this.stateMiddlewareHelper.clean();
     const middleware = this.stateMiddlewareHelper.get();
+    // * this start replaces any under way: whatever that one still waits for comes to nothing (`startAttempt`)
+    const start: AppDialogsManager['startAttempt'] = this.startAttempt = {middleware, managers};
     const filtersArr = state.filtersArr;
     const haveFilters = filtersArr.length > REAL_FOLDERS.size;
     // const filter = filtersArr.find((filter) => filter.id !== FOLDER_ID_ARCHIVE);
@@ -1077,56 +1222,110 @@ export class AppDialogsManager {
       this.resizeStoriesList =
       undefined;
 
-    const {onClick: _onClick, hydrateFilters} = useFolders();
-    const onClick = untrack(_onClick);
+    const {hydrateFilters} = useFolders();
 
-    const addFilters = async(filters: MyDialogFilter[]) => {
+    const addFilters = (filters: MyDialogFilter[]) => {
       for(const filter of filters) {
         this.addFilter(filter);
       }
 
-      await untrack(() => hydrateFilters(filters));
+      return untrack(() => hydrateFilters(filters));
     };
 
-    let addFiltersPromise: Promise<any>;
+    // * the list of All is shown from what the worker keeps, at once: it waits neither for the folders' tabs - what is
+    // * in each folder is read for them meanwhile - nor, when no folders are kept, for the server's word on them
+    const filtersPromise = haveFilters ?
+      addFilters(filtersArr) :
+      managers.filtersStorage.getDialogFiltersToStart().then((filters) => {
+        // * read for a start since replaced: the folders and their tabs are the newer start's to add
+        if(this.isStartCurrent(start)) {
+          return addFilters(filters);
+        }
+      });
+
+    // * the tabs of the folders kept come over the list before a row of it is seen - their coming moves it down. They
+    // * are read before the list's first page, so this mostly holds nothing. Folders not known (the first start, or the
+    // * kept ones dropped by the daily refresh: the state has only All and the archive, which every start puts in it) are
+    // * the server's word, and so is which of them comes first: no list is seen until that one's is open - All's would be
+    // * clickable, and go. The list of folders is known when it came from the server, which is marked on All's folder
+    // * with it (`filtersStorage.markServerListKnown`) - or when it has folders of its own, kept in the server's order
+    const foldersUnknown = !haveFilters && !isFolderListKnown(filtersArr);
+    // * a start called off on the way (another account, the state cleared) leaves no list unseen
+    this.listGate && this.liftListGate(this.listGate);
+    const gate: AppDialogsManager['listGate'] = (haveFilters || foldersUnknown) && (this.listGate = {shown: deferredPromise()});
+    if(gate) {
+      this.folders.container.classList.add(LIST_HELD_CLASS);
+    }
+
     if(haveFilters) {
-      await addFilters(filtersArr);
-    } else {
-      addFiltersPromise = managers.filtersStorage.getDialogFiltersToStart().then(addFilters);
+      filtersPromise.catch(noop).then(() => this.liftListGate(gate));
     }
 
-    this.doNotRenderChatList = true;
-    this.isFirstDialogsLoad = true;
-
-    const wrapPromiseWithMiddleware = middlewarePromise(middleware);
-    try {
-      await wrapPromiseWithMiddleware(this.xd.preloadDialogs());
-    } catch(err) {
-
-    }
-
-    // show the placeholder before the filters, and then will reset to the default tab again
-    if(!haveFilters) {
-      onClick(0, false);
-    }
-
-    addFiltersPromise && await wrapPromiseWithMiddleware(addFiltersPromise);
-
-    this.renderStories();
-    this.doNotRenderChatList = undefined;
-
-    this.filterId = -1;
-    onClick(0, false);
-
+    // * a chat opened from the list's first rows is marked in it: they are clickable before the folders' tabs come
     if(!this.initedListeners) {
       this.initListeners();
       this.initedListeners = true;
+    }
+
+    this.isFirstDialogsLoad = true;
+    // * the first folder's list - All's, or that of a folder put before it - is the one shown, at once: its tab is not
+    // * there to be picked yet, so the list goes on screen by itself, and the tab is marked once it comes
+    const firstFolder = haveFilters ? getFolderTabsOrder(filtersArr)[0] : undefined;
+    const startFolderId = this.startFolderId = this.filtersRendered[firstFolder?.id] ? firstFolder.id : FOLDER_ID_ALL;
+    // * its rows are not seen while the gate holds them: once that is late, its skeleton is, whether its page came or not
+    gate && this.xds[startFolderId].placeholderUntilShown(gate.shown, () => this.listGate === gate);
+    // * kept open if the start's pick is declined (`pickFolder`)
+    this.filterIdBeforeStart = this.filterId;
+    this.filterId = -1;
+    this.pickForStart(start, 0);
+
+    this.renderStories();
+
+    const wrapPromiseWithMiddleware = middlewarePromise(middleware);
+    try {
+      await wrapPromiseWithMiddleware(filtersPromise);
+    } catch(err) {}
+
+    if(!this.isStartCurrent(start)) {
+      return;
+    }
+
+    // * the folders' strip is shown or hidden as they are laid out (`onFiltersLengthChange`): the snapshot painted at
+    // * the start stops waiting for one the page does not show
+    Promise.resolve(this.showFiltersPromise).then(() => this.isStartCurrent(start) && onFolderLayoutSettled());
+
+    // * the tabs are there now: the first is picked, as it was before the list came first. The one whose list is shown
+    // * is only marked as the open one - its list is on screen already, so the slider, to mark it, is told of no list
+    // * on screen
+    const {selectedFolderId, folderItems, getFolderIndex} = useFolders();
+    // * the first folder's list, or All's if that folder was removed meanwhile (`pickFolder`)
+    const openedFolderId = this.filtersRendered[startFolderId] ? startFolderId : FOLDER_ID_ALL;
+    this.startFolderId = undefined;
+    if(foldersUnknown) {
+      gate.folderId = untrack(() => folderItems[0]?.id) ?? FOLDER_ID_ALL;
+      if(this.filterId === gate.folderId) {
+        this.liftListGate(gate);
+      }
+    }
+
+    if(this.filterId === openedFolderId && untrack(selectedFolderId) === openedFolderId) {
+      this.pickForStart(start, 0, true);
+    } else if(this.filterId !== -1 && !this.xds[this.filterId]) {
+      // * the folder whose list the start opened was removed before its tab came: the store had no tab to go back to
+      // * All from (`deleteFolder`), and the list went with the folder - All is opened, by its tab (a place with no tab,
+      // * if All has none, opens it as well: `pickFolder`). Nothing to slide from: the list shown is gone
+      const allIndex = untrack(() => getFolderIndex(FOLDER_ID_ALL));
+      this.foldersSlider.setFrom(undefined);
+      this.pickForStart(start, allIndex === -1 ? untrack(() => folderItems.length) : allIndex);
     }
 
     // * the folders came from the state: now that their events are listened to, the server's are taken
     managers.filtersStorage.syncDialogFilters();
 
     haveFilters && this.showFiltersPromise && await wrapPromiseWithMiddleware(this.showFiltersPromise);
+    if(!this.isStartCurrent(start)) {
+      return;
+    }
 
     managers.appNotificationsManager.getNotifyPeerTypeSettings();
 
@@ -1146,9 +1345,28 @@ export class AppDialogsManager {
     }
   }
 
+  private liftListGate(gate: AppDialogsManager['listGate']) {
+    if(this.listGate === gate) {
+      this.listGate = undefined;
+      this.folders.container.classList.remove(LIST_HELD_CLASS);
+      gate.shown.resolve();
+    }
+  }
+
+  /** The gate held until a folder's list is open: that folder, or another the user picked over it */
+  private liftFolderGate() {
+    if(this.listGate?.folderId !== undefined) {
+      this.liftListGate(this.listGate);
+    }
+  }
+
   public onTabChange = () => {
     const {filterId} = this;
+    // * the first folder's list, or another the user picked over it
+    this.liftFolderGate();
+
     this.xd = this.xds[filterId];
+    this.xd.onScreen();
     this.xd.reset();
     // * held where it was while it left under a bar that came (`setUnreadOnly`)
     this.xd.scrollable.container.style.paddingTop = '';
@@ -1560,7 +1778,10 @@ export class AppDialogsManager {
       }
 
       return;
-    } else if(this.contactsPlaceholder) return;
+    } else if(this.contactsPlaceholder || !this.xd?.isLoadedToTheEnd) {
+      // * a short first page (a short screen's) is no short list: the contacts wait for the list's end (`loadPage`)
+      return;
+    }
 
     const chatList = this.chatList;
     const parts = chatList.parentElement.parentElement;
@@ -2748,8 +2969,9 @@ export class AppDialogsManager {
       }
 
       if(peerId !== rootScope.myId && isUser) {
-        promises.push(managers.appUsersManager.getUserStatus(peerId.toUserId()).then((status) => {
-          if(status?._ === 'userStatusOnline') {
+        // * a new row has no marker to clear: only an online status is shown
+        promises.push(this.xd.isUserOnline(managers, peerId.toUserId()).then((online) => {
+          if(online) {
             this.xd.setOnlineStatus(dialogElement.dom.avatarEl.node, true);
           }
         }));

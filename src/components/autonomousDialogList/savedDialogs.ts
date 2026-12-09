@@ -37,7 +37,7 @@ export class AutonomousSavedDialogList extends AutonomousDialogListBase<SavedDia
         return;
       }
 
-      this.deleteDialogByKey(this.getDialogKey(dialog));
+      this.dropDialog(this.getDialogKey(dialog));
       this.onAnyUpdate?.();
     });
   }

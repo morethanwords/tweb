@@ -7,39 +7,15 @@
 
 import type {TransportType} from '@lib/mtproto/dcConfigurator';
 
-/*
- * The flags Settings → Experimental keeps on for this site, beside the ones a URL carries (`?debug=1`): every
- * tab of the origin starts with them. Raw localStorage on purpose - Modes is made of them while the modules are
- * still being evaluated, long before the app's own storage exists. A worker has no localStorage: its page hands
- * them over in the worker's URL (makeWorkerURL), the way it hands over its own URL's flags.
- */
+import {KEPT_FLAGS, KEPT_FLAGS_KEY, getKeptFlags, isBootSnapshotOn, isFlagInURL, isFlagOnWith, isTestDcMode, type KeptFlag} from '@config/flags';
 
-const KEPT_FLAGS_KEY = 'experimental_flags';
-
-export const KEPT_FLAGS = [
-  'debug',
-  'logs',
-  'a11y',
-  'rtl',
-  'noSharedWorker',
-  'noServiceWorker',
-  'noWorker',
-  'noOffscreenCanvas',
-  'noObjectUrlRevoke',
-  'noPfs',
-  'noOpusDred',
-  'http',
-  'noMultipleTransports',
-  'forceHideNonContactLinks'
-] as const;
-
-export type KeptFlag = typeof KEPT_FLAGS[number];
+export {KEPT_FLAGS, getKeptFlags, isFlagInURL, type KeptFlag};
 
 // * switched while the app runs, and read by the page alone: kept out of the workers' URLs, kept or from the page's
 // * own, where switching one would start a second SharedWorker for the same accounts. 'spoiler2' is read by nothing
 // * now (the dust is everyone's spoiler), but a tab whose address still carries it must share the others' worker;
-// * 'noOpusDred' is read by the page's calls alone
-const PAGE_ONLY_FLAGS: ReadonlySet<string> = new Set(['rtl', 'memoryWatch', 'spoiler2', 'noOpusDred']);
+// * 'noOpusDred' is read by the page's calls alone, 'snapshot' by the page's chat list alone
+const PAGE_ONLY_FLAGS: ReadonlySet<string> = new Set(['rtl', 'memoryWatch', 'spoiler2', 'noOpusDred', 'snapshot']);
 
 export function isPageOnlyFlag(flag: string) {
   return PAGE_ONLY_FLAGS.has(flag);
@@ -49,17 +25,6 @@ export function isPageOnlyFlag(flag: string) {
 // * on a worker of its own, as before; kept for the site, it is not handed over: every tab of the site keeps the same
 // * and tells its workers itself (setLogBufferEnabled), which one tab's own URL flag could not
 const isWorkerFlag = (flag: KeptFlag) => flag !== 'logs' && !isPageOnlyFlag(flag);
-
-export function getKeptFlags(): Set<KeptFlag> {
-  try {
-    const flags = JSON.parse(localStorage.getItem(KEPT_FLAGS_KEY));
-    if(Array.isArray(flags)) {
-      return new Set(KEPT_FLAGS.filter((flag) => flags.includes(flag)));
-    }
-  } catch(err) {}
-
-  return new Set();
-}
 
 export function setKeptFlags(flags: ReadonlySet<KeptFlag>) {
   const list = KEPT_FLAGS.filter((flag) => flags.has(flag));
@@ -84,11 +49,6 @@ export function getLoadedWorkerFlags(): KeptFlag[] {
   return [...LOADED_KEPT_FLAGS].filter(isWorkerFlag);
 }
 
-// * the parameter itself, as the URL's own parser reads it: a name that ends with a flag's (`?latest=1`), or a value
-// * that holds one (`?q=debug=1`), is not it
-export function isFlagInURL(flag: string) {
-  return new URLSearchParams(location.search).getAll(flag).includes('1');
-}
 
 // * this page's URL without those of the flags it has, or nothing when it has none: a flag switched off leaves the URL
 // * too, or the next start turns it on again
@@ -105,14 +65,11 @@ export function getURLWithoutFlags(flags: Iterable<string>) {
 
 // * on by the URL (?name=1), or kept on for the whole site - what Modes says of it
 export function isFlagOn(flag: KeptFlag) {
-  return isFlagInURL(flag) || LOADED_KEPT_FLAGS.has(flag);
+  return isFlagOnWith(flag, LOADED_KEPT_FLAGS);
 }
 
 const Modes = {
-  // * or a preview whose account lives on the test DCs (VITE_TEST_DC, from its seed - see
-  // * vite.preview.config.ts), so that no link to it needs ?test=1 to work. The URL alone: the test
-  // * servers have storage of their own, so the switch is the tab's, never the whole site's
-  test: isFlagInURL('test') || !!import.meta.env.VITE_TEST_DC,
+  test: isTestDcMode(),
   debug: isFlagOn('debug'),
   // * the log ring buffers without the rest of debug mode (see lib/debug/logsBuffer)
   logs: isFlagOn('logs'),
@@ -164,7 +121,10 @@ const Modes = {
   rtl: isFlagOn('rtl'),
   // Keeps a memory history of this tab (lib/debug/memoryWatch) for as long as the URL carries it -
   // a developer's own long-lived tab, never anyone else's.
-  memoryWatch: isFlagInURL('memoryWatch')
+  memoryWatch: isFlagInURL('memoryWatch'),
+  // * the chat list painted on a reload from the last session's snapshot, and kept for the next (lib/bootSnapshot; the
+  // * inline reader in index.html reads the flag itself): off by default, never on the test servers
+  snapshot: isBootSnapshotOn(LOADED_KEPT_FLAGS)
 };
 
 if(import.meta.env.VITE_MTPROTO_HAS_HTTP) {

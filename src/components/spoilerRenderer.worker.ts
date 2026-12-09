@@ -1,6 +1,7 @@
 import callbackify from '@helpers/callbackify';
 import applyColorOnContext from '@helpers/canvas/applyColorOnContext';
 import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
+import {placeCoverAtMiddle} from '@helpers/canvas/getCoverCrop';
 import {defaultEasing, simpleEasing, unwrapEasing} from '@helpers/easings';
 import DotRendererCore, {drawClippingCircle, DotRendererConfig} from '@components/dotRendererCore';
 import {drawImageFromSource} from '@components/messageSpoilerOverlay/drawImageFromSource';
@@ -519,10 +520,7 @@ const getImagePlacement = (target: MediaTarget, scale: number): MediaPlacement =
 
   const {image, canvas} = target;
   const clip = {x: 0, y: 0, width: canvas.width * scale, height: canvas.height * scale};
-  const cover = Math.max(clip.width / image.width, clip.height / image.height);
-  const width = image.width * cover;
-  const height = image.height * cover;
-  return {rect: {x: (clip.width - width) / 2, y: (clip.height - height) / 2, width, height}, clip};
+  return {rect: placeCoverAtMiddle(image.width, image.height, clip.width, clip.height), clip};
 };
 
 // * where the edge of the wave wanders: a smooth noise over the grains in [-0.5, 0.5], two octaves of value noise

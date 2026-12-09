@@ -1,4 +1,5 @@
 import Icon from '@components/icon';
+import {SVG_NS} from '@helpers/dom/namespaces';
 
 const LEVELS_PATHS = new Map<number, string>([
   [90, 'M15.8733536,45.5876663 L13.5374788,26.4767308 C13.2739231,24.3204523 14.4193524,22.2383675 16.3756386,21.3177141 L34.3082495,12.8783965 C35.3803169,12.3738678 36.6196831,12.3738678 37.6917505,12.8783965 L55.6243614,21.3177141 C57.5806476,22.2383675 58.7260769,24.3204523 58.4625212,26.4767308 L56.1266464,45.5876663 C55.9615284,46.9385772 55.2580965,48.1641245 54.1775745,48.9834175 L39.003776,60.4887707 C37.2255672,61.8370764 34.7744328,61.8370764 32.996224,60.4887707 L17.8224255,48.9834175 C16.7419035,48.1641245 16.0384716,46.9385772 15.8733536,45.5876663 Z'],
@@ -28,17 +29,17 @@ export function wrapStarsRatingLevel(level: number) {
     return icon
   }
 
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('width', '24');
   svg.setAttribute('height', '24');
   svg.setAttribute('viewBox', '0 0 72 72');
 
-  const mask = document.createElementNS('http://www.w3.org/2000/svg', 'mask')
+  const mask = document.createElementNS(SVG_NS, 'mask')
   const maskId = '' + Math.random()
   mask.setAttribute('id', maskId)
   mask.setAttribute('mask-type', 'luminance')
 
-  const maskBg = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+  const maskBg = document.createElementNS(SVG_NS, 'rect')
   maskBg.setAttribute('fill', '#000')
   maskBg.setAttribute('width', '100%')
   maskBg.setAttribute('height', '100%')
@@ -46,7 +47,7 @@ export function wrapStarsRatingLevel(level: number) {
 
   for(const [pathLvl, path] of LEVELS_PATHS) {
     if(pathLvl <= level) {
-      const el = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+      const el = document.createElementNS(SVG_NS, 'path')
       el.setAttribute('d', path)
       el.setAttribute('fill-rule', 'evenodd')
       el.setAttribute('fill', '#fff')
@@ -55,7 +56,7 @@ export function wrapStarsRatingLevel(level: number) {
     }
   }
 
-  const text = document.createElementNS('http://www.w3.org/2000/svg', 'text')
+  const text = document.createElementNS(SVG_NS, 'text')
   text.setAttribute('fill', '#000')
   text.setAttribute('font-size', '27')
   text.setAttribute('font-weight', '700')
@@ -67,7 +68,7 @@ export function wrapStarsRatingLevel(level: number) {
 
   svg.appendChild(mask)
 
-  const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+  const bg = document.createElementNS(SVG_NS, 'rect')
   bg.setAttribute('fill', 'currentColor')
   bg.setAttribute('width', '100%')
   bg.setAttribute('height', '100%')

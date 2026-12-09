@@ -8,7 +8,7 @@
  */
 
 import {createSignal} from 'solid-js';
-import {readStoredChoice, storeChoice} from '@helpers/storedChoice';
+import {readStoredChoice, readStoredJSON, storeChoice} from '@helpers/storedChoice';
 
 /** Which marks the list shows. Survives the reload an edit triggers, so a review pass is not restarted. */
 export type StoryCheckedFilter = 'all' | 'unchecked' | 'checked';
@@ -20,12 +20,8 @@ export function createCheckedStories(storageKey: string) {
   const filterStorageKey = storageKey + '-filter';
 
   function read(): string[] {
-    try {
-      const stored = JSON.parse(localStorage.getItem(storageKey));
-      return Array.isArray(stored) ? stored.filter((id) => typeof(id) === 'string') : [];
-    } catch{
-      return [];
-    }
+    const stored = readStoredJSON(storageKey);
+    return Array.isArray(stored) ? stored.filter((id) => typeof(id) === 'string') : [];
   }
 
   const [checkedIds, setCheckedIds] = createSignal(new Set(read()));

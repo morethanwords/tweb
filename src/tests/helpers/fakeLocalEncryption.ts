@@ -61,6 +61,12 @@ export async function startDevice(plain: Record<string, any> = {}) {
  */
 export async function startWithPasscode(plain: Record<string, any>, key: CryptoKey) {
   const device = await startDevice(plain);
+  await markPasscodeOn(key);
+  return device;
+}
+
+/** The passcode marked on, entered with `key` */
+async function markPasscodeOn(key: CryptoKey) {
   const [{default: DeferredIsUsingPasscode}, {default: EncryptionKeyStore}] = await Promise.all([
     import('@lib/passcode/deferredIsUsingPasscode'),
     import('@lib/passcode/keyStore')
@@ -68,8 +74,13 @@ export async function startWithPasscode(plain: Record<string, any>, key: CryptoK
 
   DeferredIsUsingPasscode.resolveDeferred(true);
   EncryptionKeyStore.save(key);
+}
 
-  return device;
+/** The passcode turned on with `key`, as the worker's toggleUsingPasscode turns it on: every registered store is encrypted */
+export async function turnPasscodeOn(key: CryptoKey) {
+  await markPasscodeOn(key);
+  const {default: AppStorage} = await import('@lib/storage');
+  await AppStorage.toggleEncryptedForAll(true);
 }
 
 /**

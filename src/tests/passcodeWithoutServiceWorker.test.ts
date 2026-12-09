@@ -48,8 +48,22 @@ import noop from '@helpers/noop';
 import deferred from '@/tests/helpers/deferred';
 import withTimeout from '@helpers/schedulers/withTimeout';
 import ServiceMessagePort, {tellServiceWorker} from '@lib/serviceWorker/serviceMessagePort';
+import {getBootSnapshotEpoch, getBootSnapshotKey} from '@lib/bootSnapshot/common';
+import {seedBootSnapshots, storedBootSnapshots} from '@/tests/helpers/bootSnapshots';
+import {storeBootSnapshot} from '@lib/bootSnapshot/lock';
+import {installWebLocks, removeWebLocks} from '@/tests/helpers/webLocks';
 
 const asked = () => fakes.apiManagerProxy.invoke.mock.calls.map(([type]) => type);
+/** Turning the passcode on, held at the worker's encryption of the accounts until `encrypted` is resolved. */
+async function enablePasscodeHeldAtWorker() {
+  const encrypted = deferred();
+  fakes.apiManagerProxy.invoke.mockImplementation(async(type: string) => type === 'toggleUsingPasscode' ? encrypted.promise : undefined);
+  const enabling = usePasscodeActions().enablePasscode('1234');
+  enabling.catch(noop);
+  await vi.waitFor(() => expect(asked()).toContain('toggleUsingPasscode'), {timeout: 5000});
+  return {encrypted, enabling};
+}
+
 // * what turning the passcode on tells the worker, and the service worker when there is one
 const TURNING_ON = ['toggleCacheStorage', 'resetEncryptableCacheStorages', 'toggleUsingPasscode', 'toggleCacheStorage'];
 
@@ -134,17 +148,13 @@ describe('the passcode without a service worker', () => {
   // * removed as the last step before, it stayed in localStorage when a step after the encryption did not finish (the
   // * service worker failing, the tab closed), and nothing removed it with the passcode on
   test('the plain copy of the auth keys goes once the worker has the accounts encrypted, never before', async() => {
-    const encrypted = deferred();
-    fakes.apiManagerProxy.invoke.mockImplementation(async(type: string) => type === 'toggleUsingPasscode' ? encrypted.promise : undefined);
     fakes.apiManagerProxy.serviceMessagePort = {
       invoke: vi.fn(async(type: string) => {
         if(type === 'toggleUsingPasscode') throw new Error('the service worker is gone');
       })
     };
 
-    const enabling = usePasscodeActions().enablePasscode('1234');
-    enabling.catch(noop);
-    await vi.waitFor(() => expect(asked()).toContain('toggleUsingPasscode'), {timeout: 5000});
+    const {encrypted, enabling} = await enablePasscodeHeldAtWorker();
     expect(fakes.updateStorageForLegacy).not.toHaveBeenCalled();
 
     encrypted.resolve();
@@ -188,5 +198,29 @@ describe('the passcode without a service worker', () => {
     await vi.waitFor(() => expect(posted).toHaveBeenCalled());
     const told = posted.mock.calls.flatMap(([, task]: any[]) => task.type === 'batch' ? task.payload : [task]).map((task: any) => task.payload?.type);
     expect(told).toEqual(TURNING_ON);
+  });
+
+  // * the chat lists kept in the clear for a quick start: deleted once the change was told to the tab, they stayed when
+  // * it never was (the tab closed, the service worker stalled), and one written meanwhile came back
+  test('every account\'s boot snapshot goes before the worker is asked, and none is written until the change ends', async() => {
+    installWebLocks();
+    try {
+      localStorage.setItem('account1', JSON.stringify({userId: '42'}));
+      seedBootSnapshots();
+      const madeBefore = getBootSnapshotEpoch();
+
+      const {encrypted, enabling} = await enablePasscodeHeldAtWorker();
+      expect(storedBootSnapshots()).toEqual([null, null, null, null]);
+      expect(getBootSnapshotEpoch()).not.toBe(madeBefore);
+      // * a tab writing one now, its record still in the clear
+      expect(await storeBootSnapshot(1, '42', '{}', getBootSnapshotEpoch())).toBe(false);
+
+      encrypted.resolve();
+      await enabling;
+      expect(localStorage.getItem(getBootSnapshotKey(1))).toBeNull();
+    } finally {
+      removeWebLocks();
+      localStorage.clear();
+    }
   });
 });

@@ -434,6 +434,7 @@ const ExperimentalTab = () => {
           onChange={onRtlChange}
         />
         <RestartToggle flag="a11y" title="Experimental.A11y" subtitle="Experimental.A11y.Subtitle" onChange={onA11yChange} />
+        <RestartToggle flag="snapshot" title="Experimental.InstantChatList" subtitle="Experimental.InstantChatList.Subtitle" />
       </Section>
 
       <Section name="Experimental.Connection">

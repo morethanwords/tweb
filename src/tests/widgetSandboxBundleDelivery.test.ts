@@ -33,7 +33,7 @@ describe('the sandbox bundle\'s virtual module', () => {
 
   it('is in the build\'s worker plugins beside the QuickJS resolver', () => {
     const config = readFileSync(`${root}/vite.config.ts`, 'utf8');
-    expect(config).toMatch(/worker: \{[\s\S]*?plugins: \(\) => \[widgetSandboxQuickjsPlugin\(rootDir\), widgetSandboxBundlesPlugin\(rootDir\)\]/);
+    expect(config).toMatch(/worker: \{[\s\S]*?plugins: \(\) => \[widgetSandboxQuickjsPlugin\(rootDir\), widgetSandboxBundlesPlugin\(rootDir\)[,\]]/);
   });
 });
 

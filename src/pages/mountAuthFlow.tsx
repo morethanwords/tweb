@@ -2,8 +2,10 @@ import {render} from 'solid-js/web';
 
 import {AuthState} from '@types';
 
-import AuthCardsHost from '@/pages/AuthCardsHost';
+import AuthCardsHost, {preloadCard} from '@/pages/AuthCardsHost';
 import {AuthFlowContextValue, CardSpec, navigateAuth} from '@/pages/authFlow';
+import {AUTH_FLOW_ROOT_ID} from '@lib/bootSnapshot/pageMarks';
+import noop from '@helpers/noop';
 
 /**
  * Bootstrap the auth flow.
@@ -61,7 +63,7 @@ export function mountAuthFlow(authState: MountAuthFlowState, options: AuthFlowOp
   // `#auth-pages` (rendered inside) inherit body's box for `.whole`'s 100%
   // height, while still giving us a single node to remove on dispose.
   const root = document.createElement('div');
-  root.id = 'auth-flow-root';
+  root.id = AUTH_FLOW_ROOT_ID;
   root.style.display = 'contents';
   document.body.appendChild(root);
 
@@ -84,6 +86,30 @@ export function mountAuthFlow(authState: MountAuthFlowState, options: AuthFlowOp
   if(import.meta.hot) (import.meta.hot.data as any).activeDispose = activeDispose;
 
   return {...host, dispose: disposeThis};
+}
+
+/**
+ * The code of the card the flow opens on for `authState`, loaded ahead of `mountAuthFlow`: the boot knows the state
+ * while it still waits for other things.
+ */
+export function preloadAuthFlow(authState: MountAuthFlowState) {
+  const loaded = preloadCard(authStateToCardSpec(authState).name);
+  preloaded = {authState, loaded};
+  return loaded;
+}
+
+// * the start's load of its first card ahead of the flow (`preloadAuthFlow`)
+let preloaded: {authState: MountAuthFlowState, loaded: Promise<unknown>};
+
+/**
+ * The flow opens on `authState`: if its card was loaded ahead for it and that failed, `onFailed` is told - the card's
+ * render would load its code again, but not a stylesheet that failed (the bundler's loader takes it as loaded once
+ * tried), and show it unstyled. A card loaded ahead for another state is not this flow's
+ */
+export function onPreloadedCardFailed(authState: MountAuthFlowState, onFailed: (err: unknown) => unknown) {
+  if(preloaded?.authState === authState) {
+    preloaded.loaded.catch(onFailed).catch(noop);
+  }
 }
 
 /**

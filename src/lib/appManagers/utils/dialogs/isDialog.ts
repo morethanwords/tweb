@@ -17,3 +17,11 @@ export function isMonoforumDialog(dialog: AnyDialog | MonoforumDialog): dialog i
 export function isDialog(dialog: AnyDialog | MonoforumDialog): dialog is Dialog {
   return dialog?._ === 'dialog';
 }
+
+/**
+ * Whether a forum's list leaves the topic out: a hidden one (General) is left out only where topics can be hidden
+ * (`skipMigrated`, which a forum's list sets by `CAN_HIDE_TOPIC`)
+ */
+export function isTopicSkipped(topic: ForumTopic, skipMigrated: boolean) {
+  return !!(skipMigrated && topic.pFlags.hidden);
+}

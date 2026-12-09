@@ -1,4 +1,5 @@
 import Modes from '@config/modes';
+import {readSandboxParams} from '@config/flags';
 
 export const IS_BETA = import.meta.env.DEV;
 // True only under the authorized local preview (the flag is injected by
@@ -8,10 +9,10 @@ export const IS_PREVIEW = !!import.meta.env.VITE_PREVIEW;
 // `?popups=1` on a dev/preview build — the popup sandbox (components/popupSandbox). Like the
 // preview it usually runs in a tab that never paints (headless / background), so it needs the
 // same rAF + timer un-freezing. Folds away in production: IS_BETA is a literal `false` there.
-const SANDBOX_PARAMS = (IS_BETA || IS_PREVIEW) && typeof(location) !== 'undefined' ? new URLSearchParams(location.search) : undefined;
-export const IS_POPUP_SANDBOX = !!SANDBOX_PARAMS?.has('popups');
+const SANDBOX_PARAMS = (IS_BETA || IS_PREVIEW) && typeof(location) !== 'undefined' ? readSandboxParams(location.search) : undefined;
+export const IS_POPUP_SANDBOX = !!SANDBOX_PARAMS?.popups;
 // `?widgets=1` — the widget sandbox (components/widgetSandbox/sandbox), on the popup sandbox's mock environment.
-export const IS_WIDGET_SANDBOX = !!SANDBOX_PARAMS?.has('widgets');
+export const IS_WIDGET_SANDBOX = !!SANDBOX_PARAMS?.widgets;
 // Either sandbox owns the page: no session, mock managers, nothing on the wire.
 export const IS_SANDBOX_PAGE = IS_POPUP_SANDBOX || IS_WIDGET_SANDBOX;
 export const DEBUG = (IS_BETA || Modes.debug)/*  && false */;

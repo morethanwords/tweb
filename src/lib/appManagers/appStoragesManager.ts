@@ -73,6 +73,7 @@ export class AppStoragesManager extends AppManager {
   private _accountNumber: ActiveAccountNumber;
 
   private botStores: Partial<Record<BotStoreName, AppStorage<any, AccountDatabase>>> = {};
+  private stickerSetsStore: AppStorage<Record<string, any>, AccountDatabase>;
   private botStoresSettled: Partial<Record<BotStoreName, Promise<boolean>>> = {};
   // * whether the passcode was on for the worker when they were settled, and the user the managers acted for
   private botStoresSettledWith: boolean;
@@ -89,6 +90,11 @@ export class AppStoragesManager extends AppManager {
     this.name = 'STORAGES';
     this.storages = createStorages(accountNumber);
     this._accountNumber = accountNumber;
+    // * every store of the slot the passcode encrypts is registered now, as the slot's are taken in: its managers may
+    // * never be made (a slot nobody is signed in to), and what it kept from before is encrypted, and re-keyed, all the
+    // * same (AppStorage.toggleEncryptedForAll). Its state's store is the state manager's
+    this.stickerSetsStore = new AppStorage(getDatabaseState(accountNumber), 'stickerSets');
+    BOT_STORE_NAMES.forEach((storeName) => this.getBotStore(storeName));
     // this.loadPromise = deferredPromise();
   }
 
@@ -112,6 +118,11 @@ export class AppStoragesManager extends AppManager {
         results: storagesResults[name]
       };
     });
+  }
+
+  /** The store of the account's sticker sets, for its managers */
+  public getStickerSetsStore<T extends Record<string, any>>() {
+    return this.stickerSetsStore as AppStorage<T, AccountDatabase>;
   }
 
   public static allStoreNames = getDatabaseState(1).stores.map((store) => store.name);

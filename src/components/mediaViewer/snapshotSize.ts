@@ -1,3 +1,5 @@
+import {getCoverScale} from '@helpers/canvas/getCoverCrop';
+
 const MAX_DEVICE_PIXEL_RATIO = 2;
 const MAX_PIXEL_AREA = 1_500_000;
 
@@ -18,7 +20,7 @@ export default function getMediaViewerSnapshotSize(options: {
   // Preserve the source aspect ratio so CSS object-fit: cover produces exactly the
   // same crop as the source thumbnail. Scale just far enough to cover the displayed
   // box at the capped DPR, without upscaling or exceeding the area budget.
-  const coverScale = Math.max(displayWidth / sourceWidth, displayHeight / sourceHeight) * devicePixelRatio;
+  const coverScale = getCoverScale(sourceWidth, sourceHeight, displayWidth, displayHeight) * devicePixelRatio;
   const areaScale = Math.sqrt(MAX_PIXEL_AREA / (sourceWidth * sourceHeight));
   const scale = Math.min(1, coverScale, areaScale);
 

@@ -130,31 +130,37 @@ $animation-level-reduced: opacity visibility color background-color background b
   }
 }
 
-// an icon swapped in or out of a button: it pops with full animations and fades with reduced ones
-@mixin -animation-level-icon($fade, $pop, $important) {
-  @include animation-level(1) {
+// an icon swapped in or out of a button: it pops with full animations and fades with reduced ones. `$global` inside a
+// CSS module (the body's classes and the keyframes are the global ones), `$easing` for one that keeps its own
+@mixin -animation-level-icon($fade, $pop, $important, $global, $easing) {
+  @if $global {
+    $fade: global(#{$fade});
+    $pop: global(#{$pop});
+  }
+
+  @include -animation-level-at(1, $global) {
     @if $important {
-      animation: $fade .2s forwards ease-in-out !important;
+      animation: $fade .2s forwards $easing !important;
     } @else {
-      animation: $fade .2s forwards ease-in-out;
+      animation: $fade .2s forwards $easing;
     }
   }
 
-  @include animation-level(2) {
+  @include -animation-level-at(2, $global) {
     @if $important {
-      animation: $pop .4s forwards ease-in-out !important;
+      animation: $pop .4s forwards $easing !important;
     } @else {
-      animation: $pop .4s forwards ease-in-out;
+      animation: $pop .4s forwards $easing;
     }
   }
 }
 
-@mixin animation-level-icon-in($important: false) {
-  @include -animation-level-icon(fade-in-opacity, grow-icon, $important);
+@mixin animation-level-icon-in($important: false, $global: false, $easing: ease-in-out) {
+  @include -animation-level-icon(fade-in-opacity, grow-icon, $important, $global, $easing);
 }
 
-@mixin animation-level-icon-out($important: false) {
-  @include -animation-level-icon(fade-out-opacity, hide-icon, $important);
+@mixin animation-level-icon-out($important: false, $global: false, $easing: ease-in-out) {
+  @include -animation-level-icon(fade-out-opacity, hide-icon, $important, $global, $easing);
 }
 
 // a control that stays where it stands and comes as an icon swapped in a button does, popping or fading, shown while

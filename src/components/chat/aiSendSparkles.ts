@@ -2,6 +2,7 @@ import liteMode from '@helpers/liteMode';
 import {CROSS_FADE_KEYFRAMES} from '@helpers/dom/crossfadeContent';
 import {linearEasing, spring} from '@components/wallet/visual/motion';
 import styles from '@components/chat/aiSendSparkles.module.scss';
+import {SVG_NS} from '@helpers/dom/namespaces';
 
 /**
  * The AI editor's sparkles round the send button's glyph while the chat rewrites what it sends ("Always use in this
@@ -53,8 +54,6 @@ const ACTIVE_MAIN: Track = {offsets: [0, .4, .62, 1], scale: [1, .55, 1.22, 1], 
 const ACTIVE_WINK: Track = {offsets: [0, .25, .42, .62, 1], scale: [0, 0, 1, 0, 0], opacity: [0, 0, 1, 0, 0], glow: [0, 0, 1, 0, 0]};
 // * how far into its loop each sparkle starts, as a share of it: the large ones half a loop apart
 const LOOP_OFFSETS = [0, .5, .23];
-
-const SVG_NS = 'http://www.w3.org/2000/svg';
 
 // * a sparkle of the AI glyph: a four-pointed star with concave sides and softened points, the points a unit from its
 // * center; they are softened by a round stroke of its own color

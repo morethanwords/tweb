@@ -35,6 +35,7 @@ import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {appState, setAppStateSilent, useAppConfig} from '@stores/appState';
 import {getSolidMessageBodyStructure} from '@components/chat/bubbleParts/solidMessageShell';
 import reactionsEqual from '@appManagers/utils/reactions/reactionsEqual';
+import {readStoredJSON} from '@helpers/storedChoice';
 import type {MyMessage} from '@appManagers/appMessagesManager';
 import type {StreamedMessageDraft} from '@appManagers/utils/messages/streamedMessageDrafts';
 import type Chat from '@components/chat/chat';
@@ -89,11 +90,7 @@ const AUTO_PAUSE = 700;
 type Stored = {speed?: number, shuffled?: DimensionId[], collapsed?: boolean, customText?: string};
 
 function readStored(): Stored {
-  try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEY)) || {};
-  } catch{
-    return {};
-  }
+  return readStoredJSON<Stored>(STORAGE_KEY) || {};
 }
 
 function store(patch: Stored) {

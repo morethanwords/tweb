@@ -49,7 +49,6 @@ export default function showLinkQrCodePopup(options: LinkQrCodePopupOptions) {
     // lands once the library is in. Painted on mount, so the host is there.
     onMount(async() => {
       try {
-        const QRCodeStylingCtor = await import('qr-code-styling' as any).then((m) => m.default);
         const style = getComputedStyle(document.documentElement);
         const result = await paintQrCode({
           data: url,
@@ -60,8 +59,7 @@ export default function showLinkQrCodePopup(options: LinkQrCodePopupOptions) {
           background: '#ffffff',
           foreground: '#000000',
           logoColor: style.getPropertyValue('--primary-color').trim() || '#000000',
-          canvasClass: styles.qr,
-          QRCodeStylingCtor
+          canvasClass: styles.qr
         });
 
         result.canvas.toBlob((baked) => {

@@ -42,6 +42,7 @@ import bytesToBase64 from '@helpers/bytes/bytesToBase64';
 import base64ToBytes from '@helpers/string/base64ToBytes';
 import App from '@config/app';
 import sanitizeDappName from '@lib/wallet/dappName';
+import {readStoredJSON} from '@helpers/storedChoice';
 
 /**
  * TON Connect through Telegram's server (iOS WalletTonConnect.swift, tdesktop wallet_ton_connect*.cpp): a dApp's
@@ -417,7 +418,7 @@ function readReplies(wallet: WalletSession): {[key: string]: StoredReply} {
     for(let i = 0; i < localStorage.length; ++i) {
       const storageKey = localStorage.key(i);
       if(storageKey?.startsWith(prefix)) {
-        const reply = JSON.parse(localStorage.getItem(storageKey));
+        const reply = readStoredJSON<StoredReply>(storageKey);
         if(reply) replies[storageKey.slice(prefix.length)] = reply;
       }
     }
@@ -427,9 +428,7 @@ function readReplies(wallet: WalletSession): {[key: string]: StoredReply} {
 }
 
 function readReply(wallet: WalletSession, key: string): StoredReply {
-  try {
-    return JSON.parse(localStorage.getItem(getRepliesPrefix(wallet) + key)) || undefined;
-  } catch(err) {}
+  return readStoredJSON<StoredReply>(getRepliesPrefix(wallet) + key) || undefined;
 }
 
 function writeReply(wallet: WalletSession, key: string, reply?: StoredReply) {

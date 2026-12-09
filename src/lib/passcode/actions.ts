@@ -11,6 +11,7 @@ import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import EncryptionKeyStore, {exportEncryptionKey, type EncryptionKeyBytes} from '@lib/passcode/keyStore';
 import {createEncryptionArtifactsForPasscode, deriveEncryptionKey, hashPasscode} from '@lib/passcode/utils';
 import {isWalletReleased} from '@lib/wallet/release';
+import {whileTurningPasscodeOn} from '@lib/bootSnapshot/lock';
 import {rewrapWalletStorageKey, sealWalletStorage, unsealWalletStorageKey} from '@lib/wallet/vault';
 
 export type PasscodeActions = ReturnType<typeof usePasscodeActions>;
@@ -66,7 +67,13 @@ export function usePasscodeActions() {
     return {toStore, encryptionKey};
   }
 
-  async function enablePasscode(passcode: string) {
+  function enablePasscode(passcode: string) {
+    // * the chat lists kept in the clear for a quick start go before anything is asked of the worker, and none is
+    // * written, in any tab, while the passcode goes on - nor while the worker still encrypts should this tab close
+    return whileTurningPasscodeOn(() => turnPasscodeOn(passcode));
+  }
+
+  async function turnPasscodeOn(passcode: string) {
     const {toStore, encryptionKey} = await createArtifacts(passcode);
     passcode = ''; // forget
 

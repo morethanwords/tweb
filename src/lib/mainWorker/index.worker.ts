@@ -7,6 +7,7 @@ import {setEnvironment} from '@environment/utils';
 import transportController from '@lib/mtproto/transports/controller';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import appManagersManager from '@appManagers/appManagersManager';
+import type {Managers} from '@appManagers/createManagers';
 import listenMessagePort from '@helpers/listenMessagePort';
 import {logger} from '@lib/logger';
 import {clearLogBuffer, getLogEntries, setLogBufferEnabled} from '@lib/debug/logsBuffer';
@@ -21,7 +22,7 @@ import Modes from '@config/modes';
 import {IS_SANDBOX_PAGE} from '@config/debug';
 import {IS_WORKER} from '@helpers/context';
 import {ActiveAccountNumber} from '@lib/accounts/types';
-import commonStateStorage, {listenSettingsWrittenElsewhere, PASSCODE_ENABLED_KEY, readIsUsingPasscode, readSettingsWrittenSince, resetPendingNotifications} from '@lib/commonStateStorage';
+import commonStateStorage, {listenSettingsWrittenElsewhere, PASSCODE_ENABLED_KEY, readIsUsingPasscode, resetPendingNotifications} from '@lib/commonStateStorage';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import AppStorage from '@lib/storage';
 import {AppStoragesManager} from '@appManagers/appStoragesManager';
@@ -123,10 +124,8 @@ port.addMultipleEventsListeners({
       searchStorages: 0
     };
 
-    // * Never force creation from a diagnostic - report zeroes instead if they are not up yet
-    const managersByAccount = appManagersManager.areManagersCreated ?
-      await appManagersManager.getManagersByAccount() :
-      {} as Awaited<ReturnType<typeof appManagersManager.getManagersByAccount>>;
+    // * Never force creation from a diagnostic - only the accounts whose managers are up
+    const managersByAccount = appManagersManager.getReadyManagersByAccount();
     for(const accountNumber in managersByAccount) {
       const managers = managersByAccount[+accountNumber as ActiveAccountNumber];
       const fileStats = managers.apiFileManager.getMemoryStats();
@@ -174,15 +173,16 @@ port.addMultipleEventsListeners({
     log('got state', accountNumber, state, pushedKeys);
 
     const appStateManager = appManagersManager.stateManagersByAccount[accountNumber];
-    appStateManager.userId = userId;
+    // * the slot's user goes with its storages' reset, both the first tab's (setAccountState)
     appStateManager.newVersion = newVersion;
     appStateManager.oldVersion = oldVersion;
 
     // * a tab that knows of a new version the account's updates started without (the tab that started them could
     // * not read the state, or came first with nothing new): the version's message comes now
+    // * (managers made after this take the version from their state as they start)
     if(newVersion) {
-      callbackify(appManagersManager.getManagersByAccount(), (managers) => {
-        managers[accountNumber]?.apiUpdatesManager.deliverChangelog();
+      appManagersManager.forEachMadeAccount((managers, madeAccountNumber) => {
+        madeAccountNumber === accountNumber && managers.apiUpdatesManager.deliverChangelog();
       });
     }
 
@@ -191,42 +191,27 @@ port.addMultipleEventsListeners({
       resetStorages.set('users', [userId]);
     }
 
-    appStateManager.resetStoragesPromise.resolve({
+    // * the settings every account shares, which the first slot's state holds: in before any account starts. Of them,
+    // * only what the start filled in or moved is written: a tab of another worker of the site may have changed them
+    // * since they were read for it
+    if(accountNumber === 1) {
+      appManagersManager.setSharedSettings(common, settingsChange);
+    }
+
+    const reset = {
       storages: resetStorages,
       callback: async() => {
         const promises: Promise<any>[] = [];
-
-        const map: Map<string, any> = new Map();
-        const pushedKeysCombined: string[] = [...pushedKeys];
-        if(accountNumber === 1) {
-          for(const key in common) {
-            map.set(key, common[key as keyof typeof common]);
-            pushedKeysCombined.push(key as any); // ! unoptimized, but it's ok for now since it's only one key
-          }
-        }
-
         for(const key in state) {
-          map.set(key, state[key as keyof typeof state]);
-        }
-
-        for(const [key, value] of map) {
-          // * of the settings, only what the start filled in or moved: a tab of another worker of the site may have
-          // * changed them since they were read for it
-          const promise = appStateManager.pushToState(key as any, value, true, !pushedKeysCombined.includes(key), settingsChange);
+          const promise = appStateManager.pushToState(key as keyof typeof state, state[key as keyof typeof state], true, !pushedKeys.has(key as keyof typeof state));
           promises.push(promise);
-        }
-
-        // * what other workers of the site wrote of the settings since the tab read them, before this one listened:
-        // * taken, and shown to the tabs, as soon as it is read - the settings are in already, for every account
-        if(accountNumber === 1 && settingsChange?.from) {
-          readSettingsWrittenSince(settingsChange.from.settings).then((written) => {
-            appStateManager.takeSettingsWrittenElsewhere(written);
-          }, (err) => log.error('settings written since', err));
         }
 
         await Promise.all(promises);
       }
-    });
+    };
+
+    appManagersManager.setAccountState(accountNumber, userId, reset);
     // haveState = true;
   },
 
@@ -236,8 +221,8 @@ port.addMultipleEventsListeners({
 
   // * the snapshots travel the same port ahead of the reply, so they are in place when it resolves
   mirrorAll: ({accountNumber}, source) => {
-    return callbackify(appManagersManager.getManagersByAccount(), (managers) => {
-      mirrorAccountTo(managers[accountNumber], source);
+    return appManagersManager.withAccountManagers(accountNumber, (managers) => {
+      mirrorAccountTo(managers, source);
     });
   },
 
@@ -476,7 +461,6 @@ port.addMultipleEventsListeners({
 log('MTProto start');
 
 appManagersManager.start();
-appManagersManager.getManagersByAccount();
 appTabsManager.start();
 
 let isFirst = true;
@@ -611,6 +595,8 @@ function unlock() {
 
 appTabsManager.onTabStateChange = () => {
   const tabs = appTabsManager.getTabs();
+  // * the accounts the tabs show are made first
+  tabs.forEach((tab) => appManagersManager.wantAccount(tab.state.accountNumber as ActiveAccountNumber));
   const areAllIdle = tabs.every((tab) => !!tab.state.idleStartTime);
 
   autoLockControls.setAreAllIdle(areAllIdle);
@@ -636,17 +622,14 @@ const onTabConnect = (source: MessageEventSource) => {
     isFirst = false;
     resetPendingNotifications();
   } else {
-    callbackify(appManagersManager.getManagersByAccount(), (managers) => {
-      for(const key in managers) {
-        mirrorAccountTo(managers[key as any as ActiveAccountNumber], source);
-      }
-    });
+    // * the accounts made later send what they make to every tab as they make it
+    appManagersManager.forEachMadeAccount((managers) => mirrorAccountTo(managers, source));
   }
 };
 
 // * snapshots of one account's mirrors for one tab: on connect, and when the tab switches to that account
 function mirrorAccountTo(
-  managers: Awaited<ReturnType<typeof appManagersManager.getManagersByAccount>>[ActiveAccountNumber],
+  managers: Managers,
   source: MessageEventSource
 ) {
   managers.thumbsStorage.mirrorAll(source);

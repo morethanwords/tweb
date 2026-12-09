@@ -470,6 +470,15 @@
     position: relative;
     flex: 1 1 auto;
 
+    // * the chat list held unseen at the start (`AppDialogsManager.listGate`): its skeleton is seen in its place
+    &.is-list-held {
+      visibility: hidden;
+
+      .dialogs-placeholder-canvas {
+        visibility: visible;
+      }
+    }
+
     .folders-scrollable {
       background-color: transparent;
       position: absolute;

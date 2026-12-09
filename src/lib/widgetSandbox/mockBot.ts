@@ -4,6 +4,7 @@ import type {WalletCall, WidgetContext, WidgetData, WidgetRequest, WidgetRequest
 import {viewerFromList, WIDGET_MESSAGE_KINDS, WidgetMessageKind} from 'widget-sandbox/shared/sdk-policy';
 import {getWidgetData} from '@lib/widgetSandbox/messageWidget';
 import {WIDGET_POLL_MIN_PERIOD} from '@appManagers/constants';
+import roundToHundredths from '@helpers/number/roundToHundredths';
 
 /**
  * The widget sandbox's mock bot and server (after widget-sandbox's dev app, `apps/web/src/mock-bot.ts`): the state
@@ -144,7 +145,7 @@ const BOTS: Record<string, Bot> = {
     answer(data, {state}) {
       if(data === 'like') return {result: 'liked', chatData: JSON.stringify({likes: (parse(state.chatData, {}).likes ?? 0) + 1})};
       const price = 100 + 10 * Math.sin(Date.now() / 20000) + Math.random();
-      return {result: JSON.stringify({t: new Date().toISOString().slice(11, 19), p: Math.round(price * 100) / 100})};
+      return {result: JSON.stringify({t: new Date().toISOString().slice(11, 19), p: roundToHundredths(price)})};
     }
   },
   promo: {

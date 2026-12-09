@@ -10,7 +10,8 @@ import bytesCmp from '@helpers/bytes/bytesCmp';
 import bytesToBase64 from '@helpers/bytes/bytesToBase64';
 import fixBase64String from '@helpers/fixBase64String';
 import pause from '@helpers/schedulers/pause';
-import {paintQrCode} from '@helpers/qrCode/paintQrCode';
+import noop from '@helpers/noop';
+import {loadQRCodeStyling, paintQrCode} from '@helpers/qrCode/paintQrCode';
 import type {DcId} from '@types';
 import {AuthAuthorization, AuthLoginToken} from '@layer';
 import {LangPackKey, i18n} from '@lib/langPack';
@@ -27,6 +28,8 @@ type Spec = Extract<CardSpec, {name: 'signQR'}>;
 
 const FETCH_INTERVAL = 3;
 const QR_SIZE = 240;
+// * seconds a token has to have left to be drawn: one with less is scanned too late
+const EXPIRY_MARGIN = 2;
 
 /**
  * Card variant of `pageSignQR`. Polls `auth.exportLoginToken` in a loop, painting
@@ -46,7 +49,12 @@ export default function SignQRCard(_props: {spec: Spec}) {
   // Latest token we've drawn — kept so the theme_changed listener can repaint
   // synchronously without waiting for the next `iterate` cycle to come around.
   let lastDrawnToken: Uint8Array | number[] | undefined;
-  let QRCodeStylingCtor: any;
+  // * the order of the codes painted: by token (`gen`, a new token's code is newer than any repaint of an older one),
+  // * then by painting (`seq`, a repaint of the same token is newer) - never by where the canvases stand in the host
+  type PaintOrder = {gen: number, seq: number};
+  let lastDrawnGen = 0, tokenGen = 0, paintSeq = 0;
+  const paintOrders = new WeakMap<Element, PaintOrder>();
+  const isNewer = (a: PaintOrder, b: PaintOrder) => a.gen > b.gen || (a.gen === b.gen && a.seq > b.seq);
 
   /* ---------- description list ---------- */
 
@@ -75,9 +83,10 @@ export default function SignQRCard(_props: {spec: Spec}) {
   // theme's CSS variables. Called on token rotation from `iterate` and on theme
   // change from the `theme_changed` listener so the QR repaints with the new
   // colors without waiting for the next 3-second polling tick.
-  async function paintQR(token: Uint8Array | number[]) {
-    if(!QRCodeStylingCtor) return;
-
+  // * called once the library is loaded (`loadQRCodeStyling`, which the painter takes it from). Drawn hidden and shown
+  // * once drawn, only if `canShow` still says so then (the logo's fetch and the drawing take a while): whether it was
+  async function paintQR(token: Uint8Array | number[], gen: number, canShow?: () => Promise<boolean>) {
+    const order: PaintOrder = {gen, seq: ++paintSeq};
     const encoded = bytesToBase64(token);
     const url = 'tg://login?token=' + fixBase64String(encoded, true);
 
@@ -94,34 +103,45 @@ export default function SignQRCard(_props: {spec: Spec}) {
       foreground: textColor,
       logoColor: primaryColor,
       canvasClass: styles.qrCanvas,
-      QRCodeStylingCtor
+      hidden: true
     });
+    paintOrders.set(canvas, order);
 
-    // ! costyl, but the library doesn't expose any events
-    if(preloader) {
-      preloader.style.animation = 'hide-icon .4s forwards';
-
-      canvas.style.display = 'none';
-      canvas.style.animation = 'grow-icon .4s forwards';
-      setTimeout(() => {
-        canvas.style.display = '';
-      }, 150);
-      setTimeout(() => {
-        canvas.style.animation = '';
-      }, 500);
-      preloader = undefined;
-    } else {
-      Array.from(stickerHost.children).slice(0, -1).forEach((el) => el.remove());
+    const canvases = () => Array.from(stickerHost.children).filter((element) => paintOrders.has(element));
+    if(
+      stopped ||
+      (canShow && !(await canShow())) ||
+      // * taken away meanwhile: it was not shown
+      !canvas.isConnected ||
+      // * a newer code is shown already
+      canvases().some((element) => (element as HTMLElement).style.visibility !== 'hidden' && isNewer(paintOrders.get(element), order))
+    ) {
+      canvas.remove();
+      return false;
     }
 
+    canvas.style.visibility = '';
+    // ! costyl, but the library doesn't expose any events
+    if(preloader) {
+      // * the code shows the moment it is drawn, over the spinner
+      preloader.classList.add(styles.qrPreloaderOut);
+      canvas.classList.add(styles.qrCanvasIn);
+      preloader = undefined;
+    }
+
+    // * the older codes go, shown or not; a newer one, still hidden, stays
+    canvases().forEach((element) => isNewer(order, paintOrders.get(element)) && element.remove());
+
     lastDrawnToken = token;
+    lastDrawnGen = gen;
+    return true;
   }
 
   /* ---------- theme_changed: repaint with new CSS-variable colors ---------- */
 
   const onThemeChanged = () => {
     if(stopped || !lastDrawnToken) return;
-    paintQR(lastDrawnToken);
+    paintQR(lastDrawnToken, lastDrawnGen);
   };
   rootScope.addEventListener('theme_changed', onThemeChanged);
 
@@ -131,7 +151,14 @@ export default function SignQRCard(_props: {spec: Spec}) {
   let migratedDcId: DcId | undefined;
   let prevToken: Uint8Array | number[] | undefined;
 
-  async function iterate(QRCodeStyling: any, isLoop: boolean): Promise<boolean> {
+  // * seconds the token has left by the server's clock - read once the offset is in: the worker may answer late (busy,
+  // * the tab suspended), and the token runs out meanwhile
+  async function getSecondsLeft(loginToken: AuthLoginToken.authLoginToken) {
+    const offset = await managers.timeManager.getServerTimeOffset();
+    return loginToken.expires - Date.now() / 1000 - offset;
+  }
+
+  async function iterate(QRCodeStyling: Promise<any>, isLoop: boolean): Promise<boolean> {
     try {
       const userIds = await AccountController.getUserIds();
       let loginToken = await managers.appAccountManager.exportLoginToken(userIds.map((userId) => userId.toUserId()));
@@ -154,13 +181,35 @@ export default function SignQRCard(_props: {spec: Spec}) {
 
       if(!prevToken || !bytesCmp(prevToken, loginToken.token)) {
         prevToken = loginToken.token;
-        QRCodeStylingCtor = QRCodeStyling;
-        await paintQR(loginToken.token);
+        await QRCodeStyling;
+        if(stopped) {
+          return true;
+        }
+
+        // * a token expired or about to is not shown, checked as its code is drawn - the token was asked for while the
+        // * library loaded, which may have taken longer than the token lives - and again once drawn, before it takes the
+        // * place of the spinner or of the code before it: a fresh one is asked for (once this one has run out, as the
+        // * server may give the same one till then)
+        const isGood = async() => await getSecondsLeft(loginToken) > EXPIRY_MARGIN;
+        let shown = await isGood();
+        if(shown && !stopped) {
+          shown = await paintQR(loginToken.token, ++tokenGen, isGood);
+        }
+
+        if(stopped) {
+          return true;
+        }
+
+        if(!shown) {
+          prevToken = undefined;
+          const secondsLeft = await getSecondsLeft(loginToken);
+          if(secondsLeft > 0) await pause(1e3 * secondsLeft | 0);
+          return false;
+        }
       }
 
       if(isLoop) {
-        const timestamp = Date.now() / 1000;
-        const diff = loginToken.expires - timestamp - await managers.timeManager.getServerTimeOffset();
+        const diff = await getSecondsLeft(loginToken);
         await pause(diff > FETCH_INTERVAL ? 1e3 * FETCH_INTERVAL : 1e3 * diff | 0);
       }
     } catch(err) {
@@ -196,11 +245,9 @@ export default function SignQRCard(_props: {spec: Spec}) {
 
     preloader = putPreloader(stickerHost, true);
 
-    const [{default: QRCodeStyling}] = await Promise.all([
-      import('qr-code-styling' as any)
-    ]);
-
-    if(stopped) return;
+    // * the library loads while the first token is asked for
+    const QRCodeStyling = loadQRCodeStyling();
+    QRCodeStyling.catch(noop);
 
     while(!stopped) {
       const needBreak = await iterate(QRCodeStyling, true);

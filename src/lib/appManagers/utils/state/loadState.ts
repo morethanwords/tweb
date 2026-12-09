@@ -23,6 +23,7 @@ import createStorages, {ACCOUNT_STORAGE_NAMES} from '@appManagers/utils/storages
 import isObject from '@helpers/object/isObject';
 import {changedDeepPaths} from '@helpers/object/deepEqual';
 import AppStorage from '@lib/storage';
+import isStateOfAnotherUser from '@appManagers/utils/state/isStateOfAnotherUser';
 
 export type LoadStateResult = {
   state: State,
@@ -51,11 +52,12 @@ const BUILD = STATE_INIT.build;
 const ALL_KEYS = Object.keys(STATE_INIT) as any as Array<keyof State>;
 const COMMON_KEYS = Object.keys(COMMON_STATE_INIT) as any as Array<keyof StateCommon>;
 
+// * not the folders: the chat list takes the server's once a session (filtersStorage.syncDialogFilters), and a start
+// * without them would wait for the server's and put the tabs over rows already on screen
 const REFRESH_KEYS: Array<keyof State> = [
   'contactsListCachedTime',
   'stateCreatedTime',
-  'maxSeenMsgId',
-  'filtersArr'
+  'maxSeenMsgId'
 ];
 
 // * the version is not among them: it is kept as seen once its message is in the "Telegram" chat
@@ -245,9 +247,7 @@ const STATE_STEPS = {
    */
   CHANGED_USER: (writer: ReturnType<typeof StateWriter>, userId: UserId) => {
     const {state} = writer;
-    const wasSignedIn = state.authState._ === 'authStateSignedIn';
-    // * a state from before it was kept whose user it is can only be told by being signed in
-    if(state.userId === undefined ? !userId && wasSignedIn : state.userId !== userId) {
+    if(isStateOfAnotherUser(state, userId)) {
       writer.log.warn('the account has changed', state.userId, userId);
       writer.reset();
       if(!userId) {

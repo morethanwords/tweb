@@ -70,6 +70,9 @@ export function createDialogsStorage(managers: Record<string, Record<string, any
       addEventListener: () => {},
       dispatchEvent: () => {}
     },
+    timeManager: {
+      getServerTimeOffset: () => 0
+    },
     storage: {
       set: () => {},
       delete: () => {},

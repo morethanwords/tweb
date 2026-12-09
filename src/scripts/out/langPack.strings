@@ -6186,6 +6186,8 @@
 "Experimental.ShowPeerIds.Subtitle" = "The ID and data center of users, bots, groups and channels, in their profiles";
 "Experimental.RTL" = "Right-to-Left Layout";
 "Experimental.RTL.Subtitle" = "Lays the app out right to left in any language";
+"Experimental.InstantChatList" = "Instant Chat List";
+"Experimental.InstantChatList.Subtitle" = "Shows the chat list from the last session while the app loads";
 "Experimental.A11y" = "Keyboard and Screen Readers";
 "Experimental.A11y.Subtitle" = "Keyboard navigation, focus rings and screen reader support";
 "Experimental.A11y.RestartOn" = "Restart Telegram to turn on keyboard and screen reader support? Every Telegram tab of this site reloads.";

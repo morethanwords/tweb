@@ -1,4 +1,4 @@
-import type createManagers from '@appManagers/createManagers';
+import type {Managers} from '@appManagers/createManagers';
 import type {AckedResult} from '@lib/superMessagePort';
 import {ModifyFunctionsToAsync} from '@types';
 import apiManagerProxy from '@lib/apiManagerProxy';
@@ -198,7 +198,7 @@ type AllManager<T> = {
   [key in keyof T]: T[key] extends (...args: infer A) => infer R ? (...args: A) => Promise<Array<Awaited<R>>> : never
 };
 
-type T = Awaited<ReturnType<typeof createManagers>>;
+type T = Managers;
 export type ProxiedManagers = {
   [name in keyof T]?: ModifyFunctionsToAsync<T[name]>;
 };

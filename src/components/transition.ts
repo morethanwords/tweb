@@ -251,6 +251,25 @@ const TransitionSlider = (options: TransitionSliderOptions) => {
     });
   }
 
+  // * `to` takes the place of what is shown at once, with no transition and none of the switch's callbacks
+  function showInstantly(to: HTMLElement) {
+    if(from) {
+      if(from !== to) from.classList.remove('active', 'to', 'from');
+    } else if(to) { // fix instant opening back from closed slider (e.g. instant closening and opening right sidebar)
+      const callback = onTransitionEndCallbacks.get(to);
+      callback?.();
+    }
+
+    if(to) {
+      to.classList.remove('to', 'from');
+      to.classList.add('active');
+    }
+
+    content.classList.remove('animating', 'animating-fade', 'backwards', 'disable-hover');
+
+    from = to;
+  }
+
   function selectTab(id: number | HTMLElement, animate = true, overrideFrom?: typeof from) {
     if(overrideFrom) {
       from = overrideFrom;
@@ -284,21 +303,7 @@ const TransitionSlider = (options: TransitionSliderOptions) => {
     }
 
     if(!animate) {
-      if(from) from.classList.remove('active', 'to', 'from');
-      else if(to) { // fix instant opening back from closed slider (e.g. instant closening and opening right sidebar)
-        const callback = onTransitionEndCallbacks.get(to);
-        callback?.();
-      }
-
-      if(to) {
-        to.classList.remove('to', 'from');
-        to.classList.add('active');
-      }
-
-      content.classList.remove('animating', 'animating-fade', 'backwards', 'disable-hover');
-
-      from = to;
-
+      showInstantly(to);
       onTransitionEnd?.(id);
       return;
     }
@@ -396,6 +401,7 @@ const TransitionSlider = (options: TransitionSliderOptions) => {
   selectTab.prevId = () => from ? whichChild(from) : -1;
   selectTab.getFrom = () => from;
   selectTab.setFrom = (_from: HTMLElement) => from = _from;
+  selectTab.showInstantly = showInstantly;
 
   return selectTab;
 };

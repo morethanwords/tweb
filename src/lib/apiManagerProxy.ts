@@ -14,7 +14,7 @@ import {isLogBufferEnabled} from '@lib/debug/logsBuffer';
 import sessionStorage from '@lib/sessionStorage';
 import {noteSiteStartingAgain, saveEncryptionKeyForHandoff, writeEncryptionKeyHandoff} from '@lib/passcode/keyHandoff';
 import webPushApiManager from '@lib/webPushApiManager';
-import telegramMeWebManager from '@lib/telegramMeWebManager';
+import {cleanUpLastAccount} from '@lib/accounts/signedOutCleanup';
 import ENVIRONMENT from '@environment/index';
 import loadStateForAllAccountsOnce from '@appManagers/utils/state/loadState';
 import opusDecodeController, {getReceivedOpusMaxSize} from '@lib/opusDecodeController';
@@ -30,7 +30,9 @@ import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import {makeWorkerURL} from '@helpers/setWorkerProxy';
 import usableWorkerURL from '@helpers/usableWorkerURL';
 import ServiceWorkerURL from '../../sw?worker&url';
-import MainWorkerURL from './mainWorker/index.worker.ts?worker&url';
+import {takeMainWorker} from '@lib/mainWorker/startMainWorker';
+import {EXPECTED_ACCOUNT_KEY, isExpectedAsAnother, readExpectedAccount} from '@lib/accounts/redirectedStart';
+import {dropBootSnapshotsOnEvent} from '@lib/bootSnapshot/common';
 import setDeepProperty, {joinDeepPath, splitDeepPath} from '@helpers/object/setDeepProperty';
 import getThumbKey from '@lib/storages/utils/thumbs/getThumbKey';
 import {NULL_PEER_ID, TEST_NO_STREAMING, THUMB_TYPE_FULL} from '@appManagers/constants';
@@ -93,11 +95,7 @@ import {
   reconcileObjectURLMirrorSnapshot,
   reconcileObjectURLMirrorValue
 } from './apiManagerProxyUtils';
-import {
-  THREADED_WORKER_PROTOCOL_QUERY_PARAM,
-  THREADED_WORKER_PROTOCOL_VERSION,
-  type ThreadedWorkerType
-} from '@lib/threadedWorkerTypes';
+import type {ThreadedWorkerType} from '@lib/threadedWorkerTypes';
 import type {
   CommunityDialog,
   CommunityPeerLinkRequestsState
@@ -189,8 +187,6 @@ export type TabState = {
 const SERVICE_WORKER_SCOPE = './';
 // * when a page last started again for want of its worker's first answer (`WORKER_ANSWER_TIMEOUT`)
 const WORKER_SILENT_KEY = 'tweb-worker-silent';
-// * the account a tab is of as it starts again on its own, in the tab's storage (`expectAccount`)
-const EXPECTED_ACCOUNT_KEY = 'tweb-expected-account';
 // * how long what a sign-out does in the tab may keep it from starting again
 const LOGGED_OUT_CLEANUP_TIMEOUT = 3000;
 
@@ -517,6 +513,11 @@ class ApiManagerProxy extends MTProtoMessagePort {
 
       event: ({name, args, accountNumber}) => {
         const isDifferentAccount = accountNumber && accountNumber !== getCurrentAccount();
+        // * a chat or a message gone from an account, a sign-out, Clear cache: the snapshots go as the event comes, from
+        // * the start on - before the event of an account the tab does not show is left out here. With the snapshot off
+        // * too (Modes.snapshot): a tab with it on may have written one and closed. Never on the test servers, whose
+        // * accounts are kept apart
+        !Modes.test && dropBootSnapshotsOnEvent(name, args, accountNumber || getCurrentAccount(), Modes.snapshot);
         // * a call goes on after the tab has switched to another account: what is said about it comes
         // * from its own account, whichever the tab shows
         const isTakenAsCallEvent = takesCallEvent(name, args, accountNumber || getCurrentAccount());
@@ -742,10 +743,7 @@ class ApiManagerProxy extends MTProtoMessagePort {
         toggleStorages(false, true),
         // TODO: Check here
         // * both wait for a service worker that may never come up
-        signedOut && withTimeout(Promise.all([
-          telegramMeWebManager.setAuthorized(false),
-          webPushApiManager.unsubscribe()
-        ]), LOGGED_OUT_CLEANUP_TIMEOUT),
+        signedOut && withTimeout(cleanUpLastAccount(), LOGGED_OUT_CLEANUP_TIMEOUT),
         this.invokeVoid('terminate', undefined), // * terminate mtproto worker
         signedOut && this.serviceWorkerRegistration?.unregister().catch(noop) // * release storages
       ]).finally(() => {
@@ -1238,24 +1236,11 @@ class ApiManagerProxy extends MTProtoMessagePort {
       return;
     }
 
-    // Importing the worker URL keeps this entrypoint inside Vite's worker pipeline;
-    // constructing a URL dynamically here would emit the source .ts file unchanged.
-    const workerUrl = makeWorkerURL(MainWorkerURL);
-    workerUrl.searchParams.set(THREADED_WORKER_PROTOCOL_QUERY_PARAM, THREADED_WORKER_PROTOCOL_VERSION + '');
-    let worker: SharedWorker | Worker;
-    if(IS_SHARED_WORKER_SUPPORTED) {
-      worker = new SharedWorker(
-        workerUrl,
-        {type: 'module'}
-      );
-      this.closeMTProtoWorker = () => (worker as SharedWorker).port.close();
-    } else {
-      worker = new Worker(
-        workerUrl,
-        {type: 'module'}
-      );
-      this.closeMTProtoWorker = () => (worker as Worker).terminate();
-    }
+    // * started by the page's first module (mainWorker/startMainWorker), owned here from now on
+    const worker = takeMainWorker();
+    this.closeMTProtoWorker = (worker as SharedWorker).port ?
+      () => (worker as SharedWorker).port.close() :
+      () => (worker as Worker).terminate();
 
     this.onWorkerFirstMessage(worker);
   }
@@ -1844,18 +1829,17 @@ class ApiManagerProxy extends MTProtoMessagePort {
    * looked for
    */
   private takeExpectedAccount(loadedStates: Awaited<ReturnType<typeof loadStateForAllAccountsOnce>>) {
-    let expected: string;
+    const expected = readExpectedAccount();
     try {
-      expected = window.sessionStorage.getItem(EXPECTED_ACCOUNT_KEY);
       window.sessionStorage.removeItem(EXPECTED_ACCOUNT_KEY);
     } catch(err) {}
 
-    const [accountNumber, userId] = (expected || '').split(':').map(Number);
     const currentAccount = getCurrentAccount();
-    if(!userId || accountNumber !== currentAccount || loadedStates[currentAccount].userId === userId) {
+    if(!isExpectedAsAnother(expected, currentAccount, loadedStates[currentAccount].userId)) {
       return;
     }
 
+    const {userId} = expected;
     const movedTo = ACCOUNT_NUMBERS.find((accountNumber) => loadedStates[accountNumber].userId === userId);
     // * and looked for there again: the slots may move once more before that start reads them
     movedTo && this.expectAccount(movedTo, userId);
@@ -1903,6 +1887,11 @@ class ApiManagerProxy extends MTProtoMessagePort {
   /** Whether this tab is on its way to start again: with the site, or after its worker's sign-outs */
   public isStartingAgain() {
     return !!this.startingAgainForSite;
+  }
+
+  /** Whether a sign-out of its worker has come to this tab: it starts again after it (`onLoggedOut`) */
+  public isLoggingOut() {
+    return !!this.loggedOut;
   }
 
   public async clearCacheStoragesByNames(names: CacheStorageDbName[]) {

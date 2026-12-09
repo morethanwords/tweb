@@ -10,6 +10,7 @@
 // centre is cleared for the live gem. Black on white in every theme: a scanner needs the contrast.
 
 import {easing} from '@components/wallet/visual/gem/animation';
+import {loadQRCodeStyling} from '@helpers/qrCode/paintQrCode';
 
 export type WalletQrMatrix = {
   /** modules per side with the one-module quiet zone */
@@ -45,7 +46,7 @@ const roundToPixels = (value: number, pr: number) => Math.round(value * pr) / pr
  * drawing is not used — iOS's style is drawn here.
  */
 export async function loadWalletQrMatrix(data: string): Promise<WalletQrMatrix> {
-  const QRCodeStyling = await import('qr-code-styling' as any).then((m) => m.default);
+  const QRCodeStyling = await loadQRCodeStyling();
   // * an SVG drawing big enough for any version: a smaller one throws inside its own promise
   const qr = new QRCodeStyling({type: 'svg', width: 177, height: 177, data, qrOptions: {errorCorrectionLevel: 'Q'}})._qr;
   const count: number = qr.getModuleCount();
