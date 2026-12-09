@@ -59,10 +59,10 @@ html, body {
   outline-offset: -2px;
 }
 
-/* pdf.js leaves room for its page borders when it fits the width; a shadow takes their place.
-   The id outranks pdf_viewer.css, which comes later. */
+/* pdf.js leaves room for its page borders when it fits the width; a shadow takes their place. As much room above the
+   first page as below the last one (its margin and this). The id outranks pdf_viewer.css, which comes later. */
 #viewerContainer .pdfViewer {
-  padding: 8px 0;
+  padding: 20px 0 8px;
 }
 
 #viewerContainer .pdfViewer .page {

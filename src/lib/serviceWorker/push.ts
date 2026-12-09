@@ -310,7 +310,7 @@ function onNotificationClick(event: NotificationEvent) {
   const clickId = ++lastClickId;
 
   const promise = Promise.all([
-    ctx.clients.matchAll({type: 'window'}),
+    getWindowClients(),
     getter.get('push_settings'),
     getter.get('push_accounts'),
     isPasscodeLocked()

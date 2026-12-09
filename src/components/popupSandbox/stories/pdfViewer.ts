@@ -9,12 +9,14 @@ import browserStyles from '@components/browser.module.scss';
 import {getAccountSession} from '@lib/accounts/getCurrentAccount';
 import {defineStories} from '../registry';
 
+const SANDBOX_PDF_NAME = 'Sandbox.pdf';
 const PAGE_WIDTH = 595;
 const PAGE_HEIGHT = 842;
 
 const escapeText = (text: string) => text.replace(/[\\()]/g, '\\$&');
 
-function makeSandboxPdf(): Blob {
+// * (also what a file's row downloads in its spec, e2e/popupSandboxPdfViewer.spec.ts)
+export function makeSandboxPdf(): Blob {
   const lines = (page: number) => [
     `BT /F1 24 Tf 56 770 Td (Sandbox document, page ${page}) Tj ET`,
     ...Array.from({length: 24}, (_, i) => {
@@ -81,14 +83,21 @@ defineStories('In-app browser', [{
   surface: `.${browserStyles.Browser}`,
   fixtureOnly: true,
   open: async() => {
-    const {openPdfInAppBrowser, closeInAppBrowser} = await import('@components/browser');
+    const [{openPdfInAppBrowser, closeInAppBrowser}, {default: openPdfInNewTab}] = await Promise.all([
+      import('@components/browser'),
+      import('@components/pdfViewer/newTab')
+    ]);
     const blob = makeSandboxPdf();
+    const loadFile = () => Promise.resolve(blob);
+    const session = getAccountSession();
     await openPdfInAppBrowser({
-      loadFile: () => Promise.resolve(blob),
-      fileName: 'Sandbox.pdf',
+      loadFile,
+      fileName: SANDBOX_PDF_NAME,
       cacheKey: 'pdf-sandbox',
       onDownload: () => {},
-      session: getAccountSession()
+      // * the app's page in a tab of its own, which takes the file from this one
+      openInNewTab: () => openPdfInNewTab({loadFile, title: SANDBOX_PDF_NAME, fileName: SANDBOX_PDF_NAME, session}),
+      session
     });
     return closeInAppBrowser;
   }

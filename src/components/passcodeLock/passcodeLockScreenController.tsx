@@ -10,6 +10,7 @@ import apiManagerProxy from '@lib/apiManagerProxy';
 import {takeEncryptionKeyHandoff} from '@lib/passcode/keyHandoff';
 import EncryptionKeyStore, {importEncryptionKey} from '@lib/passcode/keyStore';
 import sessionStorage from '@lib/sessionStorage';
+import rootScope from '@lib/rootScope';
 import StaticUtilityClass from '@lib/staticUtilityClass';
 
 
@@ -82,6 +83,7 @@ export default class PasscodeLockScreenController extends StaticUtilityClass {
     this.isLocking = true;
 
     this.isLocked = true;
+    rootScope.dispatchEventSingle('app_locked');
 
     if(this.appStartupDeferred) {
       this.savedHash = window.location.hash;

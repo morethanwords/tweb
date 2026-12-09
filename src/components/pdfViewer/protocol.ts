@@ -3,6 +3,8 @@
  * conversation with `init` on the frame window, handing it one end of a MessageChannel;
  * everything after that goes over the port.
  */
+import bytesToHex from '@helpers/bytes/bytesToHex';
+import {randomBytes} from '@helpers/random';
 
 /** What pdf.js asks for by name and cannot fetch itself: the frame has no network. */
 export type PdfAssetKind = 'cMapUrl' | 'standardFontDataUrl' | 'wasmUrl' | 'imageResourcesPath';
@@ -54,3 +56,44 @@ export type PdfFrameMessage =
   | {type: 'escape'} // pressed in the document and taken by nothing there: the app's own Escape
   | ({type: 'found', query: string, selected?: boolean} & PdfFindCount) // the query counted (`selected`: a match gone to)
   | {type: 'error', message: string, password?: boolean};
+
+/*
+ * The messages between a PDF's browser tab of its own (tab.tsx) and the app's tab that opened it (newTab.ts), posted to
+ * each other's window. Each names the tab by the token in its address, and each side takes only what comes from the
+ * other's window, of this origin. The opener speaks first: the tab has no link back to it (window.opener), and learns of
+ * it from its first word.
+ */
+export type PdfTabFileInfo = {
+  title: string, // the file's name, as the tab is called
+  fileName: string, // what its Download saves it as
+  ipRevealing?: boolean // the file saved reaches the network when opened from the disk: its Download says so
+};
+
+export type PdfTabMessage =
+  | {type: 'pdfTabHello', token: string} // the tab asks again (back from the back/forward cache)
+  | {type: 'pdfTabLoading', token: string} // the file is there, its bytes on their way
+  | {type: 'pdfTabInUse', token: string, inUse: boolean} // the tab has the focus, or has lost it: the app is in use
+  | ({type: 'pdfTabFile', token: string, data: Blob} & PdfTabFileInfo) // * (the same bytes, not a copy of them)
+  | {type: 'pdfTabGone', token: string}; // the file is not there for the tab any more
+
+// * the property of the tab's window that holds its token, once its page listens: the opener answers that page
+export const PDF_TAB_TOKEN_KEY = 'tgPdfTabToken';
+// * the site's channel a tab says on that its page has come up and listens (`up`, its token), for the opener to answer it
+// * then: at the word, which no timer of the opener's waits for - a background tab's are put off up to a minute (the app
+// * in a Document PiP window long enough)
+export const PDF_TAB_CHANNEL = 'tweb-pdf-tab';
+export type PdfTabChannelEvents = {up: string};
+// * the property of the opener's window that holds the tokens of the tabs it watches over (a Set): a tab not among them
+// * any more - let go of, or its opener gone without a word (a browser unloading it to save memory) - shows its file no
+// * more
+export const PDF_TAB_WATCHED_KEY = 'tgPdfTabsWatched';
+
+/** A token no other page can guess: a frame's (PdfFrameInit) or a tab's of its own (PdfTabMessage) */
+export function makePdfToken() {
+  return bytesToHex(randomBytes(16));
+}
+
+/** A message of the tab's conversation from `source` (the other side's window), of this origin, about this tab */
+export function isPdfTabMessage(e: MessageEvent<PdfTabMessage>, source: Window, token: string) {
+  return !!source && e.source === source && e.origin === location.origin && e.data?.token === token;
+}

@@ -34,3 +34,9 @@ export default function createDownloadAnchor(url: string, fileName: string, onRe
     onRemove && onRemove();
   }, 100);
 }
+
+/** The bytes saved to the disk under this name, their URL let go of once the save has them. */
+export function saveBlobAs(blob: Blob, fileName: string) {
+  const url = URL.createObjectURL(blob);
+  createDownloadAnchor(url, fileName, () => URL.revokeObjectURL(url));
+}

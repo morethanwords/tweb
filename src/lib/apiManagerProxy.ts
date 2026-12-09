@@ -101,6 +101,7 @@ import type {
   CommunityPeerLinkRequestsState
 } from '@appManagers/appCommunitiesManager';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import IS_PDF_TAB_PAGE from '@config/pdfTabPage';
 
 
 export type Mirrors = {
@@ -476,12 +477,15 @@ class ApiManagerProxy extends MTProtoMessagePort {
 
     this.log('constructor');
 
-    if(!import.meta.env.VITE_MTPROTO_SW) {
-      this.registerWorker();
-    }
+    // * a PDF in a tab of its own is no tab of the app: it reaches no worker, and no worker counts it among the tabs
+    if(!IS_PDF_TAB_PAGE) {
+      if(!import.meta.env.VITE_MTPROTO_SW) {
+        this.registerWorker();
+      }
 
-    this.registerServiceWorker();
-    this.registerCryptoWorker();
+      this.registerServiceWorker();
+      this.registerCryptoWorker();
+    }
 
     const commonEventNames = new Set<keyof BroadcastEvents>([
       'language_change',
@@ -763,10 +767,13 @@ class ApiManagerProxy extends MTProtoMessagePort {
       DeferredIsUsingPasscode.resolveDeferred(value);
     });
 
-    idleController.addEventListener('change', (idle) => {
-      this.updateTabStateIdle(idle);
-    });
-    this.updateTabStateIdle(idleController.isIdle);
+    // * (told to a worker: a PDF's tab of its own has none, and what is sent to none waits for good)
+    if(!IS_PDF_TAB_PAGE) {
+      idleController.addEventListener('change', (idle) => {
+        this.updateTabStateIdle(idle);
+      });
+      this.updateTabStateIdle(idleController.isIdle);
+    }
 
     // this.sendState();
   }

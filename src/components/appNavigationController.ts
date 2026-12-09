@@ -1,5 +1,6 @@
 import {MOUNT_CLASS_TO} from '@config/debug';
 import {IS_FIREFOX, IS_MOBILE_SAFARI} from '@environment/userAgent';
+import IS_PDF_TAB_PAGE from '@config/pdfTabPage';
 import {logger} from '@lib/logger';
 import blurActiveElement from '@helpers/dom/blurActiveElement';
 import cancelEvent from '@helpers/dom/cancelEvent';
@@ -32,6 +33,11 @@ export type NavigationItem = {
 
 export const USE_NAVIGATION_API = 'navigation' in window && !IS_FIREFOX;
 const TRY_TO_TRAVERSE = USE_NAVIGATION_API && true; // * not tested for legacy api
+// * the app keeps Back to itself, an entry of its own always there to go back to - not a PDF in a tab of its own, which
+// * is no page of the app's to stay on: its Back closes what is open over it, and then leaves it. What is closed there
+// * otherwise takes its history entry with it, without the Navigation API too (TRY_TO_TRAVERSE), or each would cost a
+// * press of Back
+const KEEPS_BACK = !IS_PDF_TAB_PAGE;
 
 // * an entry of the history from before the tab switched accounts in place still names the previous one
 function isOtherAccountURL(url: string) {
@@ -84,8 +90,8 @@ export class AppNavigationController {
     } else {
       window.addEventListener('popstate', this.onPopState);
 
-      // * push init state
-      if(!USE_NAVIGATION_API/*  || true */) {
+      // * push init state (KEEPS_BACK)
+      if(!USE_NAVIGATION_API/*  || true */ && KEEPS_BACK) {
         this.pushState();
       }
     }
@@ -188,6 +194,12 @@ export class AppNavigationController {
   };
 
   private onPopState = (e: PopStateEvent) => {
+    // * the step back an item closed otherwise took (onItemDeleted, !KEEPS_BACK)
+    if(!KEEPS_BACK && this.ignoreNextNavigations[0] === 'traverse') {
+      this.ignoreNextNavigations.shift();
+      return;
+    }
+
     let hash = window.location.hash;
     if(isOtherAccountURL(location.href)) {
       // * its route is the previous account's: the entry takes the current account and route, so stepping
@@ -218,7 +230,7 @@ export class AppNavigationController {
       }
     }
 
-    if(!USE_NAVIGATION_API && id !== this.id/*  && !this.navigations.length */) {
+    if(!USE_NAVIGATION_API && id !== this.id/*  && !this.navigations.length */ && KEEPS_BACK) {
       this.pushState();
 
       if(!this.navigations.length) {
@@ -228,7 +240,7 @@ export class AppNavigationController {
 
     const item = this.navigations.pop();
     if(!item) {
-      this.pushState();
+      if(KEEPS_BACK) this.pushState();
       return;
     }
 
@@ -335,7 +347,7 @@ export class AppNavigationController {
     }
 
     this.log.warn('onItemDeleted', item);
-    if(TRY_TO_TRAVERSE && !item.noHistory && !this.popping) {
+    if((TRY_TO_TRAVERSE || !KEEPS_BACK) && !item.noHistory && !this.popping) {
       // * have to have this timeout,
       // * otherwise browser will eat the event if you do push and back together
       this.modifyHistoryFromEvent(() => {

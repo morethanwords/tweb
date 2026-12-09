@@ -281,6 +281,8 @@ export type BroadcastEvents = {
   'chat_background_set': void,
 
   'toggle_using_passcode': boolean,
+  // * tab-local: the app has locked, its passcode screen is up (what it does not cover goes: a PDF's tab of its own)
+  'app_locked': void,
 
   'star_gift_update': {
     input: InputSavedStarGift,

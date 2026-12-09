@@ -6,7 +6,8 @@
  * come again from the cache if it is read again. Once the messages it was opened from are gone (deleted, by anyone or
  * by their timer, cancelled or sent from the scheduled ones, a chat's welcome message deleted, their history cleared, their
  * chat left or deleted), they go
- * at once, and its page closes. Another account in the tab takes them all.
+ * at once, and its page closes, and so do the browser tabs of their own it is open in (newTab.ts). Another account in the
+ * tab takes them all.
  */
 import type {MyDocument} from '@appManagers/appDocsManager';
 import appDownloadManager from '@lib/appDownloadManager';
@@ -42,8 +43,13 @@ type PdfFile = {
   blob?: Blob,
   // * the page it is open in: whether that is in sight, and what closes it
   page?: {shown: boolean, close: () => void},
+  // * the browser tabs of their own it is open in (newTab.ts), by what closes each: they hold the file themselves, and
+  // * close with its page's reasons
+  tabs?: Set<() => void>,
   // * the release of its bytes on its way: none while its page is in sight, or while a press of it downloads it
   timeout?: number,
+  // * how many loads of its bytes are on their way: a page or a tab waits for each, so it is held meanwhile
+  loading?: number,
   // * since when no page has shown it (the release's start)
   unseenSince?: number,
   // * its messages gone: nothing more of it is opened or kept
@@ -53,13 +59,31 @@ type PdfFile = {
 // * while a page shows it, a press of it downloads it, or its bytes are kept
 const files: Map<DocId, PdfFile> = new Map();
 
-// * its bytes let go of, and the file with them when no page holds it
+// * the file kept again (one let go of while a page or a tab of it was on its way)
+const keep = (file: PdfFile) => {
+  if(!files.has(file.doc.id)) files.set(file.doc.id, file);
+};
+
+// * the file let go of once nothing holds it: no page, no tab of its own, no load on its way, no bytes kept or on their
+// * way to be let go of
+const dropIfUnheld = (file: PdfFile) => {
+  if(
+    !file.page &&
+    !file.tabs?.size &&
+    !file.loading &&
+    !file.blob &&
+    file.timeout === undefined &&
+    files.get(file.doc.id) === file
+  ) {
+    files.delete(file.doc.id);
+  }
+};
+
+// * its bytes let go of, and the file with them when no page or tab holds it
 const release = (file: PdfFile) => {
   clearTimeout(file.timeout);
   file.timeout = file.blob = undefined;
-  if(!file.page && files.get(file.doc.id) === file) {
-    files.delete(file.doc.id);
-  }
+  dropIfUnheld(file);
 };
 
 const releaseLater = (file: PdfFile) => {
@@ -102,6 +126,7 @@ const forgetGone = (isGone: (source: PdfSource, file: PdfFile) => boolean) => {
     files.delete(file.doc.id);
     release(file);
     file.page?.close();
+    file.tabs?.forEach((close) => close());
   });
 };
 
@@ -169,8 +194,15 @@ const onEdit = ({peerId, mid, message}: {peerId: PeerId, mid: number, message: u
 };
 hotListen(import.meta.hot, rootScope, 'message_edit', onEdit);
 hotListen(import.meta.hot, rootScope, 'ephemeral_history_edit', onEdit);
-// * another account in the tab: what was opened in the one before goes with it (its browser has closed)
-hotListen(import.meta.hot, rootScope, 'account_switched', () => forgetGone(() => true));
+/**
+ * Another account in the tab: what was opened in the one before goes with it - its pages and its tabs of their own - as
+ * its browser is closed, when the switch begins (switchAccount's closeOverlays), not once the next account is in
+ */
+export function forgetPdfFilesOfAccount() {
+  forgetGone(() => true);
+}
+// * (and once it is in: a file the account before was pressed for while the switch went on goes too)
+hotListen(import.meta.hot, rootScope, 'account_switched', forgetPdfFilesOfAccount);
 
 const addSource = (file: PdfFile, message: PdfFileMessage) => {
   const kind = getSourceKind(message);
@@ -216,7 +248,9 @@ export function readPdfFile(doc: MyDocument, message: PdfFileMessage) {
     }
 
     // * no page to show it (none opened, or one out of sight): let go of in a while, unless one comes into sight
+    file.loading = (file.loading ?? 0) + 1;
     loading.catch(noop).finally(() => {
+      --file.loading;
       if(!file.gone && !file.page?.shown) releaseLater(file);
     });
     return loading;
@@ -243,12 +277,26 @@ export function readPdfFile(doc: MyDocument, message: PdfFileMessage) {
         return;
       }
 
-      // * (one let go of while its page was on its way is the file again)
-      if(!files.has(doc.id)) files.set(doc.id, file);
+      keep(file); // * (one let go of while its page was on its way is the file again)
       file.page = page ??= {shown: false, close};
       page.shown = state === 'shown';
       if(page.shown) cancelRelease(file);
       else releaseLater(file);
+    },
+    // * a browser tab of its own it is opened in, handed what closes that: it closes with the page's reasons (its messages
+    // * gone, another account), at once if they are gone already. Gives back what forgets the tab, once it is closed
+    keepTab: (close: () => void) => {
+      if(file.gone) {
+        close();
+        return noop;
+      }
+
+      keep(file);
+      (file.tabs ??= new Set()).add(close);
+      return () => {
+        file.tabs.delete(close);
+        dropIfUnheld(file);
+      };
     }
   };
 }

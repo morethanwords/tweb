@@ -7,7 +7,9 @@ import {createEffect, createMemo, createResource, createSignal, createUniqueId, 
 import styles from '@components/pdfViewer/pdfViewer.module.scss';
 import getPdfJailHtml from '@components/pdfViewer/jail';
 import {fetchPdfAsset, fetchPdfViewerCode} from '@components/pdfViewer/assets';
-import type {PdfFindCount, PdfFrameInit, PdfFrameMessage, PdfHostMessage, PdfViewPosition} from '@components/pdfViewer/protocol';
+import {makePdfToken, type PdfFindCount, type PdfFrameInit, type PdfFrameMessage, type PdfHostMessage, type PdfViewPosition} from '@components/pdfViewer/protocol';
+import scaleMenuButton from '@components/scaleMenuButton';
+import type {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import {ButtonIconTsx} from '@components/buttonIconTsx';
 import InputSearch from '@components/inputSearch';
 import {putPreloader} from '@components/putPreloader';
@@ -20,7 +22,6 @@ import {logger} from '@lib/logger';
 import Modes from '@config/modes';
 import noop from '@helpers/noop';
 import {subscribeOn} from '@helpers/solid/subscribeOn';
-import bytesToHex from '@helpers/bytes/bytesToHex';
 import {isImeKeyEvent} from '@helpers/dom/isSendShortcutPressed';
 import appNavigationController from '@components/appNavigationController';
 import {bindActiveWindowListener, getAppWindow, onAppWindowChange, onBeforeAppWindowChange, setAppWindowTimeout} from '@helpers/appWindow';
@@ -61,7 +62,7 @@ export default function createPdfViewer(props: {
   // * the zoom is the reader's own, not the fitted one: a frame that loads again keeps it, and the place
   let ownScale = false, view: PdfViewPosition;
   // * what the frame takes this viewer's `init` by (PdfFrameInit)
-  const token = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
+  const token = makePdfToken();
   const [jailHtml] = createResource(() => getPdfJailHtml(props.title, token));
 
   // fetched alongside the frame and handed over without a copy, so kept by nobody once it is
@@ -599,7 +600,6 @@ export default function createPdfViewer(props: {
     closePort();
   });
 
-  const preloader = putPreloader(undefined, true);
   const loadingId = createUniqueId();
   const downloadButton = Button('btn-primary btn-color-primary', {text: 'MediaViewer.Context.Download'});
   downloadButton.addEventListener('click', () => props.onDownload());
@@ -659,7 +659,7 @@ export default function createPdfViewer(props: {
           <span class="sr-only" role="status">{I18n.format('InAppBrowser.PdfPageOf', true, [page(), pages()])}</span>
         </Show>
         <Show when={state() === 'loading'}>
-          <div id={loadingId} class={styles.Center} role="status" aria-label={I18n.format('Loading', true)}>{preloader}</div>
+          <PdfLoading id={loadingId} class={styles.Center} />
         </Show>
         <Show when={state() === 'error'}>
           <div class={styles.Center}>
@@ -672,7 +672,29 @@ export default function createPdfViewer(props: {
   ) as HTMLElement;
 
   // * a document shown, or on its way: one that failed is not searched or zoomed, only downloaded
-  const isReadable = () => state() !== 'error';
+  // * (a memo: it changes as the document fails, not at every step of its loading - what follows it, a menu closed by
+  // * it among them, follows that alone)
+  const isReadable = createMemo(() => state() !== 'error');
 
-  return {element, toggleSearch, scale, zoom, focusDocument, isReadable, inSight};
+  // * the items of the menu of the page it is in (the in-app browser's tab, a tab of its own): the zoom's "A 100% A",
+  // * while the document can take it, and its Download
+  const zoomMenuButton: ButtonMenuItemOptionsVerifiable = {...scaleMenuButton({scale, onChange: zoom}), verify: isReadable};
+  // * (and out of a menu made while it could, the document failing as it opens: verify is asked as a menu is made only)
+  createEffect(() => zoomMenuButton.element.classList.toggle('hide', !isReadable()));
+  const downloadMenuButton: ButtonMenuItemOptionsVerifiable = {
+    icon: 'download',
+    text: 'MediaViewer.Context.Download',
+    onClick: () => props.onDownload()
+  };
+
+  return {element, toggleSearch, scale, zoom, focusDocument, isReadable, inSight, zoomMenuButton, downloadMenuButton};
+}
+
+/** The spinner a document's place shows while it loads, told as loading */
+export function PdfLoading(props: {class: string, id?: string}) {
+  return (
+    <div id={props.id} class={props.class} role="status" aria-label={I18n.format('Loading', true)}>
+      {putPreloader(undefined, true)}
+    </div>
+  );
 }

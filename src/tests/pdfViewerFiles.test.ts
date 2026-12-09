@@ -17,7 +17,7 @@ vi.mock('@lib/appDownloadManager', () => ({
   }
 }));
 
-import {PDF_KEPT_BYTES, PDF_KEPT_FOR, addPdfFileMessage, readPdfFile} from '@components/pdfViewer/files';
+import {PDF_KEPT_BYTES, PDF_KEPT_FOR, addPdfFileMessage, forgetPdfFilesOfAccount, readPdfFile} from '@components/pdfViewer/files';
 import rootScope from '@lib/rootScope';
 import deferredPromise from '@helpers/cancellablePromise';
 import type {MyDocument} from '@appManagers/appDocsManager';
@@ -303,9 +303,67 @@ describe('PDF files read in the app', () => {
 
   it('goes with the account it was opened in', async() => {
     const {file, close} = await openFile();
-    rootScope.dispatchEventSingle('account_switched', {from: 1, to: 2});
+    forgetPdfFilesOfAccount();
     expect(close).toHaveBeenCalled();
     expect(file.isGone()).toBe(true);
+    expect(file.kept()).toBeUndefined();
+  });
+
+  it('goes with the account a press made while the switch went on was of, once the next one is in', async() => {
+    forgetPdfFilesOfAccount(); // * (the switch has begun)
+    const {file, close} = await openFile();
+    const tab = vi.fn();
+    file.keepTab(tab);
+    rootScope.dispatchEventSingle('account_switched', {from: 1, to: 2});
+    expect(close).toHaveBeenCalled();
+    expect(tab).toHaveBeenCalledTimes(1);
+    expect(file.isGone()).toBe(true);
+  });
+
+  it('closes the tabs of their own it is open in with its page, at its message deleted', async() => {
+    const {file, close} = await openFile();
+    const tab = vi.fn(), other = vi.fn();
+    file.keepTab(tab);
+    file.keepTab(other);
+    rootScope.dispatchEventSingle('history_delete', {peerId: message.peerId, msgs: new Set([message.mid])});
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(tab).toHaveBeenCalledTimes(1);
+    expect(other).toHaveBeenCalledTimes(1);
+    // * one asked for after that is closed at once
+    const late = vi.fn();
+    file.keepTab(late);
+    expect(late).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows its message for a tab of its own after its page closed and its bytes went, till the tab is gone', async() => {
+    const {doc, file} = await openFile();
+    const tab = vi.fn();
+    const forget = file.keepTab(tab);
+    file.setPage('closed', vi.fn());
+    await vi.advanceTimersByTimeAsync(PDF_KEPT_FOR);
+    expect(file.kept()).toBeUndefined();
+    forgetPdfFilesOfAccount();
+    expect(tab).toHaveBeenCalledTimes(1);
+
+    // * a tab closed by the reader: the file is followed no more
+    const again = readPdfFile(doc, message);
+    const closedTab = vi.fn();
+    again.keepTab(closedTab)();
+    forget();
+    rootScope.dispatchEventSingle('history_delete', {peerId: message.peerId, msgs: new Set([message.mid])});
+    expect(closedTab).not.toHaveBeenCalled();
+  });
+
+  it('follows its message for a page on its way when a tab of its own closes before the download is over', async() => {
+    const doc = makeDocument();
+    const download = nextDownload();
+    const file = readPdfFile(doc, message);
+    file.load(1); // * (pressed: its page opens once this is over)
+    file.keepTab(vi.fn())(); // * a tab of its own, opened and closed meanwhile
+    rootScope.dispatchEventSingle('history_delete', {peerId: message.peerId, msgs: new Set([message.mid])});
+    expect(file.isGone()).toBe(true);
+    download.resolve(bytes);
+    await vi.advanceTimersByTimeAsync(0);
     expect(file.kept()).toBeUndefined();
   });
 

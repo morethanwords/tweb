@@ -44,7 +44,8 @@ export function hasMouseMovedSinceDown(e: Event) {
     return false;
   }
 
-  if(e.isTrusted && e.type === 'click' && e.target !== lastMouseDownElement?.deref()) {
+  // * (the middle button's press ends in auxclick)
+  if(e.isTrusted && (e.type === 'click' || e.type === 'auxclick') && e.target !== lastMouseDownElement?.deref()) {
     return true;
   }
 }

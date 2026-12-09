@@ -68,4 +68,77 @@ describe('ButtonMenuToggle', () => {
     expect(frames.length).toBe(1);
     menu.remove();
   });
+
+  // * opened, then closed: the menu stays a moment for its way out, as `onClose` it was opened with says
+  const openAndClose = async(button: HTMLElement) => {
+    simulateClickEvent(button);
+    await vi.waitFor(() => expect(frames.length).toBe(1));
+    frames.shift()();
+    await vi.waitFor(() => expect(openBtnMenu).toHaveBeenCalledTimes(1));
+    const [[menu, onClose]] = openBtnMenu.mock.calls as [HTMLElement, () => void][];
+    onClose();
+    return menu;
+  };
+
+  it('shows a menu reopened while it closes again as it stood while its items are the same', async() => {
+    openBtnMenu.mockClear();
+    frames.length = 0;
+    const button = ButtonMenuToggle({direction: 'bottom-left', buttons: [{icon: 'edit', text: 'Community.Edit', onClick: () => {}}]});
+    document.body.append(button);
+    const menu = await openAndClose(button);
+
+    simulateClickEvent(button);
+    await vi.waitFor(() => expect(openBtnMenu).toHaveBeenCalledTimes(2));
+    expect(openBtnMenu.mock.calls[1][0]).toBe(menu);
+    expect(frames.length).toBe(0);
+    menu.remove();
+  });
+
+  it('makes a menu reopened while it closes anew when its items are others by then, letting go of the one it showed', async() => {
+    openBtnMenu.mockClear();
+    frames.length = 0;
+    let shown = true;
+    const button = ButtonMenuToggle({
+      direction: 'bottom-left',
+      buttons: [
+        {icon: 'edit', text: 'Community.Edit', onClick: () => {}, verify: () => shown},
+        {icon: 'delete', text: 'Delete', onClick: () => {}}
+      ]
+    });
+    document.body.append(button);
+    const menu = await openAndClose(button);
+
+    shown = false;
+    simulateClickEvent(button);
+    await vi.waitFor(() => expect(frames.length).toBe(1));
+    expect(menu.isConnected).toBe(false);
+    frames.shift()();
+    await vi.waitFor(() => expect(openBtnMenu).toHaveBeenCalledTimes(2));
+    expect(openBtnMenu.mock.calls[1][0]).not.toBe(menu);
+    (openBtnMenu.mock.calls[1][0] as HTMLElement).remove();
+  });
+
+  it('lets go of the items a menu showed, though onOpenBefore has put others in their place since', async() => {
+    openBtnMenu.mockClear();
+    frames.length = 0;
+    const shownItem = {icon: 'edit', text: 'Community.Edit', onClick: () => {}, dispose: vi.fn()} as any;
+    const buttons = [shownItem];
+    const button = ButtonMenuToggle({
+      direction: 'bottom-left',
+      buttons,
+      // * (as the left sidebar's menu makes its accounts' items anew at each open)
+      onOpenBefore: async() => {
+        if(openBtnMenu.mock.calls.length) buttons.splice(0, 1, {icon: 'edit', text: 'Community.Edit', onClick: () => {}});
+      }
+    });
+    document.body.append(button);
+    await openAndClose(button);
+
+    simulateClickEvent(button);
+    await vi.waitFor(() => expect(frames.length).toBe(1));
+    expect(shownItem.dispose).toHaveBeenCalledTimes(1);
+    frames.shift()();
+    await vi.waitFor(() => expect(openBtnMenu).toHaveBeenCalledTimes(2));
+    (openBtnMenu.mock.calls[1][0] as HTMLElement).remove();
+  });
 });

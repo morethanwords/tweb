@@ -970,6 +970,13 @@ export function isUnderModalPopup(element: Element) {
   return !!top && !top.withoutOverlay && !top.element?.contains(element);
 }
 
+/** Every popup open goes at once: a page whose content goes with them (a sandbox's story, a PDF's tab of its own) */
+export function destroyPopups() {
+  for(const popup of [...(PopupElement.POPUPS || [])]) {
+    popup.destroy?.();
+  }
+}
+
 PopupElement.getPopups = (popupKind: symbol) => {
   return PopupElement.POPUPS.filter((element) => {
     return element.kind === popupKind;

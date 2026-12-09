@@ -5,14 +5,14 @@ import IS_PDF_VIEWER_SUPPORTED from '@environment/pdfViewerSupport';
 import {CancellablePromise} from '@helpers/cancellablePromise';
 import {clearBadCharsAndTrim} from '@helpers/cleanSearchText';
 import {formatFullSentTime} from '@helpers/date';
-import {simulateClickEvent, attachClickEvent} from '@helpers/dom/clickEvent';
+import {simulateClickEvent, attachClickEvent, CLICK_EVENT_NAME, hasMouseMovedSinceDown, isKeyboardClick} from '@helpers/dom/clickEvent';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import formatBytes from '@helpers/formatBytes';
 import {MediaSizeType} from '@helpers/mediaSizes';
 import noop from '@helpers/noop';
 import {Message, MessageMedia, WebPage} from '@layer';
 import {MyDocument} from '@appManagers/appDocsManager';
-import appDownloadManager, {Progress} from '@lib/appDownloadManager';
+import appDownloadManager, {getDiscFileName, Progress} from '@lib/appDownloadManager';
 import {ReadingManagers} from '@lib/managers';
 import getDownloadMediaDetails from '@appManagers/utils/download/getDownloadMediaDetails';
 import choosePhotoSize from '@appManagers/utils/photos/choosePhotoSize';
@@ -27,7 +27,7 @@ import type {ThumbCache} from '@lib/storages/thumbs';
 import {MediaSearchContext} from '@components/appMediaPlaybackController';
 import createAudioElement, {AudioElement} from '@components/audio';
 import {emptyMediaListLoaderFactory} from '@components/emptyMediaListLoader';
-import confirmationPopup from '@components/confirmationPopup';
+import warnOfSavedIpRevealing from '@components/popups/savedIpRevealing';
 import LazyLoadQueue from '@components/lazyLoadQueue';
 import {MiddleEllipsisElement} from '@components/middleEllipsis';
 import ProgressivePreloader from '@components/preloader';
@@ -39,7 +39,9 @@ import readBlobAsText from '@helpers/blob/readBlobAsText';
 import SolidJSHotReloadGuardProvider, {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {openMarkdownInstantView} from '@components/markdownInstantView';
 import {addPdfFileMessage, readPdfFile} from '@components/pdfViewer/files';
-import {getManagersSession} from '@lib/accounts/getCurrentAccount';
+import openPdfInNewTab from '@components/pdfViewer/newTab';
+import isModKeyPressed from '@helpers/dom/isModKeyPressed';
+import {getManagersSession, isSessionLeaving, type AccountSession} from '@lib/accounts/getCurrentAccount';
 import isLastInputPointer from '@helpers/dom/inputModality';
 import isPlayableDocument from '@appManagers/utils/docs/isPlayableDocument';
 import {hotListen} from '@helpers/hotModule';
@@ -69,17 +71,6 @@ function takePress(e?: Event) {
   cancelClickOrNextIfNotClick(e);
 }
 
-// * a file that reaches the network when opened from the disk (an SVG, a web page) is saved with a word about it
-function warnOfSavedIpRevealing() {
-  confirmationPopup({
-    descriptionLangKey: 'Chat.File.QuickLook.Svg',
-    button: {
-      langKey: 'OK',
-      isCancel: true
-    }
-  });
-}
-
 // * the Download of a PDF read in the app: the bytes kept for it, saved at once (nothing downloaded again), or saved as any
 // * file is once they have been let go of. Made out here, so that what a PDF tab keeps for it holds the file, not the
 // * message's row (a closure made in wrapDocument would)
@@ -94,6 +85,34 @@ function makePdfSave(doc: MyDocument, pdfFile: ReturnType<typeof readPdfFile>, i
     else appDownloadManager.downloadToDisc({media: doc}).catch(noop);
     if(ipRevealing) warnOfSavedIpRevealing();
   };
+}
+
+// * a press of a file that asks for a tab of its own, as one of a link does: with the platform's modifier held (Cmd on a
+// * Mac, Ctrl elsewhere), or by the middle button
+function asksForNewTab(e?: Event) {
+  return !!e && 'button' in e && ((e as MouseEvent).button === 1 || isModKeyPressed(e as MouseEvent));
+}
+
+// * the PDF read in the app, opened in a browser tab of its own (newTab.ts), from its page's menu or by a press that asks
+// * for one: the tab asks for the bytes kept for it, in the account session it was pressed in, and closes with its page's
+// * reasons. Made out here for the same reason as its Download
+function makePdfNewTab(
+  title: string,
+  doc: MyDocument,
+  pdfFile: ReturnType<typeof readPdfFile>,
+  ipRevealing: boolean,
+  session: AccountSession
+) {
+  return (pressed?: Promise<Blob>, onNotStarted?: () => void) => openPdfInNewTab({
+    loadFile: () => pdfFile.load(),
+    pressed,
+    onNotStarted,
+    title,
+    fileName: getDiscFileName({media: doc}),
+    ipRevealing,
+    keep: pdfFile.keepTab,
+    session
+  });
 }
 
 export default async function wrapDocument({
@@ -241,6 +260,10 @@ export default async function wrapDocument({
     (ext === 'md' || ext === 'markdown' || /^text\/(x-)?markdown\b/i.test(doc.mime_type || ''));
   const isReadable = (doc: MyDocument) => IS_PDF_VIEWER_SUPPORTED && isPdf(doc) && doc.size <= MAX_PDF_READ_SIZE;
   const isViewable = (doc: MyDocument) => MEDIA_MIME_TYPES_SUPPORTED.has(doc.mime_type) && !!doc.thumbs?.length && canSaveToCache;
+  // * the row's PDF can open in a tab of its own (one still being sent has no file to read: the row, kept for the message
+  // * once sent, has it then), and a press of it asks for that
+  const canOpenNewTab = () => canOpen && !(docDiv as any).message?.pending && isReadable((docDiv as any).doc);
+  const opensNewTab = (e: Event) => canOpenNewTab() && asksForNewTab(e);
   const icoDiv = canOpen && Modes.a11y ? Button('', {noRipple: true}) : document.createElement('div');
   if(canOpen && Modes.a11y) {
     const opens = isMarkdown(doc) || isReadable(doc) || isViewable(doc);
@@ -424,7 +447,9 @@ export default async function wrapDocument({
   };
 
   // ! DO NOT USE ASYNC/AWAIT HERE ! SAFARI WON'T LET DOWNLOAD THE FILE BECAUSE OF ASYNC
-  const load = (e?: Event, onlyAttach?: boolean) => {
+  // * (`newTab`: the press asked for a tab of its own, whatever its event says - a touch-capable device's mousedown held
+  // * back for one, whose click comes with the modifier let go of)
+  const load = (e?: Event, onlyAttach?: boolean, newTab = opensNewTab(e)) => {
     const save = !e || e.isTrusted;
     const doc = (docDiv as any).doc;
     // * (the message the row stands for now: the sent one, once a row of one being sent is kept for it)
@@ -439,6 +464,7 @@ export default async function wrapDocument({
     };
 
     const pdfCacheKey = `pdf-${doc.id}`;
+    const pdfTitle = doc.file_name || 'PDF';
     // * pressed from the keyboard: the keyboard follows it into the document, and comes back here after
     // * (or by an assistive technology, whose click no pointer made: `detail` 0, whatever input came last)
     const pdfOpener = Modes.a11y && (!isLastInputPointer() || (e?.type === 'click' && (e as MouseEvent).detail === 0)) ? icoDiv : undefined;
@@ -455,32 +481,46 @@ export default async function wrapDocument({
           HotReloadGuardProvider: SolidJSHotReloadGuardProvider
         });
       }).catch(noop);
-    } else if(isReadable(doc) && hotReloadGuard.showOpenPdfInAppBrowser(pdfCacheKey, pdfOpener)) {
+    } else if(isReadable(doc) && !newTab && hotReloadGuard.showOpenPdfInAppBrowser(pdfCacheKey, pdfOpener)) {
       takePress(e);
       addPdfFileMessage(doc, rowMessage); // * (it stays open while this message has it too)
       return; // * open already: brought forward, not downloaded again
     } else if(isReadable(doc)) {
       takePress(e);
       // never through a URL of this origin (a blob or the service worker): whatever the browser
-      // renders there is a document of the app's own — the viewer reads the bytes in a sandbox
+      // renders there is a document of the app's own — the viewer reads the bytes in a sandbox, in a
+      // tab of its own too (the app's page, which takes the bytes from this one)
       // * the account it is opened in, as it is pressed: a switch while it downloads opens nothing on the other one
       const session = getManagersSession(managers);
+      // * (pressed in an account on its way out: nothing of it is opened, nor followed into the next one)
+      if(isSessionLeaving(session)) {
+        return;
+      }
+
       const pressedAt = performance.now();
       // * (kept from its last reading, if it was not long ago, and let go of once nothing shows it, or its message goes)
       const pdfFile = readPdfFile(doc, rowMessage);
+      const openInNewTab = makePdfNewTab(pdfTitle, doc, pdfFile, ipRevealing, session);
       download = pdfFile.load(queueId);
-      download.then(() => hotReloadGuard.openPdfInAppBrowser({
+      const openInApp = () => download.then(() => hotReloadGuard.openPdfInAppBrowser({
         loadFile: pdfFile.load,
         onPageChange: pdfFile.setPage,
         isGone: pdfFile.isGone,
-        fileName: doc.file_name || 'PDF',
+        fileName: pdfTitle,
         cacheKey: pdfCacheKey,
         onDownload: makePdfSave(doc, pdfFile, ipRevealing),
+        openInNewTab, // * (made at the module's level: a function made here would keep the row and its download)
         session,
         opener: pdfOpener,
         returnFocusTo: Modes.a11y ? icoDiv : undefined,
         pressedAt
       })).catch(noop);
+      // * a tab of its own asked for: opened at once, within the press (a browser opens one for a press only), waiting
+      // * for the file the row downloads - its download cancelled, the tab shows nothing
+      // * (not of a message still being sent, nor where the browser blocks the tab or the tab does not come up: in the app
+      // * then, as a plain press)
+      const inNewTab = newTab && openInNewTab(download, openInApp);
+      if(!inNewTab) openInApp();
     } else if(isViewable(doc)) {
       download = appDownloadManager.downloadMediaURL({media: doc, queueId});
     } else {
@@ -488,11 +528,14 @@ export default async function wrapDocument({
       warnOfSaved();
     }
 
-    download.catch(() => {
+    // * (a press for a tab of its own over a transfer the row shows already - a read, a save - leaves it as it is: the tab
+    // * shows its own loading)
+    const rowBusy = !!downloadDiv && preloader.isBusy();
+    if(!rowBusy) download.catch(() => {
       docDiv.classList.remove('downloading');
     });
 
-    if(downloadDiv) {
+    if(downloadDiv && !rowBusy) {
       preloader.attach(downloadDiv, true, download);
       addByteProgress(download);
     }
@@ -545,6 +588,47 @@ export default async function wrapDocument({
       load(e);
     }
   });
+
+  // * a PDF's tab of its own asked for, as on a link: with the modifier, or the middle button (no autoscroll on its
+  // * press). Taken before the row's own press, whatever its transfer is doing: the spinner's would cancel a download.
+  // * Listened for on a row that can be one only (the message being sent is asked at the press)
+  // * (on a touch-capable device: where the mousedown held back from the row below began - the shared moved-since-down
+  // * guard, which listens on the document, misses it)
+  let heldDownOn: EventTarget;
+  // * (`asked`: the press asks for it - by its event, or, for the click of a mousedown held back, by that mousedown)
+  const takesNewTabPress = (e: MouseEvent, asked = opensNewTab(e)) => {
+    const moved = heldDownOn && e.type === 'click' ? e.target !== heldDownOn : hasMouseMovedSinceDown(e);
+    return asked &&
+      !moved && // * (a drag over the row, as for any press of it)
+      !findUpClassName(e.target, 'time') &&
+      !docDiv.closest('.is-selecting');
+  };
+  if(canOpen && isReadable(doc)) {
+    // * (the primary button's by its click, the middle one's by auxclick: not for a drag. On a touch-capable device a
+    // * press of the row is its mousedown, which is held back from the row then - the spinner's would cancel a download)
+    docDiv.addEventListener('click', (e: MouseEvent) => {
+      // * (a click of the keyboard's is its own press: one of the pointer's held back before, never followed by its own
+      // * click here - released off the row - is no more)
+      if(isKeyboardClick(e)) heldDownOn = undefined;
+      // * (the modifier may have been let go of before the button: the mousedown held back asked for it)
+      const asked = heldDownOn ? canOpenNewTab() : opensNewTab(e);
+      if(!e.button && takesNewTabPress(e, asked)) load(e, false, true);
+      heldDownOn = undefined;
+    }, {capture: true});
+    if(CLICK_EVENT_NAME !== 'click') docDiv.addEventListener(CLICK_EVENT_NAME, (e: MouseEvent) => {
+      heldDownOn = undefined;
+      if(!e.button && takesNewTabPress(e)) {
+        heldDownOn = e.target;
+        e.stopPropagation();
+      }
+    }, {capture: true});
+    docDiv.addEventListener('auxclick', (e) => {
+      if(e.button === 1 && takesNewTabPress(e)) load(e);
+    });
+    docDiv.addEventListener('mousedown', (e) => {
+      if(e.button === 1 && opensNewTab(e)) e.preventDefault();
+    });
+  }
 
   attachToDownloadOfRow.set(docDiv, () => {
     if(preloader?.preloader.classList.contains('manual')) {

@@ -6,6 +6,7 @@
  */
 
 import Modes from '@config/modes';
+import IS_PDF_TAB_PAGE from '@config/pdfTabPage';
 import IS_SHARED_WORKER_SUPPORTED from '@environment/sharedWorkerSupport';
 import {makeWorkerURL} from '@helpers/setWorkerProxy';
 import {THREADED_WORKER_PROTOCOL_QUERY_PARAM, THREADED_WORKER_PROTOCOL_VERSION} from '@lib/threadedWorkerTypes';
@@ -23,9 +24,10 @@ function createMainWorker(): MainWorker {
     new Worker(workerUrl, {type: 'module'});
 }
 
-// * the worker in the page (`noWorker`) and the service worker's MTProto (`VITE_MTPROTO_SW`) have none to start
+// * the worker in the page (`noWorker`) and the service worker's MTProto (`VITE_MTPROTO_SW`) have none to start, and a
+// * PDF in a tab of its own reaches none (@config/pdfTabPage)
 const early: {worker?: MainWorker} = {
-  worker: import.meta.env.VITE_MTPROTO_SW || Modes.noWorker ? undefined : createMainWorker()
+  worker: import.meta.env.VITE_MTPROTO_SW || Modes.noWorker || IS_PDF_TAB_PAGE ? undefined : createMainWorker()
 };
 
 /** The worker started at the page's start, once; a new one after that */

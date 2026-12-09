@@ -234,6 +234,9 @@ export class ThemeController {
   // the wallpaper re-render inside the theme-switch view transition so it's captured in sync.
   public appChatBackground: AppChatBackground;
   private applied: boolean;
+  // * the page shows the app's theme, which the app's next start paints first (saveBootTheme) and its worker hands its
+  // * mini apps (setWorkerThemeParams): not a PDF's tab of its own, whose reader may pick one for that tab alone
+  public isAppTheme = true;
 
   constructor() {
     rootScope.addEventListener('theme_change', (coordinates) => {
@@ -268,6 +271,9 @@ export class ThemeController {
   }
 
   private setWorkerThemeParams() {
+    // * (the app's theme only: a page of its own - a PDF's tab - has no worker to tell, and what is sent to none waits for
+    // * good)
+    if(!this.isAppTheme) return;
     rootScope.managers.apiManager.setThemeParams({
       _: 'dataJSON',
       data: JSON.stringify(this.getThemeParamsForWebView())
@@ -364,7 +370,7 @@ export class ThemeController {
     this.setThemeColor();
     const theme = this.getTheme();
     this.applyTheme(theme);
-    this.saveBootTheme(isNight);
+    if(this.isAppTheme) this.saveBootTheme(isNight);
 
     let style = this.styleElement;
     if(!style) {
@@ -520,21 +526,24 @@ export class ThemeController {
     });
   }
 
+  /**
+   * What the Dark-Mode toggle switches to: the user's last explicitly-picked variant on the opposite side, so e.g.
+   * tinted → classic instead of tinted → day, and back tinted again instead of falling to night. Defensive:
+   * appSettings.lastThemeNames can be missing during early bootstrap; the legacy night/day pair then.
+   */
+  public getSwitchedThemeName(): AppTheme['name'] {
+    const last = useAppSettings()[0].lastThemeNames;
+    return this.isNight() ?
+      (last?.light ?? 'day') :
+      (last?.dark ?? 'night');
+  }
+
   public async switchTheme(
     name?: AppTheme['name'],
     coordinates?: {x: number, y: number}
   ) {
-    const [appSettings, setAppSettings] = useAppSettings();
-    if(name === undefined) {
-      // Burger-menu Dark-Mode toggle. Resolve to the user's last explicitly-picked variant on the
-      // opposite side so e.g. tinted → classic instead of tinted → day, and back tinted again
-      // instead of falling to night. Defensive: appSettings.lastThemeNames can be missing during
-      // early bootstrap; fall back to the legacy night/day pair in that case.
-      const last = appSettings.lastThemeNames;
-      name = this.isNight() ?
-        (last?.light ?? 'day') :
-        (last?.dark ?? 'night');
-    }
+    const [, setAppSettings] = useAppSettings();
+    name ??= this.getSwitchedThemeName(); // * (the burger menu's Dark-Mode toggle)
     await setAppSettings('theme', name);
     rootScope.dispatchEvent('theme_change', coordinates);
   }

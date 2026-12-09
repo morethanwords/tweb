@@ -1353,6 +1353,7 @@ const lang = {
   'InAppBrowser.PdfImageLeftOut': 'An image in this file is too large to show here. Download the file to see it whole.',
   'InAppBrowser.PdfPageOf': 'Page %1$d of %2$d',
   'InAppBrowser.PdfPartLeftOut': 'Part of this file could not be shown here. Download the file to see it whole.',
+  'InAppBrowser.PdfTabGone': 'This file is no longer open here. Open it again from its chat in Telegram.',
   'MiniApps.Apps': 'Apps you use',
   'MiniApps.AppsSearch': 'Apps',
   'MiniApps.AppsMore': 'Show more',

@@ -21,6 +21,7 @@ import {hasCallInTab} from '@lib/calls/callAccount';
 import PopupElement from '@components/popups/indexTsx';
 import {AppMediaViewerRtmp} from '@components/mediaViewer/rtmp';
 import {closeInAppBrowser} from '@components/browser';
+import {forgetPdfFilesOfAccount} from '@components/pdfViewer/files';
 import {hideToast} from '@components/toast';
 import {closeAllMediaEditors} from '@components/mediaEditor/openEditors';
 import {whenTabsDestroyed} from '@components/slider';
@@ -244,6 +245,7 @@ function closeOverlays() {
   tooltipController.closeAll();
   hideToast();
   closeInAppBrowser();
+  forgetPdfFilesOfAccount(); // * (and its PDFs' tabs of their own, which the browser's closing leaves)
   appMediaPlaybackController.resetForAccountSwitch();
   const animatedOverlaysClosed = closeAnimatedOverlays();
   // * before the popups: an editor reports its closing to the popup it was opened from

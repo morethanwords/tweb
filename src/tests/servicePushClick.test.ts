@@ -41,6 +41,10 @@ vi.mock('@lib/files/idb', () => ({
 
 import {onPing} from '@lib/serviceWorker/push';
 
+// * a window of the app at its address (and, `pdf`, a PDF in a tab of its own, opened from it)
+const APP_URL = 'https://web.telegram.org/k/';
+const tab = (pdf?: boolean) => ({focus: vi.fn(), url: APP_URL + (pdf ? '?pdf=1#token' : '')});
+
 // * a click on a notification, and what the worker waits for it to do
 const click = (data: any) => {
   let handled: Promise<any>;
@@ -59,8 +63,8 @@ const ping = (source?: any) => onPing({
 
 describe('a notification click', () => {
   test('waits for the tabs\' accounts without handing the click to a tab that pings meanwhile', async() => {
-    const tabOfAccount1 = {focus: vi.fn()};
-    const tabOfAccount2 = {focus: vi.fn()};
+    const tabOfAccount1 = tab();
+    const tabOfAccount2 = tab();
     (window as any).clients = {
       matchAll: async() => [tabOfAccount1, tabOfAccount2],
       openWindow: vi.fn()
@@ -93,7 +97,7 @@ describe('a notification click', () => {
 
   test('delivered at once, it supersedes an earlier click still pending', async() => {
     mocks.getClientAccount.mockImplementation(async() => 2);
-    const tabOfAccount2 = {focus: vi.fn()};
+    const tabOfAccount2 = tab();
     (window as any).clients = {matchAll: async(): Promise<any[]> => [], openWindow: vi.fn()};
     await ping();
     mocks.invokeVoid.mockClear();
@@ -116,7 +120,7 @@ describe('a notification click', () => {
     mocks.invokeVoid.mockClear();
 
     // * the first click's tab is slow to say its account; the second click finds no tab and opens one
-    const slowTab = {focus: vi.fn()};
+    const slowTab = tab();
     let tellAccount: () => void;
     const accountTold = new Promise<void>((resolve) => tellAccount = resolve);
     mocks.getClientAccount.mockImplementation(async() => {
@@ -135,6 +139,20 @@ describe('a notification click', () => {
     const newWindow = {};
     await ping(newWindow);
     expect(mocks.invokeVoid, 'the newer click was lost').toHaveBeenLastCalledWith('pushClick', expect.objectContaining({custom: {msg_id: '2'}}), newWindow);
+  });
+
+  // * a PDF's tab, the last one looked at, has the app's address and no app to take the click
+  test('goes to the app\'s tab, never to a PDF in a tab of its own', async() => {
+    mocks.getClientAccount.mockImplementation(async() => 2);
+    const appTab = tab(), pdfTab = tab(true);
+    (window as any).clients = {matchAll: async() => [pdfTab, appTab], openWindow: vi.fn()};
+    await ping();
+    mocks.invokeVoid.mockClear();
+
+    await click({user_id: 200, custom: {msg_id: '1'}});
+    expect(pdfTab.focus).not.toHaveBeenCalled();
+    expect(appTab.focus).toHaveBeenCalled();
+    expect(mocks.invokeVoid).toHaveBeenLastCalledWith('pushClick', expect.objectContaining({custom: {msg_id: '1'}}), appTab);
   });
 
   test('with no tab of its account, opens the window on that account rather than on the last tab\'s', async() => {

@@ -24,7 +24,7 @@ import {createSignal} from 'solid-js';
 import {render} from 'solid-js/web';
 import rootScope from '@lib/rootScope';
 import I18n from '@lib/langPack';
-import PopupElementTsx from '@components/popups/indexTsx';
+import PopupElementTsx, {destroyPopups} from '@components/popups/indexTsx';
 import PopupSandboxPanel from './sandbox';
 import {installSandboxEnvironment, getLiveManagers, getMockManagers, getSandboxHash, setSandboxHash, useLiveManagers, useMockManagers, watchForEdits, watchSandboxHash} from './environment';
 import {isLiveSession} from './bootstrapState';
@@ -61,9 +61,7 @@ export function closeAllPopups() {
   closeSurface = undefined;
   surface?.();
 
-  for(const popup of [...(PopupElementTsx.POPUPS || [])]) {
-    popup.destroy?.();
-  }
+  destroyPopups();
 }
 
 /** Fixtures whenever the story has no live equivalent, otherwise whatever the panel is set to. */

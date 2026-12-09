@@ -13,7 +13,7 @@ import getDownloadFileNameFromOptions from '@appManagers/utils/download/getDownl
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import makeError from '@helpers/makeError';
 import forgetFailedRequest from '@helpers/forgetFailedRequest';
-import createDownloadAnchor from '@helpers/dom/createDownloadAnchor';
+import {saveBlobAs} from '@helpers/dom/createDownloadAnchor';
 import {getFileNameByLocation} from '@helpers/fileName';
 import getDocumentDownloadOptions from '@appManagers/utils/docs/getDocumentDownloadOptions';
 import getPhotoDownloadOptions from '@appManagers/utils/photos/getPhotoDownloadOptions';
@@ -43,7 +43,7 @@ export type ProgressCallback = (details: Progress) => void;
 type DownloadType = 'url' | 'blob' | 'void' | 'disc';
 
 /** The name a file saved to the disk gets: its own, or one made of where it is stored and its type. */
-function getDiscFileName(options: DownloadMediaOptions) {
+export function getDiscFileName(options: DownloadMediaOptions) {
   if(options.fileName) return options.fileName;
   const {media} = options;
   const downloadOptions = media._ === 'document' ?
@@ -494,10 +494,7 @@ export class AppDownloadManager {
    * it: nothing is downloaded again
    */
   public saveBlobToDisc(options: DownloadMediaOptions, blob: Blob) {
-    const url = URL.createObjectURL(blob);
-    createDownloadAnchor(url, getDiscFileName(options), () => {
-      URL.revokeObjectURL(url);
-    });
+    saveBlobAs(blob, getDiscFileName(options));
   }
 
   public downloadToDisc(options: DownloadMediaOptions, justAttach?: boolean) {

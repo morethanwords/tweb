@@ -166,28 +166,53 @@ export default function ButtonMenuToggle({
   // * fix translation by deleting text elements on close
   const canDeleteTextElementsOnClose = buttons.filter((button) => !button.textElement);
   const previousButtons = buttons.slice();
+  // * the items that come with an element of their own (a row of several actions) keep it for the next open; the others'
+  // * are made anew at each
+  const ownElements = new Map(buttons.filter((button) => button.element).map((button) => [button, button.element]));
 
-  let element: HTMLElement, closeTimeout: number, tempId = 0;
+  let element: HTMLElement, closeTimeout: number, tempId = 0, shownButtons: ButtonMenuItemOptionsVerifiable[];
+
+  // * the menu gone: what it was made of let go of (once it is out of sight, or at once for one to be made anew) - the
+  // * items it showed, and the menu's own now: an onOpenBefore may have put others in their place meanwhile
+  const finishClose = () => {
+    clearCloseTimeout();
+    onCloseAfter?.();
+    listenerSetter.removeAll();
+    new Set([...(shownButtons ?? []), ...buttons]).forEach((button) => {
+      try {button.dispose?.();} catch{}
+      button.element = ownElements.get(button);
+    });
+    canDeleteTextElementsOnClose.forEach((button) => delete button.textElement);
+    element.remove();
+  };
+
   ButtonMenuToggleHandler({
     el: button,
     onOpen: async(e) => {
       const _tempId = ++tempId;
       await onOpenBefore?.(e);
       if(_tempId !== tempId) return;
-      // * also for the menu still closing, which is shown again as it stands
+      // * also for the menu still closing, which is shown again as it stands - unless its items are others now (one
+      // * that could be done is no more, or the other way round): then it is made anew
       if(canOpen && !canOpen()) return;
-      if(closeTimeout) {
-        clearCloseTimeout();
-        if(element?.isConnected) {
-          return element;
-        }
-      }
-
       const filteredButtons = await filterButtonMenuItems(buttons);
       if(_tempId !== tempId) return;
+      if(closeTimeout) {
+        const sameButtons = filteredButtons.length === shownButtons.length &&
+          filteredButtons.every((button, idx) => button === shownButtons[idx]);
+        if(sameButtons && element?.isConnected) {
+          clearCloseTimeout();
+          return element;
+        }
+
+        finishClose();
+      }
+
       if(!filteredButtons.length) {
         return;
       }
+
+      shownButtons = filteredButtons;
 
       const newButtons = filteredButtons.slice().filter((button) => !previousButtons.includes(button));
       previousButtons.push(...newButtons);
@@ -254,17 +279,7 @@ export default function ButtonMenuToggle({
       clearCloseTimeout();
       onClose?.();
 
-      closeTimeout = window.setTimeout(() => {
-        onCloseAfter?.();
-        closeTimeout = undefined;
-        listenerSetter.removeAll();
-        buttons.forEach((button) => {
-          try {button.dispose?.();} catch{}
-          button.element = undefined;
-        });
-        canDeleteTextElementsOnClose.forEach((button) => delete button.textElement);
-        element.remove();
-      }, 300);
+      closeTimeout = window.setTimeout(finishClose, 300);
     }
   });
 

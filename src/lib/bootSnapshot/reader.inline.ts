@@ -32,6 +32,7 @@ import roundToHundredths from '@helpers/number/roundToHundredths';
 import {isPeerIdText} from '@appManagers/utils/peers/isUser';
 import getChatRoutePeer from '@lib/getChatRoutePeer';
 import {AUTH_FLOW_ROOT_ID} from '@lib/bootSnapshot/pageMarks';
+import IS_PDF_TAB_PAGE from '@config/pdfTabPage';
 
 // * a page served without a build's entry files (the dev server): the server's start, given by the plugin
 declare const BOOT_SNAPSHOT_DEV_VERSION: string;
@@ -348,7 +349,8 @@ const isRedirectedStart = (accountNumber: ActiveAccountNumber, userId: string) =
 try {
   Object.defineProperty(window, 'tgBootSnapshot', {value: Object.freeze(api)});
   const sandbox = readSandboxParams(location.search);
-  if(isBootSnapshotOn(getKeptFlags()) && !sandbox.popups && !sandbox.widgets) {
+  // * (nor a PDF in a tab of its own, which is no chat list: @config/pdfTabPage)
+  if(isBootSnapshotOn(getKeptFlags()) && !sandbox.popups && !sandbox.widgets && !IS_PDF_TAB_PAGE) {
     const accountNumber = getCurrentAccountFromURL(location.href);
     const key = storageKey = getBootSnapshotKey(accountNumber);
     const value = readStoredText(key);

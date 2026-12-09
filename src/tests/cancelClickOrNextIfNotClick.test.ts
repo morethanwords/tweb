@@ -35,3 +35,12 @@ test('leaves the click of a key\'s press alone when its own never came', () => {
   target.dispatchEvent(new KeyboardEvent('keydown', {bubbles: true, key: 'Enter'}));
   expect(click(target)).toBe(false);
 });
+
+test('cancels the middle button\'s press itself, which no click follows, and leaves the next click alone', () => {
+  const target = document.body.appendChild(document.createElement('button'));
+  const press = new MouseEvent('auxclick', {button: 1, cancelable: true});
+  cancelClickOrNextIfNotClick(press);
+  expect(press.defaultPrevented).toBe(true);
+  // * an assistive technology's click: no pointer or key went down for it in the page
+  expect(click(target)).toBe(false);
+});

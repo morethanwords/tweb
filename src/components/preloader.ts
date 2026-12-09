@@ -156,6 +156,11 @@ export default class ProgressivePreloader {
     return this.ring ? this.ring.finish() : Promise.resolve();
   }
 
+  /** Shown over a transfer already: another one is not attached to it */
+  public isBusy() {
+    return !this.detached && (!this.preloader || !this.preloader.classList.contains('manual'));
+  }
+
   public setDownloadFunction(func: ProgressivePreloader['loadFunc']) {
     this.loadFunc = func;
   }
@@ -248,7 +253,7 @@ export default class ProgressivePreloader {
     promise?: CancellablePromise<any>,
     transitionDuration = TRANSITION_TIME
   ) {
-    if(!this.detached && (!this.preloader || !this.preloader.classList.contains('manual'))) {
+    if(this.isBusy()) {
       return;
     }
 

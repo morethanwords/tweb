@@ -59,16 +59,14 @@ import {toastNew} from '@components/toast';
 import pause from '@helpers/schedulers/pause';
 import assumeType from '@helpers/assumeType';
 import {useAppSettings} from '@stores/appSettings';
-import cancelEvent from '@helpers/dom/cancelEvent';
 import clamp from '@helpers/number/clamp';
 import windowSize from '@helpers/windowSize';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {AccountSession, getAccountSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import {I18nTsx} from '@helpers/solid/i18n';
-import A11yButton from '@components/a11yButton';
-import noop from '@helpers/noop';
 import type {PdfPageState} from '@components/pdfViewer/files';
+import scaleMenuButton from '@components/scaleMenuButton';
 
 type BrowserPageProps<T = {}> = T & {
   title: string, // plain text
@@ -77,6 +75,9 @@ type BrowserPageProps<T = {}> = T & {
   titleWidth?: () => number,
   id?: string,
   menuButtons?: ButtonMenuItemOptionsVerifiable[],
+  // * what the page's menu items depend on (a PDF: whether it can be read): its change closes the menu open, which is
+  // * made anew at its next open
+  menuKey?: () => unknown,
   scrollFromPage?: BrowserPageProps<any>,
   content?: JSX.Element | (() => JSX.Element),
   cacheKey?: string,
@@ -96,40 +97,6 @@ function BrowserHeaderTipSvg(props: {left?: boolean, right?: boolean}) {
       <path fill-rule="evenodd" clip-rule="evenodd" d="M16 16V0C16 8.83656 8.83656 16 0 16H16Z" fill="var(--surface-color)"/>
     </svg>
   );
-}
-
-/**
- * The menu's "A 100% A": what a page shows made smaller or bigger, a step at a time. Each A is an item of the menu
- * of its own, which the arrow keys reach (getEnabledMenuItems); the row itself does nothing.
- */
-function scaleMenuButton(props: {scale: () => number, onChange: (bigger: boolean) => void}): ButtonMenuItemOptionsVerifiable {
-  const onClick = (bigger: boolean, e: MouseEvent) => {
-    cancelEvent(e);
-    props.onChange(bigger);
-  };
-
-  const element = (
-    <span class={classNames('btn-menu-item', styles.ScaleMenu)}>
-      <A11yButton
-        as="span"
-        role="menuitem"
-        class={classNames(styles.ScaleMenuSmaller, 'hover-effect')}
-        aria-label={I18n.format('MediaZoomOut', true)}
-        onClick={(e) => onClick(false, e)}
-      >A</A11yButton>
-      {/* told as it changes, the focus staying on the A pressed */}
-      <span class={styles.ScaleMenuScale} aria-live="polite" aria-atomic="true">{Math.round(props.scale() * 100) + '%'}</span>
-      <A11yButton
-        as="span"
-        role="menuitem"
-        class={classNames(styles.ScaleMenuBigger, 'hover-effect')}
-        aria-label={I18n.format('MediaZoomIn', true)}
-        onClick={(e) => onClick(true, e)}
-      >A</A11yButton>
-    </span>
-  ) as HTMLElement;
-
-  return {element, onClick: noop};
 }
 
 function BrowserHeaderButton(props: Parameters<typeof ButtonIconTsx>[0]) {
@@ -292,6 +259,7 @@ function BrowserHeader(props: {
       createEffect(on(() => !state.destroyed && state.pages.some((_page) => _page.id === page.id && _page.dispose === pageDispose), (open) => {
         if(!open) contextMenuController.close();
       }, {defer: true}));
+      if(page.menuKey) createEffect(on(createMemo(page.menuKey), () => contextMenuController.close(), {defer: true}));
       return dispose;
     });
     contextMenuController.openBtnMenu(element, () => {
@@ -1250,6 +1218,9 @@ export async function openPdfInAppBrowser(options: {
   fileName: string,
   cacheKey: string,
   onDownload: () => void,
+  // * the file in a browser tab of its own (`@components/pdfViewer/newTab`), from the page's menu: called within the press,
+  // * which is what lets the browser open the tab
+  openInNewTab?: () => void,
   // * the account session the file was opened in, as it was pressed: none is opened once the tab is on its way to another
   session: AccountSession,
   // * what was pressed from the keyboard to open it (with the a11y layer): the keyboard goes into the document, and back
@@ -1321,7 +1292,7 @@ export async function openPdfInAppBrowser(options: {
       // * fades out at the tab's end (its button's label and the Download keep it whole)
       titleWidth: () => Math.min(getTextWidth(options.fileName, FontFullBold), 164),
       icon: <IconTsx icon="document" />,
-      menuButtons: [{...scaleMenuButton({scale: viewer.scale, onChange: viewer.zoom}), verify: viewer.isReadable}, {
+      menuButtons: [viewer.zoomMenuButton, {
         icon: 'search',
         verify: viewer.isReadable,
         text: 'Search',
@@ -1334,10 +1305,13 @@ export async function openPdfInAppBrowser(options: {
         }),
         separator: true
       }, {
-        icon: 'download',
-        text: 'MediaViewer.Context.Download',
-        onClick: options.onDownload
-      }],
+        icon: 'newtab',
+        text: 'OpenInNewTab',
+        onClick: () => options.openInNewTab(),
+        verify: () => !!options.openInNewTab && viewer.isReadable()
+      }, viewer.downloadMenuButton],
+      // * (the document failing: its zoom and its tab of its own go from the menu)
+      menuKey: viewer.isReadable,
       dispose,
       content: viewer.element,
       cacheKey: options.cacheKey,

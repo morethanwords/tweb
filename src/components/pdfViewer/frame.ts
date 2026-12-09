@@ -338,6 +338,24 @@ export default function pdfFrameMain() {
       fitPending = !hasSize();
       if(!fitPending) {
         pdfViewer.currentScaleValue = 'auto';
+        showStart();
+      }
+    };
+    // * a document opened at its start shows the room above its first page, as it does below its last one: its first fit
+    // * puts the page's own top at the panel's. Not where that room would cut off the foot of a page fitted whole (a
+    // * slide). The first fit only: a later one keeps the reader's place (a scrollbar dragged tells of no pointer)
+    let startShown = false;
+    const showStart = () => {
+      const page = pdfViewer.getPageView(0)?.div;
+      if(startShown || view || readerMoved || !page) {
+        return;
+      }
+
+      startShown = true;
+
+      const fitsWhole = page.offsetHeight <= container.clientHeight;
+      if(!fitsWhole || page.offsetTop + page.offsetHeight <= container.clientHeight) {
+        container.scrollTop = 0;
       }
     };
     let refitTimeout: number;

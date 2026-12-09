@@ -74,6 +74,7 @@ import useHasFoldersSidebar, {useIsSidebarCollapsed} from '@stores/foldersSideba
 import appNavigationController from '@components/appNavigationController';
 import {preventCrossTabDynamicImportDeadlock} from '@helpers/preventDeadlock';
 import appChatBackground from '@components/chat/bubbles/chatBackground';
+import IS_PDF_TAB_PAGE from '@config/pdfTabPage';
 
 // import commonStateStorage from '@lib/commonStateStorage';
 // import { STATE_INIT } from '@config/state';
@@ -455,6 +456,14 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
   listenForLinkPress();
   setRootClasses();
   if(Modes.test) mountTestDcBadge();
+
+  // ?pdf — a PDF in a browser tab of its own: that file alone, taken from the tab that opened it, with no session and no
+  // workers (`@config/pdfTabPage`). Ahead of the sandboxes: its address keeps the flags of the page that opened it
+  if(IS_PDF_TAB_PAGE) {
+    const {startPdfTab} = await import('@components/pdfViewer/tab');
+    startPdfTab();
+    return;
+  }
 
   // ?popups=1 — the popup sandbox: every popup, opened by click with mock data and no session.
   // It has to take over here, before the session is restored and the auth flow starts.
