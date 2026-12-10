@@ -75,6 +75,7 @@ import type ReactionElement from '@components/chat/reaction';
 import LottiePlayer from '@lib/lottie/lottiePlayer';
 import pause from '@helpers/schedulers/pause';
 import ScrollSaver from '@helpers/scrollSaver';
+import type {ChangeBubbleOptions} from '@components/chat/changeBubble';
 import mergeEphemeralHistoryForRender from '@components/chat/mergeEphemeralHistoryForRender';
 import placeEphemeralBadge, {
   shouldKeepSenderNameAcrossGroup,
@@ -444,6 +445,17 @@ type GenerateLocalMessageType<IsService> = IsService extends true ? Message.mess
 const SPONSORED_MESSAGE_ID_OFFSET = 1;
 export const STICKY_OFFSET = 3;
 const SCROLLED_DOWN_THRESHOLD = 300;
+// * how far past the screen's edge a bubble growing down is shown growing (`changeBubble`): more than its corner, so
+// * neither that nor where it is cut shows
+const DOWNWARD_GROWTH_OVERSHOOT = 24;
+// * what the user may scroll the list with: a streamed answer is not followed to the end, nor is a growth held
+const USER_SCROLL_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+
+/**
+ * The growth of a bubble growing down held at the screen's edge while its change is shown (`holdDownwardGrowth`): what
+ * grows, where the list is kept once the change is made (`settle`), and the letting go of it (`release`)
+ */
+type DownwardHold = {element: HTMLElement, settle: () => void, release: () => void};
 // * generous enough for slow media on a bad connection, short enough that a promise which will
 // * never settle cannot brick the chat
 const MEDIA_PROMISES_TIMEOUT = 10000;
@@ -1157,6 +1169,14 @@ export default class ChatBubbles {
   // the bubbles of the batch whose change is shown (`bubbleTransitions`), by what changes in them, and the last
   // change still being shown
   private batchingTransitions: Map<HTMLElement, BubbleChange>;
+  // the bubbles of the batch that grow down from where they stand, and what grows in each (`changeBubble`)
+  private batchingDownward: {bubble: HTMLElement, element: HTMLElement}[];
+  // the bubble growing down from where it stands while its change is shown: its top is kept, not the list's end
+  private growingDownward: HTMLElement;
+  // the growth of that bubble held at the screen's edge (`holdDownwardGrowth`)
+  private downwardHold: DownwardHold;
+  // how many bubbles have grown down so far: a message that came before one did does not take the list past it
+  private downwardGrowths = 0;
   private bubbleTransitionPromise: Promise<void>;
   private bubbleTransition: BubbleTransition;
 
@@ -1275,7 +1295,7 @@ export default class ChatBubbles {
     const invalidateStreamFollow = () => {
       this.streamFollowInvalidatedUntil = Date.now() + 450;
     };
-    (['wheel', 'touchstart', 'pointerdown', 'keydown'] as const).forEach((event) => {
+    USER_SCROLL_EVENTS.forEach((event) => {
       this.listenerSetter.add(this.scrollable.container)(event, invalidateStreamFollow, {passive: true});
     });
 
@@ -2509,7 +2529,7 @@ export default class ChatBubbles {
       if(!this.scrollable.loadedAll.bottom) {
         this.chat.setMessageId();
       } else {
-        this.renderNewMessage(message, true, this.sendFlights.claim(message));
+        this.renderNewMessage(message, true, this.sendFlights.claim(message), true);
       }
 
       this.updateHasMessages();
@@ -5556,6 +5576,20 @@ export default class ChatBubbles {
       }, 1350 + (scrollDimensions?.duration ?? 0));
     }
 
+    this.updateScrolledDown(distanceToEnd, forceDown);
+
+    this.checkIntersectingVideos();
+
+    // Recompute visible ranges (also on programmatic scroll); user-activity is fed only by real
+    // input events, so the scroll handler intentionally does NOT register activity here.
+    this.scheduleReadMetricsBatch();
+  };
+
+  // whether the list is at its end, and the button that takes it there with it
+  private updateScrolledDown(distanceToEnd = this.scrollable.getDistanceToEnd(), forceDown?: boolean) {
+    // * what a bubble growing down holds under the screen's edge is under it all the same (`holdDownwardGrowth`)
+    const held = this.downwardHold?.element;
+    if(held) distanceToEnd += Math.max(0, held.scrollHeight - held.clientHeight);
     if(distanceToEnd < SCROLLED_DOWN_THRESHOLD && (forceDown || this.scrollable.loadedAll.bottom || this.chat.setPeerPromise || !this.peerId)) {
       this.container.classList.add('scrolled-down');
       this.scrolledDown = true;
@@ -5564,13 +5598,7 @@ export default class ChatBubbles {
       this.scrolledDown = false;
     }
     this.updateGoDownVisibility();
-
-    this.checkIntersectingVideos();
-
-    // Recompute visible ranges (also on programmatic scroll); user-activity is fed only by real
-    // input events, so the scroll handler intentionally does NOT register activity here.
-    this.scheduleReadMetricsBatch();
-  };
+  }
 
   private checkIntersectingVideos() {
     if(!USE_VIDEO_OBSERVER) {
@@ -6191,8 +6219,11 @@ export default class ChatBubbles {
     };
   }
 
-  private renderNewMessage(message: MyMessage, scrolledDown?: boolean, sendFlight?: SendFlight) {
-    const promise = this._renderNewMessage(message, scrolledDown, sendFlight);
+  /**
+   * @param sent the user's own, sent from here (`history_append`): the list goes to it whatever happens meanwhile
+   */
+  private renderNewMessage(message: MyMessage, scrolledDown?: boolean, sendFlight?: SendFlight, sent?: boolean) {
+    const promise = this._renderNewMessage(message, scrolledDown, sendFlight, sent);
     this.renderNewPromises.add(promise);
     promise.catch(noop).finally(() => {
       this.renderNewPromises.delete(promise);
@@ -6204,7 +6235,7 @@ export default class ChatBubbles {
     return promise;
   }
 
-  private async _renderNewMessage(message: MyMessage, scrolledDown?: boolean, sendFlight?: SendFlight) {
+  private async _renderNewMessage(message: MyMessage, scrolledDown?: boolean, sendFlight?: SendFlight, sent?: boolean) {
     if(!this.scrollable.loadedAll.bottom) { // seems search active or sliced
       // this.log('renderNewMessagesByIds: seems search is active, skipping render:', mids);
       const setPeerPromise = this.chat.setPeerPromise;
@@ -6264,6 +6295,7 @@ export default class ChatBubbles {
     }
 
     const middleware = this.getMiddleware();
+    const downwardGrowths = this.downwardGrowths, duringDownwardGrowth = !!this.growingDownward;
     if(isEphemeralMessage(message) && this.emptyPlaceholderBubble) {
       const placeholder = this.emptyPlaceholderBubble;
       this.emptyPlaceholderBubble = undefined;
@@ -6291,6 +6323,20 @@ export default class ChatBubbles {
     if(scrolledDown) {
       promise.then(() => {
         if(!middleware()) return;
+        // * a post opened in the meantime, or still opening as it came, grows down from where it stands: a message not sent
+        // * from here does not take the list past it (`changeBubble`), and the room made for the way there goes with what
+        // * is in sight kept in place
+        if((downwardGrowths !== this.downwardGrowths || duringDownwardGrowth) && !sent) {
+          if(isPaddingNeeded) {
+            const scrollSaver = this.createScrollSaver(false);
+            scrollSaver.save();
+            unsetPadding();
+            scrollSaver.restore();
+          }
+
+          return;
+        }
+
         // this.log('renderNewMessagesByIDs: messagesQueuePromise after', this.scrollable.isScrolledDown);
         // this.scrollable.scrollTo(this.scrollable.scrollHeight, 'top', true, true, 5000);
 
@@ -6336,6 +6382,8 @@ export default class ChatBubbles {
     focusOn?: MessageFocus,
     transitionFunction?: (value: number) => number
   ) {
+    // * where to goes by the whole of a bubble growing down, not by its growth held at the screen's edge
+    this.endDownwardHold();
     const bubble = findUpClassName(element, 'bubble');
 
     if(!element.parentElement) {
@@ -6939,7 +6987,7 @@ export default class ChatBubbles {
     // a change of a bubble still being shown goes on in the chat it leaves: the new one does not wait for it; nor are the
     // changes still to be made to its bubbles made (they would act on the new one: its unread messages, its pins)
     this.bubbleTransitionPromise = this.bubbleTransition = undefined;
-    this.batchingModifying = this.batchingTransitions = undefined;
+    this.batchingModifying = this.batchingTransitions = this.batchingDownward = this.growingDownward = undefined;
     this.batchingModified?.resolve();
     this.batchingModified = undefined;
 
@@ -9080,21 +9128,44 @@ export default class ChatBubbles {
     this.batchingTransitions = undefined;
     const modified = this.batchingModified;
     this.batchingModified = undefined;
+    const downward = this.batchingDownward;
+    this.batchingDownward = undefined;
     if(!callbacks?.length) {
       modified?.resolve();
       return;
     }
 
+    // * a bubble growing down keeps its top where it is while it is in sight: what was read stays, the rest comes below.
+    // * Gone out of sight meanwhile (scrolled past while its change waited), the view keeps what is in sight, as for any
+    // * change; of several, the first in sight. In sight is where the messages are seen, not under the topbar and its plates
+    const viewport = downward && (this.chat.bubblesViewport ?? this.scrollable.container);
+    const growing = downward?.find(({bubble}) => bubble.isConnected && getVisibleRect(bubble, viewport));
     const scrollSaver = this.createScrollSaver(false);
-    scrollSaver.save();
+    if(growing) scrollSaver.saveElement(growing.bubble, 'top');
+    else scrollSaver.save();
     // read where the layout is read anyway: before the changes, and after the view is kept in place
     const transition = transitions && captureBubbleTransition({
       bubbles: transitions.keys(),
       container: this.scrollable.container,
       busy: (bubble) => !!this.sendFlights?.whenLanded(bubble),
       // what its text is is read only where it may change
-      textOf: (bubble) => transitions.get(bubble) === 'edit'
+      textOf: (bubble) => transitions.get(bubble) === 'edit',
+      // * each shown growing as its background makes room, the one kept in place or not
+      downward: (bubble) => !!downward?.some((item) => item.bubble === bubble)
     });
+    if(growing) {
+      // * the list does not go after its end meanwhile (`followSolidMessageBodies`), nor does a message coming as it
+      // * grows take it there (`renderNewMessage`), nor the composer's pin to the end, a moment long, when it shrinks:
+      // * each would take the top kept away
+      this.growingDownward = growing.bubble;
+      ++this.downwardGrowths;
+      this.chat.cancelPreservePaddingScroll();
+      // * nor will the room a short history was given above it for a message coming (`setTopPadding`) be taken back
+      // * then, moving it up after it has grown: it goes now, with the growth, and that message comes where it is
+      if(this.topPaddingHolds) this.chatInner.style.paddingTop = '';
+    }
+
+    const hold = growing && liteMode.isAvailable('motion') ? this.holdDownwardGrowth(growing) : undefined;
     batch(() => callbacks.forEach((callback) => {
       try {
         callback();
@@ -9104,17 +9175,98 @@ export default class ChatBubbles {
     }));
     scrollSaver.restore();
     // a rich text puts its leaves in a microtask of its own (`createMessageTextRevealCoordinator`): what changed is
-    // measured once that is done
+    // measured once that is done, and where a text may change (an edit, the whole of a post taking its part's place,
+    // which grows by screens there) the view is kept in place again for what they took - unless something has taken
+    // the list elsewhere since (a jump to the summary a message was translated to)
+    const textMayChange = !!downward || Array.from(transitions?.values() ?? []).includes('edit');
+    const restoredAt = textMayChange ? this.scrollable.scrollPosition : undefined;
     queueMicrotask(() => {
+      if(textMayChange && this.scrollable.scrollPosition === restoredAt) scrollSaver.restore();
+      hold?.settle();
+      // * whether the list is at its end is read by all it grew by, what is held under the screen's edge too
+      if(growing) this.updateScrolledDown();
+
       this.showBubbleTransition(transition);
-      (this.bubbleTransitionPromise || Promise.resolve()).then(() => modified?.resolve());
+      (this.bubbleTransitionPromise || Promise.resolve()).then(() => {
+        hold?.release();
+        if(growing && this.growingDownward === growing.bubble) this.growingDownward = undefined;
+        if(growing && this.chatInner.contains(growing.bubble)) {
+          // * what it grew by under the screen's edge came with no scroll: whether the list is at its end is read anew,
+          // * and its scrollbar measured anew
+          this.updateScrolledDown();
+          this.scrollable.onSizeChange();
+        }
+
+        modified?.resolve();
+      });
     });
   }
 
+  /**
+   * A bubble growing down is shown growing only as far as the screen shows (the whole of a long post grows by screens,
+   * which no way would show but as a jump): what grows in it is held there while its change is shown, and the rest of
+   * it comes under the screen's edge at once. Read before the change is made
+   */
+  private holdDownwardGrowth({bubble, element}: {bubble: HTMLElement, element: HTMLElement}) {
+    // * the room under the bubble's end, not the element's: its corner and what is under the element stay out of sight.
+    // * A history shorter than the screen stands at its bottom (`.bubbles-inner`): what grows pushes it up into the room
+    // * above it first
+    const container = this.scrollable.container;
+    const room = container.getBoundingClientRect().bottom - bubble.getBoundingClientRect().bottom;
+    const growth = Math.max(0, room) + this.getRoomAboveHistory() + DOWNWARD_GROWTH_OVERSHOOT;
+    element.style.maxHeight = `${element.offsetHeight + growth}px`;
+    element.style.overflowY = 'clip';
+    // * scrolled meanwhile (a touch, a wheel, or a fling already going when the change came: the list moves from where
+    // * the change left it), the held edge would come in sight: the change is shown to its end at once
+    let at: number;
+    const end = () => this.endDownwardHold();
+    const onScroll = () => {
+      if(at !== undefined && this.scrollable.scrollPosition !== at) end();
+    };
+    USER_SCROLL_EVENTS.forEach((event) => container.addEventListener(event, end, {passive: true}));
+    container.addEventListener('scroll', onScroll, {passive: true});
+    const hold: DownwardHold = this.downwardHold = {
+      element,
+      settle: () => at = this.scrollable.scrollPosition,
+      release: () => {
+        if(this.downwardHold === hold) this.downwardHold = undefined;
+        USER_SCROLL_EVENTS.forEach((event) => container.removeEventListener(event, end));
+        container.removeEventListener('scroll', onScroll);
+        element.style.maxHeight = element.style.overflowY = '';
+      }
+    };
+    return hold;
+  }
+
+  /**
+   * The growth held is let go, its change shown to its end at once (`holdDownwardGrowth`): before the list is scrolled
+   * or measured for a scroll, which would otherwise go by the held edge
+   */
+  private endDownwardHold() {
+    const hold = this.downwardHold;
+    if(!hold) return;
+    hold.release();
+    this.bubbleTransition?.finish();
+  }
+
+  // * the room a history shorter than the screen leaves above it, standing at its bottom (`.bubbles-inner`)
+  private getRoomAboveHistory() {
+    const inner = this.chatInner;
+    const first = Array.from(inner.children).find((child) => {
+      const style = getComputedStyle(child);
+      return style.position !== 'absolute' && style.display !== 'none';
+    });
+    if(!first) return 0;
+    const top = inner.getBoundingClientRect().top + parseFloat(getComputedStyle(inner).paddingTop);
+    return Math.max(0, first.getBoundingClientRect().top - top);
+  }
+
   /** what an element of a bubble shows changes the bubble's size (`changeBubble`): made in the batch, shown changing */
-  public changeBubble(element: HTMLElement, callback: () => void) {
-    const bubble = findUpClassName(element, 'bubble');
-    return this.modifyBubble(callback, bubble && this.chatInner.contains(bubble) ? bubble : undefined, 'meta');
+  public changeBubble(element: HTMLElement, callback: () => void, options?: ChangeBubbleOptions) {
+    let bubble = findUpClassName(element, 'bubble');
+    if(bubble && !this.chatInner.contains(bubble)) bubble = undefined;
+    if(bubble && options?.downward) (this.batchingDownward ??= []).push({bubble, element});
+    return this.modifyBubble(callback, bubble, 'meta');
   }
 
   // a change shown to its end before the next one is made: it goes from there
@@ -9514,7 +9666,15 @@ export default class ChatBubbles {
       }
     }
 
-    if(!grown || getAnimationInstance(container) || this.renderNewPromises.size || this.scrollingToBubble) return;
+    if(
+      !grown ||
+      // * a bubble growing down from where it stands has its top kept, not the list's end, whatever else grows meanwhile
+      // * (`changeBubble`)
+      this.growingDownward ||
+      getAnimationInstance(container) ||
+      this.renderNewPromises.size ||
+      this.scrollingToBubble
+    ) return;
     followGrowth(
       container,
       grown,

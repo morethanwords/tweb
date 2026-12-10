@@ -16,6 +16,9 @@ import {fastRaf} from '@helpers/schedulers';
 //   }
 // }
 
+// * the side of an element kept where it is
+type Edge = 'top' | 'bottom';
+
 export default class ScrollSaver {
   private scrollHeight: number;
   private scrollHeightMinusTop: number;
@@ -23,6 +26,8 @@ export default class ScrollSaver {
   private scrolledToEnd: boolean;
   private clientHeight: number;
   private elements: {element: HTMLElement, rect: DOMRect}[];
+  // * the edge of the one element kept where it is (`saveElement`), whatever else is in sight
+  private edge: Edge;
 
   /**
    *
@@ -92,7 +97,15 @@ export default class ScrollSaver {
     this.elements = this.findElements();
   }
 
+  /** keeps one element's edge where it is, wherever it stands: a message growing down from where it was pressed */
+  public saveElement(element: HTMLElement, edge: Edge) {
+    this.elements = [{element, rect: element.getBoundingClientRect()}];
+    this.edge = edge;
+    this._save();
+  }
+
   public save() {
+    this.edge = undefined;
     this.findAndSetElements();
     // console.warn('scroll save', this.elements);
     this._save();
@@ -125,6 +138,15 @@ export default class ScrollSaver {
   }
 
   private setScrollTop(newScrollTop: number, useReflow?: boolean) {
+    // * a write that moves nothing (before the start, where a short list standing at its bottom cannot go) is not made:
+    // * it brings no scroll event, and the one a silent write waits to ignore would be the next real one
+    newScrollTop = Math.max(0, newScrollTop);
+    if(newScrollTop === this.scrollable.scrollPosition) {
+      this.scrollTop = newScrollTop;
+      this.onRestore(useReflow);
+      return;
+    }
+
     // touchSupport for safari iOS
     // isTouchSupported && isApple && (container.container.style.overflow = 'hidden');
     this.scrollable.setScrollPositionSilently(this.scrollTop = newScrollTop);
@@ -167,6 +189,7 @@ export default class ScrollSaver {
     anchor = this.getAnchor();
 
     if(!anchor?.element?.parentElement) { // try to find new anchor
+      this.edge = undefined;
       this.findAndSetElements();
       anchor = this.getAnchor();
 
@@ -181,18 +204,20 @@ export default class ScrollSaver {
     const containerRect = this.container.getBoundingClientRect();
     const isOverflowingTop = rect.top < containerRect.top;
     const isOverflowingBottom = rect.bottom > containerRect.bottom;
-    let positionKey: 'top' | 'bottom' = this.reverse ? 'top' : 'bottom';
+    let positionKey: Edge = this.edge ?? (this.reverse ? 'top' : 'bottom');
     if( // * stick to one of the visible edges
-      this.reverse ?
-        isOverflowingTop && !isOverflowingBottom :
-        isOverflowingBottom && !isOverflowingTop
+      !this.edge && (
+        this.reverse ?
+          isOverflowingTop && !isOverflowingBottom :
+          isOverflowingBottom && !isOverflowingTop
+      )
     ) {
       positionKey = this.reverse ? 'bottom' : 'top';
     }
     const newPosition = newRect[positionKey];
     let position = rect[positionKey];
     const modifiedHeight = rect.height - newRect.height;
-    if(isOverflowingTop && isOverflowingBottom && modifiedHeight > 0) { // * large quote collapsing
+    if(!this.edge && isOverflowingTop && isOverflowingBottom && modifiedHeight > 0) { // * large quote collapsing
       position = containerRect[positionKey];
       // position = newRect[positionKey] - containerRect[positionKey];
       // position = (position + rect.height / 2) - (containerRect.height / 2);

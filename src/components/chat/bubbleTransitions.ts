@@ -148,6 +148,9 @@ type BubbleCapture = {
   },
   // whether it had a text at all
   hadText: boolean,
+  // it grows down from where it stands (a message opened at its "Read more"): what it grew by shows as its background
+  // makes room for it
+  downward?: boolean,
   // where it stood, if it was highlighted (`HIGHLIGHTED`): the highlight behind it goes from there with it
   row?: Box,
   time?: {
@@ -159,6 +162,21 @@ type BubbleCapture = {
     look: string
   }
 };
+
+// corners as CSS radii, for a cut with them (`cutTrack`)
+function cssRadii({topLeft, topRight, bottomRight, bottomLeft}: ReturnType<typeof getRadii>) {
+  return `${topLeft}px ${topRight}px ${bottomRight}px ${bottomLeft}px`;
+}
+
+// what shows of an element as it is cut by a background going from `from` to `to`: the element laid out at `laidOut`,
+// all three in one space, the cut's corners rounded by `round` (CSS radii)
+function cutTrack(element: HTMLElement, from: Box, to: Box, laidOut: Box, round?: string): Track {
+  return {
+    element,
+    keyframes: [{clipPath: insetClipPath(from, laidOut, round)}, {clipPath: insetClipPath(to, laidOut, round)}],
+    easing: EASING_Y
+  };
+}
 
 const pointOf = (rect: DOMRect | Box, {right, bottom}: Anchor): Point => ({
   x: right ? rect.right : rect.left,
@@ -831,8 +849,8 @@ export class BubbleTransition {
 
     // what needs the room the background is growing to (the new text, the new time, "edited") comes once it has
     // grown most of the way, and what it replaces goes then; what fits comes at once
-    const grows = boxTo.right - boxTo.left > boxFrom.right - boxFrom.left + .5 ||
-      boxTo.bottom - boxTo.top > boxFrom.bottom - boxFrom.top + .5;
+    const grownBy = boxHeight(boxTo) - boxHeight(boxFrom);
+    const grows = boxWidth(boxTo) > boxWidth(boxFrom) + .5 || grownBy > .5;
     const [outFrom, outTo, inFrom, inTo] = grows ?
       [GROWN_AT, GROWN_AT + GROWN_SWAP, GROWN_AT - 10, GROWN_AT - 10 + GROWN_SWAP] :
       [0, TEXT_OUT, 0, Math.min(TEXT_IN, this.duration)];
@@ -997,6 +1015,24 @@ export class BubbleTransition {
         tracks.push(fadeOut(part.copy), grows ? late(element) : fadeIn(element));
       }
     });
+
+    // what a bubble growing down from where it stands grew by shows as its background makes room for it: cut by it, as
+    // what a service message shows under its line is (`stretchBackground`); laid out as big as it ends, it would stand
+    // out of the background till then. Cut by the background's box, not the message's (media reaching the bubble's
+    // edges stands out of the message's): from where it was, as it was to the message then (the message goes from where
+    // it stood too, by `moves`), to where it is
+    if(this.motion && capture.downward && message && grownBy > .5) {
+      const way = (messagePart && moves.get(messagePart)) || {x: 0, y: 0};
+      const from = {
+        left: capture.box.left - way.x,
+        top: capture.box.top - way.y,
+        right: capture.box.right - way.x,
+        bottom: capture.box.bottom - way.y
+      };
+      // * with its corners: media the edge goes through is not drawn past them
+      const round = cssRadii(getRadii(getComputedStyle(content), rect));
+      tracks.push(cutTrack(message, from, toBox(rect), toBox(message.getBoundingClientRect()), round));
+    }
 
     if(textChanged) {
       // the old text stands where the new one does and goes with it
@@ -1413,11 +1449,7 @@ export class BubbleTransition {
     // what a service message shows under its line is cut by its background as that changes: laid out as big as it
     // ends, it would stand out of the background as it grows, and what is gone from it (a comment's cover) as it shrinks
     if(addon) {
-      const {topLeft, topRight, bottomRight, bottomLeft} = radii;
-      const round = `${topLeft}px ${topRight}px ${bottomRight}px ${bottomLeft}px`;
-      const laidOut = own(to);
-      const inset = (box: Box) => insetClipPath(box, laidOut, round);
-      tracks.push({element, keyframes: [{clipPath: inset(ownFrom)}, {clipPath: inset(ownTo)}], easing: EASING_Y});
+      tracks.push(cutTrack(element, ownFrom, ownTo, own(to), cssRadii(radii)));
     }
 
     const end: Anchor = {right: !quote.anchor.right, bottom: false};
@@ -1624,14 +1656,16 @@ export function finishGrowth() {
  * @param replacing the bubbles are to be rendered anew (`BubbleTransition.replace`)
  * @param textOf whether a bubble's text may change (`BubbleChange`): none, it may
  * @param regrouping the bubbles may join a group or leave one (one beside them deleted): their name may go or come
+ * @param downward whether a bubble grows down from where it stands (`BubbleCapture.downward`)
  */
-export default function captureBubbleTransition({bubbles, container, busy, replacing = false, textOf, regrouping = false}: {
+export default function captureBubbleTransition({bubbles, container, busy, replacing = false, textOf, regrouping = false, downward}: {
   bubbles: Iterable<HTMLElement>,
   container: HTMLElement,
   busy?: (bubble: HTMLElement) => boolean,
   replacing?: boolean,
   textOf?: (bubble: HTMLElement) => boolean,
-  regrouping?: boolean
+  regrouping?: boolean,
+  downward?: (bubble: HTMLElement) => boolean
 }) {
   // a bubble changed this way is no longer followed as it grows (`followGrowth`): the batch keeps the view in place
   bubbles = Array.from(bubbles);
@@ -1666,7 +1700,9 @@ export default function captureBubbleTransition({bubbles, container, busy, repla
 
     // a change is shown at best: one that cannot be read (a picture that cannot be taken) is just made
     try {
-      captures.push(captureBubble(bubble, content, rect, motion, replacing, textOf?.(bubble) ?? true, regrouping));
+      const capture = captureBubble(bubble, content, rect, motion, replacing, textOf?.(bubble) ?? true, regrouping);
+      capture.downward = downward?.(bubble);
+      captures.push(capture);
     } catch{}
   }
 

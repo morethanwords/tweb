@@ -96,8 +96,9 @@ const plates: Map<HTMLElement, Plate> = new Map();
 
 /**
  * The text link `target` is in. `now`: one that can be pressed now - not a button marked as a link that is disabled
- * (a browser still sends it the pointer's events); hovered, such a one is still the link the pointer is in, its
- * underline held back by the stylesheet while it is disabled
+ * (a browser still sends it the pointer's events), or only marked so (`aria-disabled`: one that keeps the focus while it
+ * waits); hovered, such a one is still the link the pointer is in, its underline held back by the stylesheet while it is
+ * disabled
  */
 function getPressableLink(target: EventTarget, now?: boolean) {
   const link = (target as Element).closest?.<HTMLElement>(LINK_SELECTOR);
@@ -109,7 +110,7 @@ function getPressableLink(target: EventTarget, now?: boolean) {
   if(
     // the composer: a press places the caret there
     link.isContentEditable ||
-    (now && (link as HTMLButtonElement).disabled) ||
+    (now && ((link as HTMLButtonElement).disabled || link.getAttribute('aria-disabled') === 'true')) ||
     // a link in a button presses the button, which has its own look for it (ripple, .PageButton); a button marked as a
     // link is one drawn as text (and what the keyboard layer makes a button of)
     (marked ? link.parentElement : link)?.closest(`button, ${RICH_TEXT_BUTTON_SELECTOR}`) ||

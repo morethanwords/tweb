@@ -198,8 +198,8 @@
   }
 }
 
+// * "Read more" of a part: a link on the next line of its text (`RichMessageBubble`)
 .RichMessageMore {
-  align-self: flex-start;
   border: 0;
   background: transparent;
   color: var(--primary-color);
@@ -209,7 +209,9 @@
   padding: 0;
   cursor: pointer;
 
-  &:disabled {
+  // * loading, it is not disabled, only marked so: it keeps the focus
+  &:disabled,
+  &[aria-disabled='true'] {
     cursor: default;
     opacity: 0.65;
   }

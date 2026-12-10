@@ -140,7 +140,9 @@ vi.mock('@components/browser', () => ({
 }));
 
 vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({
-  default: class {}
+  default: class {},
+  // * no chat: a change of a bubble is made at once (`changeBubble`)
+  hotReloadGuard: {}
 }));
 
 vi.mock('@components/tooltip', () => ({
@@ -1145,7 +1147,7 @@ describe('RichMessageBubble partial hydration', () => {
     });
   });
 
-  test('fetches a part once on screen and reactively replaces its preview', async() => {
+  test('fetches the rest of a part when "Read more" is pressed and replaces its preview in place', async() => {
     const preview: RichMessage.richMessage = {
       _: 'richMessage',
       pFlags: {part: true},
@@ -1171,12 +1173,116 @@ describe('RichMessageBubble partial hydration', () => {
     ), container);
 
     expect(container.textContent).toContain('Preview');
-    expect(container.querySelector(`.${instantViewStyles.RichMessageMore}`)).toBeTruthy();
+    const more = container.querySelector<HTMLButtonElement>(`.${instantViewStyles.RichMessageMore}`);
+    expect(more).toBeTruthy();
+    await Promise.resolve();
+    expect(mocks.getRichMessage).not.toHaveBeenCalled();
+
+    more.click();
     await vi.waitFor(() => expect(container.textContent).toContain('Full message'));
     expect(container.textContent).not.toContain('Preview');
     expect(container.querySelector(`.${instantViewStyles.RichMessageMore}`)).toBeNull();
     expect(mocks.getRichMessage).toHaveBeenCalledOnce();
     expect(mocks.getRichMessage).toHaveBeenCalledWith(10, 42);
+    expect(mocks.openInstantViewInAppBrowser).not.toHaveBeenCalled();
+  });
+
+  test('with the a11y layer, "Read more" hands the focus to where the part ended, not to the message\'s start', async() => {
+    const a11y = Modes.a11y;
+    Modes.a11y = true;
+    const preview: RichMessage.richMessage = {
+      _: 'richMessage',
+      pFlags: {part: true},
+      blocks: [{_: 'pageBlockParagraph', text: text('Preview')}],
+      photos: [],
+      documents: []
+    };
+    const full: RichMessage.richMessage = {
+      ...preview,
+      pFlags: {},
+      blocks: [...preview.blocks, {_: 'pageBlockParagraph', text: text('Full message')}]
+    };
+    mocks.getRichMessage.mockResolvedValue(full);
+
+    dispose = render(() => (
+      <RichMessageBubble
+        message={{peerId: 10 as PeerId, mid: 42} as Message.message}
+        richMessage={preview}
+        page={page(preview.blocks)}
+      />
+    ), container);
+
+    const more = container.querySelector<HTMLButtonElement>(`.${instantViewStyles.RichMessageMore}`);
+    more.focus();
+    more.click();
+    // * Tab goes on from what was opened
+    await vi.waitFor(() => expect(document.activeElement.textContent).toBe('Full message'));
+    Modes.a11y = a11y;
+  });
+
+  test('a link to what a part does not show opens the rest, and goes there', async() => {
+    const link: RichText = {_: 'textUrl', webpage_id: 0, url: '#later', text: text('to the end')};
+    const preview: RichMessage.richMessage = {
+      _: 'richMessage',
+      pFlags: {part: true},
+      blocks: [{_: 'pageBlockParagraph', text: link}],
+      photos: [],
+      documents: []
+    };
+    const full: RichMessage.richMessage = {
+      ...preview,
+      pFlags: {},
+      blocks: [...preview.blocks, {_: 'pageBlockAnchor', name: 'later'}, {_: 'pageBlockParagraph', text: text('The end')}]
+    };
+    mocks.getRichMessage.mockResolvedValue(full);
+    const scrollToElement = vi.fn();
+
+    dispose = render(() => (
+      <RichMessageBubble
+        message={{peerId: 10 as PeerId, mid: 42} as Message.message}
+        richMessage={preview}
+        page={page(preview.blocks)}
+        scrollToElement={scrollToElement}
+      />
+    ), container);
+
+    container.querySelector('a.anchor-url').dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+    expect(mocks.getRichMessage).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(scrollToElement).toHaveBeenCalledOnce());
+    expect(container.textContent).toContain('The end');
+  });
+
+  test('a footnote whose text a part does not show opens over its mark once the rest is shown, as any footnote', async() => {
+    const preview: RichMessage.richMessage = {
+      _: 'richMessage',
+      pFlags: {part: true},
+      blocks: [{_: 'pageBlockParagraph', text: {_: 'textUrl', webpage_id: 0, url: '#fn-note', text: text('1')}}],
+      photos: [],
+      documents: []
+    };
+    const full: RichMessage.richMessage = {
+      ...preview,
+      pFlags: {},
+      blocks: [...preview.blocks, {_: 'pageBlockFooter', text: {_: 'textAnchor', name: 'fn-note', text: text('Footnote definition')}}]
+    };
+    mocks.getRichMessage.mockResolvedValue(full);
+    const scrollToElement = vi.fn();
+
+    dispose = render(() => (
+      <RichMessageBubble
+        message={{peerId: 10 as PeerId, mid: 42} as Message.message}
+        richMessage={preview}
+        page={page(preview.blocks)}
+        scrollToElement={scrollToElement}
+      />
+    ), container);
+
+    container.querySelector('a.anchor-url').dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
+    await vi.waitFor(() => expect(mocks.showTooltip).toHaveBeenCalledOnce());
+    expect(mocks.showTooltip.mock.calls[0][0].textElement.textContent).toBe('Footnote definition');
+    // * over the mark of the page shown now, not the part's, gone
+    expect(mocks.showTooltip.mock.calls[0][0].element.isConnected).toBe(true);
+    expect(scrollToElement).not.toHaveBeenCalled();
   });
 
   test('reactively renders a translated rich page supplied by the message body without flattening its blocks', async() => {

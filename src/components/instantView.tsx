@@ -42,6 +42,7 @@ import {formatDate, formatFullSentTime} from '@helpers/date';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import findUpAnchorWithin from '@helpers/dom/findUpAnchorWithin';
 import cancelEvent from '@helpers/dom/cancelEvent';
+import {refocusIfLost} from '@helpers/dom/focusTrap';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
 import onQuoteClick from '@helpers/dom/onQuoteClick';
 import Scrollable, {ScrollableContext} from '@components/scrollable2';
@@ -151,7 +152,11 @@ type InstantViewContextValue = {
   anchorPrefix: string,
   openNewPage: (url: string) => void,
   collapse: () => void,
-  scrollToAnchor: (anchor: string, instantly: boolean) => void,
+  // * `element`: the anchor's, found already (in the link's document: a Document PiP window's)
+  scrollToAnchor: (anchor: string, instantly: boolean, element?: HTMLElement) => void,
+  // a link to an anchor the page shown does not have (a part of a message): `retry` follows it again; none, a link
+  // followed since, and the one waiting is not followed
+  onMissingAnchor?: (retry?: () => void) => void,
   customEmojiRenderer: CustomEmojiRendererElement,
   referenceTooltipClose?: () => void,
   ready: boolean,
@@ -178,13 +183,14 @@ export type InstantViewBubbleEdges = {
 const InstantViewContext = createContext<InstantViewContextValue>();
 
 // a fragment comes percent-encoded from a URL, the anchor's name is as the page wrote it
-function getAnchorElement(anchorPrefix: string, hash: string) {
+// * in `doc`: the page's own document, a Document PiP window's for a chat moved there
+function getAnchorElement(anchorPrefix: string, hash: string, doc: HTMLElement['ownerDocument'] = document) {
   const name = hash.slice(1);
-  const element = document.getElementById(anchorPrefix + name);
+  const element = doc.getElementById(anchorPrefix + name);
   if(element) return element;
 
   const decoded = tryDecodeURIComponent(name);
-  return decoded !== name ? document.getElementById(anchorPrefix + decoded) : null;
+  return decoded !== name ? doc.getElementById(anchorPrefix + decoded) : null;
 }
 
 // Match in-page fragment URLs: `#x` (raw markdown) or `<protocol>://#x`
@@ -278,26 +284,52 @@ function onClick(context: InstantViewContextValue, e: MouseEvent) {
   if(anchor) {
     const href = anchor.getAttribute('href') || '';
     const m = href.match(FRAGMENT_HREF_RE);
-    if(m) {
-      cancelEvent(e);
-      const target = getAnchorElement(context.anchorPrefix, m[1]);
-      if(target?.classList.contains('tg-reference')) {
-        const textElement = document.createDocumentFragment();
-        textElement.append(...Array.from(target.childNodes, (node) => node.cloneNode(true)));
-        context.referenceTooltipClose?.();
-        context.referenceTooltipClose = showTooltip({
-          element: anchor,
-          container: anchor.closest(`.${styles.InstantView}`) as HTMLElement || anchor.parentElement,
-          vertical: 'top',
-          textElement
-        }).close;
-        return;
-      }
-
-      context.scrollToAnchor(m[1], false);
+    // * a link followed since (any link): one waiting for the rest of a part is not followed then
+    if(!m || followFragment(context, anchor, m[1])) {
+      if(m) cancelEvent(e);
+      context.onMissingAnchor?.(undefined);
       return;
     }
+
+    cancelEvent(e);
+    // * in what is not shown yet (the rest of a part): the page may bring it, and the link is followed again then -
+    // * the same link of the page rendered anew, found by its place among the links that go there, which takes the
+    // * focus the link had, gone with the part (with the a11y layer)
+    const root = anchor.closest<HTMLElement>(`.${styles.InstantView}`);
+    const sameLinks = () => Array.from(root?.querySelectorAll<HTMLAnchorElement>('a.anchor-url') ?? [])
+    .filter((link) => link.getAttribute('href') === href);
+    const index = sameLinks().indexOf(anchor);
+    context.onMissingAnchor?.(() => {
+      const link = index !== -1 ? sameLinks()[index] : undefined;
+      if(!link) return;
+      if(Modes.a11y) refocusIfLost(link);
+      followFragment(context, link, m[1]);
+    });
   }
+}
+
+// * a link to an anchor of the page: a footnote's opens it over the link, any other scrolls there. Whether it was there
+function followFragment(context: InstantViewContextValue, link: HTMLAnchorElement, name: string) {
+  const target = getAnchorElement(context.anchorPrefix, name, link.ownerDocument);
+  if(!target) {
+    return false;
+  }
+
+  if(target.classList.contains('tg-reference')) {
+    const textElement = document.createDocumentFragment();
+    textElement.append(...Array.from(target.childNodes, (node) => node.cloneNode(true)));
+    context.referenceTooltipClose?.();
+    context.referenceTooltipClose = showTooltip({
+      element: link,
+      container: link.closest(`.${styles.InstantView}`) as HTMLElement || link.parentElement,
+      vertical: 'top',
+      textElement
+    }).close;
+    return true;
+  }
+
+  context.scrollToAnchor(name, false, target);
+  return true;
 }
 
 export function InstantViewBlocks(props: {
@@ -316,6 +348,9 @@ export function InstantViewBlocks(props: {
   // host-provided scroll for in-page anchor jumps (the embedding chat passes its viewport-aware
   // bubbles.scrollToBubble); omitted → anchor links are inert
   scrollToElement?: (element: HTMLElement) => void,
+  // a link to an anchor not in the page shown (a part of a message): `retry` follows it again; none, a link followed
+  // since (`InstantViewContextValue.onMissingAnchor`)
+  onMissingAnchor?: (retry?: () => void) => void,
   class?: string,
   contentClass?: string,
   paddings?: number,
@@ -360,12 +395,12 @@ export function InstantViewBlocks(props: {
       if(!hasDisabledNavigation(value)) props.openNewPage(url);
     },
     collapse: props.collapse,
-    scrollToAnchor: (anchor) => {
+    scrollToAnchor: (anchor, instantly, found) => {
       if(!anchor || hasDisabledNavigation(value)) {
         return;
       }
 
-      const element = getAnchorElement(value.anchorPrefix, anchor) as HTMLElement;
+      const element = found ?? getAnchorElement(value.anchorPrefix, anchor) as HTMLElement;
       if(!element) {
         return;
       }
@@ -384,6 +419,9 @@ export function InstantViewBlocks(props: {
     },
     get onChecklistToggle() {
       return props.onChecklistToggle;
+    },
+    get onMissingAnchor() {
+      return hasDisabledNavigation(value) ? undefined : props.onMissingAnchor;
     },
     media: [],
     bubbleEdges: props.bubbleEdges
@@ -479,14 +517,14 @@ export function InstantView(props: {
     anchorPrefix: createAnchorPrefix(),
     openNewPage: props.openNewPage,
     collapse: props.collapse,
-    scrollToAnchor: (anchor, instantly) => {
+    scrollToAnchor: (anchor, instantly, found) => {
       const forceDuration = instantly ? 0 : undefined;
       if(!anchor) {
         fastSmoothScrollToStart(scrollableRef, 'y', forceDuration);
         return;
       }
 
-      const element = getAnchorElement(value.anchorPrefix, anchor) as HTMLElement;
+      const element = found ?? getAnchorElement(value.anchorPrefix, anchor) as HTMLElement;
       if(!element) {
         return;
       }
@@ -968,6 +1006,32 @@ function createChildPath(parentPath: () => number[] | undefined, index: () => nu
   });
 }
 
+/**
+ * A line of a message's text the bubble's time may float at the end of (`bubbleEdges`): a paragraph of the page, or a
+ * part's "Read more" (`RichMessageBubble`)
+ */
+export function TimeHostParagraph(props: {
+  timeHost: boolean,
+  firstText?: boolean,
+  timeSlot: (slot: HTMLElement) => void,
+  // * the page's by default; a line of the app's own runs the way the app does
+  dir?: 'ltr' | 'rtl',
+  children: JSX.Element
+}) {
+  return (
+    <p
+      dir={props.dir}
+      class={classNames(styles.Padding, styles.Paragraph)}
+      classList={{[styles.FirstText]: !!props.firstText, [styles.TimeHost]: props.timeHost}}
+    >
+      {props.children}
+      {/* the bubble's time floats here when this is the message's last line; it is the last of the paragraph's nodes,
+      so what is put before it stays before it */}
+      <span ref={props.timeSlot} class={styles.TimeSlot} />
+    </p>
+  );
+}
+
 function StablePageBlocks(props: {
   blocks: PageBlock[],
   paddings: number,
@@ -1318,7 +1382,7 @@ function Block(props: {
     case 'pageBlockParagraph': {
       const context = useContext(InstantViewContext);
       const isTimeHost = () => isBubbleEdge('lastParagraph');
-      let timeSlot: HTMLSpanElement;
+      let timeSlot: HTMLElement;
       createEffect(() => {
         if(!isTimeHost()) return;
         const slot = timeSlot;
@@ -1326,17 +1390,11 @@ function Block(props: {
         onCleanup(() => context.bubbleEdges.releaseTimeSlot(slot));
       });
       return (
-        <p
-          class={classNames(styles.Padding, styles.Paragraph)}
-          classList={{[styles.FirstText]: isBubbleEdge('firstText'), [styles.TimeHost]: isTimeHost()}}
-        >
+        <TimeHostParagraph firstText={isBubbleEdge('firstText')} timeHost={isTimeHost()} timeSlot={(slot) => timeSlot = slot}>
           <RichTextRenderer text={block.text} quote={quote('text')} />
           {/* in a message an empty paragraph is an empty line, as the other apps draw it */}
           {context.message && isRichTextEmpty(block.text) && <br />}
-          {/* the bubble's time floats here when this is the message's last paragraph (`bubbleEdges`); it is
-          the last of the paragraph's nodes, so what is put before it stays before it */}
-          <span ref={timeSlot} class={styles.TimeSlot} />
-        </p>
+        </TimeHostParagraph>
       );
     }
     case 'pageBlockPreformatted': {

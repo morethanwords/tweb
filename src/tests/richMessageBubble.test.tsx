@@ -2,12 +2,21 @@ import {createSignal} from 'solid-js';
 import {render} from 'solid-js/web';
 import type {JSX} from 'solid-js';
 import type {Message, Page, RichMessage} from '@layer';
+import changeBubble from '@components/chat/changeBubble';
+import Modes from '@config/modes';
 
 const richMessageMocks = vi.hoisted(() => ({
   getRichMessage: vi.fn(),
   readPage: undefined as (() => Page.page) | undefined,
   openInstantView: vi.fn()
 }));
+
+// * as it is: out of a chat's bubbles, the change is made at once
+vi.mock('@components/chat/changeBubble', async(importOriginal) => {
+  const actual = await importOriginal<typeof import('@components/chat/changeBubble')>();
+  return {default: vi.fn(actual.default)};
+});
+const changeBubbleSpy = vi.mocked(changeBubble);
 
 vi.mock('@components/browser', () => ({
   openInstantViewInAppBrowser: richMessageMocks.openInstantView
@@ -18,6 +27,9 @@ vi.mock('@components/instantView', () => ({
     richMessageMocks.readPage = () => typeof props.page === 'function' ? props.page() : props.page;
     return <div data-instant-view-blocks="">{props.afterBlocks}</div>;
   },
+  TimeHostParagraph: (props: {timeSlot: (slot: HTMLElement) => void, children: JSX.Element}) => (
+    <p>{props.children}<span ref={props.timeSlot} /></p>
+  ),
   hasInstantViewDisabledNavigation(options?: {noLinks?: boolean, noNavigation?: boolean}) {
     return !!(options?.noNavigation || options?.noLinks);
   },
@@ -31,7 +43,9 @@ vi.mock('@components/chat/bubbleParts/solidMessageText', () => ({
 }));
 
 vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({
-  default: (props: {children: JSX.Element}) => props.children
+  default: (props: {children: JSX.Element}) => props.children,
+  // * no chat: a change of a bubble is made at once (`changeBubble`)
+  hotReloadGuard: {}
 }));
 
 vi.mock('@lib/solidjs/hotReloadGuard', () => ({
@@ -123,46 +137,11 @@ function page(rich = richMessage()): Page.page {
   };
 }
 
-class FakeIntersectionObserver {
-  public static instances: FakeIntersectionObserver[] = [];
-  public disconnected = false;
-
-  constructor(private callback: IntersectionObserverCallback) {
-    FakeIntersectionObserver.instances.push(this);
-  }
-
-  public observe() {}
-  public unobserve() {}
-  public takeRecords(): IntersectionObserverEntry[] {return [];}
-  public disconnect() {this.disconnected = true;}
-
-  public enter() {
-    this.callback(
-      [{isIntersecting: true} as IntersectionObserverEntry],
-      this as unknown as IntersectionObserver
-    );
-  }
-}
-
-type IntersectionObserverGlobal = typeof globalThis & {
-  IntersectionObserver?: typeof IntersectionObserver
-};
-
-function withFakeIntersectionObserver() {
-  const target = globalThis as IntersectionObserverGlobal;
-  const previous = target.IntersectionObserver;
-  FakeIntersectionObserver.instances = [];
-  target.IntersectionObserver = FakeIntersectionObserver as unknown as typeof IntersectionObserver;
-  return () => {
-    if(previous) target.IntersectionObserver = previous;
-    else delete target.IntersectionObserver;
-  };
-}
-
 describe('RichMessageBubble Read More lifecycle', () => {
   afterEach(() => {
     richMessageMocks.getRichMessage.mockReset();
     richMessageMocks.openInstantView.mockReset();
+    changeBubbleSpy.mockClear();
   });
 
   test('drops an in-flight page when links become disabled and allows a fresh request later', async() => {
@@ -262,13 +241,17 @@ describe('RichMessageBubble Read More lifecycle', () => {
       />
     ), host);
 
+    host.querySelector('button').click();
     await vi.waitFor(() => expect(richMessageMocks.readPage()?.blocks).toBe(first.blocks));
     expect(richMessageMocks.getRichMessage).toHaveBeenCalledTimes(1);
     expect(host.querySelector('button')).toBeNull();
     expect(richMessageMocks.openInstantView).not.toHaveBeenCalled();
 
-    // A newer revision must hydrate again; the cached page contains the old source.
+    // A newer revision is a part again: the cached page holds the old source, and the new one is asked for anew.
     setSourceRevision(2);
+    await vi.waitFor(() => expect(host.querySelector('button')).not.toBeNull());
+    expect(richMessageMocks.readPage()?.pFlags.part).toBe(true);
+    host.querySelector('button').click();
     await vi.waitFor(() => expect(richMessageMocks.readPage()?.blocks).toBe(second.blocks));
     expect(richMessageMocks.getRichMessage).toHaveBeenCalledTimes(2);
     expect(richMessageMocks.openInstantView).not.toHaveBeenCalled();
@@ -305,8 +288,12 @@ describe('RichMessageBubble Read More lifecycle', () => {
     host.remove();
   });
 
-  test('hydrates a part only once the bubble approaches the screen', async() => {
-    const restoreIntersectionObserver = withFakeIntersectionObserver();
+  test('the whole message takes the part\'s place as the chat changes the bubble, not before', async() => {
+    let applyChange: () => void;
+    changeBubbleSpy.mockImplementationOnce((element, callback) => {
+      applyChange = callback;
+      return Promise.resolve();
+    });
     richMessageMocks.getRichMessage.mockResolvedValueOnce(richMessage(false));
     const host = document.createElement('div');
     document.body.append(host);
@@ -320,20 +307,54 @@ describe('RichMessageBubble Read More lifecycle', () => {
       />
     ), host);
 
-    // Off screen: a channel of long posts must not pay a request per post.
-    expect(richMessageMocks.getRichMessage).not.toHaveBeenCalled();
-    expect(host.querySelector('button')).not.toBeNull();
+    // * loaded, it is handed to the chat as a change of the bubble the part is in, which grows down from where it was
+    // * pressed: the chat keeps its top where it is
+    host.querySelector('button').click();
+    await vi.waitFor(() => expect(changeBubbleSpy).toHaveBeenCalledTimes(1));
+    const [element, , options] = changeBubbleSpy.mock.calls[0];
+    expect(element).toBe(host.firstElementChild);
+    expect(options).toEqual({downward: true});
+    expect(richMessageMocks.readPage()?.pFlags.part).toBe(true);
+    expect(host.querySelector('button').getAttribute('aria-disabled')).toBe('true');
 
-    const [observer] = FakeIntersectionObserver.instances;
-    observer.enter();
-    await vi.waitFor(() => expect(richMessageMocks.readPage()?.pFlags.part).toBeUndefined());
-    expect(richMessageMocks.getRichMessage).toHaveBeenCalledTimes(1);
-    expect(observer.disconnected).toBe(true);
+    applyChange();
+    await Promise.resolve();
+    expect(richMessageMocks.readPage()?.pFlags.part).toBeUndefined();
     expect(host.querySelector('button')).toBeNull();
 
     dispose();
     host.remove();
-    restoreIntersectionObserver();
+  });
+
+  test('with the a11y layer, the focus goes from "Read more", gone, to the message it opened', async() => {
+    const a11y = Modes.a11y;
+    Modes.a11y = true;
+    richMessageMocks.getRichMessage.mockResolvedValueOnce(richMessage(false));
+    const host = document.createElement('div');
+    document.body.append(host);
+    const value = richMessage();
+    const dispose = render(() => (
+      <RichMessageBubble
+        message={message()}
+        richMessage={value}
+        page={page(value)}
+        phase="final"
+      />
+    ), host);
+
+    const button = host.querySelector('button');
+    button.focus();
+    button.click();
+    // * loading, it keeps the focus: it is marked disabled, not disabled
+    expect(button.disabled).toBe(false);
+    expect(document.activeElement).toBe(button);
+
+    await vi.waitFor(() => expect(host.querySelector('button')).toBeNull());
+    await vi.waitFor(() => expect(document.activeElement).toBe(host.firstElementChild));
+
+    dispose();
+    host.remove();
+    Modes.a11y = a11y;
   });
 });
 
@@ -400,8 +421,11 @@ describe('RichMessageBubble time over its last media', () => {
         onBubbleLayout={(layout) => layouts.push(layout)}
       />
     ), host);
+    const layout = () => layouts[layouts.length - 1];
     return {
-      overMedia: () => !!layouts[layouts.length - 1]?.timeOverMedia,
+      host,
+      layout,
+      overMedia: () => !!layout()?.timeOverMedia,
       isMediaLast: () => [...(host.firstElementChild as HTMLElement).classList].some((name) => /RichMessageWrapperMediaLast/.test(name)),
       dispose: () => {
         dispose();
@@ -433,11 +457,9 @@ describe('RichMessageBubble time over its last media', () => {
 
   test('not while "Read more" or the tail of an answer still coming is drawn after the media', async() => {
     const part = withPhoto(true);
-    richMessageMocks.getRichMessage.mockReturnValue(new Promise(() => {}));
     const reading = mount({rich: part, page: () => page(part)});
     expect(reading.overMedia()).toBe(false);
     reading.dispose();
-    richMessageMocks.getRichMessage.mockReset();
 
     const final = withPhoto(false);
     const [coming, setComing] = createSignal(true);
@@ -448,6 +470,26 @@ describe('RichMessageBubble time over its last media', () => {
     await Promise.resolve();
     expect(streaming.overMedia()).toBe(true);
     streaming.dispose();
+  });
+
+  test('a part has its time at the end of its "Read more" line, the next line of its text', async() => {
+    const part = richMessage(true);
+    richMessageMocks.getRichMessage.mockResolvedValueOnce(richMessage(false));
+    const {host, layout, dispose} = mount({rich: part, page: () => page(part)});
+
+    const button = host.querySelector('button');
+    // * in the text, after the page's blocks, not beside them at the bubble's edge
+    expect(host.querySelector('[data-instant-view-blocks]').contains(button)).toBe(true);
+    expect(layout().timeSlot).toBeTruthy();
+    expect(layout().timeSlot.parentElement).toBe(button.parentElement);
+    expect(layout().timeText).toBeTruthy();
+
+    // * opened, the line is gone and the time with it
+    button.click();
+    await vi.waitFor(() => expect(host.querySelector('button')).toBeNull());
+    expect(layout().timeSlot).toBeUndefined();
+
+    dispose();
   });
 
   test('not while the answer is still being streamed, even before its tail is shown', async() => {
