@@ -42,7 +42,9 @@ export type TextHighlightMatch = {
   /** exact text (a reply quote), the occurrence closest to `offset` wins */
   type: 'quote',
   text: string,
-  offset?: number
+  offset?: number,
+  /** the quote as the message's own texts read it, where `text` is it as drawn: a rich quote's fragments, an emoji not completed */
+  source?: string
 };
 
 export type TextHighlightOptions = {

@@ -25,6 +25,8 @@ import {getRichTextFlatText, joinRichTexts} from '@lib/richMessage';
 import clamp from '@helpers/number/clamp';
 
 export const RICH_QUOTE_MAX_FRAGMENTS = 32;
+/** what stands between two texts of a rich message where a quote's offset counts them, and between a quote's fragments */
+export const RICH_QUOTE_SEPARATOR = '\n';
 
 /** what a quote keeps of its text's formatting, in a quote of a message's text as in one of a rich message */
 export const QUOTE_ENTITY_TYPES = new Set<MessageEntity['_']>([
@@ -439,7 +441,7 @@ export function makeRichQuote(
 
   let offset = lower.offset;
   for(let index = 0; index < lower.index; ++index) {
-    offset += nodes[index].flat.length + 1;
+    offset += nodes[index].flat.length + RICH_QUOTE_SEPARATOR.length;
   }
 
   return {fragments, offset};
@@ -496,8 +498,26 @@ export function getRichQuoteSelectionBoundaries(runs: {index: number, from: numb
 
 /** A rich quote as text: its fragments one under another, with what a quote keeps of their formatting */
 export function getRichQuoteTextWithEntities(fragments: RichText[]): TextWithEntities {
-  const joined = joinRichTexts(fragments, '\n');
+  const joined = joinRichTexts(fragments, RICH_QUOTE_SEPARATOR);
   return {...joined, entities: joined.entities.filter((entity) => QUOTE_ENTITY_TYPES.has(entity._))};
+}
+
+/**
+ * What a rich quote's fragments read, one under another, as the message's texts read them (`quote_offset` is counted
+ * in those): not as drawn, an emoji completed there
+ */
+export function getRichQuoteFlatText(fragments: RichText[]) {
+  return fragments.map(getRichTextFlatText).join(RICH_QUOTE_SEPARATOR);
+}
+
+/**
+ * Whether the texts of `blocks` have the quote of `text` (as they read it) where it starts, at `offset` in them — or
+ * anywhere, when that is not known. When a part of a message does not, the quote is in its rest: past the part's end,
+ * or moved there by an edit, the offset gone stale (where else it is, the whole message tells)
+ */
+export function reachesRichQuote(blocks: PageBlock[], text: string, offset?: number) {
+  const flat = getRichQuoteNodes(blocks).map((node) => node.flat).join(RICH_QUOTE_SEPARATOR);
+  return offset === undefined ? flat.includes(text) : flat.startsWith(text, offset);
 }
 
 /** The quote a reply carries, as text (a rich one's fragments joined), and the fragments of a rich one */

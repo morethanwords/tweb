@@ -217,8 +217,9 @@ import icon from '@components/icon';
 import {MediaSearchContext} from '@components/appMediaPlaybackController';
 import {wrapRoundVideoBubble} from '@components/chat/bubbleParts/roundVideoBubble';
 import {createMessageSpoilerOverlay, updateMessageSpoilerOverlays} from '@components/messageSpoilerOverlay';
-import {getReplyQuote} from '@lib/richQuote';
+import {getReplyQuote, getRichQuoteFlatText} from '@lib/richQuote';
 import {getRichQuoteTextOffset} from '@components/chat/richQuoteSelection';
+import {findRichQuotePage, getRichQuoteRest} from '@components/chat/richQuoteSources';
 import {expandTextMatchDetails} from '@components/instantView/details';
 import SolidJSHotReloadGuardProvider, {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import formatStarsAmount from '@appManagers/utils/payments/formatStarsAmount';
@@ -450,6 +451,9 @@ const SCROLLED_DOWN_THRESHOLD = 300;
 const DOWNWARD_GROWTH_OVERSHOOT = 24;
 // * what the user may scroll the list with: a streamed answer is not followed to the end, nor is a growth held
 const USER_SCROLL_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
+// * how the user acts on what is in the list (a touch device presses on mousedown, `attachClickEvent`; a menu opens on
+// * contextmenu; a screen reader's press is a click alone): what waits to be done there for them gives way
+const USER_PRESS_EVENTS = ['click', 'mousedown', 'auxclick', 'contextmenu', 'dragstart'] as const;
 
 /**
  * The growth of a bubble growing down held at the screen's edge while its change is shown (`holdDownwardGrowth`): what
@@ -2067,12 +2071,10 @@ export default class ChatBubbles {
   public attachContainerListeners() {
     const container = this.container;
 
-    this.listenerSetter.add(container)('click', cancelPendingHiddenLinksEvent, {capture: true});
-    // * a touch device presses on mousedown (`attachClickEvent`): an invoice's button opens its payment there
-    this.listenerSetter.add(container)('mousedown', cancelPendingHiddenLinksEvent, {capture: true});
-    this.listenerSetter.add(container)('auxclick', cancelPendingHiddenLinksEvent, {capture: true});
-    this.listenerSetter.add(container)('contextmenu', cancelPendingHiddenLinksEvent, {capture: true});
-    this.listenerSetter.add(container)('dragstart', cancelPendingHiddenLinksEvent, {capture: true});
+    // * an invoice's button opens its payment on a touch device's mousedown
+    USER_PRESS_EVENTS.forEach((event) => {
+      this.listenerSetter.add(container)(event, cancelPendingHiddenLinksEvent, {capture: true});
+    });
 
     if(this.chat.isPreview) {
       // Belt-and-suspenders: every other isPreview short-circuit in this file gates a
@@ -4765,7 +4767,8 @@ export default class ChatBubbles {
           highlight: replyQuote ? {
             type: 'quote',
             text: replyQuote.text,
-            offset: replyQuote.offset
+            offset: replyQuote.offset,
+            source: replyQuote.rich && getRichQuoteFlatText(replyQuote.rich)
           } : undefined,
           type: this.chat.type === ChatType.Logs ? undefined : this.chat.type,
           threadId: this.chat.threadId,
@@ -6380,7 +6383,9 @@ export default class ChatBubbles {
     forceDirection?: FocusDirection,
     forceDuration?: number,
     focusOn?: MessageFocus,
-    transitionFunction?: (value: number) => number
+    transitionFunction?: (value: number) => number,
+    // * whether the scroll keeps to the bubble on the way and a while after (`follow` below)
+    follow = position !== 'end'
   ) {
     // * where to goes by the whole of a bubble growing down, not by its growth held at the screen's edge
     this.endDownwardHold();
@@ -6451,7 +6456,7 @@ export default class ChatBubbles {
       axis: 'y',
       // a jump to a message: what changes height on the way — a widget starting as it comes near the screen — moves the
       // bubble, and the scroll lands where the bubble is then; the end of the list keeps itself (sending, new messages)
-      follow: position !== 'end',
+      follow,
       getFocus: measureFocus,
       getNormalSize: isChangingHeight ? ({rect}) => {
         // return rect.height;
@@ -6753,6 +6758,90 @@ export default class ChatBubbles {
     }
 
     return highlight || element ? {textHighlight: highlight, element} : undefined;
+  }
+
+  /** the rest of a rich message's part, not shown yet, that has the quote a jump is to light up */
+  private getJumpQuoteRest(bubble: HTMLElement, highlight?: TextHighlightMatch) {
+    if(highlight?.type !== 'quote') return;
+    const page = findRichQuotePage(bubble);
+    const rest = page && getRichQuoteRest(page);
+    return rest?.holds(highlight.source ?? highlight.text, highlight.offset) ? rest : undefined;
+  }
+
+  /**
+   * Centres a jump's message, and lights up what the jump is about once it is there (iOS waits for the scroll as well —
+   * lit up on the way, it plays while the message still travels). A quote in the rest of a rich message's part has the
+   * rest asked for as the scroll goes, as iOS has it: opened once the message is there, then scrolled to and lit up; the
+   * message alone is lit up if the rest does not come. Gives back the scroll to the message
+   */
+  private scrollToJumpTarget(options: {
+    bubble: HTMLElement,
+    fullMid: FullMid,
+    wholeAlbum?: boolean,
+    highlight?: TextHighlightMatch,
+    pollOption?: string | Uint8Array,
+    forceDirection?: FocusDirection,
+    middleware: () => boolean
+  }) {
+    const {bubble, fullMid, highlight, pollOption, middleware} = options;
+    const targets = this.getJumpTargets(bubble, fullMid, options.wholeAlbum);
+    const rest = this.getJumpQuoteRest(bubble, highlight);
+    const scrollTo = (focusOn: MessageFocus, forceDirection?: FocusDirection, follow?: boolean) => {
+      return this.scrollToBubble(bubble, 'center', forceDirection, undefined, focusOn, undefined, follow);
+    };
+
+    // * not to a quote that is not there: the part's text nearest where it would be is something else. Nor kept to
+    // * the message once there (`follow`): the rest opening would move what it keeps to, and the scroll to the quote
+    // * comes after
+    const focusOn = this.getMessageFocus(bubble, fullMid, rest ? undefined : highlight, pollOption, targets);
+    const scroll = scrollTo(focusOn, options.forceDirection, rest ? false : undefined);
+    const settled = this.waitForJumpToSettle(scroll);
+    // * whether to light it up with the text it is about; nothing is lit up when the person has moved on
+    let landed: Promise<boolean | undefined>;
+    if(!rest) {
+      landed = settled.then(() => true);
+    } else {
+      // * the jump is the person's no longer once they have moved the list from where it took them (a scroll, a link
+      // * of the post followed), pressed anything in it, or left the chat (another opened over it, the list on a
+      // * phone): the rest still opens, and nothing takes them back to the quote. Moved: the list scrolled, and the
+      // * message with it — what changes in the list moves only one of the two: above the screen, the scroll makes up
+      // * for it and the message stays; in a history shorter than the screen (it stands at the bottom, with nothing to
+      // * scroll) the message moves alone, the rest growing too. Read as the first scroll arrives, the chat's opening
+      // * animation not over yet: what that moves is not the list
+      const {container, scrollable} = this;
+      const {appImManager} = this.chat;
+      const getPlace = () => ({top: bubble.getBoundingClientRect().top, position: scrollable.scrollPosition});
+      let arrivedAt: ReturnType<typeof getPlace>, pressed = false;
+      const onPress = (e: Event) => {
+        // * a pointer's click ends what its mousedown began, counted then: one began before the jump (a touch device
+        // * jumps on mousedown) is not a press of its own; a key's or a screen reader's has no mousedown
+        if((e.type === 'click' || e.type === 'auxclick') && (e as MouseEvent).detail) return;
+        pressed = true;
+      };
+      USER_PRESS_EVENTS.forEach((event) => container.addEventListener(event, onPress, {capture: true}));
+      void scroll.then(() => arrivedAt = getPlace());
+      const isMoved = () => {
+        const place = getPlace();
+        return Math.abs(place.top - arrivedAt.top) > 1 && Math.abs(place.position - arrivedAt.position) > 1;
+      };
+      const goesOn = () => !pressed && middleware() && appImManager.chat === this.chat && appImManager.isChatColumnShown() &&
+        bubble.isConnected && !isMoved();
+      // * shown or not, once the message is there: not flashed on its way
+      landed = Promise.all([rest.open(settled), settled]).then(([shown]) => {
+        USER_PRESS_EVENTS.forEach((event) => container.removeEventListener(event, onPress, {capture: true}));
+        if(!goesOn()) return;
+        if(!shown) return false;
+        return this.waitForJumpToSettle(scrollTo(this.getMessageFocus(bubble, fullMid, highlight, pollOption, targets))).then(() => true);
+      });
+    }
+
+    landed.then((withText) => {
+      if(withText === undefined || !middleware()) return;
+      targets.forEach((target) => this.highlightBubble(target, withText ? highlight : undefined));
+      this.highlightBubblePollAnswer(bubble, fullMid, pollOption);
+    });
+
+    return scroll;
   }
 
   private createDateBubble(timestamp: number, date: Date = new Date(timestamp * 1000)) {
@@ -7244,15 +7333,7 @@ export default class ChatBubbles {
           this.scrollToFirstUnread(bubble);
           this.chat.dispatchEvent('setPeer', lastMsgId, false);
         } else if(isTarget) {
-          // * the highlight waits for the scroll to settle (iOS does the same) — otherwise it
-          // * plays while the message is still travelling
-          const targets = this.getJumpTargets(bubble, lastMsgFullMid, wholeAlbum);
-          const focusOn = this.getMessageFocus(bubble, lastMsgFullMid, highlight, pollOption, targets);
-          this.waitForJumpToSettle(this.scrollToBubble(bubble, 'center', undefined, undefined, focusOn)).then(() => {
-            if(!middleware()) return;
-            targets.forEach((target) => this.highlightBubble(target, highlight));
-            this.highlightBubblePollAnswer(bubble, lastMsgFullMid, pollOption);
-          });
+          this.scrollToJumpTarget({bubble, fullMid: lastMsgFullMid, wholeAlbum, highlight, pollOption, middleware});
           this.chat.dispatchEvent('setPeer', lastMsgId, false);
         } else if(topMessageFullMid !== EMPTY_FULL_MID && !isJump) {
           // log('will scroll down', this.scroll.scrollTop, this.scroll.scrollHeight);
@@ -7642,27 +7723,23 @@ export default class ChatBubbles {
           const lastBubble = this.getLastBubble();
           const position: ScrollLogicalPosition = followingUnread ? 'start' : (!isJump && !isTarget && lastBubble === bubble ? 'end' : 'center');
           const willHighlight = !followingUnread && isTarget && foundTarget;
-          const targets = willHighlight && this.getJumpTargets(bubble, lastMsgFullMid, wholeAlbum);
+          const forceDirection = !samePeer ? FocusDirection.Static : undefined;
 
           if(position === 'end' && lastBubble === bubble && samePeer) {
             promise = this.scrollToEnd();
-          } else {
-            promise = this.scrollToBubble(
+          } else if(willHighlight) {
+            // * a target is centred (`position`)
+            promise = this.scrollToJumpTarget({
               bubble,
-              position,
-              !samePeer ? FocusDirection.Static : undefined,
-              undefined,
-              willHighlight ? this.getMessageFocus(bubble, lastMsgFullMid, highlight, pollOption, targets) : undefined
-            );
-          }
-
-          if(willHighlight) {
-            // * after the scroll settles, see the same-peer branch above
-            this.waitForJumpToSettle(promise).then(() => {
-              if(!middleware()) return;
-              targets.forEach((target) => this.highlightBubble(target, highlight));
-              this.highlightBubblePollAnswer(bubble, lastMsgFullMid, pollOption);
+              fullMid: lastMsgFullMid,
+              wholeAlbum,
+              highlight,
+              pollOption,
+              forceDirection,
+              middleware
             });
+          } else {
+            promise = this.scrollToBubble(bubble, position, forceDirection);
           }
         }
 

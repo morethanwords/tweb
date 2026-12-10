@@ -14,7 +14,8 @@ import applyRichMessageChecklist from '@appManagers/utils/richMessage/toggleChec
 import SolidJSHotReloadGuardProvider, {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import {getRichMessageBubbleEdges, isRichMessageFullWidth, isRichMessagePart, richMessageToPage} from '@lib/richMessage';
-import {setRichQuotePage} from '@components/chat/richQuoteSources';
+import {RichQuoteRest, setRichQuotePage} from '@components/chat/richQuoteSources';
+import {reachesRichQuote} from '@lib/richQuote';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import type Chat from '@components/chat/chat';
 import changeBubble from '@components/chat/changeBubble';
@@ -134,20 +135,24 @@ export function RichMessageBubble(props: {
     refocusIfLost(target);
   };
 
-  // * the rest of a part is asked for only when "Read more" is pressed, as the other apps do, and opens in the bubble
-  const loadFullPage = async() => {
+  // * the rest of a part is asked for only when "Read more" is pressed, as the other apps do, and opens in the bubble;
+  // * or for a jump to a reply's quote in it, shown once the jump's scroll (`after`) is over. Whether it was shown
+  const loadFullPage = async(after?: Promise<unknown>): Promise<boolean> => {
     const canShow = () => !streaming() && !navigationDisabled();
-    if(!canShow()) return;
+    if(!canShow()) return false;
 
     const mid = message().mid;
     const key = fullPageKey();
     const generation = requestGeneration;
-    if(fullPage()?.key === key) return;
+    const isShown = () => fullPage()?.key === key;
+    if(isShown()) return true;
 
     const isSameRequest = () => !disposed && generation === requestGeneration && fullPageKey() === key;
 
+    // * the jump is what was asked for last: a link of the part's waiting for the rest is not followed after it
+    if(after) pendingAnchorJump = undefined;
     setLoading(true);
-    let request = fullPageRequest, swapping = false;
+    let request = fullPageRequest, swapping = false, shown: Promise<boolean>;
     try {
       if(request?.key !== key) {
         request = fullPageRequest = {
@@ -156,18 +161,19 @@ export function RichMessageBubble(props: {
           .then((richMessage) => richMessage && richMessageToPage(richMessage))
         };
       }
-      const loadedPage = await request.promise;
+      const [loadedPage] = await Promise.all([request.promise, after]);
       if(loadedPage && isSameRequest() && canShow()) {
         // * the whole message takes the part's place as the chat changes its bubbles, and grows down from where it was
         // * pressed: what was read stays where it is, the rest comes below it (`changeBubble`). The part stays
         // * "Loading" till then
         // * what is done once the whole message is shown (the change made and shown to its end, its text put in)
         let opened: () => void;
-        void changeBubble(element, () => {
+        shown = changeBubble(element, () => {
           if(!isSameRequest()) return;
-          if(canShow() && fullPage()?.key !== key) {
-            // * with the a11y layer, a keyboard's place goes from the button, gone, to what it opened, not nowhere
-            const keepFocus = Modes.a11y && isFocusWithinOrLost(element);
+          if(canShow() && !isShown()) {
+            // * with the a11y layer, a keyboard's place goes from the button, gone, to what it opened, not nowhere; a
+            // * jump leaves the focus where it was
+            const keepFocus = Modes.a11y && (after ? element.contains(element.ownerDocument.activeElement) : isFocusWithinOrLost(element));
             // * where the part ended, by what it rendered (a block may render more than one element: media and its caption)
             const line = moreTimeSlot()?.parentElement;
             const from = line ? Array.prototype.indexOf.call(line.parentElement.children, line) : -1;
@@ -183,7 +189,9 @@ export function RichMessageBubble(props: {
           }
           setLoading(false);
         }, {downward: true}).then(() => {
-          if(isSameRequest()) opened?.();
+          if(!isSameRequest()) return false;
+          opened?.();
+          return isShown();
         });
         swapping = true;
       }
@@ -201,6 +209,8 @@ export function RichMessageBubble(props: {
         pendingAnchorJump = undefined;
       }
     }
+
+    return shown ?? false;
   };
 
   const displayedPage = () => fullPage()?.page || (optimisticRichMessage() ?
@@ -326,8 +336,13 @@ export function RichMessageBubble(props: {
     <div
       ref={(div) => {
         element = div;
-        // * a quote is of what is shown: the whole message once it is loaded for a part
-        setRichQuotePage(div, () => displayedPage().blocks);
+        // * a quote is of what is shown: the whole message once it is loaded for a part. A jump to a reply's quote that
+        // * the part does not show opens the rest, as iOS does
+        const rest: RichQuoteRest = {
+          holds: (text, offset) => !reachesRichQuote(displayedPage().blocks, text, offset),
+          open: loadFullPage
+        };
+        setRichQuotePage(div, () => displayedPage().blocks, () => moreShown() && !navigationDisabled() ? rest : undefined);
         // * any link pressed since (one whose handler keeps the click to itself too) drops a jump waiting for the rest
         // * of the part; the one pressed now asks for its own (`onMissingAnchor`)
         div.addEventListener('click', (e) => {

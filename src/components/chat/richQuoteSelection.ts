@@ -6,6 +6,7 @@ import clamp from '@helpers/number/clamp';
 import getElementOfNode from '@helpers/dom/getElementOfNode';
 import fixEmoji from '@lib/richTextProcessor/fixEmoji';
 import {
+  findRichQuotePage,
   getRichQuotePage,
   getRichQuoteSource,
   RICH_QUOTE_PAGE_ATTRIBUTE,
@@ -16,6 +17,7 @@ import {
   getRichQuoteSelectionBoundaries,
   getRichQuoteTextWithEntities,
   makeRichQuote,
+  RICH_QUOTE_SEPARATOR,
   RichQuoteBoundary,
   RichQuoteNode
 } from '@lib/richQuote';
@@ -147,7 +149,7 @@ export function getRichQuoteSelection(range: Range): RichQuoteSelection {
  * into the text it starts in as it starts there; as it is, in a message that is not rich
  */
 export function getRichQuoteTextOffset(container: HTMLElement, offset: number, skip?: string) {
-  const page = container.querySelector(`[${RICH_QUOTE_PAGE_ATTRIBUTE}]`);
+  const page = findRichQuotePage(container);
   const blocks = page && getRichQuotePage(page);
   if(!blocks) {
     return offset;
@@ -156,7 +158,7 @@ export function getRichQuoteTextOffset(container: HTMLElement, offset: number, s
   const nodes = getRichQuoteNodes(blocks);
   let index = 0, start = 0;
   while(index < nodes.length - 1 && offset > start + nodes[index].flat.length) {
-    start += nodes[index++].flat.length + 1;
+    start += nodes[index++].flat.length + RICH_QUOTE_SEPARATOR.length;
   }
 
   const node = nodes[index];

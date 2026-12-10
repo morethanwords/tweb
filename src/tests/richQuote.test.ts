@@ -4,12 +4,14 @@ import {bold, concat, details, emoji, paragraph, plain, textUrl} from '@/tests/h
 import {getRichTextFlatText as getRichTextFlatTextOf, richMessageToPlainMessage} from '@lib/richMessage';
 import {
   getReplyQuote,
+  getRichQuoteFlatText,
   getRichQuoteNodes,
   getRichQuoteSelectionBoundaries,
   getRichQuoteTextWithEntities,
   makeRichQuote,
   mapRichQuoteTexts,
   normalizeRichQuoteFragment,
+  reachesRichQuote,
   RichQuoteNode,
   sliceRichQuoteBlocks
 } from '@lib/richQuote';
@@ -208,6 +210,35 @@ describe('rich quotes', () => {
       text: 'y', entities: undefined, offset: 1
     });
     expect(getReplyQuote({_: 'messageReplyHeader', pFlags: {}})).toBeUndefined();
+  });
+
+  it('tells a quote a part of a message shows from one in its rest', () => {
+    const whole = [paragraph(plain('first')), paragraph(plain('second'))];
+    const part = whole.slice(0, 1);
+    // * its texts read 'first\nsecond': the quote's offset is counted in that
+    expect(reachesRichQuote(whole, 'second', 6)).toBe(true);
+    expect(reachesRichQuote(part, 'second', 6)).toBe(false);
+    expect(reachesRichQuote(part, 'irst', 1)).toBe(true);
+    // * one that runs on into the rest is not all shown
+    expect(reachesRichQuote(part, 'first\nsec', 0)).toBe(false);
+    // * nor one whose offset an edit has left in the part, the text gone from it — or only a copy of it left there
+    expect(reachesRichQuote(part, 'nd', 1)).toBe(false);
+    const copies = [paragraph(plain('bbb and bbb'))];
+    expect(reachesRichQuote(copies, 'bbb', 8)).toBe(true);
+    expect(reachesRichQuote(copies, 'bbb', 4)).toBe(false);
+    // * where it starts not known: anywhere in what is shown
+    expect(reachesRichQuote(part, 'first')).toBe(true);
+    expect(reachesRichQuote(part, 'second')).toBe(false);
+  });
+
+  it('measures a quote as the message reads it, not as it is drawn', () => {
+    const part = [paragraph(plain('love ❤'))];
+    const fragments = [plain('❤')];
+    // * drawn, the heart is completed to an emoji, a character longer than the message has it
+    expect(getRichQuoteTextWithEntities(fragments).text).toBe('❤️');
+    expect(getRichQuoteFlatText(fragments)).toBe('❤');
+    expect(reachesRichQuote(part, getRichQuoteFlatText(fragments), 5)).toBe(true);
+    expect(getRichQuoteFlatText([plain('a'), bold(plain('b'))])).toBe('a\nb');
   });
 });
 

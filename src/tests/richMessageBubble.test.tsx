@@ -3,6 +3,8 @@ import {render} from 'solid-js/web';
 import type {JSX} from 'solid-js';
 import type {Message, Page, RichMessage} from '@layer';
 import changeBubble from '@components/chat/changeBubble';
+import {getRichQuoteRest} from '@components/chat/richQuoteSources';
+import {paragraph, plain} from '@/tests/helpers/richText';
 import Modes from '@config/modes';
 
 const richMessageMocks = vi.hoisted(() => ({
@@ -61,7 +63,9 @@ vi.mock('@lib/solidjs/hotReloadGuard', () => ({
   })
 }));
 
-vi.mock('@lib/richMessage', () => ({
+vi.mock('@lib/richMessage', async(importOriginal) => ({
+  // * what reads a page's texts (a quote's place in them) as it is
+  ...await importOriginal<typeof import('@lib/richMessage')>(),
   // * a photo at the end is the media the time goes over (`getRichMessageBubbleEdges` has tests of its own)
   getRichMessageBubbleEdges: (blocks: Page.page['blocks']) => ({
     firstMedia: -1,
@@ -143,6 +147,22 @@ describe('RichMessageBubble Read More lifecycle', () => {
     richMessageMocks.openInstantView.mockReset();
     changeBubbleSpy.mockClear();
   });
+
+  // * a part as a chat shows it once it is final, with "Read more"
+  function mountPart() {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const value = richMessage();
+    const dispose = render(() => (
+      <RichMessageBubble
+        message={message()}
+        richMessage={value}
+        page={page(value)}
+        phase="final"
+      />
+    ), host);
+    return {host, unmount: () => (dispose(), host.remove())};
+  }
 
   test('drops an in-flight page when links become disabled and allows a fresh request later', async() => {
     const request = deferred<RichMessage>();
@@ -295,17 +315,7 @@ describe('RichMessageBubble Read More lifecycle', () => {
       return Promise.resolve();
     });
     richMessageMocks.getRichMessage.mockResolvedValueOnce(richMessage(false));
-    const host = document.createElement('div');
-    document.body.append(host);
-    const value = richMessage();
-    const dispose = render(() => (
-      <RichMessageBubble
-        message={message()}
-        richMessage={value}
-        page={page(value)}
-        phase="final"
-      />
-    ), host);
+    const {host, unmount} = mountPart();
 
     // * loaded, it is handed to the chat as a change of the bubble the part is in, which grows down from where it was
     // * pressed: the chat keeps its top where it is
@@ -322,25 +332,14 @@ describe('RichMessageBubble Read More lifecycle', () => {
     expect(richMessageMocks.readPage()?.pFlags.part).toBeUndefined();
     expect(host.querySelector('button')).toBeNull();
 
-    dispose();
-    host.remove();
+    unmount();
   });
 
   test('with the a11y layer, the focus goes from "Read more", gone, to the message it opened', async() => {
     const a11y = Modes.a11y;
     Modes.a11y = true;
     richMessageMocks.getRichMessage.mockResolvedValueOnce(richMessage(false));
-    const host = document.createElement('div');
-    document.body.append(host);
-    const value = richMessage();
-    const dispose = render(() => (
-      <RichMessageBubble
-        message={message()}
-        richMessage={value}
-        page={page(value)}
-        phase="final"
-      />
-    ), host);
+    const {host, unmount} = mountPart();
 
     const button = host.querySelector('button');
     button.focus();
@@ -352,8 +351,39 @@ describe('RichMessageBubble Read More lifecycle', () => {
     await vi.waitFor(() => expect(host.querySelector('button')).toBeNull());
     await vi.waitFor(() => expect(document.activeElement).toBe(host.firstElementChild));
 
-    dispose();
-    host.remove();
+    unmount();
+    Modes.a11y = a11y;
+  });
+
+  test('a jump to a quote in the rest of a part asks for the rest at once and shows it once its scroll is over', async() => {
+    const a11y = Modes.a11y;
+    Modes.a11y = true;
+    const whole = richMessage(false);
+    whole.blocks = [...whole.blocks, paragraph(plain('the rest'))];
+    richMessageMocks.getRichMessage.mockResolvedValueOnce(whole);
+    const {host, unmount} = mountPart();
+
+    // * the part reads 'answer', the whole message 'answer\nthe rest'
+    const rest = getRichQuoteRest(host.firstElementChild);
+    expect(rest.holds('swe', 2)).toBe(false);
+    expect(rest.holds('the rest', 7)).toBe(true);
+    expect(rest.holds('the rest')).toBe(true);
+
+    const scroll = deferred<void>();
+    const shown = rest.open(scroll.promise);
+    await vi.waitFor(() => expect(richMessageMocks.getRichMessage).toHaveBeenCalledTimes(1));
+    expect(host.querySelector('button').getAttribute('aria-busy')).toBe('true');
+    await Promise.resolve();
+    expect(changeBubbleSpy).not.toHaveBeenCalled();
+
+    scroll.resolve();
+    expect(await shown).toBe(true);
+    expect(richMessageMocks.readPage()?.blocks).toBe(whole.blocks);
+    expect(getRichQuoteRest(host.firstElementChild)).toBeUndefined();
+    // * the jump leaves the focus where it was, with the a11y layer too
+    expect(document.activeElement).toBe(document.body);
+
+    unmount();
     Modes.a11y = a11y;
   });
 });
