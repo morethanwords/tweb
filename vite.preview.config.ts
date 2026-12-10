@@ -13,7 +13,7 @@
  */
 
 import {loadEnv, mergeConfig} from 'vite';
-import {existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync} from 'fs';
+import {existsSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, utimesSync, writeFileSync} from 'fs';
 import {createHash} from 'crypto';
 import {basename, dirname, join, normalize, resolve} from 'path';
 import {execFileSync, spawn, ChildProcess} from 'child_process';
@@ -21,6 +21,7 @@ import {connect} from 'net';
 import express from 'express';
 import baseConfig from './vite.config';
 import getAuthKeyFingerprint, {BASE_DC_ID} from './src/lib/accounts/authKeyFingerprint';
+import {HASHED_ASSET, markBuildInUse, processAlive, publishBuild, pruneBuilds} from './scripts/preview-dist';
 
 const seedPath = process.env.PREVIEW_SEED ?
   resolve(process.env.PREVIEW_SEED) :
@@ -67,7 +68,6 @@ const remoteGetsDev = (process.env.TWEB_PREVIEW_REMOTE ??
 // to be able to take over), the entry document never, and public/assets — 38 MB
 // of unhashed fonts/emoji/tgs — revalidates into a 304 instead of downloading
 // again on every load.
-const HASHED_ASSET = /-[A-Za-z0-9_-]{8}\.(?:js|css|woff2?|wasm|svg|png|json|map)$/;
 function cacheControlFor(path: string) {
   if(HASHED_ASSET.test(path) && !basename(path).startsWith('sw-')) {
     return 'public, max-age=31536000, immutable';
@@ -76,13 +76,6 @@ function cacheControlFor(path: string) {
   return path === '/' || path.endsWith('.html') ? 'no-store' : 'no-cache';
 }
 
-// Rebuilds keep their predecessors (see build.emptyOutDir below), and a rebuild
-// that touches the entry cascades new hashes through every chunk that imports it
-// — ~40 MB of new files per meaningful edit. Left alone a long session fills the
-// disk, so each page load sweeps out builds that are both superseded and older
-// than the grace window. The grace is what keeps a page that is mid-load (or a
-// phone that opened one minutes ago and is still lazily importing) from 404ing;
-// anything older is in the same position as a chunk removed by a deploy.
 function readIfComplete(path: string) {
   try {
     const html = readFileSync(path, 'utf8');
@@ -92,26 +85,45 @@ function readIfComplete(path: string) {
   }
 }
 
-const PRUNE_GRACE_MS = 10 * 60 * 1000;
+const BUILDING = '<!doctype html><meta http-equiv="refresh" content="3">' +
+  '<title>building…</title><body style="font:16px/1.5 system-ui;padding:2rem">' +
+  'Building this preview\'s bundle (~20 s). The page reloads itself.</body>';
+
+// The built bundle's index.html, in one read: serving the file anew (a stat,
+// then a read) could take its length from one build's index.html and its bytes
+// from the next one's. And whole, not just there: a bundle written before builds
+// were moved in whole (publishBuild) may have been killed mid-write and left a
+// truncated one. Serving that is a blank page with no way out; the closing tag
+// means the write finished.
+function sendIndexHtml(res: any, dir: string) {
+  const html = readIfComplete(join(dir, 'index.html'));
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  if(!html) {
+    res.statusCode = 503;
+    return res.end(BUILDING);
+  }
+
+  res.end(html);
+}
+
+// Rebuilds keep their predecessors (publishBuild moves a build in beside them),
+// and a rebuild that touches the entry cascades new hashes through every chunk
+// that imports it — ~40 MB of new files per meaningful edit. Left alone a long
+// session fills the disk, so each page load sweeps out what only superseded
+// builds hold (pruneBuilds): once the build that superseded it has been out for
+// the grace window — a page that is mid-load, or a phone that opened one minutes
+// ago and is still lazily importing, finds its chunks — and no open page has said
+// lately that it runs a build it belongs to (buildWaitMiddleware; ?autoreload=0
+// keeps a tab on one for as long as it is open). Past that it is in the position
+// of a chunk removed by a deploy.
 let prunedAt = 0;
 function pruneSupersededBuilds() {
   if(Date.now() - prunedAt < 60 * 1000) return;
   prunedAt = Date.now();
 
   try {
-    const index = join(staticDir, 'index.html');
-    if(!existsSync(index)) return;
-    // Every file of the current build is written within a second or so of its
-    // index.html; anything measurably older belongs to a previous one.
-    const cutoff = Math.min(statSync(index).mtimeMs - 1000, Date.now() - PRUNE_GRACE_MS);
-    for(const name of readdirSync(staticDir)) {
-      const path = join(staticDir, name);
-      // lstatSync keeps what start-preview.sh links in from public/ (`assets`,
-      // `embed.html`) out of this, with every other non-file: a link is no build's.
-      const stat = lstatSync(path, {throwIfNoEntry: false});
-      if(!stat?.isFile() || stat.mtimeMs >= cutoff) continue;
-      unlinkSync(path);
-    }
+    pruneBuilds(staticDir);
   } catch(e) {
     console.warn('[preview] could not prune old builds', e);
   }
@@ -230,8 +242,10 @@ const stopBuilder = () => builder?.kill();
 // to lose when a phone puts the tab away, which is why this bundle exists; a
 // hidden tab asks nothing, and catches up with one reload once it is shown.
 // Neither path has an extension: the app's service worker caches every *.json
-// it sees, under each query separately. ?autoreload=0 turns it off for the tab
-// (a call, a draft — anything a reload would throw away).
+// it sees, under each query separately. ?autoreload=0 turns the reload off for
+// the tab (a call, a draft — anything a reload would throw away); such a tab
+// keeps asking, hidden too, only to say that its build is still in use, so that
+// its chunks stay on disk (pruneSupersededBuilds).
 const BUILD_FILE = 'preview-build.json';
 const BUILD_PATH = '/_preview-build';
 const BUILD_WAIT_MS = 25 * 1000;
@@ -239,13 +253,15 @@ const BUILD_WAIT_MS = 25 * 1000;
 type PreviewBuild = {id: string, time: number};
 
 const autoReloadScript = (build: PreviewBuild) => `(() => {
+  let keep = false;
   try {
     const asked = new URLSearchParams(location.search).get('autoreload');
     if(asked !== null) sessionStorage.setItem('preview-autoreload', asked);
-    if(sessionStorage.getItem('preview-autoreload') === '0') return;
+    keep = sessionStorage.getItem('preview-autoreload') === '0';
   } catch{}
 
-  const {id, time} = ${JSON.stringify(build)};
+  const id = ${JSON.stringify(build.id)};
+  let time = ${build.time};
   const shown = () => new Promise((resolve) => {
     if(!document.hidden) return resolve();
     document.addEventListener('visibilitychange', () => shown().then(resolve), {once: true});
@@ -253,12 +269,20 @@ const autoReloadScript = (build: PreviewBuild) => `(() => {
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   (async() => {
     for(;;) {
-      await shown();
+      if(!keep) await shown();
       try {
-        const response = await fetch('${BUILD_PATH}?id=' + id + '&time=' + time, {cache: 'no-store'});
+        const response = await fetch('${BUILD_PATH}?id=' + id + '&time=' + time + (keep ? '&keep=1' : ''), {cache: 'no-store'});
         if(!response.ok) throw new Error('HTTP ' + response.status);
         const build = await response.json();
-        if(build && build.id !== id && build.time > time) {
+        // the same build published again (a rebuild that changed nothing): say that one from now on
+        if(build && build.id === id && build.time > time) time = build.time;
+        else if(build && build.id !== id && build.time > time) {
+          if(keep) {
+            // a newer build is out, so the server answers at once: say it again in a while
+            await sleep(${BUILD_WAIT_MS});
+            continue;
+          }
+
           await shown();
           location.reload();
           return;
@@ -290,6 +314,10 @@ function buildWaitMiddleware(dir: string) {
     const id = params.get('id');
     const time = Number(params.get('time')) || 0;
     const started = Date.now();
+    // the page is open and runs that build — one that was published: keep its
+    // files (pruneSupersededBuilds)
+    const seen = () => time && markBuildInUse(dir, time, params.get('keep') === '1');
+    seen();
     let timer: ReturnType<typeof setTimeout>;
     const check = () => {
       const build = readBuild(dir);
@@ -298,6 +326,7 @@ function buildWaitMiddleware(dir: string) {
         return;
       }
 
+      seen();
       res.setHeader('Content-Type', 'application/json');
       res.setHeader('Cache-Control', 'no-store');
       res.end(JSON.stringify(build || null));
@@ -309,23 +338,35 @@ function buildWaitMiddleware(dir: string) {
   };
 }
 
-function previewAutoReloadPlugin() {
-  let watched = false;
-  let outDir: string;
+// The watched bundle is served from the dir it is rebuilt into, and rolldown
+// writes every file in place, unchanged ones too — a page that loaded in that
+// moment got an empty or cut chunk, and stayed white. So the watched build writes
+// into a staging dir (emptied before each build) and is moved in once it is all
+// on disk (publishBuild). The staging dir is inside the served one, so on its
+// disk (a rename does not cross one); nothing serves a dot path.
+function previewWatchedBundlePlugin() {
+  let publishDir: string;
+  let stagingDir: string;
   let build: PreviewBuild;
 
   return {
-    name: 'preview-auto-reload',
+    name: 'preview-watched-bundle',
+    config(config: any, env: any) {
+      if(env.command !== 'build' || !config.build?.watch) return;
+      publishDir = resolve(config.root || '', config.build.outDir || 'dist');
+      const outDir = join(publishDir, '.staging');
+      // emptied here, not left to the base config: whatever stays there is published
+      return {build: {outDir, emptyOutDir: true}};
+    },
     configResolved(config: any) {
-      watched = config.command === 'build' && !!config.build.watch;
-      outDir = resolve(config.root, config.build.outDir);
+      stagingDir = resolve(config.root, config.build.outDir);
     },
     generateBundle: {
       // after vite:build-html has put index.html into the bundle
       order: 'post' as const,
       handler(_options: any, bundle: Record<string, any>) {
         const html = bundle['index.html'];
-        if(!watched || html?.type !== 'asset') return;
+        if(!publishDir || html?.type !== 'asset') return;
 
         const names = Object.keys(bundle).filter((name) => !name.endsWith('.html')).sort();
         const id = createHash('sha1').update(names.join('\n')).update(String(html.source)).digest('hex').slice(0, 12);
@@ -333,12 +374,18 @@ function previewAutoReloadPlugin() {
         html.source = String(html.source).replace('</head>', `<script>${autoReloadScript(build)}</script></head>`);
       }
     },
-    // after every file is written, so a page reloading on it finds all of them;
-    // through a rename, so a reader never sees half of it
+    // after every file is written: moved in, and then the build announced, so a
+    // page reloading on it finds all of it; through a rename, so a reader never
+    // sees half of it
     writeBundle() {
-      if(!watched || !build) return;
-      const path = join(outDir, BUILD_FILE);
+      if(!publishDir) return;
+      publishBuild(stagingDir, publishDir, build?.time ?? Date.now());
+      if(!build) return;
+      const path = join(publishDir, BUILD_FILE);
       writeFileSync(path + '.tmp', JSON.stringify(build));
+      // of the build's time, as its files: an mtime of its own would read as a
+      // build of its own to pruneBuilds
+      utimesSync(path + '.tmp', new Date(build.time), new Date(build.time));
       renameSync(path + '.tmp', path);
     },
     configureServer(server: any) {
@@ -374,22 +421,16 @@ function staticForRemotePlugin() {
       '--config', 'vite.preview.config.ts', '--outDir', staticDir, '--watch'
     ], {
       cwd: __dirname,
-      // KEEP_OUTDIR: a rebuild must not wipe the chunks a page loaded seconds
-      // ago is still pulling.
       // NODE_ENV: the dev server has set it to development, and a build that
       // inherits that ships Solid's dev runtime and starts vite.config.ts's own
       // lang and SCSS-types watchers next to the dev server's.
-      env: {...process.env, NODE_ENV: 'production', TWEB_PREVIEW_KEEP_OUTDIR: '1'},
+      env: {...process.env, NODE_ENV: 'production'},
       stdio: ['ignore', log, log]
     });
     builder.on('exit', () => {
       builder = undefined;
     });
   };
-
-  const BUILDING = '<!doctype html><meta http-equiv="refresh" content="3">' +
-    '<title>building…</title><body style="font:16px/1.5 system-ui;padding:2rem">' +
-    'Building this preview\'s bundle (~20 s). The page reloads itself.</body>';
 
   return {
     name: 'preview-static-for-remote',
@@ -423,18 +464,7 @@ function staticForRemotePlugin() {
           if(forced !== '1' && (forced === '0' || !viaProxy || remoteGetsDev)) return next();
           startBuilder();
           pruneSupersededBuilds();
-          // Not just existsSync: rolldown writes index.html in place, so a build
-          // killed at the wrong moment (a config edit restarts the watcher)
-          // leaves a truncated one behind. Serving that is a blank page with no
-          // way out; the closing tag means the write finished.
-          if(!readIfComplete(join(staticDir, 'index.html'))) {
-            res.statusCode = 503;
-            res.setHeader('Content-Type', 'text/html');
-            res.setHeader('Cache-Control', 'no-store');
-            return res.end(BUILDING);
-          }
-          req.url = '/index.html';
-          return serve(req, res, next);
+          return sendIndexHtml(res, staticDir);
         }
 
         // Everything else: a file the build emitted wins when it exists. Hashed
@@ -488,17 +518,6 @@ function branchOf(repo: string) {
     return head.startsWith('ref: refs/heads/') ? head.slice('ref: refs/heads/'.length) : head.slice(0, 9);
   } catch{
     return '';
-  }
-}
-
-function processAlive(pid: number) {
-  // kill(0) would signal our own process group, and answer for it
-  if(!(pid > 0)) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch(e) {
-    return (e as NodeJS.ErrnoException).code === 'EPERM';
   }
 }
 
@@ -590,12 +609,6 @@ function previewSwitcherPlugin() {
 
 export default mergeConfig(baseConfig as any, {
   cacheDir: resolve(__dirname, 'tmp/vite-preview-cache', cacheKey),
-  build: {
-    // start-preview.sh --watch sets this. Between rebuilds the out dir must keep
-    // the previous hashed chunks: a phone that fetched index.html a second ago is
-    // still pulling them, and an emptied dir turns that into a wall of 404s.
-    emptyOutDir: !process.env.TWEB_PREVIEW_KEEP_OUTDIR
-  },
   // Expose the preview flag to the app bundle. src/config/debug.ts reads it as
   // IS_PREVIEW and uses it to switch off boot-blocking behaviour a non-painting
   // preview tab can't satisfy: the rAF-gated fade-in and the cross-tab dynamic
@@ -643,14 +656,17 @@ export default mergeConfig(baseConfig as any, {
     // revalidate ~100 files one by one — each a round trip to this machine.
     name: 'preview-static-headers',
     configurePreviewServer(server: any) {
+      const outDir = resolve(server.config.root, server.config.build.outDir);
       server.middlewares.use((req: any, res: any, next: any) => {
         const path = (req.url || '').split('?')[0];
         if(path === '/' || path.endsWith('.html')) pruneSupersededBuilds();
+        // sirv would answer /index.html itself, with a stat and then a read
+        if(path === '/' || path === '/index.html') return sendIndexHtml(res, outDir);
         res.setHeader('Cache-Control', cacheControlFor(path));
         next();
       });
     }
-  }, previewSwitcherPlugin(), staticForRemotePlugin(), previewAutoReloadPlugin(), {
+  }, previewSwitcherPlugin(), staticForRemotePlugin(), previewWatchedBundlePlugin(), {
     name: 'preview-auth-seed',
     transformIndexHtml(html: string) {
       return {

@@ -851,10 +851,10 @@ mkdir -p "$OUT"
 
 if [ "$WATCH" = 1 ]; then
   LOG="$REPO/tmp/preview-dist/$ID.build.log"
-  # TWEB_PREVIEW_KEEP_OUTDIR: do NOT wipe the dir between rebuilds. A phone that
-  # loaded index.html seconds ago is still pulling its chunks; emptying the dir
-  # would 404 them mid-load.
-  TWEB_PREVIEW_KEEP_OUTDIR=1 "${VITE[@]}" build --outDir "$OUT" --watch >"$LOG" 2>&1 &
+  # A watched build writes into $OUT/.staging and is moved into $OUT once it is
+  # all on disk, beside the builds before it: a phone that loaded index.html
+  # seconds ago is still pulling their chunks (vite.preview.config.ts).
+  "${VITE[@]}" build --outDir "$OUT" --watch >"$LOG" 2>&1 &
   BUILD_PID=$!
   echo "[start-preview] building (watch) -> $OUT   log: $LOG"
   for i in $(seq 1 600); do
