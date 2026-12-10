@@ -2,6 +2,14 @@
 @use "../scss/variables" as *;
 
 $transition: .2s var(--transition-standard-easing);
+$tab-icon-size: 1.6875rem;
+
+// * (the cut in a tab's icon under the one before it in the minimized browser's stack: grows as they close up)
+@property --browser-icon-cutout {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
 
 .Browser {
   position: fixed;
@@ -122,6 +130,19 @@ $transition: .2s var(--transition-standard-easing);
         @include animation-level-global(2) {
           transition: width $transition;
         }
+
+        // * (at most the page's titleMaxWidth wide): the tab's room past it stays empty, as past a title that fits
+        &Box {
+          display: inline-block;
+          vertical-align: top;
+          overflow: hidden;
+          text-align: start; // * (from its own start, not the side the title keeps to)
+
+          // * one that fills it fades out at the side it reads to (its own `dir`'s), whatever the interface's direction
+          &.cut {
+            -webkit-mask-image: linear-gradient(calc(90deg * var(--reflect)), #000 calc(100% - 1.875rem), transparent);
+          }
+        }
       }
 
       &Icon {
@@ -133,14 +154,35 @@ $transition: .2s var(--transition-standard-easing);
 
         &Inner {
           border: 1.5px solid transparent;
-          width: 1.6875rem;
-          height: 1.6875rem;
+          width: $tab-icon-size;
+          height: $tab-icon-size;
           border-radius: 50%;
 
-          @include animation-level-global(1) {
-            transition: border-color $transition;
+          @include animation-level-transition(--browser-icon-cutout $transition, $global: true);
+
+          // * (a glyph's, on its disc as an avatar is: `.avatar-gradient`, inside the ring an avatar leaves too)
+          &.hasDisc {
+            flex: none; // * (in a button narrower than it: what keeps an avatar's round is its size)
+            background-clip: padding-box;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 1.125rem;
+            color: #fff;
+
+            // * with the user's higher contrast: the gradient's darker end alone, on which white keeps over 3:1
+            :global(.high-contrast) & {
+              background: var(--color-bottom) padding-box;
+            }
           }
         }
+      }
+
+      // * in the minimized browser's stack each icon behind gives up its place under the one before it, with a gap
+      // * through to the bar: as far round as that one's disc and its ring, a step of the stack towards the start
+      // * (`--collapsed-icon-step`, the header's)
+      &:not(.first) &IconInner {
+        @include stacked-cut(calc(50% - var(--collapsed-icon-step) * var(--reflect)), var(--browser-icon-cutout));
       }
 
       &More {
@@ -336,7 +378,7 @@ $transition: .2s var(--transition-standard-easing);
   }
 
   &.collapsed &HeaderTabIconInner {
-    border-color: var(--secondary-color);
+    --browser-icon-cutout: calc(#{$tab-icon-size} / 2);
   }
 
   &.collapsed &HeaderCollapsedTitle {

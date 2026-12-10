@@ -3,6 +3,10 @@ import {batch, createContext, createEffect, createRoot, For, onCleanup, onMount,
 import styles from '@components/browser.module.scss';
 import {ButtonIconTsx} from '@components/buttonIconTsx';
 import getTextWidth from '@helpers/canvas/getTextWidth';
+import isRTL from '@helpers/string/isRTL';
+import {randomItem} from '@helpers/array/randomItem';
+import useElementSize from '@hooks/useElementSize';
+import {DialogColors} from '@appManagers/utils/peers/dialogColors';
 import forgetSettledRequest from '@helpers/forgetSettledRequest';
 import {FontFull, FontFullBold} from '@config/font';
 import Modes from '@config/modes';
@@ -71,8 +75,13 @@ import scaleMenuButton from '@components/scaleMenuButton';
 type BrowserPageProps<T = {}> = T & {
   title: string, // plain text
   icon: JSX.Element,
+  // * the icon is a glyph: it stands on a disc, as one of mini apps' avatars, of a colour the browser gives it
+  hasGlyphIcon?: boolean,
+  iconColor?: typeof DialogColors[number], // * (`.avatar-gradient`'s `data-color`)
   dispose: () => void,
   titleWidth?: () => number,
+  // * the most its tab gives the title: a longer one is cut there, fading out at its own end
+  titleMaxWidth?: number,
   id?: string,
   menuButtons?: ButtonMenuItemOptionsVerifiable[],
   // * what the page's menu items depend on (a PDF: whether it can be read): its change closes the menu open, which is
@@ -90,6 +99,27 @@ type BrowserPageProps<T = {}> = T & {
   needBackButton?: boolean,
   onBackClick?: () => void
 };
+
+// * the minimized browser's tabs stand in a stack, each icon this far past the one before it; an inactive tab with the
+// * gap after it is TAB_STEP wide
+const COLLAPSED_ICON_STEP = 14;
+const TAB_STEP = 40;
+
+// * the avatar colours a white glyph shows on (orange, green and cyan leave it under 3:1 all down their gradients)
+const GLYPH_ICON_COLORS: typeof DialogColors[number][] = ['red', 'violet', 'blue', 'pink'];
+
+// * the direction `dir="auto"` gives a text (by its first strong character), asked of the browser: isRTL takes some
+// * neutral characters (`【`, Arabic digits) for strong ones. A browser without `:dir()` (Chrome before 120) gets isRTL's
+function getAutoDirection(text: string): 'ltr' | 'rtl' {
+  const probe = document.createElement('span');
+  probe.dir = 'auto';
+  probe.textContent = text;
+  try {
+    return probe.matches(':dir(rtl)') ? 'rtl' : 'ltr';
+  } catch{
+    return isRTL(text) ? 'rtl' : 'ltr';
+  }
+}
 
 function BrowserHeaderTipSvg(props: {left?: boolean, right?: boolean}) {
   return (
@@ -119,12 +149,26 @@ function BrowserHeaderTab(props: {
     }
 
     const index = props.index();
-    let value = -20 + Math.min(2, index) * -26;
+    let value = -20 + Math.min(2, index) * (COLLAPSED_ICON_STEP - TAB_STEP);
     if(index > 2) {
-      value += (index - 2) * -40;
+      value += (index - 2) * -TAB_STEP;
     }
 
     return `translateX(calc(${value}px * var(--reflect)))`;
+  });
+  // * a title its page caps (a file's name) is a box at most that wide: one that overflows it is cut there and fades
+  // * out at its own end, a name of the other direction than the interface's (a Latin file name in Arabic) at the side
+  // * it reads to, not at the tab's. Its direction is said outright: under `dir="auto"` the box keeps the interface's
+  // * (`.is-rtl [dir="auto"]`), and with it the side the text overflows to
+  const titleDirection = createMemo(() => {
+    if(props.page.titleMaxWidth !== undefined) return getAutoDirection(props.page.title);
+  });
+  const [titleBox, setTitleBox] = createSignal<HTMLElement>();
+  // * (as drawn, emoji included: the canvas measures their glyphs, not their pictures)
+  const titleBoxSize = useElementSize(() => titleDirection() && titleBox());
+  const isTitleCut = createMemo(() => {
+    const box = titleDirection() && titleBox();
+    return !!(box && titleBoxSize.width) && box.scrollWidth > box.clientWidth;
   });
 
   return (
@@ -151,7 +195,12 @@ function BrowserHeaderTab(props: {
         aria-expanded={isActive() ? 'false' : undefined}
         onClick={(e) => isActive() && props.openPageMenu(e)}
       >
-        <span class={styles.BrowserHeaderTabIconInner}>{props.page.icon}</span>
+        <span
+          class={classNames(styles.BrowserHeaderTabIconInner, props.page.iconColor && 'avatar-gradient', props.page.iconColor && styles.hasDisc)}
+          data-color={props.page.iconColor}
+        >
+          {props.page.icon}
+        </span>
         <IconTsx
           icon="more"
           class={classNames(styles.BrowserHeaderTabHover, styles.BrowserHeaderTabMore)}
@@ -159,7 +208,14 @@ function BrowserHeaderTab(props: {
         />
       </BrowserHeaderButton>
       <div dir="auto" class={styles.BrowserHeaderTabTitle}>
-        {documentFragmentToNodes(wrapEmojiText(props.page.title))}
+        <span
+          ref={setTitleBox}
+          dir={titleDirection()}
+          class={titleDirection() && classNames(styles.BrowserHeaderTabTitleBox, isTitleCut() && styles.cut)}
+          style={titleDirection() && {'max-width': props.page.titleMaxWidth + 'px'}}
+        >
+          {documentFragmentToNodes(wrapEmojiText(props.page.title))}
+        </span>
       </div>
       <div class={classNames(styles.BrowserHeaderTabHover, styles.BrowserHeaderTabMask)}></div>
       <ButtonIconTsx
@@ -300,7 +356,7 @@ function BrowserHeader(props: {
 
   let scrollableRef: HTMLDivElement;
   return (
-    <div class={styles.BrowserHeader}>
+    <div class={styles.BrowserHeader} style={{'--collapsed-icon-step': COLLAPSED_ICON_STEP + 'px'}}>
       <BrowserHeaderButton
         aria-label={I18n.format(needBackButton() ? 'AccDescr.Back' : 'Close', true)}
         onClick={() => pressBrowserBack([state, actions])}
@@ -349,7 +405,7 @@ function BrowserHeader(props: {
       </Scrollable>
       <div
         class={styles.BrowserHeaderCollapsedTitle}
-        style={{'--translateX': Math.max(0, 3 - state.pages.length) * -14 + 'px'}}
+        style={{'--translateX': Math.max(0, 3 - state.pages.length) * -COLLAPSED_ICON_STEP + 'px'}}
       >
         {collapsedTitle()}
       </div>
@@ -411,7 +467,7 @@ function createBrowserStore(props: {
 
   const actions: BrowserContextActions = untrackActions({
     add: (page, select = true) => {
-      page = makeBrowserPage(page);
+      page = makeBrowserPage(page, state.pages);
       setState('pages', (pages) => {
         return [...pages, page];
       });
@@ -511,7 +567,7 @@ function createBrowserStore(props: {
     replace: (page, originalPage) => {
       if(state.page?.id === originalPage.id) markPageShown();
       page.id = originalPage.id;
-      page = makeBrowserPage(page);
+      page = makeBrowserPage(page, state.pages.filter((_page) => _page.id !== originalPage.id));
       originalPage.dispose();
       setState('pages', state.pages.findIndex((_page) => _page.id === originalPage.id), reconcile(page));
     },
@@ -865,8 +921,14 @@ function Browser(props: {
   );
 }
 
-function makeBrowserPage(props: BrowserPageProps): BrowserPageProps {
-  props.titleWidth ??= () => getTextWidth(props.title, FontFullBold);
+function makeBrowserPage(props: BrowserPageProps, otherPages: BrowserPageProps[]): BrowserPageProps {
+  props.titleWidth = () => Math.min(getTextWidth(props.title, FontFullBold), props.titleMaxWidth ?? Infinity);
+  if(props.hasGlyphIcon) {
+    // * any colour no other open page's disc has while there is one, so that their stack tells them apart
+    const used = new Set(otherPages.map((page) => page.iconColor));
+    const free = GLYPH_ICON_COLORS.filter((color) => !used.has(color));
+    props.iconColor ??= randomItem(free.length ? free : GLYPH_ICON_COLORS);
+  }
   props.id ??= Math.random().toString(36).slice(2);
   props.menuButtons ??= [];
   props.menuButtons.push({
@@ -1289,9 +1351,10 @@ export async function openPdfInAppBrowser(options: {
     const initialState: BrowserPageProps = {
       title: options.fileName,
       // * a file's name can be long: its tab takes as much as the collapsed browser's title (10.25rem), and the rest of it
-      // * fades out at the tab's end (its button's label and the Download keep it whole)
-      titleWidth: () => Math.min(getTextWidth(options.fileName, FontFullBold), 164),
-      icon: <IconTsx icon="document" />,
+      // * fades out (its button's label and the Download keep it whole)
+      titleMaxWidth: 164,
+      icon: <IconTsx icon="limit_file_filled" />,
+      hasGlyphIcon: true,
       menuButtons: [viewer.zoomMenuButton, {
         icon: 'search',
         verify: viewer.isReadable,
@@ -1520,6 +1583,7 @@ export async function openCatalogueInAppBrowser() {
     const initialState: BrowserPageProps = {
       title: 'Open App',
       icon: IconTsx({icon: 'plus'}),
+      hasGlyphIcon: true,
       dispose,
       content: (
         <Scrollable>
@@ -1747,7 +1811,8 @@ export function openInstantViewInAppBrowser({
         },
         verify: () => !!url
       }],
-      icon: <IconTsx icon="boostcircle_filled" />,
+      icon: <IconTsx icon="boost_filled" />,
+      hasGlyphIcon: true,
       dispose,
       content: (
         <Show when={pageResource()}>
