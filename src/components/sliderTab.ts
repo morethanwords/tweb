@@ -2,7 +2,7 @@ import EventListenerBase, {EventListenerListeners} from '@helpers/eventListenerB
 import {getManagersSession, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import ListenerSetter from '@helpers/listenerSetter';
-import {getMiddleware, MiddlewareHelper} from '@helpers/middleware';
+import {getMiddleware, Middleware, MiddlewareHelper} from '@helpers/middleware';
 import noop from '@helpers/noop';
 import {AppManagers} from '@lib/managers';
 import {i18n, LangPackKey} from '@lib/langPack';
@@ -38,6 +38,7 @@ export default class SliderSuperTab {
 
   public managers: AppManagers;
   public middlewareHelper: MiddlewareHelper;
+  public openMiddleware?: Middleware;
 
   public isConfirmationNeededOnClose: () => void | boolean | Promise<any>;
 
@@ -101,7 +102,7 @@ export default class SliderSuperTab {
       }
     }
 
-    if(isSessionLeaving(session)) {
+    if(isSessionLeaving(session) || (this.openMiddleware && !this.openMiddleware())) {
       this.onCloseAfterTimeout();
       return;
     }

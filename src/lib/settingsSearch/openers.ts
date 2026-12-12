@@ -1,7 +1,9 @@
 import noop from '@helpers/noop';
+import forgetSettledRequest from '@helpers/forgetSettledRequest';
 import type SidebarSlider from '@components/slider';
 import type SliderSuperTab from '@components/sliderTab';
 import type {SliderSuperTabConstructable} from '@components/sliderTab';
+import {showSettingsTab} from '@components/openSettingsTab';
 import rootScope from '@lib/rootScope';
 import type {Middleware} from '@helpers/middleware';
 import type {ConnectedBot} from '@layer';
@@ -50,6 +52,17 @@ const getConstructor = (sectionId: string) => {
   return (hotReloadGuard.tabs as any)[sectionId] as SliderSuperTabConstructable & {getInitArgs?: (...args: any[]) => any};
 };
 
+const findCopyUnder = (slider: SidebarSlider, ctor: SliderSuperTabConstructable, fromTab: SliderSuperTab) => {
+  const history = slider.getHistory();
+  const fromIndex = history.indexOf(fromTab);
+  if(fromIndex === -1) return;
+  return history.slice(0, fromIndex).find((tab): tab is SliderSuperTab => typeof tab !== 'number' && tab instanceof ctor);
+};
+
+/**
+ * Creates the tab and opens it — unless the navigation was abandoned while its
+ * payload was loading, in which case there is nothing left to open it over.
+ */
 const openTab = async(
   slider: SidebarSlider,
   ctor: SliderSuperTabConstructable,
@@ -60,9 +73,41 @@ const openTab = async(
     return;
   }
 
+  if(!args.length) {
+    return showSettingsTab(slider, ctor, middleware);
+  }
+
+  return openGuardedTab(slider, ctor, middleware, args);
+};
+
+const openGuardedTab = async(
+  slider: SidebarSlider,
+  ctor: SliderSuperTabConstructable,
+  middleware: Middleware,
+  args: any[]
+) => {
   const tab = slider.createTab(ctor);
+  if(middleware) tab.openMiddleware = middleware;
   await (tab as any).open(...args);
-  return tab;
+  return middleware && !middleware() ? undefined : tab;
+};
+
+const replacing: WeakMap<SliderSuperTab, Promise<SliderSuperTab>> = new WeakMap();
+
+const replaceCopyUnder = (
+  slider: SidebarSlider,
+  ctor: SliderSuperTabConstructable,
+  under: SliderSuperTab,
+  middleware: Middleware
+) => {
+  const pending = replacing.get(under);
+  if(pending) return pending;
+  const replacement = openGuardedTab(slider, ctor, middleware, []).then((tab) => {
+    if(tab && slider.getHistory().includes(tab)) slider.removeTabFromHistory(under);
+    return tab;
+  });
+  replacing.set(under, replacement);
+  return forgetSettledRequest(replacing, under, replacement);
 };
 
 const SECTION_OPENERS: {[sectionId: string]: SectionOpener} = {
@@ -145,5 +190,12 @@ export async function openSectionTab(
 
   const ctor = getConstructor(sectionId);
   const args = ctor.getInitArgs ? [await ctor.getInitArgs(fromTab)] : [];
+  // a copy open UNDER the screen the search lives in is not brought back: that would close the search's own screen; the new one takes its place
+  const under = !args.length && findCopyUnder(slider, ctor, fromTab);
+  if(under && !(middleware && !middleware())) {
+    const tab = await replaceCopyUnder(slider, ctor, under, middleware);
+    return middleware && !middleware() ? undefined : tab;
+  }
+
   return openTab(slider, ctor, middleware, ...args);
 }

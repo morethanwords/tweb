@@ -2,8 +2,6 @@ import {Accessor, createContext, Index, JSX, onCleanup, Show, useContext} from '
 
 import {attachPickerGrid} from '@helpers/dom/attachListNavigation';
 import classNames from '@helpers/string/classNames';
-import type {AppSidebarLeft} from '@components/sidebarLeft';
-import type {SliderSuperTabConstructable} from '@components/sliderTab';
 
 import {IconTsx} from '@components/iconTsx';
 import A11yButton from '@components/a11yButton';
@@ -18,15 +16,7 @@ export const useTipReady = () => useContext(TipSlotContext)?.ready ?? (() => {})
 
 export const useTipVisibility = () => useContext(TipSlotContext)?.isVisible ?? (() => true);
 
-export function openSettingsTab(appSidebarLeft: AppSidebarLeft, tab: SliderSuperTabConstructable) {
-  const existing = appSidebarLeft.getTab(tab);
-  if(existing) {
-    appSidebarLeft.closeTabsUntilTab(existing);
-    return;
-  }
-
-  appSidebarLeft.createTab(tab).open();
-}
+export {default as openSettingsTab} from '@components/openSettingsTab';
 
 export type TipCardButton = {
   icon: Icon,
