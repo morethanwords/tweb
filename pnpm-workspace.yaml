@@ -30,6 +30,10 @@ overrides:
   # It only uses it, through bundle-require, to load an optional config file we do not have,
   # so it gets the app's own esbuild instead (keep in step with package.json)
   'typed-scss-modules>esbuild': 0.28.2
+  # It also asks for glob ^7, which GHSA-c6wh-w8c3-cv3g reaches up to 14.0.5: it gets the glob
+  # @babel/cli has (keep the two in step), whose lack of a default export
+  # patches/typed-scss-modules.patch works around
+  'typed-scss-modules>glob': 14.0.7
   # pdfjs-dist renders through it only under Node; the app runs pdf.js in the browser
   '@napi-rs/canvas': '-'
 
@@ -92,3 +96,4 @@ minimumReleaseAgeExclude:
 patchedDependencies:
   mediabunny: patches/mediabunny.patch
   temml: patches/temml.patch
+  typed-scss-modules: patches/typed-scss-modules.patch
