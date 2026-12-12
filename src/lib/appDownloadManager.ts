@@ -23,6 +23,7 @@ import isWebFileLocation from '@appManagers/utils/webFiles/isWebFileLocation';
 import {MIME_TYPE_EXTENSION_MAP} from '@environment/mimeTypeMap';
 import {isObjectURL} from '@helpers/objectUrlUtils';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {listenDownloadProgress} from '@lib/files/downloadWaiting';
 
 export type ResponseMethodBlob = 'blob';
 export type ResponseMethodJson = 'json';
@@ -426,13 +427,8 @@ export class AppDownloadManager {
       deferred.reject(makeError('DOWNLOAD_CANCELED'));
     };
 
-    const onProgress = (details: Progress) => {
-      if(details.fileName === fileName) {
-        deferred.notifyAll?.(details);
-      }
-    };
-    rootScope.addEventListener('download_progress', onProgress);
-    deferred.catch(noop).finally(() => rootScope.removeEventListener('download_progress', onProgress));
+    const unlisten = listenDownloadProgress(() => fileName, (details) => deferred.notifyAll?.(details));
+    deferred.catch(noop).finally(unlisten);
 
     const join = (index: number): Promise<Blob> => {
       fileName = fileNames[index];
