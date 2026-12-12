@@ -59,6 +59,7 @@ import {hotListen} from '@helpers/hotModule';
 import getTextWidth from '@helpers/canvas/getTextWidth';
 import {FontFamily, FontWeightBold} from '@config/font';
 import rootScope from '@lib/rootScope';
+import {EASE_OUT_CUBIC} from '@config/transitions';
 
 type GramTransfer = MessageAction.messageActionGramTransfer;
 type Look = 'rest' | 'sending' | 'roll' | 'reveal';
@@ -80,7 +81,6 @@ const GEM_LANDING_SPIN = 4.5;
 const GEM_SPIN_DECAY = .7;
 const SPIN_TURN = 360;
 const SENDING_TURN = SPIN_TURN / SENDING_SPEED * 1000;
-const EASE_OUT_CUBIC = 'cubic-bezier(.33, 1, .68, 1)';
 const EASE_OUT_QUAD = 'cubic-bezier(.5, 1, .89, 1)';
 const RIBBON_FONT_SIZE = 11;
 const RIBBON_WORD_WIDTH = 52;

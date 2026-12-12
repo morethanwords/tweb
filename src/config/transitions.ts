@@ -15,6 +15,9 @@ const Transitions: {[key in TransitionType]: Transition<TransitionDuration>} = {
   }
 };
 
+export const EASE_OUT_CUBIC = 'cubic-bezier(.33, 1, .68, 1)';
+export const EASE_OUT_BACK = 'cubic-bezier(.34, 1.56, .64, 1)';
+
 export function getTransition(
   type: TransitionType,
   forwards = true,

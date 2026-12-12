@@ -1,5 +1,6 @@
 import deferredPromise from '@helpers/cancellablePromise';
 import noop from '@helpers/noop';
+import underLock, {getLocks} from '@helpers/underLock';
 import {createBroadcastChannelWrapper} from '@lib/broadcastChannelWrapper';
 import type {BroadcastChannelWrapper} from '@lib/broadcastChannelWrapper';
 import App from '@config/app';
@@ -37,12 +38,6 @@ export const SLOTS_SHIFT_LOCK = 'tweb-slots-shift';
 // either, which it would hold for good.
 const stoppedByPasscodeChange = new AbortController();
 
-const getLocks = () => typeof(navigator) !== 'undefined' ? navigator.locks : undefined;
-
-export function underLock<T>(name: string, mode: LockMode, task: () => Promise<T>, signal?: AbortSignal) {
-  const locks = getLocks();
-  return locks ? locks.request(name, {mode, signal}, task) as Promise<T> : task();
-}
 
 /** `task` must not wait for a change of the passcode (`toggleUsingPasscode`, `changePasscode`): that waits for `task` */
 export function whilePasscodeStays<T>(task: () => Promise<T>): Promise<T> {

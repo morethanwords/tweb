@@ -11,7 +11,7 @@ import {onAppWindowChange} from '@helpers/appWindow';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import I18n from '@lib/langPack';
 import {animateValue} from '@helpers/animateValue';
-import {CROSS_FADE_KEYFRAMES} from '@helpers/dom/crossfadeContent';
+import {CROSS_FADE_KEYFRAMES, FADE_OUT_KEYFRAMES} from '@helpers/dom/crossfadeContent';
 import {boxAround, boxHeight, boxWidth, centerX, centerY} from '@helpers/dom/boxGeometry';
 import getLayoutScale from '@helpers/dom/getLayoutScale';
 import liteMode from '@helpers/liteMode';
@@ -27,7 +27,6 @@ export type CommentRevealFrom = {x: number, y: number, of: HTMLElement} | 'cente
 const EDGE = .7;
 const FADE_OUT = 150;
 const FADE_IN = 200;
-const FADE_OUT_KEYFRAMES = [...CROSS_FADE_KEYFRAMES].reverse();
 
 export const WALLET_COMMENT_CELL_CLASS = styles.cell;
 

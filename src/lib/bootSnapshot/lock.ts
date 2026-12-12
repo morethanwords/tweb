@@ -10,7 +10,7 @@
  */
 
 import type {ActiveAccountNumber} from '@lib/accounts/types';
-import {underLock} from '@config/broadcastChannel';
+import underLock from '@helpers/underLock';
 import {removeStored, storeChoice} from '@helpers/storedChoice';
 import {BOOT_SNAPSHOT_LOCK, deleteBootSnapshots, getBootSnapshotKey, isBootSnapshotEpoch, isBootSnapshotWritable, isPasscodeMarked, markPasscode, whileNoPasscodeChange} from '@lib/bootSnapshot/common';
 

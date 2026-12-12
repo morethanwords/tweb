@@ -20,13 +20,12 @@ import blobConstruct from '@helpers/blob/blobConstruct';
 import {getMiddleware, Middleware} from '@helpers/middleware';
 import safeWindowOpen from '@helpers/dom/safeWindowOpen';
 import classNames from '@helpers/string/classNames';
+import isGzip from '@helpers/bytes/isGzip';
 import {getWalletNftCollection, getWalletNftLottie, WALLET_NFT_LOTTIE_MAX_SIZE} from '@lib/wallet/nftKind';
 import {WalletNftImage, WalletNftName, walletNftPicture} from '@components/wallet/collectibles';
 import styles from '@components/wallet/collectibleHeader.module.scss';
 
 export const WALLET_COLLECTIBLE_MEDIA_SIZE = 164;
-
-const isGzip = (bytes: Uint8Array) => bytes[0] === 0x1f && bytes[1] === 0x8b;
 
 function isJsonObject(bytes: Uint8Array) {
   let i = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;

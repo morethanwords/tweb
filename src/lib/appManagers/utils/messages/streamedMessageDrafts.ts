@@ -1,6 +1,7 @@
 import {RichMessage, TextWithEntities} from '@layer';
 import copy from '@helpers/object/copy';
 import deepEqual from '@helpers/object/deepEqual';
+import getCommonPrefixLength from '@helpers/string/commonPrefixLength';
 import {flattenRichMessageSummaryText} from '@lib/richMessage';
 
 export type StreamedMessageDraftContent =
@@ -359,13 +360,4 @@ function isSameScope(a: StreamedMessageDraftScope, b: StreamedMessageDraftScope)
   return a.peerId === b.peerId &&
     a.threadId === b.threadId &&
     a.authorId === b.authorId;
-}
-
-function getCommonPrefixLength(draftText: string, finalText: string) {
-  const length = Math.min(draftText.length, finalText.length);
-  let prefix = 0;
-  while(prefix < length && draftText[prefix] === finalText[prefix]) {
-    ++prefix;
-  }
-  return prefix;
 }

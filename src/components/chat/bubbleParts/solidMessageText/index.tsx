@@ -18,6 +18,7 @@ import {Dynamic, render} from 'solid-js/web';
 import {MessageTextPhase, TextRevealModel, TextRevealSnapshot, TextRevealState} from './textRevealModel';
 import createMessageTextRevealLeafBinding from './revealLeafBinding';
 import styles from './solidMessageText.module.scss';
+import getCommonPrefixLength from '@helpers/string/commonPrefixLength';
 
 export {
   getCommonGraphemePrefixLength,
@@ -480,13 +481,6 @@ function countDroppedQuoteBreaks(value: TextWithEntities, from: number, to: numb
   return count;
 }
 
-function getCommonTextPrefixLength(left: string, right: string) {
-  const length = Math.min(left.length, right.length);
-  let index = 0;
-  while(index < length && left.charCodeAt(index) === right.charCodeAt(index)) ++index;
-  return index;
-}
-
 function getIncrementalRenderStart(
   previous: TextWithEntities,
   current: TextWithEntities,
@@ -498,7 +492,7 @@ function getIncrementalRenderStart(
   if(knownAppend || current.text.startsWith(previous.text)) {
     dirtyStart = previous.text.length;
   } else {
-    const commonPrefix = getCommonTextPrefixLength(previous.text, current.text);
+    const commonPrefix = getCommonPrefixLength(previous.text, current.text);
     dirtyStart = Math.min(
       snapGraphemeOffsetDown(getPreviousOffsets(), commonPrefix),
       snapGraphemeOffsetDown(getCurrentOffsets(), commonPrefix)

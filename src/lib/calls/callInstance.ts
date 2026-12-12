@@ -86,6 +86,7 @@ import {CallMediaState, DiffieHellmanInfo, P2PMediaContent, P2PMessage, PayloadT
 import {isSdpSafeCandidates, isSdpSafeContents, isSdpSafeExchangeId, isSdpSafeSetup} from '@lib/calls/helpers/sdpSafety';
 import OpusDredCall, {DRED_SOURCE_BITRATE} from '@lib/calls/opusDred/opusDredCall';
 import getP2PDredSendUpdate from '@lib/calls/opusDred/p2pDredSendUpdate';
+import isGzip from '@helpers/bytes/isGzip';
 
 const ICE_CANDIDATE_POOL_SIZE = 10;
 // Native tgcalls' Opus ceiling for 1:1 calls (v2/InstanceV2Impl.cpp).
@@ -992,8 +993,7 @@ export default class CallInstance extends CallInstanceBase<{
           continue;
         }
 
-        // 13.0.0 (v3) gzips the payload (magic 1f 8b), older protocols send it raw. Inflate through the size-bounded path: gunzipSync sizes its output by the trailer's ISIZE, so a 1 MiB packet could reserve gigabytes (tgcalls caps it the same way).
-        const payload = decryptedData[0] === 0x1F && decryptedData[1] === 0x8B ?
+        const payload = isGzip(decryptedData) ?
           gzipUncompress(decryptedData, false, P2P_SIGNALING_MAX_INFLATED_BYTES) as Uint8Array :
           decryptedData;
         const str = new TextDecoder().decode(payload);

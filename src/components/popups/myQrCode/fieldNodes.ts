@@ -1,4 +1,10 @@
-import smoothstep01 from '@helpers/number/smoothstep01';
+/**
+ * Where things go on the field: staggered lattices of Android's `QrShareView`, each node moved off by a stable amount.
+ * The gift's field drifts under the screen as one painted tile that repeats (`FieldPeriod`): a node's look
+ * comes from its place in the tile, and a shift by the period gives the same picture. The emoji are placed anew every
+ * frame on a lattice that does not repeat (`placeEmojiField`). Pure, so a test needs no DOM.
+ */
+import {smoothstepBetween} from '@helpers/number/smoothstep01';
 
 export type Rect = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>;
 
@@ -30,10 +36,6 @@ function walkLattice(width: number, height: number, tile: {width: number, height
       callback(mod(row, tile.rows), mod(col, tile.cols), col * dx + shift, row * dy);
     }
   }
-}
-
-export function smoothStep(from: number, to: number, value: number) {
-  return smoothstep01((value - from) / (to - from));
 }
 
 const EMOJI_DX = 86, EMOJI_DY = 70;
@@ -94,19 +96,19 @@ export function placeEmojiField(frame: EmojiFieldFrame, visit: (emoji: PlacedEmo
       if(dy > 0.5) reach = Math.max(reach, dy / Math.max(1, h - frame.focusY));
       else if(dy < -0.5) reach = Math.max(reach, -dy / Math.max(1, frame.focusY));
       reach = Math.min(1, reach);
-      const radialScale = 1 - 0.22 * smoothStep(0.55, 1, reach);
-      const radialAlpha = 1 - 0.2 * smoothStep(0.8, 1, reach);
+      const radialScale = 1 - 0.22 * smoothstepBetween(0.55, 1, reach);
+      const radialAlpha = 1 - 0.2 * smoothstepBetween(0.8, 1, reach);
 
       factor = 1;
       x = squeeze(x, w);
       y = squeeze(y, h);
 
-      let alpha = radialAlpha * smoothStep(0.08, 0.25, factor);
+      let alpha = radialAlpha * smoothstepBetween(0.08, 0.25, factor);
       if(alpha <= 0.004) continue;
       const base = size * radialScale < 10 ? 10 / size : radialScale;
       const scale = Math.max(factor * base, Math.min(size, SQUEEZE_MIN_SIZE) / size);
       const half = size * scale / 2;
-      alpha *= smoothStep(0, SQUEEZE_EDGE_FADE, Math.min(x - half, w - x - half, y - half, h - y - half));
+      alpha *= smoothstepBetween(0, SQUEEZE_EDGE_FADE, Math.min(x - half, w - x - half, y - half, h - y - half));
       if(alpha <= 0.004) continue;
 
       const q = col - (row - (row & 1)) / 2;
