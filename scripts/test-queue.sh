@@ -5,7 +5,8 @@
 #
 # A budget held is not a machine busy: a full run keeps its workers for its whole life with most CPUs idle (a full test:popups
 # here, 2026-12: 14 minutes, the first 4 with 1-4 of 32 CPUs idle and a load of 70-110, the other 10 with 12-21 idle), so a small
-# run of at most TWEB_TEST_QUEUE_NARROWED workers may start beside the budget, out of turn, while the machine is measured idle.
+# run (a partial one with at most TWEB_TEST_QUEUE_NARROWED of its workers) may start beside the budget, out of turn, while the
+# machine is measured idle.
 #
 # The runs join on their own (scripts/testQueue.ts): a Playwright run waits in
 # its config's globalSetup for the workers it resolved to, a full vitest run
@@ -13,10 +14,11 @@
 # …` and a full `vitest run` all queue — `pnpm test` too, when it runs without a
 # terminal as an agent's does; in a terminal it is a watch session and does not.
 # A vitest run of a few files does not queue, it is cheap. A Playwright run
-# narrowed to some files or tests gets at most 4 workers
-# (TWEB_TEST_QUEUE_NARROWED) unless --workers says otherwise, so a few of them
-# share the machine. The queue is off on CI, on machines without flock(1)
-# (macOS), and with TWEB_TEST_QUEUE=0.
+# narrowed to some files or tests, without --workers, is partial (PARTIAL):
+# it asks for the workers of its whole run and, in its turn, starts on as many
+# of them as the budget has free, at least one — the whole budget when nothing
+# else holds it. The queue is off on CI, on machines without flock(1) (macOS),
+# and with TWEB_TEST_QUEUE=0.
 #
 # A Playwright run's servers are up before it asks for its turn: Playwright
 # starts its webServers before globalSetup, so the roughly 25 seconds the
@@ -24,10 +26,11 @@
 # workers — but a waiting run keeps that server (6-7 GB) for as long as it waits.
 #
 #
-# Beside the budget (backfill). A waiting run of at most NARROWED workers starts
-# out of turn, its ticket marked BACKFILL=yes, when all of these hold:
+# Beside the budget (backfill). A waiting run of at most NARROWED workers, or a
+# partial one on NARROWED of them, starts out of turn, its ticket marked
+# BACKFILL=yes, when all of these hold:
 #   * the run at the head of the queue cannot start anyway: the runs in the
-#     budget leave it too few workers. A head that could start is never delayed
+#     budget leave it too few workers (a partial head, none). A head that could start is never delayed
 #     by a run that has not started yet. A head whose checkout counts another
 #     budget (its ticket's OWN_BUDGET) keeps every run in turn: its slack is
 #     not this one's to tell. So does a head of an older copy, whose ticket
@@ -66,14 +69,17 @@
 # The tickets are lines of KEY=value; a field this script added is a line at the
 # end that an older copy of it skips: BACKFILL=can (waiting, may start beside
 # the budget), BACKFILL=yes (started beside it), OWN_BUDGET (the budget of the
-# copy that made it: no run goes beside the budget ahead of a head of another).
+# copy that made it: no run goes beside the budget ahead of a head of another),
+# PARTIAL=<n> (a partial run, which goes beside the budget on at most n workers: its own copy's NARROWED, whatever
+# the copy reading it counts) and, while it waits, ASK (the workers it asks for; its NEED is then 1).
 #
 # Usage:
 #   bash scripts/test-queue.sh       what runs and what waits, in order
 # The runs call it themselves:
 #   bash scripts/test-queue.sh hold <id> <run-pid> <workers> <label>
 #   bash scripts/test-queue.sh wait <id> <run-pid>    (prints the workers granted)
-#   bash scripts/test-queue.sh limits                 (prints the budget and NARROWED)
+#   bash scripts/test-queue.sh shrink <id> <workers>  (a running run gives back what it cannot use)
+#   bash scripts/test-queue.sh limits                 (prints the budget)
 #
 # TWEB_TEST_QUEUE_BUDGET sets the budget: workers for the whole machine.
 # TWEB_TEST_QUEUE_BACKFILL=0 turns the backfill off for the runs this copy starts.
@@ -120,7 +126,17 @@ unlock() { exec 9>&-; }
 tick() { printf -v NOW '%(%s)T' -1; }
 age() { local s=$(( NOW - $1 )); printf -v AGE '%dm%02ds' $((s / 60)) $((s % 60)); }
 
-fresh() { NEED=1 LABEL='?' CHECKOUT='?' SINCE=$NOW STATE=waiting STARTED='' PRIORITY='' BACKFILL='' OWN_BUDGET=''; }
+fresh() { NEED=1 LABEL='?' CHECKOUT='?' SINCE=$NOW STATE=waiting STARTED='' PRIORITY='' BACKFILL='' OWN_BUDGET='' PARTIAL='' ASK=''; }
+
+# the workers a run would take beside the budget: a partial one goes there with no more than its own copy's NARROWED
+beside() { BESIDE=$NEED; [ -z "$PARTIAL" ] || [ "$BESIDE" -le "$PARTIAL" ] || BESIDE=$PARTIAL; }
+
+describe() {
+  local s=s; [ "$NEED" != 1 ] || s=''
+  printf -v DESC '#%d %s · %s, %s worker%s' "$NUM" "$LABEL" "$CHECKOUT" "$NEED" "$s"
+  [ -z "$PRIORITY" ] || DESC+=', priority'
+  [ "$BACKFILL" != yes ] || DESC+=', beside the budget'
+}
 
 # A ticket's fields into globals, and DESC = "#12 popups · rtl, 12 workers". Builtins only: every waiting
 # run reads the whole queue every 2 s, on a machine that is short of CPU by definition.
@@ -128,18 +144,27 @@ load() {
   local k v
   fresh
   while IFS='=' read -r k v; do
-    case $k in NEED|LABEL|CHECKOUT|SINCE|STATE|STARTED|PRIORITY|BACKFILL|OWN_BUDGET) printf -v "$k" '%s' "$v" ;; esac
+    case $k in NEED|LABEL|CHECKOUT|SINCE|STATE|STARTED|PRIORITY|BACKFILL|OWN_BUDGET|PARTIAL|ASK) printf -v "$k" '%s' "$v" ;; esac
   done <"$1"
+  [ -z "$PARTIAL" ] || [ "$STATE" = running ] || [ -z "$ASK" ] || NEED=$ASK
+  beside
   NUM=${1##*/t-}; NUM=$((10#${NUM%%-*}))
-  local s=s; [ "$NEED" != 1 ] || s=''
-  printf -v DESC '#%d %s · %s, %s worker%s' "$NUM" "$LABEL" "$CHECKOUT" "$NEED" "$s"
-  [ -z "$PRIORITY" ] || DESC+=', priority'
-  [ "$BACKFILL" != yes ] || DESC+=', beside the budget'
+  describe
 }
 # the loaded fields back into ticket $1 — in place: the holder's lock is on this very file. The fields an older
-# copy of this script does not know go last.
+# copy of this script does not know go last. A waiting partial run's NEED is the one worker it can start on, which
+# is what an older copy reads as the least its head can start with; the workers it asks for go in ASK.
 store() {
-  printf '%s\n' "NEED=$NEED" "LABEL=$LABEL" "CHECKOUT=$CHECKOUT" "SINCE=$SINCE" "STATE=$STATE" ${STARTED:+"STARTED=$STARTED"} ${PRIORITY:+"PRIORITY=$PRIORITY"} ${BACKFILL:+"BACKFILL=$BACKFILL"} ${OWN_BUDGET:+"OWN_BUDGET=$OWN_BUDGET"} >"$1"
+  local need=$NEED ask=''
+  [ -z "$PARTIAL" ] || [ "$STATE" = running ] || need=1 ask=$NEED
+  printf '%s\n' "NEED=$need" "LABEL=$LABEL" "CHECKOUT=$CHECKOUT" "SINCE=$SINCE" "STATE=$STATE" ${STARTED:+"STARTED=$STARTED"} ${PRIORITY:+"PRIORITY=$PRIORITY"} ${BACKFILL:+"BACKFILL=$BACKFILL"} ${OWN_BUDGET:+"OWN_BUDGET=$OWN_BUDGET"} ${PARTIAL:+"PARTIAL=$PARTIAL"} ${ask:+"ASK=$ask"} >"$1"
+}
+
+# the ticket of run $1 into t, or none; under the queue's lock
+find_ticket() {
+  local x
+  t=''
+  for x in "$Q"/t-*-"$1"; do [ -e "$x" ] && t=$x; done
 }
 
 count_running() {
@@ -164,10 +189,12 @@ hold() {
   fresh
   NEED=$3 LABEL=$4 OWN_BUDGET=$BUDGET
   [ "${TWEB_TEST_QUEUE_PRIORITY:-}" != 1 ] || PRIORITY=1
+  [ "${TWEB_TEST_QUEUE_PARTIAL:-}" != 1 ] || PARTIAL=$NARROWED
   [ "$NEED" -ge 1 ] 2>/dev/null || NEED=1
+  beside
   # Small enough to go beside the budget: by the workers the run asked for — none past the budget, which would
   # cut them to what it holds while the run runs them all (--workers) — and few enough for the slack.
-  [ "$NEED" -gt "$NARROWED" ] || [ "$NEED" -gt "$SLACK" ] || [ "$NEED" -gt "$BUDGET" ] || [ "$BACKFILL_MAX" = 0 ] ||
+  [ "$BESIDE" -gt "$NARROWED" ] || [ "$BESIDE" -gt "$SLACK" ] || [ "$NEED" -gt "$BUDGET" ] || [ "$BACKFILL_MAX" = 0 ] ||
     [ -n "$PRIORITY" ] || BACKFILL=can
   [ "$NEED" -le "$BUDGET" ] || NEED=$BUDGET
   top=$(git rev-parse --show-toplevel 2>/dev/null); CHECKOUT=${top##*/}
@@ -334,17 +361,17 @@ backfill_ok() {
     WHY="the run at the head of the queue can start"
   elif [ "$FILLED_RUNS" -ge "$BACKFILL_MAX" ]; then
     WHY="$FILLED_RUNS runs are beside the budget already"
-  elif [ $((FILLED + NEED)) -gt "$SLACK" ]; then
+  elif [ $((FILLED + BESIDE)) -gt "$SLACK" ]; then
     # never more than the slack, not even out of the budget's free workers: the head would wait for them
     WHY="the slack of $SLACK workers past the budget is taken"
-  elif [ $((RESERVED + FILLED + NEED)) -gt "$NCPU" ]; then
+  elif [ $((RESERVED + FILLED + BESIDE)) -gt "$NCPU" ]; then
     WHY="all $NCPU CPUs are given out"
   elif [ "$IDLE10" -lt 0 ]; then
     WHY="the CPUs are being measured"
   else
-    cpus=$(( (NEED + ramp) * CPU_PER_WORKER10 + NCPU * 10 / 8 ))
+    cpus=$(( (BESIDE + ramp) * CPU_PER_WORKER10 + NCPU * 10 / 8 ))
     memory known
-    mem=$(( MEM_TOTAL * 15 / 100 + (NEED + ramp) * MEM_PER_WORKER ))
+    mem=$(( MEM_TOTAL * 15 / 100 + (BESIDE + ramp) * MEM_PER_WORKER ))
     if [ "$IDLE10" -lt "$cpus" ]; then
       WHY="$((IDLE10 / 10)) of $NCPU CPUs are idle, it needs $(( (cpus + 9) / 10 ))"
     elif [ "$MEM_AVAIL" -lt "$mem" ]; then
@@ -355,7 +382,7 @@ backfill_ok() {
 }
 
 wait_turn() {
-  local id=$1 pid=$2 start t x first first_need first_budget first_num ramp prio filler how seen=0 key said="" said_at=0
+  local id=$1 pid=$2 start t x first first_need first_budget first_num ramp prio filler how grant room seen=0 key said="" said_at=0
   local -a ahead keys cand_num cand_need cand_budget
   tick; start=$NOW
   WHO=$pid
@@ -364,7 +391,7 @@ wait_turn() {
     sample
     reap
     tick
-    t=""; for x in "$Q"/t-*-"$id"; do [ -e "$x" ] && t=$x; done
+    find_ticket "$id"
     if [ -z "$t" ]; then
       unlock
       [ "$seen" = 0 ] || die "this run's ticket is gone: its holder died"
@@ -382,10 +409,11 @@ wait_turn() {
         ahead+=("running $DESC — for $AGE"); keys+=("r$NUM")
       else
         [ -n "$first" ] || { first=$x; first_need=$NEED; first_budget=$OWN_BUDGET; first_num=$NUM; }
+        [ "$first" != "$x" ] || [ -z "$PARTIAL" ] || first_need=1
         [ "$x" = "$t" ] || [ -z "$PRIORITY" ] || prio=$NUM
         if [[ "$x" < "$t" ]]; then
           ahead+=("waiting $DESC"); keys+=("w$NUM")
-          [ "$BACKFILL" != can ] || { cand_num+=("$NUM"); cand_need+=("$NEED"); cand_budget+=("$OWN_BUDGET"); }
+          [ "$BACKFILL" != can ] || { cand_num+=("$NUM"); cand_need+=("$BESIDE"); cand_budget+=("$OWN_BUDGET"); }
         fi
       fi
     done
@@ -396,17 +424,21 @@ wait_turn() {
       break
     done
     load "$t"
-    how=''
     # In its turn: by the budget, as ever — and, while runs are beside it, within the machine's CPUs. (Only then:
     # a budget set past the CPUs must still let its runs start.)
-    if [ "$first" = "$t" ] && [ $(( RESERVED + NEED )) -le "$BUDGET" ] &&
-      { [ "$FILLED" = 0 ] || [ $(( RESERVED + FILLED + NEED )) -le "$NCPU" ]; }; then
-      how=turn BACKFILL=''
+    room=$(( BUDGET - RESERVED ))
+    [ "$FILLED" = 0 ] || [ $(( NCPU - RESERVED - FILLED )) -ge "$room" ] || room=$(( NCPU - RESERVED - FILLED ))
+    how='' grant=$NEED
+    [ -z "$PARTIAL" ] || [ "$room" -ge "$grant" ] || grant=$room
+    if [ "$first" = "$t" ] && [ "$grant" -ge 1 ] && [ "$grant" -le "$room" ]; then
+      how=turn BACKFILL='' NEED=$grant
     elif [ "$BACKFILL" = can ] && backfill_ok; then
-      how=backfill BACKFILL=yes
+      how=backfill NEED=$BESIDE
     fi
     if [ -n "$how" ]; then
       STATE=running STARTED=$NOW
+      describe
+      [ "$how" != backfill ] || BACKFILL=yes
       store "$t"
       unlock
       age "$start"
@@ -415,6 +447,7 @@ wait_turn() {
       elif [ -n "$said" ]; then
         echo "[test-queue] $DESC starts after waiting $AGE" >&2
       fi
+      [ -z "$PARTIAL" ] || [ -n "$said" ] || [ "$how" = backfill ] || echo "[test-queue] $DESC starts on $NEED workers" >&2
       echo "$NEED"
       return 0
     fi
@@ -432,6 +465,21 @@ wait_turn() {
     sleep "$POLL"
   done
   exit 1
+}
+
+shrink() {
+  local id=$1 n t
+  [ -n "${2:-}" ] || die "shrink: no workers given"
+  [[ $2 =~ ^[0-9]+$ ]] || die "shrink: not a number of workers: $2"
+  count n "$2" 0
+  tick
+  lock || exit 1
+  find_ticket "$id"
+  if [ -n "$t" ]; then
+    load "$t"
+    [ "$STATE" != running ] || [ "$n" -ge "$NEED" ] || { NEED=$n; store "$t"; }
+  fi
+  unlock
 }
 
 status() {
@@ -463,8 +511,9 @@ status() {
 case "${1:-status}" in
   hold) shift; hold "$@" ;;
   wait) shift; wait_turn "$@" ;;
+  shrink) shift; shrink "$@" ;;
   status) status ;;
-  limits) echo "$BUDGET $NARROWED" ;;
+  limits) echo "$BUDGET" ;;
   *) die "unknown command '$1' — see the header of $0" ;;
 # On the line of `esac`, so read with it: a run's processes live as long as the run, and a copy of this file edited
 # in place under them would have them read on from where they stopped, in the middle of another text.

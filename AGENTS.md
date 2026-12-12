@@ -835,9 +835,11 @@ import {Message, Chat, User, InputPeer} from '@layer';
   `[test-queue] … waits for its turn` and sit there: start suites in the
   background, never kill a waiting run to retry it, and see who is ahead with
   `bash scripts/test-queue.sh`. A Playwright run narrowed to some files or
-  tests gets at most 4 workers unless `--workers` says otherwise, so a few of
-  them share the machine; vitest on a few files does not queue at all.
-  Such a small run may also start out of turn, beside the budget, while the
+  tests (without `--workers`) starts in its turn on as many workers as the
+  budget has free, at least one — the whole budget when nothing else holds it;
+  vitest on a few files does not queue at all.
+  Such a run may also start out of turn, beside the budget, on at most 4
+  workers (or a run of at most 4 workers), while the
   run at the head of the queue could not start anyway and the machine is
   measured idle — CPUs and memory alike: a full run holds its workers for its
   whole life, and most of it leaves them idle. The head still starts as soon as

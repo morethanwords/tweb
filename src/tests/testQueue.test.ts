@@ -6,9 +6,12 @@ import path from 'path';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 import pause from '@helpers/schedulers/pause';
 import writeAtomic from '@/tests/helpers/writeAtomic';
+import {giveBackUnused, isPartialPlaywrightRun} from '../../scripts/testQueue';
 
 const SCRIPT = path.resolve(__dirname, '../../scripts/test-queue.sh');
 const OLD_COMMIT = '038640c96';
+// the last copy from before partial runs
+const PRE_PARTIAL_COMMIT = '630190c9e';
 const CPUS = 32;
 // a second of the simulated machine, in real milliseconds: the script measures time by the CPU counters
 const SECOND_MS = 20;
@@ -27,13 +30,15 @@ const canRun = (() => {
   }
 })();
 
-const oldScript = (() => {
+function scriptAt(commit: string) {
   try {
-    return execFileSync('git', ['show', `${OLD_COMMIT}:scripts/test-queue.sh`], {cwd: path.dirname(SCRIPT), env: cleanEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']});
+    return execFileSync('git', ['show', `${commit}:scripts/test-queue.sh`], {cwd: path.dirname(SCRIPT), env: cleanEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore']});
   } catch{
     return '';
   }
-})();
+}
+const oldScript = scriptAt(OLD_COMMIT);
+const prePartialScript = scriptAt(PRE_PARTIAL_COMMIT);
 
 let root: string, repo: string, queue: string, procDir: string, cgroupDir: string;
 let processes: ChildProcess[];
@@ -100,13 +105,26 @@ const running = (need: number, extra: Record<string, string | number> = {}) =>
 const waiting = (need: number, extra: Record<string, string | number> = {}) =>
   ({...other(need), STATE: 'waiting', ...extra});
 
-function join(need: number, {script = SCRIPT, extraEnv = {}}: {script?: string, extraEnv?: Record<string, string>} = {}) {
+type JoinOptions = {script?: string, extraEnv?: Record<string, string>};
+
+function ticketOf(id: string) {
+  const name = readdirSync(queue).find((file) => file.endsWith(`-${id}`));
+  return name ? readFileSync(path.join(queue, name), 'utf8') : '';
+}
+
+// a run's ticket, with nobody waiting on it
+function hold(need: number, {script = SCRIPT, extraEnv = {}}: JoinOptions = {}) {
   const run = track(spawn('sleep', ['600'], {stdio: 'ignore'}));
   symlinkSync('self', path.join(procDir, String(run.pid)));
   const id = `run${++nextId}`;
   const runEnv = env(extraEnv);
   const holder = track(spawn('bash', [script, 'hold', id, String(run.pid), String(need), 'test'], {cwd: repo, env: runEnv, stdio: 'ignore', detached: true}));
-  const wait = track(spawn('bash', [script, 'wait', id, String(run.pid)], {cwd: repo, env: runEnv, stdio: ['ignore', 'pipe', 'pipe']}));
+  return {run, id, runEnv, holder, ticket: () => ticketOf(id)};
+}
+
+function join(need: number, options: JoinOptions = {}) {
+  const {run, id, runEnv, holder, ticket} = hold(need, options);
+  const wait = track(spawn('bash', [options.script ?? SCRIPT, 'wait', id, String(run.pid)], {cwd: repo, env: runEnv, stdio: ['ignore', 'pipe', 'pipe']}));
   let stdout = '', stderr = '';
   wait.stdout.on('data', (chunk) => stdout += chunk);
   wait.stderr.on('data', (chunk) => stderr += chunk);
@@ -114,14 +132,12 @@ function join(need: number, {script = SCRIPT, extraEnv = {}}: {script?: string, 
   const started = new Promise<string>((resolve, reject) => wait.on('close', (code) => code === 0 ? resolve(stdout.trim()) : reject(new Error(`wait exited ${code}: ${stderr}`))));
   started.catch(() => {});
   return {
+    id,
     pid: run.pid,
     waiter: wait,
     started,
     stderr: () => stderr,
-    ticket: () => {
-      const name = readdirSync(queue).find((file) => file.endsWith(`-${id}`));
-      return name ? readFileSync(path.join(queue, name), 'utf8') : '';
-    },
+    ticket,
     end: () => {
       run.kill();
       try {
@@ -136,6 +152,7 @@ async function startsWithin(run: {started: Promise<string>}, ms: number) {
 }
 
 const MEASURED_MS = 25 * SECOND_MS + 600;
+const HEAD_CAN_START = /the run at the head of the queue can start/;
 
 type Run = ReturnType<typeof join>;
 
@@ -151,6 +168,11 @@ async function waitsFor(run: Run, reason: RegExp) {
   await until(() => reason.test(run.stderr()));
   expect(run.stderr()).toMatch(reason);
   expect(await startsWithin(run, 0)).toBe('waiting');
+}
+
+async function startsOn(run: Run, workers: number, ms = 3000) {
+  expect(await startsWithin(run, ms)).toBe(String(workers));
+  expect(run.ticket()).toMatch(new RegExp(`^NEED=${workers}$`, 'm'));
 }
 
 async function waitsInTurn(run: Run) {
@@ -218,6 +240,113 @@ describe.skipIf(!canRun)('test queue', () => {
     expect(run.ticket()).not.toMatch(/^BACKFILL=/m);
   });
 
+  const partial = {extraEnv: {TWEB_TEST_QUEUE_PARTIAL: '1'}};
+  // never a run to go beside the budget itself, which would keep the runs behind it waiting for another reason
+  const partialInTurn = {extraEnv: {TWEB_TEST_QUEUE_PARTIAL: '1', TWEB_TEST_QUEUE_BACKFILL: '0'}};
+
+  it('tells a partial Playwright run by its arguments', () => {
+    expect(isPartialPlaywrightRun(['e2e/a.spec.ts'])).toBe(true);
+    expect(isPartialPlaywrightRun(['-g', 'name'])).toBe(true);
+    expect(isPartialPlaywrightRun(['-c', 'playwright.popups.config.ts'])).toBe(false);
+    for(const workers of [['-j', '4'], ['-j4'], ['--workers', '4'], ['--workers=4'], ['-xj4'], ['-x', '-j4'], ['-xj', '4']]) {
+      expect(isPartialPlaywrightRun([...workers, 'e2e/a.spec.ts'])).toBe(false);
+    }
+    expect(isPartialPlaywrightRun(['e2e/a.spec.ts', '--', '-j4'])).toBe(true);
+    expect(isPartialPlaywrightRun(['--', '--workers=4'])).toBe(false);
+    expect(isPartialPlaywrightRun(['--', 'e2e/a.spec.ts'])).toBe(false);
+    expect(isPartialPlaywrightRun(['-x'])).toBe(false);
+    expect(isPartialPlaywrightRun(['--test-list-invert', 'skip.txt'])).toBe(true);
+    expect(isPartialPlaywrightRun(['--last-failed'])).toBe(true);
+    expect(isPartialPlaywrightRun(['--last-failed-file', 'state.json'])).toBe(false);
+  });
+
+  it('leaves a ticket as it is when shrink is given a malformed count', async() => {
+    const run = join(24, partial);
+    expect(await startsWithin(run, 3000)).toBe('24');
+    for(const bad of ['1.5', 'x', '-1', '']) {
+      expect(() => execFileSync('bash', [SCRIPT, 'shrink', run.id, bad], {cwd: repo, env: env(), stdio: 'pipe'})).toThrow();
+      expect(run.ticket()).toMatch(/^NEED=24$/m);
+    }
+  });
+
+  it('gives a running ticket back whole from the teardown when no worker count was reported', async() => {
+    const run = join(24, partial);
+    expect(await startsWithin(run, 3000)).toBe('24');
+    const saved = {...process.env};
+    Object.assign(process.env, env());
+    try {
+      giveBackUnused({metadata: {}} as any, run.id)();
+    } finally {
+      process.env = saved;
+    }
+    expect(run.ticket()).toMatch(/^NEED=0$/m);
+  });
+
+  it('rounds a fractional worker count up and keeps the grant of a teardown after a report', async() => {
+    const run = join(24, partial);
+    expect(await startsWithin(run, 3000)).toBe('24');
+    const config = {metadata: {} as any};
+    const saved = {...process.env};
+    Object.assign(process.env, env());
+    try {
+      const teardown = giveBackUnused(config as any, run.id);
+      config.metadata.actualWorkers = 1.5;
+      expect(run.ticket()).toMatch(/^NEED=2$/m);
+      teardown();
+    } finally {
+      process.env = saved;
+    }
+    expect(run.ticket()).toMatch(/^NEED=2$/m);
+  });
+
+  it('starts a partial run on the whole budget when nothing holds it', async() => {
+    await startsOn(join(24, partial), 24);
+  });
+
+  it('starts a partial run on the workers the budget has free', async() => {
+    await ticket(1, running(10));
+    await startsOn(join(24, partial), 14);
+  });
+
+  it('gives the workers a running run cannot use back to the budget', async() => {
+    const run = join(24, partial);
+    expect(await startsWithin(run, 3000)).toBe('24');
+    execFileSync('bash', [SCRIPT, 'shrink', run.id, '2'], {cwd: repo, env: env(), stdio: ['ignore', 'pipe', 'pipe']});
+    expect(run.ticket()).toMatch(/^NEED=2$/m);
+    const next = join(24, partial);
+    expect(await startsWithin(next, 3000)).toBe('22');
+  });
+
+  it('lets a running run that matched no tests give back all its workers', async() => {
+    const run = join(24, partial);
+    expect(await startsWithin(run, 3000)).toBe('24');
+    execFileSync('bash', [SCRIPT, 'shrink', run.id, '0'], {cwd: repo, env: env(), stdio: ['ignore', 'pipe', 'pipe']});
+    expect(run.ticket()).toMatch(/^NEED=0$/m);
+    expect(await startsWithin(join(24, partial), 3000)).toBe('24');
+  });
+
+  it('starts a partial run beside a run that holds the whole budget on no more than TWEB_TEST_QUEUE_NARROWED workers', async() => {
+    await ticket(1, running(24));
+    const run = join(24, partial);
+    expect(await startsWithin(run, MEASURED_MS)).toBe('4');
+    expect(run.ticket()).toMatch(/^BACKFILL=yes$/m);
+  });
+
+  it('never goes ahead of a partial head the budget has a worker for', async() => {
+    await ticket(1, running(23));
+    const head = hold(24, partialInTurn);
+    await until(() => /^ASK=24$/m.test(head.ticket()));
+    await waitsFor(join(4), HEAD_CAN_START);
+  });
+
+  it('counts a partial run ahead of it beside the budget by that run\'s own TWEB_TEST_QUEUE_NARROWED', async() => {
+    await ticket(1, running(24));
+    await ticket(2, running(6, {BACKFILL: 'yes'}));
+    await ticket(3, waiting(1, {ASK: 24, PARTIAL: 4, BACKFILL: 'can', OWN_BUDGET: 24}));
+    const run = join(1, {extraEnv: {TWEB_TEST_QUEUE_NARROWED: '2'}});
+    expect(await startsWithin(run, MEASURED_MS)).toBe('1');
+  });
+
   it('starts a small run beside a full run that holds the budget while the machine is idle', async() => {
     await ticket(1, running(24));
     const run = join(4);
@@ -271,7 +400,7 @@ describe.skipIf(!canRun)('test queue', () => {
   it('never goes ahead of a head that can start', async() => {
     await ticket(1, waiting(20));
     const run = join(4);
-    await waitsFor(run, /the run at the head of the queue can start/);
+    await waitsFor(run, HEAD_CAN_START);
   });
 
   it('goes ahead of a head that cannot start', async() => {
@@ -377,7 +506,7 @@ describe.skipIf(!canRun)('test queue', () => {
   it('never goes ahead of a head of another checkout\'s bigger budget that can start', async() => {
     await ticket(1, waiting(32));
     const run = join(4);
-    await waitsFor(run, /the run at the head of the queue can start/);
+    await waitsFor(run, HEAD_CAN_START);
   });
 
   it('keeps a run in its turn behind a head that counts another budget', async() => {
@@ -660,6 +789,17 @@ describe.skipIf(!canRun)('test queue', () => {
     await ticket(1, running(24));
     const run = join(4, {extraEnv: {TWEB_TEST_QUEUE_BACKFILL: '0'}});
     await waitsInTurn(run);
+  });
+
+  describe.skipIf(!prePartialScript)('beside a copy of the script from before partial runs', () => {
+    it('never goes ahead of a partial head the budget has a worker for', async() => {
+      const old = path.join(root, 'pre-partial-test-queue.sh');
+      writeFileSync(old, prePartialScript);
+      await ticket(1, running(23));
+      const head = hold(24, partialInTurn);
+      await until(() => /^ASK=24$/m.test(head.ticket()));
+      await waitsFor(join(4, {script: old}), HEAD_CAN_START);
+    });
   });
 
   describe.skipIf(!oldScript)('beside a copy of the script from before the backfill', () => {
