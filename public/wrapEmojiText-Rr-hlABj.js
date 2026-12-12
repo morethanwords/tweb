@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+import{Lu as e}from"./index-DUhIHjIr.js";import{s as t}from"./labelControl-DHuR6yYj.js";import{c as n}from"./findConflictingEntity-CjAAbtLb.js";function r(e,r=!1,i){return e?(i??(i=n(e).filter(e=>e._===`messageEntityEmoji`)),t(e,{entities:i,wrappingDraft:r})):t(``)}function i(e,t=!1){return r(e.text,t,e.entities)}function a(t){let n=document.createElement(`span`);return e(()=>{n.replaceChildren(r(t.text,t.isDraft,t.entities))}),n}export{r as n,i as r,a as t};
+//# sourceMappingURL=wrapEmojiText-Rr-hlABj.js.map

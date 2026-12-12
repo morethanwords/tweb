@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+import{tn as e,zs as t}from"./index-DUhIHjIr.js";import{an as n,cn as r,ln as i}from"./app2-B3-yHdYu.js";function a(a={}){let o=document.createElement(`a`);o.classList.add(`anchor-copy`),o.dir=`ltr`;let s;return a.mePath&&(o.href=o.innerText=n+a.mePath,s=()=>r(a.mePath)),a.username&&(o.href=n+a.username,o.innerText=`@`+a.username,s=()=>i(a.username)),e(o,e=>{t(e),a.onClick?a.onClick(s):s()}),o}export{a as t};
+//# sourceMappingURL=anchorCopy-Cay5_Fqp.js.map

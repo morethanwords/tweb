@@ -1,0 +1,1 @@
+{"version":3,"file":"editableFieldContent.module-CweZNaD3.js","names":["editableFieldContent_module_default"],"sources":["../src/scss/modulePartials/editableFieldContent.module.scss"],"sourcesContent":[".editableFieldContent {\n  word-break: break-word;\n  padding: 0.5rem 0;\n  min-height: 1em;\n  width: 100%;\n  font-size: inherit;\n}\n"],"mappings":";"}
