@@ -2,6 +2,7 @@
 // cycle (ChatInput constructs this class at runtime).
 
 import getKnownDuration from '@helpers/getKnownDuration';
+import noop from '@helpers/noop';
 import type ChatInput from '../input';
 import {getAppWindow, getOverlayRoot} from '@helpers/appWindow';
 import {POSTING_NOT_ALLOWED_MAP} from '@components/chat/postingNotAllowedMap';
@@ -20,6 +21,7 @@ import {Listener} from '@helpers/listenerSetter';
 import appNavigationController, {NavigationItem} from '@components/appNavigationController';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import blurActiveElement from '@helpers/dom/blurActiveElement';
+import {getChatTarget, isSameChatTarget} from '@components/chat/chatTarget';
 import {attachClickEvent, simulateClickEvent} from '@helpers/dom/clickEvent';
 import {fastRaf} from '@helpers/schedulers';
 import showPeerPopup from '@components/popups/peer';
@@ -39,6 +41,8 @@ import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 const RECORD_MIN_TIME = 500;
 // Match the official clients' 60-second limit for round video notes.
 const VIDEO_RECORD_MAX_MS = 60_000;
+// * how long a recorder let go before it was shown may take to report its end before the next press is let through
+const STALE_RECORDER_STOP_TIMEOUT = 5000;
 
 // Mirrors the module-local CLASS_NAME in input.ts (`'chat-input'`). The
 // outside-click guards installed while recording test the click target against
@@ -60,7 +64,10 @@ export default class ChatRecording {
   private recordStartTime = 0;
   private recordAccumulatedMs = 0;
   private recordingOverlayListener: Listener;
+  private recordingTarget: () => boolean;
+  private targetGeneration = 0;
   private recordingNavigationItem: NavigationItem;
+  private recordingModeMenu: ReturnType<typeof createContextMenu>;
   private voiceRecordingPanel: VoiceRecordingPanel;
   private videoRecordingPanel: VideoRecordingPanelHandle;
   private playbackAudio: HTMLAudioElement;
@@ -120,31 +127,44 @@ export default class ChatRecording {
     this.setupRecordingModeMenu();
   }
 
+  private isRecordingTargetGone() {
+    return this.destroyed || !!this.recordingTarget && !this.recordingTarget();
+  }
+
+  /**
+   * The composer was given another chat (`ChatInput.cleanup`, the chat's peer or topic changed at once): a recording
+   * pressed in the one before is cancelled — never sent to the new one. One still waiting for its microphone or camera
+   * finds it out as it starts
+   */
+  public onChatTargetChange() {
+    if(this.active && this.isRecordingTargetGone()) {
+      this.onCancelRecordClick();
+    }
+  }
+
+  private keepChatContext() {
+    const {chat} = this.input;
+    const target = getChatTarget(chat);
+    const middleware = chat.middlewareHelper.get();
+    const generation = this.targetGeneration;
+    return () => !this.destroyed &&
+      generation === this.targetGeneration &&
+      middleware() &&
+      isSameChatTarget(chat, target);
+  }
+
+  /**
+   * The composer stops writing to what it shows (`ChatInput.onTargetLeaving`: another chat covers it, which keeps its
+   * peer, topic and middleware, or its chat goes elsewhere): a press not recording yet — its checks or its device still
+   * pending — is the shown chat's no more, and nothing of it (a recording, a toast) happens later
+   */
+  public onTargetLeaving() {
+    if(!this.active) ++this.targetGeneration;
+    this.recordingModeMenu?.close();
+  }
+
   private constructRecorder() {
-    const config = {
-      encoderSampleRate: 48000,
-      monitorGain: 0,
-      numberOfChannels: 1,
-      recordingGain: 1,
-      reuseWorker: true
-    };
-
-    if(isNativeVoiceRecorderSupported()) {
-      try {
-        this.recorder = new NativeVoiceRecorder(config);
-      } catch(err) {
-        console.error('NativeVoiceRecorder constructor error:', err);
-      }
-    }
-
-    if(!this.recorder) {
-      const Recorder = (window as any).Recorder;
-      if(Recorder) try {
-        this.recorder = new Recorder(config);
-      } catch(err) {
-        console.error('Recorder constructor error:', err);
-      }
-    }
+    this.recorder = this.createVoiceRecorder();
 
     if(isNativeVideoRecorderSupported()) {
       try {
@@ -166,100 +186,7 @@ export default class ChatRecording {
 
     attachClickEvent(this.input.btnCancelRecord, this.onCancelRecordClick, {listenerSetter: this.input.listenerSetter});
 
-    this.recorder.onstop = () => {
-      this.setRecording(false);
-      this.input.chatInput.classList.remove('is-locked');
-
-      if(this.waveformAnalyser) {
-        this.waveformAnalyser.finish();
-        this.waveformAnalyser = undefined;
-      }
-      this.teardownLiveWaveform();
-      this.stopPlayback();
-      this.setVoiceRecordingMenuGuard(false);
-    };
-
-    this.recorder.ondataavailable = async(typedArray: Uint8Array) => {
-      this.handMediaPlaybackBack();
-
-      if(this.recordingOverlayListener) {
-        this.input.listenerSetter.remove(this.recordingOverlayListener);
-        this.recordingOverlayListener = undefined;
-      }
-
-      if(this.recordingNavigationItem) {
-        appNavigationController.removeItem(this.recordingNavigationItem);
-        this.recordingNavigationItem = undefined;
-      }
-
-      const waveform = this.waveformAnalyser?.finish();
-      this.waveformAnalyser = undefined;
-
-      if(this.recordCanceled) {
-        return;
-      }
-
-      const sendingParams = {
-        ...this.input.chat.getMessageSendingParams(),
-        ...this.pinnedEphemeralSendingParams
-      };
-      const isEphemeral = !!sendingParams.ephemeral;
-      this.pinnedEphemeralSendingParams = undefined;
-      const duration = this.getRecordingElapsedMs() / 1000 | 0;
-      const middleware = this.input.chat.middlewareHelper.get();
-      const isPaid = !!this.input.chat.starsAmount;
-      // Snapshot the composer before decoding so finishing the send leaves a draft or reply started during decoding alone.
-      const composerState = () => [this.input.isInputEmpty(), this.input.helperType, this.input.replyToMsgId].join();
-      const recordedWith = composerState();
-
-      if(!(await this.input.isSendingConfirmed())) {
-        opusDecodeController.setKeepAlive(false);
-        return;
-      }
-
-      const dataBlob = new Blob([typedArray as BlobPart], {type: 'audio/ogg'});
-      // * the WAV is only for the sender's own bubble to play before the upload is done: on a failure the message goes
-      // * without it, played as recorded where the browser plays Ogg. Decoded before the payment, whose Undo starts as
-      // * it is prepared: the message has to be queued before that ends, and a decoder gives up only after 10 s
-      const objectURLBlob = await opusDecodeController.decode(typedArray, false).then((result) => result.blob, (err) => {
-        console.error('voice message decode error', err);
-        return opusDecodeController.isPlaySupported() ? dataBlob : undefined;
-      });
-      opusDecodeController.setKeepAlive(false);
-
-      // * the composer left it meanwhile (another chat opened, the account switched): it still goes where it was
-      // * recorded, as it went before it waited for its preview - unless it is to be paid for there: the payment, and
-      // * its Undo, go through the composer of that chat, which now shows another one (or another account's)
-      const isShown = !!middleware();
-      if(!isShown && isPaid && !isEphemeral) {
-        return;
-      }
-
-      if(!isEphemeral && isShown) {
-        const preparedPaymentResult = await this.input.paidMessageInterceptor.prepareStarsForPayment(1);
-        if(preparedPaymentResult === PAYMENT_REJECTED) {
-          return;
-        }
-
-        sendingParams.confirmedPaymentResult = preparedPaymentResult;
-      }
-
-      const isUntouched = composerState() === recordedWith;
-      this.input.managers.appMessagesManager.sendFile({
-        ...sendingParams,
-        file: dataBlob,
-        isVoiceMessage: true,
-        isMedia: true,
-        duration,
-        waveform,
-        objectURLBlob,
-        clearDraft: !isShown || isUntouched
-      });
-
-      if(isShown) {
-        this.input.onMessageSent(false, isUntouched, isEphemeral);
-      }
-    };
+    this.wireVoiceRecorder(this.recorder);
 
     if(this.videoRecorder) {
       this.videoRecorder.onstop = () => {
@@ -344,6 +271,133 @@ export default class ChatRecording {
     }
   }
 
+  private createVoiceRecorder() {
+    let recorder: any;
+    const config = {
+      encoderSampleRate: 48000,
+      monitorGain: 0,
+      numberOfChannels: 1,
+      recordingGain: 1,
+      reuseWorker: true
+    };
+
+    if(isNativeVoiceRecorderSupported()) {
+      try {
+        recorder = new NativeVoiceRecorder(config);
+      } catch(err) {
+        console.error('NativeVoiceRecorder constructor error:', err);
+      }
+    }
+
+    if(!recorder) {
+      const Recorder = (window as any).Recorder;
+      if(Recorder) try {
+        recorder = new Recorder(config);
+      } catch(err) {
+        console.error('Recorder constructor error:', err);
+      }
+    }
+
+    return recorder;
+  }
+
+  private wireVoiceRecorder(recorder: any) {
+    recorder.onstop = () => {
+      this.setRecording(false);
+      this.input.chatInput.classList.remove('is-locked');
+
+      if(this.waveformAnalyser) {
+        this.waveformAnalyser.finish();
+        this.waveformAnalyser = undefined;
+      }
+      this.teardownLiveWaveform();
+      this.stopPlayback();
+      this.setVoiceRecordingMenuGuard(false);
+    };
+
+    recorder.ondataavailable = async(typedArray: Uint8Array) => {
+      this.handMediaPlaybackBack();
+
+      if(this.recordingOverlayListener) {
+        this.input.listenerSetter.remove(this.recordingOverlayListener);
+        this.recordingOverlayListener = undefined;
+      }
+
+      if(this.recordingNavigationItem) {
+        appNavigationController.removeItem(this.recordingNavigationItem);
+        this.recordingNavigationItem = undefined;
+      }
+
+      const waveform = this.waveformAnalyser?.finish();
+      this.waveformAnalyser = undefined;
+
+      if(this.recordCanceled) {
+        return;
+      }
+
+      const sendingParams = {
+        ...this.input.chat.getMessageSendingParams(),
+        ...this.pinnedEphemeralSendingParams
+      };
+      const isEphemeral = !!sendingParams.ephemeral;
+      this.pinnedEphemeralSendingParams = undefined;
+      const duration = this.getRecordingElapsedMs() / 1000 | 0;
+      const middleware = this.input.chat.middlewareHelper.get();
+      const isPaid = !!this.input.chat.starsAmount;
+      // Snapshot the composer before decoding so finishing the send leaves a draft or reply started during decoding alone.
+      const composerState = () => [this.input.isInputEmpty(), this.input.helperType, this.input.replyToMsgId].join();
+      const recordedWith = composerState();
+
+      if(!(await this.input.isSendingConfirmed())) {
+        opusDecodeController.setKeepAlive(false);
+        return;
+      }
+
+      const dataBlob = new Blob([typedArray as BlobPart], {type: 'audio/ogg'});
+      // * the WAV is only for the sender's own bubble to play before the upload is done: on a failure the message goes
+      // * without it, played as recorded where the browser plays Ogg. Decoded before the payment, whose Undo starts as
+      // * it is prepared: the message has to be queued before that ends, and a decoder gives up only after 10 s
+      const objectURLBlob = await opusDecodeController.decode(typedArray, false).then((result) => result.blob, (err) => {
+        console.error('voice message decode error', err);
+        return opusDecodeController.isPlaySupported() ? dataBlob : undefined;
+      });
+      opusDecodeController.setKeepAlive(false);
+
+      // * the composer left it meanwhile (another chat opened, the account switched): it still goes where it was
+      // * recorded, as it went before it waited for its preview - unless it is to be paid for there: the payment, and
+      // * its Undo, go through the composer of that chat, which now shows another one (or another account's)
+      const isShown = !!middleware();
+      if(!isShown && isPaid && !isEphemeral) {
+        return;
+      }
+
+      if(!isEphemeral && isShown) {
+        const preparedPaymentResult = await this.input.paidMessageInterceptor.prepareStarsForPayment(1);
+        if(preparedPaymentResult === PAYMENT_REJECTED) {
+          return;
+        }
+
+        sendingParams.confirmedPaymentResult = preparedPaymentResult;
+      }
+
+      const isUntouched = composerState() === recordedWith;
+      this.input.managers.appMessagesManager.sendFile({
+        ...sendingParams,
+        file: dataBlob,
+        isVoiceMessage: true,
+        isMedia: true,
+        duration,
+        waveform,
+        objectURLBlob,
+        clearDraft: !isShown || isUntouched
+      });
+
+      if(isShown) {
+        this.input.onMessageSent(false, isUntouched, isEphemeral);
+      }
+    };
+  }
+
   private onCancelRecordClick = (e?: Event) => {
     if(e) {
       cancelEvent(e);
@@ -357,6 +411,50 @@ export default class ChatRecording {
       opusDecodeController.setKeepAlive(false);
     }
   };
+
+  /**
+   * A take let go before it was shown (its chat went while the device was asked for): the press's guard
+   * (`startRecordingNow`) holds until its recorder has stopped — its end (`onstop`, flushing and closing what it
+   * recorded with) would land on a take started meanwhile. A recorder that never reports its end lets go after a while.
+   */
+  private stopStaleRecorder(recorder: {stop: () => unknown, onstop: () => void, ondataavailable: (...args: any[]) => unknown}) {
+    return new Promise<void>((resolve) => {
+      const {onstop} = recorder;
+      const done = () => {
+        clearTimeout(timeout);
+        if(recorder.onstop === stopped) recorder.onstop = onstop;
+        resolve();
+      };
+      const stopped = () => {
+        onstop();
+        done();
+      };
+      // * one that has not ended by then is retired: whatever it hands over or reports later goes nowhere, and the next
+      // * take records with a recorder of its own (its late end would otherwise land on that take, its data be sent)
+      const retire = () => {
+        recorder.onstop = recorder.ondataavailable = noop;
+        const fresh = this.recorder === recorder && this.createVoiceRecorder();
+        if(fresh) {
+          this.recorder = fresh;
+          this.wireVoiceRecorder(fresh);
+        } else {
+          this.wireVoiceRecorder(recorder);
+        }
+
+        done();
+      };
+      const timeout = setTimeout(retire, STALE_RECORDER_STOP_TIMEOUT);
+      recorder.onstop = stopped;
+      try {
+        const result = recorder.stop();
+        // A voice recorder that returns a stop promise has either delivered its end event by settlement or will never deliver it.
+        if(result instanceof Promise) result.then(done, done);
+      } catch(err) {
+        console.error('stale recorder stop error:', err);
+        done();
+      }
+    });
+  }
 
   private handMediaPlaybackBack() {
     this.releaseMediaPlayback?.();
@@ -838,7 +936,7 @@ export default class ChatRecording {
   private setupRecordingModeMenu() {
     if(!this.recorder || !this.videoRecorder) return;
 
-    const contextMenu = createContextMenu({
+    const contextMenu = this.recordingModeMenu = createContextMenu({
       buttons: [{
         icon: 'microphone',
         text: 'Chat.Input.Record.Voice',
@@ -907,6 +1005,7 @@ export default class ChatRecording {
       replyTo: sendingParams.replyTo
     } : undefined;
     this.recordingEphemeral = !!sendingParams.ephemeral;
+    this.recordingTarget = this.keepChatContext();
     this.isStartingRecording = true;
     const promise = type === 'video' ? this.startVideoRecording() : this.startVoiceRecording();
     Promise.resolve(promise).catch(() => {}).finally(() => {
@@ -917,8 +1016,12 @@ export default class ChatRecording {
   private async startVoiceRecording() {
     const isAnyChat = this.input.chat.peerId.isAnyChat();
     const isEphemeral = this.input.isEphemeralComposerMode();
+    const isSameChat = this.keepChatContext();
+    const {peerId} = this.input.chat;
     const flag: ChatRights = 'send_voices';
-    if(!isEphemeral && isAnyChat && !(await this.input.chat.canSend(flag))) {
+    const canSend = isEphemeral || !isAnyChat || await this.input.chat.canSend(flag);
+    if(!isSameChat()) return;
+    if(!canSend) {
       toastNew({langPackKey: POSTING_NOT_ALLOWED_MAP[flag]});
       return;
     }
@@ -927,22 +1030,26 @@ export default class ChatRecording {
       return;
     }
 
+    if(!isSameChat()) {
+      return;
+    }
+
     this.input.chatInput.classList.add('is-locked');
     blurActiveElement();
 
     let restricted = false;
     if(!isAnyChat) {
-      const userFull = await this.input.managers.appProfileManager.getProfile(this.input.chat.peerId.toUserId());
-      if(userFull?.pFlags.voice_messages_forbidden) {
+      const userFull = await this.input.managers.appProfileManager.getProfile(peerId.toUserId());
+      if(userFull?.pFlags.voice_messages_forbidden && isSameChat()) {
         toastNew({
           langPackKey: 'Chat.SendVoice.PrivacyError',
-          langPackArguments: [await wrapPeerTitle({peerId: this.input.chat.peerId})]
+          langPackArguments: [await wrapPeerTitle({peerId})]
         });
         restricted = true;
       }
     }
 
-    if(restricted || this.destroyed) {
+    if(restricted || !isSameChat()) {
       this.input.chatInput.classList.remove('is-locked');
       return;
     }
@@ -956,11 +1063,14 @@ export default class ChatRecording {
       this.recorder.config.mediaTrackConstraints = microphoneId ? {deviceId: {exact: microphoneId}} : true;
     }
 
-    this.recorder.start().then(() => {
-      if(this.destroyed) {
+    // * returned: the press's guard (`startRecordingNow`) holds until the microphone is given or refused, so a second
+    // * press never starts this take again (the native recorder hands both the same start)
+    return this.recorder.start().then(() => {
+      if(!isSameChat()) {
         this.recordCanceled = true;
-        this.recorder.stop();
-        return;
+        // * the composer is let go at once, as a refused start lets it go: the recorder's end, which would, may never come
+        this.input.chatInput.classList.remove('is-locked');
+        return this.stopStaleRecorder(this.recorder);
       }
 
       this.releaseMediaPlayback = appMediaPlaybackController.setSingleMedia();
@@ -1045,7 +1155,9 @@ export default class ChatRecording {
     const isAnyChat = this.input.chat.peerId.isAnyChat();
     const isEphemeral = this.input.isEphemeralComposerMode();
     const flag: ChatRights = 'send_roundvideos';
-    if(!isEphemeral && isAnyChat && !(await this.input.chat.canSend(flag))) {
+    const canSend = isEphemeral || !isAnyChat || await this.input.chat.canSend(flag);
+    if(this.isRecordingTargetGone()) return;
+    if(!canSend) {
       toastNew({langPackKey: POSTING_NOT_ALLOWED_MAP[flag]});
       return;
     }
@@ -1053,6 +1165,8 @@ export default class ChatRecording {
     if(!isEphemeral && await this.input.showSlowModeTooltipIfNeeded()) {
       return;
     }
+
+    if(this.isRecordingTargetGone()) return;
 
     this.input.chatInput.classList.add('is-locked');
     blurActiveElement();
@@ -1095,10 +1209,13 @@ export default class ChatRecording {
       return;
     }
 
-    if(this.destroyed) {
+    // * (its end is let go with the camera — releaseStream() detaches the recorder's onstop — so nothing of it can land
+    // * on a take started meanwhile, and the press's guard lets go at once: there is no end to wait for)
+    if(this.isRecordingTargetGone()) {
       this.recordCanceled = true;
       this.videoRecorder.stop();
       this.videoRecorder.releaseStream();
+      if(!this.destroyed) this.input.chatInput.classList.remove('is-locked');
       return;
     }
 

@@ -513,6 +513,7 @@ export default class ChatInput {
   private messageEditingGeneration = 0;
   private inputValueGeneration = 0;
   private sendingMessage: Promise<void>;
+  private darkOverlays: number;
   private ownSends: OwnSend[] = [];
   /**
    * The field's draft as the server has it, as far as the field knows: set as a draft from there fills the field and
@@ -1999,19 +2000,21 @@ export default class ChatInput {
       this.setDraft(draft, true, force);
     });
 
-    this.listenerSetter.add(this.appImManager)('peer_changing', (chat) => {
-      if(this.chat === chat && (this.chat.type === ChatType.Chat || this.chat.type === ChatType.Discussion)) {
-        this.saveDraft();
-      }
-    });
+    this.listenerSetter.add(this.appImManager)('peer_changing', (chat) => this.onPeerChanging(chat));
 
     this.listenerSetter.add(this.appImManager)('chat_changing', ({from, to}) => {
       if(this.chat === from) {
         this.autocompleteHelperController.toggleListNavigation(false);
+        this.onTargetLeaving();
       } else if(this.chat === to) {
         this.autocompleteHelperController.toggleListNavigation(true);
       }
     });
+
+    this.listenerSetter.add(this.appImManager)('tab_changing', (tabId) => this.onTabChanging(tabId));
+
+    this.darkOverlays = overlayCounter.hasDarkOverlays;
+    this.listenerSetter.add(overlayCounter)('change', () => this.onOverlaysChange());
 
     this.listenerSetter.add(rootScope)('scheduled_delete', ({peerId, mids}) => {
       if(this.chat.type === ChatType.Scheduled && this.chat.peerId === peerId && mids.includes(this.editMsgId)) {
@@ -2848,7 +2851,32 @@ export default class ChatInput {
     });
   }
 
+  /** The composer stops writing to the target it had (chat, topic, account, story or column changed, or cleanup) */
+  public onTargetLeaving() {
+    this.recordingController?.onTargetLeaving();
+  }
+
+  private onOverlaysChange() {
+    const covered = overlayCounter.hasDarkOverlays > (this.darkOverlays ?? 0);
+    this.darkOverlays = overlayCounter.hasDarkOverlays;
+    if(covered) this.onTargetLeaving();
+  }
+
+  private onTabChanging(tabId: APP_TABS) {
+    if(mediaSizes.isMobile && tabId !== APP_TABS.CHAT) this.onTargetLeaving();
+  }
+
+  private onPeerChanging(chat: Chat) {
+    if(this.chat !== chat) return;
+    this.onTargetLeaving();
+    if(this.chat.type === ChatType.Chat || this.chat.type === ChatType.Discussion) {
+      this.saveDraft();
+    }
+  }
+
   public cleanup(helperToo = true) {
+    this.onTargetLeaving();
+    this.recordingController?.onChatTargetChange();
     this.setMessageInputExpanded(false);
     this.sendingMessage = undefined;
     this.ownSends = [];
