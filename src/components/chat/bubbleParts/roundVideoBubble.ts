@@ -4,11 +4,15 @@ import anchorCallback from '@helpers/dom/anchorCallback';
 import {lerp} from '@helpers/lerp';
 import {doubleRaf} from '@helpers/schedulers';
 import pause from '@helpers/schedulers/pause';
+import noop from '@helpers/noop';
 import {Message} from '@layer';
-import {i18n} from '@lib/langPack';
+import I18n, {i18n} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import appMediaPlaybackController, {MediaSearchContext} from '@components/appMediaPlaybackController';
 import Icon from '@components/icon';
+import Button from '@components/button';
+import Modes from '@config/modes';
+import liteMode from '@helpers/liteMode';
 import {hideToast, toastNew} from '@components/toast';
 import wrapDocument from '@components/wrappers/document';
 import {SpinnerElement} from '@components/spinner';
@@ -16,6 +20,8 @@ import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {getBubbleBackground} from '@components/chat/bubbleShape';
 import {onMediaSpoilerClick} from '@components/wrappers/mediaSpoiler';
 import {MEDIA_SPOILER_CLASS} from '@components/wrappers/mediaSpoilerClass';
+import changeBubble from '@components/chat/changeBubble';
+import type {Middleware} from '@helpers/middleware';
 
 
 type WrapRoundVideoBubbleOptions = {
@@ -36,11 +42,21 @@ export function wrapRoundVideoBubble({
   const content = bubble.querySelector('.bubble-content') as HTMLElement;
 
   const hasBesideButton = !!bubble.querySelector('.bubble-beside-button');
-  const transcribe = document.createElement('div');
-  transcribe.classList.add('bubble-beside-button', 'bubble-beside-button--transcribe', 'with-hover');
+  const transcribe = Button('bubble-beside-button bubble-beside-button--transcribe with-hover', {
+    noRipple: true,
+    ariaLabel: 'AccDescr.TranscribeAudio',
+    asDiv: !Modes.a11y
+  });
   hasBesideButton && transcribe.classList.add('bubble-beside-button--lifted');
   transcribe.append(Icon('transcribe'));
   content.append(transcribe);
+
+  const closeButton = Button('audio-to-text-button', {noRipple: true, ariaLabel: 'AccDescr.ToggleTranscription', asDiv: !Modes.a11y});
+  closeButton.setAttribute('aria-expanded', 'true');
+  closeButton.append(Icon('up'));
+  const moveFocus = (from: HTMLElement, to: HTMLElement) => {
+    if(Modes.a11y && from.contains(from.ownerDocument.activeElement)) to.focus();
+  };
   bubble.classList.add('with-beside-button');
 
   const mediaContainer = bubble.querySelector('.attachment.media-container') as HTMLElement;
@@ -63,8 +79,17 @@ export function wrapRoundVideoBubble({
 
   let hasAddedTranscription = false;
   let isTranscribeDisabled = false;
+  let isMorphing = false;
+  let collapseAfterMorph = false;
+  // * the row turning back into the round is under way: asked again meanwhile (its control), it is the same collapse —
+  // * a second one would draw on the canvas the first removes
+  let isCollapsing = false;
 
   let animatedCanvas: HTMLCanvasElement;
+
+  bubble.middlewareHelper.get().onClean(() => {
+    collapseAfterMorph = false;
+  });
 
   async function drawCurrentFrame() {
     if(!animatedCanvas) return;
@@ -91,7 +116,45 @@ export function wrapRoundVideoBubble({
     }
   }
 
+  function setBubbleForm(isAudio: boolean) {
+    bubbleVideoClassNames.forEach((cls) => bubble.classList.toggle(cls, !isAudio));
+    bubbleAudioClassNames.forEach((cls) => bubble.classList.toggle(cls, isAudio));
+    selectorsToHideWhenCollapsed.forEach((selector) => {
+      const element = bubble.querySelector(selector) as HTMLElement;
+      if(!element) return;
+      if(isAudio) element.style.setProperty('display', 'none', 'important');
+      else element.style.removeProperty('display');
+    });
+  }
+
+  function swapFormInPlace(isAudio: boolean, onDone: () => void) {
+    changeBubble(bubble, () => {
+      // * read when the change is made, not when it was asked for: a focus moved elsewhere meanwhile is left there
+      const hadFocus = Modes.a11y && (isAudio ? transcribe : audioMessageContainer).contains(transcribe.ownerDocument.activeElement);
+      setBubbleForm(isAudio);
+      mediaContainer.style.display = isAudio ? 'none' : 'block';
+      audioMessageContainer.style.display = isAudio ? 'block' : 'none';
+      audioMessageContainer.inert = false;
+      if(isAudio) {
+        transcribe.style.display = 'none';
+        videoSentTime.style.display = 'none';
+      } else {
+        transcribe.style.removeProperty('display');
+        videoSentTime.style.removeProperty('display');
+      }
+
+      if(hadFocus) (isAudio ? closeButton : transcribe).focus();
+    }).catch(noop).finally(onDone);
+  }
+
   async function hideAudio() {
+    if(isCollapsing || !getBubblesContainer()) return;
+    isCollapsing = true;
+    if(!liteMode.isAvailable('motion') || !animatedCanvas) {
+      swapFormInPlace(false, () => isCollapsing = false);
+      return;
+    }
+
     const coords = insideBubbleContainerCoords();
     const initialThumbBcr = audioMessageContainer.querySelector('.audio-thumb')?.getBoundingClientRect();
     const initialThumbLeft = coords.x(initialThumbBcr.left + initialThumbBcr.width / 2);
@@ -118,6 +181,8 @@ export function wrapRoundVideoBubble({
     getBubblesContainer().append(animatedCanvas);
 
     transcribe.style.removeProperty('display');
+    moveFocus(audioMessageContainer, transcribe);
+    if(Modes.a11y) audioMessageContainer.inert = true;
 
     const initialHeight = content.clientHeight;
     const initialWidth = content.clientWidth;
@@ -134,13 +199,7 @@ export function wrapRoundVideoBubble({
     mediaContainer.style.position = 'absolute';
     mediaContainer.style.display = 'block';
 
-    bubbleVideoClassNames.forEach((cls) => bubble.classList.add(cls));
-    bubbleAudioClassNames.forEach((cls) => bubble.classList.remove(cls));
-
-    selectorsToHideWhenCollapsed.forEach((selector) => {
-      const elementToHide = bubble.querySelector(selector) as HTMLElement;
-      elementToHide?.style.removeProperty('display');
-    });
+    setBubbleForm(false);
 
     await doubleRaf();
 
@@ -179,6 +238,7 @@ export function wrapRoundVideoBubble({
       {
         easing: simpleEasing,
         onEnd: () => {
+          isCollapsing = false;
           animatedCanvas.remove();
           animatedCanvas = undefined;
 
@@ -204,6 +264,28 @@ export function wrapRoundVideoBubble({
     );
   }
 
+  function endMorph(middleware: Middleware) {
+    isMorphing = false;
+    if(!middleware()) return;
+    if(collapseAfterMorph) {
+      collapseAfterMorph = false;
+      void hideAudio();
+    }
+  }
+
+  // * the row turns back into the round — after the morph into the row, when that is still under way: one at a time on
+  // * the canvas they share (the row's control takes the focus, and a press, before that morph is done)
+  function collapse() {
+    if(isMorphing) collapseAfterMorph = true;
+    else if(audioMessageContainer.style.display !== 'none') void hideAudio();
+  }
+
+  function setOpenerLabel() {
+    transcribe.setAttribute('aria-label', I18n.format(hasAddedTranscription ? 'AccDescr.ToggleTranscription' : 'AccDescr.TranscribeAudio', true));
+    if(hasAddedTranscription) transcribe.setAttribute('aria-expanded', 'false');
+    else transcribe.removeAttribute('aria-expanded');
+  }
+
   async function showAudio() {
     if(!rootScope.getPremium()) {
       toastNew({
@@ -216,13 +298,17 @@ export function wrapRoundVideoBubble({
       return;
     }
 
-    if(isTranscribeDisabled) return;
+    // * the collapse shows the opener before its morph is done: a morph started then would draw on the canvas it removes
+    if(isTranscribeDisabled || isCollapsing) return;
     isTranscribeDisabled = true;
+    const middleware = bubble.middlewareHelper.get();
 
     if(!hasAddedTranscription) {
       hasAddedTranscription = true;
+      setOpenerLabel();
       const spinner = new SpinnerElement();
       transcribe.append(spinner);
+      transcribe.setAttribute('aria-busy', 'true');
       const transcribedText = document.createElement('div');
       transcribedText.classList.add('video-transcribed-text');
       try {
@@ -237,8 +323,24 @@ export function wrapRoundVideoBubble({
       transcribedText.append(createElementFromMarkup(`<span class="clearfix"></span>`));
 
       spinner.remove();
+      transcribe.removeAttribute('aria-busy');
     }
 
+    if(!middleware() || !getBubblesContainer()) {
+      isTranscribeDisabled = false;
+      return;
+    }
+
+    if(!liteMode.isAvailable('motion')) {
+      isMorphing = true;
+      swapFormInPlace(true, () => {
+        isTranscribeDisabled = false;
+        endMorph(middleware);
+      });
+      return;
+    }
+
+    isMorphing = true;
     const bcr = content.getBoundingClientRect();
     const initialSize = bcr.width;
 
@@ -282,6 +384,7 @@ export function wrapRoundVideoBubble({
     content.style.setProperty('border-radius', initialRadius + 'px');
     mediaContainer.style.display = 'none';
 
+    const hadFocus = Modes.a11y && transcribe.contains(transcribe.ownerDocument.activeElement);
     transcribe.style.display = 'none';
     videoSentTime.style.display = 'none';
 
@@ -291,6 +394,7 @@ export function wrapRoundVideoBubble({
     contentWrapper.style.position = 'relative';
 
     audioMessageContainer.style.display = 'block';
+    audioMessageContainer.inert = false;
     const measure: HTMLDivElement = createElementFromMarkup(`
       <div style="position: absolute;width:min-content;opacity:0;"></div>
     `);
@@ -314,6 +418,10 @@ export function wrapRoundVideoBubble({
 
     measure.remove();
     content.append(audioMessageContainer);
+    const activeElement = transcribe.ownerDocument.activeElement;
+    if(hadFocus && (!activeElement || activeElement === transcribe.ownerDocument.body || transcribe.contains(activeElement))) {
+      closeButton.focus();
+    }
 
     await doubleRaf();
 
@@ -388,6 +496,7 @@ export function wrapRoundVideoBubble({
             animatedCanvas.style.removeProperty('opacity');
 
             bubbleTail?.style.removeProperty('transition');
+            endMorph(middleware);
           }
         }
       );
@@ -403,14 +512,9 @@ export function wrapRoundVideoBubble({
     showAudio();
   });
 
-  (async() => {
-    const closeButton = document.createElement('div');
-    closeButton.classList.add('audio-to-text-button');
-    closeButton.append(Icon('up'));
-    closeButton.addEventListener('click', () => {
-      hideAudio();
-    });
+  closeButton.addEventListener('click', collapse);
 
+  (async() => {
     const globalMedia = await globalMediaDeferred;
 
     const audioElement = await wrapDocument({

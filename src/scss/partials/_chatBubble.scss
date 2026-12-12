@@ -669,6 +669,10 @@
       opacity: 0;
     }
 
+    :root:where(.a11y) &.with-hover:focus-visible {
+      opacity: 1;
+    }
+
     html.no-touch body.animation-level-1 & {
       transition: opacity .2s ease-in-out;
     }
@@ -679,6 +683,8 @@
 
     &--transcribe {
       font-size: 1.375rem;
+      border: none;
+      padding: 0;
     }
 
     &--lifted {
