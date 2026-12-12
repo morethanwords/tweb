@@ -6,6 +6,7 @@ import {getFloodWaitTime} from '@appManagers/utils/getFloodWaitTime';
 import {WIDGET_POLL_DEFAULT_PERIOD, WIDGET_POLL_MAX_PERIOD, WIDGET_POLL_MIN_PERIOD} from '@appManagers/constants';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
 import {FullMid, makeFullMid, splitFullMid} from '@appManagers/utils/messages/fullMid';
+import MessageDeletions, {getMessageScope, type MessageScope} from '@appManagers/utils/messages/messageDeletions';
 import createSerializedQueue from '@helpers/createSerializedQueue';
 import clamp from '@helpers/number/clamp';
 import makeError from '@helpers/makeError';
@@ -15,19 +16,21 @@ import type {Message, MessageMedia} from '@layer';
 import type {BroadcastEvents} from '@lib/rootScope';
 import AppStorage from '@lib/storage';
 import type {StoredWidgetHeight} from '@lib/widgetSandbox/sizing';
+import {OwnedStoreKeys, UnsettledWrites} from '@appManagers/utils/messages/ownedStore';
 
 export type WidgetValues = Record<string, string>;
 
 /** How long a widget's request waits for the bot's answer: twice the server's wait (WIDGET_RESPONSE_TIMEOUT). */
 const WIDGET_REQUEST_TIMEOUT = 30e3;
-// Keep the history filters' message fields on disk so a scoped deletion can match messages that are no longer loaded.
-type WidgetMessageScope = Pick<Message.message, '_' | 'mid' | 'date' | 'fromId' | 'saved_peer_id' | 'reply_to'>;
-type WidgetRecord = {values: WidgetValues, message?: WidgetMessageScope};
+type WidgetRecord = {values: WidgetValues, message?: MessageScope};
 const HEIGHTS_KEY = 'heights';
-// Store scope with heights too because a message can have a saved height without any widget storage.
-type StoredHeight = [...StoredWidgetHeight, WidgetMessageScope?];
+/**
+ * A height as the page keeps it, and on disk what its message is told by too: a message may have a height and nothing
+ * in its storage, and a part of the history that goes takes the height as well (one saved before this was kept has
+ * none, and goes as its message does, or with the newest kept)
+ */
+type StoredHeight = [...StoredWidgetHeight, MessageScope?];
 type WidgetStore = Record<FullMid, WidgetRecord> & {[HEIGHTS_KEY]: StoredHeight[], [STORE_OWNER_KEY]: UserId};
-type ScopedDeletion = {at: number, filter: (message: Message.message) => boolean, taken?: Set<FullMid>};
 type SharedStateCarrier = {peerId: PeerId, mid: number};
 type SharedStatePoll = {
   request?: {promise: Promise<number>, carriers: Map<FullMid, SharedStateCarrier & {state: string}>},
@@ -35,26 +38,39 @@ type SharedStatePoll = {
   nextAt: number,
   period: number
 };
-const MAX_SCOPED_DELETIONS = 20;
+/**
+ * How many deletions wait for the store to be the user's (`unsettledWrites`), at most: the oldest go past it - but "Clear
+ * cache", which takes them all
+ */
 const MAX_UNSETTLED_WRITES = 100;
 
 /** The `localStorage` of HTML widgets: one area per message on disk, deleted with the message, the chat's history, the account and on "Clear cache". The framework enforces the 4 KB quota */
 export default class AppWidgetsManager extends AppManager {
   private storage: AppStorage<WidgetStore, AccountDatabase>;
-  private keys: Promise<Set<FullMid>>;
-  private keysFor: PeerId;
-  private clearedPeers = new Map<PeerId, number>();
-  private clearedUpTo = new Map<PeerId, number>();
-  private scopedDeletions = new Map<PeerId, ScopedDeletion[]>();
-  private deletedLegacyMids = new Set<number>();
-  private clearedAt = 0;
-  /** Every write of the store runs one after another, after the ones before have gone to the database (AppStorage writes a moment after it is asked), so none lands after a later one */
+  private keys = new OwnedStoreKeys(() => this.storage.getAllKeys(), [HEIGHTS_KEY, STORE_OWNER_KEY]);
+  private deletions = new MessageDeletions((peerId) => this.appPeersManager.isChannel(peerId));
+  /**
+   * Every write of the store — a commit, a deletion, the heights, "Clear cache" — one after another: each reads what the
+   * ones before it wrote, and starts once they have gone to the database (AppStorage writes a moment after it is
+   * asked), so none lands after a later one
+   */
   private writes = createSerializedQueue();
   private writesAsked = 0;
   private writesPending = 0;
   /** Reads on their way outside the writes: a write waits for them, or it would put over, or back, what they read (AppStorage keeps what a read brings in its cache) */
   private reads = new Set<Promise<unknown>>();
-  private unsettledWrites: {operation: () => Promise<unknown>, takes?: 'deletion' | 'all', userId: PeerId}[] = [];
+  /**
+   * The deletions asked for while the store was not the user's (AppStoragesManager.settleBotStore), in their order, at
+   * most MAX_UNSETTLED_WRITES - "Clear cache" in place of all before it: they go the next time it is, before anything else
+   * is read or written; for the user they were asked for, or not at all (runUnsettledWrites)
+   */
+  private unsettledWrites = new UnsettledWrites(MAX_UNSETTLED_WRITES);
+  /**
+   * What the widgets of messages being sent keep, by their temporary ids, with when their writers were made and the user
+   * the managers acted for then, until the server's ids come (onWidgetMessageSent): here, in the account's own worker,
+   * whichever account a tab shows by then. Nobody else's: another user signed in to the slot through the same managers
+   * neither reads it nor has it written for them
+   */
   private sending = new Map<FullMid, {values: WidgetValues, boundAt: number, userId: PeerId}>();
   private sentAs = new Map<FullMid, number>();
   private expiredQueries = new Map<FullMid, Promise<void>>();
@@ -76,40 +92,27 @@ export default class AppWidgetsManager extends AppManager {
   }
 
   private getKeys() {
-    const userId = this.appStoragesManager.getBotStoresUser();
-    if(this.keysFor !== userId) this.keys = undefined;
-    this.keysFor = userId;
-    return this.keys ??= this.storage.getAllKeys().then((keys) => {
-      return new Set(keys.filter((key) => key !== HEIGHTS_KEY && key !== STORE_OWNER_KEY) as FullMid[]);
-    });
+    return this.keys.get(this.appStoragesManager.getBotStoresUser());
   }
 
   private write(operation: () => Promise<unknown>, takes?: 'deletion' | 'all') {
     const userId = this.appStoragesManager.getBotStoresUser();
     ++this.writesAsked;
     ++this.writesPending;
-    return this.writes.enqueue(async() => {
-      if(userId !== this.appStoragesManager.getBotStoresUser()) return;
-      if(takes === 'all') this.unsettledWrites.length = 0;
-      this.unsettledWrites.push({operation, takes, userId});
-      if(await this.appStoragesManager.settleBotStore('widgets', userId)) {
-        await this.runUnsettledWrites(userId);
-      } else if(!takes) {
-        this.unsettledWrites.pop();
-      } else if(this.unsettledWrites.length > MAX_UNSETTLED_WRITES) {
-        // * the oldest deletion, never "Clear cache": it can only be the first
-        this.unsettledWrites.splice(this.unsettledWrites[0].takes === 'all' ? 1 : 0, 1);
-      }
-    }).then(noop, noop).finally(() => --this.writesPending);
+    return this.writes.enqueue(() => this.unsettledWrites.write({
+      userId,
+      currentUser: this.appStoragesManager.getBotStoresUser(),
+      operation,
+      takes,
+      settle: (userId) => this.appStoragesManager.settleBotStore('widgets', userId),
+      drain: (userId) => this.runUnsettledWrites(userId)
+    })).catch(() => false).finally(() => --this.writesPending);
   }
 
   private async runUnsettledWrites(userId: PeerId) {
-    if(!this.unsettledWrites.length) return;
+    if(!this.unsettledWrites.length) return true;
     await Promise.all(this.reads);
-    for(let write: AppWidgetsManager['unsettledWrites'][number]; (write = this.unsettledWrites[0]);) {
-      if(write.userId === userId) await write.operation().catch(noop);
-      this.unsettledWrites.shift();
-    }
+    return this.unsettledWrites.run(userId);
   }
 
   private async read<K extends keyof WidgetStore>(key: K): Promise<WidgetStore[K]> {
@@ -144,7 +147,7 @@ export default class AppWidgetsManager extends AppManager {
       for(const [fullMid, height, layout] of heights) {
         const {peerId, mid} = splitFullMid(fullMid as FullMid);
         const message = this.appMessagesManager.getMessageByPeer(peerId, mid);
-        const scope = message?._ === 'message' ? getWidgetMessageScope(message) : merged.get(fullMid)?.[3];
+        const scope = message?._ === 'message' ? getMessageScope(message) : merged.get(fullMid)?.[3];
         if(!this.canKeepWidgetStorage(peerId, mid, takenAt, scope)) continue;
         merged.delete(fullMid);
         merged.set(fullMid, [fullMid, height, layout, scope]);
@@ -193,7 +196,7 @@ export default class AppWidgetsManager extends AppManager {
       // as on disk: a writer from before a deletion that took the message neither writes nor clears (a newer one's stays)
       if(
         this.appMessagesManager.isMessageDeleted(peerId, mid) ||
-        this.isWriterCleared(peerId, mid, boundAt, message && getWidgetMessageScope(message))
+        this.isWriterCleared(peerId, mid, boundAt, message && getMessageScope(message))
       ) return;
       if(Object.keys(values).length) this.sending.set(key, {values, boundAt, userId: this.appStoragesManager.getBotStoresUser()});
       else this.sending.delete(key);
@@ -201,9 +204,9 @@ export default class AppWidgetsManager extends AppManager {
     }
 
     if(!this.canKeepWidgetStorage(peerId, mid, boundAt)) return;
-    return this.write(async() => {
+    await this.write(async() => {
       const message = this.appMessagesManager.getMessageByPeer(peerId, mid) as Message.message;
-      const scope = message ? getWidgetMessageScope(message) : (await this.storage.get(key))?.message;
+      const scope = message ? getMessageScope(message) : (await this.storage.get(key))?.message;
       const known = await this.getKeys();
       // again, with nothing to come between it and the write: "Clear cache" or a deletion may have come meanwhile; a
       // clear of the area (nothing left in it) is a write as much, which would take a newer widget's
@@ -214,24 +217,31 @@ export default class AppWidgetsManager extends AppManager {
     });
   }
 
-  /** A widget's last commit comes as its bubble goes, and a deletion is one reason a bubble goes: written then, it would outlive the message. A height has no writer */
-  private canKeepWidgetStorage(peerId: PeerId, mid: number, boundAt?: number, message?: WidgetMessageScope) {
+  /**
+   * Whether the widget of a message may keep anything on disk: not while the message is being sent (a temporary id: what
+   * it writes waits in `sending`), nor once it is gone — deleted, cut off by its channel's history, or cleared
+   * with it — nor a writer (`boundAt`: when it was made) from before a deletion that took it (isWriterCleared). A
+   * widget's last commit comes as its bubble goes, and a deletion is one reason a bubble goes: written then, it would
+   * outlive the message. A height has no writer: of a chat whose history went, it stays while its message is loaded
+   * here.
+   */
+  private canKeepWidgetStorage(peerId: PeerId, mid: number, boundAt?: number, message?: MessageScope) {
     return isSentMid(mid) &&
       !this.appMessagesManager.isMessageDeleted(peerId, mid) &&
       !this.appMessagesManager.isMessageIdUnavailableByChannelCutoff(peerId, mid) &&
-      !(this.deletedLegacyMids.has(mid) && !this.appPeersManager.isChannel(peerId)) &&
-      !(getServerMessageId(mid) <= (this.clearedUpTo.get(peerId) ?? 0)) &&
+      !this.deletions.isMessageCutOff(peerId, mid) &&
       (boundAt === undefined ?
-        !(this.clearedPeers.has(peerId) && !this.appMessagesManager.getMessageByPeer(peerId, mid)) :
+        !(this.deletions.isPeerCleared(peerId) && !this.appMessagesManager.getMessageByPeer(peerId, mid)) :
         !this.isWriterCleared(peerId, mid, boundAt, message));
   }
 
-  private isWriterCleared(peerId: PeerId, mid: number, boundAt: number, message?: WidgetMessageScope) {
-    const key = makeFullMid(peerId, mid);
-    return boundAt <= Math.max(this.clearedAt, this.clearedPeers.get(peerId) ?? 0) ||
-      !!this.scopedDeletions.get(peerId)?.some(({at, filter, taken}) => boundAt <= at && (
-        taken?.has(key) || (!!message && filter(message as Message.message))
-      ));
+  /**
+   * Whether a writer made at `boundAt` is from before "Clear cache", before its chat's history was cleared or the chat
+   * deleted, or before a part of the history that took its message (`message`: what it is told by) went: its widget
+   * still holds what went, and its next commit would put it back.
+   */
+  private isWriterCleared(peerId: PeerId, mid: number, boundAt: number, message?: MessageScope) {
+    return this.deletions.isClearedSince(peerId, mid, boundAt, message);
   }
 
   private forgetSending(filter: (peerId: PeerId, mid: number) => boolean) {
@@ -279,17 +289,13 @@ export default class AppWidgetsManager extends AppManager {
 
     const set = new Set(mids.filter((mid) => isSentMid(mid) && isLegacyMessageId(mid)));
     if(!set.size) return;
-    set.forEach((mid) => this.deletedLegacyMids.add(mid));
+    this.deletions.deleteLegacyMids(set);
     this.tellTabsOfDeletion({mids: [...set]});
     return this.deleteWhere((peerId, mid) => set.has(mid) && !this.appPeersManager.isChannel(peerId));
   }
 
   public deleteWidgetStorageOf(peerId: PeerId, filter: (message: Message.message) => boolean) {
-    const deletions = this.scopedDeletions.get(peerId) ?? [];
-    const scoped: ScopedDeletion = {at: Date.now(), filter};
-    deletions.push(scoped);
-    if(deletions.length > MAX_SCOPED_DELETIONS) deletions.shift();
-    this.scopedDeletions.set(peerId, deletions);
+    const scoped = this.deletions.deleteScoped(peerId, filter);
     this.forgetSending((_peerId, mid) => {
       const message = _peerId === peerId && this.appMessagesManager.getMessageByPeer(peerId, mid);
       return !!message && message._ === 'message' && filter(message);
@@ -322,8 +328,7 @@ export default class AppWidgetsManager extends AppManager {
   }
 
   public deletePeerWidgetStorage(peerId: PeerId, maxId?: number) {
-    if(maxId === undefined) this.clearedPeers.set(peerId, Date.now());
-    else this.clearedUpTo.set(peerId, Math.max(maxId, this.clearedUpTo.get(peerId) ?? 0));
+    this.deletions.clearPeer(peerId, maxId);
     this.tellTabsOfDeletion({peerId, maxId});
     // up to a message: of sent ones only (a message being sent gets an id after it, though its temporary one, rounded,
     // falls within)
@@ -444,7 +449,7 @@ export default class AppWidgetsManager extends AppManager {
   }
 
   public clearWidgetStorage() {
-    this.clearedAt = Date.now();
+    this.deletions.clearAll();
     this.sending.clear();
     this.tellTabsOfDeletion({});
     return this.write(async() => {
@@ -459,9 +464,6 @@ export default class AppWidgetsManager extends AppManager {
   }
 }
 
-function getWidgetMessageScope(message: Message.message): WidgetMessageScope {
-  return {_: 'message', mid: message.mid, date: message.date, fromId: message.fromId, saved_peer_id: message.saved_peer_id, reply_to: message.reply_to};
-}
 
 function isSentMid(mid: number) {
   return Number.isInteger(mid);

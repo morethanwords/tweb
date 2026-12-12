@@ -25,12 +25,25 @@ type Slots = Awaited<ReturnType<typeof readSlots>>;
 
 // * read as stored now and never written back here: the passcode's change reads them too, as it moves them
 async function readSlots() {
-  const accounts = await Promise.all(ACCOUNT_NUMBERS.map((accountNumber) => AccountController.get(accountNumber, true, true)));
-  const userIds = accounts.map((data) => AccountController.getSignedInUserId(data)?.toPeerId(false));
+  const userIds = await Promise.all(ACCOUNT_NUMBERS.map(readSlotUser));
   return {userIds, keepsOf: (accountNumber: ActiveAccountNumber) => (owner: PeerId) => owner === userIds[accountNumber - 2]};
 }
 
-/** The site's MTProto workers tell each other on it that a bot's store of a slot was taken from the user it was kept for: each asks again whether it is its managers' user's (settleBotStore) */
+async function readSlotUser(accountNumber: ActiveAccountNumber) {
+  const data = await AccountController.get(accountNumber, true, true);
+  return AccountController.getSignedInUserId(data)?.toPeerId(false);
+}
+
+function readStoreOwner(accountNumber: ActiveAccountNumber, storeName: BotStoreName) {
+  return new IDBStorage(getDatabaseState(accountNumber), storeName).get<PeerId>(STORE_OWNER_KEY);
+}
+
+/**
+ * The site's MTProto workers tell each other on it that a bot's store of a slot was taken from the user it was kept
+ * for: each asks again whether it is its managers' user's (settleBotStore). A worker that still acts for the user before
+ * - Web A gave the slot to another, or a sign-out in another tab moved or wiped the slots, while it went on in a tab with
+ * no SharedWorker - reads nothing of the next one's from then on, nor writes into it
+ */
 const BOT_STORES_CHANNEL = 'tweb-bot-stores';
 type BotStoresChannelEvents = {taken: {accountNumber: ActiveAccountNumber, storeName: BotStoreName, owner?: PeerId}};
 let botStoresTeller: BroadcastChannelWrapper<BotStoresChannelEvents>;
@@ -144,18 +157,27 @@ export class AppStoragesManager extends AppManager {
     return this.rootScope.myId;
   }
 
-  /**
-   * Whether a bot's store is the slot's user's for `userId`: made theirs as the managers first ask in this worker (claimBotStore), and again once the passcode toggles or another user takes the slot.
-   * Left as it is, and asked again, while nobody is signed in, it cannot be made theirs, or a worker took it away. Each on its own: one is not opened for the other
-   */
-  public settleBotStore(storeName: BotStoreName, userId = this.getBotStoresUser()): Promise<boolean> {
+  public settleBotStore(storeName: BotStoreName, userId = this.getBotStoresUser(), slotsHeld?: boolean): Promise<boolean> {
     if(userId !== this.getBotStoresUser()) return Promise.resolve(false);
     this.botStoresListener ??= this.listenBotStoresTaken();
     const isUsingPasscode = DeferredIsUsingPasscode.isUsingPasscodeUndeferred();
     if(this.botStoresSettledWith !== isUsingPasscode || this.botStoresSettledFor !== userId) this.botStoresSettled = {};
     this.botStoresSettledWith = isUsingPasscode;
     this.botStoresSettledFor = userId;
-    const settling: Promise<boolean> = this.botStoresSettled[storeName] ??= this.claimBotStore(storeName, userId).catch((err) => {
+    const settling = this.botStoresSettled[storeName] ??= this.claimBotStoreOnce(storeName, userId, slotsHeld);
+    if(!slotsHeld) return settling;
+    // Recheck ownership under the slot lock because another worker can reassign the slot before its notification reaches this one.
+    return settling.then(async(settled) => {
+      if(!settled || await readSlotUser(this._accountNumber).catch(noop) !== userId) return false;
+      if(isUsingPasscode || await readStoreOwner(this._accountNumber, storeName).catch(noop) === userId) return true;
+      if(this.botStoresSettled[storeName] === settling) delete this.botStoresSettled[storeName];
+      delete this.botStoresReadFor[storeName];
+      return this.botStoresSettled[storeName] ??= this.claimBotStoreOnce(storeName, userId, slotsHeld);
+    });
+  }
+
+  private claimBotStoreOnce(storeName: BotStoreName, userId: PeerId, slotsHeld?: boolean) {
+    const settling: Promise<boolean> = this.claimBotStore(storeName, userId, slotsHeld).catch((err) => {
       log.error('the bot\'s store was not settled', this._accountNumber, storeName, err);
       return false;
     }).then((settled) => {
@@ -164,6 +186,11 @@ export class AppStoragesManager extends AppManager {
     });
 
     return settling;
+  }
+
+  /** Runs `task` while no sign-out moves the slots or their stores and the passcode stays; the store's own lock is taken inside, never around it. */
+  public whileBotStoreStays<T>(task: () => Promise<T>) {
+    return whilePasscodeStays(() => whileSlotsStay(task));
   }
 
   /** Throws while the store is not the slot's user's for `userId` (settleBotStore) - not one that keeps nothing */
@@ -188,8 +215,8 @@ export class AppStoragesManager extends AppManager {
    * Web A signs accounts in and out of the same slots and knows nothing of what is kept here: as the slot's user comes, a store kept for another user is emptied and becomes theirs (claimSlotBotStore).
    * With the passcode on it is only checked. No sign-out moves the slots meanwhile (`whileSlotsStay`), no other worker claims the store (`whileClaimingBotStore`)
    */
-  private claimBotStore(storeName: BotStoreName, userId: PeerId) {
-    return whilePasscodeStays(() => whileSlotsStay(async() => {
+  private claimBotStore(storeName: BotStoreName, userId: PeerId, slotsHeld?: boolean) {
+    const claim = async() => {
       // * where the slots and the stores are kept; a worker that has not read it yet, or that another one changed it
       // * under (it holds what it read at its start, and is done), is not the one to settle them
       const isUsingPasscode = await readIsUsingPasscode();
@@ -216,7 +243,10 @@ export class AppStoragesManager extends AppManager {
 
         return settled;
       });
-    }));
+    };
+
+    // * the slots' lock is not taken again inside itself: a sign-out waiting for it would stand between the two
+    return slotsHeld ? claim() : this.whileBotStoreStays(claim);
   }
 
   /** Whose a store is with the passcode on, read whole: one that cannot be read throws, rather than being taken for one kept for nobody */

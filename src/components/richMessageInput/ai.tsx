@@ -135,12 +135,8 @@ const createAiEditorButton = ({
       );
       const applyAsSeparateHistoryEvent = (apply: () => boolean | void) => {
         if(!canApplyResult()) return false;
-        editor?.separateHistory();
-        try {
-          return apply() !== false;
-        } finally {
-          editor?.separateHistory();
-        }
+        const run = () => apply() !== false;
+        return editor ? editor.asSeparateHistoryStep(run) : run();
       };
 
       if(shouldCreateRichMessage) {

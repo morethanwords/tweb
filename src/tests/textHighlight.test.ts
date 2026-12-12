@@ -1,15 +1,5 @@
+import '@/tests/helpers/cssHighlightMock';
 import {afterAll, afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
-
-// * jsdom has Range + MutationObserver but no CSS Custom Highlight API — a Set-based stand-in
-// * is enough to observe what gets registered
-vi.hoisted(() => {
-  class HighlightMock extends Set<AbstractRange> {
-    public priority = 0;
-  }
-
-  vi.stubGlobal('CSS', {highlights: new Map<string, HighlightMock>()});
-  vi.stubGlobal('Highlight', HighlightMock);
-});
 
 vi.mock('@helpers/liteMode', () => ({
   default: {isAvailable: vi.fn(() => false)}
@@ -27,7 +17,8 @@ import createHighlight, {
   extractText,
   findQuoteSpan,
   findSearchSpans,
-  reapplyTextHighlights
+  reapplyTextHighlights,
+  createTextMask
 } from '@helpers/dom/textHighlight';
 
 const highlights = new Set<TextHighlight>();
@@ -452,5 +443,79 @@ describe('highlightText', () => {
     expect(registered('tg-search')).toEqual([]);
     expect(CSS.highlights.size).toBe(0);
     expect(highlightSheet()).toBeNull();
+  });
+});
+
+describe('createTextMask', () => {
+  function makeWindow() {
+    const doc = document.implementation.createHTMLDocument('');
+    const win = {document: doc, Highlight, CSS: {highlights: new Map<string, any>()}} as any;
+    Object.defineProperty(doc, 'defaultView', {value: win});
+    return win;
+  }
+
+  const rangeIn = (doc: Document, text: string) => {
+    const node = doc.createTextNode(text);
+    doc.body.append(node);
+    const range = doc.createRange();
+    range.setStart(node, 0);
+    range.setEnd(node, text.length);
+    return range;
+  };
+
+  it('registers in the registry of the window that owns the text, and in no other', () => {
+    const pip = makeWindow();
+    const mask = createTextMask();
+    mask.set([rangeIn(pip.document, 'dear')]);
+    expect([...pip.CSS.highlights.get('tg-mask')]).toHaveLength(1);
+    expect(CSS.highlights.has('tg-mask')).toBe(false);
+    expect(pip.document.head.querySelector('style[data-text-highlight]')).toBeTruthy();
+    expect(document.head.querySelector('style[data-text-highlight]')).toBeNull();
+
+    mask.dispose();
+    expect(pip.CSS.highlights.has('tg-mask')).toBe(false);
+    expect(pip.document.head.querySelector('style[data-text-highlight]')).toBeNull();
+  });
+
+  it('follows the text into another window, leaving nothing in the first', () => {
+    const pip = makeWindow();
+    const mask = createTextMask();
+    mask.set([rangeIn(document, 'dear')]);
+    expect([...CSS.highlights.get('tg-mask') as any]).toHaveLength(1);
+
+    mask.set([rangeIn(pip.document, 'dear')]);
+    expect(CSS.highlights.has('tg-mask')).toBe(false);
+    expect([...pip.CSS.highlights.get('tg-mask')]).toHaveLength(1);
+
+    mask.set([rangeIn(document, 'dear')]);
+    expect(pip.CSS.highlights.has('tg-mask')).toBe(false);
+    expect([...CSS.highlights.get('tg-mask') as any]).toHaveLength(1);
+    mask.dispose();
+    expect(CSS.highlights.has('tg-mask')).toBe(false);
+  });
+
+  it('shares one sheet with the search highlights of the same document: it goes only when neither holds it', async() => {
+    const element = html('matched dear text');
+    const highlight = highlightText({container: element, match: {type: 'search', query: 'text'}});
+    const mask = createTextMask();
+    mask.set([rangeIn(document, 'dear')]);
+    expect(document.head.querySelectorAll('style[data-text-highlight]')).toHaveLength(1);
+
+    highlight.dispose();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(document.head.querySelectorAll('style[data-text-highlight]')).toHaveLength(1);
+    mask.dispose();
+    expect(highlightSheet()).toBeNull();
+  });
+
+  it('masks nothing in a window without the Highlight API', () => {
+    const bare = makeWindow();
+    delete bare.Highlight;
+    const mask = createTextMask();
+    mask.set([rangeIn(bare.document, 'dear')]);
+    expect(bare.CSS.highlights.size).toBe(0);
+    expect(CSS.highlights.has('tg-mask')).toBe(false);
+    mask.dispose();
   });
 });

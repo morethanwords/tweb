@@ -1,0 +1,202 @@
+@use "../../../scss/mixins" as *;
+@use "surface" as *;
+@use "../../../scss/mixins/sendButton" as *;
+
+// * the text of a voice message while it is recorded (liveTextCard.ts): Telegram for iOS's live field over the chat,
+// * above the recording bar. iOS lays it out in points of a 40-point one-line field: here that field is the composer's,
+// * so a point is a fortieth of `--chat-input-height`, and the send button is the composer's (`.btn-send`, 2.5rem)
+
+.card {
+  --dictation-unit: #{$send-button-size};
+  --live-pt: calc(var(--chat-input-height, 3rem) / 40);
+  --live-send-size: #{$send-button-size};
+  --live-send-inset: calc((var(--chat-input-height, 3rem) - var(--live-send-size)) / 2);
+
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  z-index: 3;
+  margin-bottom: calc(var(--live-pt) * 8);
+  // * the composer it is put in lets the pointer through to the chat under it: the card takes it itself
+  pointer-events: auto;
+}
+
+.field {
+  position: relative;
+  z-index: 0;
+  min-height: var(--chat-input-height, 3rem);
+  border-radius: calc(var(--chat-input-height, 3rem) / 2);
+  @include dictation-surface;
+}
+
+.drop {
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+  @include dictation-surface;
+  box-shadow: none;
+}
+
+.rising .field {
+  background-color: transparent;
+  box-shadow: none;
+}
+
+.unopened {
+  .scroller,
+  .bar,
+  .send {
+    opacity: 0;
+  }
+}
+
+.bar {
+  position: absolute;
+  inset-inline-start: 0;
+  bottom: calc(100% + var(--live-pt) * 6);
+  display: flex;
+  align-items: center;
+  gap: calc(var(--dictation-unit) * .21);
+  max-width: 100%;
+
+  > [hidden] {
+    display: none;
+  }
+}
+
+.enhance {
+  display: flex;
+  min-width: 0;
+}
+
+.scroller {
+  // * the line box is 1.3125em to a whole pixel (`rounded-line-height`)
+  --live-text-inset: calc((var(--chat-input-height, 3rem) - 1.3125em) / 2);
+
+  position: relative;
+  box-sizing: content-box;
+  max-height: calc(1.3125em * 3.5);
+  max-height: calc(1lh * 3.5);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-block: var(--live-text-inset);
+  padding-inline: calc(var(--live-pt) * 12) calc(var(--live-send-size) + var(--live-send-inset) + var(--live-pt) * 6);
+  border-radius: inherit;
+  @include rounded-font-size(var(--messages-text-size, 1rem));
+  white-space: pre-wrap;
+  word-break: break-word;
+  unicode-bidi: plaintext;
+  text-align: start;
+  cursor: text;
+
+  &.faded {
+    mask-image: linear-gradient(to bottom, transparent var(--live-text-inset), #000 calc(var(--live-text-inset) + var(--live-pt) * 13));
+  }
+}
+
+.status {
+  margin-inline-start: calc(var(--live-pt) * 1 - 1px);
+  color: var(--secondary-text-color);
+}
+
+.caret {
+  display: inline-block;
+  width: calc(var(--live-pt) * 2);
+  height: 1.15em;
+  // * the same on either side: the text it follows runs in its own direction (`plaintext`), not the box's
+  margin-inline: 1px;
+  vertical-align: -.2em;
+  border-radius: 1px;
+  background-color: var(--primary-color);
+  opacity: 0;
+  pointer-events: none;
+
+  .listening & {
+    opacity: 1;
+  }
+
+  @include animation-level-global(1) {
+    transition: opacity .2s;
+  }
+}
+
+.send {
+  position: absolute;
+  inset-block-start: var(--live-send-inset);
+  inset-inline-end: var(--live-send-inset);
+  width: var(--live-send-size);
+  height: var(--live-send-size);
+  padding: 0;
+  border: none;
+  cursor: pointer;
+  @include send-button-circle($global: true);
+
+  &[hidden] {
+    display: none;
+  }
+
+  &.sendHiding {
+    background-color: transparent;
+    pointer-events: none;
+  }
+
+  &:active .sendFace {
+    opacity: .6;
+    transition: none;
+  }
+}
+
+.sendFace {
+  @include dictation-send-face;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.plane {
+  @include send-button-plane;
+  line-height: 1;
+}
+
+.glyph {
+  font-size: 1.5rem;
+  line-height: 1;
+}
+
+.edit {
+  @include send-button-edit;
+  line-height: 1;
+}
+
+.busy {
+  > .wave,
+  > .plane,
+  > .glyph,
+  > .edit {
+    visibility: hidden;
+  }
+
+  > :global(spinner-element) {
+    inset: 20%;
+    width: auto;
+    height: auto;
+
+    @include animation-level-global(0) {
+      circle {
+        animation: none;
+        stroke-dasharray: 32.98 32.98;
+      }
+    }
+  }
+}
+
+.wave {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  stroke: currentColor;
+  stroke-linecap: round;
+  fill: none;
+}

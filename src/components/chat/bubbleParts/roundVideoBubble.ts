@@ -1,27 +1,36 @@
 import {animateValue, simpleEasing} from '@helpers/animateValue';
 import createElementFromMarkup from '@helpers/createElementFromMarkup';
-import anchorCallback from '@helpers/dom/anchorCallback';
 import {lerp} from '@helpers/lerp';
 import {doubleRaf} from '@helpers/schedulers';
 import pause from '@helpers/schedulers/pause';
 import noop from '@helpers/noop';
 import {Message} from '@layer';
-import I18n, {i18n} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import appMediaPlaybackController, {MediaSearchContext} from '@components/appMediaPlaybackController';
+import type {DeferredMediaElement} from '@components/audio';
 import Icon from '@components/icon';
 import Button from '@components/button';
 import Modes from '@config/modes';
 import liteMode from '@helpers/liteMode';
-import {hideToast, toastNew} from '@components/toast';
+import I18n from '@lib/langPack';
 import wrapDocument from '@components/wrappers/document';
 import {SpinnerElement} from '@components/spinner';
-import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {getBubbleBackground} from '@components/chat/bubbleShape';
 import {onMediaSpoilerClick} from '@components/wrappers/mediaSpoiler';
 import {MEDIA_SPOILER_CLASS} from '@components/wrappers/mediaSpoilerClass';
+import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
+import {getTranscriptionErrorText, markTranscriptOnDevice, mountTranscriptionContent, type TranscriptionContentState} from '@components/audioTranscription';
 import changeBubble from '@components/chat/changeBubble';
+import trackSentMessage from '@components/trackSentMessage';
+import ListenerSetter from '@helpers/listenerSetter';
+import {resolveMessageTranscriptionRoute} from '@components/transcriptionRoute';
+import {canRetryTranscription, getTranscriptionContent, isTranscriptionUpdateFor, type TranscriptionFailure} from '@lib/dictation/transcriptionTypes';
+import type {AppManagers} from '@lib/managers';
 import type {Middleware} from '@helpers/middleware';
+import type {BroadcastEvents} from '@lib/rootScope';
+
+// * the recognizer and its decoders are loaded with the first press: they stay out of every chat's graph
+type MessageTranscription = typeof import('@lib/dictation/messageTranscription');
 
 
 type WrapRoundVideoBubbleOptions = {
@@ -81,15 +90,27 @@ export function wrapRoundVideoBubble({
   let isTranscribeDisabled = false;
   let isMorphing = false;
   let collapseAfterMorph = false;
-  // * the row turning back into the round is under way: asked again meanwhile (its control), it is the same collapse —
-  // * a second one would draw on the canvas the first removes
+  // * the row turning back into the round is under way: asked again meanwhile (its control, the transcription called
+  // * off), it is the same collapse — a second one would draw on the canvas the first removes
   let isCollapsing = false;
+  let retryOnDevice: (managers: AppManagers, middleware: Middleware) => void;
+  let changesAfterMorph: (() => void)[] = [];
+  // Keep cancelled text mounted until collapse finishes so the bubble keeps its starting height for the morph.
+  let textToRemoveOnCollapse: HTMLElement;
+  const removeTextOfCollapse = () => {
+    textToRemoveOnCollapse?.remove();
+    textToRemoveOnCollapse = undefined;
+  };
 
   let animatedCanvas: HTMLCanvasElement;
 
+  const listenerSetter = new ListenerSetter();
   bubble.middlewareHelper.get().onClean(() => {
+    listenerSetter.removeAll();
     collapseAfterMorph = false;
+    changesAfterMorph = [];
   });
+  const {getMessage, whenSent} = trackSentMessage(listenerSetter, () => message);
 
   async function drawCurrentFrame() {
     if(!animatedCanvas) return;
@@ -109,7 +130,7 @@ export function wrapRoundVideoBubble({
   }
 
   function insideBubbleContainerCoords() {
-    const bcr = getBubblesContainer().getBoundingClientRect();
+    const bcr = getBubblesContainer()?.getBoundingClientRect() ?? {left: 0, top: 0};
     return {
       x: (value: number) => value - bcr.left,
       y: (value: number) => value - bcr.top
@@ -141,6 +162,7 @@ export function wrapRoundVideoBubble({
       } else {
         transcribe.style.removeProperty('display');
         videoSentTime.style.removeProperty('display');
+        removeTextOfCollapse();
       }
 
       if(hadFocus) (isAudio ? closeButton : transcribe).focus();
@@ -243,6 +265,7 @@ export function wrapRoundVideoBubble({
           animatedCanvas = undefined;
 
           audioMessageContainer.style.display = 'none';
+          removeTextOfCollapse();
           mediaContainer.style.removeProperty('opacity');
           mediaContainer.style.removeProperty('position');
           mediaContainer.style.display = 'block';
@@ -264,12 +287,130 @@ export function wrapRoundVideoBubble({
     );
   }
 
+  function changeTranscript(change: () => void) {
+    // * one at a time, in the order they came: one made at once (the row hidden meanwhile) never goes before one still
+    // * waiting for the chat's turn, which would then put older words over it
+    if(changeInFlight) trackChange(changeInFlight.then(() => applyChange(change)));
+    else trackChange(applyChange(change));
+  }
+
+  function applyChange(change: () => void): Promise<void> | void {
+    if(isMorphing) changesAfterMorph.push(change);
+    else if(audioMessageContainer.style.display === 'none') change();
+    else return changeBubbleInOrder(change);
+  }
+
+  function changeBubbleInOrder(change: () => void) {
+    let made = false;
+    const promise = changeBubble(bubble, () => {
+      made = true;
+      change();
+    });
+    return made ? undefined : promise;
+  }
+
+  let changeInFlight: Promise<void>;
+  function trackChange(promise: Promise<void> | void) {
+    if(!promise) return;
+    const tracked: Promise<void> = promise.catch(noop).finally(() => {
+      if(changeInFlight === tracked) changeInFlight = undefined;
+    });
+    changeInFlight = tracked;
+  }
+
   function endMorph(middleware: Middleware) {
     isMorphing = false;
     if(!middleware()) return;
+    flushChangesAfterMorph();
     if(collapseAfterMorph) {
       collapseAfterMorph = false;
       void hideAudio();
+    }
+  }
+
+  function flushChangesAfterMorph() {
+    const changes = changesAfterMorph;
+    changesAfterMorph = [];
+    if(changes.length) trackChange(changeBubbleInOrder(() => changes.forEach((change) => change())));
+  }
+
+  function transcribeOnDevice(transcription: MessageTranscription, transcribedText: HTMLElement, managers: AppManagers, middleware: Middleware) {
+    const content = mountTranscriptionContent(transcribedText);
+    middleware.onClean(content.dispose);
+    markTranscriptOnDevice(transcribedText, true);
+    let nextContent: TranscriptionContentState;
+    const setContent = (update: TranscriptionContentState) => {
+      const isQueued = !!nextContent;
+      nextContent = update;
+      if(isQueued) return;
+      changeTranscript(() => {
+        const update = nextContent;
+        nextContent = undefined;
+        if(update) content.set(update);
+      });
+    };
+    transcribedText.setAttribute('aria-busy', 'true');
+    const transcribed = getMessage();
+    const onProgress = (update: BroadcastEvents['message_transcribed']) => {
+      // * every step, the download's end with no text yet among them (its label goes); one called off is the end's. Only
+      // * this device's (`source`): the server's answer to another tab's request is not this text's progress
+      if(!update.source || !isTranscriptionUpdateFor(update, transcribed) || update.cancelled) return;
+      setContent(getTranscriptionContent(update));
+    };
+    rootScope.addEventListener('message_transcribed', onProgress);
+    const stopListening = () => rootScope.removeEventListener('message_transcribed', onProgress);
+    middleware.onClean(stopListening);
+    return transcription.transcribeMessageOnDevice(transcribed, {managers, middleware}).then((final) => {
+      setContent(getTranscriptionContent({text: final}));
+    }, (err) => {
+      if(transcription.isTranscriptionCancelled(err)) {
+        if(middleware()) resetTranscription(transcribedText);
+        return;
+      }
+
+      const failure = (err as TranscriptionFailure)?.reason ? err as TranscriptionFailure : undefined;
+      const showFailure = () => setContent(getTranscriptionContent({text: '', failure}));
+      showFailure();
+      const retry = async(managers: AppManagers, middleware: Middleware) => {
+        if(!canRetryTranscription(failure)) return;
+        retryOnDevice = undefined;
+        setContent(getTranscriptionContent({text: '', pending: true}));
+        const route = await resolveMessageTranscriptionRoute(rootScope.getPremium(), middleware).catch((): undefined => undefined);
+        if(!middleware()) return;
+        if(route === 'device') {
+          content.dispose();
+          void transcribeOnDevice(transcription, transcribedText, managers, middleware);
+        } else if(route === 'cloud') {
+          markTranscriptOnDevice(transcribedText, false);
+          const text = await transcribeInCloud(managers);
+          if(!middleware()) return;
+          setContent(getTranscriptionContent({text: text ?? ''}));
+          if(text === undefined) retryOnDevice = retry;
+        } else {
+          showFailure();
+          retryOnDevice = retry;
+        }
+      };
+      if(failure?.reason === 'failed' || failure?.reason === 'language') retryOnDevice = retry;
+    }).finally(() => {
+      stopListening();
+      transcribedText.removeAttribute('aria-busy');
+    });
+  }
+
+  function transcribeInCloud(managers: AppManagers) {
+    return managers.appMessagesManager.transcribeAudio(getMessage(), true).then((result) => result.text, (): string => undefined);
+  }
+
+  function resetTranscription(transcribedText: HTMLElement) {
+    hasAddedTranscription = false;
+    setOpenerLabel();
+    retryOnDevice = undefined;
+    if(isMorphing || audioMessageContainer.style.display !== 'none') {
+      textToRemoveOnCollapse = transcribedText;
+      collapse();
+    } else {
+      transcribedText.remove();
     }
   }
 
@@ -287,43 +428,70 @@ export function wrapRoundVideoBubble({
   }
 
   async function showAudio() {
-    if(!rootScope.getPremium()) {
-      toastNew({
-        langPackKey: 'AudioAndVideoTranscription.PremiumAlert',
-        langPackArguments: [anchorCallback(() => {
-          hideToast();
-          hotReloadGuard.showPremiumPopup({feature: 'voice_to_text'});
-        })]
-      });
-      return;
-    }
-
     // * the collapse shows the opener before its morph is done: a morph started then would draw on the canvas it removes
     if(isTranscribeDisabled || isCollapsing) return;
     isTranscribeDisabled = true;
+    const managers = bindManagersToSession(rootScope.managers);
     const middleware = bubble.middlewareHelper.get();
 
-    if(!hasAddedTranscription) {
-      hasAddedTranscription = true;
-      setOpenerLabel();
+    if(hasAddedTranscription) {
+      retryOnDevice?.(managers, middleware);
+    } else {
       const spinner = new SpinnerElement();
       transcribe.append(spinner);
       transcribe.setAttribute('aria-busy', 'true');
+      const stopSpinner = () => {
+        spinner.remove();
+        transcribe.removeAttribute('aria-busy');
+      };
+      const release = () => {
+        stopSpinner();
+        isTranscribeDisabled = false;
+      };
+      let sent: Message.message, transcription: MessageTranscription,
+        stored: Awaited<ReturnType<MessageTranscription['getStoredLocalTranscription']>>,
+        route: Awaited<ReturnType<typeof resolveMessageTranscriptionRoute>> | 'stored';
+      try {
+        sent = await whenSent();
+        if(!middleware()) return;
+        const hasAudioRow = !!sent && await getAudioRow(sent);
+        if(!middleware()) return;
+        if(!hasAudioRow) return release();
+
+        transcription = await import('@lib/dictation/messageTranscription');
+        if(!middleware()) return;
+        stored = await transcription.getStoredLocalTranscription(sent, managers);
+        if(!middleware()) return;
+        route = stored?.text ? 'stored' : await resolveMessageTranscriptionRoute(rootScope.getPremium(), middleware);
+        if(!middleware()) return;
+      } catch(err) {
+        if(middleware()) release();
+        return;
+      }
+
+      if(!route) return release();
+
+      removeTextOfCollapse();
+      hasAddedTranscription = true;
+      setOpenerLabel();
       const transcribedText = document.createElement('div');
       transcribedText.classList.add('video-transcribed-text');
-      try {
-        const transcribeResult = await rootScope.managers.appMessagesManager.transcribeAudio(message, true);
-        if(!transcribeResult.text) throw '';
-        transcribedText.innerText = transcribeResult.text;
-      } catch(err) {
-        transcribedText.append(i18n('Chat.Voice.Transribe.Error'));
+      // * each paragraph of the text runs by its own direction; the time it holds stays in the interface's, as it floats
+      transcribedText.style.setProperty('unicode-bidi', 'plaintext');
+      markTranscriptOnDevice(transcribedText, route !== 'cloud');
+      if(route === 'device') {
+        transcribeOnDevice(transcription, transcribedText, managers, middleware).finally(() => stopSpinner());
+      } else {
+        const text = route === 'stored' ? stored.text : await transcribeInCloud(managers);
+        if(text) transcribedText.innerText = text;
+        else transcribedText.append(getTranscriptionErrorText());
+
+        stopSpinner();
       }
+
       audioMessageContainer.append(transcribedText);
       transcribedText.append(audioSentTime);
       transcribedText.append(createElementFromMarkup(`<span class="clearfix"></span>`));
-
-      spinner.remove();
-      transcribe.removeAttribute('aria-busy');
     }
 
     if(!middleware() || !getBubblesContainer()) {
@@ -514,17 +682,38 @@ export function wrapRoundVideoBubble({
 
   closeButton.addEventListener('click', collapse);
 
-  (async() => {
-    const globalMedia = await globalMediaDeferred;
+  // * the row the round turns into, built once from the message as it is once it went: the one being sent plays nothing
+  // * (its row has no playback of its own), and the chat cannot rebuild a row it does not know of
+  let audioRow: Promise<boolean>;
+  function getAudioRow(sent: Message.message) {
+    return audioRow ??= (async() => {
+      const globalMedia = await globalMediaDeferred;
 
-    const audioElement = await wrapDocument({
-      message: message as any,
-      middleware: bubble.middlewareHelper.get(),
-      customAudioToTextButton: closeButton,
-      shouldWrapAsVoice: true,
-      globalMedia,
-      searchContext
-    });
-    audioMessageContainer.append(audioElement);
-  })();
+      const audioElement = await wrapDocument({
+        message: sent as any,
+        middleware: bubble.middlewareHelper.get(),
+        customAudioToTextButton: closeButton,
+        shouldWrapAsVoice: true,
+        globalMedia,
+        searchContext
+      });
+      audioMessageContainer.append(audioElement);
+    })().then(() => true, () => false);
+  }
+
+  const current = getMessage();
+  if(!current.pFlags.is_outgoing) {
+    // Send confirmation can arrive while the bubble is being built, before the chat has a round player to update.
+    const round = mediaContainer?.querySelector<HTMLElement>('.media-round');
+    if(round) confirmSentRound(round, current);
+    void getAudioRow(current);
+  }
+}
+
+export function confirmSentRound(round: HTMLElement, message: Message.message) {
+  if(!round.dataset.isOutgoing) return;
+  (round as any).message = message;
+  round.dataset.mid = '' + message.mid;
+  delete round.dataset.isOutgoing;
+  (round as DeferredMediaElement).onLoad(true);
 }

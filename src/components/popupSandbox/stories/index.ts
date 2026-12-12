@@ -20,3 +20,4 @@ import './wallet';
 import './walletTonConnect';
 import './agent';
 import './wallpapers';
+import './speechToText';

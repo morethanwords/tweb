@@ -11,6 +11,7 @@ import type {MarkdownType} from '@helpers/dom/getRichElementValue';
 import type {InputFormattingTypes} from '@helpers/dom/getInputFormattingTypes';
 import type {InstantViewHeadingLevel} from '@components/instantViewFormatting';
 import type {ButtonBackground, ButtonRowAlign} from '@components/wrappers/buttonTypes';
+import type {ChatInputHistoryStep} from '@components/chat/inputEditor/history';
 
 export type TiptapMarks = NonNullable<JSONContent['marks']>;
 export type TiptapMark = TiptapMarks[number];
@@ -67,6 +68,19 @@ export type ChatInputEditorOptions = {
   onLinkEditor?: (selection: ChatInputEditorSelection) => void,
   onKeyDown?: (event: KeyboardEvent) => boolean,
   onStateChange?: () => void
+};
+
+export type ChatInputReplaceOptions = {
+  /** the step of Undo the change joins (`beginHistoryStep`) instead of the one typing would put it in */
+  historyStep?: ChatInputHistoryStep,
+  /** `false`: the focus stays where it is, and the caret moves only in the document. */
+  focus?: boolean,
+  /**
+   * `true`: a text of several lines splits the line it goes into, as typing it would — its first
+   * line continues the text before the range and its last the text after it — instead of standing
+   * as paragraphs of its own.
+   */
+  joinLines?: boolean
 };
 
 export type ChatInputEditorInputEvent = Event & {
@@ -239,7 +253,12 @@ export interface ChatInputEditor {
   deleteBackward(): boolean;
   destroy(): void;
   focus(): void;
-  focusAtEnd(focus?: boolean): void;
+  /**
+   * The caret at the end of the draft. `afterBlock`: a draft that ends in a table, a photo, a map or a block with no
+   * text (a divider) gets it on the line after that block (the technical trailing paragraph), not in its last cell or
+   * caption nor on the block itself - for what is added after the draft, as dictation does
+   */
+  focusAtEnd(focus?: boolean, afterBlock?: boolean): void;
   getDocument(): JSONContent;
   getMode(): ChatInputEditorMode;
   supportsMarkup(type: MarkdownType): boolean;
@@ -298,21 +317,46 @@ export interface ChatInputEditor {
     from: number,
     to: number,
     text: string,
-    entities?: MessageEntity[]
+    entities?: MessageEntity[],
+    options?: ChatInputReplaceOptions
   ): boolean;
+  getDocumentText(from: number, to: number): string;
+  /**
+   * Where the text from `start` to `end` of `getDocumentText(from, to)` is drawn now: a range in each of the
+   * field's text nodes it is in (what is not text, an emoji drawn as a picture, is left out).
+   */
+  getDocumentTextRanges(from: number, to: number, start: number, end: number): Range[];
+  /**
+   * `getDocumentTextRanges` for many parts of the same text: the text read once, each part's ranges by its offsets in it
+   * (while the document is not changed).
+   */
+  getDocumentTextRangeReader(from: number, to: number): (start: number, end: number) => Range[];
+  getCaretCoords(): {top: number, bottom: number} | undefined;
   replaceDocumentRangeWithRichMessage(from: number, to: number, message: RichMessage): boolean;
   replaceAllText(text: string, entities?: MessageEntity[]): boolean;
   replaceAllRichMessage(message: RichMessage): boolean;
+  replaceAllAsHistoryStep(text: {text: string, entities?: MessageEntity[]}, richMessage?: RichMessage): boolean;
   completeRichMediaUpload(uploadId: string, media: ChatInputRichMedia[]): boolean;
   removeRichMediaUpload(uploadId: string): boolean;
   cancelRichMediaUpload(uploadId: string): boolean;
   replaceRichMediaItem(position: number, activeIndex: number, media: ChatInputRichMedia): boolean;
-  replaceSelection(text: string, entities?: MessageEntity[]): boolean;
+  /**
+   * Puts the caret where text from outside goes, in a field nobody has put one in yet: at the end (`afterBlock`: on
+   * the line after a table, a photo, a map or a divider that ends the draft, as `focusAtEnd` puts it).
+   */
+  placeInsertionCaret(afterBlock?: boolean): void;
+  replaceSelection(text: string, entities?: MessageEntity[], options?: ChatInputReplaceOptions): boolean;
   replaceTextRange(from: number, to: number, text: string, entities?: MessageEntity[]): boolean;
   requestLinkEditor(): boolean;
   resolveAutoCodeLanguages(): Promise<void>;
   restoreSelection(selection: ChatInputEditorSelection, focus?: boolean): void;
   separateHistory(): void;
+  /** Runs `run`; the changes it makes are one step of Undo of their own, joined to nothing before or after them. */
+  asSeparateHistoryStep<T>(run: () => T): T;
+  /** Starts a step of Undo of its own, which the changes given it (`historyStep`) make up, however far apart. */
+  beginHistoryStep(): ChatInputHistoryStep;
+  /** Runs `run`; the changes it makes count as the person's typing for the input event they cause. */
+  asUserInput<T>(run: () => T): T;
   setBodyText(): boolean;
   setContent(content: string | Node): void;
   setCodeBlockLanguage(language: string, element?: HTMLElement): boolean;

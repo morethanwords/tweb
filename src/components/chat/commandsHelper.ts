@@ -34,10 +34,7 @@ export default class CommandsHelper extends AutocompletePeerHelper {
           botPeerId.toUserId() :
           undefined;
         hideCommandAutocomplete(controller);
-        return chatInput.getReadyToSend(() => {
-          chatInput.messageInputField.setValueSilently(text);
-          chatInput.sendMessage(true, ephemeralReceiverId);
-        });
+        return chatInput.sendBotCommand(text, ephemeralReceiverId);
       },
       'Chat.BotCommands'
     );

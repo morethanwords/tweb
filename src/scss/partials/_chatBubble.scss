@@ -2362,32 +2362,31 @@
     &.is-error {
       color: var(--message-primary-color);
     }
+  }
 
-    .audio-transcribing-dots {
-      // Real dots instead of an animated `content`: they keep their width while hidden so the text never shifts; each has
-      // its own keyframes so they accumulate and reset together rather than blink out of step
-      &-dot {
-        opacity: 0;
-        animation-duration: 1.5s;
-        animation-iteration-count: infinite;
-        animation-timing-function: steps(1, end);
+  .audio-transcribing-dots {
+    // real dots (only a pseudo-element can animate `content`) keep their width while hidden; each has its own keyframes so they reset together rather than blink out of step
+    &-dot {
+      opacity: 0;
+      animation-duration: 1.5s;
+      animation-iteration-count: infinite;
+      animation-timing-function: steps(1, end);
 
-        &-1 {
-          animation-name: audio-dots-1;
-        }
+      &-1 {
+        animation-name: audio-dots-1;
+      }
 
-        &-2 {
-          animation-name: audio-dots-2;
-        }
+      &-2 {
+        animation-name: audio-dots-2;
+      }
 
-        &-3 {
-          animation-name: audio-dots-3;
-        }
+      &-3 {
+        animation-name: audio-dots-3;
+      }
 
-        @include animation-level-below(1) {
-          animation: none;
-          opacity: 1;
-        }
+      @include animation-level-below(1) {
+        animation: none;
+        opacity: 1;
       }
     }
   }

@@ -91,4 +91,10 @@ describe('settings search index', () => {
       expect(byKey.has(key as any), `missing ${key}`).toBe(true);
     }
   });
+
+  it('leaves out what a tab only shows in a toast it builds, with no control on the screen to point at', () => {
+    const ids = new Set(generated.entries.map((entry) => entry.id));
+    expect(ids.has('AppSpeechToTextTab:SpeechToText.View')).toBe(false);
+    expect(ids.has('AppSpeechToTextTab:SpeechToText.TranscriptionCloud')).toBe(true);
+  });
 });

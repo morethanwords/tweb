@@ -5,6 +5,7 @@ import pause from '@helpers/schedulers/pause';
 import deferredPromise from '@helpers/cancellablePromise';
 import {logger, LogTypes} from '@lib/logger';
 import {makeMessagesManager, peerId as sendPeerId} from '@/tests/helpers/messageSending';
+import {makeLocalTranscriptionsStorages} from '@/tests/helpers/localTranscriptionsStorage';
 
 const peerId = (99 as UserId).toPeerId(false);
 
@@ -139,6 +140,7 @@ describe('a pending message called off in a private chat', () => {
     Object.assign(manager as any, {
       appMessagesIdsManager: {generateMessageId: (id: number) => id},
       appWidgetsManager: {deleteWidgetStorageByLegacyMids: () => {}},
+      appStoragesManager: makeLocalTranscriptionsStorages(),
       appGroupCallsManager: {onMessagesDeleted: () => {}}
     });
     const findPeerIdByMids = vi.spyOn(manager as any, 'findPeerIdByMids');

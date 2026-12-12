@@ -26,8 +26,7 @@ export interface StorageLayer {
   getAllKeys: () => Promise<IDBValidKey[]>;
   delete: (entryName: string | string[]) => Promise<void>;
   clear: () => Promise<void>;
-  // for a layer that answers before what was written is on the disk
-  whenSaved?: () => Promise<void>;
+  whenSaved?: (committed?: boolean) => Promise<void>;
 };
 
 type StoredData = Record<string, any>;
@@ -41,10 +40,18 @@ function applyChanges(data: StoredData, changes: StoredData) {
   return data;
 }
 
+function makeRevision() {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+}
+
 export default class EncryptedStorageLayer<T extends Database<any>> implements StorageLayer
 {
   private static STORAGE_KEY = 'data';
-  // No delay: updates queued before logout would be saved after the storages were cleared
+  private static REVISION_KEY = 'revision';
+  /**
+   * Having a delay here can break the app after logout, due to the fact that some updates might be queued in here before the
+   * storages were disabled, and after the timeout it will save the data anyway (that might have been cleared for logout)
+   */
   private static STORAGE_THROTTLE_TIME_MS = 0;
 
   private static instances = new Map<string, EncryptedStorageLayer<Database<any>>>();
@@ -61,10 +68,14 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
   private deletedWhileUnread = new Set<string>();
   private mergedWhileUnread = new Set<string>();
   private clearsMiddleware = getMiddleware();
+  /** Another thread of the site writes the store too: each write puts a revision beside the value in the same transaction, `lastRevision` is the one this thread last saw; read alone it tells whether the value changed elsewhere. */
+  private readonly revised: boolean;
+  private lastRevision: string;
 
   private constructor(private db: T, private encryptedStoreName: T['stores'][number]['encryptedName']) {
     this.storage = new IDBStorage(db, encryptedStoreName);
     this.log = logger(`encrypted-storage-${encryptedStoreName}`)
+    this.revised = !!db.stores.find((store) => store.encryptedName === encryptedStoreName)?.sharedEncrypted;
   }
 
   public static getInstance<T extends Database<any>>(db: T, encryptedStoreName: T['stores'][number]['encryptedName']): EncryptedStorageLayer<T> {
@@ -185,12 +196,15 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
     return !this.unread || this.readBeforeWriting();
   }
 
-  // Migration callers can clear the source after a direct write resolves, so that write must reach disk.
-  /** `afterChange`: a write after a change waits when the store still cannot be read. One asked for directly (a store moved in, re-encrypted) is written all the same */
-  private saveToIDB = async(afterChange?: boolean) => {
+  /**
+   * `afterChange`: a write after a change waits for the next one when the store still cannot be read. One asked for
+   * directly (a store moved in, re-encrypted) is written all the same, as it always was: its caller lets go of the
+   * source after it, and the store it fills is new more often than not (the passcode just turned on)
+   */
+  private saveToIDB = async(afterChange?: boolean): Promise<boolean> => {
     const middleware = this.clearsMiddleware.get();
     if(!(await this.loadReadable()) && afterChange) {
-      return;
+      return false;
     }
 
     const startTime = performance.now();
@@ -199,19 +213,26 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
     const encryptedData = await EncryptedStorageLayer.encrypt(this.data);
     // cleared meanwhile (signing out): what was encrypted went with the store. A write asked for directly is written all the same
     if(afterChange && !middleware()) {
-      return;
+      return true;
     }
 
     if(!encryptedData) {
-      await this.storage.delete(EncryptedStorageLayer.STORAGE_KEY);
-      return;
+      await this.storage.delete(this.revised ? [EncryptedStorageLayer.STORAGE_KEY, EncryptedStorageLayer.REVISION_KEY] : EncryptedStorageLayer.STORAGE_KEY);
+      this.lastRevision = undefined;
+      return true;
     }
 
     const encryptedDataSize = encryptedData.length;
 
     const encryptionTime = performance.now();
 
-    await this.storage.save(EncryptedStorageLayer.STORAGE_KEY, encryptedData);
+    if(this.revised) {
+      const revision = makeRevision();
+      await this.storage.save([EncryptedStorageLayer.STORAGE_KEY, EncryptedStorageLayer.REVISION_KEY], [encryptedData, revision]);
+      this.lastRevision = revision;
+    } else {
+      await this.storage.save(EncryptedStorageLayer.STORAGE_KEY, encryptedData);
+    }
 
 
     const endTime = performance.now();
@@ -223,33 +244,53 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
         `${encryptedDataSize} bytes (${formatBytesPure(encryptedDataSize, 2)}) of data in ${f(endTime - startTime)}ms ` +
         `-- (encrypted in ${f(encryptionTime - startTime)}ms, saved in ${f(endTime - encryptionTime)}ms)`)
     }
+
+    return true;
   };
 
   private unsaved: CancellablePromise<void>;
   private saving: Promise<void>;
+  private uncommitted = false;
 
   private saveToIDBThrottled = asyncThrottle(async() => {
     const unsaved = this.unsaved;
     this.unsaved = undefined;
-    const saving = this.saving = this.saveToIDB(true);
+    let unreadable = false;
+    const saving = this.saving = this.saveToIDB(true).then((written) => {
+      if(written) return;
+      unreadable = true;
+      throw new Error('the store cannot be read: the change is not on the disk');
+    });
     try {
       await saving;
+      this.uncommitted = false;
+      unsaved?.resolve();
+    } catch(error) {
+      this.uncommitted = true;
+      unsaved?.reject(error);
+      if(!unreadable) this.log.error('cannot write the store', error);
     } finally {
       if(this.saving === saving) this.saving = undefined;
-      unsaved?.resolve();
     }
   }, EncryptedStorageLayer.STORAGE_THROTTLE_TIME_MS);
 
   private saveChange() {
-    this.unsaved ??= deferredPromise();
+    if(!this.unsaved) {
+      this.unsaved = deferredPromise();
+      this.unsaved.catch(noop);
+    }
+
     this.saveToIDBThrottled();
   }
 
-  // `save` and `delete` can return while changes are still in memory. A reader elsewhere sees only what reached disk.
-  /** Once the changes so far are on the disk, or will not be (unreadable store). The write that carries them, not the store gone quiet: a busy one would keep it waiting */
-  public async whenSaved() {
+  /** `committed`: throws when the changes are not on the disk, so what must not stay there (a deletion) is done again. */
+  public async whenSaved(committed?: boolean) {
+    // A failed flush can leave dirty changes with no pending write to wait for.
+    if(committed && this.uncommitted && !this.unsaved && !this.saving) this.saveChange();
+    // Wait for the write that carries these changes. Waiting for the store to go quiet could stall indefinitely.
+    const writing = this.unsaved ?? this.saving;
     await Promise.all([
-      (this.unsaved ?? this.saving)?.catch(noop),
+      committed ? writing : writing?.catch(noop),
       ...Array.from(this.writesAsStored, (writing) => writing.catch(noop))
     ]);
   }
@@ -293,10 +334,16 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
     return EncryptedStorageLayer.decrypt(copy ? new Uint8Array(bytes) : bytes);
   }
 
-  /** What the disk keeps, decrypted. Throws when it cannot be read or decrypted: kept with another key (passcode changed elsewhere), it is not nothing */
-  private async readAsStored(): Promise<{bytes?: Uint8Array, data: StoredData}> {
-    const bytes = await this.storage.get<Uint8Array>(EncryptedStorageLayer.STORAGE_KEY);
-    return {bytes, data: await this.decryptStored(bytes, true)};
+  private async readValue(): Promise<{bytes?: Uint8Array, revision?: string}> {
+    if(!this.revised) return {bytes: await this.storage.get<Uint8Array>(EncryptedStorageLayer.STORAGE_KEY)};
+    const [bytes, revision] = await this.storage.get<any>([EncryptedStorageLayer.STORAGE_KEY, EncryptedStorageLayer.REVISION_KEY]);
+    return {bytes, revision};
+  }
+
+  /** Throws when it cannot be read or decrypted: kept with another key (the passcode changed elsewhere) it is not nothing. */
+  private async readAsStored(): Promise<{bytes?: Uint8Array, revision?: string, data: StoredData}> {
+    const {bytes, revision} = await this.readValue();
+    return {bytes, revision, data: await this.decryptStored(bytes, true)};
   }
 
   private readFresh() {
@@ -329,7 +376,9 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
       const isAsRead = (current: Uint8Array) => {
         return middleware() && (!current || !bytes ? !current === !bytes : compareUint8Arrays(current, bytes));
       };
-      if(await this.storage.replaceIf(EncryptedStorageLayer.STORAGE_KEY, isAsRead, encryptedData ?? undefined)) {
+      // Keep this copy's old revision so a later reload picks up the other entries it has never read.
+      const revision = this.revised ? {[EncryptedStorageLayer.REVISION_KEY]: makeRevision()} : undefined;
+      if(await this.storage.replaceIf(EncryptedStorageLayer.STORAGE_KEY, isAsRead, encryptedData ?? undefined, undefined, revision)) {
         if(this.data && middleware()) {
           this.takeInMemory(changes);
         }
@@ -344,10 +393,10 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
     for(;;) {
       await this.whenSaved();
       const changes = this.changes;
-      const {data} = await this.readAsStored();
-      // A local write can start and finish during the disk read, so an idle write queue alone cannot make the snapshot current.
+      const {revision, data} = await this.readAsStored();
       if(changes === this.changes && !this.unsaved && !this.saving && !this.writesAsStored.size) {
         this.data = data;
+        this.lastRevision = revision;
         this.setRead();
         return;
       }
@@ -356,10 +405,12 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
 
   /** What is kept, decrypted: nothing when nothing is kept or it cannot be decrypted. Throws when the store cannot be read */
   private async readStored(): Promise<StoredData> {
-    const storageData = await this.storage.get<Uint8Array>(EncryptedStorageLayer.STORAGE_KEY);
+    const {bytes, revision} = await this.readValue();
 
     try {
-      return await this.decryptStored(storageData);
+      const data = await this.decryptStored(bytes);
+      this.lastRevision = revision;
+      return data;
     } catch(error) {
       this.log(error);
       return {};
@@ -367,6 +418,7 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
   }
 
   private async loadFromIDB() {
+    this.lastRevision = undefined;
     try {
       this.data = await this.readStored();
       this.setRead();
@@ -402,6 +454,32 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
       });
       this.deletedWhileUnread.forEach((name) => delete this.data[name]);
       this.setRead();
+    }
+
+    return true;
+  }
+
+  /** Reads the store again when another thread wrote it since: each keeps it whole in memory and writes it back, so a clear in the other one would come back. `forWrite`: whether it is stale has to be known, so one that cannot be told throws and the write is called off. */
+  public async reloadIfChanged(forWrite?: boolean) {
+    await this.waitToLoad();
+    if(!this.revised || !this.data || this.unread) return false;
+    await this.whenSaved();
+    let revision: string;
+    try {
+      revision = await this.storage.get<string>(EncryptedStorageLayer.REVISION_KEY);
+    } catch(error) {
+      if(forWrite) throw error;
+      return false;
+    }
+
+    if(revision === this.lastRevision) return false;
+
+    try {
+      await this.reload();
+    } catch(error) {
+      this.log.error('cannot read the store again', error);
+      if(forWrite) throw error;
+      return false;
     }
 
     return true;
@@ -448,11 +526,17 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
 
   /** Everything kept, for moving the store out (passcode turned off) before it is cleared. Throws while an unreadable store still cannot be read: taken for empty, it would be cleared for good. `fresh`: as the disk keeps it, past this copy */
   public async getAllEntries(fresh?: boolean): Promise<IDBStorage.Entries> {
-    if(!fresh && !(await this.loadReadable())) {
-      throw new Error('the store cannot be read');
-    }
+    if(!fresh) await this.ensureReadable();
 
     return Object.entries(fresh ? await this.readFresh() : this.data);
+  }
+
+  /** One that could not be read is read again here and throws while it still cannot: taken for an empty one before being written whole, what it keeps would be lost. */
+  public async ensureReadable() {
+    await this.ensureLoaded();
+    if(!(await this.loadReadable())) {
+      throw new Error('the store cannot be read');
+    }
   }
 
   public async getAll<T>(): Promise<T[]> {
@@ -480,11 +564,26 @@ export default class EncryptedStorageLayer<T extends Database<any>> implements S
     return this.clears;
   }
 
-  public async clear(): Promise<void> {
+  /** `kept` goes on the disk in the same write as the rest goes, never a moment without it for another worker. */
+  public async clear(kept?: StoredData): Promise<void> {
     ++this.clears;
     this.clearsMiddleware.clean();
-    this.data = {};
+    this.uncommitted = false;
+    this.data = {...kept};
+    this.lastRevision = undefined;
     this.setRead();
-    await this.storage.clear();
+    const encryptedData = kept && await EncryptedStorageLayer.encrypt(this.data);
+    if(!encryptedData) {
+      await this.storage.clear();
+      return;
+    }
+
+    if(this.revised) {
+      const revision = makeRevision();
+      await this.storage.save([EncryptedStorageLayer.STORAGE_KEY, EncryptedStorageLayer.REVISION_KEY], [encryptedData, revision]);
+      this.lastRevision = revision;
+    } else {
+      await this.storage.save(EncryptedStorageLayer.STORAGE_KEY, encryptedData);
+    }
   }
 }

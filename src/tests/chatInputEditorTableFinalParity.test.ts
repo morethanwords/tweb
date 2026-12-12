@@ -23,6 +23,7 @@ import type {ChatInputEditor} from '@components/chat/inputEditor/types';
 import type {RichMessage} from '@layer';
 import I18n from '@lib/langPack';
 import Modes from '@config/modes';
+import DictationWriter from '@components/chat/dictation/dictationWriter';
 import {getEnabledMenuItems, handleMenuKeyDown} from '@helpers/dom/menuKeyboard';
 
 
@@ -511,6 +512,37 @@ describe('telegram-tt final table parity', () => {
     expect(menu.parentElement).toBe(document.body);
     expect(grip.getAttribute('aria-expanded')).toBe('false');
     expect(document.activeElement).toBe(grip);
+  });
+
+  test('the caret at the end of a draft that ends in a table: in its last cell, or after it for what is added (dictation)', () => {
+    const {editor, tiptap} = mountEditor();
+    expect(editor.setDocument(tableDocument([['A', 'B']]))).toBe(true);
+    expect(tiptap.state.doc.lastChild.type.name).toBe('paragraph');
+
+    editor.focusAtEnd(false);
+    expect(tiptap.state.selection.$from.parent.textContent).toBe('B');
+
+    editor.focusAtEnd(false, true);
+    const {$from} = tiptap.state.selection;
+    expect($from.depth).toBe(1);
+    expect($from.parent).toBe(tiptap.state.doc.lastChild);
+  });
+
+  test('dictation keeps the caret the composer put after a trailing table: the words never go into its last cell', () => {
+    const {editor, tiptap} = mountEditor();
+    expect(editor.setDocument(tableDocument([['A', 'B']]))).toBe(true);
+    editor.focusAtEnd(false, true);
+    const writer = new DictationWriter(editor);
+    expect(writer.update(editor, 'hello', '')).toBe(true);
+    expect(tiptap.state.doc.firstChild.textContent).toBe('AB');
+    expect(tiptap.state.doc.child(1).textContent.trim()).toBe('hello');
+
+    const {editor: other, tiptap: otherTiptap} = mountEditor();
+    expect(other.setDocument(tableDocument([['A', 'B']]))).toBe(true);
+    const otherWriter = new DictationWriter(other);
+    expect(otherWriter.update(other, 'there', '')).toBe(true);
+    expect(otherTiptap.state.doc.firstChild.textContent).toBe('AB');
+    expect(otherTiptap.state.doc.child(1).textContent.trim()).toBe('there');
   });
 
   test('uses visual title edges for ArrowUp and ArrowDown before leaving the title', () => {

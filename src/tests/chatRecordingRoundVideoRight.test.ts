@@ -1,6 +1,10 @@
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
 import ChatRecording from '@components/chat/recording/chatRecording';
+import ChatInput from '@components/chat/input';
+import {getMiddleware} from '@helpers/middleware';
+
+vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
 
 const mocks = vi.hoisted(() => ({toast: vi.fn()}));
 vi.mock('@components/toast', () => ({toast: mocks.toast, toastNew: mocks.toast}));
@@ -79,4 +83,97 @@ test('a round video let go because its chat went while the camera was asked for 
   } finally {
     vi.useRealTimers();
   }
+});
+
+describe('a round video sent after its waits', () => {
+  function recorded(options: {starsAmount?: number} = {}) {
+    const chatMiddleware = getMiddleware();
+    let resolveThumb: (thumb: undefined) => void;
+    let resolveConfirmed: (confirmed: boolean) => void;
+    const input = {
+      chat: {
+        type: 'chat',
+        peerId: 5,
+        starsAmount: options.starsAmount,
+        middlewareHelper: chatMiddleware,
+        getMessageSendingParams: () => ({peerId: 5})
+      },
+      helperType: undefined as string,
+      replyToMsgId: undefined as number,
+      isInputEmpty: () => true,
+      getDictationTurn: (): number => undefined,
+      isDictationNewerThan: () => false,
+      isSendingConfirmed: () => new Promise<boolean>((resolve) => resolveConfirmed = resolve),
+      paidMessageInterceptor: {prepareStarsForPayment: vi.fn(async() => ({}))},
+      managers: {appMessagesManager: {sendFile: vi.fn()}},
+      expectOwnDraftClears: vi.fn(),
+      onMessageSent: vi.fn()
+    };
+    const recording = Object.assign(Object.create(ChatRecording.prototype), {
+      destroyed: false,
+      recordCanceled: false,
+      input,
+      removeOutsideGuard: () => {},
+      getRecordingElapsedMs: () => 3000,
+      captureVideoPoster: () => new Promise((resolve) => resolveThumb = resolve)
+    });
+    const sending = (recording as any).sendRoundVideo(new Blob(['video']));
+    return {
+      input,
+      chatMiddleware,
+      sending,
+      confirm: () => resolveConfirmed(true),
+      thumb: () => resolveThumb(undefined)
+    };
+  }
+
+  test('its chat still shown: the draft it went with is cleared, the field let go without its draft refilled', async() => {
+    const {input, sending, confirm, thumb} = recorded();
+    confirm();
+    thumb();
+    await sending;
+    expect(input.managers.appMessagesManager.sendFile).toHaveBeenCalledWith(expect.objectContaining({clearDraft: true}));
+    expect(input.expectOwnDraftClears).toHaveBeenCalledWith(1);
+    expect(input.onMessageSent).toHaveBeenCalledWith(true, true, false, undefined, false);
+  });
+
+  test('another chat shown meanwhile: it goes where it was recorded, the composer\'s draft and reply untouched', async() => {
+    const {input, chatMiddleware, sending, confirm, thumb} = recorded();
+    confirm();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    chatMiddleware.clean();
+    thumb();
+    await sending;
+    expect(input.managers.appMessagesManager.sendFile).toHaveBeenCalledWith(expect.objectContaining({clearDraft: true, peerId: 5}));
+    expect(input.expectOwnDraftClears).not.toHaveBeenCalled();
+    expect(input.onMessageSent).not.toHaveBeenCalled();
+  });
+
+  test('a paid chat left before it was paid for: nothing is paid through the composer showing another, nothing sent', async() => {
+    const {input, chatMiddleware, sending, confirm, thumb} = recorded({starsAmount: 10});
+    chatMiddleware.clean();
+    confirm();
+    thumb();
+    await sending;
+    expect(input.paidMessageInterceptor.prepareStarsForPayment).not.toHaveBeenCalled();
+    expect(input.managers.appMessagesManager.sendFile).not.toHaveBeenCalled();
+  });
+});
+
+test('a send that let go of the field without its draft: the field is cleared, not refilled', () => {
+  const host = Object.assign(Object.create(ChatInput.prototype), {
+    chat: {type: 'chat'},
+    resetSendingFlags: () => {},
+    getValueAndEntities: (): {totalEntities: unknown[]} => ({totalEntities: []}),
+    pushRecentEmoji: () => {},
+    forgetWebPage: () => {},
+    clearInput: vi.fn(),
+    clearHelper: () => {},
+    setMessageInputExpanded: () => {},
+    updateSendBtn: () => {}
+  });
+  host.onMessageSent(true, true, true, undefined, false);
+  expect(host.clearInput).toHaveBeenCalledWith(false);
+  host.onMessageSent(true, true, true);
+  expect(host.clearInput).toHaveBeenLastCalledWith(true);
 });

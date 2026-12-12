@@ -64,6 +64,7 @@ import MonoforumDialogsStorage from '@lib/storages/monoforumDialogs';
 import AppPromoManager from '@appManagers/appPromoManager';
 import AppAccountManager from '@appManagers/appAccountManager';
 import {AiTonesManager} from '@lib/appManagers/aiTonesManager';
+import AppTranscriptionModelsManager from '@appManagers/appTranscriptionModelsManager';
 import AppWalletManager from '@appManagers/appWalletManager';
 
 export function constructManagers(
@@ -134,6 +135,7 @@ export function constructManagers(
     appPromoManager: new AppPromoManager,
     appAccountManager: new AppAccountManager,
     aiTonesManager: new AiTonesManager,
+    appTranscriptionModelsManager: new AppTranscriptionModelsManager,
     appWalletManager: new AppWalletManager
   };
 

@@ -594,6 +594,9 @@ export const chatStub = {
     setDraft: () => {},
     clearHelper: () => {},
     onMessageSent: () => {},
+    stopDictationForHandOff: () => {},
+    holdDictationForHandOff: () => () => {},
+    initMessagesForward: () => {},
     paidMessageInterceptor: {prepareStarsForPayment: () => Promise.resolve({}), takeBackPayment: () => {}}
   }
 } as any;

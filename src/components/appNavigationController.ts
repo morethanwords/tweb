@@ -17,7 +17,7 @@ export type NavigationItem = {
     'global-search' | 'voice' | 'mobile-search' | 'filters' | 'global-search-focus' |
     'toast' | 'dropdown' | 'forum' | 'stories' | 'stories-focus' | 'topbar-search' |
     'settings-popup' | 'profile-popup' | 'settings-search' | 'monoforum' | 'inline-message-input' | 'browser' |
-    'ai-send-style' | 'theme-chooser' | 'drag' | 'news',
+    'ai-send-style' | 'theme-chooser' | 'drag' | 'news' | 'dictation',
   onPop: (canAnimate: boolean) => boolean | void,
   /** Closes it whatever it is doing (before it showed, mid-move), settling once it is gone: for what may not wait for it to accept onPop (an account switch) */
   closeOutright?: () => Promise<void>,

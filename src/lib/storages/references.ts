@@ -33,7 +33,8 @@ export type ReferenceContext =
   ReferenceContext.referenceContextStickerSearch |
   ReferenceContext.referenceContextStickerSearchQuery |
   ReferenceContext.referenceContextSavedMusic |
-  ReferenceContext.referenceContextDraft;
+  ReferenceContext.referenceContextDraft |
+  ReferenceContext.referenceContextTranscriptionModels;
 
 export namespace ReferenceContext {
   export type referenceContextProfilePhoto = {
@@ -183,6 +184,11 @@ export namespace ReferenceContext {
     type: 'draft',
     peerId: PeerId,
     threadId?: number
+  };
+
+  export type referenceContextTranscriptionModels = {
+    type: 'transcriptionModels',
+    version: number
   };
 }
 
@@ -369,6 +375,9 @@ export class ReferencesStorage extends AppManager {
 
       case 'draft':
         return this.appDraftsManager.refreshRichMessageMedia();
+
+      case 'transcriptionModels':
+        return this.appTranscriptionModelsManager.getTranscriptionModels(context.version, true);
 
       default: {
         this.log.warn('not implemented context', context);

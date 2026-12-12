@@ -412,7 +412,8 @@ Row.Icon = (props: {
   icon: Icon,
   text?: string,
   class?: string,
-  noBackground?: boolean
+  noBackground?: boolean,
+  children?: JSX.Element
 }) => {
   return useContext(RowContext).register('icon', (
     <span
@@ -427,7 +428,7 @@ Row.Icon = (props: {
     >
       {props.text ?
         <span aria-hidden="true" class="row-icon-text">{props.text}</span> :
-        <IconTsx icon={props.icon} class="row-icon-icon" />}
+        props.children ?? <IconTsx icon={props.icon} class="row-icon-icon" />}
     </span>
   ));
 };

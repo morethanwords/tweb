@@ -5,7 +5,8 @@ const FILENAME_JOINER = '_';
 
 export function getFileNameByLocation(location: InputFileLocation | InputWebFileLocation, options?: Partial<{
   fileName: string,
-  downloadId: string
+  downloadId: string,
+  original: boolean
 }>) {
   const fileName = '';// (options?.fileName || '').split('.');
   const ext = fileName[fileName.length - 1] || '';
@@ -58,7 +59,7 @@ export function getFileNameByLocation(location: InputFileLocation | InputWebFile
     }
   }
 
-  return str + (options?.downloadId ? '_download' : '') + (ext ? '.' + ext : ext);
+  return str + (options?.original ? '_original' : '') + (options?.downloadId ? '_download' : '') + (ext ? '.' + ext : ext);
 }
 
 export type FileURLType = 'photo' | 'thumb' | 'document' | 'stream' | 'download' | 'hls';

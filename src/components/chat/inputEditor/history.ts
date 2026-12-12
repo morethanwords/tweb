@@ -2,10 +2,13 @@ import type {Node as ProseMirrorNode} from '@tiptap/pm/model';
 import {
   AllSelection,
   NodeSelection,
+  Plugin,
+  PluginKey,
   TextSelection,
   type Command,
   type Transaction
 } from '@tiptap/pm/state';
+import {closeHistory} from '@tiptap/pm/history';
 import {CellSelection, TableMap} from '@tiptap/pm/tables';
 import type {EditorView} from '@tiptap/pm/view';
 import {UndoRedo} from '@tiptap/extensions';
@@ -27,11 +30,63 @@ type TableSelectionSnapshot = {
 // composition and commands that dispatch one transaction remain atomic.
 export const CHAT_INPUT_HISTORY_NEW_GROUP_DELAY = 1;
 
+let stepCount = 0;
+
+/**
+ * A step of Undo whose changes may come at any time and anywhere (`ChatInputEditor.beginHistoryStep`): those given it
+ * join it, and whatever else changes the field after them starts a step of its own, however soon after them it comes.
+ */
+export type ChatInputHistoryStep = {readonly id: string};
+
+const HISTORY_STEP_META = 'chatInputHistoryStep';
+
+export function createHistoryStep(): ChatInputHistoryStep {
+  return {id: 'step-' + ++stepCount};
+}
+
+export function joinHistoryStep(transaction: Transaction, step: ChatInputHistoryStep) {
+  transaction.setMeta(HISTORY_STEP_META, step);
+}
+
+function historyStepPlugin() {
+  let view: EditorView;
+  let open: ChatInputHistoryStep;
+  return new Plugin({
+    key: new PluginKey(HISTORY_STEP_META),
+    view: (editorView) => {
+      view = editorView;
+      return {};
+    },
+    filterTransaction: (transaction, state) => {
+      const step: ChatInputHistoryStep = transaction.getMeta(HISTORY_STEP_META);
+      if(step) {
+        // ProseMirror history uses the composition id to keep an Undo step together across separate edits and delays.
+        transaction.setMeta('composition', step.id);
+        open = step;
+      } else if(
+        open &&
+        // An appended transaction runs against a state the view has yet to adopt and belongs to the originating step.
+        state === view?.state &&
+        transaction.docChanged &&
+        transaction.getMeta('addToHistory') !== false
+      ) {
+        closeHistory(transaction);
+        open = undefined;
+      }
+
+      return true;
+    }
+  });
+}
+
 export const ChatUndoRedo = UndoRedo.extend({
   addKeyboardShortcuts() {
     const shortcuts = this.parent?.() ?? {};
     // a Mac redoes on Cmd+Shift+Z, and Cmd+Y is the browser's history there; elsewhere Ctrl+Y is redo
     return IS_APPLE ? exceptKeys(shortcuts, ['Mod-y']) : shortcuts;
+  },
+  addProseMirrorPlugins() {
+    return [...(this.parent?.() ?? []), historyStepPlugin()];
   }
 }).configure({newGroupDelay: CHAT_INPUT_HISTORY_NEW_GROUP_DELAY});
 

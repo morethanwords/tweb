@@ -265,7 +265,10 @@ port.addMultipleEventsListeners({
       const encryptionKey = payload.isUsingPasscode ? await importEncryptionKey(payload.encryptionKey) : undefined;
       // read before anything changes, so a store that cannot be read stops the change here
       if(!payload.isUsingPasscode) {
-        await sessionStorage.loadEncryptable();
+        await Promise.all([
+          sessionStorage.loadEncryptable(),
+          AppStorage.reloadSharedEncryptedForAll()
+        ]);
       }
 
       const slots = payload.isUsingPasscode ? undefined : await AppStoragesManager.readSlotsBeforeDecrypting();
@@ -555,6 +558,8 @@ function mirrorAccountTo(
 const onTabDisconnect = (source: MessageEventSource) => {
   objectUrlRegistry.releaseSource(source);
   tabIntervals.releaseSource(source);
+  const tabId = appTabsManager.getTabs().find((tab) => tab.source === source)?.state.id;
+  if(tabId !== undefined) appManagersManager.forEachMadeAccount((managers) => managers.apiFileManager.stopWaitingForTab(tabId));
   appTabsManager.deleteTab(source);
   autoLockControls.removeTab(source);
 };

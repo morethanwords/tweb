@@ -26,7 +26,7 @@ import {fireMessageEffectByBubble, MessageRender} from '@components/chat/message
 import LazyLoadQueue from '@components/lazyLoadQueue';
 import ListenerSetter from '@helpers/listenerSetter';
 import showChatToast from '@components/chat/chatToast';
-import {AudioElement, DeferredMediaElement, isAudioElement} from '@components/audio';
+import {AudioElement, isAudioElement} from '@components/audio';
 import {ChannelParticipant, Chat as MTChat, ChatParticipant, Document, Game, Message, MessageEntity,  MessageMedia,  MessageReplyHeader, Photo, PhotoSize, ReactionCount, SponsoredMessage, User, UserFull, WebPage, WebPageAttribute, Reaction, DocumentAttribute, InputStickerSet, TextWithEntities, FactCheck, WebDocument, MessageExtendedMedia, PeerSettings, LangPackString, ForumTopic, MessageAction, StarGift} from '@layer';
 import {BOT_START_PARAM, BROADCAST_HISTORY_PAGE, NULL_PEER_ID, REPLIES_PEER_ID, SEND_WHEN_ONLINE_TIMESTAMP, SERVICE_PEER_ID, STARS_CURRENCY} from '@appManagers/constants';
 import {FocusDirection, ScrollStartCallbackDimensions} from '@helpers/fastSmoothScroll';
@@ -214,7 +214,7 @@ import filterUnique from '@helpers/array/filterUnique';
 import generatePhotoForExtendedMediaPreview from '@appManagers/utils/photos/generatePhotoForExtendedMediaPreview';
 import icon from '@components/icon';
 import {MediaSearchContext} from '@components/appMediaPlaybackController';
-import {wrapRoundVideoBubble} from '@components/chat/bubbleParts/roundVideoBubble';
+import {confirmSentRound, wrapRoundVideoBubble} from '@components/chat/bubbleParts/roundVideoBubble';
 import {createMessageSpoilerOverlay, updateMessageSpoilerOverlays} from '@components/messageSpoilerOverlay';
 import {getReplyQuote, getRichQuoteFlatText} from '@lib/richQuote';
 import {getRichQuoteTextOffset} from '@components/chat/richQuoteSelection';
@@ -1454,9 +1454,7 @@ export default class ChatBubbles {
             if(isAudioElement(element)) {
               element.replaceMessage(message);
             } else if(element.classList.contains('media-round')) {
-              element.dataset.mid = '' + message.mid;
-              delete element.dataset.isOutgoing;
-              (element as DeferredMediaElement).onLoad(true);
+              confirmSentRound(element, message);
             } else {
               element.dataset.docId = '' + doc.id;
               (element as any).doc = doc;

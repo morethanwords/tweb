@@ -16,6 +16,7 @@ import {ReferencesStorage} from '@lib/storages/references';
 import {makeMonoforumDialog, makeMonoforumDialogsStorage, makeSavedDialogsResult} from '@/tests/helpers/monoforumDialogs';
 import SlicedArray from '@helpers/slicedArray';
 import '@helpers/peerIdPolyfill';
+import {makeLocalTranscriptionsStorages} from '@/tests/helpers/localTranscriptionsStorage';
 
 const peerId = 10 as PeerId;
 const mid = 42;
@@ -180,6 +181,7 @@ function makeRichMessagesHarness() {
       deleteWidgetStorage: vi.fn(),
       deleteWidgetStorageByChannelCutoff: vi.fn()
     },
+    appStoragesManager: makeLocalTranscriptionsStorages(),
     getMessageByPeer: vi.fn(),
     saveApiResult
   });
@@ -1788,7 +1790,8 @@ describe('manager cache race guards', () => {
         monoforumDialogsStorage: {
           getDialogsByParentIfExists: (): undefined => undefined,
           updateDialogsByPeerId: vi.fn()
-        }
+        },
+        appStoragesManager: makeLocalTranscriptionsStorages()
       });
       manager.channelAvailableMinIds.set(channelPeerId, cutoff);
       manager.deletedMessages.add(`${channelPeerId}_${trueDeletedMid}`);

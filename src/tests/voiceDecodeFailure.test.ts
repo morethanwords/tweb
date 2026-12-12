@@ -6,7 +6,9 @@ import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 const mocks = vi.hoisted(() => ({
   decode: vi.fn(),
   setKeepAlive: vi.fn(),
-  recorder: undefined as {ondataavailable?: (bytes: Uint8Array) => Promise<void>, onstop?: () => void}
+  recorder: undefined as {ondataavailable?: (bytes: Uint8Array) => Promise<void>, onstop?: () => void},
+  video: false,
+  videoRecorder: undefined as {ondataavailable?: (blob: Blob) => Promise<void>}
 }));
 
 vi.mock('@lib/opusDecodeController', () => ({
@@ -21,8 +23,12 @@ vi.mock('@helpers/voiceRecorder/nativeVoiceRecorder', () => ({
   }
 }));
 vi.mock('@helpers/videoRecorder/nativeVideoRecorder', () => ({
-  isNativeVideoRecorderSupported: () => false,
-  default: class {}
+  isNativeVideoRecorderSupported: () => mocks.video,
+  default: class {
+    constructor() {
+      mocks.videoRecorder = this;
+    }
+  }
 }));
 vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
 
@@ -40,10 +46,12 @@ afterEach(() => {
 });
 
 const PEER_ID = (1 as UserId).toPeerId(false);
+const DICTATION_TURN = 7;
 
 function setup(prepareStarsForPayment = async(): Promise<any> => undefined, starsAmount = 0) {
   const sendFile = vi.fn();
   const onMessageSent = vi.fn();
+  const expectOwnDraftClears = vi.fn();
   let chatShown = true, bubblesShown = true;
   const input = {
     btnCancelRecord: document.createElement('button'),
@@ -56,12 +64,15 @@ function setup(prepareStarsForPayment = async(): Promise<any> => undefined, star
     },
     getMiddleware: () => () => bubblesShown,
     isInputEmpty: () => true,
+    getDictationTurn: () => DICTATION_TURN,
+    isDictationNewerThan: (turn: number) => turn !== undefined && turn !== DICTATION_TURN,
     helperType: undefined as string,
     replyToMsgId: undefined as number,
     isSendingConfirmed: async() => true,
     paidMessageInterceptor: {prepareStarsForPayment: vi.fn(prepareStarsForPayment)},
     managers: {appMessagesManager: {sendFile}},
-    onMessageSent
+    onMessageSent,
+    expectOwnDraftClears
   };
   const recording = Object.create(ChatRecording.prototype);
   Object.assign(recording, {input, recordAccumulatedMs: 3000, recordPaused: true});
@@ -80,7 +91,7 @@ function setup(prepareStarsForPayment = async(): Promise<any> => undefined, star
     draft: () => input.isInputEmpty = () => false,
     reply: () => Object.assign(input, {helperType: 'reply', replyToMsgId: 5})
   };
-  return {recorded, sendRecording, sendFile, onMessageSent, input, leave, begin};
+  return {recorded, sendRecording, sendFile, onMessageSent, expectOwnDraftClears, input, leave, begin};
 }
 
 describe('a recorded voice message', () => {
@@ -91,7 +102,7 @@ describe('a recorded voice message', () => {
     const options = await sendRecording();
     expect(options).toMatchObject({isVoiceMessage: true, duration: 3});
     expect(options.file.type).toBe('audio/ogg');
-    expect(onMessageSent).toHaveBeenCalledWith(false, true, false);
+    expect(onMessageSent).toHaveBeenCalledWith(true, true, false, DICTATION_TURN, false);
     expect(options.clearDraft).toBe(true);
     expect(mocks.setKeepAlive).toHaveBeenLastCalledWith(false);
   });
@@ -178,6 +189,75 @@ describe('a recorded voice message', () => {
 
     expect(sendFile).toHaveBeenCalledOnce();
     expect(sendFile.mock.calls[0][0].clearDraft).toBe(false);
-    expect(onMessageSent).toHaveBeenCalledWith(false, false, false);
+    expect(onMessageSent).toHaveBeenCalledWith(false, false, false, DICTATION_TURN, false);
+  });
+
+  test('the draft clear it asks for is its own: it comes back after the field moved on (a dictation begun since)', async() => {
+    const {sendRecording, expectOwnDraftClears} = setup();
+    mocks.decode.mockRejectedValue('timeout');
+
+    expect((await sendRecording()).clearDraft).toBe(true);
+    expect(expectOwnDraftClears).toHaveBeenCalledExactlyOnceWith(1);
+  });
+
+  test('a draft from another device that filled the field as it was recorded goes from the field with the server\'s', async() => {
+    const {sendRecording, onMessageSent, expectOwnDraftClears, begin} = setup();
+    begin.draft();
+    mocks.decode.mockRejectedValue('timeout');
+
+    expect((await sendRecording()).clearDraft).toBe(true);
+    expect(expectOwnDraftClears).toHaveBeenCalledExactlyOnceWith(1);
+    expect(onMessageSent).toHaveBeenCalledWith(true, true, false, DICTATION_TURN, false);
+  });
+
+  test('a dictation begun while it was decoded: no clear asked for, none expected', async() => {
+    const {recorded, sendFile, expectOwnDraftClears, input} = setup();
+    let fail: (reason: string) => void;
+    mocks.decode.mockReturnValue(new Promise((resolve, reject) => fail = reject));
+
+    const sending = recorded();
+    input.isDictationNewerThan = () => true;
+    fail('timeout');
+    await sending;
+
+    expect(sendFile.mock.calls[0][0].clearDraft).toBe(false);
+    expect(expectOwnDraftClears).not.toHaveBeenCalled();
+  });
+
+  test('sent after another chat was opened: what that chat\'s composer expects is untouched', async() => {
+    const {recorded, sendFile, expectOwnDraftClears, leave} = setup();
+    let fail: (reason: string) => void;
+    mocks.decode.mockReturnValue(new Promise((resolve, reject) => fail = reject));
+
+    const sending = recorded();
+    leave.openAnotherChat();
+    fail('timeout');
+    await sending;
+
+    expect(sendFile).toHaveBeenCalledOnce();
+    expect(expectOwnDraftClears).not.toHaveBeenCalled();
+  });
+});
+
+describe('a recorded round video', () => {
+  afterEach(() => {
+    mocks.video = false;
+  });
+
+  test.each([
+    ['its own', false, 1],
+    ['a dictation\'s begun since', true, 0]
+  ] as const)('clears the draft as %s: the composer expects that clear accordingly', async(_, newerDictation, expected) => {
+    mocks.video = true;
+    const {sendFile, expectOwnDraftClears, input} = setup();
+    input.isDictationNewerThan = () => newerDictation;
+
+    await mocks.videoRecorder.ondataavailable(new Blob(['round'], {type: 'video/mp4'}));
+
+    expect(sendFile).toHaveBeenCalledOnce();
+    expect(sendFile.mock.calls[0][0]).toMatchObject({isRoundMessage: true, clearDraft: !newerDictation});
+    expect(expectOwnDraftClears).toHaveBeenCalledTimes(expected);
+    if(expected) expect(expectOwnDraftClears).toHaveBeenCalledWith(1);
+    expect(input.onMessageSent).toHaveBeenCalledWith(!newerDictation, !newerDictation, false, DICTATION_TURN, false);
   });
 });

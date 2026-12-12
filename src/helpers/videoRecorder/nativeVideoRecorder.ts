@@ -12,6 +12,7 @@ import {IS_APPLE_MOBILE, IS_SAFARI} from '@environment/userAgent';
 import acquireStream, {StreamAcquisition} from '@lib/calls/helpers/acquireStream';
 import drawMediaCrop from '@helpers/canvas/drawMediaCrop';
 import getCoverCrop from '@helpers/canvas/getCoverCrop';
+import getMicrophoneConstraints from '@helpers/voiceRecorder/microphoneConstraints';
 
 export interface NativeVideoRecorderConfig {
   width?: number;
@@ -152,12 +153,7 @@ export default class NativeVideoRecorder {
       video.facingMode = this.config.facingMode;
     }
 
-    const audio: MediaTrackConstraints = {};
-    if(this.config.audioDeviceId) {
-      audio.deviceId = {exact: this.config.audioDeviceId};
-    }
-
-    const acquisition = this.acquisition = acquireStream({video, audio: Object.keys(audio).length ? audio : true});
+    const acquisition = this.acquisition = acquireStream({video, audio: getMicrophoneConstraints(this.config.audioDeviceId)});
     const stream = await acquisition.promise;
     // released while getUserMedia was resolving: dispose() already stopped the orphaned stream, so the camera must not go live with no owner
     if(!stream) return;

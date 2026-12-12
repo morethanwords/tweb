@@ -278,6 +278,8 @@ const DEFAULT_REACTION_EMOTICON = '❤';
 const SWIPE_UP_RISE = 20;
 const isDefaultReaction = (reaction: Reaction) => (reaction as Reaction.reactionEmoji)?.emoticon === DEFAULT_REACTION_EMOTICON;
 
+import createStoryDictationFocus, {followStoryReplyTarget, isStoryHeldByReply} from '@components/stories/dictationFocus';
+
 const StoryInput = (props: {
   state: StoriesContextPeerState,
   currentStory: Accessor<StoryItem>,
@@ -365,12 +367,20 @@ const StoryInput = (props: {
     }
 
     if(untrack(focused)) {
-      getAppWindow().document.removeEventListener('click', onClick, {capture: true});
+      dictationFocus.dispose();
       setFocused(false);
       if(playAfterFocus) {
         actions.play();
       }
     }
+  });
+
+  const dictationFocus = createStoryDictationFocus({
+    isFocused: () => untrack(focused),
+    setFocused,
+    cancelDictation: () => input.cancelDictation(),
+    stopDictation: () => input.pressDictationStop(),
+    onClick
   });
 
   let navigationItem: NavigationItem;
@@ -380,17 +390,22 @@ const StoryInput = (props: {
       (focused) => {
         if(focused) {
           playAfterFocus = untrack(() => !stories.paused);
-          getAppWindow().document.addEventListener('click', onClick, {capture: true});
+          dictationFocus.onFocusSet();
           appNavigationController.pushItem(navigationItem = {
             type: 'stories-focus',
             onPop: () => {
               setFocused(false);
+            },
+            onEscape: (e) => {
+              if(!dictationFocus.onEscape()) return true;
+              cancelEvent(e);
+              return false;
             }
           });
         } else {
-          getAppWindow().document.removeEventListener('click', onClick, {capture: true});
           appNavigationController.removeItem(navigationItem);
           navigationItem = undefined;
+          dictationFocus.onFocusCleared();
         }
 
         actions.toggle(focused ? false : playAfterFocus);
@@ -411,8 +426,12 @@ const StoryInput = (props: {
       return;
     }
 
+    dictationFocus.onFocusTaken();
     setFocused(_focused);
   };
+
+  input.onDictationChange = dictationFocus.onDictationChange;
+  input.isFocusHeldByDictation = dictationFocus.isHeldByDictation;
 
   let playAfter = false;
   const onMenuToggle = (open: boolean) => {
@@ -442,6 +461,8 @@ const StoryInput = (props: {
       });
     }
   });
+
+  followStoryReplyTarget({isActive: props.isActive, storyId: () => props.currentStory()?.id, input});
 
   createEffect(() => {
     input.chatInput.classList.toggle('is-private', !props.isPublic());
@@ -498,6 +519,7 @@ const StoryInput = (props: {
 
   onCleanup(() => {
     input.onFocusChange =
+      input.onDictationChange =
       input.onFileSelection =
       input.onMenuToggle =
       input.onUpdateSendBtn =
@@ -521,9 +543,12 @@ const StoryInput = (props: {
     setInputEmpty(icon === 'record' || icon === 'forward');
   };
 
-  input.onMessageSent2 = () => {
-    blurActiveElement();
-    setFocused(false);
+  input.onMessageSent2 = (composerTaken) => {
+    if(!composerTaken) {
+      blurActiveElement();
+      setFocused(false);
+    }
+
     props.onMessageSent();
   };
 
@@ -3641,6 +3666,11 @@ export default function StoriesViewer(props: {
     if(e.key === 'ArrowDown') {
       throttledKeyDown.clear();
       close();
+      return;
+    }
+
+    if(e.code === 'Space' && isStoryHeldByReply(activeStoryContainer)) {
+      throttledKeyDown.clear();
       return;
     }
 

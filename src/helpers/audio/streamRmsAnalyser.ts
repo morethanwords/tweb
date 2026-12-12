@@ -5,6 +5,7 @@
  */
 
 import getRms from '@helpers/audio/getRms';
+import getSamplesPeak from '@helpers/voiceRecorder/samplesPeak';
 
 export default class StreamRmsAnalyser {
   private source: MediaStreamAudioSourceNode;
@@ -24,11 +25,21 @@ export default class StreamRmsAnalyser {
   }
 
   public getRms() {
+    const samples = this.read();
+    return samples ? getRms(samples) : 0;
+  }
+
+  public getPeak() {
+    const samples = this.read();
+    return samples ? getSamplesPeak(samples) : 0;
+  }
+
+  private read() {
     const {analyser} = this;
-    if(typeof analyser?.getFloatTimeDomainData !== 'function') return 0;
+    if(typeof analyser?.getFloatTimeDomainData !== 'function') return;
     const samples = this.samples ??= new Float32Array(analyser.fftSize);
     analyser.getFloatTimeDomainData(samples);
-    return getRms(samples);
+    return samples;
   }
 
   public disconnect() {

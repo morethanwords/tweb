@@ -2,6 +2,7 @@ import liteMode from '@helpers/liteMode';
 import {CROSS_FADE_KEYFRAMES} from '@helpers/dom/crossfadeContent';
 import {linearEasing, spring} from '@components/wallet/visual/motion';
 import styles from '@components/chat/aiSendSparkles.module.scss';
+import getComputedColorShares from '@helpers/dom/getComputedColorShares';
 import {SVG_NS} from '@helpers/dom/namespaces';
 
 type Sparkle = {x: number, y: number, radius: number};
@@ -59,9 +60,8 @@ function createSparkleShape(className: string) {
 }
 
 function getLightness(color: string) {
-  const [r, g, b] = (color.match(/[\d.]+/g) || ['0', '0', '0']).map(Number);
-  const scale = color.startsWith('color(') ? 1 : 255;
-  return (.299 * r + .587 * g + .114 * b) / scale;
+  const [r, g, b] = getComputedColorShares(color) ?? [0, 0, 0];
+  return .299 * r + .587 * g + .114 * b;
 }
 
 export default class AiSendSparkles {

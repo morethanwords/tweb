@@ -1,3 +1,5 @@
+import getSamplesPeak from '@helpers/voiceRecorder/samplesPeak';
+
 const BUFFER_LENGTH = 2048;
 
 export default class LiveWaveformAnalyser {
@@ -24,13 +26,7 @@ export default class LiveWaveformAnalyser {
   private onAudioProcess = (e: AudioProcessingEvent) => {
     if(this.finished || this.paused) return;
 
-    const channel = e.inputBuffer.getChannelData(0);
-    let peak = 0;
-    for(let i = 0; i < channel.length; ++i) {
-      const v = Math.abs(channel[i]);
-      if(v > peak) peak = v;
-    }
-    this.onpeak(peak);
+    this.onpeak(getSamplesPeak(e.inputBuffer.getChannelData(0)));
   };
 
   public destroy() {

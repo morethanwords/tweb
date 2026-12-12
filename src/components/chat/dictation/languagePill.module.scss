@@ -1,0 +1,80 @@
+@use "../../../scss/mixins" as *;
+@use "surface" as *;
+
+.island {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  height: calc(var(--dictation-unit) * .95);
+  min-width: calc(var(--dictation-unit) * .95);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--dictation-unit) * .475);
+  // * the glass stays on a hover: an icon button's own (`.btn-icon`'s) would put its plate in its place
+  @include dictation-surface($important: true);
+  color: var(--primary-text-color);
+  font: inherit;
+  cursor: pointer;
+  user-select: none;
+  pointer-events: auto;
+  transform-origin: var(--transform-origin-inline-start) bottom;
+
+  @include dictation-surface-hover();
+}
+
+.island.gear:global(.btn-icon) {
+  width: calc(var(--dictation-unit) * .95);
+  height: calc(var(--dictation-unit) * .95);
+  padding: 0;
+  font-size: calc(var(--dictation-unit) * .55);
+}
+
+.pill {
+  gap: calc(var(--dictation-unit) * .15);
+  min-width: 0;
+  padding-inline: calc(var(--dictation-unit) * .3) calc(var(--dictation-unit) * .25);
+  font-size: var(--font-size-15, .9375rem);
+  font-weight: var(--font-weight-bold);
+}
+
+.globe {
+  flex: 0 0 auto;
+  font-size: calc(var(--dictation-unit) * .5);
+}
+
+.chevron {
+  flex: 0 0 auto;
+  font-size: calc(var(--dictation-unit) * .4);
+}
+
+.languageName {
+  min-width: 0;
+  unicode-bidi: isolate;
+  @include text-overflow();
+
+  @include animation-level-global(1) {
+    transition: opacity .26s ease-out;
+  }
+
+  &.detecting {
+    opacity: .5;
+  }
+}
+
+.menuSubtitle {
+  display: block;
+}
+
+// * a recording dims the composer's icon buttons under it (`.chat-input.is-locked .btn-icon`): the islands over the
+// * card of its text are not among them
+:global(.chat-input.is-locked) .island:not(.disabled) {
+  opacity: 1;
+}
+
+.disabled {
+  opacity: var(--disabled-opacity);
+  pointer-events: none;
+}

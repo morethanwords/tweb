@@ -55,16 +55,25 @@ export default class InlineHelper extends AutocompleteHelper {
         if(!target) return false; // can happen when there is only button
         if(this.chat.input.isEphemeralComposerMode()) return false;
         const {peerId, botId, queryId} = this.list.dataset;
-        return this.chat.input.getReadyToSend(() => {
+        const {input} = this.chat;
+        if(!input.handOffForQuickSend()) return false;
+        // * read after the hand-off, which moves the turn on: a dictation started while the send waits (its
+        // * confirmation, the schedule) owns the draft, and the send leaves it be
+        const dictationTurn = input.getDictationTurn();
+        return input.getReadyToSend(() => {
           const queryAndResultIds = generateQId(queryId, (target as HTMLElement).dataset.resultId);
           const sendingParams = this.chat.getMessageSendingParams();
-          this.chat.input.whenSendingConfirmed(() => {
+          input.whenSendingConfirmed(() => {
+            const clearDraft = !input.isDictationNewerThan(dictationTurn);
+            const clearsDraft = clearDraft && !sendingParams.ephemeral;
+            // * its clear comes back late, maybe after a dictation started in the field it emptied
+            if(clearsDraft) input.expectOwnDraftClears(1);
             this.managers.appInlineBotsManager.sendInlineResult(peerId.toPeerId(), botId, queryAndResultIds, {
               ...sendingParams,
-              clearDraft: true
+              clearDraft
             });
 
-            this.chat.input.onMessageSent(true, true);
+            input.onMessageSent(true, true, false, dictationTurn, !clearsDraft);
           });
         });
       }

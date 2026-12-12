@@ -1,3 +1,4 @@
+
 .halo {
   position: absolute;
   inset: 0;
@@ -15,51 +16,10 @@
   border-radius: inherit;
   overflow: hidden;
   pointer-events: none;
-
-  .band {
-    background-color: hsl(from var(--primary-color) h s l / .3);
-
-    :global(.night) & {
-      background-color: hsl(from var(--primary-color) h s l / .35);
-    }
-  }
 }
 
 // * the composer's rows (the input's, a reply's or a link's) are of the field's own background: it shows through them
 // * while the light is under them
 .lit > :global(.rows-wrapper-row) {
   background-color: transparent;
-}
-
-.band {
-  position: absolute;
-  top: 0;
-  left: 0;
-  height: 100%;
-}
-
-.text,
-.layer,
-.letters {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.letters .piece,
-.wordGlow {
-  color: var(--primary-color);
-
-  :global(.night) & {
-    color: color-mix(in srgb, var(--primary-color) 55%, white);
-  }
-}
-
-.piece,
-.word,
-.wordGlow,
-.wordSettled {
-  position: absolute;
-  margin: 0;
-  white-space: pre;
 }

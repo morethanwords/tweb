@@ -16,11 +16,7 @@ export default class ChatBotCommands extends AutocompletePeerHelper {
   ) {
     super(appendTo, undefined, CLASS_NAME, (target) => {
       const text = target.querySelector(`.${AutocompletePeerHelper.BASE_CLASS_LIST_ELEMENT}-name`).textContent;
-      return chatInput.getReadyToSend(() => {
-        chatInput.messageInputField.setValueSilently(text);
-        chatInput.sendMessage(true);
-        this.toggle(true);
-      });
+      return chatInput.sendBotCommand(text, undefined, () => this.toggle(true));
     }, 'Chat.BotCommands');
   }
 

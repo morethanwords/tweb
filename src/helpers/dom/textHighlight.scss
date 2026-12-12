@@ -9,3 +9,13 @@
   background-color: var(--chatlist-search-highlight-background, transparent);
   color: var(--chatlist-search-highlight-color, var(--primary-color));
 }
+
+::highlight(tg-mask) {
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+}
+
+::highlight(tg-volatile) {
+  color: color-mix(in srgb, currentColor 55%, transparent);
+  -webkit-text-fill-color: color-mix(in srgb, currentColor 55%, transparent);
+}

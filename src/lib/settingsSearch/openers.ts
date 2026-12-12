@@ -1,3 +1,4 @@
+import {createRoot, createSignal} from 'solid-js';
 import noop from '@helpers/noop';
 import forgetSettledRequest from '@helpers/forgetSettledRequest';
 import type SidebarSlider from '@components/slider';
@@ -45,6 +46,52 @@ export const A11Y_ONLY_ENTRIES = new Set([
 export const WALLET_ENTRIES = new Set([
   'AppSettingsTab:WalletAttachMoney'
 ]);
+
+type SectionCondition = {predicate: () => boolean, onChange?: (listener: () => void) => () => void};
+// Use the predicate from the row that opens each tab so search never offers a hidden settings section.
+const CONDITIONAL_SECTIONS: {[sectionId: string]: () => Promise<SectionCondition>} = {
+  AppSpeechToTextTab: () => import('@lib/dictation/speechAvailability').then((module) => ({
+    predicate: module.isOnDeviceSpeechAvailable,
+    onChange: module.onSpeechToTextAvailabilityChange
+  }))
+};
+
+const conditions = new Map<string, {predicate?: () => boolean, promise: Promise<() => boolean>}>();
+const [conditionsVersion, setConditionsVersion] = createRoot(() => createSignal(0));
+const bumpConditions = () => setConditionsVersion((value) => value + 1);
+
+function loadCondition(sectionId: string) {
+  let condition = conditions.get(sectionId);
+  if(!condition) {
+    const promise = CONDITIONAL_SECTIONS[sectionId]()
+    .catch((): SectionCondition => ({predicate: () => false}))
+    .then(({predicate, onChange}) => {
+      condition.predicate = predicate;
+      onChange?.(bumpConditions);
+      bumpConditions();
+      return predicate;
+    });
+    conditions.set(sectionId, condition = {promise});
+  }
+
+  return condition;
+}
+
+let allConditions: Promise<void>;
+export function loadSectionConditions() {
+  return allConditions ??= Promise.all(Object.keys(CONDITIONAL_SECTIONS).map((sectionId) => loadCondition(sectionId).promise)).then(noop);
+}
+
+export function isSectionAvailable(sectionId: string) {
+  if(!CONDITIONAL_SECTIONS[sectionId]) return true;
+  conditionsVersion();
+  return !!loadCondition(sectionId).predicate?.();
+}
+
+async function whenSectionAvailable(sectionId: string) {
+  if(!CONDITIONAL_SECTIONS[sectionId]) return true;
+  return (await loadCondition(sectionId).promise)();
+}
 
 type SectionOpener = (slider: SidebarSlider, middleware?: Middleware) => Promise<SliderSuperTab> | SliderSuperTab;
 
@@ -183,6 +230,10 @@ export async function openSectionTab(
   fromTab: SliderSuperTab,
   middleware?: Middleware
 ): Promise<SliderSuperTab> {
+  if(!(await whenSectionAvailable(sectionId)) || (middleware && !middleware())) {
+    return;
+  }
+
   const opener = SECTION_OPENERS[sectionId];
   if(opener) {
     return await opener(slider, middleware);

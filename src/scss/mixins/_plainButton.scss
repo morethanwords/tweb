@@ -1,0 +1,8 @@
+@mixin plain-accent-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--primary-color);
+  cursor: pointer;
+}

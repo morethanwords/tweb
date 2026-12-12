@@ -11,6 +11,7 @@ export type ComposeMessageWithAiArgs = {
   createRichMessage?: boolean;
   customPrompt?: string;
   toneNameOrId?: string;
+  defaultTone?: string;
   proofRead?: boolean;
   translateTo?: string;
   emojify?: boolean;
@@ -30,6 +31,8 @@ export type ComposeMessageWithAiResult = {
   ok: true;
   data: ComposeMessageWithAiOkResultData;
 };
+
+const getDefaultToneInput = (tone: string): InputAiComposeTone => ({_: 'inputAiComposeToneDefault', tone});
 
 export type CreateToneArgs = {
   displayAuthor?: boolean;
@@ -110,7 +113,7 @@ export class AiTonesManager extends AppManager {
   }
 
   private getToneInput(tone: Tone | undefined): InputAiComposeTone | undefined {
-    if(tone._ === 'aiComposeToneDefault') return {_: 'inputAiComposeToneDefault', tone: tone.tone};
+    if(tone._ === 'aiComposeToneDefault') return getDefaultToneInput(tone.tone);
     if(tone._ === 'aiComposeTone') return {_: 'inputAiComposeToneID', id: tone.id, access_hash: tone.access_hash};
     return undefined;
   }
@@ -196,6 +199,7 @@ export class AiTonesManager extends AppManager {
     createRichMessage,
     customPrompt,
     toneNameOrId,
+    defaultTone,
     proofRead,
     translateTo,
     emojify
@@ -213,7 +217,7 @@ export class AiTonesManager extends AppManager {
       const toneInput: InputAiComposeTone | undefined = hasCustomPrompt ? {
         _: 'inputAiComposeToneSingleUse',
         custom_prompt: customPrompt
-      } : tone ? this.getToneInput(tone) : undefined;
+      } : tone ? this.getToneInput(tone) : defaultTone ? getDefaultToneInput(defaultTone) : undefined;
 
       if(richMessage || createRichMessage) {
         const inputRichMessage = richMessage ?

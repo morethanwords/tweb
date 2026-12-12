@@ -1,0 +1,38 @@
+@use "hover" as *;
+
+// * the side of the composer's send button (`.btn-send`), which the live card's Send is the size of too; `UNIT_REM` in
+// * `liveTextSend.ts` is a fortieth of it, for what is drawn in script
+$send-button-size: 2.5rem;
+
+// `$global`: in a .module.scss (the hover's `html.no-touch` must not be hashed); `$important`: over the button's own `!important` colours
+@mixin send-button-circle($global: false, $important: false) {
+  $flag: "";
+  @if $important {
+    $flag: " !important";
+  }
+
+  border-radius: 50%#{$flag};
+  color: #fff#{$flag};
+  background-color: var(--primary-color)#{$flag};
+
+  @if $global {
+    @include hover-global() {
+      background-color: var(--dark-primary-color)#{$flag};
+    }
+  } @else {
+    @include hover() {
+      background-color: var(--dark-primary-color)#{$flag};
+    }
+  }
+}
+
+@mixin send-button-plane {
+  margin-inline-start: -3px;
+  margin-bottom: -1px;
+  font-size: 1.375rem;
+}
+
+@mixin send-button-edit {
+  font-size: 2rem;
+  font-weight: var(--font-weight-bold);
+}

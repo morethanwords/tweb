@@ -443,13 +443,8 @@
 }
 
 .deposit {
+  @include plain-accent-button;
   margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: var(--primary-color);
-  cursor: pointer;
 
   // * the arrow the string ends with: an inline block takes no underline from the text before it
   :global(.inline-icon) {

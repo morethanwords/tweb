@@ -1355,7 +1355,7 @@ export default class DialogsStorage extends AppManager {
     this.dropDialogWithEvent(peerId, topicOrSavedId);
     const isChatGone = topicOrSavedId === undefined;
     if(isChatGone) {
-      this.appWidgetsManager.deletePeerWidgetStorage(peerId);
+      this.appMessagesManager.deleteKeptOfPeer(peerId);
     }
 
     if(this.appPeersManager.isBroadcast(peerId)) {
@@ -2192,7 +2192,7 @@ export default class DialogsStorage extends AppManager {
         }
 
         if(deleted.size) {
-          this.appWidgetsManager.deleteWidgetStorageOf(peerId, (message) => deleted.has(getMessageThreadId(message, {isForum: true})));
+          this.appMessagesManager.deleteKeptOfMessages(peerId, {topics: [...deleted]});
         }
       };
 

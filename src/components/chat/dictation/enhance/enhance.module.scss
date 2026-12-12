@@ -1,0 +1,125 @@
+@use "../../../../scss/mixins" as *;
+@use "../surface" as *;
+
+.enhance {
+  --enhance-height: calc(var(--dictation-unit, var(--chat-input-height)) * .95);
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--enhance-height) * .17);
+  height: var(--enhance-height);
+  transform-origin: var(--transform-origin-inline-start) bottom;
+  pointer-events: auto;
+}
+
+.split {
+  height: 100%;
+  border-radius: calc(var(--enhance-height) / 2);
+  @include dictation-surface;
+}
+
+.split {
+  display: inline-flex;
+  align-items: stretch;
+  overflow: hidden;
+  max-width: 100%;
+}
+
+.main,
+.chevron {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background-color: transparent;
+  color: var(--primary-text-color);
+  font: inherit;
+  cursor: pointer;
+
+  @include dictation-surface-hover();
+}
+
+.main {
+  gap: calc(var(--enhance-height) * .17);
+  min-width: 0;
+  padding-inline: calc(var(--enhance-height) * .33) calc(var(--enhance-height) * .28);
+}
+
+.icon {
+  flex: 0 0 auto;
+  font-size: calc(var(--enhance-height) * .67);
+}
+
+.label {
+  min-width: 0;
+  font-size: .9375rem;
+  font-weight: var(--font-weight-bold);
+  unicode-bidi: isolate;
+  @include text-overflow();
+}
+
+.busy .label {
+  color: var(--secondary-text-color);
+}
+
+.divider {
+  flex: 0 0 auto;
+  align-self: center;
+  width: 1px;
+  height: 50%;
+  background-color: var(--border-color);
+}
+
+.chevron {
+  flex: 0 0 auto;
+  width: calc(var(--enhance-height) * .89);
+  padding-inline-end: calc(var(--enhance-height) * .06);
+}
+
+.chevronIcon {
+  font-size: calc(var(--enhance-height) * .5);
+  transform: rotate(-90deg);
+}
+
+.enhance .revert:global(.btn-icon) {
+  flex: 0 0 auto;
+  width: var(--enhance-height);
+  height: 100%;
+  padding: 0;
+  font-size: calc(var(--enhance-height) * .6);
+  color: var(--primary-text-color);
+  @include dictation-surface($important: true);
+  @include dictation-surface-hover();
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+// * a recording dims the composer's icon buttons under it (`.chat-input.is-locked .btn-icon`): not this one, over the
+// * card of its text, unless it can do nothing now (`setDictationControlDisabled`)
+:global(.chat-input.is-locked) .enhance .revert:not([aria-disabled="true"]) {
+  opacity: 1;
+}
+
+.menuValue {
+  color: var(--secondary-text-color);
+  unicode-bidi: isolate;
+}
+
+.toneIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+:global(:where(.a11y)) .main:focus-visible,
+:global(:where(.a11y)) .chevron:focus-visible,
+:global(:where(.a11y)) .revert:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: -2px;
+}

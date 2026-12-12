@@ -389,7 +389,17 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
     }, DEBUG ? 'claim: ' + entryName : '', storeName).then((was) => ({was, is: claimed}));
   }
 
-  public replaceIf<T>(entryName: string, isAsRead: (current: T) => boolean, value: T | undefined, storeName?: StoreName) {
+  /**
+   * Puts `value` under `entryName` - removes what is there, for none - only while what is there `isAsRead` takes for what
+   * was read before, in one transaction with that check. Whether it did
+   */
+  public replaceIf<T>(
+    entryName: string,
+    isAsRead: (current: T) => boolean,
+    value: T | undefined,
+    storeName?: StoreName,
+    also?: Record<string, any>
+  ) {
     let replaced = false;
     return this.readThenWrite<T>(entryName, (current, objectStore) => {
       if(!isAsRead(current)) {
@@ -397,6 +407,7 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
       }
 
       replaced = true;
+      for(const name in also) objectStore.put(also[name], name);
       if(value === undefined) {
         objectStore.delete(entryName);
       }
@@ -405,11 +416,24 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
     }, DEBUG ? 'replaceIf: ' + entryName : '', storeName).then(() => replaced);
   }
 
-  public clearAllBut(entryName: string, storeName?: StoreName) {
-    return this.readThenWrite(entryName, (current, objectStore) => {
-      objectStore.clear();
-      return current;
-    }, DEBUG ? 'clearAllBut: ' + entryName : '', storeName);
+  public clearAllBut(entryName: string | string[], storeName?: StoreName, written?: Record<string, any>) {
+    const entryNames = [].concat(entryName) as string[];
+    return this.getObjectStore<void>('readwrite', (objectStore) => {
+      const requests = entryNames.map((entryName) => objectStore.get(entryName));
+      let left = requests.length;
+      const onRead = () => {
+        if(--left) return;
+        objectStore.clear();
+        requests.forEach((request, idx) => {
+          if(request.result !== undefined) objectStore.put(request.result, entryNames[idx]);
+        });
+        for(const name in written) {
+          objectStore.put(written[name], name);
+        }
+      };
+      requests.forEach((request) => request.onsuccess = onRead);
+      return requests;
+    }, DEBUG ? 'clearAllBut: ' + entryNames.join(', ') : '', storeName);
   }
 
   private readThenWrite<T>(

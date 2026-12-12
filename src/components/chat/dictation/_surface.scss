@@ -1,0 +1,40 @@
+@use "../../../scss/mixins" as *;
+
+// * the glass of what stands over a field that is listened to (Android's islands): ⚙, the language pill, Enhance, and
+// * the live card of a voice message's text. `$important`: on an icon button, whose own hover would take the glass away
+// * (as `.chat-secondary-button`'s, which marks a hover over it instead)
+@mixin dictation-surface($important: false) {
+  @if $important {
+    background-color: var(--surface-color) !important;
+  } @else {
+    background-color: var(--surface-color);
+  }
+
+  box-shadow: 0 1px 8px 1px var(--menu-box-shadow-color, rgba(0, 0, 0, .12));
+}
+
+@mixin dictation-surface-hover($color: var(--light-secondary-text-color)) {
+  &::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+  }
+
+  @include hover-global() {
+    &::after {
+      background-color: $color;
+    }
+  }
+}
+
+@mixin dictation-send-face {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+
+  @include animation-level-global(1) {
+    transition: opacity .2s ease-in-out;
+  }
+}

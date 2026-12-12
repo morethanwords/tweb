@@ -10,6 +10,7 @@ import showSendNowPopup from '@components/popups/sendNow';
 import {toastNew} from '@components/toast';
 import I18n, {i18n, LangPackKey} from '@lib/langPack';
 import findUpClassName from '@helpers/dom/findUpClassName';
+import {isTranscriptOnDevice} from '@components/audioTranscription';
 import {createRoot} from 'solid-js';
 import usePeerTranslation from '@hooks/usePeerTranslation';
 import getSelectionElementFromTarget from '@components/chat/getSelectionElementFromTarget';
@@ -1623,12 +1624,15 @@ export default class ChatContextMenu {
     const button: ChatContextMenuButton = {
       onClick: undefined,
       verify: async() => {
-        const {message} = this;
+        const {message, bubble} = this;
         const type = this.getMessageDocument()?.type;
         // * a scheduled message's id is one a message of the history may have too: the lookup holds the history's only.
+        // * The rating is of the server's transcription: never offered over one this device made (the server's of the
+        // * message may be known from before, another text)
         if(
           (type !== 'voice' && type !== 'round') ||
           (message as Message.message).pFlags.is_scheduled ||
+          isTranscriptOnDevice(bubble) ||
           !await this.managers.appMessagesManager.canRateTranscription(message.peerId, message.mid)
         ) {
           return false;

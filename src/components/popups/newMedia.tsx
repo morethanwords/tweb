@@ -79,6 +79,8 @@ import draftTextWithEntities from '@lib/richTextProcessor/draftTextWithEntities'
 import type {LocalTextWithEntities} from '@types';
 import getRichValueWithCaret from '@helpers/dom/getRichValueWithCaret';
 import {ChatType} from '@components/chat/chatType';
+import {type ChatTarget, getChatTarget, isSameChatTarget} from '@components/chat/chatTarget';
+import type {AppManagers} from '@lib/managers';
 import pause from '@helpers/schedulers/pause';
 import {Accessor, createMemo, createRoot, createSignal, createUniqueId, onCleanup, onMount, Setter, Signal, useContext} from 'solid-js';
 import SelectedEffect from '@components/chat/selectedEffect';
@@ -237,6 +239,20 @@ function dropEmptyFiles(files: File[]) {
   return files.filter((file) => file.size);
 }
 
+function handDraftBack(
+  chat: Chat,
+  openedTarget: ChatTarget,
+  draft: DraftMessage.draftMessage,
+  isDraft: boolean,
+  managers: Pick<AppManagers, 'appDraftsManager'>
+) {
+  if(isSameChatTarget(chat, openedTarget)) {
+    chat.input.setDraft(draft, false, true);
+  } else if(isDraft) {
+    void managers.appDraftsManager.syncDraft({...openedTarget, localDraft: draft, onlyOverEmpty: true});
+  }
+}
+
 export default function showNewMediaPopup(
   chat: Chat,
   inputFiles: (ConstructorInputFile | File)[],
@@ -247,6 +263,8 @@ export default function showNewMediaPopup(
   richMessageInsert?: RichMessageMediaInsertOptions
 ) {
   let context: PopupContextValue;
+  // Chat.setPeer changes the chat's ids in place, so capture the target before the popup starts setting up.
+  const openedTarget = getChatTarget(chat);
 
   const [show, setShow] = createSignal(false);
   const [titleContent, setTitleContent] = createSignal<HTMLElement>();
@@ -360,6 +378,9 @@ export default function showNewMediaPopup(
   if(inputFiles.length && !files.length) {
     return;
   }
+
+  // no dictation runs into the field behind the popup until the popup is sure to open
+  const releaseDictation = chat.input?.holdDictationForHandOff();
 
   canConvertGifToVideo(); // warm up the memo for the sync reads
 
@@ -515,7 +536,7 @@ export default function showNewMediaPopup(
     setMenuEl(btnMenu);
 
     let draft: LocalTextWithEntities;
-    if(!ignoreInputValue) {
+    if(!ignoreInputValue && isSameChatTarget(chat, openedTarget)) {
       const currentDraft = chat.input.getCurrentInputAsDraft();
       if(currentDraft?.rich_message) {
         // A media caption cannot carry rich_message. Keep the document in the composer.
@@ -526,7 +547,11 @@ export default function showNewMediaPopup(
         // * the field takes the draft silently, so onInput below never reports it
         starsState.set({hasMessage: !!draft.text.trim()});
 
+        const isDraft = !chat.input.editMsgId;
         chat.input.messageInputField.value = '';
+        closeCallbacks.push(() => {
+          if(wasDraft) handDraftBack(chat, openedTarget, wasDraft, isDraft, context.managers);
+        });
       }
     }
 
@@ -2382,10 +2407,6 @@ export default function showNewMediaPopup(
     animationIntersector.setOnlyOnePlayableGroup(animationGroup);
     closeCallbacks.push(() => {
       animationIntersector.setOnlyOnePlayableGroup();
-
-      if(!ignoreInputValue && wasDraft) {
-        chat.input.setDraft(wasDraft, false, true);
-      }
     });
     setShow(true);
 
@@ -3316,7 +3337,17 @@ export default function showNewMediaPopup(
       onRender();
       onScroll();
       afterTwoFrames().then(afterRender);
+    }).catch((err) => {
+      abandonUnopened();
+      throw err;
     });
+  }
+
+  /** A popup that cannot set itself up would stay unseen, holding the composer's draft and dictation: it is closed and the draft goes back. */
+  function abandonUnopened() {
+    if(!rendered && !context.destroyed) {
+      context.destroy();
+    }
   }
 
   const handle: NewMediaPopupHandle = {
@@ -3333,13 +3364,17 @@ export default function showNewMediaPopup(
     starsState = createStarsState();
 
     onCleanup(() => {
+      releaseDictation?.();
       listenerSetter.removeAll();
       actionsMenuListenerSetter.removeAll();
       staleSpoilersObserver?.disconnect();
     });
 
     onMount(() => {
-      construct();
+      construct().catch((err) => {
+        abandonUnopened();
+        throw err;
+      });
     });
 
     return (

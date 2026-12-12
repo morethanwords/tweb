@@ -154,7 +154,17 @@ export default function createStickersContextMenu({
   }, {
     icon: 'schedule',
     text: 'Chat.Send.ScheduledMessage',
-    onClick: () => chatInput.scheduleSending(() => chatInput.sendMessageWithDocument({document: doc, target})),
+    onClick: () => {
+      if(!chatInput.handOffForQuickSend()) return;
+      // Capture the turn after hand-off advances it so the scheduled send leaves any newer dictation alone.
+      const dictationTurn = chatInput.getDictationTurn();
+      chatInput.scheduleSending(
+        () => chatInput.sendMessageWithDocument({document: doc, target, dictationTurn}),
+        undefined,
+        undefined,
+        dictationTurn
+      );
+    },
     verify: () => chatInput && !!chatInput.chat.peerId && !chatInput.chat.starsAmount
   }];
 

@@ -822,8 +822,10 @@ fi
 # `vite preview` would serve neither, and the app would boot without its 38 MB of
 # runtime assets (chat pattern, fonts, tgs, emoji). Symlink, don't copy: per-id
 # copies of the same 38 MB add up, and sirv resolves through the link. Instant View's
-# HTML embeds load public/embed.html (components/telegramWebView.ts), which no build emits.
+# HTML embeds load public/embed.html (components/telegramWebView.ts), and dictation's
+# engine public/tinyasr-engine.html (lib/dictation/tinyasr/engineFrameDocument.ts), which no build emits.
 ln -sfn "$REPO/public/assets" "$OUT/assets"
 ln -sfn "$REPO/public/embed.html" "$OUT/embed.html"
+ln -sfn "$REPO/public/tinyasr-engine.html" "$OUT/tinyasr-engine.html"
 
 "${VITE[@]}" preview --outDir "$OUT" --host 127.0.0.1 --port "$PORT" --strictPort

@@ -16,6 +16,7 @@ import {DcId} from '@types';
 import CacheStorageController from '@lib/files/cacheStorage';
 import {LogTypes} from '@lib/logger';
 import noop from '@helpers/noop';
+import {OperationHolds} from '@helpers/sharedOperation';
 import readBlobAsArrayBuffer from '@helpers/blob/readBlobAsArrayBuffer';
 import bytesToHex from '@helpers/bytes/bytesToHex';
 import findAndSplice from '@helpers/array/findAndSplice';
@@ -56,7 +57,9 @@ export type DownloadOptions = {
   onlyCache?: boolean,
   downloadId?: string,
   accountNumber?: ActiveAccountNumber,
-  wallPaper?: boolean
+  wallPaper?: boolean,
+  noCache?: boolean,
+  original?: boolean
 };
 
 export type DownloadMediaOptions = {
@@ -68,7 +71,9 @@ export type DownloadMediaOptions = {
   downloadId?: string,
   /** Rejects with `NO_ENTRY_FOUND` when nothing is downloading the file: for a place that only shows a download started elsewhere */
   onlyAttach?: boolean,
-  wallPaper?: boolean
+  wallPaper?: boolean,
+  noCache?: boolean,
+  original?: boolean
 };
 
 type DownloadPromise = CancellablePromise<Blob>;
@@ -133,6 +138,11 @@ export class ApiFileManager extends AppManager {
   private downloadPromises: {
     [fileName: string]: DownloadPromise
   } = {};
+  private downloadWaiters: Map<DownloadPromise, OperationHolds<string>> = new Map();
+  private waiterDownloads: Map<string, DownloadPromise> = new Map();
+  private waiterTabs: Map<string, number> = new Map();
+  private keptDownloads: WeakSet<DownloadPromise> = new WeakSet();
+  private askingAsWaiter = false;
 
   private requestFilePartReferences: Map<ReferenceBytes, Set<CancellablePromise<any>>> = new Map();
   private referenceRequestKeys: Map<string, Promise<unknown>> = new Map();
@@ -324,6 +334,57 @@ export class ApiFileManager extends AppManager {
     return canceled ||
       !!this.appMessagesManager?.cancelPreparedRichMessageMedia(fileName) ||
       !!this.appMessagesManager?.cancelQueuedFileSend(fileName);
+  }
+
+  public waitForDownload(fileName: string, waiterId: string, tabId?: number) {
+    const promise = this.downloadPromises[fileName];
+    if(!promise || promise.isFulfilled || promise.isRejected) return;
+    let waiters = this.downloadWaiters.get(promise);
+    if(!waiters) {
+      this.downloadWaiters.set(promise, waiters = new OperationHolds(() => {
+        this.downloadWaiters.delete(promise);
+        if(this.downloadPromises[fileName] === promise) this.cancelDownload(fileName);
+      }, () => this.keptDownloads.has(promise)));
+      promise.catch(noop).finally(() => {
+        this.downloadWaiters.delete(promise);
+        for(const id of waiters.keys()) {
+          this.waiterDownloads.delete(id);
+          this.waiterTabs.delete(id);
+        }
+      });
+    }
+
+    waiters.hold(waiterId);
+    this.waiterDownloads.set(waiterId, promise);
+    if(tabId !== undefined) this.waiterTabs.set(waiterId, tabId);
+  }
+
+  public stopWaitingForDownload(waiterId: string) {
+    const joined = this.waiterDownloads.get(waiterId);
+    if(!joined) return;
+    this.waiterDownloads.delete(waiterId);
+    this.waiterTabs.delete(waiterId);
+    this.downloadWaiters.get(joined)?.release(waiterId);
+  }
+
+  public stopWaitingForTab(tabId: number) {
+    for(const [waiterId, waiterTabId] of [...this.waiterTabs]) {
+      if(waiterTabId === tabId) this.stopWaitingForDownload(waiterId);
+    }
+  }
+
+  public downloadMediaWaiting(options: DownloadMediaOptions, waiterId: string, tabId?: number) {
+    // Register this as a cancellable download from the first request so it does not mark its own transfer as permanently held.
+    this.askingAsWaiter = true;
+    let promise: DownloadPromise;
+    try {
+      promise = this.downloadMedia(options);
+    } finally {
+      this.askingAsWaiter = false;
+    }
+
+    this.waitForDownload(getDownloadMediaDetails(options).fileName, waiterId, tabId);
+    return promise;
   }
 
   public cancelDownloadByReference(reference: ReferenceBytes) {
@@ -718,9 +779,9 @@ export class ApiFileManager extends AppManager {
     }
 
     const originalMimeType = options.mimeType;
-    const convertMethod = this.getConvertMethod(originalMimeType, options.wallPaper);
-    const {process} = convertMethod;
-    options.mimeType = convertMethod.mimeType || 'image/jpeg';
+    const convertMethod = options.original ? undefined : this.getConvertMethod(originalMimeType, options.wallPaper);
+    const process = convertMethod?.process;
+    options.mimeType = (convertMethod ? convertMethod.mimeType : originalMimeType) || 'image/jpeg';
 
     const fileName = getDownloadFileNameFromOptions(options);
     const cacheFileName = downloadId ? getDownloadFileNameFromOptions({...copy(options), downloadId: undefined}) : fileName;
@@ -757,7 +818,10 @@ export class ApiFileManager extends AppManager {
       size :
       options.limitPart || this.getLimitPart(size, false);
 
-    let getFile: FileStorage['getFile'] = cacheStorage.getFile.bind(cacheStorage);
+    // * kept elsewhere: never taken from the media cache
+    let getFile: FileStorage['getFile'] = options.noCache ?
+      () => Promise.reject(makeError('NO_ENTRY_FOUND')) :
+      cacheStorage.getFile.bind(cacheStorage);
 
     let cachePrepared: ReturnType<FileStorage['prepareWriting']> & {writer?: StreamWriter, error?: ApiError},
       downloadPrepared: typeof cachePrepared;
@@ -973,7 +1037,7 @@ export class ApiFileManager extends AppManager {
 
               // what is kept is what the file was turned into, which can be many times the bytes downloaded
               const size = (process && writer.getParts?.().byteLength) || done;
-              const result = writer.finalize(size <= MAX_FILE_SAVE_SIZE);
+              const result = writer.finalize(!options.noCache && size <= MAX_FILE_SAVE_SIZE);
               deferred.resolve(result);
             });
           }
@@ -1026,13 +1090,17 @@ export class ApiFileManager extends AppManager {
 
       promise = this.download(downloadOptions);
 
-      if(isDocument && !thumb) {
+      // events tell of the file as the app plays it: the bytes as sent (`original`) must not wake a player waiting for the converted one
+      if(isDocument && !thumb && !options.original) {
         this.rootScope.dispatchEvent('document_downloading', (media as Document.document).id);
         promise.then(() => {
           this.rootScope.dispatchEvent('document_downloaded', (media as Document.document).id);
         }).catch(noop);
       }
     }
+
+    const pending = this.downloadPromises[fileName];
+    if(!this.askingAsWaiter && pending) this.keptDownloads.add(pending);
 
     return promise;
   }

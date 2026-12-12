@@ -1708,6 +1708,8 @@ export default class Chat extends EventListenerBase<{
   }
 
   public async openWebApp(options: Partial<RequestWebViewOptions>) {
+    // A Mini App covers the composer without triggering its viewer overlay handling.
+    this.input?.stopDictationForHandOff();
     Object.assign(options, this.getMessageSendingParams());
     options.peerId ??= this.peerId;
     return this.appImManager.openWebApp(options);

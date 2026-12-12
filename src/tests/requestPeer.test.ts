@@ -1,7 +1,7 @@
 import '@helpers/peerIdPolyfill';
+import {installLocalStrings} from '@/tests/helpers/localLangPack';
 import type {ButtonType, Chat, ChatAdminRights, RequestPeerType} from '@layer';
-import I18n, {i18n, LangPackKey} from '@lib/langPack';
-import lang from '@/lang';
+import {i18n} from '@lib/langPack';
 
 const mocks = vi.hoisted(() => ({
   pick: vi.fn(),
@@ -41,9 +41,7 @@ vi.mock('@lib/rootScope', () => ({
 let selectRequestPeers: typeof import('@components/popups/requestPeer')['default'];
 
 beforeAll(async() => {
-  for(const string of I18n.formatLocalStrings(lang)) {
-    I18n.strings.set(string.key as LangPackKey, string);
-  }
+  installLocalStrings();
 
   ({default: selectRequestPeers} = await import('@components/popups/requestPeer'));
 });

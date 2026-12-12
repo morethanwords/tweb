@@ -26,10 +26,13 @@ import ChatThemesPicker from '@components/chatThemesPicker';
 import ChatBackgroundStore from '@lib/chatBackgroundStore';
 import appDownloadManager from '@lib/appDownloadManager';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
+import openSettingsTab from '@components/openSettingsTab';
+import useSpeechToTextAvailable from '@components/sidebarLeft/tabs/speechToTextAvailable';
 
 const SettingsSection = () => {
   const [tab] = useSuperTab();
   const [appSettings, setAppSettings] = useAppSettings();
+  const speechToTextAvailable = useSpeechToTextAvailable();
 
   const liteModeStatus = (): LangPackKey =>
     appSettings.liteMode.all ? 'Checkbox.Enabled' : 'Checkbox.Disabled';
@@ -76,6 +79,12 @@ const SettingsSection = () => {
           {i18n('LiteMode.EnableText')}
         </Row.Title>
       </Row>
+      <Show when={speechToTextAvailable()}>
+        <Row clickable={() => openSettingsTab(tab.slider, hotReloadGuard.tabs.AppSpeechToTextTab)}>
+          <Row.Icon icon="microphone_filled" />
+          <Row.Title>{i18n('SpeechToText.Title')}</Row.Title>
+        </Row>
+      </Show>
     </Section>
   );
 };

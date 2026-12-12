@@ -21,6 +21,8 @@ export default function getDownloadMediaDetails(options: DownloadMediaOptions) {
 
   downloadOptions.downloadId = options.downloadId;
   if(options.wallPaper) downloadOptions.wallPaper = true;
+  if(options.noCache) downloadOptions.noCache = true;
+  if(options.original) downloadOptions.original = true;
 
   const fileName = getDownloadFileNameFromOptions(downloadOptions);
   return {fileName, downloadOptions};

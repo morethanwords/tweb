@@ -1,6 +1,7 @@
 import RichMessageInput, {RichMessageInputController} from '@components/richMessageInput';
 import type {RichMediaUploadServices} from '@components/richMessageInput/media';
 import createAiEditorContext from '@components/chat/inputState/createAiEditorContext';
+import setAriaDisabled from '@helpers/dom/setAriaDisabled';
 import {
   AiSendStyle,
   formatAiSendStyleLabel,
@@ -167,6 +168,7 @@ import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import idleController from '@helpers/idleController';
 import getFileMimeType from '@helpers/files/getFileMimeType';
 import Icon from '@components/icon';
+import {createSendGlyph} from '@components/chat/sendGlyph';
 import {setBadgeCount} from '@helpers/setBadgeContent';
 import createBadge from '@helpers/createBadge';
 import deepEqual from '@helpers/object/deepEqual';
@@ -214,6 +216,7 @@ import {LocalTextWithEntities, LocalTextWithOptionalEntities} from '@types';
 import createChatInputState, {ChatInputState} from './inputState';
 import {ChatInputEditor, ChatInputEditorInputEvent, ChatInputRichMessage} from './inputEditor';
 import {getChatInputEditor} from './inputEditor/registry';
+import showMediaUploadingError from '@components/chat/inputEditor/showMediaUploadingError';
 import canSafelyEditRichMessage from './inputEditor/richMessageEditability';
 import {getAttachRichMediaTarget, RichMediaItemInsertAction} from '@components/chat/inputEditor/mediaPaste';
 import {entitiesFittingPlainMessage} from '@components/chat/inputEditor/model';
@@ -241,15 +244,10 @@ import {isWalletAvailable, isWalletReleased} from '@lib/wallet/release';
 import toastError from '@components/toastError';
 import matchInlineBotQuery from '@components/chat/matchInlineBotQuery';
 import {getServerTime} from '@stores/serverTime';
+import ComposerDictation from '@components/chat/dictation';
 
 const HOT_CHAT_INPUTS = import.meta.hot ? [] as ChatInput[] : null;
 let botCommandsListId = 0;
-
-function showMediaUploadingError(editor: ChatInputEditor) {
-  if(!editor?.hasPendingRichMediaUploads()) return false;
-  toastNew({langPackKey: 'RichMessage.Error.MediaUploading'});
-  return true;
-}
 
 function showRichMessageValidationError(validation: RichMessageValidationResult) {
   if(validation.valid) return false;
@@ -318,6 +316,10 @@ export default class ChatInput {
 
   public getAiEditorContext() {return createAiEditorContext(this);}
 
+  public hasAiEditor() {return !!this.richMessageInput;}
+
+  public isAiEditorOffered() {return this.hasAiEditor() && this.inputState.store.messageCount === 1;}
+
   private captureMessageInputContext() {
     const {peerId, threadId} = this.chat;
     const editMsgId = this.editMsgId;
@@ -328,6 +330,21 @@ export default class ChatInput {
     const middleware = this.chat.middlewareHelper.get();
     return () => middleware() && this.chat.peerId === peerId && this.chat.threadId === threadId &&
       this.editMsgId === editMsgId && this.inputValueGeneration === inputGeneration;
+  }
+
+  private captureSendMenuTarget() {
+    const target = getChatTarget(this.chat);
+    const editMsgId = this.editMsgId;
+    const middleware = this.chat.middlewareHelper.get();
+    const generation = this.targetGeneration;
+    return () => middleware() && isSameChatTarget(this.chat, target) && this.editMsgId === editMsgId &&
+      this.targetGeneration === generation;
+  }
+
+  private captureRichMessageInputContext() {
+    // Stop dictation before capturing the draft revision, since a dictated update would invalidate the picker's result.
+    this.stopDictationForHandOff();
+    return this.captureMessageInputContext();
   }
 
   private createMediaServices(): RichMediaUploadServices {
@@ -361,10 +378,10 @@ export default class ChatInput {
     runWithHotReloadGuard(() => wrapSolidComponent(() => createComponent(RichMessageInput, {
       layoutElement: this.chatInput,
       expandable: this.className === 'chat-input-main' && !this.chat.isPreview,
-      captureContext: () => this.captureMessageInputContext(),
+      captureContext: () => this.captureRichMessageInputContext(),
       media: this.createMediaServices(),
       ai: this.getAiEditorContext(),
-      isAiHidden: () => this.inputState.store.messageCount !== 1,
+      isAiHidden: () => !this.isAiEditorOffered(),
       canInsertMap: async() => {
         if(!await this.managers.appMessagesManager.isRichMessageMapAvailable()) return false;
         if(rootScope.premium) return true;
@@ -442,6 +459,7 @@ export default class ChatInput {
   public btnToggleEmoticons: HTMLButtonElement;
 
   private btnToggleReplyMarkup: HTMLButtonElement;
+  private dictation: ComposerDictation;
   public btnSendContainer: HTMLDivElement;
   private streamStoppable = false;
   private sendBtnIcon: ChatSendBtnIcon;
@@ -513,7 +531,14 @@ export default class ChatInput {
   private messageEditingGeneration = 0;
   private inputValueGeneration = 0;
   private sendingMessage: Promise<void>;
+  private savingEdit: Promise<void>;
+  private dictationHandOffHolds = 0;
   private darkOverlays: number;
+  /**
+   * the times the composer stopped writing to what it showed (`onTargetLeaving`): another chat covering it keeps its
+   * peer, topic and middleware, so what was captured for it before (`captureSendMenuTarget`) is told by this
+   */
+  private targetGeneration = 0;
   private ownSends: OwnSend[] = [];
   /**
    * The field's draft as the server has it, as far as the field knows: set as a draft from there fills the field and
@@ -650,9 +675,15 @@ export default class ChatInput {
   private profileLayouts = getMiddleware();
   private profileChangedPeerId: PeerId;
   public onFocusChange: (isFocused: boolean) => void;
+  public isFocusHeldByDictation: () => boolean;
+  public onDictationChange: (active: boolean) => void;
   public onMenuToggle: (isOpen: boolean) => void;
   public onUpdateSendBtn: (icon: ChatSendBtnIcon) => void;
-  public onMessageSent2: () => void;
+  /**
+   * A message went from the composer (a story reply's viewer lets the field go then). `composerTaken`: a dictation
+   * started since the send began owns the field now - the send is told, the field and its focus stay that dictation's
+   */
+  public onMessageSent2: (composerTaken?: boolean) => void;
   public forwardStoryCallback: (e: MouseEvent) => void;
   public confirmSending: () => Promise<boolean>;
 
@@ -694,6 +725,8 @@ export default class ChatInput {
   private placeholderParams: Parameters<ChatInput['updateMessageInputPlaceholder']>[0];
   private keyboardPlaceholder: string;
   private keyboardPlaceholderElement: HTMLElement;
+  private dictationPlaceholder: HTMLElement;
+  private dictationPlaceholderShown = false;
 
   private savedReplyToPollOption?: {
     msgId: number;
@@ -1192,9 +1225,118 @@ export default class ChatInput {
     else this.messageInput.focus();
   }
 
+  private constructDictation() {
+    this.dictation = new ComposerDictation({
+      getEditor: () => this.messageInputEditor,
+      middleware: this.middlewareHelper.get(),
+      managers: this.managers,
+      visuals: {
+        field: this.rowsWrapper,
+        textBox: this.messageInputField.heightWrapper,
+        input: this.messageInput,
+        holdHeight: (hold) => this.messageInputField?.holdHeight(hold)
+      },
+      screen: {
+        field: this.rowsWrapper,
+        sendButton: this.btnSend,
+        emojiButton: this.btnToggleEmoticons
+      },
+      canOpenSettings: () => this.chat.type !== ChatType.Stories,
+      // * a story's reply is focused as the viewer holds it (`freezeFocused`): a dictation that alone held it, let go as
+      // * it ended, leaves its caret at the end without focusing it - that would pause the story again
+      mayFocusField: () => this.mayDictationFocusField(),
+      enhance: {
+        root: this.inputMessageContainer,
+        isAllowed: () => this.isAiEditorOffered() && !this.ephemeralComposer && !this.editMsgId,
+        peerId: () => this.chat.peerId
+      },
+      canStart: () => this.canStartDictation(),
+      onActiveChange: (active) => {
+        this.onDictationChange?.(active);
+        this.updateSendBtn();
+      },
+      onSendButtonChange: () => this.updateSendBtn(),
+      // * the first answer may come within this constructor, before the send button's parts are all built
+      onAvailabilityChange: () => this.recordingController && this.updateSendBtn(),
+      onSendHeldChange: (held) => setAriaDisabled(this.btnSend, held),
+      setPlaceholder: (placeholder) => {
+        this.dictationPlaceholder = placeholder;
+        this.updateKeyboardPlaceholder();
+      }
+    });
+    this.listenerSetter.add(rootScope)('language_change', () => void this.dictation.refresh());
+  }
+
+  public isDictationAvailable() {
+    return !!this.dictation?.isAvailable();
+  }
+
+  private canDictateFromSendMenu() {
+    return !this.recording &&
+      !this.dictation?.isActive &&
+      !this.isInputEmpty() &&
+      this.isDictationAvailable() &&
+      this.canStartDictation();
+  }
+
+  private isSendHeldByDictation() {
+    return !!this.dictation?.onSendPress();
+  }
+
+  private sendFromMenu(send: () => void) {
+    if(!this.isSendHeldByDictation()) send();
+  }
+
+  public startDictation() {
+    void this.dictation?.start();
+  }
+
+  public cancelDictation() {
+    this.dictation?.cancel();
+  }
+
+  /**
+   * The draft goes to another surface — the media popup, a poll or a checklist, a gift, a song, the AI editor, a schedule,
+   * a sticker's or a GIF's send (its payment asked first): every such hand-off stops a running dictation here first,
+   * keeping its words, so nothing is heard into a field the person no longer looks at. `turn`: a hand-off that runs late
+   * (after an await, a scheduled retry) passes the turn its action began in (`getDictationTurn`), and a dictation started
+   * since is not its to stop
+   */
+  public stopDictationForHandOff(turn?: number) {
+    if(this.isDictationNewerThan(turn)) return;
+    this.dictation?.stopForHandOff();
+  }
+
+  /**
+   * A hand-off that takes the draft late (the media popup, once its limits and previews are in): the dictation stops as
+   * above, and none starts into the field until the returned release — the surface has the draft, or was given up
+   */
+  public holdDictationForHandOff() {
+    this.stopDictationForHandOff();
+    ++this.dictationHandOffHolds;
+    let held = true;
+    return () => {
+      if(!held) return;
+      held = false;
+      --this.dictationHandOffHolds;
+    };
+  }
+
+  public handOffForQuickSend(turn?: number) {
+    if(!this.isDictationNewerThan(turn) && this.dictation?.isFinishing) return false;
+    this.stopDictationForHandOff(turn);
+    return true;
+  }
+
+  public pressDictationStop() {
+    return !!this.dictation?.isActive && this.dictation.pressStop();
+  }
+
   public onRecordingChange(recording: boolean) {
-    if(recording) this.replyKeyboard?.suspend();
-    else this.replyKeyboard?.resume();
+    if(recording) {
+      this.dictation?.cancel();
+      this.replyKeyboard?.suspend();
+    } else this.replyKeyboard?.resume();
   }
 
   public onThemeChooserChange(open: boolean) {
@@ -1203,6 +1345,7 @@ export default class ChatInput {
       return false;
     }
 
+    this.dictation?.cancel();
     const wasOpen = !!this.replyKeyboard?.isActive();
     this.replyKeyboard?.suspend(false);
     return wasOpen;
@@ -1325,6 +1468,7 @@ export default class ChatInput {
       ariaLabel: 'Chat.Menu.SendGift'
     });
     attachClickEvent(this.btnSendGift, () => {
+      this.stopDictationForHandOff();
       showSendGiftPopup({peerId: this.chat.peerId});
     }, {listenerSetter: this.listenerSetter});
 
@@ -1422,6 +1566,7 @@ export default class ChatInput {
       icon: 'note',
       text: 'SharedMusicTab2',
       onClick: async() => {
+        this.stopDictationForHandOff();
         const {default: showMusicSearchPopup} = await import('@components/popups/musicSearch');
         showMusicSearchPopup({chat: this.chat});
       },
@@ -1493,7 +1638,7 @@ export default class ChatInput {
       icon: 'gift',
       richMessageAction: 'giftPremium',
       text: 'GiftPremium',
-      onClick: () => this.chat.appImManager.giftPremium(this.chat.peerId),
+      onClick: () => this.giftPremium(),
       verify: () => {
         if(this.editMsgId || this.isWelcomeComposer) return;
         return this.chat && Promise.all([
@@ -1505,10 +1650,7 @@ export default class ChatInput {
       icon: 'wallet',
       richMessageAction: 'sendMoney',
       text: 'WalletAttachMoney',
-      onClick: () => {
-        const userId = this.chat.peerId.toUserId();
-        import('@components/wallet').then(({default: showWalletPopup}) => showWalletPopup({send: {userId}, fromChat: true}));
-      },
+      onClick: () => this.sendMoney(),
       verify: async() => {
         const peerId = this.chat.peerId;
         if(!isWalletReleased() || this.editMsgId || this.ephemeralComposer || this.isWelcomeComposer) return false;
@@ -1554,6 +1696,7 @@ export default class ChatInput {
           return;
         }
 
+        this.stopDictationForHandOff();
         showChecklistPopup({chat: this.chat});
       },
       verify: () => !this.editMsgId && !this.chat.isMonoforum && !this.ephemeralComposer && !this.isWelcomeComposer
@@ -1619,9 +1762,7 @@ export default class ChatInput {
     }));
 
     this.btnAutoDeletePeriod = ButtonIcon('auto_delete_circle_clock hide', {ariaLabel: 'AutoDeleteMessages'});
-    attachClickEvent(this.btnAutoDeletePeriod, wrapAsyncClickHandler(async() => {
-      await this.chat.openAutoDeleteMessagesCustomTimePopup();
-    }));
+    attachClickEvent(this.btnAutoDeletePeriod, wrapAsyncClickHandler(() => this.openAutoDeletePopup()));
 
     this.fileInput = document.createElement('input');
     this.fileInput.type = 'file';
@@ -1657,18 +1798,16 @@ export default class ChatInput {
 
     this.btnSend = this.createButtonIcon();
     this.btnSend.classList.add('btn-circle', 'btn-send', 'animated-button-icon');
-    // * the plane is the Telegram logo, which is not mirrored anywhere else: as a send button it
-    // * flies along the line (`.icon-mirror`), not the clock or the check that take its place
-    const icons: [Icon, string, string?][] = [
-      ['logo', 'send', 'icon-mirror'],
-      ['schedule', 'schedule'],
-      ['check', 'edit'],
+    const icons: [Icon, string][] = [
       ['microphone_filled', 'record'],
       ['recordround_filled', 'record-video'],
       ['forward', 'forward'],
       ['stop', 'stop']
     ];
-    this.btnSend.append(...icons.map(([name, type, mirror]) => Icon(name, 'animated-button-icon-icon', 'btn-send-icon-' + type, ...(mirror ? [mirror] : []))));
+    this.btnSend.append(
+      ...(['send', 'schedule', 'edit'] as const).map((type) => createSendGlyph(type, 'animated-button-icon-icon', 'btn-send-icon-' + type)),
+      ...icons.map(([name, type]) => Icon(name, 'animated-button-icon-icon', 'btn-send-icon-' + type))
+    );
     this.aiSendSparkles = (['send', 'schedule'] as const).map((icon) => ({
       icon,
       sparkles: new AiSendSparkles(this.btnSend.querySelector<HTMLElement>('.btn-send-icon-' + icon), icon === 'schedule')
@@ -1700,29 +1839,30 @@ export default class ChatInput {
       }, {defer: true}));
     });
 
+    const menuSend = (send: () => void) => () => this.sendFromMenu(send);
     this.sendMenu = new SendMenu({
-      onSilentClick: () => {
+      onSilentClick: menuSend(() => {
         this.sendSilent = true;
         if(this.recording) this.recordingController.finishRecordingFromMenu();
         else this.sendMessage();
-      },
+      }),
       aiSendStyleLabel: () => {
         const style = !this.recording && this.getAiSendStyle();
         return style ? formatAiSendStyleLabel(style) : undefined;
       },
-      onSendWithoutAiStyleClick: () => this.sendAsWritten(),
+      onSendWithoutAiStyleClick: menuSend(() => this.sendAsWritten()),
       onRemoveAiStyleClick: () => {
         this.setAiSendStyle(undefined);
         toastNew({langPackKey: 'AiEditor.ApplyOnSend.Removed'});
       },
-      onScheduleClick: () => {
+      onScheduleClick: menuSend(() => {
         if(this.recording) this.scheduleSending(() => this.recordingController.finishRecordingFromMenu());
         else this.scheduleSending(undefined);
-      },
-      onSendWhenOnlineClick: () => {
+      }),
+      onSendWhenOnlineClick: menuSend(() => {
         if(this.recording) this.setScheduleTimestamp(SEND_WHEN_ONLINE_TIMESTAMP, () => this.recordingController.finishRecordingFromMenu());
         else this.setScheduleTimestamp(SEND_WHEN_ONLINE_TIMESTAMP, this.sendMessage.bind(this, true));
-      },
+      }),
       middleware: this.chat.destroyMiddlewareHelper.get(),
       openSide: 'top-left',
       onContextElement: this.btnSend,
@@ -1732,15 +1872,21 @@ export default class ChatInput {
           !this.isWelcomeComposer &&
           this.sendBtnIcon !== 'stop' &&
           !this.stopAiSendStyle &&
+          !this.isSendHeldByDictation() &&
           (this.recording || !this.isInputEmpty() || !!(this.forwarding && Object.keys(this.forwarding).length)) &&
           !this.editMsgId;
-        if(good) {
+        if(good || this.canDictateFromSendMenu()) {
           this.emoticonsDropdown?.toggle(false);
         }
 
         return good;
       },
-      // Capturing clicks at the document level: while recording, a click on the recording panel's buttons must only dismiss the menu.
+      canDictate: () => this.canDictateFromSendMenu(),
+      captureTarget: () => this.captureSendMenuTarget(),
+      onDictationClick: () => {
+        contextMenuController.close();
+        this.startDictation();
+      },
       onToggle: (open) => this.recordingController.setVoiceRecordingMenuGuard(open),
       canSendWhenOnline: this.canSendWhenOnline,
       withEffects: () => this.chat.peerId.isUser() && this.chat.peerId !== rootScope.myId,
@@ -1754,6 +1900,9 @@ export default class ChatInput {
 
     // btnCancelRecord is built above but intentionally not appended to the DOM.
     this.newMessageWrapper.append(this.btnSendContainer);
+
+    this.constructDictation();
+
 
     if(this.btnToggleEmoticons) {
       this.emoticonsDropdown.attachButtonListener(this.btnToggleEmoticons, this.listenerSetter);
@@ -2211,6 +2360,8 @@ export default class ChatInput {
     }
 
     this.fileSelectionEphemeralSnapshot = initialEphemeralSnapshot || this.getEphemeralSendingSnapshot();
+    // * the system's picker covers the page and the app sees nothing of it: nothing is heard into the field meanwhile
+    this.stopDictationForHandOff();
     this.fileInput.click();
     this.onFileSelection?.(this.fileSelectionPromise);
   }
@@ -2553,6 +2704,21 @@ export default class ChatInput {
     return this.chat.type === ChatType.Scheduled ? (this.scheduleSending(callback), true) : (callback(), false);
   }
 
+  /**
+   * A bot command picked from a list (the commands helper, the bot's menu): it takes the field's place and goes as the
+   * field's send does - so not while the dictation's guard holds the send (`isSendHeldByDictation`), and the draft is
+   * not touched then: checked before the field is replaced, not by the send after it. `onSend`: once it went.
+   */
+  public sendBotCommand(text: string, ephemeralReceiverId?: UserId, onSend?: () => void) {
+    if(this.isSendHeldByDictation()) return false;
+    return this.getReadyToSend(() => {
+      if(this.isSendHeldByDictation()) return;
+      this.messageInputField.setValueSilently(text);
+      void this.sendMessage(true, ephemeralReceiverId);
+      onSend?.();
+    });
+  }
+
   public canSendWhenOnline = async() => {
     const peerId = this.chat.peerId;
     if(rootScope.myId === peerId || !peerId.isUser()) {
@@ -2593,26 +2759,36 @@ export default class ChatInput {
     return this.chat.bubbles.getMiddleware(...args);
   }
 
-  public scheduleSending = async(
-    callback: () => void = this.sendMessage.bind(this, true),
+  public async scheduleSending(
+    callback?: () => void,
     initDate?: Date,
-    initRepeatPeriod?: number
-  ) => {
+    initRepeatPeriod?: number,
+    dictationTurn?: number
+  ) {
+    // * the field's own send waits for the dictation's guard as a press does: a schedule would stop the recognizer
+    // * before its last words came in
+    const sendsField = !callback;
+    if(sendsField && this.isSendHeldByDictation()) return;
+    callback ??= this.sendMessage.bind(this, true);
+
     if(this.ephemeralComposer) {
       toastNew({langPackKey: 'Ephemeral.CantSchedule'});
       return;
     }
 
+    this.stopDictationForHandOff(dictationTurn);
+    const turn = this.getDictationTurn();
+
     const middleware = this.getMiddleware();
     const canSendWhenOnline = await this.canSendWhenOnline();
-    if(!middleware()) {
+    if(!middleware() || this.isDictationNewerThan(turn)) {
       return;
     }
 
     showScheduleSendingPopup({
       initDate,
       onPick: (timestamp, repeatPeriod) => {
-        if(!middleware()) {
+        if(!middleware() || (sendsField && this.isDictationNewerThan(turn))) {
           return;
         }
 
@@ -2621,7 +2797,7 @@ export default class ChatInput {
       canSendWhenOnline,
       initRepeatPeriod
     });
-  };
+  }
 
   public async setUnreadCount() {
     if(!this.goDownUnreadBadge) {
@@ -2851,8 +3027,15 @@ export default class ChatInput {
     });
   }
 
-  /** The composer stops writing to the target it had (chat, topic, account, story or column changed, or cleanup) */
-  public onTargetLeaving() {
+  /**
+   * The composer stops writing to the target it had (chat, topic, account, story or column changed, or cleanup): the
+   * dictation ends first, keeping its words, so the outgoing draft saves them final. `sameDraft`: the field is only out
+   * of sight - a dictation whose Stop was pressed for its own settings still writes its last words into the draft.
+   */
+  public onTargetLeaving(sameDraft?: boolean) {
+    ++this.targetGeneration;
+    this.sendMenu?.close();
+    if(!sameDraft || !this.dictation?.isFinishingForSettings) this.dictation?.cancel();
     this.recordingController?.onTargetLeaving();
   }
 
@@ -2863,7 +3046,7 @@ export default class ChatInput {
   }
 
   private onTabChanging(tabId: APP_TABS) {
-    if(mediaSizes.isMobile && tabId !== APP_TABS.CHAT) this.onTargetLeaving();
+    if(mediaSizes.isMobile && tabId !== APP_TABS.CHAT) this.onTargetLeaving(true);
   }
 
   private onPeerChanging(chat: Chat) {
@@ -2878,7 +3061,7 @@ export default class ChatInput {
     this.onTargetLeaving();
     this.recordingController?.onChatTargetChange();
     this.setMessageInputExpanded(false);
-    this.sendingMessage = undefined;
+    this.sendingMessage = this.savingEdit = undefined;
     this.ownSends = [];
 
     if(this.chat && !this.chat.peerId) {
@@ -3388,6 +3571,7 @@ export default class ChatInput {
       }
 
       this.startParam = startParam;
+      this.recordingController?.refreshVoiceForbidden();
 
       const applyLayout = () => {
         this.messageInputField?.measureHeight(undefined, true);
@@ -3686,23 +3870,29 @@ export default class ChatInput {
     }
 
     const {key, args = [], inputStarsCountEl, yieldsToKeyboard} = params;
-    const text = yieldsToKeyboard && !this.editMsgId ?
+    const dictation = this.dictationPlaceholder;
+    const text = !dictation && yieldsToKeyboard && !this.editMsgId ?
       this.replyKeyboard?.getPlaceholder(this.replyToMsgId, this.replyToPeerId) :
       undefined;
-    if(text) {
+    if(dictation) {
+      i.key = key;
+      i.args = args;
+      if(dictation.parentElement !== element) element.replaceChildren(dictation);
+    } else if(text) {
       i.key = key;
       i.args = args;
       const span = this.keyboardPlaceholderElement ??= document.createElement('span');
       span.dir = 'auto';
       if(text !== this.keyboardPlaceholder) span.replaceChildren(wrapEmojiText(text));
       if(span.parentElement !== element) element.replaceChildren(span);
-    } else if(this.keyboardPlaceholder) {
+    } else if(this.keyboardPlaceholder || this.dictationPlaceholderShown) {
       i.update({key, args});
     } else if(!i.compareAndUpdateBool({key, args})) {
       return;
     }
 
     this.keyboardPlaceholder = text;
+    this.dictationPlaceholderShown = !!dictation;
     this.inputState.set({inputStarsCountEl});
   }
 
@@ -3723,6 +3913,9 @@ export default class ChatInput {
     } else if(this.messageInput) {
       this.messageInput.contentEditable = `${editable}`;
     }
+
+    // * no dictation into a field that takes no plain text (an AI rewrite's lock aside, which `canSendPlain` sees past)
+    this.dictation?.setAllowed(this.canSendPlain(editable));
   }
 
   public updateMessageInput(
@@ -3925,9 +4118,14 @@ export default class ChatInput {
     });
   }
 
-  public canSendPlain() {
+  private canStartDictation() {
+    return !this.stopAiSendStyle && !this.sendingMessage && !this.savingEdit && !this.dictationHandOffHolds &&
+      this.canSendPlain();
+  }
+
+  public canSendPlain(editable?: boolean) {
     // * the AI editor's request locks the field for a while, which the chat's rights have nothing to do with
-    const editable = this.stopAiSendStyle ? this.editableBeforeAiSendStyle : this.messageInput.isContentEditable;
+    editable = this.stopAiSendStyle ? this.editableBeforeAiSendStyle : editable ?? this.messageInput.isContentEditable;
     return editable && !this.chatInput.classList.contains('is-hidden');
   }
 
@@ -4000,10 +4198,27 @@ export default class ChatInput {
     return true;
   }
 
+  private giftPremium() {
+    this.stopDictationForHandOff();
+    this.chat.appImManager.giftPremium(this.chat.peerId);
+  }
+
+  private sendMoney() {
+    this.stopDictationForHandOff();
+    const userId = this.chat.peerId.toUserId();
+    import('@components/wallet').then(({default: showWalletPopup}) => showWalletPopup({send: {userId}, fromChat: true}));
+  }
+
+  /**
+   * The attach menu's Poll, and a bot keyboard asking for one (layer 229's `buttonTypeRequestPoll`),
+   * whose `quiz` fixes which kind of poll it will be.
+   */
   public async openPollCreation(options: {quiz?: boolean} = {}) {
     if(this.ephemeralComposer) {
       return;
     }
+
+    this.stopDictationForHandOff();
 
     const pollsAction: ChatRights = 'send_polls';
 
@@ -4695,6 +4910,10 @@ export default class ChatInput {
       return;
     }
 
+    if(this.isSendHeldByDictation()) {
+      return;
+    }
+
     if(this.recordingController.consumeLongPressSuppression()) {
       return;
     }
@@ -4828,16 +5047,7 @@ export default class ChatInput {
       }
 
       if(!draftsAreEqual(draft, originalDraft)) {
-        showPeerPopup('discard-editing', {
-          buttons: [{
-            langKey: 'Alert.Confirm.Discard',
-            callback: () => {
-              this.onHelperCancel(undefined, true);
-            }
-          }],
-          descriptionLangKey: 'Chat.Edit.Cancel.Text'
-        });
-
+        this.confirmDiscardEditing();
         return;
       }
     } else if(this.helperType === 'reply') {
@@ -4871,9 +5081,23 @@ export default class ChatInput {
     }
   };
 
+  private confirmDiscardEditing() {
+    this.stopDictationForHandOff();
+    showPeerPopup('discard-editing', {
+      buttons: [{
+        langKey: 'Alert.Confirm.Discard',
+        callback: () => {
+          this.onHelperCancel(undefined, true);
+        }
+      }],
+      descriptionLangKey: 'Chat.Edit.Cancel.Text'
+    });
+  }
+
   private changeForwardRecipient() {
     if(this.helperWaitingForward || !this.helperFunc) return;
     this.helperWaitingForward = true;
+    this.stopDictationForHandOff();
 
     const forwarding = copy(this.forwarding);
     const videoTimestamp = this.forwardingVideoTimestamp;
@@ -4904,6 +5128,7 @@ export default class ChatInput {
   private async changeReplyRecipient() {
     if(this.helperWaitingReply) return;
     this.helperWaitingReply = true;
+    this.stopDictationForHandOff();
 
     const replyTo = this.getReplyTo();
     replyTo.replyToPeerId ??= this.chat.peerId;
@@ -5038,9 +5263,10 @@ export default class ChatInput {
     if(this.chat.type === ChatType.Stories && isInputEmpty && !this.freezedFocused && this.canForwardStory) icon = 'forward';
     else if(this.editMsgId) icon = 'edit';
     // Stopping a bot's text stream takes the button over whatever is typed, exactly like in the
-    // other clients — saving an edit and finishing a recording still win over it.
-    else if(this.streamStoppable && !this.recording) icon = 'stop';
-    else if(!this.recordingController?.hasVoiceRecorder() || this.recording || !isInputEmpty || this.forwarding || this.suggestedPost?.hasMedia || this.isWelcomeComposer) icon = this.chat.type === ChatType.Scheduled ? 'schedule' : 'send';
+    // other clients — saving an edit, finishing a recording and a dictation (its face, name and
+    // press) still win over it; its Stop comes back once they are over.
+    else if(this.streamStoppable && !this.recording && !this.dictation?.holdsSendButton) icon = 'stop';
+    else if(!this.recordingController?.hasVoiceRecorder() || this.recording || !isInputEmpty || this.forwarding || this.suggestedPost?.hasMedia || this.isWelcomeComposer || this.dictation?.isActive) icon = this.chat.type === ChatType.Scheduled ? 'schedule' : 'send';
     else icon = this.recordingController.getActiveRecordingMediaType() === 'video' ? 'record-video' : 'record';
 
     this.sendBtnIcon = icon;
@@ -5074,7 +5300,7 @@ export default class ChatInput {
     const icon = this.sendBtnIcon;
     const sendBtnLabelKey: {[key in ChatSendBtnIcon]: LangPackKey} = {
       'send': 'Send',
-      'record': 'UserRestrictionsSendVoices',
+      'record': this.recordingController?.isDictationInstead() ? 'Dictation.EntryMic' : 'UserRestrictionsSendVoices',
       'record-video': 'UserRestrictionsSendRound',
       'edit': 'Edit',
       'schedule': 'Chat.Send.ScheduledMessage',
@@ -5120,6 +5346,7 @@ export default class ChatInput {
   private throttledSetMessageCountToBadgeState = asyncThrottle(async(value: string) => {
     if(!value?.trim()) {
       this.inputState.set({messageCount: 0});
+      this.dictation?.refreshEnhance();
       return;
     }
 
@@ -5127,6 +5354,7 @@ export default class ChatInput {
     const splitted = splitStringByLength(value, config.message_length_max);
 
     this.inputState.set({messageCount: splitted.length});
+    this.dictation?.refreshEnhance();
   }, 120);
 
   private getValueAndEntities(input: HTMLElement) {
@@ -5150,29 +5378,55 @@ export default class ChatInput {
     this.sendWithoutAiStyle = undefined;
   }
 
-  public onMessageSent(clearInput = true, clearReply?: boolean, skipReadHistory = false) {
+  /**
+   * Whether the dictation giving the caret back may focus the field: a story reply only while the person holds its
+   * focus — one the dictation alone held (`freezeFocused` all the same) would be taken for the person's, and keep the story paused
+   */
+  public mayDictationFocusField() {
+    return this.chat.type !== ChatType.Stories || (!!this.freezedFocused && !this.isFocusHeldByDictation?.());
+  }
+
+  public getDictationTurn() {
+    return this.dictation?.turn;
+  }
+
+  public isDictationNewerThan(turn: number) {
+    return turn !== undefined && !!this.dictation && turn !== this.dictation.turn;
+  }
+
+  /**
+   * `dictationTurn`: the send began then (`getDictationTurn`): a dictation started since is not its own. `refillDraft`:
+   * the cleared field takes the chat's draft back (off: the send cleared it, though the worker may not yet - `clearInput`)
+   */
+  public onMessageSent(clearInput = true, clearReply?: boolean, skipReadHistory = false, dictationTurn?: number, refillDraft = true) {
+    // * a dictation started since the send began owns the composer now: the field, its reply and its expanded editor
+    // * are that draft's, so none of the send's clean-up of them runs (the dictation's own end is `finishForSend`'s)
+    const composerTaken = this.isDictationNewerThan(dictationTurn);
+    this.dictation?.finishForSend(dictationTurn);
     if(!skipReadHistory && !PEER_EXCEPTIONS.has(this.chat.type)) {
       this.managers.appMessagesManager.readAllHistory(this.chat.peerId, this.chat.threadId, true);
     }
 
     this.resetSendingFlags();
-    this.suppressDraftSyncForUnsupportedRichMessage = false;
-    this.pushRecentEmoji(this.getValueAndEntities(this.messageInput).totalEntities);
+    if(!composerTaken) {
+      this.suppressDraftSyncForUnsupportedRichMessage = false;
+      this.pushRecentEmoji(this.getValueAndEntities(this.messageInput).totalEntities);
 
-    if(clearInput) {
-      this.richMessageInput?.cancelMedia();
-      this.forgetWebPage();
-      this.clearInput();
+      if(clearInput) {
+        this.richMessageInput?.cancelMedia();
+        this.forgetWebPage();
+        this.clearInput(refillDraft);
+      }
+
+      if(clearReply || clearInput) {
+        this.clearHelper();
+      }
+
+      this.setMessageInputExpanded(false, true);
     }
-
-    if(clearReply || clearInput) {
-      this.clearHelper();
-    }
-
-    this.setMessageInputExpanded(false, true);
 
     this.updateSendBtn();
-    this.onMessageSent2?.();
+    this.onMessageSent2?.(composerTaken);
   }
 
   private pushRecentEmoji(totalEntities: MessageEntity[]) {
@@ -5411,9 +5665,30 @@ export default class ChatInput {
     return {value, messageCount};
   }
 
+  /**
+   * As Android has it: the field is read as it is pressed and let go of whole as the message goes, once the checks
+   * before the send (slow mode, payment) are through; one the checks stop stays where it was. A press while a
+   * message is checked, before it leaves the field, does nothing; nor one while Enhance makes the draft anew.
+   */
   public async sendMessage(force = false, ephemeralCommandReceiverId?: UserId) {
+    // * the dictation's guard, whatever presses send (the send shortcut as the button): nothing heard yet, its last
+    // * words coming in, or Enhance waiting for the server — the draft stays. The one-shot options of the press it
+    // * declines (Send Without Sound, a schedule) go with it: the next ordinary send never takes them
+    if(this.isSendHeldByDictation()) {
+      this.resetSendingFlags();
+      return;
+    }
+
+    // * what is dictated stops changing before the field is read: it goes as it is shown. Its Enhance stays until the
+    // * message goes (`onMessageSent`): one the checks stop keeps the draft, and Enhance with it
+    this.dictation?.settleForSend();
     if(this.editMsgId) {
-      return this.saveEditedMessage();
+      const saving = this.savingEdit = this.saveEditedMessage();
+      try {
+        return await saving;
+      } finally {
+        if(this.savingEdit === saving) this.savingEdit = undefined;
+      }
     }
 
     const flags = this.takeSendingFlags();
@@ -5571,11 +5846,7 @@ export default class ChatInput {
     const applied = await effect.reveal(() => {
       heightHeld = true;
       this.messageInputField?.holdHeight(true);
-      editor.separateHistory();
-      const applied = resultRichMessage ?
-        editor.replaceAllRichMessage(resultRichMessage) :
-        editor.replaceAllText(resultText.text, resultText.entities);
-      editor.separateHistory();
+      const applied = editor.replaceAllAsHistoryStep(resultText, resultRichMessage);
       if(applied) this.aiStyledContent = {style, isCurrent: captureInputContent(messageInput, editor)};
       return applied;
     });
@@ -5659,6 +5930,7 @@ export default class ChatInput {
     const clearDraft = !this.isWelcomeComposer;
     const {totalEntities} = this.getValueAndEntities(this.messageInput);
     let left = false;
+    let dictationTurn: number;
     const result = await ChatInput.sendMessageWithForward({
       inputField: this.messageInputField,
       collapseInputField: () => this.setMessageInputExpanded(false, true),
@@ -5697,10 +5969,9 @@ export default class ChatInput {
         }
 
         left = true;
+        dictationTurn = this.getDictationTurn();
         this.sendingMessage = undefined;
-        if(textMessages && clearDraft && !ephemeral && !PEER_EXCEPTIONS.has(chat.type)) {
-          this.ownSends.push({clears: textMessages, until: Date.now() + OWN_DRAFT_CLEAR_TIMEOUT, saveRevision: this.draftSaveRevision});
-        }
+        if(clearDraft && !ephemeral) this.expectOwnDraftClears(textMessages);
 
         this.forgetWebPage();
         this.clearInput(false);
@@ -5727,7 +5998,17 @@ export default class ChatInput {
     }
 
     this.updateSendBtn();
-    this.onMessageSent2?.();
+    this.onMessageSent2?.(this.isDictationNewerThan(dictationTurn));
+  }
+
+  /**
+   * A send from the composer asks the server to clear the draft (`clearDraft`) `clears` times - the field's text, a
+   * sticker, a GIF or an inline result: the clears come back after the field moved on to the next message, a dictation's
+   * started since among them, and are this send's, not that message's to take (`takeOwnDraftUpdate`)
+   */
+  public expectOwnDraftClears(clears: number) {
+    if(!clears || PEER_EXCEPTIONS.has(this.chat.type)) return;
+    this.ownSends.push({clears, until: Date.now() + OWN_DRAFT_CLEAR_TIMEOUT, saveRevision: this.draftSaveRevision});
   }
 
   private forgetOwnSend(ownSend: OwnSend) {
@@ -5872,15 +6153,21 @@ export default class ChatInput {
     clearDraft = false,
     silent = false,
     target,
-    ignoreNoPremium
+    ignoreNoPremium,
+    dictationTurn
   }: {
     document: MyDocument | DocId,
     force?: boolean,
     clearDraft?: boolean,
     silent?: boolean,
     target?: HTMLElement,
-    ignoreNoPremium?: boolean
+    ignoreNoPremium?: boolean,
+    dictationTurn?: number
   }) {
+    if(!this.handOffForQuickSend(dictationTurn)) return false;
+    // * read after the hand-off, which ends the running dictation and so moves the turn on: the send's own stop is not
+    // * a dictation started since
+    dictationTurn ??= this.getDictationTurn();
     if(!this.verifyEphemeralCommand() || !(await this.checkWelcomeMessagesLimit())) {
       return false;
     }
@@ -5908,7 +6195,13 @@ export default class ChatInput {
         return false;
       }
 
-      this.scheduleSending(() => this.sendMessageWithDocument({document, force: true, clearDraft, silent, target}));
+      // * opened after the checks' awaits: a dictation started meanwhile is not stopped by it, nor by the retry
+      this.scheduleSending(
+        () => this.sendMessageWithDocument({document, force: true, clearDraft, silent, target, dictationTurn}),
+        undefined,
+        undefined,
+        dictationTurn
+      );
       return false;
     }
 
@@ -5941,6 +6234,11 @@ export default class ChatInput {
       this.chat.bubbles?.sendFlights?.captureDocument({target, document});
     }
 
+    // * a dictation started since the send began owns the draft now: neither the server's draft nor the field is cleared
+    // * under its words (the same turn as `finishForSend` checks)
+    if(clearDraft && this.isDictationNewerThan(dictationTurn)) clearDraft = false;
+    const clearsDraft = clearDraft && !isEphemeral;
+    if(clearsDraft) this.expectOwnDraftClears(1);
     this.managers.appMessagesManager.sendFile({
       ...sendingParams,
       file: document,
@@ -5948,7 +6246,8 @@ export default class ChatInput {
       clearDraft,
       silent
     });
-    this.onMessageSent(clearDraft, true, isEphemeral);
+    // * the field it empties does not take back the draft this send clears (the worker may not have cleared it yet)
+    this.onMessageSent(clearDraft, true, isEphemeral, dictationTurn, !clearsDraft);
 
     if(document.type === 'sticker') {
       this.managers.appStickersManager.saveRecentSticker(document.id);
@@ -6029,6 +6328,7 @@ export default class ChatInput {
             this.updateMessageInputPlaceholder({key: oldKey, args: oldArgs});
           };
         }
+        this.dictation?.cancel();
         this.editMsgId = mid;
         this.editMessage = message;
         this.updateKeyboardPlaceholder();
@@ -6490,6 +6790,26 @@ export default class ChatInput {
     });
   }
 
+  /**
+   * `text` after what the field holds — a draft that came from another device while a recording hid the field — with a
+   * space between, as Android puts a voice message's transcript into its field (`ChatActivityEnterView.voiceLiveApply`):
+   * what is there is never replaced. An empty field just takes it; one that holds only a block without text (a photo,
+   * a map, a divider) is not empty, and the text goes on the line after it.
+   */
+  public appendInputValue(text: string, focus = true) {
+    const editor = this.messageInputEditor;
+    if(!editor || editor.isEmpty()) return this.setInputValue(text, true, focus);
+    editor.focusAtEnd(false, true);
+    // * at the very range put there: `replaceSelection` would place the caret of a field never focused anew, into the
+    // * table's last cell
+    const {from, to} = editor.captureSelection();
+    const before = editor.getDocumentText(0, from);
+    const inserted = (before && !/\s$/.test(before) ? ' ' : '') + text;
+    editor.asUserInput(() => editor.replaceDocumentRange(from, to, inserted, [], {focus: false}));
+    if(focus) this.focusMessageInput();
+    return true;
+  }
+
   public setInputValue(
     value: Parameters<InputFieldAnimated['setValueSilently']>[0],
     clear = true,
@@ -6637,7 +6957,13 @@ export default class ChatInput {
     return canSuggest && !hasSuggestedHeader;
   }
 
+  private openAutoDeletePopup() {
+    this.stopDictationForHandOff();
+    return this.chat.openAutoDeleteMessagesCustomTimePopup();
+  }
+
   public async openSuggestPostPopup(initial?: SuggestedPostPayload) {
+    this.stopDictationForHandOff();
     const {default: showSuggestPostPopup} = await import('./suggestPostPopup');
     showSuggestPostPopup({HotReloadGuard: SolidJSHotReloadGuardProvider, suggestChange: !!initial?.changeMid, initialStars: initial?.stars, initialTimestamp: initial?.timestamp, onFinish: (payload) => {
       const balance = +useStars()() || 0;

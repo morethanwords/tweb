@@ -29,7 +29,7 @@ const doc = {
 
 describe('ApiFileManager.downloadMedia onlyAttach', () => {
   function makeManager() {
-    const manager = Object.create(ApiFileManager.prototype) as ApiFileManager;
+    const manager = new ApiFileManager();
     const dispatchEvent = vi.fn();
     (manager as any).downloadPromises = {};
     (manager as any).appDocsManager = {getDoc: () => doc};

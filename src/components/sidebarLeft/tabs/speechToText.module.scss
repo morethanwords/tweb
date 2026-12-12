@@ -1,0 +1,66 @@
+@use "../../../scss/mixins" as *;
+
+.title {
+  display: flex;
+  align-items: baseline;
+  gap: .5rem;
+  min-width: 0;
+}
+
+.name {
+  flex: 0 1 auto;
+  @include text-overflow();
+}
+
+// takes the pointer itself, over the row's ripple
+.variant,
+.learnMore {
+  position: relative;
+  z-index: 1;
+  pointer-events: auto;
+}
+
+.variant {
+  @include plain-accent-button;
+  align-items: center;
+  display: inline-flex;
+  gap: .125rem;
+  flex: 0 1000 auto;
+  min-width: 0;
+}
+
+.variantName {
+  min-width: 0;
+  @include text-overflow();
+}
+
+.variantArrow {
+  flex: 0 0 auto;
+  font-size: 1rem;
+}
+
+.learnMore {
+  width: fit-content;
+  margin-top: .25rem;
+}
+
+.learnMoreArrow {
+  font-size: 1em;
+  vertical-align: -.125em;
+}
+
+.check {
+  font-size: 1.5rem;
+  color: var(--primary-color);
+}
+
+.spinner {
+  display: block;
+  width: 1.5rem;
+  height: 1.5rem;
+  margin-inline: .5rem;
+
+  @include animation-level-global(1) {
+    animation: global(rotate) 1s linear infinite;
+  }
+}

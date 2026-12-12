@@ -10,6 +10,7 @@ import AccountController from '@lib/accounts/accountController';
 import AppBotsManager from '@appManagers/appBotsManager';
 import AppWidgetsManager from '@appManagers/appWidgetsManager';
 import {makeFullMid} from '@appManagers/utils/messages/fullMid';
+import LocalTranscriptions, {type LocalTranscriptionsContext, type LocalTranscriptionsRecords, TRANSCRIPTIONS_CLEARED_KEY, TRANSCRIPTIONS_DELETED_KEY} from '@appManagers/utils/messages/localTranscriptions';
 import IDBStorage from '@lib/files/idb';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import EncryptionKeyStore from '@lib/passcode/keyStore';
@@ -47,13 +48,14 @@ function slotOf(userId: number, owner: number | null = userId): Slot {
   return {
     webapp: {[`${BOT_ID}:device:token`]: `token-of-${userId}`, [`${BOT_ID}:internal:locationPermission`]: 'true', ...mark},
     widgets: {[WIDGET_KEY]: {values: {visitor: `${userId}`}}, heights: [[WIDGET_KEY, 120, '904_16']], ...mark},
+    transcriptions: {[WIDGET_KEY]: {text: `said to ${userId}`, documentId: '5'}, ...mark},
     session: {userId, drafts: {[PEER_ID]: 'hello'}},
     users: {[userId]: {_: 'user', id: userId}}
   };
 }
 
 function emptiedOf(userId: number, owner: number): Slot {
-  return {...slotOf(userId), webapp: {[STORE_OWNER_KEY]: owner}, widgets: {[STORE_OWNER_KEY]: owner}};
+  return {...slotOf(userId), webapp: {[STORE_OWNER_KEY]: owner}, widgets: {[STORE_OWNER_KEY]: owner}, transcriptions: {[STORE_OWNER_KEY]: owner}};
 }
 
 const store = (accountNumber: ActiveAccountNumber, name: string) => new IDBStorage(getDatabaseState(accountNumber), name as any);
@@ -78,7 +80,7 @@ async function withPasscode(kept: Pick<Slot, BotStoreName>, test: () => Promise<
   const stores = BOT_STORE_NAMES.map((storeName) => new AppStorage(getDatabaseState(4), storeName));
   try {
     await Promise.all(BOT_STORE_NAMES.map((storeName, i) => stores[i].set(kept[storeName])));
-    expect(await read(4)).toEqual({webapp: {}, widgets: {}, session: {}, users: {}});
+    expect(await read(4)).toEqual({webapp: {}, widgets: {}, transcriptions: {}, session: {}, users: {}});
     await test();
   } finally {
     await Promise.all(stores.map((stored) => stored.clear()));
@@ -88,7 +90,7 @@ async function withPasscode(kept: Pick<Slot, BotStoreName>, test: () => Promise<
 
 function withBobsPasscode(test: (bobs: Slot) => Promise<void>) {
   const bobs = slotOf(BOB);
-  return withPasscode({webapp: bobs.webapp, widgets: bobs.widgets}, async() => {
+  return withPasscode({webapp: bobs.webapp, widgets: bobs.widgets, transcriptions: bobs.transcriptions}, async() => {
     storage.values.account4 = account(BOB);
     await test(bobs);
   });
@@ -119,7 +121,7 @@ async function settle(storages: AppStoragesManager) {
   return settled.every(Boolean);
 }
 
-async function whileSlotsRead(answer: (key: string, useCache: boolean | undefined, get: (key: string) => Promise<unknown>) => Promise<unknown>, test: () => Promise<void>) {
+async function whileSlotsRead(answer: (key: string, useCache: boolean | undefined, get: (key: string) => Promise<unknown>) => Promise<unknown>, test: () => Promise<unknown>) {
   const get = storage.get.getMockImplementation();
   storage.get.mockImplementation((key: string, useCache?: boolean) => key.startsWith('account') ? answer(key, useCache, get) : get(key));
   try {
@@ -129,7 +131,7 @@ async function whileSlotsRead(answer: (key: string, useCache: boolean | undefine
   }
 }
 
-function whileSlotsUnreadable(test: () => Promise<void>) {
+function whileSlotsUnreadable(test: () => Promise<unknown>) {
   return whileSlotsRead(() => Promise.reject(new Error('STORAGE_OFFLINE')), test);
 }
 
@@ -408,7 +410,7 @@ describe('the bots\' stores of a slot Web A gave to another user', () => {
 
     expect(await read(1)).toEqual(slotOf(BOB));
     expect(await read(2)).toEqual(slotOf(CAROL));
-    expect(await read(3)).toEqual({webapp: {}, widgets: {}, session: {}, users: {}});
+    expect(await read(3)).toEqual({webapp: {}, widgets: {}, transcriptions: {}, session: {}, users: {}});
   });
 });
 
@@ -425,7 +427,7 @@ describe('the bots\' stores of a slot as the passcode goes on or off: Web A sees
 
     expect(await read(1)).toEqual(emptiedOf(ALICE, BOB));
     expect(await read(2)).toEqual(slotOf(CAROL));
-    expect(await read(3)).toEqual({...slotOf(DAN), webapp: {}, widgets: {}});
+    expect(await read(3)).toEqual({...slotOf(DAN), webapp: {}, widgets: {}, transcriptions: {}});
     expect(await read(4)).toEqual(slotOf(ALICE, null));
   });
 
@@ -438,7 +440,7 @@ describe('the bots\' stores of a slot as the passcode goes on or off: Web A sees
     await AppStoragesManager.settleBotStoresOfEverySlot();
 
     expect(await read(3)).toEqual(slotOf(BOB));
-    expect(await read(4)).toEqual({...slotOf(CAROL), webapp: {}, widgets: {}});
+    expect(await read(4)).toEqual({...slotOf(CAROL), webapp: {}, widgets: {}, transcriptions: {}});
   });
 
   test.each([
@@ -507,28 +509,28 @@ describe('the bots\' stores of a slot with the passcode on: only checked, as not
     ['nobody\'s yet', null]
   ])('kept for %s: read, and nothing written', async(_, owner) => {
     const bobs = slotOf(BOB, owner);
-    await withPasscode({webapp: bobs.webapp, widgets: bobs.widgets}, async() => {
+    await withPasscode({webapp: bobs.webapp, widgets: bobs.widgets, transcriptions: bobs.transcriptions}, async() => {
       storage.values.account4 = account(BOB);
 
       expect(await settle(worker(4, BOB))).toBe(true);
 
-      expect(await readEncrypted()).toEqual([bobs.webapp, bobs.widgets]);
+      expect(await readEncrypted()).toEqual([bobs.webapp, bobs.widgets, bobs.transcriptions]);
     });
   });
 
   test('kept for another user - the passcode went on before they could be settled: not read, and nothing goes', async() => {
     const alices = slotOf(ALICE);
-    await withPasscode({webapp: alices.webapp, widgets: alices.widgets}, async() => {
+    await withPasscode({webapp: alices.webapp, widgets: alices.widgets, transcriptions: alices.transcriptions}, async() => {
       storage.values.account4 = account(BOB);
 
       expect(await settle(worker(4, BOB))).toBe(false);
 
-      expect(await readEncrypted()).toEqual([alices.webapp, alices.widgets]);
+      expect(await readEncrypted()).toEqual([alices.webapp, alices.widgets, alices.transcriptions]);
     });
   });
 
   test('kept for another user, and not read at first: not taken for kept for nobody - what a write would read again later stays closed', async() => {
-    const kept = {webapp: slotOf(ALICE).webapp, widgets: slotOf(BOB).widgets};
+    const kept = {webapp: slotOf(ALICE).webapp, widgets: slotOf(BOB).widgets, transcriptions: slotOf(BOB).transcriptions};
     await withPasscode(kept, async() => {
       storage.values.account4 = account(BOB);
       const db = getDatabaseState(4);
@@ -541,7 +543,7 @@ describe('the bots\' stores of a slot with the passcode on: only checked, as not
       expect(await settle(storages)).toBe(false);
       expect(failed()).toBe(true);
       expect(await settle(storages)).toBe(false);
-      expect(await readEncrypted()).toEqual([kept.webapp, kept.widgets]);
+      expect(await readEncrypted()).toEqual([kept.webapp, kept.widgets, kept.transcriptions]);
     });
   });
 
@@ -570,25 +572,25 @@ describe('the bots\' stores of a slot with the passcode on: only checked, as not
         DeferredIsUsingPasscode.resolveDeferred(true);
       }
 
-      expect(await read(4)).toEqual({webapp: {}, widgets: {}, session: {}, users: {}});
-      expect(await readEncrypted()).toEqual([bobs.webapp, bobs.widgets]);
+      expect(await read(4)).toEqual({webapp: {}, widgets: {}, transcriptions: {}, session: {}, users: {}});
+      expect(await readEncrypted()).toEqual([bobs.webapp, bobs.widgets, bobs.transcriptions]);
     });
   });
 
   test('made the user\'s in the clear once the passcode is turned off in the worker', async() => {
     const bobs = slotOf(BOB, null);
-    await withPasscode({webapp: bobs.webapp, widgets: bobs.widgets}, async() => {
+    await withPasscode({webapp: bobs.webapp, widgets: bobs.widgets, transcriptions: bobs.transcriptions}, async() => {
       storage.values.account4 = account(BOB);
       const storages = worker(4, BOB);
       expect(await settle(storages)).toBe(true);
 
       DeferredIsUsingPasscode.resolveDeferred(stored.isUsingPasscode = false);
       EncryptionKeyStore.save(null);
-      await write(4, {webapp: bobs.webapp, widgets: bobs.widgets});
+      await write(4, {webapp: bobs.webapp, widgets: bobs.widgets, transcriptions: bobs.transcriptions});
 
       expect(await settle(storages)).toBe(true);
       const slot = await read(4);
-      expect([slot.webapp, slot.widgets]).toEqual([slotOf(BOB).webapp, slotOf(BOB).widgets]);
+      expect([slot.webapp, slot.widgets, slot.transcriptions]).toEqual([slotOf(BOB).webapp, slotOf(BOB).widgets, slotOf(BOB).transcriptions]);
     });
   });
 });
@@ -990,12 +992,13 @@ describe('a worker\'s managers read nothing of what the bots kept for the user o
     const {widgets} = await signedIn(2, BOB);
 
     await whileSlotsUnreadable(async() => {
-      await widgets.clearWidgetStorage();
+      expect(await widgets.clearWidgetStorage()).toBe(false);
       await deleteOthers(widgets, 150);
     });
 
     expect(await widgets.getWidgetStorage(PEER_ID, MID)).toBeUndefined();
     expect((await read(2)).widgets).toEqual({[STORE_OWNER_KEY]: BOB});
+    expect(await widgets.clearWidgetStorage()).toBe(true);
   });
 
   test('"Clear cache" takes what is on the disk also once a read of the store failed in this worker, and what it never read', async() => {
@@ -1023,7 +1026,7 @@ describe('a worker\'s managers read nothing of what the bots kept for the user o
 
       expect(await store(4, 'widgets__encrypted').get(ENCRYPTED_ENTRY)).toBeUndefined();
       expect((await read(4)).widgets).toEqual({});
-      expect(await readEncrypted()).toEqual([bobs.webapp, {}]);
+      expect(await readEncrypted()).toEqual([bobs.webapp, {}, bobs.transcriptions]);
     });
   });
 
@@ -1163,6 +1166,170 @@ describe('a worker\'s managers read nothing of what the bots kept for the user o
       await encrypted.clear();
       EncryptionKeyStore.save(undefined);
     }
+  });
+});
+
+describe('the transcriptions made on this device follow the slot\'s user, as the bots\' stores do', () => {
+  function transcriptionsOf(accountNumber: ActiveAccountNumber, userId: number) {
+    const storages = worker(accountNumber, userId);
+    return new LocalTranscriptions(storages.getBotStore<LocalTranscriptionsRecords>('transcriptions'), {
+      isChannel: () => false,
+      getMessage: (): undefined => undefined,
+      getUser: () => storages.getBotStoresUser(),
+      settle: (userId) => storages.settleBotStore('transcriptions', userId, true),
+      whileStoreStays: (task) => storages.whileBotStoreStays(task),
+      lockName: `tweb-transcriptions-${accountNumber}`
+    });
+  }
+
+  test('Web A gave Alice\'s slot to Bob: he reads none of hers - the same message of a chat both see - and they go from the disk', async() => {
+    await write(2, slotOf(ALICE));
+    storage.values.account2 = account(BOB);
+    const bobs = transcriptionsOf(2, BOB);
+
+    expect(await bobs.get(PEER_ID, MID)).toBeUndefined();
+    expect((await read(2)).transcriptions).toEqual({[STORE_OWNER_KEY]: BOB});
+
+    await bobs.set(PEER_ID, MID, {text: 'said to Bob'}, Date.now());
+    expect(await bobs.get(PEER_ID, MID)).toEqual({text: 'said to Bob'});
+    expect(await transcriptionsOf(2, BOB).get(PEER_ID, MID)).toEqual({text: 'said to Bob'});
+  });
+
+  test('nothing read or written while the slot does not hold the user; a deletion asked meanwhile goes once it does', async() => {
+    await write(2, slotOf(BOB));
+    const bobs = transcriptionsOf(2, BOB);
+
+    expect(await bobs.get(PEER_ID, MID)).toBeUndefined();
+    await bobs.set(PEER_ID, MID + 1, {text: 'too early'}, Date.now());
+    await bobs.deletePeer(PEER_ID);
+    expect(await read(2)).toEqual(slotOf(BOB));
+
+    storage.values.account2 = account(BOB);
+    expect(await bobs.get(PEER_ID, MID + 1)).toBeUndefined();
+    expect((await read(2)).transcriptions).toEqual({
+      [STORE_OWNER_KEY]: BOB,
+      [TRANSCRIPTIONS_DELETED_KEY]: {user: BOB, at: {[`peer_${PEER_ID}`]: expect.any(Number)}}
+    });
+  });
+
+  test('a store kept for the user still is read as it is, and "Clear cache" keeps whose it is', async() => {
+    await write(2, slotOf(BOB));
+    storage.values.account2 = account(BOB);
+    const bobs = transcriptionsOf(2, BOB);
+    expect(await bobs.get(PEER_ID, MID)).toEqual({text: `said to ${BOB}`, documentId: '5'});
+
+    await bobs.clear();
+    expect((await read(2)).transcriptions).toEqual({[STORE_OWNER_KEY]: BOB, [TRANSCRIPTIONS_CLEARED_KEY]: expect.any(Number)});
+  });
+
+  test('a write found the store its user\'s is on the disk before a sign-out moves the slots: it goes up with his store, never into the next one\'s moved under it', async() => {
+    await signInThree();
+    const bobs = transcriptionsOf(2, BOB);
+    expect(await bobs.get(PEER_ID, MID)).toEqual({text: `said to ${BOB}`, documentId: '5'});
+
+    const stored = (bobs as any).storage as AppStorage<any, any>;
+    const set = stored.set.bind(stored);
+    const reached = deferredPromise<void>();
+    const goOn = deferredPromise<void>();
+    vi.spyOn(stored, 'set').mockImplementationOnce(async(obj) => {
+      reached.resolve();
+      await goOn;
+      return set(obj);
+    });
+    const writing = bobs.set(PEER_ID, MID + 1, {text: 'kept by Bob'}, Date.now());
+    await reached;
+    let done = false;
+    const signedOut = signOutOfFirstSlot().then(() => done = true);
+    await pause(20);
+    expect(done).toBe(false);
+    const reading = bobs.get(PEER_ID, MID);
+    goOn.resolve();
+    await withTimeout(Promise.all([writing, signedOut]), 1000);
+    expect(done).toBe(true);
+
+    expect((await read(1)).transcriptions).toEqual({
+      ...slotOf(BOB).transcriptions,
+      [makeFullMid(PEER_ID, MID + 1)]: {text: 'kept by Bob', startedAt: expect.any(Number)},
+      [`index_${MID + 1}`]: makeFullMid(PEER_ID, MID + 1)
+    });
+    expect((await read(2)).transcriptions).toEqual(slotOf(CAROL).transcriptions);
+    expect(await withTimeout(reading, 1000, 'waits')).toBeUndefined();
+  });
+
+  test('Web A gave Alice\'s slot to Bob and back before her worker heard of it: she reads none of what Bob\'s worker kept, and writes nothing into his store', async() => {
+    await write(2, slotOf(ALICE));
+    storage.values.account2 = account(ALICE);
+    const alices = transcriptionsOf(2, ALICE);
+    expect(await alices.get(PEER_ID, MID)).toEqual({text: `said to ${ALICE}`, documentId: '5'});
+
+    await store(2, 'transcriptions').clear();
+    await write(2, {transcriptions: {[STORE_OWNER_KEY]: BOB, [makeFullMid(PEER_ID, MID + 1)]: {text: 'said to Bob'}}});
+
+    expect(await alices.get(PEER_ID, MID + 1)).toBeUndefined();
+    await alices.set(PEER_ID, MID + 2, {text: 'kept by Alice'}, Date.now());
+    expect((await read(2)).transcriptions).toEqual({
+      [STORE_OWNER_KEY]: ALICE,
+      [makeFullMid(PEER_ID, MID + 2)]: {text: 'kept by Alice', startedAt: expect.any(Number)},
+      [`index_${MID + 2}`]: makeFullMid(PEER_ID, MID + 2)
+    });
+  });
+
+  test('a write the disk refused once fails no deletion after it: what is written later lands', async() => {
+    await write(2, slotOf(BOB));
+    storage.values.account2 = account(BOB);
+    const bobs = transcriptionsOf(2, BOB);
+    expect(await bobs.get(PEER_ID, MID)).toEqual({text: `said to ${BOB}`, documentId: '5'});
+
+    const save = IDBStorage.prototype.save;
+    let refused = false;
+    vi.spyOn(IDBStorage.prototype, 'save').mockImplementation(function(this: IDBStorage<any>, ...args: unknown[]) {
+      if(!refused && (this as any).storeName === 'transcriptions') {
+        refused = true;
+        return Promise.reject(new Error('the disk refused it'));
+      }
+
+      return (save as any).apply(this, args);
+    } as any);
+    await bobs.set(PEER_ID, MID + 1, {text: 'refused'}, Date.now());
+    expect(refused).toBe(true);
+
+    await bobs.cutOffChannel(PEER_ID, 0);
+    await bobs.set(PEER_ID, MID + 2, {text: 'kept'}, Date.now());
+    expect((await read(2)).transcriptions).toHaveProperty(makeFullMid(PEER_ID, MID + 2), {text: 'kept', startedAt: expect.any(Number)});
+  });
+
+  test('a sign-out asked while a read settles the store, the slots held, waits for it: the store is not settled under a second hold of the slots', async() => {
+    await signInThree();
+    const bobs = transcriptionsOf(2, BOB);
+    const context: LocalTranscriptionsContext = (bobs as any).context;
+    const settleStore = context.settle;
+    const reached = deferredPromise<void>();
+    const goOn = deferredPromise<void>();
+    context.settle = async(userId) => {
+      reached.resolve();
+      await goOn;
+      return settleStore(userId);
+    };
+    const reading = bobs.get(PEER_ID, MID);
+    await reached;
+    const signedOut = signOutOfFirstSlot();
+    await pause(20);
+    goOn.resolve();
+    expect(await withTimeout(reading, 1000, 'waits')).toEqual({text: `said to ${BOB}`, documentId: '5'});
+    expect(await withTimeout(signedOut.then(() => 'done'), 1000, 'waits')).toBe('done');
+  });
+
+  test('"Clear cache" in one worker of the slot: a transcription another worker started before it is not written back', async() => {
+    await write(2, slotOf(BOB));
+    storage.values.account2 = account(BOB);
+    const transcribing = transcriptionsOf(2, BOB);
+    const clearing = transcriptionsOf(2, BOB);
+    const startedAt = Date.now() - 1000;
+    expect(await transcribing.get(PEER_ID, MID)).toEqual({text: `said to ${BOB}`, documentId: '5'});
+
+    await clearing.clear();
+    await transcribing.set(PEER_ID, MID + 1, {text: 'started before'}, startedAt);
+    expect((await read(2)).transcriptions).toEqual({[STORE_OWNER_KEY]: BOB, [TRANSCRIPTIONS_CLEARED_KEY]: expect.any(Number)});
   });
 });
 

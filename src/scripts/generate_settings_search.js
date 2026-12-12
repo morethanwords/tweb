@@ -25,12 +25,17 @@ const HELPER_ROOTS = [
 ];
 const HELPER_DEPTH = 3;
 
-const DENY_CALLEES = /toast|confirmation|Alert|alert|Popup|popup|placeholder|Placeholder/;
+const DENY_CALLEES = /toast|Toast|confirmation|Alert|alert|Popup|popup|placeholder|Placeholder/;
 const DENY_PROPS = new Set([
   'caption', 'captionArgs', 'subtitle', 'description', 'placeholder', 'nameArgs',
   'inputLabel', 'buttonText', 'placeholderText', 'errorText', 'confirmText', 'descriptionText'
 ]);
 const DENY_KEY_SHAPE = /(Info\d*$|Caption|Desc$|Description|Help$|Notice|Hint$|Subtitle$|Warning|AreYouSure|Alert|Empty$|Loading|Error\.|Confirm|Cleared$|Copied)/;
+// Actions a screen shows only some of the time (what they act on may not exist), so a result would open a screen with
+// nothing to point at.
+const TRANSIENT_KEYS = new Set([
+  'SpeechToText.DeleteAllModels'
+]);
 const STOP_KEYS = new Set([
   'On', 'Off', 'Delete', 'Clear', 'Save', 'Done', 'Cancel', 'OK', 'Ok', 'Edit', 'Add', 'Close',
   'Loading', 'Terminate', 'Continue', 'Next', 'Back', 'Yes', 'No', 'Search', 'Create', 'Copy', 'Share',
@@ -209,7 +214,7 @@ const ICON_NAMES = (() => {
 const MAX_TITLE_LENGTH = 60;
 
 const isLangKey = (value) => {
-  if(typeof value !== 'string' || STOP_KEYS.has(value) || !LANG_KEYS.has(value)) return false;
+  if(typeof value !== 'string' || STOP_KEYS.has(value) || TRANSIENT_KEYS.has(value) || !LANG_KEYS.has(value)) return false;
   return LANG_KEYS.get(value).length <= MAX_TITLE_LENGTH;
 };
 
@@ -436,7 +441,14 @@ const analyzeFile = (file, knownTabs) => {
           const name = c.type === 'Identifier' ? c.name :
             c.type === 'MemberExpression' && c.property.type === 'Identifier' ? c.property.name : '';
           if(DENY_CALLEES.test(name)) return;
+        } else if(
+          (n.type === 'VariableDeclarator' || n.type === 'FunctionDeclaration') &&
+          n.id?.type === 'Identifier' && DENY_CALLEES.test(n.id.name)
+        ) {
+          return;
         } else if(n.type === 'JSXAttribute' && n.name.type === 'JSXIdentifier' && DENY_PROPS.has(n.name.name)) {
+          return;
+        } else if(n.type === 'ObjectProperty' && n.key.type === 'Identifier' && DENY_PROPS.has(n.key.name)) {
           return;
         }
       }

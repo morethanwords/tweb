@@ -13,6 +13,7 @@ import {makeDeletingMessagesManager} from '@/tests/helpers/deletingMessagesManag
 import {holdCall, takesCallEvent} from '@lib/calls/callAccount';
 import type {GroupCallPendingInvitesSnapshot} from '@lib/calls/pendingInvites';
 import type {GroupCall, GroupCallParticipant, InputGroupCall, Message, Update, Updates} from '@layer';
+import {makeLocalTranscriptionsStorages} from '@/tests/helpers/localTranscriptionsStorage';
 
 const CALL_ID = '42';
 const INPUT_CALL: InputGroupCall.inputGroupCall = {_: 'inputGroupCall', id: CALL_ID, access_hash: '7'};
@@ -182,6 +183,7 @@ describe('pending invitations of a conference', () => {
     const messages = new AppMessagesManager();
     Object.assign(messages as any, {
       appGroupCallsManager: groupCalls,
+      appStoragesManager: makeLocalTranscriptionsStorages(),
       appMessagesIdsManager: new AppMessagesIdsManager(),
       appPeersManager: {
         getPeerId: () => ALICE.toPeerId(),

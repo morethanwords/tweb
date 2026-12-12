@@ -1,0 +1,35 @@
+.demo {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  margin: 2rem .5rem 1.25rem;
+  padding: .75rem 1rem;
+  padding-inline-start: .75rem;
+  border-radius: 1.25rem;
+  background-color: var(--light-filled-primary-color);
+}
+
+.mic {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+  background-color: var(--primary-color);
+  color: #fff;
+  font-size: 1.5rem;
+}
+
+.text {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--font-size-16);
+  line-height: var(--line-height-16);
+}
+
+.hidden {
+  -webkit-text-fill-color: transparent;
+}

@@ -362,3 +362,21 @@ test('sends the message effect of a draft with it', async() => {
   });
   expect(invokeApi).toHaveBeenCalledWith('messages.saveDraft', expect.objectContaining({effect: '5104841245755180586'}));
 });
+
+test('a draft put back only over none: a newer one stays, an empty one takes it', async() => {
+  const {manager, invokeApi, receive, text} = await setup();
+  const putBack = () => manager.syncDraft({
+    peerId: PEER_ID,
+    localDraft: draftMessage({date: 0, message: 'Taken'}),
+    onlyOverEmpty: true
+  });
+
+  receive('Newer', tsNow(true));
+  expect(await putBack()).toBe(false);
+  expect(text()).toBe('Newer');
+  expect(invokeApi.mock.calls.filter(([method]) => method === 'messages.saveDraft')).toEqual([]);
+
+  await manager.syncDraft({peerId: PEER_ID, localDraft: {_: 'draftMessageEmpty'}});
+  await putBack();
+  expect(text()).toBe('Taken');
+});

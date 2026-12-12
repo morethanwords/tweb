@@ -30,6 +30,7 @@ type SyncDraftArgs = {
   inputRichMessage?: InputRichMessage.inputRichMessage;
   saveOnServer?: boolean;
   force?: boolean;
+  onlyOverEmpty?: boolean;
 };
 
 type ClearDraftArgs = {
@@ -408,9 +409,12 @@ export class AppDraftsManager extends AppManager {
     });
   }
 
-  public syncDraft({peerId, threadId, monoforumThreadId, localDraft, inputRichMessage, saveOnServer = true, force = false}: SyncDraftArgs) {
+  public syncDraft({peerId, threadId, monoforumThreadId, localDraft, inputRichMessage, saveOnServer = true, force = false, onlyOverEmpty}: SyncDraftArgs) {
     const key = this.getKey(peerId, monoforumThreadId || threadId);
     const serverDraft = this.drafts[key];
+    if(onlyOverEmpty && !this.isEmptyDraft(serverDraft) && !draftsAreEqual(serverDraft, localDraft)) {
+      return false;
+    }
     const syncState = this.draftSyncStates.get(key);
     if(
       draftsAreEqual(serverDraft, localDraft) &&

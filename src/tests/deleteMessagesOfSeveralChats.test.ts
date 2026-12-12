@@ -5,6 +5,7 @@ import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import {Message} from '@layer';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
+import {makeLocalTranscriptionsStorages} from '@/tests/helpers/localTranscriptionsStorage';
 
 // Private-chat and basic-group server IDs are account-wide. Clearing the call log can return IDs from several chats in one batch.
 const alicePeerId = (41 as UserId).toPeerId(false);
@@ -26,6 +27,7 @@ function setup() {
     appChatsManager: {isForum: () => false, isBotforum: () => false},
     appMessagesIdsManager: new AppMessagesIdsManager(),
     appWidgetsManager: {deleteWidgetStorageByLegacyMids: vi.fn()},
+    appStoragesManager: makeLocalTranscriptionsStorages(),
     appGroupCallsManager: {onMessagesDeleted: vi.fn()},
     appTranslationsManager: {resetMessageTranslations: vi.fn()},
     monoforumDialogsStorage: {getDialogByParent: (): undefined => undefined},

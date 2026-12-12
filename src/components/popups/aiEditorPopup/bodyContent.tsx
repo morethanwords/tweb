@@ -282,9 +282,9 @@ export const AiEditorPopupBodyContent = () => {
             }
             const richMessage = resultRichMessage();
             if(richMessage && onApplyRichMessage) {
-              onApplyRichMessage(richMessage);
+              onApplyRichMessage(richMessage, request());
             } else if(resultText()) {
-              onApply(resultText());
+              onApply(resultText(), request());
             }
           }}
         >

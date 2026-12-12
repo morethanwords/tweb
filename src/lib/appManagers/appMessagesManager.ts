@@ -82,6 +82,7 @@ import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUserna
 import {BroadcastEvents} from '@lib/rootScope';
 import setBooleanFlag from '@helpers/object/setBooleanFlag';
 import getMessageThreadId from '@appManagers/utils/messages/getMessageThreadId';
+import {isInMessageScope, type MessageScope, type MessageScopeFilter} from '@appManagers/utils/messages/messageDeletions';
 import getPinnedMessagesKey from '@appManagers/utils/messages/getPinnedMessagesKey';
 import callbackify from '@helpers/callbackify';
 import wrapMessageEntities from '@lib/richTextProcessor/wrapMessageEntities';
@@ -126,6 +127,7 @@ import {AttachedMedia, CreatePollPayload} from '@components/popups/createPoll/st
 import StreamedMessageDrafts, {StreamedMessageDraft, StreamedMessageDraftContent, StreamedMessageDraftRemovalReason, StreamedMessageDraftScope, StreamedMessageStopScope, getStreamedMessageContentMatchText} from '@appManagers/utils/messages/streamedMessageDrafts';
 import GramTransferDrafts, {GramTransferDraftContent, WALLET_FIRST_GRAMS_SUGGESTION} from '@lib/wallet/transferMessages';
 import getFolderPinLimitType from '@appManagers/utils/dialogs/getFolderPinLimitType';
+import LocalTranscriptions, {LocalTranscription, LocalTranscriptionsRecords} from '@appManagers/utils/messages/localTranscriptions';
 
 const DO_NOT_READ_HISTORY = false;
 const DO_NOT_SEND_MESSAGES = false;
@@ -842,6 +844,7 @@ export class AppMessagesManager extends AppManager {
   private scheduledTranscriptionIds: Set<string>;
   private historyTranscriptionIds: Set<string>;
   private pendingTranscriptionScopes: Map<string, boolean>;
+  private _localTranscriptions: LocalTranscriptions;
   private paidMessagesQueue = new PaidMessagesQueue;
 
   public repayRequestHandler: RepayRequestHandler;
@@ -3159,6 +3162,44 @@ export class AppMessagesManager extends AppManager {
 
       throw error;
     });
+  }
+
+  public getLocalTranscriptionsStore() {
+    return this._localTranscriptions ??= new LocalTranscriptions(
+      this.appStoragesManager.getBotStore<LocalTranscriptionsRecords>('transcriptions'),
+      {
+        isChannel: (peerId) => this.appPeersManager.isChannel(peerId),
+        getMessage: (peerId, mid) => this.getMessageByPeer(peerId, mid),
+        getLegacyMessage: (mid) => this.getMessageById(mid),
+        getUser: () => this.appStoragesManager.getBotStoresUser(),
+        settle: (userId) => this.appStoragesManager.settleBotStore('transcriptions', userId, true),
+        whileStoreStays: (task) => this.appStoragesManager.whileBotStoreStays(task),
+        isCutOff: (peerId, mid) => this.isMessageIdUnavailableByChannelCutoff(peerId, mid),
+        lockName: `tweb-transcriptions-${this.getAccountNumber()}`
+      }
+    );
+  }
+
+  public getLocalTranscription(peerId: PeerId, mid: number) {
+    return this.getLocalTranscriptionsStore().get(peerId, mid);
+  }
+
+  public saveLocalTranscription(peerId: PeerId, mid: number, transcription: LocalTranscription, startedAt: number, scope?: MessageScope) {
+    return this.getLocalTranscriptionsStore().set(peerId, mid, transcription, startedAt, scope);
+  }
+
+  public deleteKeptOfPeer(peerId: PeerId, maxId?: number) {
+    this.appWidgetsManager.deletePeerWidgetStorage(peerId, maxId);
+    this.getLocalTranscriptionsStore().deletePeer(peerId, maxId);
+  }
+
+  public deleteKeptOfMessages(peerId: PeerId, scope: MessageScopeFilter) {
+    this.appWidgetsManager.deleteWidgetStorageOf(peerId, (message) => isInMessageScope(message, scope));
+    this.getLocalTranscriptionsStore().deleteOf(peerId, scope);
+  }
+
+  public clearLocalTranscriptions() {
+    return this.getLocalTranscriptionsStore().clear();
   }
 
   public canRateTranscription(peerId: PeerId, mid: number) {
@@ -7206,44 +7247,29 @@ export class AppMessagesManager extends AppManager {
         pts_count: affectedHistory.pts_count
       });
 
-      let filterMessage: (message: MyMessage) => boolean;
+      let scope: MessageScopeFilter;
       const deletedMids: number[] = [];
       if(!affectedHistory.offset) {
         if(monoforumThreadId) {
-          filterMessage = (message) => this.appPeersManager.getPeerId(message.saved_peer_id) === monoforumThreadId;
+          scope = {savedPeerId: monoforumThreadId};
         } else if(participantPeerId) {
-          filterMessage = (message) => message.fromId === participantPeerId;
+          scope = {fromId: participantPeerId};
         } else if(isSavedDialog) {
-          filterMessage = (message) => {
-            const savedPeerId = (message as Message.message).saved_peer_id;
-            if(savedPeerId) {
-              return this.appPeersManager.getPeerId(savedPeerId) === threadOrSavedId;
-            } else {
-              return message.fromId === this.appPeersManager.peerId;
-            }
-          };
+          scope = {savedPeerId: threadOrSavedId, orFromId: this.appPeersManager.peerId};
         } else if(this.appPeersManager.isBotforum(peerId) && threadOrSavedId) {
-          filterMessage = (message) => getMessageThreadId(message, {isBotforum: true}) === threadOrSavedId;
+          scope = {topics: [threadOrSavedId], isBotforum: true};
         } else if(this.appPeersManager.isForum(peerId) && threadOrSavedId) {
-          filterMessage = (message) => getMessageThreadId(message, {isForum: true}) === threadOrSavedId;
+          scope = {topics: [threadOrSavedId]};
         }
       }
 
       if(minDate !== undefined || maxDate !== undefined) {
-        const c = filterMessage;
-        filterMessage = (message) => {
-          if(c && !c(message)) {
-            return false;
-          }
-
-          const date = message.date;
-          return (minDate === undefined || date >= minDate) &&
-            (maxDate === undefined || date <= maxDate);
-        };
+        scope = {...scope, minDate, maxDate};
       }
 
+      const filterMessage = scope && ((message: MyMessage) => isInMessageScope(message, scope));
       if(filterMessage) {
-        this.appWidgetsManager.deleteWidgetStorageOf(peerId, filterMessage);
+        this.deleteKeptOfMessages(peerId, scope);
         const messagesStorage = this.getHistoryMessagesStorage(peerId);
         const ephemeralIds: number[] = [];
         for(const [mid, message] of messagesStorage) {
@@ -7373,7 +7399,7 @@ export class AppMessagesManager extends AppManager {
       }).then((updates) => {
         // apply the `Updates` naming the ids the server actually removed (a channel keeps its creation service message; a history too big comes back as `updateChannelTooLong`)
         this.apiUpdatesManager.processUpdateMessage(updates);
-        this.appWidgetsManager.deletePeerWidgetStorage(peerId, maxId);
+        this.deleteKeptOfPeer(peerId, maxId);
 
         // ephemeral messages live on the client alone, so no update can mention them
         this.forgetAnchoredEphemeralsForPeer(peerId);
@@ -7409,7 +7435,9 @@ export class AppMessagesManager extends AppManager {
         this.flushStoragesByPeerId(peerId);
         // here, not in flushStoragesByPeerId: that one also runs when a channel only reloads (a deleted chat's go with
         // its dialog, dropDialogOnDeletion)
-        if(justClear) this.appWidgetsManager.deletePeerWidgetStorage(peerId);
+        if(justClear) {
+          this.deleteKeptOfPeer(peerId);
+        }
       }
 
       if(justClear) {
@@ -11984,6 +12012,8 @@ export class AppMessagesManager extends AppManager {
       }
     }
     if(!cutoffChanged) {
+      // Even if this worker's cutoff is unchanged, reconcile the disk cutoff because another worker may have lowered it.
+      if(authoritative) this.getLocalTranscriptionsStore().setAuthoritativeChannelCutoff(peerId, getServerMessageId(availableMinId));
       if(fullChatChanged) this.rootScope.dispatchEvent('chat_full_update', channelId);
       return;
     }
@@ -11993,6 +12023,7 @@ export class AppMessagesManager extends AppManager {
 
     if(availableMinId < previousMinId) {
       this.reopenChannelCachesAfterCutoffLowered(peerId, availableMinId, previousMinId);
+      this.getLocalTranscriptionsStore().setAuthoritativeChannelCutoff(peerId, getServerMessageId(availableMinId));
       if(fullChatChanged) this.rootScope.dispatchEvent('chat_full_update', channelId);
       return;
     }
@@ -12009,9 +12040,10 @@ export class AppMessagesManager extends AppManager {
       pts: undefined,
       pts_count: undefined
     };
+    // Channel cutoffs can be lowered, so expiring their messages must leave them eligible for transcription storage again.
     const alreadyReconciledMids = this.onUpdateDeleteMessages(
       deleteUpdate,
-      {dispatchHistoryDelete: false, markAsDeleted: false, clearSearchCounters: false}
+      {dispatchHistoryDelete: false, markAsDeleted: false, clearSearchCounters: false, deleteLocalTranscriptions: false}
     );
     const deletedMids = new Set(alreadyReconciledMids);
 
@@ -12034,6 +12066,7 @@ export class AppMessagesManager extends AppManager {
     addDeleted(this.appTranslationsManager.resetPeerTranslationsByChannelCutoff(peerId));
     this.appWidgetsManager.deleteWidgetStorageByChannelCutoff(peerId, availableMinId);
     this.appNewsManager?.dropForYouByChannelCutoff(peerId, availableMinId);
+    this.getLocalTranscriptionsStore().cutOffChannel(peerId, getServerMessageId(availableMinId), authoritative);
 
     const pendingSingles = this.needSingleMessages.get(peerId);
     const singleMessageMaps = [
@@ -12075,7 +12108,8 @@ export class AppMessagesManager extends AppManager {
       dispatchHistoryDelete?: boolean,
       markAsDeleted?: boolean,
       clearSearchCounters?: boolean,
-      deleteWidgetStorage?: boolean
+      deleteWidgetStorage?: boolean,
+      deleteLocalTranscriptions?: boolean
     } = {}
   ) => {
     const channelId = (update as Update.updateDeleteChannelMessages).channel_id;
@@ -12084,10 +12118,13 @@ export class AppMessagesManager extends AppManager {
 
     // Delete widget storage before looking for a loaded message. Legacy batches can cover several chats or entirely unloaded messages.
     if(options.deleteWidgetStorage !== false) {
+      const transcriptions = options.deleteLocalTranscriptions !== false;
       if(channelId) {
         this.appWidgetsManager.deleteWidgetStorage(peerId, mids);
+        if(transcriptions) this.getLocalTranscriptionsStore().deleteMessages(peerId, mids);
       } else {
         this.appWidgetsManager.deleteWidgetStorageByLegacyMids(mids, peerId);
+        if(transcriptions) this.getLocalTranscriptionsStore().deleteLegacyMids(mids);
       }
     }
 

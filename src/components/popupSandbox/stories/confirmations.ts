@@ -44,6 +44,14 @@ defineStories('Confirmations', [
     }
   },
   {
+    id: 'dictation/via-google',
+    title: 'Dictation — before speech goes to Google',
+    open: async() => {
+      const {default: askDictationViaGoogle} = await import('@components/chat/dictation/askDictationViaGoogle');
+      void askDictationViaGoogle('Ukrainian');
+    }
+  },
+  {
     id: 'simpleConfirmation',
     title: 'SimpleConfirmationPopup (auth flow)',
     open: async(ctx) => {

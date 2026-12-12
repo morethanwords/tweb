@@ -1,3 +1,6 @@
+
+export const OGG_CAPTURE_PATTERN: readonly number[] = [0x4F, 0x67, 0x67, 0x53];
+
 const OGG_CRC_TABLE = (() => {
   const table = new Uint32Array(256);
   for(let i = 0; i < 256; ++i) {
@@ -157,7 +160,7 @@ export default class OggOpusWriter {
     const page = new Uint8Array(27 + segCount + payloadLen);
     const view = new DataView(page.buffer);
 
-    page.set([0x4F, 0x67, 0x67, 0x53], 0);
+    page.set(OGG_CAPTURE_PATTERN, 0);
     page[4] = 0;
     page[5] = headerType;
     view.setUint32(6, (granulePos >>> 0), true);

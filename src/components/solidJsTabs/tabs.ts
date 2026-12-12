@@ -352,6 +352,13 @@ export const AppLanguageTab =
   });
 
 
+export const AppSpeechToTextTab =
+  scaffoldSolidJSTab({
+    title: 'SpeechToText.Title',
+    getComponentModule: () => import('../sidebarLeft/tabs/speechToText')
+  });
+
+
 export const AppSpeakersAndCameraTab =
   scaffoldSolidJSTab({
     title: 'AccountSettings.SpeakersAndCamera',

@@ -23,6 +23,7 @@ import EncryptionKeyStore from '@lib/passcode/keyStore';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import {watchMtprotoOnDev} from '@lib/serviceWorker/watchMtprotoOnDev';
 import {watchCacheStoragesLifetime} from './clearOldCache';
+import {fetchEngineFrame, isEngineFrameNavigation} from '@lib/dictation/tinyasr/engineFrameDocument';
 
 // #if MTPROTO_SW
 // #endif
@@ -335,7 +336,10 @@ watchCacheStoragesLifetime({
 watchMtprotoOnDev({connectedWindows, onWindowConnected});
 
 const onFetch = (event: FetchEvent): void => {
-  // Leave web manifests out of the asset cache so installed PWA metadata can update.
+  if(isEngineFrameNavigation(event.request)) {
+    return event.respondWith(fetchEngineFrame(event.request, CACHE_ASSETS_NAME));
+  }
+
   if(
     import.meta.env.PROD &&
     !IS_SAFARI &&

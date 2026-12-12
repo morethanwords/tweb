@@ -1,6 +1,8 @@
 import OggOpusWriter from './oggOpusWriter';
 import isNativeVoiceRecorderSupported from './isNativeSupported';
 import getStream from '@lib/calls/helpers/getStream';
+import startAudioContext from '@helpers/startAudioContext';
+import getMicrophoneConstraints from '@helpers/voiceRecorder/microphoneConstraints';
 
 export {isNativeVoiceRecorderSupported};
 
@@ -41,6 +43,7 @@ const ENCODER_SAMPLE_RATE = 48000;
 const DEFAULT_BITRATE = 32000;
 const DEFAULT_FRAME_DURATION_US = 20000;
 const DEFAULT_OPUS_FRAME_SAMPLES = (DEFAULT_FRAME_DURATION_US * ENCODER_SAMPLE_RATE) / 1_000_000;
+const MAX_KEPT_SAMPLES = ENCODER_SAMPLE_RATE * 120;
 
 export interface NativeVoiceRecorderConfig {
   encoderSampleRate?: number;
@@ -60,6 +63,11 @@ export default class NativeVoiceRecorder {
   public onpause: () => void = () => {};
   public onresume: () => void = () => {};
   public ondataavailable: (data: Uint8Array) => void = () => {};
+  /** Set before `start`: samples are kept from the first one for a listener that comes later (as Android's VoiceLiveController does), up to MAX_KEPT_SAMPLES. */
+  public keepSamples = false;
+  private kept: Float32Array[];
+  private keptLength = 0;
+  private sampleListeners = new Set<(samples: Float32Array) => void>();
 
   private config: Required<Pick<NativeVoiceRecorderConfig, 'encoderSampleRate' | 'numberOfChannels' | 'encoderBitRate'>> & {
     mediaTrackConstraints: boolean | MediaTrackConstraints
@@ -73,7 +81,6 @@ export default class NativeVoiceRecorder {
   private encoderTimestampUs = 0;
   private opusHeadCaptured = false;
   private startPromise: Promise<void>;
-  public notifySamples: (samples: Float32Array) => void;
 
   static isSupported = isNativeVoiceRecorderSupported;
 
@@ -87,7 +94,7 @@ export default class NativeVoiceRecorder {
   }
 
   public setMicrophoneId(microphoneId?: string) {
-    this.config.mediaTrackConstraints = microphoneId ? {deviceId: {exact: microphoneId}} : true;
+    this.config.mediaTrackConstraints = getMicrophoneConstraints(microphoneId);
   }
 
   // one start at a time: a second one would take the fields this one fills, and the cleanup of a failed one would
@@ -107,9 +114,7 @@ export default class NativeVoiceRecorder {
       this.audioContext = new AudioContext({sampleRate: this.config.encoderSampleRate});
       // Made after an await (the permission prompt), so the browser may leave it suspended, which records silence.
       // Not awaited: resume() may stay pending.
-      if(this.audioContext.state === 'suspended') {
-        this.audioContext.resume().catch(() => {});
-      }
+      startAudioContext(this.audioContext).catch(() => {});
       this.sourceNode = this.audioContext.createMediaStreamSource(this.stream);
 
       const blob = new Blob([WORKLET_SOURCE], {type: 'application/javascript'});
@@ -145,6 +150,8 @@ export default class NativeVoiceRecorder {
       });
 
       this.workletNode.port.onmessage = (e: MessageEvent<Float32Array>) => this.onWorkletMessage(e.data);
+      this.kept = this.keepSamples ? [] : undefined;
+      this.keptLength = 0;
 
       this.sourceNode.connect(this.workletNode);
       // AudioWorkletNode needs a downstream consumer for process() to run
@@ -163,9 +170,34 @@ export default class NativeVoiceRecorder {
     this.onstart();
   }
 
+  // The callback borrows the recorder's sample buffers and must treat them as read-only.
+  public listenSamples(listener: (samples: Float32Array) => void) {
+    const kept = this.kept;
+    this.dropKeptSamples();
+    kept?.forEach(listener);
+    this.sampleListeners.add(listener);
+    return () => {
+      this.sampleListeners.delete(listener);
+    };
+  }
+
+  public get sampleRate() {
+    return this.audioContext?.sampleRate || this.config.encoderSampleRate;
+  }
+
+  public dropKeptSamples() {
+    this.kept = undefined;
+    this.keptLength = 0;
+  }
+
   private onWorkletMessage(samples: Float32Array) {
     if(this.state !== 'recording') return;
-    if(this.notifySamples) this.notifySamples(samples);
+    if(this.kept) {
+      this.kept.push(samples);
+      if((this.keptLength += samples.length) > MAX_KEPT_SAMPLES) this.dropKeptSamples();
+    }
+
+    this.sampleListeners.forEach((listener) => listener(samples));
     const numberOfFrames = samples.length / this.config.numberOfChannels;
     const audioData = new AudioData({
       format: 'f32-planar',
@@ -230,6 +262,8 @@ export default class NativeVoiceRecorder {
   public async stop(): Promise<void> {
     if(this.state === 'inactive') return;
     this.state = 'inactive';
+    this.dropKeptSamples();
+    this.sampleListeners.clear();
 
     this.releaseInput();
 

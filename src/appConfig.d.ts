@@ -33,6 +33,8 @@ export interface MTAppConfig {
   premium_purchase_blocked?:                 boolean;
   web_widgets_disabled?:                     boolean;
   news_feed?:                                'enabled' | 'premium' | 'disabled';
+  // speech-to-text: absent or 'enabled' on, 'premium' for Premium only, anything else off (lib/dictation/speechAvailability.ts)
+  speech_to_text?:                           string;
   group_call_dred_loss?:                     boolean | number;
   web_killswitch_disable_group_call_dred_receive?: boolean | number;
   channels_limit_default?:                   number;

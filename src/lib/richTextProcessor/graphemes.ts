@@ -131,7 +131,7 @@ function appendCanCompleteMathMarker(previousText: string, text: string) {
   return text.indexOf(STX, previousText.length) !== -1;
 }
 
-function splitGraphemesPlain(text: string): string[] {
+export function splitGraphemesPlain(text: string): string[] {
   if(!text) return [];
   if(!segmenter) return splitGraphemesFallbackPlain(text);
   return Array.from(segmenter.segment(text), ({segment}) => segment);

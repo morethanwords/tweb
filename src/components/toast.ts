@@ -41,7 +41,7 @@ export function makeUndoToastContent(text: string | Node, onUndo: () => void) {
   return content;
 }
 
-export function toast(content: string | Node, onClose?: () => void, duration = 3000) {
+export function toast(content: string | Node, onClose?: () => void, duration = 3000, letThrough?: HTMLElement) {
   x.close();
 
   replaceContent(toastEl, content);
@@ -59,6 +59,7 @@ export function toast(content: string | Node, onClose?: () => void, duration = 3
 
   timeout && clearTimeout(+timeout);
   x.open(toastEl);
+  x.letThrough = letThrough;
 
   timeout = window.setTimeout(hideToast, duration);
 

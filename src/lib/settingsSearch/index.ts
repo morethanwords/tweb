@@ -12,6 +12,7 @@ import {
   ROOT_SECTION_ID,
   settingsSearchVersion
 } from './registry';
+import {isSectionAvailable, loadSectionConditions} from './openers';
 import type {SettingsSearchEntryKind} from './types';
 
 /** A row titled `K` picks up `K.SearchKeywords` from the language pack (comma or newline separated), so keywords are translatable without a rebuild. */
@@ -128,9 +129,12 @@ const build = () => {
   }
 };
 
+const isAvailable = (item: SettingsSearchItem) => getSectionChain(item.sectionId).every(isSectionAvailable);
+
 let builtVersion = -1;
 
 const ensureBuilt = () => {
+  void loadSectionConditions();
   const version = settingsSearchVersion();
   if(items && builtVersion === version) return;
 
@@ -172,7 +176,8 @@ export function searchSettings(query: string): SettingsSearchItem[] {
       a.depth - b.depth ||
       titles.get(a.id).localeCompare(titles.get(b.id));
   })
-  .map(({id}) => items.get(id));
+  .map(({id}) => items.get(id))
+  .filter(isAvailable);
 
   const runs: Map<LangPackKey, SettingsSearchItem[]> = new Map();
   for(const item of ranked) {
@@ -187,7 +192,7 @@ export function searchSettings(query: string): SettingsSearchItem[] {
 
 export function getSettingsSearchSuggestions(recentIds: string[]): SettingsSearchItem[] {
   ensureBuilt();
-  return recentIds.map((id) => items.get(id)).filter(Boolean);
+  return recentIds.map((id) => items.get(id)).filter((item) => item && isAvailable(item));
 }
 
 export function getSettingsSearchTitle(item: SettingsSearchItem) {

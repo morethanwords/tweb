@@ -2,6 +2,7 @@
 @use "sass:math";
 @use "../shared" as *;
 @use "chatVariables" as *;
+@use "../mixins/sendButton" as *;
 
 .chat-input {
 	display: flex;
@@ -145,20 +146,14 @@
 	}
 
 	.btn-send {
-    --size: 2.5rem;
-    color: #fff !important;
-    background-color: var(--primary-color) !important;
+    --size: #{$send-button-size};
 		z-index: 3;
     opacity: 1 !important;
     min-width: var(--size);
-    border-radius: 50% !important;
     height: var(--size) !important;
     margin: 0 !important;
     width: var(--size);
-
-    @include hover() {
-      background-color: var(--dark-primary-color) !important;
-    }
+    @include send-button-circle($important: true);
 
     &.disabled {
       pointer-events: none;
@@ -166,14 +161,11 @@
     }
 
 		.btn-send-icon-edit {
-			font-size: 2rem;
-      font-weight: var(--font-weight-bold);
+			@include send-button-edit;
 		}
 
     .btn-send-icon-send {
-      margin-inline-start: -3px;
-      margin-bottom: -1px;
-      font-size: 1.375rem;
+      @include send-button-plane;
     }
 
 		&.send .btn-send-icon-send,
@@ -292,8 +284,8 @@
       font-size: 1.5rem;
     }
 
-    &__star-1,
-    &__star-2 {
+    & &__star-1,
+    & &__star-2 {
       opacity: 0;
     }
 

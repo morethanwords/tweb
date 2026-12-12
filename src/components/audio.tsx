@@ -271,6 +271,8 @@ async function wrapVoiceMessage(ctx: AudioRowContext): Promise<WrappedAudio> {
     setState('canTranscribe', true);
     transcribeButton = createAudioTranscription({
       listenerSetter: ctx.listenerSetter,
+      middleware: options.middleware,
+      message,
       getRow: () => ctx.element
     }).button;
   }

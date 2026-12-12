@@ -63,15 +63,23 @@ export type TextSegment = {
   atomic: boolean
 };
 
-const HIGHLIGHT_NAMES: {[type in TextHighlightMatch['type']]: string} = {
+type HighlightKind = TextHighlightMatch['type'];
+
+const HIGHLIGHT_NAMES: {[type in HighlightKind]: string} = {
   search: 'tg-search',
   quote: 'tg-quote'
 };
 
 // a quote must win over a search match painted in the same message
-const HIGHLIGHT_PRIORITIES: {[type in TextHighlightMatch['type']]: number} = {
+const HIGHLIGHT_PRIORITIES: {[type in HighlightKind]: number} = {
   search: 1,
   quote: 2
+};
+
+export type TextMaskKind = 'hidden' | 'volatile';
+const MASK_HIGHLIGHTS: {[kind in TextMaskKind]: {name: string, priority: number}} = {
+  hidden: {name: 'tg-mask', priority: 3},
+  volatile: {name: 'tg-volatile', priority: 0}
 };
 
 const OPACITY_PROPERTY = '--text-highlight-opacity';
@@ -435,11 +443,35 @@ export function computeNarrowing(full: TextLineBox[], targets: TextLineBox[]) {
   return {ends, extra: targets.filter((target) => !claimed.has(target))};
 }
 
-const registryHighlights = new Map<TextHighlightMatch['type'], Highlight>();
-let highlightStyle: HTMLStyleElement;
+const registryHighlights = new Map<HighlightKind, Highlight>();
+let releaseSearchSheet: () => void;
 let styleRemovalQueued = false;
 
-function getRegistryHighlight(type: TextHighlightMatch['type']) {
+type SheetHold = {style: HTMLStyleElement, count: number};
+const highlightSheets = new WeakMap<Document, SheetHold>();
+
+function retainHighlightSheet(doc: Document) {
+  let hold = highlightSheets.get(doc);
+  if(!hold) {
+    const style = doc.createElement('style');
+    style.dataset.textHighlight = '';
+    highlightSheets.set(doc, hold = {style, count: 0});
+  }
+
+  const {style} = hold;
+  if(style.textContent !== highlightCss) style.textContent = highlightCss;
+  if(!style.isConnected) doc.head.append(style);
+  ++hold.count;
+  const held = hold;
+  let released = false;
+  return () => {
+    if(released) return;
+    released = true;
+    if(!--held.count) held.style.remove();
+  };
+}
+
+function getRegistryHighlight(type: HighlightKind) {
   let highlight = registryHighlights.get(type);
   if(!highlight) {
     highlight = new Highlight();
@@ -452,7 +484,7 @@ function getRegistryHighlight(type: TextHighlightMatch['type']) {
 
 function hasCssRanges() {
   for(const highlight of registryHighlights.values()) {
-    if(highlight.size) return true;
+    if(highlight.size > 0) return true;
   }
   return false;
 }
@@ -460,7 +492,7 @@ function hasCssRanges() {
 function syncCssHighlights() {
   for(const [type, highlight] of registryHighlights) {
     const name = HIGHLIGHT_NAMES[type];
-    if(highlight.size) {
+    if(highlight.size > 0) {
       if(CSS.highlights.get(name) !== highlight) CSS.highlights.set(name, highlight);
     } else if(CSS.highlights.get(name) === highlight) {
       CSS.highlights.delete(name);
@@ -468,27 +500,57 @@ function syncCssHighlights() {
   }
 
   if(hasCssRanges()) {
-    if(!highlightStyle) {
-      highlightStyle = document.createElement('style');
-      highlightStyle.dataset.textHighlight = '';
-    }
-    if(highlightStyle.textContent !== highlightCss) highlightStyle.textContent = highlightCss;
-    if(!highlightStyle.isConnected) document.head.append(highlightStyle);
-  } else if(highlightStyle?.isConnected && !styleRemovalQueued) {
+    releaseSearchSheet ??= retainHighlightSheet(document);
+  } else if(releaseSearchSheet && !styleRemovalQueued) {
     // Replacing a query commonly disposes the previous handle before creating the next one.
     // Keep the same sheet for that transaction; remove it before paint if no new match replaced it.
     styleRemovalQueued = true;
     queueMicrotask(() => {
       styleRemovalQueued = false;
-      if(!hasCssRanges()) highlightStyle?.remove();
+      if(hasCssRanges()) return;
+      releaseSearchSheet?.();
+      releaseSearchSheet = undefined;
     });
   }
+}
+
+function createOwnedRanges() {
+  let ranges: Range[] = [];
+  return (highlight: Highlight | undefined, next: Range[]) => {
+    for(const range of ranges) {
+      highlight?.delete(range);
+    }
+
+    ranges = next.slice();
+    for(const range of ranges) {
+      highlight?.add(range);
+    }
+  };
+}
+
+function createRegistryRanges(type: HighlightKind) {
+  const highlight = getRegistryHighlight(type);
+  const replace = createOwnedRanges();
+  const set = (next: Range[]) => {
+    replace(highlight, next);
+    syncCssHighlights();
+  };
+
+  return {
+    set,
+    dispose() {
+      set([]);
+    }
+  };
 }
 
 // HMR retains the ranges and their owners; refresh only their CSS, without adding a second sheet.
 hotEffect(import.meta.hot, () => {
   syncCssHighlights();
-  return () => highlightStyle?.remove();
+  return () => {
+    releaseSearchSheet?.();
+    releaseSearchSheet = undefined;
+  };
 });
 
 // * every live highlight, so the ones whose container silently left the document (a cleared
@@ -539,7 +601,7 @@ class TextHighlighter implements TextHighlight {
   public detachedAt: number;
   public readonly container: HTMLElement;
 
-  private readonly highlight: Highlight;
+  private readonly registry: ReturnType<typeof createRegistryRanges>;
   private overlay: HTMLElement;
   private ranges: Range[] = [];
   private mutationObserver: MutationObserver;
@@ -559,7 +621,7 @@ class TextHighlighter implements TextHighlight {
       this.container.prepend(this.overlay);
       this.introPending = !!options.animateIn && liteMode.isAvailable('animations');
     } else {
-      this.highlight = getRegistryHighlight(options.match.type);
+      this.registry = createRegistryRanges(options.match.type);
     }
 
     this.apply();
@@ -652,12 +714,6 @@ class TextHighlighter implements TextHighlight {
   }
 
   private clearRanges() {
-    if(this.highlight) {
-      for(const range of this.ranges) {
-        this.highlight.delete(range);
-      }
-    }
-
     this.ranges = [];
     this.found = false;
   }
@@ -674,10 +730,7 @@ class TextHighlighter implements TextHighlight {
     this.found = this.ranges.length > 0;
 
     if(!this.overlay) {
-      for(const range of this.ranges) {
-        this.highlight.add(range);
-      }
-      syncCssHighlights();
+      this.registry.set(this.ranges);
       return;
     }
 
@@ -818,7 +871,7 @@ class TextHighlighter implements TextHighlight {
 
     this.disposed = true;
     this.clearRanges();
-    if(this.highlight) syncCssHighlights();
+    this.registry?.dispose();
     this.clearIntro();
     this.stopObserving();
     this.cancelFade?.();
@@ -847,4 +900,73 @@ export default function highlightText(options: TextHighlightOptions): TextHighli
   }
 
   return new TextHighlighter(options);
+}
+
+export interface TextMask {
+  set(ranges: Range[]): void;
+  dispose(): void;
+}
+
+type MaskRegistry = {highlight: Highlight, releaseSheet: () => void, count: number};
+// A Document PiP window has its own CSS.highlights registry, so register ranges in the window that owns them.
+const maskRegistries = new WeakMap<Window, Map<TextMaskKind, MaskRegistry>>();
+
+function retainMaskRegistry(win: Window & typeof globalThis, kind: TextMaskKind) {
+  let registries = maskRegistries.get(win);
+  if(!registries) maskRegistries.set(win, registries = new Map());
+  let registry = registries.get(kind);
+  if(!registry) {
+    const {document} = win;
+    const {name, priority} = MASK_HIGHLIGHTS[kind];
+    const highlight = new win.Highlight();
+    highlight.priority = priority;
+    win.CSS.highlights.set(name, highlight);
+    registries.set(kind, registry = {highlight, releaseSheet: retainHighlightSheet(document), count: 0});
+  }
+
+  ++registry.count;
+  return registry;
+}
+
+function releaseMaskRegistry(win: Window & typeof globalThis, kind: TextMaskKind) {
+  const registries = maskRegistries.get(win);
+  const registry = registries?.get(kind);
+  if(!registry || --registry.count) return;
+  registries.delete(kind);
+  const {name} = MASK_HIGHLIGHTS[kind];
+  if(win.CSS.highlights.get(name) === registry.highlight) win.CSS.highlights.delete(name);
+  registry.releaseSheet();
+}
+
+/** Hides the glyphs of given ranges (`kind` 'volatile': draws them at 55 % of their colour) through the CSS Custom Highlight API; `undefined` where it is missing. */
+// Callers must refresh the ranges when their text is replaced because the existing ranges can collapse.
+export function createTextMask(kind: TextMaskKind = 'hidden'): TextMask | undefined {
+  if(!IS_TEXT_HIGHLIGHT_SUPPORTED) {
+    return;
+  }
+
+  let win: Window & typeof globalThis;
+  let registry: MaskRegistry;
+  const replace = createOwnedRanges();
+
+  const leave = () => {
+    replace(registry?.highlight, []);
+    if(win) releaseMaskRegistry(win, kind);
+    win = registry = undefined;
+  };
+
+  return {
+    set(next) {
+      const owner = next[0]?.startContainer.ownerDocument?.defaultView as Window & typeof globalThis;
+      if(owner && owner !== win && owner.Highlight && owner.CSS?.highlights) {
+        leave();
+        win = owner;
+        registry = retainMaskRegistry(owner, kind);
+      }
+
+      if(!registry) return;
+      replace(registry.highlight, next.filter((range) => range.startContainer.ownerDocument.defaultView === win));
+    },
+    dispose: leave
+  };
 }

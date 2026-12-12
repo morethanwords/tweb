@@ -1,0 +1,125 @@
+@use "../../../scss/mixins" as *;
+@use "surface" as *;
+
+.overlay {
+  --dictation-unit: var(--chat-input-height);
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  height: 0;
+  z-index: 4;
+  pointer-events: none;
+}
+
+.row {
+  position: absolute;
+  bottom: calc(var(--dictation-unit) * .21);
+  inset-inline-start: calc(var(--dictation-unit) * .05);
+  display: flex;
+  align-items: flex-end;
+  gap: calc(var(--dictation-unit) * .21);
+  max-width: calc(100% - var(--dictation-unit) * 1.4);
+}
+
+.room {
+  position: absolute;
+  bottom: 0;
+  inset-inline: 0;
+  height: calc(var(--dictation-unit) * 1.25 + var(--chat-padding-top, 0px));
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.overlay.inside {
+  bottom: calc(100% - var(--dictation-unit) * 1.4);
+}
+
+.overlay.inside > .room {
+  bottom: calc(var(--dictation-unit) * 1.4);
+}
+
+$toolbar-end: calc(var(--button-size, 0px) + var(--button-horizontal-margin, 0px) + var(--padding-horizontal, 0px));
+
+:global(.is-message-input-expanded) .overlay.inside {
+  bottom: calc(100% - var(--dictation-unit) * 1.4 - var(--chat-input-height));
+
+  // Keep the same row width in both positions so moving the controls cannot change whether they fit the toolbar.
+  > .row {
+    width: max-content;
+  }
+
+  > .room {
+    bottom: calc(var(--dictation-unit) * 1.4 + var(--chat-input-height));
+  }
+
+  &.fits {
+    bottom: calc(100% - var(--chat-input-height));
+
+    > .room {
+      bottom: var(--chat-input-height);
+    }
+
+    > .row {
+      bottom: calc(var(--dictation-unit) * .025);
+      inset-inline-start: var(--message-input-editor-side-controls-width, 0px);
+    }
+
+    > .stop {
+      bottom: calc(var(--dictation-unit) * .025);
+      inset-inline-end: #{$toolbar-end};
+    }
+  }
+}
+
+// * the free middle of the expanded composer's toolbar, less the Stop's place: as wide as the islands may be there. Only
+// * the expanded composer has it: collapsed, it is no box, and the islands never fit (`fits`), standing over the text
+.slot {
+  display: none;
+  position: absolute;
+  bottom: 0;
+  inset-inline-start: var(--message-input-editor-side-controls-width, 0px);
+  inset-inline-end: calc(#{$toolbar-end} + var(--dictation-unit) * (.95 + .21));
+  height: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+:global(.is-message-input-expanded) .slot {
+  display: block;
+}
+
+// * the room the text makes under the islands whenever they stand over it: collapsed, as its top padding here; expanded,
+// * richMessageInput/style.scss adds it to the padding under the toolbar (its rule outweighs this one)
+.reserveRoom {
+  --message-input-reserved-top: calc(var(--chat-input-height) * 1.2);
+
+  :global(.input-message-input) {
+    padding-block-start: var(--message-input-reserved-top);
+    scroll-padding-block-start: var(--message-input-reserved-top);
+  }
+}
+
+.overlay > .stop {
+  position: absolute;
+  bottom: calc(var(--dictation-unit) * .24);
+  inset-inline-end: calc(var(--dictation-stop-inset, calc(var(--dictation-unit) * .6)) - var(--dictation-unit) * .475);
+  width: calc(var(--dictation-unit) * .95);
+  transform-origin: center;
+  @include dictation-surface-hover();
+
+  &::before {
+    content: "";
+    width: calc(var(--dictation-unit) * .29);
+    height: calc(var(--dictation-unit) * .29);
+    border-radius: calc(var(--dictation-unit) * .06);
+    background-color: var(--primary-text-color);
+  }
+}
+
+.bin {
+  color: var(--secondary-text-color);
+}
+
+.replaced {
+  display: none !important;
+}
