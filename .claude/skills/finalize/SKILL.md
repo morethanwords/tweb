@@ -50,17 +50,18 @@ Follow `.claude/skills/codex-review/SKILL.md`, steps 1–5:
 
 ## 3. Fix what the review confirms
 
-- Fix every confirmed finding, duplicates included: reuse or extend the
-  existing code instead of the copy. Keep the reason for each rejected one, for
-  the report.
+- Fix the confirmed findings that step 6 of the codex-review skill says get
+  fixed, and the way it says: a duplicate always, by reusing or extending the
+  existing code instead of the copy. Keep the reason for each rejected or
+  set-aside one, for the report.
 - Review and fix in rounds, as step 6 of the codex-review skill says:
   - every round on the whole change, with fixes after each — never one on only
     the fixes since the round before (`--since`);
   - a fix of any level, a P3 included, gets another round; the first round that
     confirms nothing to fix ends the review, and only then does the commit go;
-  - five reviews at most. If round 5 still confirms a finding, fix it, and the
-    commit waits: the user decides, as with a question (see the top), whether
-    more full rounds run or the fix goes in unreviewed.
+  - five reviews at most. If round 5 still confirms a finding to fix, fix it,
+    and the commit waits: the user decides, as with a question (see the top),
+    whether more full rounds run or the fix goes in unreviewed.
 - A finding that needs a redesign, or whose fix could go more than one way with
   nothing in the code or the rules to choose between them: a question for the
   user, so the commit waits (see the top). Every other fix is made right away.
@@ -116,6 +117,7 @@ report.
   session because Codex was unavailable), and who made the duplicate check. Each
   finding of either, marked as one of:
   - fixed;
+  - confirmed but set aside, and why;
   - rejected, and why;
   - fixed without another review round.
 - **The tests:** what ran with its result, what was skipped and why.

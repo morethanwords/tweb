@@ -135,11 +135,31 @@ noticed in passing. No findings from either pass means the review is done.
     takes `--no-duplicates`.
   - After each round, check every finding (step 5), and its level too. A P2 that
     is really a nit is a P3; the report says which ones were moved down, and why.
-  - Fix every confirmed finding in what the change touches. A finding about code
-    the change does not touch goes into the report, not into the fix.
+  - **Which confirmed findings get fixed.** A finding in what the change touches
+    is fixed when any of these holds:
+    - a user would meet it in ordinary use (several open tabs and a slow or
+      dropping network included);
+    - its outcome is serious even if rare: data or a message lost, something
+      crossing accounts, a wrong amount or recipient, a security hole. A P1 is
+      never set aside as rare;
+    - the change breaks a rule of AGENTS.md: duplicated code, session-bound
+      managers, the a11y layer, RTL, animation levels, pinned object URLs, a
+      forced layout on a hot path, and the like.
+
+    Any other finding is set aside: the report lists it as confirmed but not
+    fixed, with the reason. A finding about code the change does not touch goes
+    into the report too, not into the fix.
+  - **How it is fixed.** Codex's closing advice ("Capture…", "Share … state",
+    "Validate…") is one possible patch, not the design: take it only if it is
+    the simplest fix in the shape the code already has. Never build machinery
+    that neither the code around it, nor AGENTS.md, nor the reference clients
+    have — a new guard, counter, re-check, shared state or retry loop — to close
+    one finding. A finding that must be fixed and has no other fix means the
+    approach is wrong for that case: say so and ask the user, and rebuild
+    nothing during the review.
   - Then review again, but only if the round's fixes changed the code. A round
-    that confirmed nothing, or only findings about untouched code, ends the
-    review.
+    that confirmed nothing, or only findings set aside or about untouched code,
+    ends the review.
   - **Every round reviews the whole fixed change**, with the same `--about`
     (plus what the fixes did), and `--fast` if it was asked for. Never only the
     fixes since the round before: a round over the fixes alone misses what they
@@ -169,7 +189,7 @@ noticed in passing. No findings from either pass means the review is done.
     confirms nothing to fix ends the review.
   - **Five reviews at most.** Stop and ask the user, showing what is still open,
     when any of these happens:
-    - round 5 still confirms a finding;
+    - round 5 still confirms a finding to fix;
     - a finding comes back after its fix;
     - the fixes go in circles.
 
