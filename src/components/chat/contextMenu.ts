@@ -1625,8 +1625,10 @@ export default class ChatContextMenu {
       verify: async() => {
         const {message} = this;
         const type = this.getMessageDocument()?.type;
+        // * a scheduled message's id is one a message of the history may have too: the lookup holds the history's only.
         if(
           (type !== 'voice' && type !== 'round') ||
+          (message as Message.message).pFlags.is_scheduled ||
           !await this.managers.appMessagesManager.canRateTranscription(message.peerId, message.mid)
         ) {
           return false;

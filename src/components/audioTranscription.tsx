@@ -143,9 +143,9 @@ export default function createAudioTranscription(options: {
     expanded: false
   });
 
-  options.listenerSetter.add(rootScope)('message_transcribed', ({peerId, mid, text, pending}) => {
+  options.listenerSetter.add(rootScope)('message_transcribed', ({peerId, mid, text, pending, scheduled}) => {
     const {message} = options.getRow();
-    if(peerId !== message.peerId || mid !== message.mid) {
+    if(peerId !== message.peerId || mid !== message.mid || !!scheduled !== !!message.pFlags.is_scheduled) {
       return;
     }
 
@@ -179,7 +179,17 @@ export default function createAudioTranscription(options: {
     }
 
     setState('status', 'loading');
-    rootScope.managers.appMessagesManager.transcribeAudio(message).catch(noop);
+    if(!message.pFlags.is_scheduled) {
+      rootScope.managers.appMessagesManager.transcribeAudio(message).catch(noop);
+      return;
+    }
+
+    // a scheduled message's id may equal a history message's: only the final answer of its own request (its transcription id) settles it
+    rootScope.managers.appMessagesManager.transcribeAudio(message, true).then((result) => {
+      changeBubble(options.getRow(), () => {
+        if(state.status === 'loading' || state.pending) setState((prev) => reduceTranscribed(prev, {text: result.text}));
+      });
+    }, noop);
   };
 
   return {

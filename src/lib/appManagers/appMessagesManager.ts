@@ -138,6 +138,9 @@ const TOPIC_TITLE_MAX_LENGTH = 16;
 const TOPIC_TITLE_DEFAULT = 'New Chat';
 const EPHEMERAL_MESSAGE_KEEP_DURATION = 2 * 86400;
 const EPHEMERAL_MESSAGE_PRUNE_INTERVAL = 3600e3;
+const FINISHED_TRANSCRIPTIONS_MAX = 16;
+const FINISHED_TRANSCRIPTION_KEEP_TIME = 60e3;
+const SCHEDULED_TRANSCRIPTIONS_MAX = 32;
 const EPHEMERAL_REPLY_RESOLVE_DELAY = 2e3;
 const EPHEMERAL_RETRY_KEEP_DURATION = 15 * 60e3;
 const EPHEMERAL_RETRY_MAX_COUNT = 20;
@@ -826,9 +829,19 @@ export class AppMessagesManager extends AppManager {
   private deliveryReportsTimeout: number;
   private checklistBatcher: Batcher<string, TodoToggle, void>;
 
-  private waitingTranscriptions: Map<string, CancellablePromise<MessagesTranscribedAudio>>;
+  private waitingTranscriptions: Map<string, {
+    promise: CancellablePromise<MessagesTranscribedAudio>,
+    peerId: PeerId,
+    mid: number,
+    scheduled: boolean
+  }>;
+  private finishedTranscriptions: Map<string, {result: MessagesTranscribedAudio, time: number}>;
   private transcriptionIds: Map<string, MessagesTranscribedAudio['transcription_id']>;
   private ratedTranscriptionIds: Set<string> = new Set();
+  // Scheduled and history messages can share an id, and server transcription updates omit the scope. Keep the scope of each pending transcription by its id.
+  private scheduledTranscriptionIds: Set<string>;
+  private historyTranscriptionIds: Set<string>;
+  private pendingTranscriptionScopes: Map<string, boolean>;
   private paidMessagesQueue = new PaidMessagesQueue;
 
   public repayRequestHandler: RepayRequestHandler;
@@ -1082,13 +1095,24 @@ export class AppMessagesManager extends AppManager {
     });
   }
 
+  // Keep transcription scopes through a history reset so later updates for scheduled messages still reach the right scope.
+  private resetTranscriptions(keepScopes?: boolean) {
+    this.waitingTranscriptions = new Map();
+    this.finishedTranscriptions = new Map();
+    this.transcriptionIds = new Map();
+    if(keepScopes && this.pendingTranscriptionScopes) return;
+    this.scheduledTranscriptionIds = new Set();
+    this.historyTranscriptionIds = new Set();
+    this.pendingTranscriptionScopes = new Map();
+  }
+
   public clear = (init?: boolean) => {
     this.clearStreamedMessageDrafts(init);
     this.gramTransferDrafts.clear();
 
     if(this.middleware) {
       this.middleware.clean();
-      this.waitingTranscriptions.forEach((promise) => promise.reject());
+      this.waitingTranscriptions.forEach(({promise}) => promise.reject());
     } else {
       this.middleware = getMiddleware();
       this.uploadFilePromises = {};
@@ -1108,8 +1132,7 @@ export class AppMessagesManager extends AppManager {
     this.threadsServiceMessagesIdsStorage = {};
     this.threadsToReplies = {};
     this.references = {};
-    this.waitingTranscriptions = new Map();
-    this.transcriptionIds = new Map();
+    this.resetTranscriptions(!init);
     this.pendingNewBotforumTopics = {};
     this.failedBotforumTopics = new Map();
     this.pendingEditingMessages = new Map();
@@ -3035,14 +3058,36 @@ export class AppMessagesManager extends AppManager {
     this.pendingEditingMessages.delete(key);
   }
 
+  // With noPending, a terminal transcription failure resolves to empty text. Transport and flood-wait errors still reject.
   public async transcribeAudio(message: Message.message, noPending?: boolean): Promise<MessagesTranscribedAudio> {
     if(this.isEphemeralMessage(message)) {
       throw makeError('MESSAGE_ID_INVALID');
     }
 
     const {id, peerId} = message;
+    const scheduled = !!message.pFlags.is_scheduled;
 
-    const process = (result: MessagesTranscribedAudio) => {
+    const process = (result: MessagesTranscribedAudio): MessagesTranscribedAudio => {
+      if(this.isOtherScopeTranscription(result.transcription_id, scheduled)) {
+        return process({_: 'messages.transcribedAudio', transcription_id: 0, text: '', pFlags: {}});
+      }
+
+      // The final update can precede a pending API response. Publishing that response would leave the UI waiting for an update already received.
+      const finished = result.pFlags.pending && result.transcription_id ?
+        this.finishedTranscriptions.get('' + result.transcription_id) :
+        undefined;
+      if(finished) {
+        result = finished.result;
+      }
+
+      if(scheduled) {
+        this.noteTranscription(true, result.transcription_id, !!result.pFlags.pending);
+        this.onTranscribedAudio(peerId, message.mid, result.text, !!result.pFlags.pending, result.transcription_id, true);
+        return result;
+      }
+
+      this.noteTranscription(false, result.transcription_id, !!result.pFlags.pending);
+
       this.apiUpdatesManager.processLocalUpdate({
         _: 'updateTranscribedAudio',
         msg_id: message.id,
@@ -3055,32 +3100,29 @@ export class AppMessagesManager extends AppManager {
       return result;
     };
 
-    const key = `${peerId}_${message.mid}`;
-    let promise: CancellablePromise<MessagesTranscribedAudio>;
-    if(noPending) {
-      promise = this.waitingTranscriptions.get(key);
-      if(!promise) {
-        this.waitingTranscriptions.set(key, promise = deferredPromise());
-        promise.finally(() => {
-          this.waitingTranscriptions.delete(key);
-        }).catch(noop);
-      }
-    }
-
+    const params = {
+      peer: this.appPeersManager.getInputPeerById(peerId),
+      msg_id: id
+    };
     const ret = this.apiManager.invokeApiSingleProcess({
       method: 'messages.transcribeAudio',
-      params: {
-        peer: this.appPeersManager.getInputPeerById(peerId),
-        msg_id: id
-      },
+      params,
+      // Scheduled and history messages can produce identical request parameters, so they need distinct deduplication keys.
+      options: {cacheKey: (scheduled ? 'scheduled_' : '') + JSON.stringify(params)},
       processResult: process,
       processError: (error) => {
         if(error.type === 'TRANSCRIPTION_FAILED' || error.type === 'MSG_VOICE_MISSING') {
-          process({
+          const result = process({
             _: 'messages.transcribedAudio',
             transcription_id: 0,
             text: '',
             pFlags: {}
+          });
+          // A terminal error on a later request can be the last word for earlier pending requests of the same message.
+          this.waitingTranscriptions.forEach((waiting) => {
+            if(waiting.peerId === peerId && waiting.mid === message.mid && waiting.scheduled === scheduled) {
+              waiting.promise.resolve(result);
+            }
           });
         }
 
@@ -3088,11 +3130,35 @@ export class AppMessagesManager extends AppManager {
       }
     });
 
-    if(promise) {
-      ret.catch((error) => promise.reject(error));
+    if(!noPending) {
+      return ret;
     }
 
-    return promise || ret;
+    return ret.then((result) => {
+      if(!result.pFlags.pending) return result;
+      const transcriptionId = '' + result.transcription_id;
+      const finished = this.finishedTranscriptions.get(transcriptionId);
+      if(finished) {
+        return finished.result;
+      }
+
+      let waiting = this.waitingTranscriptions.get(transcriptionId);
+      if(!waiting) {
+        const promise = deferredPromise<MessagesTranscribedAudio>();
+        this.waitingTranscriptions.set(transcriptionId, waiting = {promise, peerId, mid: message.mid, scheduled});
+        promise.finally(() => {
+          this.waitingTranscriptions.delete(transcriptionId);
+        }).catch(noop);
+      }
+
+      return waiting.promise;
+    }, (error: ApiError) => {
+      if(error?.type === 'TRANSCRIPTION_FAILED' || error?.type === 'MSG_VOICE_MISSING') {
+        return {_: 'messages.transcribedAudio', transcription_id: 0, text: '', pFlags: {}} as MessagesTranscribedAudio;
+      }
+
+      throw error;
+    });
   }
 
   public canRateTranscription(peerId: PeerId, mid: number) {
@@ -12512,31 +12578,94 @@ export class AppMessagesManager extends AppManager {
     }
   }
 
+  private keepFinishedTranscription(transcriptionId: string, result: MessagesTranscribedAudio) {
+    const now = Date.now();
+    this.finishedTranscriptions.delete(transcriptionId);
+    for(const [id, {time}] of this.finishedTranscriptions) {
+      if(now - time < FINISHED_TRANSCRIPTION_KEEP_TIME && this.finishedTranscriptions.size < FINISHED_TRANSCRIPTIONS_MAX) {
+        break;
+      }
+
+      this.finishedTranscriptions.delete(id);
+    }
+
+    this.finishedTranscriptions.set(transcriptionId, {result, time: now});
+  }
+
+  private noteTranscription(scheduled: boolean, transcriptionId: MessagesTranscribedAudio['transcription_id'], pending: boolean) {
+    if(!transcriptionId) return;
+    const id = '' + transcriptionId;
+    const ids = scheduled ? this.scheduledTranscriptionIds : this.historyTranscriptionIds;
+    ids.delete(id);
+    if(pending) {
+      this.pendingTranscriptionScopes.set(id, scheduled);
+      return;
+    }
+
+    this.pendingTranscriptionScopes.delete(id);
+    ids.add(id);
+    if(ids.size > SCHEDULED_TRANSCRIPTIONS_MAX) ids.delete(ids.values().next().value);
+  }
+
+  private isScopeTranscription(id: string, scheduled: boolean) {
+    return this.pendingTranscriptionScopes.get(id) === scheduled ||
+      (scheduled ? this.scheduledTranscriptionIds : this.historyTranscriptionIds).has(id);
+  }
+
+  private isOtherScopeTranscription(transcriptionId: MessagesTranscribedAudio['transcription_id'], scheduled: boolean) {
+    if(!transcriptionId) return false;
+    const id = '' + transcriptionId;
+    if(!scheduled) return this.isScopeTranscription(id, true);
+    if(this.isScopeTranscription(id, false)) return true;
+    for(const historyId of this.transcriptionIds.values()) {
+      if('' + historyId === id) return true;
+    }
+
+    return false;
+  }
+
   private onUpdateTranscribedAudio = (update: Update.updateTranscribedAudio) => {
     const channelId = (update.peer as Peer.peerChannel).channel_id;
     const peerId = this.appPeersManager.getPeerId(update.peer);
-    const text = update.text;
     const mid = this.appMessagesIdsManager.generateMessageId(update.msg_id, channelId);
+    const scheduled = !!update.transcription_id && this.isScopeTranscription('' + update.transcription_id, true);
+    this.onTranscribedAudio(peerId, mid, update.text, !!update.pFlags.pending, update.transcription_id, scheduled);
+  };
 
-    const key = `${peerId}_${mid}`;
-    if(!update.pFlags.pending && text && update.transcription_id) {
-      this.transcriptionIds.set(key, update.transcription_id);
-    } else {
-      this.transcriptionIds.delete(key);
+  private onTranscribedAudio(
+    peerId: PeerId,
+    mid: number,
+    text: string,
+    pending: boolean,
+    transcriptionId: MessagesTranscribedAudio['transcription_id'],
+    scheduled: boolean
+  ) {
+    if(!scheduled) {
+      const key = `${peerId}_${mid}`;
+      if(!pending && text && transcriptionId) {
+        this.transcriptionIds.set(key, transcriptionId);
+      } else {
+        this.transcriptionIds.delete(key);
+      }
     }
 
-    const waitingPromise = this.waitingTranscriptions.get(key);
-    if(!update.pFlags.pending && waitingPromise) {
-      waitingPromise.resolve({
+    if(!pending && transcriptionId) {
+      const id = '' + transcriptionId;
+      const pendingScope = this.pendingTranscriptionScopes.get(id);
+      if(pendingScope !== undefined) this.noteTranscription(pendingScope, transcriptionId, false);
+      const result: MessagesTranscribedAudio = {
         _: 'messages.transcribedAudio',
         pFlags: {},
         text,
-        transcription_id: update.transcription_id
-      });
+        transcription_id: transcriptionId
+      };
+
+      this.keepFinishedTranscription(id, result);
+      this.waitingTranscriptions.get(id)?.promise.resolve(result);
     }
 
-    this.rootScope.dispatchEvent('message_transcribed', {peerId, mid, text, pending: update.pFlags.pending});
-  };
+    this.rootScope.dispatchEvent('message_transcribed', {peerId, mid, text, pending, ...(scheduled && {scheduled})});
+  }
 
   public setDialogToStateIfMessageIsTop(message: MyMessage) {
     if(this.isMessageIsTopMessage(message)) {

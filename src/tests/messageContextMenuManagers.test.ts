@@ -11,9 +11,8 @@ describe('AppMessagesManager: rating a transcription', () => {
   const makeManager = () => {
     const manager = new AppMessagesManager();
     const invokeApi = vi.fn(() => Promise.resolve(true));
+    (manager as any).resetTranscriptions();
     Object.assign(manager as any, {
-      transcriptionIds: new Map(),
-      waitingTranscriptions: new Map(),
       apiManager: {invokeApi},
       appPeersManager: {
         getPeerId: () => PEER_ID,
