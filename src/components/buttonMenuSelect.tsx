@@ -1,5 +1,5 @@
 import {resolveFirst} from '@solid-primitives/refs'
-import {getAppWindow, getOverlayRoot} from '@helpers/appWindow'
+import {getOverlayRoot} from '@helpers/appWindow'
 import {ComponentProps, createEffect, createMemo, createRoot, createSignal, For, JSX, on, onCleanup, onMount, Show, splitProps} from 'solid-js'
 import {attachClickEvent} from '@helpers/dom/clickEvent'
 import buttonKeyDown from '@helpers/solid/buttonKeyDown'
@@ -14,11 +14,12 @@ import LazyLoadQueue from '@components/lazyLoadQueue'
 import SuperStickerRenderer from '@components/emoticonsDropdown/tabs/SuperStickerRenderer'
 import rootScope from '@lib/rootScope'
 import classNames from '@helpers/string/classNames'
+import Modes from '@config/modes'
 import {
-  DEFAULT_MENU_WINDOW_MARGIN,
   type FloatingMenuDirection,
   type FloatingMenuPositionOptions,
   positionFloatingMenu,
+  positionFloatingMenuInRoom,
   positionMenuTrigger
 } from '@helpers/positionMenu'
 
@@ -215,13 +216,14 @@ function ButtonMenuSelectInner<T>(props: {
         }}
       >
         <Scrollable axis="y" ref={scrollable}>
+          {/* the options are tab stops only with the a11y layer, whose keys choose them; their roles and states stay */}
           <div role="listbox" aria-multiselectable={!props.single}>
             <Show when={!props.single}>
               <div
                 class="btn-menu-item"
                 role="option"
                 aria-selected={props.value.length === props.options.length}
-                tabIndex="0"
+                tabIndex={Modes.a11y ? 0 : undefined}
                 onClick={() => props.onValueChange(props.options)}
                 onKeyDown={buttonKeyDown}
               >
@@ -235,7 +237,7 @@ function ButtonMenuSelectInner<T>(props: {
                   class="btn-menu-item"
                   role="option"
                   aria-selected={chosenKeys().has(props.optionKey(filteredOption.option))}
-                  tabIndex="0"
+                  tabIndex={Modes.a11y ? 0 : undefined}
                   onClick={() => {
                     const optionKey = props.optionKey(filteredOption.option)
                     const wasChosen = chosenKeys().has(optionKey)
@@ -370,26 +372,13 @@ export function createButtonMenuSelect<T>(props: ComponentProps<typeof ButtonMen
     if(props.floatingDirection) {
       const triggerRect = triggerEl.getBoundingClientRect()
       const offset: [number, number] = [0, 8]
+      const floatingOptions = {flip: props.floatingOptions?.flip}
       if(props.floatingOptions?.constrainHeight) {
-        const side = props.floatingDirection.split('-')[0]
-        const appWindow = triggerEl.ownerDocument.defaultView || getAppWindow()
-        let maxHeight = appWindow.innerHeight - DEFAULT_MENU_WINDOW_MARGIN * 2
-        if(side === 'bottom') {
-          maxHeight = appWindow.innerHeight - DEFAULT_MENU_WINDOW_MARGIN -
-            triggerRect.bottom - offset[1]
-        } else if(side === 'top') {
-          maxHeight = triggerRect.top - DEFAULT_MENU_WINDOW_MARGIN - offset[1]
-        }
         domEl.classList.add('is-height-constrained')
-        domEl.style.maxHeight = `${Math.max(0, maxHeight)}px`
+        positionFloatingMenuInRoom(triggerRect, domEl, props.floatingDirection, offset, floatingOptions)
+      } else {
+        positionFloatingMenu(triggerRect, domEl, props.floatingDirection, offset, floatingOptions)
       }
-      positionFloatingMenu(
-        triggerRect,
-        domEl,
-        props.floatingDirection,
-        offset,
-        {flip: props.floatingOptions?.flip}
-      )
     } else {
       positionMenuTrigger(triggerEl, domEl, props.direction, {top: 8})
     }
@@ -409,7 +398,7 @@ export function createButtonMenuSelect<T>(props: ComponentProps<typeof ButtonMen
         menu.removeTimeout = undefined;
         removeMenu(menu)
       }, 300);
-    }, undefined, props.activateFocus)
+    }, triggerEl, props.activateFocus, domEl.querySelector<HTMLElement>('[role="option"][aria-selected="true"]') || undefined)
     opened = true
   }
 

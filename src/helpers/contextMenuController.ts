@@ -12,6 +12,7 @@ import getInlineArrowKeys from '@helpers/dom/getInlineArrowKeys';
 import {onAppWindowChange} from '@helpers/appWindow';
 import Modes from '@config/modes';
 
+const MENU_FOCUS_FRAMES = 12;
 const BTN_MENU_OPEN_CLASS_NAME = 'has-open-btn-menu';
 
 type AdditionalMenuItem = {
@@ -79,15 +80,18 @@ class ContextMenuController extends OverlayClickHandler {
     // Always restore to the root trigger when the complete menu closes. Moving
     // between a parent menu and a submenu swaps traps without restoring first.
     this.focusTrap.activate(this.menuOpenTarget, initialFocus || items[0] || element);
-    // `visibility` transitions from hidden on the opening frame. Browsers can
-    // reject focus until that frame is painted; do not leave keyboard users on
-    // the trigger when this happens.
-    this.realmWindow.requestAnimationFrame(() => this.realmWindow.requestAnimationFrame(() => {
-      if(this.focusedMenu === element &&
-        (this.realmDocument.activeElement === element || !element.contains(this.realmDocument.activeElement))) {
-        (initialFocus || getEnabledMenuItems(element)[0] || element).focus();
-      }
-    }));
+    // `visibility` transitions from hidden on the opening frames. Browsers
+    // reject focus until the menu is visible, which can take more than a frame
+    // or two; do not leave keyboard users on the trigger when this happens:
+    // try again each frame until the focus is on an item (a few frames at most).
+    let frames = 0;
+    const retry = () => this.realmWindow.requestAnimationFrame(() => {
+      const active = this.realmDocument.activeElement;
+      if(this.focusedMenu !== element || (active !== element && element.contains(active))) return;
+      if(frames++) (initialFocus || getEnabledMenuItems(element)[0] || element).focus();
+      if(frames < MENU_FOCUS_FRAMES) retry();
+    });
+    retry();
   }
 
   protected deactivateFocus(restoreFocus = true) {
@@ -126,6 +130,22 @@ class ContextMenuController extends OverlayClickHandler {
 
   public isOpened() {
     return !!this.element;
+  }
+
+  public isInMenuOpenedFrom(target: Node, opener: HTMLElement | ((openTarget: HTMLElement) => boolean)) {
+    if(!target || !this.isOpenedFrom(opener)) return false;
+    return this.element.contains(target) ||
+      (!!this.overlay?.isConnected && this.overlay === target) ||
+      this.additionalMenus.some(({element}) => element.contains(target));
+  }
+
+  public isOpenedFrom(opener: HTMLElement | ((openTarget: HTMLElement) => boolean)) {
+    if(!this.element || !this.menuOpenTarget) return false;
+    return typeof(opener) === 'function' ? opener(this.menuOpenTarget) : opener.contains(this.menuOpenTarget);
+  }
+
+  public closeIfOpenedFrom(opener: HTMLElement) {
+    if(this.isOpenedFrom(opener)) this.close();
   }
 
   private keepOpenOnMouseMove = false;
@@ -256,7 +276,8 @@ class ContextMenuController extends OverlayClickHandler {
     element: HTMLElement,
     onClose?: () => void,
     triggerElement?: HTMLElement,
-    activateFocus = !IS_TOUCH_SUPPORTED || !!triggerElement?.matches(':focus-visible')
+    activateFocus = !IS_TOUCH_SUPPORTED || !!triggerElement?.matches(':focus-visible'),
+    initialFocus?: HTMLElement
   ) {
     if(this.shouldApplyNight(triggerElement)) {
       element.classList.add('night');
@@ -284,7 +305,7 @@ class ContextMenuController extends OverlayClickHandler {
     }
 
     if(activateFocus) {
-      this.activateFocus(element);
+      this.activateFocus(element, initialFocus);
     }
   }
 

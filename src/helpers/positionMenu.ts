@@ -60,8 +60,12 @@ export function fitFloatingMenuToWindow(menu: HTMLElement) {
   const appWindow = getAppWindow();
   const margin = DEFAULT_MENU_WINDOW_MARGIN * 2;
   menu.style.inset = 'auto';
-  menu.style.maxHeight = `${Math.max(0, appWindow.innerHeight - margin)}px`;
+  limitMenuHeight(menu, appWindow.innerHeight - margin);
   menu.style.maxWidth = `${Math.max(0, appWindow.innerWidth - margin)}px`;
+}
+
+export function limitMenuHeight(menu: HTMLElement, maxHeight = getAppWindow().innerHeight - DEFAULT_MENU_WINDOW_MARGIN * 2) {
+  menu.style.maxHeight = `${Math.max(0, maxHeight)}px`;
   menu.style.overflowY = 'auto';
 }
 
@@ -157,6 +161,34 @@ export function positionFloatingMenu(
   menu.style.transformOrigin = `${originX} ${originY}`;
 
   return mirrorFloatingDirection(`${side}-${alignment}` as FloatingMenuDirection, isRTL);
+}
+
+export function positionFloatingMenuInRoom(
+  triggerBcr: DOMRect,
+  menu: HTMLElement,
+  direction: FloatingMenuDirection,
+  offset: [number, number] = [0, 0],
+  options: FloatingMenuPositionOptions = {}
+): FloatingMenuDirection {
+  const [requestedSide, alignment] = direction.split('-') as [FloatingMenuSide, FloatingMenuAlignment];
+  if(requestedSide !== 'top' && requestedSide !== 'bottom') {
+    limitMenuHeight(menu);
+    return positionFloatingMenu(triggerBcr, menu, direction, offset, options);
+  }
+
+  const gap = offset[1];
+  // Measure the full menu before constraining it so a previous height limit cannot decide which side has room.
+  const room = (side: FloatingMenuSide) => side === 'top' ?
+    triggerBcr.top - gap - DEFAULT_MENU_WINDOW_MARGIN :
+    getAppWindow().innerHeight - triggerBcr.bottom - gap - DEFAULT_MENU_WINDOW_MARGIN;
+  const opposite = OPPOSITE_SIDE[requestedSide];
+  menu.style.maxHeight = '';
+  const requestedRoom = room(requestedSide);
+  const side = options.flip === false || menu.scrollHeight <= requestedRoom || requestedRoom >= room(opposite) ?
+    requestedSide :
+    opposite;
+  limitMenuHeight(menu, room(side));
+  return positionFloatingMenu(triggerBcr, menu, `${side}-${alignment}`, offset, {flip: false});
 }
 
 // * between the line's terms and the screen's: in RTL `left`/`right` swap, and so do `start`/`end`

@@ -17,6 +17,7 @@ export default class OverlayClickHandler extends EventListenerBase<{
   protected onEscape?: NavigationItem['onEscape'];
   protected realmDocument: Document = document;
   protected realmWindow: Window & typeof globalThis = window;
+  public letThrough: HTMLElement;
 
   constructor(
     protected navigationType?: NavigationItem['type'],
@@ -42,7 +43,8 @@ export default class OverlayClickHandler extends EventListenerBase<{
     }
 
     const keyboardActivation = Modes.a11y && e.type === 'click' && (e as MouseEvent).detail === 0;
-    if(this.listenerOptions?.capture && !(this.passKeyboardActivation && keyboardActivation)) {
+    const letThrough = this.letThrough?.contains(e.target as Node);
+    if(this.listenerOptions?.capture && !(this.passKeyboardActivation && keyboardActivation) && !letThrough) {
       cancelEvent(e);
     }
 
@@ -50,6 +52,7 @@ export default class OverlayClickHandler extends EventListenerBase<{
   };
 
   public close(e?: MouseEvent | TouchEvent) {
+    this.letThrough = undefined;
     if(this.element) {
       this.overlay?.remove();
       this.element = undefined;
