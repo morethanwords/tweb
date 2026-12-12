@@ -304,7 +304,8 @@ EOF
 run_pass() {
   local pass=$1 dir=$scratch/$1 how=$how failures=() model log task input code reason subreason
   mkdir "$dir" || { printf '%s\n' failed "cannot create $dir" > "$OUT/$pass.status"; return; }
-  local sandbox=(-c 'default_permissions="tweb_review"' -c "permissions.tweb_review.filesystem={\":root\"=\"read\", \"$dir\"=\"write\"}")
+  # AGENTS.md is larger than Codex's default 32 KiB budget, past which it drops the rest
+  local sandbox=(-c 'project_doc_max_bytes=262144' -c 'default_permissions="tweb_review"' -c "permissions.tweb_review.filesystem={\":root\"=\"read\", \"$dir\"=\"write\"}")
   for model in "${models[@]}"; do
     log=$OUT/$pass-$model
     case "$pass" in

@@ -1181,7 +1181,8 @@ integration only points at them:
   `AskUserQuestion` → ask in chat.
 - `.claude/launch.json` (preview servers) and `.claude/settings.local.json`
   (permissions) are Claude-Code-specific; the Codex counterpart is
-  `~/.codex/config.toml`.
+  `~/.codex/config.toml`. That config needs `project_doc_max_bytes = 262144`: AGENTS.md is larger than Codex's
+  default 32 KiB budget, past which Codex silently drops the rest; `scripts/codex-review.sh` passes it itself.
 
 Re-create the Codex symlinks on a new machine (run from the repo root):
 
