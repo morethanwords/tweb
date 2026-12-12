@@ -9,14 +9,6 @@ import {
   NoiseSuppressorReport
 } from '@lib/calls/noiseSuppression/protocol';
 
-declare class AudioWorkletProcessor {
-  public readonly port: MessagePort;
-}
-declare function registerProcessor(
-  name: string,
-  processor: new (options: AudioWorkletNodeOptions) => AudioWorkletProcessor
-): void;
-
 const FRAME_MS = 10;
 const FRAMES_PER_SECOND = 1000 / FRAME_MS;
 const RING_SIZE = 2048;

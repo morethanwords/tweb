@@ -13,7 +13,7 @@ import ANSWER_SERVER_OFFERS from '@lib/calls/answerServerOffers';
 import {black} from '@lib/calls/p2P/fallbackMedia';
 import {replaceTrackUntilClosed} from '@lib/calls/helpers/settleOnClose';
 import {toTelegramSource} from '@lib/calls/utils';
-import getRms from '@helpers/audio/getRms';
+import StreamRmsAnalyser from '@helpers/audio/streamRmsAnalyser';
 
 export async function waitForMediaTrackReplacements(replacements: Promise<void>[]): Promise<void> {
   const results = await Promise.allSettled(replacements);
@@ -32,40 +32,8 @@ export type StreamItem = StreamAudioItem | StreamVideoItem;
 
 // Only our own microphone is analysed (speaking indicator for "you"); remote
 // levels come from the RTP audio-level extension instead, which costs nothing.
-export type StreamAudioItem = StreamItemBase & {kind: 'audio', streamAnalyser?: AudioStreamAnalyser};
+export type StreamAudioItem = StreamItemBase & {kind: 'audio', streamAnalyser?: StreamRmsAnalyser};
 export type StreamVideoItem = StreamItemBase & {kind: 'video'};
-
-class AudioStreamAnalyser {
-  public analyser: AnalyserNode;
-  public streamSource: MediaStreamAudioSourceNode;
-  private samples: Float32Array<ArrayBuffer>;
-
-  constructor(context: AudioContext, stream: MediaStream) {
-    const streamSource = this.streamSource = context.createMediaStreamSource(stream);
-    const analyser = this.analyser = context.createAnalyser();
-
-    analyser.fftSize = 2048;
-
-    streamSource.connect(analyser);
-  }
-
-  /** Linear 0..1, the scale of the RFC 6464 audioLevel of remote participants, so one threshold serves both. */
-  public getLevel() {
-    const {analyser} = this;
-    if(typeof analyser.getFloatTimeDomainData !== 'function') {
-      return 0;
-    }
-
-    const samples = this.samples ??= new Float32Array(analyser.fftSize);
-    analyser.getFloatTimeDomainData(samples);
-    return getRms(samples);
-  }
-
-  public disconnect() {
-    this.streamSource.disconnect();
-    this.analyser.disconnect();
-  }
-}
 
 export default class StreamManager {
   // Created on the first microphone track: a camera/screen-only manager (the
@@ -168,12 +136,14 @@ export default class StreamManager {
     };
   }
 
-  private createAnalyser(stream: MediaStream): AudioStreamAnalyser | undefined {
+  private createAnalyser(stream: MediaStream): StreamRmsAnalyser | undefined {
     const context = this.getContext();
     if(!context) return;
 
     try {
-      return new AudioStreamAnalyser(context, stream);
+      // * ~43 ms of audio at 48 kHz per read; its RMS is on the scale of RFC 6464's level that
+      // * RTCRtpSynchronizationSource.audioLevel reports for remote participants, so one threshold serves both
+      return new StreamRmsAnalyser(context, stream, 2048);
     } catch(err) {
       this.log.warn('creating the microphone analyser failed', err);
     }
@@ -195,7 +165,7 @@ export default class StreamManager {
         this.context.resume().catch(() => {});
       }
 
-      return item.streamAnalyser.getLevel();
+      return item.streamAnalyser.getRms();
     }
   }
 

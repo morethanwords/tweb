@@ -4,6 +4,7 @@ import {IS_SAFARI} from '@environment/userAgent';
 import IS_WEB_ASSEMBLY_BASELINE_SUPPORTED from '@environment/webAssemblyBaselineSupport';
 import IS_WEB_ASSEMBLY_SIMD_SUPPORTED from '@environment/webAssemblySimdSupport';
 import fetchArrayBuffer from '@helpers/fetchArrayBuffer';
+import startAudioContext from '@helpers/startAudioContext';
 import withTimeout from '@helpers/schedulers/withTimeout';
 import stopTrack from '@lib/calls/helpers/stopTrack';
 import {RNNOISE_SAMPLE_RATE} from '@lib/calls/noiseSuppression/rnnoiseDenoiser';
@@ -25,8 +26,6 @@ const OVERLOAD_SHARE = 0.4;
 const OVERLOAD_REPORTS = 3;
 const RETRY_SECONDS = 30;
 const MAX_RETRY_SECONDS = 240;
-// An AudioContext the page may not start yet stays suspended for good.
-const RESUME_TIMEOUT_MS = 1000;
 // The first call fetches the model (1.4 MB): past this it starts on the
 // browser's suppression instead, and the next capture finds the model loaded.
 const LOAD_TIMEOUT_MS = 3000;
@@ -105,16 +104,6 @@ export function preloadNoiseSuppression() {
 function giveUp(reason: string) {
   log.warn('RNNoise is unavailable in this tab', reason);
   unavailable = reason;
-}
-
-async function startContext(context: AudioContext) {
-  if(context.state !== 'running') {
-    await withTimeout(context.resume(), RESUME_TIMEOUT_MS);
-  }
-
-  if(context.state !== 'running') {
-    throw new Error(`AudioContext is ${context.state}`);
-  }
 }
 
 async function createDenoisedTrack(microphone: MediaStreamTrack) {
@@ -204,7 +193,7 @@ async function createDenoisedTrack(microphone: MediaStreamTrack) {
     };
 
     source.connect(node).connect(destination);
-    await startContext(context);
+    await startAudioContext(context);
     if(!await withTimeout(start.then(() => true), START_TIMEOUT_MS)) {
       throw new Error('RNNoise took too long to start');
     }
