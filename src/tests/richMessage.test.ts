@@ -34,8 +34,6 @@ describe('richMessageToPage', () => {
   });
 
   test('survives a revision that carries no flags at all', () => {
-    // Streamed drafts render every revision the sender pushes, so this runs on partial data;
-    // a throw here happens inside renderMessage and costs the whole bubble.
     const rich = {_: 'richMessage', blocks: []} as unknown as RichMessage;
 
     const page = richMessageToPage(rich);
@@ -299,8 +297,6 @@ describe('flattenRichMessageSummary', () => {
       }
     ]));
 
-    // The IV pipeline carries math as an opaque \x02<base64>\x02 marker; summaries must show the raw
-    // source instead, and the bold entity after it must stay pinned to 'famous'.
     expect(summary.text).toBe('E=mc^2 is famous');
     expect(summary.text.includes('\x02')).toBe(false);
     expect(summary.entities).toContainEqual({
@@ -337,7 +333,6 @@ describe('flattenRichMessageSummary', () => {
 
 describe('rich text of any shape in bounded time', () => {
   test('a summary keeps thousands of entities after thousands of formulas where they are', () => {
-    // each entity used to add up the shifts of every formula in the text
     const texts: RichText[] = [];
     for(let index = 0; index < 3000; ++index) {
       texts.push({_: 'textMath', source: 'x'} as RichText, {_: 'textBold', text: text('b')});
@@ -364,7 +359,6 @@ describe('rich text of any shape in bounded time', () => {
   });
 
   test('a text nested a thousand concatenations deep is wrapped at once', () => {
-    // every level copied every entity under it into its own list
     let richText: RichText = text('');
     for(let level = 0; level < 1200; ++level) {
       richText = {_: 'textConcat', texts: [richText, ...Array.from({length: 10}, (): RichText => ({_: 'textBold', text: text('b')}))]};
@@ -378,12 +372,10 @@ describe('rich text of any shape in bounded time', () => {
   });
 
   test('a spoiler inside a spoiler is one spoiler', () => {
-    // each was a spoiler of its own to draw, and to measure for the dust over the message
     let nested: RichText = text('a');
     for(let level = 0; level < 15; ++level) nested = {_: 'textSpoiler', text: nested};
     expect(wrapTelegramRichText(nested).entities).toEqual([{_: 'messageEntitySpoiler', offset: 0, length: 1}]);
 
-    // however deep in the formatting of the one around it - and the next one is a spoiler again
     const {text: wrapped, entities} = wrapTelegramRichText({_: 'textConcat', texts: [
       {_: 'textSpoiler', text: {_: 'textBold', text: {_: 'textConcat', texts: [text('b'), {_: 'textSpoiler', text: text('c')}]}}},
       text(' '),
@@ -408,7 +400,6 @@ describe('layer 229 rich text', () => {
 
     const wrapped = wrapTelegramRichText(button);
     expect(wrapped.text).toBe('Open now');
-    // the inner formatting survives; only the button chrome is dropped
     expect(wrapped.entities.some((entity) => entity._ === 'messageEntityBold')).toBe(true);
   });
 
@@ -460,8 +451,6 @@ describe('isRichMessageFullWidth', () => {
   });
 });
 
-// tdesktop's rich message: media at an edge takes the bubble's corners, text at the top the message's own place,
-// and only a paragraph with text at the end takes the time on its last line
 describe('getRichMessageBubbleEdges', () => {
   const photo = {_: 'pageBlockPhoto', photo_id: '1', caption: noCaption} as PageBlock;
   const anchor = {_: 'pageBlockAnchor', name: 'a'} as PageBlock;
@@ -482,11 +471,9 @@ describe('getRichMessageBubbleEdges', () => {
     expect(getRichMessageBubbleEdges([paragraph, captioned, anchor]).lastMedia).toBe(-1);
     const credited = {_: 'pageBlockVideo', video_id: '2', caption: {_: 'pageCaption', text: {_: 'textEmpty'}, credit: text('credit')}} as PageBlock;
     expect(getRichMessageBubbleEdges([paragraph, {_: 'pageBlockCover', cover: credited} as PageBlock]).lastMedia).toBe(-1);
-    // * a caption is under the media, not over it
     expect(getRichMessageBubbleEdges([captioned, paragraph]).firstMedia).toBe(0);
   });
 
-  // * the message's time is drawn over such media, as over a photo with no caption (iOS's rich message)
   test('a photo, a video, a slideshow, a collage or a map with nothing under it ends the message', () => {
     const blocks: PageBlock[] = [
       photo,
@@ -497,16 +484,12 @@ describe('getRichMessageBubbleEdges', () => {
     ];
     for(const block of blocks) {
       expect(getRichMessageBubbleEdges([paragraph, block]), block._).toMatchObject({lastMedia: 1, lastParagraph: -1});
-      // * a cover's, passing over the anchors after it
       expect(getRichMessageBubbleEdges([paragraph, {_: 'pageBlockCover', cover: block} as PageBlock, anchor]).lastMedia, block._).toBe(1);
-      // * at the top too
       expect(getRichMessageBubbleEdges([block, paragraph]).firstMedia, block._).toBe(0);
-      // * a caption alone, or a credit alone, is drawn under it
       const captioned = {...block, caption: {_: 'pageCaption', text: text('caption'), credit: {_: 'textEmpty'}}} as PageBlock;
       const credited = {...block, caption: {_: 'pageCaption', text: {_: 'textEmpty'}, credit: text('credit')}} as PageBlock;
       expect(getRichMessageBubbleEdges([paragraph, captioned]).lastMedia, block._).toBe(-1);
       expect(getRichMessageBubbleEdges([paragraph, credited, anchor]).lastMedia, block._).toBe(-1);
-      // * text after it ends the message instead
       expect(getRichMessageBubbleEdges([block, paragraph])).toMatchObject({lastMedia: -1, lastParagraph: 1});
     }
   });
@@ -538,8 +521,6 @@ describe('getRichMessageBubbleEdges', () => {
   });
 });
 
-// Android's RichMessageConvert is the reference: what a plain message carries stays, a heading turns
-// bold, a formula code, lists and tables are written out, a picture leaves its caption
 describe('richMessageToPlainMessage', () => {
   const caption = (value: string, credit = ''): PageCaption => ({_: 'pageCaption', text: text(value), credit: text(credit)});
 
@@ -576,7 +557,6 @@ describe('richMessageToPlainMessage', () => {
     ]);
   });
 
-  // a document holds one bold over a letter: a second one would make the field refuse the text
   test('keeps one bold over a heading that is bold in part already', () => {
     const plain = richMessageToPlainMessage(richMessage([{
       _: 'pageBlockHeading1',

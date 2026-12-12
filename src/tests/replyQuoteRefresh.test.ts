@@ -5,21 +5,15 @@ import pause from '@helpers/schedulers/pause';
 import type {Message, MessageReplyHeader} from '@layer';
 import type {MessageRender as MessageRenderType} from '@components/chat/messageRender';
 
-// * a refresh of a reply quote (`MessageRender.setReply` with `fromUpdate`, as `ChatBubbles.updateMessageReply` makes
-// * it when the message replied to is downloaded): it puts the new quote in only once it shows all of itself, and puts
-// * none in when the message replied to, downloaded anew, says the same
-
 const mirror = vi.hoisted(() => ({original: undefined as any, album: [] as any[]}));
 const quotes = vi.hoisted(() => ({made: [] as {container: HTMLElement, options: any}[], hold: undefined as Promise<void>}));
 
-// * the message replied to, and its album, as the mirror has them
 vi.mock('@lib/apiManagerProxy', () => ({default: {
   addEventListener: () => {},
   getState: () => Promise.resolve({}),
   getMessageByPeer: () => mirror.original,
   getMessagesByGroupedId: () => mirror.album
 }}));
-// * a name in a quote: what it waits for to be drawn is what the test holds
 const titles = vi.hoisted(() => ({hold: undefined as Promise<void>}));
 vi.mock('@components/peerTitle', () => ({createPeerTitleElement: (options: any, loadPromises?: Promise<any>[]) => {
   if(titles.hold) loadPromises?.push(titles.hold);
@@ -29,7 +23,6 @@ vi.mock('@lib/accounts/bindManagersToAccount', async(importOriginal) => ({
   ...(await importOriginal<typeof import('@lib/accounts/bindManagersToAccount')>()),
   bindManagersToSession: (managers: any) => managers
 }));
-// * a quote made: what it waits for to show all of itself is what the test holds
 vi.mock('@components/wrappers/reply', () => ({default: (options: any) => {
   const container = document.createElement('div');
   container.classList.add('reply');
@@ -100,7 +93,6 @@ const common = {
   isOut: false
 };
 
-// * the quote the bubble was rendered with
 async function render(bubble: HTMLElement) {
   const content = bubble.querySelector<HTMLElement>('.bubble-content');
   return MessageRender.setReply({
@@ -130,7 +122,6 @@ describe('a reply quote refreshed', () => {
     mirror.original = makeOriginal();
     const shown = await render(bubble);
 
-    // * a copy of its own, with what a download renews: its counters, its date, its files' references
     mirror.original = makeOriginal({
       views: 11,
       date: 1001,
@@ -187,7 +178,6 @@ describe('a reply quote refreshed', () => {
     makeAlbum('Test documentation for Bot API');
     const shown = await render(bubble);
 
-    // * the album downloaded anew, saying the same
     makeAlbum('Test documentation for Bot API');
     const swap = vi.fn((callback: () => void) => callback());
     expect(await refresh(bubble, swap)).toBe(shown);

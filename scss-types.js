@@ -1,14 +1,6 @@
 /*
- * Types for `*.module.scss`.
- *
- * `typed-scss-modules` writes a `foo.module.d.scss.ts` next to every module, which TypeScript picks
- * up for `import styles from './foo.module.scss'` thanks to `allowArbitraryExtensions` in
- * tsconfig.json. Without it `styles.whatever` is `any` (the wildcard in `vite/client`), so a typo or
- * a class that was dropped from the SCSS renders as `class={undefined}` and nobody notices.
- *
- * The generated files are gitignored: they are build output, and a checkout without them simply
- * falls back to the untyped wildcard instead of failing to compile. `pnpm run typecheck` (and so
- * `pnpm run build`) regenerates them first; the dev server keeps them fresh through `watchScssTypes`.
+ * Types for `*.module.scss` via `typed-scss-modules`. The generated files are gitignored: a checkout without them falls back to
+ * the untyped wildcard instead of failing to compile.
  */
 
 const {spawn, spawnSync} = require('child_process');
@@ -25,7 +17,6 @@ const ARGS = [
   '--nameFormat', 'none',
   '--exportType', 'default',
   '--quoteType', 'single',
-  // Leaves a file alone when its classes did not change, so nothing downstream sees a fresh mtime.
   '--updateStaleOnly',
   '--logLevel', 'error'
 ];
@@ -64,7 +55,6 @@ function forwardStderr(stderr) {
         return false;
       }
 
-      // the warning comes wrapped in blank lines — they go with it
       if(dropping && !line.trim()) {
         return false;
       }

@@ -1,10 +1,3 @@
-/*
- * A remote ICE candidate of a 1-on-1 call reaches the connection even when the
- * peer does not say which media section it is for. Native peers (tgcalls
- * InstanceV2Impl sendCandidate) send the candidate line alone. The connection
- * is max-bundle, so every section rides the transport of the first bundled one,
- * and a candidate for that section is a candidate for all of them.
- */
 import {describe, expect, it, vi} from 'vitest';
 
 vi.mock('@stores/appSettings', () => ({appSettings: {callDevices: {}}}));
@@ -27,7 +20,6 @@ function entry(isVideo: boolean, mid: string, ssrc: number): P2PSsrcEntry {
   };
 }
 
-// The remote description as the call builds it from the peer's offer.
 function remoteSdp(entries: P2PSsrcEntry[]) {
   return SDPBuilder.fromP2p({
     setup: REMOTE_SETUP,

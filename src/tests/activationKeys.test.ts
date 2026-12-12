@@ -18,11 +18,7 @@ function stub(role: string) {
 }
 
 /*
- * The two helpers differ in one thing, and it is the thing that matters: a
- * button answers to Enter AND Space, a link answers to Enter alone. On a link
- * Space belongs to the scroll — taking it costs a page-down to whoever is
- * reading the list the link sits in, which is why the archive row in the chat
- * list uses `linkKeyDown` and not the easier `buttonKeyDown`.
+ * a link answers to Enter alone: Space belongs to the scroll (the archive row uses `linkKeyDown`, not `buttonKeyDown`)
  */
 it('a stand-in button activates on Enter and on Space', () => {
   const {element, click} = stub('button');

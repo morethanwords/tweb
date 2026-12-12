@@ -50,8 +50,7 @@
     }
   }
 
-  // A feature page's header sits over a scrolling list whose own top border is the
-  // separator once it scrolls; a border here as well would draw a second line.
+  // no border: the scrolling list's own top border is the separator
   .premium-feature-tab .popup-header-background {
     border-bottom-color: transparent;
   }
@@ -75,16 +74,13 @@
     margin: .5rem 0 -.5rem;
   }
 
-  // The tabs paint themselves on the surface color, so the strip under them has to as well —
-  // the popup's own background is a shade darker. Redefining what the footer reads covers both
-  // of the shaded footer's states, so it stays opaque whatever the scroll is doing.
+  // the tabs paint on the surface color, so the strip under them must too; redefining what the footer reads covers both shaded states
   .popup-footer {
     --popup-background-color: var(--surface-color);
     background-color: var(--popup-background-color);
   }
 
   .action-button {
-    // the label can carry a trailing icon, which the block footer button would not center
     &.popup-footer-button.btn-primary {
       display: flex;
       justify-content: center;
@@ -127,7 +123,6 @@
         width: 100px;
       }
 
-      // the 120 px 3D star, centred, with 4 px of room above it; the heading sits 12 px under the star (4 + 120 + 12)
       &.is-star {
         width: 100px;
         height: 128px;
@@ -215,8 +210,6 @@
     position: relative;
     overflow: hidden;
     border-radius: 36px 36px 0 0;
-    // transform: perspective(200px) translate3d(calc(var(--scroll-progress-converted) * -30%), calc(var(--y-static) + var(--abs-scroll-progress-converted) * var(--y-dynamic)), 0) rotateY(calc(var(--scroll-progress-converted) * 40deg));
-    // * the frame turns toward where the slide goes, and slides go the other way in a right-to-left layout
     transform: perspective(200px) translate3d(0px, calc(var(--y-static) + var(--abs-scroll-progress-converted) * var(--y-dynamic)), 0) rotateY(calc(var(--scroll-progress-converted) * -5deg * var(--reflect)));
     
     @include animation-level(2) {
@@ -257,7 +250,6 @@
       width: 100%;
     }
 
-    // the video's thumbnail, under the video and in the very same box
     &-poster {
       position: absolute;
       inset: 0;
@@ -289,7 +281,6 @@
       border-radius: 36px 36px 0 0;
     }
 
-    // sized the way the video sizes itself: full width, height from the aspect ratio
     .media-photo {
       width: 100%;
       height: auto;
@@ -309,10 +300,6 @@
       background: var(--premium-gradient);
       background-size: 100% 420px;
       background-repeat: no-repeat;
-
-      // &.full {
-      //   background: unset;
-      // }
     }
 
     &-item {
@@ -488,7 +475,6 @@
             margin-top: 4px;
             font-size: var(--font-size-16);
             line-height: 22px;
-            // height: 44px; // only 2 lines
             padding: 0 2rem;
 
             @include respond-to(handhelds) {
@@ -507,8 +493,6 @@
     }
   }
 
-  // A feature the promo carries no video for: nothing fills the stage, so the
-  // title and subtitle underneath take the slide's whole height.
   .carousel-item.no-content {
     justify-content: center;
 
@@ -518,7 +502,6 @@
     }
   }
 
-  // A window of `--visible` dots over the whole row, which slides by `--start` dots.
   &-controls {
     --dot-size: .5rem;
     --dot-gap: .625rem;
@@ -539,7 +522,6 @@
       gap: var(--dot-gap);
       align-items: center;
       margin-top: -.0625rem;
-      // * slides toward the inline start: the later dots lie to the left in a right-to-left layout
       transform: translateX(calc(var(--start) * var(--dot-step) * -1 * var(--reflect)));
 
       @include animation-level(2) {

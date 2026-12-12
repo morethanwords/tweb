@@ -29,7 +29,6 @@ import canPollPeerStories, {PEER_STORIES_POLL_INTERVAL} from '@appManagers/utils
 
 type MyStoryItem = Exclude<StoryItem, StoryItem.storyItemDeleted>;
 
-// * what stories.getStoriesByID answers for a peer whose stories are not to be had (no access any more, or none ever)
 const STORIES_NO_ACCESS_ERRORS = new Set<string>(['CHANNEL_PRIVATE', 'CHANNEL_INVALID', 'PEER_ID_INVALID', 'STORIES_NEVER_CREATED']);
 
 export type StoriesListType = 'stories' | 'archive';
@@ -37,7 +36,6 @@ export type StoryReplyMode = 'reply' | 'boost' | 'none';
 export type StoriesListPosition = {type: StoriesListType, index: number};
 export type StoriesSegment = {length: number, type: 'unread' | 'close' | 'read'};
 export type StoriesSegments = StoriesSegment[];
-// * a line of the list of who saw or reacted to a story: a view (with its reaction), a repost as a story, a forward
 export type StoryInteraction = {
   _: 'view',
   peerId: PeerId,
@@ -58,7 +56,6 @@ export type StoryInteraction = {
 };
 export type StoryInteractionsList = {
   count: number,
-  // * of a user's story only: how many saw it, which the list may hold fewer of
   viewsCount?: number,
   items: StoryInteraction[],
   nextOffset?: string
@@ -68,9 +65,7 @@ type AlbumCacheItem = {
   ids: StoryItem['id'][],
   count: number,
   loadedAll: boolean,
-  /** a write to it was refused and it could not be read again: it is, from the top, when it is next loaded */
   stale?: boolean,
-  /** changes whenever its list is replaced, so that a page asked for before does not land in the new one */
   generation?: number
 }
 type StoriesPeerCache = {
@@ -81,11 +76,8 @@ type StoriesPeerCache = {
   pinnedToTop: Map<number, number>,
   storiesMap: Map<MyStoryItem['id'], MyStoryItem>,
   deleted: Set<number>,
-  /** the peer's active stories came whole (`getAllStories`, `getPeerStories`): until then `stories` holds only
-   * what came one by one, and `maxReadId` may be known without them (`updateReadStories`) */
+  // Only a full peer or feed response sets loaded. Single-story and read updates can populate this cache first.
   loaded?: boolean,
-  /** the number (`askPeerStories`) of the latest question whose answer on what the peer has in stories was taken:
-   * the answer to one asked before it is older, and is not (`takePeerStoriesAnswer`) */
   answered?: number,
   maxReadId?: number,
   getStoriesPromises: Map<StoryItem['id'], CancellablePromise<StoryItem.storyItem>>,
@@ -99,18 +91,14 @@ type StoriesPeerCache = {
   albums: Map<number, AlbumCacheItem>,
   albumsOrder?: number[],
   albumsHash?: Long,
-  /** a write to the albums was refused and they could not be read again: they are, when they are next asked for */
   albumsStale?: boolean
 };
 
 type ExpiringItem = {peerId: PeerId, id: number, timestamp: number};
 
-/** One of a peer's lists a write changes (`writeLists`) */
 type WrittenList = {
   key: string,
-  /** reads the list from the server, giving what puts it in place */
   reload: () => Promise<() => void>,
-  /** marks the list as not to be trusted, for when it cannot be read again: it is read anew when it is next shown */
   invalidate: () => void
 };
 
@@ -127,15 +115,10 @@ export default class AppStoriesManager extends AppManager {
   private changelogPeerId: PeerId;
   private expiring: ExpiringItem[];
   private stealthMode: StoriesStealthMode;
-  /** the writes to the lists of albums and of their stories, one after another (`writeLists`) */
   private listWrites: Map<string, {queue: Promise<unknown>, pending: number, refused: boolean}>;
-  /** the links the server gave for stories (`getStoryLink`), by `${peerId}_${id}` */
   private exportedStoryLinks: Map<string, string>;
-  /** the read state of every peer's stories was asked for this session (`requestReadTills`) */
   private readTillsRequested: boolean;
-  /** when the server was last asked what a peer has in stories (`pollPeersStories`) */
   private peerStoriesPolledAt: Map<PeerId, number>;
-  /** how many questions on what peers have in stories were asked (`askPeerStories`) */
   private peerStoriesAsked: number;
 
   protected after() {
@@ -175,16 +158,6 @@ export default class AppStoriesManager extends AppManager {
 
       this.updateListCachePosition(cache);
       this.rootScope.dispatchEvent('stories_stories', this.convertPeerStoriesCache(cache));
-
-      // move stories from cache to archive
-      // const arrays = [cache[StoriesCacheType.Stories], cache[StoriesCacheType.Archive]];
-      // if(!hidden) {
-      //   arrays.reverse();
-      // }
-
-      // const [from, to] = arrays;
-      // const stories = from.splice(0, from.length);
-      // to.push(...stories);
     });
 
     this.rootScope.addEventListener('user_auth', () => {
@@ -210,16 +183,10 @@ export default class AppStoriesManager extends AppManager {
     this.peerStoriesAsked = 0;
   };
 
-  /**
-   * Numbers a question to the server on what peers have in stories (the feed, a peer's stories, a poll), as it is
-   * asked: their answers can come in any order, and one is taken for a peer only if no answer to a later question
-   * was (`takePeerStoriesAnswer`)
-   */
   private askPeerStories() {
     return ++this.peerStoriesAsked;
   }
 
-  /** Whether the answer to question `asked` is taken for the peer: the one to a later question was not, before it */
   private takePeerStoriesAnswer(cache: StoriesPeerCache, asked: number) {
     if(asked < (cache.answered ?? 0)) {
       return false;
@@ -236,7 +203,6 @@ export default class AppStoriesManager extends AppManager {
     }
 
     const cache = this.getPeerStoriesCache(peerId, false);
-    // * one held without its stories (only how far they are read, `requestReadTills`) has them read as well
     if(!cache?.loaded && this.isSubcribedToPeer(peerId) && peer.stories_max_id !== undefined) {
       Promise.resolve(this.getPeerStories(peerId)).then((peerStories) => {
         this.rootScope.dispatchEvent('stories_stories', peerStories);
@@ -250,7 +216,7 @@ export default class AppStoriesManager extends AppManager {
 
     const position = cache.position;
     this.updateListCachePosition(cache);
-    if(!position && cache.position) { // added to list
+    if(!position && cache.position) {
       this.rootScope.dispatchEvent('stories_stories', this.convertPeerStoriesCache(cache));
     }
   }
@@ -353,13 +319,7 @@ export default class AppStoriesManager extends AppManager {
     this.rootScope.dispatchEvent('stories_position', {peerId: cache.peerId, position});
   }
 
-  /**
-   * A snapshot of where every known peer sits in the lists.
-   *
-   * `stories_position` is only broadcast when a position CHANGES, so a tab that attached to an
-   * already-running shared worker — a reload, a second tab — never hears about the positions
-   * computed before it, and would sort its list by the fallback instead. This is how it catches up.
-   */
+  /** A snapshot of where every known peer sits in the lists: `stories_position` is broadcast only when it changes, so a tab attached to a running shared worker catches up here */
   public getListPositions() {
     const positions: {[peerId: PeerId]: StoriesListPosition} = {};
     for(const peerId in this.cache) {
@@ -428,7 +388,6 @@ export default class AppStoriesManager extends AppManager {
         continue;
       }
 
-      // * the server puts a story added to an album first
       if(allowInsert && index === -1) {
         album.ids.unshift(storyItem.id);
       }
@@ -477,7 +436,6 @@ export default class AppStoriesManager extends AppManager {
     };
   }
 
-  /** an active story leaves the list when it expires (`checkExpired`) */
   private registerExpiring(peerId: PeerId, storyItem: StoryItem.storyItem | StoryItem.storyItemSkipped) {
     if(TEST_EXPIRING) {
       storyItem.expire_date = this.timeManager.getServerTime() + TEST_EXPIRING;
@@ -507,9 +465,7 @@ export default class AppStoriesManager extends AppManager {
     const oldIsSkipped = oldStoryItem?._ === 'storyItemSkipped';
     const isSkipped = storyItem._ === 'storyItemSkipped';
     if(isSkipped && oldStoryItem && !oldIsSkipped) {
-      // * held whole, it is kept so, and is still one of the list the answer is: a peer's stories read anew after
-      // * what it has changed (`applyPeerRecentStory`) name those already held by id only. One held from elsewhere
-      // * (one story, the profile's) leaves the list when it expires too
+      // * held whole, it is kept so and stays in the list the answer is: a peer's stories read anew name those held by id only. One held from elsewhere leaves the list when it expires too
       if(cacheType === StoriesCacheType.Stories) {
         this.registerExpiring(cache.peerId, oldStoryItem);
       }
@@ -529,8 +485,6 @@ export default class AppStoriesManager extends AppManager {
       };
 
       this.appMessagesManager.saveMessageMedia(storyItem, 'media', mediaContext);
-      // the track the story was posted with — saved like any other document so the viewer can put
-      // it in the profile playlist or forward it, file_reference refreshes included
       if(storyItem.music) {
         storyItem.music = this.appDocsManager.saveDoc(storyItem.music, mediaContext);
       }
@@ -638,8 +592,6 @@ export default class AppStoriesManager extends AppManager {
     cacheType?: StoriesCacheType,
     syncAlbumsCache?: boolean
   ) {
-    // if((storyItems as any).saved) return storyItems;
-    // (storyItems as any).saved = true;
     const indexesToDelete: number[] = [];
     const newStoryItems = storyItems.map((storyItem, idx) => {
       storyItem = this.saveStoryItem(storyItem, cache, cacheType, syncAlbumsCache);
@@ -654,7 +606,7 @@ export default class AppStoriesManager extends AppManager {
       newStoryItems.splice(idx, 1);
     });
 
-    if(cache.stories.length && cacheType === StoriesCacheType.Stories) { // * fix peer missing flag
+    if(cache.stories.length && cacheType === StoriesCacheType.Stories) {
       const peer = this.getPeer(cache.peerId);
       if(!peer.stories_max_id) {
         const storyItem = cache.storiesMap.get(cache.stories[cache.stories.length - 1]);
@@ -739,7 +691,6 @@ export default class AppStoriesManager extends AppManager {
     return storyItems;
   }
 
-  /** `asked`: the question it answers (`askPeerStories`), when it is not taken yet: what came of the peer since is newer */
   public savePeerStories(peerStories: PeerStories, asked?: number) {
     const peerId = this.appPeersManager.getPeerId(peerStories.peer);
     const cache = this.getPeerStoriesCache(peerId);
@@ -764,7 +715,7 @@ export default class AppStoriesManager extends AppManager {
     }
 
     const cacheType = this.getCacheTypeForPeerId(peerId, true);
-    // * the read state only grows: one already known from an update can be newer than this answer
+    // A read update can arrive ahead of this answer, so keep the greater read cursor.
     peerStories.max_read_id = cache.maxReadId = Math.max(cache.maxReadId ?? 0, peerStories.max_read_id ?? 0);
     cache.loaded = true;
     peerStories.stories = this.saveStoryItems(peerStories.stories, cache, cacheType, true);
@@ -791,7 +742,6 @@ export default class AppStoriesManager extends AppManager {
       return;
     }
 
-    // * the read state can be known before the story itself (`requestReadTills`)
     return storyId > cache.maxReadId ? (cache.storiesMap.get(storyId)?.pFlags.close_friends ? 'close' : 'unread') : 'read';
   }
 
@@ -980,8 +930,6 @@ export default class AppStoriesManager extends AppManager {
             return;
           }
 
-          // if(pinned) story.pFlags.pinned = true;
-          // else delete story.pFlags.pinned;
           return {
             ...story,
             pFlags: {
@@ -996,11 +944,6 @@ export default class AppStoriesManager extends AppManager {
     });
   }
 
-  /**
-   * Puts the stories pinned to the top in `ids`' order, the ones left out unpinned, each at an index
-   * of its own. Several of them move at once, so they all leave the list first and go back one by one
-   * into what is still sorted.
-   */
   private applyPinnedToTop(cache: StoriesPeerCache, ids: StoryItem['id'][]) {
     const changed = new Set([...cache.pinnedToTop.keys(), ...ids]);
     cache.pinnedToTop = new Map(ids.map((id, idx) => [id, idx]));
@@ -1068,11 +1011,7 @@ export default class AppStoriesManager extends AppManager {
     });
   }
 
-  /**
-   * How far the stories of every peer are read, asked once a session, once the feed has come (tdesktop
-   * `Stories::requestReadTills`): the feed carries the read state of its own peers only, and this, a batch of
-   * `updateReadStories`, that of everyone else - a peer seen elsewhere, whose stories were read on another device
-   */
+  /** Asked once a session, once the feed has come (tdesktop `Stories::requestReadTills`): the feed carries the read state of its own peers only */
   private requestReadTills() {
     if(this.readTillsRequested) {
       return;
@@ -1087,7 +1026,6 @@ export default class AppStoriesManager extends AppManager {
         this.apiUpdatesManager.processUpdateMessage(updates, {ignoreSyncLoading: true});
       }
     }).catch(() => {
-      // * asked again with the next feed
       this.readTillsRequested = false;
     });
   }
@@ -1109,7 +1047,6 @@ export default class AppStoriesManager extends AppManager {
       // * very request it replaces, which waits on it
       options: {cacheKey: `${peerId}_${answered}`},
       processResult: (storiesPeerStories): MaybePromise<PeerStories> => {
-        // * the answer to a later question came first (a poll that found them changed): they are asked for anew
         if(!this.takePeerStoriesAnswer(cache, asked)) {
           return this.getPeerStories(peerId);
         }
@@ -1120,11 +1057,6 @@ export default class AppStoriesManager extends AppManager {
     });
   }
 
-  /**
-   * Asks again what the peers on screen that the feed does not follow (`canPollPeerStories`) have in
-   * stories, each at most once an interval and up to 100 a request, as the other apps do (iOS
-   * `AccountViewTracker.refreshStoryStatsForPeerIds`, Android `UserListPoller`, Web A `usePeerStoriesPolling`)
-   */
   public pollPeersStories(peerIds: PeerId[]) {
     const now = Date.now();
     const due = filterUnique(peerIds).filter((peerId) => {
@@ -1151,11 +1083,6 @@ export default class AppStoriesManager extends AppManager {
     return Promise.all(promises).then(noop);
   }
 
-  /**
-   * What `stories.getPeerMaxIDs` says a peer has in stories, to question `asked` (`askPeerStories`): the peer takes
-   * it, telling the avatars when it gains or loses them, and its stories held here, no longer the ones it has, are read
-   * again when asked for - unless what came of the peer meanwhile (its stories, another poll) is newer
-   */
   private applyPeerRecentStory(peerId: PeerId, recentStory: RecentStory, asked: number) {
     const peer = this.getPeer(peerId);
     const cache = this.getPeerStoriesCache(peerId, false);
@@ -1163,7 +1090,6 @@ export default class AppStoriesManager extends AppManager {
       return;
     }
 
-    // * a summary without max_id: the peer has no active stories
     const maxId = recentStory?.max_id;
     const live = !!recentStory?.pFlags?.live;
     const previous = peer.stories_max_id;
@@ -1175,9 +1101,7 @@ export default class AppStoriesManager extends AppManager {
       return;
     }
 
-    // * the stories on their way, asked for before (`getPeerStories`), are not taken either
     if(cacheBehind) {
-      // * with none left there is nothing to read again
       const held = cache.stories.splice(0);
       cache.loaded = !maxId;
       this.updateListCachePosition(cache);
@@ -1212,17 +1136,11 @@ export default class AppStoriesManager extends AppManager {
       else this.appChatsManager.saveApiChats([newPeer as Chat.channel]);
     }
 
-    // * gaining or losing them is told by saving the peer; new ones beside the old, or old ones held, are told here
     if(previous && maxId) {
       this.rootScope.dispatchEvent('peer_stories', {peerId, available: true});
     }
   }
 
-  /**
-   * The link to a story, as tdesktop gives it (`ApiWrap::exportDirectStoryLink`): the one the server exported
-   * for it before; else the one by its peer's username at once, while the server is asked for its own for the
-   * next time; a peer without a username has only the server's (`stories_export_nopublic_link`)
-   */
   public getStoryLink(peerId: PeerId, id: StoryItem['id']): MaybePromise<string> {
     const username = this.appPeersManager.getPeerUsername(peerId);
     // * by the username it was exported under, which the link names: a peer that changed it is asked again
@@ -1329,7 +1247,6 @@ export default class AppStoriesManager extends AppManager {
     });
   }
 
-  /** Takes the albums as the server lists them; what was loaded of an album that stays is kept */
   private saveAlbums(cache: StoriesPeerCache, albums: StoryAlbum[]) {
     cache.albumsOrder = albums.map((album) => album.album_id);
     cache.albumsStale = false;
@@ -1369,7 +1286,7 @@ export default class AppStoriesManager extends AppManager {
         limit,
         offset_id: offsetId
       },
-      processResult: (response) => { // * response list can have same story if it's pinned to top
+      processResult: (response) => {
         const loaded = this.processLoadedStoriesStories(cache, true, limit, response);
         // * read back out of the cache, in its order (the ones pinned to the top first), but never by asking again:
         // * that would join this very request, which waits on it - as a page past the last one did, which the cache
@@ -1398,7 +1315,6 @@ export default class AppStoriesManager extends AppManager {
       return result instanceof Promise ? result.then(after) : after();
     }
 
-    // * an album that could not be read again after a refused write is read anew from its top
     if(cachedAlbum.stale && !offsetId) {
       cachedAlbum.ids = [];
       cachedAlbum.loadedAll = false;
@@ -1453,7 +1369,6 @@ export default class AppStoriesManager extends AppManager {
       options: {cacheKey: `${peerId}_${albumId}_${limit}_${offset}_${generation}`},
       processResult: (response) => {
         this.saveStoriesStories(response, cache);
-        // * the list was replaced while the page loaded (read again from the server): the page is asked of it anew
         if(cachedAlbum.generation !== generation) {
           return this.getAlbumStories(peerId, albumId, limit, offsetId);
         }
@@ -1470,7 +1385,6 @@ export default class AppStoriesManager extends AppManager {
 
         const ids = getPageIds();
         const page = {count: cachedAlbum.count, stories: ids.map((storyId) => cache.storiesMap.get(storyId)) as StoryItem.storyItem[]};
-        // * a short page means the end of the album
         if(ids.length < limit && !cachedAlbum.loadedAll) {
           // * stories added meanwhile shift the server's pages down, which then repeat what is had. One of nothing
           // * but those says they shifted by its length at least: the next new one is further on
@@ -1478,7 +1392,6 @@ export default class AppStoriesManager extends AppManager {
             return fetchPage(offset + response.stories.length);
           }
 
-          // * one that repeats a part is filled up
           if(fetched.length) {
             return callbackify(
               this.getAlbumStories(peerId, albumId, limit - ids.length, ids[ids.length - 1]),
@@ -1504,7 +1417,7 @@ export default class AppStoriesManager extends AppManager {
     const cache = this.getPeerStoriesCache(peerId);
     cache.albums.set(album.album_id, {
       info: album,
-      // * each story goes first as it is added, the last one ending up at the top
+      // The server prepends each story in request order, so the last story in the request appears first.
       ids: storyIds?.slice().reverse() ?? [],
       count: storyIds?.length ?? 0,
       loadedAll: true
@@ -1513,7 +1426,6 @@ export default class AppStoriesManager extends AppManager {
     cache.albumsOrder.push(album.album_id);
     cache.albumsHash = undefined;
 
-    // * the stories it was made with are in it now, as updateAlbum puts them
     storyIds?.forEach((id) => {
       const story = this.getStoryByIdCached(peerId, id);
       if(story?._ === 'storyItem' && !story.albums?.includes(album.album_id)) {
@@ -1539,10 +1451,8 @@ export default class AppStoriesManager extends AppManager {
     }) {
     const cache = this.getPeerStoriesCache(peerId);
     const cachedAlbum = cache.albums.get(albumId);
-    // snapshot
     const oldStoryAlbums = new Map<number, number[] | undefined>();
 
-    // optimistically update cache and dispatch
     if(opts.addStories) {
       for(const id of opts.addStories) {
         const s = this.getStoryByIdCached(peerId, id);
@@ -1570,7 +1480,6 @@ export default class AppStoriesManager extends AppManager {
         for(const id of opts.addStories) {
           const hadId = cachedAlbum.ids.includes(id);
           const hadAlbum = hadId || oldStoryAlbums.get(id)?.includes(albumId);
-          // * the server puts each one first, the last one ending up at the top
           if(!hadId) cachedAlbum.ids.unshift(id);
           if(!hadAlbum) ++addedCount;
         }
@@ -1619,7 +1528,6 @@ export default class AppStoriesManager extends AppManager {
       const album = await this.writeLists(lists, send);
       if(cachedAlbum) {
         cachedAlbum.info = album;
-        // * the title as the server keeps it
         if(opts.title) {
           this.rootScope.dispatchEvent('story_albums_updated', {peerId, albums: this.getCachedAlbumsList(peerId)});
         }
@@ -1627,7 +1535,6 @@ export default class AppStoriesManager extends AppManager {
 
       return album;
     } catch(err) {
-      // revert caches and dispatch
       for(const [id, oldAlbums] of oldStoryAlbums) {
         const s = this.getStoryByIdCached(peerId, id);
         if(s?._ === 'storyItem') s.albums = oldAlbums;
@@ -1645,13 +1552,7 @@ export default class AppStoriesManager extends AppManager {
     }
   }
 
-  /**
-   * The writes to a peer's lists - the albums, or an album's stories: their order, what comes in or goes out -
-   * reach the server one after another, each already shown. A write waits for, and counts in, every list it
-   * changes. A refused one is not guessed back: once the last write of a list has settled, the list is read again
-   * from the server and shown as the server has it, unless a write came while it was read, after which it is read
-   * again.
-   */
+  /** Writes to a peer's lists reach the server one after another, each already shown. A refused one is not guessed back: once the last write of a list has settled it is read again (and again if a write came meanwhile) */
   private writeLists<T>(lists: WrittenList[], send: () => Promise<T>): Promise<T> {
     const states = lists.map(({key}) => {
       let list = this.listWrites.get(key);
@@ -1677,7 +1578,6 @@ export default class AppStoriesManager extends AppManager {
         try {
           apply = await reload();
         } catch(err) {
-          // * still to be read: with the list's next write, or when it is shown next
           invalidate();
           return;
         }
@@ -1692,7 +1592,6 @@ export default class AppStoriesManager extends AppManager {
     return promise;
   }
 
-  /** The albums themselves: their order, titles, which there are */
   private albumsList(peerId: PeerId): WrittenList {
     const cache = this.getPeerStoriesCache(peerId);
     return {
@@ -1704,7 +1603,6 @@ export default class AppStoriesManager extends AppManager {
     };
   }
 
-  /** An album's stories: their order, which there are */
   private albumList(peerId: PeerId, albumId: number): WrittenList {
     const cache = this.getPeerStoriesCache(peerId);
     return {
@@ -1741,10 +1639,8 @@ export default class AppStoriesManager extends AppManager {
     });
   }
 
-  /** Reads an album's first stories again, as many as it had loaded, the rest to be loaded anew as they are paged to */
   private async reloadAlbumStories(peerId: PeerId, albumId: number) {
     const cache = this.getPeerStoriesCache(peerId);
-    // * as far as it was loaded, a page of the server's at most at a time
     const loaded = Math.max(30, cache.albums.get(albumId)?.ids.length ?? 0);
     const stories: StoryItem[] = [];
     let response: StoriesStories;
@@ -1775,7 +1671,6 @@ export default class AppStoriesManager extends AppManager {
     };
   }
 
-  /** Gives the albums a new order, as the chips have already been rearranged */
   public reorderAlbums(peerId: PeerId, order: number[]) {
     const cache = this.getPeerStoriesCache(peerId);
     if(!cache.albumsOrder) {
@@ -1793,10 +1688,6 @@ export default class AppStoriesManager extends AppManager {
     }));
   }
 
-  /**
-   * Gives an album's stories a new order, as its tiles have already been rearranged; the ones it leaves out go
-   * after the others, as the server puts them
-   */
   public reorderAlbumStories(peerId: PeerId, albumId: number, order: number[]) {
     const cache = this.getPeerStoriesCache(peerId);
     const cachedAlbum = cache.albums.get(albumId);
@@ -1849,11 +1740,6 @@ export default class AppStoriesManager extends AppManager {
     });
   }
 
-  /**
-   * Public stories with a hashtag (`#tag` or `$tag`; only one peer's with `peerId`), or posted from a place —
-   * `area` is the location area of a story, as it came. `offset` is the previous page's `nextOffset`, and a
-   * page without one is the last
-   */
   public searchStories({hashtag, area, peerId, offset, limit}: {
     hashtag?: string,
     area?: MediaArea,
@@ -1923,7 +1809,6 @@ export default class AppStoriesManager extends AppManager {
         const storyItems = this.saveStoriesStories(storiesStories, cache, undefined, true);
         resolve(storyItems);
       }, (error: ApiError) => {
-        // * a peer whose stories are not to be had any more loses them all, as before
         resolve([], !STORIES_NO_ACCESS_ERRORS.has(error?.type));
       }).then(() => {
         cache.getStoriesPromise = undefined;
@@ -2004,8 +1889,6 @@ export default class AppStoriesManager extends AppManager {
     });
   }
 
-  // * who saw one's own story, reacted to it, reposted it as a story of their own or forwarded it to a public
-  // * chat (iOS, Android)
   public getStoryViewsList(peerId: PeerId, id: number, options: {
     limit: number,
     offset?: string,
@@ -2049,8 +1932,6 @@ export default class AppStoriesManager extends AppManager {
     });
   }
 
-  // * the same for a channel's or a group's story, to those of its admins who edit its stories: who reacted to
-  // * it, reposted or forwarded it (Android, iOS)
   public getStoryReactionsList(peerId: PeerId, id: number, options: {
     limit: number,
     offset?: string,
@@ -2118,8 +1999,6 @@ export default class AppStoriesManager extends AppManager {
     };
   }
 
-  // * the views of one's own stories, and the reactions to a channel's or a group's ones its stories' editors see
-  // * (Android's viewsAllowed)
   public canViewStoryInteractions(peerId: PeerId) {
     if(peerId.isUser()) {
       return peerId === this.appPeersManager.peerId;
@@ -2277,9 +2156,6 @@ export default class AppStoriesManager extends AppManager {
     }
 
     return StoriesCacheType.Stories;
-    // return user.pFlags.stories_hidden && this.appPeersManager.peerId === peerId ?
-    //   StoriesCacheType.Archive :
-    //   StoriesCacheType.Stories;
   }
 
   public isStoryExpired(story: StoryItem.storyItemSkipped | StoryItem.storyItem) {
@@ -2325,12 +2201,6 @@ export default class AppStoriesManager extends AppManager {
     }
   }
 
-  /**
-   * How a story of the peer is answered, as iOS and Android decide it: a user's privately, a group's in the
-   * group when the member can write there. A member the group's own restrictions hold back has the field locked
-   * until the group is boosted, where boosting lifts them (`boostsNeeded` more); a channel's story, or a member
-   * banned in person, has no field
-   */
   public async getReplyMode(peerId: PeerId): Promise<{mode: StoryReplyMode, boostsNeeded?: number}> {
     if(peerId.isUser()) {
       return {mode: peerId === this.appPeersManager.peerId ? 'none' : 'reply'};
@@ -2341,7 +2211,6 @@ export default class AppStoriesManager extends AppManager {
       return {mode: 'none'};
     }
 
-    // * the boosts the member has given are on the full chat, and the rights below read them from it
     const chatFull = await this.appProfileManager.getChatFull(chatId) as ChatFull.channelFull;
     const [canSend, canSendPlain] = await Promise.all([
       this.appMessagesManager.canSendToPeer(peerId, undefined, 'send_messages'),
@@ -2418,10 +2287,7 @@ export default class AppStoriesManager extends AppManager {
     });
   }
 
-  /**
-   * A user who is not a contact is in the feed only as a top correspondent: the server will not hide
-   * their stories to the archive, dropping the rating takes them out instead (as Android does)
-   */
+  // The server does not archive a noncontact top correspondent's stories. Dropping their rating removes them from the feed.
   public removeTopPeerFromStories(peerId: PeerId) {
     return this.appUsersManager.resetTopPeerRating(peerId).then(() => {
       const cache = this.getPeerStoriesCache(peerId, false);
@@ -2434,10 +2300,6 @@ export default class AppStoriesManager extends AppManager {
     });
   }
 
-  /**
-   * How a peer's stories leave the feed: a top correspondent who is not a contact is removed from it
-   * (Android shows it only then), everyone else is hidden to the archive
-   */
   public async getPeerStoriesRemoval(peerId: PeerId): Promise<'hide' | 'remove'> {
     if(!peerId.isUser() || peerId === this.changelogPeerId || this.appUsersManager.isContact(peerId.toUserId())) {
       return 'hide';
@@ -2450,15 +2312,6 @@ export default class AppStoriesManager extends AppManager {
   }
 
   public activateStealthMode() {
-    // this.apiUpdatesManager.processLocalUpdate({
-    //   _: 'updateStoriesStealthMode',
-    //   stealth_mode: {
-    //     _: 'storiesStealthMode',
-    //     active_until_date: tsNow(true) + 1000 * 60 * 60 * 24 * 30,
-    //     cooldown_until_date: tsNow(true) + 1000 * 60 * 60 * 24 * 30
-    //   }
-    // });
-    // return;
     return this.apiManager.invokeApiSingleProcess({
       method: 'stories.activateStealthMode',
       params: {
@@ -2495,11 +2348,9 @@ export default class AppStoriesManager extends AppManager {
         this.saveStoryItems([story], cache, undefined, true);
       }
 
+      // An uncached peer skips the normal notification path. Notify after the fetch supplies the read cursor.
       Promise.resolve(this.getPeerStories(peerId)).then((userStories) => {
         this.rootScope.dispatchEvent('stories_stories', userStories);
-        // * the peer's stories weren't cached yet (e.g. their very first story), so the
-        // * normal path below was skipped — notify now that maxReadId is known. The guard
-        // * inside notifyAboutStory drops it if it turns out to be already read.
         if(
           story._ === 'storyItem' &&
           !this.isStoryExpired(story) &&
@@ -2521,12 +2372,10 @@ export default class AppStoriesManager extends AppManager {
   };
 
   private async notifyAboutStory(peerId: PeerId, story: StoryItem.storyItem, maxReadId: number, isInitialSync?: boolean) {
-    // * don't notify about our own stories
     if(peerId === this.appPeersManager.peerId || story.pFlags?.out) {
       return;
     }
 
-    // * a story at or below maxReadId is already seen (e.g. replayed on reconnect)
     if(maxReadId && story.id <= maxReadId) {
       return;
     }
@@ -2535,7 +2384,6 @@ export default class AppStoriesManager extends AppManager {
     // * story already-seen (opened on another device) can still be in it
     await this.apiUpdatesManager.waitForSync(peerId);
 
-    // * ...so re-read the mark, it may have moved while we were waiting
     const maxReadIdNow = this.getPeerStoriesCache(peerId, false)?.maxReadId;
     if(maxReadIdNow && story.id <= maxReadIdNow) {
       return;
@@ -2554,11 +2402,9 @@ export default class AppStoriesManager extends AppManager {
     this.notifyAboutStoryReaction(update, this.apiUpdatesManager.isInitialSync());
   };
 
-  // * someone reacted to one of our own stories — unlike a new story, this is gated by the
-  // * global reactions settings (account.getReactionsNotifySettings), not by the peer's mute
   private async notifyAboutStoryReaction(update: Update.updateNewStoryReaction, isInitialSync?: boolean) {
     const {reaction, story_id: storyId} = update;
-    if(reaction._ === 'reactionEmpty') { // * the reaction was removed
+    if(reaction._ === 'reactionEmpty') {
       return;
     }
 
@@ -2567,8 +2413,7 @@ export default class AppStoriesManager extends AppManager {
       return;
     }
 
-    // * let a running difference finish first, so the settings below are read after whatever
-    // * it carries (a mute, a settings change) has been applied
+    // Wait for the running difference before reading notification settings because it may carry a mute or a settings change.
     await this.apiUpdatesManager.waitForSync(peerId);
 
     const notifySettings = await this.appNotificationsManager.getStoryReactionNotifySettings(peerId);

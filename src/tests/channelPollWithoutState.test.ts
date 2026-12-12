@@ -1,10 +1,5 @@
 import createUpdatesManager from '@/tests/helpers/updatesManager';
 
-// An open chat that may miss updates (a channel the user is not in, a forum, a chat shown from a saved scroll
-// position) polls its channel's difference, which starts from the channel's pts. A chat whose pts is not known yet
-// (its dialog or history is still on its way), or a basic group, which has no channel difference at all, threw from
-// every poll — every 3 s for as long as the chat stayed open — and failed the subscription's own call.
-
 const chatId = 50 as ChatId;
 
 function setup() {

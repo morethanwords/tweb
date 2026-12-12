@@ -2,7 +2,6 @@
 // around them (font, size, colour) is the screen's: the amount digits sit in a
 // flex container with `align-items: baseline`.
 
-// Amount digits: a glyph per cell, the old glyph of a melt drawn over it.
 .amount-cell {
   display: inline-block;
   position: relative;
@@ -27,7 +26,6 @@
   }
 }
 
-// The drum: an invisible glyph keeps the baseline, the visible ones roll over it.
 .roll-cell {
   display: inline-block;
   position: relative;

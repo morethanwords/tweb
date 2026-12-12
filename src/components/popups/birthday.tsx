@@ -55,6 +55,7 @@ export default async function showBirthdayPopup(props: {
   suggestForPeer?: PeerId
   fromProfile?: boolean
   fromSuggestion?: boolean
+  // Returning false keeps the picker open with the entered date, including when a removal fails.
   onSave: (date: Birthday | null) => MaybePromise<boolean>
 }) {
   const managers = bindManagersToSession(rootScope.managers);
@@ -223,7 +224,6 @@ export default async function showBirthdayPopup(props: {
         return availableMonths();
       },
       single: true,
-      // * the field opens it as it gets the focus and takes the keys itself: typing, arrows
       activateFocus: false,
       optionKey: (v) => v.value.toString(),
       renderOption: (props) => (
@@ -353,7 +353,6 @@ export default async function showBirthdayPopup(props: {
               langKey="BirthdayPopup.Remove"
               color="secondary"
               callback={async() => {
-                // a refusal (false) keeps the popup and what was typed
                 return props.onSave(null);
               }}
             />
@@ -365,7 +364,6 @@ export default async function showBirthdayPopup(props: {
               props.suggestForPeer ? 'BirthdayPopup.Suggest' : 'Save'}
             callback={async() => {
               if(!day() || !month()) return;
-              // a refusal (false) keeps the popup and what was typed
               return props.onSave({_: 'birthday', day: day(), month: month().value, year: year()});
             }}
           />

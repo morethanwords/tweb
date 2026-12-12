@@ -1,7 +1,3 @@
-/*
- * A browser never settles an operation of a connection that its close() overtakes (Firefox none of them, Chrome none
- * but getStats and replaceTrack); a call's connection rejects them instead, as it does one asked of it once closed.
- */
 import {describe, expect, it, vi} from 'vitest';
 import settleOnClose, {replaceTrackUntilClosed} from '@lib/calls/helpers/settleOnClose';
 

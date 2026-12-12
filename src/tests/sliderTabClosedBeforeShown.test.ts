@@ -1,10 +1,6 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {makeQuietSidebarSlider} from '@/tests/helpers/sidebarSlider';
 
-// A tab that slides in finishes its opening a transition later (`onOpenAfterTimeout`). Left again before that - the
-// archive opened and closed at once - what the opening finishes must not run: it would clear the chat list
-// the closing has just put back.
-
 function setup() {
   const onOpenAfterTimeout = vi.fn();
   const tab = {onOpenAfterTimeout, onOpen: vi.fn(), shown: {resolve: vi.fn()}};

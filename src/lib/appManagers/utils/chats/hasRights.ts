@@ -31,20 +31,16 @@ export default function hasRights(
   }
 
   const isCheckingRightsForSelf = rights === undefined;
-  if((chat as Chat.chat).pFlags.creator && isCheckingRightsForSelf/*  && action !== 'anonymous' */) {
+  if((chat as Chat.chat).pFlags.creator && isCheckingRightsForSelf) {
     return true;
   }
 
   if(chat._ === 'chatForbidden' ||
       chat._ === 'channelForbidden' ||
       chat._ === 'communityForbidden' ||
-      // (chat as any).pFlags.kicked ||
       (chat.pFlags.left && !(chat as Chat.channel).pFlags.megagroup)) {
     return false;
   }
-
-  // const adminRights = chat.admin_rights;
-  // const bannedRights = (chat as Chat.channel).banned_rights || chat.default_banned_rights;
 
   if(!rights) {
     const defaultBans = defaultBansLifted && isSendRight(action) ? NO_BANS : chat.default_banned_rights;
@@ -66,9 +62,6 @@ export default function hasRights(
     myFlags = rights.pFlags as any;
   }
 
-  // const adminFlags = adminRights?.pFlags || {};
-  // const bannedFlags = bannedRights?.pFlags || {};
-
   const isAdmin = rights._ === 'chatAdminRights';
 
   switch(action) {
@@ -87,10 +80,6 @@ export default function hasRights(
     case 'send_voices':
     case 'send_docs':
     case 'send_plain': {
-      // if(!isThread && chat.pFlags.left) {
-      //   return false;
-      // }
-
       if(!isAdmin && myFlags[action]) {
         return false;
       }
@@ -104,7 +93,6 @@ export default function hasRights(
       break;
     }
 
-    // * revoke foreign messages
     case 'delete_messages':
     case 'manage_call': {
       return !!myFlags[action];
@@ -114,19 +102,10 @@ export default function hasRights(
       return isAdmin ? !!(myFlags[action] || (!(chat as Chat.channel).pFlags.megagroup && myFlags.post_messages)) : !myFlags[action];
     }
 
-    // case 'change_info': {
-    // return adminRights || isCheckingRightsForSelf ? adminFlags[action] : !myFlags[action];
-    // }
-
     case 'invite_links': {
-      // if(chat._ === 'chat') {
-      //   return false;
-      // }
-
       return isAdmin && !!myFlags['invite_users'];
     }
 
-    // * only creator can do that
     case 'toggle_forum':
     case 'change_type':
     case 'delete_chat': {
@@ -173,8 +152,6 @@ export default function hasRights(
       return isAdmin && !!myFlags['post_messages'];
     }
 
-    // * regular user can only create a new topic and manage their own topics (so this will only say whether user is eligible to create a new topic)
-    // * admin can manage all topics
     case 'manage_topics': {
       return isAdmin ? !!myFlags[action] : !myFlags[action];
     }
@@ -183,10 +160,8 @@ export default function hasRights(
       return isAdmin;
     }
 
-    // * member tags live in groups only
     // * own tag: any admin can set theirs, a member unless the group (or a restriction) forbids it
     case 'edit_rank':
-    // * someone else's tag
     case 'manage_ranks': {
       if(chat._ === 'community' || (chat as Chat.channel).pFlags.broadcast) {
         return false;
@@ -199,10 +174,6 @@ export default function hasRights(
       // * one member's restrictions do not lift the group's own ban, the two add up (desktop)
       return isAdmin || (!myFlags[action] && !(chat as Chat.channel).default_banned_rights?.pFlags[action]);
     }
-
-    // case 'view_statistics': {
-    //   return isAdmin && !!myFlags['other'];
-    // }
   }
 
   return true;

@@ -2,12 +2,10 @@ import {P2P_DRED_MIN_BITRATE} from '@lib/calls/opusDred/dredSender';
 import type {OpusDredSendUpdate} from '@lib/calls/opusDred/opusDredStages';
 import {findSelectedCandidatePair} from '@lib/calls/p2P/callStats';
 
-// WebRTC's bitrate allocator gives each stream its minimum and shares what is
-// left alike, up to each one's maximum: with DRED the audio floats from 48 to
-// 64 kbit/s (tgcalls' WebRTC-Audio-Allocation), beside video's minimum.
+// WebRTC's bitrate allocator gives each stream its minimum and shares the rest alike: with DRED the audio floats from 48 to 64
+// kbit/s beside video's minimum (tgcalls' WebRTC-Audio-Allocation).
 const VIDEO_MIN_BITRATE = 30000;
 
-/** What a 1:1 call's adaptive DRED sender follows, out of the call's stats: the peer's loss, the estimate. */
 export default function getP2PDredSendUpdate(report: RTCStatsReport, hasVideo: boolean): OpusDredSendUpdate {
   const update: OpusDredSendUpdate = {};
   report.forEach((stats: Record<string, any>) => {

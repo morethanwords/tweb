@@ -12,7 +12,6 @@ import getInlineArrowKeys from '@helpers/dom/getInlineArrowKeys';
 import {onAppWindowChange} from '@helpers/appWindow';
 import Modes from '@config/modes';
 
-// * on the root while a menu is open (_leftSidebar.scss)
 const BTN_MENU_OPEN_CLASS_NAME = 'has-open-btn-menu';
 
 type AdditionalMenuItem = {
@@ -36,9 +35,6 @@ class ContextMenuController extends OverlayClickHandler {
     return true;
   };
 
-  // Keyboard navigation inside the open menu: arrows move between enabled items
-  // (wrapping), Home/End jump to the ends, Enter/Space activate the focused item
-  // (via its existing click path), Escape closes (focus is restored on close).
   private onKeyDown = (e: KeyboardEvent) => {
     const menu = this.focusedMenu;
     if(!menu || e.defaultPrevented || e.isComposing) {
@@ -125,13 +121,6 @@ class ContextMenuController extends OverlayClickHandler {
       if(this.element) {
         this.close();
       }
-
-      /* if(openedMenu && (openedMenu.style.top || openedMenu.style.left)) {
-        const rect = openedMenu.getBoundingClientRect();
-        const {innerWidth, innerHeight} = window;
-
-        console.log(innerWidth, innerHeight, rect);
-      } */
     });
   }
 
@@ -139,7 +128,6 @@ class ContextMenuController extends OverlayClickHandler {
     return !!this.element;
   }
 
-  /** Set for one open: see {@link keepNextOpenOnMouseMove}. */
   private keepOpenOnMouseMove = false;
   private keepOpenTimeout: number;
 
@@ -231,7 +219,6 @@ class ContextMenuController extends OverlayClickHandler {
       this.menuOpenTarget?.classList.remove('menu-open');
       this.menuOpenTarget = undefined;
 
-      // tear down keyboard nav + restore focus to the trigger
       this.deactivateFocus();
 
       if(this.element.classList.contains('night')) {

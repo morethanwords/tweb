@@ -1,12 +1,5 @@
 import {createDualClients, loadSeed} from './dualHarness';
 
-// Verifies that a private dialog disappears from local state (dialogsStorage +
-// 'dialog_drop' event, which every dialog list in the UI listens to) when:
-//   1. the dialog is deleted from ANOTHER SESSION of the same account
-//      (simulated by a raw messages.deleteHistory that bypasses the manager
-//      stack, so the client only learns about it via updates/getDifference);
-//   2. the OTHER SIDE deletes the dialog with revoke=true (delete for both).
-
 const ENABLED = process.env.TG_API_E2E === '1';
 const seedAPath = process.env.TG_API_SEED || './tmp/seed.json';
 const seedBPath = process.env.TG_API_SEED_B || './tmp/seed-b.json';
@@ -65,13 +58,11 @@ describeOrSkip('dialog deletion propagation (other session / other side)', () =>
     const realInvokeB = trace(dual.B, 'B');
 
     try {
-      // 0. selves (saveMessages reads getSelf().id)
       await Promise.all([
         dual.A.apiManager.invokeApi('users.getUsers', {id: [{_: 'inputUserSelf'}]}),
         dual.B.apiManager.invokeApi('users.getUsers', {id: [{_: 'inputUserSelf'}]})
       ]);
 
-      // 1. A resolves B
       const bMe: any = (await dual.B.apiManager.invokeApi('users.getUsers', {id: [{_: 'inputUserSelf'}]}))[0];
       const aMe: any = (await dual.A.apiManager.invokeApi('users.getUsers', {id: [{_: 'inputUserSelf'}]}))[0];
       if(!bMe?.username) throw new Error('B has no username');
@@ -82,11 +73,9 @@ describeOrSkip('dialog deletion propagation (other session / other side)', () =>
 
       console.log('[setup] A =', aMe.id, ' B =', bMe.id, '@' + bMe.username, ' bPeerId =', bPeerId);
 
-      // 2. Live updates on A (the observer side in both scenarios)
       dual.A.managers.apiUpdatesManager.attach();
       await sleep(3000);
 
-      // Trace every update A applies
       const updatesA: any = dual.A.managers.apiUpdatesManager;
       const realSaveUpdate = updatesA.saveUpdate.bind(updatesA);
       updatesA.saveUpdate = (u: any) => {
@@ -94,7 +83,6 @@ describeOrSkip('dialog deletion propagation (other session / other side)', () =>
         return realSaveUpdate(u);
       };
 
-      // dialog_drop listener — this event is what dialog lists in the UI react to
       const drops: PeerId[] = [];
       (dual.A.managers.rootScope as any).addEventListener('dialog_drop', (dialog: any) => {
         console.log('  [A event] dialog_drop peerId =', dialog?.peerId);
@@ -133,7 +121,6 @@ describeOrSkip('dialog deletion propagation (other session / other side)', () =>
         }
       };
 
-      // ============ CASE 1: deleted from "another session" of account A ============
       console.log('\n===== CASE 1: delete from another session (same account) =====');
 
       await dual.A.apiManager.invokeApi('messages.sendMessage' as any, {
@@ -145,10 +132,8 @@ describeOrSkip('dialog deletion propagation (other session / other side)', () =>
       console.log('[case1] dialog before:', summarize(before1.dialog), 'history count =', before1.historyCount);
       expect(dual.A.managers.dialogsStorage.getDialogOnly(bPeerId)).toBeTruthy();
 
-      // raw call = the manager stack does NOT know about it (as if another session did it)
       await deleteHistoryLoop(realInvokeA, bInputPeer, false);
 
-      // the other session's deletion reaches us via getDifference / pushed updates
       updatesA.forceGetDifference();
 
       const dropped1 = await waitForDrop(20_000);
@@ -158,7 +143,6 @@ describeOrSkip('dialog deletion propagation (other session / other side)', () =>
       expect(dropped1).toBe(true);
       expect(eventFired1).toBe(true);
 
-      // ============ CASE 2: the OTHER SIDE deletes the dialog (revoke) ============
       console.log('\n===== CASE 2: other side deletes with revoke =====');
       drops.length = 0;
 
@@ -171,7 +155,6 @@ describeOrSkip('dialog deletion propagation (other session / other side)', () =>
       console.log('[case2] dialog before:', summarize(before2.dialog), 'history count =', before2.historyCount);
       expect(dual.A.managers.dialogsStorage.getDialogOnly(bPeerId)).toBeTruthy();
 
-      // B finds A's access_hash from its own dialog list
       const bDialogs: any = await dual.B.apiManager.invokeApi('messages.getDialogs' as any, {
         offset_date: 0, offset_id: 0, offset_peer: {_: 'inputPeerEmpty'}, limit: 20, hash: '0'
       } as any);
@@ -181,7 +164,6 @@ describeOrSkip('dialog deletion propagation (other session / other side)', () =>
 
       await deleteHistoryLoop(realInvokeB, aInputPeerFromB, true);
 
-      // first give the live push a chance, then fall back to getDifference
       let dropped2 = await waitForDrop(15_000);
       let via = 'live push';
       if(!dropped2) {

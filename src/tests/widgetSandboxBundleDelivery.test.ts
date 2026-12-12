@@ -4,8 +4,6 @@ import {createRequire} from 'module';
 import {resolve} from 'path';
 import {describe, expect, it} from 'vitest';
 
-// The sandbox bundle (~700 KB of linkedom and parse5) is imported by the workers that evaluate it, not by the page
-// (Web A 3.2): the page never carries it for the `worker` transport and never posts it.
 const require = createRequire(import.meta.url);
 const {default: widgetSandboxPlugin, widgetSandboxBundlesPlugin} = require('../../scripts/widget-sandbox-plugin.mjs');
 
@@ -49,7 +47,6 @@ describe('who imports the bundle', () => {
       expect(host(file), file).not.toMatch(STATIC_IMPORT);
     }
 
-    // the `frame` transport hands it to its frame; `inline` takes the snapshot in the page when no worker starts
     expect(host('widget-host.ts')).toMatch(LAZY_IMPORT);
     expect(host('inline-engine.ts')).toMatch(LAZY_IMPORT);
     expect(host('engine-client.ts')).not.toMatch(LAZY_IMPORT);
@@ -61,7 +58,7 @@ describe('who imports the bundle', () => {
     expect(protocol).not.toMatch(/type: 'boot'; sandboxBundle/);
     expect(host('engine-client.ts')).not.toContain('sandboxBundle');
     expect(host('worker-pool.ts')).not.toContain('sandboxBundle');
-    expect(host('widget-host.ts').match(/sandboxBundle/g)?.length).toBe(2); // the frame's `init` only
+    expect(host('widget-host.ts').match(/sandboxBundle/g)?.length).toBe(2);
     expect(host('snapshot-worker.ts')).not.toMatch(/e\.data/);
   });
 });

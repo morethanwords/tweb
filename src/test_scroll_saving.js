@@ -13,6 +13,5 @@
     dateGroup.append(bottomBubble);
     scrollSaver.restore();
   };
-  // f();
   setTimeout(() => f(), 1000);
 }

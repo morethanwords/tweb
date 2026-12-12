@@ -107,7 +107,6 @@ describe('capturing the call microphone again', () => {
     const picked = deferred<boolean>();
     mocks.call = {getInputAudioTrack: () => track, setInputAudioDeviceId: vi.fn().mockReturnValue(picked.promise)};
 
-    // The user's pick is still being captured: the old track is still the one sent.
     const change = changeCallDevice('microphone', 'mic-new');
     expect(await recaptureCallMicrophone(track)).toBe(false);
     expect(mocks.call.setInputAudioDeviceId).toHaveBeenCalledTimes(1);
@@ -130,7 +129,6 @@ describe('capturing the call microphone again', () => {
     const change = changeCallDevice('microphone', 'mic-new');
     recaptured.resolve(true);
     picked.resolve(true);
-    // So the caller tries again while the old track is still the one sent.
     await expect(recapture).resolves.toBe(false);
     await expect(change).resolves.toBe(true);
   });

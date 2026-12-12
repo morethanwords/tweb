@@ -1,7 +1,5 @@
-/** What the glue answers the shim's modules, run here outside QuickJS (sandbox/host.ts's `__host`): set `onHost`. */
 export const shimHost: {onHost: (kind: string, arg?: string) => unknown} = {onHost: () => undefined};
 
-/** The shim's modules, with the glue's globals they read as they load, and no-op hooks of the sandbox's for its mirror. */
 export async function loadShim() {
   const globals = globalThis as any;
   globals.__host ??= (kind: string, arg?: string) => shimHost.onHost(kind, arg);

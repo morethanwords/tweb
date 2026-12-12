@@ -205,9 +205,7 @@ const ADD_COLLECTION_ID = -2
 export function StarGiftsProfileTab(props: {
   peerId: PeerId
   scrollParent?: HTMLElement
-  /** the profile's tab row, which the bar of the collections' reorder takes while it is on */
   selectionMount?: HTMLElement
-  /** the reorder starts: a selection of another list that holds the tab row ends */
   onReorderStart?: () => void
   onCountChange?: (count: number) => void
 }) {
@@ -217,7 +215,6 @@ export function StarGiftsProfileTab(props: {
     onSaveFailed: () => toastNew({langPackKey: 'Error.AnError'})
   });
 
-  // * as the albums of the stories: each drop is saved as it lands, so leaving the mode has nothing left to save
   const reorder = createReorderMode({onStart: props.onReorderStart});
   const moveCollections = (ids: number[]) => actions.reorderCollections(ids)
 
@@ -241,7 +238,6 @@ export function StarGiftsProfileTab(props: {
   }
 
   const slideKeyframes = (_element: Element, removed: boolean): Keyframe[] => {
-    // * the next collection's chip is toward the inline end — to the left in a right-to-left layout
     const dir = direction() * (I18n.getIsRTL() ? -1 : 1)
     const yOffset = scrollDiff ? ` translateY(${scrollDiff}px)` : ''
     if(removed) {
@@ -287,7 +283,6 @@ export function StarGiftsProfileTab(props: {
 
   const collectionContent = createMemo(() => {
     store.chosenCollection
-    // * the preloader, the gifts and a notice of none take one another's place with a crossfade
     return untrack(() => (
       <div class={classNames(styles.collectionContent, 'crossfade-block')}>
         <Animated type="cross-fade" noItemClass itemClass="crossfade-block-item">
@@ -360,7 +355,6 @@ export function StarGiftsProfileTab(props: {
           })}
           contextMenuButtons={(id_) => {
             const id = Number(id_)
-            // * a long press is what picks a chip up while they are being rearranged
             if(id === ALL_COLLECTIONS_ID || id === ADD_COLLECTION_ID || reorder.active()) return []
 
 
@@ -471,7 +465,6 @@ export function StarGiftsProfileTab(props: {
         </AnimationList>
       </div>
 
-      {/* the server says it only to who can manage a channel's gifts; pinned to the bottom, as the other apps keep it */}
       <Show when={store.chatNotificationsEnabled !== undefined}>
         <div class={/* @once */ styles.notify}>
           <Row>
@@ -483,7 +476,6 @@ export function StarGiftsProfileTab(props: {
         </div>
       </Show>
 
-      {/* only while it is on: the tab row it takes is shared with the other lists' bars */}
       <Show when={reorder.active()}>
         <SelectionPlate shown={reorder.active} mount={props.selectionMount} giveWay={reorder.stop}>
           <ReorderBarContent titleKey="Gift2Reorder" onDone={reorder.stop} />
@@ -492,6 +484,5 @@ export function StarGiftsProfileTab(props: {
     </div>
   );
 
-  // * `stopReorder`: the reorder is of this list, it ends as another is shown
   return {render, store, actions, setCollection, stopReorder: reorder.stop};
 }

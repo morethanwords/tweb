@@ -1,6 +1,5 @@
 import {expect, Page} from '@playwright/test';
 
-// * what opening the list needs of a page: a Playwright page, or one driven over bare CDP (memory.helpers' BarePage)
 type ChatListPage = {
   goto(url: string): Promise<unknown>,
   waitForFunction<A>(pageFunction: (arg: A) => unknown, arg: A, options?: {timeout?: number}): Promise<unknown>,
@@ -18,21 +17,17 @@ export async function openChatList(page: ChatListPage, {query = '', minRows = 1}
     return w.appDialogsManager?.xd && w.apiManagerProxy && w.rootScope?.managers && w.appImManager &&
       document.querySelectorAll('#column-left .chatlist-chat').length >= minRows;
   }, minRows, {timeout: 180_000});
-  // * the list renders its rows in batches
   await page.waitForTimeout(3000);
 }
 
-/** the chat list's search field */
 export const CHAT_LIST_SEARCH_FIELD = '#column-left .sidebar-header .input-search-input';
 
-/** puts the keyboard on the chat list's search field the way a person gets there: Tab from the menu button before it */
 export async function tabOntoChatListSearch(page: Page) {
   await page.locator('#column-left .sidebar-tools-button').first().focus();
   await page.keyboard.press('Tab');
   await expect(page.locator(CHAT_LIST_SEARCH_FIELD).first(), 'Tab from the menu button goes to the search field').toBeFocused();
 }
 
-/** opens the chat and waits for it to be on screen */
 export async function openChat(page: Page, peerId: number) {
   await page.evaluate((peerId) => (window as any).appImManager.setInnerPeer({peerId}), peerId);
   await page.waitForFunction((peerId) => {

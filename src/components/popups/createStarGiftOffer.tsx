@@ -31,7 +31,6 @@ import deepEqual from '@helpers/object/deepEqual';
 import {formatGrams} from '@components/wallet/format';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
-// * what an offer asks: its price and how long it stands
 type OfferTerms = Pick<Parameters<AppGiftsManager['createGiftOffer']>[0], 'amount' | 'duration'>;
 
 export async function showCreateStarGiftOfferPopup(options: {
@@ -64,7 +63,6 @@ export async function showCreateStarGiftOfferPopup(options: {
     let inputRef!: HTMLElement;
     let durationRowRef!: HTMLElement;
 
-    // * what the form asks, changed only when what it means changes (100 and 0100 are one price)
     const terms = createMemo((): OfferTerms => ({
       amount: ton() ? {
         _: 'starsTonAmount',
@@ -77,21 +75,15 @@ export async function showCreateStarGiftOfferPopup(options: {
       duration: offerDuration()
     }), undefined, {equals: deepEqual});
 
-    // * one offer on its way at a time, whichever of the button and a top-up's retry sent it, and none after one went;
-    // * the button is busy while it is
     const [sending, setSending] = createSignal(false);
     let closed = false;
-    // * the form is open and still holds the offer that was sent: changed meanwhile, the one it shows has not been
     const isOpenWith = (sent: OfferTerms) => !closed && deepEqual(terms(), sent);
-    // * closed with no offer made or on its way: an offer on its way decides it once answered (sent, it was not cancelled)
     const finishIfCancelled = () => {
       if(closed && !isCreated && !sending()) {
         options.onFinish?.('cancel');
       }
     };
 
-    // * the top-up asked for the offer the form shows, loading or open: one at a time, gone with that offer or the form.
-    // * Only its own top-up sends the offer again: not one dismissed, nor one another took the place of
     let topup: ReturnType<typeof hotReloadGuard.showStarsPopup>;
     const dropTopup = () => {
       topup?.hide();
@@ -122,13 +114,11 @@ export async function showCreateStarGiftOfferPopup(options: {
       if(error.type !== 'BALANCE_TOO_LOW') {
         toastError(error, 'create gift offer error', managers);
       } else if(isOpenWith(terms)) {
-        // * a top-up for the offer the form shows; for another one, its own press finds out what it needs
         dropTopup();
         const attempt = topup = hotReloadGuard.showStarsPopup({
           itemPrice: terms.amount.amount,
           ton: terms.amount._ === 'starsTonAmount',
           onTopup: async() => {
-            // * the offer that lacked the balance, as it was sent: not one the form was changed to meanwhile or closed
             if(topup !== attempt || !isOpenWith(terms)) return;
             if(await send(terms) !== false) setShow(false);
           },
@@ -139,12 +129,10 @@ export async function showCreateStarGiftOfferPopup(options: {
         });
       }
 
-      // * closed while it was on its way: the cancel the close held back
       finishIfCancelled();
       return false;
     };
 
-    // * pressed again, the offer goes anew: a top-up still loading for the one before is not wanted any more
     const handleSubmit = () => {
       dropTopup();
       return send(terms());
@@ -278,7 +266,7 @@ export async function showCreateStarGiftOfferPopup(options: {
             <I18nTsx
               key="StarGiftOffer.CreateOfferSubmit"
               args={[
-                ton() ? // * the amount as it is sent, to the last of its decimals (the smallest one has four)
+                ton() ?
                   paymentsWrapCurrencyAmount(parseNanotonFromDecimal(offerAmount()).toString(), TON_CURRENCY, false, false, false, 9) :
                   paymentsWrapCurrencyAmount(offerAmount(), STARS_CURRENCY)
               ]}

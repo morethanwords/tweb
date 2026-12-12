@@ -1,9 +1,5 @@
 @use "../../scss/mixins" as *;
 
-// The little rounded label a story lays over its media in the caption gutter. Two things wear it —
-// the repost source and the track the story was posted with — and they stack right on top of each
-// other, so only one of them may decide what it looks like. What goes INSIDE is each one's own
-// business: the repost is a single line of text, the track is an icon and two-tone text.
 .Pill {
   height: 1.5rem;
   line-height: 1.5rem;

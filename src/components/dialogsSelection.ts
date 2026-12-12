@@ -17,11 +17,9 @@ import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 type DialogsSelectionAction = keyof DialogsSelectionActions;
 
 type DialogsSelectionOptions = DialogsSelectionBaseOptions & {
-  /** whether the list is down to its avatars, where its rows are not selected (see `isChatListNarrow`) */
   isListNarrow: () => boolean
 };
 
-/** What the bar's menu offers, in the order the other clients put these actions */
 const MENU_ITEMS: DialogsSelectionMenuItem<DialogsSelectionAction>[] = [
   MENU_ITEM_READ,
   {action: 'read', direction: false, icon: 'unread', text: 'MarkAsUnread'},
@@ -32,22 +30,13 @@ const MENU_ITEMS: DialogsSelectionMenuItem<DialogsSelectionAction>[] = [
   MENU_ITEM_DELETE
 ];
 
-/**
- * Selecting several chats of the chat list at once (`appMessagesManager.getDialogsSelectionActions`
- * decides what they can be done with). Everything about the bar and the selecting itself is
- * `DialogsSelectionBase`; this is what a chat, as opposed to a forum topic, is and can take.
- *
- * Only the chats of the list that is on screen take part, so switching folders ends it.
- */
 export default class DialogsSelection extends DialogsSelectionBase<DialogsSelectionAction> {
   protected countLangKey: LangPackKey = 'ChatsSelected';
-  // assigned from the options by the base, like everything it is given
   private isListNarrow: () => boolean;
 
   constructor(options: DialogsSelectionOptions) {
     super(options);
 
-    // a press on a chat row opens the chat, so the pinned block is dragged in this mode only
     this.reorderInSelection = true;
   }
 
@@ -55,12 +44,6 @@ export default class DialogsSelection extends DialogsSelectionBase<DialogsSelect
     return MENU_ITEMS;
   }
 
-  /**
-   * Whether a row can take part in the selection. It has to be a chat of its own, in the chat list
-   * that is on screen - so a topic, a monoforum thread, a Community's own row, the "All chats" row,
-   * a sponsored row, a found message and every row of a picker or a panel are all out. Nor is any
-   * row of a list that is down to its avatars.
-   */
   public canSelect(element: HTMLElement) {
     return this.isRowOfList(element) &&
       !this.isListNarrow() &&
@@ -78,7 +61,6 @@ export default class DialogsSelection extends DialogsSelectionBase<DialogsSelect
     this.actions = await this.managers.appMessagesManager.getDialogsSelectionActions(peerIds, this.getFilterId());
   }
 
-  /** The selected chats in the order they are in the list, topmost first */
   private getSelectedPeerIds() {
     return this.getOrderedKeys() as PeerId[];
   }
@@ -115,8 +97,6 @@ export default class DialogsSelection extends DialogsSelectionBase<DialogsSelect
           titleLangKey: 'DeleteMessagesTitle',
           titleLangArgs: [i18n('Chats', [peerIds.length])],
           descriptionLangKey: 'AreYouSureDeleteFewChats',
-          // * the per-chat popup asks about one peer by name; a bulk delete can only offer the
-          // * question for the chats where it applies at all, the way Android puts it
           checkboxes: revokable.length ? [{text: 'DeleteMessagesForBothSidesWherePossible'}] : undefined
         });
         if(!checked) {
@@ -129,12 +109,6 @@ export default class DialogsSelection extends DialogsSelectionBase<DialogsSelect
     }
   }
 
-  /**
-   * Deleting a chat means something different for every kind of peer, and the per-chat popup is
-   * what asks about the destructive halves of it. A bulk delete asks one question - whether the
-   * private chats that can be deleted for the other side too should be (`revoke`) - and does the
-   * plain thing otherwise: a private chat goes from our own side, a group or channel is left.
-   */
   private deleteDialogs(peerIds: PeerId[], revoke?: Set<PeerId>) {
     const {appMessagesManager, appChatsManager} = this.managers;
     peerIds.forEach(async(peerId) => {

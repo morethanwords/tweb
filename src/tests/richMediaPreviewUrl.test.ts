@@ -110,7 +110,6 @@ describe('rich media preview URL leases', () => {
     expect(getRichMediaPreviewSource(preview.url)).toBeUndefined();
     expect(getRichMediaPreviewPoster(preview.url)).toBeUndefined();
     expect(getRichMediaPreviewSideFill(preview.url)).toBeUndefined();
-    // * off the document a cleared image keeps an empty src (see clearMediaElementSource)
     expect(image.getAttribute('src')).toBeFalsy();
     expect(poster.getAttribute('src')).toBeFalsy();
     expect(sideFill.getAttribute('src')).toBeFalsy();

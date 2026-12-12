@@ -31,10 +31,8 @@ import PendingInvitesStore, {GroupCallPendingInvitesSnapshot} from '@lib/calls/p
 
 export type GroupCallId = GroupCall['id'];
 
-/** One row of the "Active video chats" block: who, and what kind of call. */
 export type ActiveGroupCallEntry = {
   peerId: PeerId,
-  /** An RTMP live stream — watched, not joined as a participant. */
   rtmp: boolean
 };
 export type MyGroupCall = GroupCall | Exclude<
@@ -44,15 +42,9 @@ export type MyGroupCall = GroupCall | Exclude<
 
 export type GroupCallConnectionType = 'main' | 'presentation';
 
-/**
- * Who we can be shown as in a chat's video chat — the account and the channels
- * it may speak as there — and the one to start from.
- */
 export type GroupCallJoinAsOptions = {
   peerIds: PeerId[],
-  /** The chat's saved choice, when it is still one of `peerIds`. */
   savedPeerId?: PeerId,
-  /** What to preselect: the saved choice, else the account, else the first (tdesktop processList). */
   defaultPeerId: PeerId
 };
 
@@ -68,29 +60,20 @@ export type JoinGroupCallJsonPayload = {
   ufrag: string;
 };
 
-// Upper bound on the conference-roster walk. Purely a stop against a server
-// that keeps handing back a full page with a fresh cursor; a real conference
-// never comes close.
+// Bound the roster walk even if the server keeps returning full pages with fresh cursors.
 const MAX_CONFERENCE_ROSTER_PAGES = 20;
-// How many CALL_MIGRATE_x hops one RTMP stream-channels fetch may follow.
 const MAX_RTMP_STATE_MIGRATIONS = 3;
-// Users per phone.inviteToGroupCall request (tdesktop kMaxInvitePerSlice).
+// Match tdesktop's `kMaxInvitePerSlice` for `phone.inviteToGroupCall`.
 const MAX_INVITES_PER_REQUEST = 10;
 
-// A `min` participant row is the server's non-personalised broadcast form: it
-// carries no `muted_by_you` / `volume` / `volume_by_admin` for THIS viewer
-// (tdlib GroupCallParticipant::update_from, tdesktop data_group_call.cpp
-// applyParticipantsSlice keep was->mutedByMe / was->volume for is_min rows).
-// Replacing the cached row wholesale reset a local "mute for me" and volume on
-// every such broadcast. Everything else in a min row is authoritative.
+// a `min` row carries no muted_by_you / volume for THIS viewer: keep the local ones (replacing the row wholesale reset a local mute and volume)
 function keepPersonalFieldsFromCachedParticipant(cached: GroupCallParticipant, min: GroupCallParticipant) {
   const {pFlags} = min;
   if(cached.pFlags.muted_by_you) pFlags.muted_by_you = true;
   else delete pFlags.muted_by_you;
   if(cached.pFlags.volume_by_admin) pFlags.volume_by_admin = true;
   else delete pFlags.volume_by_admin;
-  // tdesktop applyVolumeFromMin: a volume an admin set is the one exception a
-  // min row may carry, everything else keeps the value we chose locally.
+  // a volume an admin set is the one thing a min row may carry (tdesktop applyVolumeFromMin)
   if(!cached.pFlags.volume_by_admin) {
     if(cached.volume !== undefined) min.volume = cached.volume;
     else delete min.volume;
@@ -135,26 +118,10 @@ export interface CallRecordParams {
   videoHorizontal: boolean;
 }
 
-/**
- * What one `refreshConferenceParticipants` fetch saw on the SFU. Handed back to
- * the tab so it can reconcile the roster against the e2e blockchain membership
- * without a second round-trip through the manager proxy (which could observe a
- * cache that already moved on).
- */
 export interface ConferenceRosterSnapshot {
-  /**
-   * Whether this fetch covered the WHOLE roster. Only then does "absent from
-   * the list" mean "not in the call" — on a truncated walk it just means "on a
-   * page we did not receive", which must never drive removals.
-   */
+  /** Only a complete walk makes "absent" mean "not in the call"; a truncated one must never drive removals. */
   complete: boolean;
-  /**
-   * Exact decimal `user_id`s the server listed, self included — not PeerIds.
-   * The e2e chain identifies participants by int64 user_id, and PeerId is a JS
-   * number, so diffing in PeerId space would let two distinct chain ids collide
-   * above 2^53 and hide one behind the other. Non-user rows are skipped: they
-   * can never correspond to a chain participant.
-   */
+  /** Exact decimal `user_id`s, not PeerIds: the e2e chain uses int64 ids that collide in a JS number above 2^53. Non-user rows are skipped. */
   userIds: string[];
 }
 
@@ -168,17 +135,11 @@ export class AppGroupCallsManager extends AppManager {
 
   private cachedStreamChannels: Map<GroupCallId, Promise<GroupCallRtmpState>>;
 
-  // In-flight de-dup for the conference roster walk. `invokeApiSingleProcess`'
-  // bucket is keyed by (method, cacheKey) and can't span a multi-request walk,
-  // so the guard lives here instead.
+  // invokeApiSingleProcess cannot span a multi-request walk, so the dedup lives here
   private conferenceRosterFetches: Map<GroupCallId, Promise<ConferenceRosterSnapshot | false>>;
 
-  // Single-flight heal after a version-gated participant drop (see
-  // resyncParticipantsAfterDroppedUpdate).
   private participantsResyncs: Map<GroupCallId, Promise<void>>;
 
-  // Who each call has invited and is not in it yet (see pendingInvites.ts): kept here, where the
-  // outgoing invitation messages' edits and deletions arrive whether or not their chat is loaded.
   private _pendingInvites: PendingInvitesStore;
   private get pendingInvites() {
     return this._pendingInvites ??= new PendingInvitesStore((snapshot) => {
@@ -254,18 +215,7 @@ export class AppGroupCallsManager extends AppManager {
     return current !== undefined && Number.isSafeInteger(version) && version < current;
   }
 
-  /**
-   * A version-gated drop loses the dropped payload's participant rows (and
-   * their SSRCs) with nothing re-delivering them: legacy voice chats have no
-   * periodic roster poll, so a joiner whose push lost the ordering race would
-   * stay invisible AND silent until a manual rejoin (no recv m-line is ever
-   * built for them). tdlib schedules a full participants reload on any version
-   * mismatch; this is the equivalent, bounded to one in-flight resync per call.
-   *
-   * Conferences are excluded: their rows are delivered by the 5s roster walk
-   * (which self-heals), and their version cursor races constantly with it, so
-   * resyncing on every gated push would only add RPC noise.
-   */
+  /** Nothing re-delivers the rows of a version-gated drop (legacy chats have no roster poll); one in-flight resync per call. Conferences are excluded: their roster walk self-heals. */
   private resyncParticipantsAfterDroppedUpdate(id: GroupCallId): void {
     const groupCall = this.getGroupCall(id);
     if(!groupCall || groupCall._ !== 'groupCall' || groupCall.pFlags?.conference) return;
@@ -291,8 +241,7 @@ export class AppGroupCallsManager extends AppManager {
 
         if(!this.isParticipantFetchGenerationCurrent(id, generation)) return;
         if(this.isParticipantVersionOlder(id, result.version)) {
-          // The replica is still behind the cursor the drop was gated on; give
-          // it one beat to converge, then leave healing to the next update.
+          // the replica is still behind the gate cursor: one beat to converge, then leave healing to the next update
           if(attempt === 0) {
             await pause(1000);
             continue;
@@ -326,15 +275,12 @@ export class AppGroupCallsManager extends AppManager {
         version: update.version,
         currentVersion
       });
-      // The dropped payload may have carried a joiner's only announcement.
       this.resyncParticipantsAfterDroppedUpdate(call.id);
       return;
     }
 
     if(currentVersion !== undefined && update.version > currentVersion + 1) {
-      // A forward gap means we missed intermediate participant deltas the same
-      // way a stale drop loses this one — reload rather than move on (tdlib
-      // does a full participants sync in both situations).
+      // A forward version gap means intermediate participant deltas were missed. tdlib reloads participants in this case too.
       this.resyncParticipantsAfterDroppedUpdate(call.id);
     }
 
@@ -372,9 +318,7 @@ export class AppGroupCallsManager extends AppManager {
 
     const peerId = getPeerId(participant.peer);
 
-    // `self` marks the row the account speaks with: its own user, or a channel it joined a video chat as —
-    // never another user. Everything downstream (the call's own row, the list, the menu, leave
-    // reconciliation) takes the flag for "this row is you", so a user row that is not ours never keeps it.
+    // `self` marks only the row the account speaks with (its user, or the channel it joined as), never another user
     if(participant.pFlags.self && peerId.isUser() && peerId !== this.rootScope.myId) {
       this.log.warn('group call participant: another user\'s row marked as ours', {groupCallId, peerId});
       participant = {...participant, pFlags: {...participant.pFlags}};
@@ -387,7 +331,6 @@ export class AppGroupCallsManager extends AppManager {
       return;
     }
 
-    // * fix missing flag
     if(!participant.pFlags.muted && !participant.pFlags.can_self_unmute) {
       participant.pFlags.can_self_unmute = true;
     }
@@ -407,10 +350,7 @@ export class AppGroupCallsManager extends AppManager {
     if(groupCall?._ === 'groupCall') {
       let modified = false;
       if(hasLeft) {
-        // Clamped like tdesktop's _serverParticipantsCount: a `left` for a row
-        // whose join this bookkeeping never counted (polls carry no
-        // `just_joined`) drifted the counter below zero. The next
-        // updateGroupCall / roster page resets it to the server's value anyway.
+        // clamped like tdesktop: polls carry no `just_joined`, so a `left` could drive the counter below zero
         if(groupCall.participants_count > 0) {
           --groupCall.participants_count;
           modified = true;
@@ -427,7 +367,6 @@ export class AppGroupCallsManager extends AppManager {
     if(hasLeft) {
       participants.delete(peerId);
     } else {
-      // * in the call now: no longer invited (tdesktop data_group_call.cpp:831)
       this.pendingInvites.remove(groupCallId, peerId);
     }
 
@@ -457,7 +396,6 @@ export class AppGroupCallsManager extends AppManager {
     const cachedParticipant = optimistic ? undefined : this.getCachedParticipants(groupCallId).get(participantPeerId);
     const cachedParticipantRevision = cachedParticipant && this.participantRevisions.get(cachedParticipant);
     // Our own row is addressed as whoever we joined as: a channel when we speak as one
-    // (tdesktop sendSelfUpdate passes joinAs()->input()).
     const peerId = participant.pFlags.self && (!participantPeerId || participantPeerId.isUser()) ?
       NULL_PEER_ID :
       participantPeerId;
@@ -472,7 +410,6 @@ export class AppGroupCallsManager extends AppManager {
       presentation_paused: options.presentationPaused
     });
 
-    // Publish a non-optimistic row only after the server accepts the mutation.
     if(!optimistic) {
       const currentParticipant = this.getCachedParticipants(groupCallId).get(participantPeerId);
       const cacheUnchanged = currentParticipant === cachedParticipant &&
@@ -488,8 +425,7 @@ export class AppGroupCallsManager extends AppManager {
     try {
       this.apiUpdatesManager.processUpdateMessage(updates);
     } catch(error) {
-      // The server already accepted this exact participant state. Rejecting
-      // here would make the caller roll back capture to the pre-RPC state.
+      // already accepted: rejecting would make the caller roll back capture
       this.log.error('edit group call participant update processing failed after RPC acceptance', error);
     }
   }
@@ -498,23 +434,17 @@ export class AppGroupCallsManager extends AppManager {
     return this.groupCalls.get(id);
   }
 
-  /** The account itself unless `peerId` is someone else we speak as. */
   private getJoinAsInputPeer(peerId?: PeerId): InputPeer {
     return !peerId || peerId === this.rootScope.myId ?
       this.appPeersManager.getInputPeerSelf() :
       this.appPeersManager.getInputPeerById(peerId);
   }
 
-  /**
-   * phone.getGroupCallJoinAs plus the chat's saved `groupcall_default_join_as`, resolved the way
-   * tdesktop's ChooseJoinAsProcess::processList does.
-   */
   public async getGroupCallJoinAs(peerId: PeerId): Promise<GroupCallJoinAsOptions> {
     const [result, chatFull] = await Promise.all([
       this.apiManager.invokeApiSingle('phone.getGroupCallJoinAs', {
         peer: this.appPeersManager.getInputPeerById(peerId)
       }),
-      // only for the preselection: without it the account is preselected
       Promise.resolve(this.appProfileManager.getChatFull(peerId.toChatId())).catch((err): ChatFull => {
         this.log.warn('chat full for the default join-as failed', err);
         return undefined;
@@ -539,28 +469,13 @@ export class AppGroupCallsManager extends AppManager {
       join_as: this.getJoinAsInputPeer(joinAsPeerId)
     });
 
-    // what the next getGroupCallJoinAs preselects, without refetching the chat
     const chatFull = this.appProfileManager.getCachedFullChat(peerId.toChatId());
     if(chatFull && chatFull._ !== 'communityFull') {
       chatFull.groupcall_default_join_as = this.appPeersManager.getOutputPeer(joinAsPeerId);
     }
   }
 
-  /**
-   * Peers whose group call is running right now — the "Active video chats"
-   * block above the call log (tdesktop's `GroupCalls::ListController`,
-   * calls_box_controller.cpp:186). Like it, this is built from the cached chat
-   * list rather than from a request, and `call_not_empty` alone is the test —
-   * `ChannelHasActiveCall` (data_peer_values.cpp:542) reads that one flag, and
-   * a call with `call_active` but nobody in it is not worth listing.
-   *
-   * tdesktop seeds the block from the pinned dialogs plus the first
-   * `kFirstPageCount` of the list, then keeps it current by watching
-   * `PeerUpdate::Flag::GroupCall` for ANY peer — so a call that starts in a
-   * chat further down still shows up. Here the whole cached folder is walked
-   * instead: it reaches the same end state, and re-running one pass over an
-   * in-memory list is cheaper than maintaining a second, unbounded index.
-   */
+  /** Built from the cached chat list, `call_not_empty` alone is the test (tdesktop ListController); walks the whole cached folder rather than tdesktop's pinned-plus-first-page seed. */
   public async getActiveGroupCalls(): Promise<ActiveGroupCallEntry[]> {
     const peerIds: PeerId[] = [];
     for(const dialog of this.dialogsStorage.getFolderDialogs(FOLDER_ID_ALL)) {
@@ -568,17 +483,13 @@ export class AppGroupCallsManager extends AppManager {
         continue;
       }
 
-      // Both `chat` and `channel` carry the flag.
       const chat = this.appChatsManager.getChat(dialog.peerId.toChatId());
       if((chat as Chat.chat | Chat.channel)?.pFlags?.call_not_empty) {
         peerIds.push(dialog.peerId);
       }
     }
 
-    // A chat flag says a call is running, not what kind it is: only the call
-    // itself carries `rtmp_stream`, and a stream is watched (joinLiveStream →
-    // the RTMP viewer) rather than joined as a participant. There are only ever
-    // a handful of live calls, so resolving each is cheap.
+    // only the call itself carries `rtmp_stream`; a stream is watched, not joined
     return Promise.all(peerIds.map(async(peerId) => {
       let rtmp = false;
       try {
@@ -597,8 +508,6 @@ export class AppGroupCallsManager extends AppManager {
   private savePhoneGroupCall(result: PhoneGroupCall, nextOffsetMode: NextOffsetSaveMode): GroupCall {
     if(result.call._ === 'groupCall' &&
       this.isParticipantVersionOlder(result.call.id, result.call.version)) {
-      // The discarded snapshot carried participant rows; make sure a fresh
-      // consistent page replaces them rather than dropping them outright.
       if(result.participants?.length) {
         this.resyncParticipantsAfterDroppedUpdate(result.call.id);
       }
@@ -617,9 +526,7 @@ export class AppGroupCallsManager extends AppManager {
     this.appUsersManager.saveApiUsers(result.users);
     this.appChatsManager.saveApiChats(result.chats);
 
-    // Keep the server's participants_count authoritative. Importing participants
-    // can transiently adjust `just_joined` counters, so save them first and let
-    // the following saveGroupCall restore the exact server count.
+    // save the participants first: importing adjusts `just_joined` counters, the saveGroupCall after restores the server count
     if(result.call._ !== 'groupCallDiscarded') {
       this.saveApiParticipants(result.call.id, result.participants);
     }
@@ -664,11 +571,7 @@ export class AppGroupCallsManager extends AppManager {
     });
   }
 
-  /**
-   * The chat's call as the server has it now, if one is running there and is `id` when that is given — what a
-   * link may put us into (tdesktop SessionNavigation::joinVoiceChatFromLink asks channels.getFullChannel first:
-   * a call the cache still holds may be over). None otherwise.
-   */
+  /** The call as the server has it now (a cached one may be over; tdesktop asks getFullChannel first); `id` narrows it. */
   public async getRunningGroupCall(chatId: ChatId, id?: GroupCallId): Promise<GroupCall.groupCall> {
     const chatFull = await this.appProfileManager.getChatFull(chatId, true);
     const input = (chatFull as ChatFull.channelFull | ChatFull.chatFull).call as InputGroupCall.inputGroupCall;
@@ -680,22 +583,12 @@ export class AppGroupCallsManager extends AppManager {
     return call._ === 'groupCall' ? call : undefined;
   }
 
-  /**
-   * Resolve any conference reference (canonical id, slug or invite message)
-   * through the domain manager before UI policy decides whether this is the
-   * call that is already open. Keeping this here also makes sure the returned
-   * peers, call and participant rows enter the same caches as getGroupCallFull.
-   */
+  /** The returned peers, call and rows enter the same caches as getGroupCallFull. */
   public async resolveConferenceCall(input: InputGroupCall): Promise<GroupCall> {
     return (await this.fetchConferenceCall(input, 0)).call;
   }
 
-  /**
-   * The same resolve, plus the people the server lists as being in the call —
-   * what the join confirmation shows. Reported from the response rather than
-   * from the participant cache, which can still hold rows from an earlier
-   * visit to this call.
-   */
+  /** The people come from the response, not the cache, which may hold rows of an earlier visit. */
   public async resolveConferenceCallPreview(input: InputGroupCall, limit = CONFERENCE_PREVIEW_PARTICIPANTS_LIMIT) {
     const {call, participants} = await this.fetchConferenceCall(input, limit);
     return {
@@ -784,23 +677,6 @@ export class AppGroupCallsManager extends AppManager {
     return groupCallToInput(groupCall as GroupCall.groupCall);
   }
 
-  // public generateSelfParticipant(): GroupCallParticipant {
-  //   const mainSources = this.currentGroupCall.connections.main.sources;
-  //   const presentationSources = this.currentGroupCall.connections.presentation?.sources;
-  //   return {
-  //     _: 'groupCallParticipant',
-  //     pFlags: {
-  //       can_self_unmute: true,
-  //       self: true
-  //     },
-  //     source: mainSources.audio.source,
-  //     video: this.generateSelfVideo(mainSources.video),
-  //     presentation: presentationSources && this.generateSelfVideo(presentationSources.video, presentationSources.audio?.source),
-  //     date: tsNow(true),
-  //     peer: this.appPeersManager.getOutputPeer(rootScope.myId)
-  //   };
-  // }
-
   public async getGroupCallParticipants(id: GroupCallId) {
     const {generation, nextOffset, setNextOffset} = this.prepareToSavingNextOffset(id);
 
@@ -819,9 +695,7 @@ export class AppGroupCallsManager extends AppManager {
             return;
           }
           if(this.isParticipantVersionOlder(id, groupCallParticipants.version)) {
-            // This may be the one-and-only initial page of a legacy join —
-            // discarding it silently would leave every listed participant
-            // without a recv m-line. Heal through the bounded resync.
+            // may be the one initial page of a legacy join: discarding it leaves participants without a recv m-line
             this.resyncParticipantsAfterDroppedUpdate(id);
             return;
           }
@@ -835,8 +709,7 @@ export class AppGroupCallsManager extends AppManager {
 
           setNextOffset(newNextOffset);
         },
-        // A new main connection for the same call id must never inherit the raw
-        // response promise started by the previous connection generation.
+        // a new main connection must never inherit the previous generation's raw response promise
         options: {cacheKey: JSON.stringify([id, generation, nextOffset || ''])}
       });
     }
@@ -847,12 +720,7 @@ export class AppGroupCallsManager extends AppManager {
     };
   }
 
-  /**
-   * Resolve participant rows by an SSRC observed on the media path. Telegram
-   * transports SSRCs as signed int32 values, while WebRTC exposes an unsigned
-   * synchronizationSource. The caller validates E2E membership before saving
-   * any returned row into the participant cache.
-   */
+  /** Telegram transports SSRCs as signed int32, WebRTC exposes unsigned; the caller validates E2E membership before saving rows. */
   public async getGroupCallParticipantsBySources(
     id: GroupCallId,
     sources: number[]
@@ -874,24 +742,13 @@ export class AppGroupCallsManager extends AppManager {
       return [];
     }
 
-    // This is a targeted slice, not a complete participant-state snapshot.
-    // Its version must neither advance the global cursor (which would make us
-    // skip intervening updates for other peers) nor be rejected by that cursor
-    // (an older slice can still resolve the exact requested SSRC safely; the
-    // instance validates current E2E membership and ownership before saving).
+    // a targeted slice: its version must neither advance the global cursor nor be rejected by it
     this.appChatsManager.saveApiChats(result.chats);
     this.appUsersManager.saveApiUsers(result.users);
     return result.participants;
   }
 
-  /**
-   * The call plus the first `limit` participant peers — everything the chat
-   * topbar plate needs to render (title, counter, avatar stack) in one hop,
-   * without shipping the whole participants map across the worker boundary.
-   *
-   * `getGroupCallFull` short-circuits on an already-cached call, so the roster
-   * can still be empty after it resolves — fall back to an explicit fetch then.
-   */
+  /** `getGroupCallFull` short-circuits on a cached call, so the roster may still be empty: fetch explicitly then. */
   public async getGroupCallPreview(id: GroupCallId, limit: number) {
     const call = await this.getGroupCallFull(id);
     if(call._ !== 'groupCall') {
@@ -912,42 +769,19 @@ export class AppGroupCallsManager extends AppManager {
     return {call, peerIds};
   }
 
-  /**
-   * Re-fetch the full SFU participant list and reconcile it against our cache.
-   *
-   * Conferences (TdE2E) don't get reliable `updateGroupCallParticipants` pushes
-   * the way legacy voice chats do — the official clients drive conference
-   * membership off the e2e blockchain and poll the SFU for the matching
-   * participant objects (tdesktop `trackParticipantsWithAccess`, Android
-   * `ConferenceCall.checkParticipants`). Without an equivalent here the count +
-   * roster freeze at their connect-time snapshot. `GroupCallInstance` calls this
-   * on a timer and whenever the e2e group_state changes.
-   *
-   * Unlike `getGroupCallParticipants`, this always does a fresh fetch (it
-   * ignores the pagination cursor) and additionally marks cached participants
-   * that are no longer present as `left`, so leaves propagate too.
-   *
-   * Returns what the server listed (see `ConferenceRosterSnapshot`) so the tab
-   * can reconcile it against the e2e chain membership — the roster alone is NOT
-   * the access list, see `@lib/calls/e2e/conferenceMembership`.
-   */
+  /** Conferences get no reliable participant pushes: re-fetches the full list ignoring the cursor and marks absent cached participants `left`. Returns what the server listed (`ConferenceRosterSnapshot`); the roster is NOT the access list (`@lib/calls/e2e/conferenceMembership`). */
   public refreshConferenceParticipants(
     id: GroupCallId,
     options?: {includeSelf?: boolean, selfSource?: number}
   ): Promise<ConferenceRosterSnapshot | false> {
     const groupCall = this.getGroupCall(id);
     if(!groupCall || groupCall._ !== 'groupCall') {
-      // No cached call → getGroupCallInput would throw, so there is nothing to
-      // fetch. Answer `false` straight away (before any dedup bookkeeping) so
-      // the instance's watchdog sees the roster sync isn't running and
-      // re-hydrates.
+      // nothing to fetch: answer `false` before any dedup so the instance watchdog re-hydrates
       return Promise.resolve(false);
     }
 
     const existing = this.conferenceRosterFetches.get(id);
     if(existing) {
-      // The poll timer, the chain-change hook and the stall watchdog all call
-      // this; a walk already in flight answers all of them.
       return existing;
     }
 
@@ -961,18 +795,7 @@ export class AppGroupCallsManager extends AppManager {
     return promise;
   }
 
-  /**
-   * Walk `phone.getGroupParticipants` until the roster is exhausted, then
-   * reconcile it against the cache.
-   *
-   * Paging is what makes `complete` mean anything. Deciding it from one page
-   * meant comparing the page length against the server's own `count`, so a
-   * backend could return a FULL page alongside an inflated count and keep the
-   * roster permanently "incomplete" — which switched off chain reconciliation
-   * entirely: no disclosure of chain-only key holders, and no `only_left` rekey
-   * to evict them. Walking to a short page makes completeness something we
-   * observe instead of something we are told.
-   */
+  /** Walks to a short page: completeness is observed, not inferred from the server's `count` (an inflated count kept it "incomplete" and switched off chain reconciliation). */
   private async fetchWholeConferenceRoster(
     id: GroupCallId,
     generation: number,
@@ -983,22 +806,14 @@ export class AppGroupCallsManager extends AppManager {
     }
 
     const selfPeerId = this.rootScope.myId;
-    // Some snapshots omit pFlags.self even though peer identity is exact. The
-    // instance requires that flag to install its canonical self participant,
-    // so normalize only the row whose peer id is our own.
+    // some snapshots omit pFlags.self: normalize only the row of our own peer id
     const normalizeParticipant = (participant: GroupCallParticipant): GroupCallParticipant => {
       if(getPeerId(participant.peer) !== selfPeerId || participant.pFlags.self) {
         return participant;
       }
       return {...participant, pFlags: {...participant.pFlags, self: true as const}};
     };
-    // A dispatched self row runs the instance's `source !== participant.source`
-    // kill switch, which ends the whole call — the reason ordinary polls skip
-    // self entirely. The hydration path may include it, but only when the
-    // snapshot's source matches the live connection: a server snapshot that
-    // still shows a previous connection's self row (replication lag, a ghost
-    // row after a tab-reload rejoin) must be skipped and retried, never fed to
-    // the kill switch. Observed live as "I get dropped when someone joins".
+    // a dispatched self row runs the `source !== participant.source` kill switch that ends the call: skip a snapshot whose source differs from the live connection (ghost rows after a reload rejoin)
     const acceptParticipant = (participant: GroupCallParticipant): boolean => {
       if(getPeerId(participant.peer) !== selfPeerId) return true;
       if(!options?.includeSelf) return false;
@@ -1017,22 +832,13 @@ export class AppGroupCallsManager extends AppManager {
     let offset = '';
     let count = 0;
     let complete = false;
-    // The roster can change under a cursor walk. `version` is the server's own
-    // generation counter for the participant list, so if it moves between pages
-    // the pages we stitched together never coexisted — and a participant that
-    // shifted across the cursor boundary would be missing from the union. That
-    // matters here more than it looks: an "absent" participant is marked left,
-    // and if they are on the e2e chain they are also reported as a chain-only
-    // key holder and scheduled for only_left eviction. Refuse to call such a
-    // walk complete.
+    // a version change between pages means the union never coexisted: refuse to call it complete (an "absent" participant is marked left and may be evicted via only_left)
     let version: number | undefined;
     let haveVersion = false;
 
     for(let page = 0; page < MAX_CONFERENCE_ROSTER_PAGES; ++page) {
       const groupCall = this.getGroupCall(id);
       if(!groupCall || groupCall._ !== 'groupCall') {
-        // No cached call → getGroupCallInput would throw. Report `false` so the
-        // instance's watchdog sees the roster sync isn't running and re-hydrates.
         return false;
       }
 
@@ -1058,39 +864,24 @@ export class AppGroupCallsManager extends AppManager {
       normalizedParticipants.push(...pageParticipants);
       count = result.count;
 
-      // Apply each page AS IT ARRIVES — adds late joiners (and their SSRCs, so
-      // the conference recv transceivers get created) and refreshes muted/video
-      // state. This is the only delivery path for conference participant rows
-      // (there are no reliable pushes), so it must not be hostage to the WHOLE
-      // walk finishing untorn: on a large churning roster a mid-walk version
-      // bump used to discard every page, and a joiner's audio/video never
-      // appeared for the rest of the call. Each page passed the version gate
-      // above, so per-row application is at least as fresh as the cache;
-      // only leave-reconciliation below needs the complete coherent union.
+      // pages apply as they arrive (the only delivery path for conference rows); only leave-reconciliation needs the complete union
       this.saveApiParticipants(id, pageParticipants.filter(acceptParticipant));
 
       if(!haveVersion) {
-        // Track "have we seen one" separately: keying off `version === undefined`
-        // meant a first page whose `version` was itself undefined never latched,
-        // so the consistency check silently never ran for the rest of the walk.
+        // track "seen one" separately: a first page with undefined `version` must still latch the check
         haveVersion = true;
         version = result.version;
       } else if(result.version !== version) {
-        // The list moved mid-walk; the union is not a snapshot of anything.
         break;
       }
 
-      // A short page or an empty cursor is the end of the list. The cursor is
-      // needed for exact multiples of the page limit: a 100/200-member roster
-      // legitimately ends on a full page, so requiring one more short page
-      // would mark that complete snapshot incomplete forever.
+      // a full page with an empty cursor ends the list too (a 100/200-member roster ends on a full page)
       if(result.participants.length < GROUP_CALL_PARTICIPANTS_LOAD_LIMIT || !result.next_offset) {
         complete = true;
         break;
       }
 
-      // A repeated non-empty cursor cannot make progress. Stop, but do NOT
-      // claim completeness.
+      // a repeated cursor cannot make progress: stop, not complete
       if(result.next_offset === offset) {
         break;
       }
@@ -1105,27 +896,13 @@ export class AppGroupCallsManager extends AppManager {
     }
 
     if(!complete) {
-      // Worth saying out loud rather than returning a quiet `false`. An
-      // incomplete roster disables chain reconciliation entirely — no
-      // disclosure of chain-only key holders, no only_left rekey — so a backend
-      // that never lets the walk finish switches the whole defence off. The
-      // caller escalates when it keeps happening.
+      // an incomplete roster disables chain reconciliation, so a backend that never completes the walk switches the defence off: say it loudly
       this.log.warn('conference roster walk did not complete', {id, pages: MAX_CONFERENCE_ROSTER_PAGES, got: normalizedParticipants.length});
     }
 
     const cached = this.getCachedParticipants(id);
 
-    // `left` rows are NOT roster membership. This set is what the e2e chain is
-    // diffed against, and the chain — not the SFU — is the access list, so
-    // counting a `left` row as "present" hides whoever it names. A backend that
-    // self-adds an identity to the chain and then reports it as `left` used to
-    // vanish from both paths at once: present here (so never a chain-only
-    // member) and absent from the participant list (saveApiParticipant
-    // early-returns for an uncached `left` row) — while still holding the key.
-    // tdesktop erases `left` before anything else (data_group_call.cpp:726-744),
-    // so such an identity stays in its stale set and is rekeyed away from.
-    // And it is a peer's LAST row that says it: the rows are applied in order, so a row listing
-    // someone that a later `left` row takes back has left nothing in the cache to count.
+    // `left` rows are not roster membership (the chain, not the SFU, is the access list): counting one hides whoever it names. A peer's LAST row decides, rows apply in order
     const lastRows = new Map<string, GroupCallParticipant>();
     for(const participant of normalizedParticipants) {
       const {peer} = participant;
@@ -1138,24 +915,14 @@ export class AppGroupCallsManager extends AppManager {
     .filter((userId) => userId !== undefined)
     .map(String);
 
-    // Reconcile leaves: a cached participant absent from the fresh list has
-    // left. Only safe on a complete roster — with a truncated one "absent" just
-    // means "on a page we never got", and we'd evict real participants.
+    // only safe on a complete roster: with a truncated one "absent" means "on a page we never got"
     if(complete) {
-      // Snapshot the entries first — saveApiParticipant mutates the map.
-      // Identify ourselves by IDENTITY, never by a server-supplied flag on a
-      // cached row. `pFlags.self` comes from the server and `safeReplaceObject`
-      // overwrites the cached row wholesale, so a row that arrives without the
-      // flag drops our own guard — and since a `left` row no longer counts as
-      // roster presence, we would then synthesise a `left` for ourselves and
-      // evict the user from their own call.
+      // snapshot the entries first (saveApiParticipant mutates the map); identify ourselves by IDENTITY, not by the server's pFlags.self, or a row without it would make us synthesise a `left` for ourselves
       for(const [peerId, participant] of [...cached]) {
         if(peerId === selfPeerId || participant.pFlags.self || freshPeerIds.has(peerId)) {
           continue;
         }
 
-        // Mirror the shape a server `left` update would carry. This drives
-        // group_call_participant (roster removal) + the count decrement.
         this.saveApiParticipant(id, {
           ...participant,
           pFlags: {...participant.pFlags, left: true}
@@ -1163,12 +930,8 @@ export class AppGroupCallsManager extends AppManager {
       }
     }
 
-    // Row application happened per page inside the walk (see the loop) — only
-    // the leave-reconciliation above and chain reconciliation (via the returned
-    // snapshot) require the complete coherent union.
 
-    // Server count is authoritative — the per-participant +/- bookkeeping in
-    // saveApiParticipant can't see joins (no `just_joined` on a poll).
+    // the server count is authoritative: polls carry no `just_joined`
     if(groupCall.participants_count !== count) {
       groupCall.participants_count = count;
       this.rootScope.dispatchEvent('group_call_update', groupCall);
@@ -1180,22 +943,17 @@ export class AppGroupCallsManager extends AppManager {
   private processGroupCallTermination(call: InputGroupCall, updates: Updates): void {
     if(call._ === 'inputGroupCall') {
       this.invalidateParticipantFetches(call.id);
-      // Clear pagination/cache before processing the response so a malformed
-      // update cannot leave stale participant state behind for a later join.
+      // clear pagination/cache before processing: a malformed update must not leave stale participant state
       this.participants.delete(call.id);
     }
     try {
       this.apiUpdatesManager.processUpdateMessage(updates);
     } catch(error) {
-      // Leave/discard is already committed server-side; callers must not retry
-      // it because only local application of the returned updates failed.
+      // the leave is committed server-side: callers must not retry it
       this.log.error('terminate group call update processing failed after RPC acceptance', error);
     }
   }
 
-  // Which of `sources` the server still holds for us in the call — an empty
-  // answer for our main source means it dropped us and the client must rejoin
-  // (tdesktop / iOS checkGroupCall).
   public checkGroupCall(call: InputGroupCall, sources: number[]): Promise<number[]> {
     return this.apiManager.invokeApi('phone.checkGroupCall', {call, sources});
   }
@@ -1271,10 +1029,7 @@ export class AppGroupCallsManager extends AppManager {
     params: DataJSON,
     options: GroupCallConnectionInstance['options']
   ): Promise<ResolvedGroupCallConnection> {
-    // Conference invitees may not have a cached id+access_hash yet — they pass
-    // `inputGroupCallSlug` or `inputGroupCallInviteMessage` instead. Honour
-    // the override when set; the join response carries the real
-    // updateGroupCall(id, access_hash) which the rest of the app picks up.
+    // conference invitees pass `inputGroupCallSlug` / `inputGroupCallInviteMessage`; the join response carries the real id and access_hash
     const groupCallInput = (options.type === 'main' && options.e2eCallInput) ?
       options.e2eCallInput :
       this.getGroupCallInput(groupCallId);
@@ -1284,8 +1039,7 @@ export class AppGroupCallsManager extends AppManager {
         groupCallInput :
         options.e2eExpectedCallInput;
       if(expectedCallInput?._ === 'inputGroupCall') {
-        // Invalidate the previous connection before the rejoin RPC starts: an
-        // old page can resolve while that RPC is still in flight.
+        // invalidate the previous connection before the rejoin RPC: an old page can resolve meanwhile
         this.invalidateParticipantFetches(expectedCallInput.id);
         invalidatedParticipantFetchCallId = expectedCallInput.id;
       }
@@ -1302,9 +1056,7 @@ export class AppGroupCallsManager extends AppManager {
 
       if(options.inviteHash) request.invite_hash = options.inviteHash;
 
-      // Conference (TdE2E) extras — only set when the caller drove the join
-      // through the e2e path. Server distinguishes a conference join by the
-      // presence of both fields.
+      // the server tells a conference join by the presence of both fields
       if(options.e2ePublicKey) request.public_key = options.e2ePublicKey;
       if(options.e2eBlock) request.block = options.e2eBlock;
 
@@ -1324,9 +1076,7 @@ export class AppGroupCallsManager extends AppManager {
     let acceptedCallInput = groupCallInput;
     try {
       const connectionUpdate = this.getGroupCallConnectionUpdate(updates, 'joinGroupCall');
-      // A canonical request already proves its identity. Slug/message requests
-      // keep their revocable authorization, while the separately supplied
-      // preview identity is the only canonical call they may promote to.
+      // slug/message requests keep their revocable authorization; only the supplied preview identity may be promoted
       const expectedCallInput = options.type === 'main' ? options.e2eExpectedCallInput : undefined;
       const groupCallUpdate = findResolvedGroupCallUpdate(updates, groupCallInput, expectedCallInput);
       if(groupCallInput._ !== 'inputGroupCall' && !groupCallUpdate) {
@@ -1349,9 +1099,7 @@ export class AppGroupCallsManager extends AppManager {
         'joinGroupCall'
       );
     } catch(error) {
-      // The RPC already mutated server state. Compensate here because a thrown
-      // manager call cannot carry custom Error fields reliably through the
-      // worker proxy. The original post-processing error remains the rejection.
+      // the RPC already mutated server state: compensate here, a thrown error loses custom fields through the worker proxy
       try {
         await this.rollbackAcceptedGroupCallJoin(acceptedCallInput, params, options.type);
       } catch(rollbackError) {
@@ -1412,13 +1160,10 @@ export class AppGroupCallsManager extends AppManager {
     const resolvedCallInput = groupCallToInput(cachedGroupCall);
 
     const extended = connectionUpdate as ResolvedGroupCallConnection;
-    // Cloneable acceptance metadata crosses the manager proxy boundary. The
-    // controller uses it for compensation if worker commit, SDP parsing or
-    // setRemoteDescription fails after this method returns.
+    // cloneable metadata for the controller's compensation if commit, SDP parsing or setRemoteDescription fails after return
     extended.acceptedCallInput = resolvedCallInput;
     if(groupCallUpdate) {
-      // Keep the id in its native (fetchLong) form — number for small ids,
-      // string for large — so it stays === the manager's cache key.
+      // keep the native fetchLong form so it stays === the cache key
       extended.resolvedCallId = cachedGroupCall.id;
       extended.resolvedAccessHash = cachedGroupCall.access_hash;
       extended.resolvedGroupCall = cachedGroupCall;
@@ -1446,8 +1191,7 @@ export class AppGroupCallsManager extends AppManager {
     try {
       this.apiUpdatesManager.processUpdateMessage(updates);
     } catch(error) {
-      // The presentation source is already gone server-side. Keep teardown
-      // successful instead of retrying an accepted leave.
+      // the source is gone server-side: keep teardown successful
       this.log.error('leave group call presentation update processing failed after RPC acceptance', error);
     }
   }
@@ -1466,7 +1210,6 @@ export class AppGroupCallsManager extends AppManager {
     dcId ??= full.stream_dc_id || await this.apiManager.getBaseDcId();
 
     try {
-      // * the call as the app has it (see fetchRtmpState)
       const res = await this.apiManager.invokeApi('phone.getGroupCallStreamChannels', {call: groupCallToInput(full)}, {dcId});
       return {
         channels: res.channels,
@@ -1477,10 +1220,7 @@ export class AppGroupCallsManager extends AppManager {
       assumeType<ApiError>(error);
 
       if(error.type?.indexOf('CALL_MIGRATE') === 0) {
-        // Bounded: the server used to be able to bounce us between DCs forever
-        // (every answer re-entered with a fresh budget), and a bare
-        // `CALL_MIGRATE_` crashed on the match. A DC that names itself again
-        // or more than a few hops is a server fault, not a route to follow.
+        // bounded: a bare `CALL_MIGRATE_` or a DC naming itself again is a server fault, not a route to follow
         const migrateDcId = +error.type.match(/^CALL_MIGRATE_(\d+)$/)?.[1] as DcId;
         if(!migrateDcId || migrateDcId === dcId || migrations >= MAX_RTMP_STATE_MIGRATIONS) {
           throw error;
@@ -1497,11 +1237,7 @@ export class AppGroupCallsManager extends AppManager {
     }
   }
 
-  /**
-   * The service worker asks for a live stream by the call in its URL, which a page or a file being played can name
-   * as well: the call is one the app has, by its id, and what goes to the server is made from it - never the object
-   * the URL had in its place
-   */
+  /** The call is one the app has, by its id; what goes to the server is made from it, never the URL's object. */
   public fetchRtmpState(call: InputGroupCall.inputGroupCall, overwrite?: boolean) {
     const callId = call.id;
     const cached = this.cachedStreamChannels.get(callId);
@@ -1522,10 +1258,8 @@ export class AppGroupCallsManager extends AppManager {
   }
 
   public async fetchRtmpPart(location: InputFileLocation.inputGroupCallStream, dcId: number) {
-    // return Promise.reject(makeError('TIME_TOO_BIG'));
     const result = await this.apiFileManager.requestFilePart({
       dcId,
-      // * the call as the app has it, like fetchRtmpState's
       location: {...location, call: this.getGroupCallInput((location.call as InputGroupCall.inputGroupCall).id)},
       offset: 0,
       limit: 512 * 1024,
@@ -1552,8 +1286,7 @@ export class AppGroupCallsManager extends AppManager {
       start: true,
       call,
       video: params.recordVideo,
-      // `video` and `video_portrait` share flags.2: a defined orientation sets the
-      // bit, so it goes only with a video recording (tdesktop toggleRecording).
+      // `video` and `video_portrait` share flags.2: orientation goes only with a video recording (tdesktop toggleRecording)
       video_portrait: params.recordVideo ? !params.videoHorizontal : undefined,
       title: params.name || undefined
     });
@@ -1570,11 +1303,6 @@ export class AppGroupCallsManager extends AppManager {
     this.apiUpdatesManager.processUpdateMessage(updates);
   }
 
-  // Wraps phone.toggleGroupCallSettings — used by the in-call settings popup
-  // to flip "Mute new participants" mid-call. Server returns an Updates set
-  // that contains an updateGroupCall with the new join_muted flag; pushing it
-  // through apiUpdatesManager lets every open UI (this popup, sidebars, etc.)
-  // see the change via the existing group_call_update event.
   public async toggleGroupCallSettings(id: GroupCallId, options: {
     joinMuted?: boolean,
     resetInviteHash?: boolean
@@ -1588,16 +1316,7 @@ export class AppGroupCallsManager extends AppManager {
     this.apiUpdatesManager.processUpdateMessage(updates);
   }
 
-  /**
-   * Create a conference that exists only as a link: `phone.createConferenceCall`
-   * with none of the join flags set, exactly as tdesktop's `MakeConferenceCall`
-   * does (calls_group_common.cpp:497). The creator is NOT a participant — the
-   * call sits empty until someone opens the link, which is what lets the Call
-   * Link box offer "be the first to join".
-   *
-   * Distinct from `createConferenceCall` above, which creates AND joins in one
-   * request and therefore needs the E2E key material.
-   */
+  /** Link-only conference (no join flags, as tdesktop MakeConferenceCall): the creator is NOT a participant; unlike `createConferenceCall`, needs no E2E key material. */
   public async createConferenceCallLink(): Promise<{call: InputGroupCall.inputGroupCall, link: string}> {
     const updates = await this.apiManager.invokeApi('phone.createConferenceCall', {
       random_id: nextRandomUint(32)
@@ -1618,7 +1337,7 @@ export class AppGroupCallsManager extends AppManager {
     return {call, link};
   }
 
-  /** tdesktop GroupCall::changeTitle; an empty title gives the call back the chat's name. */
+  // An empty title restores the chat's name, as in tdesktop's `GroupCall::changeTitle`.
   public async editGroupCallTitle(id: GroupCallId, title: string): Promise<void> {
     const updates = await this.apiManager.invokeApi('phone.editGroupCallTitle', {
       call: this.getGroupCallInput(id),
@@ -1628,15 +1347,10 @@ export class AppGroupCallsManager extends AppManager {
     this.apiUpdatesManager.processUpdateMessage(updates);
   }
 
-  /**
-   * phone.inviteToGroupCall in slices, the way tdesktop GroupCall::inviteUsers sends them.
-   * Resolves with the users of the slices the server accepted; a refused slice is not an
-   * error of the others.
-   */
+  /** A refused slice is not an error of the others. */
   public async inviteToGroupCall(id: GroupCallId, userIds: UserId[]): Promise<UserId[]> {
     const call = this.getGroupCallInput(id);
-    // * invited from the moment they are asked for, and still invited if their slice is refused (tdesktop
-    // * GroupCall::inviteUsers registers them before sending)
+    // invited from the moment they are asked for, and still if their slice is refused (as tdesktop)
     for(const userId of userIds) {
       this.registerPendingInvite(id, userId.toPeerId(false), false);
     }
@@ -1665,9 +1379,6 @@ export class AppGroupCallsManager extends AppManager {
     return invited.flat();
   }
 
-  // Wraps phone.exportGroupCallInvite. `can_self_unmute` is the listener /
-  // speaker distinction tdesktop draws in lng_group_call_share; the caller
-  // (shareGroupCallInviteLink) decides who may ask for the speaker link.
   public async exportGroupCallInvite(id: GroupCallId, canSelfUnmute?: boolean) {
     const result = await this.apiManager.invokeApiSingle('phone.exportGroupCallInvite', {
       call: this.getGroupCallInput(id),
@@ -1677,16 +1388,10 @@ export class AppGroupCallsManager extends AppManager {
     return result.link;
   }
 
-  // ===== Pending invitations =====
-
   public getPendingInvites(id: GroupCallId): GroupCallPendingInvitesSnapshot {
     return this.pendingInvites.snapshot(id);
   }
 
-  /**
-   * A row for someone invited (`calling`: a conference ringing them). Someone in the call already is not
-   * registered (tdesktop Session::registerInvitedToCallUser matches by peer).
-   */
   public registerPendingInvite(id: GroupCallId, peerId: PeerId, calling: boolean, messageIds?: number[]) {
     if(this.participants.get(id)?.has(peerId)) {
       return;
@@ -1695,11 +1400,7 @@ export class AppGroupCallsManager extends AppManager {
     this.pendingInvites.register(id, peerId, calling, messageIds);
   }
 
-  /**
-   * phone.inviteConferenceCallParticipant was accepted: the user is called, with the outgoing invitation
-   * messages its answer carries. Before the answer's updates are applied, so a join or an edit among them
-   * settles the row after (tdesktop GroupCall::inviteToConference).
-   */
+  /** Registered before the answer's updates are applied, so a join or edit among them settles the row after (tdesktop inviteToConference). */
   public registerConferenceInvite(call: InputGroupCall, userId: UserId, updates: Updates) {
     const peerId = userId.toPeerId(false);
     let callId: GroupCallId = call._ === 'inputGroupCall' ? call.id : undefined;
@@ -1721,7 +1422,6 @@ export class AppGroupCallsManager extends AppManager {
     }
   }
 
-  /** A legacy video chat's "invited to the video chat" message names who are invited (tdesktop history_item.cpp:6736). */
   public registerInvitedToGroupCall(action: MessageAction.messageActionInviteToGroupCall) {
     if(action.call?._ !== 'inputGroupCall') {
       return;
@@ -1732,10 +1432,7 @@ export class AppGroupCallsManager extends AppManager {
     }
   }
 
-  /**
-   * Any edit of an outgoing invitation stops the calling, whatever the message says now: the invitation was
-   * declined, missed or answered (tdesktop history_item.cpp:2682). Called for edits of messages not loaded too.
-   */
+  /** Any edit of an outgoing invitation stops the calling (declined, missed or answered); also for messages not loaded. */
   public onConferenceInviteMessageEdit(message: Message) {
     const peerId = this.getOutgoingConferenceInvitePeerId(message);
     if(peerId) {
@@ -1743,26 +1440,22 @@ export class AppGroupCallsManager extends AppManager {
     }
   }
 
-  /** Private chats' and basic groups' messages deleted, by server id. */
   public onMessagesDeleted(messageIds: number[]) {
     this.pendingInvites.removeByMessages(messageIds);
   }
 
-  /** "Stop calling": the invitation is declined for them (tdesktop Instance::declineOutgoingConferenceInvite). */
   public async stopCallingPendingInvite(id: GroupCallId, peerId: PeerId): Promise<void> {
     const entry = this.pendingInvites.get(id, peerId);
     if(!entry?.calling || !entry.outgoingMessageIds.length) {
       return;
     }
 
-    // * stops at once, as tdesktop: the answers' edits only say the same again
     this.pendingInvites.stopCalling(id, peerId);
     await Promise.all(entry.outgoingMessageIds.map((messageId) => {
       return this.appCallsManager.declineConferenceCallInvite(messageId);
     }));
   }
 
-  /** "Discard invite": the invitation messages go for both sides, and the row with them. */
   public async discardPendingInvite(id: GroupCallId, peerId: PeerId): Promise<void> {
     const entry = this.pendingInvites.get(id, peerId);
     if(!entry?.outgoingMessageIds.length) {

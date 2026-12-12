@@ -1,14 +1,8 @@
 import {announcePasscodeChange, listenPasscodeChangesElsewhere, PASSCODE_CHANGE_LOCK, PASSCODE_CHANGE_WAIT, trackPasscodeChanges, whilePasscodeStays} from '@config/broadcastChannel';
 import {installWebLocks, removeWebLocks} from '@/tests/helpers/webLocks';
 import deferred from '@/tests/helpers/deferred';
-// * the store the settings are in, whether the passcode is on among them
 import {stored} from '@/tests/helpers/appStorageFake';
 
-// Another MTProto worker of the site turning the passcode on, changing it or turning it off: this one stops at once,
-// and its tabs start again only once that worker is done - started meanwhile, a worker would read the storages half
-// way through.
-
-// * the site's broadcast channel as the other worker hears it
 function createChannel() {
   const listeners: ((stage: 'changing' | 'changed') => void)[] = [];
   return {
@@ -55,7 +49,6 @@ test('its tabs start again when the other worker is gone without saying it is do
   const onChanged = vi.fn();
   listenPasscodeChangesElsewhere(channel, {onChanging: () => {}, onChanged});
 
-  // * the other worker holds the lock while it changes the passcode, and is gone with its last tab: the lock goes too
   let gone: () => void;
   navigator.locks.request(PASSCODE_CHANGE_LOCK, () => new Promise<void>((resolve) => gone = resolve));
   emit('changing');
@@ -67,9 +60,6 @@ test('its tabs start again when the other worker is gone without saying it is do
   expect(onChanged).toHaveBeenCalledTimes(1);
 });
 
-// * Its tab asked it to turn the passcode on or off, or change it, while the other worker did: it would start from what
-// * it read before that change, its passcode and key forgotten (`onChanging`) - one change would undo another, or wait
-// * for a key that never comes, holding the lock against every tab of the site
 test.each([
   ['before it hears of the other one', false],
   ['once it has heard of the other one', true]
@@ -135,10 +125,7 @@ test('a worker started while another one turns it off takes it for off: it may h
   expect(await DeferredIsUsingPasscode.isUsingPasscode()).toBe(false);
 });
 
-// * the worker stops serving its tabs - it closes, or another worker of the site has moved the slots, and it holds its
-// * accounts by the slots' numbers as they were - and its tabs start again: it holds them no longer than it has to
 describe('a worker that lets its changes of the passcode go', () => {
-  // * what the worker has under way: undefined once nothing
   const settled = async(changes: ReturnType<typeof trackPasscodeChanges>) => {
     const done = changes.whenDone();
     let isDone = !done;
@@ -175,7 +162,6 @@ describe('a worker that lets its changes of the passcode go', () => {
 
     changes.letGo?.();
     expect(await settled(changes)).toBe(true);
-    // * nor tells them of one it makes after
     changes.add((async() => {
       await (changes.tell ? changes.tell(tell) : tell());
     })());

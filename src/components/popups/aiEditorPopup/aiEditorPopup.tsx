@@ -28,14 +28,8 @@ export type AiEditorPopupProps = {
   onSend?: (text: LocalTextWithEntities, options?: AiEditorSendOptions) => AiEditorActionResult;
   onSendRichMessage?: (richMessage: RichMessage, options?: AiEditorSendOptions) => AiEditorActionResult;
   canSendWhenOnline?: () => boolean | Promise<boolean>;
-  /** When true, sending always opens the schedule popup and the send context menu is hidden */
   isScheduled?: boolean;
-  /** The request saved to be made on every message the chat sends, if one is */
   savedSendStyle?: AiSendStyle;
-  /**
-   * Keeps a request of the editor for the chat, to be made on every message it sends (or none, given none): "Always use
-   * in this chat". Whether it is kept
-   */
   onSaveSendStyle?: (style: AiSendStyle | undefined) => boolean;
 };
 

@@ -1,24 +1,8 @@
 import {expect, Page, test} from '@playwright/test';
 import {openChat, openChatList} from './chatList.helpers';
 
-/*
- * A set added to the user's (`stickers_installed`) reaches every list of sets, whatever its kind: a pack of custom
- * emoji added from a message, or on another device, came into the stickers panel as a category of its own and into
- * Settings → Stickers as a row, where it has no place - it belongs to the emoji panel. Each list takes the sets of
- * its kind only.
- *
- * The event is handed to this tab alone (`dispatchEventSingle`): nothing is added to the account. A sticker set the
- * lists do not hold shows that they listen.
- *
- * Like the other signed-in specs it runs against an authorized preview and skips without one:
- *
- *   bash scripts/start-preview.sh --detach    # prints the URL, say http://localhost:9001
- *   PLAYWRIGHT_BASE_URL=http://localhost:9001 npx playwright test e2e/stickersInstalledTypeApp.spec.ts
- */
-
 type Sets = {stickers: any, emojis: any};
 
-// * a sticker set the user has not added (a trending one), and a pack of custom emoji
 function pickSets(page: Page) {
   return page.evaluate(async(): Promise<Sets> => {
     const {appStickersManager} = (window as any).rootScope.managers;

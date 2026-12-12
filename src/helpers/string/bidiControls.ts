@@ -1,10 +1,5 @@
-/**
- * The marks that set the direction of what follows them (Unicode's Bidi_Control, as tdesktop's kBidiControls): drawn
- * as nothing, they reorder what is drawn after them
- */
 export const BIDI_CONTROLS_REG_EXP = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
-/** A text someone else wrote, shown without its direction marks: nothing in it turns around what is drawn after them */
 export function withoutBidiControls(text: string) {
   return text.replace(BIDI_CONTROLS_REG_EXP, '');
 }

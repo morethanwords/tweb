@@ -14,11 +14,9 @@ describe('chat input editor direction', () => {
       editor.setTextWithEntities('مرحبا بالعالم');
       expect(input.dir).toBe('rtl');
 
-      // * a line of digits has no letter to go by: sent left to right, laid out so
       editor.setTextWithEntities('123');
       expect(input.dir).toBe('ltr');
 
-      // * an emoji is no letter either: the word after it decides
       editor.setTextWithEntities('😀 مرحبا');
       expect(input.dir).toBe('rtl');
 
@@ -45,13 +43,11 @@ describe('chat input editor direction', () => {
         {type: 'doc', content: [{type: 'paragraph'}, {type: 'paragraph', content: [{type: 'text', text: 'שלום, world'}]}]},
         {type: 'doc', content: [{type: 'heading', attrs: {level: 2}, content: [{type: 'text', text: 'Title'}]}, {type: 'paragraph', content: [{type: 'text', text: 'نص'}]}]},
         {type: 'doc', content: [{type: 'blockquote', content: [{type: 'paragraph', content: [{type: 'text', text: 'مرحبا'}]}]}, {type: 'paragraph', content: [{type: 'text', text: 'Hi'}]}]},
-        // * a collapsed quote goes as one text: its second line's letter decides, not the first's digits
         {type: 'doc', content: [{type: 'blockquote', attrs: {collapsed: true}, content: [
           {type: 'paragraph', content: [{type: 'text', text: '123'}]},
           {type: 'paragraph', content: [{type: 'text', text: 'مرحبا'}]}
         ]}]},
         {type: 'doc', content: [{type: 'paragraph', content: [{type: 'text', text: '❤️ שלום'}]}]},
-        // * a button's label is the block's first text, as it is sent
         {type: 'doc', content: [{type: 'paragraph', content: [
           {type: 'richButton', attrs: {action: 'copy', copyText: 'x', label: [{type: 'text', text: 'Hello'}]}},
           {type: 'text', text: ' مرحبا'}

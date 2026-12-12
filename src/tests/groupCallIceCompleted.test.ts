@@ -1,8 +1,3 @@
-/*
- * A peer connection whose ICE state is `completed` is connected: the call is not shown as connecting in any browser
- * (Firefox, controlling the agent against the SFU, ends there).
- */
-
 import {describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import GroupCallInstance from '@lib/calls/groupCallInstance';

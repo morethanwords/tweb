@@ -25,10 +25,6 @@ const makeRect = (top: number, height: number) => ({
   toJSON: () => ({})
 }) as DOMRect;
 
-/**
- * A scroller of `viewport` px showing a content of `contentHeight` px, the element at `top` in it, `size` tall: what a
- * widget starting near it changes as the scroll goes on.
- */
 function setup(layout: {viewport: number, contentHeight: number, top: number, size: number, scrollTop?: number}) {
   const container = document.createElement('div');
   const element = document.createElement('div');
@@ -62,14 +58,12 @@ describe('a scroll that follows its element', () => {
   });
 
   it('stays with an element it has nothing to scroll to, and centres it once the scroll can', async() => {
-    // * centred, it would be scrolled to -50: it stays where it is, at the content's start
     const layout = {viewport: 400, contentHeight: 2000, top: 100, size: 100};
     const scene = setup(layout);
     container = scene.container;
     await fastSmoothScroll({container, element: scene.element, position: 'center', axis: 'y', forceDuration: 0, follow: true});
     expect(container.scrollTop).toBe(0);
 
-    // * a widget above it grows: now it can be centred
     layout.top = 300;
     runFrame();
     expect(container.scrollTop).toBe(150);
@@ -79,7 +73,6 @@ describe('a scroll that follows its element', () => {
     const layout = {viewport: 400, contentHeight: 2000, top: 100, size: 100, scrollTop: 300};
     const scene = setup(layout);
     container = scene.container;
-    // * centred, it would be scrolled to -50: the content's start
     await fastSmoothScroll({container, element: scene.element, position: 'center', axis: 'y', forceDuration: 0, follow: true});
     expect(container.scrollTop).toBe(0);
 
@@ -95,37 +88,31 @@ describe('a scroll that follows its element', () => {
     await fastSmoothScroll({container, element: scene.element, position: 'center', axis: 'y', forceDuration: 0, follow: true});
     expect(container.scrollTop).toBe(1000 + 80 - 400);
 
-    // * the widget it is grows where it stands
     layout.size = 600;
     runFrame();
     expect(container.scrollTop).toBe(1000 + 300 - 400);
 
-    // * taller than the screen: by its start
     layout.size = 1000;
     runFrame();
     expect(container.scrollTop).toBe(1000);
   });
 
   it('centres the part a jump is about once the bubble it is in grows taller than the screen, as it is now', async() => {
-    // * a bubble with a widget above its caption, the caption the jump is about (a search's match): the bubble fits
     const layout = {viewport: 400, contentHeight: 4000, top: 1000, size: 180};
     const caption = {offset: 150, height: 30};
     const scene = setup(layout);
     container = scene.container;
-    // * as the chat measures it (ChatBubbles.measureFocus): none while the bubble fits, or its start shows the part
     const getFocus = () => layout.size < layout.viewport || caption.offset + caption.height <= layout.viewport ?
       undefined :
       caption;
     await fastSmoothScroll({container, element: scene.element, position: 'center', axis: 'y', forceDuration: 0, follow: true, getFocus});
     expect(container.scrollTop).toBe(1000 + 90 - 200);
 
-    // * the widget starts: the bubble outgrows the screen, the caption goes down in it
     layout.size = 620;
     caption.offset = 590;
     runFrame();
     expect(container.scrollTop).toBe(1000 + 590 + 15 - 200);
 
-    // * a plain jump to the bubble keeps to its start then
     const plain = setup({viewport: 400, contentHeight: 4000, top: 1000, size: 180});
     await fastSmoothScroll({container: plain.container, element: plain.element, position: 'center', axis: 'y', forceDuration: 0, follow: true});
     Object.defineProperty(plain.element, 'scrollHeight', {configurable: true, get: () => 620});
@@ -136,7 +123,6 @@ describe('a scroll that follows its element', () => {
   });
 
   it('goes where the part is as the scroll starts, and keeps to it from there', async() => {
-    // * the jump asked for while the bubble fitted; by the time the scroll starts (a frame later) its widget has grown
     const layout = {viewport: 400, contentHeight: 4000, top: 1000, size: 180};
     const caption = {offset: 150, height: 30};
     const scene = setup(layout);
@@ -148,7 +134,6 @@ describe('a scroll that follows its element', () => {
     let now = 10_000;
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
     try {
-      // * a scroll that is not a jump starts a frame later: the widget grows before it
       const scrolled = fastSmoothScroll({container, element: scene.element, position: 'center', axis: 'y', forceDuration: 1, follow: true, getFocus});
       layout.size = 620;
       caption.offset = 590;
@@ -167,7 +152,6 @@ describe('a scroll that follows its element', () => {
       clock.mockRestore();
     }
 
-    // * and stays with it as it moves on
     caption.offset = 640;
     layout.size = 670;
     runFrame();
@@ -182,13 +166,11 @@ describe('a scroll that follows its element', () => {
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
     try {
       const scrolled = fastSmoothScroll({container, element: scene.element, position: 'start', axis: 'y', forceDuration: 1, follow: true});
-      // * the scroll starts (a frame later), and its one frame past its millisecond lands it
       await Promise.resolve();
       now += 10;
       runFrame();
       expect(container.scrollTop).toBe(1000);
 
-      // * a widget above grows before the follow takes over (the scroll's promise settles a microtask later)
       layout.top = 1200;
       await scrolled;
       runFrame();
@@ -203,11 +185,9 @@ describe('a scroll that follows its element', () => {
     const caption = {offset: 300, height: 30};
     const scene = setup(layout);
     container = scene.container;
-    // * the date group the bubble opens: its start 50 px above the bubble's
     const group = document.createElement('div');
     container.append(group);
     group.getBoundingClientRect = () => makeRect(950 - container.scrollTop, 50);
-    // * as the chat measures it: none while the part shows with the group's start at the top
     const getFocus = () => layout.size < layout.viewport || layout.top + caption.offset + caption.height - 950 <= layout.viewport ?
       undefined :
       caption;
@@ -223,7 +203,6 @@ describe('a scroll that follows its element', () => {
     });
     expect(container.scrollTop).toBe(950);
 
-    // * the widget above the caption grows: the caption no longer shows from the group's start
     layout.size = 900;
     caption.offset = 700;
     runFrame();
@@ -234,7 +213,6 @@ describe('a scroll that follows its element', () => {
     const layout = {viewport: 400, contentHeight: 3000, top: 600, size: 100, scrollTop: 600};
     const scene = setup(layout);
     container = scene.container;
-    // * there already
     await fastSmoothScroll({container, element: scene.element, position: 'start', axis: 'y', forceDuration: 0, follow: true});
     expect(container.scrollTop).toBe(600);
 

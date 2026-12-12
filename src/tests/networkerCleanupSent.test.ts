@@ -1,9 +1,3 @@
-/*
- * What waits for an answer is not gone through again with every message sent: over a socket each request and each
- * acknowledgement of an answer goes out on its own, so that would cost the square of what is in flight. What needs no
- * answer is still forgotten as soon as it goes out, and a container once what it held has been answered.
- */
-
 import '../lib/crypto/crypto.worker';
 import noop from '@helpers/noop';
 import MTPNetworker from '@lib/mtproto/networker';
@@ -11,14 +5,12 @@ import {makeAuthorizedNetworker} from '@/tests/networkerHarness';
 
 const getSentMessages = (networker: MTPNetworker) => (networker as any).sentMessages as Record<string, any>;
 
-/** Over a socket that takes everything and answers nothing by itself. */
 async function makeSocketNetworker() {
   const networker = await makeAuthorizedNetworker();
   (networker as any).transport = {send: () => new Promise(noop)};
   return networker;
 }
 
-/** Counts every entry of `sentMessages` that a walk over it (`Object.keys`, `for...in`) comes across. */
 function countWalkedEntries(networker: MTPNetworker) {
   const counter = {walked: 0};
   (networker as any).sentMessages = new Proxy(getSentMessages(networker), {
@@ -49,7 +41,6 @@ function answer(networker: MTPNetworker, msgId: string) {
 
 beforeEach(() => {
   vi.useFakeTimers({toFake: ['Date']});
-  // * every request is logged with its params
   vi.spyOn(console, 'log').mockImplementation(noop);
 });
 
@@ -75,8 +66,7 @@ test('requests in flight cost each send a constant, not their number', async() =
     answer(networker, msgId);
   }
 
-  // * 500 sends and 500 answers with up to 1000 requests in flight: one walk over all of them is fine,
-  // * one with every send is half a million
+  // The budget allows a scan of all in-flight requests and catches scanning the list again on each send.
   expect(counter.walked).toBeLessThan(10 * COUNT);
 });
 
@@ -116,7 +106,6 @@ test('a container of acknowledgements only is not kept', async() => {
   networker.wrapApiCall('help.getConfig').catch(noop);
   const [msgId] = Object.keys(getSentMessages(networker));
 
-  // * the acknowledgement of the answer goes out with this one, in a container
   networker.wrapMtpMessage({_: 'msgs_ack', msg_ids: ['1']}, {notContentRelated: true, canCleanup: true, noSchedule: true});
   answer(networker, msgId);
 

@@ -146,8 +146,6 @@ export default class TopbarWeave {
     }
 
     this.mounted = true;
-    // window.addEventListener('blur', this.handleBlur);
-    // window.addEventListener('focus', this.handleFocus);
     window.addEventListener('resize', this.handleResize);
     this.media = window.matchMedia('screen and (min-resolution: 2dppx)');
     this.media.addEventListener('change', this.handleDevicePixelRatioChanged);
@@ -165,8 +163,6 @@ export default class TopbarWeave {
 
   public componentWillUnmount() {
     this.mounted = false;
-    // window.removeEventListener('blur', this.handleBlur);
-    // window.removeEventListener('focus', this.handleFocus);
     window.removeEventListener('resize', this.handleResize);
     this.media.removeEventListener('change', this.handleDevicePixelRatioChanged);
 
@@ -241,15 +237,12 @@ export default class TopbarWeave {
       return;
     }
 
-    // console.log('[top] draw', [focused, resizing, this.mounted]);
-
     const newTime = Date.now();
     let dt = (newTime - this.lastUpdateTime);
     if(dt > 20) {
       dt = 17;
     }
 
-    // console.log('draw start', this.amplitude, this.animateToAmplitude);
     if(this.animateToAmplitude !== this.amplitude) {
       this.amplitude += this.animateAmplitudeDiff * dt;
       if(this.animateAmplitudeDiff > 0) {
@@ -313,12 +306,10 @@ export default class TopbarWeave {
       if(i === 0) {
         alpha = 1 - progressToState;
         state = previousState;
-        // previousState.setToPaint(paint);
       } else {
         alpha = previousState ? progressToState : 1;
         currentState.update(bottom - top, right - left, dt, amplitude);
         state = currentState;
-        // currentState.setToPaint(paint);
       }
 
       const paint1 = (ctx: CanvasRenderingContext2D) => {

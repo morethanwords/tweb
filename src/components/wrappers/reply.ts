@@ -24,7 +24,6 @@ export type WrapReplyOptions = WrapPinnedContainerOptions & {
   replyHeader?: MessageReplyHeader,
   quote?: {text: string, entities?: MessageEntity[]},
   canTranslate?: boolean,
-  // what the quote waits for to show all of itself: its picture, its text (which comes after its custom emoji)
   loadPromises?: Promise<any>[]
 } & WrapSomethingOptions;
 
@@ -34,7 +33,6 @@ export default function wrapReply(options: WrapReplyOptions) {
 
   replyContainer.container.classList.add('quote-like', 'quote-like-hoverable', 'quote-like-border');
   setDirection(replyContainer.container);
-  // replyContainer.border.classList.add('quote-like-border');
   replyContainer.border.remove();
   ripple(replyContainer.container);
 

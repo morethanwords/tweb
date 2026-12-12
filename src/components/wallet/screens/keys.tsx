@@ -19,29 +19,23 @@ import {enableWalletBackup, startWalletBackupDisable} from '@components/wallet/r
 import styles from '@components/wallet/wallet.module.scss';
 import keysStyles from '@components/wallet/screens/keys.module.scss';
 
-/**
- * Keys & Backup (iOS: WalletSettingsScreen): the secret phrase — shown when this device can get at it, typed in when it
- * cannot — the encrypted backup switched on and off, the wallet replaced, and what this device keeps.
- */
 export default function WalletKeysScreen() {
   const wallet = useWallet();
   const store = wallet.store;
   const state = () => store.status().state;
   const mode = () => store.deviceMode();
   const full = () => mode() === 'full';
-  // * one or the other: the phrase is there to show (the key, or the backup to restore it from), or it is typed in
   const canReveal = () => mode() === 'full' || mode() === 'restorable';
   const canEnter = () => mode() === 'notRestorable';
 
   const forget = async() => {
-    // * the key the question is about: one another tab put in its place meanwhile is not dropped on this answer
+    // Capture the record before asking so confirmation cannot drop a replacement key installed in another tab.
     const recordId = (await store.session.vault.getCustody().catch((): undefined => undefined))?.recordId;
     if(!recordId) {
       store.refreshDeviceMode();
       return;
     }
 
-    // * what goes with the key, said as the logout confirmation says it: a key with no backup takes the money along
     let description: DocumentFragment;
     try {
       const {readWalletLoss, describeWalletLoss} = await import('@lib/wallet/logoutLoss');
@@ -76,7 +70,6 @@ export default function WalletKeysScreen() {
     store.refreshDeviceMode();
   };
 
-  // * one at a time, a spinner on the row meanwhile; no question first (iOS)
   const [enabling, setEnabling] = createSignal(false);
   const enableBackup = async() => {
     if(enabling()) return;
@@ -84,7 +77,6 @@ export default function WalletKeysScreen() {
     try {
       await enableWalletBackup(wallet, {
         retry: enableBackup,
-        // * the phrase is typed, then the backup goes on with it
         enterPhrase: () => wallet.router.push('restore', {mode: 'enableBackup'})
       });
     } finally {
@@ -106,7 +98,6 @@ export default function WalletKeysScreen() {
     wallet.router.push('replace');
   };
 
-  // * one at a time: the steps before the question (the key, the passcode) take a moment
   let disabling = false;
   const disableBackup = async() => {
     if(disabling) return;

@@ -501,11 +501,7 @@ export class AppCommunitiesManager extends AppManager {
     return ++this.joinedCommunitiesGeneration;
   }
 
-  // Generations come from one monotonic counter, so a single number identifies
-  // "the state this Community was in when the request started". A full reset
-  // raises `dataGenerationFloor` instead of walking every entry — the floor is
-  // what covers Communities that never had a generation of their own, whose
-  // captured `0` would otherwise keep matching after the reset.
+  // One monotonic counter; a full reset raises `dataGenerationFloor` instead of walking entries, which also covers Communities whose captured `0` would keep matching.
   private getCommunityDataGeneration(communityId: ChatId) {
     return Math.max(
       this.communityDataGeneration.get(communityId.toChatId()) || 0,
@@ -1230,8 +1226,6 @@ export class AppCommunitiesManager extends AppManager {
     );
   }
 
-  // The Communities whose local pin state moved on since `snapshot` was taken —
-  // a pinned-dialogs response says nothing trustworthy about them anymore.
   public getChangedCommunityIds(
     snapshot: ReadonlyMap<ChatId, string>,
     folderId: REAL_FOLDER_ID = FOLDER_ID_ALL
@@ -1250,8 +1244,6 @@ export class AppCommunitiesManager extends AppManager {
     return changedCommunityIds;
   }
 
-  // Puts those Communities back into a server-derived order, each at the spot
-  // the local pin order currently gives it.
   public restoreCommunityPinPositions(
     order: PeerId[],
     changedCommunityIds: ReadonlySet<ChatId>
@@ -1365,8 +1357,7 @@ export class AppCommunitiesManager extends AppManager {
       communityId,
       pFlags: pinned ? {pinned: true} : {},
       notifySettings,
-      // a Community is muted as ONE peer, so the row's own mute state comes from
-      // its notify settings — never from the mute state of the chats inside it
+      // a Community is muted as ONE peer: take its notify settings, not those of the chats inside
       muted: this.appNotificationsManager.isMuted(notifySettings),
       dialogs,
       joinedDialogs,
@@ -1498,8 +1489,6 @@ export class AppCommunitiesManager extends AppManager {
   }
 
   public isCommunityMuted(communityId: ChatId) {
-    // the very flag the chat-list row renders, so the menu item and the row can
-    // never disagree about the mute state
     return !!this.getCommunityDialog(communityId.toChatId())?.muted;
   }
 

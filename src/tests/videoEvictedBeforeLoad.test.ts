@@ -6,13 +6,8 @@ import type {MyDocument} from '@appManagers/appDocsManager';
 import type {ThumbCache} from '@lib/storages/thumbs';
 import type {LazyLoadElementBase} from '@components/lazyLoadQueueBase';
 
-// A GIF the worker already had when its bubble was built is shown with no download button: there is nothing to
-// download. By the time the bubble comes into view its blob URL may be gone - the worker keeps a few of them for every
-// chat and tab, and lets the oldest go. The bubble then loads it again rather than waiting for a URL it no longer has.
-
 const mocks = vi.hoisted(() => {
   const noop = vi.fn();
-  // * what the tab's mirror of the worker's object URLs holds for the GIF
   const state = {cacheContext: undefined as ThumbCache};
   return {
     state,
@@ -72,9 +67,7 @@ async function wrapCachedGif() {
 
   expect(push).toHaveBeenCalledOnce();
   const item = push.mock.calls[0][0] as LazyLoadElementBase;
-  // * the worker's LRU lets the blob URL go
   const evict = () => mocks.state.cacheContext = generateEmptyThumb('full');
-  // * the GIF is given `url` to play, and is rendered once it can play
   const playsFrom = async(render: Promise<unknown>, url: string) => {
     await vi.waitFor(() => expect(video.src).toBe(url));
     video.dispatchEvent(new Event('canplay'));

@@ -18,11 +18,6 @@ export function setPeerColorToElement({
 }) {
   const colorProperty = '--peer-color-rgb';
   const borderBackgroundProperty = '--peer-border-background';
-  // if(!peerId) {
-  //   element.style.removeProperty(colorProperty);
-  //   element.style.removeProperty(borderBackgroundProperty);
-  //   return;
-  // }
 
   const peer = apiManagerProxy.getPeer(peerId);
   if(!color && peer?._ === 'user') color = peer.color

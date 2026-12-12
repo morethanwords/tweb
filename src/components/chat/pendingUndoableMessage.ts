@@ -7,7 +7,6 @@ const createPendingUndoableMessage = () => createRoot(dispose => {
   const [messageCount, setMessageCount] = createSignal(0);
   const [sendTime, setSendTime] = createSignal(0);
 
-  // * the stars the batch holds back, by reservation
   let reservations: string[] = [];
 
   let abortController = new AbortController;

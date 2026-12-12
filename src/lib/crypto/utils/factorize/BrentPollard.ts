@@ -3,17 +3,14 @@
 import {nextRandomUint} from '@helpers/random';
 import {BIG_0, BIG_1, BIG_2, bigIntFromBytesNative, bigIntToBytesNative, gcdNative, modPowNative} from '@lib/crypto/utils/bigIntNative';
 
-// Every loop below is unbounded by nature, and `pq` reaches them from the
-// unauthenticated plaintext resPQ: a degenerate or oversized value can otherwise spin
-// this synchronous code forever inside the crypto worker, which also carries all
-// MTProto transport obfuscation. A real 64-bit semiprime needs a few tens of thousands
-// of iterations, so this budget is far above any legitimate input.
+// Every loop is unbounded by nature and `pq` comes from the unauthenticated plaintext resPQ: a degenerate or oversized value could spin
+// this synchronous code forever inside the crypto worker, which also carries all MTProto transport obfuscation. A real 64-bit
+// semiprime needs a few tens of thousands of iterations.
 const MAX_FACTORIZATION_ITERATIONS = 3e6;
 
-// * products of |x - y| taken before each gcd
 const GCD_BATCH = BigInt(128);
 
-// * deterministic Miller-Rabin bases for every n < 3.3 * 10^24, 64-bit pq included
+// These bases make Miller–Rabin deterministic below 3.3 × 10^24, covering every 64-bit `pq`.
 const MILLER_RABIN_BASES = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41].map((base) => BigInt(base));
 
 function createIterationBudget() {
@@ -25,7 +22,6 @@ function createIterationBudget() {
   };
 }
 
-// * uniform enough in [1, n - 1] for the walk's start and constant
 function randomBelow(n: bigint) {
   const random = (BigInt(nextRandomUint(32)) << BigInt(64)) |
     (BigInt(nextRandomUint(32)) << BigInt(32)) |
@@ -118,7 +114,6 @@ function BrentPollardFactor(n: bigint, spend: () => void): bigint {
       } while(g === BIG_1);
     }
 
-    // * a walk that closed on n itself found nothing: another one, with another constant
     if(g !== n) {
       return g;
     }
@@ -136,7 +131,6 @@ function primeFactors(pqBytes: Uint8Array | number[]) {
     return [n];
   }
 
-  // * a composite goes back on the stack as a divisor and its quotient
   const split = (m: bigint) => {
     const factor = BrentPollardFactor(m, spend);
     factors.push(m / factor, factor);
@@ -155,7 +149,6 @@ function primeFactors(pqBytes: Uint8Array | number[]) {
     if(isPrime(m)) {
       primes.push(m);
 
-      // Remove the prime from the other factors
       for(let i = 0; i < factors.length; ++i) {
         let k = factors[i];
         while(!(k % m)) {

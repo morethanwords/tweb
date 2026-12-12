@@ -1,9 +1,3 @@
-/*
- * Unit tests for computeStickerSetPreviewGrid — the square-grid geometry for the
- * sticker-set / custom-emoji webpage preview. Mirrors tdesktop's
- * history_view_web_page.cpp:1067-1068 (side = ceil(sqrt(count)), single = box/side).
- */
-
 import {describe, expect, it} from 'vitest';
 import computeStickerSetPreviewGrid from '@helpers/stickerSetPreviewGrid';
 
@@ -38,9 +32,9 @@ describe('computeStickerSetPreviewGrid', () => {
   });
 
   it('cellSize === floor(boxSize / side) for boxSize 56', () => {
-    expect(computeStickerSetPreviewGrid(5, 56).cellSize).toBe(18); // side 3 -> floor(56/3) = 18
-    expect(computeStickerSetPreviewGrid(4, 56).cellSize).toBe(28); // side 2 -> floor(56/2) = 28
-    expect(computeStickerSetPreviewGrid(1, 56).cellSize).toBe(56); // side 1 -> 56
+    expect(computeStickerSetPreviewGrid(5, 56).cellSize).toBe(18);
+    expect(computeStickerSetPreviewGrid(4, 56).cellSize).toBe(28);
+    expect(computeStickerSetPreviewGrid(1, 56).cellSize).toBe(56);
   });
 
   it('returns the boxSize unchanged', () => {

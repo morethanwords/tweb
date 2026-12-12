@@ -105,7 +105,6 @@ describe('AppChatsManager.setChatAvailableReactions, overlapping saves', () => {
     let finishRefresh: () => void;
     t.getChatFull.mockImplementationOnce(() => new Promise<void>((resolve) => {
       finishRefresh = () => {
-        // the older server snapshot replaces the cached chat
         t.full.available_reactions = {_: 'chatReactionsNone'};
         t.full.reactions_limit = 3;
         resolve();
@@ -142,7 +141,6 @@ describe('AppChatsManager.setChatAvailableReactions, overlapping saves', () => {
 
     t.getChatFull.mockImplementationOnce(() => new Promise<void>((resolve) => {
       finishRefresh = () => {
-        // another client set the limit
         t.full.available_reactions = {_: 'chatReactionsNone'};
         t.full.reactions_limit = 8;
         resolve();

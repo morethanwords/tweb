@@ -8,7 +8,6 @@ export default class SDPLine {
   #mediaLineParts: SDPMediaLineParts;
   #parsed?: SDPAttributeSplitted;
 
-  // key = 'a', value = 'ssrc-group:SIM 1 2 3'
   constructor(key: SDPLine['key'], value: string | SDPMediaLineParts | SDPAttributeSplitted) {
     this.#key = key;
 

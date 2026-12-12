@@ -1,9 +1,3 @@
-/*
- * The media editor's Ctrl+Z / Ctrl+Shift+Z undo and redo its own steps. Typed into a text layer (or the
- * sticker search, a colour's hex) they are the field's own: the editor used to take them there, so the
- * browser's text undo never ran and the step undone was usually the text layer's own creation - the
- * layer being typed in vanished.
- */
 import {createMutable} from 'solid-js/store';
 import {expect, test, vi} from 'vitest';
 

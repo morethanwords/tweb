@@ -1,17 +1,3 @@
-/*
- * Raw AES-256-CBC must stay byte-for-byte what tdlib's AesCbcState computes —
- * no padding added or stripped — whichever implementation runs it. aes-js is
- * the reference here (the cipher every frame used before Web Crypto took over
- * the large ones, and the one the C++ vectors in messageEncryption.test.ts
- * were first matched with).
- *
- * The Web Crypto path is the one with a trick in it: PKCS#7 is dropped from
- * the end of an encryption and a synthetic padding block is appended for a
- * decryption. So it is checked on its own at every size, on ciphertexts that
- * no encryption of ours produced, and on plaintexts that end in bytes which
- * themselves look like valid PKCS#7 padding — those must come back whole.
- */
-
 import aesjs from 'aes-js';
 import {describe, expect, it} from 'vitest';
 import {
@@ -38,9 +24,6 @@ function referenceDecrypt(key: Uint8Array, iv: Uint8Array, data: Uint8Array): Ui
   return new aesjs.ModeOfOperation.cbc(key, iv).decrypt(data);
 }
 
-// Views into a larger buffer at an odd offset, the way the callers pass them
-// (key/iv are subarrays of an HMAC output, the plaintext a subarray of the MAC
-// input).
 function view(bytes: Uint8Array): Uint8Array {
   const backing = randomBytes(bytes.length + 7);
   backing.set(bytes, 3);
@@ -53,7 +36,6 @@ const LENGTHS = [
   T - 32, T - 16, T, T + 16, T + 32,
   1024, 2048, 2064, 8192, 61440, 61456, 65536, 131072 + 16
 ];
-// Plus a spread of random aligned lengths up to 64 KB.
 for(let i = 0; i < 24; i++) LENGTHS.push(16 * Math.floor(Math.random() * 4096));
 
 describe('raw AES-256-CBC — Web Crypto matches the reference', () => {
@@ -66,12 +48,9 @@ describe('raw AES-256-CBC — Web Crypto matches the reference', () => {
 
       expect(bytesToHex(await aesCbcEncryptSubtle(view(key), view(iv), view(plaintext)))).toBe(bytesToHex(ciphertext));
       expect(bytesToHex(await aesCbcDecryptSubtle(view(key), view(iv), view(ciphertext)))).toBe(bytesToHex(plaintext));
-      // The dispatchers, on whichever side of the threshold this length is.
       expect(bytesToHex(await aesCbcEncrypt(key, iv, plaintext))).toBe(bytesToHex(ciphertext));
       expect(bytesToHex(await aesCbcDecrypt(key, iv, ciphertext))).toBe(bytesToHex(plaintext));
 
-      // A ciphertext nobody encrypted (what a relay can put on the wire) still
-      // decrypts to exactly what raw CBC gives — no padding check can fail.
       const forged = randomBytes(length);
       expect(bytesToHex(await aesCbcDecryptSubtle(key, iv, forged))).toBe(bytesToHex(referenceDecrypt(key, iv, forged)));
     });

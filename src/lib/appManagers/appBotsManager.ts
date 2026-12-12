@@ -8,8 +8,8 @@ import type {ReferenceContext} from '@lib/storages/references';
 import {getFloodWaitTime} from './utils/getFloodWaitTime';
 
 type InternalWebAppStorageKey = 'locationPermission' | 'deviceStorageUsed';
-// * a Mini App's DeviceStorage holds up to 5 MB, in any number of keys (tdesktop's inline_bot_storage, Android's
-// * BotStorage): the 10 keys are SecureStorage's
+// a Mini App's DeviceStorage holds up to 5 MB, in any number of keys (tdesktop's inline_bot_storage, Android's
+// BotStorage): the 10 keys are SecureStorage's
 const DEVICE_STORAGE_QUOTA_SIZE = 5 * 1024 * 1024;
 
 type CreateManagedBotArgs = {
@@ -32,15 +32,15 @@ type CreateManagedBotResult = {
 
 export default class AppBotsManager extends AppManager {
   private webAppStorage: AppStorage<Record<string, string>, AccountDatabase>;
-  // * a bot's similar bots: how many of them come depends on Premium, so they go with it
+  // how many similar bots come depends on Premium, so they go with it
   private recommendations: Map<BotId, MaybePromise<UsersUsers>> = new Map();
   private recommendationsGeneration = 0;
   private previewMedias: Map<BotId, MaybePromise<BotPreviewMedia[]>> = new Map();
-  // * device storage changes one at a time, in the order the apps asked: each reads the quota the one before it left
+  // device storage changes one at a time, in the order the apps asked: each reads the quota the one before it left
   private deviceStorageChanges = createSerializedQueue();
 
   protected after() {
-    // * from the start, as it is the account's: turning the passcode on, off or changing it takes every store made by then
+    // from the start, as it is the account's: turning the passcode on, off or changing it takes every store made by then
     this.webAppStorage = this.appStoragesManager.getBotStore('webapp');
     this.rootScope.addEventListener('premium_toggle', () => {
       ++this.recommendationsGeneration;
@@ -48,7 +48,6 @@ export default class AppBotsManager extends AppManager {
     });
   }
 
-  // * what a request brought is kept, and a request under way is joined; one that failed is not kept
   private getCached<T>(cache: Map<BotId, MaybePromise<T>>, botId: BotId, request: () => Promise<T>, overwrite?: boolean) {
     const cached = !overwrite && cache.get(botId);
     if(cached) {
@@ -70,7 +69,6 @@ export default class AppBotsManager extends AppManager {
     return promise;
   }
 
-  /** The bots like this one: without Premium a slice of them, with the count of them all */
   public getBotRecommendations(botId: BotId) {
     const generation = this.recommendationsGeneration;
     return this.getCached(this.recommendations, botId, () => this.apiManager.invokeApiSingleProcess({
@@ -78,7 +76,7 @@ export default class AppBotsManager extends AppManager {
       params: {
         bot: this.appUsersManager.getUserInput(botId)
       },
-      // * asked after a Premium toggle, it never joins one asked before it; that one's answer is not kept (getCached)
+      // asked after a Premium toggle, it never joins one asked before it; that one's answer is not kept (getCached)
       options: {cacheKey: botId + '_' + generation},
       processResult: (usersUsers) => {
         this.appUsersManager.saveApiUsers(usersUsers.users);
@@ -87,7 +85,6 @@ export default class AppBotsManager extends AppManager {
     }));
   }
 
-  /** The screenshots and videos a bot shows in its profile (`bot_info.has_preview_medias`) */
   public getPreviewMedias(botId: BotId, overwrite?: boolean) {
     return this.getCached(this.previewMedias, botId, () => this.apiManager.invokeApiSingleProcess({
       method: 'bots.getPreviewMedias',
@@ -126,7 +123,6 @@ export default class AppBotsManager extends AppManager {
     });
   }
 
-  /** Whether the bot's mini app may offer this file for download (`web_app_request_file_download`) */
   public checkDownloadFileParams(botId: BotId, fileName: string, url: string) {
     return this.apiManager.invokeApiSingle('bots.checkDownloadFileParams', {
       bot: this.appUsersManager.getUserInput(botId),
@@ -154,8 +150,8 @@ export default class AppBotsManager extends AppManager {
     });
   }
 
-  // * once it is the slot's user's for `userId`, the user the managers acted for as it was asked
-  // * (AppStoragesManager.settleBotStore): while it is not, reads find nothing and writes fail
+  // once it is the slot's user's for `userId`, the user the managers acted for as it was asked
+  // (AppStoragesManager.settleBotStore): while it is not, reads find nothing and writes fail
   private async getWebAppStorage(userId?: PeerId) {
     await this.appStoragesManager.assertBotStoreSettled('webapp', userId);
     return this.webAppStorage;
@@ -185,8 +181,8 @@ export default class AppBotsManager extends AppManager {
     return this.writeBotStorage(botId, 'internal', key, value, userId);
   }
 
-  // * a change is of the store of the user the managers act for as it is asked, all through: one signed in to the slot
-  // * through them meanwhile (AppStoragesManager.getBotStoresUser) has it fail
+  // a change is of the store of the user the managers act for as it is asked, all through: one signed in to the slot
+  // through them meanwhile (AppStoragesManager.getBotStoresUser) has it fail
   public writeBotDeviceStorage(botId: BotId, key: string, value: string | null) {
     const userId = this.appStoragesManager.getBotStoresUser();
     return this.deviceStorageChanges.enqueue(() => this.changeBotDeviceStorage(botId, key, value, userId));
@@ -195,7 +191,7 @@ export default class AppBotsManager extends AppManager {
   private async changeBotDeviceStorage(botId: BotId, key: string, value: string | null, userId: PeerId): Promise<TelegramWebViewSendEventMap['device_storage_failed']['error'] | null> {
     if(typeof key !== 'string') return 'KEY_INVALID';
     if(typeof value !== 'string' && value !== null) return 'VALUE_INVALID';
-    // * what it keeps is not read then: a key it has would be taken for one it has not
+    // what it keeps is not read then: a key it has would be taken for one it has not
     if(!await this.appStoragesManager.settleBotStore('webapp', userId)) return 'UNKNOWN_ERROR';
 
     const oldValue = await this.readBotDeviceStorage(botId, key, userId);

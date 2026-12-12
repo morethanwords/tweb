@@ -106,10 +106,8 @@ describe('proxied app managers', () => {
     resolve('draft');
 
     await expect(promise).rejects.toMatchObject({type: 'MIDDLEWARE'});
-    // * the request went out all the same, to the account the managers are bound to
     expect(invoke.mock.calls[0][1]).toMatchObject({method: 'getDraft', accountNumber: 1});
 
-    // * while it is there, results land - whichever account the tab shows
     alive = true;
     setCurrentAccount(2);
     invoke.mockImplementation(() => Promise.resolve('ok'));
@@ -122,7 +120,6 @@ describe('proxied app managers', () => {
     await expect(managers.appDraftsManager.getDraft(123 as PeerId)).resolves.toBe('ok');
     expect(invoke.mock.calls[0][1]).toMatchObject({method: 'getDraft', accountNumber: 3});
 
-    // * a poll the screen set off before it went asks again: it is not sent
     alive = false;
     await expect(managers.appDraftsManager.getDraft(123 as PeerId)).rejects.toMatchObject({type: 'MIDDLEWARE'});
     expect(invoke).toHaveBeenCalledTimes(1);
@@ -134,7 +131,6 @@ describe('proxied app managers', () => {
     expect(invoke.mock.calls[0][1].accountNumber).toBe(1);
 
     setCurrentAccount(2);
-    // * an action that waited through the switch stops at its next call: nothing reaches either account
     await expect(managers.appDraftsManager.clearAllDrafts()).rejects.toMatchObject({type: 'MIDDLEWARE'});
     await expect(managers.acknowledged.appDraftsManager.getDraft(123 as PeerId)).rejects.toMatchObject({type: 'MIDDLEWARE'});
     expect(invoke).toHaveBeenCalledTimes(1);
@@ -162,7 +158,6 @@ describe('proxied app managers', () => {
     await expect(promise).rejects.toMatchObject({type: 'MIDDLEWARE'});
     await expect(tabPromise).rejects.toMatchObject({type: 'MIDDLEWARE'});
 
-    // * while the session lasts, the error reaches whoever asked
     invoke.mockImplementation(() => Promise.reject({type: 'FORM_EXPIRED'}));
     await expect(getProxiedManagers().appDraftsManager.getDraft(123 as PeerId)).rejects.toMatchObject({type: 'FORM_EXPIRED'});
   });
@@ -190,7 +185,6 @@ describe('proxied app managers', () => {
     const tabManagers = getProxiedManagers();
     const first = bindManagersToSession(tabManagers);
     expect(bindManagersToSession(tabManagers)).toBe(first);
-    // * a session's own, and managers tied to an account for good, stay as they are
     expect(bindManagersToSession(first)).toBe(first);
     const forGood = createProxiedManagersForAccount(3);
     expect(bindManagersToSession(forGood)).toBe(forGood);
@@ -212,7 +206,6 @@ describe('proxied app managers', () => {
     setAccountSwitchingTo(2);
     expect(isSessionLeaving(session)).toBe(true);
 
-    // * the session of the account switched to is not
     setCurrentAccount(2);
     expect(isSessionLeaving(getAccountSession())).toBe(false);
     setAccountSwitchingTo(undefined);
@@ -226,7 +219,6 @@ describe('proxied app managers', () => {
 
     let resolve: (value: any) => void;
     invoke.mockImplementation(() => new Promise((r) => resolve = r));
-    // * an avatar a call's panel asked for while its account was the one shown
     const promise = getAccountManagers(1).appDraftsManager.getDraft(123 as PeerId);
     setCurrentAccount(2);
     resolve('draft of account 1');

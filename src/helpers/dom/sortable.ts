@@ -18,58 +18,29 @@ import positionElementByIndex from '@helpers/dom/positionElementByIndex';
 import whichChild from '@helpers/dom/whichChild';
 import isPointInBox from '@helpers/dom/isPointInBox';
 
-/**
- * How far the pointer travels before a press on an element that also does something on a press
- * (opens a chat, a story, an album) becomes a drag: the usual few pixels of slack, so that an
- * ordinary click never lifts it. The element is then taken at the pointer, so the slack is neither
- * waited out nor jumped over.
- */
 export const DRAG_SLACK = 8;
 
-// * the touch of a list of them with the identifier given: the finger a drag goes with
 function findTouch(touches: TouchList, identifier: number) {
   return Array.from(touches).find((touch) => touch.identifier === identifier);
 }
 
-/**
- * The `threshold` of a list of such elements. On touch the drag starts from a long press instead
- * (`SwipeHandler`'s `withDelay`), which has already said what it is, so the element is picked up
- * right away.
- */
 export const PRESSABLE_DRAG_THRESHOLD = IS_TOUCH_SUPPORTED ? 0 : DRAG_SLACK;
 
-// * cells: how far inside the scrollable's edge the pointer scrolls it on
 const CELLS_EDGE_BAND = 32;
 
 // * before the touch reaches the element, whose swipe would take the second finger as the start of a pinch
 const SECOND_TOUCH_OPTIONS: AddEventListenerOptions = {capture: true, passive: true};
 
-/**
- * What the moved element ended up doing, in terms of the run of sortable siblings it was
- * dragged inside of (see `getSortableRun`) rather than of the list's DOM children. A list
- * whose order lives in a model - not in the DOM - reorders that model from here.
- */
 export type SortableSortContext = {
   element: HTMLElement,
-  /** the contiguous run of sortable elements the drag was confined to, in visual order */
   items: HTMLElement[],
-  /** `element`'s index in `items` before the drag */
   from: number,
-  /** where it has to end up in `items` */
   to: number,
-  /** `cells`: where the element was when it was dropped, for the owner to take it from there to its new place */
   rect?: DOMRect
 };
 
-/** Worn, in a list of `cells`, by the cell the dragged one is held over: the one whose place it takes */
 export const SORTABLE_TARGET_CLASS_NAME = 'is-sortable-target';
 
-/**
- * Where an element dragged `yDiff` off its place in a run stands: how far it may go either way,
- * and which of its siblings it has passed - each one once it is half-way past it. Off the heights
- * of the run's elements, top to bottom, which do not have to be equal: a chat with folder tags is
- * a line taller than one without.
- */
 export function getSortableDragStep(heights: number[], idx: number, yDiff: number) {
   let minY = 0, maxY = 0;
   for(let i = 0; i < idx; ++i) minY -= heights[i];
@@ -91,23 +62,10 @@ export function getSortableDragStep(heights: number[], idx: number, yDiff: numbe
   return {minY, maxY, yDiff, count, passedHeight};
 }
 
-/**
- * How a list is laid out, and so which way its elements are dragged: a column (`y`), a line that
- * runs along the text (`x`: it follows the document's direction, the first element at the inline
- * start), a grid of equal cells that wraps (`grid`), where an element goes anywhere in its run, or
- * cells of any sizes that their owner lays out by their order (`cells`: an album, whose every cell
- * changes with it). There a cell is held over the one whose place it takes, which is marked
- * (`SORTABLE_TARGET_CLASS_NAME`) while the rest stand still, and once dropped it is the owner that
- * lays the run out anew, from the place it was dropped at (`SortableSortContext.rect`).
- */
 export type SortableAxis = 'y' | 'x' | 'grid' | 'cells';
 
 type SortableSlot = {left: number, top: number, width: number, height: number};
 
-/**
- * The slot `offset` puts nearest, by the sides it measures along: the first of the nearest ones, of those `isCandidate`
- * lets be one (-1 for none)
- */
 function getNearestSlot(
   slots: SortableSlot[],
   offset: (slot: SortableSlot) => {x: number, y: number},
@@ -130,10 +88,6 @@ function getNearestSlot(
   return target;
 }
 
-/**
- * Where an element dragged over a grid of equal cells lands: the cell nearest to its middle. The
- * cells are where they stood when it was picked up, its middle is where it is now, in the same terms.
- */
 export function getSortableGridTarget(slots: SortableSlot[], center: {x: number, y: number}) {
   return getNearestSlot(slots, (slot) => ({
     x: slot.left + slot.width / 2 - center.x,
@@ -141,11 +95,6 @@ export function getSortableGridTarget(slots: SortableSlot[], center: {x: number,
   }));
 }
 
-/**
- * The cell of `cells` a point is over, in the same terms as their rects: the one it is in, else - in
- * a gap between two, or off the run's side - the nearest to it. Only of those `isSeen` says can be seen, when given:
- * -1 for none of them.
- */
 export function getSortableCellTarget(
   slots: SortableSlot[],
   point: {x: number, y: number},
@@ -168,10 +117,6 @@ export function getSortableCellTarget(
   }), isCandidate);
 }
 
-/**
- * The cell the element at `idx` of a grid stands in while the one at `from` is held over `to`: the
- * ones in between step a cell towards the place it left.
- */
 export function getSortableGridSlot(idx: number, from: number, to: number) {
   if(idx === from) return to;
   if(from < to && idx > from && idx <= to) return idx - 1;
@@ -188,7 +133,6 @@ export default class Sortable {
   private siblings: HTMLElement[];
   private items: HTMLElement[];
   private moveDirection: number;
-  /** how tall the siblings the element has passed are together: where it lands, when dropped */
   private passedHeight: number;
   private pickedUp: boolean;
   private pickUpX: number;
@@ -196,44 +140,27 @@ export default class Sortable {
   private swipeHandler: SwipeHandler;
   private startScrollPos: number;
   private addScrollPos: number;
-  /** x: 1 where the line runs left to right, -1 where it runs right to left */
   private inlineSign: number;
-  /** x: the space between two elements of the line */
   private gap: number;
-  /** grid: the cells of the run where they stood at the pick up, and the element's own and target ones */
   private slots: SortableSlot[];
   private from: number;
   private to: number;
-  /** the gesture under way was dropped (`cancel`): it ends where it began */
   private cancelled: boolean;
-  /** the element is let go of, and settles in its place */
   private released: boolean;
-  /** where the pointer is, in the window: of cells, the one it is over says where the held one goes */
   private pointerX: number;
   private pointerY: number;
-  /** where the pointer was at the pick up, till it has moved from there (`edgeScrollOnMove`) */
   private edgeScrollFrom: {x: number, y: number};
-  /** cells: the one marked as the place the dragged one takes */
   private target: HTMLElement;
-  /** what tells a direction changed under a drag along the line or over a grid */
   private directionObserver: MutationObserver;
-  /** what Escape, and a phone's back, end first while an element is held: the drag, where it began */
   private navigationItem: NavigationItem;
-  /** the identifier of the touch the drag goes with */
   private touchId: number;
-  /** along a line: how far the element was last taken towards its end, before the run's ends held it */
   private lineDiff: number;
-  /** over a grid or cells: where the element was last taken to, from its place */
   private gridDiff: [number, number];
-  /** cells: what else of the list's stands among them (neither a cell nor holding one), where it stood at the pick up */
   private foreignRects: SortableSlot[];
-  /** along a line whose run stays: its elements' sizes, taken at the pick up */
   private lineSizes: number[];
   private staticRun: boolean;
   private edgeScrollOnMove: boolean;
-  /** the end of the gesture under way, settling included */
   private resetting: Promise<void>;
-  /** touch: counts the cancels, and the one the last press came after */
   private pressGeneration = 0;
   private pressedIn: number;
 
@@ -242,7 +169,6 @@ export default class Sortable {
   private onSort: (prevIdx: number, newIdx: number, context: SortableSortContext) => void;
   private onDrop: (context: SortableSortContext) => void;
   private onEnd: () => void;
-  /** scrolled along the list's axis (down the page for a grid) while an element is dragged to its edge */
   private scrollable: Pick<ScrollableBase, 'container'>;
   private axis: SortableAxis;
   private threshold: number;
@@ -258,12 +184,6 @@ export default class Sortable {
     middleware: Middleware,
     onSort: Sortable['onSort'],
     scrollable?: Sortable['scrollable'],
-    /**
-     * How far the pointer has to travel before the element is picked up - the slack that keeps a
-     * click with a shaky hand from lifting a row that also opens something on release. Lists whose
-     * rows do nothing on a press need none of it (the default). The element is taken at the pointer
-     * rather than at where the press began, so the slack costs no jump.
-     */
     threshold?: Sortable['threshold'],
     /**
      * Whether to move the element among its siblings once the drag ends. Leave it off when the
@@ -283,7 +203,6 @@ export default class Sortable {
      * containers of their owner's (the albums of what is about to be sent).
      */
     itemSelector?: Sortable['itemSelector'],
-    /** What in an element takes the press itself and moves with it (a seek bar): a press there takes nothing up */
     ignoreSelector?: Sortable['ignoreSelector'],
     /**
      * Asked at the start of every gesture. A list that is sortable only part of the time - while a
@@ -291,14 +210,12 @@ export default class Sortable {
      * and detached with it.
      */
     enabled?: Sortable['enabled'],
-    /** When an element is taken up: what stands over it while it is not held (a hover toolbar) goes */
     onPickUp?: Sortable['onPickUp'],
     /**
      * When an element is let go of in another place, before it settles there (`onSort` follows once it has): a model
      * that can be read meanwhile (what is about to be sent) takes the new order at once
      */
     onDrop?: Sortable['onDrop'],
-    /** When an element taken up has settled, let go anywhere or nowhere (before `onSort`, for one moved) */
     onEnd?: Sortable['onEnd'],
     /**
      * Along a line: the run stays as it was at the pick up (nothing mounts or drops rows under the drag), so it is
@@ -310,7 +227,6 @@ export default class Sortable {
      * moved: held still, it would have the list scrolled under it, and be let go where it was not taken
      */
     edgeScrollOnMove?: boolean,
-    /** `y` unless told otherwise */
     axis?: Sortable['axis']
   }) {
     this.threshold = 0;
@@ -433,12 +349,10 @@ export default class Sortable {
     if(this.axis === 'grid' || this.axis === 'cells') {
       this.moveInGrid(xDiff, yDiff);
     } else {
-      // * along a line, what counts is how far the element went towards its end
       this.moveInLine(this.axis === 'x' ? xDiff * this.inlineSign : yDiff);
     }
   };
 
-  /** The element's shift by `diff` along the line, towards its end, as a transform */
   private translateInLine(diff: number) {
     return this.axis === 'x' ? `translateX(${diff * this.inlineSign}px)` : `translateY(${diff}px)`;
   }
@@ -469,7 +383,6 @@ export default class Sortable {
     this.maxY = step.maxY;
 
     diff = step.yDiff;
-    // * before the writes: a scroll lays the page out at once, which they would have to be laid out for
     if(edgeScroll) {
       const shift = diff * (isX ? this.inlineSign : 1);
       this.scrollToEdge(isX ? shift : 0, isX ? 0 : shift);
@@ -521,13 +434,11 @@ export default class Sortable {
       }
     }
 
-    // * before the writes: a scroll lays the page out at once, which they would have to be laid out for
     this.scrollToEdge(xDiff, yDiff);
 
     const {from, slots} = this;
     const slot = slots[from];
     const isCells = this.axis === 'cells';
-    // * before the writes too: the cells' place is told by what is under the pointer
     const to = isCells ?
       this.getCellTarget() :
       getSortableGridTarget(slots, {
@@ -565,7 +476,6 @@ export default class Sortable {
    * coordinates throughout: the rects are, and `scrollLeft` moves the view right in either direction.
    */
   private scrollToEdge(x: number, y: number) {
-    // * nor before the pointer has moved (`edgeScrollOnMove`)
     if(!this.scrollableRect || this.edgeScrollFrom) {
       return;
     }
@@ -584,7 +494,6 @@ export default class Sortable {
       end = start + (isX ? this.elementRect.width : this.elementRect.height);
     }
 
-    // * cells: not from out of the scrollable, where the pointer is over no cell (round the caption, the header)
     if(this.axis === 'cells' && !isPointInBox(this.pointerX, this.pointerY, this.scrollableRect)) {
       return;
     }
@@ -603,12 +512,6 @@ export default class Sortable {
     }
   }
 
-  /**
-   * cells: the place the held one goes, of any sizes: the cell the pointer is over, which a large cell held by its
-   * corner may not have its middle over, or its own. The cells are where they stood at the pick up, before what has
-   * been scrolled since, and only a cell that can be seen in the scrollable takes a drop: one scrolled out of it does
-   * not show it
-   */
   private getCellTarget() {
     const viewport = this.scrollableRect;
     // * a pointer out of the scrollable (over a caption, a header) is over no cell: the nearest one is not where it goes
@@ -688,11 +591,9 @@ export default class Sortable {
       return false;
     }
 
-    // nothing to reorder within a run of one
     return this.getRun(this.element).length > 1;
   };
 
-  /** The scrollable's offset along the list's axis, physical: what the element's layout moves by */
   private getScrollPos() {
     const container = this.scrollable.container;
     return this.axis === 'x' ? container.scrollLeft : container.scrollTop;
@@ -738,10 +639,6 @@ export default class Sortable {
     }
   };
 
-  /**
-   * Drops the gesture under way, if there is one: what it moved goes back to its place and nothing is
-   * sorted - for a list whose mode ends while an element is held
-   */
   public cancel(): Promise<void> {
     // * a hold still to take one up takes none either
     ++this.pressGeneration;
@@ -785,10 +682,6 @@ export default class Sortable {
     return this.items.map((item) => isX ? item.offsetWidth + this.gap : item.offsetHeight);
   }
 
-  /**
-   * cells: what the list holds besides the cells and what holds them - a file's row among the media, say - that a
-   * pointer can be over: what takes no pointer (a label over an album) is passed through to the cell under it
-   */
   private getForeignRects() {
     const rects: SortableSlot[] = [];
     const cells = new Set<Element>(this.items);
@@ -821,10 +714,8 @@ export default class Sortable {
     return rects;
   }
 
-  /** The visual half of the start, deferred until the pointer has travelled `threshold` */
   private pickUp() {
     this.pickedUp = true;
-    // * one taken up by a move has moved already
     this.edgeScrollFrom = this.edgeScrollOnMove && !this.threshold ? {x: this.pointerX, y: this.pointerY} : undefined;
     this.list.classList.add('is-reordering');
     this.element.classList.add('is-dragging', 'no-transition');
@@ -975,24 +866,20 @@ export default class Sortable {
 
       if(isCells) {
         this.to = this.getCellTarget();
-        // * and the cell is where it was let go, which its way to its place goes from
         if((movedX || movedY || scrolled) && this.gridDiff) {
           const [x, y] = this.gridDiff;
           this.element.style.transform = `translate(${x + movedX}px, ${y + movedY + scrolled}px)`;
         }
       } else if((moved || scrolled) && this.lineDiff !== undefined && this.getRun(this.element).includes(this.element)) {
-        // * along a line, the step from there: the siblings it passes, and how far
         this.moveInLine(this.lineDiff + (moved + scrolled) * (isX ? this.inlineSign : 1), false);
       }
     }
 
-    // * the run as the release left it: the step taken there re-read it, which a virtualized list can have changed
     const items = this.items;
     const from = items.indexOf(this.element);
     // * the pick up and the first move that shifts anything are two different events, and the drag
     // * can be reset in between (the row can even be dropped from a virtualized list)
     const siblings = (isGrid ? items.filter((item) => item !== this.element) : isCells ? [] : this.siblings) || [];
-    // * a cell gone from under the drag (its list made anew) is let go nowhere
     const move = this.cancelled || ((isGrid || isCells) && !this.element.isConnected) ? 0 :
       isGrid || isCells ? this.to - this.from : siblings.length && siblings.length * this.moveDirection;
     const idx = whichChild(this.element);
@@ -1018,7 +905,6 @@ export default class Sortable {
 
     this.element.classList.remove('no-transition');
     this.element.style.transform = transform;
-    // * a dropped gesture takes the ones that made way back together with the element
     if(this.cancelled) {
       siblings.forEach((sibling) => sibling.style.transform = '');
     }
@@ -1070,8 +956,6 @@ export default class Sortable {
     this.clearState();
     this.onEnd?.();
 
-    // cancelClick = true;
-
     if(!context) {
       return;
     }
@@ -1079,7 +963,7 @@ export default class Sortable {
     this.onSort(idx, newIdx, context);
   };
 
-  // * the cells held over are where they stood at the pick up: a window that changes its size moves them
+  // Cancel a drag on resize because its drop slots were measured at pickup.
   private onWindowResize = () => {
     this.cancel();
   };

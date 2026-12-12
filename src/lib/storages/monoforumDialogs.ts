@@ -43,25 +43,13 @@ namespace MonoforumDialogsStorage {
   };
 
   export type DialogCollection = {
-    /**
-     * The items ordered based on the draft's date (if it's not empty) or on the top_message's date
-     */
     items: MonoforumDialog[];
 
-    /**
-     * The items that we know for sure that are in the right order of the top_message with NO gaps
-     *
-     * This avoids the case when the top_message gets deleted and replaced with another very old message,
-     * the dialog then being thrown at the end of the list. Then if we use that last dialog as offset we
-     * might end up with a lot of missing dialogs. That last dialog must be kicked outta here
-     *
-     * These dialogs are sorted by the date of the top_message, NOT by the date of the draft,
-     * making sure the ordering based on the draft's date doesn't make us use the wrong offset
-     */
+    /** Known to be in the right order of top_message with NO gaps, sorted by its date, not the draft's: a top_message replaced by a very old one would throw the dialog to the end and make it a wrong offset. */
     stable: MonoforumDialog[];
 
     map: Map<PeerId, MonoforumDialog>;
-    count: number; // Total count
+    count: number;
   };
 
   export type UpdateDialogUnreadMarkArgs = {
@@ -110,8 +98,7 @@ class BatchQueue {
 
     while((entries = Array.from(this.map.entries())).length) {
       this.map.clear();
-      // * a batch that fails (the request refused, the network gone) loses only its own refresh: one rejection
-      // * here would leave `isProcessing` set for good, and every later batch would wait in the map forever
+      // a failing batch loses only its own refresh: one rejection here would leave `isProcessing` set for good and every later batch waiting forever
       await Promise.allSettled(
         entries.map(async([parentPeerId, ids]) => this.actionOnBatch({parentPeerId, ids: filterUnique(ids)}))
       );
@@ -146,15 +133,13 @@ class MonoforumDialogsStorage extends AppManager {
 
     let cachedOffsetPosition = this.getPositionForOffsetIndex(collection.items, offsetIndex);
 
-    // This is just a guard in case something wrong happens while fetching the dialogs
-    // If we notice no dialogs were added, the loop will break
     let previousStableLength = -1;
 
-    // Fetch while we have enough dialogs, note that we might get the same dialogs the second time if there were drafts for them
+    // A server page can repeat dialogs already present through drafts, so use progress in the stable list to detect a stalled fetch.
     while(
-      cachedOffsetPosition + limit > collection.stable.length && // check if we have enough stable dialogs already
-      checkIsCollectionIncomplete() && // stop when the collection is full
-      previousStableLength !== collection.stable.length // guard in case the request doesn't add new dialogs
+      cachedOffsetPosition + limit > collection.stable.length &&
+      checkIsCollectionIncomplete() &&
+      previousStableLength !== collection.stable.length
     ) {
       previousStableLength = collection.stable.length;
       const toFetchOffsetDialog = lastItem(collection.stable);
@@ -170,7 +155,6 @@ class MonoforumDialogsStorage extends AppManager {
     promise = this.fetchQueuedDraftDialogs(parentPeerId);
     if(promise) await promise;
 
-    // Just in case there are duplicates or some reordering stuff
     cachedOffsetPosition = this.getPositionForOffsetIndex(collection.items, offsetIndex);
 
     const resultingDialogs = collection.items.slice(cachedOffsetPosition, cachedOffsetPosition + limit);
@@ -261,7 +245,7 @@ class MonoforumDialogsStorage extends AppManager {
         const collection = this.getDialogCollection(parentPeerId);
         collection.stable = collection.stable.filter(dialog => !newStableIds.has(dialog.peerId));
         collection.stable.push(...dialogs);
-        collection.stable.sort(this.sortStableDialogsComparator); // Theoretically this is useless, but let it be
+        collection.stable.sort(this.sortStableDialogsComparator);
         return processedResult;
       }
     });
@@ -367,12 +351,7 @@ class MonoforumDialogsStorage extends AppManager {
       sortDate = message?.date;
     }
 
-    // * a second does not tell threads apart: two of one second stood on one index, and a page of the list that ended
-    // * on one of them skipped the other (`getPositionForOffsetIndex` goes past every index >= the page's last). The
-    // * top message's id breaks the tie, as the server orders them. Its whole range does not fit a double beside the
-    // * date, so its low 21 bits do: the date stays exact up to 2^32, and the order of two threads of one second turns
-    // * only when their top messages stand across a multiple of 2^21 - the way dialogs keep a 16-bit counter
-    // * (`generateDialogIndex`)
+    // a second does not tell threads apart: two of one second on one index made a page ending on one skip the other (`getPositionForOffsetIndex`). The top message's id breaks the tie, as the server orders them; its low 21 bits fit a double beside the date, so the order turns only when top messages stand across a multiple of 2^21 (as `generateDialogIndex`'s 16-bit counter)
     dialog.index_0 = sortDate && sortDate * INDEX_TIE_RANGE + getServerMessageId(dialog.top_message) % INDEX_TIE_RANGE;
     dialog.stableIndex = message?.date;
 
@@ -390,9 +369,6 @@ class MonoforumDialogsStorage extends AppManager {
   }
 
   private resortQueued = new Set<PeerId>();
-  /**
-   * Resorting the dialogs when only a few items changed their index will be almost instant even for tens of thousands of dialogs.
-   */
   private resortDialogs(parentPeerId: PeerId) {
     const collection = this.getDialogCollection(parentPeerId);
     collection.items.sort(this.sortDialogsComparator);
@@ -483,8 +459,7 @@ class MonoforumDialogsStorage extends AppManager {
   }
 
   public async updateDialogUnreadMark({parentPeerId, peerId, unread}: MonoforumDialogsStorage.UpdateDialogUnreadMarkArgs) {
-    // * a list never opened stays without a collection: one made here would have every new message after it ask for
-    // * its thread (checkLastMessageForExistingDialog)
+    // a list never opened stays without a collection: one made here would make every new message ask for its thread (checkLastMessageForExistingDialog)
     const dialog = this.getDialogsByParentIfExists(parentPeerId)?.get(peerId);
     if(!dialog) return;
 

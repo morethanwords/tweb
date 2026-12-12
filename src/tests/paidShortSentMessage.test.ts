@@ -1,9 +1,6 @@
 import {makeMessagesManager, peerId} from '@/tests/helpers/messageSending';
 import pause from '@helpers/schedulers/pause';
 
-// A paid message the server confirms with updateShortSentMessage (no updates container) still costs its stars:
-// the balance goes down by the price and the held stars are let go, as for a message confirmed by `updates`.
-
 describe('a paid text confirmed by a short sent message', () => {
   test('takes its stars off the balance', async() => {
     const {manager, invokeApiAfter} = makeMessagesManager();

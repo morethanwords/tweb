@@ -7,7 +7,6 @@ export class IntersectionObserverMock {
   }
 }
 
-// * the test delivers the entries itself: `deliver(entries)` calls the observer's callback
 export class ManualIntersectionObserverMock extends IntersectionObserverMock {
   static deliver: (entries: Partial<IntersectionObserverEntry>[]) => void;
 

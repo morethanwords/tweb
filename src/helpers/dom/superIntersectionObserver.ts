@@ -97,11 +97,7 @@ export default class SuperIntersectionObserver {
     callbacks.add(callback);
   }
 
-  // Force the native observer to re-deliver an entry for an already-observed
-  // target (all its callbacks get a fresh intersection notification). Plain
-  // re-`observe` of the same callback only re-triggers when it's the target's
-  // only callback; this works regardless of how many callbacks the target has.
-  // No-op while frozen — the queued target will be delivered fresh on drain.
+  // Re-delivers an entry to every callback of an already-observed target (a plain re-`observe` only does for a target's sole callback). No-op while frozen: the queued target is delivered on drain.
   public reobserve(target: IntersectionTarget) {
     if(this.freezedObservingNew || !this.observing.has(target)) {
       return;

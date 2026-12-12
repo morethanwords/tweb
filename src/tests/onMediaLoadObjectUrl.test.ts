@@ -61,9 +61,7 @@ describe('onMediaLoad object URL recovery', () => {
     const firstEvent = {target: video} as unknown as ErrorEvent;
 
     expect(shouldIgnoreVideoError(firstEvent)).toBe(true);
-    // * the same event object is remembered without re-triggering a repair
     expect(shouldIgnoreVideoError(firstEvent)).toBe(true);
-    // * a distinct error for the same pending source is absorbed too
     expect(shouldIgnoreVideoError({target: video} as unknown as ErrorEvent)).toBe(true);
     expect(mocks.fixChromiumMp4).toHaveBeenCalledOnce();
 
@@ -114,7 +112,6 @@ describe('onMediaLoad listeners', () => {
     const removeSpy = vi.spyOn(video, 'removeEventListener');
 
     const promise = onMediaLoad(video);
-    // * error is null — ignored, the promise must stay pending and keep its listeners
     video.dispatchEvent(new Event('error'));
     expect(removeSpy).not.toHaveBeenCalled();
 

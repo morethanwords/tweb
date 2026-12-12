@@ -29,14 +29,12 @@ export type AvatarEditPayload = {
 
 type Options = {
   isForum?: boolean;
-  // * of the account the photo is for, when the tab may show another one (an account signed in to over
-  // * the app of the tab's): the picture is uploaded by them
+  // Supply the target account's managers when the avatar belongs to a different account than the tab shows.
   managers?: AppManagers | TabManagers;
-  // * whether the screen the avatar is on still stands, past its being on the page (one on its way out)
+  // Return false as soon as the owner starts closing, even while its avatar is still connected.
   isAlive?: () => boolean;
 };
 
-// * an upload by the managers of the account it is for, or by the tab's own without them
 function uploadBlob(blob: Blob, fileName?: string, managers?: AppManagers | TabManagers) {
   if(!managers) {
     return appDownloadManager.upload(blob, fileName);
@@ -58,14 +56,9 @@ function computeVideoStartTs(editorResult: MediaEditorFinalResult): number {
   return Math.min(Math.max(0, coverSec - trimStartSec), clipLengthSec);
 }
 
-// Converts a finished media-editor result into upload thunks (cover JPEG +
-// optional MP4 + video_start_ts), without touching any preview canvas. Shared
-// by the contact-photo / fallback-photo flows that upload directly.
 export async function mediaEditorResultToAvatarPayload(
   editorResult: MediaEditorFinalResult,
   namePrefix = 'avatar',
-  // * the managers of whoever asked, when the tab may have switched to another account by then (the
-  // * upload is not done then); without them it goes through the tab's own
   managers?: AppManagers
 ): Promise<AvatarEditPayload | undefined> {
   const resultPayload = await editorResult.getResult();
@@ -88,23 +81,15 @@ export async function mediaEditorResultToAvatarPayload(
 
 type AvatarUploadMode = 'self' | 'fallback' | {userId: UserId; suggest?: boolean};
 
-// Shared tail of every "edited avatar → upload" flow: turn the editor result
-// into upload thunks, surface cancellable progress, then upload as the right
-// kind of photo (own / fallback / contact / suggested).
 async function handleAvatarEditorResult(opts: {
   result: MediaEditorFinalResult;
   managers: AppManagers;
   mode: AvatarUploadMode;
-  // Fired once the upload starts, with a cancellable progress source (suitable
-  // for ProgressivePreloader.attachPromise); cancelling it aborts the upload.
   onUploadStart?: (progress: CancellablePromise<InputFile>) => void;
   onUploaded?: () => void;
-  // Fired when the server refuses the uploaded photo, so a caller that showed the progress can end it.
   onUploadFailed?: (err: ApiError) => void;
 }) {
   const {result, managers, mode} = opts;
-  // Drop the full-screen preview right away; the encode + upload run in the
-  // background and the target avatar (if any) shows the upload progress.
   result.animatedPreview?.remove();
 
   const namePrefix = mode === 'self' ? 'avatar' :
@@ -116,9 +101,7 @@ async function handleAvatarEditorResult(opts: {
 
   const filePromise = payload.file();
   const videoPromise = payload.video?.();
-  // The bigger upload (video, if any) drives the visible progress; cancel
-  // aborts BOTH. Capture original cancels before overriding (progressSource
-  // is one of these promises, so reading its cancel after would recurse).
+  // Capture the original cancels before overriding: progressSource is one of these promises, reading its cancel after would recurse
   const progressSource = videoPromise || filePromise;
   const fileCancel = filePromise.cancel?.bind(filePromise);
   const videoCancel = videoPromise?.cancel?.bind(videoPromise);
@@ -132,7 +115,7 @@ async function handleAvatarEditorResult(opts: {
   try {
     [file, video] = await Promise.all([filePromise, videoPromise]);
   } catch{
-    return; // cancelled or upload failed
+    return;
   }
 
   try {
@@ -148,16 +131,12 @@ async function handleAvatarEditorResult(opts: {
       await managers.appProfileManager.uploadContactProfilePhoto({
         userId: mode.userId,
         file, video, videoStartTs: payload.videoStartTs,
-        // "Set photo for X" (personal photo, only the current user sees it) needs
-        // save:true for the server to actually apply + persist it. Suggesting only
-        // sends the suggestion message (save stays false). Mirrors the official
-        // clients (Android: set → suggest=F/save=T; suggest → suggest=T/save=F).
+        // "Set photo for X" (personal photo) needs save:true to be applied; suggesting only sends the suggestion (save false)
         suggest: mode.suggest || undefined,
         save: mode.suggest ? undefined : true
       });
     }
   } catch(err) {
-    // without a handler the failure stays what it was: unhandled
     if(!opts.onUploadFailed) throw err;
     opts.onUploadFailed(err as ApiError);
     return;
@@ -165,8 +144,6 @@ async function handleAvatarEditorResult(opts: {
   opts.onUploaded?.();
 }
 
-// High-level helper: open the file picker + editor, then upload the result as a
-// contact photo (personal or suggested) or as the user's own fallback photo.
 export function pickAvatarAndUpload(opts: {
   managers: AppManagers;
   isForum?: boolean;
@@ -175,8 +152,6 @@ export function pickAvatarAndUpload(opts: {
   onUploaded?: () => void;
   onUploadFailed?: (err: ApiError) => void;
 }) {
-  // * the account session the photo is for: a switch to another account while a file is picked, edited
-  // * or uploaded leaves it there
   const managers = bindManagersToSession(opts.managers);
   getFileAndOpenEditor({
     isEditingForAvatar: true,
@@ -193,9 +168,6 @@ export function pickAvatarAndUpload(opts: {
   });
 }
 
-// High-level helper: download an existing photo, open the avatar editor on it,
-// and on confirm set the (edited) result as the user's OWN profile photo. Used
-// to accept a suggested profile photo on the receiving side.
 export async function editAndSetOwnAvatar(opts: {
   managers: AppManagers;
   photo: Photo.photo;
@@ -203,11 +175,7 @@ export async function editAndSetOwnAvatar(opts: {
   onUploadStart?: (progress: CancellablePromise<InputFile>) => void;
   onUploaded?: () => void;
 }) {
-  // * the account session the photo is set on: a switch to another account while it is fetched, edited or
-  // * uploaded leaves it there
   const managers = bindManagersToSession(opts.managers);
-  // Animated (video) suggested photo → download the full video variant and open
-  // the editor in video mode, so accepting keeps the animation. Static → image.
   const videoSize = opts.photo.video_sizes?.length ? chooseProfileVideoSize(opts.photo, 'full') : undefined;
   let file: File;
   if(videoSize) {
@@ -231,8 +199,6 @@ export async function editAndSetOwnAvatar(opts: {
   });
 }
 
-// Opens the avatar media editor on an already-obtained file/blob (no picker).
-// Used when editing an existing photo (e.g. accepting a suggested profile photo).
 export async function openAvatarEditorWithFile(
   file: File | Blob,
   {isForum, onFinish, dontCreatePreview}: {
@@ -293,7 +259,6 @@ export default class AvatarEdit {
         isEditingForAvatar: true,
         isEditingForumAvatar: options?.isForum,
         acceptMediaTypes: ['photo', 'video'],
-        // * the avatar is gone by the time the file is picked and the editor loaded: it is not opened
         isAlive: () => this.container.isConnected && (options?.isAlive?.() ?? true),
         onFinish: ({editorResult}) => {
           finishFromResult({
@@ -321,8 +286,6 @@ type FinishFromResultArgs = {
 };
 
 async function finishFromResult({result: editorResult, canvas, onChange, managers}: FinishFromResultArgs) {
-  // Video: don't block on the (real-time) encode here — fly the preview into the
-  // avatar and show the progress ring on the avatar itself, encoding in the bg.
   if(editorResult.isVideo) {
     await finishFromVideoResult({editorResult, canvas, onChange, managers});
     return;
@@ -380,20 +343,13 @@ async function finishFromVideoResult({
   onChange: (payload: AvatarEditPayload) => void;
   managers?: Options['managers'];
 }) {
-  // Fly the full-screen preview into the avatar circle straight away — we have
-  // the preview frame immediately, so there's no need to wait for the encode.
-  // The editor has already started closing.
   const animatedImg = editorResult.animatedPreview;
   let ringCleanup: (() => void) | undefined;
   if(animatedImg) {
     await animateImageToTarget({animatedImg, target: canvas, targetIsRound: true}).promise;
-    // Spin an encode-progress ring centered on the avatar while the video
-    // renders in the background, so nothing ever looks frozen.
     ringCleanup = spawnAvatarProgressRing(animatedImg, editorResult.creationProgress);
   }
 
-  // Now wait for the real-time video encode to finish (it was kicked off inside
-  // createFinalResult and keeps running after the editor closed).
   let resultPayload: Awaited<ReturnType<MediaEditorFinalResult['getResult']>> | undefined;
   try {
     resultPayload = await editorResult.getResult();
@@ -407,7 +363,6 @@ async function finishFromVideoResult({
 
   const videoStartTs = computeVideoStartTs(editorResult);
 
-  // Paint the avatar canvas with the real cover thumb (sits behind the preview).
   const thumbImg = await createImageAndURLFromBlob(resultPayload.thumb.blob);
   if(thumbImg.ok) {
     const [width, height] = snapToViewport(1, editorResult.width, editorResult.height);
@@ -425,7 +380,6 @@ async function finishFromVideoResult({
     videoStartTs
   });
 
-  // Drop the ring and fade the preview out to reveal the canvas thumb.
   ringCleanup?.();
   if(animatedImg) {
     await animatedImg.animate({
@@ -438,9 +392,6 @@ async function finishFromVideoResult({
   }
 }
 
-// Mounts a render-progress ring centered over `anchor` (the preview that has
-// just flown into the avatar). Returns a cleanup that unmounts it (tearing down
-// the reactive read of the progress signal).
 function spawnAvatarProgressRing(
   anchor: HTMLElement,
   creationProgress: MediaEditorFinalResult['creationProgress']

@@ -102,7 +102,6 @@ export default class SelectorSearch {
 
       el.style.height = '';
       const targetHeight = el.clientHeight;
-      // * asked each time, as animations can be turned off while the selector is open
       if(!prevHeight || targetHeight === prevHeight || !targetHeight || !liteMode.isAvailable('animations')) {
         prevHeight = targetHeight;
         return;
@@ -115,7 +114,6 @@ export default class SelectorSearch {
       prevHeight = targetHeight;
     });
 
-    // * cancelled too, when the level drops mid-way and the transition goes with it
     const onTransitionEnd = (e: TransitionEvent) => {
       if(e.target === el && e.propertyName === 'height') {
         isAnimating = false;
@@ -267,7 +265,6 @@ export default class SelectorSearch {
       const scrollEl = this.selectedScrollable.container;
       const scrollBefore = scrollEl.scrollTop;
 
-      // Take chip out of flex flow so layout reflows immediately
       div.classList.remove('scale-in', 'is-last');
       div.style.position = 'absolute';
       div.style.left = (chipRect.left - containerRect.left) + 'px';
@@ -276,8 +273,6 @@ export default class SelectorSearch {
       const scrollDelta = scrollBefore - scrollEl.scrollTop;
 
       if(scrollDelta) {
-        // Start at old visual position (compensated), then smoothly
-        // transition to the new position — matching the FLIP animation of neighbors
         div.style.top = (initialTop - scrollDelta) + 'px';
         void div.offsetHeight;
         div.style.transition = 'top .15s ease';
@@ -366,9 +361,9 @@ export default class SelectorSearch {
 
     const keyStr = '' + key;
     let threadId: number;
-    if(keyStr.includes('_')) { // * handle threads
+    if(keyStr.includes('_')) {
       const [_peerId, _threadId] = keyStr.split('_');
-      if(_peerId.isPeerId()) { // * needed
+      if(_peerId.isPeerId()) {
         key = _peerId.toPeerId();
         threadId = +_threadId;
       }
@@ -396,7 +391,7 @@ export default class SelectorSearch {
     if(title) {
       const t = document.createElement('div');
       t.classList.add('selector-user-title');
-      if(typeof(title) === 'string') { // * a plain string here is data (a peer title, a date tip), never markup
+      if(typeof(title) === 'string') {
         setInnerHTML(t, wrapEmojiText(title));
       } else {
         replaceContent(t, title);

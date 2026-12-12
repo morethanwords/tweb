@@ -23,7 +23,6 @@ export default class MovablePanel {
     listenerSetter: ListenerSetter,
     previousState: MovableState,
     onResize?: (state: MovableState) => void,
-    // * a move or a resize the user made
     onChange?: (state: MovableState) => void,
     movableOptions: MovableElementOptions
   }) {

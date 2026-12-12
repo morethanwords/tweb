@@ -78,7 +78,6 @@ export default class TAxisX {
 
     const isPointHasWidth = opts.graphStyle === 'bar' || opts.graphStyle === 'step';
 
-    // fast calculation of average space occupied by label
     const space = (state.zoomMode && opts.data.details ?
       opts.data.details.maxXTickLength :
       opts.data.maxXTickLength) * 9;
@@ -153,7 +152,7 @@ export default class TAxisX {
       let item = this.items[id];
 
       if(shown) {
-        if(!item) { // not exist or removed
+        if(!item) {
           item = {
             tp: 1,
             xi: x[i],
@@ -173,7 +172,7 @@ export default class TAxisX {
             tween: 'linear',
             group: {top: true}
           }]);
-        } else if(item.tp === 2) { // is hiding
+        } else if(item.tp === 2) {
           item.tp = 1;
 
           animator.add([{
@@ -186,7 +185,7 @@ export default class TAxisX {
           }]);
         }
       } else {
-        if(item && item.tp === 1) { // is showing or shown
+        if(item && item.tp === 1) {
           this.hideItem(id, k);
         }
       }
@@ -197,7 +196,6 @@ export default class TAxisX {
         this.ctx.globalAlpha = item.state[`ox_${id}`] * opacity;
 
         if(xc + space / 2 >= dims.l && xc - space / 2 <= dims.l + dims.w) {
-          // first and last labels manual align
           const xAligned = (xc + dims.l) * dpi;
 
           this.ctx.fillText(opts.data.datesShort[i], xAligned, (dims.t + 9) * dpi);
@@ -205,7 +203,6 @@ export default class TAxisX {
       }
     }
 
-    // remove the old ones, which is outside the current range
     for(const i in this.items) {
       const item = this.items[i];
       if(item.tp === 1 && ((item.xi < state.x1 - pLeft / lxScale) || (item.xi > state.x2 + pRight / lxScale))) {

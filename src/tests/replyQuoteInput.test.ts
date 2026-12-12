@@ -5,8 +5,6 @@ import {draftMessage} from '@/tests/helpers/drafts';
 import {makeDraftSyncManager} from '@/tests/helpers/draftSync';
 import {makeReplyInputManager} from '@/tests/helpers/replyInput';
 
-// * what a reply with a quote asks the server for: a rich quote goes by itself (Telegram for iOS' ReplyQuoteApiTests,
-// * Android's createReplyInput, tdesktop's data_histories) — with a text beside it the server rejects it
 const PEER_ID = (777 as ChatId).toPeerId(true);
 
 describe('a reply\'s quote asked for', () => {
@@ -35,8 +33,6 @@ describe('a reply\'s quote asked for', () => {
   });
 });
 
-// * the server's copy of a draft keeps its reply's quote, as tdesktop's and iOS' drafts do: another device, or this one
-// * after a reload, opens the reply with it
 describe('a draft\'s reply\'s quote', () => {
   async function saveDraft(replyTo: InputReplyTo.inputReplyToMessage) {
     const {manager, invokeApi} = makeDraftSyncManager();

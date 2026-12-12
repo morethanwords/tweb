@@ -17,7 +17,6 @@ export default class AppGamesManager extends AppManager {
     return game;
   }
 
-  /** Sends a bot's game by its short name - what `t.me/<bot>?game=<short_name>` shares (tdesktop's `ShareBotGame`). */
   public shareGame({peerId, threadId, monoforumThreadId, botId, shortName}: {
     peerId: PeerId,
     threadId?: number,

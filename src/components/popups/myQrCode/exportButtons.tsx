@@ -13,15 +13,11 @@ export type ExportActionsOptions = {
   /** The picture, made at the call (inside the click for copy: the clipboard takes the promise) */
   makeImage: () => Promise<Blob> | undefined,
   url: () => string,
-  /** The file name without extension: the username or the title */
   fileName: () => string,
-  /** When the code on screen runs out (unix seconds); absent, or `undefined`, for a code that does not */
   expires?: () => number | undefined,
-  /** The toast of the refusal: the fee code says its own */
   expiringToast?: LangPackKey | (() => LangPackKey)
 };
 
-/** Within `EXPIRY_CUTOFF_SECONDS` of its end a code would be dead on arrival */
 const endsSoon = (expires: number | undefined) => expires !== undefined && isExpiring(secondsLeft(expires));
 
 function safeFileName(name: string) {
@@ -39,11 +35,9 @@ async function imageSize(blob: Blob) {
   }
 }
 
-/** Copy, share to chats and save a PNG of the card; all three refuse a code that is about to expire */
 export function createExportActions(options: ExportActionsOptions) {
   const scope = new ObjectURLScope();
   const timers = new Set<number>();
-  // the screen has gone (closed, or another account shown): what was still being made opens nothing
   let disposed = false;
   onCleanup(() => {
     disposed = true;
@@ -58,7 +52,6 @@ export function createExportActions(options: ExportActionsOptions) {
   };
 
   const copy = async() => {
-    // no code yet (a contact link on its way): nothing to copy, as Android shares nothing then
     if(!options.url() || refuse()) return;
     const outcome = await copyQrCode({blob: options.makeImage(), url: options.url()});
     toastNew({langPackKey: outcome === 'image' ? 'QRCode.Copied' : outcome === 'link' ? 'QRCode.CopiedLink' : 'Error.AnError'});
@@ -77,8 +70,7 @@ export function createExportActions(options: ExportActionsOptions) {
   };
 
   const share = async() => {
-    // the code on screen now is what goes: its link and its end are taken with its picture, as a newer code may
-    // replace it on screen while the picker is open
+    // Capture the image, link and expiry together. The code can rotate while the recipient picker is open.
     const expires = options.expires?.();
     if(refuse(expires)) return;
     const image = options.makeImage();
@@ -108,7 +100,6 @@ export function createExportActions(options: ExportActionsOptions) {
       }
     });
 
-    // the code that was taken running out while the picker is open closes it
     if(expires !== undefined) {
       const timer = window.setInterval(() => {
         if(!endsSoon(expires)) return;
@@ -125,7 +116,6 @@ export function createExportActions(options: ExportActionsOptions) {
 
 export type ExportActions = ReturnType<typeof createExportActions>;
 
-/** The bottom circles: copy at the start, share and save together at the end (the link and fee island sits between) */
 export function ExportCopyButton(props: {actions: ExportActions, class?: string}) {
   return (
     <Button.Icon

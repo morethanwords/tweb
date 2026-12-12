@@ -3,12 +3,6 @@ import type {ButtonType, Chat, ChatAdminRights, RequestPeerType} from '@layer';
 import I18n, {i18n, LangPackKey} from '@lib/langPack';
 import lang from '@/lang';
 
-/*
- * A bot's button (or a Mini App) asks for a group or a channel. Sending one has the server add the bot to it —
- * an admin with the rights the bot named, or a member of a group it has to be in — so the user is told that,
- * with the rights, before anything is sent, and only chats where the user can grant those rights are offered.
- */
-
 const mocks = vi.hoisted(() => ({
   pick: vi.fn(),
   confirm: vi.fn(),
@@ -47,7 +41,6 @@ vi.mock('@lib/rootScope', () => ({
 let selectRequestPeers: typeof import('@components/popups/requestPeer')['default'];
 
 beforeAll(async() => {
-  // * the English strings, as the question is read in them
   for(const string of I18n.formatLocalStrings(lang)) {
     I18n.strings.set(string.key as LangPackKey, string);
   }
@@ -81,7 +74,6 @@ async function select(peerType: RequestPeerType, chosen: PeerId[]) {
   return selectRequestPeers({button: button(peerType, chosen.length), requestingPeerId: BOT_PEER_ID});
 }
 
-/** The question the user is asked, as it reads */
 function askedText() {
   expect(mocks.confirm).toHaveBeenCalledOnce();
   const {descriptionLangKey, descriptionLangArgs} = mocks.confirm.mock.calls[0][0];

@@ -22,12 +22,7 @@ describe('deepEqual', () => {
     expect(deepEqual({a: 1, date: 1}, {a: 2, date: 1}, ['date'])).toBe(false);
   });
 
-  // * Regression: ignoreKeys must apply ONLY at the comparison (top) level.
-  // * Previously it leaked into every recursion depth, so a nested object that
-  // * differed under a same-named key was wrongly reported equal.
   test('does NOT ignore the keys inside nested objects', () => {
-    // `date` exists at BOTH levels; ignoring it at the top must not hide the
-    // nested difference under `meta.date`.
     expect(deepEqual(
       {date: 1, meta: {date: 10}},
       {date: 2, meta: {date: 20}},

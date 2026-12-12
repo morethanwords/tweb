@@ -36,7 +36,7 @@ function attachHandler() {
 }
 
 test('native controls retain keyboard activation instead of sending the chat draft', async() => {
-  Modes.a11y = true; // the keyboard and screen-reader layer, off unless ?a11y=1
+  Modes.a11y = true;
   const {handler, redirect} = attachHandler();
   for(const html of ['<button>Bold</button>', '<button><span>Icon</span></button>', '<select><option>Language</option></select>', '<input type="checkbox">', '<a href="#">Link</a>', '<div role="button">Action</div>']) {
     const container = document.createElement('div');
@@ -94,7 +94,6 @@ describe('no key on the page reaches a composer that may be covered', () => {
     await press(handler, 'a');
     expect(redirect).not.toHaveBeenCalled();
 
-    // * minimized, it stands over nothing
     browser.shown = false;
     await press(handler, 'Enter');
     expect(redirect).toHaveBeenCalledTimes(1);
@@ -108,7 +107,6 @@ describe('no key on the page reaches a composer that may be covered', () => {
     await press(handler, 'a');
     expect(redirect).not.toHaveBeenCalled();
 
-    // * the chat itself in full screen keeps its composer
     fullScreen.append(input);
     await press(handler, 'Enter');
     expect(redirect).toHaveBeenCalledTimes(1);

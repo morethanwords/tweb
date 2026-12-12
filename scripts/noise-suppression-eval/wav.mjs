@@ -1,5 +1,3 @@
-// Minimal WAV IO: reads the first channel of PCM 16/24/32-bit or float32
-// files (plain or WAVE_FORMAT_EXTENSIBLE), writes mono float32.
 import {readFileSync, writeFileSync} from 'node:fs';
 
 const PCM = 1;

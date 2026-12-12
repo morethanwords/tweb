@@ -36,8 +36,6 @@ const StickersAndEmoji: Component = () => {
       tab.managers.appEmojiManager.getCustomEmojiDocument(reaction.document_id);
   });
 
-  // * the row to the archive stands only while there is something in it, as in Android; a failed
-  // * answer leaves it out rather than failing the tab
   const [archivedCount, {refetch: refetchArchivedCount}] = createResource(() => {
     return tab.managers.appStickersManager.getArchivedStickers(0, 0).then(({count}) => count, () => 0);
   });
@@ -230,7 +228,6 @@ const StickersAndEmoji: Component = () => {
       promises.push(promise);
 
       tab.listenerSetter.add(rootScope)('stickers_installed', (set) => {
-        // * the list is of sticker sets: a pack of custom emoji or of masks has no place in it, nor in its archive
         if(getStickerSetType(set) !== 'stickers') {
           return;
         }
@@ -239,14 +236,12 @@ const StickersAndEmoji: Component = () => {
           renderStickerSet(set, 'prepend');
         }
 
-        // * it may have come out of the archive
         if(archivedCount()) {
           refetchArchivedCount();
         }
       });
 
       tab.listenerSetter.add(rootScope)('stickers_deleted', (set) => {
-        // * archived by hand, or by the server to make room for a set just added
         if(set.pFlags.archived) {
           refetchArchivedCount();
         }

@@ -4,12 +4,6 @@ import {ChatType} from '@components/chat/chatType';
 import pause from '@helpers/schedulers/pause';
 import '@helpers/peerIdPolyfill';
 
-/**
- * A chat marked as unread loses the mark once it is opened: `markDialogUnread({read: true})`, which reads what came
- * after the mark as well. A preview of it (the row menu of the chat list, Shift+click) reads nothing, and it cleared
- * the mark all the same: the chat was unmarked, its messages were read and their sender got the receipt.
- */
-
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 
 beforeAll(async() => {
@@ -19,7 +13,6 @@ beforeAll(async() => {
 const PEER_ID = 2003;
 const TOP_MESSAGE = 42;
 
-// * a chat marked as unread, with a message come after the mark: its history is in the cache and fits the screen
 async function openMarkedChat(isPreview: boolean) {
   const dialog = {_: 'dialog', pFlags: {unread_mark: true}, top_message: TOP_MESSAGE, unread_count: 1};
 
@@ -87,7 +80,6 @@ async function openMarkedChat(isPreview: boolean) {
   harness.chat.bubbles = harness;
 
   await (await harness.setPeer({peerId: PEER_ID, samePeer: false, sameSearch: false})).promise;
-  // * the bottom reached is read next to the opening, not as a part of it
   await pause(0);
   return appMessagesManager;
 }

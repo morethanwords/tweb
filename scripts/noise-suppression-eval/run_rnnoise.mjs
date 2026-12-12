@@ -1,5 +1,4 @@
-// Denoise every .wav of <in_dir> into <out_dir> with the shipped RnnoiseDenoiser,
-// a given RNNoise wasm build and model weights. Input must be 48 kHz mono.
+// Input must be 48 kHz mono.
 // usage: node --no-warnings run_rnnoise.mjs <wasm> <weights> <in_dir> <out_dir>
 import {readFileSync, readdirSync, mkdirSync} from 'node:fs';
 import {join} from 'node:path';

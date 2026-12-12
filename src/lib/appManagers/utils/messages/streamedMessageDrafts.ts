@@ -19,15 +19,12 @@ export type StreamedMessageDraft = Readonly<{
   updatedAt: number,
   expiresAt: number,
   content: StreamedMessageDraftContent,
-  /** layer 229: the bot lets the reader stop this stream */
   canStop: boolean,
-  /** layer 229: what has been streamed so far survives the stop */
   keepOnStop: boolean
 }>;
 
 export type StreamedMessageDraftScope = Pick<StreamedMessageDraft, 'peerId' | 'threadId' | 'authorId'>;
 
-/** Stopping is offered per chat/topic, not per author — whatever is streaming there is stopped. */
 export type StreamedMessageStopScope = Pick<StreamedMessageDraft, 'peerId' | 'threadId'>;
 
 export type StreamedMessageDraftRemovalReason = 'superseded' | 'cancelled' | 'expired' | 'clear';
@@ -35,11 +32,7 @@ export type StreamedMessageDraftRemovalReason = 'superseded' | 'cancelled' | 'ex
 export type StreamedMessageFinalCandidate = StreamedMessageDraftScope & {
   kind: StreamedMessageDraftContent['kind'],
   matchText: string,
-  /**
-   * A private chat with the bot: its final text may rewrite the draft entirely (a thinking
-   * placeholder, say), as Android adopts it there. Elsewhere a final text takes over only a draft it
-   * continues — a group's other messages from the bot (a reply to someone else, a notice) are not its answer.
-   */
+  /** A private chat with the bot: its final text may rewrite the draft entirely, as Android adopts it there. Elsewhere it takes over only a draft it continues */
   canRewrite?: boolean
 };
 
@@ -243,7 +236,6 @@ export default class StreamedMessageDrafts {
     return true;
   }
 
-  /** The most recently updated stoppable draft of a chat/topic, the one a Stop press targets. */
   public findStoppable(scope: StreamedMessageStopScope) {
     let result: StreamedMessageDraft;
     for(const draft of this.drafts.values()) {
@@ -259,10 +251,6 @@ export default class StreamedMessageDrafts {
     return result;
   }
 
-  /**
-   * Applies the stop the bot acknowledged (or the one we just asked for). A draft that does not
-   * keep what it streamed is dropped; one that does stays, only no longer stoppable.
-   */
   public applyStop(
     options: Pick<StreamedMessageDraft, 'peerId' | 'threadId' | 'authorId' | 'randomId'>,
     expiresAt: number

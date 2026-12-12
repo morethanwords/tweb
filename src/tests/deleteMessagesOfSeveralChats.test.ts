@@ -6,10 +6,7 @@ import {Message} from '@layer';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
 
-// A server id of a private chat or a basic group names one message account-wide, so one `updateDeleteMessages` can
-// name messages of several chats: clearing the call log (`messages.deletePhoneCallHistory`) deletes the calls of every
-// chat at once. Each chat has to lose its own messages, not all of them looked for in one chat.
-
+// Private-chat and basic-group server IDs are account-wide. Clearing the call log can return IDs from several chats in one batch.
 const alicePeerId = (41 as UserId).toPeerId(false);
 const bobPeerId = (42 as UserId).toPeerId(false);
 const groupPeerId = (77 as ChatId).toPeerId(true);
@@ -43,7 +40,6 @@ function setup() {
   vi.spyOn(manager as any, 'updateMessageRepliesIfNeeded').mockImplementation(() => {});
   vi.spyOn(manager as any, 'updateMessageContextForDeletion').mockImplementation(() => {});
 
-  // * the mids of each chat's history slices
   const histories = new Map<PeerId, number[]>();
   const historyOf = (peerId: PeerId) => {
     if(!histories.has(peerId)) histories.set(peerId, []);
@@ -53,7 +49,6 @@ function setup() {
     return {history: {delete: (mid: number) => indexOfAndSplice(historyOf(peerId), mid)}} as any;
   });
 
-  // * a call in the chat, kept the way a loaded message is kept
   const call = (peerId: PeerId, id: number) => {
     const message = {
       _: 'messageService',

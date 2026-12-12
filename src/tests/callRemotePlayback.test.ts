@@ -1,13 +1,3 @@
-/*
- * Group-call remote audio: one element per remote track. The previous single
- * shared element had its srcObject reset for every new track ("EVEN IF
- * MEDIASTREAM IS THE SAME NEW TRACK WON'T PLAY WITHOUT REPLACING IT"), which
- * restarted playback for everyone whenever somebody joined. Per-element volume
- * then carries each participant's volume / muted_by_you; an element is freed
- * with its source (a media player each, capped per page); the element primed
- * in the join gesture serves the first source (WebKit autoplay); and the
- * 1-on-1 call plays through the same helper.
- */
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -144,7 +134,6 @@ describe('remote call media playback', () => {
 
     expect(call.audioElement('2')).not.toBe(firstElement);
     expect(call.audioElement('2').srcObject).toBe(secondStream);
-    // Joining participant two neither reassigned nor restarted participant one.
     expect(assignments).toEqual([]);
     expect(play.mock.contexts).toEqual([call.audioElement('2')]);
     expect(call.manager.addTrack).toHaveBeenCalledTimes(2);
@@ -198,7 +187,6 @@ describe('remote call media playback', () => {
     document.dispatchEvent(new Event('pointerdown'));
     expect(play).toHaveBeenCalledTimes(2);
 
-    // One retry per refusal.
     document.dispatchEvent(new Event('pointerdown'));
     expect(play).toHaveBeenCalledTimes(2);
 
@@ -221,10 +209,9 @@ describe('remote call media playback', () => {
       await Promise.resolve();
       expect(play).toHaveBeenCalledTimes(1);
 
-      setAppWindow(pipWindow); // the client is popped out while the playback is blocked
+      setAppWindow(pipWindow);
       getTarget(pipWindow).dispatchEvent(new Event('pointerdown'));
       expect(play).toHaveBeenCalledTimes(2);
-      // * one retry per refusal, whichever window it came from
       pipWindow.document.dispatchEvent(new Event('pointerdown'));
       document.dispatchEvent(new Event('pointerdown'));
       expect(play).toHaveBeenCalledTimes(2);
@@ -253,7 +240,6 @@ describe('remote call media playback', () => {
     await Promise.resolve();
 
     call.cleanup();
-    // an ended call leaves nothing that follows the app into the PiP window
     const addListener = vi.spyOn(pipWindow.document, 'addEventListener');
     setAppWindow(pipWindow);
     try {
@@ -339,8 +325,6 @@ describe('remote call media playback', () => {
     const first = new FakeTrack('video');
     const firstStream = makeStream('video-old', first);
     call.tryAddTrack({stream: firstStream, track: first as any, type: 'output', source: '5'});
-    // Rendered in another document (Document PiP), out of reach of any
-    // document-wide query.
     const clone = call.clone('5');
     expect(clone.srcObject).toBe(firstStream);
     const pipDocument = document.implementation.createHTMLDocument('pip');
@@ -353,7 +337,6 @@ describe('remote call media playback', () => {
     expect(call.getElement('5').srcObject).toBe(secondStream);
     expect(clone.srcObject).toBe(secondStream);
 
-    // A late `ended` of the replaced track keeps the element of its successor.
     first.dispatchEvent(new Event('ended'));
     expect(call.getElement('5').srcObject).toBe(secondStream);
     clone.remove();
@@ -408,8 +391,6 @@ describe('remote call media playback', () => {
     expect(call.release('1', old as any)).toBe(false);
     expect(call.audioElement('1')).toBe(element);
 
-    // A refused playback is forgotten with its element: the next gesture must
-    // not resurrect a freed source.
     play.mockImplementationOnce(() => Promise.reject(new DOMException('blocked', 'NotAllowedError')));
     call.tryAddTrack({stream: currentStream, track: current as any, type: 'output', source: '1'});
     await Promise.resolve();
@@ -441,12 +422,9 @@ describe('remote call media playback', () => {
     track.dispatchEvent(new Event('unmute'));
     expect(play).toHaveBeenCalledTimes(3);
 
-    // The refused first play is also retried on the next gesture; the
-    // 1-on-1 call used to have no such retry.
     document.dispatchEvent(new Event('keydown'));
     expect(play).toHaveBeenCalledTimes(4);
 
-    // A replaced source is not resumed by its old track.
     element.srcObject = makeStream('p2p-2', new FakeTrack('audio'));
     track.dispatchEvent(new Event('unmute'));
     expect(play).toHaveBeenCalledTimes(4);
@@ -461,10 +439,8 @@ describe('remote call media playback', () => {
     const element = call.getElement('7');
     const clone = call.clone('7');
 
-    // A stale track does not free the element of its successor.
     expect(call.releaseVideo('7', new FakeTrack('video') as any)).toBe(false);
 
-    // Rejoin: the element goes, the tile follows the rebuilt stream.
     expect(call.releaseVideo('7', first as any, true)).toBe(true);
     expect(call.getElement('7')).toBeUndefined();
     expect(element.srcObject).toBeNull();
@@ -473,7 +449,6 @@ describe('remote call media playback', () => {
     call.tryAddTrack({stream: secondStream, track: second as any, type: 'output', source: '7'});
     expect(clone.srcObject).toBe(secondStream);
 
-    // Left: element and tile registry go; a later source reuse starts clean.
     expect(call.releaseVideo('7', second as any)).toBe(true);
     const third = new FakeTrack('video');
     const thirdStream = makeStream('v3', third);

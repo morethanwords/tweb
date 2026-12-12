@@ -1,10 +1,7 @@
 import type {MessageReactions} from '@layer';
 import reactionsEqual from '@appManagers/utils/reactions/reactionsEqual';
 
-/**
- * Reactions sent the same to everyone (`min`, as an edit of a post brings them) say nothing of which are the user's
- * own: those the message had stay chosen while they are still on it, as tdesktop keeps them (MessageReactions::change)
- */
+// A min reaction update is shared by all viewers, so keep our choices for reactions that are still present.
 export default function keepChosenReactions(previous: MessageReactions, next: MessageReactions): MessageReactions {
   const chosen = previous?.results.filter((reactionCount) => reactionCount.chosen_order !== undefined);
   if(!next?.pFlags.min || !chosen?.length) {

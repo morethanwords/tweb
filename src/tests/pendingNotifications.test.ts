@@ -1,11 +1,4 @@
-// The notifications not read yet are shared by the tabs through the store the settings are in, which is read before the
-// passcode is entered: with the passcode on, their keys (which name the chats and the messages) are kept encrypted and
-// only how many there are is in the clear.
-//
-// The key is fake: it xors the payload.
-
 import {decryptForTest, encryptForTest, fakeEncryptionKey} from '@/tests/helpers/fakeLocalEncryption';
-// * the store the settings are in, as its database keeps it
 import {clearStored, stored} from '@/tests/helpers/appStorageFake';
 
 vi.mock('@lib/crypto/cryptoMessagePort', async() => (await import('@/tests/helpers/fakeLocalEncryption')).fakeCryptoMessagePort);
@@ -34,11 +27,9 @@ test('with the passcode on, the keys are kept encrypted and only their count in 
 });
 
 test('keys left under another passcode\'s key are started anew, and their count with them', async() => {
-  // * written by a tab that still had the key of before, when the passcode was being changed
   stored.pendingNotifications = encryptForTest({1: ['msg_1_777000_42', 'msg_1_777000_43']}, ANOTHER_KEY);
   stored.pendingNotificationsCount = {1: 2};
 
-  // * the chat is read: there is nothing to cancel that could be read
   await modifyPendingNotifications(1, (keys) => keys.filter((key) => !key.startsWith('msg_1_777000_')));
 
   expect(await getPendingNotificationsCount()).toEqual({1: 0});

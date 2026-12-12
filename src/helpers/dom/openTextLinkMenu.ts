@@ -4,11 +4,6 @@ import positionMenu, {getMenuPointUnder} from '@helpers/positionMenu';
 import {getOverlayRoot} from '@helpers/appWindow';
 import {holdLinkPlate} from '@helpers/dom/linkPress';
 
-/**
- * The menu a link in the text opens when it is clicked (a formatted date, a bank card number): at the
- * pointer, or under the link when a key pressed it, with the link lit for as long as it is open.
- * `reposition` places it again once it has grown.
- */
 export default function openTextLinkMenu(options: {
   link: HTMLElement,
   event: MouseEvent,
@@ -26,7 +21,6 @@ export default function openTextLinkMenu(options: {
   const reposition = () => positionMenu(point as Touch, menu);
   reposition();
 
-  // a link that says it opens a menu says whether it is open
   const hasPopup = link.hasAttribute('aria-haspopup');
   hasPopup && link.setAttribute('aria-expanded', 'true');
 

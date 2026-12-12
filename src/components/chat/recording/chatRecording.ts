@@ -1,9 +1,3 @@
-// ChatRecording — the voice + round-video-note recording collaborator extracted
-// out of ChatInput. Owns all recording state (recorders, waveform analysers, the
-// voice + video panels, playback) and every method that drives a recording
-// session. ChatInput keeps the send button / input row and delegates the
-// recording branches here.
-//
 // `import type ChatInput` is intentionally TYPE-ONLY to avoid a runtime import
 // cycle (ChatInput constructs this class at runtime).
 
@@ -43,8 +37,7 @@ import wrapPeerTitle from '@components/wrappers/peerTitle';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 
 const RECORD_MIN_TIME = 500;
-// Max duration of a round video note. Matches the cap official clients enforce
-// (`60s`); the recorder stops automatically when the progress ring fills.
+// Match the official clients' 60-second limit for round video notes.
 const VIDEO_RECORD_MAX_MS = 60_000;
 
 // Mirrors the module-local CLASS_NAME in input.ts (`'chat-input'`). The
@@ -58,10 +51,7 @@ export default class ChatRecording {
   private waveformAnalyser: VoiceWaveformAnalyser;
   private liveWaveformAnalyser: LiveWaveformAnalyser;
   public active = false;
-  // Which recorder is currently active during a recording session. When not
-  // recording, the user's persisted `recordingMediaType` setting dictates the
-  // icon shown on the send button; once a recording starts we capture the
-  // type here so toggle-mid-recording can't desync the UI.
+  // Use the recorder chosen at session start so changing the saved voice or video preference cannot change which recorder is stopped.
   private recordingType: 'voice' | 'video' = 'voice';
   private recordPaused = false;
   private recordCanceled = false;
@@ -76,11 +66,8 @@ export default class ChatRecording {
   private playbackAudio: HTMLAudioElement;
   private playbackObjectUrl: string;
   private playbackRafId: number;
-  // Cleaned whenever the preview is torn down, so a snapshot still decoding then knows it is stale.
   private playbackMiddleware = getMiddleware();
   private voiceMenuClickGuard: (e: MouseEvent) => void;
-  // Recorded blob URL used for paused-preview playback inside the round video
-  // panel. Revoked on stop() / send / cancel to release the captured frames.
   private videoPlaybackObjectUrl: string;
   // Audio tap for the live waveform during video recording. The MediaRecorder
   // doesn't expose PCM, so we open a parallel AudioContext on a CLONE of the
@@ -92,9 +79,6 @@ export default class ChatRecording {
   // The camera of a finished round video is let go after its preview has faded; a recording
   // started before that must not have its own camera let go by this timer.
   private videoReleaseTimeout: ReturnType<typeof setTimeout>;
-  // Set when a video recording hits VIDEO_RECORD_MAX_MS: recording stops at the
-  // cap and switches to the paused-preview state (iOS-style) — the user can
-  // preview + send/discard but cannot record further (resume is blocked).
   private videoLimitReached = false;
   // True from the moment a recording is requested until start() resolves —
   // blocks a duplicate start during the camera warm-up wait.
@@ -119,7 +103,6 @@ export default class ChatRecording {
       onPlayToggle: () => this.onPlayToggleClick(),
       onSeek: (progress) => this.onPlaybackSeek(progress)
     });
-    // * dark over a story, as the rest of the field there is
     if(isStory) {
       this.voiceRecordingPanel.element.classList.add('night');
     }
@@ -128,15 +111,7 @@ export default class ChatRecording {
     // on top while everything else (attach, input, emoji) is hidden via CSS.
     this.input.newMessageWrapper.insertBefore(this.voiceRecordingPanel.element, this.input.btnSendContainer);
 
-    // Round-video-note panel — created here (and not next to the voice panel)
-    // because constructRecorder is what sets this.videoRecorder. The control
-    // bar slots into the input row the same way as voice; the dim overlay +
-    // 360x360 round preview is mounted into the chat container so it covers
-    // bubbles but stays under the input bar (which has a higher z-index).
     if(this.videoRecorder) {
-      // Just the centered round preview — all recording controls stay in the
-      // chat input (the same voiceRecordingPanel + btn-send the voice flow
-      // uses). Mounted on <body> so it's reliably screen-centered.
       // * a story's reply is recorded over the stories viewer, which stands above the chat
       this.videoRecordingPanel = createVideoRecordingPanel(isStory);
       getOverlayRoot().append(this.videoRecordingPanel.element);
@@ -147,8 +122,6 @@ export default class ChatRecording {
 
   private constructRecorder() {
     const config = {
-      // encoderBitRate: 32,
-      // encoderPath: "../dist/encoderWorker.min.js",
       encoderSampleRate: 48000,
       monitorGain: 0,
       numberOfChannels: 1,
@@ -203,8 +176,6 @@ export default class ChatRecording {
       }
       this.teardownLiveWaveform();
       this.stopPlayback();
-      // Any menu-open click guard from the SendMenu is now meaningless —
-      // recording is over.
       this.setVoiceRecordingMenuGuard(false);
     };
 
@@ -234,24 +205,19 @@ export default class ChatRecording {
       };
       const isEphemeral = !!sendingParams.ephemeral;
       this.pinnedEphemeralSendingParams = undefined;
-      // * as long as it was recorded, not as long as the questions below kept it waiting
       const duration = this.getRecordingElapsedMs() / 1000 | 0;
-      // * the chat it was recorded in, for as long as the composer shows it (its peer changes at once, the chat goes
-      // * with its account): the decoding below may outlast it. And what a message costs there, as it was recorded
       const middleware = this.input.chat.middlewareHelper.get();
       const isPaid = !!this.input.chat.starsAmount;
-      // * what the composer holds as it ends: a draft or a reply begun there while it decodes is the next message's
+      // Snapshot the composer before decoding so finishing the send leaves a draft or reply started during decoding alone.
       const composerState = () => [this.input.isInputEmpty(), this.input.helperType, this.input.replyToMsgId].join();
       const recordedWith = composerState();
 
-      // * what is not sent lets the decoder go too, as the send does once it is decoded
       if(!(await this.input.isSendingConfirmed())) {
         opusDecodeController.setKeepAlive(false);
         return;
       }
 
       const dataBlob = new Blob([typedArray as BlobPart], {type: 'audio/ogg'});
-      // тут objectURL ставится уже с audio/wav
       // * the WAV is only for the sender's own bubble to play before the upload is done: on a failure the message goes
       // * without it, played as recorded where the browser plays Ogg. Decoded before the payment, whose Undo starts as
       // * it is prepared: the message has to be queued before that ends, and a decoder gives up only after 10 s
@@ -278,7 +244,6 @@ export default class ChatRecording {
         sendingParams.confirmedPaymentResult = preparedPaymentResult;
       }
 
-      // * the draft and the reply it went with are cleared, not one begun while it decoded
       const isUntouched = composerState() === recordedWith;
       this.input.managers.appMessagesManager.sendFile({
         ...sendingParams,
@@ -291,7 +256,6 @@ export default class ChatRecording {
         clearDraft: !isShown || isUntouched
       });
 
-      // * the field, the reply and the read mark are the chat's it was sent in, not another one's shown since
       if(isShown) {
         this.input.onMessageSent(false, isUntouched, isEphemeral);
       }
@@ -299,7 +263,6 @@ export default class ChatRecording {
 
     if(this.videoRecorder) {
       this.videoRecorder.onstop = () => {
-        // the preview flies into the round video's circle, instead of fading
         const circle = this.videoRecordingPanel?.element.querySelector<HTMLElement>('.video-recording-circle');
         if(circle && this.isStoppedToSend()) {
           this.input.chat.bubbles?.sendFlights?.captureRound({circle, video: this.videoRecordingPanel.previewVideo});
@@ -363,18 +326,12 @@ export default class ChatRecording {
         }
 
         const thumb = await thumbPromise;
-        // The Blob already carries the recorder's mime type. We hand it to
-        // sendFile with isRoundMessage=true so the documentAttributeVideo flag
-        // gets `round_message=true` (see appMessagesManager.sendFile).
         this.input.managers.appMessagesManager.sendFile({
           ...sendingParams,
           file: blob,
           isRoundMessage: true,
           isMedia: true,
           duration,
-          // The capture is square at the configured size; appMessagesManager
-          // reads w/h off the file when omitted here, but providing them makes
-          // the optimistic message render correctly.
           width: 400,
           height: 400,
           objectURLBlob: blob,
@@ -401,7 +358,6 @@ export default class ChatRecording {
     }
   };
 
-  // * the media player, held while recording, is handed back once
   private handMediaPlaybackBack() {
     this.releaseMediaPlayback?.();
     this.releaseMediaPlayback = undefined;
@@ -428,9 +384,6 @@ export default class ChatRecording {
     if(!this.recorder) return;
 
     if(this.recordPaused) {
-      // Resume recording from paused state. Keep the existing waveform —
-      // new live bars will push in from the right, gradually shifting the
-      // snapshot off to the left rather than starting from scratch.
       this.stopPlayback();
       if(typeof this.recorder.resume === 'function') {
         this.recorder.resume();
@@ -443,10 +396,6 @@ export default class ChatRecording {
       this.waveformAnalyser?.setPaused(false);
       this.startRecordingTimerLoop();
     } else {
-      // Pause active recording. Replace the rolling live waveform with the
-      // full compressed peaks the analyser has accumulated so playback
-      // progress maps to the whole recording duration, not just the bars
-      // that happened to fit in the live window.
       if(typeof this.recorder.pause !== 'function') return;
       this.recordAccumulatedMs += Date.now() - this.recordStartTime;
       this.recordPaused = true;
@@ -467,14 +416,10 @@ export default class ChatRecording {
     if(!this.videoRecorder) return;
 
     if(this.recordPaused) {
-      // Max length hit — recording is locked at the cap. Keep the resume button
-      // but tell the user why pressing it does nothing.
       if(this.videoLimitReached) {
         toastNew({langPackKey: 'Chat.Input.Record.VideoLimitReached'});
         return;
       }
-      // Resume from paused state — discard any preview playback, restore the
-      // live camera feed in the preview <video>, and continue recording.
       this.stopVideoPlayback();
       this.videoRecorder.resume();
       this.recordPaused = false;
@@ -483,7 +428,6 @@ export default class ChatRecording {
       this.voiceRecordingPanel?.setSeekable(false);
       this.liveWaveformAnalyser?.setPaused(false);
       this.waveformAnalyser?.setPaused(false);
-      // Restore the live camera feed (reveals on its first frame).
       this.videoRecordingPanel?.startLivePreview(this.videoRecorder.stream);
       this.startVideoRecordingTimerLoop();
     } else {
@@ -491,7 +435,6 @@ export default class ChatRecording {
       this.recordPaused = true;
       this.liveWaveformAnalyser?.setPaused(true);
       this.waveformAnalyser?.setPaused(true);
-      // Freeze the waveform on the full-recording peaks, like voice.
       const fullPeaks = this.waveformAnalyser?.getCurrentPeaks();
       if(fullPeaks && fullPeaks.length) this.voiceRecordingPanel?.setPeaks(fullPeaks);
       this.voiceRecordingPanel?.setMode('paused');
@@ -522,8 +465,6 @@ export default class ChatRecording {
   private onVideoPlayToggleClick() {
     if(!this.videoRecordingPanel || !this.videoRecorder) return;
     const video = this.videoRecordingPanel.previewVideo;
-    // If we already have a playable snapshot mounted in the <video>, just
-    // play/pause it directly. The first call swaps in the snapshot blob.
     if(!video.srcObject && video.src) {
       if(video.paused) {
         video.play().catch(() => {});
@@ -558,8 +499,6 @@ export default class ChatRecording {
     video.removeAttribute('muted');
     video.loop = false;
     video.src = this.videoPlaybackObjectUrl;
-    // videoRecordingPanel.setPlaying toggles the preview un-mirror; the
-    // voiceRecordingPanel owns the play/pause icon + waveform playhead + timer.
     const setPlaying = (p: boolean) => {
       this.videoRecordingPanel?.setPlaying(p);
       this.voiceRecordingPanel?.setPlaying(p);
@@ -600,12 +539,9 @@ export default class ChatRecording {
       stopTick();
       this.voiceRecordingPanel?.setPlaybackProgress(undefined);
       this.voiceRecordingPanel?.setTimer(this.formatRecordingTimer(this.recordAccumulatedMs));
-      // Restore the ring to the recorded fraction (its frozen-pause look).
       this.videoRecordingPanel?.setProgress(this.recordAccumulatedMs / VIDEO_RECORD_MAX_MS);
     };
     video.play().catch(() => {
-      // Preview playback can reject on routine autoplay hiccups — just reset,
-      // no need to log (mirrors the voice flow's silent playback catch).
       this.stopVideoPlayback();
     });
   }
@@ -640,11 +576,6 @@ export default class ChatRecording {
     this.voiceRecordingPanel?.setPlaying(false);
   }
 
-  // Drives the timer text + progress-ring fill while a video recording is
-  // active. Pauses (returns without re-scheduling) when recording is paused,
-  // resumed by onVideoPauseToggleClick. At VIDEO_RECORD_MAX_MS the recording
-  // doesn't auto-send — it stops at the cap and drops into the paused-preview
-  // state (iOS-style): preview + send/discard, but no further recording.
   private startVideoRecordingTimerLoop() {
     const r = () => {
       if(!this.active || this.recordPaused) return;
@@ -654,8 +585,6 @@ export default class ChatRecording {
         this.reachVideoLimit();
         return;
       }
-      // Timer text lives in the shared voice panel; the ring is the video
-      // overlay's own progress affordance.
       if(!this.voiceRecordingPanel?.getIsPlaying()) {
         this.voiceRecordingPanel?.setTimer(this.formatRecordingTimer(elapsed));
       }
@@ -665,20 +594,15 @@ export default class ChatRecording {
     r();
   }
 
-  // Hit the max duration: lock the recording at the cap and switch to the
-  // paused-preview state. Resume is then blocked (see onVideoPauseToggleClick);
-  // the user can only preview, send or discard.
+  // Match iOS at the duration cap by leaving the clip paused for preview, send or discard.
   private reachVideoLimit() {
     if(this.videoLimitReached) return;
     this.videoLimitReached = true;
     this.videoRecordingPanel?.setProgress(1);
-    // Enter the paused state (recordPaused is false here, so this pauses).
     this.onVideoPauseToggleClick();
     this.voiceRecordingPanel?.setTimer(this.formatRecordingTimer(VIDEO_RECORD_MAX_MS));
   }
 
-  // Install / remove the document-level click guard that closes the SendMenu
-  // on the first click anywhere outside the menu while a voice recording is
   // active. Without this guard, a left-click would close the menu and also
   // hit the underlying button (cancel/pause/send) on the way through — every
   // visible button while recording is its own action target. Capture phase so
@@ -691,7 +615,6 @@ export default class ChatRecording {
     if(!active || !this.active) return;
 
     this.voiceMenuClickGuard = (e: MouseEvent) => {
-      // Let clicks inside the menu through so menu items still work.
       if(findUpClassName(e.target as HTMLElement, 'btn-menu')) return;
       cancelEvent(e);
       if(contextMenuController.isOpened()) contextMenuController.close();
@@ -700,12 +623,6 @@ export default class ChatRecording {
     getAppWindow().document.addEventListener('click', this.voiceMenuClickGuard, {capture: true});
   }
 
-  // Stop the recorder so its ondataavailable handler sends the voice file.
-  // Used by the send context menu (Silent / Schedule / SendWhenOnline) while
-  // recording — the menu just sets the relevant flag on the ChatInput and
-  // delegates to this helper to commit the recording. The actual silent /
-  // scheduleDate flags are read back from this.input by getMessageSendingParams.
-  // Stop + send the in-progress recording from the send button's context menu
   // (Send Without Sound / Schedule / Send When Online). Must stop the ACTIVE
   // recorder — voice OR video — not always the voice one, or sending a round
   // video note from the menu does nothing. The silent/schedule flags are already
@@ -717,12 +634,8 @@ export default class ChatRecording {
     this.getActiveRecorder()?.stop();
   }
 
-  // Click-to-seek from the waveform. progress is 0..1 along the bars.
-  // If audio hasn't been decoded yet we kick playback off at that offset.
   private onPlaybackSeek(progress: number) {
     if(!this.recordPaused) return;
-    // The shared voice panel's waveform seek is wired to this; for a video
-    // recording it should scrub the round-video preview instead of audio.
     if(this.recordingType === 'video') {
       this.onVideoPlaybackSeek(progress);
       return;
@@ -734,7 +647,6 @@ export default class ChatRecording {
       if(this.playbackAudio.paused) this.playbackAudio.play().catch(() => {});
       return;
     }
-    // No audio yet — start playback and seek once metadata is available.
     this.startPlaybackFromSnapshot(progress);
   }
 
@@ -743,7 +655,6 @@ export default class ChatRecording {
     const snapshot: Uint8Array = this.recorder.getSnapshot();
     if(!snapshot || !snapshot.length) return;
 
-    // Tear down any prior playback before decoding the fresh snapshot.
     this.stopPlayback();
     const middleware = this.playbackMiddleware.get();
 
@@ -756,8 +667,6 @@ export default class ChatRecording {
       return;
     }
     if(!this.recordPaused || !middleware()) {
-      // Recording was resumed, sent or cancelled — or a newer preview was asked for — while we
-      // were decoding: drop the result.
       URL.revokeObjectURL(url);
       return;
     }
@@ -794,8 +703,6 @@ export default class ChatRecording {
     });
     audio.addEventListener('ended', () => {
       this.voiceRecordingPanel?.setPlaying(false);
-      // Clear the progress overlay so all bars return to the active primary
-      // colour after playback — same look as the just-paused state.
       this.voiceRecordingPanel?.setPlaybackProgress(undefined);
       this.voiceRecordingPanel?.setTimer(this.formatRecordingTimer(this.recordAccumulatedMs));
       cancelAnimationFrame(this.playbackRafId);
@@ -880,8 +787,6 @@ export default class ChatRecording {
     this.input.updateSendBtn();
   }
 
-  // Swallow the click that ends a record-button long-press (it already opened
-  // the mode-switch menu). Returns true when the click should be ignored.
   public consumeLongPressSuppression(): boolean {
     if(this.recordModeLongPressed) {
       this.recordModeLongPressed = false;
@@ -894,19 +799,14 @@ export default class ChatRecording {
     return !!(this.recorder || this.videoRecorder);
   }
 
-  // Whether the voice recorder specifically is available. Drives the send
-  // button's record/send icon choice (no voice recorder ⇒ never a record icon).
   public hasVoiceRecorder(): boolean {
     return !!this.recorder;
   }
 
-  // a recording that stops now is sent to this chat as it is shown
   private isStoppedToSend() {
     return !this.recordCanceled && !this.input.scheduleDate && !this.recordingEphemeral;
   }
 
-  // Handle the send button's recording branch: stop+send (or cancel if too
-  // short). Called by ChatInput.onBtnSendClick when a recording is active.
   public handleSendButtonClick() {
     if(this.getRecordingElapsedMs() < RECORD_MIN_TIME) {
       this.onCancelRecordClick();
@@ -916,15 +816,10 @@ export default class ChatRecording {
     }
   }
 
-  // Empty input + not recording: start a recording in the active media type.
   public startActive() {
     this.startRecordingNow(this.getActiveRecordingMediaType());
   }
 
-  // Whether voice ↔ video can be switched right now: only in the idle
-  // record-button state (empty field, not recording / editing / forwarding) and
-  // when both recorders exist. Shared by the record-button context menu, the
-  // desktop long-press, and the attach-menu items.
   public canSwitchRecordingMode(): boolean {
     return this.input.isInputEmpty() &&
       !this.active &&
@@ -941,7 +836,7 @@ export default class ChatRecording {
   }
 
   private setupRecordingModeMenu() {
-    if(!this.recorder || !this.videoRecorder) return; // nothing to switch between
+    if(!this.recorder || !this.videoRecorder) return;
 
     const contextMenu = createContextMenu({
       buttons: [{
@@ -959,10 +854,7 @@ export default class ChatRecording {
       listenerSetter: this.input.listenerSetter
     });
 
-    // Desktop: hold the left mouse button on the record button (~400ms) to open
-    // the same switch menu — more discoverable than the right-click. Touch
-    // devices already get this via attachContextMenuListener (long-press →
-    // contextmenu) inside createContextMenu, so this is mouse-only.
+    // Touch long-press already opens this menu through the context-menu listener.
     if(!IS_TOUCH_SUPPORTED) {
       let pressTimer: number;
       const clearPressTimer = () => {
@@ -973,12 +865,12 @@ export default class ChatRecording {
       };
 
       this.input.listenerSetter.add(this.input.btnSend)('mousedown', (e: MouseEvent) => {
-        this.recordModeLongPressed = false; // clear any stale flag from an aborted press
-        if(e.button !== 0 || !this.canSwitchRecordingMode()) return; // left button, idle record state
+        this.recordModeLongPressed = false;
+        if(e.button !== 0 || !this.canSwitchRecordingMode()) return;
         clearPressTimer();
         pressTimer = window.setTimeout(() => {
           pressTimer = 0;
-          this.recordModeLongPressed = true; // suppress the release click (see onBtnSendClick)
+          this.recordModeLongPressed = true;
           contextMenu.open(e);
         }, 400);
       });
@@ -987,31 +879,21 @@ export default class ChatRecording {
     }
   }
 
-  // The recording mode shown on the button. Locked to the active session's
-  // type while recording (so resuming / sending uses the matching recorder);
-  // otherwise driven by the persisted user preference.
   public getActiveRecordingMediaType(): 'voice' | 'video' {
     if(this.active) return this.recordingType;
     const persisted = this.input.chat?.appSettings?.recordingMediaType ?? 'voice';
-    // If the persisted type isn't available on this device (e.g. no
-    // MediaRecorder support for video), silently fall back to voice.
     if(persisted === 'video' && !this.videoRecorder) return 'voice';
     if(persisted === 'voice' && !this.recorder) return 'video';
     return persisted;
   }
 
-  // Returns the recorder driving the current session (or undefined when not
-  // recording). Used by the click handler to stop+send regardless of type.
   private getActiveRecorder(): {stop: () => void, pause?: () => void | Promise<void>, resume?: () => void, getSnapshot?: () => unknown} | undefined {
     if(!this.active) return undefined;
     return this.recordingType === 'video' ? this.videoRecorder : this.recorder;
   }
 
   private startRecordingNow(type: 'voice' | 'video') {
-    // `this.active` only flips true once start() resolves; for video that
-    // now includes waiting for the camera's first visible frame, a longer
-    // window in which a second click could kick off a duplicate recording.
-    // Guard it explicitly.
+    // `active` stays false until the recorder starts, so a second press during camera warm-up needs its own guard.
     if(this.active || this.isStartingRecording) return;
     if(type === 'video' && !this.videoRecorder) return;
     if(!this.input.verifyEphemeralCommand()) return;
@@ -1067,11 +949,6 @@ export default class ChatRecording {
 
     this.recordingType = 'voice';
 
-    // Record with the microphone selected in Settings → Speakers and Camera
-    // (same appSettings.callDevices source as the call stack + the video note);
-    // empty ⇒ OS default. Read fresh each time, applied to whichever recorder
-    // backs this session: NativeVoiceRecorder via its setter, or the opus-recorder
-    // fallback by setting the `config.mediaTrackConstraints` its start() reads.
     const microphoneId = appSettings.callDevices?.microphoneId;
     if(this.recorder.setMicrophoneId) {
       this.recorder.setMicrophoneId(microphoneId);
@@ -1080,7 +957,6 @@ export default class ChatRecording {
     }
 
     this.recorder.start().then(() => {
-      // * the chat went while the microphone was being asked for: it is let go at once, nothing recorded
       if(this.destroyed) {
         this.recordCanceled = true;
         this.recorder.stop();
@@ -1168,7 +1044,6 @@ export default class ChatRecording {
     if(!this.videoRecorder) return;
     const isAnyChat = this.input.chat.peerId.isAnyChat();
     const isEphemeral = this.input.isEphemeralComposerMode();
-    // Video messages have a right of their own, apart from the voice messages' one.
     const flag: ChatRights = 'send_roundvideos';
     if(!isEphemeral && isAnyChat && !(await this.input.chat.canSend(flag))) {
       toastNew({langPackKey: POSTING_NOT_ALLOWED_MAP[flag]});
@@ -1184,10 +1059,6 @@ export default class ChatRecording {
 
     this.recordingType = 'video';
 
-    // Record with the camera + microphone the user selected in Settings →
-    // Speakers and Camera (the same appSettings.callDevices source the call
-    // stack reads); empty string ⇒ OS default. Read fresh each time so a change
-    // in settings takes effect on the next recording.
     this.videoRecorder.setDeviceIds(appSettings.callDevices?.cameraId, appSettings.callDevices?.microphoneId);
 
     if(this.destroyed) {
@@ -1224,7 +1095,6 @@ export default class ChatRecording {
       return;
     }
 
-    // * the chat went while the camera was being asked for: it is let go at once, nothing recorded
     if(this.destroyed) {
       this.recordCanceled = true;
       this.videoRecorder.stop();
@@ -1238,9 +1108,6 @@ export default class ChatRecording {
     this.recordAccumulatedMs = 0;
     this.videoLimitReached = false;
 
-    // The recording bar is the regular voice panel, IN PLACE in the chat input.
-    // We just drive it for video; the only video-specific UI is the centered
-    // round preview (videoRecordingPanel).
     this.setRecording(true);
     this.voiceRecordingPanel?.setMode('recording');
     this.voiceRecordingPanel?.clearPeaks();
@@ -1251,9 +1118,6 @@ export default class ChatRecording {
     // fade in a black circle while the camera spins up.
     this.videoRecordingPanel?.startLivePreview(this.videoRecorder.stream);
 
-    // Live waveform: tap the captured audio track through a throwaway
-    // AudioContext (MediaRecorder gives us no PCM). Mirror the voice flow —
-    // feed normalized peaks into the (shared) voice panel's waveform.
     this.setupVideoWaveform();
 
     const showDiscardPopup = () => {
@@ -1273,13 +1137,10 @@ export default class ChatRecording {
     };
 
     this.recordingOverlayListener = this.input.listenerSetter.add(getOverlayRoot())('mousedown', (e) => {
-      // Same dismiss-on-outside-click guard as voice — clicks inside the chat
-      // input or the discard popup are allowed; everything else opens the
-      // discard confirmation.
       if(
         !findUpClassName(e.target, CLASS_NAME) &&
         !findUpClassName(e.target, 'popup-cancel-record') &&
-        !findUpClassName(e.target, 'video-recording-stage') // clicking the preview circle isn't "outside"
+        !findUpClassName(e.target, 'video-recording-stage')
       ) {
         cancelEvent(e);
         showDiscardPopup();
@@ -1301,10 +1162,6 @@ export default class ChatRecording {
     this.startVideoRecordingTimerLoop();
   }
 
-  // Opens an AudioContext on the recording stream's audio track and routes it
-  // through the same analysers the voice flow uses, feeding the (shared) voice
-  // panel waveform. Torn down in teardownVideoWaveform (on stop). Best-effort —
-  // a waveform failure must not break the recording.
   private setupVideoWaveform() {
     if(!this.videoRecorder?.stream || !this.voiceRecordingPanel) return;
     const audioTracks = this.videoRecorder.stream.getAudioTracks();
@@ -1317,14 +1174,9 @@ export default class ChatRecording {
       if(this.videoAudioContext.state === 'suspended') {
         this.videoAudioContext.resume().catch(() => {});
       }
-      // Tap a CLONE of the audio track, not the one MediaRecorder is recording.
-      // Sharing the single track between MediaRecorder and a Web Audio source
-      // makes one of them read silence (flat waveform + soundless recording);
-      // an independent clone feeds both with real audio.
+      // Clone the audio track because sharing it between MediaRecorder and Web Audio can silence either consumer.
       this.videoWaveformStream = new MediaStream([audioTracks[0].clone()]);
       const source = this.videoAudioContext.createMediaStreamSource(this.videoWaveformStream);
-      // Full-recording peaks for the frozen pause view, live peaks for the
-      // scrolling bars — same pair the voice recorder wires up.
       this.waveformAnalyser = new VoiceWaveformAnalyser(source);
       this.liveWaveformAnalyser = new LiveWaveformAnalyser(source);
       this.liveWaveformAnalyser.onpeak = (peak) => {
@@ -1352,7 +1204,6 @@ export default class ChatRecording {
     }
   }
 
-  // Snapshot the current round-preview frame as a JPEG poster for the optimistic
   // message. Must be called while the camera is still live (we keep it alive
   // through the stop fade-out).
   private async captureVideoPoster(): Promise<{blob: Blob, size: MediaSize} | undefined> {
@@ -1377,8 +1228,6 @@ export default class ChatRecording {
       this.voiceRecordingPanel?.setPlaybackProgress(progress);
       this.videoRecordingPanel?.setProgress(progress);
     };
-    // No preview mounted yet (still showing the live camera) — start playback
-    // and seek once it's loaded.
     if(video.srcObject || !video.src) {
       this.startVideoPlaybackFromSnapshot();
       const onMeta = () => {
@@ -1394,26 +1243,18 @@ export default class ChatRecording {
 
   public destroy() {
     this.destroyed = true;
-    // A recording still in flight goes with the chat (an account switch closes it): cancelling it lets the
-    // microphone - or the camera - go, which nothing else would.
     if(this.active) {
       this.onCancelRecordClick();
     }
 
-    // * the recording's result hands the media player back, but a round video's never comes now: its recorder's stop
-    // * event is unhooked by the release of its camera below
+    // Releasing the camera below removes the recorder's stop callback, so destruction must release the playback lock itself.
     this.handMediaPlaybackBack();
 
-    // The round-preview element lives on <body>, outside the input subtree, so
-    // tear it down explicitly. Also release the camera in case a recording (or
-    // its warm-up) is still in flight.
     this.teardownVideoWaveform();
     // stopVideoPlayback before the panel goes away: cancels the playback rAF and
     // revokes videoPlaybackObjectUrl (it reads videoRecordingPanel.previewVideo).
     this.stopVideoPlayback();
     this.videoRecorder?.releaseStream();
-    // A recording in flight pushed a navigation item with an onPop discard popup;
-    // drop it so it doesn't linger / fire after the chat is gone.
     if(this.recordingNavigationItem) {
       appNavigationController.removeItem(this.recordingNavigationItem);
       this.recordingNavigationItem = undefined;

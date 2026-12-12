@@ -22,17 +22,11 @@ import styles from '@components/wallet/wallet.module.scss';
 import keysStyles from '@components/wallet/screens/keys.module.scss';
 import conflictStyles from '@components/wallet/screens/conflict.module.scss';
 
-/**
- * The wallet used before on this device (tdesktop's conflict box): its address, its phrase to save, and "Switch
- * Now", which drops its key so the Telegram wallet goes on alone. Opened from the main screen's notice, or by an
- * action that needs the key: that one goes on once no old key is left, and ends when the user leaves first.
- */
 export default function WalletConflictScreen(props: {params?: {onSwitched?: () => void, onLeft?: () => void}}) {
   const wallet = useWallet();
   const store = wallet.store;
   const [busy, setBusy] = createSignal(false);
   const wallets = () => store.parked().wallets;
-  // * back past what this screen opened (an old wallet's phrase), not just the screen on top
   const leave = wallet.router.bindLeave();
   let shown = false, settled = false;
 
@@ -40,7 +34,6 @@ export default function WalletConflictScreen(props: {params?: {onSwitched?: () =
     if(!settled) props.params?.onLeft?.();
   });
 
-  // * no old key left, by a switch here or anywhere else: the screen is done
   createEffect(on(() => wallets().length, (length) => {
     if(length) {
       shown = true;
@@ -70,7 +63,6 @@ export default function WalletConflictScreen(props: {params?: {onSwitched?: () =
       await store.session.dropParked(item.record);
       await store.refreshParked();
     } catch(err) {
-      // * a key update of that wallet is not settled yet: its new phrase may be the one that signs
       if((err as any)?.type === 'ROTATION_PENDING') {
         showWalletAlert({title: 'Wallet.Backup.PhraseUpdatePendingTitle', text: 'Wallet.Conflict.UpdatePendingText'});
       } else {
@@ -103,10 +95,6 @@ export default function WalletConflictScreen(props: {params?: {onSwitched?: () =
   );
 }
 
-/**
- * The old wallet's address in iOS's checkerboard of groups, and under it what it holds and when it was last used
- * here (iOS: the previous wallets of Keys & Backup)
- */
 function ParkedAddressRow(props: {item: WalletParkedWallet}) {
   const {store} = useWallet();
   const record = props.item.record;

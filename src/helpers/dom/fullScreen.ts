@@ -7,11 +7,11 @@ export function requestFullScreen(element: HTMLElement) {
     // @ts-ignore
   } else if(element.mozRequestFullScreen) {
     // @ts-ignore
-    element.mozRequestFullScreen(); // Firefox
+    element.mozRequestFullScreen();
     // @ts-ignore
   } else if(element.webkitRequestFullscreen) {
     // @ts-ignore
-    element.webkitRequestFullscreen(); // Chrome and Safari
+    element.webkitRequestFullscreen();
     // @ts-ignore
   } else if(element.msRequestFullscreen) {
     // @ts-ignore

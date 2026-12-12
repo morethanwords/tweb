@@ -2,9 +2,6 @@ import '@helpers/peerIdPolyfill';
 import attachMenuBotMatchesPeer, {AttachMenuChatKind} from '@appManagers/utils/attachMenuBots/attachMenuBotMatchesPeer';
 import type {AttachMenuPeerType} from '@layer';
 
-// A bot of the attachment menu is offered in a chat of exactly one kind: its own private chat, another bot's, a
-// user's, a group or a channel - and only when it lists that kind.
-
 const BOT_ID = 7 as BotId;
 
 const types = (...names: AttachMenuPeerType['_'][]) => ({

@@ -25,15 +25,12 @@ function deleteFolderRecursive(directoryPath) {
       const currentPath = path.join(directoryPath, file);
 
       if(fs.lstatSync(currentPath).isDirectory()) {
-        // Recursively delete subdirectory
         deleteFolderRecursive(currentPath);
       } else {
-        // Remove file
         fs.unlinkSync(currentPath);
       }
     });
 
-    // Remove now-empty directory
     fs.rmdirSync(directoryPath);
   } else {
     console.error("Directory path " + directoryPath + " not found.");
@@ -41,7 +38,6 @@ function deleteFolderRecursive(directoryPath) {
 }
 
 function copyFile(source, target) {
-  // Ensure that the directory exists. If not, create it.
   const targetDir = path.dirname(target);
   if(!fs.existsSync(targetDir)) {
     fs.mkdirSync(targetDir, {recursive: true});
@@ -51,7 +47,6 @@ function copyFile(source, target) {
 }
 
 function copyFolder(source, target) {
-  // Ensure that the directory exists. If not, create it.
   if(!fs.existsSync(target)) {
     fs.mkdirSync(target, {recursive: true});
   }
@@ -132,5 +127,3 @@ copy.forEach((source) => {
 
   fs.writeFileSync(filePath, source);
 });
-
-// console.log(copy);

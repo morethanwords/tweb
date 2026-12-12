@@ -1,14 +1,5 @@
 // @ts-check
 
-/**
- * The changelogs are what people who use the app read: CHANGELOG.md in English, CHANGELOG_<lang>.md in
- * another language. A version's section is the post about it in @WebK_en / @WebK_ru, in rich message
- * Markdown, and its headlines with their leads are the short message sent once to the "Telegram" chat of
- * whoever updates to it (generate_changelog.js → public/changelogs/ → apiUpdatesManager). What is coming
- * waits under "### Unreleased" at the top until a version bump names it (change_version.js).
- * How to write one: .claude/skills/changelog/SKILL.md
- */
-
 const fs = require('fs');
 const path = require('path');
 
@@ -17,30 +8,19 @@ const {DEFAULT_RICH_MESSAGE_LIMITS} = require('../lib/appManagers/utils/richMess
 
 const ROOT = path.join(__dirname, '..', '..');
 const UNRELEASED = 'Unreleased';
-// * what a rich message holds
 const MAX_POST_LENGTH = DEFAULT_RICH_MESSAGE_LIMITS.lengthLimit;
-// * the app's message is a notice read in passing: a handful of lines and a link to the post
 const MAX_HEADLINES = 6;
 const MAX_LEAD_LENGTH = 160;
 const MAX_APP_MESSAGE_LENGTH = 1000;
-// * a block that is not the lead's sentence: a list's item, a quote, a table, a picture, HTML, a heading — but not
-// * **bold** or a [link], which a lead may start with
 const LEAD_NOT_A_SENTENCE = /^(?:[-*+]\s|\d+[.)]\s|[>|<#]|!\[)/;
 
-// * "#### <emoji> <name>": a headline, listed in the app's message with its lead, the paragraph under it
 const HEADLINE = /^#### (\S+) (.+)$/;
 const EMOJI = /[\p{Extended_Pictographic}⃣]/u;
-// * the last line once the post is out, which only the app's message shows
 const POST_LINK = /^\[[^\]]+\]\(https:\/\/t\.me\/\w+\/\d+\)$/;
-// * a clip of the post, which GitHub does not show: <!-- video: send.mp4 "caption" -->
 const VIDEO = /^<!--\s*video:\s*(\S+?)(?:\s+"([^"]*)")?\s*-->$/;
-// * the emoji the post shows animated, as the custom emoji of these ids (t.me/addemoji/RestrictedEmoji has the
-// * animated twin of most emoji); GitHub and the app's message keep the plain ones:
-// * <!-- animated emoji: 🎨 5431456208487716895, 👥 5372926953978341366 -->
 const ANIMATED_EMOJI = /^<!--\s*animated emoji:\s*(.*?)\s*-->$/;
 const ANIMATED_EMOJI_PAIR = /^(\S+)\s+(\d+)$/;
 
-// * where a link may lead: what Telegram itself shows people
 const LINK_HOST = /^(?:[\w-]+\.)*(?:telegram\.org|telegram\.me|t\.me|fragment\.com)$/i;
 // * the names of Apple's systems are the only camelCase a person reads
 const CAMEL_CASE_WORDS = new Set(['iOS', 'iPadOS', 'macOS', 'watchOS', 'tvOS', 'visionOS', 'iPhone', 'iPad', 'iCloud', 'eSIM']);
@@ -54,7 +34,6 @@ const DEVELOPER_WORDS = [
   'tdesktop', 'telegram-tt', '(?:re-?)?render(?:s|ed|ing)?', 'debounc\\w*', 'throttl\\w*', 'callbacks?',
   'listeners?', 'composer', 'topbar', 'regex(?:es)?', 'null', 'undefined', 'commits?', 'pull requests?', 'repo'
 ];
-// * stems: Russian changes a word's ending
 const DEVELOPER_STEMS_RU = [
   'рефактор', 'компонент', 'регресси', 'воркер', 'бандл', 'ререндер', 'рендер', 'фикстур', 'эндпоинт', 'пейлоад',
   'колбэк', 'коллбэк', 'листенер', 'композер', 'лейаут', 'коммит'

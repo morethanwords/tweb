@@ -41,7 +41,6 @@ function createCall(connectionState = CALL_STATE.CONNECTED) {
 const conference = {
   id: 'conference-id',
   isClosing: false,
-  // * the account the tab shows: the call's
   accountNumber: getCurrentAccount(),
   groupCall: {_: 'groupCall', pFlags: {creator: true}}
 };
@@ -68,7 +67,6 @@ describe('addPeopleToCall', () => {
       occupiedSlots: 2,
       onInviteViaLink: expect.any(Function)
     });
-    // * cancelled: the call stays a 1-on-1
     expect(mocks.upgradeToConference).not.toHaveBeenCalled();
   });
 
@@ -91,7 +89,6 @@ describe('addPeopleToCall', () => {
     expect(mocks.inviteIntoGroupCall).toHaveBeenCalledTimes(1);
     const [into, kind, invited, isAlive] = mocks.inviteIntoGroupCall.mock.calls[0] as unknown as [unknown, string, PeerId[], () => boolean];
     expect(invited).toEqual([456, 789]);
-    // * into the conference made here, and only while it is the call in progress
     expect(into).toBe(conference);
     expect(kind).toBe('conference');
     mocks.isCurrentGroupCall.mockReturnValue(false);
@@ -133,7 +130,6 @@ describe('addPeopleToCall', () => {
 
     await addPeopleToCall(createCall());
 
-    // * the tab was asked back to the conference's account, and has not gone there
     expect(mocks.showCallAccount).toHaveBeenLastCalledWith(elsewhere.accountNumber);
     expect(mocks.showCallLinkPopup).not.toHaveBeenCalled();
   });

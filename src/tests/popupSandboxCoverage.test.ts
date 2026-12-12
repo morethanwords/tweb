@@ -3,18 +3,9 @@ import {readdirSync, readFileSync} from 'fs';
 import {join} from 'path';
 import walkSources from '@/tests/helpers/walkSources';
 
-/*
- * The popup sandbox is only worth as much as its coverage, and a popup added without a story is
- * invisible until someone happens to look for it. This walks `components/popups` and fails when a
- * module that can open a popup has no story referencing it.
- *
- * Adding a popup? Add a story in `components/popupSandbox/stories/` (see AGENTS.md → Popup sandbox).
- */
-
 const POPUPS_DIR = 'src/components/popups';
 const STORIES_DIR = 'src/components/popupSandbox/stories';
 
-/** `export [default] [async] class Popup…` / `function show…|open…` — how a popup is opened. */
 const ENTRY = /^export\s+(?:default\s+)?(?:async\s+)?(?:class\s+(\w*Popup\w*)|function\s+(show\w+|open\w+|create\w*Popup\w*)|const\s+(show\w+))/gm;
 
 /**
@@ -65,16 +56,9 @@ describe('popup sandbox coverage', () => {
   });
 });
 
-/*
- * A story renders from either source — the fixtures, or a signed-in session's own data — because it
- * asks `ctx` for a peer/message/gift instead of importing one. A story that reaches into
- * `fixtures.ts` from its `open()` body cannot do that, and must say so with `fixtureOnly: true`, or
- * live mode silently shows made-up data while claiming to show the account's own.
- */
 describe('popup sandbox live-readiness', () => {
   const storyFiles = readdirSync(STORIES_DIR).filter((name) => name.endsWith('.ts') && name !== 'index.ts');
 
-  /** Splits a story file into one text block per story, keyed by id. */
   function readStories(source: string) {
     const blocks = source.split(/\n(?=  \{\n(?:    \/\/[^\n]*\n)*    id: ')/);
     return blocks.map((block) => {
@@ -94,7 +78,6 @@ describe('popup sandbox live-readiness', () => {
     const imported = /import \{([^}]*)\} from '\.\.\/fixtures';/.exec(source);
     const names = imported ? imported[1].split(',').map((name) => name.trim()).filter(Boolean) : [];
 
-    // Constants that describe no data of their own — a timestamp is the same in both sources.
     const neutral = new Set(['NOW']);
     const dataNames = names.filter((name) => !neutral.has(name));
 
@@ -119,13 +102,9 @@ describe('popup sandbox live-readiness', () => {
 
       for(const story of readStories(source)) {
         if(!story.fixtureOnly) continue;
-        // The whole block, not just `open()`: a story whose canned manager answers are fixtures is
-        // fixture-bound too, since live mode drops those answers.
+        // Check the whole story because live mode drops the canned manager answers, which can also depend on fixtures.
         const usesFixture = names.some((name) => new RegExp(`\\b${name}\\b`).test(story.block));
-        // Inline literals count as well — a hand-built payment form is fixture data with no import.
-        // `sandbox-` is how those made-up ids are spelled, whether the literal is the id itself
-        // ('sandbox-gift-code') or carries it in a path ('https://t.me/call/sandbox-call-link').
-        // A refusal the story answers with is made up too: live, the real manager answers instead.
+        // Count inline synthetic IDs and canned refusals as fixtures too. The sandbox- prefix can appear inside a URL.
         const looksSynthetic = usesFixture ||
           /_: '/.test(story.block) ||
           /makeError\(|Promise\.reject\(/.test(story.block) ||

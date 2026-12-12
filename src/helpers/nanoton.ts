@@ -12,14 +12,12 @@ export function formatNanoton(amount: number | string | BigInteger, maxDecimals:
     amountStr = amountStr.slice(1);
   }
 
-  // pad if needed
   if(amountStr.length < NANOTON_DECIMALS) {
     amountStr = amountStr.padStart(NANOTON_DECIMALS, '0');
   }
   let intPart = amountStr.slice(0, amountStr.length - NANOTON_DECIMALS) || '0';
   const fracPart = amountStr.slice(-NANOTON_DECIMALS).padEnd(NANOTON_DECIMALS, '0');
 
-  // take decimals of fraction, with rounding
   let frac2 = fracPart.slice(0, maxDecimals);
   const nextDigit = fracPart.length > maxDecimals ? parseInt(fracPart[maxDecimals], 10) : 0;
 

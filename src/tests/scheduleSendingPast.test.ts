@@ -34,7 +34,6 @@ describe('scheduling a message for a time already gone', () => {
     showScheduleSendingPopup({onPick});
     const picker = mocks.datePicker.mock.lastCall[0];
 
-    // * an hour ago, and the very minute now: neither is a time to come
     expect(picker.onPick(tsNow(true) - 3600)).toBe(false);
     expect(picker.onPick(tsNow(true))).toBe(false);
     expect(onPick).not.toHaveBeenCalled();

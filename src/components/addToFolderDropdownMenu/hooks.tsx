@@ -117,9 +117,6 @@ export const createFolderItems = ({filters, isInFilter, isSelected, onToggle, cu
     }, true);
     options.element?.classList.add(styles.Item);
 
-    // a11y: each row toggles folder membership, so it is a menuitemcheckbox whose
-    // aria-checked tracks whether the dialog is in the folder; the visible check
-    // icon alone is otherwise invisible to assistive tech. Name from the title.
     if(options.element) {
       options.element.setAttribute('role', 'menuitemcheckbox');
       if(span.textContent) options.element.setAttribute('aria-label', span.textContent);
@@ -232,7 +229,7 @@ export const useTooltipHint = ({pivot}: UseTooltipHintArgs) => {
 
   setTimeout(() => {
     closeTooltip = undefined;
-  }, 200); // wait opening animation
+  }, 200);
 
   onCleanup(() => {
     closeTooltip?.();
@@ -255,7 +252,7 @@ export const useTooltipHint = ({pivot}: UseTooltipHintArgs) => {
 
   const closeAndDisableTooltip = () => {
     closeTooltip?.();
-    closeTooltip = noop; // prevent further opening of the tooltip
+    closeTooltip = noop;
   };
 
   return {
@@ -293,7 +290,6 @@ export const useInputKeydown = ({search, setSearch, selected, setSelected, selec
 
     if(typeof selected() !== 'number') return;
 
-    // * the side arrows step along the line: the previous folder is towards its start
     const inlineKeys = getInlineArrowKeys();
     const increment = e.code === 'ArrowUp' || e.code === inlineKeys.previous ? -1 : e.code === 'ArrowDown' || e.code === inlineKeys.next ? 1 : 0;
     setSelected(prev => (prev + increment + visibleFoldersCount()) % visibleFoldersCount())

@@ -59,7 +59,6 @@ function Preview(props: PreviewProps) {
   return (
     <canvas
       ref={canvasRef}
-      // class={classNames(styles.PreviewCanvas, props.visible() && styles.Visible)}
       width={props.storyboard()?.frameWidth}
       height={props.storyboard()?.frameHeight}
       style={props.storyboard() && {

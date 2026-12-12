@@ -131,10 +131,8 @@ import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import verifyMenuItem from '@helpers/verifyMenuItem';
 import {MEDIA_SPOILER_CLASS} from '@components/wrappers/mediaSpoilerClass';
 
-// The call log is searched by the Calls tab, never by shared media — and unlike
-// every other filter its constructor is not just its id (it carries `pFlags`),
-// so a media tab could not build one from `{_: inputFilter}` anyway.
-export type SearchSuperType = Exclude<MyInputMessagesFilter, 'inputMessagesFilterPhoneCalls'>/*  | 'members' */;
+// The call log is searched by the Calls tab: its filter carries `pFlags`, so a media tab cannot build one from `{_: inputFilter}`
+export type SearchSuperType = Exclude<MyInputMessagesFilter, 'inputMessagesFilterPhoneCalls'>;
 export type SearchSuperContext = {
   peerId: PeerId,
   inputFilter: {_: MyInputMessagesFilter},
@@ -169,7 +167,6 @@ export type SearchSuperMediaCounters = {
   videos: number
 };
 
-// * a tab whose visibility follows its message counter — an empty one is hidden (see loadFirstTime)
 export function isCounterDrivenMediaTab(mediaTab: SearchSuperMediaTab) {
   return !!mediaTab.inputFilter && mediaTab.inputFilter !== 'inputMessagesFilterEmpty';
 }
@@ -190,7 +187,6 @@ type SearchSuperLoadTypeOptions = {
   side: 'top' | 'bottom'
 };
 
-// * a preview is a photo or a video
 function getBotPreviewMedia({media}: BotPreviewMedia) {
   return (media as MessageMedia.messageMediaPhoto).photo as Photo.photo ||
     (media as MessageMedia.messageMediaDocument).document as Document.document;
@@ -212,7 +208,6 @@ class SearchContextMenu {
   private managers: ReadingManagers;
   private noForwards: boolean;
   private message: MyMessage;
-  // * what the copy and download read: a rich message's tile is the photo or video it stands for
   private mediaMessage: MyMessage;
   private selectedMessages: MyMessage[];
   private copyMediaButton: ButtonMenuItemOptions & {
@@ -237,7 +232,6 @@ class SearchContextMenu {
         item = findUpClassName(e.target, 'search-super-item');
       } catch(e) {}
 
-      // stories have their own context menu in StoriesProfileTab
       const isStory = !!findUpClassName(e.target, 'search-super-content-stories');
       if(isStory) return;
 
@@ -264,7 +258,6 @@ class SearchContextMenu {
         this.selectedMessages = searchSuper.selection.isSelecting ?
           (await searchSuper.selection.getSelectedMessages()).map((message) => getMessageWithRichMedia(message)) :
           undefined;
-        // this.isSavedDialog = !!(searchSuper.searchContext.peerId === rootScope.myId && searchSuper.searchContext.threadId);
 
         const f = await Promise.all(this.buttons.map(async(button) => {
           let good: boolean;
@@ -424,17 +417,12 @@ export type ProcessSearchSuperResult = {
   mediaTab: SearchSuperMediaTab
 };
 
-/** What stands in a tab's container next to its content - a preloader, a "nothing found" - and not the ghost over it */
 function getTabExtras(tabContainer: HTMLElement) {
   return (Array.from(tabContainer.children) as HTMLElement[])
   .slice(1)
   .filter((child) => !child.classList.contains('search-super-ghost'));
 }
 
-/**
- * A tab with nothing in it: no items, and no more in its containers than the way down to them - not the
- * media tab with the group of messages a query found, which stands beside its grid
- */
 function isMediaTabBlank({contentTab, itemsTab}: SearchSuperMediaTab) {
   if(itemsTab.childElementCount) {
     return false;
@@ -449,13 +437,7 @@ function isMediaTabBlank({contentTab, itemsTab}: SearchSuperMediaTab) {
   return true;
 }
 
-/**
- * The middleware of what a search shows for a query. A new query makes the last one's stale at once -
- * its loads stop where they are - while what it rendered can live on (`next(true)`): a held tab
- * (`holdTab`) goes on showing it until the new results take its place and it is let go (`release`).
- * A query's middleware is cleaned when it ends, as one middleware for all of them was; the destructors
- * registered on it (a video's source) run with the search (`destroy`)
- */
+/** The middleware of what a search shows for a query: a new query makes the last one's stale at once (its loads stop) while what it rendered can live on (`next(true)`), for a held tab (`holdTab`), until `release`. Destructors registered on it (a video's source) run with the search (`destroy`) */
 class QueryMiddleware {
   private helper: MiddlewareHelper;
   private middleware: Middleware;
@@ -487,7 +469,6 @@ class QueryMiddleware {
   }
 
   private end(helper: MiddlewareHelper) {
-    // * a transition can outlive the search
     if(this.destroyed) {
       helper.destroy();
       return;
@@ -497,7 +478,6 @@ class QueryMiddleware {
     this.ended.push(helper);
   }
 
-  /** The queries before this one that were kept alive on screen, to be let go (`release`) once they are off it */
   public takeRetired() {
     return this.retired.splice(0, this.retired.length);
   }
@@ -514,14 +494,10 @@ class QueryMiddleware {
   }
 }
 
-// * how long a held tab (`changeQuery`) waits for its new results before it shows what it has
 const SEARCH_RESULTS_WAIT = 1500;
-// * and how long, after that, a part of them that is late keeps what it showed before
 const SEARCH_RESULTS_WAIT_LATE = 4500;
-// * how long the pointer rests on a tab before the tab starts loading (`prefetchMediaTab`): not one it passes over
 const TAB_PREFETCH_HOVER_DELAY = 100;
-// * the tabs that load ahead of being opened - not posts, whose search spends a quota, nor stories, gifts or
-// * saved dialogs, whose lists follow the scroll
+// Prefetching public posts spends the user's search quota.
 const PREFETCHED_MEDIA_TYPES: Set<SearchSuperMediaType> = new Set([
   'media',
   'saved',
@@ -537,8 +513,6 @@ const PREFETCHED_MEDIA_TYPES: Set<SearchSuperMediaType> = new Set([
   'similar',
   'botPreviews'
 ]);
-// * the tabs whose loaders show nothing until they are through: held with nothing in them (`holdTab`), they show
-// * the preloader the message tabs have (`cleanupHTML`) - not gifts, stories or posts, which show their own
 const PRELOADED_MEDIA_TYPES: Set<SearchSuperMediaType> = new Set([
   'channels',
   'apps',
@@ -547,7 +521,6 @@ const PRELOADED_MEDIA_TYPES: Set<SearchSuperMediaType> = new Set([
   'similar',
   'botPreviews'
 ]);
-// * the tabs laid out as the media tab is, a grid of square thumbs
 const GRID_MEDIA_TYPES: Set<SearchSuperMediaType> = new Set([
   'media',
   'gifs',
@@ -569,7 +542,6 @@ export default class AppSearchSuper {
 
   private lazyLoadQueue = new LazyLoadQueue();
   public middleware = new QueryMiddleware();
-  // * a query is being changed with what the tab shows held on screen (`changeQuery`)
   private isHoldingQuery: boolean;
 
   public historyStorage: Partial<{[type in SearchSuperType]: {mid: number, peerId: PeerId}[]}> = {};
@@ -583,11 +555,8 @@ export default class AppSearchSuper {
   private loaded: Partial<{[type in SearchSuperMediaType]: boolean}> = {};
   private refiller: ScrollableRefiller<SearchSuperMediaType>;
   private loadedChats = false;
-  // * the chats tab's own part of a query's load, settled once it has rendered (or failed): the groups
-  // * of found chats, the top peers, recent search. Made with the query, the load starts it (`loadChats`)
   private loadChatsPromise: CancellablePromise<void> = deferredPromise<void>();
   private firstLoad = true;
-  // * what a tab showed before the query it is loading: kept over it until the new results are there
   private tabGhosts: Map<SearchSuperMediaTab, HTMLElement> = new Map();
 
   private log = logger('SEARCH-SUPER');
@@ -607,12 +576,10 @@ export default class AppSearchSuper {
   private _loadSavedDialogs: (side: 'top' | 'bottom') => Promise<any>;
 
   private _loadMoreApps: () => Promise<void>;
-  // * what the bot previews' grid shows, in its order
   private botPreviews: BotPreviewMedia[];
 
   private skipScroll: boolean;
 
-  // * arguments
   public mediaTabs: SearchSuperMediaTab[];
   private mediaTabsDefaultOrder: SearchSuperMediaTab[];
   public mainMediaTabType: ProfileTabMediaType;
@@ -824,22 +791,11 @@ export default class AppSearchSuper {
       this.tabsContainer
     );
 
-    // * construct end
-
-    // this.scrollable.onScrolledTop = () => {
-    //   if(this.mediaTab.contentTab && this.canLoadMediaTab(this.mediaTab)/* && false */) {
-    //     // this.log('onScrolledTop will load media');
-    //     this.load(true, undefined, 'top');
-    //   }
-    // };
-
     this.scrollable.onScrolledBottom = () => {
-      if(this.mediaTab.contentTab && this.canLoadMediaTab(this.mediaTab)/* && false */) {
-        // this.log('onScrolledBottom will load media');
+      if(this.mediaTab.contentTab && this.canLoadMediaTab(this.mediaTab)) {
         this.load(true, undefined, 'bottom');
       }
     };
-    // this.scroll.attachSentinels(undefined, 400);
 
     this.selectTab = horizontalMenu(this.tabsMenu, this.tabsContainer, (id, tabContent, animate) => {
       if(this.prevTabId === id && !this.skipScroll) {
@@ -890,26 +846,12 @@ export default class AppSearchSuper {
 
         if(newMediaTab.scroll) {
           const diff = fromMediaTab.scroll.scrollTop - newMediaTab.scroll.scrollTop;
-          // console.log('what you gonna do', this.goingHard, diff);
 
-          // this.scrollable.scrollTop = scrollTop;
-          if(diff/*  && diff < 0 */) {
-            /* if(diff > -(fromMediaTab.contentTab.scrollHeight + this.nav.scrollHeight)) {
-              fromMediaTab.contentTab.style.transform = `translateY(${diff}px)`;
-              this.scrollable.scrollTop = scrollTop - diff;
-            } else { */
+          if(diff) {
             newMediaTab.contentTab.style.transform = `translateY(${diff}px)`;
-            // }
           }
         }
       }
-
-      /* if(this.prevTabId !== -1 && nav.offsetTop) {
-        this.scrollable.scrollTop -= nav.offsetTop;
-      } */
-
-      /* this.log('setVirtualContainer', id, this.sharedMediaSelected, this.sharedMediaSelected.childElementCount);
-      this.scroll.setVirtualContainer(this.sharedMediaSelected); */
 
       // * the tab a query opens on is loaded by whoever set the query, a tab opened after that loads here -
       // * after the first load too, though a query resets `prevTabId`
@@ -918,8 +860,6 @@ export default class AppSearchSuper {
         (this.prevTabId !== -1 || !this.firstLoad) &&
         !newMediaTab.itemsTab.childElementCount
       ) {
-        // * one with nothing in it yet gets its results at once, over what stands in it (a preloader) - those
-        // * it has been loading already (`prefetchMediaTab`) too
         if(
           isMediaTabBlank(newMediaTab) &&
           (this.loadPromises[newMediaTab.type] || this.canLoadMediaTab(newMediaTab))
@@ -934,7 +874,6 @@ export default class AppSearchSuper {
     }, () => {
       this.scrollable.onScroll();
 
-      // console.log('what y', this.tabSelected.style.transform);
       if(this.mediaTab.scroll !== undefined) {
         this.mediaTab.contentTab.style.transform = '';
         this.scrollable.scrollPosition = this.mediaTab.scroll.scrollTop;
@@ -948,7 +887,6 @@ export default class AppSearchSuper {
       this.onTransitionEnd();
     }, undefined, navScrollableContext, this.listenerSetter);
 
-    // * a tab the pointer rests on or presses starts loading, so that it is all there, or nearer, when it slides in
     let hoveredMediaTab: SearchSuperMediaTab, hoverTimeout: number;
     const getMenuMediaTab = (target: EventTarget) => {
       const menuTab = findUpAsChild(target as HTMLElement, this.tabsMenu);
@@ -973,7 +911,6 @@ export default class AppSearchSuper {
       }
     });
     this.listenerSetter.add(this.tabsMenu)('pointerleave', () => setHoveredMediaTab(undefined));
-    // * the click comes on the way up; arrow keys (`attachTabList`) open a tab as they focus it
     this.listenerSetter.add(this.tabsMenu)('pointerdown', (e) => {
       const mediaTab = getMenuMediaTab(e.target);
       mediaTab && this.prefetchMediaTab(mediaTab);
@@ -1036,7 +973,6 @@ export default class AppSearchSuper {
         };
       }).filter(Boolean);
 
-      // const ids = Object.keys(this.mediaDivsByIds).map((k) => +k).sort((a, b) => a - b);
       const idx = targets.findIndex((item) => item.mid === mid && item.peerId === peerId);
 
       const mediaTab = this.mediaTabs.find((mediaTab) => mediaTab.inputFilter === inputFilter);
@@ -1052,7 +988,6 @@ export default class AppSearchSuper {
       });
     };
 
-    // * the grids of the messages' media; the media tab's own waits while its filter is being changed
     (['media', 'gifs'] as SearchSuperMediaType[]).forEach((type) => {
       const mediaTab = this.mediaTabsMap.get(type);
       if(!mediaTab?.itemsTab) {
@@ -1072,7 +1007,6 @@ export default class AppSearchSuper {
         listenTo: mediaTab.itemsTab,
         listenerSetter: this.listenerSetter,
         findTarget: (target) => {
-          // * a press while selecting selects
           if(this.selection?.isSelecting || isStaging()) return;
           const element = findUpClassName(target, 'grid-item');
           return element && !hasMediaSpoiler(element) ? element : undefined;
@@ -1098,24 +1032,12 @@ export default class AppSearchSuper {
       {listenerSetter: this.listenerSetter}
     );
 
-    /* attachClickEvent(this.tabs.inputMessagesFilterUrl, (e) => {
-      const target = e.target as HTMLElement;
-      if(target.tagName === 'A') {
-        return;
-      }
-
-      try {
-        const a = findUpClassName(target, 'row').querySelector('.anchor-url:last-child') as HTMLAnchorElement;
-        a.click();
-      } catch(err) {}
-    }); */
-
     this.mediaTab = this.mediaTabs[0];
 
     useHeavyAnimationCheck(() => {
       this.lazyLoadQueue.lock();
     }, () => {
-      this.lazyLoadQueue.unlockAndRefresh(); // ! maybe not so efficient
+      this.lazyLoadQueue.unlockAndRefresh();
     }, this.listenerSetter);
   }
 
@@ -1176,8 +1098,6 @@ export default class AppSearchSuper {
     this.onLengthChange?.(type, count);
   }
 
-  // * counter-driven tabs are hidden while empty (see loadFirstTime), so they have to appear
-  // * (and disappear) on the fly when their counter crosses zero
   private updateMediaTabVisibility(type: SearchSuperMediaType) {
     if(!this.hideEmptyTabs || this.firstLoad) {
       return;
@@ -1191,7 +1111,6 @@ export default class AppSearchSuper {
     this.setMediaTabHidden(mediaTab, !this.counters[type]);
   }
 
-  /** A tab coming or going once the tabs are laid out (`loadFirstTime`): one that comes into none is opened */
   private setMediaTabHidden(mediaTab: SearchSuperMediaTab, hide: boolean) {
     if(mediaTab.menuTab.classList.contains('hide') === hide) {
       return;
@@ -1244,12 +1163,7 @@ export default class AppSearchSuper {
     this.onMediaCountersChange?.({photos, videos});
   }
 
-  /**
-   * Deleted messages leave the rows that show them, the lazy load and the selection. Only the rows: what was fetched,
-   * and where the next page goes on from, stay as they were - a deleted message has nothing behind it to be drawn again
-   * from them. The tab shown, a row of it gone, asks for its next page if its end is in view now - measured with the rows
-   * out, and whatever way it was last scrolled: a list that shrank is scrolled up by the browser itself
-   */
+  /** Deleted messages leave the rows that show them, the lazy load and the selection; what was fetched, and where the next page goes on from, stay as they were. The tab shown, a row of it gone, asks for its next page if its end is in view now */
   public removeDeletedMessagesRows(peerId: PeerId, mids: number[]) {
     const deleted = new Set(mids);
     const selector = `[data-peer-id="${peerId}"][data-mid]`;
@@ -1267,10 +1181,10 @@ export default class AppSearchSuper {
     const shownTab = this.mediaTab?.contentTab;
     const fromShownTab = !!shownTab && rows.some((row) => shownTab.contains(row));
     rows.forEach((row) => this.lazyLoadQueue.delete({div: row}));
-    // * a message's row in a group (the Chats tab, media searched with words) is a dialog element: torn down whole
     destroySearchRows(rows);
     if(fromShownTab) {
       const {scrollable} = this;
+      // Measure after removal because the browser may clamp the scroll position when the list shrinks.
       sequentialDom.measure(() => {
         if(scrollable.scrollSize - scrollable.clientSize - scrollable.scrollPosition <= scrollable.onScrollOffset) {
           scrollable.onScrolledBottom?.();
@@ -1425,7 +1339,7 @@ export default class AppSearchSuper {
 
     mediaTab.inputFilter = state.inputFilter;
     mediaTab.scroll = state.scroll;
-    this.refiller.reset('media'); // same swap the other way round — the counters it watches are a different filter's now
+    this.refiller.reset('media');
     this.tabs[state.inputFilter] = itemsTab;
     this.searchContext.inputFilter = {_: state.inputFilter};
     this.loaded.media = state.loaded;
@@ -1468,13 +1382,11 @@ export default class AppSearchSuper {
       peerId = message.fromId;
     }
     peerId = await this.managers.appPeersManager.getPeerMigratedTo(peerId) || peerId;
-    // * the query that asked is over: no row for it, under the next one's middleware or words
     if(!middleware()) {
       return;
     }
 
     const loadPromises: Promise<any>[] = [];
-    // * put in whole, with the others of its page (`performSearchResult`)
     const dialogElement = hotReloadGuard.appDialogsManager.addDialogNew({
       dontSetActive: true,
       peerId,
@@ -1506,7 +1418,6 @@ export default class AppSearchSuper {
     });
   }
 
-  // * the message a `search-super-item` shows
   private getItemMessage(item: HTMLElement) {
     return this.managers.appMessagesManager.getMessageByPeer(item.dataset.peerId.toPeerId(), +item.dataset.mid);
   }
@@ -1525,7 +1436,6 @@ export default class AppSearchSuper {
     return {element, message};
   }
 
-  /** A thumb of a media grid: a photo, or the still of a video or a GIF */
   private async wrapGridMedia({media, message, middleware, promises, spoiler, sensitive}: {
     media: Photo.photo | Document.document,
     message?: Message.message,
@@ -1625,8 +1535,6 @@ export default class AppSearchSuper {
   private async processUrlFilter({message, promises, middleware}: ProcessSearchSuperResult) {
     const preview = (message.media as MessageMedia.messageMediaWebPage)?.webpage ? message.media as MessageMedia.messageMediaWebPage : undefined;
     let webPage = preview?.webpage as WebPage.webPage | WebPage.webPageEmpty;
-    // * whether the message hides the address the row opens, by the chat's rules: a preview the server did not mark
-    // * safe (below), a text link that does not read as its address
     let isTextLinkMasked = false;
 
     if(!webPage) {
@@ -1647,7 +1555,6 @@ export default class AppSearchSuper {
       if(entity?._ === 'messageEntityTextUrl') {
         url = entity.url;
         isTextLinkMasked = url !== sliced;
-        // display_url = sliced;
       } else {
         url = url || sliced;
       }
@@ -1655,7 +1562,6 @@ export default class AppSearchSuper {
       display_url = url;
 
       const same = message.message === url;
-      // * one written with a scheme of its own, in any case, keeps it
       if(!/^[a-z][a-z\d+.-]*:\/\//i.test(url)) {
         display_url = 'https://' + url;
         url = url.includes('@') ? url : 'https://' + url;
@@ -1684,8 +1590,6 @@ export default class AppSearchSuper {
     const previewDiv = document.createElement('div');
     previewDiv.classList.add('preview');
 
-    // this.log('wrapping webpage', webpage);
-
     if(webPage.photo) {
       const res = wrapPhoto({
         container: previewDiv,
@@ -1708,12 +1612,10 @@ export default class AppSearchSuper {
     const title = wrapWebPageTitle(webPage);
 
     const subtitleFragment = document.createDocumentFragment();
-    // * the site's or the sender's to write, above the address: a few lines, never enough to push it out of sight
     const descriptionFragment = wrapWebPageDescription(webPage);
     if(descriptionFragment.firstChild) {
       const description = document.createElement('span');
       description.classList.add('search-super-link-description');
-      // * a block of its own: its direction is its text's, whatever the interface's
       setDirection(description);
       description.append(descriptionFragment);
       subtitleFragment.append(description);
@@ -1723,7 +1625,6 @@ export default class AppSearchSuper {
     const a = aFragment.firstElementChild as HTMLAnchorElement;
     const aIsAnchor = a instanceof HTMLAnchorElement;
     if(aIsAnchor) {
-      // * a URL reads left to right in any language
       a.dir = 'ltr';
       // * decoded to be read, but for the characters it is not drawn as: a direction control would end the isolation
       a.innerText = decodeUrlForDisplay(a.href);
@@ -1736,7 +1637,6 @@ export default class AppSearchSuper {
     }
 
     if(!title.textContent) {
-      // title = new URL(webpage.url).hostname;
       title.append(wrapPlainText(webPage.display_url.split('/', 1)[0]));
     }
 
@@ -1748,8 +1648,6 @@ export default class AppSearchSuper {
       link: aIsAnchor ? {
         href: a.href,
         onClick: a.getAttribute('onclick'),
-        // * the whole row opens the address, under a title and a description the site or the sender wrote: one the
-        // * message hides asks first, as its preview and its text link do in the chat
         masked: !a.hasAttribute('onclick') && (preview ? isWebPageUrlMasked(preview, a.href) : isTextLinkMasked && !isMaskedUrlTrusted(a.href)),
         targetBlank: a.target === '_blank'
       } : undefined,
@@ -1770,7 +1668,6 @@ export default class AppSearchSuper {
     let inputFilter = mediaTab.inputFilter;
 
     await getHeavyAnimationPromise();
-    // * the query that asked is over: the search's context and its group of found media are the next one's
     if(!middleware()) {
       return 0;
     }
@@ -1798,7 +1695,6 @@ export default class AppSearchSuper {
 
     let processCallback: (options: ProcessSearchSuperResult) => any;
 
-    // https://core.telegram.org/type/MessagesFilter
     switch(inputFilter) {
       case 'inputMessagesFilterEmpty': {
         processCallback = this.processEmptyFilter;
@@ -1827,7 +1723,6 @@ export default class AppSearchSuper {
       }
 
       default:
-        // this.log.warn('death is my friend', messages);
         break;
     }
 
@@ -1859,7 +1754,6 @@ export default class AppSearchSuper {
     // * rendered aside while they waited (subtitles, avatars): the rows of a query that is over go, not
     // * into a group's list, which is the next query's by now
     if(!middleware()) {
-      // this.log.warn('peer changed');
       if(searchGroup) {
         destroySearchRows(elemsToAppend.map(({element}) => element));
       }
@@ -1872,9 +1766,7 @@ export default class AppSearchSuper {
     if(length) {
       const method = append ? 'append' : 'prepend';
       const threadId = isSaved ? this.searchContext.peerId : undefined;
-      // * a group's rows are dialogs - not the items the search's own selection and menu take
       const container = searchGroup ? searchGroup.list : this.tabs[inputFilter];
-      // * a page more of what is shown fades in; the first one comes in with its tab or group
       const fadeIn = !!container.childElementCount &&
         !searchGroup?.isDrafting &&
         !this.tabGhosts.has(mediaTab) &&
@@ -1925,7 +1817,6 @@ export default class AppSearchSuper {
       }
     }
 
-    // * the messages group stays with a notice of nothing found in the chats tab
     const showSearchGroupAnyway = mediaTab.type === 'chats' && searchGroup?.createPlaceholder;
     if(searchGroup && (searchGroup.list.childElementCount || showSearchGroupAnyway)) {
       searchGroup.setActive();
@@ -1933,9 +1824,7 @@ export default class AppSearchSuper {
       if(!searchGroup.list.childElementCount && searchGroup.createPlaceholder) searchGroup.addPlaceholder(searchGroup.createPlaceholder());
     }
 
-    // if(type !== 'inputMessagesFilterEmpty') {
     this.afterPerforming(inputFilter === 'inputMessagesFilterEmpty' ? 1 : length, mediaTab);
-    // }
 
     return length;
   }
@@ -1958,8 +1847,6 @@ export default class AppSearchSuper {
     getTabExtras(parent).forEach((child) => {
       child.remove();
     });
-
-    // this.contentContainer.classList.add('loaded');
 
     if(!length && !mediaTab.itemsTab.childElementCount) {
       parent.append(this.createNothingFoundElement());
@@ -1997,12 +1884,6 @@ export default class AppSearchSuper {
             username = '@' + username;
           }
 
-          // if(query) {
-          //   const regExp = new RegExp(`(${escapeRegExp(query)}|${escapeRegExp(cleanSearchText(query))})`, 'gi');
-          //   dom.titleSpan.innerHTML = dom.titleSpan.innerHTML.replace(regExp, '<i>$1</i>');
-          // }
-
-          // * a handle or a phone number reads left to right in any language, and apart from the count
           let usernameElement: HTMLElement;
           if(username) {
             usernameElement = document.createElement('span');
@@ -2014,7 +1895,7 @@ export default class AppSearchSuper {
             usernameElement
           ];
 
-          if(/* showMembersCount &&  */((peer as Chat.channel).participants_count || (peer as any).participants)) {
+          if(((peer as Chat.channel).participants_count || (peer as any).participants)) {
             toJoin.push(await getChatMembersString(peerId.toChatId()));
           }
 
@@ -2022,7 +1903,6 @@ export default class AppSearchSuper {
         }
       }
 
-      // * settles once its rows have their subtitles and their avatars' first pictures, to be shown whole
       const setResults = (results: PeerId[], group: SearchGroup) => {
         const promises: Promise<any>[] = [];
         results.forEach((peerId) => {
@@ -2056,12 +1936,9 @@ export default class AppSearchSuper {
           return;
         }
 
-        // this.loadedContacts = true;
-
         return arg;
       };
 
-      // * inside the archive only its own chats are found: no contacts, global or sponsored results
       if(isArchive) {
         return this.managers.dialogsStorage.searchFolderDialogs(query, FOLDER_ID_ARCHIVE)
         .then(onLoad)
@@ -2113,7 +1990,6 @@ export default class AppSearchSuper {
                 }
               }),
               onOpen: (e, element) => {
-                // position menu
                 const rect = chip.getBoundingClientRect();
                 const bodyRect = getOverlayRoot().getBoundingClientRect();
                 // * `bottom-left` holds the menu by its inline end, the chip's end edge - its left one in RTL
@@ -2143,7 +2019,7 @@ export default class AppSearchSuper {
           if(contacts) {
             const promises = [
               setResults(contacts.my_results, this.searchGroups.contacts),
-              setResults(contacts.results/* .concat(contacts.results, contacts.results, contacts.results) */, this.searchGroups.globalContacts)
+              setResults(contacts.results, this.searchGroups.globalContacts)
             ];
 
             this.searchGroups.globalContacts.container.classList.add('is-short');
@@ -2173,7 +2049,6 @@ export default class AppSearchSuper {
 
         this.searchGroups.recent.list.replaceChildren();
 
-        // * the rows' subtitles and avatars, for the group to be shown whole
         const promises: Promise<any>[] = [];
         createRoot((dispose) => {
           middleware.onClean(dispose);
@@ -2290,7 +2165,6 @@ export default class AppSearchSuper {
           }
 
           const peerId = li.dataset.peerId.toPeerId();
-          // * a tag I may change opens its editor instead of the chat
           if(chatId && findUpClassName(e.target, 'member-tag-editable')) {
             cancelEvent(e);
             openEditMemberTag(chatId, peerId, membersParticipantMap.get(peerId));
@@ -2331,8 +2205,6 @@ export default class AppSearchSuper {
             this.setCounter(mediaTab.type, this.counters[mediaTab.type] + 1);
           };
 
-          // * the group's say on tags changed (its own rules, my rights as an admin): every row tells
-          // * anew whether its tag opens the editor. Nothing else a chat update brings touches them
           const getTagRights = () => {
             const chat = apiManagerProxy.getChat(chatId);
             return [hasRights(chat, 'edit_rank'), hasRights(chat, 'manage_ranks')].join();
@@ -2377,7 +2249,6 @@ export default class AppSearchSuper {
               rootScope.removeEventListener('chat_full_update', onChatFullUpdate);
             });
           } else {
-            // * a supergroup's tag changed: that row redrawn with it
             const onParticipantRank = ({chatId: _chatId, userId, rank}: {chatId: ChatId, userId: UserId, rank: string}) => {
               const peerId = userId.toPeerId(false);
               const participant = membersParticipantMap.get(peerId);
@@ -2430,7 +2301,6 @@ export default class AppSearchSuper {
           const _participant = participant as ChannelParticipant;
           const role = getMemberTagRole(_participant);
           const editable = canEditMemberTag(chat, peerId, rootScope.myId, _participant);
-          // * my own row with no tag offers one, as long as I am a plain member (an admin's reads "admin")
           rank = {rank: getParticipantRank(_participant), role, editable};
           if(rank.rank === undefined && !(editable && peerId === rootScope.myId && role === 'member')) {
             rank = undefined;
@@ -2485,7 +2355,6 @@ export default class AppSearchSuper {
           this.setCounter(mediaTab.type, count);
         }
 
-        // const list = mediaTab.contentTab.firstElementChild as HTMLUListElement;
         const lastChat = messagesChats.chats[messagesChats.chats.length - 1];
         this.nextRates[mediaTab.type] = lastChat?.id as number;
 
@@ -2523,7 +2392,6 @@ export default class AppSearchSuper {
           return;
         }
 
-        // console.log('anymore', chatFull);
         this.loaded[mediaTab.type] = true;
         const participants = (chatFull as ChatFull.chatFull).participants;
         if(participants._ === 'chatParticipantsForbidden') {
@@ -2581,10 +2449,6 @@ export default class AppSearchSuper {
     return promise;
   }
 
-  /**
-   * The peers like the one in view: a channel's similar channels, a bot's similar bots. Without Premium the
-   * server gives a part of them, with the count of them all
-   */
   private async getSimilarPeers(managers: ReadingManagers = this.managers) {
     const {peerId} = this.searchContext;
     const result = peerId.isUser() ?
@@ -2675,7 +2539,6 @@ export default class AppSearchSuper {
       this.loaded[mediaTab.type] = true;
       this.setCounter(mediaTab.type, count);
 
-      // * offered only when there are more of them than came (tdesktop)
       if(!isPremium && !isPremiumFeaturesHidden && count > peers.length) {
         paywall ||= createPaywall(premiumLimit);
         mediaTab.itemsTab.append(paywall);
@@ -2690,7 +2553,6 @@ export default class AppSearchSuper {
     return onPremium(rootScope.premium);
   }
 
-  /** The screenshots and videos a bot shows in its profile, in the grid the media tab has */
   private async loadBotPreviews({mediaTab, middleware}: SearchSuperLoadTypeOptions) {
     const managers = bindManagersToSession(this.managers);
     let previews: BotPreviewMedia[];
@@ -2698,14 +2560,12 @@ export default class AppSearchSuper {
       previews = (await managers.appBotsManager.getPreviewMedias(this.searchContext.peerId.toUserId()))
       .filter((preview) => getBotPreviewMedia(preview));
     } catch(err) {
-      // * not an empty answer: the tab stays unloaded, and opening or scrolling it asks again
       this.log.error('bot previews error:', err);
       return;
     }
 
     if(!middleware()) return;
 
-    // * a bot marked sensitive has its previews covered, as a profile's shared media are
     const sensitive = this.isPeerSensitive(this.searchContext.peerId);
     const promises: Promise<any>[] = [];
     const elements = await Promise.all(previews.map((preview) => {
@@ -2716,7 +2576,6 @@ export default class AppSearchSuper {
       promises.push(this.loadMutex);
     }
 
-    // * a picture that did not come does not keep the others out
     await Promise.all(promises).catch(noop);
     if(!middleware()) return;
 
@@ -2727,10 +2586,6 @@ export default class AppSearchSuper {
     this.afterPerforming(previews.length, mediaTab);
   }
 
-  /**
-   * A bot's preview in the media viewer, the others beside it - each in a message of its own that stands
-   * nowhere else, as an Instant View page's media are. It is only looked at: nothing to forward or save
-   */
   private async openBotPreview(element: HTMLElement) {
     const managers = bindManagersToSession(this.managers);
     const middleware = this.middleware.get();
@@ -2741,7 +2596,6 @@ export default class AppSearchSuper {
       return;
     }
 
-    // * the viewer pages past those still behind the sensitive-content cover, as the shared media's does
     const shown = previews.map((preview, idx) => ({preview, element: children[idx]}))
     .filter((item) => !hasSensitiveSpoiler(item.element));
     const index = shown.findIndex((item) => item.element === element);
@@ -2763,7 +2617,6 @@ export default class AppSearchSuper {
       return;
     }
 
-    // * of no chat, as an Instant View's: a photo the bot sends meanwhile does not join the list
     new hotReloadGuard.AppMediaViewer(true)
     .setSearchContext({peerId: NULL_PEER_ID, inputFilter: {_: 'inputMessagesFilterEmpty'}, useSearch: false})
     .openMedia({
@@ -2805,7 +2658,6 @@ export default class AppSearchSuper {
       openInner: this.openSavedDialogsInner
     });
 
-    // the pinned sublists of Saved Messages reorder like the pinned chats of a folder
     xd.attachPinnedReorder();
 
     const getCount = async() => {
@@ -2836,7 +2688,6 @@ export default class AppSearchSuper {
     return xd.onChatsScroll();
   }
 
-  /** Puts the rows in once they all have their subtitles and avatars - a page more of them fading in */
   private async renderPeerDialogs(peerIds: PeerId[], group: SearchGroup, middleware: Middleware, type?: 'bots' | 'channels') {
     const managers = bindManagersToSession(this.managers);
     if(!middleware()) return;
@@ -2868,7 +2719,6 @@ export default class AppSearchSuper {
         dom.lastMessageSpan.append(i18n('UnknownBotUsers'));
       }
 
-      // * a picture that did not come does not keep its row out
       await Promise.all(loadPromises).catch(noop);
       return dom.containerEl;
     }));
@@ -2886,10 +2736,7 @@ export default class AppSearchSuper {
     }
   }
 
-  /**
-   * Puts a tab's groups in together once their rows are there: one whose rows could not be had (a request of its
-   * failed) stays out, and the others go in all the same. False when the query is over by then
-   */
+  /** Puts a tab's groups in together once their rows are there: one whose rows could not be had stays out and the others go in all the same. False when the query is over by then */
   private async appendRenderedGroups(mediaTab: SearchSuperMediaTab, middleware: Middleware, rendering: [SearchGroup, Promise<any>][]) {
     const isRendered = await Promise.all(rendering.map(([, promise]) => promise.then(() => true, (err) => {
       this.log.error('search group error:', err);
@@ -2934,7 +2781,6 @@ export default class AppSearchSuper {
     const channelDialogsWithUndefined = await Promise.all(dialogs.map(async(dialog) => await managers.appPeersManager.isBroadcast(dialog.peerId) ? dialog : undefined));
     const channelDialogs = channelDialogsWithUndefined.filter(Boolean);
 
-    // * the groups go in together, once they have their rows - not the joined channels before the similar ones
     const rendering: [SearchGroup, Promise<any>][] = [];
     if(channelDialogs.length) {
       const group = createSearchGroup({name: 'Chat.Search.JoinedChannels', type: 'channels', middleware});
@@ -2946,7 +2792,6 @@ export default class AppSearchSuper {
       rendering.push([group, this.renderPeerDialogs(channelDialogs.map((dialog) => dialog.peerId), group, middleware)]);
     }
 
-    // * on top of the joined ones: failing, it leaves them be
     const recommendations = await managers.appChatsManager.getChannelRecommendations().catch((err): undefined => {
       this.log.error('channel recommendations error:', err);
       return undefined;
@@ -3015,7 +2860,6 @@ export default class AppSearchSuper {
     // * the next query's load would take a paging callback made here for its own (`_loadMoreApps`)
     if(!middleware()) return;
 
-    // * the groups go in together, once they have their rows - not the first one before the popular apps
     const rendering: [SearchGroup, Promise<any>][] = [];
     if(myTopApps.length) {
       const group = createSearchGroup({name: 'MiniApps.Apps', type: 'apps', onFound: onClick, middleware});
@@ -3045,7 +2889,6 @@ export default class AppSearchSuper {
       const {nextOffset, userIds} = await loadPromise;
 
       await this.renderPeerDialogs(userIds.map((id) => id.toPeerId(false)), group, middleware, 'bots');
-      // * a query that is over marks nothing loaded: `loaded` is the next one's by now
       if(!middleware()) return;
 
       currentOffset = nextOffset || undefined;
@@ -3057,7 +2900,6 @@ export default class AppSearchSuper {
     }
 
     this._loadMoreApps = loadMoreApps;
-    // * a held query's middleware is let go after the next one has set its own
     middleware.onClean(() => {
       if(this._loadMoreApps === loadMoreApps) {
         this._loadMoreApps = undefined;
@@ -3214,7 +3056,6 @@ export default class AppSearchSuper {
     }
 
     promise = this.loadPromises[type] = Promise.resolve().then(async() => {
-      // render from cache
       if(history.length && this.usedFromHistory[inputFilter] < history.length && !justLoad) {
         const messages: any[] = [];
         let used = Math.max(0, this.usedFromHistory[inputFilter]);
@@ -3225,26 +3066,15 @@ export default class AppSearchSuper {
           used += ids.length;
           slicedLength += ids.length;
 
-          // * a mid can have no message behind it (deleted, or a synthetic bound), skip such holes
           const notFilteredMessages = ids.map((m) => apiManagerProxy.getMessageByPeer(m.peerId, m.mid)).filter(Boolean);
-          // const notFilteredMessages = await Promise.all(promises);
 
           messages.push(...this.filterMessagesByType(notFilteredMessages, inputFilter));
         } while(slicedLength < loadCount && used < history.length);
 
-        // если перебор
-        /* if(slicedLength > loadCount) {
-          let diff = messages.length - loadCount;
-          messages = messages.slice(0, messages.length - diff);
-          used -= diff;
-        } */
-
         this.usedFromHistory[inputFilter] = used;
-        // if(messages.length) {
         return this.performSearchResult({messages, mediaTab}).finally(() => {
           this.refiller.schedule(type, middleware);
         });
-        // }
       }
 
       const lastItem = history[history.length - 1];
@@ -3263,17 +3093,15 @@ export default class AppSearchSuper {
       const value = await managers.appMessagesManager.getHistory(options);
 
       let messages = value.messages;
-      if(!messages && value.history/*  && mediaTab.type === 'saved' */) {
+      if(!messages && value.history) {
         messages = value.history.map((mid) => apiManagerProxy.getMessageByPeer(options.peerId, mid));
       }
 
-      // * a mid can have no message behind it (deleted, or a synthetic bound), skip such holes
       messages = messages.filter(Boolean);
 
       history.push(...messages.map((m) => ({mid: m.mid, peerId: m.peerId})));
 
       if(!middleware()) {
-        // this.log.warn('peer changed');
         return;
       }
 
@@ -3285,11 +3113,8 @@ export default class AppSearchSuper {
       if(
         value.history.length < loadCount ||
         (this.searchContext.folderId !== undefined && !value.nextRate) ||
-        // value.history.length === value.count
         value.isEnd.top
       ) {
-      // if((value.count || history.length === value.count) && history.length >= value.count) {
-        // this.log(logStr + 'loaded all media', value, loadCount);
         this.loaded[type] = true;
       }
 
@@ -3305,13 +3130,11 @@ export default class AppSearchSuper {
         promise.then(() => {
           setTimeout(() => {
             if(!middleware()) return;
-            // this.log('will preload more');
             if(this.mediaTab === mediaTab) {
               const promise = this.load(true, true);
               if(promise) {
                 promise.then(() => {
                   if(!middleware()) return;
-                  // this.log('preloaded more');
                   this.refiller.schedule(type, middleware);
                 });
               }
@@ -3320,13 +3143,10 @@ export default class AppSearchSuper {
         });
       }
 
-      // if(value.history.length) {
       return this.performSearchResult({messages: this.filterMessagesByType(messages, inputFilter), mediaTab});
-      // }
     }).catch((err) => {
       this.log.error('load error:', err);
     }).finally(() => {
-      // * not the next query's load of the tab, which another load has to wait for
       if(this.loadPromises[type] === promise) {
         this.loadPromises[type] = null;
       }
@@ -3335,20 +3155,7 @@ export default class AppSearchSuper {
     return promise;
   }
 
-  /**
-   * How far a tab has got, for `ScrollableRefiller`: fetched messages plus the
-   * ones already rendered out of them. Both only ever grow within a peer (and
-   * `cleanup` resets the refiller along with them), which is what makes the
-   * refill chain terminate.
-   *
-   * This is the exact state behind `canLoadMediaTab`'s second clause: the
-   * `justLoad` preload grows `historyStorage` WITHOUT rendering, and the only
-   * thing that renders the remainder into a list too short to scroll is the
-   * chain. A tab with no `inputFilter` — saved dialogs, stories, gifts, apps,
-   * posts — has no such state and no cache to drain, so it reports a flat 0 and
-   * gets the one check after a load that asks "is the viewport full yet"; its
-   * list owns whatever paging comes after that.
-   */
+  /** How far a tab has got, for `ScrollableRefiller`: fetched messages plus the ones already rendered out of them (both only grow within a peer; `cleanup` resets the refiller). `canLoadMediaTab`'s second clause relies on it: `justLoad` grows `historyStorage` WITHOUT rendering, and only the refill chain renders the remainder into a list too short to scroll. A tab with no `inputFilter` has no such state and reports 0 */
   private getMediaTabProgress(type: SearchSuperMediaType) {
     const inputFilter = this.mediaTabsMap.get(type)?.inputFilter;
     if(!inputFilter) {
@@ -3395,9 +3202,8 @@ export default class AppSearchSuper {
     }
     const filters = Array.from(filterTypes, (inputFilter) => ({_: inputFilter} as MessagesFilter));
 
-    // * the similar peers are a request of their own, which the other tabs do not wait for: their tab comes
-    // * with the others if they are there by then, and after them if not (tdesktop, Android)
     let canViewSimilar: boolean;
+    // As on Desktop and Android, the similar-peers request can add its tab later without delaying the profile.
     const canViewSimilarPromise = this.canViewSimilar().then((canView) => canViewSimilar = canView);
 
     const [
@@ -3448,7 +3254,6 @@ export default class AppSearchSuper {
 
       mediaTab.menuTab.classList.toggle('hide', !counter.count);
       mediaTab.menuTab.classList.remove('active');
-      // mediaTab.contentTab.classList.toggle('hide', !counter.count);
 
       this.setCounter(mediaTab.type, counter.count);
 
@@ -3515,18 +3320,15 @@ export default class AppSearchSuper {
 
     const mainMediaTabType = getMediaTypeForProfileTab(profileTabsData.mainTab);
     this.setMainMediaTab(mainMediaTabType);
-    // * open on the first visible tab, the main one leading (tdesktop, Android)
     const firstMediaTab = this.getFirstVisibleMediaTab();
 
     this.toggleContainerHidden(!firstMediaTab);
     if(firstMediaTab) {
       this.skipScroll = true;
       this.selectTab(this.mediaTabs.indexOf(firstMediaTab), false);
-      // * and it comes in whole, once its first page is in - not as an empty section filling up
       if(isMediaTabBlank(firstMediaTab) && this.canLoadMediaTab(firstMediaTab)) {
         this.loadHeld(firstMediaTab);
       }
-      // firstMediaTab.menuTab.classList.add('active');
 
       const isSingle = count <= 1;
       this.navScrollableContainer.classList.toggle('is-single', isSingle);
@@ -3562,11 +3364,6 @@ export default class AppSearchSuper {
       this.container.isConnected;
   }
 
-  /**
-   * A new query for the search on screen. What the tab in view shows stays until the new results
-   * are in (`holdTab`) and then gives way to them in one go - instead of the tab going blank and
-   * filling up piece by piece. The other tabs are emptied, as `cleanupHTML` does
-   */
   public changeQuery(query: Parameters<AppSearchSuper['setQuery']>[0]) {
     const mediaTab = this.mediaTab;
     this.holdTab(mediaTab);
@@ -3577,19 +3374,11 @@ export default class AppSearchSuper {
     this.revealWhenLoaded(mediaTab, this.load(true), true);
   }
 
-  /**
-   * The first load of a tab opened with nothing in it, or the one under way for it already: its results come in
-   * at once, over what it showed
-   */
   private loadHeld(mediaTab: SearchSuperMediaTab) {
     this.holdTab(mediaTab);
     this.revealWhenLoaded(mediaTab, this.loadPromises[mediaTab.type] || this.load(true));
   }
 
-  /**
-   * Loads a tab about to be opened - pointed at or pressed - out of sight, as opening it would: one
-   * with nothing in it yet, once the query's first load is through. Opened while that runs, it is held for it
-   */
   private prefetchMediaTab(mediaTab: SearchSuperMediaTab) {
     if(
       mediaTab === this.mediaTab ||
@@ -3612,16 +3401,10 @@ export default class AppSearchSuper {
     });
   }
 
-  /** A screenful of items and more, or a page ahead of the scroll (`justLoad`) */
   private getLoadCount(justLoad?: boolean) {
-    return justLoad ? 50 : Math.round((windowSize.height / 130 | 0) * 3 * 1.25); // that's good for all types
+    return justLoad ? 50 : Math.round((windowSize.height / 130 | 0) * 3 * 1.25);
   }
 
-  /**
-   * Keeps what a tab shows on screen while it loads: the chats tab's groups take the new rows aside
-   * (`startDraft`), any other tab's content is moved as it is into a look-alike of its containers laid
-   * over the tab (a ghost), the new content filling the tab hidden under it (`is-holding`)
-   */
   private holdTab(mediaTab: SearchSuperMediaTab) {
     if(mediaTab.type === 'chats') {
       this.getSearchGroupsList().forEach((group) => group.startDraft());
@@ -3630,7 +3413,6 @@ export default class AppSearchSuper {
 
     const tabContainer = mediaTab.contentTab.parentElement;
     tabContainer.classList.add('is-holding');
-    // * still on screen: the query before this one did not get its results either
     if(this.tabGhosts.has(mediaTab)) {
       return;
     }
@@ -3650,7 +3432,6 @@ export default class AppSearchSuper {
       return clone;
     };
 
-    // * the content, and what stands next to it: a preloader, a "nothing found"
     const isBlank = isMediaTabBlank(mediaTab);
     const extras = Array.from(tabContainer.children).filter((child) => child !== mediaTab.contentTab);
     const ghost = this.createGhost(tabContainer, [ghostOf(mediaTab.contentTab), ...extras]);
@@ -3661,7 +3442,6 @@ export default class AppSearchSuper {
     this.tabGhosts.set(mediaTab, ghost);
   }
 
-  /** What a tab showed, laid over it (`.search-super-ghost`) */
   private createGhost(tabContainer: HTMLElement, content: Element[]) {
     const ghost = document.createElement('div');
     ghost.classList.add('search-super-ghost');
@@ -3669,12 +3449,10 @@ export default class AppSearchSuper {
     ghost.inert = true;
     ghost.append(...content);
     tabContainer.append(ghost);
-    // * the rows were moved into it: their highlights of the query are found again
     reapplyTextHighlights(ghost);
     return ghost;
   }
 
-  /** The tab's own content fades in under what it showed, which fades out and goes */
   private crossfadeFromGhost(tabContainer: HTMLElement, ghost: HTMLElement, onEnd: () => void) {
     const drop = () => {
       this.dropGhost(ghost);
@@ -3690,22 +3468,13 @@ export default class AppSearchSuper {
     ghost.animate(CROSS_FADE_KEYFRAMES.slice().reverse(), {...options, fill: 'forwards'}).finished.then(drop, drop);
   }
 
-  /**
-   * Shows what a held tab (`holdTab`) has loaded once it is all there. The chats tab gets its found
-   * chats and its messages apart: if one of them takes too long, the other is shown, the slow one's
-   * group holding what it showed until its own results come - or until even that has taken too long,
-   * and then its group goes on adding what comes after (a draft that `merge`s)
-   */
   private revealWhenLoaded(mediaTab: SearchSuperMediaTab, promise: Promise<any>, isNewQuery?: boolean) {
     const middleware = this.middleware.get();
     const settle = (promise: Promise<any>) => promise.then(() => {}, () => {});
     if(mediaTab.type !== 'chats') {
-      // * only the results of the query before are kept no longer than that: a tab that showed nothing
-      // * (`loadHeld`) has nothing to keep and waits for all of its own, as long as a late part would
       const wait = isNewQuery ? SEARCH_RESULTS_WAIT : SEARCH_RESULTS_WAIT + SEARCH_RESULTS_WAIT_LATE;
       Promise.race([settle(promise), pause(wait)]).then(() => {
         if(middleware()) {
-          // * only a new query's reveal lets the queries before it go: a tab opened empty held none of theirs
           this.revealTab(mediaTab, {resetScroll: isNewQuery, isLast: isNewQuery});
         }
       });
@@ -3715,11 +3484,9 @@ export default class AppSearchSuper {
     const {messages, ...chats} = this.searchGroups;
     const parts = [{
       groups: [messages],
-      // * the tab's own load is its first page of messages
       loaded: settle(promise)
     }, {
       groups: Object.values(chats),
-      // * started by that load (`loadChats`)
       loaded: settle(this.loadChatsPromise)
     }].map((part) => {
       const state = {...part, isDone: false, isShown: false};
@@ -3731,7 +3498,6 @@ export default class AppSearchSuper {
     const reveal = (revealed: typeof parts, merge?: boolean) => {
       revealed.forEach((part) => part.isShown = true);
       this.revealTab(mediaTab, {
-        // * a part alone changes its own groups, the rest of the tab is not crossfaded with them
         groups: revealed.length === parts.length ? undefined : flatten(revealed.map((part) => part.groups)),
         resetScroll,
         merge,
@@ -3761,7 +3527,6 @@ export default class AppSearchSuper {
             return;
           }
 
-          // * shown as it is, the rest added as it comes
           reveal([part]);
           part.groups.forEach((group) => group.startDraft(true));
           part.loaded.then(() => {
@@ -3774,10 +3539,6 @@ export default class AppSearchSuper {
     });
   }
 
-  /**
-   * Puts what a held tab has loaded in place of what it showed: the chats tab's `groups` (all of them
-   * by default), any other tab's ghost. The queries held on screen are let go after the `isLast` one
-   */
   private revealTab(mediaTab: SearchSuperMediaTab, {resetScroll, merge, groups, isLast}: {
     resetScroll?: boolean,
     merge?: boolean,
@@ -3789,7 +3550,7 @@ export default class AppSearchSuper {
       this.scrollable.scrollPosition = 0;
     }
 
-    // * the queries whose results were held on screen go once they are off it
+    // Only a reveal for a new query can retire previous queries. Opening another tab leaves them alive.
     const retired = isLast ? this.middleware.takeRetired() : [];
     const release = () => this.middleware.release(retired);
 
@@ -3797,7 +3558,6 @@ export default class AppSearchSuper {
       const isWhole = !groups;
       groups ??= this.getSearchGroupsList();
       const wasShown = this.getSearchGroupsList().some((group) => group.isShown);
-      // * groups coming or going would move all there is below them: the tab crossfades as a whole
       if(animate && isWhole && !merge && wasShown && groups.some((group) => group.isShown !== group.willShow)) {
         const tabContainer = mediaTab.contentTab.parentElement;
         const content = mediaTab.contentTab.cloneNode(false) as HTMLElement;
@@ -3810,7 +3570,6 @@ export default class AppSearchSuper {
 
       commitSearchGroups(groups, {
         animate,
-        // * nothing around to make room in: the groups that come fade in where they stand
         fadeOnly: !wasShown
       }).then(release);
       return;
@@ -3976,7 +3735,7 @@ export default class AppSearchSuper {
 
   public async canViewStories() {
     const {peerId, threadId} = this.searchContext;
-    if(!this.mediaTabsMap.has('stories') || threadId/*  || !this.onStoriesLengthChange */) {
+    if(!this.mediaTabsMap.has('stories') || threadId) {
       return false;
     }
 
@@ -3995,7 +3754,6 @@ export default class AppSearchSuper {
     return !!(chatFull as ChatFull.channelFull).pFlags.stories_pinned_available;
   }
 
-  // * a profile of a bot (not a topic of it)
   private isBotProfile() {
     const {peerId, threadId} = this.searchContext;
     return !threadId && peerId.isUser() && !!apiManagerProxy.getUser(peerId.toUserId())?.pFlags.bot;
@@ -4080,13 +3838,6 @@ export default class AppSearchSuper {
       this.selection.cancelSelection();
     }
 
-    // * must go to first tab (это костыль)
-    /* const membersTab = this.mediaTabsMap.get('members');
-    if(membersTab) {
-      const tab = this.canViewMembers() ? membersTab : this.mediaTabs[this.mediaTabs.indexOf(membersTab) + 1];
-      this.mediaTab = tab;
-    } */
-
     this.middleware.next(this.isHoldingQuery);
     this.loadFirstTimePromise = undefined;
     this.loadChatsPromise = deferredPromise<void>();
@@ -4098,7 +3849,6 @@ export default class AppSearchSuper {
     this.membersMiddlewareHelper?.destroy();
     this.membersMiddlewareHelper = undefined;
     this.globalPostsSearch = undefined;
-    // * the last query's paging, whose middleware may be let go only once its results are off screen
     this._loadMoreApps = undefined;
     this._loadSavedDialogs = undefined;
     this.botPreviews = undefined;
@@ -4130,11 +3880,6 @@ export default class AppSearchSuper {
     this.scrollDateBadge.update(true);
   }
 
-  /**
-   * Empties the tabs for a new query or peer. `keep` is the tab held on screen (`changeQuery`): the
-   * chats tab's groups stay where they are, getting the new rows aside, and the scroll stays until the
-   * new results are shown
-   */
   public cleanupHTML(keep?: SearchSuperMediaTab) {
     this.scrollDateBadge?.reset();
 
@@ -4154,7 +3899,6 @@ export default class AppSearchSuper {
 
       tab.itemsTab.replaceChildren();
       if(tab.type === 'chats') {
-        // * out of the tab with it, not to come back with what they showed when it loads again
         this.getSearchGroupsList().forEach((group) => {
           group.discardDraft();
           group.clear();
@@ -4166,7 +3910,6 @@ export default class AppSearchSuper {
       }
 
       if(this.hideEmptyTabs) {
-        // tab.menuTab.classList.add('hide');
         this.container.classList.add('hide');
         this.container.parentElement.classList.add('search-empty');
       }
@@ -4186,7 +3929,6 @@ export default class AppSearchSuper {
       }
     });
 
-    // * the media tab's group of messages is made for each query; one held in a ghost leaves with it
     const searchGroupMedia = this.searchGroupMedia;
     if(searchGroupMedia && !searchGroupMedia.container.closest('.search-super-ghost')) {
       searchGroupMedia.clear();
@@ -4237,7 +3979,6 @@ export default class AppSearchSuper {
     this.tabGhosts.forEach((ghost) => this.dropGhost(ghost));
     this.tabGhosts.clear();
     this.cleanup();
-    // * cleaning ends what is loading, the destructors registered on it (a video's source) run only here
     this.middleware.destroy();
     this.listenerSetter.removeAll();
     this.disposeNav?.();

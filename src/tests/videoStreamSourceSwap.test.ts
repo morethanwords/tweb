@@ -1,9 +1,3 @@
-/*
- * A video streamed through the service worker holds its stream while it shows it, and lets go of it when it moves
- * on: a stream nobody holds is dropped, and the parts of the file still on their way are cancelled. A video given a
- * new source of the same file - Chromium's mp4 bug is worked around that way - keeps holding the stream through
- * the swap: dropped in between, its parts on their way are cancelled while the new source's requests wait on them.
- */
 import {describe, expect, test, vi} from 'vitest';
 import {getFileURL} from '@helpers/fileName';
 
@@ -44,7 +38,6 @@ describe('a video streamed through the service worker', () => {
     video.src = streamURL('5') + '?_crbug1250841';
     expect(cancels(), 'the stream was dropped in the swap').toHaveLength(0);
 
-    // * and lets go of it when it moves on to another file
     video.src = streamURL('6');
     expect(cancels()).toHaveLength(1);
     expect(cancels()[0][1]).toEqual(expect.objectContaining({docId: '5'}));

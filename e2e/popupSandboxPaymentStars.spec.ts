@@ -9,12 +9,6 @@ declare global {
   }
 }
 
-/*
- * Paying with Stars: whatever happens to the payment, the caller hears how it ended — a gift sent
- * without a popup (`noShowIfStars`) waits for that to unlock its button — and the payer is told
- * when it was refused.
- */
-
 async function payWithStars(page: Page, options: {noShowIfStars?: boolean, sendStarsForm: 'refuse' | 'hold'}) {
   await page.evaluate(async(options) => {
     const environmentPath = '/src/components/popupSandbox/environment.ts';
@@ -81,7 +75,6 @@ test('a Stars invoice is bought from its bot, whoever sent the message it came i
   await page.evaluate(async() => {
     const {starsPaymentForm, makeMessage} = await window.e2eImport('/src/components/popupSandbox/fixtures.ts');
     const {createPaymentPopup} = await window.e2eImport('/src/components/popups/payment.tsx');
-    // a contact sent the bot's invoice through its inline mode
     await createPaymentPopup({
       paymentForm: starsPaymentForm,
       inputInvoice: {_: 'inputInvoiceMessage', peer: {_: 'inputPeerSelf'}, msg_id: 1},

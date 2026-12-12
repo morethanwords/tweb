@@ -1,20 +1,7 @@
 #!/bin/sh
 #
-# Rebuilds src/vendor/opus-dred from pinned sources (see its README.md):
-#   - opus.wasm, opus.nosimd.wasm: libopus OPUS_VERSION with DRED (Deep
-#     REDundancy) and the neural concealment it needs, without the neural
-#     weights (USE_WEIGHTS_FILE), built with wasi-sdk;
-#   - weights.bin: those weights as the blob libopus's
-#     dnn/write_lpcnet_weights.c writes, which the code loads at run time
-#     (OPUS_SET_DNN_BLOB). It is checked against WEIGHTS_SHA256: tgcalls pins
-#     the same bytes for its DRED (TelegramMessenger/tgcalls,
-#     group/GroupOpusDred.h), so a call's two ends run the same models.
-# Inputs: the libopus OPUS_VERSION release tarball (checked against
-# OPUS_SHA256), wasi-sdk (scripts/wasi-sdk.sh), opus_wasm.c next
-# to this script (the exports), and RNNoise's WebAssembly SIMD int8 kernels
-# (scripts/vendor-rnnoise: libopus's dnn/ is the code RNNoise's nnet comes
-# from, with the same vec.h kernels the SIMD build swaps).
-#
+# Rebuilds src/vendor/opus-dred from pinned sources (see its README.md). weights.bin is checked against WEIGHTS_SHA256:
+# tgcalls pins the same bytes for its DRED, so a call's two ends run the same models.
 # usage: sh scripts/vendor-opus-dred/build.sh [work dir]   (Linux x86_64, gcc)
 set -eu
 
@@ -40,7 +27,6 @@ if [ ! -d "$OPUS" ]; then
   tar -xzf opus.tar.gz
 fi
 
-# The files of a source list in one of libopus's *_sources.mk.
 sources() {
   awk -v name="$2" -v dir="$OPUS" '
     take { more = /\\$/; sub(/\\$/, ""); for(i = 1; i <= NF; ++i) print dir "/" $i; if(!more) exit; next }
@@ -80,7 +66,6 @@ build() {
 build opus.wasm -msimd128 "$RNNOISE_SIMD/nnet_default_simd.c"
 build opus.nosimd.wasm "$OPUS/dnn/nnet_default.c"
 
-# The weights as libopus writes them, without OSCE's (not built here).
 gcc -O1 -DENABLE_DRED -w -I"$OPUS/include" -I"$OPUS/celt" -I"$OPUS/silk" -I"$OPUS/dnn" \
   "$OPUS/dnn/write_lpcnet_weights.c" "$OPUS/dnn/parse_lpcnet_weights.c" -lm -o write_weights
 ./write_weights

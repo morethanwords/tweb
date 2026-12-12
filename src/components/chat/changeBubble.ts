@@ -1,8 +1,6 @@
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 export type ChangeBubbleOptions = {
-  // * it grows down from where it stands (a message opened at its "Read more"): its top stays where it is and what is
-  // * under it goes down, instead of the view keeping what is at its end
   downward?: boolean
 };
 

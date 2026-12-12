@@ -69,7 +69,6 @@ export class AutonomousForumTopicList extends AutonomousDialogListBase<ForumTopi
       }
 
       if(isDialog(dialog)) {
-        // * the forum's own: every topic's mute may follow it (is-muted)
         const managers = bindManagersToSession(this.managers);
         this.changeRows('mute', (id, dialogElement) => {
           this.paintUnreadFrom(managers.dialogsStorage.getForumTopic(this.peerId, id), dialogElement);

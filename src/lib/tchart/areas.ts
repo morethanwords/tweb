@@ -60,7 +60,6 @@ export default class TAreas {
     const zoom = state.zoomMode;
     const ysLen = ys.length;
 
-    // cache rendered version
     if(mini) {
       const hash = [dims.w, dims.h, state.xg1, state.xg2, this.isDarkMode, state.zoomMode, zoomMorph];
       for(i = 0; i < ysLen; i++) {
@@ -87,7 +86,7 @@ export default class TAreas {
 
     const visibleCols = [];
     const opacityCols = [];
-    let textToCenter = 0; // animation for text moving to center for only 1 selected column
+    let textToCenter = 0;
     let fullyVisibleCount = 0;
     let fullyVisibleInd = 0;
     let hasUnfocusedColumns = false;
@@ -142,7 +141,6 @@ export default class TAreas {
 
     let angles: TChartAngle[], radius: number, cx: number, cy: number;
 
-    // calc totals for fractional period so all animations will be transformed for pie representation
     if(zoomMorph > 0 && !mini) {
       if(morph === 1) {
         this.savedX1 = x1;
@@ -181,18 +179,15 @@ export default class TAreas {
           totalForAll += tmp;
         }
 
-        // partly visible data from left side
         tmp = ((xInd1RealCeil - xInd1Real) * (tmpY[xInd1RealFloor] || 0)) * opacityCols[i];
         totalPerItem[i] += tmp;
         totalForAll += tmp;
 
-        // partly visible data from right side
         tmp = ((xInd2Real - xInd2RealFloor) * (tmpY[xInd2RealCeil] || 0)) * opacityCols[i];
         totalPerItem[i] += tmp;
         totalForAll += tmp;
       }
 
-      // calc angles for pie representation
       const elastic =  this.opts.state.zoomDir === 1 ? Math.pow(Math.min(Math.max(morph < 0.85 ? (morph-0.65)/0.2 : 1 - (morph-0.9)/0.15, 0), 1), 0.8) : this.prevElastic;
       let prevAngle = 2 * Math.PI - Math.PI / (7 - morph) - Math.PI / 8 * elastic;
       const initAngle = prevAngle;
@@ -207,14 +202,14 @@ export default class TAreas {
 
 
       angles = [];
-      radius = settings.PIE_RADIUS * (zoomMorph < 1 ? 2.31 : 1) * dpi; // during zoom animation use clipping, then use plain geometry to create sectors
+      radius = settings.PIE_RADIUS * (zoomMorph < 1 ? 2.31 : 1) * dpi;
       cx = dpi * (dims.w / 2 + dims.l);
       cy = dpi * (dims.h / 2 + dims.t + 2);
       const rLen =  2 * Math.PI * radius / dpi;
-      const pointsPerArcLen = 1 / 13; // 1 point per each 10 pixels of arc
+      const pointsPerArcLen = 1 / 13;
       for(i = 0; i < colsLen; i++) {
         let percentage = totalPerItem[i] / totalForAll;
-        percentage = percentage || 0; // absent data
+        percentage = percentage || 0;
         const len = 2 * Math.PI * percentage;
         let newAngle = prevAngle - len;
         const additionalPoints = Math.round(percentage * rLen * pointsPerArcLen);
@@ -262,8 +257,6 @@ export default class TAreas {
       ctx.beginPath();
 
       if(zoomMorph === 0 || !mini) {
-        // use regular version to skip complex math evaluations
-        // despite of fact that they produce same result for morph === 0
         if(zoomMorph === 0) {
           if(i > 0) {
             ctx.moveTo(optX[xInd2] * xScale + xShift << 0, hBottom - prevY[xInd2] + overlap << 0);
@@ -289,7 +282,6 @@ export default class TAreas {
             ctx.lineTo(optX[xInd2] * xScale + xShift << 0, hBottom - yScale << 0);
           }
         } else {
-          // magic starts here
           const calcTrans = (fromX: number, fromY: number, toAngle: number, toR: number) => {
             let sx = 0;
             let sy = 0;
@@ -411,7 +403,7 @@ export default class TAreas {
               prevY[j] += curH;
             }
 
-            if(xj < cx) { // last day, haack
+            if(xj < cx) {
               if(!cTop) {
                 res = calcTrans(cx, sy1, angles[colInd].ed, 0);
                 ctx.lineTo(res[0], res[1]);
@@ -482,7 +474,6 @@ export default class TAreas {
       ctx.closePath();
       ctx.fill();
 
-      // texts
       if(!mini && zoomMorph > 0 && angles[colInd].percentageText) {
         const opacity = Math.pow(morph, this.opts.state.zoomDir === 1 ? 4 : 20) * o * (state[`f_${i}`] * 0.9 + 0.1);
         let fontSize = Math.max(Math.min(angles[colInd].percentage * 2, 26), 10);

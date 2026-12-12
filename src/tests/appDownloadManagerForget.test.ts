@@ -61,12 +61,10 @@ describe('AppDownloadManager.forgetDownload', () => {
 
     const pending = manager.downloadMedia({media: large});
     manager.forgetDownload({media: large});
-    // * on its way: the one asked for is the same download
     expect(manager.downloadMedia({media: large})).toBe(pending);
     const {fileName} = getDownloadMediaDetails({media: large});
-    (manager as any).progress[fileName] = {done: 1, fileName, total: 2, offset: 0}; // * (as a download_progress sets it)
+    (manager as any).progress[fileName] = {done: 1, fileName, total: 2, offset: 0};
 
-    // * larger than the whole budget of the downloads kept
     coming.resolve(new Blob([new Uint8Array(33 * 1024 * 1024)]));
     await pending;
     await Promise.resolve();

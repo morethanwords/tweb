@@ -8,11 +8,6 @@ import selectElementContents from '@helpers/dom/selectElementContents';
 
 type Press = readonly [name: string, code: string, key: string, init: KeyboardEventInit];
 
-/*
- * The composer takes Ctrl (Cmd on a Mac) and a letter, and only where the key does something. What a browser or
- * the system binds to more than that stays theirs: a closed tab to reopen, the bookmarks bar, DevTools, print,
- * a letter AltGr types — with the text selected or not.
- */
 describe('the editor leaves the browser its shortcuts', () => {
   const mountChatInputEditor = useMountedChatInputEditors();
 
@@ -151,7 +146,6 @@ describe('the editor leaves the browser its shortcuts', () => {
     expect(editor.getRichValue(false).value).toBe(isApple ? undone : edited);
   });
 
-  // the typed digit is the binding's, which ProseMirror's keymap does not look for under AltGr on Windows
   test('makes a heading on Ctrl+Alt+1', () => {
     const {input, tiptap} = mount(false);
     expect(press(input, ['Ctrl+Alt+1', 'Digit1', '1', {ctrlKey: true, altKey: true}])).toBe(true);

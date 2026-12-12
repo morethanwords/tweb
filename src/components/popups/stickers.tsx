@@ -54,8 +54,6 @@ const TEST_LOADING_DELAY = 0;
 export default function showStickersPopup(
   stickerSetInput: Parameters<AppStickersManager['getStickerSet']>[0] | Parameters<AppStickersManager['getStickerSet']>[0][],
   isEmojisInitial?: boolean,
-  // * where a sticker or an emoji picked here goes: the chat's field, by default the open chat's; `null` where there is
-  // * none to send to (over what covers the chat, the story viewer of a story with no reply field)
   chatInput: ChatInput | null = hotReloadGuard.appImManager.chat?.input,
   onClose?: () => void
 ) {
@@ -389,7 +387,6 @@ export default function showStickersPopup(
             noRipple
             color={isLoaded() ? (isAdd() ? 'primary' : 'danger') : 'secondary'}
             callback={async() => {
-              // * the button adds what is not added yet, or takes out what is: a set already as asked stays
               await managers.appStickersManager.setStickerSetsAdded(
                 rawSetsRef.map((set) => set.set),
                 isAdd()

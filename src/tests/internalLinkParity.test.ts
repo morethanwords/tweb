@@ -42,7 +42,6 @@ const mocks = vi.hoisted(() => ({
   anchorListeners: [] as Array<{name: string, protocol?: string}>
 }));
 
-// * every handler the processor registers is kept here, whatever a test clears
 vi.mock('@helpers/addAnchorListener', async(importOriginal) => {
   const actual = await importOriginal<typeof import('@helpers/addAnchorListener')>();
   return {
@@ -54,13 +53,10 @@ vi.mock('@helpers/addAnchorListener', async(importOriginal) => {
     }
   };
 });
-// * the wallet's links are registered only once it is released
 vi.mock('@lib/wallet/release', () => ({isWalletReleased: () => true, isWalletAvailable: () => true}));
 
-// * where it is not, no link reaches a video chat at all
 vi.mock('@environment/groupCallSupport', () => ({default: true}));
 
-// everything the processor can open, none of which these links reach but through the mocks below
 vi.mock('@components/popups/sharedFolderInvite', () => ({default: vi.fn()}));
 vi.mock('@components/popups/joinChatInvite', () => ({default: vi.fn()}));
 vi.mock('@components/popups/payment', () => ({createPaymentPopup: mocks.createPaymentPopup}));
@@ -115,7 +111,6 @@ vi.mock('@lib/richTextProcessor/wrapRichText', () => ({
 
 type Processor = import('@lib/internalLinkProcessor').InternalLinkProcessor;
 let processor: Processor;
-// * what the processor set on the window: the functions an inline onclick calls
 let windowFunctions: string[];
 let INTERNAL_LINK_TYPE: typeof import('@lib/internalLink').INTERNAL_LINK_TYPE;
 
@@ -148,7 +143,6 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-/** clicks a link the way a message does: through the handler its anchor names, an anchor that reads `text` */
 function click(handler: string, href: string, text?: string) {
   const a = document.createElement('a');
   a.href = href;
@@ -156,11 +150,8 @@ function click(handler: string, href: string, text?: string) {
   return (window as any)[handler](a);
 }
 
-// * a link's answer this client cannot read: a 400 made here, which says nothing of the link
-// * what the managers of an account session that ended answer with
 const MIDDLEWARE = {type: 'MIDDLEWARE'};
 
-// * the server refuses the link's lookup with `error`, the link is opened by `open`: the toast says `langPackKey`
 async function expectRefusalSaid(lookup: Mock, error: unknown, open: () => Promise<unknown>, langPackKey: string) {
   lookup.mockRejectedValue(error);
   await open();
@@ -172,9 +163,7 @@ const USER_ID = 42 as UserId;
 const BOT_ID = 7 as BotId;
 const BOT = {_: 'user', id: BOT_ID, pFlags: {bot: true}};
 const MENU_BOT = {_: 'user', id: BOT_ID, pFlags: {bot: true, bot_attach_menu: true}};
-// * a group's chat, the one a picker hands back
 const PEER_ID = (100 as ChatId).toPeerId(true);
-// * the channel of the private posts (t.me/c/1000000001/...)
 const CHANNEL = {_: 'channel', id: 1000000001, pFlags: {}};
 
 describe('contact token links', () => {
@@ -245,8 +234,6 @@ describe('contact token links', () => {
   });
 });
 
-// * `?t=` names where a video plays from: seconds, or the `1h2m3s` form tdesktop (FormatVideoTimestamp) and Android
-// * (formatTimestamp) write into the links they copy, and read (tdesktop's ParseVideoTimestamp)
 describe('video timestamp links', () => {
   test.each([
     ['90', 90],
@@ -273,8 +260,6 @@ describe('video timestamp links', () => {
   });
 });
 
-// * a proxy link asks to connect through a proxy (tdesktop's `^proxy/?\?(.+)`), which a browser cannot
-// * do: it says so, and never opens the profile @proxy the path spells
 describe('proxy links', () => {
   test.each([
     ['https://t.me/proxy?server=1.2.3.4&port=443&secret=ee00', 'proxy'],
@@ -283,7 +268,6 @@ describe('proxy links', () => {
     ['https://t.me/socks?server=1.2.3.4&port=1080&user=a&pass=b', 'socks'],
     ['tg://proxy?server=1.2.3.4&port=443&secret=ee00', 'tg_proxy'],
     ['tg://socks?server=1.2.3.4&port=1080', 'tg_socks'],
-    // * nor can it answer a Telegram Passport request: said so, never thrown away in silence
     ['tg://resolve?domain=telegrampassport&bot_id=1&scope=%7B%7D&public_key=k&nonce=n', 'tg_resolve']
   ])('say %s is not for the web, not resolve a username', async(href, handler) => {
     const {default: wrapUrl} = await import('@lib/richTextProcessor/wrapUrl');
@@ -305,7 +289,6 @@ describe('proxy links', () => {
   });
 });
 
-// * `?comment=` opens the post's comments at that comment (tdesktop: local_url_handlers.cpp, CommentId before ThreadId)
 describe('comment links', () => {
   test('a public post hands the comment, and any thread, to the chat that opens it', async() => {
     await click('im', 'https://t.me/durov/153?comment=799032');
@@ -332,7 +315,6 @@ describe('comment links', () => {
     }));
   });
 
-  /** a channel this client has not seen yet: it has `fetchedChat` once it asks the server */
   function knownOnceFetched(fetchedChat: object) {
     let fetched = false;
     mocks.getChat.mockImplementation(() => fetched ? fetchedChat : undefined);
@@ -341,7 +323,6 @@ describe('comment links', () => {
     });
   }
 
-  // * a channel of one's own that this client has not seen yet (a fresh session, the link the app is started with)
   test('a private post of a channel not known yet opens once the channel is fetched', async() => {
     knownOnceFetched(CHANNEL);
     await click('im', 'https://t.me/c/1000000001/472');
@@ -383,7 +364,6 @@ describe('unknown tg:// links', () => {
     expect(mocks.showPeerPopup).not.toHaveBeenCalled();
   });
 
-  /** an anchor of a tg:// link the way wrapUrl makes one this handler takes */
   function unknownLink(href: string) {
     const a = document.createElement('a');
     a.href = href;
@@ -391,8 +371,6 @@ describe('unknown tg:// links', () => {
     return a;
   }
 
-  // nothing is handed to the system after the lookup, when the browser no longer takes it as the
-  // user's doing: Open does it, within its own press, as the plain link it was
   test.each([
     ['knows nothing about them', () => mocks.getDeepLinkInfo.mockResolvedValue({_: 'help.deepLinkInfoEmpty'})],
     ['cannot be asked', () => mocks.getDeepLinkInfo.mockRejectedValue({type: 'NETWORK_BAD_REQUEST'})]
@@ -414,6 +392,7 @@ describe('unknown tg:// links', () => {
     });
     expect(options.buttons).toHaveLength(1);
     expect(options.buttons[0].langKey).toBe('Open');
+    // External navigation needs the user activation from the Open button after the asynchronous lookup.
     options.buttons[0].callback();
     expect(followed).toHaveBeenCalledTimes(1);
     followed.mockRestore();
@@ -429,8 +408,7 @@ describe('unknown tg:// links', () => {
   });
 });
 
-// * `?startattach&choose=users+groups` has the user pick a chat of one of these kinds and opens the bot's mini app
-// * there; the kinds are joined by `+`, which a link's query reads as a space (tdesktop's ParseChooseTypes)
+// Telegram joins the choose values with plus signs, which query parsing turns into spaces.
 describe('attach-menu bot links', () => {
   test.each([
     ['im', 'https://t.me/somebot?startattach=go&choose=users+groups'],
@@ -454,7 +432,6 @@ describe('attach-menu bot links', () => {
   });
 });
 
-// * a business account's link to a chat with it, which may carry a message to write (t.me/m/<slug>)
 describe('business chat links', () => {
   test('open the chat with the message the link carries', async() => {
     const entities = [{_: 'messageEntityBold', offset: 0, length: 2}];
@@ -465,7 +442,6 @@ describe('business chat links', () => {
     expect(mocks.setInnerPeer).toHaveBeenCalledWith({peerId: USER_ID.toPeerId(false), text: 'Hi', entities});
   });
 
-  // * tdesktop's resolveBusinessChatLink (lng_confirm_phone_link_invalid on a 400), Android's BusinessLinkInvalid
   test.each([
     ['is broken or has expired', apiError('CHATLINK_SLUG_EXPIRED'), 'BusinessLinkInvalid'],
     UNREADABLE
@@ -483,12 +459,9 @@ describe('business chat links', () => {
   });
 });
 
-// * a link whose text hides where it leads asks before it launches a mini app, whoever the bot is; a link shown as
-// * its own address does not. What a link's address spells is its parameters, never what the client knows of it
 describe('mini app links', () => {
   const ATTACH_MENU_BOT = {_: 'attachMenuBot', bot_id: BOT_ID, pFlags: {}, peer_types: [] as any[]};
   const ASKED = {botId: BOT_ID, ignoreConfirmedState: true};
-  // * what a message draws over a link it hides, and nothing: an address handed to the page (`#?tgaddr=`)
   const HIDING_TEXTS = [['under other text', 'https://telegram.org/blog'], ['handed to the page', '']];
 
   function arrange(user: object) {
@@ -564,7 +537,6 @@ describe('mini app links', () => {
     expect(mocks.openWebApp).not.toHaveBeenCalled();
   });
 
-  // * `_` is where the client keeps a link's kind: spelled in the address, it is one more parameter
   test.each([
     ['tg_privatepost', 'tg://privatepost?channel=1&post=2&_=9&domain=menubot&appname=pay&startapp=ref'],
     ['im', 'https://t.me/somechannel?voicechat&_=9&domain=menubot&appname=pay&startapp=ref'],
@@ -589,7 +561,6 @@ describe('game links', () => {
 
     await processor.processInternalLink({_: INTERNAL_LINK_TYPE.MESSAGE, domain: 'gamebot', game: 'tetris'});
 
-    // a forum's topic can be picked, Saved Messages cannot (tdesktop's ShowShareGameBox)
     expect(mocks.showSharingPicker2Popup).toHaveBeenCalledWith({chatRightsActions: ['send_games'], exceptSelf: true, useTopics: true});
     expect(mocks.confirmationPopup.mock.calls[0][0]).toMatchObject({
       descriptionLangKey: 'SendGameToText',
@@ -615,7 +586,6 @@ describe('game links', () => {
 
     await processor.processInternalLink({_: INTERNAL_LINK_TYPE.MESSAGE, domain: 'gamebot', game: 'tetris'});
 
-    // the picker's row titles it the same way: PeerTitle names a monoforum's thread by its peer
     expect(mocks.wrapPeerTitle).toHaveBeenCalledWith({peerId: PEER_ID, threadId: DM_PEER_ID});
     expect(mocks.shareGame).toHaveBeenCalledWith(expect.objectContaining({peerId: PEER_ID, monoforumThreadId: DM_PEER_ID}));
   });
@@ -632,7 +602,6 @@ describe('game links', () => {
     expect(mocks.setInnerPeer).not.toHaveBeenCalled();
   });
 
-  /** a share of `tetris` to PEER_ID confirmed, whose send ends the way `arrange` says */
   async function shareConfirmed(arrange: () => void) {
     mocks.resolveUserByUsername.mockResolvedValue(BOT);
     mocks.showSharingPicker2Popup.mockResolvedValue({peerId: PEER_ID});
@@ -641,7 +610,6 @@ describe('game links', () => {
     arrange();
 
     await processor.processInternalLink({_: INTERNAL_LINK_TYPE.MESSAGE, domain: 'gamebot', game: 'tetris'});
-    // the send is not awaited: its failure comes after the chat opens
     await Promise.resolve();
     await Promise.resolve();
   }
@@ -697,13 +665,10 @@ describe('game links', () => {
   });
 });
 
-// * a link to join a chat that the server refuses says why: expired, or broken for any other reason (tdesktop's
-// * lng_group_invite_bad_link on a 400)
 describe('invite links the server refuses', () => {
   const HASH = 'AbCdEf';
   const BROKEN = apiError('INVITE_HASH_INVALID');
   const checkChatInvite = vi.fn();
-  // * the invite opened, by `href`, and checked with the server
   const openInvite = async(href = `https://t.me/+${HASH}`) => {
     await click('joinchat', href);
     expect(checkChatInvite).toHaveBeenCalledWith(HASH);
@@ -737,8 +702,6 @@ describe('invite links the server refuses', () => {
   });
 });
 
-// * a link puts no one into a call unasked (tdesktop's joinVoiceChatFromLink): only the chat's own service message
-// * joins as the chat's Join button does, and the address it carries is anyone's to hand over
 describe('video chat links', () => {
   const CHAT_ID = 77 as ChatId;
   const PEER_ID = CHAT_ID.toPeerId(true);
@@ -783,7 +746,6 @@ describe('video chat links', () => {
     expect(mocks.joinGroupCall).not.toHaveBeenCalled();
   });
 
-  // * the value is a speaker invite (tdesktop PeerByLinkInfo::voicechatHash), handed to the join
   test.each([
     ['https://t.me/somechannel?livestream', undefined],
     ['https://t.me/somechannel?videochat', undefined],
@@ -814,10 +776,7 @@ describe('video chat links', () => {
   });
 });
 
-// * a link the page opens itself - a mini app's openTelegramLink (a message event on the window), the link the app is
-// * started with (#?tgaddr=, no event at all) - has no element clicked in a message to look at
 describe('links opened with no click on a message', () => {
-  // * what the page dispatches while it opens one: no event, or one whose target is no element
   const opened = (open: () => unknown) => [
     ['started with', open],
     ['opened from a message event', () => {
@@ -855,7 +814,6 @@ describe('links opened with no click on a message', () => {
   });
 });
 
-// * an anchor's inline onclick calls its link's handler by name: `tg_ton-connect(this)` subtracted, and threw on click
 describe('link handler names', () => {
   test('are each one an inline onclick can call', () => {
     expect(windowFunctions.length).toBeGreaterThan(40);
@@ -873,7 +831,6 @@ describe('link handler names', () => {
         continue;
       }
 
-      // * `safe`, and a url to show, for tg://iv
       const href = `tg://${name}?url=${encodeURIComponent('https://example.com/')}`;
       const {onclick} = wrapUrl(href, true);
       expect(onclick, href).toBe(handlerName);
@@ -883,7 +840,6 @@ describe('link handler names', () => {
       a.setAttribute('onclick', onclick + '(this)');
       const handler = vi.spyOn(window as any, handlerName).mockReturnValue(undefined);
       try {
-        // * as the browser runs an inline onclick: the anchor's own code, in the window's scope
         new Function(a.getAttribute('onclick')).call(a);
         expect(handler, href).toHaveBeenCalledWith(a);
       } finally {
@@ -899,7 +855,6 @@ describe('link handler names', () => {
   });
 });
 
-// * a link that names a username nobody has says so, as a message link does (showUsernameResolveError)
 describe('links naming a username nobody has', () => {
   test.each([
     ['a boost link', 'boost', 'https://t.me/boost/nobody_here'],
@@ -916,8 +871,6 @@ describe('links naming a username nobody has', () => {
   });
 });
 
-// * one payment form an invoice at a time, as tdesktop's CheckoutProcess::Start: a mini app asking for it twice, or the
-// * link pressed again, opened a second form over the first, each to be paid
 describe('invoice links', () => {
   const link = (slug: string) => ({_: INTERNAL_LINK_TYPE.INVOICE, slug} as Parameters<Processor['processInvoiceLink']>[0]);
 
@@ -930,20 +883,18 @@ describe('invoice links', () => {
   test('open one form a slug while it is being opened or is open, and another once it has ended', async() => {
     const [a, b] = await Promise.all([processor.processInvoiceLink(link('abc')), processor.processInvoiceLink(link('abc'))]);
     expect(b).toBe(a);
-    // * open: asked again (the mini app again, the link pressed again), it is the same form
     expect(await processor.processInvoiceLink(link('abc'))).toBe(a);
     await processor.processInvoiceLink(link('other'));
     expect(mocks.createPaymentPopup).toHaveBeenCalledTimes(2);
 
     (a as ReturnType<typeof makePaymentForm>).dispatchEvent('finish', 'cancelled');
-    await pause(0); // * asked again in a later task: a message, a press
+    await pause(0);
     expect(await processor.processInvoiceLink(link('abc'))).not.toBe(a);
     expect(mocks.createPaymentPopup).toHaveBeenCalledTimes(3);
   });
 
   test('open the form again in another account session', async() => {
     const managers = (processor as any).managers;
-    // * the managers of an account session, as bindManagersToSession hands them out
     const sessionManagers = (accountNumber: number) => {
       const own = Object.create(managers);
       registerAccountBinder(own, {bind: () => own, session: () => own, of: {accountNumber: accountNumber as any, ended: false}});
@@ -956,7 +907,6 @@ describe('invoice links', () => {
       current = sessionManagers(2);
       const second = await processor.processInvoiceLink(link('shared'));
       expect(second).not.toBe(first);
-      // * back on the first account: a session of its own, which the one before does not answer for
       current = sessionManagers(1);
       expect([first, second]).not.toContain(await processor.processInvoiceLink(link('shared')));
     } finally {

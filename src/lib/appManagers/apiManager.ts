@@ -46,30 +46,25 @@ import {ACCOUNT_NUMBERS, getPermAuthKeyFields} from '@lib/accounts/constants';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 import {MTAuthKey} from '@lib/mtproto/authKey';
 import TempAuthKeys, {StoredTempAuthKey} from '@lib/mtproto/tempAuthKeys';
-/**
- * To not be used in an ApiManager instance as there is no account number attached to it
- */
 import globalRootScope from '@lib/rootScope';
 import RepayRequestHandler from '@appManagers/utils/repayRequestHandler';
 
 const PREMIUM_FILE_NETWORKERS_COUNT = 6;
 const REGULAR_FILE_NETWORKERS_COUNT = 3;
 const DESTROY_NETWORKERS = true;
-// * how long the server is given to say whether it knows a permanent key
 const CHECK_PERM_AUTH_KEY_TIMEOUT = 30000;
 
-// * this worker's sign-outs under way, from the moment they are asked for till their tabs are told. Told, the tabs end
-// * the worker - they terminate it as they start again - and its databases are closed as they are: with another sign-out
-// * on its way, both wait till that one is done too, or it would be cut half way through moving the slots
+// this worker's sign-outs under way, till their tabs are told: told, the tabs end the worker and its databases are
+// closed, so with another sign-out on its way both wait for it too, or it would be cut half way through moving the slots
 let signOutsUnderWay = 0, signOutsOver: CancellablePromise<void>;
-// * each by its change of the slots (`order`, of `slotsChanged`): one made later says where the slots are after the one
-// * made before
+// each by its change of the slots (`order`, of `slotsChanged`): one made later says where the slots are after the one
+// made before
 const toTellOnceDone: {tell: () => void, order: number}[] = [];
 let slotsChanged = 0;
-// * those holding the slots to move them, which closing the worker would leave half moved (`closeSignOuts`). One still
-// * on its way there is cut before it changes anything - it may wait for good, in a worker another one's change of the
-// * passcode has stopped - and so is one that gets there once the worker is closing: the server's refusal signs the
-// * account out at the next start
+// those holding the slots to move them, which closing the worker would leave half moved (`closeSignOuts`). One still
+// on its way there is cut before it changes anything - it may wait for good, in a worker another one's change of the
+// passcode has stopped - and so is one that gets there once the worker is closing: the server's refusal signs the
+// account out at the next start
 let signOutsMovingSlots = 0, slotsLeft: CancellablePromise<void>, closingSignOuts = false;
 const SLOT_LEFT_ERROR = 'the managers of an account gone from the slot did not go';
 
@@ -79,7 +74,6 @@ function beginSignOut() {
   }
 }
 
-/** A sign-out of this worker is over: its tabs are told (`told`, when there is anything to tell) once no other is under way */
 function endSignOut(told?: typeof toTellOnceDone[number]) {
   told && toTellOnceDone.push(told);
   if(--signOutsUnderWay) {
@@ -95,7 +89,6 @@ function endSignOut(told?: typeof toTellOnceDone[number]) {
   toTellOnceDone.splice(0).sort((a, b) => a.order - b.order).forEach(({tell}) => tell());
 }
 
-/** A sign-out of this worker holds the slots to move them, for as long as `task` runs; not once the worker is closing */
 async function whileMovingSlots<T>(task: () => Promise<T>) {
   if(closingSignOuts) {
     return 'stopped' as const;
@@ -115,10 +108,9 @@ async function whileMovingSlots<T>(task: () => Promise<T>) {
 }
 
 /**
- * Another worker of the site has moved the slots: what this one waits for before it retires. Its sign-outs under way go
- * to their end - each finds its slot by its session, and the server may not have it signed out (no network): cut, its
- * account would stay. With the passcode on as without: what they read and write of the slots is what the disk keeps,
- * not this worker's copy of it
+ * What this worker waits for before it retires when another worker has moved the slots: its sign-outs under way go to
+ * their end (each finds its slot by its session; cut, its account would stay if the server may not have it signed out).
+ * With the passcode on as without: what they read and write of the slots is what the disk keeps
  */
 export async function whenSignOutsLetGo() {
   if(signOutsUnderWay) {
@@ -126,16 +118,12 @@ export async function whenSignOutsLetGo() {
   }
 }
 
-/**
- * The worker closes: the sign-outs holding the slots go to their end - cut, they would leave them half moved - and none
- * gets to them from now on. What it waits for (nothing: undefined)
- */
+/** The sign-outs holding the slots go to their end (cut, they would leave them half moved) and none gets to them from now on */
 export function closeSignOuts() {
   closingSignOuts = true;
   return signOutsMovingSlots ? slotsLeft : undefined;
 }
 
-/** The account's data that keeps a permanent auth key made for a DC */
 function makePermAuthKeyData(dcId: DcId, permanent: {authKey?: MTAuthKey, serverSalt?: Uint8Array}) {
   const {ak, ss} = getPermAuthKeyFields(dcId);
   return {
@@ -145,19 +133,14 @@ function makePermAuthKeyData(dcId: DcId, permanent: {authKey?: MTAuthKey, server
 }
 
 export class ApiManager extends ApiManagerMethods {
-  // * every account has a TimeManager of its own, and each takes the offset the device's clock was last found at
   private fillTimeManagerOffsetPromise: Promise<void>;
 
-  /**
-   * The offset the device kept, put into the account's TimeManager once: before its first connection, and before a
-   * tab is told what the server's clock is (`getServerTimeOffset`)
-   */
+  /** Before the first connection, and before a tab is told what the server's clock is (`getServerTimeOffset`) */
   private fillTimeManagerOffset() {
     if(this.fillTimeManagerOffsetPromise) {
       return this.fillTimeManagerOffsetPromise;
     }
 
-    // * the tabs keep a copy (@stores/serverTime), and may have asked before it was known
     const reportTimeOffset = (timeOffset: number) => this.rootScope.dispatchEvent('server_time_offset', timeOffset);
     this.timeManager.onTimeOffsetChange = (timeOffset) => {
       sessionStorage.set({
@@ -174,10 +157,7 @@ export class ApiManager extends ApiManagerMethods {
     }, () => {});
   }
 
-  /**
-   * The server's clock less this device's, in seconds, for a tab: once the offset the device kept is in (a worker that
-   * has not connected yet would otherwise answer with none)
-   */
+  /** Once the offset the device kept is in: a worker that has not connected yet would otherwise answer with none */
   public async getServerTimeOffset() {
     await this.fillTimeManagerOffset();
     return this.timeManager.getServerTimeOffset();
@@ -192,20 +172,18 @@ export class ApiManager extends ApiManagerMethods {
   };
 
   private gettingNetworkers: {[dcIdAndType: string]: Promise<MTPNetworker>};
-  // * Perfect Forward Secrecy: temporary keys per DC, and per its media cluster
   private tempAuthKeys: {[dcIdAndCluster: string]: TempAuthKeys};
-  // * one check of a DC's permanent key at a time: both of its clusters bind to it
+  // one check of a DC's permanent key at a time: both of its clusters bind to it
   private checkingPermAuthKeys: Map<DcId, Promise<void>>;
-  // * the permanent keys made anew for those the server had forgotten
   private permAuthKeysMadeAnew: Map<DcId, MTAuthKey>;
-  // * the permanent key this worker talks to each DC over: the one the account's slot had when it first connected there,
-  // * or one made here. The account's session is its own DC's (`holdsSession`)
+  // the permanent key this worker talks to each DC over: the one the account's slot had when it first connected there,
+  // or one made here. The account's session is its own DC's (`holdsSession`)
   private permAuthKeysInUse: Map<DcId, string>;
-  // * the DCs it has connected to over another key than that one as well: its slot held another account's by then
+  // the DCs it has connected to over another key than that one as well: its slot held another account's by then
   private otherPermAuthKeysUsed: Set<DcId>;
-  // * the keys made here as the account signed out: never written to its slot
+  // the keys made here as the account signed out: never written to its slot
   private unsavedPermAuthKeys: Set<string>;
-  // * the user signed in through these managers while the record of it is on its way to the slot (`setUserAuth`)
+  // the user signed in through these managers while the record of it is on its way to the slot (`setUserAuth`)
   private userBeingRecorded: PeerId;
   private droppedTempAuthKeys: boolean;
   private baseDcId: DcId;
@@ -220,8 +198,8 @@ export class ApiManager extends ApiManagerMethods {
   private transportType: TransportType;
 
   private loggingOut: boolean;
-  // * the slot's record the sign-out took for this worker's: its requests go with these keys and no others, whatever the
-  // * slot holds by the time they connect. None when it was not this worker's: nothing goes to the server then
+  // the slot's record the sign-out took for this worker's: its requests go with these keys and no others, whatever the
+  // slot holds by the time they connect. None when it was not this worker's: nothing goes to the server then
   private signingOutAs: AccountSessionData;
 
   constructor() {
@@ -241,8 +219,8 @@ export class ApiManager extends ApiManagerMethods {
 
     this.transportType = Modes.transport;
 
-    // * Make sure that the used autologin_token is no more than 10000 seconds old
-    // * https://core.telegram.org/api/url-authorization
+    // Make sure that the used autologin_token is no more than 10000 seconds old
+    // https://core.telegram.org/api/url-authorization
     const REFRESH_CONFIG_INTERVAL = (10000 - 30) * 1000;
     setInterval(() => {
       this.getConfig(true);
@@ -266,7 +244,7 @@ export class ApiManager extends ApiManagerMethods {
     });
 
     this.rootScope.addEventListener('user_auth', () => {
-      if(this.config) { // refresh configs if had a config during authorization
+      if(this.config) {
         this.apiUpdatesManager.processLocalUpdate({_: 'updateConfig'});
       }
     });
@@ -283,14 +261,14 @@ export class ApiManager extends ApiManagerMethods {
           return;
         }
 
-        // * the list a networker is in is the transport the account is on, not necessarily its own: Safari's uploads go
-        // * over HTTP (VITE_MTPROTO_HTTP_UPLOAD), which has no socket address to move
+        // the list a networker is in is the transport the account is on, not necessarily its own: Safari's uploads go
+        // over HTTP (VITE_MTPROTO_HTTP_UPLOAD), which has no socket address to move
         if(!transport.changeUrl) {
           return;
         }
 
-        // * one waiting to connect again too: on the old address it would be turned away once Premium is over
-        // * (MTPROTO_CLUSTER_INVALID), and asked again for good
+        // one waiting to connect again too: on the old address it would be turned away once Premium is over
+        // (MTPROTO_CLUSTER_INVALID), and asked again for good
         const url = constructTelegramWebSocketUrl(dcId, connectionType, isPremium);
         transport.changeUrl(url);
       });
@@ -303,7 +281,6 @@ export class ApiManager extends ApiManagerMethods {
     let transportType: TransportType;
     if(import.meta.env.VITE_MTPROTO_HTTP_UPLOAD) {
       transportType = connectionType === 'upload' && getEnvironment().IS_SAFARI ? 'https' : 'websocket';
-      // const transportType: TransportType = connectionType !== 'client' ? 'https' : 'websocket';
     } else {
       transportType = this.transportType;
     }
@@ -311,7 +288,6 @@ export class ApiManager extends ApiManagerMethods {
     return transportType;
   }
 
-  // * Sums every live networker of this account; the file DCs are where the big bodies sit.
   public getMemoryStats() {
     const total = {
       networkers: 0,
@@ -400,8 +376,8 @@ export class ApiManager extends ApiManagerMethods {
     const accountData = await AccountController.get(this.getAccountNumber());
     const baseDcId = accountData.dcId || accountData.sign_in_dc_id;
     if(!this.baseDcId) {
-      // * a DC no client connects to, kept before setBaseDcId refused one, gives way to the default: the slot's
-      // * requests went nowhere until site data was cleared
+      // a DC no client connects to, kept before setBaseDcId refused one, gives way to the default: the slot's
+      // requests went nowhere until site data was cleared
       if(!isValidDcId(baseDcId, Modes.test)) {
         this.setBaseDcId(App.baseDcId);
       } else {
@@ -426,9 +402,9 @@ export class ApiManager extends ApiManagerMethods {
         userAuth.dcID = baseDcId;
       }
 
-      // * a sign-in is over once the account is recorded: a tab that switches to it right after reads it. Into the slot
-      // * of this session only - its user's, or nobody's yet for a sign-in: another worker's sign-out may have moved the
-      // * slots
+      // a sign-in is over once the account is recorded: a tab that switches to it right after reads it. Into the slot
+      // of this session only - its user's, or nobody's yet for a sign-in: another worker's sign-out may have moved the
+      // slots
       const {date, id: userId, dcID} = userAuth as UserAuth;
       await AccountController.update(this.getAccountNumber(), (data) => {
         if(!this.holdsSession({...data, userId: data.userId || this.rootScope.myId})) {
@@ -458,7 +434,7 @@ export class ApiManager extends ApiManagerMethods {
       return true;
     }
 
-    if(wasDcId) { // if migrated set ondrain
+    if(wasDcId) {
       this.getNetworker(wasDcId).then((networker) => {
         this.setOnDrainIfNeeded(networker);
       });
@@ -466,11 +442,10 @@ export class ApiManager extends ApiManagerMethods {
 
     this.baseDcId = dcId;
 
-    // * a slot with a DC is a signed-in account to Web A, which opens it as one: until the sign-in records it
-    // * (setUserAuth), the DC is kept apart, for a sign-in that goes on after a reload
+    // a slot with a DC is a signed-in account to Web A, which opens it as one: until the sign-in records it
+    // (setUserAuth), the DC is kept apart, for a sign-in that goes on after a reload
     AccountController.update(this.getAccountNumber(), (data) => {
       const dcId = this.baseDcId as TrueDcId;
-      // * the slot of this session only: the slots may have moved since
       if(!this.holdsSession(data)) {
         return;
       }
@@ -487,10 +462,9 @@ export class ApiManager extends ApiManagerMethods {
 
   /**
    * Whether the account's slot, as `data` has it, still holds the session this worker acts for: its user, and the key of
-   * its own DC this worker talks over. Web A signs accounts in and out of the same slots, and a worker of another
-   * build, or of a tab without a SharedWorker, lives on meanwhile: the account Web A has put there since (another user,
-   * or the same one signed in anew) is not this worker's to sign out. `exactly`: by the key too - one not connected yet
-   * knows its user only
+   * its own DC. Web A signs accounts in and out of the same slots and a worker of another build lives on meanwhile: the
+   * account Web A has put there since is not this worker's to sign out. `exactly`: by the key too (one not connected yet
+   * knows its user only)
    */
   private holdsSession(data: AccountSessionData, exactly?: boolean) {
     if(!this.isOfUser(data)) {
@@ -502,43 +476,37 @@ export class ApiManager extends ApiManagerMethods {
       return !exactly;
     }
 
-    // * a key made as the account signed out never reached its slot: its own slot is the one with no key there
+    // a key made as the account signed out never reached its slot: its own slot is the one with no key there
     const slotKeyHex = data[getPermAuthKeyFields(this.baseDcId).ak];
     return slotKeyHex === permAuthKeyHex || (!exactly && !slotKeyHex && this.unsavedPermAuthKeys.has(permAuthKeyHex));
   }
 
-  /**
-   * Whether nobody is signed in to the slot, as `data` has it, or the user these managers act for. Nobody, too, while the
-   * record of the user they have just signed in is on its way there: a write of the slot asked for before, made in its
-   * turn before that record, finds it so
-   */
+  /** Whether nobody is signed in to the slot, as `data` has it, or the user these managers act for. Nobody too while the record of a user just signed in is on its way there: a write of the slot asked for before finds it so */
   private isOfUser(data: AccountSessionData) {
-    // * a user's peer id is the user's id
     const userId = data.userId || undefined;
     const myId = this.rootScope.myId || undefined;
     return userId === myId || (!userId && myId !== undefined && this.userBeingRecorded === myId);
   }
 
   /**
-   * Whether a tab may use these managers for the account their slot holds now: they act for its session - its user and
-   * the key they talk over; for nobody, in a slot nobody is signed in to. They are made once for the worker's life, and
-   * Web A signs accounts in and out of the slots meanwhile: managers that acted for an account gone from its slot since,
-   * or for a session of its user that Web A has replaced, keep all of it and talk over its key. `undefined` while they
-   * sign out: every tab of the worker starts again once they have.
+   * Whether a tab may use these managers for the account their slot holds now. They are made once for the worker's life,
+   * and Web A signs accounts in and out of the slots meanwhile: managers that acted for an account gone from its slot, or
+   * for a session of its user that Web A has replaced, keep all of it. `undefined` while they sign out: every tab of the
+   * worker starts again once they have.
    *
    * `letGo`: managers that do not serve the slot go as a session the server refused goes, with nothing signed out
    * (`logOut`'s `slotLeft`): every tab of the worker starts again, and the worker made then reads the slot as it is
    */
   public async servesSlot(letGo?: boolean) {
     const accountNumber = this.getAccountNumber();
-    // * what is on its way to the slot lands first: a sign-in through these managers is recorded as it is announced
+    // what is on its way to the slot lands first: a sign-in through these managers is recorded as it is announced
     await AccountController.whenUpdated(accountNumber);
     const accountData = await AccountController.get(accountNumber, true, true);
     if(this.loggingOut) {
       return;
     }
 
-    // * Web A's account of the other servers is nobody's here
+    // Web A's account of the other servers is nobody's here
     const serves = this.holdsSession({...accountData, userId: AccountController.getSignedInUserId(accountData)});
     if(!serves && letGo) {
       this.logOut(undefined, true).catch((err) => {
@@ -549,11 +517,7 @@ export class ApiManager extends ApiManagerMethods {
     return serves;
   }
 
-  /**
-   * `slotLeft`: the session was not refused, these managers are only no longer their slot's (servesSlot) - nothing goes
-   * to the server and no slot is touched, wherever the session stands now: a sign-out elsewhere may have moved it into
-   * another slot, where it lives on. Only the tabs start again
-   */
+  /** `slotLeft`: the session was not refused, these managers are only no longer their slot's (servesSlot): nothing goes to the server and no slot is touched, wherever the session stands now. Only the tabs start again */
   public async logOut(migrateAccountTo?: ActiveAccountNumber, slotLeft?: boolean) {
     if(this.loggingOut) {
       return;
@@ -563,17 +527,16 @@ export class ApiManager extends ApiManagerMethods {
     beginSignOut();
 
     const accountNumber = this.getAccountNumber();
-    // * whose sign-out it is, for the tabs: by the slot's number only, a tab of another worker of the site, which holds
-    // * the slots by the numbers they had, would take another account's for its own
-    // * (a user's peer id is the user's id)
+    // whose sign-out it is, for the tabs: by the slot's number only, a tab of another worker of the site, which holds the
+    // slots by the numbers they had, would take another account's for its own
     const signingOutUser: UserId = this.rootScope.myId || undefined;
-    // * this worker's session is in its slot, or - by its key - in the one another sign-out has moved it into since
+    // this worker's session is in its slot, or - by its key - in the one another sign-out has moved it into since
     const slots = slotLeft ? [] : [accountNumber, ...ACCOUNT_NUMBERS.filter((slot) => slot !== accountNumber)];
     try {
-      // * what is on its way to the slot lands first: a sign-in dropped as a second one of its account is recorded as it
-      // * is announced
+      // what is on its way to the slot lands first: a sign-in dropped as a second one of its account is recorded as it
+      // is announced
       await AccountController.whenUpdated(accountNumber);
-      // * nothing goes to the server with the keys of an account that is not this worker's
+      // nothing goes to the server with the keys of an account that is not this worker's
       for(const slot of slots) {
         const accountData = await AccountController.get(slot, true, true);
         if(this.holdsSession(accountData, slot !== accountNumber)) {
@@ -594,8 +557,8 @@ export class ApiManager extends ApiManagerMethods {
         continue;
       }
 
-      // * over the session's own key only: a connection the worker opened while its slot held another account's key
-      // * talks over that one, and the sign-out does not go there
+      // over the session's own key only: a connection the worker opened while its slot held another account's key
+      // talks over that one, and the sign-out does not go there
       logoutPromises.push(this.getNetworker(dcId).then(() => {
         if(this.permAuthKeysInUse.get(dcId) === authKeyHex && !this.otherPermAuthKeysUsed.has(dcId)) {
           return this.invokeApi('auth.logOut', {}, {dcId, ignoreErrors: true});
@@ -603,7 +566,6 @@ export class ApiManager extends ApiManagerMethods {
       }, noop));
     }
 
-    // * what its tabs are told of it: where its account went (`signedOutOf`), the slots as `outcome` left them
     const toldOf = (outcome: string, signedOutOf: ActiveAccountNumber, order: number): typeof toTellOnceDone[number] => ({
       tell: () => this.rootScope.dispatchEvent('logging_out', {
         accountNumber: signedOutOf ?? accountNumber,
@@ -615,9 +577,8 @@ export class ApiManager extends ApiManagerMethods {
       order
     });
 
-    // * what its tabs are to be told, once it is done: nothing when this worker has been stopped meanwhile, or is closing
     const signOut = async(): Promise<typeof toTellOnceDone[number]> => {
-      // * a write still on its way would bring the data back after it is gone
+      // a write still on its way would bring the data back after it is gone
       await AccountController.whenUpdated(accountNumber);
 
       let signedOutOf: ActiveAccountNumber, userId: UserId, walletToWipe: 'own' | 'all', walletWiped: 'own' | 'all';
@@ -629,11 +590,11 @@ export class ApiManager extends ApiManagerMethods {
         }).catch(noop);
       };
 
-      // * the wallet's keys go first, as on master: the worker may be let go of as soon as the slot is gone (a change of
-      // * the passcode elsewhere restarts its tabs), and nothing would wipe them then. And before the slots' lock: the
-      // * wallet's storage has a lock of its own, which a change of the passcode holds as it waits for the passcode's -
-      // * and so for every sign-out holding the slots. They go with this worker's session as it is found now; all of
-      // * them with the last account
+      // the wallet's keys go first, as on master: the worker may be let go of as soon as the slot is gone (a change of
+      // the passcode elsewhere restarts its tabs), and nothing would wipe them then. And before the slots' lock: the
+      // wallet's storage has a lock of its own, which a change of the passcode holds as it waits for the passcode's -
+      // and so for every sign-out holding the slots. They go with this worker's session as it is found now; all of
+      // them with the last account
       for(const slot of slots) {
         const accountData = await AccountController.get(slot, true, true);
         if(!this.holdsSession(accountData, slot !== accountNumber)) {
@@ -642,7 +603,6 @@ export class ApiManager extends ApiManagerMethods {
 
         userId = accountData.userId;
         const accounts = await AccountController.getAccounts(true);
-        // * as the last one: none other is signed in, and the session is still where it was found
         if(slot === 1 && !migrateAccountTo && accounts.every(([other, data]) => other === 1 && this.holdsSession(data))) {
           await wipeWallet('all');
         } else if(userId && !await AccountController.findOtherSlotOf(slot, userId, true)) {
@@ -652,9 +612,9 @@ export class ApiManager extends ApiManagerMethods {
         break;
       }
 
-      // * the slot goes only while it holds this worker's session, read and removed at once, and no slot moves meanwhile:
-      // * Web A may have put another account into it, or another sign-out moved this one into the slot before. Else
-      // * nothing is touched - no slot, nothing kept of them
+      // the slot goes only while it holds this worker's session, read and removed at once, and no slot moves meanwhile:
+      // Web A may have put another account into it, or another sign-out moved this one into the slot before. Else
+      // nothing is touched - no slot, nothing kept of them
       const signOutOfSlot = async() => {
         for(const slot of slots) {
           const removed = await AccountController.removeIf(slot, (data) => {
@@ -672,8 +632,8 @@ export class ApiManager extends ApiManagerMethods {
           return 'slotsStay';
         }
 
-        // * the wallet key never outlives the account on this device — nor goes before it: a slot signed out while
-        // * another one still holds the account (a second sign-in to it, dropped by appManagersManager) leaves it here
+        // the wallet key never outlives the account on this device — nor goes before it: a slot signed out while
+        // another one still holds the account (a second sign-in to it, dropped by appManagersManager) leaves it here
         if(userId && !await AccountController.findOtherSlotOf(signedOutOf, userId, true)) {
           walletToWipe = 'own';
         }
@@ -686,7 +646,6 @@ export class ApiManager extends ApiManagerMethods {
                 'server_time_offset',
                 'xt_instance',
                 'user_auth',
-                // 'state_id',
                 'k_build',
                 'auth_key_fingerprint'
               ];
@@ -705,8 +664,8 @@ export class ApiManager extends ApiManagerMethods {
             CacheStorageController.deleteAllStorages()
           ]);
 
-          // * the wallet's storage key too: kept under the passcode, which goes with the last account, it would lock
-          // * out whoever signs in next
+          // the wallet's storage key too: kept under the passcode, which goes with the last account, it would lock
+          // out whoever signs in next
           walletToWipe = 'all';
           return 'wiped';
         }
@@ -720,20 +679,20 @@ export class ApiManager extends ApiManagerMethods {
         order = ++slotsChanged;
         const outcome = await signOutOfSlot();
         if(outcome !== 'slotsStay') {
-          // * the slots' records on the disk before the slots are let go, as what is kept of them (`moveAccountStorages`):
-          // * a reader let in next reads them there
+          // the slots' records on the disk before the slots are let go, as what is kept of them (`moveAccountStorages`):
+          // a reader let in next reads them there
           await sessionStorage.whenSaved();
-          // * the other workers of the site hold their accounts by the slots' numbers as they were
+          // the other workers of the site hold their accounts by the slots' numbers as they were
           announceSlotsMoved();
         }
 
-        // * whether the passcode is on is read while it stays: a change of it elsewhere, once the slots are let go,
-        // * stops this worker's reads for good - and the tabs are still told where the accounts went
+        // whether the passcode is on is read while it stays: a change of it elsewhere, once the slots are let go,
+        // stops this worker's reads for good - and the tabs are still told where the accounts went
         handOff = outcome !== 'wiped' && await DeferredIsUsingPasscode.isUsingPasscode();
         return outcome;
       })).catch((error) => {
-        // * another worker's change of the passcode has stopped this one: its tabs start it again, and the server's
-        // * refusal signs the account out then
+        // another worker's change of the passcode has stopped this one: its tabs start it again, and the server's
+        // refusal signs the account out then
         if(isStoppedByPasscodeChange()) return 'stopped' as const;
         throw error;
       });
@@ -742,8 +701,8 @@ export class ApiManager extends ApiManagerMethods {
         return;
       }
 
-      // * what the slots showed otherwise once they were held (they changed in between), once they are let go. All of
-      // * them again with the last account: a change of the passcode may have sealed the wallets' storage anew meanwhile
+      // what the slots showed otherwise once they were held (they changed in between), once they are let go. All of
+      // them again with the last account: a change of the passcode may have sealed the wallets' storage anew meanwhile
       if(walletToWipe === 'all' || (walletToWipe && walletWiped !== 'all' && walletWiped !== walletToWipe)) {
         await wipeWallet(walletToWipe);
       }
@@ -772,7 +731,7 @@ export class ApiManager extends ApiManagerMethods {
         told = await signOut();
       } catch(error) {
         if(!slotLeft) throw error;
-        // * nothing was signed out: the tabs start again all the same, and the worker made then reads the slot as it is
+        // nothing was signed out: the tabs start again all the same, and the worker made then reads the slot as it is
         this.log.error(SLOT_LEFT_ERROR, error);
         told = toldOf('slotsStay', undefined, ++slotsChanged);
       } finally {
@@ -782,13 +741,9 @@ export class ApiManager extends ApiManagerMethods {
 
     setTimeout(clear, 1e3);
 
-    // return;
-
     return Promise.all(logoutPromises).catch((error) => {
       error.handled = true;
-    }).finally(clear)/* .then(() => {
-      location.pathname = '/';
-    }) */;
+    }).finally(clear);
   }
 
   public static async forceLogOutAll() {
@@ -796,7 +751,7 @@ export class ApiManager extends ApiManagerMethods {
     .map(accountNumber => AppStoragesManager.clearAllStoresForAccount(accountNumber));
 
     await Promise.all([
-      // * no wallet key outlives the accounts on this device (the per-account logout wipes its own)
+      // no wallet key outlives the accounts on this device (the per-account logout wipes its own)
       import('@lib/wallet/vault').then(({default: WalletVault}) => WalletVault.wipeAll()).catch(noop),
       sessionStorage.localStorageProxy('clear'),
       commonStateStorage.clear(),
@@ -806,6 +761,7 @@ export class ApiManager extends ApiManagerMethods {
     ]);
 
     IDB.closeDatabases();
+    // This is a worker-wide logout. The global scope carries no account number.
     globalRootScope.dispatchEvent('logging_out', {});
   }
 
@@ -819,7 +775,6 @@ export class ApiManager extends ApiManagerMethods {
 
   public getNetworker(dcId: DcId, options: InvokeApiOptions = {}): Promise<MTPNetworker> {
     const connectionType: ConnectionType = options.fileDownload ? 'download' : (options.fileUpload ? 'upload' : 'client');
-    // const connectionType: ConnectionType = 'client';
 
     const transportType = this.getTransportType(connectionType);
     if(!this.cachedNetworkers[transportType]) {
@@ -857,11 +812,11 @@ export class ApiManager extends ApiManagerMethods {
           }
         }
 
-        if(networkers.length < maxNetworkers && onlineRequests) { // * if all instances are busy and can create a new one
+        if(networkers.length < maxNetworkers && onlineRequests) {
           networker = undefined;
         } else if(onlineNetworker) {
           networker = onlineNetworker;
-        } else { // * if all instances are offline
+        } else {
           networker = minNetworker;
         }
       }
@@ -885,7 +840,7 @@ export class ApiManager extends ApiManagerMethods {
     }
 
     let transport = this.chooseServer(dcId, connectionType, transportType);
-    // * a sign-out goes with the keys it took for this worker's, whatever the slot holds by now, and makes none
+    // a sign-out goes with the keys it took for this worker's, whatever the slot holds by now, and makes none
     const accountDataPromise = this.loggingOut ?
       Promise.resolve(this.signingOutAs ?? {} as AccountSessionData) :
       AccountController.get(this.getAccountNumber());
@@ -909,11 +864,11 @@ export class ApiManager extends ApiManagerMethods {
       } else if(this.loggingOut) {
         error = makeError('CANCELED');
       } else {
-        try { // if no saved state
+        try {
           permanent = await this.authorizer.auth(dcId);
           const data = makePermAuthKeyData(dcId, permanent);
           permAuthKeyHex = data[ak];
-          // * not into the slot of an account signing out: the slot is let go, or another account's by then
+          // not into the slot of an account signing out: the slot is let go, or another account's by then
           const unsaved = (): undefined => void this.unsavedPermAuthKeys.add(data[ak]);
           if(this.loggingOut) {
             unsaved();
@@ -924,8 +879,8 @@ export class ApiManager extends ApiManagerMethods {
               return unsaved();
             }
 
-            // * only over what was there when it was read (nothing, or a key that is not one), and not into a slot of
-            // * another session: the slots may have moved since. The first key of a sign-in is all its session has
+            // only over what was there when it was read (nothing, or a key that is not one), and not into a slot of
+            // another session: the slots may have moved since. The first key of a sign-in is all its session has
             const isOwn = dcId === this.baseDcId ? this.isOfUser(slot) : this.holdsSession(slot);
             return slot[ak] === authKeyHex && isOwn ? data : undefined;
           });
@@ -944,7 +899,7 @@ export class ApiManager extends ApiManagerMethods {
       }
 
       if(!error) {
-        // * with PFS the stored key only binds temporary ones, which do all the talking
+        // with PFS the stored key only binds temporary ones, which do all the talking
         const tempAuthKeys = Modes.pfs ? this.getTempAuthKeys(dcId, connectionType !== 'client', permanent.authKey) : undefined;
         networker = this.networkerFactory.getNetworker({
           dcId,
@@ -971,10 +926,6 @@ export class ApiManager extends ApiManagerMethods {
         this.log('transport has been changed during authorization from', transportType, 'to', newTransportType);
       }
 
-      /* networker.onConnectionStatusChange = (online) => {
-        console.log('status:', online);
-      }; */
-
       delete this.gettingNetworkers[getKey];
 
       if(error) {
@@ -993,10 +944,7 @@ export class ApiManager extends ApiManagerMethods {
     return this.getNetworker(dcId).then(noop, noop);
   }
 
-  /**
-   * @param media the file connections go to the media cluster of the DC,
-   * which knows nothing of the temporary keys of the main one (-404)
-   */
+  /** @param media the file connections go to the media cluster of the DC, which knows nothing of the temporary keys of the main one (-404) */
   private getTempAuthKeys(dcId: DcId, media: boolean, permAuthKey: MTAuthKey) {
     const connectionType: ConnectionType = media ? 'download' : 'client';
     const key = `${dcId}${media ? '-media' : ''}`;
@@ -1026,15 +974,15 @@ export class ApiManager extends ApiManagerMethods {
   }
 
   /**
-   * Every binding to a permanent key the server has forgotten (it drops keys, of a session ended elsewhere among
-   * them) is refused as unreadable, and nothing goes to the DC until it is made anew. The key is asked over itself
-   * first: a binding can be refused for other reasons, and the account's authorization goes with the key. A
-   * forgotten one answers -404 and is made anew - on the account's own DC the next request gets a 401 and the
-   * account is logged out, as tdlib and tdesktop do; on another one the authorization is imported again.
+   * Every binding to a permanent key the server has forgotten (it drops keys, of a session ended elsewhere among them) is
+   * refused as unreadable, and nothing goes to the DC until it is made anew. The key is asked over itself first: a
+   * binding can be refused for other reasons, and the account's authorization goes with the key. A forgotten one answers
+   * -404 and is made anew: on the account's own DC the next request gets a 401 and the account is logged out, as tdlib
+   * and tdesktop do; on another one the authorization is imported again.
    */
   private async checkPermAuthKey(dcId: DcId, permAuthKey: MTAuthKey) {
-    // * made anew meanwhile, by a check of the other cluster - or before this cluster was set up with the key read
-    // * earlier. Only the one made here is handed over: the slot may keep another account's by now
+    // made anew meanwhile, by a check of the other cluster - or before this cluster was set up with the key read
+    // earlier. Only the one made here is handed over: the slot may keep another account's by now
     const madeAnew = this.permAuthKeysMadeAnew.get(dcId);
     if(madeAnew && madeAnew !== permAuthKey) {
       this.setPermAuthKey(dcId, madeAnew);
@@ -1047,7 +995,6 @@ export class ApiManager extends ApiManagerMethods {
 
     const {ak, ss} = getPermAuthKeyFields(dcId);
     const accountData = await AccountController.get(this.getAccountNumber());
-    // * not this account's key anymore
     if(accountData[ak] !== bytesToHex(permAuthKey.key)) {
       return;
     }
@@ -1061,7 +1008,7 @@ export class ApiManager extends ApiManagerMethods {
       onAuthKeyNotFound: () => known.resolve(false)
     });
     networker.changeTransport(this.chooseServer(dcId, 'client', this.getTransportType('client'), false));
-    // * any answer, an error too, comes over a key the server knows
+    // any answer, an error too, comes over a key the server knows
     networker.wrapApiCall('help.getNearestDc').then(() => known.resolve(true), () => known.resolve(true));
     const isKnown = await withTimeout(known, CHECK_PERM_AUTH_KEY_TIMEOUT).finally(() => networker.destroy());
     if(isKnown !== false) {
@@ -1076,23 +1023,23 @@ export class ApiManager extends ApiManagerMethods {
     const permanent = await this.authorizer.auth(dcId, true);
     const forgottenHex = bytesToHex(permAuthKey.key);
     const keyHex = bytesToHex(permanent.authKey.key);
-    // * made again, should the slot change meanwhile: whether the new key is the slot's is what was written last
+    // made again, should the slot change meanwhile: whether the new key is the slot's is what was written last
     const written = await AccountController.update(this.getAccountNumber(), (data) => {
-      // * nothing is written for an account that is logging out, nor into a slot another account has moved to
+      // nothing is written for an account that is logging out, nor into a slot another account has moved to
       if(this.loggingOut || AccountController.shifting || data[ak] !== forgottenHex) {
         return;
       }
 
       return {
         ...makePermAuthKeyData(dcId, permanent),
-        // * the account's state is kept under this DC's key (loadState's CHANGED_AUTH), and the account is the same
+        // the account's state is kept under this DC's key (loadState's CHANGED_AUTH), and the account is the same
         ...(dcId === App.baseDcId ? {auth_key_fingerprint: getAuthKeyFingerprint(keyHex)} : undefined)
       };
     });
 
-    // * or another worker of the session made one anew first, over the same key: that one is the slot's, and talks from
-    // * now on - temporary keys are bound to it as they are to the one before. Not on the account's DC: the key there is
-    // * what tells the session, and another one may be of a session signed in anew in Web A
+    // or another worker of the session made one anew first, over the same key: that one is the slot's, and talks from
+    // now on - temporary keys are bound to it as they are to the one before. Not on the account's DC: the key there is
+    // what tells the session, and another one may be of a session signed in anew in Web A
     const keptHex = written[ak] === keyHex ? keyHex : (
       dcId !== this.baseDcId &&
       !this.loggingOut &&
@@ -1115,17 +1062,13 @@ export class ApiManager extends ApiManagerMethods {
     }
   }
 
-  /**
-   * Whether the temporary keys may be written into the slot's record, as `data` has it: nothing is written for an
-   * account that is logging out, nor while the accounts move to other slots after a log out - this one may no longer be
-   * in its own - nor into a slot of another session: the slots may have moved since (another worker's sign-out)
-   */
+  /** Not written for an account that is logging out, nor while the accounts move to other slots after a log out, nor into a slot of another session (another worker's sign-out may have moved the slots) */
   private keepsTempAuthKeysIn(data: AccountSessionData) {
     return !this.loggingOut && !AccountController.shifting && this.holdsSession(data);
   }
 
-  // * Kept in the account's data next to the permanent keys they are bound to: encrypted with them
-  // * under a passcode, and gone with them at log out
+  // Kept in the account's data next to the permanent keys they are bound to: encrypted with them
+  // under a passcode, and gone with them at log out
   private storeTempAuthKey(key: string, stored: StoredTempAuthKey) {
     AccountController.update(this.getAccountNumber(), (data) => {
       if(!this.keepsTempAuthKeysIn(data)) {
@@ -1145,7 +1088,6 @@ export class ApiManager extends ApiManagerMethods {
     });
   }
 
-  // * with PFS off (?noPfs=1) the kept keys have no use, and are not kept
   private dropTempAuthKeys() {
     if(this.droppedTempAuthKeys) {
       return;
@@ -1200,18 +1142,11 @@ export class ApiManager extends ApiManagerMethods {
   }
 
   public invokeApi<T extends keyof MethodDeclMap>(method: T, params: MethodDeclMap[T]['req'] = {}, options: InvokeApiOptions = {}): CancellablePromise<MethodDeclMap[T]['res']> {
-    // /////this.log('Invoke api', method, params, options);
-
-    /* if(!this.lol) {
-      networkerFactory.updatesProcessor({_: 'new_session_created'}, true);
-      this.lol = true;
-    } */
-
     const deferred = deferredPromise<MethodDeclMap[T]['res']>();
 
     let {afterMessageId, prepareTempMessageId} = options;
     if(prepareTempMessageId) {
-      // * whichever way it went: one that failed is waited for no more (MSG_WAIT_FAILED below)
+      // Drop the dependency on rejection too so later sends cannot chain to a failed request.
       const forget = () => {
         delete this.afterMessageTempIds[prepareTempMessageId];
       };
@@ -1224,7 +1159,6 @@ export class ApiManager extends ApiManagerMethods {
         if(!cachedNetworker || !cachedNetworker.isStopped()) {
           this.log.error('Request is still processing:', method, params, options, 'time:', (Date.now() - startTime) / 1000);
         }
-        // this.cachedUploadNetworkers[2].requestMessageStatus();
       }, 5e3);
 
       deferred.catch(noop).finally(() => {
@@ -1253,13 +1187,11 @@ export class ApiManager extends ApiManagerMethods {
       }
 
       if(!options.noErrorBox) {
-        // error.stack = stack || (error.originalError && error.originalError.stack) || error.stack || (new Error()).stack;
         setTimeout(() => {
           if(!error.handled) {
             if(error.code === 401) {
               this.logOut();
             } else {
-              // ErrorService.show({error: error}); // WARNING
             }
 
             error.handled = true;
@@ -1273,7 +1205,6 @@ export class ApiManager extends ApiManagerMethods {
     let dcId: DcId;
 
     let cachedNetworker: MTPNetworker;
-    // const stack = (new Error()).stack || 'empty stack';
     const performRequest = (): Promise<any> => {
       if(afterMessageId) {
         const after = this.afterMessageTempIds[afterMessageId];
@@ -1292,23 +1223,22 @@ export class ApiManager extends ApiManagerMethods {
       }
 
       return promise.catch((error: ApiError) => {
-        // if(!options.ignoreErrors) {
-        if(error.type !== 'FILE_REFERENCE_EXPIRED' && error.type !== 'FILE_REFERENCE_INVALID'/*  && error.type !== 'MSG_WAIT_FAILED' */) {
+        if(error.type !== 'FILE_REFERENCE_EXPIRED' && error.type !== 'FILE_REFERENCE_INVALID') {
           this.log.error('Error', error.code, error.type, this.baseDcId, dcId, method, params);
         }
 
         if(error.code === 401 && this.baseDcId === dcId) {
           if(error.type !== 'SESSION_PASSWORD_NEEDED') {
-            // * the slot's own session only: Web A takes a slot without a DC for one nobody is signed in to
+            // the slot's own session only: Web A takes a slot without a DC for one nobody is signed in to
             AccountController.update(this.getAccountNumber(), (data) => {
               return this.holdsSession(data) ? {dcId: undefined} : undefined;
             });
           }
           throw error;
         } else if(error.code === 401 && this.baseDcId && dcId !== this.baseDcId) {
-          // * the home DC's authorization imported once for the requests that hit 401 meanwhile, and anew for the next
-          // * 401 (as tdesktop's _authWaiters): kept for the session instead, one failed import would fail every later
-          // * request there, and a DC that has dropped the authorization since would send them round in circles
+          // the home DC's authorization imported once for the requests that hit 401 meanwhile, and anew for the next
+          // 401 (as tdesktop's _authWaiters): kept for the session instead, one failed import would fail every later
+          // request there, and a DC that has dropped the authorization since would send them round in circles
           return this.invokeApiSingleProcess({
             method: 'auth.exportAuthorization',
             params: {dc_id: dcId},
@@ -1321,15 +1251,14 @@ export class ApiManager extends ApiManagerMethods {
             }
           }).then(() => performRequest());
         } else if(error.code === 303) {
-          // * a 303 of a kind not listed here is an ordinary error, as in tdesktop's onErrorDefault; FILE_MIGRATE comes
-          // * as a 303 too (payments.getBankCardData), and moves only the request, as its 400 below does
+          // a 303 of a kind not listed here is an ordinary error, as in tdesktop's onErrorDefault; FILE_MIGRATE comes
+          // as a 303 too (payments.getBankCardData), and moves only the request, as its 400 below does
           const match = error.type.match(/^(PHONE_MIGRATE_|NETWORK_MIGRATE_|USER_MIGRATE_|STATS_MIGRATE_|FILE_MIGRATE_)(\d+)/);
           const newDcId = match && +match[2] as DcId;
           if(newDcId && newDcId !== dcId) {
             if(options.dcId || match[1] === 'FILE_MIGRATE_') {
               options.dcId = newDcId;
             } else if(!this.setBaseDcId(newDcId)) {
-              // * the request would only go back where it was told to leave
               throw error;
             }
 
@@ -1380,15 +1309,15 @@ export class ApiManager extends ApiManagerMethods {
             throw error;
           }
 
-          return pause(waitTime/* (waitTime + 5) */ * 1000).then(() => performRequest());
+          return pause(waitTime * 1000).then(() => performRequest());
         } else if(!options.rawError && ['MSG_WAIT_FAILED', 'MSG_WAIT_TIMEOUT'].includes(error.type)) {
           const after = this.afterMessageTempIds[afterMessageId];
 
           afterMessageId = undefined;
           delete options.afterMessageId;
 
-          // * sent on its own once the one it waited for is over, whichever way it went, as tdesktop resends it: taken
-          // * down with the one before, a text sent right after a sticker the chat refuses failed with its error
+          // sent on its own once the one it waited for is over, whichever way it went, as tdesktop resends it: taken
+          // down with the one before, a text sent right after a sticker the chat refuses failed with its error
           if(after) return after.promise.then(() => performRequest(), () => performRequest());
           else return performRequest();
         } else if(!options.rawError && error.code === 500) {
@@ -1408,9 +1337,9 @@ export class ApiManager extends ApiManagerMethods {
         } else if((error.type === 'UNKNOWN' && !options.noRetry) || error.type === 'MTPROTO_CLUSTER_INVALID') { // cluster invalid - request from regular user to premium endpoint
           return pause(1000).then(() => performRequest());
         } else {
-          // * taken once: a reference refused fresh as well is the server's last word. Where the request ends here, the
-          // * callback does not go on with its error either (the tabs get a refused paid send's options:
-          // * insufficent_stars_for_message)
+          // taken once: a reference refused fresh as well is the server's last word. Where the request ends here, the
+          // callback does not go on with its error either (the tabs get a refused paid send's options:
+          // insufficent_stars_for_message)
           const renew = options.renewFileReference;
           delete options.renewFileReference;
           if(renew && /^FILE_REFERENCE_/.test(error.type)) {

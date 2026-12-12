@@ -36,7 +36,6 @@ type FolderRow = {
   container: HTMLElement,
   title: Signal<JSX.Element>,
   subtitle: Signal<JSX.Element>,
-  /** the colour of the folder's tag - shown while the tags are */
   color: Signal<number>,
   buttonRight?: HTMLElement,
   middleware: Middleware,
@@ -205,7 +204,6 @@ const ChatFolders: Component = () => {
     return row;
   };
 
-  // * the rows in the folders' order; one the order does not name yet stays after them, as the storage puts a new folder last
   const positionFolderRows = () => {
     let idx = 0;
     filtersOrder?.forEach((filterId) => {
@@ -236,8 +234,7 @@ const ChatFolders: Component = () => {
     row.container.remove();
   };
 
-  // * asked again on every change of a folder. An answer is drawn aside and takes the place of the rows shown once it is
-  // * drawn whole: one that a newer ask overtakes meanwhile is dropped, and the rows shown stay until the newer is drawn
+  // an answer replaces the rows shown only once drawn whole; one a newer ask overtakes meanwhile is dropped
   const suggestedAsks = tab.middlewareHelper.get().create();
   const getSuggestedFilters = () => {
     suggestedAsks.clean();
@@ -250,7 +247,6 @@ const ChatFolders: Component = () => {
       const drawn = document.createDocumentFragment();
       const rows: FolderRow[] = [];
       for(const filter of suggestedFilters) {
-        // * one whose title cannot be drawn is left out (renderFolder has let go of it), and the others are shown
         const row = await renderFolder(filter, drawn).catch((): FolderRow => undefined);
         if(row) rows.push(row);
         if(!middleware()) {
@@ -310,7 +306,6 @@ const ChatFolders: Component = () => {
   const name = 'theme';
   const stateKey = joinDeepPath('settings', 'tabsInSidebar');
 
-  // * the folder tags are Premium's: without it the switch is locked, and offers Premium instead
   const premiumFeaturesHidden = usePremiumFeaturesHidden();
 
   const tagsChecked = createSignal(untrack(tagsShown));

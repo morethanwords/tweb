@@ -15,7 +15,6 @@ import noop from '@helpers/noop';
 
 
 export class AppSidebarRight extends SidebarSlider {
-  /** the profile of the chat on screen, from the moment the chat puts it up - filled or not */
   public sharedMediaTab: AppSharedMediaTab;
   // * the profile mounted in the column: the one above, or the one it replaces standing in until it is filled
   // * (`replaceSharedMediaTab`). Known to the mounting alone, so nothing that asks for the chat's profile gets another's
@@ -23,7 +22,6 @@ export class AppSidebarRight extends SidebarSlider {
   // * the stand-in, let go of by its chat meanwhile: it goes once the profile above is in, or the column would stand empty
   private retiredSharedMediaTab: AppSharedMediaTab;
   private pendingOpening: object;
-  // public rect: DOMRect;
 
   constructor() {
     super({
@@ -51,7 +49,6 @@ export class AppSidebarRight extends SidebarSlider {
   public createSharedMediaTab() {
     const tab = this.createTab(AppSharedMediaTab, false, true);
     tab.slider = this;
-    // this.tabsContainer.prepend(tab.container);
     return tab;
   }
 
@@ -62,7 +59,6 @@ export class AppSidebarRight extends SidebarSlider {
     // * or a chat below left it unbuilt - is mounted once it is, the last one standing in until then. Shown, sliding
     // * out or hidden alike, so that no move of the column shows it empty. Whatever is put up next overtakes it
     if(tab && !tab.isLoaded && this.shownSharedMediaTab && this.shownSharedMediaTab !== tab) {
-      // * filled by whoever needs it: the column shown here, or its chat after its first frame
       tab.whenLoaded().then(() => this.mountCurrentSharedMediaTab(tab));
     } else {
       this.mountSharedMediaTab(tab);
@@ -128,7 +124,6 @@ export class AppSidebarRight extends SidebarSlider {
     }
   }
 
-  /** Destroys a chat's profile tab - once it is off the column, if it stands in there for a profile being filled */
   public destroySharedMediaTab(tab: AppSharedMediaTab) {
     if(tab === this.shownSharedMediaTab && tab !== this.sharedMediaTab) {
       this.retiredSharedMediaTab = tab;
@@ -138,7 +133,6 @@ export class AppSidebarRight extends SidebarSlider {
     tab.destroy();
   }
 
-  /** the column is shown, or an opening of it waits for its profile */
   public isShownOrOpening() {
     return !!this.pendingOpening || document.body.classList.contains(RIGHT_COLUMN_ACTIVE_CLASSNAME);
   }
@@ -171,7 +165,6 @@ export class AppSidebarRight extends SidebarSlider {
 
   public toggleSidebar(enable?: boolean, animate?: boolean): Promise<any> {
     const active = document.body.classList.contains(RIGHT_COLUMN_ACTIVE_CLASSNAME);
-    // * an opening still waiting for its profile is overtaken by whatever is asked next - a close above all
     this.pendingOpening = undefined;
     let willChange: boolean;
     if(enable !== undefined) {
@@ -196,9 +189,7 @@ export class AppSidebarRight extends SidebarSlider {
       return tab.ensureLoaded().catch(noop).then(() => {
         if(this.pendingOpening !== pending) return;
         this.pendingOpening = undefined;
-        // * the chat was closed meanwhile: nothing to show
         if(!this.sharedMediaTab) return;
-        // * another chat was opened meanwhile: its profile is what the column shows
         if(this.sharedMediaTab !== tab) return this.toggleSidebar(enable, animate);
         if(document.body.classList.contains(RIGHT_COLUMN_ACTIVE_CLASSNAME) !== active) return;
         return this.applySidebarToggle(active, enable, animate);
@@ -210,7 +201,6 @@ export class AppSidebarRight extends SidebarSlider {
 
   private applySidebarToggle(active: boolean, enable: boolean, animate: boolean): Promise<any> {
     if(!active) {
-      // * it opens on the chat's own profile, filled by now: another chat's standing in for it gives way here
       if(this.sharedMediaTab) {
         this.mountCurrentSharedMediaTab(this.sharedMediaTab);
       }
@@ -228,7 +218,6 @@ export class AppSidebarRight extends SidebarSlider {
       if(!appNavigationController.findItemByType('right')) {
         this.pushNavigationItem(this.sharedMediaTab);
       }
-      // Resume video avatars paused by a previous hide() (see toggleVideosUnder).
       animationIntersector.toggleVideosUnder(this.sidebarEl, false);
       rootScope.dispatchEventSingle('right_sidebar_toggle', true);
     }

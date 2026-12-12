@@ -31,37 +31,25 @@ import {releaseSharedObjectURLsWhere} from '@lib/mainWorker/sharedObjectUrlCache
 const CAN_USE_SERVICE_WORKER = !Modes.noServiceWorker;
 
 type ManagersByAccount = Partial<Record<ActiveAccountNumber, Managers>>;
-// * a call the tab made of every account's managers (`managers.all`)
 type CallForAll = MTProtoSingleManagerTaskPayload;
 type StateManagersByAccount = Record<ActiveAccountNumber, AppStateManager>;
 type ResetStorages = Awaited<ResetStoragesPromise>;
 
 type ThreadedSharedWorker = {
   urls: string[],
-  // * the members a port of which is attached, by their place in the pool
   members: Set<number>,
   promise: CancellablePromise<void>,
   superMessagePort?: SuperMessagePort<any, any, any>,
   threads: number
 };
 
-/**
- * The managers of an account are made as something asks for them: the account a tab shows first (`wantAccount`, as it
- * says which one it shows), then the other signed-in accounts, once those are ready (their unread counts and
- * notifications), and a slot nobody is signed in to only when asked for (a sign-in in it). What a tab hands over of a
- * slot's state goes into its storages as it comes, whenever its managers are made (`setAccountState`)
- */
 export class AppManagersManager {
-  // * the accounts whose managers are ready, and those being made
   private managersByAccount: ManagersByAccount = {};
   private managersPromises: Partial<Record<ActiveAccountNumber, Promise<Managers>>> = {};
-  // * signed-in accounts no tab shows: made once one a tab shows is ready (`makeWaiting`)
+  // Start the account shown by a tab first. Other signed-in accounts start afterward for unread counts and notifications.
   private waitingAccounts: Set<ActiveAccountNumber> = new Set();
-  // * what was asked of every account's managers: those made later are asked it too, in the same order, the same call
-  // * asked again taking the place of the one before (the language, the connections let go or taken up)
+  // calls made of every account's managers are replayed on the ones made later, a repeat replacing the one before
   private callsForAll: CallForAll[] = [];
-  // * each account's state has come from a tab (`setAccountState`)
-  // * the settings every account shares, in every account's state (`setSharedSettings`): before any account starts
   private sharedSettings: CancellablePromise<void> = deferredPromise();
   private sharedSettingsTaken = false;
   private storagesManagers: Partial<Record<ActiveAccountNumber, AppStoragesManager>> = {};
@@ -107,9 +95,7 @@ export class AppManagersManager {
       4: new AppStateManager(4)
     };
 
-    // * every slot's stores, those the passcode encrypts among them, are registered as the worker starts, as they were
-    // * when every slot's managers were made then: a slot's managers may never be made, its stores are encrypted all the
-    // * same as the passcode goes on, and re-keyed as it changes (AppStoragesManager)
+    // stores are registered at worker start: a slot's managers may never be made, yet the passcode must encrypt and re-key its stores (AppStoragesManager)
     ACCOUNT_NUMBERS.forEach((accountNumber) => this.getStoragesManager(accountNumber));
 
     const managersByAccountAsArray = Object.values(this.stateManagersByAccount)
@@ -138,9 +124,7 @@ export class AppManagersManager {
     port.addEventListener('threadedPort', ({type, member}, source, event) => {
       const threadedWorker = this.threadedSharedWorkers[type];
       const port = event.ports[0];
-      // * One port per member: every tab connected to a member hands one over, and tabs opened before the
-      // * pool grows all connect to the first. A threaded worker can post its MessagePort before
-      // * createProxyWorkerURLs has populated urls, so cap by the configured thread count too.
+      // one port per member; a threaded worker can post its MessagePort before createProxyWorkerURLs has populated urls, so cap by the thread count too
       if(threadedWorker.members.has(member) || threadedWorker.members.size >= threadedWorker.threads) {
         port.close();
         return;
@@ -151,8 +135,6 @@ export class AppManagersManager {
       threadedWorker.promise?.resolve();
     });
 
-    // * The tabs make the crypto pool's members past the first only once its work asks for them: one more
-    // * at a time, asked for again only once the one asked for has come
     let cryptoWorkersAskedFor = 0;
     cryptoMessagePort.onBusy = () => {
       const {members, threads} = this.threadedSharedWorkers.crypto;
@@ -187,12 +169,11 @@ export class AppManagersManager {
     });
 
     rootScope.addEventListener('account_logged_in', async({accountNumber, userId}) => {
-      // * a new account goes to the first free slot, and Web A leaves gaps: the same one may be after it
+      // Web A can leave gaps in the slots, so a newly signed-in account may precede an existing slot for the same user.
       const existing = await AccountController.findOtherSlotOf(accountNumber, userId);
       if(existing) {
         const [otherAccountNumber] = existing;
         const managers = await this.getManagersForAccount(accountNumber);
-        // * the slots after the one signed out move down by one
         managers.apiManager.logOut(
           (otherAccountNumber > accountNumber ? otherAccountNumber - 1 : otherAccountNumber) as ActiveAccountNumber
         );
@@ -213,17 +194,12 @@ export class AppManagersManager {
     const stateManager = this.stateManagersByAccount[accountNumber];
     const appStoragesManager = this.getStoragesManager(accountNumber);
     const loaded = Promise.all([
-      // new Promise(() => {}),
       appStoragesManager.loadStorages(),
       this.sharedSettings,
-      // In Modes.noWorker the crypto worker is never spawned — the registry
-      // is imported into the main realm and cryptoMessagePort short-circuits
-      // same-realm callers via invokeCryptoNew's early-out. There's nothing
-      // to wait for and the threadedPort handshake never resolves, so skip.
+      // In Modes.noWorker the crypto worker is never spawned: nothing to wait for, the threadedPort handshake never resolves
       Modes.noWorker ? Promise.resolve() : this.threadedSharedWorkers.crypto.promise
     ]);
 
-    // * made while the storages are read and the state comes from the tab
     const constructed = constructManagers(appStoragesManager, stateManager, accountNumber);
     await loaded;
 
@@ -240,7 +216,6 @@ export class AppManagersManager {
     return this.storagesManagers[accountNumber] ??= new AppStoragesManager(accountNumber, resetStoragesPromise);
   }
 
-  /** The managers of the account: made now, if nothing has asked for them yet */
   public getManagersForAccount(accountNumber: ActiveAccountNumber): Managers | Promise<Managers> {
     this.waitingAccounts.delete(accountNumber);
     return this.managersByAccount[accountNumber] ?? (this.managersPromises[accountNumber] ??= this.createManagers(accountNumber));
@@ -250,29 +225,15 @@ export class AppManagersManager {
     return !!(this.managersByAccount[accountNumber] || this.managersPromises[accountNumber]);
   }
 
-  /** A tab shows the account: its managers are made first */
   public wantAccount(accountNumber: ActiveAccountNumber) {
     if(this.stateManagersByAccount[accountNumber] && !this.isAccountWanted(accountNumber)) {
       this.getManagersForAccount(accountNumber);
     }
   }
 
-  /**
-   * The tab's state of the account has come (`state`): the user signed in to the slot (`userId`, none for an empty one)
-   * and what it resets of the account's storages and writes of its state as its managers start (`reset`).
-   *
-   * ! One snapshot per slot: its managers, made now or long after, start as the user of the same state their storages
-   * ! are read with - the first tab's; a later tab's state is late for both. Someone may have signed in to the slot since
-   * ! (another client): managers made then are still those of the snapshot, they do not serve the slot
-   * ! (`apiManager.servesSlot`) and every tab starts again with a worker that reads the slot as it is - as managers made
-   * ! at the worker's start do. A user from a later state over the first one's storages would pass that check
-   *
-   * A signed-in account no tab shows is made once one a tab shows is ready - at once when one is, or none is being made.
-   * Of a slot nobody is signed in to, whose managers may be made long after, if ever, only the storages are loaded now
-   */
+  /** One snapshot per slot: managers made later start as the user of the first tab's state; if someone signed in since, `apiManager.servesSlot` fails and tabs restart the worker. */
   public setAccountState(accountNumber: ActiveAccountNumber, userId: UserId, reset: ResetStorages) {
     const stateManager = this.stateManagersByAccount[accountNumber];
-    // * the state's coming is what resolves the storages' reset: a repeat delivery is late
     if(stateManager.resetStoragesPromise.isFulfilled) {
       return;
     }
@@ -296,11 +257,6 @@ export class AppManagersManager {
     }
   }
 
-  /**
-   * The settings every account shares, as the first slot's state from the tab holds them: taken once, from the first tab
-   * that hands the states over, into every account's state before any account's managers start - the account shown may
-   * be another one, and nobody may be signed in to the first slot
-   */
   public setSharedSettings(common: CommonState, settingsChange: SettingsChange) {
     if(this.sharedSettingsTaken) {
       return;
@@ -312,8 +268,7 @@ export class AppManagersManager {
       return stateManager.pushToState(key as keyof State, common[key] as any, true, false, settingsChange);
     });
 
-    // * what other workers of the site wrote of the settings since the tab read them, before this one listened:
-    // * taken, and shown to the tabs, as soon as it is read - the settings are in already, for every account
+    // what other workers wrote of the settings since the tab read them is taken at once
     if(settingsChange?.from) {
       readSettingsWrittenSince(settingsChange.from.settings).then((written) => {
         stateManager.takeSettingsWrittenElsewhere(written);
@@ -329,15 +284,10 @@ export class AppManagersManager {
     }
   }
 
-  /**
-   * Every account's managers asked the same (`managers.all`): those ready or being made, each with what it answers. An
-   * account made later is asked it too (`callsForAll`)
-   */
   private callForAll(call: CallForAll) {
     findAndSplice(this.callsForAll, (c) => c.name === call.name && c.method === call.method);
     this.callsForAll.push(call);
 
-    // * those being made are asked it as they are ready (createManagers)
     const results = this.getMadeAccounts().map((accountNumber) => {
       const managers = this.managersByAccount[accountNumber];
       return managers ? callManager(managers, call) : this.managersPromises[accountNumber].then(noop);
@@ -346,15 +296,10 @@ export class AppManagersManager {
     return callbackifyAll(results, (results) => results);
   }
 
-  // * the accounts whose managers are ready or being made
   private getMadeAccounts() {
     return ACCOUNT_NUMBERS.filter((accountNumber) => this.isAccountWanted(accountNumber));
   }
 
-  /**
-   * The managers of every account in use: those made or being made, and every signed-in one - once the tab has handed
-   * over each account's state, which says who is signed in where
-   */
   public async getManagersByAccount(): Promise<ManagersByAccount> {
     await Promise.all(Object.values(this.stateManagersByAccount).map((stateManager) => stateManager.resetStoragesPromise));
     const accountNumbers = ACCOUNT_NUMBERS.filter((accountNumber) => {
@@ -365,20 +310,14 @@ export class AppManagersManager {
     return Object.fromEntries(accountNumbers.map((accountNumber, idx) => [accountNumber, managers[idx]]));
   }
 
-  /** Runs `callback` on the account's managers - at once when they are ready, once they are up otherwise */
   public withAccountManagers<T>(accountNumber: ActiveAccountNumber, callback: (managers: Managers) => T) {
     return callbackify(this.getManagersForAccount(accountNumber), callback);
   }
 
-  /** The managers ready now, whatever is still being made */
   public getReadyManagersByAccount(): ManagersByAccount {
     return {...this.managersByAccount};
   }
 
-  /**
-   * Each account's managers made or being made, for `callback` as they are ready (each a tab joining the worker is sent a
-   * snapshot of)
-   */
   public forEachMadeAccount(callback: (managers: Managers, accountNumber: ActiveAccountNumber) => void) {
     this.getMadeAccounts().forEach((accountNumber) => {
       this.withAccountManagers(accountNumber, (managers) => callback(managers, accountNumber));
@@ -393,24 +332,17 @@ export class AppManagersManager {
     this._isServiceWorkerOnline = CAN_USE_SERVICE_WORKER ? value : false;
   }
 
-  // * none while no port of the service worker is attached: what is saved to disk is made in the tab then
   public getServiceMessagePort() {
     return this._isServiceWorkerOnline && this._serviceMessagePort ? this.serviceMessagePort : undefined;
   }
 
-  /**
-   * The port of the service worker attached now, whether or not a tab has said it is online (another tab whose own
-   * registration failed says it is not, and this one goes on). What is asked of it for a download is its alone: one an
-   * update puts in its place knows nothing of the download, and a call addressed to this port fails as it goes
-   * (detachPort), where one for no port in particular waited for good
-   */
+  /** An attached port gets a download alone: a call for no port in particular would wait for good, one an update replaced fails as it goes (detachPort). */
   public getServiceWorkerPort() {
     return this._serviceMessagePort;
   }
 
   public onServiceWorkerPort(event: MessageEvent<any>) {
     if(this.serviceMessagePort) {
-      // * none when the service worker let go of the one before
       this._serviceMessagePort && this.serviceMessagePort.detachPort(this._serviceMessagePort);
       this._serviceMessagePort = undefined;
     } else {
@@ -447,8 +379,7 @@ export class AppManagersManager {
         }
       });
 
-      // * the service worker let go of the port (it was taken from this worker for another one): nothing more is sent
-      // * through it
+      // the service worker let go of the port: nothing more is sent through it
       this.serviceMessagePort.setOnPortDisconnect((port) => {
         if(port === this._serviceMessagePort) {
           this._serviceMessagePort = undefined;
@@ -456,11 +387,9 @@ export class AppManagersManager {
       });
     }
 
-    // * port can be undefined in the future
     if(this._serviceMessagePort = event.ports[0]) {
       this.serviceMessagePort.attachPort(this._serviceMessagePort);
-      // * the service worker streams through this worker while it holds the port, and once it is gone hands a tab of
-      // * another worker of the site a new one
+      // The lock lets the service worker detect this worker's exit and hand the stream port to another worker.
       this.serviceMessagePort.holdLock(this._serviceMessagePort);
     }
   }

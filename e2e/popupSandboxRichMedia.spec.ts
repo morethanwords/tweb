@@ -11,7 +11,6 @@ declare global {
 }
 
 const photoPath = path.resolve('public/assets/img/camomile.jpg');
-// * an animation of two frames, as a browser's decoder plays it
 const animationPath = path.resolve('src/tests/fixtures/animation.webp');
 
 async function open(page: Page) {
@@ -33,7 +32,6 @@ async function pick(page: Page, button: string, file = photoPath) {
   await (await chooser).setFiles(file);
 }
 
-// * the upload `index` (the next one asked for) done as a photo, its row's progress gone
 async function finishUpload(page: Page, index: number) {
   await expect.poll(async() => (await page.evaluate(() => window.richMediaComposerHarness.state())).uploads).toBe(index + 1);
   await page.evaluate(index => window.richMediaComposerHarness.finish(index), index);
@@ -62,11 +60,6 @@ test('native media controls insert, add and replace through the standalone field
   expect(errors).toEqual([]);
 });
 
-/*
- * A photo is one still picture: an animated WebP put in as a photo went out as its first frame. A block of its own, it
- * goes in as a file - asking the right to send files, uploaded as one - keeping its animation; added to a collage or a
- * slideshow, a layout of pictures, it stays a picture there.
- */
 test('an animated WebP goes in as a file block, and into a collage as a picture', async({page}) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -77,13 +70,11 @@ test('an animated WebP goes in as a file block, and into a collage as a picture'
   await pick(page, 'Choose media', photoPath);
   await finishUpload(page, 0);
 
-  // * added to the photo: a collage of two pictures
   await pick(page, 'Add media', animationPath);
   await finishUpload(page, 1);
   expect((await state()).asFileRequests).toEqual([false, false]);
   await expect.poll(blocks).toEqual([['pageBlockCollage', 'pageBlockPhoto', 'pageBlockPhoto']]);
 
-  // * by itself: a file block, its row named as the file
   await page.evaluate(() => window.richMediaComposerHarness.setText(''));
   await pick(page, 'Choose media', animationPath);
   await expect.poll(blocks).toEqual([['pageBlockDocument']]);
@@ -188,7 +179,6 @@ test('cancel from the upload control ignores a late upload result and Undo start
   expect(state.document).toEqual(before);
   expect(state.cancelRequests).toBe(1);
   expect(state.sends).toBe(0);
-  // kept for Undo
   expect(state.tasks).toBe(1);
 
   await page.keyboard.press('ControlOrMeta+z');

@@ -55,7 +55,7 @@ export default function initVideoPlayback({gl, drawAdjustedImage}: Args) {
         !event.repeat && !shouldPreserveKeyboardFocus(event) && !isTargetAnInput(el) :
         !el.isContentEditable;
       if(event.code === 'Space' && canToggle) {
-        event.preventDefault(); // stop page from scrolling, idk if needed
+        event.preventDefault();
         editorState.isPlaying = !editorState.isPlaying;
       }
     };
@@ -64,7 +64,6 @@ export default function initVideoPlayback({gl, drawAdjustedImage}: Args) {
     if(Modes.a11y) {
       detach = bindActiveWindowListener((win) => win.document, 'keydown', listener);
     } else {
-      // The video's own document so Space-to-play/pause works in a Document PiP window too.
       const doc = video.ownerDocument;
       doc.addEventListener('keydown', listener);
       detach = () => doc.removeEventListener('keydown', listener);

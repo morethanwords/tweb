@@ -23,10 +23,6 @@ type ScaffoledClass<Payload = void> = new (...args: ConstructorParameters<typeof
   init(payload: Payload, overrideTitle?: LangPackKey): Promise<void>;
 };
 
-/**
- * A tab's component rendered into `container` as the tab shows it: under the app's top level, the tab itself and a
- * collector of what it loads first, which `ready` waits for
- */
 export function renderSolidJSTab(TabComponent: Component, self: SliderSuperTab, container: HTMLElement) {
   const promiseCollectorHelper = PromiseCollector.createHelper();
   const dispose = render(() => (
@@ -99,12 +95,6 @@ type ScaffoledEventableClass<Payload = void, Events extends EventListenerListene
     init(payload: Payload, overrideTitle?: LangPackKey): Promise<void>;
   };
 
-/**
- * Same as {@link scaffoldSolidJSTab} but the tab instance is a
- * {@link SliderSuperTabEventable}, so the rendered Solid component can dispatch
- * through (and external openers can listen on) `tab.eventListener` — needed by
- * e.g. PrivacySection, which saves on the tab's `destroy` event.
- */
 export function scaffoldSolidJSTabEventable<Payload = void, Events extends EventListenerListeners = {}>({
   title,
   getComponentModule,

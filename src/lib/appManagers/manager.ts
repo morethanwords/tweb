@@ -94,7 +94,6 @@ export class AppManager {
   protected dialogsStorage: DialogsStorage;
   protected filtersStorage: FiltersStorage;
   protected apiManager: ApiManager;
-  // protected apiManager: ApiManagerProxy;
   protected passwordManager: PasswordManager;
   protected cryptoWorker: CryptoMessagePort;
   protected apiFileManager: ApiFileManager;
@@ -150,6 +149,5 @@ export class AppManager {
     Object.assign(this, {...managers, accountNumber});
     this.name = this.name ?? '';
     this.log = this.createLogger(this.name, this.logTypes, this.logIgnoreDebugReset);
-    // this.after();
   }
 }

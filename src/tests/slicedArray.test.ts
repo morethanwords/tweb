@@ -127,7 +127,7 @@ describe('Slicing', () => {
     test('From existing offsetId', () => {
       r((idx) => {
         const value = values[idx] || 1;
-        idx += 1; // because is it inclusive
+        idx += 1;
         const {slice} = sliced.sliceMe(value, addOffset, limit);
         expect([...slice]).toEqual(values.slice(idx + addOffset, idx + addOffset + limit));
       });

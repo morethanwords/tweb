@@ -19,7 +19,6 @@ export default class ChatBackgroundGradientRenderer {
   private _phase: number;
   private _tail: number;
   private readonly _tails = 90;
-  // private readonly _scrollTails = 50;
   private _frames: ImageData[];
   private _colors: {r: number, g: number, b: number}[];
   private readonly _curve = [
@@ -31,24 +30,14 @@ export default class ChatBackgroundGradientRenderer {
   private readonly _incrementalCurve: number[];
   private readonly _positions = GRADIENT_POSITIONS;
   private readonly _phases = GRADIENT_PHASES;
-  // private _onWheelRAF: number;
-  // private _scrollDelta: number;
-
-  // private _ts = 0;
-  // private _fps = 15;
-  // private _frametime = 1000 / this._fps;
-  // private _raf: number;
 
   private _canvas: HTMLCanvasElement;
   private _ctx: CanvasRenderingContext2D;
   private _hc: HTMLCanvasElement;
   private _hctx: CanvasRenderingContext2D;
-  // Additional output canvases that mirror the main one — used to render the same gradient
-  // somewhere else (e.g. the folders sidebar background, as a cheap stand-in for backdrop-filter).
   private _mirrors = new Set<CanvasRenderingContext2D>();
   private _stopRestoring: () => void;
 
-  // private _addedScrollListener: boolean;
   private _animatingToNextPosition: boolean;
   private _nextPositionTail: number;
   private _nextPositionTails: number;
@@ -131,32 +120,11 @@ export default class ChatBackgroundGradientRenderer {
     }
   }
 
-  // private onWheel = (e: {deltaY: number}) => {
-  //   if(this._animatingToNextPosition) {
-  //     return;
-  //   }
-
-  //   this._scrollDelta += e.deltaY;
-  //   if(this._onWheelRAF === undefined) {
-  //     this._onWheelRAF = requestAnimationFrame(this.drawOnWheel);
-  //   }
-  // };
-
   private changeTailAndDraw(diff: number) {
     this.changeTail(diff);
     const curPos = this.curPosition(this._phase, this._tail);
     this.drawGradient(curPos);
   }
-
-  // private drawOnWheel = () => {
-  //   const value = this._scrollDelta / this._scrollTails;
-  //   this._scrollDelta %= this._scrollTails;
-  //   const diff = value > 0 ? Math.floor(value) : Math.ceil(value);
-  //   if(diff) {
-  //     this.changeTailAndDraw(diff);
-  //   }
-  //   this._onWheelRAF = undefined;
-  // };
 
   private drawNextPositionAnimated = (getProgress?: () => number) => {
     let done: boolean, id: ImageData;
@@ -209,37 +177,10 @@ export default class ChatBackgroundGradientRenderer {
     this.drawImageData(this.getGradientImageData(positions));
   }
 
-  // private doAnimate = () => {
-  //   const now = +Date.now();
-  //   if(!document.hasFocus() || (now - this._ts) < this._frametime) {
-  //     this._raf = requestAnimationFrame(this.doAnimate);
-  //     return;
-  //   }
-
-  //   this._ts = now;
-  //   this.changeTail(1);
-  //   const cur_pos = this.curPosition(this._phase, this._tail);
-  //   this.drawGradient(cur_pos);
-  //   this._raf = requestAnimationFrame(this.doAnimate);
-  // };
-
-  // public animate(start?: boolean) {
-  //   if(!start) {
-  //     cancelAnimationFrame(this._raf);
-  //     return;
-  //   }
-  //   this.doAnimate();
-  // }
-
   public init(el: HTMLCanvasElement) {
     this._frames = [];
     this._phase = 0;
     this._tail = 0;
-    // this._scrollDelta = 0;
-    // if(this._onWheelRAF !== undefined) {
-    //   cancelAnimationFrame(this._onWheelRAF);
-    //   this._onWheelRAF = undefined;
-    // }
 
     const colors = el.getAttribute('data-colors').split(',');
     this._colors = colors.map((color) => {
@@ -261,7 +202,6 @@ export default class ChatBackgroundGradientRenderer {
     this.update();
   }
 
-  /** What it shows now, drawn again; a move under way draws its next frame itself. */
   private redraw = () => {
     if(!this._animatingToNextPosition) {
       this.update();
@@ -285,11 +225,7 @@ export default class ChatBackgroundGradientRenderer {
     this.drawGradient(position);
   }
 
-  /**
-   * Register an additional output canvas that mirrors the main gradient. Every redraw of the
-   * main canvas also redraws the mirror. Returns an unsubscribe function. The mirror canvas is
-   * resized to the internal gradient resolution (50×50) — host CSS is expected to stretch it.
-   */
+  /** The mirror canvas is resized to the gradient's 50×50 — host CSS stretches it. */
   public attachMirror(canvas: HTMLCanvasElement): () => void {
     canvas.width = this._width;
     canvas.height = this._height;
@@ -376,27 +312,7 @@ export default class ChatBackgroundGradientRenderer {
     animateSingle(this.drawNextPositionAnimated, this);
   }
 
-  // public toNextPositionThrottled = throttle(this.toNextPosition.bind(this), 100, true);
-
-  // public scrollAnimate(start?: boolean) {
-  //   return;
-
-  //   if(this._colors.length < 2 && start) {
-  //     return;
-  //   }
-
-  //   if(start && !this._addedScrollListener) {
-  //     document.addEventListener('wheel', this.onWheel);
-  //     this._addedScrollListener = true;
-  //   } else if(!start && this._addedScrollListener) {
-  //     document.removeEventListener('wheel', this.onWheel);
-  //     this._addedScrollListener = false;
-  //   }
-  // }
-
   public cleanup() {
-    // this.scrollAnimate(false);
-    // this.animate(false);
     // * a move whose progress stopped short of the end (its owner gone) would draw nothing in every
     // * frame for good
     cancelAnimationByKey(this);

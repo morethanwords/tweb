@@ -47,7 +47,6 @@ type PopupPickUserSelectedItem = {
 
 export type PopupPickUserOptions = Modify<ConstructorParameters<typeof AppSelectPeers>[0], {
   appendTo?: never,
-  /** the popup's own managers - a call's, of the account it is on; else the account it opens on */
   managers?: AppManagers,
   onSelect?: (chosen: PopupPickUserSelectedItem[]) => Promise<void> | void,
   onClose?: () => void,
@@ -179,8 +178,6 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
       key
     };
 
-    // * one item for a chat, as its list has one tick: a list a selection is handed to (a forum's topics, and back)
-    // * reports every chat of it as added
     if(adding) {
       if(!selected.some((item) => item.key === key)) selected.push(item);
     } else findAndSplice(selected, (item) => item.key === key);
@@ -192,8 +189,6 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
     await finalize();
   };
 
-  // The header button both reflects and drives the selector the user is currently looking at, so
-  // every selector reports its mode back here — the peer list and, once opened, the topic list.
   const trackMultiSelectMode = (sel: AppSelectPeers) => {
     const originalSetMultiSelectMode = sel.setMultiSelectMode.bind(sel);
     sel.setMultiSelectMode = (mode) => {
@@ -312,18 +307,6 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
         });
         fs.list[!append ? 'append' : 'prepend'](...elements);
       },
-      // placeholderSizes: _isMonoforum ? undefined : {
-      //   avatarSize: 32,
-      //   avatarMarginRight: 72 - 32 - 17,
-      //   marginVertical: 8,
-      //   marginLeft: 17,
-      //   lineMarginVertical: 11,
-      //   gapVertical: 0,
-      //   totalHeight: 48,
-      //   statusWidth: 0,
-      //   noSecondLine: true,
-      //   night
-      // },
       onFirstRender: () => {
         deferred.resolve();
       },
@@ -522,7 +505,6 @@ export default function showPickUserPopup(options: PopupPickUserOptions) {
         className: 'popup-forward-top-peers collapsable',
         modifyPeers: (peers) => {
           findAndSplice(peers, (peer) => peer.id === rootScope.myId);
-          // * Saved Messages leads the strip, unless the picker leaves it out as its list does
           if(!options.exceptSelf) {
             peers.unshift({
               id: rootScope.myId,
@@ -751,20 +733,11 @@ export async function showPickUser3Popup(
   });
 }
 
-/**
- * A picker footer that offers the link until a recipient is ticked. Confirming
- * an empty selection is a dead button, and the link itself is what someone who
- * opened the picker and picked nobody still wants — so that is what the button
- * becomes. Shared by the conference invite picker and every `shareUrlToPeers`
- * batch; both feed the returned pair straight into their picker options.
- */
 export function createCopyLinkFooter(options: {
   confirmLangKey: LangPackKey,
   copy: () => void,
   confirm: () => void,
-  /** What the button says while it copies — `CopyLink` when omitted. */
   copyLangKey?: () => LangPackKey,
-  /** A choice about the link that stands above the button (`popup-forward-footer-option`). */
   option?: () => JSX.Element
 }): Pick<PopupPickUserOptions, 'footer' | 'onChange'> {
   const [selectedCount, setSelectedCount] = createSignal(0);
@@ -784,7 +757,6 @@ export function createCopyLinkFooter(options: {
             }
 
             options.copy();
-            // Copying is not done with the picker — a recipient may still follow.
             return false;
           }}
         />
@@ -802,12 +774,7 @@ export function showSharingPickerPopup(options: {
   useTopics?: PopupPickUserOptions['useTopics'],
   placeholder?: LangPackKey,
   selfPresence?: LangPackKey,
-  // Multi-select toggle for the picker. `true` ⇒ checkboxes, user confirms a
-  // batch; `false` (default) ⇒ pick-and-send immediately. Pass-through to
-  // AppSelectPeers' own `multiSelect` enum if a non-boolean is needed.
   multiSelect?: PopupPickUserOptions['multiSelect'],
-  // Replace the floating confirm button — `shareUrlToPeers` swaps it for a
-  // "copy the link" action while nothing is picked.
   footer?: PopupPickUserOptions['footer'],
   onChange?: PopupPickUserOptions['onChange'],
   onCloseAfterTimeout?: () => void,
@@ -819,9 +786,7 @@ export function showSharingPickerPopup(options: {
   return showPickUserPopup({
     titleLangKey: 'ShareWith',
     showTopPeers: true,
-    // Default the floating footer button's label to "Send" — without this the
-    // PopupElement.FooterButton renders as an empty purple bar in multi-select
-    // mode (single-select callers complete via row click and never see it).
+    // Multi-select renders an unlabeled footer button as an empty bar, so give it a Send label by default.
     footerButtonProps: {langKey: 'Send'},
     ...options,
     peerType: ['dialogs', 'contacts']

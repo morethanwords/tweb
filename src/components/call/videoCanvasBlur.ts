@@ -1,7 +1,5 @@
 import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
 
-// A 16px picture of a blurred frame changes slowly, so it is repainted a few times a second, not on
-// every frame of every tile.
 const REPAINT_INTERVAL = 100;
 
 /**
@@ -38,8 +36,6 @@ export default function callVideoCanvasBlur(video: HTMLVideoElement, options: {
     renderFrame();
   });
 
-  // Painted until the canvas, once on screen, is taken off it. The video tells when it has a new
-  // frame where it can; elsewhere animation frames stand in, throttled the same way.
   let wasConnected = false, lastPaint = 0;
   const hasFrameCallback = typeof(video.requestVideoFrameCallback) === 'function';
   const tick = () => {

@@ -4,14 +4,7 @@ import {Poll, PollAnswer} from '@layer';
 export const shouldShufflePollOptions = (poll: Poll): boolean =>
   !poll.pFlags.creator && !!poll.pFlags.shuffle_answers;
 
-/**
- * Port of tdesktop's `HashPollShuffleValue`:
- *
- *   hash = decimal(userId) + option bytes + decimal(pollId)
- *   return uint32(base::crc32(hash))
- *
- * Keeps the resulting per-option order identical to tdesktop's poll shuffling.
- */
+/** Port of tdesktop's `HashPollShuffleValue`: crc32 of decimal(userId) + option bytes + decimal(pollId); keeps the per-option order identical to tdesktop's */
 const hashPollShuffleValue = (
   userId: PeerId,
   pollId: Poll.poll['id'],
@@ -28,10 +21,7 @@ const hashPollShuffleValue = (
   return crc32(buffer);
 };
 
-/**
- * Lexicographic byte comparison, mirroring QByteArray's `operator<` used by
- * tdesktop's tie-breaker.
- */
+/** Lexicographic byte comparison, as QByteArray's `operator<` in tdesktop's tie-breaker */
 const compareOptionBytes = (a: Uint8Array, b: Uint8Array): number => {
   const len = Math.min(a.length, b.length);
   for(let i = 0; i < len; i++) {

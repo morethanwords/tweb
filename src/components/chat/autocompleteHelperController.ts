@@ -4,16 +4,6 @@ import AutocompleteHelper from '@components/chat/autocompleteHelper';
 export default class AutocompleteHelperController {
   private helpers: Set<AutocompleteHelper> = new Set();
   private middleware = getMiddleware();
-  /* private tempId = 0;
-
-  public incrementToggleCount() {
-    return ++this.tempId;
-  }
-
-  public getToggleCount() {
-    return this.tempId;
-  } */
-
   public toggleListNavigation(enabled: boolean) {
     for(const helper of this.helpers) {
       helper.toggleListNavigation(enabled);

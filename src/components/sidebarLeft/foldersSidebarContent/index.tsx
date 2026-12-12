@@ -55,8 +55,6 @@ export function FoldersSidebarContent(props: {
   const [folderItemRefs, setFolderItemRefs] = createStore<Record<number, HTMLDivElement>>({});
   const isSelected = createSelector(selectedFolderId);
 
-  // Tracks whether a gradient renderer is currently active. When false (image-only wallpapers)
-  // we fall back to backdrop-filter via a CSS class so the bar still has some translucency.
   const [hasGradient, setHasGradient] = createSignal(false);
   // Night-style dark patterns darken the visible chat via a black mask, but the mirror copies only
   // the (bright) raw gradient — so the bar needs an extra-dark tint to match. Tinted/light don't.
@@ -79,7 +77,6 @@ export function FoldersSidebarContent(props: {
     const _menuTarget = menuTarget();
     if(!_menuTarget) return;
 
-    // * the menu stands off the bar's inline start: `positionMenuTrigger` takes that from `right` in RTL
     appSidebarLeft.createToolsMenu(_menuTarget, {top: 8, left: 48, right: 48});
     _menuTarget.classList.add('sidebar-tools-button', 'is-visible');
   });
@@ -96,11 +93,6 @@ export function FoldersSidebarContent(props: {
       listenTo: folderItemsContainer
     });
 
-    // Mirror the chat-background gradient into our own canvas — cheap stand-in for
-    // backdrop-filter: blur(40px). The bar always sits over the chat background, so the visible
-    // result of a heavy blur over that area is mathematically close to the gradient itself
-    // (the high-frequency pattern blurs to a near-constant tint that we approximate via the
-    // dark overlay). Falls back to backdrop-filter when no gradient is active.
     let detachMirror: (() => void) | undefined;
     const unsubscribeRenderer = appChatBackground.onActiveGradientRendererChange((renderer, meta) => {
       detachMirror?.();
@@ -209,7 +201,6 @@ export function FoldersSidebarContent(props: {
         aria-label={I18n.format('Filters', true)}
         onClick={() => {
           if(openingChatFolders || appSidebarLeft.getTab(AppChatFoldersTab)) return;
-          // * a second press while the open screen is closed (or asks) is closeTabsBefore's to drop
           appSidebarLeft.closeTabsBefore(() => {
             openingChatFolders = true;
             const tab = appSidebarLeft.createTab(AppChatFoldersTab);

@@ -14,7 +14,6 @@ const parsed = (text: string) => {
   };
 };
 
-// a text names nobody by writing a number: whoever sends it, it says what it says
 describe('a number in parentheses after @', () => {
   test.each([
     'Party on Friday @00 (midnight)',
@@ -107,8 +106,6 @@ describe('markdown code and inline entities', () => {
   });
 });
 
-// markup that opens again and again and never closes: a page's link text=, a paste, a received .md file. A message's
-// worth of a link's brackets took seconds, twice that many eight times as long
 describe('markdown that opens and never closes', () => {
   test.each([
     ['a link\'s brackets', '['.repeat(1500) + ']('.repeat(1500)],
@@ -118,7 +115,6 @@ describe('markdown that opens and never closes', () => {
     ['bold', ' **a'.repeat(20000)],
     ['code blocks', ' ```a'.repeat(20000)],
     ['code blocks on lines', '\n```a'.repeat(20000)],
-    // every match here (a run of backticks, left as it is) leaves a code block's opening at the start of the rest
     ['runs of backticks', '````\x01````'.repeat(6000) + 'x']
   ])('%s is read in well under a second', (_name, text) => {
     const startTime = performance.now();

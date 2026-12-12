@@ -1,9 +1,3 @@
-/*
- * The service worker asks the MTProto worker for a stream's parts through the port the first tab handed it. When
- * the last tab goes, that worker goes with it and the port is let go of: a request still waiting on it has to fail
- * then, or it waits for good - and every later request for the same part or quality file waits on it as well, the
- * video stuck where it was, in the next tab too.
- */
 import {describe, expect, test, vi} from 'vitest';
 import ServiceMessagePort from '@lib/serviceWorker/serviceMessagePort';
 import withTimeout from '@helpers/schedulers/withTimeout';
@@ -17,7 +11,6 @@ vi.mock('@lib/serviceWorker/index.service', async() => ({
   log: (await import('@/tests/helpers/silentLogger')).default()
 }));
 vi.mock('@lib/serviceWorker/clientAccounts', () => ({default: async() => 1}));
-// * nothing is cached: every part is asked for
 vi.mock('@lib/files/cacheStorage', () => ({
   default: class {
     getFile() {
@@ -36,13 +29,11 @@ vi.mock('@lib/files/cacheStorage', () => ({
 
 const settled = (promise: Promise<unknown>) => withTimeout(promise.then(() => 'resolved', () => 'rejected'), 50, 'pending');
 
-// * a tab connects: the worker gets a port to the MTProto worker
 function connect() {
   mtprotoPort = new MessageChannel().port1;
   serviceMessagePort.attachPort(mtprotoPort);
 }
 
-// * the last tab goes, and its MTProto worker with it
 function disconnect() {
   serviceMessagePort.detachPort(mtprotoPort);
   mtprotoPort = undefined;

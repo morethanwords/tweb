@@ -70,7 +70,6 @@ export async function handleMissingInvitees(
   const length = missingInviteeIds.length;
   const title = length > 1 ? undefined : await getTitle(hasPremiumSection ? [...canInviteAsPremiumIds][0] : missingInviteeIds[0]);
 
-  // * the account may have switched while the link and the titles loaded
   if(!isLive()) return;
 
   const cantSendMessages = premiumRequireIds.size === missingInviteeIds.length;
@@ -120,7 +119,7 @@ export async function handleMissingInvitees(
       initial,
       headerSearch: false,
       noSearch: true,
-      footerButtonProps: /* cantSendMessages ? undefined :  */{ref: (element) => footerButton = element},
+      footerButtonProps: {ref: (element) => footerButton = element},
       chatRightsActions: ['send_messages'],
       autoHeight: cantSendMessages,
       managers
@@ -169,7 +168,6 @@ export async function handleMissingInvitees(
   }
 }
 
-/** what to tell of a refusal to add members: the reason where it is known, as tdesktop and Android do */
 export function getAddMembersErrorLangKey(err: ApiError, isBroadcast: boolean): LangPackKey {
   switch(err?.type) {
     case 'USER_PRIVACY_RESTRICTED': return isBroadcast ? 'InviteToChannelError' : 'InviteToGroupError';

@@ -15,7 +15,6 @@ export function effectiveOrderedListItemValue(list: OrderedListValueSource, inde
   }
 }
 
-/** Each item's marker of a list node, as the list's plain text writes it. */
 export function listItemMarkers(list: ProseMirrorNode) {
   const ordered = list.type.name === 'orderedList';
   const values = ordered ? [...orderedListItemValues(list)] : [];

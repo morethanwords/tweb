@@ -1,6 +1,3 @@
-// * the flags Settings → Experimental keeps on for the site: what is stored, what Modes makes of it as the page
-// * starts, and what reaches the workers (which have no localStorage of their own)
-
 const STORAGE_KEY = 'experimental_flags';
 
 async function loadFresh() {
@@ -47,7 +44,6 @@ describe('experimental flags', () => {
     expect(modes.pfs).toBe(false);
     expect(modes.a11y).toBe(true);
     expect(modes.multipleTransports).toBe(false);
-    // * the test servers are the URL's alone
     expect(modes.test).toBe(false);
   });
 
@@ -83,7 +79,6 @@ describe('experimental flags', () => {
       expect(modes.debug).toBe(false);
       expect(modes.a11y).toBe(false);
       expect(modes.pfs).toBe(false);
-      // * and what is not in it does not leave it
       expect(flags.getURLWithoutFlags(['test', 'debug'])).toBeUndefined();
     } finally {
       history.replaceState(null, '', initial);
@@ -107,10 +102,7 @@ describe('experimental flags', () => {
       const {workerProxy} = await loadFresh();
       const url = workerProxy.makeWorkerURL('https://web.telegram.org/k/worker.js');
       expect(url.searchParams.get('noPfs')).toBe('1');
-      // * a worker of its own, collecting from its start: a tab without the flag never turns it off
       expect(url.searchParams.get('logs')).toBe('1');
-      // * spoiler2 went with its setting, and an address that still carries it shares the others' worker;
-      // * the calls read noOpusDred in the page
       expect(['rtl', 'memoryWatch', 'spoiler2', 'noOpusDred'].filter((flag) => url.searchParams.has(flag))).toEqual([]);
     } finally {
       history.replaceState(null, '', initial);

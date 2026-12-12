@@ -66,7 +66,6 @@
   }
 }
 
-// * a pill's colour as it is pressed or hovered
 $pill-pressed: rgba(var(--primary-color-rgb), .2);
 
 .button {
@@ -76,7 +75,6 @@ $pill-pressed: rgba(var(--primary-color-rgb), .2);
   border-radius: 999px;
   color: var(--primary-color);
   background: rgba(var(--primary-color-rgb), .1);
-  // * a press spreads in the colour its hover takes
   --ripple-color: #{$pill-pressed};
   white-space: nowrap;
   overflow: hidden;

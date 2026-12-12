@@ -31,12 +31,4 @@ export default function setRichFocus(field: HTMLElement, selectNode: Node, noCol
     sel.removeAllRanges();
     sel.addRange(range);
   }
-  /* else if (document.body.createTextRange !== undefined) {
-    var textRange = document.body.createTextRange()
-    textRange.moveToElementText(selectNode || field)
-    if (!noCollapse) {
-      textRange.collapse(false)
-    }
-    textRange.select()
-  } */
 }

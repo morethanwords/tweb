@@ -1,9 +1,3 @@
-/*
- * A collectible on its way leaves the wallet window's grid the moment the transfer is accepted, and stays out of it
- * while the server still lists it. When the transfer's transaction turns out to have failed on the chain, the
- * collectible is still the wallet's: it is back in the grid. Nothing here talks to a server.
- */
-
 import {createRoot} from 'solid-js';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {WalletNftItem, WalletTransaction} from '@layer';
@@ -54,7 +48,6 @@ vi.mock('@components/wallet/sendAnimation', () => ({waitWalletSendSettled: async
 
 import {createWalletStore, WalletStore} from '@components/wallet/store';
 
-/** the transaction the transfer's message made: `failed` when the chain refused it */
 function transaction(failed: boolean): WalletTransaction {
   return {
     _: 'walletTransaction',
@@ -81,7 +74,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-/** the window open with one collectible, which was just sent: accepted, out of the grid, "Sending" in the history */
 async function sendCollectible() {
   let store: WalletStore;
   dispose = createRoot((dispose) => {

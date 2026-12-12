@@ -22,19 +22,12 @@ import noop from '@helpers/noop';
 import deferredPromise from '@helpers/cancellablePromise';
 import {toFriendlyTonAddress} from '@lib/wallet/tonAddress';
 
-/**
- * Everything the wallet window shows, alive while the window is open. It starts from what the last window left (the
- * manager keeps it, across a reload too) and polls only while the page is visible: the server pushes balance changes
- * too, polling covers what a push can miss.
- */
-
 export type {WalletPendingTransfer};
 
 export type WalletHistoryItem =
   | {key: string, transaction: WalletTransaction, pending?: undefined}
   | {key: string, pending: WalletPendingTransfer, transaction?: undefined};
 
-/** a transfer in read off the provider's stream: shown until the server lists it, or its trace is rolled back */
 type WalletStreamRow = {hash: string, traceId: string, transaction: WalletTransaction, date: number};
 
 export type WalletConfig = {
@@ -48,23 +41,18 @@ export type WalletConfig = {
 const POLL_INTERVAL = 5e3;
 const HISTORY_REFRESH_INTERVAL = 30e3;
 const HISTORY_PAGE = 50;
-/** a page of nothing but hidden dust is skipped, but not forever */
 const MAX_HIDDEN_PAGES = 20;
-/** a transfer read off the stream that the server never lists goes after this */
 const STREAM_ROW_LIFETIME = 120e3;
-/** how often the chain is asked about a transfer whose outcome is unknown */
 const JOURNAL_CHECK_INTERVAL = 15e3;
 /** after a failed page of collectibles, the next try waits this long: a scroll asks for one on every frame */
 const NFTS_RETRY_DELAY = 3e3;
 /** a collectible's transfer reaches the server's list of the wallet's collectibles a moment after its history */
 const NFTS_REFRESH_DELAY = 2e3;
 
-/** the fiat currency the user picked for the wallet (fiat.ts: a chat's lines read it without the store) */
 export {readWalletCurrency as readCurrency};
 
 export function createWalletStore() {
   const session = WalletSession.get();
-  // * the window's account session: the window closes with it
   const managers = bindManagersToSession(rootScope.managers);
 
   const [status, setStatus] = createSignal<WalletStatus>({presence: 'unknown', date: 0});
@@ -85,15 +73,12 @@ export function createWalletStore() {
   const [historyEnded, setHistoryEnded] = createSignal(false);
   const [historyError, setHistoryError] = createSignal<string>();
   const [historyLoaded, setHistoryLoaded] = createSignal(false);
-  // * transfers in read off the provider's stream (lib/wallet/stream.ts), until the server lists them: by their hash
   const [streamRows, setStreamRows] = createSignal<WalletStreamRow[]>([]);
 
   // * the state the account's last answer had, from disk, while the server is asked: drawn, never acted on — `status`
   // * stays the server's, and what reconciles, loads or signs reads that (the wallet may have changed since)
   const [remembered, setRemembered] = createSignal<WalletStatus>();
   const shownStatus = () => (status().presence === 'unknown' && remembered()) || status();
-  // * the wallet's address as people read it, of the status it is (no engine: tonAddress.ts); a form that cannot be read
-  // * stays as the server wrote it
   const friendlyOf = (value: WalletStatus) => {
     const address = value.state?.address;
     return address && (toFriendlyTonAddress(address) || address);
@@ -110,10 +95,8 @@ export function createWalletStore() {
     return !!state && (!drawn || isSameWalletAddress(drawn, state.address));
   };
   const shownFriendlyAddress = createMemo(() => friendlyOf(shownStatus()));
-  // * the window has something to show (`known`); the server said what the wallet is, or could not (`confirmed`)
   const statusKnown = deferredPromise<void>();
   const statusConfirmed = deferredPromise<void>();
-  // * what the cache showed, asked again once the status is the server's
   let cacheToRecheck: {history: boolean, nfts: boolean};
 
   let offset = '';
@@ -147,7 +130,6 @@ export function createWalletStore() {
   const visibleTransactions = createMemo(() => transactions().filter((transaction) => !isHidden(transaction)));
   const hiddenCount = createMemo(() => transactions().length - visibleTransactions().length);
   const listedHashes = () => new Set(transactions().map((transaction) => normalizeWalletHash(transaction.tx_hash)));
-  // * the history's rows and, among them by date, what the stream brought that the server does not list yet
   const shownTransactions = createMemo(() => {
     const list = visibleTransactions(), rows = streamRows();
     if(!rows.length) return list;
@@ -189,10 +171,7 @@ export function createWalletStore() {
     return out;
   });
 
-  // MARK: Status
-
   const applyStatus = async(value: WalletStatus) => {
-    // * an answer that is no status (a window torn down mid-request) changes nothing
     if(!value?.presence) return;
     const previous = status();
     setStatus(value);
@@ -208,8 +187,6 @@ export function createWalletStore() {
     }
 
     if(historyAddress && historyAddress !== state.address) {
-      // * another wallet now: nothing of the old history applies (its "Sending" rows neither), and a load still
-      // * running for it is let go
       ++walletEpoch;
       batch(() => {
         setTransactions([]);
@@ -234,10 +211,8 @@ export function createWalletStore() {
     historyAddress = state.address;
     startStream(state.address);
     session.getDeviceMode(value).then(setDeviceMode, () => setDeviceMode('unknown'));
-    // * the chain is asked what the old wallets hold when the window opens and when the wallet changes
     refreshParked(previous.state?.address !== state.address).catch(() => {});
 
-    // * the lists start from what the last window left of them: nothing is asked before that is read
     if(!listsRestore) {
       listsRestore = restoreLists(state.address);
       return;
@@ -254,7 +229,6 @@ export function createWalletStore() {
     }
   };
 
-  // * the first pages when the window opens, and a failed page again on the poll after it
   const loadLists = () => {
     if((!nftItems().length || nftsError()) && !nftsEnded()) {
       loadMoreNfts();
@@ -265,13 +239,7 @@ export function createWalletStore() {
     }
   };
 
-  // MARK: Cache
-
   let listsRestore: Promise<void>, listsRestored = false;
-  /**
-   * What the manager kept of the wallet's lists and "Sending" rows (lib/wallet/historyCache.ts) shows at once; then
-   * the server is asked, as for a window that starts empty
-   */
   const restoreLists = async(address: string) => {
     const epoch = walletEpoch;
     const cache = await managers.appWalletManager.getHistoryCache(address).catch((): WalletHistoryCache => undefined);
@@ -297,18 +265,15 @@ export function createWalletStore() {
     });
 
     cacheToRecheck = {history: !!history, nfts: !!nfts};
-    // * shown for a remembered status: asked again once the server's comes (`applyStatus`)
     if(status().presence === 'ready') recheckCache();
   };
 
-  // * what the cache showed is asked again at once
   const recheckCache = () => {
     const {history, nfts} = cacheToRecheck;
     cacheToRecheck = undefined;
     loadLists();
     if(history) refreshHead();
     if(nfts) loadNfts(true);
-    // * its first page held nothing but hidden dust: the history goes on to where something shows
     if(history && !historyEnded() && !visibleTransactions().length) loadMore();
     if(pending().length) checkPending();
   };
@@ -327,9 +292,6 @@ export function createWalletStore() {
     });
   };
 
-  /**
-   * Keys of other wallets this device still holds (tdesktop's conflict), with what those wallets hold
-   */
   function refreshParked(refresh?: boolean) {
     return session.getParkedState(status(), refresh).then((value) => {
       if(!disposed) setParked(value);
@@ -337,9 +299,6 @@ export function createWalletStore() {
     });
   }
 
-  // MARK: History
-
-  // * what a row shows: a transaction that did not change keeps its object, so its row is not rebuilt
   const sameTransaction = (a: WalletTransaction, b: WalletTransaction) => {
     return a.amount === b.amount &&
       a.fee === b.fee &&
@@ -351,7 +310,6 @@ export function createWalletStore() {
       a.peer._ === b.peer._;
   };
 
-  // * the fresh copy wins: a transaction seen first as preliminary gets its hash, fee and status later
   const mergeTransactions = (incoming: WalletTransaction[], _append?: boolean) => {
     const current = transactions();
     const byId = new Map<string, WalletTransaction>(current.map((transaction) => [transaction.id, transaction]));
@@ -364,7 +322,6 @@ export function createWalletStore() {
       nftMoved ||= !existing && !!transaction.nft;
     }
 
-    // * a collectible came or went while the window is open: the grid asks the server again (iOS)
     if(nftMoved && !_append && historyLoaded()) scheduleNftsRefresh();
     if(!changed) return;
     setHistory([...byId.values()].sort((a, b) => b.date - a.date));
@@ -373,7 +330,6 @@ export function createWalletStore() {
   const setHistory = (list: WalletTransaction[]) => {
     batch(() => {
       setTransactions(list);
-      // * what the stream brought is the server's copy now
       if(streamRows().length) {
         const listed = new Set(list.map((transaction) => normalizeWalletHash(transaction.tx_hash)));
         setStreamRows((rows) => {
@@ -456,28 +412,22 @@ export function createWalletStore() {
     } catch(err) {}
   }
 
-  // MARK: Collectibles
-
-  // * what the server lists, page by page
   const [nftItems, setNfts] = createSignal<WalletNftItem[]>([]);
   const [nftsLoading, setNftsLoading] = createSignal(false);
   const [nftsEnded, setNftsEnded] = createSignal(false);
   const [nftsError, setNftsError] = createSignal(false);
-  // * sent collectibles: hidden until the server stops listing them (iOS `suppressedCollectibleAddresses`)
+  // Hide sent collectibles until a complete server listing confirms they are gone, since stale pages can still include them.
   const [nftsHidden, setNftsHidden] = createSignal<ReadonlySet<string>>(new Set());
   const nfts = createMemo(() => {
     const hidden = nftsHidden();
     return hidden.size ? nftItems().filter((item) => !hidden.has(item.address)) : nftItems();
   });
   let nftsOffset = '';
-  // * one per list: a refresh lets go of a page still on its way for the list it replaces
   let nftsEpoch = 0;
   let nftsFailedAt = 0;
   let nftsRefreshTimer: number;
-  // * `<wallet>:<list>` of the refresh under way
   let nftsRefreshing: string;
 
-  // * an item that did not change keeps its object, so its tile is not rebuilt
   const sameNft = (a: WalletNftItem, b: WalletNftItem) => {
     const url = (item: WalletNftItem, key: 'image' | 'image_small' | 'lottie') => item[key]?.url;
     return a.name === b.name &&
@@ -507,7 +457,6 @@ export function createWalletStore() {
       setNfts(list);
       setNftsEnded(ended);
       setNftsError(false);
-      // * the whole list is known: a hidden collectible the server no longer lists has left for good
       if(ended && nftsHidden().size) {
         const listed = new Set(list.map((item) => item.address));
         setNftsHidden((hidden) => new Set([...hidden].filter((address) => listed.has(address))));
@@ -515,12 +464,6 @@ export function createWalletStore() {
     });
   };
 
-  /**
-   * A page of the list, from where the last one ended or (`refresh`) from the start: a refresh replaces the
-   * list with its first page, as iOS does, so a collectible that came or went shows; it runs quietly, and a
-   * page asked for meanwhile waits for it. A failed load keeps the list and is tried again later — on scroll,
-   * on the next poll — not more often than every few seconds.
-   */
   async function loadNfts(refresh?: boolean) {
     if(status().presence !== 'ready') return;
     const refreshing = nftsRefreshing === `${walletEpoch}:${nftsEpoch}`;
@@ -530,7 +473,6 @@ export function createWalletStore() {
     const from = refresh ? '' : nftsOffset;
     if(refresh) {
       nftsRefreshing = `${epoch}:${listEpoch}`;
-      // * a page on its way for the old list is let go
       setNftsLoading(false);
     } else {
       setNftsLoading(true);
@@ -541,7 +483,6 @@ export function createWalletStore() {
       if(!current()) return;
       applyNftsPage(result.items, result.next_offset, from);
     } catch(err) {
-      // * a refresh that failed leaves the list as it was
       if(!current() || refresh) return;
       nftsFailedAt = Date.now();
       setNftsError(true);
@@ -555,7 +496,6 @@ export function createWalletStore() {
 
   const loadMoreNfts = () => loadNfts();
 
-  // * a burst of history updates is one refresh; the server's list follows the chain a moment later
   const scheduleNftsRefresh = () => {
     clearTimeout(nftsRefreshTimer);
     nftsRefreshTimer = window.setTimeout(() => !disposed && loadNfts(true), NFTS_REFRESH_DELAY);
@@ -571,19 +511,15 @@ export function createWalletStore() {
     });
   };
 
-  // MARK: Pending transfers
-
   // * every change of a row goes to the manager too, which keeps the rows past this window — a send from a chat
   // * closes it at once — and past a reload; the calls still go after the window closed
   const addPending = (transfer: WalletPendingTransfer) => {
     setPending((list) => [transfer, ...list]);
     managers.appWalletManager.addPendingTransfer(historyAddress, transfer).catch(noop);
-    // * the receipt may already have come with the transaction in it
     setTimeout(() => checkPending(), sentTransactions.has(transfer.msgHash) ? 0 : 1000);
   };
 
   const updatePending = (id: string, patch: Partial<Omit<WalletPendingTransfer, 'id'>>) => {
-    // * a collectible whose transfer failed is still the wallet's: back in the grid
     const nft = patch.failed && pending().find((transfer) => transfer.id === id)?.nft;
     if(nft) hideNft(nft.address, false);
     setPending((list) => list.map((transfer) => transfer.id === id ? {...transfer, ...patch} : transfer));
@@ -598,11 +534,6 @@ export function createWalletStore() {
     managers.appWalletManager.removePendingTransfer(historyAddress, id).catch(noop);
   };
 
-  /**
-   * The manager's rows into this window's: the ones another window (a tab, an earlier window) added, and what any of
-   * them learnt of a row since — its receipt, its failure. A collectible on its way leaves the grid, a failed one
-   * comes back.
-   */
   const adoptPending = (remote: WalletPendingTransfer[]) => {
     const current = pending();
     const next = mergeWalletPending(current, remote || [], removedPending);
@@ -625,7 +556,6 @@ export function createWalletStore() {
     if(remote && !disposed && epoch === walletEpoch) adoptPending(remote);
   };
 
-  // * the transaction a transfer's receipt was found to have made, by the transfer's id: what it became, exactly
   const settledTransfers: Map<string, string> = new Map();
 
   /**
@@ -634,7 +564,6 @@ export function createWalletStore() {
    */
   let checkingPending: Promise<void>;
   const checkPending = (): Promise<void> => {
-    // * the poll and a receipt can ask at once: one pass at a time, a second one waits for it and runs again
     const promise = checkingPending = (checkingPending || Promise.resolve()).then(checkPendingOnce).finally(() => {
       if(checkingPending === promise) checkingPending = undefined;
     });
@@ -646,7 +575,6 @@ export function createWalletStore() {
     if(historyAddress) await syncPending(epoch);
     if(disposed || epoch !== walletEpoch) return;
     const now = Date.now();
-    // * a row that never got a receipt (or never found its transaction) goes after the send's own window
     pending().filter((transfer) => isWalletPendingExpired(transfer, now)).forEach((transfer) => removePending(transfer.id));
     const transfers = pending().filter((transfer) => transfer.msgHash && !transfer.failed);
     for(const transfer of transfers) {
@@ -662,7 +590,6 @@ export function createWalletStore() {
           await waitWalletSendSettled(transfer.id);
           if(disposed || epoch !== walletEpoch) return;
           removePending(transfer.id);
-          // * a collectible whose transfer failed on the chain is still the wallet's: back in the grid
           if(transfer.nft && found[0].pFlags.failed) hideNft(transfer.nft.address, false);
           mergeTransactions(found, false);
         }
@@ -672,10 +599,7 @@ export function createWalletStore() {
     await checkUnknownPending(epoch);
   };
 
-  /**
-   * A row with no receipt — its outcome unknown — is settled by the engine's journal, which asks the chain (and
-   * frees the engine for the next transfer once it concludes); not on every poll, it costs several requests.
-   */
+  // Resolving an unknown submission checks the chain and can unblock the engine. Throttle it because it takes several requests.
   let journalCheckedAt = 0;
   const checkUnknownPending = async(epoch: number) => {
     const unknown = pending().filter((transfer) => !transfer.msgHash && !transfer.failed);
@@ -690,7 +614,6 @@ export function createWalletStore() {
       const verdict = getUnknownTransferVerdict(transfer.id, snapshot, transfer.gasless);
       if(verdict === 'failed') {
         updatePending(transfer.id, {failed: true});
-        // * as the desktop client does on a terminal failure: the chat's message says so too, it is not just dropped
         if(transfer.draftRandomId) {
           managers.appMessagesManager.failGramTransferDraft(
             transfer.draftRandomId,
@@ -698,7 +621,6 @@ export function createWalletStore() {
           );
         }
       } else if(verdict === 'done') {
-        // * the history shows what happened instead: the transaction, or nothing that left
         await refreshHead();
         await waitWalletSendSettled(transfer.id);
         if(disposed || epoch !== walletEpoch) return;
@@ -707,13 +629,8 @@ export function createWalletStore() {
     }
   };
 
-  // MARK: Stream
-
-  // * the provider's live stream: what is safe to show of a frame shows at once, the rest makes the window ask the
-  // * server the moment it happens; polling stays for when it is down
   let stream: WalletStream, streamAddress: string;
   const streamTimers: number[] = [];
-  // * a burst of frames is one refresh; a hidden page is caught up by the poll when it comes back
   let streamRefresh: number;
   const onStreamEvent = (event: WalletStreamEvent) => {
     if(disposed) return;
@@ -730,17 +647,14 @@ export function createWalletStore() {
     }
   };
 
-  // * a fresh transaction reaches the server's history a moment later
+  // Recheck after a stream event because the server's transaction history can lag behind the chain.
   const scheduleHistoryRechecks = () => {
     [3e3, 10e3].forEach((delay) => streamTimers.push(window.setTimeout(() => !disposed && refreshHead(), delay)));
   };
 
   /**
-   * A finalized balance goes to the manager, which every window and the settings read (Android takes only those, iOS
-   * a confirmed one too — that can still be rolled back); plain transfers in from finalized traces show until the
-   * server lists them; the trace of a message this wallet sent has its "Sending" row looked up now, not on the next
-   * poll — settled by the server's answer, as any row is. What a frame cannot vouch for (its comment, who sent it)
-   * comes with the server's copy.
+   * Only a finalized balance goes to the manager (Android does the same; a confirmed one can still be rolled back).
+   * What a frame cannot vouch for (its comment, who sent it) comes with the server's copy.
    */
   const applyStreamEvent = (event: WalletStreamEvent) => {
     switch(event.type) {
@@ -760,7 +674,6 @@ export function createWalletStore() {
       }
 
       case 'invalidated': {
-        // * rolled back: what it brought was never there
         const trace = normalizeWalletHash(event.traceId);
         setStreamRows((rows) => {
           const kept = rows.filter((row) => normalizeWalletHash(row.traceId) !== trace);
@@ -795,8 +708,6 @@ export function createWalletStore() {
     stream.start();
   };
 
-  // MARK: Wiring
-
   const onStatus = (value: WalletStatus) => {
     if(!disposed) applyStatus(value);
   };
@@ -812,9 +723,6 @@ export function createWalletStore() {
     }
 
     if(sent.own !== false || !listsRestored) return;
-    // * another session of the account sent it. A transfer of this window's whose outcome is unknown may be it: the
-    // * journal is asked now, and the history tells them apart; otherwise its transaction shows at once (Android, iOS),
-    // * or the history is asked for it
     if(pending().some((transfer) => !transfer.msgHash && !transfer.failed)) {
       journalCheckedAt = 0;
       checkPending();
@@ -857,11 +765,7 @@ export function createWalletStore() {
     });
   });
 
-  // * no rates, no fiat: the lines that show it stay empty
   managers.appWalletManager.getRates().then(setRates, () => {});
-  // * what this worker knows (a status like any other), or what the account's last answer had (kept on disk, dated 0):
-  // * the window draws that one at once, its lists from the cache too, and nothing else happens for it until the
-  // * server's answer replaces it — no key reconciled, nothing loaded or sent
   managers.appWalletManager.getRememberedStatus().then((value) => {
     if(!value?.presence || value.presence === 'unknown' || disposed || status().presence !== 'unknown') return;
     if(value.date || !value.state) {
@@ -869,13 +773,13 @@ export function createWalletStore() {
       return;
     }
 
+    // The disk status is for display only. Wait for a server status before reconciling keys or acting on the wallet.
     const address = value.state.address;
     setRemembered(value);
     historyAddress = address;
     listsRestore ??= restoreLists(address);
     statusKnown.resolve();
   }, noop);
-  // * a request that failed outright still ends the waits: the window shows its error, what waited goes on
   refreshStatus(true).catch(noop).finally(() => {
     statusKnown.resolve();
     statusConfirmed.resolve();
@@ -896,16 +800,11 @@ export function createWalletStore() {
   return {
     session,
     managers,
-    /** the window is still up: what a closed one asked for (a prompt over it) is not shown after it */
     isOpen: () => !disposed,
-    /** settles once the window has a status to show: the one known before, or the server's answer */
     known: statusKnown as Promise<void>,
-    /** settles once the status is the server's (or it could not be had) */
     confirmed: statusConfirmed as Promise<void>,
     confirmFor,
-    /** the server's status: what acts on the wallet reads this one */
     status,
-    /** what the window draws: the server's status, or while there is none yet the one the account had last */
     shownStatus,
     deviceMode,
     refreshDeviceMode,
@@ -915,14 +814,11 @@ export function createWalletStore() {
     setCurrency,
     fiatPerGram,
     config,
-    /** the address of the server's status, as people read it */
     friendlyAddress,
-    /** the address the window draws, as people read it (see `shownStatus`) */
     shownFriendlyAddress,
     history: {
       items,
       transactions,
-      /** the loaded transfers the history shows: not those under the least it lists */
       visible: visibleTransactions,
       hiddenCount,
       loading: historyLoading,
@@ -949,7 +845,6 @@ export function createWalletStore() {
       add: addPending,
       update: updatePending,
       remove: removePending,
-      /** the id of the transaction a sent transfer turned out to be, once its receipt was matched */
       settledAs: (id: string) => settledTransfers.get(id)
     },
     dispose

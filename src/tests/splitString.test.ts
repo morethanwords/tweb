@@ -67,7 +67,6 @@ describe('splitStringByLength', () => {
   });
 
   test('spaces at split boundaries', () => {
-    // Words that exactly fill the limit
     const str = 'aaaa bbbb cccc dddd';
     const parts = splitStringByLength(str, 9);
     assertValidSplit(str, parts, 9);

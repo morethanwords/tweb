@@ -140,7 +140,7 @@ export default class THandle {
   constrainHandleSize(updateHandle: boolean) {
     const dims = this.opts.state.dims.handle;
     const xScale = dims.w / (this.opts.state.xg2 - this.opts.state.xg1);
-    const minRange = 32 / xScale; // 45 min handle width
+    const minRange = 32 / xScale;
     let x1 = this.opts.state.x1;
     let x2 = this.opts.state.x2;
     const xg1 = this.opts.state.xg1;
@@ -211,15 +211,6 @@ export default class THandle {
     ctx.fill();
     drawRoundedRect(ctx, dpi, dims.w - x2 + 4, dims.h - 2, dims.l + x2 - 4, dims.t + 1, [0, 7, 7, 0]);
     ctx.fill();
-
-    // * Extra border around handle frame
-    // if(!this.isDarkMode && this.opts.graphStyle !== 'line' && this.opts.graphStyle !== 'step') {
-    //   ctx.fillStyle = '#fff';
-    //   drawRoundedRect(ctx, dpi, 12, dims.h + 2, dims.l + x1 - 1, dims.t - 1, [8, 0, 0, 8]);
-    //   ctx.fill();
-    //   drawRoundedRect(ctx, dpi, 12, dims.h + 2, dims.l + x2 - 11, dims.t - 1, [0, 8, 8, 0]);
-    //   ctx.fill();
-    // }
 
     ctx.fillStyle = this.opts.settings.COLORS.miniFrame;
     drawRoundedRect(ctx, dpi, 10, dims.h, dims.l + x1, dims.t, [7, 0, 0, 7]);

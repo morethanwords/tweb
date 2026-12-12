@@ -1,9 +1,6 @@
 import {expect, type Page} from '@playwright/test';
 import {test} from './workerContext';
 
-// The rich editor's "+" menu: outline icons, as on every other item of it, and one premium star on
-// every item a rich message alone can carry, the same on each — on Heading too, which opens a submenu.
-
 async function openPlusMenu(page: Page) {
   await page.goto('/?popups=1');
   await page.waitForFunction(() => !!window.popupSandbox);
@@ -52,7 +49,6 @@ test('the premium star on Heading looks as on every other item of the block menu
       .map((property) => [property, style.getPropertyValue(property)])),
       width: bounds.width,
       height: bounds.height,
-      // where it stands against its label's text
       gap: bounds.left - text.right,
       top: bounds.top - text.top
     };

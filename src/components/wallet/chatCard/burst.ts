@@ -8,13 +8,6 @@ import {easeOutCubicApply} from '@helpers/easing/easeOutCubic';
 import {getAppWindow} from '@helpers/appWindow';
 import {requestWalletFrame} from '@components/wallet/frameLoop';
 
-/**
- * The stars a transfer card throws when it settles: the desktop client's StarBurst with its card descriptor. Two
- * fans of four-pointed stars leave the diamond to the sides, fly out on an ease-out, fall a little, twinkle by
- * stretching, and fade. Angles are in degrees with y down; reach, fall and size are in card widths, the start in
- * diamond sizes.
- */
-
 const STAR_PATH = 'm14.079 21.23-8.3538-2.2799c-0.52464-0.14318-0.83388-0.68456-0.69069-1.2092 0.091766-0.33624 0.35445-0.59893 0.69069-0.69069l8.3538-2.2799c0.33624-0.091766 0.59893-0.35445 0.69069-0.69069l2.2799-8.3538c0.14318-0.52464 0.68456-0.83388 1.2092-0.69069 0.33624 0.091766 0.59893 0.35445 0.69069 0.69069l2.2799 8.3538c0.091766 0.33624 0.35445 0.59893 0.69069 0.69069l8.3538 2.2799c0.52464 0.14318 0.83388 0.68456 0.69069 1.2092-0.091766 0.33624-0.35445 0.59893-0.69069 0.69069l-8.3538 2.2799c-0.33624 0.091766-0.59893 0.35445-0.69069 0.69069l-2.2799 8.3538c-0.14318 0.52464-0.68456 0.83388-1.2092 0.69069-0.33624-0.091766-0.59893-0.35445-0.69069-0.69069l-2.2799-8.3538c-0.091766-0.33624-0.35445-0.59893-0.69069-0.69069z';
 const STAR_VIEWBOX = 36;
 
@@ -79,17 +72,12 @@ function makeStars() {
   return stars;
 }
 
-/**
- * Plays one burst on a canvas laid over the card and resolves when the last star is gone
- */
 export function playWalletCardBurst(options: {
   canvas: HTMLCanvasElement,
   width: number,
   height: number,
-  /** the diamond's centre */
   originX: number,
   originY: number,
-  /** the diamond's size */
   emitter: number
 }) {
   const {canvas, width, height, originX, originY, emitter} = options;

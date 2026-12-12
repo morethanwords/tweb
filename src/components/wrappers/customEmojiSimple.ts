@@ -15,9 +15,6 @@ export function wrapAdaptiveCustomEmoji(options: {
 
   const loadPromise = (async() => {
     const doc = await rootScope.managers.appEmojiManager.getCustomEmojiDocument(docId);
-    // * an emoji of the text's colour is drawn in the colour it is given (wrapSticker falls back to the
-    // * text's own), never as its thumbnail, which keeps the artwork's colour: black on a dark theme. It
-    // * stays still all the same (`play: false`), only tinted; an emoji of its own colours keeps them
     const isTextColor = markTextColorEmoji(container, doc);
 
     await wrapSticker({
@@ -28,6 +25,7 @@ export function wrapAdaptiveCustomEmoji(options: {
       play: false,
       withThumb: false,
       group: 'none',
+      // Text-colour emoji need a tinted frame because a thumbnail retains the artwork's colour.
       static: !isTextColor && !wrapOptions?.textColor,
       middleware: wrapOptions?.middleware,
       textColor: wrapOptions?.textColor,
@@ -39,8 +37,6 @@ export function wrapAdaptiveCustomEmoji(options: {
       noOffscreen: true
     }).then(res => res.render);
   })();
-  // * nobody has to wait for it: a row torn down mid-load (an account switch tears down all of them)
-  // * rejects it with MIDDLEWARE, which is no error
   loadPromise.catch(noop);
 
   return {container, loadPromise};

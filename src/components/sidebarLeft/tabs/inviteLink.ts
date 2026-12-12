@@ -35,22 +35,14 @@ export class InviteLink {
     class: className
   }: {
     buttons?: Parameters<typeof ButtonMenuToggle>[0]['buttons'],
-    /**
-     * The action under the link. An array puts them side by side in one row —
-     * the Call Link box needs Share and Copy together.
-     */
     button?: HTMLButtonElement | HTMLButtonElement[] | false,
     onButtonClick?: () => void,
     listenerSetter: ListenerSetter,
     url?: string,
     noRightButton?: boolean,
     onClick?: () => void,
-    /**
-     * A link someone else chose, which opens from here: written out whole, as it opens, on as many lines as it takes.
-     * The short form of an own link cuts its middle, where the host of a long one ends.
-     */
+    /** A link someone else chose: written out whole on as many lines as it takes; the short form cuts the middle, where the host of a long one ends. */
     whole?: boolean,
-    /** Extra class on the container, for a caller that places it itself. */
     class?: string
   }) {
     this.onButtonClick = onButtonClick;
@@ -130,11 +122,7 @@ export class InviteLink {
       s = url.split('//').slice(1).join('//');
     }
 
-    // Middle truncation, so both ends of the link survive a narrow box: the
-    // same element documents and audio trim their file names with.
     const element = MiddleEllipsisElement.create();
-    // * a link reads left to right by its own letters (a trailing `_` of the hash stays at its end),
-    // * yet sits at the start of the box in RTL
     setDirection(element);
     element.textContent = wrapPlainText(s);
 

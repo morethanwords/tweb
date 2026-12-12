@@ -2,12 +2,6 @@ import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBu
 import '@helpers/peerIdPolyfill';
 import {createPendingWidgetEditHandler} from '@components/chat/bubbleParts/widgetEdit';
 
-/**
- * An edit goes into a bubble as it stands where its parts can take it: what a part of it updates itself
- * (`updateLocalOnEdit`: a poll, a widget) and its text's body. A part that says it cannot (`false`: a widget whose
- * shell or id changed, a caption coming or going among it) has the bubble rendered anew, whatever the body would take.
- */
-
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 
 beforeAll(async() => {
@@ -49,7 +43,6 @@ test('the body alone, or nothing', () => {
   expect(makeHarness(undefined, true).harness.editInPlace(document.createElement('div'), message)).toBe(true);
   const {harness, bubble} = makeHarness(undefined, false);
   expect(harness.editInPlace(bubble, message)).toBe(false);
-  // * a service message has no body
   expect(harness.editInPlace(bubble, {...message, _: 'messageService'})).toBe(false);
 });
 
@@ -60,6 +53,5 @@ test('a widget\'s bubble whose widget does not run (still loading, or failed to 
   harness.updateLocalOnEdit.set(bubble, createPendingWidgetEditHandler(rendered));
   expect(harness.editInPlace(bubble, {...rendered, media: widget([2])})).toBe(false);
   expect(harness.updateSolidMessageBody).not.toHaveBeenCalled();
-  // * what changes none of it (a reaction) the caption's body takes
   expect(harness.editInPlace(bubble, {...rendered, reactions: {_: 'messageReactions', pFlags: {}, results: []}})).toBe(true);
 });

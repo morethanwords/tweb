@@ -1,6 +1,4 @@
 export default function setCaretAt(node: Node) {
-  // node.appendChild(document.createTextNode(''));
-
   const originalNode = node;
   node = node.previousSibling;
 

@@ -1,8 +1,3 @@
-/*
- * Settings → Privacy → Passkeys: a passkey's row goes once the server has deleted it. One the server refused to
- * delete is still on the account, so its row stays, usable again, and the refusal is said in the generic error toast;
- * the list is the one Privacy keeps, so a row dropped by mistake stayed gone until Privacy was opened anew.
- */
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import {createStore} from 'solid-js/store';
@@ -85,7 +80,6 @@ function mount(list: Passkey[]) {
 
 const titles = (container: HTMLElement) => Array.from(container.querySelectorAll('.row-title'), (el) => el.textContent);
 
-/** presses Delete in the row's menu and confirms, then lets the server's answer arrive */
 async function deleteRow(index: number) {
   const button = mocks.rows[index].contextMenu.buttons.find((button) => button.text === 'Delete');
   await button.onClick();

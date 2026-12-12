@@ -1,14 +1,9 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
-/**
- * The service worker's cache cleaner, every 10 minutes: entries past the cache's lifetime go, then the oldest ones
- * until the caches fit the size limit. A round that failed must not be the last one.
- */
 const state = vi.hoisted(() => ({
   settings: {cacheTTL: 1000, cacheSize: 100} as any,
   failSettingsOnce: false,
   getCalls: 0,
-  // * per storage: the entries it has
   storages: {} as Record<string, {entries: {url: string, time: number, size: number}[]}>,
   deleted: [] as string[]
 }));

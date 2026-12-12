@@ -49,7 +49,6 @@ type StarGiftResult = {
   args?: MaybePromise<FormatterArgument>[];
 };
 
-// * a faithful port of the star gift service texts: who paid, who received it and whether it went to a channel
 export function getStarGiftActionLangParams(options: {
   message: Pick<Message.messageService, 'pFlags' | 'peerId' | 'fromId'>,
   action: StarGiftAction,
@@ -76,9 +75,7 @@ export function getStarGiftActionLangParams(options: {
   if(action._ === 'messageActionStarGift') {
     const giftStars = +(action.gift as StarGift.starGift).stars;
     const upgradeStars = +(action.upgrade_stars || 0);
-    // * `prepaid_upgrade` is the separate message about somebody paying for the upgrade: it costs the
-    // * upgrade alone. `upgrade_separate` marks a gift whose upgrade was paid later by someone else, so
-    // * its price no longer includes it; otherwise an upgrade bought with the gift is part of the price
+    // `prepaid_upgrade` is the separate message about someone paying for the upgrade: its price is the upgrade alone. `upgrade_separate`: the upgrade was paid later by someone else, so the price excludes it
     const prepaidUpgrade = !!action.pFlags.prepaid_upgrade;
     const stars = prepaidUpgrade ? upgradeStars : giftStars + (action.pFlags.upgrade_separate ? 0 : upgradeStars);
     // * for a prepaid upgrade `from_id` is the one who sent the gift itself, not the payer
@@ -129,7 +126,7 @@ export function getStarGiftActionLangParams(options: {
     };
   }
 
-  if(action.pFlags.prepaid_upgrade) { // * somebody else has paid for this upgrade
+  if(action.pFlags.prepaid_upgrade) {
     return {
       langPackKey: message.pFlags.out ? 'ActionGiftUpgradedHelpedSelf' : 'ActionGiftUpgradedHelped',
       args: [peerTitle(message.peerId)]

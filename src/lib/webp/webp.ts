@@ -29,19 +29,16 @@ function getWebpSize(data: Uint8Array) {
     }
   }
 
-  // * the picture's own chunk ends within the file too
   if(offset + 8 > data.length || offset + 8 + readUint(data, offset + 4, 4) > data.length) {
     return;
   }
 
   if(!isExtended && isFourCC(data, offset, 'VP8L') && offset + 13 <= data.length) {
-    // * the signature, then 14 bits of width - 1 and 14 bits of height - 1
     const bits = readUint(data, offset + 9, 4);
     return {width: (bits & 0x3fff) + 1, height: (bits >>> 14 & 0x3fff) + 1};
   }
 
   if(isFourCC(data, offset, 'VP8 ') && offset + 18 <= data.length) {
-    // * the frame tag and the start code, then 14 bits of width and 14 bits of height, two bytes each
     return {width: readUint(data, offset + 14, 2) & 0x3fff, height: readUint(data, offset + 16, 2) & 0x3fff};
   }
 }
@@ -49,7 +46,7 @@ function getWebpSize(data: Uint8Array) {
 export function webp2png(data: Uint8Array) {
   const size = getWebpSize(data);
   if(!size || size.width * size.height > MAX_PIXELS) {
-    /** VP8_STATUS_UNSUPPORTED_FEATURE = 4: the file is given back as it came, as one the decoder cannot read is */
+    // 4 is libwebp's VP8_STATUS_UNSUPPORTED_FEATURE. Callers fall back to the original WebP bytes.
     return {status: 4, bytes: data};
   }
 
@@ -61,7 +58,6 @@ export function webp2png(data: Uint8Array) {
   decoder.WebPInitDecoderConfig(config);
   decoder.WebPGetFeatures(data, data.length, bitstream);
 
-  /** MODE_RGBA = 1 MODE_ARGB = 4, */
   buffer.J = 1;
 
   let status;

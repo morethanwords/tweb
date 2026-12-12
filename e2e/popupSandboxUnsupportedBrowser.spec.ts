@@ -1,9 +1,6 @@
 import {expect} from '@playwright/test';
 import {test} from './workerContext';
 
-// * index.html's page for a browser the app does not work in (issue #70): it stands in place of the app, which never
-// * starts, and the app can be opened anyway from the keyboard, a choice that outlives a reload. Each test has a
-// * context of its own: what it takes away from the browser must not reach the next test
 test('a browser without a feature the app needs gets the page instead of the app, and may open it anyway', async({browser, baseURL}) => {
   const context = await browser.newContext({baseURL});
   // * `@property` came to Firefox in 128
@@ -17,7 +14,6 @@ test('a browser without a feature the app needs gets the page instead of the app
   await expect(notice.getByRole('heading', {name: 'This browser is not supported'})).toBeVisible();
   await expect(notice.getByRole('link', {name: 'Get the Telegram app'})).toHaveAttribute('href', 'https://telegram.org/apps');
 
-  // * by `load` a module script that was to run has run: none of the app did, and the rest of the page is not there
   await page.waitForLoadState('load');
   expect(await page.evaluate(() => ({
     app: typeof(window.popupSandbox),

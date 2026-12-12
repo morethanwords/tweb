@@ -16,7 +16,6 @@ declare global {
   interface AddEventListenerOptions extends EventListenerOptions {
     once?: boolean;
     passive?: boolean;
-    // ls?: ListenerSetter;
   }
 
   interface HTMLCanvasElement {
@@ -29,7 +28,6 @@ declare global {
     timeSpan?: HTMLElement;
     onMiniVideoMouseMove?: (e: MouseEvent) => void;
     message?: Message;
-    // middleware?: Middleware;
   }
 
   interface HTMLMediaElement {
@@ -51,7 +49,6 @@ declare global {
     documentPictureInPicture?: DocumentPictureInPicture;
   }
 
-  // https://developer.chrome.com/docs/web-platform/document-picture-in-picture
   interface DocumentPictureInPictureOptions {
     width?: number;
     height?: number;
@@ -120,19 +117,14 @@ declare global {
 
   const navigation: Navigation;
 
-  // * until here
 
-  // typescript is lack of types
   interface Selection {
     modify(alter: 'move' | 'extend', direction: 'forward' | 'backward' | 'left' | 'right', granularity: 'character' | 'word' | 'sentence' | 'line' | 'paragraph' | 'lineboundary' | 'sentenceboundary' | 'paragraphboundary' | 'documentboundary'): void;
   }
 
   type UserId = User.user['id'];
   type ChatId = Chat.chat['id'];
-  // type PeerId = `u${UserId}` | `c${ChatId}`;
-  // type PeerId = `${UserId}` | `-${ChatId}`;
   type PeerId = number;
-  // type PeerId = number;
   type BotId = UserId;
   type DocId = Document.document['id'];
   type Long = string | number;
@@ -146,7 +138,6 @@ declare global {
     'advanced_chat_management' | 'no_ads' | 'app_icons' | 'infinite_reactions' |
     'animated_userpics' | 'premium_stickers' | 'peer_colors' | 'wallpapers' |
     'saved_tags' | 'last_seen' | 'message_privacy' | 'pm_noforwards' |
-    // Telegram Business — the `business_promo_order` set
     'business_location' | 'business_hours' | 'quick_replies' | 'greeting_message' |
     'away_message' | 'business_bots' | 'business_links' | 'business_intro' | 'folder_tags';
 

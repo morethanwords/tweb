@@ -17,7 +17,6 @@ import styles from '@components/chatTips/chatTips.module.scss';
 import A11yButton from '@components/a11yButton';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
-/** macOS shows three featured packs side by side in the content slot. */
 const SETS_LIMIT = 3;
 
 const COVER_SIZE = 88;
@@ -30,11 +29,6 @@ const MODES: [SuggestMode, Icon, LangPackKey][] = [
   ['all', 'stickers_face', 'SuggestStickersAll']
 ];
 
-/**
- * Stickers tip — macOS' `WidgetStickersController`: the "Suggest Stickers by Emoji" mode in the
- * button row (the same `settings.stickers.suggest` key Stickers and Emoji writes), a few trending
- * packs as the content, and a line pointing at the full Trending list.
- */
 export default function StickersTipCard() {
   const {appSidebarLeft, rootScope} = useHotReloadGuard();
   const [appSettings, setAppSettings] = useAppSettings();
@@ -70,20 +64,15 @@ export default function StickersTipCard() {
   );
 }
 
-/** One trending pack: its cover sticker over the pack title. Clicking it opens the pack. */
 function TrendingStickerSet(props: {set: StickerSet.stickerSet}) {
   const {rootScope} = useHotReloadGuard();
   const input = createMemo(() => getStickerSetInputByStickerSet(props.set));
 
-  // `getFeaturedStickers` only caches the pack headers, so the cover is fetched per pack (from
-  // the manager's own cache on every visit after the first).
   const [cover] = createResource(async() => {
     const set = await rootScope.managers.appStickersManager.getStickerSet(input());
     return set.documents.find((doc) => doc._ !== 'documentEmpty');
   });
 
-  // Named by the pack title under the cover; the cover itself is decoration. A native button only
-  // with the keyboard layer: it takes the focus on click.
   return (
     <A11yButton
       class={styles.stickerSet}

@@ -14,14 +14,8 @@ import styles from '@components/popups/rateCall.module.scss';
 
 export const CALL_RATING_MAX = 5;
 
-/**
- * A rating below this asks what went wrong; one at or above it is sent as it is, with no comment —
- * Android `VoIPHelper.showRateAlert`, iOS `CallRatingController`, macOS
- * `CallRatingModalViewController` all draw the line at 4 stars.
- */
 export const CALL_RATING_FEEDBACK_BELOW = 4;
 
-/** tdesktop `RateCallBox`: `kRateCallCommentLengthMax`. */
 const COMMENT_MAX_LENGTH = 200;
 
 export type CallRatingProblem =
@@ -35,11 +29,6 @@ export type CallRatingProblem =
   'silent_remote' |
   'dropped';
 
-/**
- * What went wrong, in the official clients' order. The tag is what reaches the server: each ticked
- * problem goes into the comment as `#tag` (Android `showRateAlert`, iOS `CallFeedbackReason.hashtag`).
- * The two video problems are only asked about a video call.
- */
 const PROBLEMS: Array<{tag: CallRatingProblem, langKey: LangPackKey, video?: true}> = [
   {tag: 'distorted_video', langKey: 'RateCallVideoDistorted', video: true},
   {tag: 'pixelated_video', langKey: 'RateCallVideoPixelated', video: true},
@@ -58,11 +47,6 @@ export function getCallRatingProblems(isVideo: boolean) {
   return PROBLEMS.filter((problem) => isVideo || !problem.video);
 }
 
-/**
- * The `comment` of `phone.setCallRating`: what the user typed, then the ticked problems as hashtags
- * on a line of their own (iOS `CallFeedbackController`). A good rating carries neither — the clients
- * only ask for them below `CALL_RATING_FEEDBACK_BELOW`.
- */
 export function composeCallRatingComment(rating: number, problems: CallRatingProblem[], comment = '') {
   if(rating >= CALL_RATING_FEEDBACK_BELOW) {
     return '';
@@ -77,26 +61,15 @@ export function composeCallRatingComment(rating: number, problems: CallRatingPro
 }
 
 export type RateCallPopupOptions = {
-  /** The call being rated. Its access hash is gone from `phoneCallDiscarded`, so it comes from the instance. */
+  // Take the access hash from the call instance. phoneCallDiscarded does not carry it.
   call: InputPhoneCall,
-  /** Asks about the picture too. */
   isVideo?: boolean,
-  /** Rated from the user's own action rather than the server's `need_rating`. */
   userInitiative?: boolean,
-  /** Stars to start with — the sandbox opens the "what went wrong" state with it. */
   rating?: number,
-  /** The call's account, which the tab may no longer show; the tab's when left out. */
   managers?: AppManagers
 };
 
-/**
- * "Please rate the quality of your Telegram call" — five stars, and below four a list of what went
- * wrong plus an optional comment. Send rates the call; closing the popup any other way sends nothing.
- *
- * tdesktop and Android keep the choice and the sending apart (a Send button), unlike iOS and macOS,
- * which send on the tap of a star: with the stars a radio group, arrow keys move the choice, and a
- * choice that sent itself could not be walked through.
- */
+// Keep submission separate from choosing a star so arrow keys can move through the radio group without sending a rating.
 export default function showRateCallPopup(options: RateCallPopupOptions) {
   const isVideo = !!options.isVideo;
   const problems = getCallRatingProblems(isVideo);
@@ -111,7 +84,7 @@ export default function showRateCallPopup(options: RateCallPopupOptions) {
     const labelId = groupName + '-label';
     const problemsLabelId = groupName + '-problems';
 
-    // Built once, so text typed under a low rating survives a detour through a higher one.
+    // Create the field outside the conditional feedback section so changing the rating preserves the comment draft.
     const commentField = new InputField({
       label: 'VoipFeedbackCommentHint',
       plainText: true,
@@ -119,7 +92,6 @@ export default function showRateCallPopup(options: RateCallPopupOptions) {
     });
     commentField.container.classList.add(styles.comment);
 
-    // The popup opens on the stars — on the chosen one if there is one, as Tab into a radio group does.
     const starInputs: HTMLInputElement[] = [];
 
     const toggleProblem = (tag: CallRatingProblem, checked: boolean) => {
@@ -129,8 +101,6 @@ export default function showRateCallPopup(options: RateCallPopupOptions) {
     const send = () => {
       const value = rating();
       const comment = composeCallRatingComment(value, checkedProblems(), commentField.value);
-      // tdesktop closes its box whether the request goes through or not: there is nothing the user
-      // could do about a failed rating.
       (options.managers ?? rootScope.managers).appCallsManager.setCallRating(options.call, value, comment, options.userInitiative)
       .catch((err) => {
         console.error('phone.setCallRating failed', err);
@@ -158,7 +128,6 @@ export default function showRateCallPopup(options: RateCallPopupOptions) {
               <For each={STARS}>{(value) => (
                 <label
                   class={classNames(styles.star, value <= (hoveredRating() || rating()) && styles.isFilled)}
-                  // a preview for the mouse only: a touch has no hover to take back
                   onPointerEnter={(event) => event.pointerType === 'mouse' && setHoveredRating(value)}
                 >
                   <input

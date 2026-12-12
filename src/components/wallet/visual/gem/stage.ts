@@ -1,38 +1,5 @@
-// One WebGL2 context draws every gem on the page — offscreen — and each gem's
-// frame is copied into its own 2D canvas. The gem shader is heavy: this way it
-// is compiled once, and a new gem (a flying one, one in a row) is only its
-// state, with no frame hitch on compilation.
-//
-// GemView is one gem: canvas, style, motion, bursts. A port of
-// LuxDiamondRenderer + LuxDiamondStyle.
-//
-// Usage — what a screen calls (see the amount screen of the design):
-//
-//   const gem = new GemView(canvas, {appearance: Appearance.blue, rotationSpeed: 2 * Math.PI / 26,
-//     widthPoints: 32, lightBackground: true, starEmission: 0.28, burstSize: 0.25, starZoom: 0.55});
-//     // Throws when WebGL2 is unavailable: catch it and show the flat (SVG) gem instead.
-//   gem.setSize(220, pixelRatio());        // square canvas: side in CSS px, pixels per px
-//   canvas.style.width = canvas.style.height = '220px';
-//
-//   // Every frame of the screen's loop (now = clock.now(), seconds):
-//   gem.style.widthPoints = ...;           // style fields are live: widthPoints, rotationSpeed,
-//   gem.render(now);                       // swayScale, starOpacity, backgroundStars, hideStone…
-//
-//   gem.kick(velocity, decay);             // a spin push per typed glyph / swap (rad/s, seconds)
-//   gem.burst();                           // star burst (needs style.backgroundStars = true)
-//   gem.beginDrag(t); gem.drag(dx, dy, t); gem.endDrag(velocityX, t, cancelled);  // finger
-//   gem.resetClock();                      // the screen reopens: no dt jump on the next frame
-//   gem.bursts = [];                       // drop the bursts in flight
-//   other.adopt(gem);                      // hand the pose over to another gem (the flight)
-//
-//   // The amount seen through the grown gem: glyphs drawn into a canvas the size of the gem
-//   // canvas, plus the gem's hull from gemHull(gemAssets().outline, gem.pose.yaw, gem.pose.pitch,
-//   // gem.style.widthPoints / 2 * 0.96) shifted to the canvas centre:
-//   gem.setText(glyphCanvas);
-//   gem.setLens({hull, center: [110, 110], strength, spin: gem.pose.yaw, textScale: 1, textShift: 0, opacity: 0.55});
-//   gem.setLens(null);
-//
-//   gem.destroy();                         // the shared context goes away with the last gem
+// One offscreen WebGL2 context draws every gem on the page and each frame is copied into the gem's own 2D canvas:
+// the heavy shader compiles once, so a new gem causes no hitch.
 
 import {
   gemAssets,
@@ -62,37 +29,27 @@ export type Appearance = typeof Appearance[keyof typeof Appearance];
 
 export interface GemStyle {
   appearance: Appearance,
-  /** Own rotation, rad/s. */
   rotationSpeed: number,
   sparkles: boolean,
   refraction: number,
   brightness: number,
-  /** Gem width in canvas points. */
   widthPoints: number,
-  /** Growth under the finger. */
   dragGrow: number,
   growDamping: number,
-  /** Inertia after a finger throw. */
   releaseDecay: number,
   swayScale: number,
-  /** Tilt from outside. */
   tilt: number,
-  /** Turn from outside. */
   lean: number,
   leanFrequency: number,
   leanDamping: number,
-  /** Star bursts around. */
   backgroundStars: boolean,
   starOpacity: number,
   starZoom: number,
   starEmission: number,
   burstSize: number,
-  /** The gem flew away — only the stars play out. */
   hideStone: boolean,
   lightBackground: boolean,
-  /** Down from the canvas centre, points: the stone and its stars. */
   verticalOffset: number,
-  /** The stone floats up and down this far, points, once in `floatPeriod` seconds. */
   floatAmplitude: number,
   floatPeriod: number
 }
@@ -138,17 +95,13 @@ export interface GemBurst {
   seed: number
 }
 
-/** The amount seen through the grown gem, in points of the gem canvas. */
 export interface GemLens {
   hull: Vec2[],
   center: Vec2,
   strength: number,
   spin: number,
-  /** The canvas has grown — the glyphs go back to their size. */
   textScale: number,
-  /** The canvas moved right — the glyphs stay in place. */
   textShift: number,
-  /** 0.65 when omitted. */
   opacity?: number
 }
 
@@ -160,7 +113,6 @@ interface SparkleMesh {
 let stageInstance: GemStage = null;
 let stageUsers = 0;
 
-/** The shared context. Created with the first gem, released with the last one. */
 function acquireGemStage(): GemStage {
   if(!stageInstance) stageInstance = new GemStage();
   ++stageUsers;
@@ -283,12 +235,10 @@ class GemStage {
     return t;
   }
 
-  /** Draw the gem into the shared context and copy it into its canvas. */
   public draw(view: GemView) {
     const gl = this.gl;
     const W = view.canvas.width, H = view.canvas.height;
     if(W < 1 || H < 1) return;
-    // The shared canvas grows to the largest gem and stays that size.
     if(this.canvas.width < W || this.canvas.height < H) {
       this.canvas.width = Math.max(this.canvas.width, W);
       this.canvas.height = Math.max(this.canvas.height, H);
@@ -307,7 +257,6 @@ class GemStage {
     const t = view.elapsed;
     const model = rotation(m.pitch, m.yaw + view.lean);
     const proj = projection(W / H, Math.min(2.4, Math.max(0.05, m.zoom * view.zoom() * view.grow)));
-    // Down by this many points (iOS DiamondRenderer): y in clip space goes up, by its share of the canvas.
     let shift = s.verticalOffset;
     if(s.floatAmplitude && s.floatPeriod > 0) {
       shift += s.floatAmplitude * Math.sin(2 * Math.PI * t / s.floatPeriod);
@@ -326,7 +275,6 @@ class GemStage {
     const main = mainPlacement(model, Math.hypot(dy, next.pitch - m.pitch) / ahead);
     const light = lightState(t);
 
-    // The stars are behind the gem.
     if(s.backgroundStars && s.starOpacity > 0.001 && view.bursts.length) {
       gl.disable(gl.DEPTH_TEST);
       gl.disable(gl.CULL_FACE);
@@ -334,7 +282,6 @@ class GemStage {
       gl.useProgram(this.star);
       const tu = this.tu;
       const stars = starProjection(W / H, Math.max(0.2, s.starZoom));
-      // The stars go down with the stone, but do not float with it.
       stars[13] -= 2 * s.verticalOffset / view.cssSize;
       gl.uniformMatrix4fv(tu.u_projection, false, stars);
       gl.uniform4f(tu.u_appearance, s.appearance, 0, 0, 0);
@@ -403,7 +350,6 @@ class GemStage {
         gl.drawArraysInstanced(gl.TRIANGLES, 0, this.smallSparkle.count, 7);
       }
 
-      // The amount through the grown gem.
       const lens = view.lensState;
       if(lens && view.textTexture && lens.hull.length > 2 && lens.strength > 0.002) {
         gl.disable(gl.DEPTH_TEST);
@@ -437,7 +383,6 @@ class GemStage {
     }
     gl.bindVertexArray(null);
 
-    // The frame goes into the gem's canvas: from the bottom-left corner of the shared one.
     const ctx = view.ctx;
     ctx.clearRect(0, 0, W, H);
     ctx.drawImage(this.canvas, 0, CH - H, W, H, 0, 0, W, H);
@@ -450,7 +395,6 @@ class GemStage {
   }
 }
 
-/** One gem on the page. */
 export class GemView {
   public canvas: HTMLCanvasElement;
   public ctx: CanvasRenderingContext2D;
@@ -462,21 +406,18 @@ export class GemView {
   public lean: number;
   public leanVelocity: number;
   public elapsed: number;
-  /** null until the first frame after a (re)start. */
   public lastTime: number;
   public cssSize: number;
   public bursts: GemBurst[];
   public nextSeed: number;
   public lensState: GemLens;
   public textTexture: WebGLTexture;
-  /** Drag sensitivity in points; the canvas size when unset. */
   public dragScale: number;
   private stage: GemStage;
   private destroyed = false;
   private tapStreak = 0;
   private lastTapTime: number;
 
-  /** Throws when WebGL2 is unavailable. */
   constructor(canvas: HTMLCanvasElement, style: Partial<GemStyle> = {}) {
     this.stage = acquireGemStage();
     this.canvas = canvas;
@@ -497,7 +438,6 @@ export class GemView {
     this.textTexture = null;
   }
 
-  /** The canvas is square: `size` — side in points, `pixelRatio` — pixels per point. */
   public setSize(size: number, pixelRatio: number) {
     this.cssSize = size;
     const px = Math.max(1, Math.round(size * pixelRatio));
@@ -509,11 +449,9 @@ export class GemView {
   }
 
   public zoom(): number {
-    // The projection keeps the height; the canvas is square — the gem is exactly the given width.
     return this.style.widthPoints * 1.52 / Math.max(this.cssSize, 1);
   }
 
-  /** The amount's glyphs on the gem canvas — for their copy seen through it. */
   public setText(source: TexImageSource) {
     if(this.destroyed) return;
     const gl = this.stage.gl;
@@ -542,10 +480,6 @@ export class GemView {
     this.motion.drag(dx, dy, this.dragScale || this.cssSize, time);
   }
 
-  /**
-   * Released. A fast throw spins the gem up, or pushes it by `releaseImpulse` rad/s when given; a tap
-   * (`tapDirection`: −1 the left half, 1 the right one) spins it towards the tapped side.
-   */
   public endDrag(velocityX: number, time: number, cancelled = false, tapDirection?: number, releaseImpulse?: number) {
     this.updateMotion(time);
     this.motion.step(0, this.style.rotationSpeed, this.elapsed);
@@ -559,10 +493,6 @@ export class GemView {
     }
   }
 
-  /**
-   * A tap spins the gem (iOS InteractiveDiamondLayer.tapSpin): the way it already went, or towards the tapped
-   * side; taps in a row speed it up, the fourth reaches the top speed with a burst of stars and a long fall-off.
-   */
   public tapSpin(direction: number, time: number) {
     const current = this.motion.spinAtPress;
     const sign = Math.abs(current) > 0.5 ? Math.sign(current) : direction;
@@ -576,22 +506,16 @@ export class GemView {
     if(reachedTop) this.burst();
   }
 
-  /** A spin push: rad/s and the time it takes to fall off by e. Pushes add up. */
   public kick(velocity: number, decay = 0.7) {
     this.motion.spin(velocity, decay);
   }
 
-  /** A new star burst. */
   public burst() {
     if(this.bursts.length >= 3) this.bursts.shift();
     this.bursts.push({start: this.elapsed, seed: this.nextSeed});
     this.nextSeed = (this.nextSeed + 1) % 65536;
   }
 
-  /**
-   * Take another gem's pose — with no jump of the facets. Its motion, springs
-   * and sparkle clock too: the gem continues instead of starting over.
-   */
   public adopt(other: GemView) {
     this.motion = other.motion.clone();
     this.elapsed = other.elapsed;
@@ -647,7 +571,6 @@ export class GemView {
     this.stage.draw(this);
   }
 
-  /** Frees the gem's texture and its share of the common context. */
   public destroy() {
     if(this.destroyed) return;
     this.destroyed = true;

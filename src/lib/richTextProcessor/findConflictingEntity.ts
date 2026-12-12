@@ -12,7 +12,6 @@ function isQuoteException(newEntity: MessageEntity, singleType: MessageEntity['_
   return newEntity._ === 'messageEntityBlockquote' && PASS_SINGLE_CONFLICTING_ENTITIES_WITH_QUOTE.has(singleType);
 }
 
-/** Whether an entity of `currentType` holding the whole of `newEntity` keeps it out. */
 function isConflictingType(currentType: MessageEntity['_'], newEntity: MessageEntity, quoteException: boolean) {
   return newEntity._ === currentType ||
     (
@@ -67,7 +66,6 @@ export default function findConflictingEntity(
   });
 }
 
-/** Entities in the order of their offsets, with the furthest end reached by each prefix of them. */
 type EntityReach = {offsets: number[], furthestEnds: number[]};
 
 function createEntityReach(entities: MessageEntity[]): EntityReach {
@@ -84,7 +82,6 @@ function createEntityReach(entities: MessageEntity[]): EntityReach {
   return {offsets, furthestEnds};
 }
 
-/** Whether one of the entities starts before `start` (or at it) and ends after `end` (or at it). */
 function hasEntitySpanning(reach: EntityReach, start: number, orAtStart: boolean, end: number, orAtEnd: boolean) {
   const {offsets, furthestEnds} = reach;
   // * offsets are whole numbers: at most `start` is less than the next one
@@ -94,11 +91,7 @@ function hasEntitySpanning(reach: EntityReach, start: number, orAtStart: boolean
   return furthestEnd > end || (orAtEnd && furthestEnd === end);
 }
 
-/**
- * `findConflictingEntity` for many new entities against the same current ones, each answered in
- * logarithmic time instead of a pass over all of them: the current entities are a message's, its
- * sender's to make thousands of, and so are the entities found in its text.
- */
+/** `findConflictingEntity` for many new entities against the same current ones, each in logarithmic time: a message's entities can be thousands */
 export function createEntityConflictCheck(currentEntities: MessageEntity[]) {
   let all: EntityReach, singles: EntityReach;
   const byNewType = new Map<MessageEntity['_'], EntityReach>();

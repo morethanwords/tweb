@@ -4,9 +4,6 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-// * a chat's private comment that stays half in sight a whole second, in a tab that is seen, gets opening it ready
-// * (chatCard/commentSight): one observer for every comment, a sliver or a hidden tab counting for nothing
-
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {resetDocumentVisibility, setDocumentVisibility} from '@/tests/helpers/documentVisibility';
 import createTimerWindow from '@/tests/helpers/timerWindow';
@@ -31,7 +28,6 @@ describe('watchCommentSight', () => {
   const watch = (element: Element) => stops.push(watchCommentSight(element));
   const see = (target: Element, intersectionRatio: number) => live()[0].callback([{target, intersectionRatio}]);
   type FakeChat = {bubbles: {chatInner: HTMLElement}};
-  /** the app's chats as far as the sighting looks at them: the one shown, and its changes */
   const fakeAppImManager = async(chat: FakeChat) => {
     const {default: EventListenerBase} = await import('@helpers/eventListenerBase');
     return Object.assign(new EventListenerBase<{chat_changing: (details: {to: FakeChat}) => void}>(), {chat});
@@ -101,7 +97,6 @@ describe('watchCommentSight', () => {
   });
 
   test('something over the chat (the media viewer, a popup) stops the count, and a whole second starts anew once it goes', async() => {
-    // * the one the module just imported has
     const {default: overlayCounter} = await import('@helpers/overlayCounter');
     const element = document.createElement('div');
     watch(element);
@@ -176,7 +171,6 @@ describe('watchCommentSight', () => {
       watch(element);
       see(element, 1);
       vi.advanceTimersByTime(SIGHT / 2);
-      // * the card stays intersecting all along (a crossfade), the chat shown is another one
       switchTo(another);
       vi.advanceTimersByTime(SIGHT / 4);
       switchTo(its);

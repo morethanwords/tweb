@@ -5,14 +5,10 @@ import deferredPromise from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 
-// The sign-in QR code's first token is asked for while the QR library loads. A library that takes longer than the token
-// lives must not have an expired code drawn - one nobody can sign in with: a fresh token is asked for and drawn instead.
-
 const mocks = vi.hoisted(() => ({
   exportLoginToken: vi.fn(),
   paintQrCode: vi.fn(),
   library: undefined as Promise<unknown>,
-  // * how long the worker takes to answer the next ask for the clock's offset
   offsetDelay: 0
 }));
 
@@ -94,7 +90,6 @@ test.each([
   expect(drawnTokens()[0]).toBe(`tg://login?token=Ag`);
 });
 
-// * the painter fetches the logo and draws for a while: a token good as drawing began may run out before it is done
 test('a token that runs out while its code is drawn is not shown: a fresh one is, asked for once', async() => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']});
   const drawTimes = [29_000];
@@ -124,7 +119,6 @@ test('a token that runs out while its code is drawn is not shown: a fresh one is
   expect(mocks.exportLoginToken).toHaveBeenCalledTimes(2);
 });
 
-// * the worker answers the clock's offset late (busy, or the tab suspended): the time left is read after the answer
 test('a token that runs out while the clock\'s offset is asked for is not shown: a fresh one is', async() => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']});
   const drawTimes = [20_000];
@@ -136,7 +130,6 @@ test('a token that runs out while the clock\'s offset is asked for is not shown:
     const drawTime = drawTimes.shift();
     if(drawTime) {
       await pause(drawTime);
-      // * drawn with 10 s left: the answer to the last check comes with 1 s left
       mocks.offsetDelay = 9_000;
     }
 
@@ -149,7 +142,6 @@ test('a token that runs out while the clock\'s offset is asked for is not shown:
   document.body.append(container);
   dispose = render(() => <SignQRCard spec={{name: 'signQR'} as any}/>, container);
 
-  // * every code ever shown, however briefly
   const revealed = new Set<string>();
   const observer = new MutationObserver(() => container.querySelectorAll('canvas').forEach((canvas) => {
     if(canvas.style.visibility !== 'hidden') revealed.add(canvas.dataset.token);
@@ -172,8 +164,6 @@ test('the library loaded while the first token is good: it is drawn at once, wit
   expect(mocks.exportLoginToken).toHaveBeenCalledTimes(1);
 });
 
-// * the theme changes while a new code is drawn hidden: the repaint of the code shown is of an older token, and never
-// * takes the new code's place - the new one is shown once drawn, and the repaint of the old one goes
 test('a theme change while a new code is drawn: the new code is shown, not the old one repainted', async() => {
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout', 'Date']});
   const {default: rootScope} = await import('@lib/rootScope');
@@ -201,7 +191,6 @@ test('a theme change while a new code is drawn: the new code is shown, not the o
   await vi.advanceTimersByTimeAsync(0);
   expect(shown()).toEqual(['tg://login?token=AQ']);
 
-  // * the second token's code is being drawn
   await vi.advanceTimersByTimeAsync(3000);
   expect(mocks.exportLoginToken).toHaveBeenCalledTimes(2);
   rootScope.dispatchEventSingle('theme_changed');
@@ -212,7 +201,6 @@ test('a theme change while a new code is drawn: the new code is shown, not the o
   expect(shown()).toEqual(['tg://login?token=Ag']);
   expect(container.querySelectorAll('canvas')).toHaveLength(1);
 
-  // * and a theme change after it repaints the new one
   rootScope.dispatchEventSingle('theme_changed');
   await vi.advanceTimersByTimeAsync(0);
   expect(shown()).toEqual(['tg://login?token=Ag']);

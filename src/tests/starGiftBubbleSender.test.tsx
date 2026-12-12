@@ -1,8 +1,3 @@
-/*
- * The gift card under a gift notice names who sent the gift. A notice that names no sender (a channel's gift sent
- * with the name hidden) is from a hidden author - not from "no peer", which the title would draw as a deleted
- * account.
- */
 import {beforeAll, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';
@@ -10,7 +5,6 @@ import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {applyLocalLangPack} from '@/tests/helpers/localLangPack';
 import {HIDDEN_PEER_ID, NULL_PEER_ID} from '@appManagers/constants';
 
-// * the title and the avatar show which peer they were asked to draw
 vi.mock('@components/peerTitleTsx', () => ({
   PeerTitleTsx: (props: {peerId: PeerId}) => {
     const element = document.createElement('span');

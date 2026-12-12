@@ -34,7 +34,6 @@ function legacyChatTableTitleNode(
         });
       }
     } catch{
-      // Fall through to the plain legacy title.
     }
   }
 

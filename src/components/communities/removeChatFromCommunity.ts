@@ -3,13 +3,6 @@ import {toastNew} from '@components/toast';
 import getPeerTitle from '@components/wrappers/getPeerTitle';
 import type {AppManagers} from '@lib/managers';
 
-/**
- * Unlinks a chat from a Community, asking first. Shared by every place that offers it —
- * the chat-list context menu and the Community settings list — so the wording, the toast
- * and the error handling can't drift apart.
- *
- * Returns whether the chat was actually removed (false when the user backed out).
- */
 export default async function removeChatFromCommunityWithConfirmation(options: {
   communityId: ChatId,
   peerId: PeerId,

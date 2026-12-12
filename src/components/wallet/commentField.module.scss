@@ -30,7 +30,6 @@
   margin: 0 !important;
 
   :global(.input-field-input) {
-    // * a long comment scrolls inside its field
     max-height: 7.5rem;
     overflow-y: auto;
     padding-right: calc(var(--padding-horizontal) - var(--border-width) + var(--comment-end));
@@ -42,12 +41,10 @@
   }
 }
 
-// * at the bottom, on the last line's baseline, before the lock (Android)
 .counter {
   position: absolute;
   bottom: .875rem;
   inset-inline-end: 1rem;
-  // * over the field's text box, which is positioned itself
   z-index: 1;
   font-size: .9375rem;
   line-height: 1.25rem;
@@ -71,7 +68,6 @@
   z-index: 1;
   color: var(--secondary-text-color);
 
-  // * blue while it is private, grey once public (Android)
   &.locked {
     color: var(--primary-color);
   }

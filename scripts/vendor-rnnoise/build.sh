@@ -1,16 +1,6 @@
 #!/bin/sh
 #
-# Rebuilds src/vendor/rnnoise from pinned sources (see its README.md):
-#   - rnnoise.wasm, rnnoise.nosimd.wasm: RNNoise's code, without a model
-#     (USE_WEIGHTS_FILE), built with wasi-sdk;
-#   - weights.bin: the model of the same release as an RNNoise weight blob,
-#     which the code loads at run time (rnnoise_model_from_buffer) — another
-#     model of the same architecture needs no rebuild.
-# Inputs: the RNNoise RNNOISE_VERSION release tarball, which carries its model
-# (checked against RNNOISE_SHA256); wasi-sdk (scripts/wasi-sdk.sh);
-# the three files next to this script: os_support.h (a header RNNoise's
-# generic code path includes but does not ship), and the WebAssembly SIMD int8
-# matrix kernels the SIMD build swaps in (vec_wasm_simd.h, nnet_default_simd.c).
+# Rebuilds src/vendor/rnnoise from pinned sources (see its README.md).
 #
 # usage: sh scripts/vendor-rnnoise/build.sh [work dir]   (Linux x86_64, gcc)
 set -eu
@@ -54,8 +44,6 @@ build() {
 build rnnoise.wasm -msimd128 "$HERE/nnet_default_simd.c"
 build rnnoise.nosimd.wasm "$R/nnet_default.c"
 
-# The release's model as a weight blob, without the float copies of its int8
-# layers that the runtime does not read.
 gcc -O1 -DDISABLE_DEBUG_FLOAT -I"$RNNOISE/include" -I"$R" "$R/write_weights.c" "$R/parse_lpcnet_weights.c" -lm -o write_weights
 ./write_weights
 mv weights_blob.bin "$VENDOR/weights.bin"

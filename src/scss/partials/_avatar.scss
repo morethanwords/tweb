@@ -69,7 +69,6 @@
 
 .avatar {
   border-radius: 50%;
-  /* overflow: hidden; */
 
   &-icon {
     font-size: calc(32px / var(--multiplier));
@@ -80,11 +79,11 @@
     }
 
     &-saved {
-      font-size: calc(30px / var(--multiplier)) !important; // ! IMPORTANT IS TEMPORARY
+      font-size: calc(30px / var(--multiplier)) !important;
     }
 
     &-reply_filled {
-      font-size: calc(28px / var(--multiplier)) !important; // ! IMPORTANT IS TEMPORARY
+      font-size: calc(28px / var(--multiplier)) !important;
     }
 
     &-deletedaccount {
@@ -102,22 +101,7 @@
     position: relative;
   }
 
-  // &.is-premium {
-  //   &:before {
-  //     font-size: .6875rem;
-  //     color: #fff;
-  //     position: absolute;
-  //     right: 0;
-  //     bottom: -.0625rem;
-  //     line-height: 1 !important;
-  //     z-index: 1;
-  //     pointer-events: none;
-  //   }
-  // }
-
   &-photo {
-    //width: 100% !important;
-    //height: 100% !important;
     width: var(--size) !important;
     height: var(--size) !important;
     border-radius: inherit !important;
@@ -133,10 +117,6 @@
       vertical-align: middle !important;
     }
   }
-
-  // path {
-  //   fill: white;
-  // }
 
   &.is-forum {
     border-radius: var(--avatar-border-radius-forum);
@@ -155,7 +135,6 @@
 
     .topic-icon {
       --size: inherit;
-      // --custom-emoji-size: var(--size);
     }
   }
 
@@ -171,7 +150,6 @@
       background-color: var(--avatar-online-color);
       width: 14px;
       height: 14px;
-      // * at the inline-end corner
       inset-inline-start: 2.4375rem;
       top: 2.4375rem;
     }
@@ -195,8 +173,6 @@
   &-stories-simple {
     --offset: -.25rem;
     position: absolute;
-    // width: var(--size);
-    // height: var(--size);
     top: var(--offset);
     right: var(--offset);
     bottom: var(--offset);
@@ -262,9 +238,6 @@
   }
 
   &.has-stories {
-    // --stories-size: calc(var(--size) - 6px);
-    // width: var(--stories-size) !important;
-    // height: var(--stories-size) !important;
     position: relative;
     background: none;
     pointer-events: all;
@@ -274,7 +247,6 @@
     }
   }
 
-  // * can get multiplier by diving 54 / X
   &-162 {
     --size: 162px;
     --multiplier: .333333;
@@ -402,7 +374,6 @@
 
   &-30 {
     --size: 30px;
-    // --multiplier: 1.8; // text won't be centered
     --multiplier: 1.6875;
   }
 

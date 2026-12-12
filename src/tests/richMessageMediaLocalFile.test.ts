@@ -21,9 +21,6 @@ import ThumbsStorage from '@lib/storages/thumbs';
 import {setEnvironment} from '@environment/utils';
 import type {Document, InputMedia, MessageMedia} from '@layer';
 
-// What the composer uploads is a file at hand, as a sent message's is: the media the server makes of
-// it is already there, so nothing downloads it back, and an audio plays from it.
-
 beforeEach(() => {
   let nextUrl = 0;
   mocks.createObjectURL.mockImplementation(() => `blob:test/local-${++nextUrl}`);
@@ -39,7 +36,6 @@ test('the uploaded audio is the local file: the server\'s document comes downloa
   const manager = new AppMessagesManager();
   const thumbsStorage = new ThumbsStorage();
   (thumbsStorage as any).accountNumber = 1;
-  // the stores saveDoc keeps, without the rest of what the manager sets up in a worker
   const docs = new AppDocsManager();
   Object.assign(docs, {docs: {}, altDocsByMainMediaDocument: {}, thumbsStorage, referencesStorage: {saveContext: vi.fn()}});
   const file = new File([new Uint8Array(1234)], 'track.mp3', {type: 'audio/mpeg'});

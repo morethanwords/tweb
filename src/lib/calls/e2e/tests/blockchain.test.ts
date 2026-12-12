@@ -1,9 +1,3 @@
-/*
- * Blockchain apply tests. No C++ byte-vectors for blocks — we build them
- * here using libsodium for signing, then verify the apply state machine
- * accepts valid blocks and rejects each class of tampering individually.
- */
-
 import {beforeAll, describe, it, expect} from 'vitest';
 import {applyBlock, BlockchainError, computeBlockHash, createInitialState} from '../blockchain';
 import {bytesToHex, ensureCryptoReady} from '../crypto';
@@ -12,17 +6,13 @@ import {Block, Change, GroupParticipant, GroupState, PERM_ADD_USERS, PERM_REMOVE
 
 beforeAll(() => ensureCryptoReady());
 
-// Build a block + sign it with the given key.
 function buildSignedBlock(opts: {
   signer: PrivateKey;
   prevBlockHash: Uint8Array;
   changes: Change[];
   height: number;
-  // Optional override for the kv hash (else zero).
   kvHash?: Uint8Array;
-  // Optional explicit groupState/sharedKey in the proof (vs derived).
   proofGroupState?: GroupState;
-  // Whether to include signaturePublicKey explicitly.
   explicitSignerKey?: boolean;
 }): Block {
   const blockBody: Block = {
@@ -92,7 +82,7 @@ describe('Blockchain.applyBlock', () => {
       signer: alice,
       prevBlockHash: new Uint8Array(32),
       changes: [{kind: 'setGroupState', groupState: aliceState}],
-      height: 5 // expected 0
+      height: 5
     });
 
     await expect(applyBlock(initial, wrongHeight)).rejects.toMatchObject({
@@ -117,7 +107,7 @@ describe('Blockchain.applyBlock', () => {
     };
     const wrongPrev = buildSignedBlock({
       signer: alice,
-      prevBlockHash: new Uint8Array(32).fill(0xaa), // expected zeros
+      prevBlockHash: new Uint8Array(32).fill(0xaa),
       changes: [{kind: 'setGroupState', groupState: aliceState}],
       height: 0
     });
@@ -180,9 +170,7 @@ describe('Blockchain.applyBlock', () => {
     });
     const afterZero = await applyBlock(initial, zero);
 
-    // A shared key is always set together with a SetGroupState — tdlib rejects a
-    // lone SetSharedKey (validate_state NO_CHANGES). Re-stating the same group
-    // rotates the key without changing membership.
+    // tdlib rejects a lone SetSharedKey (validate_state NO_CHANGES).
     const rotateChanges: Change[] = [
       {kind: 'setGroupState', groupState: aliceState},
       {
@@ -241,9 +229,6 @@ describe('Blockchain.applyBlock', () => {
     const afterZero = await applyBlock(initial, zero);
     expect(afterZero.sharedKey).toBeDefined();
 
-    // Block 1: just replaces the group state (different version). Shared key
-    // must be cleared (NOT carried over) even though no SetSharedKey change
-    // appeared.
     const newGroupState: GroupState = {
       participants: [{...aliceP, version: 1}],
       externalPermissions: 0
@@ -289,9 +274,6 @@ describe('Blockchain.applyBlock', () => {
   });
 });
 
-// WebK-2 regression: the per-change authorization a malicious server must not
-// be able to bypass. Each block below is correctly signed + chained (valid
-// height/prev-hash/signature) — only the AUTHORIZATION is illegitimate.
 describe('Blockchain.applyBlock — per-change authorization (WebK-2)', () => {
   const aliceId = BigInt(1), bobId = BigInt(2), attackerId = BigInt(666);
   const alice = PrivateKey.fromSeed(new Uint8Array(32).fill(0xa1));
@@ -302,7 +284,6 @@ describe('Blockchain.applyBlock — per-change authorization (WebK-2)', () => {
     return {userId, publicKey: sk.publicKeyBytes, canAddUsers: add, canRemoveUsers: remove, version: 0};
   }
 
-  // Apply a zero block authored by alice (= participants[0]).
   function applyZero(group: GroupState) {
     const zero = buildSignedBlock({
       signer: alice,
@@ -318,13 +299,12 @@ describe('Blockchain.applyBlock — per-change authorization (WebK-2)', () => {
   }
 
   it('rejects a no-permission member ejecting an admin + injecting an attacker', async() => {
-    // Closed group: Alice is admin, Bob has no permissions.
     const afterZero = await applyZero({
       participants: [part(aliceId, alice, true, true), part(bobId, bob, false, false)],
       externalPermissions: 0
     });
     const forged = buildSignedBlock({
-      signer: bob, // no remove permission
+      signer: bob,
       prevBlockHash: afterZero.lastBlockHash,
       changes: [{kind: 'setGroupState', groupState: {
         participants: [part(bobId, bob, true, true), part(attackerId, attacker, true, true)],
@@ -337,7 +317,6 @@ describe('Blockchain.applyBlock — per-change authorization (WebK-2)', () => {
   });
 
   it('rejects a self-add that grants permissions the signer does not hold', async() => {
-    // External signers may only ADD (not remove).
     const afterZero = await applyZero({
       participants: [part(aliceId, alice, true, true)],
       externalPermissions: PERM_ADD_USERS
@@ -373,14 +352,13 @@ describe('Blockchain.applyBlock — per-change authorization (WebK-2)', () => {
   });
 
   it('rejects a non-member setting the group shared key', async() => {
-    // Open group (external add+remove) but only MEMBERS may change the key.
     const group: GroupState = {
       participants: [part(aliceId, alice, true, true)],
       externalPermissions: PERM_ADD_USERS | PERM_REMOVE_USERS
     };
     const afterZero = await applyZero(group);
     const forged = buildSignedBlock({
-      signer: attacker, // not a participant
+      signer: attacker,
       prevBlockHash: afterZero.lastBlockHash,
       changes: [{kind: 'setGroupState', groupState: group}],
       height: 1,
@@ -400,14 +378,12 @@ describe('Blockchain.applyBlock — per-change authorization (WebK-2)', () => {
       prevBlockHash: afterZero.lastBlockHash,
       changes: [{kind: 'noop', nonce: new Uint8Array(32)}],
       height: 1,
-      proofGroupState: group // no group change → proof must carry the unchanged group
+      proofGroupState: group
     });
     await expectReject(applyBlock(afterZero, noopOnly), 'NO_CHANGES');
   });
 });
 
-// tdlib validate_state mandates the proof OMIT group_state/shared_key exactly
-// when a change rebuilt them, and CARRY them otherwise — not just match-if-present.
 describe('Blockchain.applyBlock — state-proof shape (tdlib validate_state)', () => {
   const alice = PrivateKey.fromSeed(new Uint8Array(32).fill(0x2a));
   const aliceP = {
@@ -429,7 +405,7 @@ describe('Blockchain.applyBlock — state-proof shape (tdlib validate_state)', (
       prevBlockHash: new Uint8Array(32),
       changes: [{kind: 'setGroupState', groupState: group}],
       height: 0,
-      proofGroupState: group // must be OMITTED when the block changes group_state
+      proofGroupState: group
     });
     await expectReject(applyBlock(createInitialState(), zero), 'INVALID_STATE_PROOF');
   });
@@ -448,16 +424,11 @@ describe('Blockchain.applyBlock — state-proof shape (tdlib validate_state)', (
       changes: [{kind: 'setValue', key: new Uint8Array([1]), value: new Uint8Array([2])}],
       height: 1,
       kvHash: new Uint8Array(32).fill(0xcd)
-      // proofGroupState omitted → must be PRESENT when the block doesn't change it
     });
     await expectReject(applyBlock(afterZero, setValueBlock), 'INVALID_STATE_PROOF');
   });
 });
 
-// tweb hardening on top of tdlib (blockchain.ts authorizeOutsiderSelfJoin): a
-// signer outside the prior group state may only produce the self-join block
-// official clients emit — tdlib create_self_add_block / tdesktop makeJoinBlock —
-// and never touch anybody else, whatever external_permissions grants.
 describe('Blockchain.applyBlock — outsider blocks are self-joins only', () => {
   const aliceId = BigInt(1), bobId = BigInt(2), carolId = BigInt(3), attackerId = BigInt(666), malloryId = BigInt(667);
   const alice = PrivateKey.fromSeed(new Uint8Array(32).fill(0xd1));
@@ -472,8 +443,6 @@ describe('Blockchain.applyBlock — outsider blocks are self-joins only', () => 
     return {userId, publicKey: sk.publicKeyBytes, canAddUsers: add, canRemoveUsers: remove, version: 0};
   }
 
-  // Zero block authored by alice (= participants[0]) with external add+remove,
-  // exactly what every conference is created with.
   function openGroup(...participants: GroupParticipant[]) {
     const zero = buildSignedBlock({
       signer: alice,
@@ -533,8 +502,6 @@ describe('Blockchain.applyBlock — outsider blocks are self-joins only', () => 
   });
 
   it('rejects an outsider narrowing external_permissions on its way in', async() => {
-    // tdlib only forbids WIDENING them; an outsider locking the door behind
-    // itself is not a join either.
     const state = await openGroup(part(aliceId, alice), part(bobId, bob));
     const forged = nextBlock(
       state, attacker, [part(aliceId, alice), part(bobId, bob), part(attackerId, attacker)], PERM_ADD_USERS
@@ -552,8 +519,6 @@ describe('Blockchain.applyBlock — outsider blocks are self-joins only', () => 
 
   it('accepts an outsider self-add that replaces its own stale entry (re-join with a new key)', async() => {
     const state = await openGroup(part(aliceId, alice), part(bobId, bob));
-    // What create_self_add_block builds: prior state minus every entry with
-    // our user_id, plus ourselves — signed by a key the group has never seen.
     const rejoin = nextBlock(state, bobNewDevice, [part(aliceId, alice), part(bobId, bobNewDevice)]);
     const next = await applyBlock(state, rejoin);
     expect(next.groupState.participants).toHaveLength(2);
@@ -562,8 +527,6 @@ describe('Blockchain.applyBlock — outsider blocks are self-joins only', () => 
   });
 
   it('rejects an outsider changing the group again after its own join in the same block', async() => {
-    // The join makes the signer a member of the intermediate state; the second
-    // SetGroupState must still be judged as the outsider's, not a member's.
     const state = await openGroup(part(aliceId, alice), part(bobId, bob));
     const forged = nextBlock(state, attacker, [part(aliceId, alice), part(bobId, bob), part(attackerId, attacker)], OPEN, [
       {kind: 'setGroupState', groupState: {participants: [part(attackerId, attacker), part(malloryId, mallory)], externalPermissions: OPEN}}
@@ -572,7 +535,6 @@ describe('Blockchain.applyBlock — outsider blocks are self-joins only', () => 
   });
 
   it('accepts the join block official clients build: the join, then the new shared key', async() => {
-    // tdlib Call::create_self_add_block → make_changes_for_new_state.
     const state = await openGroup(part(aliceId, alice), part(bobId, bob));
     const join = nextBlock(state, carol, [part(aliceId, alice), part(bobId, bob), part(carolId, carol)], OPEN, [
       {kind: 'setSharedKey', sharedKey: {

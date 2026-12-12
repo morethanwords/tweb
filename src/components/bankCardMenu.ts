@@ -8,7 +8,6 @@ import rootScope from '@lib/rootScope';
 import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
-/** a line of the menu that says how the lookup goes rather than doing anything */
 function statusItem(text: LangPackKey): ButtonMenuItemOptions {
   return {
     text,
@@ -18,11 +17,6 @@ function statusItem(text: LangPackKey): ButtonMenuItemOptions {
   };
 }
 
-/**
- * A bank card number in a text, clicked (tdesktop's BankCardClickHandler): the number to copy at once,
- * and, once the server has looked it up, a line for each place to look it up at and who issued it —
- * "Loading..." until then, an error line if it cannot tell.
- */
 export default function openBankCardMenu(link: HTMLElement, event: MouseEvent) {
   const number = link.dataset.bankCard;
   if(!number) {
@@ -54,7 +48,6 @@ export default function openBankCardMenu(link: HTMLElement, event: MouseEvent) {
     }
 
     loading.element.remove();
-    // the line under "Copy" goes with the lookup when it found nothing
     if(!items.length) {
       (loading.separator as HTMLElement).remove();
     }

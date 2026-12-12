@@ -1,9 +1,3 @@
-/*
- * The share box of a video chat's link (tdesktop's ShareInviteLinkBox): with a speaker link it
- * carries "Users with this link can speak", ticked at first; the copy button names the link it
- * copies, and the send takes the ticked one — the same one for every chat of the batch, even
- * when the box is unticked while the batch goes out.
- */
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {createRoot} from 'solid-js';
 
@@ -30,7 +24,6 @@ vi.mock('@components/chat/paidMessagesInterceptor', () => ({
   PAYMENT_REJECTED: Symbol('rejected')
 }));
 vi.mock('@lib/apiManagerProxy', () => ({default: {}}));
-// * the row's own machinery (ripple, context menu) is not what is tested
 vi.mock('@components/rowTsx', () => {
   const Row = (props: any) => <label class={props.class}>{props.children}</label>;
   Row.CheckboxField = (props: any) => props.children;
@@ -98,7 +91,6 @@ describe('showGroupCallInviteLinkBox', () => {
     const box = open({listener: LISTENER, speaker: SPEAKER});
 
     expect(box.checkbox.checked).toBe(true);
-    // * the language pack is not loaded here: the key stands for the text
     expect(box.option.textContent).toContain('VoiceChat.InviteLink.CanSpeak');
     expect(box.footer.copyLangKey()).toBe('VoiceChat.InviteLink.CopySpeakerLink');
     box.footer.copy();
@@ -126,7 +118,6 @@ describe('showGroupCallInviteLinkBox', () => {
     const box = open({listener: LISTENER, speaker: SPEAKER});
     box.choose([10 as PeerId, 11 as PeerId]);
 
-    // * the box changes while the first chat's payment is asked about
     let release: () => void;
     mocks.prepareStarsForPayment.mockImplementationOnce(() => new Promise<void>((resolve) => release = resolve));
     box.footer.confirm();

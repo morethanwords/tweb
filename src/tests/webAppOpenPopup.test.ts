@@ -3,7 +3,6 @@ import {constructWebApp, importWebApp, webAppBridge} from '@/tests/mocks/webAppB
 import type {TelegramWebViewEventMap} from '@types';
 
 const mocks = vi.hoisted(() => ({
-  // * the user closes the popup as soon as it is there
   showWebAppAlert: vi.fn(async(): Promise<{buttonId?: string}> => ({}))
 }));
 
@@ -20,7 +19,6 @@ beforeEach(() => {
 });
 
 function openPopup(params: TelegramWebViewEventMap['web_app_open_popup']) {
-  // * built whole: the handler of the event is one of its fields
   constructWebApp(WebApp);
   return webAppBridge.listeners.web_app_open_popup(params);
 }
@@ -34,7 +32,6 @@ describe('a popup a mini app asks for', () => {
     expect(webAppBridge.dispatched).toEqual([{type: 'popup_closed', data: {}}]);
   });
 
-  // * laid out in the tab whatever its size: one of a hundred thousand characters held the tab for seconds
   test.each([
     ['a message', {message: 'AV'.repeat(50000), buttons: [OK]}],
     ['a title', {title: 'AV'.repeat(50000), message: 'M', buttons: [OK]}],

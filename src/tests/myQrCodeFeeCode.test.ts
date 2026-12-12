@@ -13,7 +13,6 @@ const lastToast = () => toasts[toasts.length - 1];
 
 type Token = {_: 'exportedNoPaidMessagesToken', token: string, url: string, expires?: number};
 
-/** A server whose answers are let go one by one, so the order they come in is the test's */
 function makeManagers() {
   const asked: {params: {revoke?: boolean, temporary?: boolean}, resolve: (token: Token) => void, reject: (error: unknown) => void}[] = [];
   let tokens = 0;
@@ -74,7 +73,6 @@ describe('the fee code, as Android keeps it', () => {
     expect(fee.mode()).toBe('temporary');
     expect(toasts).toEqual(['QRCode.NoPaid.Toast.Expires']);
     expect(asked[0].params).toEqual({temporary: true});
-    // the fee's code stays on screen until the free one comes, and the whole minute is left
     expect(fee.urlFor('https://t.me/u')).toBe('https://t.me/u');
     await vi.advanceTimersByTimeAsync(5000);
     expect(fee.left()).toBe(FREE_SECONDS);
@@ -95,7 +93,6 @@ describe('the fee code, as Android keeps it', () => {
 
     await vi.advanceTimersByTimeAsync(31_000);
     expect(asked.length).toBe(2);
-    // a replacement on its way is not asked for again
     await vi.advanceTimersByTimeAsync(5000);
     expect(asked.length).toBe(2);
     answer(1);
@@ -168,7 +165,6 @@ describe('the fee code, as Android keeps it', () => {
     await vi.advanceTimersByTimeAsync(31_000);
     expect(asked.length).toBe(2);
     fee.resetCode();
-    // the replacement comes back 10 s later: the minute still waits for the reset's code
     await vi.advanceTimersByTimeAsync(10_000);
     answer(1);
     await vi.advanceTimersByTimeAsync(0);
@@ -197,7 +193,6 @@ describe('the fee code, as Android keeps it', () => {
     answer(0);
     await vi.advanceTimersByTimeAsync(31_000);
     const shown = toasts.length;
-    // asked at 30 s, failed at 31 s: the next try is 3 s after the last one
     asked[1].reject(new Error('FLOOD_WAIT_100'));
     await vi.advanceTimersByTimeAsync(1000);
     expect(asked.length).toBe(2);
@@ -269,7 +264,6 @@ describe('the fee code, as Android keeps it', () => {
     expect(setPermanent).toHaveBeenLastCalledWith(true);
     fee.toggleTimer();
     expect(setPermanent).toHaveBeenLastCalledWith(false);
-    // the permanent answer that comes after the timer was turned on again does not make it the mode
     answer(1);
     await vi.advanceTimersByTimeAsync(0);
     expect(setPermanent).toHaveBeenLastCalledWith(false);
@@ -283,7 +277,6 @@ describe('the fee code, as Android keeps it', () => {
     await vi.advanceTimersByTimeAsync(0);
     fee.resetCode();
     fee.toggleTimer();
-    // the reset's answer: the code on screen is revoked, and the permanent one asked for is on its way
     answer(1);
     await vi.advanceTimersByTimeAsync(0);
     expect(fee.urlFor('https://t.me/u')).toBe('https://t.me/u');
@@ -302,7 +295,6 @@ describe('the fee code, as Android keeps it', () => {
     fee.removeFee();
     answer(0);
     await vi.advanceTimersByTimeAsync(31_000);
-    // a replacement is on its way; the fee comes back and is taken off again
     fee.restoreFee();
     fee.removeFee();
     answer(1);
@@ -316,10 +308,8 @@ describe('the fee code, as Android keeps it', () => {
   it('brings the fee back when the code on screen has run out on the server and none replaced it', async() => {
     const {fee, asked, dispose} = await setup();
     fee.removeFee();
-    // a code with 20 s of the server's time left
     asked[0].resolve({_: 'exportedNoPaidMessagesToken', token: 'short', url: 'u', expires: Math.floor(Date.now() / 1000) + 20});
     await vi.advanceTimersByTimeAsync(16_000);
-    // its replacement is asked for 5 s before its end, and fails
     asked[1].reject(new Error('fail'));
     await vi.advanceTimersByTimeAsync(5000);
     expect(fee.mode()).toBe('fee');
@@ -349,7 +339,6 @@ describe('the fee code, as Android keeps it', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(fee.pending()).toBe(false);
     fee.toggleTimer();
-    // the code on the timer is still on screen: not one to hand out as one without a limit
     expect(fee.pending()).toBe(true);
     answer(1);
     await vi.advanceTimersByTimeAsync(0);

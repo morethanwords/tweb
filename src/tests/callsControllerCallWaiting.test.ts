@@ -1,17 +1,3 @@
-/*
- * Call waiting and the tab going away.
- *
- * A second incoming 1-on-1 while another call is current used to be silent —
- * the ringtone follows `currentCall`, and a connected call sorts first — and
- * it rang out as "missed" although the callee was plainly busy. It now rings
- * quietly through a player of its own (the shared one may be busy with the
- * current call's tone) and falls silent the moment it stops pending. And a tab
- * closed with a call up now posts a best-effort discard, so the peer sees the
- * call end instead of a stall until the server times it out.
- *
- * An established call that loses its transport plays the looped reconnect tone
- * the other clients use, instead of restarting the one-shot connect chime.
- */
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 
 const mocks = vi.hoisted(() => {
@@ -33,11 +19,9 @@ const mocks = vi.hoisted(() => {
     public hangUp = vi.fn(async() => {});
     public setHangUpTimeout = vi.fn();
     public clearHangUpTimeout = vi.fn();
-    // No access hash known: nothing here is rated (see callsControllerRating.test.ts).
     public getInputPhoneCall = vi.fn((): unknown => undefined);
     private listeners = new Map<string, Set<Listener>>();
 
-    // the account the controller bound the call to: its managers and identity are the call's own
     public managers: any;
     public accountNumber: number;
     public myId: PeerId;
@@ -190,7 +174,6 @@ describe('CallsController call waiting', () => {
     expect(mocks.waitingPlayers).toHaveLength(1);
     const [player] = mocks.waitingPlayers;
     expect(player.play).toHaveBeenCalledWith({name: 'incoming', loop: true, volume: CALL_WAITING_RING_VOLUME});
-    // The shared player is the current call's; call waiting must not touch it.
     expect(mocks.sharedAsset.play).not.toHaveBeenCalled();
     expect(mocks.sharedAsset.stop).not.toHaveBeenCalled();
 
@@ -206,8 +189,6 @@ describe('CallsController call waiting', () => {
     waiting.overrideConnectionState(CALL_STATE.PENDING);
     const [player] = mocks.waitingPlayers;
 
-    // Accepting the waiting call ends the current one first, then the
-    // exchange starts and the waiting call becomes current.
     connected.overrideConnectionState(CALL_STATE.CLOSED);
     expect(player.stop).not.toHaveBeenCalled();
 
@@ -253,14 +234,12 @@ describe('CallsController reconnect tone', () => {
     connected.overrideConnectionState(CALL_STATE.CONNECTING);
 
     expect(mocks.sharedAsset.playIfDifferent).toHaveBeenCalledWith({name: 'connecting', loop: true});
-    // Never the connect chime: it is a 1.1s one-shot and loops into a stutter.
     expect(mocks.sharedAsset.play).not.toHaveBeenCalled();
   });
 
   it('reconnects audibly within the first second of the call', () => {
     const {controller} = makeController();
     const connected = makeConnectedCall(controller);
-    // `duration` is whole seconds, so it is still 0 right after connecting.
     connected.duration = 0;
 
     connected.overrideConnectionState(CALL_STATE.CONNECTING);
@@ -295,10 +274,7 @@ describe('CallsController on pagehide', () => {
 
     expect(discardCall).toHaveBeenCalledTimes(2);
     expect(discardCall).toHaveBeenCalledWith('connected', 42, {_: 'phoneCallDiscardReasonHangup'}, true);
-    // An outgoing call nobody answered is missed (tdesktop `Call::hangup`).
     expect(discardCall).toHaveBeenCalledWith('outgoing', 0, {_: 'phoneCallDiscardReasonMissed'}, false);
-    // A ringing incoming call is left to the other devices, like tdesktop's
-    // `isQuitPrevent`; nothing is torn down locally either.
     expect(discardCall).not.toHaveBeenCalledWith('incoming', expect.anything(), expect.anything(), expect.anything());
     expect(connected.hangUp).not.toHaveBeenCalled();
     expect(incoming.hangUp).not.toHaveBeenCalled();

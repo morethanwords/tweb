@@ -1,12 +1,6 @@
 import {render} from 'solid-js/web';
 import setExternalToAnchor from '@helpers/electronHelpers';
 
-/**
- * Solid delegates an event (`onClick`, …) by one listener on the document; moved into a Document PiP window the app
- * needs the same listeners there. A module loaded after the move (a lazy popup) delegates its events on the tab's
- * document only, so the PiP document has to follow those too.
- */
-
 vi.mock('@components/chat/bubbles/chatBackground', () => ({default: {reRender: vi.fn()}}));
 vi.mock('@components/clientPipPlaceholder', () => ({default: (): null => null}));
 vi.mock('@environment/documentPictureInPictureSupport', () => ({default: true}));
@@ -32,7 +26,6 @@ describe('client Document PiP event delegation', () => {
 
     expect(pip.moveAppToWindow(pipWindow)).toBe(true);
 
-    // `keyup` is delegated for the first time as this module is evaluated, after the move
     const LateKeyUpInput = (await import('@/tests/helpers/lateKeyUpInput')).default;
     const onKeyUp = vi.fn();
     const dispose = render(() => <LateKeyUpInput onKeyUp={onKeyUp} />, root);
@@ -49,8 +42,6 @@ describe('client Document PiP event delegation', () => {
     dispose();
   });
 
-  // * the Electron app's opener takes a click on a link that nothing in the app took: in the PiP, as in the tab, after
-  // * the handlers the app delegates there, though it was listening before the client moved; and once a click
   it('lets a delegated handler take a click on a link of the Electron app before its opener, in the PiP and back in the tab', () => {
     const openExternal = vi.fn();
     vi.stubGlobal('electronHelpers', {openExternal});

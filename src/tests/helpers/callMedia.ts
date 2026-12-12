@@ -1,4 +1,3 @@
-/** A stream of one track, as getUserMedia hands one: the track is among the tracks of its kind */
 export function makeStream(track: {kind: string}) {
   return {
     getTracks: () => [track],
@@ -7,7 +6,6 @@ export function makeStream(track: {kind: string}) {
   } as unknown as MediaStream;
 }
 
-/** A sender whose `replaceTrack` puts the new track on it, as an RTCRtpSender's does */
 export function makeSender(track: MediaStreamTrack) {
   const sender = {
     track,

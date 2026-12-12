@@ -8,28 +8,18 @@ import {ROOT_SECTION_ID} from './registry';
 import type {SettingsSearchItem} from './index';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
-/**
- * Opens the section itself, without the tabs above it: iOS pushes the target
- * controller (`present(.push, blockedPeersController(...))`), tdesktop switches
- * straight to the section and Android presents the fragment — the path is told
- * by the result's breadcrumbs, not by walking it. Back returns to Settings.
- */
+// Match iOS, Android and tdesktop by opening the result directly over Settings so Back returns there in one step.
 export async function openSettingsSection(
   sectionId: string,
   anchorLangKey: LangPackKey,
   settingsTab: SliderSuperTab,
-  /** The control is in the section's header menu, so the menu is opened for it. */
   inMenu?: boolean
 ) {
   const slider = settingsTab.slider;
-  // A section behind a request (sessions, blocked users) can take a while, and
-  // the settings it belongs to may be closed by then — opening it on top of a
-  // stack that is gone would be a tab out of nowhere.
+  // the settings may be closed while a section behind a request loads: opening it over a stack that is gone would be a tab out of nowhere
   const middleware = settingsTab.middlewareHelper.get();
 
-  // Whatever was opened over the settings is not part of this navigation — and
-  // it closes the way the back arrow closes it, so a tab holding unsaved changes
-  // gets to ask. If the user says no, the navigation is off.
+  // closes the way the back arrow does, so a tab holding unsaved changes gets to ask; if the user says no, the navigation is off
   if(!await slider.closeTabsUntilTab(settingsTab)) {
     return;
   }
@@ -54,19 +44,16 @@ export const openSettingsSearchItem = (item: SettingsSearchItem, settingsTab: Sl
   return openSettingsSection(item.sectionId, item.anchorLangKey, settingsTab, item.kind === 'menu');
 };
 
-/** Opens `tg://settings/<path>?highlight=<key>`; false when the path is unknown. */
 export async function openSettingsDeepLink(path: string, highlight: string, slider: SidebarSlider) {
   const link = findSettingsLink(path);
   if(!link) {
     return false;
   }
 
-  // Settings may be open somewhere under the current tab: come back to it rather
-  // than opening a second copy — `open` would push the same tab onto the stack
-  // again, and one back press would then leave the user in Settings still.
+  // come back to Settings if open somewhere under the current tab: `open` would push a second copy and one back press would stay in Settings
   const opened = slider.getTab(hotReloadGuard.tabs.AppSettingsTab);
   if(opened && !await slider.closeTabsUntilTab(opened)) {
-    return true; // handled: the user chose to stay where they were
+    return true;
   }
 
   const settingsTab = opened || slider.createTab(hotReloadGuard.tabs.AppSettingsTab);

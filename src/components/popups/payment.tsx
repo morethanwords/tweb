@@ -73,10 +73,6 @@ export type PaymentsCredentialsToken = {type: 'card', token?: string, id?: strin
 
 export type PopupPaymentResult = 'paid' | 'cancelled' | 'pending' | 'failed';
 
-/**
- * What {@link createPaymentPopup} hands back — the card flow and the Stars one are separate popups,
- * so callers see only what they both have: the `finish` event.
- */
 export type PopupPaymentHandle = {
   addEventListener(name: 'finish', callback: (result: PopupPaymentResult) => void): void,
   /**
@@ -94,8 +90,6 @@ export class InputRightNumber {
   } = {}) {
     const input = this.input = document.createElement('input');
     input.type = 'tel';
-    // const input: HTMLElement = document.createElement('div');
-    // input.contentEditable = 'true';
     input.classList.add('input-clear');
 
     const haveToIgnoreEvents = input instanceof HTMLInputElement ? 1 : 2;
@@ -105,14 +99,11 @@ export class InputRightNumber {
         return;
       }
 
-      // setTimeout(() => {
       ignoreNextSelectionChange = haveToIgnoreEvents;
       placeCaretAtEnd(input);
-      // }, 0);
     };
 
     const onFocus = () => {
-      // cancelEvent(e);
       setTimeout(() => {
         ignoreNextSelectionChange = haveToIgnoreEvents;
         placeCaretAtEnd(input);
@@ -131,13 +122,11 @@ export class InputRightNumber {
   }
 
   public get value() {
-    // return input.textContent;
     return this.input.value;
   }
 
   public set value(value: string) {
     this.input.value = value;
-    // input.textContent = wrapped;
     this.onValue();
   }
 
@@ -175,7 +164,6 @@ const createPaymentRowState = (options: {
   hidden: createSignal(!!options.hidden)
 });
 
-/** The invoice illustration: a `WebDocument` the photo wrapper fills the container with. */
 const PaymentItemPhoto = (props: {photo: WebDocument}) => {
   const boxSize = makeMediaSize(100, 100);
   const sizeAttribute = props.photo.attributes.find(
@@ -238,7 +226,6 @@ export type PopupPaymentOptions = {
   paymentForm?: PaymentsPaymentForm | PaymentsPaymentReceipt,
   isReceipt?: boolean,
 
-  // * stars only
   isTopUp?: boolean,
   transaction?: StarsTransaction,
   ledgerPeerId?: PeerId,
@@ -251,8 +238,6 @@ export type PopupPaymentOptions = {
   giftPeerId?: PeerId,
   noShowIfStars?: boolean,
   purpose?: Parameters<typeof showStarsPopup>[0]['purpose'],
-  // * the price the user agreed to (stars, or nanotons for TON): a form priced differently is
-  // * confirmed again before paying
   expectedPrice?: {amount: Long, currency: string}
 };
 
@@ -269,7 +254,6 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
   const [titleKey, setTitleKey] = createSignal<LangPackKey>('PaymentCheckout');
   const [titleSuffix, setTitleSuffix] = createSignal('');
   const [scrollableRef, setScrollableRef] = createSignal<ScrollableContextValue>();
-  // the pay button only exists once the form has resolved; its label is a node the total rewrites in place
   const [payButton, setPayButton] = createSignal<{
     callback: () => MaybePromise<boolean | void>,
     label: () => JSX.Element
@@ -283,9 +267,6 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
   // Set the moment the checkout goes away (`destroy` fires `onClose` at once, 250ms before the
   // content is disposed), so nothing awaited across the close carries on afterwards.
   let closed = false;
-  // The form resolves in two stages, so the content does too: the item itself is known from the
-  // invoice and renders right away, everything priced waits for the server. Both are components
-  // rather than elements — `build` defines them, the popup instantiates them under its own owner.
   const [item, setItem] = createSignal<{
     photo?: WebDocument,
     title: string,
@@ -295,7 +276,6 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
   const [Prices, setPrices] = createSignal<Component>();
   const [Rows, setRows] = createSignal<Component>();
 
-  // * the popup is there: its close tells how the payment ended
   let drawn = false;
   function openPopup() {
     if(opened) return;
@@ -447,8 +427,6 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
       wrapPeerTitle({peerId: isStars ? NULL_PEER_ID : (paymentForm as PaymentsPaymentForm.paymentsPaymentForm).provider_id.toPeerId()})
     ]);
 
-    // console.log(paymentForm, lastRequestedInfo);
-
     const wrapAmount = (amount: string | number, skipSymbol?: boolean) => {
       return paymentsWrapCurrencyAmount(amount, currency, skipSymbol, USE_NATIVE_SYMBOL, true);
     };
@@ -466,8 +444,6 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
     const canTip = (invoice.max_tip_amount !== undefined && !isReceipt) ||
       !!(paymentForm as PaymentsPaymentReceipt.paymentsPaymentReceipt).tip_amount;
 
-    // What the server prices (the invoice) does not cover: the chosen shipping option and the tip.
-    // Both feed the total, and the total feeds the pay button's label.
     const [shippingPrices, setShippingPrices] = createSignal<LabeledPrice[]>([]);
     const [tipAmount, setTipAmount] = createSignal(0);
 
@@ -487,7 +463,6 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
     if(canTip) {
       inputRightNumber.input.classList.add('input-clear', `${className}-tips-input`);
       inputRightNumber.input.setAttribute('aria-label', i18n(isReceipt ? 'PaymentTip' : 'PaymentTipOptional').textContent);
-      // a receipt shows the tip that was paid
       inputRightNumber.input.readOnly = isReceipt;
       inputRightNumber.input.addEventListener('input', () => {
         setTip(+inputRightNumber.value.replace(/\D/g, ''));
@@ -496,8 +471,6 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
       setTip(isReceipt ? +(paymentForm as PaymentsPaymentReceipt.paymentsPaymentReceipt).tip_amount : 0);
     }
 
-    // the tip is typed without its currency, so the symbol sits next to the input on the side the
-    // currency puts it, with the currency's own spacing
     const currencyData = Currencies[currency];
     const symbolParts = [
       USE_NATIVE_SYMBOL ? currencyData.native || currencyData.symbol : currencyData.symbol,
@@ -561,9 +534,6 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
       </div>
     ));
 
-    // /
-
-    // The brand logo is swapped in only once it has decoded, so the row never flashes a blank box.
     const setRowIcon = async(row: PaymentRowState, icon?: string) => {
       const img = new Image();
       img.classList.add('media-photo');
@@ -588,7 +558,6 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
       const user = useUser(rootScope.myId) as User.user;
       assumeType<PaymentsPaymentForm.paymentsPaymentForm>(paymentForm);
 
-      // whichever popup takes the card details answers the same way
       const onFinish = ({token, card, fromPage}: {token: PaymentsCredentialsToken, card: PaymentCardDetailsResult, fromPage?: boolean}) => {
         previousToken = token, previousCardDetails = card;
 
@@ -639,7 +608,6 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
     let lastShippingOption: ShippingOption, onShippingAddressClick: (focus?: Parameters<typeof showPaymentShippingPopup>[0]['focus']) => void, onShippingMethodClick: () => void;
     let setShippingOption: (shippingOption?: ShippingOption) => void;
     const setShippingTitle = invoice.pFlags.shipping_address_requested ? (info: PaymentShippingAddress) => {
-      // the saved information may come from an invoice that asked for no address
       const postAddress = info.shipping_address;
       setRowTitle(shippingAddressRow, postAddress && [
         postAddress.city,
@@ -657,9 +625,7 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
       shippingPhoneRow && setRowTitle(shippingPhoneRow, info.phone && ('+' + formatPhoneNumber(info.phone).formatted));
     };
 
-    // A validation brings the bot's shipping options for that address: the chosen one stays only while
-    // the bot still offers it, and at the price it asks now. The payment names the validation, so an
-    // option is always taken from it, by its id.
+    // A shipping option belongs to the address validation sent with payment. Resolve its id against the latest validation to get the current price.
     const chooseShippingOption = (id: ShippingOption['id']) => {
       setShippingOption(lastRequestedInfo.shipping_options?.find((option) => option.id === id));
     };
@@ -688,7 +654,6 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
     }
 
     if(invoice.pFlags.shipping_address_requested) {
-      // The rows appear above the fold, so adding them would push the content the user is looking at.
       setShippingOption = (shippingOption) => {
         const scrollSaver = new ScrollSaver(scrollableRef(), undefined, true);
         scrollSaver.save();
@@ -710,7 +675,6 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
           paymentForm: paymentForm as PaymentsPaymentForm,
           requestedInfo: lastRequestedInfo,
           shippingOption: lastShippingOption,
-          // * the list offers the options it was opened with
           onFinish: (shippingOption) => chooseShippingOption(shippingOption.id)
         });
       };
@@ -805,10 +769,7 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
       </div>
     ));
 
-    // /
     let hideVerification: () => void, lastTmpPasword: AccountTmpPassword;
-    // Pressing Pay is the first moment the user has agreed to disclose the saved information, so
-    // that is where it is validated, and the same press then carries on through the rest of the flow.
     const validateSavedInfo = async(): Promise<void | false> => {
       const info = savedInfo;
       const since = interactions;
@@ -838,13 +799,13 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
         return false;
       }
 
-      if(!requestedInfo) { // the server refused it — let the user correct it by hand
+      if(!requestedInfo) {
         onShippingAddressClick();
         return false;
       }
 
       setRequestedInfo(requestedInfo);
-      setShippingInfo(info); // the shipping method row appears once its options are known
+      setShippingInfo(info);
       return onClick();
     };
 
@@ -853,8 +814,6 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
       const missingInfo = invoice.pFlags.name_requested && !savedInfo?.name ? 'name' : (invoice.pFlags.email_requested && !savedInfo?.email ? 'email' : (invoice.pFlags.phone_requested && !savedInfo?.phone ? 'phone' : undefined));
       const requestsInfo = invoice.pFlags.shipping_address_requested || invoice.pFlags.name_requested ||
         invoice.pFlags.email_requested || invoice.pFlags.phone_requested;
-      // what the invoice asks for and the saved information does not carry has to be typed in first —
-      // an incomplete set would only be refused by the server
       const savedInfoComplete = !!savedInfo && !missingInfo &&
         (!invoice.pFlags.shipping_address_requested || !!savedInfo.shipping_address);
 
@@ -890,7 +849,6 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
               lastTmpPasword = tmpPassword;
               simulateClickEvent(payButtonElement);
 
-              // * reserve 5 seconds
               const diff = tmpPassword.valid_until - getServerTime() - 5;
               setTimeout(() => {
                 if(lastTmpPasword === tmpPassword) {
@@ -974,7 +932,6 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
       setPayButton({callback: () => {}, label: () => i18n('Done')});
     } else {
       setPayButton({
-        // the missing-info branches open a sub-popup rather than pay, and checkout has to stay up
         callback: () => {
           if(!payHold.take()) {
             return false;
@@ -1002,7 +959,7 @@ export default function showPaymentPopup(options: PopupPaymentOptions): PopupPay
     console.error('payment popup error', err);
     if(drawn) {
       setShow(false);
-    } else { // * it threw as it was drawn: there is no close to tell how it ended
+    } else {
       emitFinish();
     }
   });

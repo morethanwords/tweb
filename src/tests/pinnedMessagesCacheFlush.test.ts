@@ -40,9 +40,6 @@ function makeManager() {
 }
 
 describe('pinned messages cache invalidation', () => {
-  // A topic's plate caches under `${peerId}_${threadId}` and `getPinnedMessage`
-  // short-circuits on a cached maxId, so a pin change that dropped only the
-  // peer-wide key left the topic pointing at a message that is no longer pinned.
   it('drops every key of the peer, thread-scoped ones included', async() => {
     const {manager, dispatchEvent} = makeManager();
 
@@ -68,9 +65,6 @@ describe('pinned messages cache invalidation', () => {
     expect(peerSearches[TOPIC_ID].inputMessagesFilterPinned).toBeUndefined();
   });
 
-  // The plate in a topic stores "user hid the pinned bar" under
-  // `${peerId}_${threadId}`; a new pin must bring the bar back in every scope of
-  // that peer, not only the peer-wide one.
   it('drops the hidden-plate state of the peer, thread-scoped ones included', async() => {
     const {manager, hiddenPinnedMessages} = makeManager();
 

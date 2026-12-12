@@ -60,12 +60,10 @@ export default class ChatDragAndDrop {
 
   onDragOver = (e: DragEvent) => {
     this.container.classList.add('is-dragover');
-    // SetTransition(this.container, 'is-dragover', true, 500);
   };
 
   onDragLeave = (e: DragEvent) => {
     this.container.classList.remove('is-dragover');
-    // SetTransition(this.container, 'is-dragover', false, 500);
   };
 
   onDrop = (e: DragEvent) => {
@@ -88,7 +86,6 @@ export default class ChatDragAndDrop {
     this.svg.setAttributeNS(null, 'height', `${rect.height}`);
 
     const radius = 10;
-    // const strokeWidth = 2;
     const sizeX = rect.width - radius;
     const sizeY = rect.height - radius;
     const pos = radius / 2;

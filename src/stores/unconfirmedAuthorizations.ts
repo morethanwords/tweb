@@ -20,7 +20,6 @@ export default function useUnconfirmedAuthorizations() {
 
     rootScope.addEventListener('unconfirmed_authorizations_update', answers.report);
 
-    // * the sign-ins waiting for a confirmation are the account's own
     rootScope.addEventListener('account_switched', () => {
       answers.report([]);
       fetchAuthorizations();

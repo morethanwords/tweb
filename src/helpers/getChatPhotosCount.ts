@@ -1,14 +1,8 @@
 /**
  * How many photos the profile carousel has for a chat / channel.
  *
- * The carousel always renders the current photo as its first item, while
- * `messages.getHistory` counts only the photos that have a service message.
- * Normally the current one does, and it gets spliced out of the loaded page —
- * so the server count already covers it. When it doesn't (its service message
- * was deleted, or the photo was set without one), the current photo is
- * synthesized on top of the WHOLE history and the server count is one short —
- * which makes the click handler treat the first photo as the last one
- * (distance = -(count - 1) = 0), so the carousel never moves.
+ * `messages.getHistory` counts only photos that have a service message; when the current photo has none, it is
+ * synthesized on top of the whole history and the server count is one short (the carousel would never move).
  */
 export default function getChatPhotosCount(
   historyCount: number,

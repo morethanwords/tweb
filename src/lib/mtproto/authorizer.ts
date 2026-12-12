@@ -32,8 +32,6 @@ import noop from '@helpers/noop';
 import {PREPARED_TEMP_GRACE, TEMP_AUTH_KEY_EXPIRES_IN} from '@lib/mtproto/tempAuthKeys';
 import {KNOWN_DH_PRIME_HEX as DH_PRIME_HEX} from '@lib/crypto/dhPrime';
 
-// * how long a handshake on a connection of its own (a permanent key made anew, a temporary key made beside a new
-// * permanent one) waits for the server
 const OWN_CONNECTION_TIMEOUT = 30e3;
 
 // * the only DH group the server may use, with g = 3
@@ -56,7 +54,6 @@ type AuthOptions = {
     fingerprint: string
   },
 
-  // good
   p?: Uint8Array,
   q?: Uint8Array,
 
@@ -65,7 +62,6 @@ type AuthOptions = {
   retry?: number,
 
   b?: Uint8Array,
-  // * b and g^b made while the server answers req_DH_params, for the one group it may answer with
   clientDh?: ClientDh,
   gA?: Uint8Array,
   dhPrime?: Uint8Array,
@@ -242,15 +238,11 @@ export class Authorizer {
       throw new Error('[MT] resPQ nonce mismatch');
     }
 
-    auth.serverNonce = response.server_nonce; // need
+    auth.serverNonce = response.server_nonce;
     auth.pq = response.pq;
     auth.fingerprints = response.server_public_key_fingerprints;
 
-    // pq is an unauthenticated TL `bytes` field of the plaintext resPQ, and fetchBytes
-    // caps nothing. It goes straight into unbounded Brent-Pollard factorization, so an
-    // oversized or degenerate value wedges the crypto worker — which also carries all
-    // transport obfuscation — for the lifetime of the shared worker. tdlib's
-    // handle_res_pq applies the same 8-byte limit.
+    // pq is an unauthenticated TL bytes field and fetchBytes caps nothing: unbounded Brent-Pollard factorization on an oversized or degenerate value wedges the crypto worker (which also carries transport obfuscation) for the lifetime of the shared worker. tdlib's handle_res_pq applies the same 8-byte limit
     if(!auth.pq?.length || auth.pq.length > 8) {
       throw new Error('[MT] resPQ pq has invalid length: ' + auth.pq?.length);
     }
@@ -275,7 +267,6 @@ export class Authorizer {
       this.log('PQ factorization start', auth.pq);
     }
 
-    // let pAndQ: Awaited<ReturnType<typeof CryptoWorker['factorize']>>;
     try {
       var pAndQ = await CryptoWorker.invokeCrypto('factorize', auth.pq);
     } catch(error) {
@@ -363,7 +354,7 @@ export class Authorizer {
     const requestBytes = request.getBytes(true);
 
     if(DEBUG) {
-      this.log('Send req_DH_params', req_DH_params/* , requestBytes.hex */);
+      this.log('Send req_DH_params', req_DH_params);
     }
 
     let deserializer: Awaited<ReturnType<Authorizer['sendPlainRequest']>>;
@@ -403,15 +394,12 @@ export class Authorizer {
       throw new Error('[MT] server_DH_params_fail');
     }
 
-    // fill auth object
     try {
       await this.decryptServerDhDataAnswer(auth, response.encrypted_answer);
     } catch(e) {
       this.log.error('mtpDecryptServerDhDataAnswer FAILED!', e);
       throw e;
     }
-
-    // console.log(dT(), 'mtpSendReqDhParams: executing mtpSendSetClientDhParams...');
 
     return this.sendSetClientDhParams(auth);
   }
@@ -524,7 +512,7 @@ export class Authorizer {
   }
 
   private async sendSetClientDhParams(auth: AuthOptions): Promise<AuthOptions> {
-    // * the group is the verified one (verifyDhParams), so the b made ahead for it serves, once
+    // verifyDhParams guarantees the group used to precompute this pair. Use the precomputed pair for one attempt only.
     const clientDh = auth.clientDh ?? this.makeClientDh();
     auth.clientDh = undefined;
     auth.b = clientDh.b;
@@ -574,7 +562,6 @@ export class Authorizer {
       throw new Error('[MT] Set_client_DH_params_answer server_nonce mismatch');
     }
 
-    // let authKey: Uint8Array;
     try {
       var authKey = await CryptoWorker.invokeCrypto('mod-pow', auth.gA, auth.b, auth.dhPrime);
     } catch(err) {
@@ -640,10 +627,6 @@ export class Authorizer {
     });
   };
 
-  /**
-   * One handshake over a connection of its own, which has no deadline but this one: a handshake that hears nothing
-   * is given up and its connection closed
-   */
   private async authOnOwnConnection(auth: Omit<AuthOptions, 'transport'>) {
     const transport = this.dcConfigurator.chooseServer(auth.dcId, 'client', this.transportType, false);
     try {
@@ -663,14 +646,12 @@ export class Authorizer {
   private async _auth(dcId: DcId, anew?: boolean) {
     await this.getTransportType();
 
-    // * the permanent key's handshake
     const auth = {dcId, temp: false, media: false} as const;
     let error: ApiError;
     let retries = 0;
     while(++retries <= 3) {
       try {
-        // * a key made anew goes over a connection of its own: the DC's networkers are on the shared one by then. It
-        // * is tried again when it hears nothing - the DC waits for this key
+        // a key made anew goes over a connection of its own, as the DC's networkers are on the shared one by then; tried again when it hears nothing, since the DC waits for this key
         if(anew) {
           return await this.authOnOwnConnection(auth);
         }
@@ -687,11 +668,7 @@ export class Authorizer {
     throw error;
   }
 
-  /**
-   * The permanent key of a DC, made once and kept.
-   *
-   * @param anew the kept one is no more: the server has forgotten it
-   */
+  /** The permanent key of a DC, made once and kept. `anew`: the kept one is no more, the server has forgotten it */
   public auth(dcId: DcId, anew?: boolean) {
     if(anew) {
       delete this.cached[dcId];
@@ -704,7 +681,6 @@ export class Authorizer {
       throw err;
     });
 
-    // * after the permanent key's handshake, which is first on the wire: the binding waits for it anyway
     if(!anew && Modes.pfs) {
       this.prepareTemp(dcId);
     }
@@ -712,12 +688,7 @@ export class Authorizer {
     return promise;
   }
 
-  /**
-   * With PFS a new permanent key is followed by a temporary one to talk over. The two handshakes
-   * have nothing in common - only the binding needs both keys - so the temporary key of the DC's
-   * main cluster is made beside the permanent one, over a connection of its own, and handed to
-   * the first `authTemp` that asks for it.
-   */
+  /** With PFS a new permanent key is followed by a temporary one. The handshakes share nothing (only the binding needs both keys), so the main cluster's temporary key is made beside the permanent one, over a connection of its own, and handed to the first `authTemp` that asks */
   private prepareTemp(dcId: DcId) {
     const key = '' + dcId;
     if(this.preparedTemp[key]) {
@@ -736,8 +707,7 @@ export class Authorizer {
     });
   }
 
-  // * the prepared temporary key, if there is one for this DC, it is ready in a moment and still has most of its life.
-  // * One that is not is left to itself: the caller's connection makes another, and the sign-in never waits on it
+  // use the prepared temporary key if there is one for this DC (ready in a moment, most of its life left); otherwise leave it: the caller's connection makes another and the sign-in never waits on it
   private async takePreparedTemp(dcId: DcId, media: boolean, expiresIn: number) {
     const key = '' + dcId;
     const promise = this.preparedTemp[key];
@@ -754,12 +724,7 @@ export class Authorizer {
     return prepared;
   }
 
-  /**
-   * One attempt at a temporary key over `transport` - or the one prepared beside
-   * the permanent key. The caller owns the connection: binding the key goes over it.
-   *
-   * @param media for the media cluster of the DC, which has keys of its own
-   */
+  /** One attempt at a temporary key over `transport`, or the one prepared beside the permanent key. The caller owns the connection: binding the key goes over it. `media`: the media cluster of the DC, which has keys of its own */
   public async authTemp(dcId: DcId, media: boolean, transport: MTTransport, expiresIn: number) {
     return await this.takePreparedTemp(dcId, media, expiresIn) ?? this.sendReqPQ({
       dcId,

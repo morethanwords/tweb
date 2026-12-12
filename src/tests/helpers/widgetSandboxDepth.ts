@@ -1,6 +1,5 @@
 import {Validator} from 'widget-sandbox/host/validator';
 
-/** A validator under `policy` holding the document's skeleton: <html> (id 2) under the root, <body> (id 3) in it. */
 export function skeletonValidator(policy: 'strict' | 'compat' = 'strict') {
   const validator = new Validator(() => {});
   validator.setPolicy(policy);

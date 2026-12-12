@@ -48,9 +48,6 @@ export default class BluffSpoilerController {
     return value === null ? undefined : value === '1';
   }
 
-  /**
-   * Observe if the element is reconnected to the DOM, in case there is still a reference to it
-   */
   public static observeReconnection(element: HTMLElement, onReconnect: (el: HTMLElement) => void) {
     const weakRef = new WeakRef(element);
     if(!this.allWeakRefs.find((ref) => ref.deref() === element)) this.allWeakRefs.push(weakRef);

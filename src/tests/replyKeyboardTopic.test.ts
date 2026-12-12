@@ -24,7 +24,6 @@ function makeKeyboard(chat: object) {
     managers: {} as any,
     appendTo: document.createElement('div'),
     btnHover,
-    // * the app's, whose chat changes and column changes it follows
     chatInput: {chat: {appImManager: new EventListenerBase(), ...chat}} as any,
     middleware: getMiddleware().get()
   });
@@ -45,7 +44,6 @@ describe('reply keyboard in a topic', () => {
       type: ChatType.Chat,
       peerId: PEER_ID,
       threadId: 42,
-      // the bot answered in this topic; the chat's own storage has no keyboard for it
       historyStorage: {replyMarkup: keyboard(43)},
       historyStorageNoThreadId: {}
     });

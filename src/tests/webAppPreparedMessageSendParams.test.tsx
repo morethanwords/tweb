@@ -6,11 +6,6 @@ import {ChatType} from '@components/chat/chatType';
 import {makePreparedInlineMessage} from '@components/popupSandbox/fixtures';
 import rootScope from '@lib/rootScope';
 
-/**
- * A message a Mini App asks to share goes to the chat the user picks, with that chat's own sending parameters (who it
- * is sent as, its topic, its reply) - never those of whichever chat is on screen once the picked one has opened.
- */
-
 const CHOSEN = -100 as PeerId;
 const OTHER = -200 as PeerId;
 const CHANNEL = -300 as PeerId;
@@ -45,7 +40,6 @@ beforeEach(() => {
   } as any;
 });
 
-/** Shares the message; opening the picked chat leaves `onScreen` on screen. */
 async function share(onScreen: PeerId) {
   const chats = {
     [CHOSEN]: {peerId: CHOSEN, type: ChatType.Chat, getMessageSendingParams: () => ({sendAsPeerId: CHANNEL})},

@@ -64,7 +64,6 @@ const EditFolder: Component = () => {
   let loadAnimationPromise: ReturnType<LottieLoader['waitForFirstFrame']>;
   let tempId = 0;
   let showMoreClicked: {[key in 'includePeerIds' | 'excludePeerIds']?: boolean} = {};
-  // * what the folder colour section shows: the folder's name, as it is being typed, and its colour
   const [tagTitle, setTagTitle] = createSignal<TextWithEntities>();
   const [tagColor, setTagColor] = createSignal<number>();
 
@@ -84,7 +83,6 @@ const EditFolder: Component = () => {
   };
 
   const onCreateOpen = () => {
-    // this.caption.style.display = '';
     tab.title.replaceChildren(i18n('FilterNew'));
     menuBtn.classList.add('hide');
     confirmBtn.classList.remove('hide');
@@ -128,7 +126,6 @@ const EditFolder: Component = () => {
       const section = key === 'includePeerIds' ? includePeerIds : excludePeerIds;
       const ul = hotReloadGuard.appDialogsManager.createChatList({ignoreClick: true});
 
-      // filter peers where we're kicked
       const hasPeer = async(peerId: PeerId) => {
         return !!(await tab.managers.appMessagesManager.getDialogOnly(peerId)) || (peerId.isUser() ? (await tab.managers.appUsersManager.getUser(peerId.toUserId()))._ === 'user' : false);
       };
@@ -211,7 +208,6 @@ const EditFolder: Component = () => {
       toggleExcludedPeers();
 
       if(tab.container) {
-        // cleanup
         Array.from(tab.container.querySelectorAll('.chatlist, .load-more')).forEach((el) => el.parentElement.remove());
       }
 
@@ -219,7 +215,6 @@ const EditFolder: Component = () => {
     });
   };
 
-  // * `saved`: the folder as it is saved - the edits are told from it, and made to a copy of it
   const setFilter = (_filter: MyDialogFilter, firstTime: boolean, saved = firstTime) => {
     if(saved) {
       originalFilter = _filter;
@@ -250,8 +245,6 @@ const EditFolder: Component = () => {
         pinnedPeerIds: [],
         includePeerIds: [],
         excludePeerIds: [],
-        // * a new folder is tagged from the start while the tags are on, as on Android and iOS -
-        // * otherwise it would be the one folder whose chats say nothing of it
         ...(untrack(useFolderTagsShown()) ? {color: getNewFolderTagColor()} : {})
       }, true);
       type = 'create';
@@ -261,8 +254,6 @@ const EditFolder: Component = () => {
     }
   };
 
-  // * the folder as it is saved now: a save of this screen's, or a change made elsewhere (a link made turns it into a
-  // * shared one)
   const updateFilter = (_filter: DialogFilter.dialogFilterChatlist | DialogFilter.dialogFilter) => {
     setFilter(_filter, false, true);
   };
@@ -293,7 +284,6 @@ const EditFolder: Component = () => {
     icon: 'delete',
     className: 'danger',
     text: 'FilterMenuDelete',
-    // * one deletion at a time; the screen stays when it is called off
     onClick: wrapAsyncClickHandler(() => deleteFolder(filter.id).then(() => {
       tab.slider.closeTabIfOpen(tab);
     }, noop))
@@ -348,7 +338,6 @@ const EditFolder: Component = () => {
       />
     ) as HTMLElement;
 
-    // the buttons get a content element of their own — `.folder-categories` is queried by class
     const categories = appendSectionContent(section);
     categories.classList.add('folder-categories');
 
@@ -733,7 +722,6 @@ const EditFolder: Component = () => {
           onLinkDeletion(chatlistInvite);
         });
         sharedTab.eventListener.addEventListener('edit', (chatlistInvite) => {
-          // * found when the edit comes: a link just made gets its row only once its tab is open
           const row = invitesMap.get(chatlistInvite.url);
           if(!row) return;
           map.set(row.container, chatlistInvite);

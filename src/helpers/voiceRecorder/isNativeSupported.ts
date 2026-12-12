@@ -1,7 +1,4 @@
-// Standalone, dependency-free feature detection for the WebCodecs-based voice
-// recorder. Lives in its own file so that callers (e.g. bootstrapIm) can
-// branch on native support WITHOUT pulling the recorder implementation,
-// the OGG muxer, or the AudioWorklet source into their bundle.
+// Dependency-free so callers can branch on it without pulling in the recorder, the muxer or the worklet.
 
 export default function isNativeVoiceRecorderSupported(): boolean {
   return typeof AudioEncoder !== 'undefined' &&

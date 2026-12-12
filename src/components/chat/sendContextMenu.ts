@@ -49,7 +49,6 @@ export default class SendMenu {
     effectsWithinMenu?: () => boolean,
     effect?: () => DocId,
     onEffect?: (effect: DocId) => void,
-    /** what the AI editor does to what is sent, when a request of it is saved for that */
     aiSendStyleLabel?: () => string,
     onSendWithoutAiStyleClick?: () => void,
     onRemoveAiStyleClick?: () => void
@@ -64,7 +63,6 @@ export default class SendMenu {
   }
 
   private createButtons(): ButtonMenuItemOptionsVerifiable[] {
-    // * named by what it turns off, as the menu opens
     const turnOffAiSendStyle: ButtonMenuItemOptionsVerifiable = {
       icon: 'edit_stars',
       text: 'AiEditor.ApplyOnSend.TurnOff',
@@ -171,11 +169,8 @@ export default class SendMenu {
           });
 
           await reactionsMenu.init();
-
-          // const menuPadding = ChatContextMenu.getReactionsMenuPadding(reactionsMenuPosition);
         }
 
-        // * the owner went away while the menu was being built, or no longer has it opened
         if(!menuMiddleware() || (this.options.onOpen && !this.options.onOpen())) {
           middlewareHelper.destroy();
           return;

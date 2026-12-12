@@ -4,7 +4,6 @@ import {SelectionRange, TextSelection, type Selection} from '@tiptap/pm/state';
 import {tiptapToRichMessage} from '@components/chat/inputEditor/richMessage';
 import {effectiveOrderedListItemValue} from '@components/chat/inputEditor/orderedList';
 
-// the media and the map: their text is a caption, what they show is in their attributes
 function isMediaTextblock(node: ProseMirrorNode) {
   return node.type.name === 'richMedia' || node.type.name === 'richMap';
 }
@@ -15,14 +14,6 @@ function isWholeBlock(node: ProseMirrorNode) {
   return node.isLeaf || !!node.type.spec.isolating || isMediaTextblock(node);
 }
 
-/**
- * Where a copy ends whose selection ends at `$position` (`forward`: starts): at a line's start, out
- * of the blocks the selection only entered there — that line, its item, its list or quote — to the
- * end of the line before (the start of the one after), or to right after (before) a block taken
- * whole. Not where what is left of the block it leaves cannot stand alone: a table's title without
- * the table, an item's nested list without its line. Anywhere else in a line, where it is; nothing
- * before it (after it), or no such way: undefined.
- */
 function copyEdge($position: ResolvedPos, forward: boolean) {
   let $pos = $position;
   if(forward ? $pos.nodeAfter : $pos.nodeBefore) return $pos;
@@ -48,14 +39,6 @@ function copyEdge($position: ResolvedPos, forward: boolean) {
   }
 }
 
-/**
- * What a copy of the selection takes. A selection that ends where a line begins in a block it did
- * not begin in — a list's item, a quote, a table — takes nothing of that line: pasted, the block
- * would come along empty, a bullet with nothing next to it. It ends at the end of the line before;
- * one that begins where such a line ends starts at the next line (`copyEdge`). A plain line's break
- * is copied as selected. Undefined: as selected — a selection in one line, of nothing but line
- * breaks, or not of text.
- */
 export function copiedRange(selection: Selection) {
   if(!(selection instanceof TextSelection) || selection.$from.sameParent(selection.$to)) return;
   // deeper than a child of the block both are in: in a block the other edge is not in

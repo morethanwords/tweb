@@ -1,14 +1,8 @@
 @use "../shared" as *;
 
 /*
- * Settings search — a second layer of the Settings tab, cross-faded in over the
- * settings the way the left sidebar swaps the chat list for its search. Unlike
- * that one it covers the tab's header as well, so it carries its own.
- *
- * The profile scope (`.profile-container`, added by `renderPeerProfile`) sits on
- * the settings layer rather than on the tab, so its header rules — transparent
- * bar, white icons, clicks passed through to the avatar gradient — never reach
- * this layer's plain `.sidebar-header`.
+ * The profile scope (`.profile-container`, added by `renderPeerProfile`) sits on the settings layer rather than the tab, so its
+ * header rules (transparent bar, white icons, clicks passed to the avatar gradient) never reach this layer's `.sidebar-header`.
  */
 
 .settings-container > .settings-layer {
@@ -28,19 +22,15 @@
     margin-inline-start: .5rem;
   }
 
-  // the results start a section's worth of space below the field, instead of
-  // touching it
   .scrollable {
     padding-top: var(--section-padding-bottom);
   }
 
-  // the breadcrumbs stay on one line, as they do on iOS
   .row-subtitle {
     @include text-overflow();
   }
 }
 
-/* The row a search result points at, flashed once its section has opened. */
 .is-settings-highlighted {
   --settings-highlight-color: rgba(var(--primary-color-rgb), .16);
   animation: settings-highlight 1.6s ease-in-out;
@@ -50,7 +40,6 @@
   }
 }
 
-// inside a menu the flash is the item's own hover, so it reads as "this one"
 .btn-menu-item.is-settings-highlighted {
   --settings-highlight-color: var(--light-secondary-text-color);
 

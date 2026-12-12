@@ -9,8 +9,6 @@ https://prismjs.com/download.html#themes=prism&languages=markup+css+clike+javasc
 .code-code {
   text-align: left;
   word-spacing: normal;
-  // word-break: normal;
-  // word-wrap: normal;
   direction: ltr;
   tab-size: 4;
   hyphens: none;
@@ -20,7 +18,6 @@ https://prismjs.com/download.html#themes=prism&languages=markup+css+clike+javasc
 .prism-token.prism-prolog,
 .prism-token.prism-doctype,
 .prism-token.prism-cdata {
-  // color: slategray;
   color: var(--secondary-text-color);
 
   .night & {
@@ -29,7 +26,6 @@ https://prismjs.com/download.html#themes=prism&languages=markup+css+clike+javasc
 }
 
 .prism-token.prism-punctuation {
-  // color: #999;
   color: var(--secondary-text-color);
 }
 
@@ -44,7 +40,6 @@ https://prismjs.com/download.html#themes=prism&languages=markup+css+clike+javasc
 .prism-token.prism-constant,
 .prism-token.prism-symbol,
 .prism-token.prism-deleted {
-  // color: #905;
   color: var(--danger-color);
 }
 
@@ -54,8 +49,6 @@ https://prismjs.com/download.html#themes=prism&languages=markup+css+clike+javasc
 .prism-token.prism-char,
 .prism-token.prism-builtin,
 .prism-token.prism-inserted {
-  // color: #690;
-  // color: var(--primary-text-color);
   color: var(--secondary-text-color);
 
   .night & {
@@ -69,13 +62,11 @@ https://prismjs.com/download.html#themes=prism&languages=markup+css+clike+javasc
 .prism-language-css .prism-token.prism-string,
 .prism-style .prism-token.prism-string {
   color: var(--danger-color);
-  // color: var(--primary-color);
 }
 
 .prism-token.prism-atrule,
 .prism-token.prism-attr-value,
 .prism-token.prism-keyword {
-  // color: #07a;
   color: var(--primary-color);
 
   .night & {
@@ -85,7 +76,6 @@ https://prismjs.com/download.html#themes=prism&languages=markup+css+clike+javasc
 
 .prism-token.prism-function,
 .prism-token.prism-class-name {
-  // color: #DD4A68;
   color: var(--danger-color);
 
   .night & {
@@ -96,7 +86,6 @@ https://prismjs.com/download.html#themes=prism&languages=markup+css+clike+javasc
 .prism-token.prism-regex,
 .prism-token.prism-important,
 .prism-token.prism-variable {
-  // color: #e90;
   color: var(--primary-text-color);
 }
 

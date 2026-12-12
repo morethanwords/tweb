@@ -36,8 +36,6 @@ describe('fastRaf callback isolation', () => {
 
     flush();
 
-    // the whole hazard: losing this resolve would leave the module-level `rafPromise` pending and
-    // hand the same dead promise to every later caller
     await expect(promise).resolves.toBeUndefined();
     errors.mockRestore();
   });
@@ -73,7 +71,6 @@ describe('fastRaf callback isolation', () => {
 
     expect(ran).toEqual(['second']);
 
-    // `processing` stuck true would make this run synchronously instead of on the next frame
     const later: string[] = [];
     fastRafConventional(() => later.push('deferred'));
     expect(later).toEqual([]);

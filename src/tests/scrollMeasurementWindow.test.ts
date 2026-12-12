@@ -1,10 +1,3 @@
-/*
- * A scroll is measured once at a time, in a frame of the window its element is in — or, where the scrollbar overlays the
- * content, by that window's timers: a Document PiP window the app is in draws and runs its timers while the tab under it
- * is hidden, and a hidden tab draws none. An element not put in yet is measured where the app is. The element moving to
- * another window while the measurement waits, it is asked of that one, and what was asked of the window left is called
- * off; a measurement called off never runs.
- */
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import {setAppWindow} from '@helpers/appWindow';
 import createScrollMeasurement from '@helpers/dom/createScrollMeasurement';
@@ -21,7 +14,6 @@ describe.each([
   // * one a test left waiting would go on following the app's window into the next test
   const measurements: ReturnType<typeof createScrollMeasurement>[] = [];
 
-  /** The tab and another window of the app, run by hand, an element in either, and a measurement of its scroll */
   function measured(elementIn: 'tab' | 'other') {
     overlayScroll.supported = overlay;
     const {windows, run, node} = tabAndWindow(elementIn, overlay ? timedByHand : drawnByHand);
@@ -51,7 +43,6 @@ describe.each([
 
   test.each([
     ['in another window', true],
-    // * made by the tab's document, as the app's elements are, and not put in anywhere yet
     ['not put in yet while the app is in another window', false]
   ])('%s, the window the app is in measures it while the tab runs nothing', (_, putIn) => {
     const {windows, run, node, measurement, callback} = measured(putIn ? 'other' : 'tab');
@@ -67,9 +58,7 @@ describe.each([
   });
 
   test.each([
-    // * as the client goes into a Document PiP window: the window first, then its DOM, in one task
     ['going into another window', 'tab', 'other'],
-    // * as the client goes back from a window that runs no more
     ['going back to the tab', 'other', 'tab']
   ] as const)('the element %s while it waits, the window it went to measures it, once', async(_, from, to) => {
     const {windows, run, node, measurement, callback} = measured(from);

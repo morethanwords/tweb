@@ -48,17 +48,6 @@ export default function getStreamCached() {
 
     try {
       return await promise;
-      /* let out: Partial<{
-        audio: MediaStream,
-        video: MediaStream
-      }> = {};
-
-      await Promise.all([
-        constraints.audio && cache.audio.then((stream) => out.audio = stream),
-        constraints.video && cache.video.then((stream) => out.video = stream)
-      ].filter(Boolean));
-
-      return out; */
     } catch(err) {
       throw err;
     }

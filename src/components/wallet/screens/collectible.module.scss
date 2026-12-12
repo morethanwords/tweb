@@ -4,7 +4,6 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-// * 12 px under the header (iOS), the metadata's own line breaks kept
 .description {
   margin-top: .375rem;
   padding-inline: 1rem;
@@ -20,7 +19,6 @@
   margin-inline: auto;
 }
 
-// * the values on the surface, the names on the grey, as a popup's table looks (iOS: a filled right column)
 .tableCell {
   background-color: var(--surface-color);
 }
@@ -29,7 +27,6 @@
   background-color: var(--background-color);
 }
 
-// * the owner is you: your avatar and "You", in the colour of a peer the table names
 .owner {
   display: flex;
   align-items: center;

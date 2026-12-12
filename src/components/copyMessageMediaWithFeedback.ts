@@ -7,11 +7,9 @@ import contextMenuController from '@helpers/contextMenuController';
 
 export default function copyMessageMediaWithFeedback(options: {
   message?: MyMessage,
-  /** What to copy, when it is not the message's own media — a rich message's is its page's */
   media?: CopyableMedia,
   button: ButtonMenuItemOptions,
   index?: number,
-  /** Where a video is shown: what is copied of it is the frame it shows (`canCopyVideoFrameToClipboard`) */
   video?: HTMLVideoElement,
   cleanup?: () => void
 }) {

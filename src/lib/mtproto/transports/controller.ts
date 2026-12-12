@@ -22,19 +22,12 @@ export class MTTransportController extends EventListenerBase<{
     super(true);
 
     this.opened = new Map();
-    /* this.addEventListener('change', (opened) => {
-      this.dispatchEvent('transport', opened.get('websocket') || !opened.get('https') ? 'websocket' : 'https');
-    }); */
 
     this.addEventListener('change', (opened) => {
       if(!opened.get('websocket')) {
         this.waitForWebSocket();
       }
     });
-
-    // setTimeout(() => {
-    // this.waitForWebSocket();
-    // }, 200); // wait for first transport so won't have delay for first WS
   }
 
   private probes: Set<MTTransport> = new Set();
@@ -44,20 +37,12 @@ export class MTTransportController extends EventListenerBase<{
     return this.opened.get(type) > 0;
   }
 
-  /**
-   * Which transports reach the DC. Callers at the same time share one ping, and an
-   * open WebSocket answers at once: HTTPS only matters without one.
-   */
   public pingTransports() {
     return this.pingPromise ??= this._pingTransports().finally(() => {
       this.pingPromise = undefined;
     });
   }
 
-  /**
-   * A WebSocket open now, or the ping under way (the app's own, at its start), or a new one: a
-   * handshake asks for no second ping. A ping that is over proves nothing - its socket is closed
-   */
   public pingTransportsRecent(): Promise<PingResult> {
     if(this.isOpened('websocket')) {
       return Promise.resolve({https: this.isOpened('https'), websocket: true});
@@ -106,7 +91,6 @@ export class MTTransportController extends EventListenerBase<{
 
     const isWebSocketAvailable = await websocketPromise;
     this.dropProbe(transports.websocket);
-    // * an open WebSocket is the answer, whatever HTTPS says
     const isHttpAvailable = isWebSocketAvailable ? httpPromise.isFulfilled && await httpPromise : await httpPromise;
 
     const result: PingResult = {
@@ -114,7 +98,6 @@ export class MTTransportController extends EventListenerBase<{
       websocket: isWebSocketAvailable || this.isOpened('websocket')
     };
 
-    // result.websocket = false;
     return result;
   }
 
@@ -138,10 +121,7 @@ export class MTTransportController extends EventListenerBase<{
     this.pinging = false;
   }
 
-  /**
-   * @param transport the one that opened or closed: a ping's own are not counted, or taking them
-   * down would ask for another ping, and that one's for another, while nothing else is open
-   */
+  /** @param transport the one that opened or closed: a ping's own are not counted, or taking them down would ask for another ping, and that one's for another */
   public setTransportValue(type: TransportType, value: boolean, transport?: MTTransport) {
     if(transport && this.probes.has(transport)) {
       return;

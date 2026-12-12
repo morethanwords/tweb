@@ -101,7 +101,6 @@
 .Date {
   font-size: 13px;
   line-height: 1;
-  /* color: var(--secondary-text-color); */
   opacity: 0.4;
   font-weight: 200;
 
@@ -116,7 +115,6 @@
 .ExpandableContent {
   font-size: 16px;
   padding: 8px 12px 12px;
-  /* padding-bottom: 12px; */
   border-top: 1px solid var(--background-color);
 
   &Wrapper {

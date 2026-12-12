@@ -41,16 +41,13 @@ export type WrapRichTextOptions = Partial<{
   entities: MessageEntity[],
   contextSite: string,
   highlightUsername: string,
-  /** Render navigation entities as ordinary text and disable rich-surface navigation. */
   noLinks: boolean,
-  /** Disable navigation owned by a rich surface without broadening the entity filter. */
   noNavigation: boolean,
   noLinebreaks: boolean,
   noCommands: boolean,
-  /** Keep streamed code blocks formatted without scheduling syntax work per reveal frame. */
+  // Streamed reveals use this to retain code block formatting without queuing syntax highlighting on each frame.
   noCodeHighlight: boolean,
   wrappingDraft: boolean,
-  // mustWrapEmoji: boolean,
   fromBot: boolean,
   noTextFormat: boolean,
   passEntities: Partial<{
@@ -66,7 +63,6 @@ export type WrapRichTextOptions = Partial<{
 
   contextHashtag?: string,
 
-  // ! recursive, do not provide
   nasty?: {
     i: number,
     usedLength: number,
@@ -79,21 +75,14 @@ export type WrapRichTextOptions = Partial<{
   ignoreNextIndex?: number,
   doubleLinebreak?: number
   textColor?: WrapSomethingOptions['textColor'],
-  // a rich button whose custom emoji are drawn on a canvas of its own (in the button's colour
-  // rather than the text's): that renderer, already placed in the button, or nothing for the text's
   richButtonCustomEmojiRenderer?: (button: HTMLElement, middleware: Middleware) => CustomEmojiRendererElement | undefined,
-  // the custom emoji the text being replaced drew, by document: one of the same document on the
-  // same renderer is moved into the new text instead of a new one, already drawn - a new element
-  // loads, attaches and fades in anew, leaving its place blank for a few frames. Taken ones are
-  // removed from the lists.
+  // a custom emoji of the same document on the same renderer is moved into the new text, taken ones removed from the lists: a new element reloads and leaves its place blank for a few frames
   reuseCustomEmojis?: Map<DocId, CustomEmojiElement[]>
 }> & CustomEmojiRendererElementOptions;
 
 export const ENTITY_ELEMENT_MAP: WeakMap<HTMLElement, MessageEntity> = new WeakMap();
 
-// * Text that always runs left to right — a link, an address, a number, a command, a @username — is
-// * isolated as such, so a right-to-left line around it does not carry its punctuation off to the
-// * wrong end ("@name" read as "name@"); a hashtag runs by its own letters.
+// Text that always runs left to right (a link, an address, a number, a command, a @username) is isolated so a right-to-left line around it does not turn its punctuation around.
 const ENTITY_DIRECTIONS: {[type in MessageEntity['_']]?: 'ltr' | 'auto'} = {
   messageEntityUrl: 'ltr',
   messageEntityEmail: 'ltr',
@@ -105,24 +94,17 @@ const ENTITY_DIRECTIONS: {[type in MessageEntity['_']]?: 'ltr' | 'auto'} = {
   messageEntityHashtag: 'auto'
 };
 
-// a custom emoji (and a rich text's picture) is drawn as an image, its text only standing for it; a
-// spoiler's text is drawn hidden; an inline button's is the label of a control of its own, drawn and pressed as
-// that button, not as the link around it (the link a link button carries is inside the button, not around it)
+// A custom emoji and a rich text's picture are drawn as images, a spoiler's text hidden, an inline button's text is the label of a control of its own, not of the link around it.
 const UNDRAWN_TEXT_ENTITY_TYPES: ReadonlySet<MessageEntity['_']> = new Set([
   'messageEntityCustomEmoji',
   'messageEntitySpoiler',
   'messageEntityRichButton'
 ]);
 
-/** A formatted date with a format is drawn as the date (a weekday, a time, "1 month ago") in place of its text. */
 function isFormattedDateDrawn(entity: MessageEntity.messageEntityFormattedDate) {
   return !!Object.keys(entity.pFlags).length;
 }
 
-/**
- * Whether some of the text of the entity at `index` (ending at `end`) is not drawn as itself: a link made
- * of that text goes somewhere else than it reads. What is inside an entity follows it in the sorted list.
- */
 function hasUndrawnText(entities: MessageEntity[], index: number, end: number) {
   for(let i = index + 1; i < entities.length && entities[i].offset < end; ++i) {
     const entity = entities[i];
@@ -134,11 +116,6 @@ function hasUndrawnText(entities: MessageEntity[], index: number, end: number) {
   return false;
 }
 
-/**
- * Whether the entity at `index` (ending at `end`) is drawn as its text `text` reads: nothing inside it is drawn as
- * something else, and none of its characters is one a text is not drawn as (`characters`: the invisible ones, or
- * blank space too where the text is an address).
- */
 function isDrawnAsItself(entities: MessageEntity[], index: number, end: number, text: string, characters = INVISIBLE_CHARACTER_REG_EXP) {
   return !hasUndrawnText(entities, index, end) && !characters.test(text);
 }
@@ -167,12 +144,10 @@ function onQuoteResize(entry: ResizeObserverEntry) {
   }
 
   const padding = entry.contentRect.bottom - entry.contentRect.height + entry.contentRect.top;
-  // const margin = (entry.borderBoxSize[0].blockSize - entry.contentBoxSize[0].blockSize) * 2;
   const margin = 0;
   const diff = scrollHeight - padding - margin - Math.floor(entry.contentRect.height);
   const isExpanded = diff <= 1;
 
-  // console.log('quote resize', entry, scrollHeight, entry.contentRect.height, isExpanded, diff);
   target.style.setProperty('--quote-max-height', scrollHeight + 'px');
   target.classList.toggle('is-truncated', !isExpanded);
 }
@@ -180,8 +155,7 @@ function onQuoteResize(entry: ResizeObserverEntry) {
 export function makeQuoteCollapsable(element: HTMLElement) {
   element.classList.add('quote-like-collapsable');
 
-  // A disclosure button, so the keyboard and screen readers reach it too. It only has to take
-  // the press: the host's click on the quote (`onQuoteClick`) folds and unfolds it.
+  // it only has to take the press: the host's click on the quote (`onQuoteClick`) folds and unfolds it
   const collapseButton = document.createElement('button');
   collapseButton.type = 'button';
   collapseButton.classList.add('quote-like-icon', 'quote-like-collapse');
@@ -192,13 +166,7 @@ export function makeQuoteCollapsable(element: HTMLElement) {
   return observeResize(element, onQuoteResize);
 }
 
-/**
- * * Expecting correctly sorted nested entities (RichTextProcessor.sortEntities)
- */
-/**
- * A text spoiler that never opens in place (`noTextFormat`: a chat list's, a reply's): dust drawn over the lines
- * `content` takes, `content` itself hidden by the caller. The dust's colour is `textColor`, or the text's
- */
+/** A text spoiler that never opens in place (`noTextFormat`): dust over the lines `content` takes, `content` itself hidden by the caller. */
 export function createBluffTextSpoiler(content: Node[], textColor?: WrapRichTextOptions['textColor']) {
   const element = document.createElement('span');
   element.className = 'bluff-spoiler';
@@ -230,7 +198,6 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
     text
   };
 
-  // * a link that is not to what it reads shows where it goes before it goes there (not in a draft, nor where told not to)
   const askBeforeOpening = (element: HTMLElement, masked: boolean) => {
     if(masked && !options.passMaskedLinks && !options.wrappingDraft) {
       element.setAttribute('onclick', 'showMaskedAlert(this)');
@@ -239,22 +206,16 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
 
   const wrapSomething = (wrapElement: HTMLElement, noFiller?: boolean) => {
     const element = document.createElement('span');
-    // element.append(BOM, a, BOM);
     if(options.wrappingDraft) {
       element.contentEditable = 'false';
     }
-    // element.style.display = 'inline-block';
     element.classList.add('input-something');
-    element.append(/* BOM,  */wrapElement);
+    element.append(wrapElement);
 
     fragment.append(element);
 
     wrapElement.classList.add('input-selectable');
-    // if(wrapElement instanceof HTMLImageElement) {
-    //   element.prepend(f());
-    // } else {
     !noFiller && wrapElement.append(createCustomFiller(true));
-    // }
 
     customWraps.add(element);
 
@@ -272,7 +233,6 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
   const contextSite = options.contextSite ??= 'Telegram';
   const contextExternal = contextSite !== 'Telegram';
 
-  // an element standing for its whole text draws the emoji parsed inside it too: passes them by
   const skipEmojiInside = (endOffset: number) => {
     let nextEntity = entities[nasty.i + 1];
     while(nextEntity?._ === 'messageEntityEmoji' && nextEntity.offset < endOffset) {
@@ -290,15 +250,13 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
   for(; nasty.i < length; ++nasty.i) {
     let entity = entities[nasty.i];
 
-    // * check whether text was sliced
     // TODO: consider about moving it to other function
     if(entity.offset >= textLength) {
-      if(entity._ !== 'messageEntityCaret') { // * can set caret to the end
+      if(entity._ !== 'messageEntityCaret') {
         continue;
       }
     } else if((entity.offset + entity.length) > textLength) {
       entity = copy(entity);
-      // entity.length = entity.offset + entity.length - textLength;
       entity.length = textLength - entity.offset;
     }
 
@@ -326,7 +284,6 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
       usedText = false,
       processingBlockElement = false,
       direction = ENTITY_DIRECTIONS[entity._],
-      // * set to `dir="auto"` once its content is in: see setInnerHTML
       directedAfterContent: HTMLElement;
     switch(entity._) {
       case 'messageEntityBold': {
@@ -356,11 +313,7 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
       case 'messageEntityStrike': {
         if(options.wrappingDraft) {
           element = createMarkupFormatting('strikethrough');
-          // element = document.createElement('span');
-          // const styleName = IS_SAFARI ? 'text-decoration' : 'text-decoration-line';
-          // element.style.cssText = `${styleName}: line-through;`;
-          // element.style.fontFamily = 'markup-strikethrough';
-        } else/*  if(!options.noTextFormat) */ {
+        } else {
           element = document.createElement('del');
         }
 
@@ -370,10 +323,6 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
       case 'messageEntityUnderline': {
         if(options.wrappingDraft) {
           element = createMarkupFormatting('underline');
-          // element = document.createElement('span');
-          // const styleName = IS_SAFARI ? 'text-decoration' : 'text-decoration-line';
-          // element.style.cssText = `${styleName}: underline;`;
-          // element.style.fontFamily = 'markup-underline';
         } else if(!options.noTextFormat) {
           element = document.createElement('u');
         }
@@ -389,14 +338,11 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
           if(entityLanguage) {
             element.dataset.language = entityLanguage;
           }
-          // element = document.createElement('span');
-          // element.style.fontFamily = 'var(--font-monospace)';
-          // element.style.fontFamily = 'markup-monospace';
         } else if(entity._ === 'messageEntityPre' && !options.noTextFormat) {
           const container = document.createElement('pre');
           const content = document.createElement('div');
           content.classList.add('code-content');
-          // * code reads left to right in any language; the header and the stripe follow the UI
+          // code reads left to right in any language; the header and the stripe follow the UI
           content.dir = 'ltr';
           element = document.createElement('code');
           element.classList.add('code-code');
@@ -454,23 +400,6 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
         break;
       }
 
-      // case 'messageEntityPre': {
-      //   if(options.wrappingDraft) {
-      //     element = document.createElement('span');
-      //     element.style.fontFamily = 'var(--font-monospace)';
-      //   } else if(!options.noTextFormat) {
-      //     element = document.createElement('pre');
-      //     const inner = document.createElement('code');
-      //     if(entity.language) {
-      //       inner.className = 'language-' + entity.language;
-      //       inner.textContent = entityText;
-      //       usedText = true;
-      //     }
-      //   }
-
-      //   break;
-      // }
-
       case 'messageEntityHighlight': {
         element = document.createElement('i');
         element.className = 'text-highlight';
@@ -489,7 +418,6 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
 
       case 'messageEntityRichButton': {
         element = document.createElement('span');
-        // a link button is the link it carries (the text url inside), one control rather than two
         if(entity.button.type._ !== 'inlineButtonTypeUrl') {
           element.setAttribute('role', 'button');
         }
@@ -497,8 +425,6 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
         break;
       }
 
-      // an icon drawn over the text it stands for, the way Android puts an image span over it: the
-      // text stays for a screen reader
       case 'messageEntityIcon': {
         nextEntity = skipEmojiInside(endOffset);
         element = document.createElement('span');
@@ -525,15 +451,11 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
           element = document.createElement('a');
           element.classList.add('phone-url');
           (element as HTMLAnchorElement).href = encodeEntities('tel:' + target);
-          // a rich text's phone has a number of its own: one that is not the number it reads asks first,
-          // showing the one it calls, as a link that is not its text does
           askBeforeOpening(element, replaceNonNumber(target) !== replaceNonNumber(fullEntityText) || !isDrawnAsItself(entities, nasty.i, endOffset, fullEntityText));
         }
         break;
       }
 
-      // a click opens the card's menu: its number to copy, and what the server knows of it
-      // (`onBankCardClick`, tdesktop's BankCardClickHandler)
       case 'messageEntityBankCard': {
         if(!(options.noLinks && !passEntities[entity._]) && !options.wrappingDraft) {
           element = document.createElement('a');
@@ -547,9 +469,7 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
         break;
       }
 
-      // * a TON wallet address the server marked: a click opens what can be done with it (wallet/addressMenu);
-      // * the link itself starts a transfer to it, for wherever the menu is not. Plain text while nothing handles it:
-      // * the menu's handler is there only once the wallet is released (lib/wallet/release)
+      // plain text while nothing handles it: the menu's handler is there only once the wallet is released (lib/wallet/release)
       case 'messageEntityTonAddress': {
         if(!options.noLinks && (window as any).openTonAddress) {
           element = document.createElement('a');
@@ -565,8 +485,7 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
       }
 
       case 'messageEntityBotCommand': {
-        // if(!(options.noLinks || options.noCommands || contextExternal)/*  && !entity.unsafe */) {
-        // * a press sends the command in the user's name: never one that is not the text it shows
+        // a press sends the command in the user's name: never one that is not the text it shows
         if(!options.noLinks && passEntities[entity._] && isDrawnAsItself(entities, nasty.i, endOffset, fullEntityText)) {
           let command = fullEntityText.slice(1);
           let bot: string | boolean;
@@ -623,25 +542,7 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
         }
 
         if(options.isSelectable) {
-          // const s = document.createElement('span');
-          // s.append(fullEntityText);
-          // element.append(s);
-          // element.textContent = fullEntityText;
-          // element.textContent = 'a';
-          // element.contentEditable = 'false';
-
-          // const x = f();
-          // x.style.display = 'inline-block';
-          // x.contentEditable = 'false';
-          // (lastElement || fragment).append(BOM);
-          // (lastElement || fragment).append(x);
-
           element = wrapSomething(element, !!options.customEmojiRenderer);
-
-          // const a = element;
-          // element = document.createElement('span');
-          // element.append(BOM, a, BOM);
-          // element.contentEditable = 'false';
         }
 
         property = 'alt';
@@ -651,38 +552,15 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
       case 'messageEntityEmoji': {
         const isSupported = isEmojiNative(entity.unicode);
 
-        // if(!(options.wrappingDraft && isSupported)) { // * fix safari emoji
-        if(!isSupported) { // no wrapping needed
-          // if(isSupported) { // ! contenteditable="false" нужен для поля ввода, иначе там будет меняться шрифт в Safari, или же рендерить смайлик напрямую, без контейнера
-          //   insertPart(entity, '<span class="emoji">', '</span>');
-          // } else {
+        if(!isSupported) {
           element = document.createElement('img');
           (element as HTMLImageElement).src = getEmojiImageUrl(entity.unicode);
           property = 'alt';
           element.className = 'emoji emoji-image';
-
-          // if(options.isSelectable) {
-          //   usedText = true;
-          //   (element as HTMLImageElement).alt = partText;
-          //   element = wrapSomething(element);
-          // }
-
-          // const a = element;
-          // a.contentEditable = 'false';
-          // element = document.createElement('span');
-          // element.append(a);
-          // element.contentEditable = 'false';
-          // }
-        // } else if(options.mustWrapEmoji) {
         } else if(!options.wrappingDraft) {
           element = document.createElement('span');
           element.className = 'emoji emoji-native';
-        }/*  else if(!IS_SAFARI) {
-          insertPart(entity, '<span class="emoji" contenteditable="false">', '</span>');
-        } */
-        /* if(!isSupported) {
-          insertPart(entity, `<img src="assets/img/emoji/${entity.unicode}.png" alt="`, `" class="emoji">`);
-        } */
+        }
 
         break;
       }
@@ -694,7 +572,7 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
       }
 
       case 'messageEntityLinebreak': {
-        // The block boundary replaces one separator in drafts.
+        // In a draft, the blockquote boundary itself supplies the separator.
         if(options.ignoreNextIndex === nasty.i || (options.wrappingDraft && !options.noTextFormat && nextEntity?._ === 'messageEntityBlockquote' && nextEntity.offset === endOffset)) {
           usedText = true;
         } else if(options.wrappingDraft && IS_FIREFOX) {
@@ -707,11 +585,6 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
           (element || fragment).append('\n\n');
           usedText = true;
         }
-        // if(options.noLinebreaks) {
-        //   insertPart(entity, ' ');
-        // } else {
-        //   insertPart(entity, '<br/>');
-        // }
 
         break;
       }
@@ -719,7 +592,6 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
       case 'messageEntityUrl':
       case 'messageEntityTextUrl': {
         if(!(options.noLinks && !passEntities[entity._])) {
-          // let inner: string;
           let url: string = (entity as MessageEntity.messageEntityTextUrl).url || fullEntityText;
           let masked = false;
           let onclick: string;
@@ -740,26 +612,20 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
               ++nasty.i;
             }
 
-            // a host the server vouches for opens at once, whatever text it hides under
             if(url !== fullEntityText) {
               masked = !isMaskedUrlTrusted(url);
             } else {
-              // the text is the address: it is not what it reads if the host is spelled with look-alike letters
               masked = isSuspiciousUrl(url);
             }
 
-            // * one that reads as its address is isolated left to right as a plain link is: the direction of the text
-            // * around it does not turn the address around
             if(url === fullEntityText) {
               direction = ENTITY_DIRECTIONS.messageEntityUrl;
             }
           } else {
             masked = isSuspiciousUrl(url);
-            // inner = encodeEntities(replaceUrlEncodings(entityText));
           }
 
-          // * the address is the text, but not all of the text is drawn as such: what it reads is not where it goes. A
-          // * link with a handler of its own asks by its anchor (addAnchorListener), whatever host the server vouches for
+          // the address is the text but not all of it is drawn as such: a link with a handler of its own asks by its anchor (addAnchorListener), whatever host the server vouches for
           const drawnAsItself = isDrawnAsItself(entities, nasty.i, endOffset, fullEntityText, BLANK_CHARACTER_REG_EXP);
           if(!masked && !drawnAsItself && !isMaskedUrlTrusted(url)) {
             masked = true;
@@ -784,7 +650,6 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
           (element as HTMLAnchorElement).href = url;
 
           if(!currentContext) {
-            // under Electron the link belongs to the system browser rather than the app window
             (getElectronHelpers() ? setExternalToAnchor : setBlankToAnchor)(element as HTMLAnchorElement);
           }
 
@@ -806,7 +671,6 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
           element = document.createElement('a');
           (element as HTMLAnchorElement).href = encodeEntities('mailto:' + target);
           setBlankToAnchor(element as HTMLAnchorElement);
-          // a rich text's email has an address of its own: as with a phone, another than it reads asks first
           askBeforeOpening(element, target.trim().toLowerCase() !== fullEntityText.trim().toLowerCase() || !isDrawnAsItself(entities, nasty.i, endOffset, fullEntityText.trim(), BLANK_CHARACTER_REG_EXP));
         }
 
@@ -844,15 +708,11 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
       }
 
       case 'messageEntityMention': {
-        // const contextUrl = !options.noLinks && siteMentions[contextSite];
-        // * a username is letters it reads: one partly drawn as an image or hidden is not the one it shows
         if(!options.noLinks && isDrawnAsItself(entities, nasty.i, endOffset, fullEntityText)) {
           const username = fullEntityText.slice(1);
 
           element = wrapTelegramUrlToAnchor('t.me/' + username);
           element.className = 'mention';
-
-          // insertPart(entity, `<a class="mention" href="${contextUrl.replace('{1}', encodeURIComponent(username))}"${contextExternal ? ' target="_blank" rel="noopener noreferrer"' : ''}>`, '</a>');
         }
 
         break;
@@ -868,7 +728,6 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
           }
           let n: MessageEntity;
           for(; n = entities[nasty.i + 1], n && n.offset < endOffset;) {
-            // nasty.usedLength += n.length;
             ++nasty.i;
             nasty.lastEntity = n;
             nextEntity = entities[nasty.i + 1];
@@ -887,9 +746,6 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
           }
         } else if(options.wrappingDraft) {
           element = createMarkupFormatting('spoiler');
-          // element = document.createElement('span');
-          // element.style.fontFamily = 'spoiler';
-          // element.style.fontFamily = 'markup-spoiler';
         } else {
           const container = document.createElement('span');
           container.className = 'spoiler';
@@ -936,7 +792,6 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
         } else {
           element.classList.add('formatted-date');
           element.setAttribute('onclick', 'onFormattedDateClick(this, event)');
-          // pressed as a link is, and its menu lights it (helpers/dom/linkPress.ts)
           element.setAttribute(TEXT_LINK_ATTRIBUTE, '');
         }
 
@@ -945,8 +800,7 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
         if(isFormattedDateDrawn(entity) && !options.wrappingDraft) {
           usedText = true;
           element.dataset.originalText = fullEntityText;
-          // a text node of its own, set anew: a relative date ticks while its menu may have lit it, and
-          // the plate in it (helpers/dom/linkPress.ts) must stay
+          // a text node of its own, set anew: the plate in it (helpers/dom/linkPress.ts) must stay
           const textNode = document.createTextNode('');
           element.append(textNode);
           const updateText = (text: string) => {
@@ -960,8 +814,7 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
               return result.updateInterval;
             };
 
-            // * drawn at once: an effect made while another one runs comes after it, and by then the fragment is
-            // * normalized, an empty text node gone from it
+            // drawn at once: an effect made while another one runs comes after it, when the fragment is normalized and an empty text node gone
             updateRelativeText(tsNow(true));
             if(options.middleware) {
               const dispose = createRoot((dispose) => {
@@ -986,7 +839,6 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
               options.middleware.onClean(dispose!);
             }
           } else {
-            // Static formatted date/time
             updateText(formatFormattedDate(entity.date, entity.pFlags));
           }
         }
@@ -1002,7 +854,6 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
         if(options.wrappingDraft) {
           element = createMarkupFormatting('quote');
 
-          // * ? because of layer migration
           if(entity.pFlags?.collapsed) {
             element.dataset.collapsed = '1';
           }
@@ -1010,10 +861,8 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
           element = document.createElement('blockquote');
           element.classList.add('quote', 'quote-block');
 
-          // * ? because of layer migration
-          // * a host with no middleware has nothing to take the resize observer down, and no click on the quote to open
-          // * it: the quote is drawn in full
-          if(entity.pFlags?.collapsed && options.middleware/*  || true */) {
+          // a host with no middleware has nothing to take the resize observer down and no click to open the quote: it is drawn in full
+          if(entity.pFlags?.collapsed && options.middleware) {
             const dispose = makeQuoteCollapsable(element);
             options.middleware.onClean(dispose);
           }
@@ -1079,7 +928,6 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
       }
 
       if(!options.wrappingDraft && endOffset < nasty.text.length) {
-        // * ignore inner linebreak if found and double next linebreak
         if(!element.parentElement) {
           const container = document.createElement('div');
           container.append(element);
@@ -1105,27 +953,11 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
         } else if(foundNextLinebreakIndex !== -1) {
           options.ignoreNextIndex = foundNextLinebreakIndex;
         }
-
-        // if(nasty.text[endOffset - 1] === '\n' &&
-        //   foundNextLinebreakIndex !== -1 &&
-        //   nasty.text[endPartOffset + 1] === '\n') {
-        //   options.ignoreNextIndex = foundNextLinebreakIndex - 1;
-        //   options.doubleLinebreak = foundNextLinebreakIndex;
-        // }
       }
 
       if(options.wrappingDraft && foundNextLinebreakIndex !== -1) {
         options.ignoreNextIndex = foundNextLinebreakIndex;
       }
-
-      // if(!options.wrappingDraft) {
-  //   const i = Icon('quote_filled', 'quote-icon');
-      //   element.textContent = partText;
-      //   usedText = true;
-      //   element.prepend(i);
-      // } else {
-      //   element.classList.add('quote-use-before');
-      // }
     }
 
     if(!usedText && partText) {
@@ -1156,10 +988,6 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
       nextEntity = entities[nasty.i + 1];
     }
 
-    // if(!element?.parentNode) {
-    //   (lastElement || fragment).append(element ?? partText);
-    // }
-
     if(nasty.usedLength <= endOffset) {
       if(nasty.usedLength < endOffset) {
         (element || fragment).append(nasty.text.slice(nasty.usedLength, endOffset));
@@ -1168,7 +996,6 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
 
       nasty.lastEntity = undefined;
     }
-    // * else an entity inside ran past this one's end, and the text after it is drawn after this one: it is not its own
 
     if(directedAfterContent) {
       setDirection(directedAfterContent);
@@ -1191,8 +1018,7 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
     takeRichButtonCustomEmojis(fragment, customEmojis, options);
   }
 
-  // after the buttons took theirs: what is left goes to the text's renderer, the only one an old
-  // element can belong to
+  // Let button renderers claim their emoji first. Reused elements belong to the text renderer.
   if(options.reuseCustomEmojis && options.customEmojiRenderer && !options.wrappingDraft && customEmojis.size) {
     reuseCustomEmojis(customEmojis, options.reuseCustomEmojis, options.customEmojiRenderer);
   }
@@ -1204,17 +1030,12 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
       fragment.prepend(renderer);
     }
 
-    // if(options.textColor) {
-    //   renderer.setTextColor(options.textColor);
-    // }
-
     const loadPromise = renderer.add({
       addCustomEmojis: customEmojis,
       lazyLoadQueue: options.lazyLoadQueue,
       onlyThumb: options.wrappingDraft
     });
     options.loadPromises?.push(loadPromise);
-    // recordPromise(loadPromise, 'render emojis: ' + docIds.length);
   }
 
   if(customWraps.size) {
@@ -1226,7 +1047,6 @@ export default function wrapRichText(text: string, options: WrapRichTextOptions 
   return fragment;
 }
 
-/** Puts the old text's drawn custom emoji in place of the new text's of the same documents. */
 function reuseCustomEmojis(
   customEmojis: Map<DocId, CustomEmojiElements>,
   pool: Map<DocId, CustomEmojiElement[]>,
@@ -1253,7 +1073,6 @@ function reuseCustomEmojis(
   });
 }
 
-/** Hands a rich button's custom emoji to the renderer its owner gave it, out of the text's. */
 function takeRichButtonCustomEmojis(
   fragment: DocumentFragment,
   customEmojis: Map<DocId, CustomEmojiElements>,
@@ -1293,12 +1112,9 @@ export const createCustomFiller = (notFiller?: boolean) => {
 
 export function isCustomFillerNeededBySiblingNode(node: ChildNode) {
   if(
-    // !node?.textContent ||
-    // node.textContent.endsWith('\n') ||
     node?.textContent !== BOM ||
     (node as HTMLElement)?.getAttribute?.('contenteditable') === 'false'
   ) {
-    // if(!node || (node as HTMLElement).firstElementChild || node.textContent.endsWith('\n')) {
     if(!node || node.textContent !== BOM || (node as HTMLElement).firstElementChild) {
       return 2;
     } else if(node.nodeType === node.ELEMENT_NODE) {

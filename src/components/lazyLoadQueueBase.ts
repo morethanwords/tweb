@@ -27,28 +27,17 @@ export default class LazyLoadQueueBase {
   }
 
   public clear() {
-    this.inProcess.clear(); // ацтеки забьются, будет плохо
+    this.inProcess.clear();
 
     this.queue.length = 0;
-    // unreachable code
-    /* for(let item of this.inProcess) {
-      this.lazyLoadMedia.push(item);
-    } */
   }
 
   public lock() {
     if(this.lockPromise) return;
 
-    // const perf = performance.now();
     this.lockPromise = new Promise((resolve, reject) => {
       this.unlockResolve = resolve;
     });
-
-    /* if(DEBUG) {
-      this.lockPromise.then(() => {
-        this.log('was locked for:', performance.now() - perf);
-      });
-    } */
   }
 
   public unlock() {
@@ -67,26 +56,15 @@ export default class LazyLoadQueueBase {
 
     this.inProcess.add(item);
 
-    /* if(DEBUG) {
-      this.log('will load media', this.lockPromise, item);
-    } */
-
     try {
-      // await new Promise((resolve) => setTimeout(resolve, 2e3));
-      // await new Promise((resolve, reject) => window.requestAnimationFrame(() => window.requestAnimationFrame(resolve)));
-      // await item.load(item.div);
       await this.loadItem(item);
     } catch(err) {
       if(!IGNORE_ERRORS.has((err as ApiError)?.type)) {
-        this.log.error('loadMediaQueue error:', err/* , item */);
+        this.log.error('loadMediaQueue error:', err);
       }
     }
 
     this.inProcess.delete(item);
-
-    /* if(DEBUG) {
-      this.log('loaded media', item);
-    } */
 
     this.processQueue();
   }
@@ -104,12 +82,7 @@ export default class LazyLoadQueueBase {
     this.processQueue();
   }
 
-  // * `middleware` was declared on the item type but never honoured, so an item whose owner was
-  // * already gone kept sitting in the queue holding its element. That is unbounded where the queue
-  // * outlives its items: the emoji panel owns ONE queue for the tab's lifetime and only ever hands
-  // * out items that were SEEN (LazyLoadQueue.getItem), so a sticker thumb whose category was
-  // * deleted before it scrolled into view could never leave it - a day-old tab had 8 667 detached
-  // * sticker elements parked there. Items pushed without middleware behave exactly as before.
+  // `middleware` is honoured so an item whose owner is gone does not sit in a queue that outlives its items (the emoji panel owns one queue for the tab's life)
   protected purgeDead() {
     for(let i = this.queue.length - 1; i >= 0; --i) {
       const item = this.queue[i];
@@ -120,7 +93,6 @@ export default class LazyLoadQueueBase {
     }
   }
 
-  // * The intersector subclass has an observer to release too
   protected discardItem(item: LazyLoadElementBase) {
 
   }
@@ -129,8 +101,6 @@ export default class LazyLoadQueueBase {
     this.purgeDead();
     if(!this.queue.length || this.lockPromise || (this.parallelLimit > 0 && this.inProcess.size >= this.parallelLimit)) return;
 
-    // console.log('_processQueue start');
-    // let added = 0;
     do {
       if(item) {
         indexOfAndSplice(this.queue, item);
@@ -145,14 +115,11 @@ export default class LazyLoadQueueBase {
       }
 
       item = null;
-      // ++added;
     } while(this.inProcess.size < this.parallelLimit && this.queue.length);
-    // console.log('_processQueue end, added', added, this.queue.length);
   }
 
   public push(el: LazyLoadElementBase) {
-    // * Purge here, not only in _processQueue: an intersector queue drives that from visibility
-    // * changes, so a queue nobody scrolls would never sweep its dead items
+    // purge here too: an intersector queue sweeps only on visibility changes
     this.purgeDead();
     this.addElement('push', el);
   }

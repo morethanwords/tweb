@@ -9,22 +9,6 @@ export default async function pbkdf2(buffer: Parameters<SubtleCrypto['importKey'
     [/* 'deriveKey',  */'deriveBits']
   );
 
-  /* await subtle.deriveKey(
-    {
-      name: 'PBKDF2',
-      salt,
-      iterations,
-      hash: {name: 'SHA-512'}
-    },
-    importKey,
-    {
-      name: 'AES-CTR',
-      length: 256
-    },
-    false,
-    ['encrypt', 'decrypt']
-  ); */
-
   const bits = subtle.deriveBits({
     name: 'PBKDF2',
     salt,

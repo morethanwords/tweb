@@ -5,11 +5,7 @@ import getAutoDeleteUnavailablePeerIds from '@appManagers/utils/peers/getAutoDel
 import {i18n} from '@lib/langPack';
 import type {AppManagers} from '@lib/managers';
 
-/**
- * tdesktop's `BuildApplyToExisting`: the chats picked here take the default auto-delete period
- * (`period` in seconds, 0 turns it off) as well — those it can be set in, which is every private chat
- * and every group or channel whose info the user may change.
- */
+/** The chats picked here take the default auto-delete period (`period` in seconds, 0 turns it off) as well: those it can be set in */
 export default function applyAutoDeleteToChats(managers: AppManagers, period: number) {
   showPickUserPopup({
     titleLangKey: 'SelectChats',
@@ -38,7 +34,6 @@ export default function applyAutoDeleteToChats(managers: AppManagers, period: nu
   });
 }
 
-/** The chats the server took, and an error for the rest: in one toast, which shows one at a time */
 function wrapAppliedToChats(period: number, succeeded: number, failed: number) {
   const content = document.createDocumentFragment();
   if(succeeded) {

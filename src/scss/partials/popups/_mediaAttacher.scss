@@ -32,7 +32,6 @@
     &-photo {
       max-width: 100%;
       overflow: hidden;
-      // width: fit-content;
       width: 100%;
       border-radius: $section-rounded-border-radius;
       position: relative;
@@ -45,9 +44,7 @@
 }
 
 .popup-new-media.popup-send-photo {
-  // The files' card ends flush with the media box, the scroll and the body, which all clip, so its
-  // shadow was cut off. The box keeps room for it inside all three, and the body hands those pixels
-  // straight back to the caption below, which stays put (as the shell's scroll does, `_popup.scss`).
+  // the box keeps room inside the clipping scroll and body for the files' card shadow; the body's negative margin hands those pixels back to the caption
   .popup-photo {
     padding-bottom: $popup-scroll-bleed;
   }
@@ -61,9 +58,6 @@
     border: none !important;
   }
 
-  // * what scrolls on past an edge, under the header or over the caption, goes under the popup's background fading
-  // * out, as a list goes under the forward picker's search (Tabs.MenuGradient): at an edge it goes on past only
-  // * (Scrollable2's `withBorders="manual"` tells which ends are reached)
   .popup-new-media-fade-top,
   .popup-new-media-fade-bottom {
     &-container {
@@ -84,7 +78,6 @@
     bottom: 0;
   }
 
-  // * the same gradient, from the bottom edge up
   .popup-new-media-fade-bottom {
     bottom: 0;
     transform: scaleY(-1);
@@ -103,9 +96,7 @@
   .popup-item-album {
     position: relative;
     margin: 0 auto;
-    // * the cells round their outer corners themselves (prepareAlbum, which takes the album's spacing off them, the one
-    // * the popup sets as --album-spacing), so that the album can let one out: taken up and dragged off it, or on its way
-    // * to its place in another
+    // the cells round their outer corners themselves (prepareAlbum, --album-spacing) so the album can let one out
     --border-start-start-radius: calc(#{$section-rounded-border-radius} + var(--album-spacing, 0px));
     --border-start-end-radius: calc(#{$section-rounded-border-radius} + var(--album-spacing, 0px));
     --border-end-start-radius: calc(#{$section-rounded-border-radius} + var(--album-spacing, 0px));
@@ -115,14 +106,12 @@
       position: absolute;
       overflow: hidden;
 
-      // * the media in it are rounded with it by themselves (border-radius: inherit), a spoiler over them too
       .media-spoiler-container {
         overflow: hidden;
       }
     }
 
-    // * with the layer, a cell too small to hold its actions button (a photo many times as tall as it is wide) does not
-    // * cut it off: it stands out of the cell rather than out of reach
+    // Let the actions button extend beyond narrow album cells so it remains reachable with the a11y layer.
     :where(.a11y) & .album-item {
       overflow: visible;
     }
@@ -139,13 +128,10 @@
     overflow: visible;
   }
 
-  // * the price of an album to be paid for stands over its cells, which a press on it takes up: it is only told here
   .popup-item-album > .extended-media-buy {
     pointer-events: none;
   }
 
-  // * a drag starts with the mouse where there is no touch (a long press starts it on touch); while one is held, the
-  // * drag's own cursor is over everything
   .no-touch & .popup-photo.is-sortable:not(.is-reordering) .popup-item-media {
     cursor: grab;
   }
@@ -160,7 +146,6 @@
       opacity: .8;
     }
 
-    // * the one the dragged item is held over: the place it takes when let go
     &.is-sortable-target:after {
       content: " ";
       position: absolute;
@@ -230,7 +215,6 @@
     border-radius: 0;
   }
 
-  // room at a file's end for its delete button, which shows over it on a hover and always on touch
   .document,
   .popup-item-document .audio {
     padding-inline-end: 3.5rem;
@@ -257,7 +241,6 @@
       }
     }
 
-    // * room for the actions menu's button too, beside the delete one (with the layer)
     &.has-more-button .document,
     &.has-more-button .audio {
       padding-inline-end: 6rem;
@@ -328,8 +311,7 @@
   }
 }
 
-// * the files make way for one dragged among them, and a medium let go where it was taken goes back (outside the
-// * popup's block: the mixin puts the list that is reordering before the selector it is given)
+// outside the popup's block: the mixin puts the reordering list before the selector it is given
 .popup-item-media,
 .popup-item-document {
   @include sortable-item-transition();
@@ -399,7 +381,6 @@
 
   transition: .2s;
 
-  // a11y: the actions are native buttons with the layer on
   :where(.a11y) & {
     display: inline-flex;
     align-items: center;

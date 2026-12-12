@@ -26,8 +26,7 @@ export function useMathMLStyle() {
   });
 }
 
-/** ~1k nodes, in groups of 100 so that the build itself stays cheap. */
 export const thousandNodes = '\\def\\x{{' + 'a'.repeat(100) + '}}' + '\\x'.repeat(10);
 
-/** Every typeset arms a frame that resets the allowance, so one frame leaves it full whatever the tests before did. */
+// Typesetting schedules a frame to refill its allowance. Draw that frame before relying on a full budget.
 export {tabFrame as freshFrame} from '@/tests/helpers/animationFrames';

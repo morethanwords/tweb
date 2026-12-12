@@ -537,8 +537,7 @@ describe('rich-message limits', () => {
   });
 
   test('accepts exactly 256 KiB of serialized blocks and rejects the next TL word', () => {
-    // Vector<PageBlock> + pageBlockParagraph + textPlain take 20 bytes before
-    // the long-string payload. TL strings are padded to four-byte words.
+    // The vector, paragraph and textPlain add 20 bytes before the payload. TL strings are padded to four-byte words.
     const textAtLimit = 'x'.repeat(DEFAULT_RICH_MESSAGE_LIMITS.serializedSizeLimit - 20);
     const validationLimits = limits({lengthLimit: Number.MAX_SAFE_INTEGER});
     const atLimit = validateRichMessage([paragraph(textAtLimit)], validationLimits);

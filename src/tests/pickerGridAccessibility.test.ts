@@ -70,13 +70,11 @@ it('keeps one tab stop and native names on a row of buttons that exists before i
   expect(items.map((item) => item.tabIndex)).toEqual([-1, 0, -1]);
   expect(items.some((item) => item.hasAttribute('role') || item.hasAttribute('aria-label'))).toBe(false);
 
-  // a pointer pick moves the choice and the tab stop with it
   items[0].setAttribute('aria-pressed', 'true');
   items[1].setAttribute('aria-pressed', 'false');
   await Promise.resolve();
   expect(items.map((item) => item.tabIndex)).toEqual([0, -1, -1]);
 
-  // while focus is inside, the stop stays where focus is, whatever the choice does
   items[2].focus();
   items[2].dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true, cancelable: true}));
   expect(document.activeElement).toBe(items[1]);

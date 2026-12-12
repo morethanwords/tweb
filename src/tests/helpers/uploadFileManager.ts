@@ -1,7 +1,6 @@
 import {vi} from 'vitest';
 import {ApiFileManager} from '@appManagers/apiFileManager';
 
-/** An ApiFileManager with what an upload needs and no constructor run; the server takes every part */
 export default function makeUploadFileManager() {
   const dispatchEvent = vi.fn();
   const manager = Object.create(ApiFileManager.prototype) as ApiFileManager;

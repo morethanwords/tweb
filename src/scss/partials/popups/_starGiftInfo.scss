@@ -252,7 +252,6 @@
   flex-direction: row;
   gap: 100px;
   position: absolute;
-  // * the strip rolls toward the inline start (`UpgradeAnimation` mirrors its offsets in RTL)
   inset-inline-start: 0;
   top: 0;
   height: 120px;

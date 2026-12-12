@@ -4,13 +4,6 @@ import {ChatType} from '@components/chat/chatType';
 import {SliceEnd} from '@helpers/slicedArray';
 import '@helpers/peerIdPolyfill';
 
-/**
- * The zoom a list rendered anew comes in with (`animateAsLadder`) is held back till the list of the peer change is
- * mounted, and a jump's highlights wait for it (`waitForJumpToSettle`). One that comes after the list is mounted -
- * the fresh page of a chat opened from its cache, rendered while the change still waits for the chat's dialog -
- * comes in at once: held back then, nothing brought it in, and the highlights waited for good.
- */
-
 vi.mock('@helpers/liteMode', () => ({default: {isAvailable: () => true}}));
 
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
@@ -22,7 +15,6 @@ beforeAll(async() => {
 function makeHarness(chatInner = document.createElement('div')) {
   const firstScreen = deferredPromise<void>();
   const freshPage = deferredPromise<any>();
-  // * the peer change, still waiting for the chat's dialog after its list is mounted
   const peerChange = deferredPromise<void>();
   const harness: any = Object.assign(Object.create(ChatBubbles.prototype), {
     chat: {
@@ -37,7 +29,6 @@ function makeHarness(chatInner = document.createElement('div')) {
       }})
     },
     isFirstLoad: true,
-    // * not mounted yet, unless a test mounts one
     chatInner,
     scrollable: {container: document.createElement('div')},
     requestHistory: async() => ({cached: false, result: freshPage}),
@@ -60,12 +51,10 @@ test('the zoom of the fresh page rendered after the list is mounted comes in, an
   firstScreen.resolve();
   await result.promise;
 
-  // * the list is mounted
   harness.startHeldLadder();
   let settled = false;
   harness.waitForJumpToSettle(Promise.resolve()).then(() => settled = true);
 
-  // * the fresh page renders while the peer change still waits for the dialog
   freshPage.resolve({history: [9]});
   await result.waitPromise;
   await new Promise((resolve) => setTimeout(resolve));
@@ -98,7 +87,6 @@ test('the zoom of a render before the list is mounted waits for it', async() => 
 });
 
 test('the fresh page that comes to a list its cached part already fills comes in without the zoom', async() => {
-  // * the cached part on screen, its oldest message past the top of it, and a date at the top that sticks there
   const chatInner = document.createElement('div');
   const date = document.createElement('div');
   date.className = 'bubble is-date';
@@ -122,7 +110,6 @@ test('the fresh page that comes to a list its cached part already fills comes in
 
   expect(animateAsLadder).not.toHaveBeenCalled();
   expect(appearance.isFulfilled).toBe(true);
-  // * what comes after it is still preloaded
   expect(harness.loadMoreHistory).toHaveBeenCalledWith(true, true);
   chatInner.remove();
 });

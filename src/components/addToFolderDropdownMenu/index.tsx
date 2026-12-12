@@ -16,7 +16,7 @@ if(import.meta.hot) import.meta.hot.accept();
 
 
 const MAX_VISIBLE_SCROLL_ITEMS = 6;
-const HAVE_SCROLL_WHEN_ABOVE = 8; // and search too
+const HAVE_SCROLL_WHEN_ABOVE = 8;
 
 
 type Props = {
@@ -31,9 +31,7 @@ type Props = {
 const AddToFolderDropdownMenu = defineSolidElement({
   name: 'add-to-folder-dropdown-menu',
   component: (props: PassedProps<Props>, _, controls: {closeTooltip: () => void}) => {
-    //
     props.element.classList.add('btn-menu', styles.Container);
-    // a11y: announce the picker as a menu (rows are menuitemcheckbox; see hooks).
     props.element.setAttribute('role', 'menu');
 
     let infoIcon: HTMLElement, label: HTMLDivElement, thumb: HTMLDivElement;
@@ -96,7 +94,6 @@ const AddToFolderDropdownMenu = defineSolidElement({
       }, true);
     });
 
-    // Prevent calling renderedFolders before initialization
     createComputed(() => {
       setSelectableFolders(searchableFolders().folders);
     });

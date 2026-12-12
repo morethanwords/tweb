@@ -7,11 +7,6 @@ import {instantiateSuspendable} from 'widget-sandbox/host/suspend';
 import {LIMIT_DEFAULTS} from 'widget-sandbox/shared/protocol';
 import isCollected from '@/tests/helpers/collectGarbage';
 
-// The `worker` transport runs every widget's VM on the engine worker's one thread (UPSTREAM.md, items 8 and 12): a
-// widget's code waits for a layout query's answer, and what other widgets run meanwhile, or before its code goes on, is
-// not its time. Here the glue of each widget runs as the engine worker runs it, with a sandbox of its own that, for an
-// event, asks one layout question (or none), works for as long as the event says, and then a while more in a promise
-// job, which the task runs once the call has ended.
 const BUNDLE = `(function(host) {
   globalThis.__twDispatch = function(kind, arg) {
     if(kind === 'event') {
@@ -29,13 +24,8 @@ const BUNDLE = `(function(host) {
   };
 })(__host);`;
 const WASM = path.join('src', 'vendor', 'widget-sandbox-quickjs', 'dist');
-/** A task's slice on the engine thread: the CPU limit, twice it on the asyncify build (glue.ts ASYNCIFY_SLOWDOWN). */
 const sliceOf = (kind: 'jspi' | 'asyncify') => LIMIT_DEFAULTS.cpuLimitMs * (kind === 'asyncify' ? 2 : 1);
 
-/**
- * Widgets on one thread whose event tasks ask at once, answered at once, then work for `[workMs, jobMs]` each (one
- * number: that much and 20 ms in the job): how each ended, 'done' or why it died.
- */
 async function runTogether(kind: 'jspi' | 'asyncify', work: (number | [number, number])[], ask = true) {
   const count = work.length;
   const module = await WebAssembly.compile(fs.readFileSync(path.join(WASM, kind === 'jspi' ? 'emscripten-module.wasm' : 'emscripten-module.asyncify.wasm')));
@@ -68,17 +58,14 @@ async function runTogether(kind: 'jspi' | 'asyncify', work: (number | [number, n
 describe('widgets resuming together on one engine thread (host/glue.ts)', () => {
   for(const kind of ['jspi', 'asyncify'] as const) {
     it(`charges each its own time, not the others' (${kind})`, async() => {
-      // six at half a slice each: three slices one after another
       expect(await runTogether(kind, new Array(6).fill(sliceOf(kind) / 2))).toEqual(new Array(6).fill(['done']));
     }, 30_000);
 
     it(`charges each its own time when none of them waits, started in one go (${kind})`, async() => {
-      // a call that never suspended gives a promise all the same on JSPI: the task goes on after the others' calls
       expect(await runTogether(kind, new Array(6).fill(sliceOf(kind) / 2), false)).toEqual(new Array(6).fill(['done']));
     }, 30_000);
 
     it(`still stops one that works past its slice after its answer, alone or among others (${kind})`, async() => {
-      // past it only with the job: the time it took before the job is its own, whoever ran after it
       const past: [number, number] = [sliceOf(kind) * .6, sliceOf(kind) * .6], short = sliceOf(kind) / 4;
       expect(await runTogether(kind, [past])).toEqual([[expect.stringMatching(/^CPU limit exceeded/)]]);
       const together = await runTogether(kind, [short, past, short, past]);
@@ -96,7 +83,6 @@ describe('a browser with WebAssembly off', () => {
       vi.resetModules();
       const {suspendKind} = await import('widget-sandbox/host/suspend-kind');
       expect(suspendKind()).toBe('asyncify');
-      // what a widget's block reads before anything of the sandbox loads
       const {isWidgetSandboxSupported} = await import('@lib/widgetSandbox/runtime');
       expect(isWidgetSandboxSupported()).toBe(false);
     } finally {
@@ -107,7 +93,6 @@ describe('a browser with WebAssembly off', () => {
 });
 
 describe('the page\'s engine workers (host/engine-client.ts)', () => {
-  /** A worker that boots when told to: what it was sent, and who listens to it. */
   class StandInWorker {
     static made: StandInWorker[] = [];
     sent: {type: string, shared?: unknown}[] = [];
@@ -132,7 +117,6 @@ describe('the page\'s engine workers (host/engine-client.ts)', () => {
     }
   }
 
-  /** The module, fresh, with workers that boot when told to. */
   async function engineClient() {
     StandInWorker.made = [];
     vi.resetModules();
@@ -142,7 +126,6 @@ describe('the page\'s engine workers (host/engine-client.ts)', () => {
     return import('widget-sandbox/host/engine-client');
   }
 
-  /** The first engine's four widgets, then a fifth, for which a second engine starts from the first one's snapshot. */
   async function startTwo() {
     const {reserveEngine, setEngineOptions} = await engineClient();
     setEngineOptions({engines: 2});
@@ -161,7 +144,6 @@ describe('the page\'s engine workers (host/engine-client.ts)', () => {
   it('posts a widget\'s messages once its engine has booted, and none of a widget closed before that', async() => {
     const {openEngineChannel} = await engineClient();
     const ready = {data: {type: 'ready', kind: 'jspi', bootMs: 1}};
-    // a host suspended (parked) while its engine still booted: the engine never hears of its widget
     const parked = openEngineChannel(() => {});
     parked.send({type: 'start', html: '', config: {}});
     parked.close();
@@ -169,7 +151,6 @@ describe('the page\'s engine workers (host/engine-client.ts)', () => {
     engine.onmessage(ready);
     await vi.advanceTimersByTimeAsync(0);
     expect(engine.sent.map(({type}) => type)).toEqual(['boot']);
-    // one that stays gets its start, and its stop when it goes
     const shown = openEngineChannel(() => {});
     shown.send({type: 'start', html: '', config: {}});
     shown.close();
@@ -179,7 +160,6 @@ describe('the page\'s engine workers (host/engine-client.ts)', () => {
   it('keeps the last engine left for the longer wait once its widgets are gone, also when the other went idle with it', async() => {
     const {openEngineChannel, setEngineOptions} = await engineClient();
     setEngineOptions({engines: 2});
-    // four widgets on the first engine, a fifth on a second one, which takes the first one's snapshot
     const channels = Array.from({length: 5}, () => openEngineChannel(() => {}));
     const [first, second] = StandInWorker.made;
     first.onmessage({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
@@ -187,7 +167,6 @@ describe('the page\'s engine workers (host/engine-client.ts)', () => {
     for(const listener of first.listeners) listener({data: {type: 'shared', kind: 'jspi', module: 'm', snapshot: 's'}});
     await vi.advanceTimersByTimeAsync(0);
     second.onmessage({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
-    // every widget goes at once: both engines run nothing
     for(const channel of channels) channel.close();
     await vi.advanceTimersByTimeAsync(30_000);
     expect([first.terminated, second.terminated]).toEqual([true, false]);
@@ -220,7 +199,6 @@ describe('the page\'s engine workers (host/engine-client.ts)', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(second.sent.map(({type}) => type)).toEqual(['boot']);
     expect(second.sent[0].shared).toBeTruthy();
-    // the worker has its copy: the page keeps none (the stand-in's record of what it was sent aside)
     second.sent.length = 0;
     vi.useRealTimers();
     expect(await isCollected(snapshot)).toBe(true);
@@ -229,7 +207,6 @@ describe('the page\'s engine workers (host/engine-client.ts)', () => {
 
   it('asks the first one for nothing once it is ready after the second gave up waiting, and leaves no listener on it', async() => {
     const [first, second] = await startTwo();
-    // the first one is slower to boot than the second one waits: that one warms its own
     await vi.advanceTimersByTimeAsync(5_000);
     expect(second.sent).toMatchObject([{type: 'boot', shared: undefined}]);
     first.onmessage({data: {type: 'ready', kind: 'jspi', bootMs: 1}});
@@ -239,8 +216,6 @@ describe('the page\'s engine workers (host/engine-client.ts)', () => {
   });
 });
 
-// A glue the host stopped (a suspended host's) takes up nothing that comes for it later: neither the VM `inline`
-// copied for it meanwhile nor the `init` that `frame` sends once the engine's binary has loaded.
 describe('a glue that was stopped (host/glue.ts)', () => {
   const config = {...LIMIT_DEFAULTS, visible: true, viewport: {innerWidth: 300, innerHeight: 300, dpr: 1}, theme: 'light'};
 
@@ -256,7 +231,6 @@ describe('a glue that was stopped (host/glue.ts)', () => {
       return new WeakRef(made.memory);
     })();
     expect(await isCollected(memory)).toBe(true);
-    // the glue itself lives on (a parked host keeps it)
     expect(posted).toEqual([]);
   });
 

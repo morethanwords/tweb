@@ -59,7 +59,6 @@ const AUDIENCES: AudienceOption[] = [
   {type: 'selected', title: 'StoryPrivacyOptionSelectedContacts', list: 'selectedContacts', pickerTitle: 'StoryPrivacyAlertSelectContactsTitle', icon: 'newgroup_filled'}
 ];
 
-/** Edits local settings. The caller owns persistence, including personal account lists. */
 export default function showStorySettingsPopup(props: {
   initial?: Partial<StorySettings>,
   editing?: boolean,

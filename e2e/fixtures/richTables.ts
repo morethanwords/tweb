@@ -41,7 +41,6 @@ export function mountRichTables(width: number) {
   ].filter((cell): cell is HTMLElement => cell.tagName === 'TD' || cell.tagName === 'TH');
 
   return {
-    /** Puts the table into the composer and draws what it sends in the other two. */
     setTable(content: JSONContent) {
       if(!editor.setDocument({type: 'doc', content: [content]})) return false;
       this.redrawViews();
@@ -65,7 +64,6 @@ export function mountRichTables(width: number) {
         }), hosts[surface]);
       });
     },
-    /** Puts the caret at the end of a composer cell, counted across rows. */
     focusCell(index: number) {
       const cell = table('editor').querySelectorAll('th, td')[index];
       const paragraph = cell?.querySelector('[data-chat-input-paragraph]') || cell?.firstElementChild;
@@ -85,12 +83,10 @@ export function mountRichTables(width: number) {
       return [...table(surface).querySelectorAll<HTMLElement>(':scope > tbody > tr')]
       .map((row) => Math.round(row.getBoundingClientRect().height * 10) / 10);
     },
-    /** Whether the table is wider than the room it has, which its wrapper then scrolls. */
     overflows(surface: RichTableSurface) {
       const wrapper = table(surface).parentElement!;
       return wrapper.scrollWidth > wrapper.clientWidth + 1;
     },
-    /** Whether a cell's content runs past the cell's edge instead of wrapping inside it. */
     spills(surface: RichTableSurface) {
       return [...table(surface).querySelectorAll<HTMLElement>('th, td')]
       .some((cell) => cell.scrollWidth > cell.clientWidth + 1);
@@ -106,7 +102,6 @@ export function mountRichTables(width: number) {
         background: getComputedStyle(cell.parentElement!).backgroundColor
       };
     },
-    /** Whether the bordered table's outline is drawn over it. */
     hasBorder(surface: RichTableSurface) {
       const border = table(surface).querySelector<HTMLElement>(`:scope > .${genericTableStyles.border}`);
       return !!border && !border.hidden && getComputedStyle(border).borderTopStyle !== 'none';

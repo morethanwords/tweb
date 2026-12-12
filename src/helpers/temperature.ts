@@ -2,16 +2,8 @@ import clamp from '@helpers/number/clamp';
 
 export type TemperatureUnit = 'celsius' | 'fahrenheit';
 
-/**
- * The countries that read temperature in Fahrenheit — tdesktop's list
- * (`ResolveWeatherInCelsius`), which is what decides the unit when nothing was picked by hand.
- */
 const FAHRENHEIT_REGIONS = new Set(['US', 'BS', 'KY', 'LR', 'BZ']);
 
-/**
- * Android goes by the timezone rather than the country. Kept as the fallback for a browser that
- * reports a language with no region at all (`en` instead of `en-US`).
- */
 const FAHRENHEIT_TIME_ZONES = new Set(['America/Nassau', 'America/Belize', 'America/Cayman', 'Pacific/Palau']);
 
 function getRegion() {

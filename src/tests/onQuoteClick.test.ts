@@ -1,8 +1,5 @@
 import onQuoteClick from '@helpers/dom/onQuoteClick';
 
-// * a folding quote folds and unfolds by a press on it, but a link inside it opens, folded or not —
-// * as on Android, where a pressed link is handled before the quote's own press
-
 function makeQuote(state: 'is-truncated' | 'is-expanded') {
   const quote = document.createElement('blockquote');
   quote.className = `quote-like-collapsable ${state}`;
@@ -61,7 +58,6 @@ describe('a link the fold of a folded quote cuts', () => {
   });
 
   test('opens in a quote that is unfolding, which it does not fold again', () => {
-    // truncated still by its height on the way, as a quote's resize observer marks it
     const quote = makeQuote('is-expanded');
     quote.classList.add('is-truncated');
     expect(pressWith(quote, cutLink(quote), 'click')).toEqual({handled: false, prevented: false});

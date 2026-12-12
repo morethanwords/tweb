@@ -1,8 +1,3 @@
-// The preview switcher. vite.preview.config.ts injects it into every preview's
-// page, and it is the whole of the /_previews page. It names the tab after the
-// task its checkout works on (`start-preview.sh --label`) and puts a badge in
-// the corner that lists every running preview: the registry behind
-// /_previews/list is shared by all checkouts, so any preview can reach the rest.
 (() => {
   // The Document PiP window is an iframe of the app. The app's own browser
   // suites run against previews too, and they must see the client as it ships.
@@ -10,9 +5,6 @@
 
   const isIndexPage = location.pathname === '/_previews';
 
-  // Another preview's address is this one's with the port swapped: localhost:9004,
-  // or a proxy host that names the port (preview-9004.example.com). A host that
-  // does not name it gets localhost.
   const urlOf = (port, current) => {
     const re = new RegExp(`(^|\\D)${current}(?=\\D|$)`);
     return re.test(location.host) ?
@@ -40,7 +32,6 @@
       if(isCurrent) link.setAttribute('aria-current', 'page');
       else link.href = urlOf(preview.port, data.current);
       link.append(el('span', 'name', nameOf(preview)));
-      // the plain preview (dev server + bundle for remotes) goes unmarked
       const details = [preview.checkout || preview.branch, preview.mode !== 'hmr' && preview.mode, `:${preview.port}`];
       if(!preview.up) details.push('starting');
       link.append(el('span', 'details', details.filter(Boolean).join(' · ')));
@@ -49,8 +40,6 @@
     return list;
   };
 
-  // The app's theme variables reach into the shadow root; the /_previews page
-  // has none and follows the system theme.
   const STYLE = `
     :host {
       all: initial;
@@ -92,8 +81,6 @@
 
   const host = document.createElement('div');
   const root = host.attachShadow({mode: 'open'});
-  // The badge hugs the bottom-left corner: on the desktop layout that is the
-  // gutter under the columns, on a phone the corner below the composer's buttons.
   root.innerHTML = `<style>${STYLE}
     .badge, .panel {
       position: fixed; z-index: 2147483000;
@@ -134,7 +121,6 @@
     panel.hidden = !open;
     badge.setAttribute('aria-expanded', String(open));
     if(!open) return;
-    // the list as the page got it, then as it is now
     if(loaded) showList(loaded);
     load().then(showList);
   };
@@ -164,7 +150,6 @@
     if(!e.composedPath().includes(host)) setOpen(false);
   }, true);
 
-  // Every title the app sets (unread counters, notification blinking) keeps the label.
   const keepTitle = (prefix) => {
     const apply = () => {
       if(!document.title.startsWith(prefix)) document.title = prefix + document.title;

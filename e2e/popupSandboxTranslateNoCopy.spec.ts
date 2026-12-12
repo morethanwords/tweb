@@ -2,16 +2,8 @@ import {expect, Page} from '@playwright/test';
 import {test} from './workerContext';
 import {closeStory, openStory, popupSettled, preparePopupSandbox} from './popupSandbox.helpers';
 
-/*
- * The translation of a message of a chat that forbids copying shows its text and the translated one with
- * nothing to copy them by, as tdesktop's TranslateBox does: no copy button, and a selection that takes
- * either text in - of the text alone, or Select All's whole page, whose copy the document gets - is refused
- * when copied, with the toast the chat's bubbles give. A message that can be copied keeps both.
- */
-
 const TRANSLATION = 'Переведённый текст';
 
-/** copies what is selected; whether the copy went through */
 function copySelection(page: Page) {
   return page.evaluate(() => {
     let went: boolean;
@@ -19,19 +11,13 @@ function copySelection(page: Page) {
     window.addEventListener('copy', onCopy, {once: true});
     document.execCommand('copy');
     window.removeEventListener('copy', onCopy);
-    // * a copy refused before it reaches the window did not go either
     return !!went;
   });
 }
 
-/**
- * The popup's copy buttons, and whether copying went through: a selection of each of its texts, then all
- * of the page selected from the first of them
- */
 async function readCopying(page: Page) {
   const popup = page.locator('.popup.active');
   await expect(popup).toContainText(TRANSLATION);
-  // * the translation fades in
   await popupSettled(page, '.popup.active');
 
   const texts = popup.locator('[class*="_richTextScrollableContent_"]');

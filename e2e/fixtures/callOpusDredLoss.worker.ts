@@ -1,9 +1,3 @@
-/*
- * The receiving side of e2e/fixtures/callOpusDred.ts: a frame transform that
- * loses packets the way a network would — before anything of the call sees
- * them, in bursts — and hands the rest to Opus DRED's receive stage, as the
- * call's own transform worker (lib/calls/opusDred/opusDred.worker.ts) does.
- */
 import type {OpusDredAssets} from '@lib/calls/opusDred/opusDredAssets';
 import OpusDredStages, {DROP_PACKET, OpusDredSetup} from '@lib/calls/opusDred/opusDredStages';
 

@@ -37,7 +37,6 @@ export default async function openAvatarViewer(
     }
 
     if(message) {
-      // ! гений в деле, костылируем (но это гениально)
       const messagePhoto = (message.action as MessageAction.messageActionChannelEditPhoto).photo;
       if(messagePhoto.id !== photo.id) {
         message = await managers.appMessagesManager.generateFakeAvatarMessage(peerId, photo);

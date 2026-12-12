@@ -1,10 +1,4 @@
-/*
- * The chat list's column as markup for the boot snapshot (see ./index.ts): its first screen, as it is painted, with
- * every picture made a data URL. What may stay of it is the allowlist's to say (./sanitize.ts), which this goes
- * through for every element, attribute and style element, once - what it makes is what the allowlist keeps of it, as
- * the reader finds it again; and nothing the list conceals is kept - not even under what would cover it, which the
- * snapshot does not have.
- */
+/* Nothing the list conceals (a spoiler, a cover over media) is kept, not even under what covers it */
 
 import {walkAllowlisted, SNAPSHOT_PEER_ATTRIBUTE, styleElementMarkup} from '@lib/bootSnapshot/sanitize';
 import {MEDIA_SPOILER_CLASS} from '@components/wrappers/mediaSpoilerClass';
@@ -21,18 +15,13 @@ const MAX_PIXEL_RATIO = 2;
 const PHOTO_MIN_SIDE = 32;
 const PHOTO_QUALITY = .9;
 
-// * a text spoiler: its letters (a chat list's are scrambled already, drawn over by dust the snapshot has not) - kept
-// * scrambled whatever they are, in the same number for the same place
+// * a text spoiler's letters are kept scrambled whatever they are, in the same number for the same place
 const TEXT_SPOILER = '.spoiler, .spoiler-text, .bluff-spoiler, [data-markup="markup-spoiler"]';
 
 export type SerializeOptions = {
-  /** what is lower on the screen than this is not kept (a row starting under the column's bottom) */
   bottom: number,
-  /** at most this many rows of chats */
   maxRows: number,
-  /** a data URL of the picture as it is shown, or nothing */
   picture: (element: HTMLImageElement) => string | undefined,
-  /** a row of a chat left out: it shows what the next start would not */
   skipRow?: (row: HTMLElement) => boolean
 };
 
@@ -59,12 +48,9 @@ export function serializeColumn(column: HTMLElement, options: SerializeOptions) 
       return children ? `${open}${children.join('')}</${name}>` : open;
     },
     enter: (element, name, inSvg, {inSpoiler, covered}) => {
-      // * a canvas (custom emoji, a spoiler's dust, an animation) the allowlist leaves out: the app draws it some time
-      // * after its first rows, which the snapshot shows as they come without it. Nor what it shows for a moment only
-      // * (`SNAPSHOT_SKIP_CLASS`): the next start would not
+      // * a canvas the allowlist leaves out is drawn by the app some time after the first rows; what shows for a moment only (`SNAPSHOT_SKIP_CLASS`) is not kept either
       if(element.classList.contains('loading-dialog-skeleton') || element.classList.contains(SNAPSHOT_SKIP_CLASS)) return;
 
-      // * the column's hidden parts (another tab of the slider, the search, what is held unseen) are not on the screen
       if((!inSvg || name === 'svg') && element.checkVisibility && !element.checkVisibility({visibilityProperty: true})) {
         return;
       }
@@ -74,17 +60,14 @@ export function serializeColumn(column: HTMLElement, options: SerializeOptions) 
         if(rows >= options.maxRows || element.getBoundingClientRect().top >= options.bottom) return;
         if(options.skipRow?.(element as HTMLElement)) return;
         ++rows;
-        // * its chat: the real list's row of it is matched at the hand-off
         const peerId = (element as HTMLElement).dataset.peerId;
         if(peerId) attributes[SNAPSHOT_PEER_ATTRIBUTE] = peerId;
       }
 
-      // * a cover over media: a spoiler or sensitive content, as the list draws it (wrapMediaSpoiler) - none of the
-      // * pictures of the box it covers is kept, nor its blurred thumbnail
+      // * a cover over media (wrapMediaSpoiler): none of the pictures of the box it covers is kept, nor its blurred thumbnail
       covered ||= isMediaCovered(element) || element.classList.contains(MEDIA_SPOILER_CLASS);
       inSpoiler ||= element.matches(TEXT_SPOILER);
 
-      // * a picture as a data URL, in place of its own source
       if(name === 'img') {
         const src = !covered && options.picture(element as HTMLImageElement);
         if(!src) return;
@@ -98,10 +81,7 @@ export function serializeColumn(column: HTMLElement, options: SerializeOptions) 
   return {html: html ?? '', rows};
 }
 
-/**
- * A picture as it is shown, at the screen's pixel ratio (up to 2), cut to its box's shape (as `cover` does), of the
- * box's `width` and `height` as measured. Nothing for one not loaded yet, or one the page may not read
- */
+/** Nothing for a picture not loaded yet or one the page may not read */
 export function pictureToDataURL(element: HTMLImageElement, width: number, height: number) {
   try {
     if(!element.complete || !element.naturalWidth || !width || !height) return;
@@ -116,7 +96,6 @@ export function pictureToDataURL(element: HTMLImageElement, width: number, heigh
       height: canvasHeight,
       mimeType: isPhoto ? 'image/webp' : 'image/png',
       quality: isPhoto ? PHOTO_QUALITY : undefined,
-      // * as the page scales it down
       smoothingQuality: 'high'
     });
   } catch(err) {}

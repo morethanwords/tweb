@@ -1,11 +1,7 @@
 import deferredPromise from '@helpers/cancellablePromise';
 import StaticUtilityClass from '@lib/staticUtilityClass';
 
-/**
- * The key as it crosses the MTProto worker's port: WebKit cannot clone a CryptoKey into a SharedWorker or out of
- * one - the message is dropped where it arrives ('messageerror'), and whoever waits for its answer waits forever
- * (Safari stayed on the lock screen after the right passcode) - so it goes over as its raw bytes
- */
+/** The key as it crosses the MTProto worker's port: WebKit cannot clone a CryptoKey into a SharedWorker or out of one - the message is dropped where it arrives ('messageerror') and the waiter waits forever (Safari stayed on the lock screen after the right passcode) - so it goes over as raw bytes */
 export type EncryptionKeyBytes = Uint8Array;
 
 export async function exportEncryptionKey(key: CryptoKey): Promise<EncryptionKeyBytes> {
@@ -27,9 +23,6 @@ export default class EncryptionKeyStore extends StaticUtilityClass {
     return this.key;
   }
 
-  /**
-   * Whatever is in memory right now, `null` while nothing has been saved yet
-   */
   public static getUndeferred() {
     return this.key;
   }
@@ -49,9 +42,6 @@ export default class EncryptionKeyStore extends StaticUtilityClass {
     this.deferred = undefined;
   }
 
-  /**
-   * Mainly for Service Worker
-   */
   public static resetDeferred() {
     this.key = null;
     this.deferred = deferredPromise();

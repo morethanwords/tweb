@@ -3,8 +3,6 @@ import EventListenerBase from '@helpers/eventListenerBase';
 import {createAllChatsStorage, DIALOG_DATE} from '@/tests/helpers/dialogsStorage';
 import startManager from '@/tests/helpers/startManager';
 
-// * a reorder of the folders rebuilds the lists of the folders, but All chats and the archive hold the server's count
-// * of their chats, which no list of the cached ones can give back
 describe('a reorder of the folders', () => {
   test('keeps the server count of All chats and the archive', () => {
     const rootScope = new EventListenerBase<any>();
@@ -12,7 +10,6 @@ describe('a reorder of the folders', () => {
     const {storage} = chats;
     startManager(storage, {rootScope});
 
-    // * a page of All chats, the chats of which are not all of them
     chats.save(100, 1, DIALOG_DATE + 100);
     chats.save(200, 1, DIALOG_DATE + 200);
     const counts = {[FOLDER_ID_ALL]: 120, [FOLDER_ID_ARCHIVE]: 7};
@@ -25,7 +22,6 @@ describe('a reorder of the folders', () => {
     for(const folderId in counts) {
       expect(storage.getFolder(+folderId).count, `the count of the folder ${folderId}`).toBe(counts[folderId]);
     }
-    // * a custom folder's one is not the server's
     expect(storage.getFolder(2).count).toBeNull();
   });
 });

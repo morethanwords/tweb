@@ -40,8 +40,6 @@ type StateStore = {
 
 const MAX_ATTEMPTS = 5;
 const MAX_ATTEMPTS_TIMEOUT_SEC = 60;
-// * when the passcode can be tried again after too many attempts (null: now), in the settings as read from the disk:
-// * written alone, the other settings stay as they are there
 const CAN_ATTEMPT_AGAIN_KEY = joinDeepPath('passcode', 'canAttemptAgainOn');
 const saveCanAttemptAgainOn = (settings: StateSettings, time: number | null) => {
   settings.passcode.canAttemptAgainOn = time;
@@ -103,7 +101,7 @@ const PasscodeLockScreen: Component<{
     const listenerDoc = Modes.a11y ? doc : getAppWindow().document;
     const listener = (e: KeyboardEvent) => {
       if(!Modes.a11y) {
-        const activeDoc = getAppWindow().document; // active window (the PiP doc when popped out)
+        const activeDoc = getAppWindow().document;
         if(activeDoc.activeElement && activeDoc.activeElement.tagName === 'INPUT') return;
       } else if(e.defaultPrevented || store.isLogoutPopupOpen ||
         e.target !== doc.body && e.target !== container) return;
@@ -234,7 +232,7 @@ const PasscodeLockScreen: Component<{
         <div class={styles.Description}>
           {
             i18n(
-              totalAccounts() > 1 ? // Gonna be `false` when undefined
+              totalAccounts() > 1 ?
                 'PasscodeLock.ForgotPasscode.MultipleAccounts' :
                 'PasscodeLock.ForgotPasscode.OneAccount',
               [
@@ -259,7 +257,6 @@ const PasscodeLockScreen: Component<{
         confirmButtonContent={i18n('LogOut')}
         onConfirm={() => {
           apiManagerProxy.invokeVoid('forceLogout', undefined);
-          // store.isLogoutPopupOpen = false
         }}
         onClose={() => void(store.isLogoutPopupOpen = false)}
       />

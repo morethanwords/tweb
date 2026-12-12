@@ -4,12 +4,6 @@ import type showSharedFolderInvitePopup from '@components/popups/sharedFolderInv
 import pause from '@helpers/schedulers/pause';
 import deferred from '@/tests/helpers/deferred';
 
-/**
- * Deleting a folder joined by its link is leaving it, in a popup of its own. The deletion is done when the folder is
- * left, and called off when the popup is closed without it - as for any other folder, whose confirmation can be
- * cancelled: the folder's edit screen closes only after a deletion that happened.
- */
-
 const mocks = vi.hoisted(() => ({
   filter: undefined as DialogFilter,
   popupOptions: undefined as Parameters<typeof showSharedFolderInvitePopup>[0],
@@ -36,7 +30,6 @@ vi.mock('@lib/rootScope', () => ({
 
 const joined = {_: 'dialogFilterChatlist', id: 5, pFlags: {}} as DialogFilter.dialogFilterChatlist;
 
-/** The deletion asked for, once its popup is open: what it comes to ('done' / 'called off'), or undefined while open */
 async function startDeletion() {
   const {deleteFolder} = await import('@components/sidebarLeft/tabs/editFolderShared');
   const outcome: {value?: string, settled: Promise<string>} = {settled: undefined};

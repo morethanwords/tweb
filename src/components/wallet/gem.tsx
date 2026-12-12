@@ -16,7 +16,6 @@ import {addWalletFrameClient} from '@components/wallet/frameLoop';
 import styles from '@components/wallet/gem.module.scss';
 
 type WalletGemProps = {
-  /** canvas side, CSS px; the gem itself is `widthPoints` wide inside it */
   size: number,
   widthPoints: number,
   appearance?: Appearance,
@@ -24,26 +23,16 @@ type WalletGemProps = {
   style?: Partial<GemStyle>,
   class?: string,
   burst?: boolean,
-  /** stands still, as with reduced animations: a chat's card while the chat's stickers do not play */
   holdStill?: Accessor<boolean>,
-  /** the live gem once it is made — again when it comes back after standing still; what it returns runs as it goes */
   onGem?: (gem: GemView) => () => void,
-  /** before each frame of the live gem: what its host moves on it */
   beforeFrame?: (gem: GemView, now: number) => void,
-  /** the host takes the pointer on the gem itself: the canvas takes none, and a click does not push it */
   pointerByHost?: boolean,
   fallbackClass?: string
 };
 
-/**
- * A live gem on its own canvas — the headers of the wallet's sheets, the transfer cards in a chat. Without WebGL2 or
- * with the animations off it is the flat gem glyph, also when they are turned off while it shows; with reduced ones
- * the gem stands still, drawn once. A click spins it.
- */
 export default function WalletGem(props: WalletGemProps) {
   const reducedMotion = useReducedMotion();
   const [failed, setFailed] = createSignal(false);
-  // * the app's setting and the system's reduce motion (which `liteMode` reads under the keyboard layer) both count
   const flat = createMemo(() => {
     reducedMotion();
     return failed() || !liteMode.isAvailable('animations');
@@ -66,7 +55,6 @@ export default function WalletGem(props: WalletGemProps) {
   );
 }
 
-/** the live gem: its GL view and frame client go with it when the gem turns flat or still */
 function WalletGemCanvas(props: WalletGemProps & {still: boolean, onFail: () => void}) {
   let canvas: HTMLCanvasElement;
 
@@ -90,7 +78,6 @@ function WalletGemCanvas(props: WalletGemProps & {still: boolean, onFail: () => 
     }
 
     gem.setSize(props.size, pixelRatio());
-    // * reduced animations: the gem's first frame, and nothing that turns, glints or bursts after it
     if(props.still) {
       gem.render(0);
       onCleanup(() => gem.destroy());
@@ -103,7 +90,6 @@ function WalletGemCanvas(props: WalletGemProps & {still: boolean, onFail: () => 
       gem.render(now);
     };
 
-    // * a gem whose screen went under another one (hidden) or out of the scroll draws nothing
     const detach = addWalletFrameClient({
       frame: draw,
       isVisible: props.visible,
@@ -114,8 +100,7 @@ function WalletGemCanvas(props: WalletGemProps & {still: boolean, onFail: () => 
     const onClick = () => gem.kick(9, 1.2);
     if(!props.pointerByHost) canvas.addEventListener('click', onClick);
     const release = props.onGem?.(gem);
-    // * its first frame at once: its host may hold the frames back for a while (a chat's animations paused, the
-    // * app's window not in use), and the gem would not be there
+    // Draw the first frame directly because the host may already have paused its frame loop.
     draw(clock.now());
     onCleanup(() => {
       release?.();

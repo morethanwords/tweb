@@ -214,8 +214,7 @@ test.beforeEach(async({page}) => {
   await openEditor(page);
 });
 
-// A test per source block rather than one walking all the pairs: one such test alone took longer
-// than the rest of the suite run side by side.
+// A test per source block: one test walking all the pairs took longer than the rest of the suite side by side.
 for(const source of BLOCKS) test(`crosses every ordered pair of top-level block classes in both directions, from ${source.key}`, async({page}) => {
   test.setTimeout(60_000);
   for(const target of BLOCKS) {

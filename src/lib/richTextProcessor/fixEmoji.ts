@@ -2,17 +2,11 @@ import {MessageEntity} from '@layer';
 import {lowerBound} from '@helpers/array/lowerBound';
 import {removeEmojiTone} from '@vendor/emoji';
 
-/** How many of the positions, ascending whole numbers, are at most `value`. */
 function countAtMost(positions: number[], value: number) {
   return lowerBound(0, positions.length - 1, value + 1, (index) => positions[index]);
 }
 
 export default function fixEmoji(text: string, entities?: MessageEntity[]) {
-  /* if(!IS_EMOJI_SUPPORTED) {
-    return text;
-  } */
-  // '$`️'
-
   // where each U+FE0F goes in the text as it was: right after its emoji, so it belongs to whatever the emoji does
   const insertions: number[] = [];
   text = text.replace(/[♀♂❤](?!️)/g, (match, offset) => {

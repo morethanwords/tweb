@@ -1,14 +1,3 @@
-/*
- * Our own participant row in a legacy (SFU) group call.
- *
- * - A `left` self row (the server or an admin removed us) was ignored: the call
- *   only ended once ICE timed out 15-30 s later, and an unmuted microphone kept
- *   feeding our SFU slot meanwhile while the popup still showed "unmuted". Now
- *   it asks the controller to rejoin (tdesktop applySelfUpdate), and fails
- *   closed — microphone cut, call left — when nothing can rejoin it.
- * - An admin lifting our forced mute produced no cue at all — we stay muted
- *   (correct), but nothing told the user the microphone button worked again.
- */
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 
@@ -96,7 +85,6 @@ describe('GroupCallInstance self participant row', () => {
     expect(audioTrack.enabled).toBe(false);
     expect(hangUp).toHaveBeenCalledTimes(1);
 
-    // A repeated row must not start a second leave.
     instance.onParticipantUpdate(selfRow({left: true, can_self_unmute: true}));
     expect(hangUp).toHaveBeenCalledTimes(1);
   });
@@ -121,7 +109,6 @@ describe('GroupCallInstance self participant row', () => {
 
     instance.onParticipantUpdate(selfRow({muted: true, can_self_unmute: true}));
     expect(cue.notifyAllowedToSpeak).toHaveBeenCalledTimes(1);
-    // We stay muted until the user unmutes — the cue is the only signal.
     expect(audioTrack.enabled).toBe(false);
 
     instance.onParticipantUpdate(selfRow({muted: true, can_self_unmute: true}));
@@ -143,8 +130,6 @@ describe('GroupCallInstance self participant row', () => {
     expect(cue.notifyAllowedToSpeak).not.toHaveBeenCalled();
   });
 
-  // A conference takes our row only from a roster that already carries this connection's source, a
-  // poll after the join: until then the list shows a stand-in, which is nobody's participant.
   it('keeps us on the list with a stand-in until the server lists us, and hands it to nothing else', async() => {
     const myId = rootScope.myId;
     rootScope.myId = (42 as UserId).toPeerId(false);
@@ -154,7 +139,6 @@ describe('GroupCallInstance self participant row', () => {
       const cached = new Map<PeerId, unknown>();
       (instance as any).managers.appGroupCallsManager.getCachedParticipants = vi.fn(async() => cached);
 
-      // what capture says: a microphone that sends is not shown muted, nor one that does not open
       const standIn = await instance.getParticipantRow(rootScope.myId);
       expect(standIn).toMatchObject({pFlags: {self: true}, source: 0});
       expect(standIn.pFlags.muted).toBeUndefined();
@@ -163,7 +147,6 @@ describe('GroupCallInstance self participant row', () => {
       const muted = await instance.getParticipantRow(rootScope.myId);
       expect(muted.pFlags.muted).toBe(true);
       expect(instance.isMicrophoneMuted).toBe(true);
-      // and it keeps its place in the list
       expect(muted.date).toBe(standIn.date);
       expect(await instance.getParticipantRow((7 as UserId).toPeerId(false))).toBeUndefined();
       expect(await instance.getParticipantByPeerId(rootScope.myId)).toBeUndefined();
@@ -179,9 +162,6 @@ describe('GroupCallInstance self participant row', () => {
     }
   });
 
-  // recoverConference holds a conference on the screen while its replacement joins (as tdesktop keeps a
-  // call while it rejoins): connecting, its media gone, a press on the microphone or the camera changing
-  // what the rejoin brings back. Leaving it ends the rejoin; the replacement coming in closes it.
   describe('a conference held on the screen while it is rejoined', () => {
     function heldConference() {
       const fixture = makeInstance();
@@ -219,12 +199,10 @@ describe('GroupCallInstance self participant row', () => {
       expect(instance.isSharingVideo).toBe(true);
       expect(instance.isSharingScreen).toBe(false);
 
-      // rows wait for the replacement, which takes them from the cache
       instance.onParticipantUpdate({...selfRow({}), peer: {_: 'peerUser', user_id: '7'}, pFlags: {}, source: 70});
       expect((instance as any).participantsSsrcs.has((7 as UserId).toPeerId(false))).toBe(false);
     });
 
-    // a microphone being swapped when the call is held would capture again on a call whose media are gone
     it('stops a device swap that is under way', () => {
       const {instance} = makeInstance();
       instances.push(instance);
@@ -240,7 +218,6 @@ describe('GroupCallInstance self participant row', () => {
       expect((instance as any).mediaDeviceChangeGenerations.audio).toBe(generation + 1);
     });
 
-    // an admin mute's teardown retrying on the transport that is gone would end up leaving the call
     it('drops an admin mute\'s teardown that is under way', async() => {
       vi.useFakeTimers();
       try {
@@ -261,8 +238,6 @@ describe('GroupCallInstance self participant row', () => {
       }
     });
 
-    // the last row said we may not speak: the microphone button raises a hand there, and a press while
-    // reconnecting must not turn into an unmute
     it('does not unmute what the last row did not let speak', async() => {
       const {instance} = makeInstance();
       instances.push(instance);
@@ -274,7 +249,6 @@ describe('GroupCallInstance self participant row', () => {
       expect(instance.conferenceRejoinMedia).toEqual({muted: true, video: false});
     });
 
-    // answers to requests of the call before it was held: the replacement judges the call now
     it('does not leave over answers to the requests of its stopped checks', async() => {
       const {instance, onEnd} = heldConference();
       for(let i = 0; i < 20; ++i) (instance as any).noteConferenceApiResult({type: 'GROUPCALL_INVALID'});
@@ -282,7 +256,6 @@ describe('GroupCallInstance self participant row', () => {
       expect(onEnd).not.toHaveBeenCalled();
     });
 
-    // the first teardown after the hold is the rejoin's own; the server ending the call is another one
     it('ends the rejoin when the server ends the call', async() => {
       const {instance, onEnd} = heldConference();
       await instance.hangUp(false, false, true);
@@ -293,7 +266,6 @@ describe('GroupCallInstance self participant row', () => {
       expect(instance.state).toBe(GROUP_CALL_STATE.CLOSED);
     });
 
-    // what the replacement captured with: a press that differs asks for the join again, once
     it('asks for the join again when a press differs from what was captured', async() => {
       const {instance, onMediaChange} = heldConference();
       await instance.hangUp(false, false, true);
@@ -305,7 +277,6 @@ describe('GroupCallInstance self participant row', () => {
       await instance.toggleMuted();
       expect(onMediaChange).toHaveBeenCalledTimes(1);
 
-      // pressed between reading what to capture and the capture itself
       instance.noteRejoinCapture({muted: true, video: false});
       expect(onMediaChange).toHaveBeenCalledTimes(2);
     });
@@ -326,8 +297,6 @@ describe('GroupCallInstance self participant row', () => {
     });
   });
 
-  // A `left` row about our peer that is not about this connection drops the cached row and nothing
-  // else: a conference we are in still lists us. Only our own source going `left` takes us off.
   it('keeps us on a conference\'s list when the cached row about us is gone', async() => {
     const myId = rootScope.myId;
     rootScope.myId = (42 as UserId).toPeerId(false);
@@ -349,7 +318,6 @@ describe('GroupCallInstance self participant row', () => {
       conference.instance.onParticipantUpdate(selfRow({left: true, can_self_unmute: true}));
       expect(await conference.instance.getParticipantRow(rootScope.myId)).toBeUndefined();
 
-      // a video chat lists what the server lists
       const videoChat = make(false);
       expect(await videoChat.instance.getParticipantRow(rootScope.myId)).toBeUndefined();
     } finally {

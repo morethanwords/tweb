@@ -3,10 +3,6 @@ type VerticalRect = {
   top: number
 };
 
-/**
- * How far to scroll a viewport down (negative: up) to bring the target into it the least way; one taller than the
- * viewport has its top brought to the viewport's
- */
 export default function getVerticalVisibilityAdjustment(target: VerticalRect, viewport: VerticalRect) {
   if(target.bottom - target.top > viewport.bottom - viewport.top) {
     return target.top - viewport.top;

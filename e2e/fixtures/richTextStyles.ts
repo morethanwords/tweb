@@ -71,8 +71,7 @@ export function mountRichTextStyles(options: {fontSize: number, width: number, r
   input.style.cssText = 'width:100%;max-height:none;overflow:visible;';
   host('editor').append(input);
   const editor = createEditor(input);
-  // * an article lays itself out in its own direction, read off its first block with text, in the
-  // * editor as in the message: the right-to-left pass opens it with a Hebrew word
+  // An article lays itself out in its own direction, read off its first block with text: the RTL pass opens it with a Hebrew word.
   editor.setDocument(options.rtl ? withRightToLeftOpening(article) : article);
   editor.setExpanded(true);
   const page = richMessageToPage(editor.getRichMessage().output);

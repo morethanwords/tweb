@@ -7,7 +7,6 @@ const DIRECT_MESSAGES_ID = (71 as ChatId).toPeerId(true);
 const ALICE_ID = (2001 as UserId).toPeerId(false);
 const BOB_ID = (2002 as UserId).toPeerId(false);
 
-// * a channel's direct messages as one of its admins has them: Alice's thread, then Bob's, each answered by the admin
 const MESSAGES = [
   {mid: 10, thread: ALICE_ID, pFlags: {}},
   {mid: 11, thread: ALICE_ID, pFlags: {out: true}},
@@ -28,10 +27,6 @@ function createManager() {
   return manager as AppMessagesManager;
 }
 
-/**
- * ArrowUp in an empty composer edits the user's last message, Ctrl+ArrowUp replies to the previous one. In one
- * subscriber's thread of a channel's direct messages both choose among that thread's messages only.
- */
 describe('The message the composer\'s arrow shortcuts pick in a channel\'s direct messages', () => {
   it('to edit, is the last own message of the open thread', async() => {
     const manager = createManager();

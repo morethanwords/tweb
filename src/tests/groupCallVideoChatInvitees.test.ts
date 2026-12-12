@@ -7,7 +7,6 @@ const mocks = vi.hoisted(() => ({
   members: new Set<PeerId>(),
   confirmations: [] as any[],
   confirm: true as boolean,
-  /** runs as the question opens, before it is answered */
   onQuestion: undefined as () => void,
   sessionLeaving: false,
   hidden: 0,
@@ -116,7 +115,6 @@ describe('who a group call\'s pickers leave out for being invited', () => {
       selfPeerId: 10 as PeerId,
       participantPeerIds: [10 as PeerId, 11 as PeerId],
       memberWithAccessPeerIds: [12 as PeerId],
-      // 11 is in the call already: counted once
       callingPeerIds: [1 as PeerId, 11 as PeerId]
     })).toBe(4);
   });
@@ -260,13 +258,12 @@ describe('a video chat\'s Invite Members picker', () => {
     const {promise, invite} = open(managers);
     await flush();
 
-    // * a footer button's `false` is what keeps its popup open
+    // A footer callback must return false to keep the picker open.
     expect(mocks.pickerOptions[0].footerButtonProps.callback()).toBe(false);
     await flush();
     expect(mocks.hidden).toBe(0);
     expect(invite).not.toHaveBeenCalled();
 
-    // * the same selection, asked again and accepted this time
     mocks.confirm = true;
     expect(mocks.pickerOptions[0].footerButtonProps.callback()).toBe(false);
     await promise;
@@ -347,7 +344,6 @@ describe('a video chat\'s Invite Members picker', () => {
     mocks.pickerOptions[0].footerButtonProps.callback();
     await promise;
     const isLive = mocks.handleMissingInvitees.mock.calls[0][3] as () => boolean;
-    // * the picker is closed by now, the offer is not
     expect(isLive()).toBe(true);
     alive = false;
     expect(isLive()).toBe(false);

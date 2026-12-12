@@ -1,9 +1,5 @@
 @use "../../shared" as *;
 
-// A call's encryption key (call/encryptionBadge.tsx): a pill that opens into a card in the middle
-// of the panel — the call popups' own look: a raised fill, a bold title, the secondary text. Where
-// the pill stands is each call's own: its panel sets `--encryption-badge-top` and moves the track
-// (_call.scss, _conferenceCall.scss).
 $pill-height: 2rem;
 $radius: $pill-height * .5;
 
@@ -12,7 +8,6 @@ $radius: $pill-height * .5;
     position: absolute;
     inset: 0;
     z-index: 10;
-    // a popup's
     background-color: rgba(0, 0, 0, .3);
     opacity: 0;
     visibility: hidden;
@@ -31,8 +26,6 @@ $radius: $pill-height * .5;
     }
   }
 
-  // What carries the pill: as big as the panel, so a panel's styles can move it by its own width.
-  // Back in place for the card, which opens in the middle.
   &-track {
     position: absolute;
     inset: 0;
@@ -46,11 +39,9 @@ $radius: $pill-height * .5;
     top: var(--encryption-badge-top, 0);
     right: 0;
     left: 0;
-    // The key reads left to right in every language, as a hash does: two people compare it side by
-    // side. Its words follow the interface (`-label`, `-details`). So the card's own logical
-    // properties resolve left to right too: its sides below are physical.
+    // The key reads left to right in every language, as a hash does (two people compare it side by side); its words follow the
+    // interface (`-label`, `-details`). So the card's sides below are physical.
     direction: ltr;
-    // the surface's slices go under the content, inside the card
     isolation: isolate;
     display: flex;
     align-items: flex-start;
@@ -70,19 +61,16 @@ $radius: $pill-height * .5;
     user-select: none;
     pointer-events: auto;
 
-    // no transition on its fill: the surface takes over from it, and back, within one frame;
-    // the scale is the press, which reduced animations keep
+    // Keep the fill out of the transition. The morph surface takes over the card's background in one frame.
     @include animation-level(1) {
       transition: scale .15s ease-out;
     }
 
-    // its surface draws it while it changes its shape
     &.is-morphing {
       background: none;
     }
 
     &:not(.is-expanded) {
-      // where its panel puts it (`--encryption-badge-max-width`, with `-room` below)
       max-width: var(--encryption-badge-max-width, none);
 
       // opaque: the slices overlap, and a translucent fill would show where they do
@@ -115,8 +103,6 @@ $radius: $pill-height * .5;
     }
   }
 
-  // The widest the pill may be where it stands, laid out as nothing but that: what the pill's words
-  // are fitted to (encryptionBadge.tsx), the full caption or the short one.
   &-room {
     position: absolute;
     top: 0;
@@ -129,7 +115,6 @@ $radius: $pill-height * .5;
     pointer-events: none;
   }
 
-  // the full caption, unseen and out of the flow: how wide it is however it is shown
   &-label-measure {
     position: absolute;
     top: 0;
@@ -140,10 +125,8 @@ $radius: $pill-height * .5;
     pointer-events: none;
   }
 
-  // The card's background while it changes its shape (encryptionBadge.tsx): nine pieces laid out
-  // as the open card, centred on the card — the corners slide, the edges stretch along themselves,
-  // the middle both ways. Each piece reaches 4px past where the next begins: those it covers only
-  // slide or stretch the other way, so no seam opens between them.
+  // The card's background while it changes shape (encryptionBadge.tsx): nine pieces laid out as the open card; each reaches 4px
+  // past where the next begins, so no seam opens between them.
   &-surface {
     display: none;
     position: absolute;
@@ -230,7 +213,6 @@ $radius: $pill-height * .5;
   }
 
   &-emoji {
-    // over the label fading under them as they spread
     z-index: 1;
     flex: 0 0 auto;
     width: 1.25em;
@@ -247,7 +229,6 @@ $radius: $pill-height * .5;
       font-size: 2rem;
     }
 
-    // the reel's emoji come in and go out softly
     .is-syncing > & {
       mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent);
     }
@@ -266,7 +247,6 @@ $radius: $pill-height * .5;
       }
     }
 
-    // where a key will be, while it cannot spin
     &-pending {
       display: block;
       width: .375em;
@@ -278,7 +258,6 @@ $radius: $pill-height * .5;
     }
   }
 
-  // a key on its way: the emoji roll by, as on a slot machine (macOS: 0.7 s a turn)
   &-reel {
     display: flex;
     flex-direction: column;
@@ -293,7 +272,6 @@ $radius: $pill-height * .5;
     }
   }
 
-  // words in the card that runs left to right (`-card`): they read in the interface's direction
   &-label,
   &-details {
     :where(.is-rtl) & {
@@ -302,7 +280,6 @@ $radius: $pill-height * .5;
   }
 
   &-label {
-    // what a narrow place for it leaves out (its words are the card's name as well)
     min-width: 0;
     margin-inline: .375rem;
     font-weight: var(--font-weight-bold);
@@ -311,7 +288,6 @@ $radius: $pill-height * .5;
     overflow: hidden;
     text-overflow: ellipsis;
 
-    // over the open card's top edge, faded out (the morph fades it, encryptionBadge.tsx)
     .is-expanded > & {
       position: absolute;
       top: 0;

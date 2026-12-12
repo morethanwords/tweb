@@ -1,6 +1,3 @@
-// * the version the app was updated to is found new on every start until its message is in the "Telegram" chat,
-// * which writes it (apiUpdatesManager.deliverChangelog): a start that stops on the way leaves the message for the
-// * next one. A state that could not be read (an older version's tab held its database) writes nothing.
 import {AUTH_KEY, SIGNED_IN, storage, states, harness, load, resetLoadState, resetOf} from '@/tests/helpers/loadStateHarness';
 import App from '@config/app';
 
@@ -18,7 +15,6 @@ describe('the version the app was updated to', () => {
     expect(loaded[1].newVersion).toBe(App.version);
     expect(loaded[1].oldVersion).toBe('1.0');
     expect(loaded[1].pushedKeys.has('version')).toBe(false);
-    // * the build is, with what goes with it
     expect(loaded[1].pushedKeys.has('build')).toBe(true);
     expect(loaded[1].pushedKeys.has('appConfig')).toBe(true);
     expect(loaded[1].state.version).toBe('1.0');

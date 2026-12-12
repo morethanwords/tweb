@@ -12,7 +12,6 @@ import type {InputFormattingTypes} from '@helpers/dom/getInputFormattingTypes';
 import type {InstantViewHeadingLevel} from '@components/instantViewFormatting';
 import type {ButtonBackground, ButtonRowAlign} from '@components/wrappers/buttonTypes';
 
-/** The marks of a node of the editor's document, as JSON */
 export type TiptapMarks = NonNullable<JSONContent['marks']>;
 export type TiptapMark = TiptapMarks[number];
 
@@ -56,9 +55,7 @@ export type ChatInputEditorMode = 'plain' | 'rich';
 
 export type ChatInputEditorOptions = {
   enableBlockSelection?: boolean,
-  /** Restrict the schema to what a plain message can carry (captions, comments). */
   plainOnly?: boolean,
-  /** Restrict it further to one line: no block structure, no break, no Enter. */
   singleLine?: boolean,
   /**
    * The formatting a plain field declares (`getInputFormattingTypes`); its schema
@@ -116,10 +113,6 @@ export type ChatInputDetailsOptions = {
   title?: string
 };
 
-/**
- * Layer 229's buttons in a message of one's own: what one may do is what desktop and WebA let
- * a user author — open a link, copy a text, open someone's profile, or nothing.
- */
 export type ChatInputRichButtonAction = 'url' | 'copy' | 'userProfile' | 'disabled';
 export type ChatInputRichButtonColor = ButtonBackground;
 export type ChatInputButtonRowAlign = ButtonRowAlign;
@@ -136,7 +129,6 @@ export type ChatInputRichButton = {
 };
 
 export type ChatInputRichButtonOptions = ChatInputRichButton & {
-  // a row of its own (`pageBlockButtonRow`) rather than a button inside the text (`textButton`)
   separateLine?: boolean
 };
 
@@ -178,7 +170,6 @@ export type ChatInputRichMediaOptions = {
 };
 
 export type ChatInputRichMediaUploadItem = {
-  /** A file's or an audio's document as prepared for its upload, from the local file: its row's */
   document?: Document.document,
   duration?: number,
   fileName?: string,
@@ -189,7 +180,6 @@ export type ChatInputRichMediaUploadItem = {
   progress: number,
   state: 'error' | 'preparing' | 'processing' | 'ready' | 'uploading',
   type: ChatInputRichMediaType,
-  /** The upload the row shows, as an outgoing message's (`appDownloadManager.getUpload`) */
   uploadingFileName?: string,
   width?: number
 };
@@ -218,7 +208,6 @@ export type ChatInputRichMessage = {
 export interface ChatInputEditor {
   readonly input: HTMLElement;
   readonly isComposing: boolean;
-  /** Runs on a plain message's schema (`plainOnly` or `singleLine`): no rich block fits it. */
   readonly plainOnly: boolean;
 
   applyMarkup(options: {
@@ -234,13 +223,7 @@ export interface ChatInputEditor {
   beginRichMediaUpload(options: ChatInputRichMediaUploadOptions): boolean;
   beginRichMediaUploads(options: ChatInputRichMediaUploadOptions[]): boolean;
   canInsertTable(options?: ChatInputTableOptions): boolean;
-  /**
-   * Whether a toolbar control would change anything at the selection. A table
-   * cell, a table title, a details summary and a pullquote hold text only, so
-   * the block controls have nothing to do there.
-   */
   canApplyFormatting(type: ChatInputFormatting): boolean;
-  /** The same for the selection tooltip: a code block carries no marks. */
   canApplyMarkup(type: MarkdownType): boolean;
   canMergeTableCells(): boolean;
   canRedo(): boolean;
@@ -268,7 +251,6 @@ export interface ChatInputEditor {
   getMarkupState(type: MarkdownType): ChatInputMarkupState;
   getOrderedListState(): ChatInputOrderedListState | undefined;
   getBlockquoteCaption(): string | undefined;
-  /** A pullquote, or a quote with an author, around or in the selection. */
   isRichQuoteSelected(): boolean;
   getPendingRichMediaUploadIds(): string[];
   getReferencedRichMediaUploadIds(): string[] | undefined;
@@ -285,7 +267,6 @@ export interface ChatInputEditor {
   getSelectedMap(): ChatInputMapOptions | undefined;
   getSelectedMath(): ChatInputSelectedMath | undefined;
   getSelectedText(): string;
-  /** The selection as `getRichValue` gives the whole field: its text, with the entities cut to it */
   getSelectedRichValue(): {value: string, entities: MessageEntity[]};
   getTableTitle(): string | undefined;
   hasPendingRichMediaUploads(): boolean;
@@ -324,7 +305,6 @@ export interface ChatInputEditor {
   replaceAllRichMessage(message: RichMessage): boolean;
   completeRichMediaUpload(uploadId: string, media: ChatInputRichMedia[]): boolean;
   removeRichMediaUpload(uploadId: string): boolean;
-  /** The user's cancel: removes the pending media as an edit Undo can revert. */
   cancelRichMediaUpload(uploadId: string): boolean;
   replaceRichMediaItem(position: number, activeIndex: number, media: ChatInputRichMedia): boolean;
   replaceSelection(text: string, entities?: MessageEntity[]): boolean;

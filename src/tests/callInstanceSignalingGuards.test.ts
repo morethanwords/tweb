@@ -1,12 +1,3 @@
-/*
- * What a CallInstance accepts from the peer over 1-on-1 signaling.
- *
- * The peer is authenticated, but it is still the other party: its
- * NegotiateChannels is interpolated into the SDP handed to the browser (an
- * unsafe InitialSetup was already refused; the media fields were not), its
- * Candidates and its encrypted packets were queued without a bound, and a
- * redelivered phoneCallAccepted re-ran the key exchange.
- */
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -147,7 +138,6 @@ describe('CallInstance NegotiateChannels', () => {
     const p2p = makeP2p({remoteSetup});
     (instance as any).p2p = p2p;
 
-    // The classic payload: close the line, then add attributes of your choosing.
     await (instance as any).processSignalingMessage(negotiateChannels('opus\r\na=candidate:evil'));
 
     expect(fromP2p).not.toHaveBeenCalled();
@@ -168,7 +158,6 @@ describe('CallInstance NegotiateChannels', () => {
     expect(log.error).toHaveBeenCalledTimes(2);
   });
 
-  // * an exchange id is kept for the rest of the call once handled, and our answer repeats it
   it('drops a negotiation whose exchange id is longer than an id can be', async() => {
     const {instance, log} = makeInstance();
     const p2p = makeP2p({remoteSetup});
@@ -272,8 +261,6 @@ describe('CallInstance pending ICE candidates', () => {
       vi.useRealTimers();
     });
 
-    // * candidates of the ICE session in force do not wait, so the queue's bound says nothing about how many
-    // * of them there have been
     it('are only so many for one set of the peer\'s credentials, and refilled only a while after they change', async() => {
       vi.useFakeTimers({toFake: ['performance']});
       const {instance, log} = makeInstance();
@@ -299,7 +286,6 @@ describe('CallInstance pending ICE candidates', () => {
       expect(mocks.tryAddCandidate.mock.lastCall[2]).toMatchObject({sdpString: `candidate:${P2P_MAX_REMOTE_CANDIDATES - 1}`});
       expect(log.warn).toHaveBeenCalledWith(expect.stringContaining('over the limit'), expect.anything());
 
-      // * new credentials at once: the browser has not let go of what the old ones made yet
       p2p.appliedRemoteUfrag = 'efgh';
       await send(10);
       expect(mocks.tryAddCandidate).toHaveBeenCalledTimes(P2P_MAX_REMOTE_CANDIDATES);
@@ -323,7 +309,6 @@ describe('CallInstance pending ICE candidates', () => {
         });
       };
 
-      // * before the remote description: they wait, nothing is given yet
       await send(1);
       expect(mocks.tryAddCandidate).not.toHaveBeenCalled();
       vi.advanceTimersByTime(P2P_REMOTE_CANDIDATES_PERIOD / 2);
@@ -332,7 +317,6 @@ describe('CallInstance pending ICE candidates', () => {
       await send(P2P_MAX_REMOTE_CANDIDATES);
       expect(mocks.tryAddCandidate).toHaveBeenCalledTimes(P2P_MAX_REMOTE_CANDIDATES);
 
-      // * the same credentials a period later: no restart, nothing more
       vi.advanceTimersByTime(P2P_REMOTE_CANDIDATES_PERIOD);
       await send(10);
       expect(mocks.tryAddCandidate).toHaveBeenCalledTimes(P2P_MAX_REMOTE_CANDIDATES);
@@ -348,7 +332,6 @@ describe('CallInstance pending ICE candidates', () => {
     await (instance as any).processSignalingMessage(candidates('old', 'candidate:old'));
     expect(p2p.pendingCandidates).toHaveLength(1);
 
-    // A newer exchange resolves without ever mentioning "old".
     p2p.appliedRemoteExchangeIds.add('new');
     (p2p as any).appliedRemoteExchangeId = 'new';
     await (instance as any).processSignalingMessage(candidates('new', 'candidate:new'));
@@ -435,7 +418,6 @@ describe('CallInstance data channel signaling', () => {
       await slow.promise;
     });
 
-    // * the first one waits (a negotiation takes a while to apply), and the peer goes on writing
     const total = 1 + P2P_SIGNALING_MAX_QUEUED_PACKETS + 36;
     for(let n = 0; n < total; ++n) {
       write(n);

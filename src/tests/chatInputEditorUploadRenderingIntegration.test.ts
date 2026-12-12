@@ -167,7 +167,6 @@ describe('Tiptap chat input editor: UploadRendering', () => {
   test('draws a pending audio from its local document, its upload left to the row, and keeps the row once done', async() => {
     const {editor, input} = mountEditor();
     const uploadId = 'upload-audio';
-    // the document the upload was prepared with, from the local file
     const localDocument = {
       _: 'document', id: '7', access_hash: '0', file_reference: new Uint8Array(), pFlags: {}, type: 'audio',
       file_name: 'Track.mp3', size: 1024, mime_type: 'audio/mpeg', duration: 42,
@@ -201,7 +200,6 @@ describe('Tiptap chat input editor: UploadRendering', () => {
     const media = input.querySelector<HTMLElement>('.chat-input-rich-media')!;
     const audio = media.querySelector<Row>('audio-element.audio');
     expect(media.dataset.richMediaType).toBe('pageBlockAudio');
-    // drawn as an outgoing message's is, the upload its own
     expect((audio.message.media as MessageMedia.messageMediaDocument).document).toBe(localDocument);
     expect(audio.uploadingFileName).toBe('track-upload');
     expect(media.querySelector('.audio-time')?.textContent).toBe('0:42');
@@ -246,8 +244,6 @@ describe('Tiptap chat input editor: UploadRendering', () => {
     expect(tiptap.state.selection.$from.parent.type.name).toBe(caretParentBeforeCompletion);
     expect(tiptap.state.selection.$from.parentOffset).toBe(caretOffsetBeforeCompletion);
     expect(tiptap.state.selection.$from.parent.textContent).toBe('Keep typing');
-    // the row goes on as drawn, as a bubble's does once sent: the server's document swapped in, the
-    // message no longer an upload
     expect(media.querySelector('audio-element.audio')).toBe(audio);
     expect((audio.message.media as MessageMedia.messageMediaDocument).document).toBe(document);
     expect(audio.message.uploadingFileName).toBeUndefined();
@@ -438,7 +434,6 @@ describe('Tiptap chat input editor: UploadRendering', () => {
 
   test.each([undefined, 'add', 'replace'] as const)('brings a cancelled %s upload back through Undo', (action) => {
     const {editor, before, tiptap, uploadId} = mountPendingUpload(action);
-    // typed right before the cancel: still its own step
     tiptap.view.dispatch(tiptap.state.tr.insertText('x', tiptap.state.doc.content.size - 1));
     const pending = editor.getDocument();
 

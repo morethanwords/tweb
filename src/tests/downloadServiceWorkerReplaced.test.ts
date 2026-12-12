@@ -7,12 +7,8 @@ vi.mock('@appManagers/appManagersManager', () => ({default: mocks.appManagersMan
 
 import DownloadStorage from '@lib/files/downloadStorage';
 
-// * A download is written through the service worker of the moment. An update that replaced it took the port with it,
-// * and what the worker had asked of it for no port in particular - the download, its chunks, its end - waited for
-// * good, and the download with it. Asked of that service worker's own port, they fail as it goes
 test('a download through a service worker an update replaces fails rather than waits for good', async() => {
   const serviceMessagePort = new ServiceMessagePort<false>();
-  // * the service worker's end, which answers nothing
   const serviceWorkerPort = new MessageChannel().port1;
   serviceMessagePort.attachPort(serviceWorkerPort);
   let currentPort = serviceWorkerPort;
@@ -26,10 +22,8 @@ test('a download through a service worker an update replaces fails rather than w
   const asked = [deferred, writer.write(new Uint8Array(1)), writer.finalize()];
   asked.forEach((promise) => promise.catch(noop));
 
-  // * as AppManagersManager.onServiceWorkerPort does once an update has put another service worker in its place
   serviceMessagePort.detachPort(serviceWorkerPort);
   currentPort = {} as MessagePort;
-  // * and what the download asks of it after that
   asked.push(writer.write(new Uint8Array(1)), writer.finalize());
   asked.slice(-2).forEach((promise) => promise.catch(noop));
 

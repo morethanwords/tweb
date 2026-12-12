@@ -31,10 +31,6 @@ import {useAppSettings} from '@stores/appSettings';
 
 type AppExperimentalTabType = typeof AppExperimentalTab;
 
-/**
- * What applies as Telegram starts, so a change waits for the restart. `logs`, `rtl` and the memory watch switch at
- * once instead. The test servers are the tab's alone (Modes.test): its URL carries them, never the kept flags.
- */
 type RestartFlag = Exclude<KeptFlag, 'logs' | 'rtl'> | 'test';
 
 const RESTART_FLAGS: RestartFlag[] = [
@@ -42,7 +38,6 @@ const RESTART_FLAGS: RestartFlag[] = [
   'test'
 ];
 
-// * what the build has decided, which no switch here changes
 const FORCED: Partial<Record<RestartFlag, boolean>> = {
   test: !!import.meta.env.VITE_TEST_DC,
   noWorker: !!import.meta.env.VITE_NO_WORKER
@@ -67,7 +62,6 @@ const TRANSPORTS: {value: Transport, title: LangPackKey, subtitle?: LangPackKey}
 type ToolOpener = 'showPopupSandbox' | 'showBubbleSandbox' | 'showWidgetSandbox' | 'showIconLibrary';
 type ToolWindow = typeof window & Partial<Record<ToolOpener, () => void>>;
 
-// * the console's openers (src/index.ts): the sandboxes exist in a dev build and in a preview's bundle, never in production
 const TOOLS: {title: LangPackKey, icon: Icon, open: ToolOpener}[] = [
   {title: 'Experimental.PopupSandbox', icon: 'tools', open: 'showPopupSandbox'},
   {title: 'Experimental.BubbleSandbox', icon: 'message_filled', open: 'showBubbleSandbox'},
@@ -78,7 +72,6 @@ const TOOLS: {title: LangPackKey, icon: Icon, open: ToolOpener}[] = [
 const ExperimentalTab = () => {
   const [tab] = useSuperTab<AppExperimentalTabType>();
 
-  // ── Switches that apply after a restart: held here until the check in the header restarts Telegram.
   const startedWith: ReadonlySet<RestartFlag> = new Set(RESTART_FLAGS.filter(isStartedWith));
   const [flags, setFlags] = createSignal(startedWith);
   const isSet = (flag: RestartFlag) => flags().has(flag);
@@ -94,7 +87,6 @@ const ExperimentalTab = () => {
 
   const restart = () => {
     const kept = getKeptFlags();
-    // * switched off: out of every tab's URL too, which would turn them on again
     const dropped: KeptFlag[] = [];
     let test: boolean;
     for(const flag of changed()) {
@@ -113,7 +105,6 @@ const ExperimentalTab = () => {
     if(test !== undefined) {
       if(test) url.searchParams.set('test', '1');
       else url.searchParams.delete('test');
-      // * the other servers have accounts and chats of their own
       url.searchParams.delete(CURRENT_ACCOUNT_QUERY_PARAM);
       url.hash = '';
     }
@@ -135,10 +126,7 @@ const ExperimentalTab = () => {
     }).then(restart, noop);
   };
 
-  // * the switch of the keyboard and screen-reader layer asks about the restart itself: whoever needs the layer
-  // * cannot be left to find the check in the header, and a reload without it would drop the change unsaid.
-  // * Without the layer a popup neither takes the focus nor gives it back, so this one does both by itself, and
-  // * keeps Enter on its Cancel from reaching the popup's shortcut, which would confirm
+  // the a11y switch asks about the restart itself: without the layer a popup neither takes the focus nor gives it back, so this one does both and keeps Enter on Cancel from confirming
   const onA11yChange = (on: boolean, input: HTMLInputElement) => {
     setFlag('a11y', on);
     const startedOn = startedWith.has('a11y');
@@ -148,7 +136,6 @@ const ExperimentalTab = () => {
     const cancelButton: PopupPeerButton = {langKey: 'Cancel'};
     confirmationPopup({
       titleLangKey: 'Experimental.Restart.Title',
-      // * the restart takes every switch held for the check in the header along: then it speaks of them all
       descriptionLangKey: changed().length > 1 ?
         'Experimental.Restart.EveryTab' :
         on ? 'Experimental.A11y.RestartOn' : 'Experimental.A11y.RestartOff',
@@ -183,14 +170,12 @@ const ExperimentalTab = () => {
     setFlags(next);
   };
 
-  // ── Switches that apply at once, and are kept for the site the same way. One switched off leaves this tab's URL
-  //    too, without a reload: the URL would turn it on again at the next start.
+  // Turning a kept flag off must clear its URL override too, or the next startup will enable it again.
   const dropFromURL = (flag: string) => {
     const url = getURLWithoutFlags([flag]);
     if(url) history.replaceState(history.state, '', url);
   };
 
-  // * what is kept, under which debug mode collects anyway: Reset All clears it even then
   const [logs, setLogs] = createSignal(getKeptFlags().has('logs') || isFlagInURL('logs'));
   const onLogsChange = (on: boolean) => {
     setLogs(on);
@@ -214,7 +199,6 @@ const ExperimentalTab = () => {
     if(!on) dropFromURL('memoryWatch');
   };
 
-  // * an app setting (state.settings, kept with the rest of them), not one of the site's flags
   const [appSettings, setAppSettings] = useAppSettings();
 
   const isAllDefault = () => !RESTART_FLAGS.some((flag) => isSet(flag) && !FORCED[flag]) &&
@@ -231,11 +215,9 @@ const ExperimentalTab = () => {
     if(appSettings.showPeerIds) setAppSettings('showPeerIds', false);
   };
 
-  // ── Logs: one export at a time - a second click while the threads are still being asked would make a second file.
   let exporting = false;
   const withLogsFile = async(callback: (file: File) => any) => {
     if(exporting) return;
-    // * the threads take a while to answer: an account switched away from meanwhile gets nothing opened over the next
     const session = getManagersSession(tab.managers);
     exporting = true;
     try {
@@ -284,7 +266,6 @@ const ExperimentalTab = () => {
     try {
       await share();
     } catch(err) {
-      // * the threads took long enough to answer for the click to stop counting: one more, on a button of ours
       if((err as DOMException)?.name !== 'NotAllowedError') return;
       await confirmationPopup({
         descriptionLangKey: 'Experimental.Logs.Ready',
@@ -298,9 +279,7 @@ const ExperimentalTab = () => {
     toastNew({langPackKey: 'Experimental.Logs.Cleared'});
   };
 
-  // ── For a bug report: what a developer asks first, in English, as it is pasted to them.
   const copyDebugInfo = () => {
-    // * the restart flags as the page started with them, the live ones as they are now
     const flagsOn = [
       ...RESTART_FLAGS.filter((flag) => startedWith.has(flag)),
       ...(logs() ? ['logs'] : []),
@@ -332,9 +311,7 @@ const ExperimentalTab = () => {
     flag: RestartFlag,
     title: LangPackKey,
     subtitle: LangPackKey,
-    // * the switch shows what the flag turns off: on while the flag is not
     inverted?: boolean,
-    // * instead of holding the change until the check in the header
     onChange?: (on: boolean, input: HTMLInputElement) => void
   }) => {
     const forced = !!FORCED[props.flag];

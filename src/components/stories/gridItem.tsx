@@ -11,11 +11,6 @@ import formatNumber from '@helpers/number/formatNumber';
 import getStoryPrivacyType from '@appManagers/utils/stories/privacyType';
 import {STORY_PRIVACY_ICONS, STORY_PRIVACY_TITLES} from '@components/stories/privacyIcons';
 
-/**
- * A story in a grid of them — a profile's, a search's: its picture, which opens the story. Stories of different
- * peers say whose each one is (`withAuthor`); one's own say, as on iOS and Android, how many have seen them and
- * who can (`own`), and which are pinned to the top (`pinned`)
- */
 export default function wrapStoryGridItem(props: {
   peerId: PeerId,
   storyItem: StoryItem.storyItem,
@@ -46,7 +41,6 @@ export default function wrapStoryGridItem(props: {
     noPlayButton: true
   });
 
-  // * whose it is and what its badges show are read out with it, since the glyphs are not
   let author: string, badges: string;
   const setLabel = () => {
     (wrapped.container as HTMLElement).setAttribute('aria-label', [author, label(), badges].filter(Boolean).join(', '));
@@ -69,11 +63,6 @@ export default function wrapStoryGridItem(props: {
   return wrapped;
 }
 
-/**
- * The badges go on the tile itself: a video's own element is not on it until it plays. The corner says what sets a
- * story apart — being pinned to the top, or else who can see it; the bottom how many have seen it, in the pill a
- * video's duration has elsewhere. Only whoever posted a story is ever sent its views and its audience.
- */
 function attachStoryGridBadges(
   tile: HTMLElement,
   story: StoryItem.storyItem,

@@ -11,7 +11,6 @@ export function serverNow(serverTimeOffset: number) {
   return tsNow(true) + (serverTimeOffset || 0);
 }
 
-/** Now by the server's clock in milliseconds, as `Date.now()` is the device's */
 export function serverNowMs(serverTimeOffset: number) {
   return Date.now() + (serverTimeOffset || 0) * 1000;
 }

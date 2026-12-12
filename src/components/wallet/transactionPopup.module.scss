@@ -15,13 +15,10 @@
   padding-inline: 1rem;
 }
 
-// the menu stands at the far end of the header
 .menu {
   margin-inline-start: auto;
 }
 
-// * the amount is the header's title: a large whole part, a smaller fraction and the currency's code in blue
-// * (iOS: 48 / 32, here on the scale of the app's headers)
 .amount {
   position: relative;
   overflow: hidden;
@@ -47,7 +44,6 @@
     color: var(--secondary-text-color);
   }
 
-  // * the app's shimmer, its light the popup's own colour: what it passes over fades (iOS: an alpha mask down to .3)
   &:global(.shimmer) {
     --shimmer-rgb: var(--surface-color-rgb);
     --opacity: .7;
@@ -57,7 +53,6 @@
     }
   }
 
-  // * a colour and a fade: with reduced animations too
   @include animation-level-global(1) {
     transition: color .2s ease-in-out;
 
@@ -84,7 +79,6 @@
   }
 }
 
-// * the fiat value, and after it how the transfer goes while it has not settled
 .status {
   display: inline-grid;
 
@@ -97,7 +91,6 @@
   white-space: nowrap;
   margin-inline-start: .375rem;
 
-  // * on a line of its own: no fiat value before it
   &.statusAlone {
     margin-inline-start: 0;
   }
@@ -128,8 +121,6 @@
   font-size: 3.25rem;
 }
 
-// * a long comment scrolls inside its own box (iOS: up to min(150, max(80, a quarter of the screen))), its edges
-// * fading where more of it is hidden
 .commentScroll {
   --fade-top: .75rem;
   --fade-bottom: .75rem;
@@ -152,7 +143,6 @@
   overflow-wrap: anywhere;
 }
 
-// * the comment's box while it eases to the text's height, or while the cover is over the text: nothing past it shows
 .commentCut {
   overflow: hidden;
 }
@@ -170,7 +160,6 @@
   }
 }
 
-// * 4 groups of 4 to a line, every other group grey: an address is read, and checked, by its groups
 .address {
   cursor: pointer;
   font-family: var(--font-monospace);
@@ -178,7 +167,6 @@
   min-width: 0;
 }
 
-// * next to an address of several lines, Send stays at its first one
 .sendTop {
   align-self: flex-start;
 }
@@ -193,8 +181,6 @@
   border-radius: .5rem;
 }
 
-// * halfway between the table and the footer's button: as far from the table's border (1px, drawn outside it) as the
-// * button is below it (the footer's 1px edge and its padding)
 .gramInfo {
   margin-top: calc(var(--popup-footer-padding) + 2px);
   text-align: center;

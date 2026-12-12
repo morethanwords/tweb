@@ -325,7 +325,6 @@ import {MEDIA_SPOILER_CLASS} from '@components/wrappers/mediaSpoilerClass';
 
 // TODO: fix new message won't be rendered if an old one is rendering in the moment
 
-// how a scroll goes when it is not the usual one
 type ScrollTiming = {duration: number, transition: (value: number) => number};
 
 export type BubbleContext = {
@@ -344,10 +343,8 @@ export type BubbleContext = {
   isStandaloneMedia: boolean,
   mediaRequiresMessageDiv: boolean,
   pollMessageContentControls?: Partial<PollMessageContentControls>,
-  // * its text is shown translated while the chat's translation is on
   canTranslate?: boolean,
 
-  // * something extra
   releaseDice?: (value: number) => void
 };
 
@@ -375,22 +372,15 @@ if(IS_CALL_SUPPORTED) {
   SERVICE_AS_REGULAR.add('messageActionPhoneCall');
 }
 
-// tdesktop renders a conference call as the same call bubble a 1-on-1 call gets
-// (HistoryView::Call), not as service text. Gated like the 1-on-1 one: a browser
-// that cannot join the call falls back to the plain service message.
+// a browser that cannot join the call falls back to the plain service message
 if(IS_GROUP_CALL_SUPPORTED) {
   SERVICE_AS_REGULAR.add('messageActionConferenceCall');
 }
 
 const isStoryMentionMessage = (message: Message.message) => !!(message.media as MessageMedia.messageMediaStory)?.pFlags?.via_mention;
 const isSelfDestructingMediaMessage = (message: Message.message) => !!(message.media as MessageMedia.messageMediaPhoto)?.ttl_seconds;
-// * a rich message keeps its content when its media is one this client cannot show
 const isUnsupportedMessage = (message: Message.message) => message.media?._ === 'messageMediaUnsupported' && !message.rich_message;
 
-/**
- * Whether a message is drawn as a service line, neither incoming nor outgoing: a service message but a call, a
- * story mention, self-destructing media that cannot be seen
- */
 function isDrawnAsService(message: Message.message | Message.messageService) {
   if(message._ !== 'message') {
     const action = (message as Message.messageService).action;
@@ -400,7 +390,6 @@ function isDrawnAsService(message: Message.message | Message.messageService) {
   return isStoryMentionMessage(message) || (isSelfDestructingMediaMessage(message) && !canSeeMessageMedia(message));
 }
 
-/** Whether a message is not drawn at all: a service line the chat leaves out (a cleared history, a sign-up) */
 function isNeverDrawn(message: Message.message | Message.messageService) {
   if(!isDrawnAsService(message)) {
     return false;
@@ -419,11 +408,7 @@ function isNeverDrawn(message: Message.message | Message.messageService) {
   return langPack.hasOwnProperty(action._) && !langPack[action._];
 }
 
-// Service actions whose inline photo (suggested profile photo, or a group/channel
-// avatar change) is shown via wrapServiceMediaBubble. `filter`/`useSearch` drive
-// the media-viewer opened on click; `suggest` adds the receiving-side accept flow.
-// (Keys include the tweb pseudo-types saveMessages renames messageActionChatEditPhoto
-// into for broadcast / video variants — hence Set<string>/string keys.)
+// keys include the tweb pseudo-types saveMessages renames messageActionChatEditPhoto into, hence Set<string>
 const PHOTO_BUBBLE_ACTIONS: {[action: string]: {
   filter: 'inputMessagesFilterPhotoVideo' | 'inputMessagesFilterChatPhotos',
   useSearch?: boolean,
@@ -436,9 +421,6 @@ const PHOTO_BUBBLE_ACTIONS: {[action: string]: {
   messageActionChannelEditVideo: {filter: 'inputMessagesFilterChatPhotos'}
 };
 
-// const TEST_SCROLL_TIMES: number = undefined;
-// let TEST_SCROLL = TEST_SCROLL_TIMES;
-
 let queueId = 0;
 
 type GenerateLocalMessageType<IsService> = IsService extends true ? Message.messageService : Message.message;
@@ -446,46 +428,29 @@ type GenerateLocalMessageType<IsService> = IsService extends true ? Message.mess
 const SPONSORED_MESSAGE_ID_OFFSET = 1;
 export const STICKY_OFFSET = 3;
 const SCROLLED_DOWN_THRESHOLD = 300;
-// * how far past the screen's edge a bubble growing down is shown growing (`changeBubble`): more than its corner, so
-// * neither that nor where it is cut shows
+// more than its corner, so neither that nor where it is cut shows
 const DOWNWARD_GROWTH_OVERSHOOT = 24;
-// * what the user may scroll the list with: a streamed answer is not followed to the end, nor is a growth held
 const USER_SCROLL_EVENTS = ['wheel', 'touchstart', 'pointerdown', 'keydown'] as const;
-// * how the user acts on what is in the list (a touch device presses on mousedown, `attachClickEvent`; a menu opens on
-// * contextmenu; a screen reader's press is a click alone): what waits to be done there for them gives way
 const USER_PRESS_EVENTS = ['click', 'mousedown', 'auxclick', 'contextmenu', 'dragstart'] as const;
 
-/**
- * The growth of a bubble growing down held at the screen's edge while its change is shown (`holdDownwardGrowth`): what
- * grows, where the list is kept once the change is made (`settle`), and the letting go of it (`release`)
- */
 type DownwardHold = {element: HTMLElement, settle: () => void, release: () => void};
-// * generous enough for slow media on a bad connection, short enough that a promise which will
-// * never settle cannot brick the chat
+// short enough that a promise which never settles cannot brick the chat
 const MEDIA_PROMISES_TIMEOUT = 10000;
 
-// * where a chat opens, which its first frame is counted around (`ChatBubbles.getFirstScreen`): its end, a message
-// * jumped to, the first unread message, the message it was left at with where that stood
 type FirstScreen =
   {at: 'end'} |
   {at: 'message', mid: number} |
   {at: 'unread', readMaxId: number} |
   {at: 'position', mid: number, top: number};
 
-// * which of the messages a render puts in go in out of sight: above or below what the screen shows. Of an opening
-// * chat's first screen more go out of sight while it renders (`watch`), as its widgets report their heights
 type RenderSight = {
   isOutOfSight: (mid: number) => boolean,
   watch?: (mid: number, onOutOfSight: () => void) => () => void
 };
 
-// * all of them: history loaded by scrolling, the rest of an opening chat's page
 const OUT_OF_SIGHT: RenderSight = {isOutOfSight: () => true};
 
-// * how each kind of chat lays out the text of a message, at the width and the text size it was laid out at: an opening
-// * chat counts by it how many of its messages fill its screen. Not the heights of the bubbles it showed: one
-// * goes stale with whatever changed since (an edit, a reaction, a poll, a quote opened, a translation), while a
-// * message's text is measured as it is now
+// not the heights of the bubbles it showed: they go stale with an edit, a reaction, a poll, a quote opened, a translation
 const messageTextMetrics: Map<string, MessageTextMetrics & {layout: string}> = new Map();
 
 const getReadMaxIdKey = (peerId: PeerId, threadId?: number) => peerId + '_' + (threadId || '');
@@ -546,9 +511,7 @@ export function setBubbleHiddenLinksPending(bubble: HTMLElement, pending: boolea
   bubble.removeAttribute(HIDDEN_LINKS_PENDING_ATTRIBUTE);
 }
 
-// * the peer's middleware outlives every bubble a slice or a deletion takes off, so what it keeps for one holds the
-// * bubble weakly - and is bound, not a closure, which would keep the whole render's scope with the bubble in it:
-// * every bubble scrolled past stayed in memory, its DOM with it, until the chat was left
+// bound, not a closure: a closure keeps the render's scope, and every bubble scrolled past stayed in memory
 function destroyDetachedBubble(bubble: WeakRef<HTMLElement>, middlewareHelper: MiddlewareHelper) {
   if(!bubble.deref()?.isConnected) middlewareHelper.destroy();
 }
@@ -566,7 +529,7 @@ export function cancelPendingHiddenLinksEvent(event: Event) {
   const guardedBubble = target.closest(
     `[${HIDDEN_LINKS_PENDING_ATTRIBUTE}], [${HIDDEN_LINKS_FALLBACK_ATTRIBUTE}]`
   );
-  // a shared contact is a web-page box too, but no link: it stays usable where links are held back
+  // Shared contacts use the webpage box and must stay actionable when link navigation is held back.
   const navigationTarget = target.closest(`${MESSAGE_LINK_ENTITY_SELECTOR}, .webpage:not(.is-contact), .reply-markup-button`);
   if(!guardedBubble || !navigationTarget || !guardedBubble.contains(navigationTarget)) {
     return false;
@@ -600,8 +563,7 @@ export function disposeChatInnerMiddlewareAfterDetach(
     if(!waiting || chatInner.isConnected) return;
     waiting = false;
     observer.disconnect();
-    // * after the frame: the list is taken out as the next one is put in, and its bubbles' teardown held that
-    // * one's first frame back
+    // after the frame: the previous list's bubble teardown held this one's first frame back
     const destroy = () => middlewareHelper.destroy();
     if(document.hidden) destroy();
     else fastRaf(() => setTimeout(destroy, 0));
@@ -635,21 +597,13 @@ const BIG_EMOJI_SIZES: {[size: number]: number} = {
 };
 const BIG_EMOJI_SIZES_LENGTH = Object.keys(BIG_EMOJI_SIZES).length;
 
-// * the bubble flash and the found text inside it: the flash goes first, the text part stays
-// * on a while longer and fades (tdesktop: activeFadeIn + fadeWrap + activeFadeOut)
 const BUBBLE_HIGHLIGHT_DURATION = 2000;
 const BUBBLE_TEXT_HIGHLIGHT_DURATION = 4000;
-// * fade of the "active" highlight, matches the one ChatSelection uses for `is-selected`
 const BUBBLE_ACTIVE_DURATION = 200;
-// * parts of `.message` that are not the message text (link preview / fact-check boxes included, a video's countdown in a
-// * rich message, which ticks every second)
 const BUBBLE_TEXT_HIGHLIGHT_SKIP = '.time, .reactions, .reply, .code-header, .webpage, .video-time';
 
-/** what a jump is really about inside the message it lands on, see `ChatBubbles.scrollToBubble` */
 type MessageFocus = {
-  /** the search query / the quote about to be lit up in the text */
   textHighlight?: TextHighlightMatch,
-  /** an element of the bubble: the answer a poll option link points at, the item of an album */
   element?: HTMLElement
 };
 
@@ -679,7 +633,6 @@ const webPageTypes: {[type in WebPage.webPage['type']]?: LangPackKey} = {
   telegram_aicomposetone: 'AiEditor.Chat.ViewStyle'
 };
 
-// size (px) of the compact right-aligned sticker-set / custom-emoji preview grid in a webpage bubble
 const STICKER_SET_PREVIEW_BOX_SIZE = 56;
 
 const serviceMessageActionsWithReply: (MessageAction['_'])[] = [
@@ -717,6 +670,7 @@ type StreamedMessageFinalMarker = {
   timeout: number
 };
 
+// A transaction's source stays the last visible bubble even when a new candidate supersedes a pending one.
 type BubbleReplacementTransaction = {
   source: HTMLElement,
   fullMid: FullMid,
@@ -775,35 +729,15 @@ function getMainMidForGrouped(mids: number[]) {
 
 const getSponsoredPhoto = (sponsoredMessage: SponsoredMessage) => {
   return sponsoredMessage.photo;
-  // const peerId = getPeerId(sponsoredMessage.from_id);
-  // if(peerId !== NULL_PEER_ID) {
-  //   return;
-  // }
-
-  // let photo: Photo.photo | MTChat.channel;
-  // const chatInvite = sponsoredMessage.chat_invite;
-  // const webPage = sponsoredMessage.webpage;
-  // if(chatInvite) {
-  //   photo = (chatInvite as ChatInvite.chatInvite).photo as Photo.photo;
-  //   photo ||= (chatInvite as ChatInvite.chatInvitePeek).chat as MTChat.channel;
-  // } else if(webPage) {
-  //   photo = webPage.photo as Photo.photo;
-  // }
-
-  // return photo;
 };
 
-// * a touch screen presses on mousedown (CLICK_EVENT_NAME), so a press cancelled there still has its click to come,
-// * which would follow the web page's link - a masked one with nothing asked. Only the primary button's press has
-// * one: a middle or right one ends in auxclick or a context menu, and the next click anywhere would be swallowed
+// a press cancelled on mousedown still has its click to come, which would follow the web page's link; only the primary button has one
 function cancelWebPageLink(event: Event) {
   if(event.type !== 'click' && event.defaultPrevented && !(event as MouseEvent).button) {
     cancelClickOrNextIfNotClick(event);
   }
 }
 
-// * the message a media item of a bubble shows: an item of grouped messages names its own, an item of
-// * one message's album (paid media) is an index into the bubble's
 function getGroupedItemFullMid(bubble: HTMLElement, groupedItem: HTMLElement) {
   const index = groupedItem ? +(groupedItem.dataset.index ?? -1) : -1;
   return {fullMid: getBubbleFullMid(index !== -1 ? bubble : groupedItem || bubble), index};
@@ -818,26 +752,17 @@ function appendBubbleTime(bubble: HTMLElement, element: HTMLElement, callback: (
   callback();
 }
 
-// * The time floats at the end of the text's last line, so it shares that line only when the line runs
-// * the way the UI does — else it takes a line of its own. A message is `dir="auto"`: every paragraph
-// * runs by its own first strong letter, so in RTL it is the last paragraph's that counts (an Arabic
-// * sentence ending with a full stop or an emoji still runs right to left).
+// a message is `dir="auto"`: in RTL the last paragraph's own first strong letter decides how the time shares its line
 function isBubbleTimeBlock(text: string) {
   return I18n.getIsRTL() ?
     !isRTL(text.slice(text.lastIndexOf('\n') + 1)) :
     isRTL(text, true);
 }
 
-// * the text each time was placed by: a switch of direction on the fly places it anew
 const bubbleTimeTexts: WeakMap<HTMLElement, string> = new WeakMap();
-// * the paragraph's a time floats at the end of in a rich message (RichMessageBubbleLayout): what an update of the
-// * time places it by, rather than the message's own text
 const richBubbleTimeTexts: WeakMap<HTMLElement, string> = new WeakMap();
-// * what takes a time out of a rich message's paragraph once the bubble puts a footer of its own before it
 const richBubbleTimeReleases: WeakMap<HTMLElement, () => void> = new WeakMap();
 
-// * a footer the shell owns (a fact-check, a link preview, a contact) stands before the time, outside the rich
-// * subtree an edit replaces, so the time is not at the end of the page's paragraph then
 function insertBeforeBubbleTime(timeSpan: HTMLElement, box: HTMLElement) {
   richBubbleTimeReleases.get(timeSpan)?.();
   timeSpan.before(box);
@@ -848,19 +773,14 @@ function placeBubbleTime(timeSpan: HTMLElement, text: string) {
   timeSpan.classList.toggle('is-block', isBubbleTimeBlock(text));
 }
 
-// * where a bubble's reactions stand, by what the bubble is now: placed again when that changes (a rich message's
-// * time going over the media it ends with or back)
 function placeBubbleReactions(bubble: HTMLElement, reactionsElement: HTMLElement) {
   if(bubble.timeAppenders) findAndSplice(bubble.timeAppenders, ({element}) => element === reactionsElement);
 
-  // * a bubble with no text to hold them (its time floats over its media, or it is the plate of a message this client
-  // * cannot show, which has no time at all) and a service line take them under their content
   if(
     bubble.classList.contains('has-floating-time') ||
     bubble.classList.contains('service') ||
     bubble.classList.contains('is-unsupported')
   ) {
-    // * on the wallpaper, out of the bubble's background
     reactionsElement.classList.add('is-outside');
     bubble.querySelector('.bubble-content-wrapper').append(reactionsElement);
     return;
@@ -885,7 +805,6 @@ function placeBubbleReactions(bubble: HTMLElement, reactionsElement: HTMLElement
     messageDiv.append(reactionsElement);
   }
 
-  // A bubble that shows no message info (a call) has no time to carry over.
   if(timeSpan) {
     appendBubbleTime(bubble, reactionsElement, () => reactionsElement.append(timeSpan));
   }
@@ -944,13 +863,11 @@ export default class ChatBubbles {
   private getHistoryTopPromise: Promise<boolean>;
   private getHistoryBottomPromise: Promise<boolean>;
 
-  // public messagesCount: number = -1;
 
   private unreadOut = new Set<number>();
-  private needUpdate: {replyToPeerId: PeerId, replyMid?: number, replyStoryId?: number, mid: number, peerId: PeerId, logId?: string | number}[] = []; // if need wrapSingleMessage
+  private needUpdate: {replyToPeerId: PeerId, replyMid?: number, replyStoryId?: number, mid: number, peerId: PeerId, logId?: string | number}[] = [];
 
   private bubbles: {[fullMid: string]: HTMLElement} = {};
-  /** bubble → cancel of its active text highlight (search query / quote), see `highlightBubbleText` */
   private bubbleTextHighlights = new WeakMap<HTMLElement, () => void>();
   public skippedMids: Set<string> = new Set();
   public bubblesNewByGroupedId: {[groupId: string]: Bubble} = {};
@@ -965,13 +882,9 @@ export default class ChatBubbles {
 
   private solidMessageBodies = new Map<HTMLElement, Map<number, SolidMessageBodyEntry>>();
   private pendingStreamedMessageUpdates = new Map<FullMid, Message.message>();
-  /** an update of a bubble that came while its message was being rendered, the latest one (`safeRenderMessage`) */
   private pendingRerenders = new Map<FullMid, Omit<Parameters<ChatBubbles['safeRenderMessage']>[0], 'bubble'>>();
   private streamedMessageFinals = new Map<FullMid, StreamedMessageFinalMarker>();
-  /**
-   * Android's `welcomeTemplateFirst`: new members read the chat's welcome messages from the
-   * oldest, so only that one says who sees them.
-   */
+  /** As Android's `welcomeTemplateFirst`: only the oldest welcome message says who sees them. */
   private welcomeFirstMid: number;
   private streamFollowInvalidatedUntil = 0;
   private testPeerNonContactState: TestPeerNonContactState;
@@ -982,7 +895,6 @@ export default class ChatBubbles {
   private pendingSolidMessageBodyLayouts = new Set<SolidMessageBodyEntry>();
   private laidOutSolidMessageBodies = new WeakSet<SolidMessageBodyEntry>();
   private solidMessageBodyLayoutFrame: {win: Window, id: number};
-  // the list keeping up with a body that grew, before the frame it grew in is drawn (`followSolidMessageBodies`)
   private solidMessageBodyFollow: object;
   private spoilerOverlayPromises = new WeakMap<HTMLElement, Promise<void>>();
 
@@ -997,11 +909,7 @@ export default class ChatBubbles {
   private unreadedContent: Map<HTMLElement, number> = new Map();
   private unreadedSeen: Set<number> = new Set();
   private unreadedContentSeen: Set<number> = new Set();
-  // The chat the unreaded mids belong to. `this.chat.peerId` flips synchronously at the start of
-  // `Chat.setPeer` while `cleanup()` (which clears the unreaded sets) only runs several awaits
-  // later, so anything deferred (focus promise, late IntersectionObserver entries) must compare
-  // against this snapshot instead of trusting `this.chat` — otherwise mids collected in the old
-  // chat get read against the new peer, poisoning its historyStorage with foreign-namespace mids.
+  // `this.chat.peerId` flips before `cleanup()` clears the unreaded sets: deferred work compares against this snapshot, or mids of the old chat poison the new peer's historyStorage
   private unreadedChat: ChatTarget;
   private readPromise: Promise<void>;
   private readContentPromise: Promise<void>;
@@ -1010,11 +918,9 @@ export default class ChatBubbles {
 
   private preloader: ProgressivePreloader = null;
 
-  // private messagesQueueOnRender: () => void = null;
   private messagesQueueOnRenderAdditional: () => void = null;
 
   private firstUnreadBubble: HTMLElement = null;
-  // * the message the unread delimiter is frozen on: it outlives the bubble, which the viewport slice takes away
   private firstUnreadFullMid: FullMid;
   private attachedUnreadBubble: boolean;
 
@@ -1042,26 +948,19 @@ export default class ChatBubbles {
   }> = {};
 
   private onAnimateLadder: () => Promise<any> | void;
-  /** the zoom a list rendered anew comes in with (`animateAsLadder`), from the moment it is armed till it is over */
   private ladderAppearance: CancellablePromise<void>;
-  /** the zoom held back till the list of the peer change (`chat.setPeerPromise`) is mounted (`startHeldLadder`) */
   private resolveLadderAnimation: () => Promise<any>;
-  /** the peer change whose list is mounted: a zoom of its renders is held back no more */
   private ladderMountedIn: Promise<void>;
   private emptyPlaceholderBubble: HTMLElement;
 
   private viewsMids: Set<FullMid> = new Set();
   private sendViewCountersDebounced: () => Promise<void>;
 
-  // Post engagement metrics (messages.reportReadMetrics). `readMetricsBubbles` maps each tracked
-  // channel-post bubble currently overlapping the viewport to its mid; the tracker is driven with
-  // a fresh visibility batch on scroll/resize/intersection changes.
   private readMetricsTracker: ReadMetricsTracker;
   private readMetricsBubbles: Map<HTMLElement, number> = new Map();
   private updateReadMetricsBatchScheduled: boolean;
   private lastReadMetricsActivity = 0;
 
-  // * how many are on their way in the room above a short history (setTopPadding)
   private topPaddingHolds = 0;
 
   private getSponsoredMessagePromise: Promise<void>;
@@ -1080,18 +979,11 @@ export default class ChatBubbles {
   private willScrollOnLoad: boolean;
   public observer: SuperIntersectionObserver;
 
-  // Preserve the chat's scroll position across reflows that rewrap the bubbles — a window/PiP-window
-  // resize or a PiP pop-in/out (full width ↔ ~430px). The anchor is captured before the change (kept
-  // fresh on scroll, default "at bottom") and re-pinned after the reflow settles. Stored CONTAINER-
-  // relative (offset of the top visible bubble from the container's top), not viewport-relative, so it
-  // survives the cross-window move into the PiP — the viewport origin differs between the two windows.
+  // stored container-relative so it survives the move into the PiP window, whose viewport origin differs
   private reflowAnchor: {element: HTMLElement, offset: number};
   private reflowWasAtEnd = true;
   private reflowWasWidth: number;
-  // * whether the user is in the chat, as the chat was last laid out for it: joining or leaving a channel changes what
-  // * stands in place of its input (Subscribe or Mute) and not what may be sent there
   private layoutMembership: {peerId: PeerId, action: ChatMembershipAction};
-  // * the scrollable's size as the resize observer last saw it: what an opening chat measures by, without a layout read
   private scrollableSize: {width: number, height: number};
   private saveReflowScrollDebounced: DebounceReturnType<ChatBubbles['saveReflowScroll']>;
   private appWindowUnsubs: (() => void)[] = [];
@@ -1101,12 +993,8 @@ export default class ChatBubbles {
   private setPeerCached: boolean;
   private attachPlaceholderOnRender: () => void;
 
-  // viewer's own country calling code (e.g. '7'), used to format a shared contact's
-  // phone that is stored without its country code (bugs.telegram.org #30681)
   private myCountryCode: string;
 
-  // An entry exists only while `candidate` is uncommitted. `source` is always the ultimate
-  // still-visible bubble, even when another replacement supersedes an earlier candidate.
   private bubblesToReplace = new Map<HTMLElement, BubbleReplacementTransaction>();
   private updatePlaceholderPosition: () => void;
   private setPeerOptions: {lastMsgFullMid: FullMid, topMessageFullMid: FullMid, savedPosition: ChatSavedPosition};
@@ -1114,9 +1002,7 @@ export default class ChatBubbles {
   private setPeerTempId: number = 0;
 
   private renderNewPromises: Set<Promise<any>> = new Set();
-  // what is sent flies into its message
   public sendFlights: SendFlights;
-  // * the outgoing bubbles' gradient, drawn once for the list
   private gradientUnion: OutgoingGradientUnion;
   private updateGradient: boolean;
 
@@ -1125,38 +1011,25 @@ export default class ChatBubbles {
 
   private batchProcessor: BatchProcessor<Awaited<ReturnType<ChatBubbles['safeRenderMessage']>>>;
 
-  // Coalesces the per-bubble read-cursor cross-worker round-trip: every non-unread
-  // bubble in a group/channel render burst asks for the SAME peer/thread read
-  // cursor, so memoize the in-flight promise for the burst and reuse it. TTL 0 →
-  // the entry is dropped on the next macrotask after the fetch settles, so a
-  // later, distinct render pass re-reads a fresh value.
+  // coalesces the read-cursor round-trip of a render burst: memoized until the next macrotask after it settles
   private getRenderReadMaxId = memoizeAsyncWithTTL(
     (peerId: PeerId, threadId?: number) => this.managers.appMessagesManager.getInboxReadMaxId(peerId, threadId),
     ([peerId, threadId]) => getReadMaxIdKey(peerId, threadId),
     0
   );
 
-  // * the cursor an opening chat's bubbles are rendered against, asked for together with the history: asked by the
-  // * first bubble instead, its answer came a frame later on a busy main thread, and every bubble waited for it
+  // asked together with the history: asked by the first bubble, its answer came a frame later and every bubble waited for it
   private openingReadMaxId: {key: string, promise: Promise<number>};
 
-  // * what an opening chat renders right after its first frame (`renderFirstScreen`): no scroll trigger loads more
-  // * until it is in, the history it would load is on its way
   private firstScreenRestPromise: Promise<void>;
 
-  // * the tags known apart from a message's own `from_rank`: a supergroup's admins, a basic group's
-  // * members, and any tag changed since its messages were loaded ('' marks one removed)
   private ranks: Map<PeerId, BubbleNameRank>;
   private ranksChatId: ChatId;
-  // * whether a message's own `from_rank` counts: in a supergroup, not in a basic group
   private ranksFromMessages: boolean;
-  // * tag changes learnt before `ranks` came, applied over them
   private pendingRankChanges: Array<() => void>;
   private processRanks: Set<() => void>;
-  // * what draws an author's tag on each of their rendered name lines, to redraw it when the tag changes
   private rankRenderers: Map<PeerId, Set<() => void>>;
   private canShowRanks: boolean;
-  // private reactions: Map<number, ReactionsElement>;
 
   /** Applies an edit to a bubble in place; `false` leaves it to the usual re-render. */
   private updateLocalOnEdit: Map<HTMLElement, (message: Message.message) => void | false> = new Map();
@@ -1168,30 +1041,21 @@ export default class ChatBubbles {
   private lastPlayingVideo: HTMLVideoElement;
 
   private batchingModifying: Array<() => void>;
-  // the batch made and shown to its end (`modifyBubble`)
   private batchingModified: CancellablePromise<void>;
-  // the bubbles of the batch whose change is shown (`bubbleTransitions`), by what changes in them, and the last
-  // change still being shown
   private batchingTransitions: Map<HTMLElement, BubbleChange>;
-  // the bubbles of the batch that grow down from where they stand, and what grows in each (`changeBubble`)
   private batchingDownward: {bubble: HTMLElement, element: HTMLElement}[];
-  // the bubble growing down from where it stands while its change is shown: its top is kept, not the list's end
   private growingDownward: HTMLElement;
-  // the growth of that bubble held at the screen's edge (`holdDownwardGrowth`)
   private downwardHold: DownwardHold;
-  // how many bubbles have grown down so far: a message that came before one did does not take the list past it
   private downwardGrowths = 0;
   private bubbleTransitionPromise: Promise<void>;
   private bubbleTransition: BubbleTransition;
 
-  /** a send's temporary id → its server id; used when message is sent faster than temporary one was rendered */
   public changedMids: Map<number, number>;
 
   private peerSettings: PeerSettings;
 
   private placeholderTopicIconContainer?: HTMLElement;
 
-  // for filtering the contents of the chat rather then showing up results in the topbar search
   private inChatQuery?: string;
 
   public committedLogsFilters?: CommittedFilters;
@@ -1209,25 +1073,19 @@ export default class ChatBubbles {
     public managers: AppManagers
   ) {
     this.log = this.chat.log;
-    // this.chat.log.error('Bubbles construction');
 
     this.listenerSetter = new ListenerSetter();
 
-    // the heights widgets had where they last ran, off the account's disk before a chat of it counts its first screen
     if(isWidgetRenderingEnabled()) keepWidgetHeights(this.managers);
 
-    // --- scroll preservation across viewport reflows (window/PiP-window resize, PiP pop-in/out) ---
     this.saveReflowScrollDebounced = debounce(this.saveReflowScroll, 200, false, true);
     this.disposeDirectionEffect = createRoot((dispose) => {
       createEffect(on(I18n.isRTL, this.placeBubbleTimesAnew, {defer: true}));
       return dispose;
     });
-    // PiP pop-in/out: snapshot the scroll BEFORE the window flips (DOM still at the old size, nothing
-    // reflowed), then re-pin once the moved DOM has settled in the new window (rAF; two frames safe).
+    // snapshot the scroll before the window flips (the DOM is still at the old size), then re-pin once it has settled
     this.appWindowUnsubs.push(onBeforeAppWindowChange(this.saveReflowScroll));
-    // a flight is drawn in one window, on its frames and its clock: one on its way does not go along
     this.appWindowUnsubs.push(onBeforeAppWindowChange(() => this.sendFlights?.abortAll()));
-    // the clock of a window the chat leaves may never tick again: a change shown there is over at once
     this.appWindowUnsubs.push(onBeforeAppWindowChange(() => {
       this.bubbleTransition?.finish();
       finishGrowth();
@@ -1239,9 +1097,7 @@ export default class ChatBubbles {
         this.reflowWasWidth = this.scrollable?.container.offsetWidth;
       }));
     }));
-    // Window / PiP-window resize: mediaSizes fires on the active window's resize. Re-pin only when the
-    // bubbles container actually changed width — a width change is what rewraps them; pure-height
-    // changes (e.g. the keyboard) are already handled by the height-tracking ResizeObserver.
+    // re-pin only when the container's width changed (what rewraps the bubbles); height changes are tracked by the ResizeObserver
     this.listenerSetter.add(mediaSizes)('resize', () => {
       const width = this.scrollable?.container.offsetWidth;
       if(!width) return;
@@ -1251,17 +1107,12 @@ export default class ChatBubbles {
       this.reflowWasWidth = width;
     });
 
-    // cache the viewer's own country code (from the warm main-thread user cache), to
-    // format shared-contact phones that lack their country code without misreading the
-    // leading digits (#30681); the self user is always cached by chat-construction time
     const myPhone = apiManagerProxy.getUser(rootScope.myId.toUserId())?.phone;
     this.myCountryCode = myPhone ? formatPhoneNumber(myPhone).code?.country_code : undefined;
 
     this.constructBubbles();
     this.gradientUnion = new OutgoingGradientUnion();
     this.gradientUnion.setInner(this.chatInner);
-
-    // * constructor end
 
     this.batchProcessor = new BatchProcessor({
       log: this.log,
@@ -1288,13 +1139,8 @@ export default class ChatBubbles {
         const {container} = this.scrollable;
         return Math.max(0, container.scrollHeight - container.clientHeight - container.scrollTop);
       },
-      // the paddings too: the one under the list follows the composer as it grows or shrinks
       observed: () => [this.scrollable.container, this.chatInner, this.paddingTop, this.paddingBottom].filter(Boolean)
     });
-
-    // this.reactions = new Map();
-
-    // * events
 
     const invalidateStreamFollow = () => {
       this.streamFollowInvalidatedUntil = Date.now() + 450;
@@ -1328,7 +1174,6 @@ export default class ChatBubbles {
       });
     }
 
-    // will call when sent for update pos
     this.listenerSetter.add(rootScope)('history_update', async({storageKey, tempId, message}) => {
       if(this.chat.messagesStorageKey !== storageKey || this.chat.type === ChatType.Scheduled) {
         return;
@@ -1337,9 +1182,7 @@ export default class ChatBubbles {
       const peerGeneration = this.setPeerTempId;
       const {mid} = message;
       const fullMid = makeFullMid(message);
-      // Must be read before the awaits below: history_multiappend consumes this marker to
-      // suppress its own duplicate render, so a later read would see it gone and drop a final
-      // whose streamed draft never got a bubble of its own.
+      // read before the awaits: history_multiappend consumes this marker, so a later read would drop a final whose streamed draft got no bubble
       const isStreamedFinal = !!tempId && this.streamedMessageFinals.get(fullMid)?.tempId === tempId;
       const log = false ? this.log.bindPrefix('history_update-' + mid) : undefined;
       log && log('start');
@@ -1358,9 +1201,7 @@ export default class ChatBubbles {
         this.chat.messagesStorageKey !== storageKey
       ) return;
 
-      // The bubble is registered before its async render result is committed to the batch. Rekeying
-      // it earlier makes the batch's temp-id ownership check discard that same bubble; the matching
-      // history_multiappend is then intentionally suppressed and the final message disappears.
+      // registered before the async render result is committed: rekeying earlier makes the batch's temp-id check discard this bubble and suppresses the final message
       if(tempId && this.finalizeTypingMessage(message, tempId)) return;
 
       if(isStreamedFinal) {
@@ -1388,10 +1229,8 @@ export default class ChatBubbles {
 
       if(this.getBubble(fullMid) !== bubble) return;
 
-      // await getHeavyAnimationPromise();
-
       const item = this.bubbleGroups.getItemByBubble(bubble);
-      if(!item) { // probably a group item
+      if(!item) {
         log && log.error('no item by bubble', bubble);
         return;
       } else if(item.mid === mid) {
@@ -1412,7 +1251,6 @@ export default class ChatBubbles {
       }
     });
 
-    // Calls when message successfully sent and we have an id
     this.listenerSetter.add(rootScope)('message_sent', (e) => {
       const {storageKey, tempId, tempMessage, mid, message} = e;
 
@@ -1443,9 +1281,7 @@ export default class ChatBubbles {
         this.bubbles[fullMid] = bubble;
         bubble.dataset.mid = '' + mid;
         if(replacement.cancelled && message._ === 'message') {
-          // A staging candidate can be cancelled before its async render publishes the final
-          // grouping snapshot. Rebuild from the server message now; changing only `mid/message`
-          // would leave date/from/single/group membership from the temporary item.
+          // a staging candidate can be cancelled before its render publishes the grouping snapshot: rebuild from the server message, or date/from/single/group come from the temporary item
           bubble.dataset.timestamp = '' + message.date;
           this.updateGroupedMessage(bubble, message, {regroup: true});
         } else if(this.chat.type === ChatType.Scheduled) {
@@ -1481,18 +1317,15 @@ export default class ChatBubbles {
         });
       }
 
-      // a bubble that cannot take the sent message as it stands (a widget's is bound to its message's id) is rendered
-      // again, as an edit it cannot take is (editInPlace)
       if(this.updateLocalOnEdit.get(_bubble)?.(message as Message.message) === false) {
         this.safeRenderMessage({message, reverse: true, bubble: _bubble});
       }
 
       if(_bubble && message._ === 'message') {
-        // * a link the server knows already comes back with its preview in the answer itself, which the
-        // * bubble drawn without it takes below (the `webPage` branch): its body keeps the structure it was
-        // * drawn with, or that edit would take the preview for one it has and not draw it
+        // a link the server knows already comes back with its preview in the answer: the bubble drawn without it takes it in the `webPage` branch below
         const bringsWebPage = ((message.media as MessageMedia.messageMediaWebPage)?.webpage)?._ === 'webPage' &&
           !_bubble.querySelector('.web');
+        // Keep the body's old structure when confirmation brings a preview so the webpage edit path can still detect and render it.
         this.updateSolidMessageBodyIdentity(_bubble, message, tempId, cancelledBubbleReplacement || bringsWebPage);
         if(cancelledBubbleReplacement) {
           this.retryCancelledBubbleReplacement(_bubble, message, fullMid);
@@ -1504,7 +1337,6 @@ export default class ChatBubbles {
         this.unreadOut.add(mid);
       }
 
-      // * check timing of scheduled message
       if(this.chat.type === ChatType.Scheduled) {
         const timestamp = Date.now() / 1000 | 0;
         const maxTimestamp = tempMessage.date - 10;
@@ -1542,8 +1374,7 @@ export default class ChatBubbles {
         return;
       }
 
-      // * an item's caption is a body of its own, under the item's id: the album's bubble, found above by the id of one
-      // * item, took over only that one's, and a body left under a temporary id is never translated
+      // an item's caption is a body of its own under the item's id: a body left under a temporary id is never translated
       const bodies = groupedId && this.solidMessageBodies.get(_bubble);
       if(bodies) for(const bodyMid of [...bodies.keys()]) {
         const sentMid = this.changedMids.get(bodyMid);
@@ -1618,7 +1449,7 @@ export default class ChatBubbles {
             } else {
               element.dataset.docId = '' + doc.id;
               (element as any).doc = doc;
-              (element as any).message = message; // * (the sent one: a PDF opened from the row goes with it)
+              (element as any).message = message;
             }
           }
         } else if(webPage?._ === 'webPage' && !bubble.querySelector('.web')) {
@@ -1631,7 +1462,6 @@ export default class ChatBubbles {
           });
         }
 
-        // set new mids to album items for mediaViewer
         if(groupedId) {
           const item = (bubble.querySelector(`.grouped-item[data-mid="${tempId}"]`) as HTMLElement) ||
             (bubble.classList.contains('document-container') ? bubble : undefined);
@@ -1652,7 +1482,6 @@ export default class ChatBubbles {
 
       if(this.editInPlace(bubble, message)) return;
 
-      // do not edit geo messages
       if(bubble.querySelector('.geo-container')) {
         return;
       }
@@ -1744,22 +1573,7 @@ export default class ChatBubbles {
 
     this.listenerSetter.add(rootScope)('grouped_edit', (event) => this.onGroupedEdit(event));
 
-    // this.listenerSetter.add(rootScope)('peer_title_edit', async(peerId) => {
-    //   if(peerId.isUser()) {
-    //     const middleware = this.getMiddleware();
-    //     const user = await this.managers.appUsersManager.getUser(peerId.toUserId());
-    //     if(!middleware()) return;
-
-    //     const isPremium = user?.pFlags?.premium;
-    //     const groups = this.bubbleGroups.groups.filter((group) => group.avatar?.peerId === peerId);
-    //     groups.forEach((group) => {
-    //       group.avatar.classList.toggle('is-premium', isPremium);
-    //       group.avatar.classList.toggle('tgico-star', isPremium);
-    //     });
-    //   }
-    // });
-
-    if(!DO_NOT_UPDATE_MESSAGE_REACTIONS/*  && false */) {
+    if(!DO_NOT_UPDATE_MESSAGE_REACTIONS) {
       this.listenerSetter.add(rootScope)('messages_reactions', async(arr) => {
         if(this.chat.type === ChatType.Scheduled || this.chat.type === ChatType.Welcome) {
           return;
@@ -1775,12 +1589,9 @@ export default class ChatBubbles {
             return;
           }
 
-          // can be .document-container
           return {bubble: findUpClassName(result.bubble, 'bubble'), message, changedResults};
         });
 
-        // in the batch the bubbles are kept in place around and shown changing in (`modifyBubble`); the effects of the
-        // reactions that changed start once those stand where they end
         const waitPromise = deferredPromise<void>();
         const modified = (await Promise.all(a)).filter(Boolean).map(({bubble, message, changedResults}) => {
           return this.modifyBubble(() => {
@@ -1841,12 +1652,10 @@ export default class ChatBubbles {
       listenTo: this.scrollable.container,
       listenerSetter: this.listenerSetter,
       findTarget: (target) => {
-        // * a press while selecting selects
         if(this.chat.selection.isSelecting) return;
         const found = target.closest<HTMLElement>('.attachment.media-sticker-wrapper, .attachment.media-gif-wrapper, .poll-option-sticker.media-sticker-wrapper') ||
           (findUpClassName(target, 'attachment') && target.closest<HTMLElement>('.custom-emoji')) ||
           this.findMediaPeekTarget(target);
-        // * not what a spoiler hides: a GIF can have one too
         if(found && !hasMediaSpoiler(found)) return found;
       },
       getSource: (element) => {
@@ -1855,15 +1664,13 @@ export default class ChatBubbles {
       }
     });
     attachClickEvent(this.scrollable.container, this.onBubblesClick, {listenerSetter: this.listenerSetter});
-    // * after the listener above, which is not called for every click: a web page's link that asks before it opens
-    // * asks before any other click the browser would follow, too
+    // after the listener above: a web page's link that asks before it opens asks before any other click the browser would follow
     this.listenerSetter.add(this.scrollable.container)('click', this.onMaskedWebPageClick);
     this.listenerSetter.add(this.scrollable.container)('keydown', (e: KeyboardEvent) => {
       const target = (e.target as HTMLElement).closest<HTMLElement>('[role="button"]');
       if(!target || !this.scrollable.container.contains(target)) return;
       buttonKeyDown(e, target);
     });
-    // this.listenerSetter.add(this.bubblesContainer)('click', this.onBubblesClick/* , {capture: true, passive: false} */);
 
     this.listenerSetter.add(this.scrollable.container)('mousedown', (e) => {
       if(e.button !== 0) return;
@@ -1908,13 +1715,9 @@ export default class ChatBubbles {
     const stuckContainers = new WeakSet<HTMLElement>();
 
     this.stickyIntersector = new StickyIntersector(this.scrollable.container, (stuck, target) => {
-      // target.classList.toggle('is-sticky', stuck);
-      // return;
-
       if(stuck) stuckContainers.add(target);
       else stuckContainers.delete(target);
 
-      // Only the bottom-most (latest-timestamp) stuck date should carry is-sticky.
       let newStickyDate: HTMLElement;
       let latestTimestamp = -Infinity;
       for(const timestamp in this.dateMessages) {
@@ -1945,19 +1748,11 @@ export default class ChatBubbles {
       this.isHeavyAnimationInProgress = true;
       this.lazyLoadQueue.lock();
       middleware = this.getMiddleware();
-
-      // if(this.sliceViewportDebounced) {
-      //   this.sliceViewportDebounced.clearTimeout();
-      // }
     }, () => {
       this.isHeavyAnimationInProgress = false;
 
       if(middleware?.()) {
         this.lazyLoadQueue.unlockAndRefresh();
-
-        // if(this.sliceViewportDebounced) {
-        //   this.sliceViewportDebounced();
-        // }
       }
 
       middleware = null;
@@ -2002,9 +1797,7 @@ export default class ChatBubbles {
     message: Message.message | Message.messageService,
     state = this.messageLinkPolicyState || this.createCurrentMessageLinkPolicyState()
   ) {
-    // `chat.peerId` changes before the old chatInner is physically detached. Capture the policy
-    // object owned by this render generation so retained Rich/InstantView/translation handlers
-    // cannot start reading the next peer's permissions during the transition.
+    // captured per render generation: `chat.peerId` changes before the old chatInner is detached, and retained handlers would read the next peer's permissions
     return () => shouldHideMessageLinks(
       message,
       state.peerId,
@@ -2013,8 +1806,6 @@ export default class ChatBubbles {
     );
   }
 
-  // * whether the chat holds the message's links and buttons back now (its pinned plate asks too); nothing while the
-  // * chat is not built for the message's peer yet
   public hidesMessageLinks(message: Message.message | Message.messageService) {
     const state = this.messageLinkPolicyState;
     if(state?.peerId !== message.peerId) return;
@@ -2071,19 +1862,12 @@ export default class ChatBubbles {
   public attachContainerListeners() {
     const container = this.container;
 
-    // * an invoice's button opens its payment on a touch device's mousedown
     USER_PRESS_EVENTS.forEach((event) => {
       this.listenerSetter.add(container)(event, cancelPendingHiddenLinksEvent, {capture: true});
     });
 
     if(this.chat.isPreview) {
-      // Belt-and-suspenders: every other isPreview short-circuit in this file gates a
-      // specific delegate (`onBubblesClick`, `readMessages`, …). Sponsored / menu / close
-      // buttons inside bubbles bind their own listeners directly on their DOM and skip
-      // those delegates — a capture-phase swallow on the bubbles container kills them all
-      // before anything can run, complementing the `.bubble { pointer-events: none }`
-      // CSS that handles regular bubble children. Context menu / selection / dblclick
-      // listeners are skipped entirely (preview is read-only).
+      // preview is read-only: sponsored / menu / close buttons bind their own listeners and skip the delegates, so swallow in the capture phase
       this.listenerSetter.add(container)('click', (e) => {
         e.stopImmediatePropagation();
         e.preventDefault();
@@ -2131,7 +1915,7 @@ export default class ChatBubbles {
           findUpClassName(e.target, 'reaction') ||
           findUpClassName(e.target, 'bubble-beside-button') ||
           findUpClassName(e.target, 'poll-message-content') ||
-          isPagingSlideshowTarget(e.target) || // * pages on every click
+          isPagingSlideshowTarget(e.target) ||
           isRichMessageButtonTarget(e.target)
         ) {
           return;
@@ -2145,8 +1929,6 @@ export default class ChatBubbles {
         const selectedText = getSelectedText();
         if(!bubble && (!selectedText.trim() || /^\s/.test(selectedText))) {
           bubble = findUpClassName(target, 'bubble');
-          // cancelEvent(e);
-          // cancelSelection();
         }
 
         if(bubble && !bubble.classList.contains('bubble-first')) {
@@ -2175,8 +1957,8 @@ export default class ChatBubbles {
             bubble.classList.contains('service') ||
             bubble.classList.contains('is-sending') ||
             !this.canReplyToBubble(bubble) ||
-            isPagingSlideshowTarget(e.target) || // * pages through its items instead
-            isWidgetHorizontalDragTarget(e.target, getEvent(e).clientX)) { // * a widget drags its own knob, or back
+            isPagingSlideshowTarget(e.target) ||
+            isWidgetHorizontalDragTarget(e.target, getEvent(e).clientX)) {
             return false;
           }
 
@@ -2184,7 +1966,6 @@ export default class ChatBubbles {
           return true;
         },
         onSwipe: (xDiff) => {
-          // * a reply is pulled toward the line's start: leftward, rightward in RTL
           controller.move(I18n.getIsRTL() ? -xDiff : xDiff);
         },
         onReset: () => {
@@ -2194,32 +1975,22 @@ export default class ChatBubbles {
       });
     }
 
-    // * Swipe-to-reply on laptop trackpads: a two-finger horizontal swipe is delivered as
-    // * `wheel` events (deltaX), not touch. Reuse the same reply visuals as the touch path,
-    // * driven from a wheel gesture with per-gesture axis locking so vertical scrolling and
-    // * horizontally-scrollable children (code blocks, wide tables) keep working.
     if(!IS_MOBILE) {
       this.attachReplyWheelSwipe(container);
     }
   }
 
-  // * Builds the shared visual controller for the swipe-to-reply gesture (bubble + avatar
-  // * translation, the reveal-on-drag reply icon, and firing the reply on release). Both the
-  // * touch (`handleHorizontalSwipe`) and trackpad-wheel paths drive the same three callbacks.
   private createReplySwipeController(container: HTMLElement) {
     const className = 'is-gesturing-reply';
     const MAX = 64;
     const replyAfter = MAX * .75;
     let shouldReply = false;
-    let started = false; // visual setup applied — deferred to the first move so a tap leaves no litter
+    let started = false;
     let target: HTMLElement;
     let icon: HTMLElement;
     let swipeAvatar: HTMLElement;
 
-    // Validate + resolve the target and its group avatar. NO DOM mutation here: the touch path calls
-    // this on touchstart (verifyTouchTarget), and a tap that never moves must not leave the
-    // `is-gesturing-reply` class or the reply icon behind — those are applied lazily by `begin` on the
-    // first `move`.
+    // no DOM mutation here: a tap that never moves must not leave `is-gesturing-reply` or the icon behind (`begin` applies them on the first move)
     const prepare = (bubble: HTMLElement) => {
       target = bubble;
       swipeAvatar = undefined;
@@ -2246,17 +2017,17 @@ export default class ChatBubbles {
           forwards: true,
           duration: 250
         });
-        void element.offsetLeft; // reflow
+        void element.offsetLeft;
       });
 
       if(!icon) {
         icon = Icon('reply_filled', 'bubble-gesture-reply-icon');
       } else {
-        icon.classList.remove('is-visible', 'is-hiding'); // reuse after a possibly-interrupted fade-out
+        icon.classList.remove('is-visible', 'is-hiding');
         icon.style.opacity = '';
       }
 
-      target/* .querySelector('.bubble-content') */.append(icon);
+      target.append(icon);
     };
 
     const move = (xDiff: number) => {
@@ -2282,7 +2053,7 @@ export default class ChatBubbles {
     };
 
     const reset = () => {
-      if(!started) { // gesture ended with no movement — nothing was shown, just drop the target
+      if(!started) {
         target = swipeAvatar = undefined;
         return;
       }
@@ -2292,7 +2063,6 @@ export default class ChatBubbles {
       const _swipeAvatar = swipeAvatar;
       target = swipeAvatar = undefined;
 
-      // fade the icon out over the slide-back rather than dropping it in one frame
       icon.classList.add('is-hiding');
 
       const onTransitionEnd = () => {
@@ -2332,42 +2102,31 @@ export default class ChatBubbles {
     return {MAX, prepare, move, reset};
   }
 
-  // * Trackpad two-finger horizontal swipe → reply. Browsers surface it as `wheel` events with a
-  // * dominant `deltaX` (there is no wheel `phase()` like Qt, so a debounce marks the gesture end).
-  // * The axis is locked once per gesture: only a horizontal-dominant start over a repliable bubble
-  // * engages — otherwise the event passes through untouched so vertical scroll and inner
-  // * horizontal scrollers behave normally. Delta is scaled down so the throw matches the touch feel.
   private attachReplyWheelSwipe(container: HTMLElement) {
     const controller = this.createReplySwipeController(container);
     const {MAX} = controller;
     const SCALE = 0.25;
-    const IDLE_DELAY = 75; // ms of wheel silence = gesture end (also the no-momentum commit delay)
-    // Inertia detection: a trackpad keeps firing `wheel` events for ~1s after the fingers lift, the
-    // magnitude decaying smoothly. The browser gives no "fingers up" signal, so we approximate release by
-    // spotting a SUSTAINED coast and finish the gesture there. It must be strict: the brief slow-down at
-    // the END of an active push (fingers still down) also decays, so a short streak would fire too early
-    // (fired-before-release). Hence a long streak of decaying events (longer than any plausible finger
-    // ease-out), robust to the tiny up-jitter within a real coast, and gated on a genuine flick's peak.
-    const INERTIA_DECEL_EVENTS = 8;     // consecutive decaying events to call it a coast (not an ease-out)
-    const INERTIA_PEAK_RATIO = 0.7;     // ...with magnitude fallen to this fraction of the gesture's peak
-    const INERTIA_MIN_PEAK = 12;        // ...and only after a real flick (slow drags carry no momentum)
-    const INERTIA_REACCEL_RATIO = 1.2;  // a jump past this fraction of the last delta = the finger pushed again
+    // Wheel events have no release phase, so the idle timeout also ends a slow drag with no momentum tail.
+    const IDLE_DELAY = 75;
+    // strict: the slow-down at the end of an active push (fingers still down) also decays, so a short streak would fire before release
+    const INERTIA_DECEL_EVENTS = 8;
+    const INERTIA_PEAK_RATIO = 0.7;
+    const INERTIA_MIN_PEAK = 12;
+    const INERTIA_REACCEL_RATIO = 1.2;
 
-    let axis: 'x' | 'y' | undefined; // undefined while the gesture axis is still undecided
+    let axis: 'x' | 'y' | undefined;
     let offset = 0;
     let gesturing = false;
-    let released = false;            // fingers lifted (inertia/idle) — swallow the momentum tail
-    let prevAbs = -1, peakAbs = 0, decel = 0; // delta-magnitude trend for inertia detection
+    let released = false;
+    let prevAbs = -1, peakAbs = 0, decel = 0;
 
     const finish = () => {
       if(gesturing) {
         gesturing = false;
-        controller.reset(); // fires the reply iff shouldReply (offset >= replyAfter at release)
+        controller.reset();
       }
     };
 
-    // Trailing-edge only: the true end of the wheel burst — also the fallback `finish` for a slow drag
-    // that stops without any momentum tail for the inertia heuristic to catch.
     const idle = debounce(() => {
       finish();
       axis = undefined;
@@ -2377,10 +2136,7 @@ export default class ChatBubbles {
       peakAbs = decel = 0;
     }, IDLE_DELAY, false);
 
-    // Let an inner element (code block, wide table) consume the swipe if it can still scroll that way.
-    // The reply swipe only ever engages with a scroll toward the line's end (rightward, leftward in
-    // RTL), so we only care whether an inner element can still scroll that way. `scrollLeft` counts
-    // from the element's own start: 0 to max left to right, 0 to -max right to left.
+    // `scrollLeft` counts from the element's own start: 0 to max left to right, 0 to -max right to left
     const childCanScrollX = (from: HTMLElement, towardsRight: boolean) => {
       let element = from;
       while(element && element !== container) {
@@ -2403,21 +2159,16 @@ export default class ChatBubbles {
     };
 
     this.listenerSetter.add(container)('wheel', (e: WheelEvent) => {
-      // pinch-zoom (ctrl/meta) or a mouse wheel scrolling sideways (holding shift maps the wheel's
-      // deltaY onto deltaX) — a modifier is held, so this is not a trackpad reply swipe
+      // Pinch zoom and Shift-wheel can produce deltas that look like a trackpad reply swipe.
       if(e.ctrlKey || e.metaKey || e.shiftKey) {
         return;
       }
 
-      // normalize line/page delta modes (horizontal tilt-wheel mice) to pixels, counted toward the
-      // line's end (rightward, leftward in RTL): that drags the bubble toward the start, as a reply
       const isRTL = I18n.getIsRTL();
       const deltaX = wheelDeltaToPixels(e.deltaX, e.deltaMode, container.clientWidth) * (isRTL ? -1 : 1);
 
       if(axis === undefined) {
-        // Only a horizontal-dominant swipe in the reply direction (deltaX > 0, i.e. dragging the
-        // bubble toward the line's start) engages; the opposite direction is left untouched so the
-        // browser's back/forward swipe still works over the chat.
+        // the opposite direction is left alone so the browser's back/forward swipe still works over the chat
         if(deltaX <= 0 ||
           Math.abs(deltaX) <= Math.abs(e.deltaY) ||
           this.chat.type === ChatType.Pinned ||
@@ -2426,8 +2177,8 @@ export default class ChatBubbles {
           !this.chat.input.canSendPlain() ||
           isRichMessageTableTarget(e.target) ||
           childCanScrollX(e.target as HTMLElement, !isRTL) ||
-          isPagingSlideshowTarget(e.target)) { // * pages through its items instead
-          axis = 'y'; // vertical / wrong-direction / not repliable — ignore for the rest of the gesture
+          isPagingSlideshowTarget(e.target)) {
+          axis = 'y';
           idle();
           return;
         }
@@ -2457,35 +2208,28 @@ export default class ChatBubbles {
 
       cancelEvent(e);
 
-      // Fingers already lifted this gesture: swallow the whole decaying inertia tail so its (jittery)
-      // events can't nudge the bubble or re-engage a gesture after the reply already fired, until the
-      // wheel finally goes idle. (Trying to distinguish a new scroll/swipe from the tail here misreads
-      // momentum jitter as fresh input and makes the bubble twitch after release — not worth it.)
+      // swallow the whole decaying inertia tail: telling a new swipe apart from it misreads momentum jitter as fresh input
       if(released) {
         idle();
         return;
       }
 
-      // Active phase — the fingers are still on the trackpad.
       offset = Math.max(0, Math.min(MAX, offset + deltaX * SCALE));
       controller.move(offset);
 
-      // Track the delta-magnitude trend to spot the transition into inertia (see the constants above).
-      // A real coast decays smoothly with only tiny up-jitter; the finger pushing again shows up as a
-      // clear jump, which alone resets the streak. Flat/jittery events neither extend nor reset it.
       const abs = Math.abs(deltaX);
       if(abs > peakAbs) peakAbs = abs;
       if(prevAbs >= 0) {
         if(abs < prevAbs) ++decel;
-        else if(abs > prevAbs * INERTIA_REACCEL_RATIO) decel = 0; // clear re-acceleration → still dragging
+        else if(abs > prevAbs * INERTIA_REACCEL_RATIO) decel = 0;
       }
       prevAbs = abs;
 
       if(peakAbs >= INERTIA_MIN_PEAK &&
         decel >= INERTIA_DECEL_EVENTS &&
         abs < peakAbs * INERTIA_PEAK_RATIO) {
-        released = true; // inertia has begun → the fingers have left
-        finish();        // fires the reply iff we're past the threshold right now
+        released = true;
+        finish();
       }
 
       idle();
@@ -2494,12 +2238,10 @@ export default class ChatBubbles {
 
   private canReplyToBubble(bubble: HTMLElement) {
     const message = this.chat.getMessage(getBubbleFullMid(bubble));
-    // * a message of another chat, as a search over other chats finds, is not answered in this one
     return message?.peerId === this.peerId && canReplyToMessage(message);
   }
 
   public constructPeerHelpers() {
-    // will call when message is sent (only 1)
     this.listenerSetter.add(rootScope)('history_append', async({storageKey, message}) => {
       if(storageKey !== this.chat.messagesStorageKey || this.chat.type === ChatType.Scheduled || this.chat.type === ChatType.Static || this.chat.type === ChatType.Logs || this.chat.type === ChatType.Pinned) return;
 
@@ -2519,7 +2261,6 @@ export default class ChatBubbles {
         return;
       }
 
-      // * if user sent a message inside a thread, do not scroll to it in a chat below
       if(
         !this.chat.threadId &&
         this.chat.appImManager.chats.some((chat) => this.chat !== chat && chat.peerId === this.peerId && chat.threadId)
@@ -2627,21 +2368,16 @@ export default class ChatBubbles {
       this.chat.input.setUnreadCount();
     });
 
-    // * the latest layout asked for is the one put up: an earlier one, still on its way, was made for what changed since
     let inputRefreshes = 0;
     const refreshInput = async() => {
       const refresh = ++inputRefreshes;
-      // * the peer's, not the list's: a jump to a message within the chat keeps the layout it waits for
       const middleware = this.chat.middlewareHelper.get(() => refresh === inputRefreshes);
-      // * what this layout is made for, so that a change of it before the layout goes up asks for another
       this.layoutMembership = {peerId: this.peerId, action: getChatMembershipAction(this.chat.peer)};
       const [bubblesLayout, inputLayout] = await Promise.all([
         this.finishPeerChange(),
         this.chat.input.finishPeerChange({peerId: this.peerId, middleware})
       ]);
 
-      // * the chat went to another peer, or asked for a newer layout, meanwhile: this one does not go over it (the
-      // * input's sees that itself, and still lets go of what it was to replace)
       if(middleware()) bubblesLayout();
       inputLayout();
     };
@@ -2669,7 +2405,6 @@ export default class ChatBubbles {
       const wasPremiumRequired = this.chat.isPremiumRequired;
       const wasStarsAmount = this.chat.starsAmount;
       let refreshing = false;
-      // do not refresh if had no status since input is shown by default
       if(wasUserBlocked === undefined ? isUserBlocked : wasUserBlocked !== isUserBlocked) {
         this.chat.isUserBlocked = isUserBlocked;
         refreshing = true;
@@ -2696,33 +2431,27 @@ export default class ChatBubbles {
       }
     });
 
-    // * a tag set or removed after the messages came: redrawn on that author's name lines
     this.listenerSetter.add(rootScope)('chat_participant_rank', ({chatId, userId, rank}) => this.onRankChange(chatId, () => {
       const peerId = userId.toPeerId(false);
       const role = this.ranks.get(peerId)?.role || 'member';
-      // * a supergroup's admin without a tag reads "admin" / "owner" again
       const defaultRank = role !== 'member' && apiManagerProxy.getChat(chatId)?._ === 'channel' ? (role === 'owner' ? 1 : 2) : '';
       this.setAuthorRank(peerId, {rank: rank || defaultRank, role});
     }));
 
-    // * promoted or demoted in a supergroup: the tag takes the new role's colour
     this.listenerSetter.add(rootScope)('chat_participant', ({channel_id, user_id, new_participant}) => this.onRankChange(channel_id, () => {
       const peerId = user_id.toPeerId(false);
-      // * no participant: the member left or was let off their restrictions
       const role = getMemberTagRole(new_participant);
-      // * a member restricted or let off keeps the tag known for them: such an update carries none
+      // Restriction changes carry no member tag. Keep the known tag when the user's role stays member.
       if(role === 'member' && (this.ranks.get(peerId)?.role ?? 'member') === 'member') {
         return;
       }
 
-      // * a demoted admin goes back to what the messages say
       this.setAuthorRank(
         peerId,
         role !== 'member' ? {rank: getParticipantRank(new_participant), role} : undefined
       );
     }));
 
-    // * a basic group keeps roles and tags in its full chat
     this.listenerSetter.add(rootScope)('chat_full_update', (chatId) => this.onRankChange(chatId, async() => {
       if(apiManagerProxy.getChat(chatId)?._ !== 'chat') {
         return;
@@ -2773,7 +2502,6 @@ export default class ChatBubbles {
       }
 
       if(!middleware()) return;
-      // reset webpage
       if((canEmbedLinks && !this.chat.input.willSendWebPage) || (!canEmbedLinks && this.chat.input.willSendWebPage)) {
         this.chat.input.lastUrl = '';
         this.chat.input.onMessageInput();
@@ -2803,7 +2531,6 @@ export default class ChatBubbles {
 
     this.listenerSetter.add(rootScope)('settings_updated', ({key}) => {
       if(key === 'settings.emoji.big') {
-        // const middleware = this.getMiddleware();
         const fullMids = this.getRenderedHistory('desc');
         const m = fullMids.map((fullMid) => {
           const bubble = this.getBubble(fullMid);
@@ -2812,11 +2539,6 @@ export default class ChatBubbles {
             return {bubble, message: this.chat.getMessageByPeer(peerId, mid), fullMid};
           }
         });
-
-        // const awaited = await Promise.all(m);
-        // if(!middleware()) {
-        //   return;
-        // }
 
         m.filter(Boolean).forEach(({bubble, message, fullMid}) => {
           if(this.getBubble(fullMid) !== bubble) {
@@ -2835,7 +2557,6 @@ export default class ChatBubbles {
     !DO_NOT_UPDATE_MESSAGE_VIEWS && this.listenerSetter.add(rootScope)('messages_views', (arr) => {
       if(this.chat.type === ChatType.Scheduled || this.chat.type === ChatType.Welcome) return;
 
-      // in the batch the bubbles are kept in place around and shown changing in: the count gives way to the new one
       for(const {peerId, views, mid} of arr) {
         if(this.peerId !== peerId && !GLOBAL_MIDS) continue;
 
@@ -2844,7 +2565,7 @@ export default class ChatBubbles {
         const postViewsElements = bubble ? Array.from(bubble.querySelectorAll<HTMLElement>('.post-views')) : [];
         if(!postViewsElements.some((postViews) => postViews.textContent !== str)) continue;
 
-        // the count as the time shows it by then: an edit before it in the batch makes the time anew
+        // Resolve the views elements inside the batch because an edit earlier in that batch can rebuild the time.
         this.modifyBubble(() => {
           bubble.querySelectorAll<HTMLElement>('.post-views').forEach((postViews) => postViews.textContent = str);
         }, bubble, 'meta');
@@ -2875,14 +2596,12 @@ export default class ChatBubbles {
 
     this.setupReadMetrics();
 
-    // * pinned part start
     this.listenerSetter.add(rootScope)('peer_pinned_messages', ({peerId, threadId, mids, pinned, unpinAll}) => {
       if(peerId !== this.peerId) {
         return;
       }
 
-      // a pin shows in the time: it comes or goes there, shown changing. Every pin taken off a topic is taken off its
-      // messages only; scheduled messages are none of the history's (their ids may be the same)
+      // scheduled messages are none of the history's: their ids may coincide
       if(this.chat.type === ChatType.Scheduled || this.chat.type === ChatType.Welcome) {
         return;
       }
@@ -2898,7 +2617,6 @@ export default class ChatBubbles {
           .filter(isInThread)
         );
         if(unpinAll) {
-          // the pins shown as the batch runs, in this chat still: one put in by it before this is taken out too
           const middleware = this.getMiddleware();
           this.modifyBubble(() => middleware() && getPinned().forEach((bubble) => this.setBubblePinned(bubble, false)));
           getPinned().forEach((bubble) => this.modifyBubble(noop, bubble, 'meta'));
@@ -2919,9 +2637,7 @@ export default class ChatBubbles {
         }
       }
     });
-    // * pinned part end
 
-    // * scheduled part start
     const onUpdate = async() => {
       this.chat.topbar.setTitle((await this.managers.appMessagesManager.getScheduledMessagesStorage(this.peerId)).size);
     };
@@ -2939,9 +2655,7 @@ export default class ChatBubbles {
       this.deleteMessagesByIds(mids.map((mid) => makeFullMid(peerId, mid)));
       onUpdate();
     });
-    // * scheduled part end
 
-    // * welcome messages (layer 229): their own list, changed by any of the chat's admins
     this.listenerSetter.add(rootScope)('welcome_message_new', (message) => {
       if(this.chat.type !== ChatType.Welcome || message.peerId !== this.peerId) return;
       this.welcomeFirstMid ??= message.mid;
@@ -2951,8 +2665,7 @@ export default class ChatBubbles {
     this.listenerSetter.add(rootScope)('welcome_messages_delete', async({peerId, mids}) => {
       if(this.chat.type !== ChatType.Welcome || peerId !== this.peerId) return;
 
-      // the next one is read first now: it takes the chip over, before its neighbour's removal
-      // starts regrouping the bubbles under a re-render
+      // the next one is read first: it takes the chip over before its neighbour's removal regroups the bubbles
       if(mids.includes(this.welcomeFirstMid)) {
         const [firstMid] = await this.managers.appMessagesManager.getWelcomeMessagesMids(peerId);
         if(this.peerId !== peerId || this.chat.type !== ChatType.Welcome) return;
@@ -2975,14 +2688,11 @@ export default class ChatBubbles {
   }
 
   private async onHistoryReload() {
-    // scheduled, welcome, admin log and static messages are not the chat's history: reloading it says nothing about
-    // them, and their ids, asked for as the history's, would come back as other messages or as none - put in their
-    // bubbles or deleting them
+    // scheduled, welcome, admin log and static messages are not the chat's history: their ids asked for as the history's come back as other messages or none
     if(isNonHistoryChatType(this.chat.type)) {
       return;
     }
 
-    // * taken before the waits: a chat opened meanwhile is not this one, and its bubbles are not to be reloaded as this one's
     const middleware = this.getMiddleware();
     const {peerId} = this;
     const wasLikeGroup = this.chat.isLikeGroup;
@@ -2993,7 +2703,6 @@ export default class ChatBubbles {
     const finishPeerChange = wasLikeGroup !== isLikeGroup ? await this.finishPeerChange() : undefined;
     if(!middleware()) return;
 
-    // * filter local and outgoing
     const fullMids = this.getRenderedHistory('desc', true);
     const mids = fullMids.map((fullMid) => splitFullMid(fullMid).mid);
     this.managers.appMessagesManager.reloadMessages(peerId, mids).then((messages) => {
@@ -3035,16 +2744,11 @@ export default class ChatBubbles {
     });
   }
 
-  /** The key a widget message's height and crash count go by: one out of the chat's history by its store's own ids. */
   private getMessageWidgetKey(message: Message.message, accountNumber = getManagersSession(this.chat.managers).accountNumber) {
     return getWidgetKey(accountNumber, message.peerId, message.mid, getNonHistoryStore(this.chat.type, message));
   }
 
-  /**
-   * What an opening chat counts its first screen by: the messages of a history (newest first), the height of its
-   * screen, and the height of a message's bubble by how this kind of chat lays out text, else the lowest a bubble can
-   * be: never more than it is
-   */
+  /** Heights are lower bounds: never more than the bubble gets. */
   private measureFirstScreen(historyResult: LocalHistoryResult | {history: number[]}) {
     const items: (number | MyMessage | AdminLog)[] = (historyResult as LocalHistoryResult).messages || historyResult.history;
     const messages = items.map((item) => (typeof(item) === 'number' ? this.chat.getMessage(item) : item) as Message.message | Message.messageService);
@@ -3053,14 +2757,11 @@ export default class ChatBubbles {
     const layout = this.getLayoutKey(width);
     const metrics = messageTextMetrics.get(this.getTextMetricsKind());
     const textMetrics = !this.isTextTranslated() && metrics?.layout === layout ? metrics : undefined;
-    // * a widget is as high as its bot says, else as it was at this layout when it last ran, else as low as one gets
     const accountNumber = getManagersSession(this.chat.managers).accountNumber;
     const getWidgetHeight: GetWidgetHeight = isWidgetRenderingEnabled() ? (message, media) => {
       return getWidgetHeightAtLeast(media, this.getMessageWidgetKey(message, accountNumber), layout);
     } : undefined;
     const getHeight = (message: Message.message | Message.messageService, inAlbum: boolean) => {
-      // * an album as the chat has it, whole: a history may hold some of its items only (a saved position has its main
-      // * one), and the caption its bubble shows is the only one of all its items
       const album = inAlbum && apiManagerProxy.getMessagesByGroupedId((message as Message.message).grouped_id);
       if(album?.length) {
         message = getAlbumBubbleMessage(album);
@@ -3072,11 +2773,6 @@ export default class ChatBubbles {
     return {items, messages, height, getHeight};
   }
 
-  /**
-   * Where a chat opens, which its first frame is counted around: at a message jumped to, at the first unread one, at
-   * the one it was left at - else at its end. Nothing for a chat that is not a plain one (a search, pinned messages,
-   * comments), which renders its page whole
-   */
   private getFirstScreen({chatType, peerId, savedPosition, followingUnread, readMaxId, isTarget, isJump, lastMsgFullMid}: {
     chatType: ChatType,
     peerId: PeerId,
@@ -3094,7 +2790,7 @@ export default class ChatBubbles {
       return anchor && {at: 'position', mid: splitFullMid(anchor.fullMid).mid, top: anchor.top};
     } else if(followingUnread) {
       return {at: 'unread', readMaxId};
-    } else if(!isJump) { // * the last message jumped to stands at the end too
+    } else if(!isJump) {
       return {at: 'end'};
     } else if(isTarget) {
       const target = splitFullMid(lastMsgFullMid);
@@ -3102,25 +2798,17 @@ export default class ChatBubbles {
     }
   }
 
-  /**
-   * The message a chat opens at in a history (newest first) and where on a screen of `height` it stands - as
-   * `setPeer` scrolls to it: `top` and `bottom` are the bars over the screen's edges
-   */
   private placeFirstScreen(messages: (Message.message | Message.messageService)[], firstScreen: FirstScreen, height: number): {index: number, place: FirstScreenPlace} {
     const top = this.chat.chatPaddingTop[0](), bottom = this.chat.chatPaddingBottom[0]();
-    // * `scrollToBubble`'s margin from the bars
     const margin = 4;
     let index: number;
     switch(firstScreen.at) {
       case 'end':
         return {index: 0, place: 'end'};
       case 'message':
-        // * in the middle of what the bars leave
         index = messages.findIndex((message) => message?.mid === firstScreen.mid);
         return index === -1 ? undefined : {index, place: {center: top + (height - top - bottom) / 2}};
       case 'unread':
-        // * the oldest after the read cursor not drawn as one's own, as `setUnreadDelimiter` finds it among the bubbles
-        // * - an album by the item its bubble is rendered for, the oldest - under the topbar
         for(index = messages.length - 1; index >= 0; --index) {
           const message = messages[index];
           const groupedId = (message as Message.message)?.grouped_id;
@@ -3137,19 +2825,11 @@ export default class ChatBubbles {
     }
   }
 
-  /**
-   * Splits a history at where the chat opens. What fills its screen there and the scroll triggers on both sides stays,
-   * for the first frame; what fills two screens more each way - as much as viewport slicing keeps - is returned with
-   * the oldest message it goes to (`cut`), to render after that frame; the rest is left to scrolling. Of what stays,
-   * the scroll triggers' part is out of sight (`sight`): beyond the screen's edge even with every message before it as
-   * low as it gets - and more of it goes out of sight while it renders, as its widgets report their heights
-   */
   private cutToFirstScreen(historyResult: LocalHistoryResult | {history: number[]}, firstScreen: FirstScreen): {
     cut?: {beyond?: LocalHistoryResult | {history: number[]}, oldestMid: number},
     sight?: RenderSight & {dispose: () => void}
   } {
     const {items, messages, height, getHeight} = this.measureFirstScreen(historyResult);
-    // * a screen not laid out has nothing to count by, a message that is gone nothing to count around
     const placed = height && items.length ? this.placeFirstScreen(messages, firstScreen, height) : undefined;
     if(!placed) {
       return {};
@@ -3180,12 +2860,6 @@ export default class ChatBubbles {
     };
   }
 
-  /**
-   * What of an opening chat's first screen is out of sight: of the messages counted (`mids`, newest first), those
-   * outside the range `countInSight` gives by the heights known now - not one added to the history after (the chat's
-   * last message). A widget's height comes to be known as it runs, so they are counted again then, for as long as
-   * messages are watched - until `dispose`, once the first screen is in
-   */
   private watchFirstScreenSight(mids: number[], countInSight: () => {newest: number, oldest: number}): RenderSight & {dispose: () => void} {
     const counted = new Set(mids);
     let inSight: Set<number>;
@@ -3212,7 +2886,6 @@ export default class ChatBubbles {
       isOutOfSight,
       watch: (mid, onOutOfSight) => {
         watchers.set(mid, onOutOfSight);
-        // * once for every height reported in one task
         stopListening ??= onWidgetHeightRemembered(throttleWith(queueMicrotask, recount));
 
         return () => watchers.delete(mid);
@@ -3224,11 +2897,6 @@ export default class ChatBubbles {
     };
   }
 
-  /**
-   * Renders a history from where the chat opens (`getFirstScreen`): what fills its screen there first, by `render`
-   * (which is told what of it is out of sight), and once that frame is up what fills two screens more each way, out of
-   * sight. No scroll trigger loads more until it is in
-   */
   private renderFirstScreen<T extends LocalHistoryResult | {history: number[]}>(
     historyResult: T,
     firstScreen: FirstScreen,
@@ -3244,8 +2912,7 @@ export default class ChatBubbles {
         if(!middleware()) return;
         await this.performHistoryResult(cut.beyond, true, true, OUT_OF_SIGHT);
         if(!middleware()) return;
-        // * the browser keeps what is on screen in place as bubbles go in above it: that is no scroll of the user's,
-        // * which would show the date over the list
+        // the browser keeps what is on screen in place as bubbles go in above it: that is no scroll of the user's, which would show the date over the list
         this.scrollable.lastScrollPosition = this.scrollable.scrollPosition;
       }).catch(noop).finally(() => {
         if(this.firstScreenRestPromise === restPromise) {
@@ -3257,9 +2924,6 @@ export default class ChatBubbles {
     return {promise, restPromise, cut};
   }
 
-  /**
-   * The bubble at the top of the screen and how far below the screen's top it stands: where the chat is reopened at
-   */
   public getScrollAnchor(): ChatSavedPosition['anchor'] {
     const top = this.getTopBubble();
     const fullMid = top && getBubbleFullMid(top.element);
@@ -3270,8 +2934,7 @@ export default class ChatBubbles {
     return this.chat.isBroadcast ? 'channel' : 'chat';
   }
 
-  // * a translation shown in place of the text is not the text the model measures: such a chat counts by the lowest a
-  // * bubble can be, and teaches the model nothing
+  // a translation shown in place of the text is not the text the model measures: such a chat counts by the lowest a bubble can be
   private isTextTranslated() {
     return !!this.chat.appSettings.translations.enabledPeers[this.peerId];
   }
@@ -3280,7 +2943,6 @@ export default class ChatBubbles {
     return width + '_' + this.chat.appSettings.messagesTextSize;
   }
 
-  // * as the observer last saw it, or as it is laid out before the observer has seen it (a chat being opened)
   private getScrollableSize() {
     return this.scrollableSize ?? {
       width: this.scrollable.container.clientWidth,
@@ -3288,18 +2950,12 @@ export default class ChatBubbles {
     };
   }
 
-  /**
-   * How the text of the bubbles on screen is laid out, read once the chat has settled: in a frame, before anything is
-   * written, it is the layout the frame has anyway
-   */
   private rememberLayout() {
     const width = this.scrollableSize?.width;
     if(!width || this.isTextTranslated()) {
       return;
     }
 
-    // * a text bubble is as wide as a bubble gets when a paragraph of it is wider than it: that one has wrapped. Lines
-    // * broken by hand say nothing of it, and the widest such bubble of the kind of chat is the one counted by
     const layout = this.getLayoutKey(width);
     const kind = this.getTextMetricsKind();
     const known = messageTextMetrics.get(kind);
@@ -3311,7 +2967,7 @@ export default class ChatBubbles {
         !message?.message ||
         message.entities?.some((entity) => entity._ === 'messageEntityBlockquote' || entity._ === 'messageEntityPre') ||
         bubble.matches('.photo, .video, .has-webpage, .poll-message, .is-album, .sticker, .round, .emoji-big') ||
-        bubble.querySelector('.attachment, .document-container, .reply-summary') // * a summary is not the text either
+        bubble.querySelector('.attachment, .document-container, .reply-summary')
       ) {
         continue;
       }
@@ -3324,6 +2980,7 @@ export default class ChatBubbles {
       const style = getComputedStyle(element);
       const font = [style.fontStyle, style.fontWeight, style.fontSize, style.fontFamily].join(' ');
       const lineHeight = parseFloat(style.lineHeight);
+      // Only learn the maximum width from natural wrapping. Explicit line breaks can occur in narrower bubbles.
       // * by a tenth more: a line that only just fits may measure a little wider on a canvas
       if(lineHeight && message.message.split('\n').some((paragraph) => measureTextWidth(paragraph, font) > lineWidth * 1.1)) {
         metrics = {font, lineHeight, lineWidth};
@@ -3344,8 +3001,6 @@ export default class ChatBubbles {
     return scrollSaver;
   }
 
-  // The top visible bubble - the first one reaching into the viewport from the top - and its offset from the
-  // container top: where the chat stands, to put it back after a reflow or when it is reopened
   private getTopBubble(): {element: HTMLElement, offset: number} {
     const container = this.scrollable.container;
     const cTop = container.getBoundingClientRect().top;
@@ -3358,7 +3013,6 @@ export default class ChatBubbles {
     }
   }
 
-  // Scrolls so that the bubble stands `offset` below the container top again
   private pinBubble(element: HTMLElement, offset: number) {
     const scrollable = this.scrollable;
     const delta = element.getBoundingClientRect().top - scrollable.container.getBoundingClientRect().top - offset;
@@ -3367,14 +3021,12 @@ export default class ChatBubbles {
     }
   }
 
-  // Snapshot the scroll position (the top visible bubble + its offset from the container top) so it can
-  // be re-pinned after a reflow rewraps the bubbles. Container-relative on purpose — see reflowAnchor.
   private saveReflowScroll = () => {
     const scrollable = this.scrollable;
     if(!scrollable) return;
     this.reflowWasAtEnd = scrollable.isScrolledToEnd;
     this.reflowAnchor = undefined;
-    if(this.reflowWasAtEnd) return; // bottom-stick needs no anchor
+    if(this.reflowWasAtEnd) return;
     this.reflowAnchor = this.getTopBubble();
   };
 
@@ -3382,7 +3034,7 @@ export default class ChatBubbles {
     const scrollable = this.scrollable;
     if(!scrollable) return;
     if(this.reflowWasAtEnd) {
-      scrollable.setScrollPositionSilently(scrollable.scrollSize); // keep the chat pinned to the bottom
+      scrollable.setScrollPositionSilently(scrollable.scrollSize);
       return;
     }
     const anchor = this.reflowAnchor;
@@ -3413,10 +3065,6 @@ export default class ChatBubbles {
     }
   };
 
-  /**
-   * What is watched for its views came into view: a post's view is counted, an ad is reported as seen. Of an ad the
-   * button under it is watched, which has no id of its own: its bubble has
-   */
   private onViewed(target: HTMLElement) {
     if(this.chat.isPreview) return;
 
@@ -3428,7 +3076,6 @@ export default class ChatBubbles {
       const msg = this.sponsoredMessages.find((msg) => msg.mid === mid);
       const sponsoredMessage = (msg as Message.message)?.sponsoredMessage;
 
-      // * once per ad of the load: a bubble of it rendered anew is not another view. One that failed goes again
       if(sponsoredMessage && !sponsoredMessage.viewed) {
         sponsoredMessage.viewed = true;
         this.managers.appMessagesManager.viewSponsoredMessage(sponsoredMessage.random_id).catch(() => {
@@ -3443,12 +3090,8 @@ export default class ChatBubbles {
     this.sendViewCountersDebounced();
   }
 
-  // * guarded to at most once per chat-open (like iOS's hasDisplayedGuestChatMessageTooltip); reset in cleanup
   private guestChatHintShown = false;
 
-  // * hint explaining guest bots: shown above the "<Bot> for <Visitor>" name of the first guest-chat
-  // * message that scrolls into view (iOS shows it in any chat type, at most twice — see
-  // * TelegramUI/…/ChatControllerDisplayGuestChatMessageTooltip)
   private guestChatHintObserverCallback = (entry: IntersectionObserverEntry) => {
     if(!entry.isIntersecting) {
       return;
@@ -3456,32 +3099,26 @@ export default class ChatBubbles {
 
     const bubble = entry.target as HTMLElement;
 
-    if(this.chat.isPreview || this.guestChatHintShown) { // once per chat-open (iOS hasDisplayedGuestChatMessageTooltip)
+    if(this.chat.isPreview || this.guestChatHintShown) {
       this.observer.unobserve(bubble, this.guestChatHintObserverCallback);
       return;
     }
 
-    const shownTimes = this.chat.appSettings.seenTooltips.guestBotPrivacy || 0; // undefined for pre-existing state
-    if(shownTimes >= 2) { // twice total (iOS counter notice)
+    const shownTimes = this.chat.appSettings.seenTooltips.guestBotPrivacy || 0;
+    if(shownTimes >= 2) {
       this.observer.unobserve(bubble, this.guestChatHintObserverCallback);
       return;
     }
 
-    // * notch over the bot's name (element = the .peer-title, which hugs its text). fall back to the
-    // * bubble as the anchor when the name is hidden (a grouped, non-first guest bubble)
     const nameNode = bubble.querySelector<HTMLElement>('.name .peer-title');
     const anchor = nameNode?.offsetParent ? nameNode : bubble;
 
-    // * the observer's root is the whole scroll container, so this fires as soon as ANY pixel of the
-    // * bubble intersects — which can be while the name is still under the floating topbar or below the
-    // * fold, dropping the (upward) tooltip off-screen. Wait until the name has cleared the topbar with
-    // * room above it and sits inside the viewport; keep the bubble observed so a later scroll that
-    // * brings it fully into view re-triggers this (the counter isn't spent until we actually show).
+    // the observer fires on any pixel of the bubble, even while the name is under the topbar or below the fold: wait until the name has cleared the topbar; the counter is not spent until the hint is shown
     const scrollRect = this.scrollable.container.getBoundingClientRect();
     const topbarBottom = this.chat.topbar?.container.getBoundingClientRect().bottom ?? scrollRect.top;
     const visibleTop = Math.max(scrollRect.top, topbarBottom);
     const anchorRect = anchor.getBoundingClientRect();
-    const roomForTooltip = 48; // tooltip height + notch + gap — don't show it half-clipped by the topbar
+    const roomForTooltip = 48;
     if(anchorRect.top - roomForTooltip < visibleTop || anchorRect.top > scrollRect.bottom) {
       return;
     }
@@ -3490,9 +3127,6 @@ export default class ChatBubbles {
     this.guestChatHintShown = true;
     setAppSettings('seenTooltips', 'guestBotPrivacy', shownTimes + 1);
 
-    // * mount inside the bubble and position absolutely, so the hint scrolls with the message and is
-    // * clipped by the chat viewport instead of floating over the topbar (container = bubble clamps the
-    // * body's width/position)
     showTooltip({
       element: anchor,
       container: bubble,
@@ -3501,8 +3135,8 @@ export default class ChatBubbles {
       vertical: 'top',
       textElement: i18n('BotCantReadChatTooltip'),
       paddingX: 8,
-      auto: true, // auto-dismiss after a few seconds — it appears unsolicited
-      useOverlay: false // don't swallow the user's next click
+      auto: true,
+      useOverlay: false
     });
   };
 
@@ -3512,13 +3146,11 @@ export default class ChatBubbles {
     });
 
     const updateScreenActive = () => {
-      // Paused while another chat is pushed on top of this one, or a dark overlay (media viewer) covers it.
       this.readMetricsTracker.setScreenActive(this.chat.appImManager.chat === this.chat && !overlayCounter.isOverlayActive);
     };
     updateScreenActive();
 
     const updateAppActive = () => {
-      // Foreground = tab visible and window focused.
       this.readMetricsTracker.setAppActive(!getAppWindow().document.hidden && getAppWindow().document.hasFocus());
     };
     updateAppActive();
@@ -3537,7 +3169,7 @@ export default class ChatBubbles {
 
   private registerReadMetricsActivity = () => {
     const now = Date.now();
-    if(now - this.lastReadMetricsActivity < 1000) { // throttle: the activity window is 15s, so 1s granularity is plenty
+    if(now - this.lastReadMetricsActivity < 1000) {
       return;
     }
 
@@ -3589,7 +3221,7 @@ export default class ChatBubbles {
       }
 
       const bubbleRect = bubble.getBoundingClientRect();
-      if(bubbleRect.bottom <= rect.top || bubbleRect.top >= rect.bottom) { // no overlap (observer lagged a fast scroll)
+      if(bubbleRect.bottom <= rect.top || bubbleRect.top >= rect.bottom) {
         return;
       }
 
@@ -3602,8 +3234,6 @@ export default class ChatBubbles {
     if(entry.isIntersecting) {
       this.observer.unobserve(entry.target, callback);
 
-      // what is sent flies into its bubble, and what is to be clicked may be away in the flight, or stood in
-      // for: it is looked for once the flight is over
       const bubble = entry.target as HTMLElement;
       const landed = this.sendFlights.whenLanded(bubble);
       const attachmentDiv: HTMLElement = landed ? undefined : bubble.querySelector(selector);
@@ -3630,13 +3260,12 @@ export default class ChatBubbles {
     }
 
     const container = this.scrollable.container;
-    let wasHeight = 0/* container.offsetHeight */;
+    let wasHeight = 0;
     let resizing = false;
     let skip = false;
     let scrolled = 0;
     let part = 0;
     let rAF = 0;
-    // let skipNext = true;
 
     const onResizeEnd = () => {
       const height = container.offsetHeight;
@@ -3644,10 +3273,6 @@ export default class ChatBubbles {
       if(height !== wasHeight && (!skip || !isScrolledDown)) { // * fix opening keyboard while ESG is active, offsetHeight will change right between 'start' and this first frame
         part += wasHeight - height;
       }
-
-      /* if(DEBUG) {
-        this.log('resize end', scrolled, part, this.scrollable.scrollTop, height, wasHeight, this.scrollable.isScrolledDown);
-      } */
 
       if(part) {
         this.scrollable.setScrollPositionSilently(this.scrollable.scrollPosition + Math.round(part));
@@ -3660,14 +3285,13 @@ export default class ChatBubbles {
       resizing = false;
       skip = false;
 
-      this.scheduleReadMetricsBatch(); // viewport height changed -> recompute height ratios / visibility
+      this.scheduleReadMetricsBatch();
     };
 
     const setEndRAF = (single: boolean) => {
       if(rAF) window.cancelAnimationFrame(rAF);
       rAF = window.requestAnimationFrame(single ? onResizeEnd : () => {
         rAF = window.requestAnimationFrame(onResizeEnd);
-        // this.log('resize after RAF', part);
       });
     };
 
@@ -3675,18 +3299,13 @@ export default class ChatBubbles {
       const {width: containerWidth, height: containerHeight} = entries[0].contentRect;
       this.scrollableSize = {width: containerWidth, height: containerHeight};
 
-      /* if(skipNext) {
-        skipNext = false;
-        return;
-      } */
-
       if(skip) {
         setEndRAF(false);
         return;
       }
 
       const entry = entries[0];
-      const height = entry.contentRect.height;/* Math.ceil(entry.contentRect.height); */
+      const height = entry.contentRect.height;
 
       if(!wasHeight) {
         wasHeight = height;
@@ -3701,14 +3320,8 @@ export default class ChatBubbles {
       if(!resizing) {
         resizing = true;
 
-        /* if(DEBUG) {
-          this.log('resize start', realDiff, this.scrollable.scrollTop, this.scrollable.container.offsetHeight, this.scrollable.isScrolledDown);
-        } */
-
         if(realDiff < 0 && this.scrollable.isScrolledToEnd) {
-          // if(isSafari) { // * fix opening keyboard while ESG is active
           part = -realDiff;
-          // }
 
           skip = true;
           setEndRAF(false);
@@ -3717,10 +3330,6 @@ export default class ChatBubbles {
       }
 
       scrolled += diff;
-
-      /* if(DEBUG) {
-        this.log('resize', wasHeight - height, diff, this.scrollable.container.offsetHeight, this.scrollable.isScrolledDown, height, wasHeight);
-      } */
 
       if(diff) {
         const needScrollTop = this.scrollable.scrollPosition + diff;
@@ -3766,7 +3375,6 @@ export default class ChatBubbles {
       const filtered: typeof needUpdate[0][] = [];
       forEachReverse(needUpdate, (obj, idx) => {
         if(obj[property] === id && (obj.replyToPeerId === peerId || !peerId)) {
-          // needUpdate.splice(idx, 1)[0];
           filtered.push(obj);
         }
       });
@@ -3794,7 +3402,6 @@ export default class ChatBubbles {
             isStandaloneMedia: bubble.classList.contains('just-media'),
             isOut: bubble.classList.contains('is-out'),
             fromUpdate: true,
-            // the quote that came is shown changing, in the batch that keeps the view in place around it
             swap: (callback) => this.modifyBubble(callback, bubble, 'meta')
           });
 
@@ -3861,7 +3468,6 @@ export default class ChatBubbles {
 
     hoverBubble = this.hoverBubble = bubble;
     hoverReaction = this.hoverReaction;
-    // hoverReaction = contentWrapper.querySelector('.bubble-hover-reaction');
     if(hoverReaction) {
       if(hoverReaction.dataset.loaded) {
         this.setHoverVisible(hoverReaction, true);
@@ -3870,7 +3476,7 @@ export default class ChatBubbles {
       return;
     }
 
-    // A native button only with the keyboard layer: it brings the browser's button box and takes the focus on click.
+    // A native button takes focus on click and changes its box, so use one only when the keyboard layer needs it.
     hoverReaction = this.hoverReaction = Button('bubble-hover-reaction', {noRipple: true, ariaLabel: 'DoubleTapSetting', asDiv: !Modes.a11y});
     const middlewareHelper = hoverReaction.middlewareHelper = this.getMiddleware().create();
     const middleware = middlewareHelper.get(() => this.hoverReaction === hoverReaction);
@@ -3922,7 +3528,6 @@ export default class ChatBubbles {
 
         const onFirstFrame = () => {
           if(!middleware()) {
-            // debugger;
             return;
           }
 
@@ -3937,10 +3542,8 @@ export default class ChatBubbles {
         }
 
         attachClickEvent(hoverReaction, (e) => {
-          cancelEvent(e); // cancel triggering selection
+          cancelEvent(e);
 
-          // * snapshot the hovered quick-reaction (instant flight source) + the
-          // * clean first-frame render that upgrades it
           stashFlightSource(reaction, hoverReaction);
           holdReactionFlight({reaction, source: hoverReaction, message, scrollable: this.scrollable.container});
           this.chat.sendReaction({
@@ -3989,48 +3592,6 @@ export default class ChatBubbles {
   };
 
   public setStickyDateManually() {
-    // const timestamps = Object.keys(this.dateMessages).map((k) => +k).sort((a, b) => b - a);
-    // let lastVisible: HTMLElement;
-
-    // // if(this.chatInner.classList.contains('is-scrolling')) {
-    // const {scrollTop} = this.scrollable.container;
-    // const isOverflown = scrollTop > 0;
-    // if(isOverflown) {
-    //   for(const timestamp of timestamps) {
-    //     const dateMessage = this.dateMessages[timestamp];
-    //     const visibleRect = getVisibleRect(dateMessage.container, this.scrollable.container);
-    //     if(visibleRect && visibleRect.overflow.top) {
-    //       lastVisible = dateMessage.div;
-    //     } else if(lastVisible) {
-    //       break;
-    //     }
-    //   }
-    // }
-    // // }
-
-    // if(lastVisible === this.previousStickyDate) {
-    //   return;
-    // }
-
-    // if(lastVisible) {
-    //   const needReflow = /* !!this.chat.setPeerPromise ||  */!this.previousStickyDate;
-    //   if(needReflow) {
-    //     lastVisible.classList.add('no-transition');
-    //   }
-
-    //   lastVisible.classList.add('is-sticky');
-
-    //   if(needReflow) {
-    //     void lastVisible.offsetLeft; // reflow
-    //     lastVisible.classList.remove('no-transition');
-    //   }
-    // }
-
-    // if(this.previousStickyDate && this.previousStickyDate !== lastVisible) {
-    //   this.previousStickyDate.classList.remove('is-sticky');
-    // }
-
-    // this.previousStickyDate = lastVisible;
   }
 
   public getRenderedLength() {
@@ -4051,9 +3612,6 @@ export default class ChatBubbles {
     this.readUnreaded(type);
   }
 
-  // Whether `this.chat` has moved on from the chat the unreaded mids were collected in. True in
-  // the window between the synchronous peer flip in `Chat.setPeer` and `cleanup()` — the unreaded
-  // sets still hold the previous chat's mids there and must not be read against the new peer.
   private isUnreadedChatChanged() {
     const {unreadedChat, chat} = this;
     return unreadedChat && !isSameChatTarget(unreadedChat, chat);
@@ -4068,8 +3626,6 @@ export default class ChatBubbles {
 
     const middleware = this.getMiddleware();
     const readPromise: Promise<void> = idleController.getFocusPromise().then(async() => {
-      // like a failed middleware, a stale unreadedChat leaves `this[readPromiseKey]` latched —
-      // `cleanup()` is what resets both the promise and the sets
       if(!middleware() || this.isUnreadedChatChanged()) return;
       const {peerId, threadId, monoforumThreadId} = this.chat;
 
@@ -4077,9 +3633,7 @@ export default class ChatBubbles {
       if(type === 'history') {
         let maxId = Math.max(...Array.from(this[unreadedSeenKey]));
 
-        // ? if message with maxId is not rendered ?
         if(this.scrollable.loadedAll.bottom) {
-          // * no message of the chat's own left in the list (the one seen was deleted meanwhile): -1
           const rendered = this.getRenderedHistory('desc', true);
           const bubblesMaxId = rendered.length ? splitFullMid(rendered[0]).mid : -1;
           if(maxId >= bubblesMaxId) {
@@ -4117,7 +3671,6 @@ export default class ChatBubbles {
 
       this[unreadedSeenKey].clear();
 
-      // const promise = Promise.resolve();
       const promise = callback();
 
       return promise.catch((err: any) => {
@@ -4132,8 +3685,7 @@ export default class ChatBubbles {
         }
       });
     }).catch((err) => {
-      // * a throw before the read went out must not keep this chat's reads latched until the chat changes: the
-      // * next message seen tries again, with what this attempt held (not at once, which would throw the same way)
+      // a throw before the read went out must not keep this chat's reads latched: the next message seen tries again, not at once, which would throw the same way
       this.log.error('read unreaded err:', type, err);
       if(middleware() && this[readPromiseKey] === readPromise) {
         this[readPromiseKey] = undefined;
@@ -4143,9 +3695,6 @@ export default class ChatBubbles {
   }
 
   public onBubblesClick = async(e: Event) => {
-    // Previews are read-only — no media open, no jump-to-reply, no link follow, no
-    // context menu. Belt-and-suspenders to the CSS `pointer-events: none` we put on
-    // `.bubble` for preview mode.
     if(this.chat.isPreview) return;
     let target = e.target as HTMLElement;
     let bubble: HTMLElement = null, bubbleFullMid: FullMid;
@@ -4165,15 +3714,6 @@ export default class ChatBubbles {
         return;
       }
 
-      // const sponsoredContainer = findUpClassName(target, 'bubbles-group-sponsored');
-      // if(sponsoredContainer) {
-      //   if(sponsoredContainer.dataset.toCallback) {
-      //     sponsoredContainer.querySelector<HTMLElement>('.webpage').click();
-      //   }
-      //   return;
-      // }
-
-      // * a channel opens itself and anyone else their profile, as on iOS
       const peerId = avatar.dataset.peerId.toPeerId();
       if(peerId === NULL_PEER_ID) {
         toastNew({langPackKey: 'HidAccount'});
@@ -4201,7 +3741,6 @@ export default class ChatBubbles {
       for(const timestamp in this.dateMessages) {
         const d = this.dateMessages[timestamp];
         if(d.div === bubble) {
-          // * a range of days is cleared in a private chat's whole history only
           const {peerId, threadId, monoforumThreadId} = this.chat;
           const canDeleteDays = peerId.isUser() && !threadId && !monoforumThreadId;
           showDatePickerPopup({
@@ -4209,7 +3748,6 @@ export default class ChatBubbles {
             onPick: this.onDatePick,
             peerId,
             canMultiSelect: canDeleteDays,
-            // * the range's action is a danger "Clear History" behind a confirmation
             multiSelectAction: canDeleteDays ? {
               langKey: 'Calendar.ClearHistory',
               isDanger: true,
@@ -4228,7 +3766,6 @@ export default class ChatBubbles {
       return;
     }
 
-    // the network marker of a widget explains itself on a tap, as on hover (its title)
     const widgetNetwork = findUpClassName(target, 'time-widget-network');
     if(widgetNetwork) {
       showTooltip({
@@ -4291,14 +3828,12 @@ export default class ChatBubbles {
 
       const element = findUpClassName(target, 'grouped-item') || bubble;
       this.chat.selection.cancelElementClick(e, element);
-      // console.log('bubble click', e);
 
       if(IS_TOUCH_SUPPORTED && this.chat.selection.selectedText) {
         this.chat.selection.selectedText = undefined;
         return;
       }
 
-      // this.chatSelection.toggleByBubble(bubble);
       this.chat.selection.toggleByElement(element);
       return;
     }
@@ -4307,15 +3842,11 @@ export default class ChatBubbles {
     if(callDiv) {
       const conferenceMsgId = +callDiv.dataset.conferenceMsgId;
       if(conferenceMsgId) {
-        // tdesktop resolves the conference from its invite message on any
-        // click on the bubble (history_view_call.cpp:71 -> resolveConferenceCall).
-        // `joinConference` owns the support gate, the confirmation and the
-        // dead-link toast, and rethrows what it already reported.
+        // as tdesktop: the conference is resolved from its invite on any click; `joinConference` owns the support gate, the confirmation and the dead-link toast
         this.chat.appImManager.joinConference({
           _: 'inputGroupCallInviteMessage',
           msg_id: conferenceMsgId
         }, {
-          // The invite's sender is who the confirmation names as inviting us.
           inviterPeerId: this.chat.getMessage(bubbleFullMid)?.fromId
         }).catch(noop);
       } else {
@@ -4347,7 +3878,6 @@ export default class ChatBubbles {
           paidMedia
         });
       } catch(err) {
-        // * a payment form or a receipt the server would not give: the press is not lost without a word
         toastError(err as ApiError, 'payment form error');
         return;
       }
@@ -4502,7 +4032,6 @@ export default class ChatBubbles {
       }
     }
 
-    // * a member tag says what it is
     const memberTag = findUpClassName(target, 'is-member-tag');
     if(memberTag) {
       cancelEvent(e);
@@ -4522,14 +4051,13 @@ export default class ChatBubbles {
       findUpAttribute(target, 'data-saved-from') ||
       findUpAttribute(target, 'data-follow');
     if(nameDiv && nameDiv !== bubble) {
-      // * a name or a mention is a link to its peer: with Ctrl or Cmd held, the browser opens it in a
-      // * new tab (PeerTitle `link` lets that click through)
+      // with Ctrl or Cmd held the browser opens a name or a mention in a new tab: PeerTitle `link` lets that click through
       if(nameDiv.tagName === 'A' && (nameDiv as HTMLAnchorElement).href && ((e as MouseEvent).ctrlKey || (e as MouseEvent).metaKey)) {
         return;
       }
 
       target = nameDiv || target;
-      const peerIdStr = target.dataset.peerId || target.getAttribute('peer') || target.dataset.key || target.dataset.follow/*  || (target as AvatarElement).peerId */;
+      const peerIdStr = target.dataset.peerId || target.getAttribute('peer') || target.dataset.key || target.dataset.follow;
       const savedFrom = target.dataset.savedFrom as FullMid;
       if(typeof(peerIdStr) === 'string' || savedFrom) {
         cancelEvent(e);
@@ -4547,7 +4075,6 @@ export default class ChatBubbles {
             }
           } else if(target.classList.contains('is-game-link')) {
             const gameMessage = await this.managers.appMessagesManager.getMessageByPeer(peerId.toPeerId(), +mid);
-            // * a score's link plays the game where its card does: not one of a sender who gets no buttons
             if(gameMessage?._ === 'message' && !this.createMessageLinkPolicyAccessor(gameMessage)()) {
               this.chat.appImManager.playGame(gameMessage as Message.message);
             }
@@ -4577,7 +4104,6 @@ export default class ChatBubbles {
             });
             this.chat.appImManager.clickIfSponsoredMessage((bubble as any).message);
           } else {
-            // * the name of an imported message stands for no account: it is what the uploaded file says (tdesktop)
             const message = this.chat.getMessage(getBubbleFullMid(bubble)) as Message.message;
             toastNew({langPackKey: message?.fwd_from?.pFlags?.imported ? 'ImportedInfo' : 'HidAccount'});
           }
@@ -4586,16 +4112,6 @@ export default class ChatBubbles {
 
       return;
     }
-
-    // this.log('chatInner click:', target);
-    // const isVideoComponentElement = target.tagName === 'SPAN' && findUpClassName(target, 'media-container');
-    /* if(isVideoComponentElement) {
-      const video = target.parentElement.querySelector('video') as HTMLElement;
-      if(video) {
-        video.click(); // hot-fix for time and play button
-        return;
-      }
-    } */
 
     if(bubble.classList.contains('sticker') && target.parentElement.classList.contains('attachment')) {
       const message = this.chat.getMessage(bubbleFullMid);
@@ -4635,12 +4151,6 @@ export default class ChatBubbles {
       }
 
       cancelEvent(e);
-      // if(findUpClassName(target, 'ckin__controls')) {
-      //   return;
-      // }
-
-      // // console.log('video click', e);
-      // cancelEvent(e);
       return;
     }
 
@@ -4664,9 +4174,9 @@ export default class ChatBubbles {
       return;
     }
 
-    if(['IMG', 'DIV', 'SPAN'/* , 'A' */].indexOf(target.tagName) === -1) target = findUpTag(target, 'DIV');
+    if(['IMG', 'DIV', 'SPAN'].indexOf(target.tagName) === -1) target = findUpTag(target, 'DIV');
 
-    if(['DIV', 'SPAN'].indexOf(target.tagName) !== -1/*  || target.tagName === 'A' */) {
+    if(['DIV', 'SPAN'].indexOf(target.tagName) !== -1) {
       if(target.classList.contains('goto-original')) {
         const savedFrom = bubble.dataset.savedFrom as FullMid;
         const {peerId, mid} = splitFullMid(savedFrom);
@@ -4681,7 +4191,6 @@ export default class ChatBubbles {
         hotReloadGuard.showForwardPopup({
           [message.peerId]: await this.managers.appMessagesManager.getMidsByMessage(message)
         });
-        // appSidebarRight.forwardTab.open([mid]);
         return;
       }
 
@@ -4691,7 +4200,7 @@ export default class ChatBubbles {
         isReplyClick = !!(e.target as HTMLElement).closest('.reply, .bubble.service.is-reply');
       } catch(err) {}
 
-      if(isReplyClick && bubble.classList.contains('is-reply')/*  || bubble.classList.contains('forwarded') */) {
+      if(isReplyClick && bubble.classList.contains('is-reply')) {
         let replyTo: MessageReplyHeader;
         let message: Message.message;
 
@@ -4763,7 +4272,6 @@ export default class ChatBubbles {
           peerId: replyToPeerId,
           lastMsgId: replyToMid,
           pollOption: replyTo.poll_option,
-          // * only a manual quote points at a specific part of the message
           highlight: replyQuote ? {
             type: 'quote',
             text: replyQuote.text,
@@ -4789,10 +4297,6 @@ export default class ChatBubbles {
     }
   };
 
-  /**
-   * Where a reply in a post's discussion goes: one to the channel's post goes to its copy that starts the thread.
-   * With no such start at hand (an empty history, a first message that is no copy of the post) it goes where it points.
-   */
   private async getDiscussionReplyTarget(peerId: PeerId, mid: number) {
     const historyResult = await this.managers.appMessagesManager.getHistory({
       peerId,
@@ -4819,10 +4323,8 @@ export default class ChatBubbles {
     });
   }
 
-  // * a photo or video the media viewer would open
   private findMediaPeekTarget(target: HTMLElement) {
     if(this.chat.type === ChatType.Logs) return;
-    // * a rich message's media is its page's, and the page has said what it shows
     return isRichMessageTarget(target) ?
       findRegisteredMediaPeekElement(target) :
       target.closest<HTMLElement>('.album-item, .attachment.media-container, .webpage-preview.media-container');
@@ -4839,10 +4341,8 @@ export default class ChatBubbles {
     const bubble = findUpClassName(target, 'bubble');
     const documentDiv = findUpClassName(target, 'document-with-thumb');
 
-    // a rich message's media is not the message's own: its page opens the viewer for it
     if(this.chat.type === ChatType.Logs || isRichMessageTarget(target)) return;
 
-    // Prevent recursive click event simulation
 
     if((e as any)?.[SimulatedClickSymbol]) return;
 
@@ -4852,10 +4352,7 @@ export default class ChatBubbles {
       target.dispatchEvent(event);
     };
 
-    // * the press is the download's, as one that opens the viewer is the viewer's: nothing after it may act on it
-    // * too - a web page's preview would follow its link, on a touch screen with the click that comes after the
-    // * press. A middle or right one (only a touch screen hands it here, on mousedown) has no click to come, nor has
-    // * one the app made itself (simulateClickEvent: a story link handing its activation on to the media)
+    // the press is the download's, nothing after it may act on it: a web page's preview would follow its link with the click after a touch press; a middle or right one, or the app's own simulateClickEvent, has no click to come
     const pressPreloader = (preloader: HTMLElement) => {
       simulateClickEvent(preloader);
       cancelEvent(e);
@@ -4880,7 +4377,6 @@ export default class ChatBubbles {
       (target.tagName === 'IMG' && !target.classList.contains('emoji') && !target.classList.contains('document-thumb')) ||
       target.classList.contains('album-item') ||
       target.classList.contains('album-item-media') ||
-      // || isVideoComponentElement
       (target.tagName === 'VIDEO' && !bubble.classList.contains('round')) ||
       (documentDiv && !documentDiv.querySelector('.preloader-container')) ||
       target.closest('.video-no-thumbnail') ||
@@ -4962,9 +4458,7 @@ export default class ChatBubbles {
           selector = '.document-container';
         } else {
           const withTail = bubble.classList.contains('with-media-tail');
-          // selector = '.album-item video, .album-item img, .preview video, .preview img, ';
           selector = '.album-item, .webpage-preview, ';
-          // selector = '.album-item, ';
           if(withTail) {
             selector += '.bubble__media-container';
           } else {
@@ -5010,15 +4504,12 @@ export default class ChatBubbles {
         }
       });
 
-      // * filter duplicates (can have them in grouped documents)
       forEachReverse(targets, (target, idx, arr) => {
         const foundIndex = arr.findIndex((t) => t.element === target.element);
         if(foundIndex !== idx) {
           arr.splice(foundIndex, 1);
         }
       });
-
-      // targets.sort((a, b) => a.mid - b.mid);
 
       const idx = groupedItemIndex === -1 ? targets.findIndex((t) => t.fullMid === fullMessageId) : targets.findIndex((t) => t.index === groupedItemIndex);
 
@@ -5031,8 +4522,6 @@ export default class ChatBubbles {
         return;
       }
 
-      // * a search over other chats pages through what it found, as a list of no one chat: neither the open chat's
-      // * media around a found message nor what arrives in the open chat meanwhile belong to it
       const {isOtherChatsSearch} = this.chat;
       new hotReloadGuard.AppMediaViewer(undefined, isSponsored)
       .setSearchContext({
@@ -5065,7 +4554,6 @@ export default class ChatBubbles {
       const messages = await Promise.all(slice.map((fullMid) => this.chat.getMessage(fullMid)));
       if(!middleware()) return;
 
-      // * one followed back to that is not rendered and was scrolled past is not one to go down to
       const bottomPosition = this.getViewportBottomPosition();
 
       slice.forEach((fullMid, idx) => {
@@ -5086,13 +4574,11 @@ export default class ChatBubbles {
       });
     }
 
-    // * nothing followed back to, or all of it behind by now: down is the end
     if(!this.followStack.length) {
       this.chat.setMessageId();
       return;
     }
 
-    // ! WARNING
     this.followStack.sort((a, b) => splitFullMid(b).mid - splitFullMid(a).mid);
 
     const fullMid = this.followStack.pop();
@@ -5100,10 +4586,6 @@ export default class ChatBubbles {
     this.chat.setMessageId({lastMsgId: mid});
   }
 
-  /**
-   * Where the newest bubble on screen stands in the history: its place in the list, not its id - an ephemeral one's
-   * is past them all; an ad inside a post is no item
-   */
   private getViewportBottomPosition() {
     const onScreen = this.getViewportSlice().visible;
     for(let i = onScreen.length - 1; i >= 0; --i) {
@@ -5114,10 +4596,6 @@ export default class ChatBubbles {
     }
   }
 
-  /**
-   * A message whose bubble is not rendered and is not newer than the bottom of the screen (`getViewportBottomPosition`)
-   * was scrolled past: the viewport slice took it away above
-   */
   private isScrolledPast(fullMid: FullMid, bottomPosition: number) {
     return bottomPosition !== undefined && splitFullMid(fullMid).mid <= bottomPosition;
   }
@@ -5134,26 +4612,17 @@ export default class ChatBubbles {
       const fullMid = makeFullMid(peerId, mid);
       const bubble = this.getBubble(fullMid);
       if(bubble && !this.skippedMids.has(fullMid)) {
-        // const maxId = Math.max(...mids); // * because in scheduled album can be rendered by lowest mid during sending
         return {
           bubble,
           peerId,
           mid
-          // message: await this.chat.getMessage(maxId) as Message.message
         };
       }
     }
   }
 
-  /**
-   * An album comes one message at a time when its items come in updates of their own: an item whose album
-   * already has a bubble, on screen or on its way there, renders that bubble again with the items there are by
-   * now. Returns that render, false when the bubble has the item already, nothing when the item is not one
-   * of a rendered album.
-   */
   private renderGroupedItem(message: MyMessage) {
     const groupedId = (message as Message.message).grouped_id;
-    // the pinned list renders an album's items one by one
     if(!groupedId || this.chat.type === ChatType.Pinned) {
       return;
     }
@@ -5166,7 +4635,6 @@ export default class ChatBubbles {
         continue;
       }
 
-      // by count: a send of one's own keeps its items while their temporary ids become the server's
       if((bubble as BubbleElementAddons).groupedLength >= messages.length) {
         return false;
       }
@@ -5175,27 +4643,19 @@ export default class ChatBubbles {
     }
   }
 
-  /**
-   * Whether a message of this chat's peer is of the store this chat shows: a scheduled one of the scheduled messages, one
-   * of the history of the history. Their ids are of stores of their own, the same numbers (tdesktop gives the scheduled
-   * ones local ids for that), so a bubble of the other store under the same id is another message; the welcome
-   * messages are of their own store too
-   */
+  /** The scheduled, history and welcome stores have ids of the same numbers: a bubble of another store under the same id is another message. */
   private isOfShownStore(message: Message.message) {
     return !!message?.pFlags.is_scheduled === (this.chat.type === ChatType.Scheduled) &&
       this.chat.type !== ChatType.Welcome;
   }
 
-  /** A message's count of comments or replies changed */
   private onRepliesShortUpdate(message: Message.message) {
     if(this.peerId !== message.peerId || !this.isOfShownStore(message)) return;
     const bubble = this.getBubble(makeFullMid(message));
     if(!bubble) return;
-    // the count in the time gives way to the new one, the bubble making room for it
     this.modifyBubble(() => this.setBubbleRepliesCount(bubble, message.replies.replies), bubble, 'meta');
   }
 
-  /** An album changed: one of its messages edited, or deleted */
   private onGroupedEdit({peerId, messages, deletedMids}: BroadcastEvents['grouped_edit']) {
     if(peerId !== this.peerId || !this.isOfShownStore(messages[0])) {
       return;
@@ -5214,11 +4674,6 @@ export default class ChatBubbles {
     this.rerenderGroupedBubble(bubble, wasFullMid, messages.find((message) => message.mid === mainMid));
   }
 
-  /**
-   * Renders an album's bubble, registered under `fullMid`, again with the items the album has now. When its
-   * first item is another one than before, the bubble goes by that one from now on, its grouping item too
-   * (one still on its way to a group gets it from the render below).
-   */
   private rerenderGroupedBubble(bubble: HTMLElement, fullMid: FullMid, mainMessage: Message.message) {
     if(fullMid !== makeFullMid(mainMessage)) {
       if(this.bubbles[fullMid] === bubble) {
@@ -5327,17 +4782,14 @@ export default class ChatBubbles {
     onMessageEdit: (message: Message.message) => unknown
   ) {
     if(initial) {
-      // A streamed draft is a transient history overlay, not a new dialog message. In particular,
-      // it must never enter history_append: that path can navigate an unloaded chat to the bottom.
+      // a streamed draft is a transient overlay: it must never enter history_append, which can navigate an unloaded chat to the bottom
       this.renderTransientHistoryMessage(message);
       return;
     }
 
     const fullMid = makeFullMid(message);
     if(this.renderingMessages.has(fullMid)) {
-      // `renderMessage` can await before mounting the Solid body (for example while resolving a
-      // group read cursor). Keep only the latest revision and reconcile it as soon as that render
-      // settles instead of starting a competing render that `safeRenderMessage` would discard.
+      // `renderMessage` can await before mounting the body: keep only the latest revision and reconcile it when that render settles, instead of a competing render `safeRenderMessage` would discard
       this.pendingStreamedMessageUpdates.set(fullMid, message);
       return;
     }
@@ -5360,8 +4812,6 @@ export default class ChatBubbles {
       return;
     }
 
-    // The initial render may have rejected after the revision was queued. Retry from the latest
-    // manager snapshot; a later peer cleanup clears the pending map before this point.
     this.renderTransientHistoryMessage(message);
   }
 
@@ -5412,7 +4862,6 @@ export default class ChatBubbles {
     const middleware = this.getMiddleware();
     const peerId = this.peerId;
     const generation = this.ephemeralHistoryGeneration;
-    // * the one an opening asked for along with its history, if it is still this chat's
     const opening = this.openingEphemeralHistory;
     this.openingEphemeralHistory = undefined;
     const request = opening?.peerId === peerId && opening.threadId === (this.chat.threadId || undefined) &&
@@ -5499,10 +4948,8 @@ export default class ChatBubbles {
   }
 
   public loadMoreHistory(top: boolean, justLoad = false) {
-    // this.log('loadMoreHistory', top);
     if(
       !this.peerId ||
-      /* TEST_SCROLL || */
       this.chat.setPeerPromise ||
       this.firstScreenRestPromise ||
       this.isHeavyAnimationInProgress ||
@@ -5520,22 +4967,13 @@ export default class ChatBubbles {
 
     if(top) {
       if(DEBUG) {
-        this.log('Will load more (up) history by id:', history[0], 'maxId:', history[history.length - 1], justLoad/* , history */);
+        this.log('Will load more (up) history by id:', history[0], 'maxId:', history[history.length - 1], justLoad);
       }
 
       this.getHistory1(history[0], true, undefined, undefined, justLoad, undefined, undefined, true);
     } else {
-      // let dialog = this.appMessagesManager.getDialogByPeerId(this.peerId)[0];
-      // const historyMaxId = await this.chat.getHistoryMaxId();
-
-      // // if scroll down after search
-      // if(history.indexOf(historyMaxId) !== -1) {
-      //   this.setLoaded('bottom', true);
-      //   return;
-      // }
-
       if(DEBUG) {
-        this.log('Will load more (down) history by id:', history[history.length - 1], justLoad/* , history */);
+        this.log('Will load more (down) history by id:', history[history.length - 1], justLoad);
       }
 
       this.getHistory1(history[history.length - 1], false, true, undefined, justLoad, undefined, undefined, true);
@@ -5543,12 +4981,9 @@ export default class ChatBubbles {
   }
 
   private onScroll = (ignoreHeavyAnimation?: boolean, scrollDimensions?: ScrollStartCallbackDimensions, forceDown?: boolean) => {
-    // return;
-
     if(this.isHeavyAnimationInProgress) {
       this.sliceViewportDebounced?.clearTimeout();
 
-      // * В таком случае, кнопка не будет моргать если чат в самом низу, и правильно отработает случай написания нового сообщения и проскролла вниз
       if(this.scrolledDown && !ignoreHeavyAnimation) {
         return;
       }
@@ -5558,15 +4993,12 @@ export default class ChatBubbles {
       this.setStickyDateManually();
     }
 
-    // lottieLoader.checkAnimations(false, 'chat');
-
     if(scrollDimensions && scrollDimensions.distanceToEnd < SCROLLED_DOWN_THRESHOLD && this.scrolledDown) {
       return;
     }
 
     const distanceToEnd = forceDown ? 0 : scrollDimensions?.distanceToEnd ?? this.scrollable.getDistanceToEnd();
-    if(/* !IS_TOUCH_SUPPORTED &&  */(this.scrollable.lastScrollDirection !== 0 && distanceToEnd > 0) || scrollDimensions || forceDown) {
-    // if(/* !IS_TOUCH_SUPPORTED &&  */(this.scrollable.lastScrollDirection !== 0 || scrollDimensions) && distanceToEnd > 0) {
+    if((this.scrollable.lastScrollDirection !== 0 && distanceToEnd > 0) || scrollDimensions || forceDown) {
       if(this.isScrollingTimeout) {
         clearTimeout(this.isScrollingTimeout);
       } else if(!this.chatInner.classList.contains('is-scrolling')) {
@@ -5583,14 +5015,11 @@ export default class ChatBubbles {
 
     this.checkIntersectingVideos();
 
-    // Recompute visible ranges (also on programmatic scroll); user-activity is fed only by real
-    // input events, so the scroll handler intentionally does NOT register activity here.
+    // user activity is fed only by real input events: the scroll handler does not register it
     this.scheduleReadMetricsBatch();
   };
 
-  // whether the list is at its end, and the button that takes it there with it
   private updateScrolledDown(distanceToEnd = this.scrollable.getDistanceToEnd(), forceDown?: boolean) {
-    // * what a bubble growing down holds under the screen's edge is under it all the same (`holdDownwardGrowth`)
     const held = this.downwardHold?.element;
     if(held) distanceToEnd += Math.max(0, held.scrollHeight - held.clientHeight);
     if(distanceToEnd < SCROLLED_DOWN_THRESHOLD && (forceDown || this.scrollable.loadedAll.bottom || this.chat.setPeerPromise || !this.peerId)) {
@@ -5621,19 +5050,18 @@ export default class ChatBubbles {
       const rectBubble = bubble.getBoundingClientRect();
       const distanceToVerticalCenter = Math.abs(rect.top + rect.height / 2 - centerY);
       let distanceBubbleToVerticalCenter = rectBubble.top > centerY ? rectBubble.top - centerY : centerY - rectBubble.bottom;
-      if(rectBubble.top < centerY && rectBubble.bottom > centerY) { // * if bubble is in the center
+      if(rectBubble.top < centerY && rectBubble.bottom > centerY) {
         distanceBubbleToVerticalCenter = 0;
       }
       return {
         video,
         rect,
-        /* , bubble */
         distance: distanceToVerticalCenter,
         distanceBubble: distanceBubbleToVerticalCenter
       };
     }).sort((a, b) => a.distance - b.distance);
     let closest = distances[0];
-    if(this.scrolledDown && closest) { // * if it's the last message
+    if(this.scrolledDown && closest) {
       distances.sort((a, b) => b.rect.bottom - a.rect.bottom);
       closest = distances[0];
     } else if(closest && closest.distance > 150 && closest.distanceBubble > 150) {
@@ -5651,7 +5079,6 @@ export default class ChatBubbles {
       this.lastPlayingVideo = video;
 
       if(video) {
-        // console.log('video', video);
         const animationItem = animationIntersector.getAnimations(video)[0];
         animationIntersector.toggleItemLock(animationItem, false);
         safePlay(video);
@@ -5677,12 +5104,9 @@ export default class ChatBubbles {
       this.destroyScrollable();
     }
 
-    this.scrollable = new Scrollable(null, 'IM', /* 10300 */300);
+    this.scrollable = new Scrollable(null, 'IM', 300);
     this.scrollable.container.classList.add('bubbles-scrollable');
-    // The history is one of the scrolls that has to be in the tab order — it is
-    // where the arrows scroll the conversation rather than reaching the composer
-    // (see `shouldPreserveKeyboardFocus`). A stop with no role and no name
-    // announces nothing when it is reached, so it carries both.
+    // the history is a scroll that has to be in the tab order (the arrows scroll it, `shouldPreserveKeyboardFocus`): a stop with no role and name announces nothing
     if(Modes.a11y) this.scrollable.container.tabIndex = 0;
     this.scrollable.container.setAttribute('role', 'region');
     this.scrollable.container.setAttribute('aria-label', I18n.format('AccDescr.MessageHistory', true));
@@ -5699,24 +5123,11 @@ export default class ChatBubbles {
 
     this.scrollable.container.append(this.paddingTop, this.chatInner, this.paddingBottom);
 
-    /* const getScrollOffset = () => {
-      //return Math.round(Math.max(300, appPhotosManager.windowH / 1.5));
-      return 300;
-    };
-
-    window.addEventListener('resize', () => {
-      this.scrollable.onScrollOffset = getScrollOffset();
-    });
-
-    this.scrollable = new Scrollable(this.bubblesContainer, 'y', 'IM', this.chatInner, getScrollOffset()); */
-
     this.scrollable.onAdditionalScroll = this.onScroll;
     this.scrollable.onScrolledTop = () => this.loadMoreHistory(true);
     this.scrollable.onScrolledBottom = () => this.loadMoreHistory(false);
-    // Keep the reflow anchor fresh so a window/PiP-window resize re-pins the user's real scroll
-    // position. Dedicated listener (not via onScroll) so it fires reliably on every scroll.
+    // Listen to scroll directly because the scrollable's callback can be deferred during heavy animations.
     this.listenerSetter.add(this.scrollable.container)('scroll', this.saveReflowScrollDebounced, {passive: true});
-    // this.scrollable.attachSentinels(undefined, 300);
 
     if(IS_TOUCH_SUPPORTED && false) {
       this.scrollable.container.addEventListener('touchmove', () => {
@@ -5767,11 +5178,7 @@ export default class ChatBubbles {
     }
   }
 
-  /**
-   * The observers let go of a bubble taken out of the list - deleted, or replaced by one rendered anew (that one
-   * registers its own as it renders). The observer holds what it watches: a bubble ejected still watched stayed in
-   * memory, with its DOM, until the chat was left. What is watched to be read may be the bubble's time (a post's)
-   */
+  // the observer holds what it watches: a bubble ejected while still watched stayed in memory with its DOM until the chat was left
   private unobserveBubble(bubble: HTMLElement) {
     const {observer} = this;
     if(!observer) {
@@ -5794,7 +5201,6 @@ export default class ChatBubbles {
     observer.unobserve(bubble, this.guestChatHintObserverCallback);
   }
 
-  /** Takes a bubble out for good (`ejectBubble`), its observers letting it go first */
   private ejectWatchedBubble(bubble: HTMLElement) {
     this.unobserveBubble(bubble);
     ejectBubble(bubble);
@@ -5856,11 +5262,6 @@ export default class ChatBubbles {
       placeholder.classList.add('bubble-delete-placeholder');
     }
 
-    // this.log.warn('destroy bubble', bubble, mid);
-
-    /* const mounted = this.getMountedBubble(mid);
-    if(!mounted) return; */
-
     if(this.getBubble(fullMid) === bubble) { // have to check because can clear bubble with same id later
       delete this.bubbles[fullMid];
     }
@@ -5891,9 +5292,7 @@ export default class ChatBubbles {
         }
       });
 
-      // * the room it leaves: a history shorter than the screen stands at the list's end (its least height), and what
-      // * goes out of it moves what is above it down instead of making the list shorter - without that the placeholder
-      // * had no height, and the history above jumped down at once
+      // a history shorter than the screen stands at the list's end: what goes out of it moves what is above it down, so the placeholder needs its height or the history jumps
       const scrollSize = this.scrollable.scrollSize;
       const historyTopMoved = historyTop?.parentElement ?
         historyTop.getBoundingClientRect().top + this.scrollable.scrollPosition - wasHistoryTop :
@@ -5904,8 +5303,7 @@ export default class ChatBubbles {
       const isGroupFirstBubble = bubble.classList.contains('is-group-first');
 
       placeholder.style.cssText = `width: 100%; height: ${height}px;`;
-      // top is in the remover container's coordinate system — the container fills .bubbles
-      // which extends past the visible viewport via inset-block: -page-chats-padding.
+      // Measure from the remover container, whose negative inset extends past the visible viewport.
       const removerRect = this.remover.parentElement.getBoundingClientRect();
       deletingItem.element.style.cssText = `position: absolute; z-index: 0; left: 0; right: 0; top: ${deletingItem.rect.top - removerRect.top}px; height: ${deletingItem.rect.height}px;`;
 
@@ -5917,49 +5315,24 @@ export default class ChatBubbles {
         }
       });
 
-      // * if joined groups that were splitted before with this bubble, let's insert placeholder inside of a new group
       if(deletingItem.previousElement && !deletingItem.previousElement.parentElement && canBeDeleted[0].previousSameKindElement) {
         canBeDeleted[0].previousSameKindElement.after(placeholder);
       } else {
         positionElementByIndex(placeholder, deletingItem.parentElement, deletingItem.index, -1);
-      }/*  else if(canBeDeleted[0].nextSameKindElement) {
-        canBeDeleted[0].nextSameKindElement.before(placeholder);
-      } */
-
-      // if(false && isDeletingOnlyBubble && isGroupLastBubble && !isGroupFirstBubble) {
-      //   canBeDeleted[1].element.after(placeholder);
-      // } else if(deletingItem.previousElement?.parentElement) {
-      //   deletingItem.previousElement.after(placeholder);
-      // } else if(deletingItem.nextElement?.parentElement) {
-      //   deletingItem.nextElement.before(placeholder);
-      // } else {
-      //   positionElementByIndex(placeholder, deletingItem.parentElement, deletingItem.index, -1);
-      // }
+      }
 
       scrollSaver.restore();
-      scrollSaver.save(); // * save again after moving elements
+      scrollSaver.save();
 
       const {duration, easing} = getTransition('standard');
       const options: KeyframeAnimationOptions = {duration, fill: 'forwards', easing};
 
-      // const contentWrapper = bubble.querySelector<HTMLElement>('.bubble-content-wrapper');
-      // const bubbleDeleteKeyframe: Keyframe = {transform: 'scale(0)'};
-      // const bubbleDeleteKeyframe: Keyframe = {transform: `translateX(${3 * (bubble.classList.contains('is-out') ? 1 : -1)}rem)`};
-      // const avatarContainer = isDeletingOnlyBubble && isGroupLastBubble && !isGroupFirstBubble && deletingItem.parentElement.querySelector<HTMLElement>('.bubbles-group-avatar-container');
       const avatarContainer = isDeletingOnlyBubble && isGroupLastBubble && !isGroupFirstBubble && deletingItem.parentElement.querySelector<HTMLElement>('.bubbles-group-avatar');
-      // const avatarForDeletion = isGroupLastBubble && isGroupFirstBubble && bubble.parentElement.querySelector<HTMLElement>('.bubbles-group-avatar');
-      // false && [contentWrapper, avatarForDeletion].filter(Boolean).forEach((element) => {
-      //   element.style.transformOrigin = `var(--transform-origin-inline-${bubble.classList.contains('is-out') ? 'end' : 'start'}) top`;
-      // });
       // * fix jumping floating avatar when height reaches 0px
-      const placeholderAnimation = placeholder.animate([/* {height: `${rect.height}px`},  */{height: '0.01px', marginBottom: '0px'}], options);
-      const deletionAnimation = deletingItem.element.animate([/* {opacity: 1},  */{/* filter: 'blur(8px)',  */opacity: 0/* , ...(isDeletingOnlyBubble ? bubbleDeleteKeyframe : {}) */}], options);
-      // const bubbleDeletionAnimation = /* deletingItem !== canBeDeleted[0] &&  */false && contentWrapper.animate([bubbleDeleteKeyframe], options);
-      // const avatarDeletionAnimation = false && avatarForDeletion && avatarForDeletion.animate([bubbleDeleteKeyframe], options);
-      // const avatarAnimation = avatarContainer ? avatarContainer.animate([{transform: `translateY(0px)`}, {transform: `translateY(-${deletingItem.marginBottom}px)`}], {...options/* , duration: +options.duration + 2000, fill: 'auto' */}) : undefined;
+      const placeholderAnimation = placeholder.animate([{height: '0.01px', marginBottom: '0px'}], options);
+      const deletionAnimation = deletingItem.element.animate([{opacity: 0}], options);
       const avatarAnimation = avatarContainer ? avatarContainer.animate([{transform: `translateY(-${deletingItem.marginBottom}px)`}, {transform: `translateY(-${deletingItem.marginBottom}px)`}], options) : undefined;
-      // const avatarAnimation = avatarContainer && avatarContainer.animate([{bottom: `0px`}, {bottom: `${deletingItem.marginBottom}px`}], {...options, duration: +options.duration + 200, fill: 'auto'});
-      const promises = [placeholderAnimation, deletionAnimation, avatarAnimation/* , bubbleDeletionAnimation, avatarDeletionAnimation */].filter(Boolean).map((animation) => animation.finished);
+      const promises = [placeholderAnimation, deletionAnimation, avatarAnimation].filter(Boolean).map((animation) => animation.finished);
       const promise = Promise.all(promises).then(() => {
         placeholder.remove();
         deletingItem.element.remove();
@@ -5974,8 +5347,6 @@ export default class ChatBubbles {
     } else {
       bubble.middlewareHelper.destroy();
     }
-
-    // this.reactions.delete(mid);
   }
 
   public animateSomethingWithScroll(promise: Promise<any>, scrollSaver?: ScrollSaver, resizeTarget?: Element) {
@@ -6022,21 +5393,13 @@ export default class ChatBubbles {
 
     animationIntersector.checkAnimations(false, this.chat.animationGroup);
     this.deleteEmptyDateGroups();
-    // * from where they were, the room of those deleted held by their placeholders
     showRegroup?.();
 
     if(!ignoreOnScroll) {
       this.scrollable.onScroll();
-      // this.onScroll();
     }
   }
 
-  /**
-   * The messages beside those about to be deleted: a group the deletion joins, ends or starts changes them (a name
-   * shown first in a group only, a tail, the room under a group), shown changing as an edit is (`bubbleTransitions`)
-   * rather than at once; and the avatar of a group joined to the next one goes to the one the joined group keeps.
-   * Returns what shows it, once the messages are deleted
-   */
   private captureRegroup(deleting: HTMLElement[]) {
     const deleted = new Set(deleting);
     const bubbles = Array.from(this.chatInner.querySelectorAll<HTMLElement>('.bubble[data-mid]'));
@@ -6062,7 +5425,6 @@ export default class ChatBubbles {
       return;
     }
 
-    // * a change being shown goes to its end first (`modifyBubble`): this one just changes
     const transition = this.bubbleTransitionPromise ? undefined : captureBubbleTransition({
       bubbles: beside,
       container: this.scrollable.container,
@@ -6072,17 +5434,13 @@ export default class ChatBubbles {
     });
     const measureAvatars = transition ? this.captureGroupAvatars(beside) : undefined;
     return () => {
-      // * all of it read before anything is put in the page
+      // Measure the avatar destinations before starting the bubble transition, which can change their measured positions.
       const putAvatars = measureAvatars?.();
       this.showBubbleTransition(transition);
       putAvatars?.();
     };
   }
 
-  /**
-   * Two groups of one sender joined have one avatar, by the last message: the other one goes down to it with the end of
-   * its group, fading (as Telegram for Android has a group's avatar go with its last message), rather than at once
-   */
   private captureGroupAvatars(beside: Iterable<HTMLElement>) {
     const getAvatar = (bubble: HTMLElement) => {
       return bubble.parentElement?.querySelector<HTMLElement>(':scope > .bubbles-group-avatar-container > .bubbles-group-avatar');
@@ -6096,14 +5454,12 @@ export default class ChatBubbles {
       }
     }
 
-    // * measured once the messages are deleted; returns what puts the avatars that went on their way
     return () => {
       const gone = avatars.filter(({avatar}) => !avatar.isConnected);
       if(!gone.length) {
         return;
       }
 
-      // * the box they are put in, in the middle of its own (`.bubbles-remover`)
       const removerRect = this.remover.getBoundingClientRect();
       const ways = gone.map(({avatar, bubble, rect}) => {
         const kept = bubble.isConnected ? getAvatar(bubble) : undefined;
@@ -6114,7 +5470,6 @@ export default class ChatBubbles {
         const {duration, easing} = getTransition('standard');
         const motion = liteMode.isAvailable('motion');
         for(const {avatar, rect, way} of ways) {
-          // * in a box of its size: the avatar sticks to the screen's edges where it is (`position: sticky`)
           const holder = document.createElement('div');
           holder.style.cssText = 'position: absolute; z-index: 1;';
           layOut(holder, fromOrigin(rect, {x: removerRect.left, y: removerRect.top}));
@@ -6132,9 +5487,7 @@ export default class ChatBubbles {
   }
 
   private pollExtendedMediaMessages() {
-    // * of what can be seen, as tdesktop polls the items it paints: not of a chat another one is opened over, nor of
-    // * one whose column a phone has left for the chat list or the profile (a preview stands by itself, over the
-    // * others), nor in a hidden tab - the next round asks once it is seen again
+    // polled only for what can be seen, as tdesktop: not a chat another is opened over, a column a phone has left, nor a hidden tab
     const {appImManager} = this.chat;
     const isOffScreen = appImManager.chats.includes(this.chat) &&
       (appImManager.chat !== this.chat || !appImManager.isChatColumnShown());
@@ -6142,15 +5495,10 @@ export default class ChatBubbles {
       return;
     }
 
-    // * of the list on screen: one on its way out keeps its bubbles, and their mids, until it is taken out
     const mids = Array.from(this.extendedMediaMessages).filter((mid) => this.getBubble(this.peerId, mid));
     return mids.length ? this.managers.appMessagesManager.getExtendedMedia(this.peerId, mids) : undefined;
   }
 
-  /**
-   * Paid media not bought yet is asked for every 30 seconds while bubbles of it are rendered and seen (tdesktop's
-   * `ViewsManager::pollExtendedMedia`): what is bought comes as updates. A round that failed is over too
-   */
   private setExtendedMediaMessagesPollInterval() {
     if(this.pollExtendedMediaMessagesPromise || !this.extendedMediaMessages.size) {
       return;
@@ -6165,12 +5513,7 @@ export default class ChatBubbles {
     });
   }
 
-  /**
-   * Room above a history too short to scroll, for the list to scroll to its end in as it changes there. It stays for as
-   * long as anything that asked for it is still on its way: a message that comes while the list scrolls to the one
-   * before it scrolls in it too, and the room taken back as the first scroll ends left the second with nothing to
-   * scroll, the history jumping up by the new message's height
-   */
+  // the room stays while anything that asked for it is on its way: taking it back as the first scroll ends left a second with nothing to scroll
   private setTopPadding(middleware = this.getMiddleware()) {
     if(this.topPaddingHolds) {
       return this.holdTopPadding(middleware);
@@ -6180,20 +5523,9 @@ export default class ChatBubbles {
     if(this.chat.type !== ChatType.Scheduled) {
       const {clientHeight, scrollHeight} = this.scrollable.container;
       isPaddingNeeded = clientHeight === scrollHeight;
-      /* const firstEl = this.chatInner.firstElementChild as HTMLElement;
-      if(this.chatInner.firstElementChild) {
-        const visibleRect = getVisibleRect(firstEl, this.scrollable.container);
-        isPaddingNeeded = !visibleRect.overflow.top && (visibleRect.rect.top - firstEl.offsetTop) !== this.scrollable.container.getBoundingClientRect().top;
-      } else {
-        isPaddingNeeded = true;
-      } */
 
       if(isPaddingNeeded) {
-        /* const add = clientHeight - scrollHeight;
-        this.chatInner.style.paddingTop = add + 'px';
-        this.scrollable.scrollTop += add; */
-        // * on top of the list's least height (`.bubbles-inner` is `content-box`): what fills the list, the
-        // * unknown user's card, keeps its height
+        // on top of the list's least height (`.bubbles-inner` is `content-box`), so what fills the list keeps its height
         this.chatInner.style.paddingTop = clientHeight + 'px';
         this.scrollable.setScrollPositionSilently(scrollHeight);
         return this.holdTopPadding(middleware);
@@ -6203,7 +5535,6 @@ export default class ChatBubbles {
     return {isPaddingNeeded, unsetPadding: undefined as () => void};
   }
 
-  // * the room is taken back by the last of those holding it to let go, each of them once
   private holdTopPadding(middleware: Middleware) {
     ++this.topPaddingHolds;
     let released = false;
@@ -6222,15 +5553,11 @@ export default class ChatBubbles {
     };
   }
 
-  /**
-   * @param sent the user's own, sent from here (`history_append`): the list goes to it whatever happens meanwhile
-   */
   private renderNewMessage(message: MyMessage, scrolledDown?: boolean, sendFlight?: SendFlight, sent?: boolean) {
     const promise = this._renderNewMessage(message, scrolledDown, sendFlight, sent);
     this.renderNewPromises.add(promise);
     promise.catch(noop).finally(() => {
       this.renderNewPromises.delete(promise);
-      // a message that is not shown at the end of the list after all does not fly
       if(sendFlight && !sendFlight.launched) {
         sendFlight.abort(true);
       }
@@ -6239,8 +5566,7 @@ export default class ChatBubbles {
   }
 
   private async _renderNewMessage(message: MyMessage, scrolledDown?: boolean, sendFlight?: SendFlight, sent?: boolean) {
-    if(!this.scrollable.loadedAll.bottom) { // seems search active or sliced
-      // this.log('renderNewMessagesByIds: seems search is active, skipping render:', mids);
+    if(!this.scrollable.loadedAll.bottom) {
       const setPeerPromise = this.chat.setPeerPromise;
       if(setPeerPromise) {
         const middleware = this.getMiddleware();
@@ -6282,9 +5608,6 @@ export default class ChatBubbles {
       return;
     }
     // ! should scroll even without new messages
-    /* if(!mids.length) {
-      return;
-    } */
 
     const isSponsored = message._ === 'message' && message.pFlags.sponsored;
     if(isSponsored) {
@@ -6305,30 +5628,20 @@ export default class ChatBubbles {
       this.cleanupPlaceholders(placeholder);
     }
 
-    // * the room for the list to go up to the message in: only the scroll there takes it back
     const {isPaddingNeeded, unsetPadding} = scrolledDown ? this.setTopPadding(middleware) : {};
 
     if(scrolledDown) {
-      // A forward/reply send collapses the input helper, kicking off
-      // chat.preservePaddingScroll() — a 250ms loop pinning the view to the absolute
-      // bottom every frame. That pin would follow the new bubble down instantly,
-      // leaving the animated scrollToEnd() below with nothing to animate (no reveal,
-      // most visibly when forwarding a tall message). Cancel it before the new bubble
-      // inflates scrollHeight so the reveal animation owns the scroll.
+      // a forward/reply send collapses the input helper, starting chat.preservePaddingScroll(): that pin would follow the new bubble down and leave the animated scrollToEnd() nothing to animate
       this.chat.cancelPreservePaddingScroll();
     }
 
-    // * at the end the list goes to the message, which goes in in sight; anywhere else it goes in out of sight (sight is
-    // * a widget's: it keeps its place and starts as it comes near the screen, holding none of the queue up)
     const promise = groupedBubbleRender ?
       groupedBubbleRender.then(() => this.messagesQueuePromise) :
       this.performHistoryResult({history: [message]}, false, undefined, scrolledDown ? undefined : OUT_OF_SIGHT);
     if(scrolledDown) {
       promise.then(() => {
         if(!middleware()) return;
-        // * a post opened in the meantime, or still opening as it came, grows down from where it stands: a message not sent
-        // * from here does not take the list past it (`changeBubble`), and the room made for the way there goes with what
-        // * is in sight kept in place
+        // A downward growth may finish while this message renders. The arrival must still leave the reader at the opened post.
         if((downwardGrowths !== this.downwardGrowths || duringDownwardGrowth) && !sent) {
           if(isPaddingNeeded) {
             const scrollSaver = this.createScrollSaver(false);
@@ -6340,32 +5653,19 @@ export default class ChatBubbles {
           return;
         }
 
-        // this.log('renderNewMessagesByIDs: messagesQueuePromise after', this.scrollable.isScrolledDown);
-        // this.scrollable.scrollTo(this.scrollable.scrollHeight, 'top', true, true, 5000);
-
         let bubble: HTMLElement;
         if(this.chat.type === ChatType.Scheduled) {
           bubble = this.getBubble(fullMid);
         }
 
-        // the composer may have shrunk since the message came (a multi-line draft cleared), pinning the view
-        // to the bottom: the pin would jump to the new end before the scroll below has started
+        // the composer may have shrunk since the message came, pinning the view to the bottom: the pin would jump to the new end before the scroll below starts
         this.chat.cancelPreservePaddingScroll();
-        // a message that flies in has the list follow it as iOS has it: in the time and the curve of its way up
         const promise = bubble ? this.scrollToBubbleEnd(bubble) : this.scrollToEnd(sendFlight && SEND_FLIGHT_SCROLL);
         if(isPaddingNeeded) {
-          // it will be called only once even if was set multiple times (that won't happen)
           promise.then(unsetPadding);
         }
 
-        // the message may have been sent before its bubble came out, and the bubble is under its new id then
         sendFlight?.launch(this.getBubble(message.peerId, this.changedMids.get(message.mid) ?? message.mid));
-
-        // this.scrollable.scrollIntoViewNew(this.chatInner, 'end');
-
-        /* setTimeout(() => {
-          this.log('messagesQueuePromise afterafter:', this.chatInner.childElementCount, this.scrollable.scrollHeight);
-        }, 10); */
       });
     }
 
@@ -6384,10 +5684,8 @@ export default class ChatBubbles {
     forceDuration?: number,
     focusOn?: MessageFocus,
     transitionFunction?: (value: number) => number,
-    // * whether the scroll keeps to the bubble on the way and a while after (`follow` below)
     follow = position !== 'end'
   ) {
-    // * where to goes by the whole of a bubble growing down, not by its growth held at the screen's edge
     this.endDownwardHold();
     const bubble = findUpClassName(element, 'bubble');
 
@@ -6395,44 +5693,27 @@ export default class ChatBubbles {
       this.log.error('element is not connected', bubble);
     }
 
-    // * the text about to be lit up may sit in a collapsed details of a rich message: opened before anything here is
-    // * measured, so the scroll lands where it would if it had been open
+    // Open collapsed details before measuring scroll geometry so the target includes the newly revealed text.
     if(focusOn?.textHighlight) {
       this.expandBubbleTextDetails(element, focusOn.textHighlight);
     }
 
     let fallbackToElementStartWhenCentering: HTMLElement;
-    // * if it's a start, then scroll to start of the group
     if(bubble && position !== 'end') {
       const item = this.bubbleGroups.getItemByBubble(bubble);
       if(item && item.group.firstItem === item && whichChild(item.group.container) === (this.stickyIntersector ? STICKY_OFFSET : 1)) {
         const dateGroup = item.group.container.parentElement;
-        // if(whichChild(dateGroup) === 0) {
         fallbackToElementStartWhenCentering = dateGroup;
-        // position = 'start';
-        // element = dateGroup;
-        // }
       }
     }
 
-    // const isLastBubble = this.getLastBubble() === bubble;
-    /* if(isLastBubble) {
-      element = this.getLastDateGroup();
-    } */
-
-    // Scroll positions are computed against bubblesViewport (the visible bubble area)
-    // rather than scrollable.container, which extends into the topbar and chat-input
-    // zones via inset-block: -page-chats-padding.
+    // computed against bubblesViewport: scrollable.container extends into the topbar and chat-input zones (inset-block: -page-chats-padding)
     const bubblesViewportRect = this.chat.bubblesViewport.getBoundingClientRect();
     const containerRect = this.scrollable.container.getBoundingClientRect();
-    // For 'end', fastSmoothScroll's path uses raw containerRect.bottom and isn't
-    // overridable, so compensate via margin to land at viewport.bottom instead.
+    // for 'end', fastSmoothScroll uses raw containerRect.bottom and is not overridable: compensate via margin
     const margin = 4 + (position === 'end' ? containerRect.bottom - bubblesViewportRect.bottom : 0);
 
-    // * a bubble that does not fit the screen is centered by its start, so the part we are
-    // * jumping to can stay far below it — center that part instead then: measured as the scroll
-    // * starts and again on the way, a widget above it in the bubble starting moves it, and may make
-    // * the bubble taller than the screen
+    // a bubble that does not fit the screen is centered by its start: center the part jumped to instead, measured as the scroll starts and on the way (a widget above it starting moves it)
     const measureFocus = position === 'center' && focusOn ?
       () => this.measureFocus(element, focusOn, bubblesViewportRect.height, {
         startElement: fallbackToElementStartWhenCentering || element,
@@ -6454,38 +5735,25 @@ export default class ChatBubbles {
       forceDuration,
       transitionFunction,
       axis: 'y',
-      // a jump to a message: what changes height on the way — a widget starting as it comes near the screen — moves the
-      // bubble, and the scroll lands where the bubble is then; the end of the list keeps itself (sending, new messages)
       follow,
       getFocus: measureFocus,
       getNormalSize: isChangingHeight ? ({rect}) => {
-        // return rect.height;
-
         let height = windowSize.height;
-        // height -= this.chat.topbar.container.getBoundingClientRect().height;
         height -= this.container.offsetTop;
         height -= mediaSizes.isMobile || windowSize.height < 570 ? 58 : 78;
         if(isTogglingHelper && isAddingHelper) {
           height -= mediaSizes.isMobile || windowSize.height < 570 ? 40 : 36;
         }
         return height;
-
-        /* const rowsWrapperHeight = this.chat.input.rowsWrapper.getBoundingClientRect().height;
-        const diff = rowsWrapperHeight - 54;
-        return rect.height + diff; */
       } : () => bubblesViewportRect.height,
-      // * the position is read again when the scroll starts
       getElementPosition: ({elementRect}) => elementRect.top - bubblesViewportRect.top,
-      // * not where there is a part to center (getFocus)
       fallbackToElementStartWhenCentering,
       startCallback: (dimensions) => {
-        // this.onScroll(true, this.scrolledDown && dimensions.distanceToEnd <= SCROLLED_DOWN_THRESHOLD ? undefined : dimensions);
         this.onScroll(true, dimensions);
 
         if(this.updateGradient) {
           const {gradientRenderer} = this.chat;
           gradientRenderer?.toNextPosition(dimensions.getProgress);
-          // * the outgoing bubbles' freeform gradient moves with it, and a copy flying into it lands in its new colour
           if(advanceOutgoingMessageGradient(this.container, dimensions.duration)) {
             this.sendFlights?.followGradient();
           }
@@ -6494,7 +5762,6 @@ export default class ChatBubbles {
       }
     });
 
-    // fix flickering date when opening unread chat and focusing message
     if(forceDirection === FocusDirection.Static) {
       this.scrollable.lastScrollPosition = this.scrollable.scrollPosition;
     }
@@ -6507,10 +5774,6 @@ export default class ChatBubbles {
   }
 
   public async scrollToBubbleEnd(bubble: HTMLElement, scroll?: ScrollTiming) {
-    /* if(DEBUG) {
-      this.log('scrollToNewLastBubble: will scroll into view:', bubble);
-    } */
-
     if(bubble) {
       this.scrollingToBubble = bubble;
       const middleware = this.getMiddleware();
@@ -6520,32 +5783,13 @@ export default class ChatBubbles {
     }
   }
 
-  // ! can't get it by chatInner.lastElementChild because placeholder can be the last...
-  // private getLastDateGroup() {
-  //   let lastTime = 0, lastElem: HTMLElement;
-  //   for(const i in this.dateMessages) {
-  //     const dateMessage = this.dateMessages[i];
-  //     if(dateMessage.firstTimestamp > lastTime) {
-  //       lastElem = dateMessage.container;
-  //       lastTime = dateMessage.firstTimestamp;
-  //     }
-  //   }
-
-  //   return lastElem;
-  // }
-
   public async scrollToBubbleIfLast(bubble: HTMLElement) {
     if(this.getLastBubble() === bubble) {
-      // return this.scrollToBubbleEnd(bubble);
       return this.scrollToEnd();
     }
   }
 
-  /**
-   * What a jump lights up waits for: the scroll to it to settle, and a list rendered anew to have come in — lit up
-   * while it zooms in, the bubble flashes unseen and the text is measured at the zoom's scale, the found words
-   * painted off their place
-   */
+  // Wait for the opening zoom as well as the scroll because the zoom scales the boxes used to place text highlights.
   private waitForJumpToSettle(scroll: Promise<any>) {
     return Promise.all([scroll, this.ladderAppearance]);
   }
@@ -6555,7 +5799,7 @@ export default class ChatBubbles {
     if(element.dataset[datasetKey]) {
       clearTimeout(+element.dataset[datasetKey]);
       element.classList.remove('is-highlighted');
-      void element.offsetWidth; // reflow
+      void element.offsetWidth;
     }
 
     element.classList.add('is-highlighted');
@@ -6567,11 +5811,6 @@ export default class ChatBubbles {
     this.highlightBubbleText(element, textHighlight);
   }
 
-  /**
-   * Marks the bubble (or a single grouped document inside it) as the active one — the target of an
-   * opened context menu. Paints the very same highlight ChatSelection paints on a selected message,
-   * but never doubles it: an already selected element is left alone.
-   */
   public toggleActiveBubble(element: HTMLElement, active: boolean) {
     const datasetKey = 'activeTimeout';
     if(element.dataset[datasetKey]) {
@@ -6589,7 +5828,6 @@ export default class ChatBubbles {
       return;
     }
 
-    // * the selection has taken the highlight over in the meantime (or there is nothing to animate)
     if(element.classList.contains('is-selected') || !liteMode.isAvailable('animations')) {
       element.classList.remove('is-active', 'is-active-backwards');
       return;
@@ -6602,11 +5840,6 @@ export default class ChatBubbles {
     }, BUBBLE_ACTIVE_DURATION);
   }
 
-  /**
-   * Lights up the search query / the quote inside the bubble text. Together with the flash
-   * above it looks the way tdesktop does it: the whole bubble flashes, the flash "collapses"
-   * onto the found text, which stays a while and fades away.
-   */
   private highlightBubbleText(element: HTMLElement, match?: TextHighlightMatch) {
     this.bubbleTextHighlights.get(element)?.();
     this.bubbleTextHighlights.delete(element);
@@ -6614,7 +5847,6 @@ export default class ChatBubbles {
       return;
     }
 
-    // * the collapsed details holding it are opened on the way here already, unless no scroll took it here
     const prepared = this.expandBubbleTextDetails(element, match);
     if(!prepared) {
       return;
@@ -6622,8 +5854,7 @@ export default class ChatBubbles {
 
     const {container, match: containerMatch} = prepared;
 
-    // * `.message` is positioned and paints below `.bubble-content` background — full line boxes,
-    // * appearing iOS-style: the whole text selected, then narrowing down onto the match
+    // `.message` is positioned and paints below the `.bubble-content` background: full line boxes, the whole text selected then narrowing onto the match
     const highlight = highlightText({
       container,
       match: containerMatch,
@@ -6647,10 +5878,6 @@ export default class ChatBubbles {
     });
   }
 
-  /**
-   * opens, at once, the collapsed details of a rich message that hold the match a highlight is about to light up;
-   * gives back the text container and the match as that container counts it, ready to be highlighted
-   */
   private expandBubbleTextDetails(element: HTMLElement, match: TextHighlightMatch) {
     const container = this.getBubbleTextContainer(element);
     if(!container) {
@@ -6662,16 +5889,13 @@ export default class ChatBubbles {
     return {container, match: containerMatch};
   }
 
-  /** a match as the text it is looked for in counts: a rich message's quote counts its offset in its texts */
   private getBubbleTextMatch(container: HTMLElement, match: TextHighlightMatch): TextHighlightMatch {
     return match?.type === 'quote' && match.offset !== undefined ?
       {...match, offset: getRichQuoteTextOffset(container, match.offset, BUBBLE_TEXT_HIGHLIGHT_SKIP)} :
       match;
   }
 
-  /** the text a highlight applies to — `element` is either the bubble or an album/document item inside it */
   private getBubbleTextContainer(element: HTMLElement) {
-    // * an album has one caption, the bubble's — a document of a group has its own
     if(element.classList.contains('album-item')) {
       element = findUpClassName(element, 'bubble');
     }
@@ -6679,19 +5903,13 @@ export default class ChatBubbles {
     return element.classList.contains('bubble') ? element.querySelector<HTMLElement>('.message') : element;
   }
 
-  /**
-   * Where the focused part sits inside the bubble (its offset from the bubble's top and its
-   * height), but only when the bubble is too tall to be centered as a whole and the scroll that
-   * happens instead — the start of `plainScroll.startElement` put at the top of the viewport —
-   * does not bring that part into view either (tdesktop: AdjustScrollForRange).
-   */
   private measureFocus(
     element: HTMLElement,
     focusOn: MessageFocus,
     viewportHeight: number,
     plainScroll: {startElement: HTMLElement, margin: number}
   ) {
-    // * the same size fastSmoothScroll compares against before it gives up on centering
+    // Keep this height threshold in sync with fastSmoothScroll's cutoff for centering the whole target.
     if(element.scrollHeight < viewportHeight) {
       return;
     }
@@ -6709,19 +5927,13 @@ export default class ChatBubbles {
     }
 
     const {startElement, margin} = plainScroll;
-    if(rect.bottom - startElement.getBoundingClientRect().top + margin <= viewportHeight) { // * shown anyway
+    if(rect.bottom - startElement.getBoundingClientRect().top + margin <= viewportHeight) {
       return;
     }
 
     return {offset: rect.top - element.getBoundingClientRect().top, height: rect.height};
   }
 
-  /**
-   * What a jump to `fullMid` lands on — lights up, plays: the one item of an album (or of a group
-   * of documents) it points at, as the other clients do, or every item when a link names the album
-   * as a whole — a message link without `?single`. `element` is the bubble, or the item
-   * `getMountedBubble` found.
-   */
   private getJumpTargets(element: HTMLElement, fullMid: FullMid, wholeAlbum?: boolean): HTMLElement[] {
     const bubble = findUpClassName(element, 'bubble');
     const items = bubble ? this.getBubbleGroupedItems(bubble) : [];
@@ -6730,7 +5942,6 @@ export default class ChatBubbles {
     }
 
     if(wholeAlbum) {
-      // * a group of documents paints no flash of its own, only its items do
       return bubble.classList.contains('is-multiple-documents') ? items : [bubble];
     }
 
@@ -6739,11 +5950,6 @@ export default class ChatBubbles {
     return [item || element];
   }
 
-  /**
-   * what the jump is about inside the message: the text about to be lit up, the poll answer, or
-   * the item of an album (`targets`, see `getJumpTargets`) — unless the text is, which is the
-   * album's caption then
-   */
   private getMessageFocus(
     bubble: HTMLElement,
     fullMid: FullMid,
@@ -6760,7 +5966,6 @@ export default class ChatBubbles {
     return highlight || element ? {textHighlight: highlight, element} : undefined;
   }
 
-  /** the rest of a rich message's part, not shown yet, that has the quote a jump is to light up */
   private getJumpQuoteRest(bubble: HTMLElement, highlight?: TextHighlightMatch) {
     if(highlight?.type !== 'quote') return;
     const page = findRichQuotePage(bubble);
@@ -6768,12 +5973,6 @@ export default class ChatBubbles {
     return rest?.holds(highlight.source ?? highlight.text, highlight.offset) ? rest : undefined;
   }
 
-  /**
-   * Centres a jump's message, and lights up what the jump is about once it is there (iOS waits for the scroll as well —
-   * lit up on the way, it plays while the message still travels). A quote in the rest of a rich message's part has the
-   * rest asked for as the scroll goes, as iOS has it: opened once the message is there, then scrolled to and lit up; the
-   * message alone is lit up if the rest does not come. Gives back the scroll to the message
-   */
   private scrollToJumpTarget(options: {
     bubble: HTMLElement,
     fullMid: FullMid,
@@ -6790,43 +5989,33 @@ export default class ChatBubbles {
       return this.scrollToBubble(bubble, 'center', forceDirection, undefined, focusOn, undefined, follow);
     };
 
-    // * not to a quote that is not there: the part's text nearest where it would be is something else. Nor kept to
-    // * the message once there (`follow`): the rest opening would move what it keeps to, and the scroll to the quote
-    // * comes after
+    // not to a quote that is not there (the part's text nearest where it would be is something else), nor kept to the message once there: the rest opening would move what it keeps to
     const focusOn = this.getMessageFocus(bubble, fullMid, rest ? undefined : highlight, pollOption, targets);
     const scroll = scrollTo(focusOn, options.forceDirection, rest ? false : undefined);
     const settled = this.waitForJumpToSettle(scroll);
-    // * whether to light it up with the text it is about; nothing is lit up when the person has moved on
     let landed: Promise<boolean | undefined>;
     if(!rest) {
       landed = settled.then(() => true);
     } else {
-      // * the jump is the person's no longer once they have moved the list from where it took them (a scroll, a link
-      // * of the post followed), pressed anything in it, or left the chat (another opened over it, the list on a
-      // * phone): the rest still opens, and nothing takes them back to the quote. Moved: the list scrolled, and the
-      // * message with it — what changes in the list moves only one of the two: above the screen, the scroll makes up
-      // * for it and the message stays; in a history shorter than the screen (it stands at the bottom, with nothing to
-      // * scroll) the message moves alone, the rest growing too. Read as the first scroll arrives, the chat's opening
-      // * animation not over yet: what that moves is not the list
+      // the jump is the person's no longer once they moved the list from where it took them, pressed anything in it, or left the chat: the rest still opens, nothing takes them back. Read as the first scroll arrives, the chat's opening animation not over: what that moves is not the list
       const {container, scrollable} = this;
       const {appImManager} = this.chat;
       const getPlace = () => ({top: bubble.getBoundingClientRect().top, position: scrollable.scrollPosition});
       let arrivedAt: ReturnType<typeof getPlace>, pressed = false;
       const onPress = (e: Event) => {
-        // * a pointer's click ends what its mousedown began, counted then: one began before the jump (a touch device
-        // * jumps on mousedown) is not a press of its own; a key's or a screen reader's has no mousedown
+        // a pointer's click ends what its mousedown began, counted then (a touch device jumps on mousedown); a key's or a screen reader's has no mousedown
         if((e.type === 'click' || e.type === 'auxclick') && (e as MouseEvent).detail) return;
         pressed = true;
       };
       USER_PRESS_EVENTS.forEach((event) => container.addEventListener(event, onPress, {capture: true}));
       void scroll.then(() => arrivedAt = getPlace());
+      // A reader's scroll moves both measurements. Layout growth can move either the bubble or the scroll position on its own.
       const isMoved = () => {
         const place = getPlace();
         return Math.abs(place.top - arrivedAt.top) > 1 && Math.abs(place.position - arrivedAt.position) > 1;
       };
       const goesOn = () => !pressed && middleware() && appImManager.chat === this.chat && appImManager.isChatColumnShown() &&
         bubble.isConnected && !isMoved();
-      // * shown or not, once the message is there: not flashed on its way
       landed = Promise.all([rest.open(settled), settled]).then(([shown]) => {
         USER_PRESS_EVENTS.forEach((event) => container.removeEventListener(event, onPress, {capture: true}));
         if(!goesOn()) return;
@@ -6854,7 +6043,6 @@ export default class ChatBubbles {
   }
 
   public getDateForDateContainer(timestamp: number) {
-    // welcome messages are not a timeline: one heading over all of them, as on Android
     if(this.chat.type === ChatType.Welcome) {
       return {date: new Date(1000), dateTimestamp: 1000};
     }
@@ -6874,7 +6062,6 @@ export default class ChatBubbles {
     }
 
     const bubble = this.createDateBubble(timestamp, date);
-    // bubble.classList.add('is-sticky');
     const fakeBubble = this.createDateBubble(timestamp, date);
     fakeBubble.classList.add('is-fake');
 
@@ -6924,8 +6111,6 @@ export default class ChatBubbles {
   }
 
   public destroy() {
-    // this.chat.log.error('Bubbles destroying');
-
     this.readMetricsTracker?.finalizeAll();
     this.releaseChatInnerMiddleware();
     this.sendFlights.abortAll();
@@ -6972,26 +6157,18 @@ export default class ChatBubbles {
   public cleanup(bubblesToo = false) {
     this.log('cleanup');
 
-    // Content is about to be wiped (peer switch / screen teardown) — end every read-metrics phase.
     this.readMetricsTracker?.finalizeAll();
     this.readMetricsBubbles.clear();
 
     this.bubbles = {}; // clean it before so sponsored message won't be deleted faster on peer changing
-    // //console.time('appImManager cleanup');
     this.setLoaded('top', false, false);
     this.setLoaded('bottom', false, false);
 
-    // cancel scroll
     cancelAnimationByKey(this.scrollable.container);
 
-    // do not wait ending of previous scale animation
     interruptHeavyAnimation();
 
-    // if(TEST_SCROLL !== undefined) {
-    //   TEST_SCROLL = TEST_SCROLL_TIMES;
-    // }
-
-    this.guestChatHintShown = false; // re-arm the guest-bot hint for the next chat-open (capped total by seenTooltips)
+    this.guestChatHintShown = false;
     this.skippedMids.clear();
     this.dateMessages = {};
     this.bubbleGroups?.cleanup();
@@ -7002,7 +6179,6 @@ export default class ChatBubbles {
     this.renderNewPromises.clear();
     this.changedMids.clear();
 
-    // clear messages
     if(bubblesToo) {
       this.scrollable.replaceChildren(this.paddingTop, this.paddingBottom);
       this.chatInner.replaceChildren();
@@ -7012,7 +6188,6 @@ export default class ChatBubbles {
     this.firstUnreadBubble = null;
     this.firstUnreadFullMid = undefined;
     this.attachedUnreadBubble = false;
-    // * a bubble of the chat being left: re-pinning to it means nothing now, and keeping it kept its subtree
     this.reflowAnchor = undefined;
 
     this.batchProcessor.clear();
@@ -7030,7 +6205,6 @@ export default class ChatBubbles {
     this.getSponsoredMessagePromise = undefined;
     this.sponsoredMessagesLoaded = false;
     this.sponsoredMessagesMids = [];
-    // * the next chat's ads have the same ids
     this.sponsoredMessages = [];
     this.sponsoredMessagesAvailable = [];
     this.sponsoredAfterMids.clear();
@@ -7073,8 +6247,6 @@ export default class ChatBubbles {
       this.solidMessageBodyLayoutFrame = undefined;
     }
     this.solidMessageBodyFollow = undefined;
-    // a change of a bubble still being shown goes on in the chat it leaves: the new one does not wait for it; nor are the
-    // changes still to be made to its bubbles made (they would act on the new one: its unread messages, its pins)
     this.bubbleTransitionPromise = this.bubbleTransition = undefined;
     this.batchingModifying = this.batchingTransitions = this.batchingDownward = this.growingDownward = undefined;
     this.batchingModified?.resolve();
@@ -7093,14 +6265,11 @@ export default class ChatBubbles {
     ++this.testPeerNonContactRequest;
 
     this.scrollingToBubble = undefined;
-    // //console.timeEnd('appImManager cleanup');
 
     this.topPaddingHolds = 0;
 
     this.renderingMessages.clear();
     this.bubblesToReplace.clear();
-
-    // this.reactions.clear();
 
     if(this.isScrollingTimeout) {
       clearTimeout(this.isScrollingTimeout);
@@ -7117,13 +6286,7 @@ export default class ChatBubbles {
     }
   }
 
-  // * settles the bot START button once the history has loaded, like iOS and Android: shown only
-  // * for a chat that turned out empty, and never a /start sent on the user's behalf, while a start
-  // * parameter from a link goes out at once when the chat already has messages. A link to the
-  // * chat that is already open (`startAtOnce`) starts it even when it is empty, as every official
-  // * client does — but not a blocked bot (tdesktop): START unblocks it on a tap. Whether it is blocked is
-  // * known for a link's parameter before it goes: a profile that ran out is asked anew (the request the start
-  // * waits for anyway), and one that does not come keeps the block
+  // START (never a /start sent on the user's behalf) is for an empty chat; a link's start parameter goes at once when the chat has messages. A link to the already open chat starts it even when empty, as every official client does, but not a blocked bot (tdesktop): START unblocks it on a tap
   private settleBotStart(middleware: () => boolean, startAtOnce?: boolean) {
     if(!this.chat.isBot) {
       return;
@@ -7144,12 +6307,12 @@ export default class ChatBubbles {
 
       if(!isFromLink) {
         this.chat.input.setStartParam(isNeeded ? BOT_START_PARAM : undefined);
-      } else if(block?.error && !isNeeded) { // * nothing goes, and no START to wait on: said as a start that failed says it
+      } else if(block?.error && !isNeeded) {
         this.chat.input.setStartParam(undefined);
         toastError(block.error, 'start bot error');
       } else if(!block?.blocked && (!isNeeded || (startAtOnce && !this.chat.isUserBlocked))) {
         this.chat.input.startBot();
-      } else { // * the parameter waits for a tap on START, which an empty history only now asks for
+      } else {
         this.chat.input.center(true);
       }
     });
@@ -7185,15 +6348,12 @@ export default class ChatBubbles {
 
     const m = middlewarePromise(middleware, PEER_CHANGED_ERROR);
 
-    // * where the chat opens is asked of the worker while the chat's flags are, not a round trip after them
     let readMaxIdAndDialogPromise: ReturnType<ChatBubbles['getReadMaxIdAndDialog']>;
-    // * the sender's settings the worker already has go into the first render: put up with the chat's other parts,
-    // * after the bubbles are built, they would take an unknown sender's links away a frame later
+    // the sender's settings the worker already has go into the first render: put up later, they would take an unknown sender's links away a frame after
     let cachedPeerSettings: PeerSettings;
     if(!samePeer) {
-      // await pause(2000); // * test some bugs
       const changePeerPromise = this.chat.onChangePeer(options, m);
-      // * `onChangePeer` has set the chat type by now; a topic may have to be loaded first, so a thread asks later
+      // onChangePeer sets the type synchronously, but a thread may have to wait for its topic before asking for the cursor.
       if(!lastMsgId && !options.savedReaction && !this.chat.threadId && !monoforumThreadId) {
         readMaxIdAndDialogPromise = this.getReadMaxIdAndDialog(peerId);
         readMaxIdAndDialogPromise.catch(noop);
@@ -7207,10 +6367,6 @@ export default class ChatBubbles {
       await m(changePeerPromise);
       cachedPeerSettings = await m(peerSettingsPromise);
     }
-
-    /* if(samePeer && this.chat.setPeerPromise) {
-      return {cached: true, promise: this.chat.setPeerPromise};
-    } */
 
     const chatType = this.chat.type;
 
@@ -7234,10 +6390,6 @@ export default class ChatBubbles {
     }
     const isTarget = lastMsgFullMid !== EMPTY_FULL_MID;
 
-    // * this one will fix topMessage for null message in history (e.g. channel comments with only 1 comment and it is a topMessage)
-    /* if(chatType !== 'pinned' && topMessage && !historyStorage.history.slice.includes(topMessage)) {
-      topMessage = 0;
-    } */
 
     if(stack) {
       this.chat.appImManager.clickIfSponsoredMessage(stack.message);
@@ -7250,11 +6402,8 @@ export default class ChatBubbles {
         savedPosition = this.chat.appImManager.getChatSavedPosition(this.chat);
       }
 
-      // `savedPosition` may carry only a pinned hint (no `mids`/`top`) when
-      // the user left the chat scrolled to the bottom. Treat such entries
-      // as "no scroll restore" — only the topbar plate consumes the hint.
+      // `savedPosition` may carry only a pinned hint (no `mids`/`top`) when the user left the chat scrolled to the bottom: no scroll restore
       if(savedPosition?.mids) {
-
       } else if(this.chat.type === ChatType.Search) {
         lastMsgFullMid = topMessageFullMid;
       } else if(topMessageFullMid !== EMPTY_FULL_MID) {
@@ -7263,7 +6412,7 @@ export default class ChatBubbles {
           [readMaxId, dialog] = await m(readMaxIdAndDialogPromise || this.getReadMaxIdAndDialog(peerId));
         }
 
-        if(/* dialog.unread_count */
+        if(
           readMaxId &&
           (!samePeer || (sameSearch && !this.shouldJumpToEndInsteadOfUnread(readMaxId))) &&
           (!dialog || (!isSavedDialog(dialog) && dialog.unread_count !== 1))
@@ -7282,7 +6431,7 @@ export default class ChatBubbles {
     }
 
     const isGoingToBottomEnd = lastMsgFullMid === topMessageFullMid || (lastMsgFullMid === EMPTY_FULL_MID && !followingUnread);
-    const isJump = lastMsgFullMid !== topMessageFullMid/*  && overrideAdditionMsgId === undefined */;
+    const isJump = lastMsgFullMid !== topMessageFullMid;
 
     if(isGoingToBottomEnd && lastMsgFullMid !== EMPTY_FULL_MID) {
       const message = this.chat.getMessage(lastMsgFullMid);
@@ -7292,10 +6441,7 @@ export default class ChatBubbles {
       }
     }
 
-    // * a start parameter from a link to the bot chat that is already open (`reload` re-renders
-    // * the same chat for an in-chat search and leaves the input alone)
     const startsBotFromLink = samePeer && sameSearch && !!startParam;
-    // * only a bot has a START button
     if(startParam === undefined && this.chat.isBot && await m(this.chat.isStartButtonNeeded())) {
       startParam = BOT_START_PARAM;
     }
@@ -7305,8 +6451,7 @@ export default class ChatBubbles {
         this.followStack.push(makeFullMid(stack.peerId, stack.mid));
       }
 
-      // * the input is not rebuilt for the same chat, so a start parameter has to reach it here —
-      // * also when there is no bubble to land on (an empty chat is rendered again below)
+      // Pass the start parameter here because reusing the open chat skips rebuilding its input, even if the chat is empty.
       if(startParam !== undefined) {
         this.chat.input.setStartParam(startParam);
       }
@@ -7322,8 +6467,7 @@ export default class ChatBubbles {
         bubble = this.getFirstUnreadBubble(readMaxId) || bubble;
       }
 
-      // * only a list on screen is scrolled to: a jump this one took over from may have rendered the
-      // * target into its own list, which nothing mounts now — that one is built again below
+      // only a list on screen is scrolled to: the target of a jump this one took over from may be rendered into its own list, which nothing mounts now
       if(bubble && !bubble.isConnected) {
         bubble = undefined;
       }
@@ -7336,8 +6480,6 @@ export default class ChatBubbles {
           this.scrollToJumpTarget({bubble, fullMid: lastMsgFullMid, wholeAlbum, highlight, pollOption, middleware});
           this.chat.dispatchEvent('setPeer', lastMsgId, false);
         } else if(topMessageFullMid !== EMPTY_FULL_MID && !isJump) {
-          // log('will scroll down', this.scroll.scrollTop, this.scroll.scrollHeight);
-          // scrollable.setScrollTopSilently(scrollable.scrollHeight);
           this.scrollToEnd();
           this.chat.dispatchEvent('setPeer', lastMsgId, true);
         }
@@ -7359,7 +6501,7 @@ export default class ChatBubbles {
         return null;
       }
     } else {
-      if(this.peerId) { // * set new queue id if new peer (setting not from 0)
+      if(this.peerId) {
         this.lazyLoadQueue.queueId = ++queueId;
         this.managers.apiFileManager.setQueueId(this.chat.bubbles.lazyLoadQueue.queueId);
       }
@@ -7382,7 +6524,6 @@ export default class ChatBubbles {
     let maxBubbleFullMid = EMPTY_FULL_MID;
     if(samePeer) {
       const el = this.getBubbleByPoint('bottom'); // ! this may not work if being called when chat is hidden
-      // this.chat.log('[PM]: setCorrectIndex: get last element perf:', performance.now() - perf, el);
       if(el) {
         maxBubbleFullMid = getBubbleFullMid(el);
       }
@@ -7424,17 +6565,15 @@ export default class ChatBubbles {
 
     if(!samePeer && !savedPosition?.mids && isGoingToBottomEnd &&
       (chatType === ChatType.Chat || chatType === ChatType.Discussion)) {
-      // * it only reads the worker's cache: asked for along with the history, not in the middle of rendering its first
-      // * screen. Merging it and the loaded flag stay with performHistoryResult, so they still make the first frame
+      // only reads the worker's cache: asked along with the history, not in the middle of rendering its first screen
       this.openingEphemeralHistory = this.requestEphemeralHistory();
     }
 
     this.lazyLoadQueue.lock();
 
     const canScroll = samePeer && sameSearch;
-    // const haveToScrollToBubble = (topMessage && (isJump || samePeer)) || isTarget;
     const haveToScrollToBubble = canScroll || (topMessageFullMid !== EMPTY_FULL_MID && isJump) || isTarget;
-    const fromUp = maxBubbleFullMid !== EMPTY_FULL_MID && (lastMsgFullMid === EMPTY_FULL_MID/*  || lastMsgId < 0 */ || await (async() => {
+    const fromUp = maxBubbleFullMid !== EMPTY_FULL_MID && (lastMsgFullMid === EMPTY_FULL_MID || await (async() => {
       const historyStorage = this.chat.getHistoryStorage();
       const slicedArray = historyStorage.searchHistory || historyStorage.history;
       if(slicedArray === historyStorage.searchHistory) {
@@ -7446,7 +6585,7 @@ export default class ChatBubbles {
       }
     })());
     const scrollFromDown = !fromUp && canScroll;
-    const scrollFromUp = !scrollFromDown && fromUp && canScroll/*  && (samePeer || forwardingUnread) */;
+    const scrollFromUp = !scrollFromDown && fromUp && canScroll;
     this.willScrollOnLoad = scrollFromDown || scrollFromUp;
 
     this.setPeerOptions = {
@@ -7455,7 +6594,7 @@ export default class ChatBubbles {
       savedPosition
     };
 
-    if(this.chat.isBroadcast && this.chat.type === ChatType.Chat/*  && false */) {
+    if(this.chat.isBroadcast && this.chat.type === ChatType.Chat) {
       this.loadSponsoredMessages();
     }
 
@@ -7468,7 +6607,6 @@ export default class ChatBubbles {
       this.rankRenderers = new Map();
       this.canShowRanks = false;
 
-      // a welcome message is signed by nobody's role (Android drops the admin tag there)
       let chatId = this.peerId.toChatId();
       let canShowRanks = this.chat.type !== ChatType.Welcome && this.peerId.isAnyChat() && canHaveMemberTags(apiManagerProxy.getChat(chatId));
       if(this.chat.type === ChatType.Saved && !this.chat.threadId.isUser()) {
@@ -7480,7 +6618,6 @@ export default class ChatBubbles {
         this.canShowRanks = true;
         this.ranksChatId = chatId;
         const processRanks = this.processRanks = new Set();
-        // * a basic group has every member's tag in its full chat, a supergroup tells only its admins' apart from the messages
         const isBasicGroup = apiManagerProxy.getChat(chatId)?._ === 'chat';
 
         const promise = this.managers.acknowledged.appProfileManager.getParticipants({
@@ -7488,7 +6625,6 @@ export default class ChatBubbles {
           filter: {_: isBasicGroup ? 'channelParticipantsRecent' : 'channelParticipantsAdmins'},
           limit: 100
         });
-        // * a basic group's list is all there is, a supergroup's messages carry their members' tags
         this.ranksFromMessages = !isBasicGroup;
         const pendingRankChanges: Array<() => void> = this.pendingRankChanges = [];
 
@@ -7498,7 +6634,6 @@ export default class ChatBubbles {
           }
 
           this.ranks = ranks;
-          // * what changed while the list was on its way goes over it
           this.pendingRankChanges = undefined;
           pendingRankChanges.forEach((callback) => callback());
 
@@ -7516,7 +6651,6 @@ export default class ChatBubbles {
         const setRanksPromise = ackedResult.result.then((channelParticipants) => {
           const ranks: Map<PeerId, BubbleNameRank> = new Map();
           (channelParticipants.participants as (ChatParticipant | ChannelParticipant)[]).forEach((participant) => {
-            // * a basic group shows the tags it has, with no "admin" for an admin without one (as desktop)
             const rank = isBasicGroup ? (participant as ChatParticipant).rank : getParticipantRank(participant);
             if(rank) {
               ranks.set(getParticipantPeerId(participant), {rank, role: getMemberTagRole(participant)});
@@ -7562,19 +6696,15 @@ export default class ChatBubbles {
       entities: options.entities
     };
 
-    // * from the cache the chat's other parts get ready while its bubbles are built - started as soon as the history
-    // * is in hand, not after its first screen is rendered - and are put up in the same task as they are mounted
     let applyPeerChangePromise: ReturnType<Chat['prepareFinishPeerChange']>;
     let applyInputLayout: () => void;
     const prepareCachedPeerChange = samePeer ? undefined : () => {
       if(!middleware() || applyPeerChangePromise) return;
-      // * the input is measured with the new list mounted, not the outgoing one
       finishPeerChangeOptions.deferInputLayout = (layout) => applyInputLayout = layout;
       applyPeerChangePromise = this.chat.prepareFinishPeerChange(finishPeerChangeOptions);
       applyPeerChangePromise.catch(noop);
     };
 
-    // * the first frame gets what fills the screen where the chat opens
     const firstScreen = this.getFirstScreen({chatType, peerId, savedPosition, followingUnread, readMaxId, isTarget, isJump, lastMsgFullMid});
     let result: Awaited<ReturnType<ChatBubbles['getHistory']>>;
     if(!savedPosition?.mids) {
@@ -7613,10 +6743,7 @@ export default class ChatBubbles {
 
     if(!cached && !samePeer) {
       (await m(this.chat.prepareFinishPeerChange(finishPeerChangeOptions, true)))?.();
-      // Flip the staging-slot wallpaper that `finishPeerChange` prepared, in the same sync
-      // block as clearing the old bubbles. Otherwise the bg DOM swap (running inside the
-      // Solid effect's `await built.readyPromise`) can paint a frame ahead of the cleared
-      // bubbles, briefly showing the new wallpaper behind the old chat's messages.
+      // flip the staging-slot wallpaper in the same sync block as clearing the old bubbles, or the bg swap can paint a frame ahead of them
       this.chat.revealPreparedBackground();
       this.scrollable.replaceChildren(this.paddingTop, this.paddingBottom);
       this.preloader.attach(this.container);
@@ -7630,9 +6757,8 @@ export default class ChatBubbles {
       const mountedByLastMsgId = haveToScrollToBubble ? await m(lastMsgFullMid !== EMPTY_FULL_MID ? this.getMountedBubble(lastMsgFullMid) : {bubble: this.getLastBubble()}) : undefined;
       if(cached && !samePeer) {
         log.warn('finishing peer change');
-        const applyPeerChange = await m(applyPeerChangePromise || this.chat.prepareFinishPeerChange(finishPeerChangeOptions)); // * костыль
-        // * the outgoing list is replaced below in this same task: what the parts measure while they are put up must
-        // * not lay it out
+        const applyPeerChange = await m(applyPeerChangePromise || this.chat.prepareFinishPeerChange(finishPeerChangeOptions));
+        // the outgoing list is replaced below in this same task: what the parts measure while they are put up must not lay it out
         oldChatInner.remove();
         applyPeerChange?.();
         log.warn('finished peer change');
@@ -7645,11 +6771,8 @@ export default class ChatBubbles {
       const scrollable = this.scrollable;
       scrollable.lastScrollDirection = 0;
       scrollable.lastScrollPosition = 0;
-      // Flip the staged wallpaper sync with bubbles mount — see the matching call in the
-      // not-cached branch above.
       this.chat.revealPreparedBackground();
       scrollable.replaceChildren(this.paddingTop, chatInner, this.paddingBottom);
-      // * the input's height and centering, with the history it goes with mounted - before the initial scroll
       applyInputLayout?.();
       applyInputLayout = undefined;
 
@@ -7661,7 +6784,6 @@ export default class ChatBubbles {
 
       if(!isTarget && this.chat.isPinnedMessagesNeeded()) {
         const pinnedMessage = this.chat.topbar.pinnedMessage;
-        // * at the end the last bubble is the one at the bottom: no need to lay the new list out to find it
         const lastMid = isGoingToBottomEnd && !savedPosition?.mids ? this.getLastBubble()?.dataset.mid : undefined;
         if(lastMid !== undefined) pinnedMessage?.testMid(+lastMid, 0);
         else pinnedMessage?.setCorrectIndex(0);
@@ -7672,15 +6794,11 @@ export default class ChatBubbles {
       log.warn('mounted chat', this.chatInner === chatInner, this.chatInner.parentElement, performance.now() - perf);
 
       animationIntersector.unlockGroup(this.chat.animationGroup);
-      animationIntersector.checkAnimations(false, this.chat.animationGroup/* , true */);
+      animationIntersector.checkAnimations(false, this.chat.animationGroup);
 
-      // fastRaf(() => {
       this.lazyLoadQueue.unlock();
-      // });
 
-      // a flow the next one has taken over (`setPeerTempId`, a jump made while this one still loads)
-      // ends in PEER_CHANGED_ERROR: what waits for it here checks `middleware()` instead, rather than
-      // leave a rejection nobody handles
+      // a flow the next one has taken over (`setPeerTempId`) ends in PEER_CHANGED_ERROR: check `middleware()` instead of leaving a rejection nobody handles
       const afterSetPromise = Promise.all([
         setPeerPromise,
         getHeavyAnimationPromise()
@@ -7688,9 +6806,7 @@ export default class ChatBubbles {
         if(middleware()) throw err;
       });
 
-      // if(dialog && lastMsgID && lastMsgID !== topMessage && (this.bubbles[lastMsgID] || this.firstUnreadBubble)) {
       if(savedPosition?.mids) {
-        // * the message the chat was left at goes back where it stood: what stood above it may not be rendered yet
         const anchor = savedPosition.anchor && this.getBubble(savedPosition.anchor.fullMid);
         if(anchor?.isConnected) {
           this.pinBubble(anchor, savedPosition.anchor.top);
@@ -7710,7 +6826,6 @@ export default class ChatBubbles {
           scrollable.setScrollPositionSilently(0);
         }
 
-        // const mountedByLastMsgId = lastMsgId ? this.getMountedBubble(lastMsgId) : {bubble: this.getLastBubble()};
         let bubble: HTMLElement = (followingUnread && this.firstUnreadBubble) || mountedByLastMsgId?.bubble;
         const foundTarget = !!bubble?.parentElement;
         if(!foundTarget) {
@@ -7728,7 +6843,6 @@ export default class ChatBubbles {
           if(position === 'end' && lastBubble === bubble && samePeer) {
             promise = this.scrollToEnd();
           } else if(willHighlight) {
-            // * a target is centred (`position`)
             promise = this.scrollToJumpTarget({
               bubble,
               fullMid: lastMsgFullMid,
@@ -7761,25 +6875,19 @@ export default class ChatBubbles {
 
       scrollable.updateThumb(scrollable.lastScrollPosition);
 
-      // if(!cached) {
       this.onRenderScrollSet();
-      // }
 
       this.onScroll();
       void this.loadEphemeralHistory();
 
-      // * once it has settled: for the next opening of a chat like it
       afterSetPromise.then(() => pause(1000)).then(() => fastRaf(() => middleware() && this.rememberLayout())).catch(noop);
 
-      afterSetPromise.then(() => { // check whether list isn't full
+      afterSetPromise.then(() => {
         if(!middleware()) {
           return;
         }
 
-        // * have to refresh scroll position, not just check with previous position - once the scroll to where the chat
-        // * opens is over: it is no scroll of the user's (as a static one is not, `scrollToBubble`), and its direction
-        // * must not keep a side from loading. A jump down to the end from far up leaves the list short of the screen
-        // * (a page of one-line messages), and only what is above can fill it
+        // a refresh is needed once the scroll to where the chat opens is over: it is no scroll of the user's, and its direction must not keep a side from loading (a jump down from far up leaves the list short of the screen)
         getHeavyAnimationPromise().then(() => {
           if(!middleware()) {
             return;
@@ -7790,7 +6898,6 @@ export default class ChatBubbles {
         });
 
         if(options.mediaTimestamp !== undefined) {
-          // ! :(
           const p = cached && !samePeer && liteMode.isAvailable('animations') && this.chat.appImManager.chats.length > 1 ?
             pause(400) :
             Promise.resolve();
@@ -7804,10 +6911,6 @@ export default class ChatBubbles {
         }
 
         this.settleBotStart(middleware, startsBotFromLink);
-
-        // if(cached) {
-        // this.onRenderScrollSet();
-        // }
       });
 
       this.chat.dispatchEvent('setPeer', lastMsgId, !isJump);
@@ -7828,7 +6931,6 @@ export default class ChatBubbles {
         }
       });
 
-      // * a preview reads nothing: the mark stays, and what came after it stays unread
       if(chatType === ChatType.Chat && !this.chat.isPreview && !this.chat.isForumTopic) {
         const dialog = await m(
           monoforumThreadId ?
@@ -7840,8 +6942,6 @@ export default class ChatBubbles {
           this.managers.appMessagesManager.markDialogUnread({peerId, monoforumThreadId: this.chat.monoforumThreadId, read: true});
         }
       }
-
-      // this.chatInner.classList.remove('disable-hover', 'is-scrolling'); // warning, performance!
     }).catch((err) => {
       dropOpeningReadMaxId();
       log.error('setPeer promise error:', err);
@@ -7941,7 +7041,6 @@ export default class ChatBubbles {
           return this.managers.appReactionsManager.getMessagesReactions(peerId, [...mids]);
         });
 
-        // * a round the server refused is over too: the next one asks again
         Promise.all(promises).catch(noop).then(() => {
           setTimeout(fetchReactions, 10e3);
         });
@@ -7954,14 +7053,10 @@ export default class ChatBubbles {
   }
 
   private async setFetchHistoryInterval({
-    // lastMsgId,
-    // topMessage,
     afterSetPromise,
     savedPosition,
     samePeer
   }: {
-    // lastMsgId: number,
-    // topMessage: number,
     afterSetPromise: Promise<any>,
     savedPosition: ChatSavedPosition,
     samePeer: boolean
@@ -7989,54 +7084,8 @@ export default class ChatBubbles {
     });
 
     this.managers.apiUpdatesManager.subscribeToChannelUpdates(chatId);
-    // return;
-
-    // this.setLoaded('bottom', false);
-    // this.scrollable.checkForTriggers();
-
-    // if(!needFetchInterval) {
-    //   return;
-    // }
-
-    // const f = () => {
-    //   this.fetchNewPromise = new Promise<void>(async(resolve) => {
-    //     if(!middleware() || !(await this.managers.appMessagesManager.isFetchIntervalNeeded(peerId))) {
-    //       resolve();
-    //       return;
-    //     }
-
-    //     this.managers.appMessagesManager.getNewHistory(peerId, this.chat.threadId).then((result) => {
-    //       if(!middleware() || !result) {
-    //         resolve();
-    //         return;
-    //       }
-
-    //       const {isBottomEnd} = result;
-    //       if(this.scrollable.loadedAll.bottom && this.scrollable.loadedAll.bottom !== isBottomEnd) {
-    //         this.setLoaded('bottom', isBottomEnd);
-    //         this.onScroll();
-    //       }
-
-    //       setTimeout(f, 30e3);
-    //       resolve();
-    //     });
-    //   }).finally(() => {
-    //     this.fetchNewPromise = undefined;
-    //   });
-    // };
-
-    // if(samePeer) {
-    //   setTimeout(f, 30e3);
-    // } else {
-    //   f();
-    // }
   }
 
-  /**
-   * The history is read where it is shown as itself: a chat, a thread of comments. A list of its pinned messages, of
-   * its recent actions or of search results shows some of them and reads nothing (tdesktop's PinnedWidget and admin
-   * log neither), nor does a preview
-   */
   private isHistoryRead() {
     return !this.chat.isPreview && (this.chat.type === ChatType.Chat || this.chat.type === ChatType.Discussion);
   }
@@ -8076,7 +7125,7 @@ export default class ChatBubbles {
         setTimeout(() => {
           if(!middleware()) return;
           this.container.classList.remove(tmpThreadCls);
-        }, 200); // leave some time for the message to appear
+        }, 200);
       }
       if(isTemporaryThread) {
         this.container.classList.add(tmpThreadCls);
@@ -8090,9 +7139,7 @@ export default class ChatBubbles {
       });
 
       this.createResizeObserver();
-      // Baseline the container width once the chat is laid out, so the very first window resize already detects the
-      // width change and re-pins scroll, instead of just setting the baseline. Read in the next frame: this runs right
-      // before the new bubbles are mounted, and a read here laid out the list on its way out
+      // read in the next frame: a read right before the new bubbles are mounted laid out the list on its way out
       fastRaf(() => {
         if(!middleware()) return;
         this.reflowWasWidth = this.scrollable.container.offsetWidth || this.reflowWasWidth;
@@ -8116,9 +7163,7 @@ export default class ChatBubbles {
           return false;
         }
 
-        // message can be deleted during rendering, or sent: `message_sent` has moved a send confirmed while
-        // it was rendering to its server id, and `history_update` gives its item that identity once this
-        // batch is done. Dropping it here left its bubble out of every group, unseen until the chat reopened
+        // the message can be deleted during rendering, or sent: `history_update` gives its item the server id once this batch is done; dropping it left its bubble out of every group
         const {message} = details;
         const sentMid = this.changedMids.get(getMid(message));
         if(sentMid === undefined || !isMessage(message)) {
@@ -8129,8 +7174,7 @@ export default class ChatBubbles {
           return false;
         }
 
-        // a scheduled chat has no `history_update`, nor an item yet for `message_sent` to give the id to: it is
-        // grouped by the message it has become
+        // Scheduled sends have no history_update to rekey the grouping item, so use the confirmed message for grouping.
         if(this.chat.type === ChatType.Scheduled) {
           details.message = this.chat.getMessageByPeer(message.peerId, sentMid) as MyMessage || message;
         }
@@ -8153,26 +7197,20 @@ export default class ChatBubbles {
     const newFirstMid = newFirstGroup?.firstMid;
     let newLastMid = newLastGroup?.lastMid;
 
-    // * fix slicing sponsored before render
     const sponsoredItem = loadQueue.find(({message}) => message?._ === 'message' && message.pFlags.sponsored);
     if(sponsoredItem) {
       newLastMid = getMid(sponsoredItem.message);
     }
 
     const changedTop = firstMid !== newFirstMid;
-    const changedBottom = !!lastGroup && lastMid !== newLastMid; // if has no groups then save bottom scroll position
+    const changedBottom = !!lastGroup && lastMid !== newLastMid;
 
     const firstItem = loadQueue?.[0];
     const firstReverse = firstItem?.reverse;
     const isOneSide = loadQueue.every(({reverse}) => reverse === firstReverse);
-    // const reverse = loadQueue[0]?.reverse;
     const reverse = isOneSide ? firstReverse : changedTop && !changedBottom;
 
     log('changed ends', changedTop, changedBottom);
-
-    // if(groups.length > 2 && loadQueue.length === 1) {
-    //   debugger;
-    // }
 
     const promises = loadQueue.reduce((acc, details) => {
       const perf = performance.now();
@@ -8187,39 +7225,20 @@ export default class ChatBubbles {
         log.groupEnd();
       });
 
-      // if(details.updatePosition) {
-      //   if(res) {
-      //     groups.add(res.group);
-      //     if(details.needAvatar) {
-      //       details.promises.push(res.group.createAvatar(details.message));
-      //     }
-      //   }
-      // }
-
       acc.push(...details.promises);
       return acc;
     }, [] as Promise<any>[]);
 
     promises.push(...avatarPromises);
-    // promises.push(pause(200));
 
-    // * это нужно для того, чтобы если захочет подгрузить reply или какое-либо сообщение, то скролл не прервался и не сдвинулся
-    // * если добавить этот промис - в таком случае нужно сделать, чтобы скроллило к последнему сообщению после рендера
-    // * например, к рекламе
     promises.push(getHeavyAnimationPromise());
-    // a change still being shown goes to its end first: a bubble rendered anew goes from there
     if(this.bubbleTransitionPromise) promises.push(this.bubbleTransitionPromise);
 
     log('media promises to call', promises, loadQueue, this.isHeavyAnimationInProgress);
-    // * `.catch(noop)` only covers a rejection — a promise that simply never settles slips straight
-    // * through it and parks this batch forever. Everything behind the queue then hangs with it
-    // * (`performHistoryResult` → `Chat.setPeerPromise`), which leaves the chat permanently
-    // * unopenable with no error anywhere. Bound the wait: the bubbles are already built, so at
-    // * worst some media finishes loading after mount instead of before it.
-    await m(withTimeout(Promise.all([...promises, this.setUnreadDelimiter()]).catch(noop), MEDIA_PROMISES_TIMEOUT)); // не нашёл места лучше
-    // * a list built off screen (an opening) has no scroll or live layout to keep: it is mounted by setPeer, without
-    // * waiting for a frame first. Updates to a mounted list keep the frame boundary
-    if(this.chatInner.parentElement) await m(fastRafPromise()); // have to be the last
+    // bound the wait: a promise that never settles slips through `.catch(noop)` and parks the batch, leaving the chat unopenable with no error
+    await m(withTimeout(Promise.all([...promises, this.setUnreadDelimiter()]).catch(noop), MEDIA_PROMISES_TIMEOUT));
+    // a list built off screen (an opening) is mounted by setPeer without waiting for a frame
+    if(this.chatInner.parentElement) await m(fastRafPromise());
     log('media promises end');
 
     loadQueue = filterQueue(loadQueue);
@@ -8229,9 +7248,6 @@ export default class ChatBubbles {
       firstMid === newFirstMid,
       lastMid === newLastMid
     );
-    // if(this.messagesQueueOnRender) {
-    // this.messagesQueueOnRender();
-    // }
 
     if(loadQueue.some((details) => details.canAnimateLadder)) {
       this.messagesQueueOnRenderAdditional?.();
@@ -8239,8 +7255,7 @@ export default class ChatBubbles {
 
     const renderedBubbles = new Set(loadQueue.map(({bubble}) => bubble));
     const replacementTransition = this.captureReplacementTransition(renderedBubbles);
-    // what it is shown changing from lives on till it is shown: its pictures may still be on their way (a sticker's
-    // frame, asked of the worker that draws it)
+    // Keep the replaced sources alive through the transition because an old sticker frame may still be coming from its worker.
     const replacedSources: HTMLElement[] = [];
     this.commitBubbleReplacements(renderedBubbles, scrollSaver, groups, replacementTransition && replacedSources);
 
@@ -8261,7 +7276,6 @@ export default class ChatBubbles {
     if(this.chat.selection.isSelecting) {
       this.chat.selection.refreshSelectionGroup();
     }
-    // this.bubbleGroups.findIncorrentPositions();
 
     this.updatePlaceholderPosition?.();
 
@@ -8278,19 +7292,12 @@ export default class ChatBubbles {
     .then(() => {
       this.lazyLoadQueue.setAllSeen();
     }).catch(noop);
-
-    // this.setStickyDateManually();
   }
 
   public renderMessagesQueue(options: ReturnType<ChatBubbles['safeRenderMessage']>) {
     return this.batchProcessor.addToQueue(options);
   }
 
-  /**
-   * Bubbles rendered anew in place of ones that can be seen (an edit that changed what a bubble is made of: a reply)
-   * are shown changing into them (`bubbleTransitions`) — when that is all the batch does, as what it adds moves the
-   * list by itself, and no other change is being shown: what is moving cannot be read where it stands
-   */
   private captureReplacementTransition(renderedBubbles: ReadonlySet<HTMLElement>) {
     if(this.bubbleTransitionPromise) {
       return;
@@ -8321,9 +7328,6 @@ export default class ChatBubbles {
     return transition;
   }
 
-  /**
-   * @param keptSources where to put the bubbles replaced, taken out but not torn down: the caller does that later
-   */
   private commitBubbleReplacements(
     renderedBubbles: ReadonlySet<HTMLElement>,
     scrollSaver: ScrollSaver,
@@ -8336,8 +7340,7 @@ export default class ChatBubbles {
       }
 
       if(this.getBubble(transaction.fullMid) !== bubble) {
-        // Another synchronous owner (deletion/rekey) won while this batch was waiting. Do not let
-        // the stale transaction eject the visible source when its old queue entry finally arrives.
+        // another synchronous owner (deletion/rekey) won: the stale transaction must not eject the visible source
         this.bubblesToReplace.delete(bubble);
         this.bubbleGroups.changeBubbleByBubble(bubble, transaction.source);
         this.hiddenLinksPendingBubbles.delete(bubble);
@@ -8360,9 +7363,7 @@ export default class ChatBubbles {
 
       const regroupMessage = transaction.regroupMessage;
       if(regroupMessage) {
-        // Recreate the logical item in this same commit turn, after the old DOM has remained visible
-        // through all async work. Passing `false` defers every affected group mount to the single
-        // `mountUnmountGroups` call below.
+        // `false` defers every affected group mount to the single `mountUnmountGroups` call below
         const regrouped = this.repositionMessageBubble(bubble, regroupMessage, false);
         for(const group of regrouped) {
           if(!groups.includes(group)) groups.push(group);
@@ -8416,9 +7417,7 @@ export default class ChatBubbles {
     if(!replacement) return {bubble, cancelled: false};
     const {candidate, transaction} = replacement;
 
-    // A server-id rekey owns the visible message, not an uncommitted staging render. Cancel the
-    // replacement transaction first; the normal message_sent path below can then move the live
-    // bubble/controller to the final id. A late staging resolve/reject no longer owns any mapping.
+    // a server-id rekey owns the visible message: cancel the replacement transaction first, so a late staging resolve/reject owns no mapping
     this.bubblesToReplace.delete(candidate);
     if(this.bubbles[transaction.fullMid] === candidate) {
       if(transaction.rollbackFullMidBubble) {
@@ -8439,13 +7438,10 @@ export default class ChatBubbles {
   }
 
   public groupBubbles(items: Array<{
-    // Awaited<ReturnType<ChatBubbles['safeRenderMessage']>> &
     bubble: HTMLElement,
     message: Message.message | Message.messageService | AdminLog,
     reverse: boolean
-  }/*  & {
-    unmountIfFound?: boolean
-  } */>) {
+  }>) {
     let modifiedGroups: typeof groups;
 
     if(this.chat.type === ChatType.Scheduled) {
@@ -8460,7 +7456,7 @@ export default class ChatBubbles {
       });
     }
 
-    // an ephemeral message takes its place from the history around it, so that history goes in first
+    // Group history first so ephemeral messages can take their position from the surrounding history.
     const [ephemeralItems, historyItems] = partition(items, ({message}) => isEphemeralMessage(message));
     for(const {bubble, message, reverse} of historyItems.concat(ephemeralItems)) {
       this.bubbleGroups.prepareForGrouping(bubble, message, reverse);
@@ -8515,8 +7511,7 @@ export default class ChatBubbles {
     sensitive?: boolean,
     inLink?: boolean
   }) {
-    // * out of sight until it is covered: what shows a message before its promises settle (a poll's link preview)
-    // * would show the media first; and covered even if it failed to load
+    // out of sight until covered, even if it failed to load: a message shown before its promises settle would show the media first
     attachmentDiv.classList.add('is-spoiler-pending');
     const result = await promise.catch(noop);
     if(!middleware()) {
@@ -8554,8 +7549,6 @@ export default class ChatBubbles {
       boxSize?: MediaSize,
       manual?: boolean,
       initFrame?: number,
-      // it flies into its message as the list scrolls to it, while the list's queue is locked: it is loaded at once,
-      // to fly as itself
       eager?: boolean,
       noFadeIn?: boolean,
       width?: number,
@@ -8618,7 +7611,7 @@ export default class ChatBubbles {
         group: manual ? 'none' : this.chat.animationGroup,
         play,
         liteModeKey: manual ? false : 'stickers_chat',
-        loop: isEmoji ? false : loop, // * big emoji should be played once
+        loop: isEmoji ? false : loop,
         emoji: isEmoji ? context.messageMessage : undefined,
         withThumb: true,
         loadPromises: context.loadPromises,
@@ -8643,8 +7636,7 @@ export default class ChatBubbles {
       });
 
       const effectThumb = getStickerEffectThumb(doc);
-      // * a premium one's effect would play it over the chat, out of its cover
-      if((effectThumb || isEmoji) && !sensitive && (context.isInUnread || context.isOutgoing)/*  || true */) {
+      if((effectThumb || isEmoji) && !sensitive && (context.isInUnread || context.isOutgoing)) {
         this.observer.observe(context.bubble, this.stickerEffectObserverCallback);
       }
 
@@ -8652,7 +7644,6 @@ export default class ChatBubbles {
     });
   }
 
-  // * it stands blurred and still until it is revealed
   private coverSensitiveSticker(container: HTMLElement, middleware: Middleware) {
     container.classList.add('is-sensitive-sticker', 'is-blurred');
     let release = animationIntersector.holdUnder(container);
@@ -8681,12 +7672,6 @@ export default class ChatBubbles {
     return this.bubbles[fullMid];
   }
 
-  /**
-   * Render a poll-link preview through the regular message renderer. Keeping the
-   * preview on this path means every webpage kind (documents, stories, gifts,
-   * sticker sets, large/small photos, Instant View, and future additions) stays
-   * identical to a webpage in a chat bubble.
-   */
   public async renderWebPagePreview({
     message,
     media,
@@ -8740,10 +7725,6 @@ export default class ChatBubbles {
     return box;
   }
 
-  /**
-   * A message rendered by the regular renderer into a bubble of its own, outside the list (`previewOnly`), alive while
-   * `middlewareHelper` is
-   */
   public async renderPreviewBubble(message: Message.message, middlewareHelper: MiddlewareHelper) {
     const bubble = document.createElement('div');
     bubble.middlewareHelper = middlewareHelper;
@@ -8754,12 +7735,7 @@ export default class ChatBubbles {
     return {bubble, result};
   }
 
-  /**
-   * A web page's box is a link the browser follows on any click nobody cancelled, and the chat's delegated listener
-   * does not get every click: not one whose target is not where the press began (Enter on the focused link, a press let
-   * go beside it), nor, on a touch screen, which it takes on the press, the click after a press something else took (a
-   * file's or a song's row). A box that asks before it opens asks before such a click, too.
-   */
+  // a web page's box is a link the browser follows on any click nobody cancelled, and the delegated listener misses some (Enter on the focused link, a press let go beside it, on touch the click after a press something else took): a box that asks before it opens asks before those too
   private onMaskedWebPageClick = (event: MouseEvent) => {
     if(event.defaultPrevented) return;
 
@@ -8769,10 +7745,8 @@ export default class ChatBubbles {
     }
   };
 
-  /** Dispatch the same webpage action used by the chat's delegated listener. */
   public dispatchWebPageClick(webPageContainer: HTMLAnchorElement, event: MouseEvent) {
     const target = event.target instanceof Element ? event.target : undefined;
-    // * as in the chat, which sees it first: a spoiler over the preview's media is revealed, the link is not followed
     const mediaSpoiler = target?.closest<HTMLElement>('.' + MEDIA_SPOILER_CLASS);
     if(mediaSpoiler) {
       onMediaSpoilerClick({mediaSpoiler, event});
@@ -8795,7 +7769,6 @@ export default class ChatBubbles {
       cancelWebPageLink(event);
     }
 
-    // * a footer button has an action of its own (a shared contact's MESSAGE / ADD)
     const footerButton = target?.closest<HTMLElement>('.webpage-footer-button');
     const webPageCallback = (footerButton && this.webPageClickCallbacks.get(footerButton)) ||
       this.webPageClickCallbacks.get(webPageContainer);
@@ -8826,8 +7799,6 @@ export default class ChatBubbles {
     }
 
     if(this.renderingMessages.has(fullMid)) {
-      // an update of a message still being rendered (an edit, the next items of an album) is not dropped: it
-      // runs on that render's bubble once it is done, the latest one only
       if(bubble) {
         this.pendingRerenders.set(fullMid, {message, reverse, updatePosition, processResult, canAnimateLadder});
       }
@@ -8892,14 +7863,11 @@ export default class ChatBubbles {
 
       this.hiddenLinksPendingBubbles.delete(newBubble);
 
-      // Once the peer middleware is stale, an already-visible bubble inside its captured root must
-      // survive until that root detaches. Every other undefined result is uncommitted: this includes
-      // disconnected bubbles, current-generation failures, and stale processResult mounts in a newer root.
+      // once the peer middleware is stale, an already-visible bubble in its captured root survives until that root detaches; every other undefined result is uncommitted
       const keepVisibleUntilGenerationDetach = !realMiddleware() &&
         newBubble.isConnected &&
         chatInner.contains(newBubble);
       if(!keepVisibleUntilGenerationDetach) {
-        // * what its render registered with the observers (an unread one, a post's views) goes with it
         this.unobserveBubble(newBubble);
         newBubble.remove();
         middlewareHelper.destroy();
@@ -8921,10 +7889,8 @@ export default class ChatBubbles {
     try {
       this.renderingMessages.add(fullMid);
 
-      // const groupedId = (message as Message.message).grouped_id;
       newBubble = document.createElement('div');
       if(isMessage(message)) {
-        // a click on a focusable bubble takes the focus, and restoring it scrolls the chat
         if(Modes.a11y) newBubble.tabIndex = 0;
         newBubble.setAttribute('role', 'article');
       }
@@ -8933,14 +7899,6 @@ export default class ChatBubbles {
       newBubble.dataset.peerId = '' + (isMessage(message) ? message.peerId : this.chat.peerId);
       newBubble.dataset.timestamp = '' + message.date;
       realMiddleware.onClean(destroyDetachedBubble.bind(null, new WeakRef(newBubble), middlewareHelper));
-
-      // const bubbleNew: Bubble = this.bubblesNew[message.mid] ??= {
-      //   bubble: newBubble,
-      //   mids: new Set(),
-      //   groupedId
-      // };
-
-      // bubbleNew.mids.add(message.mid);
 
       if(bubble) {
         const previousTransaction = this.bubblesToReplace.get(bubble);
@@ -9004,8 +7962,6 @@ export default class ChatBubbles {
 
       const promise = originalPromise.then((r) => {
         if(!r || !realMiddleware()) return;
-        // Both renderers use the delegated media click path. Expose only the
-        // innermost preview, leaving embedded players and their own controls alone.
         makeMediaPreviewsAccessible(bubble);
         return {...r, updatePosition, canAnimateLadder} as typeof result;
       });
@@ -9053,7 +8009,6 @@ export default class ChatBubbles {
       return;
     }
 
-    // an edit applied in place meanwhile (`updateSolidMessageBody`) is newer than the one that waited
     const {message} = options;
     void this.safeRenderMessage({
       ...options,
@@ -9062,11 +8017,6 @@ export default class ChatBubbles {
     });
   }
 
-  /**
-   * Renders a message's bubble again once what its render waited for has come (the story it shows, loaded or gone) -
-   * while it is still this list's bubble of the message. By then the message may be deleted, its bubble sliced away or
-   * rendered anew, another chat opened: rendered all the same, it came back, or went into that chat's list
-   */
   private rerenderWhenLoaded(bubble: HTMLElement, message: MyMessage) {
     if(this.getBubble(makeFullMid(message)) !== bubble) {
       return;
@@ -9075,10 +8025,6 @@ export default class ChatBubbles {
     void this.safeRenderMessage({message: this.getMessageAsItIsNow(message), reverse: true, bubble});
   }
 
-  /**
-   * A message as the mirror has it now, by `mid` (its server id when its send was confirmed meanwhile); as it
-   * was passed when the mirror holds no such message of that chat. A local one is what it is.
-   */
   private getMessageAsItIsNow(message: MyMessage, mid = message.mid) {
     if(message.pFlags.local) {
       return message;
@@ -9092,17 +8038,13 @@ export default class ChatBubbles {
     !first && bubble.classList.remove('is-sending', 'is-error', 'is-sent', 'is-read');
     status && bubble.classList.add('is-' + status);
     bubble.querySelectorAll('.time, .time-inner').forEach((element) => {
-      // * the status is not necessarily the first child anymore (the replies counter can be
-      // * prepended after it), so look up the previous status itself instead of assuming
-      // * its position - otherwise the new icon replaces a foreign element and the old status stays
+      // the status is not necessarily the first child (the replies counter can be prepended): look up the previous status itself
       const previous = element.querySelector<HTMLElement>(':scope > .time-sending-status');
       if(!status) {
         previous?.remove();
         return;
       }
 
-      // * the icon that is there grows into the new status (the clock into a check and so on); the copy
-      // * in .time only holds the place (visibility: hidden), the one in .time-inner is the one seen
       if(previous && setSendingStatusIconState(previous, status, !first && element.classList.contains('time-inner'))) {
         return;
       }
@@ -9116,8 +8058,6 @@ export default class ChatBubbles {
     });
   }
 
-  // the pin in a bubble's time (`MessageRender.setTime`), put in or taken out by itself: the rest of the time stays as it
-  // was laid out (over a picture, in a line)
   private setBubblePinned(bubble: HTMLElement, pinned: boolean) {
     bubble.querySelectorAll('.time, .time-inner').forEach((element) => {
       const icon = element.querySelector(':scope > .time-pinned');
@@ -9126,7 +8066,6 @@ export default class ChatBubbles {
         return;
       }
 
-      // after the count of replies, which is put in before everything (`setBubbleRepliesCount`)
       const pin = Icon('pinnedchat_filled', 'time-icon', 'time-pinned', 'time-part');
       const replies = element.querySelector(':scope > .time-replies');
       if(replies) replies.after(pin);
@@ -9158,20 +8097,14 @@ export default class ChatBubbles {
   }
 
   private setUnreadObserver(type: 'history' | 'content', bubble: HTMLElement, mid?: number, element: HTMLElement = bubble) {
-    // * elsewhere a pin seen read the chat up to it, the newest one up to the chat's last message
     if(!this.isHistoryRead()) return;
     mid ??= (bubble as any).maxBubbleMid;
-    // registration always happens while rendering the current chat, so this snapshot is the
-    // authoritative owner of every mid in the unreaded maps/sets
     this.unreadedChat = getChatTarget(this.chat);
-    // this.log('not our message', message, message.pFlags.unread);
     this.observer.observe(element, type === 'history' ? this.unreadedObserverCallback : this.unreadedContentObserverCallback);
     (type === 'history' ? this.unreaded : this.unreadedContent).set(element, mid);
   }
 
-  // * a mention or the reactions of a message, once seen, read that very message: `readUnreaded('content')` checks it
-  // * under this mid. A service message without reactions has a mention all the same; an ephemeral message is never
-  // * read on the server (`readMessages` drops it)
+  // a service message without reactions has a mention all the same; an ephemeral message is never read on the server (`readMessages` drops it)
   private observeUnreadContent(bubble: HTMLElement, message: Message.message | Message.messageService) {
     if(!this.observer || isEphemeralMessage(message)) return;
     if(isMentionUnread(message) || getUnreadReactions(message)) {
@@ -9179,15 +8112,7 @@ export default class ChatBubbles {
     }
   }
 
-  // Re-arm the unread-content (mention/reaction) observer for a freshly-focused
-  // message. Jumping to a mention/reaction via the corner buttons scrolls the
-  // bubble into view, but the actual read is driven solely by the intersection
-  // observer, which only fires on an intersection CHANGE. When the target is
-  // already on screen (typical for reactions, which sit on our own recent
-  // messages) the programmatic scroll is a no-op, so no callback ever fires and
-  // the content stays unread. Re-registering the observer forces a fresh
-  // intersection entry for the current position — it reads only if the bubble
-  // is actually intersecting, so the "read == seen" guarantee is preserved.
+  // re-registering forces a fresh intersection entry: a target already on screen makes the programmatic scroll a no-op and no callback would fire; it reads only if intersecting
   public reobserveUnreadContent(peerId: PeerId, mid: number) {
     if(!this.observer) return;
     const bubble = this.getBubble(peerId, mid);
@@ -9197,9 +8122,7 @@ export default class ChatBubbles {
 
   public flushBubbleModifications() {
     const callbacks = this.batchingModifying;
-    // Release the batch handle before running anything. While it is set no further flush is
-    // scheduled, so a callback that throws — or a callback that queues another modification —
-    // would otherwise leave every later Solid body update in this chat queued forever.
+    // release the batch handle first: while it is set no flush is scheduled, and a callback that throws would leave every later body update queued forever
     this.batchingModifying = undefined;
     const transitions = this.batchingTransitions;
     this.batchingTransitions = undefined;
@@ -9212,33 +8135,22 @@ export default class ChatBubbles {
       return;
     }
 
-    // * a bubble growing down keeps its top where it is while it is in sight: what was read stays, the rest comes below.
-    // * Gone out of sight meanwhile (scrolled past while its change waited), the view keeps what is in sight, as for any
-    // * change; of several, the first in sight. In sight is where the messages are seen, not under the topbar and its plates
     const viewport = downward && (this.chat.bubblesViewport ?? this.scrollable.container);
     const growing = downward?.find(({bubble}) => bubble.isConnected && getVisibleRect(bubble, viewport));
     const scrollSaver = this.createScrollSaver(false);
     if(growing) scrollSaver.saveElement(growing.bubble, 'top');
     else scrollSaver.save();
-    // read where the layout is read anyway: before the changes, and after the view is kept in place
     const transition = transitions && captureBubbleTransition({
       bubbles: transitions.keys(),
       container: this.scrollable.container,
       busy: (bubble) => !!this.sendFlights?.whenLanded(bubble),
-      // what its text is is read only where it may change
       textOf: (bubble) => transitions.get(bubble) === 'edit',
-      // * each shown growing as its background makes room, the one kept in place or not
       downward: (bubble) => !!downward?.some((item) => item.bubble === bubble)
     });
     if(growing) {
-      // * the list does not go after its end meanwhile (`followSolidMessageBodies`), nor does a message coming as it
-      // * grows take it there (`renderNewMessage`), nor the composer's pin to the end, a moment long, when it shrinks:
-      // * each would take the top kept away
       this.growingDownward = growing.bubble;
       ++this.downwardGrowths;
       this.chat.cancelPreservePaddingScroll();
-      // * nor will the room a short history was given above it for a message coming (`setTopPadding`) be taken back
-      // * then, moving it up after it has grown: it goes now, with the growth, and that message comes where it is
       if(this.topPaddingHolds) this.chatInner.style.paddingTop = '';
     }
 
@@ -9251,16 +8163,12 @@ export default class ChatBubbles {
       }
     }));
     scrollSaver.restore();
-    // a rich text puts its leaves in a microtask of its own (`createMessageTextRevealCoordinator`): what changed is
-    // measured once that is done, and where a text may change (an edit, the whole of a post taking its part's place,
-    // which grows by screens there) the view is kept in place again for what they took - unless something has taken
-    // the list elsewhere since (a jump to the summary a message was translated to)
+    // Rich text mounts its leaves in its own microtask, so restore the scroll again after they land if the user is still in the same place.
     const textMayChange = !!downward || Array.from(transitions?.values() ?? []).includes('edit');
     const restoredAt = textMayChange ? this.scrollable.scrollPosition : undefined;
     queueMicrotask(() => {
       if(textMayChange && this.scrollable.scrollPosition === restoredAt) scrollSaver.restore();
       hold?.settle();
-      // * whether the list is at its end is read by all it grew by, what is held under the screen's edge too
       if(growing) this.updateScrolledDown();
 
       this.showBubbleTransition(transition);
@@ -9268,8 +8176,6 @@ export default class ChatBubbles {
         hold?.release();
         if(growing && this.growingDownward === growing.bubble) this.growingDownward = undefined;
         if(growing && this.chatInner.contains(growing.bubble)) {
-          // * what it grew by under the screen's edge came with no scroll: whether the list is at its end is read anew,
-          // * and its scrollbar measured anew
           this.updateScrolledDown();
           this.scrollable.onSizeChange();
         }
@@ -9279,22 +8185,12 @@ export default class ChatBubbles {
     });
   }
 
-  /**
-   * A bubble growing down is shown growing only as far as the screen shows (the whole of a long post grows by screens,
-   * which no way would show but as a jump): what grows in it is held there while its change is shown, and the rest of
-   * it comes under the screen's edge at once. Read before the change is made
-   */
   private holdDownwardGrowth({bubble, element}: {bubble: HTMLElement, element: HTMLElement}) {
-    // * the room under the bubble's end, not the element's: its corner and what is under the element stay out of sight.
-    // * A history shorter than the screen stands at its bottom (`.bubbles-inner`): what grows pushes it up into the room
-    // * above it first
     const container = this.scrollable.container;
     const room = container.getBoundingClientRect().bottom - bubble.getBoundingClientRect().bottom;
     const growth = Math.max(0, room) + this.getRoomAboveHistory() + DOWNWARD_GROWTH_OVERSHOOT;
     element.style.maxHeight = `${element.offsetHeight + growth}px`;
     element.style.overflowY = 'clip';
-    // * scrolled meanwhile (a touch, a wheel, or a fling already going when the change came: the list moves from where
-    // * the change left it), the held edge would come in sight: the change is shown to its end at once
     let at: number;
     const end = () => this.endDownwardHold();
     const onScroll = () => {
@@ -9315,10 +8211,6 @@ export default class ChatBubbles {
     return hold;
   }
 
-  /**
-   * The growth held is let go, its change shown to its end at once (`holdDownwardGrowth`): before the list is scrolled
-   * or measured for a scroll, which would otherwise go by the held edge
-   */
   private endDownwardHold() {
     const hold = this.downwardHold;
     if(!hold) return;
@@ -9326,7 +8218,6 @@ export default class ChatBubbles {
     this.bubbleTransition?.finish();
   }
 
-  // * the room a history shorter than the screen leaves above it, standing at its bottom (`.bubbles-inner`)
   private getRoomAboveHistory() {
     const inner = this.chatInner;
     const first = Array.from(inner.children).find((child) => {
@@ -9338,7 +8229,6 @@ export default class ChatBubbles {
     return Math.max(0, first.getBoundingClientRect().top - top);
   }
 
-  /** what an element of a bubble shows changes the bubble's size (`changeBubble`): made in the batch, shown changing */
   public changeBubble(element: HTMLElement, callback: () => void, options?: ChangeBubbleOptions) {
     let bubble = findUpClassName(element, 'bubble');
     if(bubble && !this.chatInner.contains(bubble)) bubble = undefined;
@@ -9346,15 +8236,13 @@ export default class ChatBubbles {
     return this.modifyBubble(callback, bubble, 'meta');
   }
 
-  // a change shown to its end before the next one is made: it goes from there
   private showBubbleTransition(transition: BubbleTransition) {
     const promise = transition?.play();
     if(promise) {
       this.bubbleTransition = transition;
       this.bubbleTransitionPromise = promise;
       promise.then(() => {
-        // a spoiler measured as the bubble changed (its first reactions make it taller) is masked by the colour under
-        // it: the bubble's own is back only now
+        // Resample the spoiler mask after the transition, when the bubble's own background color is available again.
         transition.bubbles.forEach(updateMessageSpoilerOverlays);
         if(this.bubbleTransitionPromise !== promise) return;
         this.bubbleTransitionPromise = this.bubbleTransition = undefined;
@@ -9362,12 +8250,6 @@ export default class ChatBubbles {
     }
   }
 
-  /**
-   * @param transition the bubble the change is to a message shown in it (an edit, its reactions, its views): shown
-   * as it changes rather than at once (`bubbleTransitions`)
-   * @param change what of it changes: its text may (an edit), or only what is around it
-   * @returns the change made, and shown to its end
-   */
   private modifyBubble = (callback: () => void, transition?: HTMLElement, change: BubbleChange = 'edit'): Promise<void> => {
     const setBatch = !this.batchingModifying;
     (this.batchingModifying ??= []).push(callback);
@@ -9378,10 +8260,8 @@ export default class ChatBubbles {
 
     const modified = this.batchingModified ??= deferredPromise<void>();
     if(setBatch) {
-      // this batch's, not one after a chat it was for was left (`cleanup`), which waits for its own way
       const batch = this.batchingModifying;
       const flush = () => this.batchingModifying === batch && this.flushBubbleModifications();
-      // a change being shown goes to its end first: the next one goes from there
       pause(0)
       .then(() => getHeavyAnimationPromise())
       .then(() => this.bubbleTransitionPromise)
@@ -9423,10 +8303,6 @@ export default class ChatBubbles {
     return this.solidMessageBodies.get(bubble)?.get(entry.message.mid) === entry;
   }
 
-  /**
-   * Takes an edit into the bubble as it stands, where its parts can: false when it is to be rendered anew — nothing takes
-   * it, or a part says it cannot (`updateLocalOnEdit` gives `false`: a widget's), whatever the others would take.
-   */
   private editInPlace(bubble: HTMLElement, message: Message.message | Message.messageService) {
     const updateLocalOnEdit = this.updateLocalOnEdit.get(bubble);
     if(updateLocalOnEdit?.(message as Message.message) === false) return false;
@@ -9444,8 +8320,6 @@ export default class ChatBubbles {
       return false;
     }
 
-    // * one's own message that got a checklist, or lost one, is translated no more, or again: the bubble decides that as
-    // * it is built
     if(
       this.chat.isOurMessage(message) &&
       translatesOwnMessage(this.chat.type, entry.message) !== translatesOwnMessage(this.chat.type, message)
@@ -9458,7 +8332,6 @@ export default class ChatBubbles {
     entry.structure = nextStructure;
     this.modifyBubble(() => {
       if(!this.isSolidMessageBodyRegistered(bubble, entry) || entry.revision !== revision) return;
-      // its comments (a footer, beside it), which are no part of what it is made of: an edit may bring them too
       bubble.querySelectorAll<RepliesElement>('replies-element').forEach((element) => {
         if(!deepEqual(element.message?.replies, message.replies)) {
           element.message = message;
@@ -9484,10 +8357,9 @@ export default class ChatBubbles {
     previousMid?: number,
     preserveStructure = false
   ) {
+    // In an album only the caption owner's ID can match the body. A captionless item must leave that body alone.
     const entry = this.getSolidMessageBody(bubble, previousMid) ||
       this.getSolidMessageBody(bubble, message.mid) ||
-      // * the only body a bubble of one message holds is its own; the one of an album is the caption of whichever
-      // * of its messages has one, which every other's sending would have taken over, the last one leaving it empty
       (message.grouped_id ? undefined : this.getSolidMessageBody(bubble));
     if(!entry) return;
 
@@ -9540,7 +8412,6 @@ export default class ChatBubbles {
     const item = this.bubbleGroups.getItemByBubble(bubble);
     if(item) {
       if(identityChanged || item.mid !== message.mid) {
-        // runs in `flushBubbleModifications`, which keeps the view in place around it
         this.updateGroupedMessage(bubble, message, {preserveScroll: false});
       } else {
         item.message = message;
@@ -9548,15 +8419,6 @@ export default class ChatBubbles {
     }
   }
 
-  /**
-   * Gives a bubble's grouping item its message's new identity, regrouping the bubble when that identity no
-   * longer fits where it stands. When it is a send taking its server id, the sends made after it go first
-   * (`BubbleGroups.raiseLaterSends`). Returns whether the bubble was regrouped.
-   *
-   * @param preserveScroll keep the view in place: saved once, before the first bubble moves. Off where the
-   * caller already keeps it (`flushBubbleModifications`)
-   * @param regroup regroup the bubble even when the new identity would fit in place
-   */
   private updateGroupedMessage(
     bubble: HTMLElement,
     message: MyMessage,
@@ -9575,7 +8437,7 @@ export default class ChatBubbles {
     scroll: {preserve: boolean, saver?: ScrollSaver}
   ) {
     const before = this.bubbleGroups.getItemByBubble(bubble)?.timelineKey;
-    // the later sends go first, so that this one has nothing to step past on its way
+    // Move pending later sends first so this bubble can take its server position without passing them.
     if(before?.pending && !message.pending) {
       for(const item of this.bubbleGroups.raiseLaterSends(before, message.mid)) {
         this.applyGroupedMessage(item.bubble, item.message as MyMessage, false, scroll);
@@ -9586,8 +8448,6 @@ export default class ChatBubbles {
       return false;
     }
 
-    // a replacement still being staged keeps the visible bubble's place until its batch commits it, and
-    // the commit regroups it with the identity it has by then
     const transaction = this.bubblesToReplace.get(bubble);
     if(transaction && message._ === 'message') {
       transaction.regroupMessage = message;
@@ -9603,10 +8463,6 @@ export default class ChatBubbles {
     return true;
   }
 
-  /**
-   * Regroups a bubble by its message's identity. The ephemeral messages filed right after it go along
-   * (`BubbleGroups.takeEphemeralFollowers`), on every path that changes an identity this way.
-   */
   private repositionMessageBubble(bubble: HTMLElement, message: MyMessage, mount = true) {
     const item = this.bubbleGroups.getItemByBubble(bubble);
     if(!item) return [];
@@ -9648,9 +8504,7 @@ export default class ChatBubbles {
 
     const status = (['error', 'sending', 'sent', 'read'] as const)
     .find((status) => bubble.classList.contains('is-' + status));
-    // the count of the replies it shows in its time is put there by itself (`setBubbleRepliesCount`)
     const hadReplies = !!previous.querySelector('.time-replies');
-    // drawn over the media's corner (a caption above it, a widget with none): where the bubble put it, not the time's own
     const floating = previous.classList.contains('is-floating');
     const next = MessageRender.setTime({
       chat: this.chat,
@@ -9672,8 +8526,6 @@ export default class ChatBubbles {
     previous.classList.toggle('is-floating', floating);
     placeBubbleTime(previous, richBubbleTimeTexts.get(previous) ?? (message.message || ''));
     if(status) this.setBubbleSendingStatus(bubble, status);
-    // as in a group the bubble shows them when it is rendered, if not as a footer of comments: an edit may bring the
-    // first of them, the count being no part of what it is made of
     if(hadReplies || (message.replies && this.chat.isAnyGroup && !bubble.querySelector('replies-element'))) {
       this.setBubbleRepliesCount(bubble, message.replies?.replies);
     }
@@ -9681,8 +8533,7 @@ export default class ChatBubbles {
 
   private onSolidMessageBodyLayout = (entry: SolidMessageBodyEntry) => {
     this.pendingSolidMessageBodyLayouts.add(entry);
-    // a body laid out again may have grown (a streamed draft, late resources): the list keeps up with it before the
-    // frame is drawn, or that frame would show what it pushed where it went, for the way there to start a frame later
+    // Follow growth before paint so the pushed messages animate from their old positions without flashing at their new ones.
     if(this.laidOutSolidMessageBodies.has(entry) && !this.solidMessageBodyFollow) {
       const follow = this.solidMessageBodyFollow = {};
       queueMicrotask(() => {
@@ -9706,8 +8557,6 @@ export default class ChatBubbles {
         if(!this.isSolidMessageBodyRegistered(entry.bubble, entry)) return;
         if(hasMessageTextSpoilers(entry.controller.getSnapshot().message)) entry.ensureSpoilers?.();
         entry.updateSpoilers?.();
-        // a streamed draft laid out first: its first growth is followed from here (only such a one: the bodies of a
-        // chat being opened are laid out by the dozen)
         if(!this.laidOutSolidMessageBodies.has(entry) && entry.controller.getSnapshot().phase === 'streaming') {
           noteGrowth(container, entry.bubble);
         }
@@ -9718,16 +8567,7 @@ export default class ChatBubbles {
     this.solidMessageBodyLayoutFrame = {win, id};
   };
 
-  /**
-   * Following is for a body that GROWS at the bottom — a streamed draft, late resources. A
-   * body's first layout is its bubble arriving, and whoever rendered it owns the scroll:
-   * renderNewMessage animates to the end, and a jump from here lands first and leaves that
-   * animation nothing to do, so every message of a burst snapped instead of gliding. Nor
-   * does it cut into a smooth scroll that is already on its way, or about to start: in a
-   * burst an earlier body lays out again (its send confirmed) while the next bubble is
-   * still rendering, or waits a frame for its scroll. Growing, the lowest of them pushes what is above it up where the
-   * list is shorter than the screen: that is shown going there too (`followGrowth`).
-   */
+  /** A body's first layout is its bubble arriving, and whoever rendered it owns the scroll: a jump from here would leave renderNewMessage's animation nothing to do. Nor does following cut into a smooth scroll already on its way or about to start. */
   private followSolidMessageBodies() {
     const container = this.scrollable?.container;
     if(!container) return;
@@ -9745,8 +8585,6 @@ export default class ChatBubbles {
 
     if(
       !grown ||
-      // * a bubble growing down from where it stands has its top kept, not the list's end, whatever else grows meanwhile
-      // * (`changeBubble`)
       this.growingDownward ||
       getAnimationInstance(container) ||
       this.renderNewPromises.size ||
@@ -9865,21 +8703,9 @@ export default class ChatBubbles {
     previewOnly = false,
     sight
   }: RenderMessageArgs) {
-    // if(DEBUG) {
-    //   this.log('message to render:', message);
-    // }
-
-    // if(!bubble && this.bubbles[message.mid]) {
-    //   return;
-    // }
-
-    // await pause(1000);
-
     const loadPromises: Promise<any>[] = [...additionalPromises];
 
     const isMessage = message._ === 'message';
-    // * a widget's bubble takes no change of its widget in place until the widget runs (createWidgetEditHandler, below):
-    // * till then, or if it does not load, such a change, and the id a sent one gets, have the bubble made anew
     if(message._ === 'message' && message.media?._ === 'messageMediaWidget') {
       this.updateLocalOnEdit.set(bubble, createPendingWidgetEditHandler(message));
       middleware.onClean(() => {
@@ -9887,8 +8713,7 @@ export default class ChatBubbles {
       });
     }
     const isEphemeral = isEphemeralMessage(message);
-    // layer 229: an ordinary message an ephemeral one is currently standing in for. What it shows
-    // is not really its content, so it must not be forwarded, quoted, linked to or selected.
+    // what it shows is not really its content: it must not be forwarded, quoted, linked to or selected
     const isAnchoredEphemeral = isAnchoredEphemeralMessage(message);
     const messageLinkPolicyState = this.messageLinkPolicyState || this.createCurrentMessageLinkPolicyState();
     const hideLinks = this.createMessageLinkPolicyAccessor(message, messageLinkPolicyState);
@@ -9902,7 +8727,7 @@ export default class ChatBubbles {
 
     const groupedMustBeRenderedFull = this.chat.type !== ChatType.Pinned;
 
-    if(groupedId && groupedMustBeRenderedFull) { // will render only first album's message
+    if(groupedId && groupedMustBeRenderedFull) {
       groupedMids = groupedMessages.map((message) => message.mid);
       const mainMessage = getMainGroupedMessage(groupedMessages);
       if(message.mid !== mainMessage.mid) {
@@ -9980,9 +8805,7 @@ export default class ChatBubbles {
       !message.pFlags.out &&
       !!message.pFlags.unread;
 
-    // A group/channel message loaded without its dialog carries no `unread` flag, so fall
-    // back to the peer's inbox read cursor — only a message ABOVE it is still unread. Our
-    // own messages never are: the inbox cursor tracks incoming ones and stays below them.
+    // without its dialog a message has no `unread` flag: only one above the inbox cursor is unread, never one of our own
     if(
       !isEphemeral &&
       !previewOnly &&
@@ -10031,8 +8854,7 @@ export default class ChatBubbles {
     if(isDrawnAsService(message)) {
       const action = (message as Message.messageService).action;
 
-      // * resetting the class name drops what the skeleton put on the bubble — `is-ephemeral`
-      // * has to come back, the selection reads it to keep both groups apart
+      // resetting the class name drops `is-ephemeral`, which the selection reads to keep both groups apart
       bubble.className = 'bubble service';
       if(isEphemeral) {
         bubble.classList.add('is-ephemeral');
@@ -10045,7 +8867,6 @@ export default class ChatBubbles {
 
       const s = document.createElement('div');
       s.classList.add('service-msg');
-      // * set by an action that shows its text inside its own card
       let hideServiceText = false;
       if(action) {
         const isGiftCode = action._ === 'messageActionGiftCode';
@@ -10257,7 +9078,6 @@ export default class ChatBubbles {
             wrapOptions
           }), s, middleware);
         } else if(action._ === 'messageActionSetChatTheme' && action.theme._ === 'chatThemeUniqueGift') {
-          // * the gift stands in for the text, with the text under it, as in tdesktop
           const slug = (action.theme.gift as StarGift.starGiftUnique).slug;
           const [gift, text] = await Promise.all([
             this.managers.appGiftsManager.wrapGift(action.theme.gift),
@@ -10279,7 +9099,6 @@ export default class ChatBubbles {
             }
           }), bubbleContainer, middleware);
         } else if(action._ === 'messageActionSetChatWallPaper' && !action.pFlags.same) {
-          // * the wallpaper stands in for the text, with the text under it, as in tdesktop
           const text = await wrapMessageActionTextNew({message, ...wrapOptions});
           const wallPaper = action.wallpaper;
           const peerId = this.peerId;
@@ -10290,7 +9109,6 @@ export default class ChatBubbles {
             forBoth: !!action.pFlags.for_both,
             isOut: isOwnMessage(message, rootScope.myId),
             text,
-            // * a channel's is only shown
             actions: peerId.isUser() && {
               onOwnClick: () => this.chat.canChooseTheme() && this.chat.toggleThemeChooser(),
               onView: () => {
@@ -10309,10 +9127,6 @@ export default class ChatBubbles {
           PHOTO_BUBBLE_ACTIONS[action._] &&
           (action as MessageAction.messageActionChatEditPhoto).photo?._ === 'photo'
         ) {
-          // Suggested profile photo, or a group/channel avatar change — show the
-          // photo inline (animated avatars play their looping video). Clicking
-          // opens the media viewer; for an incoming suggestion it opens the editor
-          // to set it as our own profile photo + toast.
           const cfg = PHOTO_BUBBLE_ACTIONS[action._];
           const photo = (action as MessageAction.messageActionChatEditPhoto).photo as Photo.photo;
           const isOutgoing = !!message.pFlags.out;
@@ -10326,8 +9140,6 @@ export default class ChatBubbles {
             .openMedia({message: message as Message.messageService, target: mediaEl || undefined});
           };
 
-          // Receiving side of a suggestion: open it in the editor, set the result
-          // as our own profile photo + toast. Otherwise just view it.
           const acceptSuggestion = () => {
             import('@components/avatarEdit').then(({editAndSetOwnAvatar}) => editAndSetOwnAvatar({
               managers: this.managers,
@@ -10361,10 +9173,8 @@ export default class ChatBubbles {
             ...wrapOptions
           }).then((el) => s.append(el));
 
-          // * a click on the text picks another theme, as in tdesktop; the menu has it for the keyboard
           if(action._ === 'messageActionSetChatTheme' && this.chat.canChooseTheme()) {
             s.classList.add('is-clickable');
-            // * held by the bubble, not the chat: it goes with the bubble
             const detach = attachClickEvent(s, (e) => {
               if(findUpTag(e.target, 'A') || findUpClassName(e.target, 'peer-title')) {
                 return;
@@ -10451,7 +9261,6 @@ export default class ChatBubbles {
 
           bubbleContainer.after(content);
         } else if(action._ === 'messageActionGramTransfer') {
-          // * a wallet transfer in the chat: the card opens its details in the wallet
           const content = bubbleContainer.cloneNode(false) as HTMLElement;
           content.classList.add('has-service-before');
 
@@ -10463,10 +9272,8 @@ export default class ChatBubbles {
 
           bubbleContainer.after(content);
         } else if(action._ === 'messageActionWalletTonConnectRequest') {
-          // * a connected app's request: a click reviews it in the wallet while it is pending (Android, tdesktop)
           if(isWalletReleased() && message.peerId === SERVICE_PEER_ID && !message.pFlags.out && !action.pFlags.accepted && !action.pFlags.declined) {
             bubbleContainer.classList.add('is-clickable');
-            // * a button to assistive technology, and with the a11y layer a tab stop Enter and Space open
             ensureButtonSemantics(s);
             attachClickEvent(s, () => {
               import('@components/wallet/tonConnect').then(({openTonConnectRequestMessage}) => {
@@ -10504,7 +9311,7 @@ export default class ChatBubbles {
 
             const {duration, easing} = getTransition('standard');
             const options: KeyframeAnimationOptions = {duration: noAnimation ? 0 : duration, fill: 'forwards', easing};
-            const keyframes: Keyframe[] = [{height: '0'/* , transform: 'scale(0)', opacity: '0' */}, {height: '9.125rem'/* , transform: 'scale(1)', opacity: '1' */}];
+            const keyframes: Keyframe[] = [{height: '0'}, {height: '9.125rem'}];
             if(!force) keyframes.reverse();
             const animation = c.animate(keyframes, options);
             if(scrollSaver) this.animateSomethingWithScroll(animation.finished, scrollSaver);
@@ -10582,7 +9389,6 @@ export default class ChatBubbles {
               !(action._ === 'messageActionStarGift' && action.pFlags.upgraded) &&
               (gift.isUpgradedBySender || action.pFlags.prepaid_upgrade),
             asPrepaidUpgrade: action._ === 'messageActionStarGift' && action.pFlags.prepaid_upgrade,
-            // * whom it went to: the chat's other side, or a channel the notice is about (see wrapGiftFromMessage)
             ownerId: gift.isIncoming ? undefined : gift.ownerId,
             wrapStickerOptions: {
               middleware,
@@ -10610,7 +9416,6 @@ export default class ChatBubbles {
           }), container, middleware)
         } else if(
           serviceMessageActionsWithReply.includes(action._) ||
-          // * the same wallpaper as the other side's: it leads to theirs
           (action._ === 'messageActionSetChatWallPaper' && action.pFlags.same && (message as Message.messageService).reply_to)
         ) {
           bubble.classList.add('is-reply')
@@ -10638,7 +9443,6 @@ export default class ChatBubbles {
 
           const avatarContainer = document.createElement('div');
           avatarContainer.classList.add('bubble-story-mention-avatar-container');
-          // The adjacent StoryMentionView button exposes this same action.
           avatarContainer.setAttribute('aria-hidden', 'true');
 
           const avatar = avatarNew({
@@ -10704,7 +9508,6 @@ export default class ChatBubbles {
           const button = Button('bubble-service-button bubble-story-mention-button', {noRipple: true, text: 'StoryMentionView'});
           attachClickEvent(button, () => {
             simulateClickEvent(avatar.node);
-            // createStoriesViewerWithPeer({peerId: storyPeerId, id: storyId});
           }, {listenerSetter: this.listenerSetter});
 
           s.append(avatarContainer, text, button);
@@ -10719,7 +9522,7 @@ export default class ChatBubbles {
       }
       if(!hideServiceText) bubbleContainer.append(s);
 
-      if((message as Message.messageService).pFlags.is_single) { // * Ignore 'Discussion started'
+      if((message as Message.messageService).pFlags.is_single) {
         bubble.classList.add('is-group-last');
       }
 
@@ -10762,7 +9565,7 @@ export default class ChatBubbles {
 
     const isSponsored = (message as Message.message).pFlags.sponsored;
     const sponsoredMessage = (message as Message.message).sponsoredMessage;
-    const factCheck = /* !!isSponsored === !sponsoredMessage &&  */isMessage && message.factcheck;
+    const factCheck = isMessage && message.factcheck;
     const richMessage = isMessage ? message.rich_message : undefined;
     const richMessagePage = richMessage && richMessageToPage(richMessage);
     if(richMessagePage && hideLinks()) bubble.dataset.hiddenLinks = '1';
@@ -10774,12 +9577,10 @@ export default class ChatBubbles {
       if(groupedId && groupedMustBeRenderedFull) {
         const t = groupedTextMessage = getGroupedText(groupedMessages);
         context.messageMessage = t?.message || '';
-        // totalEntities = t.entities;
         totalEntities = t?.totalEntities || [];
         messageWithMessage = groupedTextMessage;
       } else {
         context.messageMessage = message.message;
-        // totalEntities = message.entities;
         totalEntities = message.totalEntities;
         messageWithMessage = message;
       }
@@ -10839,8 +9640,6 @@ export default class ChatBubbles {
         if(originalMessage) {
           maxMediaTimestamp = getMediaDurationFromMessage(originalMessage as Message.message);
         } else {
-          // this.managers.appMessagesManager.fetchMessageReplyTo(message);
-          // this.needUpdate.push({replyToPeerId, replyMid: message.reply_to_mid, mid: message.mid});
           maxMediaTimestamp = Infinity;
         }
       }
@@ -10853,8 +9652,7 @@ export default class ChatBubbles {
       entities,
       passEntities: this.passEntities,
       loadPromises,
-      // the big emoji of a message that flies in load at once, as a sticker being sent does: the list's queue is
-      // locked while it scrolls to them
+      // Load large emoji eagerly for send flights because the history queue is locked until the scroll finishes.
       lazyLoadQueue: bigEmojis && this.sendFlights.getFlight(message) ? false : this.lazyLoadQueue,
       customEmojiSize,
       middleware,
@@ -10873,7 +9671,6 @@ export default class ChatBubbles {
       }
     });
 
-    // * one's own messages too, once the server has them (the body asks by the message's id)
     const canTranslate = !bigEmojis &&
       this.chat.type !== ChatType.Search &&
       (!our || !!(isMessage && (translatesOwnMessage(this.chat.type, message) || message.summary_from_language)));
@@ -10930,15 +9727,13 @@ export default class ChatBubbles {
     const commitTranslation = (set: () => void) => {
       if(!ownsCurrentBubble()) return;
 
-      // * one's own message flies in from the composer with the text it was written in: a translation that came first
-      // * waits for it to land, or the bubble would change under the flight
+      // one's own message flies in with the text it was written in: a translation that came first waits for the landing, or the bubble would change under the flight
       const landed = this.sendFlights.whenLanded(bubble);
       if(landed) {
         landed.then(() => commitTranslation(set));
         return;
       }
 
-      // the translation (or the text back) gives way to the other as an edit does
       this.modifyBubble(() => {
         if(!ownsCurrentBubble()) return;
         set();
@@ -11012,15 +9807,11 @@ export default class ChatBubbles {
       bubble.classList.add('can-have-big-emoji');
     }
 
-    // * how a rich message meets the bubble (RichMessageBubble): the time floats at the end of its last paragraph, and
-    // * its header is laid out over media it starts with as over a photo. It is told before the time and the header are
-    // * made, and again whenever it changes (an edit, a translation, the rest of a part, an answer coming)
     let richLayout: RichMessageBubbleLayout, syncRichTime: () => void, syncRichHeader: () => void;
     let hasShellFooter = false;
     const onRichBubbleLayout = (layout: RichMessageBubbleLayout) => {
       richLayout = layout;
       if(!middleware()) return;
-      // * a phone gives such a message the whole width (instantView.module.scss)
       bubble.classList.toggle('is-rich-full-width', !!layout.fullWidth);
       syncRichTime?.();
       syncRichHeader?.();
@@ -11032,8 +9823,7 @@ export default class ChatBubbles {
       getPolicy: () => Parameters<typeof wrapRichText>[1],
       ownsTime: boolean
     ) => {
-      // * sent while its bubble was being built: `message_sent` found no body to hand the id to, and one under its
-      // * temporary id is never translated
+      // sent while its bubble was being built: `message_sent` found no body to hand the id to, and a body under a temporary id is never translated
       const sentMid = this.changedMids.get(currentMessage.mid);
       if(sentMid !== undefined) currentMessage = this.getMessageAsItIsNow(currentMessage, sentMid) as Message.message;
       const holder: {entry?: SolidMessageBodyEntry} = {};
@@ -11084,7 +9874,6 @@ export default class ChatBubbles {
       context.messageMedia?._ !== 'messageMediaPoll' &&
       context.messageMedia?._ !== 'messageMediaToDo';
     if(canUseSolidMessageBody) {
-      // * the text runs by its own direction, as the legacy path's `setInnerHTML` makes it
       setDirection(messageDiv);
       const element = document.createElement('div');
       solidMessageBodyEntry = mountSolidMessageBody(
@@ -11156,14 +9945,7 @@ export default class ChatBubbles {
 
     const isOut = context.isOut = this.chat.isOutMessage(message);
 
-    // A call bubble prints the message's time itself, at the head of its status
-    // line, and has no delivery state worth showing — tdesktop says the same
-    // with `customInfoLayout() = true` (history_view_call.h:39). So it gets no
-    // message-info block at all, rather than one parked in a corner.
-    // A welcome template is sent whenever someone joins, so its own date means nothing (Android
-    // draws no time there either).
-    // A message this client cannot show is a plate and nothing else, as Android draws it: no time,
-    // no name, no forward header, no quote.
+    // no message-info block: a call bubble prints the time itself (tdesktop's `customInfoLayout`), a welcome template's own date means nothing, and a message this client cannot show is a plate and nothing else, as on Android
     const isUnsupported = isMessage && isUnsupportedMessage(message);
     const noMessageInfo = isSponsored ||
       context.messageMedia?._ === 'messageMediaCall' ||
@@ -11190,8 +9972,6 @@ export default class ChatBubbles {
       };
       appendBubbleTime(bubble, messageDiv, appendTime);
 
-      // * a rich message that ends with media has its time over the media's corner, as a photo with no caption does: the
-      // * bubble's floating time, the media taking its bottom corners, the reactions out of the bubble
       let richTimeOverMedia = false;
       const appendRichTimeOverMedia = () => bubbleContainer.append(timeSpan);
       const syncRichTimeOverMedia = () => {
@@ -11214,8 +9994,6 @@ export default class ChatBubbles {
         const text = richTimeSlot() ? richLayout.timeText : undefined;
         if(text === undefined) richBubbleTimeTexts.delete(timeSpan);
         else richBubbleTimeTexts.set(timeSpan, text);
-        // * the message's own place for it, unless the reactions or the media hold it now. Asked once a rich body has
-        // * told its layout, whatever the message was rendered as: an edit or an answer coming may make it rich
         if(richLayout && bubble.timeAppenders?.[0]?.element === messageDiv) appendTime();
         placeBubbleTime(timeSpan, text ?? (context.messageMessage || ''));
       };
@@ -11231,12 +10009,9 @@ export default class ChatBubbles {
     } else if(isSponsored) {
       bubble.classList.add('is-sponsored');
     } else if(isBroadcast) {
-      // * a post with no time to be read by is read by itself
       setUnreadObserver?.();
     }
 
-    // * nothing under a rich message with no time (a sponsored one has its button): media it ends with takes the
-    // * bubble's bottom corners. Whatever the message is now, as an edit may make it rich
     if(noMessageInfo && !isSponsored) {
       messageDiv.classList.add('is-rich-bubble-end');
     }
@@ -11262,7 +10037,6 @@ export default class ChatBubbles {
       if(!previewOnly && !message.pFlags.is_outgoing && this.observer) {
         this.observer.observe(bubble, this.viewsObserverCallback);
 
-        // Engagement metrics only for the main channel feed (not preview/pinned/search/scheduled views).
         if(this.chat.type === ChatType.Chat && !this.chat.isPreview) {
           this.observer.observe(bubble, this.readMetricsObserverCallback);
         }
@@ -11329,7 +10103,6 @@ export default class ChatBubbles {
     if(isMessage) reconcileSummaryButton(message);
 
     const replyMarkup = isMessage && message.reply_markup;
-    // * a sender whose links are not drawn gets no buttons either (iOS)
     if(replyMarkup?._ === 'replyInlineMarkup' && hideLinks()) {
       bubble.dataset.hiddenLinks = '1';
     } else if(replyMarkup?._ === 'replyInlineMarkup') {
@@ -11355,7 +10128,7 @@ export default class ChatBubbles {
       addContinueLastTopicReplyMarkup({message, bubble, contentWrapper, chat: this.chat});
     }
 
-    context.isOutgoing = !previewOnly && message.pFlags.is_outgoing/*  && this.peerId !== rootScope.myId */;
+    context.isOutgoing = !previewOnly && message.pFlags.is_outgoing;
     const sensitive = this.chat.isSensitive || isMessageSensitive(message);
 
     if(context.isOutgoing && !message.error) {
@@ -11388,9 +10161,7 @@ export default class ChatBubbles {
       !message.viaBotId &&
       (message.fromId === rootScope.myId || !message.pFlags.out) &&
       (!hasPostAuthor || !fwdFrom) &&
-      !_isForwardOfForward/*  &&
-      !fwdFromId */;
-      // (!getFwdFromName(fwdFrom) || !fwdFromId);
+      !_isForwardOfForward;
 
     const invertMedia = isMessage && message.pFlags.invert_media;
     if(invertMedia) {
@@ -11472,7 +10243,6 @@ export default class ChatBubbles {
     let storyFromPeerId: PeerId, noAttachmentDivNeeded = false, processedWebPage = false,
       isRound = false, searchContext: MediaSearchContext;
     const globalMediaDeferred = deferredPromise<HTMLMediaElement>();
-    // media
     if(context.messageMedia) {
       context.attachmentDiv = document.createElement('div');
       context.attachmentDiv.classList.add('attachment');
@@ -11557,15 +10327,11 @@ export default class ChatBubbles {
           if(storyAttribute) {
             const replyContainer = await this.getStoryReplyIfExpired(storyPeerId, storyId, true);
             if(replyContainer === null) {
-              // bubble.classList.add('is-expired-story');
-              // timeSpan.before(replyContainer);
-              // messageDiv.classList.add('expired-story-message');
               break;
             }
           }
 
           let wrapped = wrapUrl(webPage.url);
-          // * find entity with anchor
           const urlEntities = totalEntities ? totalEntities.map((entity) => {
             try {
               let entityUrl = (entity as MessageEntity.messageEntityTextUrl).url;
@@ -11636,17 +10402,11 @@ export default class ChatBubbles {
               };
 
               boxRefs.push((box) => {
-                // if(!wrapped.onclick) {
-                //   box.href = wrapped.url;
-                //   setBlankToAnchor(box);
-                // }
-
                 this.webPageClickCallbacks.set(box, () => {
                   this.chat.appImManager.onSponsoredBoxClick(message as Message.message);
                 });
               });
             } else {
-              // a custom-emoji set (webPageAttributeStickerSet.pFlags.emojis) says "VIEW EMOJI", a sticker set "VIEW STICKERS"
               const langPackKey = stickerSetAttribute?.pFlags.emojis ? 'OpenEmojiSet' : (webPageTypes[webPage.type] || 'OpenMessage');
 
               props.footer = {
@@ -11684,8 +10444,6 @@ export default class ChatBubbles {
           const hasSmallMedia = !!(hasLargeMedia && context.messageMedia.pFlags.force_small_media);
           const sponsoredPhoto = sponsoredMessage && getSponsoredPhoto(sponsoredMessage);
           const photo = (sponsoredPhoto || webPage.photo) as Photo.photo;
-          // const willHaveSponsoredAvatar = sponsoredMessage && (getPeerId(sponsoredMessage.from_id) !== NULL_PEER_ID || sponsoredPhoto);
-          // const willHaveSponsoredPhoto = sponsoredMessage && sponsoredMessage.pFlags.show_peer_photo && willHaveSponsoredAvatar;
           const willHaveSponsoredPhoto = !!sponsoredPhoto;
           const willHaveMedia = !!(photo || doc || storyAttribute || willHaveSponsoredPhoto || starGiftAttribute || starGiftCollectionAttribute || (stickerSetAttribute && stickerSetAttribute.stickers.length));
           if(willHaveMedia) {
@@ -11697,7 +10455,6 @@ export default class ChatBubbles {
           }
 
           const lazyLoadQueue = sponsoredMedia ? undefined : this.lazyLoadQueue;
-          // * its photo or video is under a sensitive spoiler
           let coversMedia = false;
 
           if(doc) {
@@ -11775,7 +10532,6 @@ export default class ChatBubbles {
             }
 
             if(!sponsoredMessage) {
-              // * a link to the preview's whole address, as its box is
               const html = wrapWholeUrl(webPage.url);
               const a = htmlToDocumentFragment(html).firstElementChild as any;
               a.replaceChildren(smth);
@@ -11815,34 +10571,13 @@ export default class ChatBubbles {
               props.media.photoSize = 'square';
               isSquare = true;
               preview.style.width = preview.style.height = `${squareBoxSize}px`;
-              // setAttachmentSize({
-              //   photo,
-              //   element: preview,
-              //   boxWidth: squareBoxSize,
-              //   boxHeight: squareBoxSize,
-              //   noZoom: false
-              // });
             } else if(size.h > size.w && !hasLargeMedia) {
               bubble.classList.add('is-vertical-photo');
               props.media.photoSize = 'vertical';
             }
 
-            /* const p = sponsoredPhoto?._ === 'photo' ? sponsoredPhoto : photo;
-
-            if(!p) {
-              const photoIsPeer = sponsoredPhoto && sponsoredPhoto._ !== 'photo';
-              const {node, readyThumbPromise} = avatarNew({
-                middleware,
-                size: squareBoxSize,
-                lazyLoadQueue: this.lazyLoadQueue,
-                peerId: photoIsPeer ? sponsoredPhoto.id.toPeerId(true) : (!sponsoredPhoto ? getPeerId(sponsoredMessage.from_id) : undefined),
-                peer: photoIsPeer ? sponsoredPhoto : undefined
-              });
-              node.classList.add('avatar-full');
-              preview.append(node);
-              readyThumbPromise && loadPromises.push(readyThumbPromise);
-            } else  */const p = wrapPhoto({
-              photo/* : p */,
+            const p = wrapPhoto({
+              photo,
               message,
               container: preview,
               boxWidth: isSquare ? 0 : mediaSizes.active.webpage.width,
@@ -11872,7 +10607,6 @@ export default class ChatBubbles {
             bubble.classList.add('photo', 'story');
             const size = mediaSizes.active.webpage;
 
-            // set container dimensions before the story is loaded
             setAttachmentSize({
               photo: {
                 _: 'photo',
@@ -11950,7 +10684,6 @@ export default class ChatBubbles {
             isSquare = true;
 
             const isEmoji = !!stickerSetAttribute.pFlags.emojis;
-            // custom-emoji sets flagged `text_color` are tinted with the message text color
             const textColor = isEmoji && stickerSetAttribute.pFlags.text_color ? EMOJI_TEXT_COLOR : undefined;
             for(let i = 0; i < side * side && i < stickers.length; ++i) {
               const cell = document.createElement('div');
@@ -11999,9 +10732,7 @@ export default class ChatBubbles {
                   attachLinkSpoilerRevealButton(box, middleware);
                 }
 
-                // * peer-color background-emoji pattern behind the box (like replies/quotes).
-                // out-messages render with the out palette (no index pattern); sponsored carry their
-                // own color override that isn't on the cached peer, so skip them.
+                // out messages render with the out palette; sponsored ones carry their own color override that is not on the cached peer: skip them
                 if(!isOut && !isSponsored) {
                   wrapPeerColorPattern({
                     peerId: (message as Message.message).fwdFromId || message.fromId,
@@ -12109,7 +10840,6 @@ export default class ChatBubbles {
             props.text = wrapRichText(game.description, {noLinks: true});
           }
 
-          // * the card is the game's button too: a sender who gets no buttons gets a card that plays nothing (tdesktop)
           const canPlay = !hideLinks();
           if(canPlay) {
             props.footer = {
@@ -12126,9 +10856,7 @@ export default class ChatBubbles {
               ref: (box) => {
                 if(canPlay) this.webPageClickCallbacks.set(box, (e) => {
                   cancelEvent(e);
-                  // After an inline send confirms, the bubble's data-mid is
-                  // patched in place but the closure's `message` still has the
-                  // temp mid — re-read from the DOM so we hit the server mid.
+                  // after an inline send confirms, the bubble's data-mid is patched in place but the closure's `message` has the temp mid: re-read it from the DOM
                   const currentMid = +bubble.dataset.mid;
                   const captured = message as Message.message;
                   const target = (currentMid && currentMid !== captured.mid ?
@@ -12153,26 +10881,22 @@ export default class ChatBubbles {
         case 'messageMediaDocument': {
           const doc = context.messageMedia.document as MyDocument;
 
-          if(doc.sticker/*  && doc.size <= 1e6 */) {
+          if(doc.sticker) {
             const flight = this.sendFlights.getFlight(message);
             this.wrapSticker(context, {
               doc,
               container: context.attachmentDiv,
-              // a sticker sent from the panel starts where the one it flies from was
               initFrame: flight?.startFrame,
               eager: !!flight,
               sensitive
             });
-          } else if(doc.type === 'video' || doc.type === 'gif' || doc.type === 'round'/*  && doc.size <= 20e6 */) {
-            // this.log('never get free 2', doc);
-
+          } else if(doc.type === 'video' || doc.type === 'gif' || doc.type === 'round') {
             isRound = doc.type === 'round';
             if(isRound) {
               context.isStandaloneMedia = true;
             }
 
-            if(isRound/*  || isMessageEmpty */) {
-              // canHaveTail = false;
+            if(isRound) {
             } else {
               canHavePlainMediaTail = canPossiblyHavePlainMediaTail;
             }
@@ -12208,7 +10932,6 @@ export default class ChatBubbles {
                 boxHeight: mediaSizes.active.regular.height,
                 withTail,
                 isOut,
-                // as a sticker being sent: it flies into its message while the queue is locked
                 lazyLoadQueue: this.sendFlights.getFlight(message) ? undefined : this.lazyLoadQueue,
                 middleware,
                 group: this.chat.animationGroup,
@@ -12376,7 +11099,6 @@ export default class ChatBubbles {
               canSend: (rights) => this.chat.canSend(rights),
               loadPromises,
               controls: context.pollMessageContentControls = {},
-              // * only a poll being sent from here has files on their way
               uploadingFileNames: message.pFlags.is_outgoing ? await this.managers.appPollsManager.getUploadingFileNamesForPoll(context.messageMedia.poll.id) : undefined,
               selection: this.chat.selection
             });
@@ -12411,7 +11133,6 @@ export default class ChatBubbles {
 
             break;
           }
-          // const messageSignal = createSignal(message);
         }
         case 'messageMediaToDo': {
           context.mediaRequiresMessageDiv = true;
@@ -12538,7 +11259,6 @@ export default class ChatBubbles {
 
           if(innerMedia) {
             const mediaSize = extendedMedia.length ? mediaSizes.active.extendedInvoice : mediaSizes.active.invoice;
-            // * what is not paid for is only a blurred preview, under its price
             const paidSensitive = !isInvoice && isAlreadyPaid && sensitive;
             let innerMediaPromise: Promise<any>;
             if(Array.isArray(innerMedia)) {
@@ -12611,7 +11331,6 @@ export default class ChatBubbles {
               context.attachmentDiv.append(priceEl);
             }
           } else {
-            // * an invoice with no picture: its title, price and description are all the bubble has
             noAttachmentDivNeeded = true;
             context.mediaRequiresMessageDiv = true;
           }
@@ -12649,8 +11368,6 @@ export default class ChatBubbles {
             richText = isAlreadyPaid ? undefined : wrapEmojiText((context.messageMedia as I).description);
           }
 
-          // * an invoice with no picture has no attachment (it is taken away above): its price is a line of the message,
-          // * under its title. Paid media puts its price over what it has drawn on the media
           messageDiv.prepend(...[titleDiv, !innerMedia && priceEl, richText].filter(Boolean));
           if(innerMedia && !isInvoice && priceEl) context.attachmentDiv.append(priceEl);
 
@@ -12725,7 +11442,6 @@ export default class ChatBubbles {
           const replyContainer = await this.getStoryReplyIfExpired(storyPeerId, storyId, false, true);
           if(replyContainer) {
             bubble.classList.add('is-expired-story');
-            // attachmentDiv = replyContainer;
             context.mediaRequiresMessageDiv = true;
             messageDiv.append(replyContainer);
             messageDiv.classList.add('expired-story-message', 'is-empty');
@@ -12854,24 +11570,16 @@ export default class ChatBubbles {
             this.log.error('widget source', err, message);
           });
 
-          // the bubble gone meanwhile (the chat left, the bubble rendered anew): nothing more is set up for it — what its
-          // render set up went with it (the pending edit handler with its middleware)
           if(!middleware()) {
             break;
           }
 
           if(loaded) {
             const [html, {default: WidgetBlock}, {createMessageWidgetStorage}, messageWidget] = loaded;
-            // an edit of its widget while that loaded had the bubble made anew (createPendingWidgetEditHandler): the
-            // message is as it was rendered from
             const widgetMessage = message as Message.message;
-            // with no caption below it the time is drawn over the widget's corner, as over a photo, and the widget is told
-            // what it covers (`timeOver`: the content safe area, widget-sandbox docs/sdk-v1.md §2.17)
             bubble.classList.add('widget-message');
             context.attachmentDiv.classList.add('no-background');
-            // * no preview that opens media (makeMediaPreviewsAccessible): the widget's controls are its own, in its frame
             context.attachmentDiv.setAttribute('role', 'none');
-            // a width of its own sizes the bubble (as a photo's does); none takes all a bubble may have
             if(media.width) context.attachmentDiv.style.width = Math.max(media.width, WIDGET_MIN_WIDTH) + 'px';
             else bubble.classList.add('is-full-width');
 
@@ -12880,17 +11588,12 @@ export default class ChatBubbles {
             this.updateLocalOnEdit.set(bubble, createWidgetEditHandler(widgetMessage, {
               data: (edited) => setData(messageWidget.getWidgetData(edited)),
               source: (edited) => getWidgetSource(edited).then(setSource, noop),
-              // the time says it was edited ("edited", its date): a caption's body makes it anew with the edit it takes,
-              // a widget with no caption has it made here
               dated: (edited) => {
                 if(this.getSolidMessageBody(bubble, edited.mid)?.ownsTime) return;
                 this.modifyBubble(() => this.updateSolidMessageBodyTime(bubble, edited), bubble, 'meta');
               }
             }));
 
-            // a message of the chat's history, as the server keeps it (tdesktop's isRegular): a scheduled message is
-            // another one once it is sent, an admin log's entry or a preview names a message it is not, and an ephemeral
-            // one the server keeps no history of — none is asked through, polled or kept for, beyond the bubble
             const historyEntry = isHistoryMessage(this.chat.type, widgetMessage);
             const isProtected = () => isContentProtected(widgetMessage, {canForward: this.canForward(widgetMessage), chatNoForwards: this.chat.noForwards});
             this.wrapSomeSolid(() => WidgetBlock({
@@ -12908,7 +11611,6 @@ export default class ChatBubbles {
               context: messageWidget.getWidgetContext(widgetMessage, media, historyEntry),
               onRequest: historyEntry ? messageWidget.createWidgetRequestHandler(this.chat.managers, message.peerId, message.mid) : undefined,
               onCopyText: messageWidget.copyWidgetText,
-              // the copy rule of the context menu; reactive: a private chat's protection arrives with its full peer
               get isProtected() {
                 return isProtected();
               },
@@ -12918,19 +11620,17 @@ export default class ChatBubbles {
                 mid: message.mid,
                 managers: this.chat.managers
               } : undefined,
-              // the engine copy and the storage come before the bubble enters the chat: the widget draws as it enters; out
-              // of sight it starts as it comes near the screen, at the height the first screen was counted by
+              // the engine copy and the storage come before the bubble enters the chat: the widget draws as it enters
               loadPromises: context.loadPromises,
               lazy: sight?.isOutOfSight(message.mid),
               whenOutOfSight: sight?.watch && ((onOutOfSight) => sight.watch(message.mid, onOutOfSight)),
               layout: () => this.getLayoutKey(this.getScrollableSize().width),
-              // read when the widget starts, by when the bubble has placed its time
+              // Read the time when the widget starts, by which point the bubble has placed it. The widget uses it for the content safe area.
               timeOver: () => bubble.classList.contains('has-floating-time') ? bubble.timeSpan : undefined
             }), context.attachmentDiv, middleware);
             break;
           }
 
-          // turned off, or a source that does not inflate: unsupported media, over the caption
           context.attachmentDiv = undefined;
           context.mediaRequiresMessageDiv = true;
           noAttachmentDivNeeded = true;
@@ -12952,8 +11652,6 @@ export default class ChatBubbles {
           context.attachmentDiv = undefined;
           noAttachmentDivNeeded = true;
 
-          // * a plate on the message's side with no bubble around it, as a sticker stands, and with all a message has
-          // * the way a sticker has it: the buttons beside a post, its side, a selection, a swipe to reply
           if(isUnsupported) {
             bubble.classList.add('is-unsupported');
             context.isStandaloneMedia = true;
@@ -13000,7 +11698,6 @@ export default class ChatBubbles {
     if(isFloatingTime) {
       timeSpan.classList.add('is-floating');
       bubble.classList.add('has-floating-time');
-      // bubble.timeAppenders = [];
       appendBubbleTime(bubble, bubbleContainer, () => bubbleContainer.append(timeSpan));
     }
 
@@ -13052,11 +11749,9 @@ export default class ChatBubbles {
     }
 
     const showNameForVerificationCodes = isMessageForVerificationBot(message) && !message.pFlags.local;
-    // const needName = ((peerId.isAnyChat() && (peerId !== message.fromId || our)) && message.fromId !== rootScope.myId) || message.viaBotId;
 
     const iPostedAsSomeoneElse = message.fromId !== rootScope.myId && !this.chat.isMonoforum;
 
-    // * a guest-chat message shows "<bot> for <visitor>" and the bot's avatar, even in a 1-on-1
     const guestChatViaFromId = getGuestChatViaFromId(message);
 
     const needName = ((iPostedAsSomeoneElse || !isOut) && this.chat.isLikeGroup) ||
@@ -13068,9 +11763,8 @@ export default class ChatBubbles {
     let nameDiv: HTMLElement;
     if(isUnsupported) {
       bubble.classList.add('hide-name');
-      // * the plate is all it shows, but a saved copy still leads to where it was saved from
       savedFrom = (message as Message.message).savedFrom || savedFrom;
-    } else if(needName || fwdFrom || replyTo) { // chat
+    } else if(needName || fwdFrom || replyTo) {
       let title: HTMLElement;
       let titleVia: typeof title;
       let noColor: boolean;
@@ -13089,7 +11783,6 @@ export default class ChatBubbles {
         titleVia = document.createElement('span');
         titleVia.innerText = '@' + (await this.managers.appPeersManager.getPeerUsername(message.viaBotId));
         titleVia.classList.add('peer-title');
-        // * starts a draft to the bot on click (onBubblesClick): no link, but pressed as one
         titleVia.setAttribute(TEXT_LINK_ATTRIBUTE, '');
       }
 
@@ -13101,7 +11794,6 @@ export default class ChatBubbles {
       if(isHidden && !fwdFromId) {
         title = document.createElement('span');
         title.classList.add('peer-title');
-        // * a hidden account: no link, a click tells it is hidden (onBubblesClick)
         title.setAttribute(TEXT_LINK_ATTRIBUTE, '');
         setInnerHTML(title, wrapEmojiText(fwdFrom.from_name || fwdFromName));
         bubble.classList.add('hidden-profile');
@@ -13131,7 +11823,6 @@ export default class ChatBubbles {
           appendCallback: (container) => {
             nameContainer.prepend(container);
             if(!isMessageEmpty && (!context.attachmentDiv || invertMedia)) {
-              // * not over media a rich message starts with (`syncRichHeader`)
               textReplyHolder = nameContainer;
               container.classList.toggle('mb-shorter', !richLayout?.mediaFirst);
             }
@@ -13149,10 +11840,8 @@ export default class ChatBubbles {
         });
       }
 
-      // this.log(title);
-
       if(isForward) {
-        const isRegularSaved = this.peerId === rootScope.myId && (!this.chat.threadId || !isForwardOfForward(message) /* !isOut || this.chat.threadId === fwdFromId */);
+        const isRegularSaved = this.peerId === rootScope.myId && (!this.chat.threadId || !isForwardOfForward(message));
         if(!isRegularSaved && !isForwardFromChannel) {
           bubble.classList.add('forwarded');
         }
@@ -13164,7 +11853,6 @@ export default class ChatBubbles {
 
         nameDiv = document.createElement('div');
         const titlePeerId = storyFromPeerId || fwdFromId;
-        // * a hidden account has none: NULL_PEER_ID, whose click tells it is hidden
         title.dataset.peerId = '' + (titlePeerId || NULL_PEER_ID);
 
         if(
@@ -13191,7 +11879,6 @@ export default class ChatBubbles {
             });
 
             avatar.node.classList.add('bubble-name-forwarded-avatar');
-            // loadPromises.push(avatar.readyThumbPromise);
             firstArgs.unshift(avatar.node);
           } else {
             title.classList.add('text-normal');
@@ -13225,7 +11912,6 @@ export default class ChatBubbles {
               title.classList.add('peer-title');
               title.style.color = 'var(--message-primary-color)';
               title.dataset.peerId = '' + NULL_PEER_ID;
-              // * a hidden account: no link, a click tells it is hidden (onBubblesClick)
               title.setAttribute(TEXT_LINK_ATTRIBUTE, '');
               title.append(wrapEmojiText(fwdFromName));
             } else {
@@ -13263,7 +11949,7 @@ export default class ChatBubbles {
 
             nameDiv.dataset.peerId = '' + peerIdForColor;
           }
-        } else /* if(!message.reply_to_mid) */ {
+        } else {
           bubble.classList.add('hide-name');
         }
       }
@@ -13282,9 +11968,7 @@ export default class ChatBubbles {
         nameDiv.append(span);
       }
 
-      // * append "for <visitor>" after the guest bot's name; the visitor title opens its profile on click.
-      // * plain first name, no premium/status icons — those add `.peer-title.with-icons` (display: flex,
-      // * i.e. block), which would drop the visitor onto its own line
+      // plain first name, no premium/status icons: `.peer-title.with-icons` is display:flex and would drop the visitor onto its own line
       if(guestChatViaFromId) {
         if(!nameDiv) {
           nameDiv = document.createElement('div');
@@ -13333,10 +12017,6 @@ export default class ChatBubbles {
         replyContainer.classList.add('floating-part');
       }
 
-      // * media a rich message starts with stands under its header as a message's photo does: the header is laid
-      // * out as over an attachment — no text right under the name, the reply's own gap below it. Kept for any
-      // * message with text under its header, as an edit or an answer coming may make it rich (or plain again); the
-      // * reply is the one shown now, as a reply loaded later replaces its plate
       const textNameDiv = nameDiv?.classList.contains('next-is-message') ? nameDiv : undefined;
       if(textNameDiv || textReplyHolder) {
         syncRichHeader = () => {
@@ -13353,9 +12033,8 @@ export default class ChatBubbles {
         title &&
         !isHidden &&
         !fwdFromId
-        // (!fwdFromId || (message.post_author && !this.chat.getPostAuthor(message)))
       ) {
-        const postAuthor = hasPostAuthor && (message as Message.message).post_author/*  || fwdFrom?.post_author */;
+        const postAuthor = hasPostAuthor && (message as Message.message).post_author;
         if(postAuthor) {
           this.wrapTitleAndRank(firstElement, message, {rank: postAuthor});
         } else {
@@ -13363,7 +12042,6 @@ export default class ChatBubbles {
             this.wrapTitleAndRank(firstElement, message as Message.message, this.getMessageRank(message as Message.message));
           };
 
-          // * redrawn when the author's tag changes
           const {fromId} = message, rankRenderers = this.rankRenderers;
           let renderers = rankRenderers.get(fromId);
           if(!renderers) rankRenderers.set(fromId, renderers = new Set());
@@ -13388,9 +12066,7 @@ export default class ChatBubbles {
         }
       } else if(this.chat.isMegagroup && !message.fromId.isUser() && (message as Message.message).views) {
         this.wrapTitleAndRank(firstElement, message as Message.message, {rank: 0});
-      }/*  else if((message as Message.message).from_boosts_applied) {
-        this.wrapTitleAndRank(firstElement, message as Message.message);
-      } */
+      }
 
       if(mustHaveName) {
         bubble.classList.add('must-have-name');
@@ -13422,7 +12098,6 @@ export default class ChatBubbles {
 
     const isWelcomeFirst = this.chat.type === ChatType.Welcome && message.mid === this.welcomeFirstMid;
     if(isEphemeral || isWelcomeFirst) {
-      // the chip over a sticker is styled by what the bubble is, and a template is no ephemeral yet
       bubble.classList.toggle('is-welcome-first', isWelcomeFirst);
       const badge = this.createEphemeralBadge(message as Message.message, wrapOptions, loadPromises);
       placeEphemeralBadge(
@@ -13431,18 +12106,14 @@ export default class ChatBubbles {
         badge,
         context.isStandaloneMedia
       );
-      // * a badge over the message's content, with no name to sit in: a header, though the name is hidden
       bubble.classList.toggle('has-top-badge', badge.parentElement === bubbleContainer);
     }
 
     bubble.classList.add(isOut ? 'is-out' : 'is-in');
 
-    // * reserve room for the forced guest-bot avatar in 1-on-1 chats (group chats already indent)
     if(guestChatViaFromId) {
       bubble.classList.add('is-guest-chat');
 
-      // * explain what a guest bot is when its first message scrolls into view — up to twice, like iOS.
-      // * iOS shows this in any chat type (not just 1-on-1), so there's no peer-type gate here
       if(this.observer && !this.guestChatHintShown && (this.chat.appSettings.seenTooltips.guestBotPrivacy || 0) < 2) {
         this.observer.observe(bubble, this.guestChatHintObserverCallback);
       }
@@ -13476,8 +12147,7 @@ export default class ChatBubbles {
     if(context.canHaveTail && !isRound) {
       bubble.classList.add('can-have-tail');
     }
-    // * after what it covers that is drawn at its level, a background or a document's selection, and before the tail,
-    // * which takes the gradient where it follows it (`.bubble-gradient`)
+    // after what it covers that is drawn at its level, and before the tail, which takes the gradient where it follows it (`.bubble-gradient`)
     if(isOut) {
       bubbleContainer.classList.add('has-gradient');
       bubbleContainer.append(generateGradient());
@@ -13594,7 +12264,7 @@ export default class ChatBubbles {
 
   private async mountMessageSpoilerOverlay({mid, messageDiv, middleware, loadPromises, canTranslate}: AddMessageSpoilerOverlayArgs) {
     if(IS_FIREFOX) return; // Firefox has very poor performance when drawing on canvas
-    if(canTranslate && loadPromises) await Promise.allSettled(loadPromises); // TranslatableMessage delays the moment when content appears in the DOM
+    if(canTranslate && loadPromises) await Promise.allSettled(loadPromises);
 
     if(!middleware() || !messageDiv.querySelector('.spoiler-text')) return;
 
@@ -13618,12 +12288,11 @@ export default class ChatBubbles {
 
     await Promise.allSettled(loadPromises);
     if(!middleware()) return;
-    spoilerOverlay.controls.update(); // For chats that have custom theme differing from the one from settings
+    spoilerOverlay.controls.update();
   }
 
   public canForward(message: Message.message | Message.messageService) {
-    // layer 229 made ephemeral messages forwardable (`messages.forwardMessages.from_ephemeral`).
-    // An anchored one still is not: what it shows belongs to a message it only stands in front of.
+    // an anchored message is not forwardable: what it shows belongs to a message it only stands in front of
     if(
       message?._ !== 'message' ||
       message.pFlags.noforwards ||
@@ -13653,18 +12322,15 @@ export default class ChatBubbles {
     reactionsMessage: Message.message | Message.messageService,
     changedResults?: ReactionCount[],
     loadPromises?: Promise<any>[],
-    // when the effects of the reactions that changed start
     waitPromise?: Promise<void>
   ) {
-    if(this.peerId.isUser() && USER_REACTIONS_INLINE/*  || true */) {
+    if(this.peerId.isUser() && USER_REACTIONS_INLINE) {
       return;
     }
 
     if(!reactionsMessage?.reactions || !reactionsMessage.reactions.results.length) {
       return;
     }
-
-    // message = this.appMessagesManager.getMessageWithReactions(message);
 
     const reactionsElement = ReactionsElement.create();
     reactionsElement.init({
@@ -13706,12 +12372,6 @@ export default class ChatBubbles {
     }
   }
 
-  /**
-   * A shared contact, drawn as tdesktop draws it (history/view/media/history_view_contact.cpp):
-   * a web-page box in the contact's colour holding the avatar, the name and the phone, with what
-   * can be done about the contact as the box's footer buttons — MESSAGE and, for someone not yet
-   * in the contacts, ADD; VIEW CONTACT for someone who is not on Telegram but brought a vCard.
-   */
   private renderSharedContact({
     contact,
     isOut,
@@ -13729,16 +12389,12 @@ export default class ChatBubbles {
     const peer = userId ? apiManagerProxy.getUser(userId) : undefined;
     const user = peer?._ === 'user' ? peer : undefined;
     const fullName = [contact.first_name, contact.last_name].filter(Boolean).join(' ').trim();
-    // * someone not on Telegram has no colour of their own, so it comes from their name
     const colorPeerId = (userId || getFakeUserIdForJustName(fullName)).toPeerId();
     const vcardItems = parseVcard(contact.vcard);
     const formatContactPhone = makeContactPhoneFormatter([user?.phone, userId && phone], this.myCountryCode);
     const ownPhone = user?.phone || phone;
     const phoneText = ownPhone ? formatContactPhone(ownPhone) : undefined;
 
-    // * Under the name, as iOS lists them (ChatMessageContactBubbleContentNode): every phone of the
-    // * vCard, else the message's own, then the emails and the organization — five lines at most.
-    // * A card with no name goes by its organization
     const organization = vcardItems.find((item) => item.type === 'organization')?.value;
     const displayName = fullName || organization;
     const vcardPhones = vcardItems.filter((item) => isVcardPhoneType(item.type)).map((item) => formatContactPhone(item.value));
@@ -13762,8 +12418,6 @@ export default class ChatBubbles {
     });
     const copyPhone = () => copyPhoneNumber(phoneText);
 
-    // * The box itself shows the vCard when there is one, as tdesktop's does; otherwise it opens
-    // * the chat, or copies the phone of someone who is not on Telegram
     const mainCallback = vcardItems.length ? showDetails : user ? openChat : phone ? copyPhone : undefined;
     const mainLabel = I18n.format(
       vcardItems.length ? 'AccDescr.ContactDetails' : user ? 'AccDescr.OpenContact' : 'AccDescr.CopyContactPhone',
@@ -13785,7 +12439,6 @@ export default class ChatBubbles {
     if(user) {
       const buttons = [footerButton('SharedContactMessage', openChat)];
       if(!user.pFlags.self) {
-        // * ADD goes away once they are in the contacts, and comes back if they leave them
         const [isContact, setIsContact] = createSignal(!!user.pFlags.contact);
         const onContactsUpdate = (updatedUserId: UserId) => {
           if(updatedUserId !== userId) return;
@@ -13799,7 +12452,6 @@ export default class ChatBubbles {
 
       footer = {buttons};
     } else if(vcardItems.length) {
-      // * VIEW CONTACT does what the box does, so it is the box's caption, as INSTANT VIEW is
       footer = {content: i18n('ViewContact')};
     }
 
@@ -13824,20 +12476,16 @@ export default class ChatBubbles {
         ref: (box) => {
           if(timeSpan) insertBeforeBubbleTime(timeSpan, box);
           else messageDiv.append(box);
-          // * with no text, the box always heads the message: the margin a link preview gets above its text
           messageDiv.classList.add('mt-bigger');
 
           if(mainCallback) {
             this.webPageClickCallbacks.set(box, mainCallback);
-            // * the row of avatar and text is the control for the box's own action: the footer
-            // * buttons sit beside it, not inside it
             const main = box.querySelector<HTMLElement>('.webpage-with-thumb');
             main.setAttribute('role', 'button');
             main.setAttribute('aria-label', mainLabel);
             if(Modes.a11y) main.tabIndex = 0;
           }
 
-          // * in the contact's colour, an outgoing one in the bubble's own with the contact's stripes
           setPeerColorToElement({
             peerId: colorPeerId,
             element: box,
@@ -13893,12 +12541,11 @@ export default class ChatBubbles {
         boxWidth,
         boxHeight,
         lazyLoadQueue: this.lazyLoadQueue,
-        // group: this.chat.animationGroup,
         autoDownload: this.chat.autoDownload,
         loadPromises,
         canAutoplay: false,
         onExpiredStory: async() => {
-          await getHeavyAnimationPromise(); // wait for scroll to end
+          await getHeavyAnimationPromise();
           this.rerenderWhenLoaded(bubble, message);
         },
         withPreloader: true
@@ -13906,7 +12553,6 @@ export default class ChatBubbles {
     }, container, middleware);
   }
 
-  // * a tag change in the open chat: applied at once, or over the tags once they come
   private onRankChange(chatId: ChatId, callback: () => void) {
     if(chatId !== this.ranksChatId) {
       return;
@@ -13929,7 +12575,6 @@ export default class ChatBubbles {
     this.rankRenderers.get(peerId)?.forEach((callback) => callback());
   }
 
-  // * the tag an author's messages show here, read off the bubbles beside their avatar
   public getAvatarAuthorRank(avatar: HTMLElement) {
     if(!this.canShowRanks) {
       return;
@@ -13941,11 +12586,6 @@ export default class ChatBubbles {
     return message?.fromId === avatar.dataset.peerId?.toPeerId() ? this.getMessageRank(message) : undefined;
   }
 
-  /**
-   * The author's tag in this chat (desktop's order): a supergroup admin's own, or "admin" / "owner";
-   * then one we learnt of after the message came; then, in a supergroup only, the message's
-   * `from_rank` - a basic group's list of members is all there is
-   */
   private getMessageRank(message: Message.message): BubbleNameRank {
     const known = this.ranks?.get(message.fromId);
     if(known) {
@@ -13957,10 +12597,6 @@ export default class ChatBubbles {
     }
   }
 
-  /**
-   * Puts the tag and the boosts at the end of the name line, or changes the tag a line has.
-   * The line keeps its container once made, so a later change only swaps the tag
-   */
   private wrapTitleAndRank(
     title: HTMLElement,
     message: Message.message,
@@ -13985,7 +12621,6 @@ export default class ChatBubbles {
       return;
     }
 
-    // title.after(wrappedRank);
     const container = document.createElement('div');
     container.classList.add('title-flex');
     title.replaceWith(container);
@@ -14000,10 +12635,6 @@ export default class ChatBubbles {
   }
 
 
-  /**
-   * A name drawn into a bubble: its text and icons come after an await, so the render waits for them
-   * (`loadPromises`) and the bubble is attached with the name already at its height
-   */
   private createTitle(peerId: PeerId, wrapOptions: WrapSomethingOptions, isForward: boolean, loadPromises: Promise<any>[]) {
     const colorIndex = getPeerColorIndexByPeer(apiManagerProxy.getPeer(peerId));
     let textColorProperty: string;
@@ -14011,7 +12642,6 @@ export default class ChatBubbles {
       textColorProperty = `peer-${colorIndex}-color-rgb`;
     }
 
-    // * a name in a message opens its peer on click (onBubblesClick)
     const element = createPeerTitleElement({
       peerId,
       withPremiumIcon: !isForward,
@@ -14042,7 +12672,6 @@ export default class ChatBubbles {
     badge.title = I18n.format('Ephemeral.About', true);
     badge.append(Icon('eyecross', 'ephemeral-badge-icon'));
 
-    // a welcome message is shown to whoever receives it, so it reads the way they will see it
     if(message.pFlags.out && !message.pFlags.welcome_template) {
       const receiverPeerId = message.ephemeral_receiver_id.toPeerId(false);
       const receiver = apiManagerProxy.getPeer(receiverPeerId);
@@ -14071,7 +12700,7 @@ export default class ChatBubbles {
     const log = this.log.bindPrefix('prepareToSaveScroll');
     log('save');
     const scrollSaver = this.createScrollSaver(reverse);
-    scrollSaver.save(); // * let's save scroll position by point before the slicing, not after
+    scrollSaver.save();
 
     if((sliceTop || sliceBottom) && this.getRenderedLength() && !this.chat.setPeerPromise) {
       const viewportSlice = this.getViewportSlice(true);
@@ -14080,14 +12709,9 @@ export default class ChatBubbles {
       this.deleteViewportSlice(viewportSlice, true);
     }
 
-    // scrollSaver.save(); // ! slicing will corrupt scroll position
-    // const saved = scrollSaver.getSaved();
-    // const hadScroll = saved.scrollHeight !== saved.clientHeight;
-
     return {
       restoreScroll: () => {
         log('restore');
-        // scrollSaver.restore(_history.length === 1 && !reverse ? false : true);
         scrollSaver.restore(reverse);
         this.onRenderScrollSet(scrollSaver.getSaved());
       },
@@ -14105,10 +12729,9 @@ export default class ChatBubbles {
     log?.('start', this.chatInner.parentElement, historyResult);
 
     let history: (Message.message | Message.messageService | AdminLog | number)[] = (historyResult as LocalHistoryResult).messages || historyResult.history;
-    // * only ads there were when this history came are put between its posts: ones that arrive while it awaits below
-    // * belong to the bottom of the chat (`loadSponsoredMessages`), however long the awaits took
+    // only ads there were when this history came are put between its posts: ones that arrive while it awaits belong to the bottom
     const hadSponsoredMessages = !!this.sponsoredMessagesAvailable?.length;
-    history = history.slice(); // need
+    history = history.slice();
 
     if(this.needReflowScroll) {
       reflowScrollableElement(this.scrollable.container);
@@ -14116,9 +12739,7 @@ export default class ChatBubbles {
     }
 
     const cb = (message: Message.message | Message.messageService | AdminLog) => {
-      // rendered as it is by now: the events of one batch are handled before any render starts, so an edit that
-      // came with the message found no bubble to go to, and a send the server has taken found none to give its
-      // id to (`message_sent`)
+      // rendered as it is by now: the events of one batch are handled before any render starts, so an edit or a confirmed send found no bubble to go to (`message_sent`)
       if(message && isMessage(message)) {
         const {mid} = message as MyMessage;
         message = this.getMessageAsItIsNow(message as MyMessage, this.changedMids.get(mid) ?? mid);
@@ -14158,7 +12779,6 @@ export default class ChatBubbles {
       if(!isEnd.bottom && this.setPeerOptions) {
         const {lastMsgFullMid, topMessageFullMid, savedPosition} = this.setPeerOptions;
         this.setPeerOptions = undefined;
-        // ! warning
         if((lastMsgFullMid === EMPTY_FULL_MID && !savedPosition?.mids) || (topMessageFullMid !== EMPTY_FULL_MID && this.getBubble(topMessageFullMid)) || lastMsgFullMid === topMessageFullMid) {
           isEnd.bottom = true;
         }
@@ -14177,7 +12797,7 @@ export default class ChatBubbles {
       ++this.pendingEphemeralHistory;
     }
 
-    const messages = /* await Promise.all */(history.map((mid) => {
+    const messages = (history.map((mid) => {
       return typeof(mid) === 'number' ? this.chat.getMessage(mid) : mid;
     }));
 
@@ -14240,7 +12860,6 @@ export default class ChatBubbles {
     }
 
     try {
-      // cannot combine them into one promise
       promises.length && await Promise.all(promises);
       await this.messagesQueuePromise;
     } finally {
@@ -14253,14 +12872,13 @@ export default class ChatBubbles {
       this.updateHasMessages();
     }
 
-    // * have to check again, because it can be skipped above
     const placeholderPromise = this.checkIfEmptyPlaceholderNeeded();
     placeholderPromise && await placeholderPromise;
     this.messagesQueuePromise && await this.messagesQueuePromise;
 
     if(this.scrollable.loadedAll.top && this.messagesQueueOnRenderAdditional) {
       this.messagesQueueOnRenderAdditional();
-      this.messagesQueueOnRenderAdditional?.(); // * can set it second time
+      this.messagesQueueOnRenderAdditional?.();
     }
 
     log?.('performHistoryResult end');
@@ -14280,11 +12898,6 @@ export default class ChatBubbles {
           state.scrollHeight !== state.clientHeight
         )
       ) {
-        /* for(const timestamp in this.dateMessages) {
-          const dateMessage = this.dateMessages[timestamp];
-          dateMessage.div.classList.add('is-sticky');
-        } */
-
         const middleware = this.getMiddleware();
         const callback = () => {
           if(!middleware()) return;
@@ -14321,7 +12934,6 @@ export default class ChatBubbles {
       }
 
       this.chat.setMessageId({lastMsgId: (history.messages[0] as MyMessage).mid});
-      // console.log('got history date:', history);
     });
   };
 
@@ -14382,15 +12994,13 @@ export default class ChatBubbles {
         offsetId,
         limit,
         backLimit,
-        // * the bubbles go by `isEnd`: an album a page's edge cuts may come with the next page. Search results are kept
-        // * apart from the history, and their albums filled as before
+        // A history fetch can finish a cut album on the next page. Search results need the album filled with the search response.
         leaveOutEdgeAlbums: this.chat.type !== ChatType.Search
       });
     } else if(this.chat.type === ChatType.Pinned) {
       return this.managers.acknowledged.appMessagesManager.getHistory({
         peerId: this.peerId,
         inputFilter: {_: 'inputMessagesFilterPinned'},
-        // thread-scoped in a forum topic, like `getPinnedMessagesMaxId` above
         threadId: this.chat.threadId,
         offsetPeerId,
         offsetId,
@@ -14435,12 +13045,8 @@ export default class ChatBubbles {
     }
   }
 
-  /**
-   * The list of the peer change is mounted: the zoom held back for it comes in, and so does at once one of a later
-   * render of the same change (the fresh page, while the change still waits for its dialog) - held back after this,
-   * nothing would bring it in, and the jump's highlights would wait for it for good
-   */
   private startHeldLadder() {
+    // Mark the peer change as mounted so later renders can play immediately and release any jump highlights waiting for them.
     this.ladderMountedIn = this.chat.setPeerPromise;
     if(this.resolveLadderAnimation) {
       this.resolveLadderAnimation();
@@ -14449,9 +13055,6 @@ export default class ChatBubbles {
   }
 
   private async animateAsLadder(additionalFullMid: FullMid, additionalFullMids: FullMid[], isAdditionalRender: boolean, backLimit: number, maxId: FullMid) {
-    /* const middleware = this.getMiddleware();
-    await this.ladderDeferred; */
-
     const log = this.log.bindPrefix('ladder');
     const {setPeerPromise} = this.chat;
     if(setPeerPromise && setPeerPromise !== this.ladderMountedIn && !this.resolveLadderAnimation) {
@@ -14460,10 +13063,6 @@ export default class ChatBubbles {
       this.resolveLadderAnimation = this.animateAsLadder.bind(this, additionalFullMid, additionalFullMids, isAdditionalRender, backLimit, maxId);
       return;
     }
-
-    /* if(!middleware()) {
-      return;
-    } */
 
     const appearance = this.ladderAppearance;
     const fullMids = this.getRenderedHistory('desc');
@@ -14482,11 +13081,11 @@ export default class ChatBubbles {
 
     let targetMid: FullMid;
     if(backLimit) {
-      targetMid = maxId || sortedFullMids[0]; // * on discussion enter
+      targetMid = maxId || sortedFullMids[0];
     } else {
       if(additionalFullMid) {
         targetMid = additionalFullMid;
-      } else { // * if maxId === 0
+      } else {
         targetMid = sortedFullMids[0];
       }
     }
@@ -14515,8 +13114,6 @@ export default class ChatBubbles {
         }
 
         lastMsDelay = ((idx + offsetIndex) || 0.1) * delay;
-        // lastMsDelay = (idx + offsetIndex) * delay;
-        // lastMsDelay = (idx || 0.1) * 1000;
 
         const contentWrapper = bubble.lastElementChild as HTMLElement;
         if(!contentWrapper) {
@@ -14568,8 +13165,6 @@ export default class ChatBubbles {
       await this.onAnimateLadder();
     }
 
-    // * a scroll while they zoom moves them under the frame: the pieces of the gradient they hold are placed where the
-    // * frame is again, once a frame, read before written
     let hold: VoidFunction;
     const onScroll = throttleWith((measure: VoidFunction) => {
       sequentialDom.measure(measure);
@@ -14578,11 +13173,9 @@ export default class ChatBubbles {
     const {container: scrollContainer} = this.scrollable;
 
     fastRaf(() => {
-      // * the list is in place by now, even one that was laid out before it was mounted: the zoom takes the pieces of
-      // * the bubbles' gradient in
       holdOutgoingMessageGradient(setBubbles);
       if(setBubbles.length) scrollContainer.addEventListener('scroll', onScroll, {passive: true});
-      this.setStickyDateManually(); // ! maybe it's not efficient
+      this.setStickyDateManually();
 
       setBubbles.forEach((element) => {
         element.classList.remove('zoom-fade');
@@ -14607,12 +13200,6 @@ export default class ChatBubbles {
           this.chatInner.classList.remove('zoom-fading');
           appearance?.resolve();
         });
-
-        // ! в хроме, каким-то образом из-за zoom-fade класса начинает прыгать скролл при подгрузке сообщений вверх,
-        // ! т.е. скролл не ставится, так же, как в сафари при translateZ на блок выше scrollable
-        // if(!IS_SAFARI) {
-        //   this.needReflowScroll = true;
-        // }
       });
     } else {
       appearance?.resolve();
@@ -14677,8 +13264,6 @@ export default class ChatBubbles {
     } else if(type === 'greeting') {
       let {subtitle} = wrapBusinessIntroLines();
 
-      // findAndSplice(this.messagesQueue, q => q.bubble === bubble);
-
       const stickerDiv = document.createElement('div');
       stickerDiv.classList.add(BASE_CLASS + '-sticker');
 
@@ -14724,12 +13309,10 @@ export default class ChatBubbles {
         const loadPromises: Promise<any>[] = [];
         await wrapSticker({
           doc,
-          // doc: appDocsManager.getDoc("5431607541660389336"), // cubigator mockup
           div: stickerDiv,
           middleware,
           lazyLoadQueue: this.lazyLoadQueue,
           group: this.chat.animationGroup,
-          // play: !!message.pending || !multipleRender,
           play: true,
           loop: true,
           withThumb: true,
@@ -14745,12 +13328,6 @@ export default class ChatBubbles {
         return Promise.all(loadPromises);
       });
 
-      // this.renderMessagesQueue({
-      //   message,
-      //   bubble,
-      //   reverse: false,
-      //   promises: [loadPromise]
-      // });
 
       elements.push(subtitle, stickerDiv);
     } else if(type === 'premiumRequired') {
@@ -14772,7 +13349,7 @@ export default class ChatBubbles {
       stickerDiv.classList.add(BASE_CLASS + '-sticker');
       stickerDiv.append(Icon('premium_restrict_filled'));
 
-      const starsAmount = await this.managers.appPeersManager.getStarsAmount(this.peerId); // should be cached probably here
+      const starsAmount = await this.managers.appPeersManager.getStarsAmount(this.peerId);
 
       const starsElement = document.createElement('span');
       starsElement.classList.add(BASE_CLASS + '-stars');
@@ -14898,9 +13475,6 @@ export default class ChatBubbles {
     animate?: boolean
   ) {
     const isSponsored = !!(message as Message.message).pFlags.sponsored;
-    // * an ad rendered as a new message ends here, and its bubble is registered right after with no await between:
-    // * one turned off while it waited (`dropSponsoredMessages`) stops here, one turned off later is deleted. An ad
-    // * between posts is taken from `sponsoredAfterMids`, which the drop empties, and is registered as it is taken
     if(isSponsored && !this.liveSponsoredMessages.has(message as MyMessage)) {
       return;
     }
@@ -14988,7 +13562,6 @@ export default class ChatBubbles {
       } else if(this.chat.isMonoforum && !this.chat.canManageDirectMessages) {
         renderPromise = this.renderEmptyPlaceholder('directChannelMessages', bubble, message, elements);
       } else if(this.chat.type === ChatType.Welcome) {
-        // before the group's own intro: the section is about its welcome messages, not the group
         renderPromise = this.renderEmptyPlaceholder('welcomeMessages', bubble, message, elements);
       } else if(this.chat.isAnyGroup && (this.chat.peer as MTChat.chat).pFlags.creator) {
         renderPromise = this.renderEmptyPlaceholder('group', bubble, message, elements);
@@ -15038,7 +13611,6 @@ export default class ChatBubbles {
         }
       }
 
-      // * the ladder's zoom runs with full animations only, and is waited for
       if(animate === undefined && !noTransition) {
         animate = liteMode.isAvailable('motion');
       }
@@ -15047,7 +13619,6 @@ export default class ChatBubbles {
         this.updatePlaceholderPosition = updatePosition;
 
         this.onAnimateLadder = () => {
-          // appendTo[method](bubble);
           this.onAnimateLadder = undefined;
 
           // need raf here because animation won't fire if this message is single
@@ -15059,11 +13630,9 @@ export default class ChatBubbles {
         this.attachPlaceholderOnRender = () => {
           this.attachPlaceholderOnRender = undefined;
           updatePosition();
-          // appendTo[method](bubble);
         };
       } else {
         this.updatePlaceholderPosition = updatePosition;
-        // appendTo[method](bubble);
       }
 
       if(!isWaitingForAnimation && animate) {
@@ -15103,12 +13672,8 @@ export default class ChatBubbles {
   }
 
   private generateLocalMessageId(addOffset = 0) {
-    // const INCREMENT = 0x10;
     const offset = (this.chat.type === ChatType.Scheduled ? -1 : 0) + addOffset;
-    // offset = generateMessageId(offset);
-    // id: -Math.abs(+this.peerId * INCREMENT + offset),
     const id = -Math.abs(offset);
-    // const mid = -Math.abs(generateMessageId(id));
     const mid = id;
     return {id, mid};
   }
@@ -15132,9 +13697,7 @@ export default class ChatBubbles {
 
     if(!service) {
       message.message = '';
-    }/*  else {
-      (message as Message.messageService).action = {} as any;
-    } */
+    }
 
     assumeType<GenerateLocalMessageType<T>>(message);
 
@@ -15147,7 +13710,6 @@ export default class ChatBubbles {
   }
 
   public getViewportSlice(useExtra?: boolean) {
-    // this.log.trace('viewport slice');
     return getViewportSlice({
       overflowElement: this.scrollable.container,
       selector: '.bubbles-date-group .bubble:not(.is-date)',
@@ -15191,7 +13753,7 @@ export default class ChatBubbles {
     }
 
     let scrollSaver: ScrollSaver;
-    if(/* !!invisibleTop.length !== !!invisibleBottom.length &&  */!ignoreScrollSaving) {
+    if(!ignoreScrollSaving) {
       scrollSaver = this.createScrollSaver(!!invisibleTop.length);
       scrollSaver.save();
     }
@@ -15212,19 +13774,13 @@ export default class ChatBubbles {
       return;
     }
 
-    // a jump in flight shows the old list until the new one is built: slicing that old one forgets the
-    // new one's history load (`getHistoryTopPromise`), whose render then gives up — the jump went
-    // nowhere, as a search result clicked a few seconds after a scroll did
+    // Slicing the outgoing list can clear the pending history load for the incoming list and cancel the jump.
     if(this.chat.setPeerPromise) {
       return;
     }
 
-    // const scrollSaver = new ScrollSaver(this.scrollable, true);
-    // scrollSaver.save();
     const slice = this.getViewportSlice(true);
-    // if(IS_SAFARI) slice.invisibleTop = [];
     this.deleteViewportSlice(slice);
-    // scrollSaver.restore();
   }
 
   private async setLoaded(side: SliceSides, value: boolean, checkPlaceholders = true) {
@@ -15240,8 +13796,7 @@ export default class ChatBubbles {
     if(side === 'bottom') {
       this.updateGoDownVisibility();
     }
-    this.scrollable.onScroll(); // ! WARNING
-    // return;
+    this.scrollable.onScroll();
 
     if(value) {
       void this.loadEphemeralHistory();
@@ -15260,7 +13815,6 @@ export default class ChatBubbles {
     }
 
     if(!this.chat.isRestricted) {
-      // * an ad that came before the bottom did, as a new message (`loadSponsoredMessages`)
       if(side === 'bottom' && this.sponsoredMessagesAvailable.length > 0) {
         Promise.all([this.getHistoryTopPromise, this.messagesQueuePromise]).then(() => {
           const message = this.sponsoredMessagesAvailable.shift();
@@ -15291,32 +13845,23 @@ export default class ChatBubbles {
   private messagesSinceLastSponsored = 0;
   private sponsoredAfterMids = new Map<number, MyMessage>();
   private sponsoredMessagesLoaded = false;
-  /** The ads of the chat's load, forgotten all at once by `dropSponsoredMessages`: a render of one checks it is here */
   private liveSponsoredMessages = new WeakSet<MyMessage>();
 
-  /**
-   * Do Not Hide Ads turned off: the ads shown and the ones waiting for their place go at once. Turned
-   * back on, the chat's next load asks for them again, as Android's `addSponsoredMessages` checks the
-   * choice on each.
-   */
   private onSponsoredMessagesToggle(enabled: boolean) {
     this.dropSponsoredMessages();
     this.sponsoredMessagesLoaded = !enabled;
   }
 
-  /** Takes the chat's ads away: the shown ones, the queued ones and a load on its way. */
   private dropSponsoredMessages() {
     const fullMids = this.sponsoredMessagesMids;
-    // * a load on its way checks this promise (`loadSponsoredMessages`)
     this.getSponsoredMessagePromise = undefined;
     this.sponsoredMessagesMids = [];
     this.sponsoredMessages = [];
     this.sponsoredMessagesAvailable = [];
     this.sponsoredMessageEvery = 0;
     this.sponsoredAfterMids.clear();
-    // * an ad whose render still waits has no bubble to delete yet: it finds itself forgotten before it has one
+    // an ad whose render still waits has no bubble to delete yet, and an id twice would destroy its bubble a second time
     this.liveSponsoredMessages = new WeakSet();
-    // * an id twice would destroy its bubble a second time, after the first took it out of `bubbles`
     this.deleteMessagesByIds(filterUnique(fullMids));
   }
 
@@ -15360,10 +13905,9 @@ export default class ChatBubbles {
       };
     }, offset)
 
-    // * every load makes the same ids: one dropped while it waited must not register them for the next
+    // Each sponsored load reuses the same IDs, so a dropped load must finish without registering them again.
     if(middleware()) {
       this.sponsoredMessagesMids.push(makeFullMid(this.peerId, msg.mid));
-      // * every ad made, the ones put in their places too: their views are reported by them (`onViewed`)
       this.sponsoredMessages.push(msg);
       this.liveSponsoredMessages.add(msg);
     }
@@ -15384,10 +13928,8 @@ export default class ChatBubbles {
       }
       log('sponsored messages:', sponsoredMessages);
 
-      // Ads are appended without moving the reader away from the last post.
       if(sponsoredMessages.posts_between) {
         this.sponsoredMessageEvery = sponsoredMessages.posts_between;
-        // * the load lasts until the ads are made, so that one dropped meanwhile (`dropSponsoredMessages`) stays dropped
         return Promise.all(sponsoredMessages.messages.map((it, idx) => this.generateSponsoredMessage(it, idx, middleware))).then((msgs) => {
           if(!middleware()) return;
           this.messagesSinceLastSponsored = 0;
@@ -15408,7 +13950,7 @@ export default class ChatBubbles {
 
       return Promise.all([
         messagePromise,
-        this.getHistoryTopPromise, // wait for top load and execute rendering after or with it
+        this.getHistoryTopPromise,
         this.messagesQueuePromise
       ]).then(([message]) => {
         if(!middleware()) return;
@@ -15472,7 +14014,7 @@ export default class ChatBubbles {
     const middleware = this.getMiddleware();
 
     const message = await this.generateLocalFirstMessage(false, (message) => {
-      message.message = '-'; // will get replaced anyway
+      message.message = '-';
       message.date = tsNow(true);
     });
 
@@ -15498,8 +14040,6 @@ export default class ChatBubbles {
     ])
     if(!middleware()) return
 
-    // * the first screen does not wait for the network: without a profile at hand the bubble goes up when it comes -
-    // * as it does when the one at hand is from before the sender got a verification, which it has no words for
     const isOutdated = !profile && !!userFull && !!user.bot_verification_icon && !userFull.bot_verification;
     if(!userFull || isOutdated) {
       this.managers.appProfileManager.getProfile(userId, isOutdated).then((userFull) => {
@@ -15539,7 +14079,6 @@ export default class ChatBubbles {
     });
   }
 
-  // * a history of nothing but lines the chat leaves out (a cleared history) is empty to look at
   private isHistoryNeverDrawn() {
     const {history} = this.chat.getHistoryStorage();
     return !!history.length && history.slice.every((mid) => {
@@ -15564,7 +14103,6 @@ export default class ChatBubbles {
           !this.getRenderedLength()
         ) ||
         ((this.chat.type === ChatType.Scheduled || this.chat.type === ChatType.Welcome) && !this.getRenderedLength()) ||
-        // * an unknown total (null) is not an empty history
         this.chat.getHistoryStorage().count === 0 ||
         (!this.getRenderedLength() && this.isHistoryNeverDrawn())
       )
@@ -15584,7 +14122,6 @@ export default class ChatBubbles {
     const result = this.getHistory(maxId, reverse, isBackLimit, additionalFullMid, justLoad, middleware, firstScreen, onCachedHistoryReady, outOfSight);
     const waitPromise = result.then((res) => res && (res.waitPromise || res.promise));
 
-    // * the load is over, and the next one of this end may go: not when the next one has taken over, nor in a chat left
     const release = () => {
       if(!middleware()) {
         return false;
@@ -15601,12 +14138,7 @@ export default class ChatBubbles {
       }
 
       if(!justLoad) {
-        // preload more
-        // if(!isFirstMessageRender) {
-        if(this.chat.type === ChatType.Chat/*  || this.chat.type === 'discussion' */) {
-          /* const storage = this.appMessagesManager.getHistoryStorage(peerId, this.chat.threadId);
-            const isMaxIdInHistory = storage.history.indexOf(maxId) !== -1;
-            if(isMaxIdInHistory || true) { // * otherwise it is a search or jump */
+        if(this.chat.type === ChatType.Chat) {
           setTimeout(() => {
             if(reverse) {
               this.loadMoreHistory(true, true);
@@ -15614,36 +14146,15 @@ export default class ChatBubbles {
               this.loadMoreHistory(false, true);
             }
           }, 0);
-          // }
         }
-        // }
-
-        // this.scrollable.onScroll();
       }
     }, () => {
-      // * a load taken over by the next one ends in PEER_CHANGED_ERROR, which its owner handles. One that failed is
-      // * over as well: the next scroll to this end asks again, rather than wait for it till the chat is opened anew
       release();
     });
 
     return result;
   }
 
-  // private async getDiscussionMessages() {
-  //   const mids = await this.chat.getMidsByMid(this.chat.threadId);
-  //   return Promise.all(mids.map((mid) => this.chat.getMessage(mid)));
-  // }
-
-  /**
-   * Load and render history
-   * @param maxId max message id
-   * @param reverse 'true' means up
-   * @param isBackLimit is search
-   * @param additionalFullMid for the last message
-   * @param justLoad do not render
-   * @param firstScreen where an opening chat opens: only what surely fills its screen there is rendered first
-   * @param outOfSight the history goes in above or below what the screen shows (loaded by scrolling)
-   */
   public async getHistory(
     maxId: FullMid = EMPTY_FULL_MID,
     reverse = false,
@@ -15658,37 +14169,16 @@ export default class ChatBubbles {
     const peerId = this.peerId;
 
     const isBroadcast = this.chat.isBroadcast;
-    // console.time('appImManager call getHistory');
-    const pageCount = Math.min(40, windowSize.height / 40/*  * 1.25 */ | 0);
-    // const loadCount = Object.keys(this.bubbles).length > 0 ? 50 : pageCount;
+    const pageCount = Math.min(40, windowSize.height / 40 | 0);
     const realLoadCount = isBroadcast ? 20 : (this.getRenderedHistory(undefined, true).length > 0 ? Math.max(35, pageCount) : pageCount);
-    // const realLoadCount = pageCount;//const realLoadCount = 50;
     let loadCount = realLoadCount;
-
-    /* if(TEST_SCROLL) {
-      //loadCount = 1;
-      if(Object.keys(this.bubbles).length > 0)
-      return {cached: false, promise: Promise.resolve(true)};
-    } */
-    // if(TEST_SCROLL !== undefined) {
-    //   if(TEST_SCROLL) {
-    //     if(Object.keys(this.bubbles).length > 0) {
-    //       --TEST_SCROLL;
-    //     }
-    //   } else {
-    //     return {cached: false, promise: Promise.resolve(), waitPromise: Promise.resolve()};
-    //   }
-    // }
-
-    // //console.time('render history total');
 
     let backLimit = 0;
     if(isBackLimit) {
       backLimit = loadCount;
 
-      if(!reverse) { // if not jump
+      if(!reverse) {
         loadCount = 0;
-        // maxId = this.appMessagesManager.incrementMessageId(maxId, 1);
       }
     }
 
@@ -15709,7 +14199,7 @@ export default class ChatBubbles {
             additionalFullMids = slice.slice(0, loadCount).map((mid) => makeFullMid(peerId, mid));
           }
 
-          // * filter last album, because we don't know is it the last item
+          // The cached edge can cut through an album, so leave those items for a page that can supply the whole album.
           for(let i = additionalFullMids.length - 1; i >= 0; --i) {
             const message = this.chat.getMessage(additionalFullMids[i]);
             if((message as Message.message)?.grouped_id) additionalFullMids.splice(i, 1);
@@ -15722,18 +14212,12 @@ export default class ChatBubbles {
       }
     }
 
-    /* const result = additionMsgID ?
-      {history: [additionMsgID]} :
-      appMessagesManager.getHistory(this.peerId, maxId, loadCount, backLimit); */
     let result: AckedResult<MyHistoryResult> = await this.requestHistory(maxId, loadCount, backLimit) as any;
     let resultPromise: typeof result['result'];
 
     this.log('i vin brehnya', result, maxId, loadCount, backLimit);
 
-    // const isFirstMessageRender = !!additionMsgID && result.cached && !appMessagesManager.getMessage(additionMsgID).grouped_id;
-    // const isAdditionRender = additionMsgIds?.length && !result.cached;
     const isAdditionRender = !!additionalFullMids?.length;
-    // const isFirstMessageRender = (this.isFirstLoad && backLimit && !result.cached) || (isAdditionRender && loadCount > 0);
     const isFirstMessageRender = this.isFirstLoad && !result.cached && (isAdditionRender || loadCount > 0);
     if(isAdditionRender) {
       resultPromise = result.result;
@@ -15742,19 +14226,11 @@ export default class ChatBubbles {
         cached: true,
         result: Promise.resolve({history: additionalFullMids.map((fullMid) => splitFullMid(fullMid).mid)})
       };
-
-      // additionMsgID = 0;
     }
 
     this.isFirstLoad = false;
 
     const processResult = async(historyResult: Awaited<typeof result['result']>) => {
-      // if((historyResult as HistoryResult).isEnd?.top) {
-      //   // * synchronize bot placeholder & user premium appearance
-      //   await this.managers.appProfileManager.getProfileByPeerId(peerId);
-
-      //   // await this.setLoaded('top', true);
-      // }
     };
 
     const sup = (historyResult: Awaited<typeof result['result']>, sight?: RenderSight) => {
@@ -15769,8 +14245,6 @@ export default class ChatBubbles {
       });
     };
 
-    // * the first frame gets what fills the screen where the chat opens: the bubbles of the rest of a page cost it as
-    // * much again, for messages nobody sees before scrolling. As much as viewport slicing keeps comes right after it
     let cut: ReturnType<ChatBubbles['cutToFirstScreen']>['cut'], restPromise: Promise<void>;
     const renderFirstScreen = (historyResult: Awaited<typeof result['result']>) => {
       const rendered = this.renderFirstScreen(historyResult, firstScreen, sup);
@@ -15786,11 +14260,7 @@ export default class ChatBubbles {
         }
 
         if(justLoad) {
-          // нужно делать из-за ранней прогрузки
           this.scrollable.onScroll();
-          // fastRaf(() => {
-          //   this.scrollable.checkForTriggers();
-          // });
           return;
         }
 
@@ -15806,10 +14276,8 @@ export default class ChatBubbles {
     let promise: Promise<void>, cached: boolean;
     if(!result.cached) {
       cached = false;
-      // * a page from the server is cut the same way once it comes
       promise = processPromise(result.result, !!firstScreen);
     } else if(justLoad) {
-      // нужно делать из-за ранней прогрузки
       this.scrollable.onScroll();
       return null;
     } else {
@@ -15818,15 +14286,13 @@ export default class ChatBubbles {
       if(onCachedHistoryReady) {
         if(middleware && !middleware()) throw PEER_CHANGED_ERROR;
         onCachedHistoryReady();
-        // * let the worker bridge send the parts' requests before the synchronous sizing of the first screen
+        // Yield so the worker bridge can send the chat layout requests before synchronous first-screen sizing.
         await Promise.resolve();
         if(middleware && !middleware()) throw PEER_CHANGED_ERROR;
       }
       promise = renderFirstScreen(historyResult);
     }
 
-    // * the fresh page renders what is new at the bottom, not the posts left out above. What was cached may not have
-    // * filled the screen (a chat with its last message only): then the page is what fills it, and is cut as one
     const waitPromise = isAdditionRender ?
       processPromise(
         (restPromise ? restPromise.then(() => resultPromise) : resultPromise).then((result) => cut ? keepFrom(result, cut.oldestMid) : result),
@@ -15834,7 +14300,7 @@ export default class ChatBubbles {
       ).then(() => restPromise) :
       promise.then(() => restPromise);
 
-    if(isFirstMessageRender && liteMode.isAvailable('motion')/*  && false */) {
+    if(isFirstMessageRender && liteMode.isAvailable('motion')) {
       let times = isAdditionRender ? 2 : 1;
       this.ladderAppearance?.resolve();
       const appearance = this.ladderAppearance = deferredPromise();
@@ -15846,9 +14312,7 @@ export default class ChatBubbles {
         this.messagesQueueOnRenderAdditional = undefined;
 
         const preload = () => setTimeout(() => this.loadMoreHistory(reverse, true), 0);
-        // * a page that comes to a list its cached part already fills the screen of (its oldest message reaches past the
-        // * top, before the page goes in; not a date, which sticks to the top) comes in as a page scrolled to does: the
-        // * ladder is the chat's opening, never something added to a chat on screen, maybe being scrolled
+        // Skip the opening ladder if cached messages already fill the viewport. A date can stick to the top, so measure the oldest message.
         const oldest = isAdditionRender && this.chatInner.isConnected && this.chatInner.querySelector('.bubble:not(.is-date)');
         if(oldest && oldest.getBoundingClientRect().top < this.scrollable.container.getBoundingClientRect().top) {
           appearance.resolve();
@@ -15859,12 +14323,10 @@ export default class ChatBubbles {
         this.animateAsLadder(additionalFullMid, additionalFullMids, isAdditionRender, backLimit, maxId).then(preload);
       };
 
-      // * the renders of this load are through without running it: it does not come
       waitPromise.catch(noop).then(() => {
         if(this.messagesQueueOnRenderAdditional === arm) appearance.resolve();
       });
     } else {
-      // * one armed that has not run by now does not come any more
       if(this.messagesQueueOnRenderAdditional) this.ladderAppearance?.resolve();
       this.messagesQueueOnRenderAdditional = undefined;
     }
@@ -15876,7 +14338,6 @@ export default class ChatBubbles {
     return {cached, promise, waitPromise};
   }
 
-  /** The first rendered incoming message past the read cursor — where the unread delimiter goes */
   private findFirstUnreadFullMid(readMaxId: number) {
     return this.getRenderedHistory('asc', true).find((fullMid) => {
       const bubble = this.getBubble(fullMid);
@@ -15884,12 +14345,7 @@ export default class ChatBubbles {
     });
   }
 
-  /**
-   * The bubble the unread delimiter sits on (or would sit on), i.e. tdesktop's
-   * `History::firstUnreadMessage()`. The delimiter is frozen on its message: sliced out of the viewport, it is that
-   * message's bubble once rendered again, or none. Only with no delimiter at all is the read cursor scanned for
-   * one - the live cursor, which follows the bottom of the screen as it is read
-   */
+  // Keep the unread delimiter anchored to its message after viewport slicing. Following the live cursor would make Go Down advance one screen each time.
   private getFirstUnreadBubble(readMaxId: number) {
     if(this.firstUnreadBubble?.parentElement) {
       return this.firstUnreadBubble;
@@ -15903,20 +14359,12 @@ export default class ChatBubbles {
     return fullMid ? this.getBubble(fullMid) : undefined;
   }
 
-  /**
-   * tdesktop's `HistoryWidget::insideJumpToEndInsteadOfToUnread` — in an already opened chat the
-   * go-down button (and re-clicking the open dialog in the chat list) jumps to the first unread
-   * message, and only goes to the very end once that message is no longer below the viewport.
-   */
   private shouldJumpToEndInsteadOfUnread(readMaxId: number) {
     const bubble = this.getFirstUnreadBubble(readMaxId);
     if(bubble) {
       return bubble.getBoundingClientRect().top <= this.chat.bubblesViewport.getBoundingClientRect().bottom;
     }
 
-    // * the delimiter's bubble was sliced away: above the screen, read down from, unless it stands past the bottom
-    // * of it. Asking the read cursor instead found the message right below the screen every time - a press went
-    // * down one screen, not to the end
     if(this.firstUnreadFullMid) {
       return this.isScrolledPast(this.firstUnreadFullMid, this.getViewportBottomPosition());
     }
@@ -15924,10 +14372,6 @@ export default class ChatBubbles {
     return false;
   }
 
-  /**
-   * A press of the go-down button lands on the first unread message, which is the delimiter from now on: the next
-   * press finds it on screen and goes to the end, instead of after the read cursor the screen has just moved down
-   */
   private scrollToFirstUnread(bubble: HTMLElement) {
     this.firstUnreadFullMid = getBubbleFullMid(bubble);
     return this.scrollToBubble(bubble, 'start');
@@ -15942,7 +14386,6 @@ export default class ChatBubbles {
       return;
     }
 
-    // * the aggregated monoforum admin view has no single unread cursor to draw a delimiter for
     if(this.chat.isMonoforum && this.chat.canManageDirectMessages && !this.chat.monoforumThreadId) {
       return;
     }
@@ -15952,8 +14395,6 @@ export default class ChatBubbles {
     const {peerId, threadId, monoforumThreadId} = this.chat;
 
     const historyMaxId = this.chat.getHistoryMaxId();
-    // * a plain chat's history is mirrored here: the same decision against the mirror, not another round trip to
-    // * the worker that the opening batch waits for
     const historyStorage = this.chat.historyStorage;
     const mirroredReadMaxId = historyStorage?.readMaxId;
     const mirroredMaxId = historyStorage?.maxId;
@@ -16005,11 +14446,6 @@ export default class ChatBubbles {
       this.stickyIntersector?.unobserve(dateMessage.container, dateMessage.div);
       delete this.dateMessages[i];
       deleted = true;
-
-      // * no sense in it
-      /* if(dateMessage.div === this.previousStickyDate) {
-        this.previousStickyDate = undefined;
-      } */
     }
 
     if(!deleted) {
@@ -16026,7 +14462,6 @@ export default class ChatBubbles {
 
   public setPeerSettings(peerId: PeerId, peerSettings: PeerSettings) {
     if(this.peerId !== peerId) return;
-    // * the first render may have had these very settings (`setPeer`): its placeholder is not built again
     if(this.peerSettings && deepEqual(this.peerSettings, peerSettings)) return;
 
     const hadHiddenLinks = this.shouldHideCurrentPeerMessageLinks();
@@ -16042,8 +14477,7 @@ export default class ChatBubbles {
     this.handleMessageLinkPolicyChange(hadHiddenLinks, hasHiddenLinks);
   }
 
-  // * the plate brings the settings only to the open that asked for them, and a jump within the chat before they come
-  // * cuts that off: without them the links of a sender who is not a contact would stay links until the chat is opened again
+  // An in-chat jump can cancel the opening flow before peer settings arrive, so request them again to apply the sender's link policy.
   private requestMissingPeerSettings(peerId: PeerId) {
     if(
       this.peerSettings ||
@@ -16062,8 +14496,7 @@ export default class ChatBubbles {
   private shouldForceHideNonContactLinks() {
     if(!Modes.forceHideNonContactLinks) return false;
 
-    // Keep the preview override fail-closed until the worker's canonical
-    // contact cache classifies regular users; bots and self are known locally.
+    // fail closed until the worker's canonical contact cache classifies regular users; bots and self are known locally
     return shouldForceHideNonContactLinkTest(
       this.peerId,
       rootScope.myId,
@@ -16155,7 +14588,6 @@ export default class ChatBubbles {
       if(!groupedMessage || groupedMessage._ === 'channelAdminLogEvent') {
         continue;
       }
-      // * the group's item keeps the message it was grouped by - an edit that gave it a link preview leaves it as it was
       const message = this.getMessageAsItIsNow(groupedMessage as MyMessage);
       const replacement = this.bubblesToReplace.get(bubble);
       const visibleBubble = replacement?.source || bubble;
@@ -16169,15 +14601,13 @@ export default class ChatBubbles {
 
       const solidMessageBodyEntries = this.solidMessageBodies.get(visibleBubble) ||
         this.solidMessageBodies.get(bubble);
-      // * a link preview, a game's card and the buttons are the bubble's own, not its Solid body's: ones the message has
-      // * now, or ones the bubble on screen still shows (the body keeps the message it is drawn from, an edit without them
-      // * may be on its way)
       const hasBubbleParts = (message: Message.message | Message.messageService) => {
         const mediaType = (message as Message.message).media?._;
         return mediaType === 'messageMediaWebPage' ||
           mediaType === 'messageMediaGame' ||
           (message as Message.message).reply_markup?._ === 'replyInlineMarkup';
       };
+      // Use both snapshots because the visible shell can still have link controls that a pending edit removed from the message.
       const bubbleHasParts = hasBubbleParts(message) || [...(solidMessageBodyEntries?.values() ?? [])].some((entry) => hasBubbleParts(entry.message));
       if(solidMessageBodyEntries?.size && !bubbleHasParts) {
         this.hiddenLinksPendingBubbles.delete(visibleBubble);
@@ -16230,8 +14660,6 @@ export default class ChatBubbles {
           !this.hiddenLinksPendingBubbles.has(visibleBubble)
         ) return;
 
-        // Rendering was cancelled or rejected. Keep only navigation inert on the still-visible
-        // legacy DOM; the rest of the message must not remain blocked indefinitely.
         setBubbleHiddenLinksPending(visibleBubble, false);
         setBubbleHiddenLinksFallback(visibleBubble, true);
       };
@@ -16313,9 +14741,7 @@ export default class ChatBubbles {
     const fullMid = makeFullMid(message);
     const structure = getSolidMessageBodyStructure(message);
     if(!deepEqual(entry.structure, structure)) {
-      // Text/rich-text revisions share one shell. A final message can still introduce genuinely
-      // structural UI (reply markup, media, forward metadata, etc.); only that case
-      // is allowed to replace the legacy shell until the shell itself becomes Solid.
+      // a final message can introduce structural UI (reply markup, media, forward metadata): only that replaces the legacy shell
       const peerMiddleware = this.getMiddleware();
       let fallbackAttempted = false;
       let retried = false;
@@ -16331,11 +14757,7 @@ export default class ChatBubbles {
       ) => {
         if(result) {
           if(this.getBubble(fullMid) === result.bubble) {
-            // `changeBubbleByBubble` moves the existing item to the replacement before the batch
-            // mounts it, but deliberately keeps its old message identity for rollback. Commit the
-            // final identity now so grouping/history observe the final mid during that same batch —
-            // in place when it fits there; when it does not, the batch's regroup gives it the
-            // final identity and place at once.
+            // The staged replacement keeps its old grouping identity for rollback. Commit the server identity here for the same batch.
             this.updateGroupedMessage(result.bubble, message);
             const transaction = this.bubblesToReplace.get(result.bubble);
             if(transaction) transaction.regroupMessage = message;
@@ -16405,7 +14827,6 @@ export default class ChatBubbles {
     }
 
     if(isMessageForVerificationBot(message)) return true;
-    // * guest-chat messages carry the guest bot's avatar even in a 1-on-1 chat
     if(isGuestChatMessage(message)) return true;
     return this.chat.isLikeGroup && !this.chat.isOutMessage(message);
   }
@@ -16444,9 +14865,6 @@ export default class ChatBubbles {
     return this.resolveAdminLogUnsafe(args);
   }
 
-  /**
-   * Doesn't ensure the resolver function was loaded
-   */
   public resolveAdminLogUnsafe(args: BubblesResolveAdminLogArgs) {
     if(!resolveAdminLog) return null;
 
@@ -16487,7 +14905,6 @@ export default class ChatBubbles {
     return entry;
   }
 
-  /** the answer a jump points at (a poll option link), -1 when there is none */
   private getBubblePollAnswerIndex(bubble?: HTMLElement, lastMsgFullMid?: FullMid, pollOption?: string | Uint8Array) {
     if(!bubble || lastMsgFullMid === EMPTY_FULL_MID || !pollOption) return -1;
 
@@ -16499,7 +14916,7 @@ export default class ChatBubbles {
       option = pollOption;
     } else {
       const maxLength = 100;
-      if(pollOption.length > maxLength) return -1; // discard possibly malformed parameter
+      if(pollOption.length > maxLength) return -1;
       option = linkToPollOption(pollOption);
       if(!option) return -1;
     }
@@ -16515,5 +14932,4 @@ export default class ChatBubbles {
   }
 }
 
-// a method edited here takes effect on the open chats' bubbles, without a reload (see @helpers/hotRegistry)
 if(import.meta.hot) import.meta.hot.accept();

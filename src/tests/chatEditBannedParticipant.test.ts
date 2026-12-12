@@ -4,12 +4,6 @@ import type {ChannelParticipant, Update} from '@layer';
 import {AppChatsManager} from '@appManagers/appChatsManager';
 import {bannedRights as rights} from '@/tests/helpers/bannedRights';
 
-// What the lists of a supergroup's members learn when an admin restricts, lifts or removes someone: the local
-// updateChannelParticipant the manager hands them. Lifting a member's restrictions (the "Delete exception" button,
-// or allowing them everything again) leaves them a member, as Telegram Desktop's ChannelData::applyEditBanned keeps
-// them among the participants; it used to read as the member being gone, and the profile's list of members dropped
-// them until it was opened again. Only one who was removed, when let back, is not a member yet.
-
 const CHAT_ID = 5 as ChatId;
 const MY_ID = 1 as UserId;
 const USER_ID = 7 as UserId;

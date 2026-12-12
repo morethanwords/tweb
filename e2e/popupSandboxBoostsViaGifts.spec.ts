@@ -3,14 +3,8 @@ import {test} from './workerContext';
 import {openStory, preparePopupSandbox} from './popupSandbox.helpers';
 import {trackBrowserErrors} from './accessibility.helpers';
 
-/*
- * The giveaway popup's channels: the popup's own channel comes first and stays, a channel added to
- * the giveaway can be taken out again, and adding more keeps the ones added before.
- */
-
 const EXTRA_CHANNELS = [{id: 888101, title: 'Second Channel'}, {id: 888102, title: 'Third Channel'}];
 
-/** Two more public channels the account has, for the channel picker to offer. */
 async function addChannels(page: Page) {
   await page.evaluate(async(channels) => {
     const {peers, dialogs, channelChat} = await window.e2eImport('/src/components/popupSandbox/fixtures.ts');
@@ -26,7 +20,6 @@ async function addChannels(page: Page) {
   }, EXTRA_CHANNELS);
 }
 
-/** Opens the channel picker from the giveaway popup, ticks `titles` and confirms. */
 async function pickChannels(page: Page, titles: string[]) {
   await page.locator('.popup-boosts .btn', {hasText: 'Add Channel'}).click();
   const picker = page.locator('.popup-forward.active');
@@ -60,7 +53,6 @@ test('adding more channels keeps the ones added before', async({page}) => {
   await pickChannels(page, ['Second Channel']);
   await expect(channels).toHaveText([/Sandbox Channel/, /Second Channel/]);
 
-  // the picker opens with the channel added before still ticked
   await pickChannels(page, ['Third Channel']);
   await expect(channels).toHaveText([/Sandbox Channel/, /Second Channel/, /Third Channel/]);
 });

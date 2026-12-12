@@ -1,7 +1,6 @@
 import EventListenerBase from '@helpers/eventListenerBase';
 import type {PopupPaymentHandle, PopupPaymentResult} from '@components/popups/payment';
 
-/** A payment form's handle as the form holds it: what its opener gets, and the end the form dispatches */
 export type PaymentFormEmitter = PopupPaymentHandle & EventListenerBase<{finish: (result: PopupPaymentResult) => void}>;
 
 /**
@@ -15,7 +14,6 @@ export function createPaymentHandle(close: () => void) {
   return {handle, onShow: () => shown = true};
 }
 
-/** How a payment form ended, once it has */
 export function paymentFinished(handle: Pick<PopupPaymentHandle, 'addEventListener'>) {
   return new Promise<PopupPaymentResult>((resolve) => handle.addEventListener('finish', resolve));
 }

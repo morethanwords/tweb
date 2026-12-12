@@ -7,7 +7,6 @@ import liteMode from '@helpers/liteMode';
 import pause from '@helpers/schedulers/pause';
 import ScrollSaver from '@helpers/scrollSaver';
 
-/** Whether the fold of a folded quote cuts the link: a line of it is not all on the screen, the rest of its address hidden. */
 function isCutByFold(anchor: Element, quoteDiv: HTMLElement) {
   const box = quoteDiv.getBoundingClientRect();
   return Array.from(anchor.getClientRects()).some((rect) => rect.top < box.top - 1 || rect.bottom > box.bottom + 1);

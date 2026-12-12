@@ -4,17 +4,14 @@ import noop from '@helpers/noop';
 import pause from '@helpers/schedulers/pause';
 import deferred from '@/tests/helpers/deferred';
 
-// * the worker proxy, which nothing here needs
 vi.mock('@lib/apiManagerProxy', () => ({default: {addEventListener: () => {}, getState: () => Promise.resolve({})}}));
-// * the emoji tab extends the class tested here and comes back to it through what the class imports
+// Mock EmojiTab here because it extends the base class under test and the base class's imports lead back to it.
 vi.mock('@components/emoticonsDropdown/tabs/emoji', () => ({default: class {}}));
-// * what the panel's tabs build their stickers, packs and menus with, which nothing here builds
 vi.mock('@components/mediaPeek', () => ({default: () => {}}));
 vi.mock('@helpers/dom/createStickersContextMenu', () => ({default: () => {}}));
 vi.mock('@components/emoticonsDropdown/search', () => ({default: () => {}}));
 vi.mock('@components/wrappers/stickerSetThumb', () => ({default: () => {}}));
 vi.mock('@components/emoticonsDropdown/tabs/SuperStickerRenderer', () => ({default: class {}}));
-// * the grid the GIF tab puts the saved GIFs in, which nothing here fills
 vi.mock('@components/gifsMasonry', () => ({default: class {
   lazyLoadQueue = {};
   processInvisibleDiv = noop;
@@ -37,13 +34,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/**
- * Every update of a list the sticker panel shows (Favorites, Recent, saved GIFs) carries the whole list. One that
- * came while the panel was open waits for it to hide, unless it took something out (that shows at once). Held back,
- * it showed the list it came with — over a shorter one shown since: a sticker taken out of Favorites while the panel
- * was open came back as it hid.
- */
-
 function makeTab() {
   const tab = new EmoticonsTabC({managers: {} as any, noMenu: true});
   const dropdown = new EventListenerBase<{closed: () => void}>();
@@ -54,7 +44,6 @@ function makeTab() {
 
   const shown: string[][] = [];
   const onList = (tab as any).postponedLatestEvent((list: string[]) => shown.push(list)) as (list: string[], postpone: boolean) => void;
-  // * an event of one sticker held back with the lists (one used in another tab)
   const onSticker = (tab as any).postponedEvent((sticker: string) => shown.push(['+' + sticker])) as (sticker: string) => void;
   const hide = () => {
     displayed = false;
@@ -64,8 +53,6 @@ function makeTab() {
   return {onList, onSticker, shown, hide};
 }
 
-// * the first: something taken out while the panel was open; the second: a sticker faved again since comes alone,
-// * shown at once, with no list after it - the list shown before it must not take it back
 test.each([
   [['C', 'B', 'A'], ['C']],
   [['A', 'B'], ['B']]
@@ -93,22 +80,16 @@ test('the last list held back shows in its own place among the events held back'
   const {onList, onSticker, shown, hide} = makeTab();
   onList(['B', 'A'], true);
   onSticker('A');
-  // * A taken out since: its list is no shorter than the panel, which took A out at once
   onList(['B'], true);
 
   hide();
   expect(shown).toEqual([['+A'], ['B']]);
 });
 
-/**
- * The GIF tab asks for the saved GIFs once, as it is built, and shows a spinner meanwhile. When the request failed the
- * spinner stayed for good, over nothing, and the failure went uncaught. It goes as with none saved.
- */
 describe('the GIF tab, when the saved GIFs could not be had', () => {
   let tab: InstanceType<typeof GifsTab>;
   const openTab = (getGifs: () => Promise<never>) => {
     tab = new GifsTab({managers: {appGifsManager: {getGifs}} as any});
-    // * the panel the tab is in, as far as building it asks
     tab.emoticonsDropdown = Object.assign(new EventListenerBase(), {
       onMediaClick: noop,
       addLazyLoadQueueRepeat: noop,

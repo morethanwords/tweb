@@ -9,8 +9,7 @@ import {randomLong} from '@helpers/random';
 
 const [stars, setStars] = createSignal<Long>();
 const [reservedStars, setReservedStars] = createSignal<number>(0);
-// * what this tab holds back, by reservation: every tab of the account hears of every payment, and lets go of its own
-// * reservations only
+// held back by reservation: every tab hears of every payment and lets go of its own reservations only
 const reservations: Map<string, number> = new Map();
 
 const [tonBalance, setTonBalance] = createSignal<Long>();
@@ -41,10 +40,6 @@ export function prefetchStars(middleware: Middleware) {
 
 export {hasTonTransactions};
 
-/**
- * Holds `amount` stars back in this tab for a payment it confirmed that can still be undone: a reservation of its own,
- * or more of `reservationId`. The id goes with the payment, and what the payment comes to lets them go
- */
 export function reserveStars(amount: number, reservationId?: string) {
   reservationId ??= randomLong();
   reservations.set(reservationId, (reservations.get(reservationId) || 0) + amount);
@@ -52,10 +47,6 @@ export function reserveStars(amount: number, reservationId?: string) {
   return reservationId;
 }
 
-/**
- * Lets go of `amount` of what `reservationId` holds back in this tab, or of all of it - of nothing for a reservation
- * of another tab
- */
 export function releaseReservedStars(reservationId: string, amount = Infinity) {
   const held = reservations.get(reservationId);
   if(!held) {
@@ -72,7 +63,6 @@ export function releaseReservedStars(reservationId: string, amount = Infinity) {
   setReservedStars((reserved) => reserved - released);
 }
 
-// * a paid send the server turned away for want of stars: what it held back is let go, once per tab
 hotListen(import.meta.hot, rootScope, 'insufficent_stars_for_message', ({reservationId, reservedStars}) => {
   if(reservationId) {
     releaseReservedStars(reservationId, reservedStars);
@@ -82,7 +72,6 @@ hotListen(import.meta.hot, rootScope, 'insufficent_stars_for_message', ({reserva
 let cached: Accessor<Long>;
 let cachedTon: Accessor<Long>;
 
-// * the balances are the account's own
 hotListen(import.meta.hot, rootScope, 'account_switched', () => {
   batch(() => {
     setStars(undefined);
@@ -109,7 +98,7 @@ function _useStars(ton: boolean) {
       batch(() => {
         (isTon ? setTonBalance : setStars)(balance);
         if(isTon) setHasTonTransactions(true);
-        // * both currencies' listeners hear every balance: what stars payments held back is let go by the stars one, once
+        // Both currency listeners receive this event. Release fulfilled Stars reservations only in the Stars listener.
         if(fulfilledReservedStars && !isTon && !ton) {
           for(const reservationId in fulfilledReservedStars) {
             releaseReservedStars(reservationId, fulfilledReservedStars[reservationId]);
@@ -119,16 +108,10 @@ function _useStars(ton: boolean) {
     }
     rootScope.addEventListener('stars_balance', handler);
 
-    // const interval = setInterval(() => {
-    //   fetchStars();
-    // }, 60e3);
-
     onCleanup(() => {
-      // clearInterval(interval);
       rootScope.removeEventListener('stars_balance', handler);
     });
 
-    // return stars;
     return createMemo(() => {
       if(ton) {
         return bigInt(tonBalance() as string).minus(reservedTonBalance()).toString();
@@ -138,7 +121,6 @@ function _useStars(ton: boolean) {
   })();
 }
 
-// * cache once and for all
 export default function useStars(ton = false) {
   if(ton) {
     return cachedTon ??= createRoot(() => _useStars(ton));

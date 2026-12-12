@@ -1,10 +1,3 @@
-/*
- * Pins follow what a participant's roster row says they send.
- *
- * A stopped screencast used to stay pinned in a conference: pins were retired only when the media
- * bookkeeping dropped a source, and a conference keeps every SSRC it has mapped (the receive
- * transforms need the old ones). The panel then kept a black stage over a tile that was gone.
- */
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 
@@ -52,7 +45,6 @@ describe('GroupCallInstance pins', () => {
     instance.syncParticipantPins(row(7, {video: 100, presentation: 200}));
     expect(instance.pinnedSource).toBe(200);
 
-    // the same screencast in a later row does not pin it over a choice made since
     instance.pinSource(100);
     instance.syncParticipantPins(row(7, {video: 100, presentation: 200}));
     expect(instance.pinnedSource).toBe(100);
@@ -76,7 +68,6 @@ describe('GroupCallInstance pins', () => {
     expect(instance.pinnedSource).toBeUndefined();
   });
 
-  // A conference re-reads its roster, and a page read before the screencast started can land after.
   it('does not pin a screencast again over the user\'s unpin when a stale row comes in between', () => {
     const instance = makeInstance();
     instance.syncParticipantPins(row(7, {presentation: 200}));
@@ -85,7 +76,6 @@ describe('GroupCallInstance pins', () => {
     instance.syncParticipantPins(row(7, {presentation: 200}));
     expect(instance.pinnedSource).toBeUndefined();
 
-    // a new screencast of theirs has a new source, and is pinned
     instance.syncParticipantPins(row(7, {presentation: 210}));
     expect(instance.pinnedSource).toBe(210);
   });

@@ -5,12 +5,6 @@ import noop from '@helpers/noop';
 import {makeUserSavingManager} from '@/tests/helpers/contactsManager';
 import {AppProfileManager} from '@appManagers/appProfileManager';
 
-// What writing to a user costs me is read from their full profile once one is here (getRequirementToContact): the
-// user object carries the public price, the full profile the price for me. A full profile kept from before the user
-// turned paid messages on said "free", and went on saying it - no price in the composer, the first send refused.
-// Telegram Desktop asks again once a price shows up on the user (data_session.cpp: MessageMoneyRestrictionsKnown is
-// dropped when HasStarsPerMessage appears).
-
 const USER_ID = 10 as UserId;
 
 function setup(hasFull: boolean) {
@@ -18,7 +12,6 @@ function setup(hasFull: boolean) {
   const {manager} = makeUserSavingManager();
   Object.assign(manager as any, {
     appStoriesManager: {saveApiPeerStories: noop},
-    // * the profile manager's own reload of a full user, over what it has loaded
     appProfileManager: Object.assign(Object.create(AppProfileManager.prototype), {
       usersFull: hasFull ? {[USER_ID]: {_: 'userFull', id: USER_ID, pFlags: {}}} : {},
       getProfile

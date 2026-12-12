@@ -24,7 +24,6 @@ describe('resizeObserver', () => {
 
     expect(observerInstance.observe).toHaveBeenCalledWith(element);
 
-    // Simulate a resize event
     const mockEntry = {target: element};
     emitResize(element);
 
@@ -39,10 +38,8 @@ describe('resizeObserver', () => {
     observeResize(element, callback1);
     observeResize(element, callback2);
 
-    // Should only observe once
     expect(observerInstance.observe).toHaveBeenCalledTimes(1);
 
-    // Simulate a resize event
     const mockEntry = {target: element};
     emitResize(element);
 
@@ -60,10 +57,8 @@ describe('resizeObserver', () => {
 
     unsubscribe1();
 
-    // Should still be observing since callback2 is still registered
     expect(observerInstance.unobserve).not.toHaveBeenCalled();
 
-    // Simulate a resize event
     const mockEntry = {target: element};
     emitResize(element);
 
@@ -109,7 +104,6 @@ describe('resizeObserver', () => {
   it('should handle unobserveResize on element with no callbacks', () => {
     const element = document.createElement('div');
 
-    // Should not throw
     expect(() => unobserveResize(element)).not.toThrow();
   });
 
@@ -124,7 +118,6 @@ describe('resizeObserver', () => {
     observeResize(element1, callback1_2);
     observeResize(element2, callback2);
 
-    // Simulate multiple resize events
     const mockEntry1 = {target: element1};
     const mockEntry2 = {target: element2};
     observerInstance.emit([mockEntry1, mockEntry2]);
@@ -141,23 +134,18 @@ describe('resizeObserver', () => {
     const unsubscribe1 = observeResize(element, callback);
     const unsubscribe2 = observeResize(element, callback);
 
-    // Should only observe once
     expect(observerInstance.observe).toHaveBeenCalledTimes(1);
 
-    // Simulate a resize event
     const mockEntry = {target: element};
     emitResize(element);
 
-    // Callback should be called twice (once for each registration)
     expect(callback).toHaveBeenCalledTimes(2);
     expect(callback).toHaveBeenNthCalledWith(1, mockEntry);
     expect(callback).toHaveBeenNthCalledWith(2, mockEntry);
 
-    // Removing one subscription should not unobserve
     unsubscribe1();
     expect(observerInstance.unobserve).not.toHaveBeenCalled();
 
-    // Removing the second subscription should unobserve
     unsubscribe2();
     expect(observerInstance.unobserve).toHaveBeenCalledWith(element);
   });
@@ -189,7 +177,6 @@ describe('resizeObserver follows the app window', () => {
       expect(observed(next)).toContain(stay);
       expect(observed(next)).not.toContain(gone);
 
-      // * to the new window's observer: the old one let everything go
       expect(emitResize(element)).toBe(next);
       expect(callback).toHaveBeenCalledWith({target: element});
 
@@ -197,12 +184,10 @@ describe('resizeObserver follows the app window', () => {
       expect(unobserved(next)).toContain(element);
       expect(unobserved(first)).not.toContain(element);
 
-      // new elements go to the new observer
       const late = document.createElement('div');
       observeResize(late, vi.fn());
       expect(observed(next)).toContain(late);
 
-      // and back
       setAppWindow(window);
       const back = resizeObserverInstances[before + 1];
       expect(next.disconnect).toHaveBeenCalledTimes(1);

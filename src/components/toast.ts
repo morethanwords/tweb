@@ -6,7 +6,6 @@ import {hotListen} from '@helpers/hotModule';
 
 const toastsContainer = document.createElement('div');
 toastsContainer.classList.add('toasts-container');
-// Live region so screen readers announce toast text as it appears.
 toastsContainer.setAttribute('role', 'status');
 toastsContainer.setAttribute('aria-live', 'polite');
 
@@ -14,7 +13,6 @@ const toastEl = document.createElement('div');
 toastEl.classList.add('toast');
 let timeout: number;
 
-// a click anywhere hides the toast; a keyboard press still reaches its control
 const x = new OverlayClickHandler('toast', false, true);
 hotListen(import.meta.hot, x, 'toggle', (open: boolean) => {
   if(!open) {
@@ -45,7 +43,7 @@ export function toast(content: string | Node, onClose?: () => void, duration = 3
     }
 
     toastsContainer.append(toastEl);
-    void toastEl.offsetLeft; // reflow
+    void toastEl.offsetLeft;
   }
 
   toastEl.classList.add('is-visible');

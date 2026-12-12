@@ -45,7 +45,6 @@ export class CommunityForumTab extends ForumTab {
     super.syncInit();
     this.container.classList.add('community-forum-tab');
 
-    // the avatar goes next to both header rows: the title and the chats count
     this.createHeaderAvatar();
 
     this.xd = new AutonomousCommunityDialogList({
@@ -123,7 +122,6 @@ export class CommunityForumTab extends ForumTab {
     this.menuDispose = createRoot((dispose) => {
       const community = useCommunity(() => communityId);
       const communityDialog = useCommunityDialog(() => communityId);
-      // our rights in the Community and its notify settings decide what the menu can show
       createEffect(on(
         [community, communityDialog],
         () => updateMenuVisibility()

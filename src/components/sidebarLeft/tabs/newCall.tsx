@@ -1,14 +1,3 @@
-/*
- * The "New Call" screen — tdesktop's `PrepareCreateCallBox`
- * (calls_group_invite_controller.cpp:1126), as a left-sidebar tab.
- *
- * Pick nobody and confirm and you get an empty conference; pick one person and
- * you get a plain 1-on-1 call to them; pick several and you get a conference
- * they are all called into. Each person is picked with one of two buttons —
- * handset or camera — which is what decides whether they are called with video
- * (`ConfInviteRow`'s two elements, same file:75).
- */
-
 import {For, onMount} from 'solid-js';
 import {createStore} from 'solid-js/store';
 import AppSelectPeers from '@components/appSelectPeers';
@@ -28,7 +17,6 @@ import showCallLinkPopup from '@components/call/callLinkPopup';
 import styles from '@components/sidebarLeft/tabs/newCall.module.scss';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
-/** Handset + camera, the two ways to pick one person. */
 function CallModeButtons(props: {
   video: boolean | undefined,
   onPick: (video: boolean) => void
@@ -59,12 +47,7 @@ function CallModeButtons(props: {
 const NewCall = () => {
   const [tab] = useSuperTab();
 
-  // How each picked person is called in, keyed by peer id. Shared rather than
-  // per-row: a row can be selected and deselected by clicking the row itself,
-  // and its buttons have to follow.
   const [modes, setModes] = createStore<Record<string, boolean>>({});
-  // tdesktop's `_lastSelectWithVideo` — selecting a row without touching its
-  // buttons reuses the mode the last explicit pick used.
   let lastPickedVideo = false;
   let selector: AppSelectPeers;
 
@@ -82,8 +65,6 @@ const NewCall = () => {
     tab.close();
 
     if(invite.length === 1) {
-      // One person is not a conference — tdesktop rings them directly
-      // (calls_group_invite_controller.cpp:1192).
       const {peerId, video} = invite[0];
       hotReloadGuard.appImManager.callUser(peerId.toUserId(), video ? 'video' : 'voice').catch(noop);
       return;
@@ -103,7 +84,6 @@ const NewCall = () => {
       tab.close();
       showCallLinkPopup({link, initial: true, callId: call.id, canManage: true});
     } catch(err) {
-      // Swallowing this left "An error occurred" with nothing behind it.
       console.error('create conference call link failed', err);
       toastNew({langPackKey: 'Error.AnError'});
     }
@@ -111,12 +91,8 @@ const NewCall = () => {
 
   onMount(() => {
     tab.container.classList.add('new-call-container');
-    // The selector brings its own scrollable; the tab's default one would
-    // otherwise sit empty on top of it (same as `addMembers`).
     tab.scrollable.container.remove();
 
-    // Always visible: confirming with nothing picked is how you skip straight
-    // to an empty conference.
     const btnNext = ButtonCorner({icon: 'arrow_next', className: 'is-visible'});
     tab.content.append(btnNext);
     attachClickEvent(btnNext, confirm, {listenerSetter: tab.listenerSetter});
@@ -130,9 +106,6 @@ const NewCall = () => {
       multiSelect: true,
       design: 'square',
       checkboxSide: 'left',
-      // Selecting and deselecting also happens by clicking the row itself, and
-      // that path knows nothing about the two buttons — reconcile the modes
-      // here so a row-click deselect drops the highlight too.
       onChange: (_length, changes) => {
         for(const {key, add} of changes) {
           if(!key.isPeerId()) {
@@ -148,15 +121,11 @@ const NewCall = () => {
         }
       },
       processElementAfter: (peerId, dialogElement) => {
-        // A button on an already-selected row only switches the mode; only the
-        // row itself deselects (tdesktop's `rowElementClicked`, same file:539).
         const pick = (withVideo: boolean) => {
           lastPickedVideo = withVideo;
           setModes('' + peerId, withVideo);
           if(!selector.selected.has(peerId)) {
             selector.add({key: peerId, scroll: false});
-            // `add` owns the selection and the chip; the row's own checkbox is
-            // a separate sync the row-click path does too.
             selector.toggleElementCheckboxByKey(peerId, true);
           }
         };
@@ -169,8 +138,6 @@ const NewCall = () => {
       }
     });
 
-    // Not everyone worth calling is in the list, so the link is offered where
-    // the picking happens — the same row the in-call invite picker prepends.
     selector.section.content.prepend(createInviteViaLinkRow({
       middleware: tab.middlewareHelper.get(),
       onClick: () => void createLink()

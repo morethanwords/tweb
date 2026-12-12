@@ -4,11 +4,6 @@ import type {Update, User, UserStatus} from '@layer';
 import '@helpers/peerIdPolyfill';
 import tsNow from '@helpers/tsNow';
 
-// The tabs keep a copy of every user, which they read synchronously - the contacts list shows each contact's status
-// from it. A status the worker changed in place (an update, an online that ran out, a user seen active) reached the
-// listeners and the copy kept for the next start, but not the tabs' copy: "online" or "last seen" stayed as it was
-// when the user was last saved whole.
-
 const USER_ID = 10 as UserId;
 
 function setup(status: UserStatus, serverTimeOffset = 0) {
@@ -26,7 +21,6 @@ function setup(status: UserStatus, serverTimeOffset = 0) {
     timeManager: {getServerTimeOffset: () => serverTimeOffset}
   });
 
-  // * what the tabs hold now
   const mirrored = () => mirror.mock.calls
   .filter(([method, payload]) => method === 'mirror' && payload.key === '' + USER_ID)
   .map(([, payload]) => (payload.value as User.user).status?._)
@@ -76,7 +70,6 @@ describe('a user\'s status reaches the tabs\' copy', () => {
   });
 });
 
-// * a status made here is in this device's time; saving the user whole again takes a server's one off by the offset
 describe('a status made here keeps its time when the user is saved again', () => {
   const OFFSET = 100;
 
@@ -107,7 +100,6 @@ describe('a status made here keeps its time when the user is saved again', () =>
 
   test('after an online ran out', () => {
     const {manager, user} = setup({_: 'userStatusOnline', expires: tsNow(true) - 1}, OFFSET);
-    // * the server's status as saved: already in this device's time
     (user.status as any).saved = true;
 
     (manager as any).updateUsersStatuses();

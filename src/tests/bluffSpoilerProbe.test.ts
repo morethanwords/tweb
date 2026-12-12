@@ -29,7 +29,6 @@ describe('spoiler renderer mode probe', () => {
 
     vi.advanceTimersByTime(1000);
 
-    // * the page keeps the mode its first canvases were made in, the next load gets the new answer
     expect(BluffSpoilerController.isWorkerSimSupported()).toBe(false);
     expect(localStorage.getItem(KEY)).toBe('1');
   });

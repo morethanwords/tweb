@@ -4,13 +4,6 @@ import {PaymentsStarsStatus, Update} from '@layer';
 import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
 import '@helpers/peerIdPolyfill';
 
-/**
- * The TON balance comes from the server in nanotons, and the tab keeps it so: the wallet and Settings
- * compare and format nanotons, and the store's balance is a big integer of them. A balance the
- * server changes (`updateStarsBalance`) has to reach the tab in the same unit — 25.3 TON handed over
- * as 25.3 is not a whole number of nanotons, and 25 TON as 25 is 25 nanotons.
- */
-
 const fake = vi.hoisted(() => ({
   rootScope: undefined as any
 }));
@@ -44,7 +37,6 @@ function harness() {
   return {manager, events: () => dispatchedEvents(dispatchEvent, 'stars_balance')};
 }
 
-/** The TON balance known, then changed by the server to 25.3 TON */
 async function changedTonBalance() {
   const h = harness();
   await h.manager.getStarsStatusTon();

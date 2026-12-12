@@ -8,24 +8,16 @@ import {DEFAULT_BACKDROP_NAME} from '@components/popups/myQrCode/colors';
 import {getDefaultBackdrop} from '@components/popups/myQrCode/theme';
 import styles from '@components/popups/myQrCode.module.scss';
 
-/** The default circle, then the served colours in their order */
 export function colorOptions(backdrops?: ShareThemeBackdropOption[]) {
   const list: Array<ShareThemeBackdropOption | undefined> = backdrops ? [...backdrops] : [];
-  // a list that does not name the default has it first, as the built-in look
   if(!list.some((option) => option?.name === DEFAULT_BACKDROP_NAME)) list.unshift(undefined);
   return list;
 }
 
-/** A swatch shows the colours of its backdrop on a diagonal, as the Android client draws them */
 const swatchBackground = (center: number, edge: number) => `linear-gradient(135deg, ${rgbIntToHex(center)}, ${rgbIntToHex(edge)})`;
 
-/**
- * The colours: a grid of round swatches, three rows and a peek of the next, scrolling. A choice is a button that is
- * pressed (`aria-pressed`), which the shared picker grid walks with the arrow keys.
- */
 export function ColorsPanel(props: {
   backdrops: Accessor<ShareThemeBackdropOption[] | undefined>,
-  /** The id of the colour on show; `undefined` when it is a gift's */
   selectedId: Accessor<number | undefined>,
   onPick: (option: ShareThemeBackdropOption | undefined) => void
 }) {

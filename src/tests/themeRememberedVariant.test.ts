@@ -1,5 +1,3 @@
-// The Dark Mode switch goes back to the dark or light theme picked last: a pick is remembered (`lastThemeNames`) by
-// the thread of the site it was made in. A theme picked in another thread comes with what that thread remembered.
 import themeController from '@helpers/themeController';
 import rootScope from '@lib/rootScope';
 import {joinDeepPath} from '@helpers/object/setDeepProperty';

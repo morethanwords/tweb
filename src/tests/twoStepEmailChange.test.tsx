@@ -1,10 +1,3 @@
-/*
- * Settings → Privacy → Two-Step Verification with a recovery email left unconfirmed opens the email's confirmation
- * straight from Privacy. Its "Change email" cancels the email and goes back to where the email was entered: opened
- * from Privacy there is no such step, and going back to it took every screen away, Settings included — now the step
- * just closes, back to Privacy. Opened again, two-step verification then follows the password as it is now (the email
- * cancelled), not as it was when Privacy opened; and opens nothing for an account session that has ended meanwhile.
- */
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import {JSX} from 'solid-js';
@@ -84,11 +77,9 @@ registerHotReloadGuard({
   tabs: {AppTwoStepVerificationEmailTab: EmailTab, AppTwoStepVerificationTab: {openChecked: mocks.openChecked}} as any
 });
 
-// * a new password whose recovery email is not confirmed yet, and the same once that email is cancelled
 const UNCONFIRMED = {_: 'account.password', pFlags: {}, email_unconfirmed_pattern: 'a***@b.c'} as AccountPassword;
 const CANCELLED = {_: 'account.password', pFlags: {}} as AccountPassword;
 
-/** the sidebar's slider, its history and how it cuts it as they are, without the screens it would close */
 function makeSlider(history: object[]) {
   return makeSidebarSlider({historyTabIds: history, onCloseTab: () => {}});
 }
@@ -213,7 +204,6 @@ describe('the Two-Step Verification row of Privacy', () => {
     expect(getState).toHaveBeenCalledTimes(2);
     expect(mocks.openChecked).toHaveBeenCalledTimes(1);
 
-    // * and it can be pressed again after
     getState.mockResolvedValue(CANCELLED);
     await clickRow();
     expect(mocks.openChecked).toHaveBeenCalledTimes(2);

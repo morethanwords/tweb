@@ -2,22 +2,19 @@ import {test, expect, type Page, type Locator} from '@playwright/test';
 import {readdirSync} from 'fs';
 import {LOTTIE_ASSETS_DIR, lottieAssetUrl, nonBackgroundFraction, openLottiePage, SCREENSHOT_HOST_Z_INDEX} from './lottie.helpers';
 
-// ReactionGeneric is the colourless "generic reaction" template: it renders fully transparent
-// until the reactions UI applies a tint, so there's nothing to detect when rendered standalone.
+// ReactionGeneric renders fully transparent until the reactions UI applies a tint.
 const SKIP = new Set(['ReactionGeneric.json']);
 const STICKERS = readdirSync(LOTTIE_ASSETS_DIR).filter((f) => f.endsWith('.json') && !SKIP.has(f)).sort();
 
 const SIZE = 140;
-// The host container is painted opaque magenta; a transferControlToOffscreen placeholder canvas
-// can't be read back, so we detect rendering by screenshotting and counting pixels that differ
-// from the background. A blank/transparent canvas leaves the box fully magenta.
+// A transferControlToOffscreen placeholder canvas cannot be read back: rendering is detected by counting screenshot
+// pixels that differ from the opaque magenta background.
 const BG = {r: 255, g: 0, b: 255};
 const BG_CSS = `rgb(${BG.r},${BG.g},${BG.b})`;
-const RENDERED_FRACTION = 0.005; // >0.5% of the box must differ from the background to count as "on screen" (a blank box is 0)
+const RENDERED_FRACTION = 0.005;
 
-// THE precise detector: the moment the element actually shows rendered pixels on screen (the real
-// "firstFrame for the UI", as opposed to the player's firstFrame event, which only means the worker
-// drew into its offscreen buffer). Returns the page-clock timestamp, or null if it never appears.
+// The moment the element shows rendered pixels on screen, unlike the player's firstFrame event (the worker drew into its
+// offscreen buffer). Returns the page-clock timestamp, or null if it never appears.
 async function waitUntilOnScreen(page: Page, locator: Locator, timeoutMs: number): Promise<number | null> {
   const deadline = Date.now() + timeoutMs;
   while(Date.now() < deadline) {
@@ -35,8 +32,6 @@ for(const file of STICKERS) {
   test(`renders ${file} on screen`, async({page}) => {
     const url = lottieAssetUrl(file);
 
-    // render through the real app path (offscreen 'canvas' player + SharedWorker), and stamp the
-    // player's own firstFrame event so we can compare it against the real on-screen appearance
     await page.evaluate(async({url, bg, size, zIndex}) => {
       const w = window as any;
       const container = document.createElement('div');
@@ -68,8 +63,6 @@ for(const file of STICKERS) {
     const onScreenMs = (onScreenAt! - t0).toFixed(0);
     const firstFrameMs = firstFrameAt != null ? (firstFrameAt - t0).toFixed(0) : '?';
     const gapMs = firstFrameAt != null ? (onScreenAt! - firstFrameAt).toFixed(0) : '?';
-    // the gap is the whole point: how long after the player says "firstFrame" the frame is actually
-    // visible. A large/variable gap is exactly the window the thumb-retire was racing.
     console.log(`[lottie] ${file.padEnd(40)} firstFrame=+${firstFrameMs}ms  onScreen=+${onScreenMs}ms  gap=${gapMs}ms`);
   });
 }

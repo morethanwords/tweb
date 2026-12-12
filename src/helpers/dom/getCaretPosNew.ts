@@ -2,7 +2,6 @@ import findUpAsChild from '@helpers/dom/findUpAsChild';
 
 export default function getCaretPosNew(input: HTMLElement, anchor?: boolean): ReturnType<typeof getCaretPosF> & {selection: Selection} {
   const selection = input.ownerDocument.defaultView.getSelection();
-  // let {focusNode: node, focusOffset: offset} = selection;
   const node = selection[anchor ? 'anchorNode' : 'focusNode'];
   const offset = selection[anchor ? 'anchorOffset' : 'focusOffset'];
   if(!findUpAsChild(node, input) && node !== input) {

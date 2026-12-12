@@ -2,12 +2,6 @@ import {describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import {makeContactUser, makeUserSavingManager} from '@/tests/helpers/contactsManager';
 
-// A contact made by phone number (New Contact) is usually someone the app has not met: the server hands them over
-// already marked as a contact. The marked user was saved, and the contacts list - which the Contacts tab and contact
-// search read - was then told nothing changed, because the user read as a contact already: the new contact stayed
-// out of it until a reload. The same for anyone first seen as a contact (added on another device). Telegram Desktop
-// puts a user whose contact status was not known yet into its contacts (UserData::setIsContact).
-
 const USER_ID = 10 as UserId;
 
 function setup(contactsKnown: boolean) {

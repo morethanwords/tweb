@@ -21,15 +21,13 @@ beforeAll(() => {
 const peerIdOf = (user: User.user) => user.id.toPeerId(false);
 const topPeersOf = (...users: User.user[]) => users.map((user) => ({id: peerIdOf(user), rating: 1}));
 
-// * a session started over the users a previous one kept on disk, and the lists of its state naming them (no chat has a
-// * dialog)
 async function start(accountNumber: ActiveAccountNumber, users: User.user[], state: Record<string, unknown>) {
   const db = getDatabaseState(accountNumber);
   const disk = new IDBStorage(db, 'users');
   await disk.save(users.map((user) => '' + user.id), users);
 
   const storage = new AppStorage(db, 'users');
-  const results = await storage.getAll(); // * what loadStorages hands the manager
+  const results = await storage.getAll();
 
   const {manager, invokeApi} = makeUserSavingManager();
   Object.assign(manager as any, {
@@ -47,15 +45,11 @@ async function start(accountNumber: ActiveAccountNumber, users: User.user[], sta
   return {manager, invokeApi, disk};
 }
 
-// * the users kept on disk are the ones something needs (peers storage): one that stops being needed is dropped from
-// * there, whether it was written in this session or read back from the disk at the start
 test('a user kept from a previous session goes from the disk once nothing needs it', async() => {
   const searched = makeUser(10, 'Searched');
   const closed = makeUser(20, 'Closed');
   const topBot = makeUser(30, 'Top bot');
 
-  // * a previous session kept them for the recent search, the recently closed chats and the inline bots' top peers
-  // * (served from state for a day)
   const {manager, disk} = await start(4, [searched, closed, topBot], {
     recentSearch: [peerIdOf(searched), peerIdOf(topBot)],
     recentlyClosedChats: [peerIdOf(closed)],
@@ -66,19 +60,17 @@ test('a user kept from a previous session goes from the disk once nothing needs 
   await pause(50); // * AppStorage writes on its own time
 
   expect(await disk.get('10')).toBeUndefined();
-  // * still needed: by the recently closed chats, by the kept top peers
   expect(await disk.get('20')).toEqual(closed);
   expect(await disk.get('30')).toEqual(topBot);
 });
 
-// * "Suggest frequent contacts" turned off empties every list: what they named is kept for them no more
 test('a top peer goes from the disk once the lists are turned off and nothing else needs it', async() => {
   const frequent = makeUser(10, 'Frequent');
   const {manager, invokeApi, disk} = await start(1, [frequent], {
     recentSearch: [peerIdOf(frequent)],
     topPeersCache: {correspondents: {peers: topPeersOf(frequent), cachedTime: Date.now(), disabled: false}}
   });
-  invokeApi.mockResolvedValue(true); // * contacts.toggleTopPeers
+  invokeApi.mockResolvedValue(true);
 
   await manager.toggleTopPeers(false);
   await manager.clearRecentSearch();
@@ -87,8 +79,6 @@ test('a top peer goes from the disk once the lists are turned off and nothing el
   expect(await disk.get('10')).toBeUndefined();
 });
 
-// * a list kept past its day is asked anew: a peer it names no more is kept for it no more, one another list still
-// * names stays, and one it names now is kept
 test('a peer a list asked anew names no more goes from the disk, unless another list names it', async() => {
   const dropped = makeUser(10, 'Dropped');
   const newcomer = makeUser(20, 'Newcomer');

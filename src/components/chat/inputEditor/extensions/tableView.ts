@@ -450,8 +450,7 @@ class ChatTableView extends TableView {
     this.tableInteractionActive = true;
     this.pointerTargetCell = cell;
     this.refreshChrome();
-    // Covers touch-generated clicks and browsers that commit the DOM selection
-    // at the end of the complete click sequence.
+    // Some browsers commit the DOM selection only after the click finishes, so refresh after its handlers return.
     queueMicrotask(this.refreshChrome);
   };
 
@@ -1881,7 +1880,6 @@ class ChatTableView extends TableView {
     const rangeControlsVisible = !!this.view;
     this.rangeEndHandle.hidden = !rangeControlsVisible;
     if(rangeControlsVisible) {
-      // * the selection's bottom inline-end corner
       this.rangeEndHandle.style.left = `${(rtl ? bounds.left : bounds.right) - wrapperRect.left}px`;
       this.rangeEndHandle.style.top = `${bounds.bottom - wrapperRect.top}px`;
     }

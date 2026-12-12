@@ -15,23 +15,15 @@ import liteMode from '@helpers/liteMode';
 import styles from '@components/wallet/commentField.module.scss';
 
 export type WalletCommentFieldHandle = {
-  /** a send refused for the comment (past its limit): the field shakes its head */
   refuse: () => void
 };
 
-/**
- * A transfer's comment: the app's text field, counting down the last bytes of its limit (tdesktop ApplyCommentLimit —
- * the limit is in UTF-8 bytes, so the count starts late and may go below zero, then the send refuses it), and on the
- * confirmation the lock that makes it private or public (Android's confirmation sheet, iOS's transfer preview).
- * Enter sends, Shift+Enter starts a new line.
- */
 export default function WalletCommentField(props: {
   value: string,
   onInput: (value: string) => void,
   onEnter?: () => void,
   class?: string,
   disabled?: boolean,
-  /** the lock, where a private comment can go: `encrypted` is how it goes now */
   lock?: {encrypted: boolean, onToggle: () => void},
   handleRef?: (handle: WalletCommentFieldHandle) => void
 }) {

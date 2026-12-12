@@ -1,7 +1,3 @@
-// The worker locks the client once every tab has stayed idle for the "Auto-lock" time, counted from whichever comes
-// last: the tabs going idle or the client being unlocked. The lock starts every tab of the site again, so the tabs of
-// the site's other MTProto workers count too, as far as the origin's Web Locks tell them.
-
 import {useAutoLock} from '@lib/mainWorker/useAutoLock';
 import {announceAutoLockTime} from '@config/broadcastChannel';
 import pause from '@helpers/schedulers/pause';
@@ -9,8 +5,6 @@ import {installWebLocks, removeWebLocks} from '@/tests/helpers/webLocks';
 import {SiteBroadcastChannel} from '@/tests/helpers/siteBroadcastChannel';
 
 const settings = vi.hoisted(() => ({passcode: {enabled: true, autoLockTimeoutMins: 1}}));
-// * what reading the settings gives: they cannot be read (the database fails) with `unreadable`, the read never ends
-// * with `hangs` (the database hangs); `readFor` ms long
 const storage = vi.hoisted(() => ({unreadable: false, hangs: false, readFor: 0}));
 
 vi.mock('@lib/commonStateStorage', () => ({
@@ -30,19 +24,16 @@ const GRANTED = 10;
 describe('auto-lock countdown', () => {
   const started: ReturnType<typeof useAutoLock>[] = [];
   const onLock = vi.fn();
-  // * a worker of the site
   const startWorker = (lock = onLock) => {
     const worker = useAutoLock({getPort: () => ({invokeVoid: () => {}}) as any, onLock: lock});
     started.push(worker);
     return worker;
   };
 
-  // * the site is locked now, once the lock has been given
   const expectLockNow = async() => {
     await vi.advanceTimersByTimeAsync(GRANTED);
     expect(onLock).toHaveBeenCalledTimes(1);
   };
-  // * in `ms`, and not a moment sooner
   const expectLockIn = async(ms: number, sooner = 'not sooner') => {
     await vi.advanceTimersByTimeAsync(ms - 1);
     expect(onLock, sooner).not.toHaveBeenCalled();
@@ -112,15 +103,12 @@ describe('auto-lock countdown', () => {
     expect(onLock).not.toHaveBeenCalled();
   });
 
-  // * another worker of the site, locked (its tabs show the passcode screen): its own countdown does not run, and
-  // * only this one may lock the site
   const startOtherWorker = (inUse = false) => {
     const other = startWorker(vi.fn());
     inUse && other.setAreAllIdle(false);
     return other;
   };
 
-  // * this worker unlocked with its tabs idle while another's tab is in use, and `ms` gone by
   const unlockBesideOtherInUse = async(ms: number) => {
     const other = startOtherWorker(true);
     unlockIdle();
@@ -165,7 +153,6 @@ describe('auto-lock countdown', () => {
     other?.setAreAllIdle(true);
     unlockIdle();
 
-    // * this worker's time is up, and it waits for the tab in use; then another comes in use, and the first is left
     await vi.advanceTimersByTimeAsync(MINUTE * 1.5);
     other ??= startOtherWorker();
     other.setAreAllIdle(false);
@@ -189,7 +176,6 @@ describe('auto-lock countdown', () => {
     storage.readFor = 100;
     unlockIdle();
 
-    // * this worker's time is up: the settings are read, it is given the lock, and they are read once more
     await vi.advanceTimersByTimeAsync(MINUTE + 100 + GRANTED + 50);
     startOtherWorker(true);
     await vi.advanceTimersByTimeAsync(MINUTE * 2);
@@ -204,7 +190,6 @@ describe('auto-lock countdown', () => {
     controls.setAreAllIdle(false);
     await vi.advanceTimersByTimeAsync(MINUTE);
 
-    // * shortened in this worker's tab, which is left then
     settings.passcode.autoLockTimeoutMins = 1;
     controls.setAreAllIdle(true);
     await expectLockIn(MINUTE);
@@ -212,22 +197,18 @@ describe('auto-lock countdown', () => {
 
   test('the auto-lock time shortened in a tab after this worker has asked for the site counts for the tabs of another worker left before', async() => {
     settings.passcode.autoLockTimeoutMins = 5;
-    // * this worker's time is up, and it waits for the other's tab, which is left a minute later
     const other = await unlockBesideOtherInUse(MINUTE * 6);
     other.setAreAllIdle(true);
     await vi.advanceTimersByTimeAsync(MINUTE * 2);
 
-    // * shortened on the passcode screen, which tells the workers once it is stored
     settings.passcode.autoLockTimeoutMins = 1;
     announceAutoLockTime();
     await expectLockNow();
   });
 
   test('the auto-lock time lengthened in a tab of another worker meanwhile counts for this one\'s tabs', async() => {
-    // * this worker's time is up, and it waits for the other's tab
     const other = await unlockBesideOtherInUse(MINUTE * 1.5);
 
-    // * lengthened there, and that tab is closed
     settings.passcode.autoLockTimeoutMins = 5;
     other.dispose();
     await expectLockIn(MINUTE * 3.5, 'counted from when this one\'s tabs were left');
@@ -283,7 +264,6 @@ describe('auto-lock countdown', () => {
     unlockIdle();
     await vi.advanceTimersByTimeAsync(MINUTE / 2);
 
-    // * a tab opened in the background on a worker of its own: it connects, and says it is idle
     const other = startOtherWorker();
     other.setAreAllIdle(true);
     await expectLockIn(MINUTE / 2);
@@ -301,13 +281,11 @@ describe('auto-lock countdown', () => {
     await expectLockIn(MINUTE);
   });
 
-  // * the origin's Web Locks: none, or failing to give the lock to one
   const brokenLocks = {
     'without the Locks API': removeWebLocks,
     'with the Locks API failing': () => {
       const locks = navigator.locks;
       Object.defineProperty(navigator, 'locks', {configurable: true, value: {
-        // * holding it works, getting it to oneself does not
         request: (name: string, options: LockOptions, task: LockGrantedCallback<unknown>) => options.mode === 'shared' ?
           locks.request(name, options, task) :
           pause(0).then(() => Promise.reject(new DOMException('The operation failed', 'OperationError'))),

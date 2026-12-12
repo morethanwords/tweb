@@ -69,7 +69,6 @@ describe('stories notifications mute', () => {
     expect(getTopPeers).not.toHaveBeenCalled();
 
     const {manager: allMuted} = createManager({users: {stories_muted: true}});
-    // * notifyBroadcasts.stories_muted = false is not a stories setting and is ignored
     expect(await allMuted.isPeerStoriesMuted(channelPeerId)).toBe(true);
   });
 
@@ -99,7 +98,6 @@ describe('stories notifications mute', () => {
     });
 
     await manager.toggleStoriesMute(userPeerId, false);
-    // * no global mute_until/silent leaks into the peer's exception
     expect(updateNotifySettings.mock.calls[0][1]).toEqual({
       _: 'inputPeerNotifySettings',
       mute_until: 0,
@@ -122,7 +120,6 @@ describe('stories notifications mute', () => {
     });
 
     await manager.editNotifySettings({_: 'inputNotifyPeer', peer: {_: 'inputPeerMock', peerId: userPeerId} as any}, {mute_until: 2147483647});
-    // * the hidden peer's stories stay muted, nothing global leaks in
     expect(updateNotifySettings.mock.calls[0][1]).toEqual({
       _: 'inputPeerNotifySettings',
       mute_until: 2147483647,
@@ -192,7 +189,6 @@ describe('top peers', () => {
     try {
       const {manager, invokeApi} = createFloodedManager({});
 
-      // * nobody had the list: none, at once, rather than a refusal every caller would have to handle
       await expect(manager.getTopPeers('correspondents')).resolves.toEqual([]);
       await expect(manager.getTopPeers('correspondents')).resolves.toEqual([]);
       expect(invokeApi).toHaveBeenCalledTimes(1);

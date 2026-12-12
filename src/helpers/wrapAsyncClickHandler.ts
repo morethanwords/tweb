@@ -1,6 +1,3 @@
-/**
- * Prevent spamming an async click handler
- */
 export function wrapAsyncClickHandler<Args extends any[]>(handler: (...args: Args) => Promise<void>) {
   let isPending = false;
   const wrapped = async(...args: Args) => {
@@ -14,6 +11,5 @@ export function wrapAsyncClickHandler<Args extends any[]>(handler: (...args: Arg
     }
   };
 
-  // * whether a call is on its way, for what may not happen meanwhile
   return Object.assign(wrapped, {isPending: () => isPending});
 }

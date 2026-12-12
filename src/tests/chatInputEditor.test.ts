@@ -60,7 +60,6 @@ describe('Tiptap chat input editor: Core', () => {
     editor.setTextWithEntities('plain bold', entities);
     expect(editor.getLegacyValueIfLossless()).toEqual({value: 'plain bold', entities});
 
-    // list-looking text stays text; a list is rich-only
     for(const text of ['- list item', '- [ ] pending', '1. [ ] ordered pending']) {
       editor.setTextWithEntities(text);
       expect(editor.getDocument().content?.[0].type).toBe('paragraph');
@@ -187,7 +186,6 @@ describe('Tiptap chat input editor: Core', () => {
     const quote = input.querySelector<HTMLElement>('[data-chat-input-blockquote]')!;
     expect(quote.querySelector('.input-collapsible-quote')).toBeNull();
     expect(editor.toggleBlockquoteCollapsed(quote)).toBe(false);
-    // nor does it get the switch
     expect(quote.querySelector('.chat-input-quote-toggle')).toBeNull();
   });
 
@@ -208,13 +206,10 @@ describe('Tiptap chat input editor: Core', () => {
     expect(toggle.getAttribute('aria-label')).toBeTruthy();
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
 
-    // the button itself is what RichMessageInput hands over when it is pressed
     expect(editor.toggleBlockquoteCollapsed(toggle)).toBe(true);
     expect(editor.getDocument().content?.[0].attrs).toMatchObject({collapsed: true});
-    // the same element, so a keyboard press does not lose the focus
     expect(input.querySelector('blockquote > .chat-input-quote-toggle')).toBe(toggle);
     expect(toggle.getAttribute('aria-pressed')).toBe('true');
-    // it is not part of what is sent
     expect(editor.getRichValue(true, false).value).toBe('Long quote');
   });
 

@@ -49,7 +49,6 @@ export const BooleanKeyValue = (props: {
   />
 );
 
-// * a member let in from a public group's own join requests came through no link: that is what stands for it
 export const InviteKeyValue = (props: {invite: ExportedChatInvite}) => {
   return (
     <KeyValuePair

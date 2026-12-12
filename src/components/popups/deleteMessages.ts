@@ -37,7 +37,6 @@ export default async function showDeleteMessagesPopup(
         managers.appMessagesManager.getMessageByPeer(peerId, mid)))
   });
 
-  // a welcome message is a template nobody has received as such: deleting it revokes nothing
   const isEphemeral = type === ChatType.Welcome ||
     (!!messages.length && messages.every(isEphemeralMessage));
   const isMegagroup = await managers.appPeersManager.isMegagroup(peerId);

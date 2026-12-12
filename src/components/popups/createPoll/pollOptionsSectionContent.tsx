@@ -70,8 +70,6 @@ export const PollOptionsSectionContent = (props: {
 
   const isDragging = createDelayed(sortable.isDragging, false, (value) => value ? -1 : 100);
 
-  // const delayedCanShowAddOption = createDelayed(canShowAddOption, canShowAddOption(), value => value ? 200 : 0);
-
   const TransitionGroupWhenNotDragging = (props: {children: JSX.Element}) => {
     const resolved = children(() => props.children);
     return (
@@ -87,17 +85,8 @@ export const PollOptionsSectionContent = (props: {
     type: 'addOption'
   };
 
-  // Discarded add button
-  // const addOptionItem: MappedItemOrAddOption = {
-  //   type: 'addOption'
-  // };
-
   const items = createMemo(() => {
     const result: MappedItemOrAddOption[] = [...mappedItems()];
-
-    // if(delayedCanShowAddOption()) {
-    //   result.push(addOptionItem);
-    // }
 
     return result;
   });
@@ -324,15 +313,11 @@ const PollOptionInputField = (props: {
     }
   }, {defer: true}));
 
-  // An option travels as text plus entities and holds one line; the composer's
-  // engine on that schema gives it the same clipboard and custom emoji as the
-  // chat input.
   const inputFieldEditor = attachPlainMessageEditor(inputField.input);
   onCleanup(() => inputFieldEditor.destroy());
 
   props.inputFieldRef?.(inputField);
 
-  // inputField.setValueSilently(value());
   inputField.input.classList.replace('input-field-input', editableFieldStyles.editableFieldContent);
   inputField.placeholder.classList.add(styles.inputFieldPlaceholder);
 
@@ -417,7 +402,7 @@ const PollOptionInputField = (props: {
               supportedMediaTypes={[
                 ...(supportsMedia('photo') ? ['photo'] as const : []),
                 ...(supportsMedia('video') ? ['video'] as const : []),
-                ...(supportsMedia('gif') ? ['gif'] as const : []), // GIF is additional to photo
+                ...(supportsMedia('gif') ? ['gif'] as const : []),
                 ...(supportsMedia('sticker') ? ['sticker'] as const : []),
                 ...(supportsMedia('link') ? ['link'] as const : [])
               ]}

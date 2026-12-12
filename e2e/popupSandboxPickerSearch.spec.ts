@@ -2,13 +2,6 @@ import {expect} from '@playwright/test';
 import {test} from './workerContext';
 import {openStory, preparePopupSandbox} from './popupSandbox.helpers';
 
-/*
- * A peer picker leaves its list on screen while a new search is on its way and swaps it for the
- * results once they are in. Until then the rows it shows have to stay alive: a row torn down takes
- * back what it put on its avatar, which then drops into the text column - the row falls apart in
- * view. The search is held here, so the old list stays for as long as the test looks at it.
- */
-
 declare global {
   interface Window {
     pickerOldRows: HTMLElement[];
@@ -36,7 +29,6 @@ test('a picker\'s rows keep their layout while a search is on its way', async({p
   }, rowsSelector);
 
   await page.locator('.popup-forward .input-search input').fill('zz');
-  // * the picker has asked for the results: whatever it does to the old list on a new search is done
   await expect.poll(() => page.evaluate(() => window.popupSandbox.calls().some((call) => (
     call.manager === 'dialogsStorage' && call.method === 'getDialogs' && (call.args[0] as {query?: string})?.query === 'zz'
   )))).toBe(true);
@@ -63,7 +55,6 @@ test('a picker\'s search leaves no gap where the top peers were', async({page}) 
   await expect(page.locator('.popup-forward-top-peers .chatlist-chat').first()).toBeVisible();
 
   await page.locator('.popup-forward .input-search input').fill('a');
-  // * the top peers fold up under the search field, and the results follow it as if they were never there
   await expect.poll(() => page.evaluate(() => {
     const selector = document.querySelector('.popup-forward .selector.active');
     const search = selector.querySelector('.selector-search-section-container').getBoundingClientRect();

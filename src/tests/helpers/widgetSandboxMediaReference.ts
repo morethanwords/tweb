@@ -21,11 +21,6 @@ export function referenceMediaToContainer(text: string): string | null {
   return 'tw ' + out.join(' or ');
 }
 
-/**
- * v0.6.3's `rewriteMediaQuery` without its profile gate (the gate is unchanged in the vendored copy): the preferences of a
- * query answered by the client's environment, a feature that is true as `(min-width: 0px)`, one that is false as
- * `(min-width: 99999px)`. It never rewrote the Boolean `(prefers-color-scheme)`.
- */
 export function referenceRewritePreferences(text: string, colorScheme: 'light' | 'dark', reducedMotion: boolean): string {
   return text
     .replace(/\(\s*prefers-color-scheme\s*:\s*(dark|light)\s*\)/gi, (_, v: string) => (v.toLowerCase() === colorScheme ? '(min-width: 0px)' : '(min-width: 99999px)'))

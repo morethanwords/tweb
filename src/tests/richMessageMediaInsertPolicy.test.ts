@@ -37,7 +37,6 @@ describe('rich-message media insert policy', () => {
     ['audio/mp3', 'audio'],
     ['audio/flac', 'audio'],
     ['audio/x-flac', 'audio'],
-    // what a rich message cannot draw as media or play goes as a file
     ['video/ogg', 'document'],
     ['audio/wav', 'document'],
     ['application/pdf', 'document'],
@@ -63,7 +62,6 @@ describe('rich-message media insert policy', () => {
     }
   );
 
-  // the attach menu's File: a file block whatever it is, but music stays an audio, as in tdesktop
   test.each([
     ['image/jpeg', 'photo.jpg', 'document', 'send_docs'],
     ['video/mp4', 'video.mp4', 'document', 'send_docs'],

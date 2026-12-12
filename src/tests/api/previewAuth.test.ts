@@ -1,21 +1,7 @@
 /**
- * Verifies the "preview authorization" procedure:
- * a preview must NOT reuse the seed auth keys (parallel use logs them out) —
- * instead it gets a fresh, independent authorization minted via a real login.
- *
  * The seed accounts are PRODUCTION accounts, so the login code is not
  * deterministic — it is delivered, in-app, as a message in the Telegram
  * service chat (777000). The still-authorized seed session is used to read it.
- *
- * Phases:
- *   1. probe  — boot with the seed: discover the phone + remember the latest
- *               message id in the Telegram service chat (777000)
- *   2. login  — boot with NO keys (fresh DH handshake) and run the real
- *               auth.sendCode flow; read the login code via the seed session,
- *               then auth.signIn -> auth.checkPassword
- *   3. verify — the new key differs from the seed key, the new session works,
- *               and the original seed session is still alive (not logged out)
- *   4. emit   — write the fresh keys to tmp/seed-preview.json for the preview
  *
  * A seed with `"isTest": 1` is an account on the test DCs (0: a production one, said outright):
  * it is minted there, whatever TG_API_PROD_DC says, and the preview seed it gives keeps the
@@ -37,7 +23,6 @@ const describeOrSkip = ENABLED && seedPath ? describe : describe.skip;
 
 // cloud (2FA) password for the seed accounts is a single space
 const CLOUD_PASSWORD = ' ';
-// Telegram service notifications peer — login codes are delivered here in-app
 const TELEGRAM_SERVICE_ID = 777000;
 
 function delay(ms: number) {
@@ -53,7 +38,6 @@ function getTestNumberLoginCode(phone: string, codeLength: number): string | und
   return match ? match[1].repeat(codeLength) : undefined;
 }
 
-/** Pull a login code of `codeLength` digits out of a service message. */
 function extractLoginCode(text: string, codeLength: number): string | undefined {
   if(!text) return undefined;
   // Telegram may print the code split by a space/hyphen ("12 345"): join those
@@ -82,7 +66,7 @@ async function muteManagerStorm(): Promise<() => void> {
       method === 'users.getUsers' ||
       method === 'messages.getHistory'
     );
-  const hang = () => new Promise(() => {}); // never settles -> no call, no rejection
+  const hang = () => new Promise(() => {});
 
   const originals: Record<string, any> = {};
   for(const name of ['invokeApi', 'invokeApiAfter', 'invokeApiSingle']) {
@@ -109,7 +93,6 @@ async function muteManagerStorm(): Promise<() => void> {
 describeOrSkip('preview auth', () => {
   test('mint a fresh independent authorization for a preview', async() => {
     const seed = JSON.parse(readFileSync(seedPath!, 'utf8')) as AccountSeed;
-    // * the seed knows which DCs its account lives on; the environment only for a seed that does not say
     const testDc = seed.isTest !== undefined ? !!seed.isTest : process.env.TG_API_PROD_DC !== '1';
     const homeDc = seed.dcId as TrueDcSeed;
 
@@ -119,11 +102,9 @@ describeOrSkip('preview auth', () => {
       (await import('@config/modes')).default.test = true;
     }
 
-    // patch the manager stack into a logged-out state before any client boots
     const restoreApi = await muteManagerStorm();
 
     try {
-      // ---- Phase 1: probe the seed session ----
       const probe = await createTestClient({seed, testDc, accountNumber: 1});
 
       const probeSelf: any = await probe.apiManager.invokeApi('users.getUsers', {
@@ -148,8 +129,6 @@ describeOrSkip('preview auth', () => {
       const beforeHistory: any = await serviceHistory(1);
       const beforeTopId: number = beforeHistory?.messages?.[0]?.id || 0;
 
-      // ---- Phase 2: fresh login on an empty account slot ----
-      // empty authKeys -> the harness boots with no key -> a fresh DH handshake runs
       const freshSeed: AccountSeed = {userId: seed.userId, dcId: seed.dcId, authKeys: {}};
       const fresh = await createTestClient({seed: freshSeed, testDc, accountNumber: 2});
 
@@ -164,7 +143,6 @@ describeOrSkip('preview auth', () => {
       const codeLength: number = sentCode?.type?.length || 5;
       console.log(`[previewAuth] auth.sendCode ok — type=${sentCode?.type?._} length=${codeLength}`);
 
-      // read the login code from the Telegram service chat via the seed session
       let code: string | undefined = testDc ? getTestNumberLoginCode(phone, codeLength) : undefined;
       for(let attempt = 0; attempt < 20 && !code; attempt++) {
         await delay(1500);
@@ -208,35 +186,26 @@ describeOrSkip('preview auth', () => {
       expect(auth?._).toBe('auth.authorization');
       expect(String(auth.user?.id)).toBe(String(seed.userId));
 
-      // ---- Phase 3: verify independence ----
       const sessionStorage = (await import('@lib/sessionStorage')).default;
       const account2: any = await sessionStorage.get('account2' as any);
       const newKey: string = account2?.[`dc${homeDc}_auth_key`];
       const seedKey = seed.authKeys[homeDc]?.key;
 
       expect(newKey?.length).toBe(512);
-      expect(newKey).not.toBe(seedKey); // fresh key, not a copy of the seed
+      expect(newKey).not.toBe(seedKey);
 
-      // the new session works
       const freshSelf: any = await fresh.apiManager.invokeApi('users.getUsers', {
         id: [{_: 'inputUserSelf'}]
       });
       expect(String(freshSelf?.[0]?.id)).toBe(String(seed.userId));
 
-      // the original seed session is still alive (a new login does not log it out)
       const probeSelfAgain: any = await probe.apiManager.invokeApi('users.getUsers', {
         id: [{_: 'inputUserSelf'}]
       });
       expect(String(probeSelfAgain?.[0]?.id)).toBe(String(seed.userId));
 
-      // ---- Phase 3.5: authorize every data center ----
-      // A fresh login only touches the account home DC, but the browser boots
-      // against App.baseDcId (2) — a different DC. A real session holds keys
-      // for several DCs; a home-DC-only seed makes the preview do a fresh DH
-      // handshake on the base DC and hit AUTH_KEY_UNREGISTERED. Force an
-      // authorized call to every other DC so tweb exports/imports the auth and
-      // persists each dc{n}_auth_key into account2.
-      // * the test servers have three DCs
+      // a fresh login only touches the home DC, but the browser boots on App.baseDcId (2): an authorized call to every other DC makes tweb export/import
+      // the auth and persist each dc{n}_auth_key into account2
       const lastDcId = testDc ? 3 : 5;
       for(let dcId = 1 as TrueDcSeed; dcId <= lastDcId; dcId = (dcId + 1) as TrueDcSeed) {
         if(dcId === homeDc) continue;
@@ -250,7 +219,6 @@ describeOrSkip('preview auth', () => {
         }
       }
 
-      // ---- Phase 4: emit the preview seed ----
       let timeOffset: number;
       try {
         timeOffset = await sessionStorage.get('server_time_offset' as any) as number;
@@ -262,7 +230,6 @@ describeOrSkip('preview auth', () => {
         timeOffset: timeOffset ?? undefined,
         isTest: testDc || undefined
       };
-      // re-read account2 — Phase 3.5 authorized more DCs after the earlier snapshot
       const account2Final: any = await sessionStorage.get('account2' as any);
       for(let i = 1 as TrueDcSeed; i <= 5; i = (i + 1) as TrueDcSeed) {
         const key = account2Final?.[`dc${i}_auth_key`];

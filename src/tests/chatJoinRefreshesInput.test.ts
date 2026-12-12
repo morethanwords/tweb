@@ -4,12 +4,6 @@ import '@helpers/peerIdPolyfill';
 import deferred from '@/tests/helpers/deferred';
 import {getMiddleware} from '@helpers/middleware';
 
-/**
- * In place of a channel's input stands Subscribe for one the user is not in and Mute for one they are. A subscriber may
- * send no more than a non-member, so joining changes no right the chat watches - and the button stayed Subscribe after
- * the join went through, until the chat was opened again.
- */
-
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 
 beforeAll(async() => {
@@ -29,7 +23,6 @@ function openChannel(pFlags: {broadcast?: true, left?: true}) {
   };
   // * the bubbles' own layout put up: their resize observer is made then
   const createResizeObserver = vi.fn();
-  // * the peer's, cleaned when the chat leaves it, and the message list's, cleaned by a jump within the chat too
   const peerMiddleware = getMiddleware();
   let listAlive = true;
   const harness: any = Object.assign(Object.create(ChatBubbles.prototype), {
@@ -60,7 +53,6 @@ function openChannel(pFlags: {broadcast?: true, left?: true}) {
     channel,
     input,
     createResizeObserver,
-    // * the chat laid out as it is now, as opening it does
     layOut: async() => (await harness.finishPeerChange())(),
     chatUpdate: () => listeners.get('chat_update')(CHAT_ID),
     leave: () => {
@@ -98,7 +90,6 @@ test('an update that changes neither leaves the input as it is', async() => {
   expect(input.finishPeerChange).not.toHaveBeenCalled();
 });
 
-// * the update came while the input was being laid out again: what the chat does meanwhile
 async function laidOutWhile(action: 'leave' | 'jump') {
   const opened = openChannel({broadcast: true, left: true});
   await opened.layOut();
@@ -114,7 +105,6 @@ async function laidOutWhile(action: 'leave' | 'jump') {
   await updated;
   const [{middleware}] = opened.input.finishPeerChange.mock.calls[0];
   return {
-    // * whether the input's layout knows it is still the chat's peer's: it sees to the rest itself
     inputLaidOutForThePeer: middleware(),
     bubblesLaidOut: opened.createResizeObserver.mock.calls.length === 2
   };
@@ -142,7 +132,6 @@ test('a join and a leave before the first layout goes up: the chat is laid out f
   const left = chatUpdate();
   await vi.waitFor(() => expect(input.finishPeerChange).toHaveBeenCalledTimes(2));
 
-  // * the join's layout comes last, made for a membership the chat no longer has
   forLeave.resolve(input.layOut);
   await left;
   forJoin.resolve(input.layOut);
@@ -150,6 +139,5 @@ test('a join and a leave before the first layout goes up: the chat is laid out f
 
   const [[{middleware: forJoinMiddleware}], [{middleware: forLeaveMiddleware}]] = input.finishPeerChange.mock.calls;
   expect({forJoin: forJoinMiddleware(), forLeave: forLeaveMiddleware()}).toEqual({forJoin: false, forLeave: true});
-  // * the bubbles' layout put up once more, for the leave
   expect(createResizeObserver).toHaveBeenCalledTimes(2);
 });

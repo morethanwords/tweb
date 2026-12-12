@@ -67,7 +67,6 @@ export default class ChangeLoginEmailTab extends SliderSuperTab {
   }
 }
 
-/** What the Login Email row and `tg://settings/login_email` open. */
 export function openChangeLoginEmailTab(slider: SidebarSlider, passwordState: AccountPassword) {
   const pattern = passwordState.login_email_pattern;
   return slider.createTab(ChangeLoginEmailTab).open({

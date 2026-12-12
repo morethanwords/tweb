@@ -7,12 +7,6 @@ import {layoutChat, makeLayoutComposer} from '@/tests/helpers/composerLayout';
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
 vi.mock('@components/wrappers/peerTitle', () => ({default: async() => document.createElement('span')}));
 
-/**
- * The input is laid out anew in place when what stands there changes (a channel joined, rights given or taken), and
- * the chat may go to another peer before that layout is ready. The old peer's layout is not put up over the new
- * one's, while the Send As control it was to replace still goes: nothing else takes that one away.
- */
-
 const PEER_ID = (-100).toPeerId();
 
 function prepareInput() {
@@ -39,7 +33,6 @@ async function layOut(peerStillShown: boolean) {
   }
 
   return {
-    // * a chat without an input hides it: the first thing a layout put up does
     laidOut: chatInput.classList.contains('hide'),
     sendAsReplaced: shownSendAs.destroy.mock.calls.length === 1
   };

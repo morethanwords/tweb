@@ -140,8 +140,6 @@ export function readReactiveInstantViewValue<T>(value: ReactiveInstantViewValue<
 type InstantViewContextValue = {
   webPageId: Long,
   page: Page.page,
-  // the message a rich message's page is shown in: its buttons act on it (absent for a page
-  // opened on its own, where only links, copying and profiles work)
   chat?: Chat,
   message?: Message.message,
   sourceRevision: number,
@@ -152,10 +150,7 @@ type InstantViewContextValue = {
   anchorPrefix: string,
   openNewPage: (url: string) => void,
   collapse: () => void,
-  // * `element`: the anchor's, found already (in the link's document: a Document PiP window's)
   scrollToAnchor: (anchor: string, instantly: boolean, element?: HTMLElement) => void,
-  // a link to an anchor the page shown does not have (a part of a message): `retry` follows it again; none, a link
-  // followed since, and the one waiting is not followed
   onMissingAnchor?: (retry?: () => void) => void,
   customEmojiRenderer: CustomEmojiRendererElement,
   referenceTooltipClose?: () => void,
@@ -169,11 +164,6 @@ type InstantViewContextValue = {
   bubbleEdges?: InstantViewBubbleEdges
 };
 
-/**
- * A rich message in a bubble: which of its top-level blocks meet the bubble's edges
- * (`getRichMessageBubbleEdges`), and the place at the end of its last paragraph that the message's time
- * floats in, as it floats at the end of a message's own text
- */
 export type InstantViewBubbleEdges = {
   edges: Accessor<RichMessageBubbleEdges>,
   setTimeSlot: (index: number, slot: HTMLElement) => void,
@@ -182,8 +172,6 @@ export type InstantViewBubbleEdges = {
 
 const InstantViewContext = createContext<InstantViewContextValue>();
 
-// a fragment comes percent-encoded from a URL, the anchor's name is as the page wrote it
-// * in `doc`: the page's own document, a Document PiP window's for a chat moved there
 function getAnchorElement(anchorPrefix: string, hash: string, doc: HTMLElement['ownerDocument'] = document) {
   const name = hash.slice(1);
   const element = doc.getElementById(anchorPrefix + name);
@@ -193,42 +181,28 @@ function getAnchorElement(anchorPrefix: string, hash: string, doc: HTMLElement['
   return decoded !== name ? doc.getElementById(anchorPrefix + decoded) : null;
 }
 
-// Match in-page fragment URLs: `#x` (raw markdown) or `<protocol>://#x`
-// (after wrapUrl prepends the missing scheme to a bare fragment).
 const FRAGMENT_HREF_RE = /^(?:[a-z]+:\/\/)?(#[^#?]+)$/i;
 
-// An embed block carries third-party provider markup (GitHub Gist, Twitter, YouTube, ...).
-// Without a sandbox the frame keeps every capability it is given by default, and an
-// `html` embed additionally inherits this origin, so its scripts would run as
-// web.telegram.org with access to the parent document and its storage.
-// No `allow-modals`: a frame's alert() stops the whole tab until it is answered, and a loop of them
-// never lets it go — an embed's markup is whatever its sender wrote.
+// an embed carries third-party markup: without a sandbox the frame keeps every default capability and an `html` embed inherits this origin.
+// No `allow-modals`: a frame's alert() stops the whole tab and a loop of them never lets it go
 const EMBED_SANDBOX_ATTRIBUTES = [
   'allow-scripts',
   'allow-popups',
-  'allow-popups-to-escape-sandbox', // links inside the embed must open as normal pages
+  'allow-popups-to-escape-sandbox',
   'allow-forms'
 ].join(' ');
 
-// A page's anchors are ids in the document, which every rich message of the chat shares: each page
-// prefixes its own with a number no other page has, ended by a `-` a number never holds, so no
-// prefix and name of one page spell another's.
+// anchors are ids in a document every rich message of the chat shares: each page prefixes its own with a number and a `-` no number holds
 let lastAnchorPrefix = 0;
 const createAnchorPrefix = () => `iv${++lastAnchorPrefix}-`;
 
-// The height in a `resize_frame` event is authored by the embedded document — a third-party page,
-// and after a navigation away not even the one the block asked for — so it only ever grows the
-// block to something a tall embed could plausibly need, never to an arbitrary size.
+// the height in `resize_frame` is authored by the embedded document: it only ever grows the block to what a tall embed could plausibly need
 const MAX_EMBED_VIEWPORTS = 4;
 
-// An `html` embed is a wrapper document whose canonical link points at Telegram's own embed host
-// (embed.telegra.ph), which serves the very same markup. Pointing the frame at that URL is what
-// isolates it: the frame lands on a real, non-Telegram origin instead of inheriting this one.
-// Rendering the markup inline would work too, but only in an opaque origin, and provider widgets
-// need storage there — Twitter's createTweet() resolves to null and draws nothing.
+// an `html` embed's canonical link points at Telegram's own embed host, which serves the same markup: pointing the frame there isolates it on a real non-Telegram origin (inline needs an opaque origin, where provider widgets lack storage)
 function extractEmbedUrl(html: string) {
   try {
-    const href = new DOMParser().parseFromString(html, 'text/html') // does not run scripts
+    const href = new DOMParser().parseFromString(html, 'text/html')
     .querySelector('link[rel~="canonical" i]')
     ?.getAttribute('href')
     ?.trim();
@@ -238,8 +212,7 @@ function extractEmbedUrl(html: string) {
   }
 }
 
-// The only URL a frame is pointed at: a web page's. `javascript:` would run in the frame as this page,
-// `data:` and the like are no page of a site — and an embed's URL is whatever its sender wrote.
+// the only URL a frame is pointed at is a web page's: `javascript:` would run as this page
 function getEmbedPageUrl(href: string) {
   if(!href) return;
   try {
@@ -255,9 +228,7 @@ function getEmbedSandbox(html: string, url: string) {
     return EMBED_SANDBOX_ATTRIBUTES;
   }
 
-  // A cross-origin `url` embed already loads under the provider's own origin, so keeping it costs nothing here and
-  // preserves the provider's cookies and storage; a same-origin frame with allow-same-origin can reach into the
-  // parent and lift its own sandbox
+  // a cross-origin `url` embed already loads under the provider's own origin; a same-origin frame with allow-same-origin could lift its own sandbox
   return addSameOriginForForeignPage(EMBED_SANDBOX_ATTRIBUTES, url);
 }
 
@@ -266,8 +237,6 @@ function hasDisabledNavigation(context: InstantViewContextValue) {
 }
 
 function onClick(context: InstantViewContextValue, e: MouseEvent) {
-  // Code block header buttons (copy / wrap toggle) — same affordance as chat bubbles, since IV
-  // reuses wrapRichText's `messageEntityPre` markup for highlighted code.
   const codeTarget = getCodeBlockClickTarget(e.target);
   if(codeTarget) {
     cancelEvent(e);
@@ -284,7 +253,6 @@ function onClick(context: InstantViewContextValue, e: MouseEvent) {
   if(anchor) {
     const href = anchor.getAttribute('href') || '';
     const m = href.match(FRAGMENT_HREF_RE);
-    // * a link followed since (any link): one waiting for the rest of a part is not followed then
     if(!m || followFragment(context, anchor, m[1])) {
       if(m) cancelEvent(e);
       context.onMissingAnchor?.(undefined);
@@ -292,9 +260,6 @@ function onClick(context: InstantViewContextValue, e: MouseEvent) {
     }
 
     cancelEvent(e);
-    // * in what is not shown yet (the rest of a part): the page may bring it, and the link is followed again then -
-    // * the same link of the page rendered anew, found by its place among the links that go there, which takes the
-    // * focus the link had, gone with the part (with the a11y layer)
     const root = anchor.closest<HTMLElement>(`.${styles.InstantView}`);
     const sameLinks = () => Array.from(root?.querySelectorAll<HTMLAnchorElement>('a.anchor-url') ?? [])
     .filter((link) => link.getAttribute('href') === href);
@@ -308,7 +273,6 @@ function onClick(context: InstantViewContextValue, e: MouseEvent) {
   }
 }
 
-// * a link to an anchor of the page: a footnote's opens it over the link, any other scrolls there. Whether it was there
 function followFragment(context: InstantViewContextValue, link: HTMLAnchorElement, name: string) {
   const target = getAnchorElement(context.anchorPrefix, name, link.ownerDocument);
   if(!target) {
@@ -345,11 +309,7 @@ export function InstantViewBlocks(props: {
   afterBlocks?: JSX.Element,
   openNewPage: (url: string) => void,
   collapse: () => void,
-  // host-provided scroll for in-page anchor jumps (the embedding chat passes its viewport-aware
-  // bubbles.scrollToBubble); omitted → anchor links are inert
   scrollToElement?: (element: HTMLElement) => void,
-  // a link to an anchor not in the page shown (a part of a message): `retry` follows it again; none, a link followed
-  // since (`InstantViewContextValue.onMissingAnchor`)
   onMissingAnchor?: (retry?: () => void) => void,
   class?: string,
   contentClass?: string,
@@ -430,9 +390,7 @@ export function InstantViewBlocks(props: {
   onCleanup(() => value.referenceTooltipClose?.());
   let policyInitialized = false;
   createEffect(() => {
-    // `richTextOptions` is a value or an accessor of one (ReactiveInstantViewValue), never a
-    // store, so reading the getter below is the whole dependency — the individual policy flags
-    // are plain properties and reading them would track nothing.
+    // `richTextOptions` is a value or an accessor of one, never a store: reading the getter is the whole dependency
     value.richTextOptions;
     if(policyInitialized) ++navigationGeneration;
     else policyInitialized = true;
@@ -454,11 +412,6 @@ export function InstantViewBlocks(props: {
   );
 }
 
-// Shared render of the context provider + `.InstantView` wrapper + block list. Both the full-page
-// `InstantView` (wrapped in Scrollable/MySuspense with a footer) and the inline `InstantViewBlocks`
-// (used to embed rich messages inside chat bubbles) delegate here so the block markup lives in one
-// place. The distinct context values (ready/scrollToAnchor) and outer chrome stay in each caller.
-// A page and a rich message state their own direction (`pFlags.rtl`), whatever the UI's is.
 function InstantViewContent(props: {
   value: InstantViewContextValue,
   class?: string,
@@ -497,7 +450,7 @@ export function InstantView(props: {
   openNewPage: (url: string) => void,
   collapse: () => void,
   needFadeIn?: boolean,
-  anchor?: string, // * expect it to be '#name'
+  anchor?: string,
   onReady?: () => void
 }) {
   let disposed = false;
@@ -545,8 +498,6 @@ export function InstantView(props: {
   onCleanup(() => disposed = true);
 
   onCleanup(() => value.referenceTooltipClose?.());
-
-  // console.log(props.page);
 
   let firstAnchor = true;
   createEffect(() => {
@@ -628,8 +579,6 @@ function onMediaResult(
   ref: HTMLDivElement,
   paddings: number,
   onSize?: (size: {width: number, height: number}) => void,
-  // a media of its own: its box (getSingleMediaBox) only bounds it, the frame takes the media's
-  // shape, as in the composer
   single?: Photo.photo | Document.document
 ) {
   const {width, height} = ref.style;
@@ -647,9 +596,6 @@ function findPagePhoto(context: InstantViewContextValue, id: string | number) {
   return unwrap(context.page.photos.find((photo) => photo.id === id)) as Photo.photo;
 }
 
-// A photo or a video on its own is fitted into the box the composer draws it in (getPageMediaBox):
-// whole, its blurred self filling the sides when it does not fill the box. An album's or a
-// slideshow's item fills its own cell instead.
 function getSingleMediaBox(
   media: Photo.photo | Document.document | undefined,
   grouped?: boolean
@@ -659,9 +605,7 @@ function getSingleMediaBox(
   return {boxWidth: box.width, boxHeight: box.height, fillBox: true};
 }
 
-// Inside a bubble a page's video is drawn the way the chat draws a message's: it plays muted by the
-// chat's autoplay settings and shows its duration; a box is what tells wrapVideo it is no album
-// item (those wait for a press). A page opened on its own keeps the bare preview, box or not.
+// a box is what tells wrapVideo the video is no album item (those wait for a press)
 function getChatVideoOptions(
   doc: Document.document | undefined,
   chat: Chat | undefined,
@@ -681,10 +625,6 @@ function findPageDocument(context: InstantViewContextValue, id: string | number)
   return unwrap(context.page.documents.find((document) => document.id === id)) as Document.document;
 }
 
-// A file or an audio of the page, drawn by the document row, which needs a message. Inside a rich
-// message an audio plays from that message, as its own slot (the way a poll's attached audio
-// does), so the player's plate leads back to the bubble. A file, or any document of a page opened
-// on its own, gets a stand-in.
 function PageDocument(props: {documentId: Long}) {
   const context = useContext(InstantViewContext);
   const {DocumentTsx} = useHotReloadGuard();
@@ -692,7 +632,7 @@ function PageDocument(props: {documentId: Long}) {
   const playsInMessage = createMemo(() => !!context.message && isPlayableDocument(doc()));
   const message = createMemo<Message.message>(() => playsInMessage() ? context.message : {
     _: 'message',
-    id: (Number(props.documentId) || 0) as number, // Fake ID
+    id: (Number(props.documentId) || 0) as number,
     peer_id: {_: 'peerUser', user_id: 0},
     date: 0,
     message: '',
@@ -702,11 +642,10 @@ function PageDocument(props: {documentId: Long}) {
       pFlags: {}
     },
     pFlags: {},
-    mid: (Number(props.documentId) || 0) as number, // Fake MID
+    mid: (Number(props.documentId) || 0) as number,
     peerId: NULL_PEER_ID
   });
-  // a distinct fraction per document of the message, so two audios of one message do not share
-  // their player
+  // Give each embedded audio a distinct slot so audios in the same message do not share a player.
   const slot = () => (context.page.documents.findIndex((document) => document.id === props.documentId) + 1) / 1000;
 
   return (
@@ -717,10 +656,8 @@ function PageDocument(props: {documentId: Long}) {
         doc={playsInMessage() ? doc() : undefined}
         slot={playsInMessage() ? slot() : undefined}
         withTime={false}
-        // a row to point at on a page of its own; in a bubble a piece of the message, as a message's
-        // own audio is
         clickable={!context.message}
-        autoDownloadSize={10 * 1024 * 1024} // 10MB auto-download limit
+        autoDownloadSize={10 * 1024 * 1024}
       />
     </Show>
   );
@@ -769,7 +706,6 @@ function prepareMediaForViewer(
     return value && {media: value};
   });
 
-  // it opens the media viewer, so it is a button: reachable with Tab (with the a11y layer), pressed with Enter or Space
   if(Modes.a11y) ref.tabIndex = 0;
   ref.setAttribute('role', 'button');
   createEffect(() => {
@@ -790,7 +726,6 @@ function prepareMediaForViewer(
   });
 }
 
-// a block may name a photo or a video the page does not carry: there is nothing of it to open
 function getMediaItemsInDomOrder(context: InstantViewContextValue) {
   return context.media.filter((item) => item.media).sort((left, right) => {
     if(left.ref === right.ref) return 0;
@@ -806,7 +741,6 @@ function EmbedWebView(props: {
   context: InstantViewContextValue,
   onHeight: (height: number) => void
 }) {
-  // Prefer the canonical URL, and only render the markup inline when there is none.
   const blockUrl = getEmbedPageUrl(props.block.url);
   const embedUrl = blockUrl || (props.block.html ? extractEmbedUrl(props.block.html) : undefined);
   const embedHtml = embedUrl ? undefined : props.block.html;
@@ -976,7 +910,6 @@ async function onMediaClick({
 
   const target = targets.find(({element}) => element === ref);
   if(!target) return;
-  // the picture itself — a fitted one's aspecter, not its box with the blurred sides
   targets.forEach((target) => target.element = (
     target.element.querySelector(':scope > .media-container-aspecter') || target.element.lastElementChild
   ) as HTMLElement);
@@ -994,11 +927,7 @@ async function onMediaClick({
   });
 }
 
-/**
- * The path of a block inside its parent's, made once per block. Written as a prop, it would be a
- * getter reading the parent's path getter, which reads its parent's, and so on: every block nested in a
- * message (each level of a list twice) would double the work of all the blocks inside it.
- */
+/** Made once per block: written as a prop, it would be a getter reading the parent's getter and so on, doubling the work of every block nested in it. */
 function createChildPath(parentPath: () => number[] | undefined, index: () => number) {
   return createMemo(() => {
     const path = parentPath();
@@ -1006,15 +935,10 @@ function createChildPath(parentPath: () => number[] | undefined, index: () => nu
   });
 }
 
-/**
- * A line of a message's text the bubble's time may float at the end of (`bubbleEdges`): a paragraph of the page, or a
- * part's "Read more" (`RichMessageBubble`)
- */
 export function TimeHostParagraph(props: {
   timeHost: boolean,
   firstText?: boolean,
   timeSlot: (slot: HTMLElement) => void,
-  // * the page's by default; a line of the app's own runs the way the app does
   dir?: 'ltr' | 'rtl',
   children: JSX.Element
 }) {
@@ -1057,17 +981,9 @@ function StablePageBlocks(props: {
   );
 }
 
-/**
- * The page's custom emoji are drawn on a canvas laid over them, and a canvas is drawn a few frames
- * after the layout it is drawn for - nothing to see while the layout holds still, but a details
- * opening moves every block after it a little each frame, and those blocks would ride ahead of
- * their emoji all the way. So a block drawn as one element gets a canvas of its own, laid over it
- * and moving with it, the first time one of its texts has a custom emoji; a block nested in another
- * (a details' content) gets its own as well, under the clip of what it is nested in. Anything else
- * draws on the page's.
- */
 const BlockEmojiRendererContext = createContext<() => CustomEmojiRendererElement>();
 
+// Give moving blocks their own emoji canvases so they carry their emoji while a shared canvas catches up during a details transition.
 const BLOCKS_WITH_OWN_EMOJI_CANVAS: Set<PageBlock['_']> = new Set([
   'pageBlockTitle',
   'pageBlockSubtitle',
@@ -1151,17 +1067,11 @@ function createStablePageBlockEntries(blocks: Accessor<PageBlock[]>) {
       Object.keys(next).forEach((property) => {
         if(deepEqual(current[property], next[property])) return;
         if(isNestedPageBlockSnapshot(nextBlock, property)) {
-          // The nested StablePageBlocks owner needs a new collection snapshot
-          // so it can reconcile PageBlock identities itself. Mutating this
-          // array by index would turn a media reorder into changed media props
-          // on the old DOM owners and can also race the revision-triggered
-          // nested reconciliation effect.
+          // the nested StablePageBlocks owner needs a new collection snapshot to reconcile identities: mutating by index would change media props on the old owners and race the nested reconciliation
           setProperty(property, copy(next[property]));
           return;
         }
-        // Merge nested arrays/objects in place. Page-list items, table rows and
-        // related articles have no protocol ids, so replacing a deep-copied
-        // array would make Solid's <For> remount every sibling on each token.
+        // merge nested arrays/objects in place: items without protocol ids would remount every sibling on each token if replaced
         setProperty(property, reconcile(next[property], {merge: true}));
       });
     });
@@ -1326,14 +1236,12 @@ function Block(props: {
   paddings: number,
   path?: number[],
   noCaption?: boolean,
-  // an item of a collage or a slideshow: like a chat album's, its video waits for a press
   grouped?: boolean,
   onSize?: (size: {width: number, height: number}) => void,
 }) {
   const block = props.block;
 
   const CaptionC: typeof Caption = props.noCaption ? (...args: any[]) => false : Caption;
-  // * a top-level block of a rich message in a bubble that meets the bubble's edge (a cover's block is in its place)
   const blockContext = useContext(InstantViewContext);
   const isBubbleEdge = (edge: Exclude<keyof RichMessageBubbleEdges, 'lastParagraphText'>) => {
     const edges = blockContext?.bubbleEdges?.edges();
@@ -1345,11 +1253,7 @@ function Block(props: {
     [styles.LastMedia]: isBubbleEdge('lastMedia')
   });
   const mediaEdgeClass = () => classNames(...Object.entries(mediaEdgeClasses()).map(([name, on]) => on && name));
-  // * which text of the message a part of the block is, for a quote of a selection in it (`getRichQuoteNodes`)
   const quote = (part: string) => props.path ? () => getRichQuoteNodeId(props.path, part) : undefined;
-  // if(block._ !== 'pageBlockRelatedArticles' && Math.random() !== undefined) {
-  //   return;
-  // }
 
   switch(block._) {
     case 'pageBlockTitle':
@@ -1398,8 +1302,6 @@ function Block(props: {
       );
     }
     case 'pageBlockPreformatted': {
-      // `$$…$$` blocks are tagged language `math` by parseMarkdownToPage — render them as display
-      // formulas via Temml (like WebA), wrapped in a horizontal scroller for wide equations.
       return (
         <Show
           when={block.language === 'math'}
@@ -1415,8 +1317,6 @@ function Block(props: {
       );
     }
     case 'pageBlockMath':
-      // Server-sent `pageBlockMath` (rich messages) — render as a display formula through the same
-      // Temml path master uses for markdown `$$…$$` blocks, instead of dumping the raw LaTeX source.
       return (
         <div
           ref={(element) => props.path && setRichQuoteSource(element, quote('text'))}
@@ -1435,7 +1335,6 @@ function Block(props: {
       const orderedBlock = block as PageBlock.pageBlockOrderedList;
       const isChecklist = createMemo(() => block.items.length > 0 && block.items.every((item) => item.pFlags?.checkbox));
       const shouldHaveOwnNumbers = createMemo(() => isOrdered && orderedBlock.items.some((item) => item.num !== undefined && item.num !== ''));
-      // * counted once for all the items: each counting from the first would be items² for a long list
       const orderedValues = createMemo(() => shouldHaveOwnNumbers() ? [...orderedListValues(
         orderedBlock.items.length,
         orderedBlock.start,
@@ -1566,8 +1465,7 @@ function Block(props: {
         </div>
       );
     case 'pageBlockCover': {
-      // * a cover only presents its block, and a cover's cover the same one (tdesktop appends the cover's
-      // * block in its place): a chain of them is one level, not one copy of the rest of it per cover
+      // a cover only presents its block, and a cover's cover the same one: a chain of them is one level, not one copy per cover
       const cover = createMemo(() => unwrapPageBlockCover(block.cover));
       return (
         <div>
@@ -1636,8 +1534,6 @@ function Block(props: {
         </>
       );
     }
-    // layer 229: a plain file attached to the page. Rendered with the same document row the audio
-    // block uses — it already covers download, progress and the file/audio distinction.
     case 'pageBlockDocument':
     case 'pageBlockAudio':
       return (
@@ -1660,8 +1556,7 @@ function Block(props: {
             !hasDisabledNavigation(context) && 'hover-effect',
             'text-bold'
           )}
-          // the name is a press target of the chat's own (a bubble opens the peer of any `.peer-title` in it), past
-          // the handler below: while navigation is held back the block takes no press at all
+          // the name is a press target of the chat's own (a bubble opens the peer of any `.peer-title`): while navigation is held back the block takes no press
           style={hasDisabledNavigation(context) ? {'pointer-events': 'none'} : undefined}
           onClick={() => {
             if(hasDisabledNavigation(context)) return;
@@ -1703,8 +1598,6 @@ function Block(props: {
     case 'pageBlockTable': {
       const rowViews = new WeakMap<PageTableRow, GenericTableRow>();
       const cellViews = new WeakMap<PageTableCell, GenericTableCell>();
-      // * where each cell stands, read off the table once for all the cells: each looking for itself in the whole table
-      // * would make asking them all (a jump to a quote, a copy of a selection) the square of their number
       const cellPositions = createMemo(() => {
         const positions = new Map<PageTableCell, string>();
         if(!props.path) return positions;
@@ -1717,9 +1610,7 @@ function Block(props: {
         let view = cellViews.get(cell);
         if(view) return view;
         view = {
-          // A function child is mounted by GenericTable's stable cell owner.
-          // Its RichTextRenderer therefore survives source changes instead of
-          // being recreated by the rows mapping computation.
+          // Defer rendering to the stable cell owner so changes to the rows leave its RichTextRenderer mounted.
           renderContent: () => cell.text ? (
             <RichTextRenderer
               text={cell.text}
@@ -1786,7 +1677,6 @@ function Block(props: {
       return (
         <>
           <div class={styles.SectionName}>
-            {/* {useHotReloadGuard().i18n('InstantView.RelatedArticles')} */}
             <RichTextRenderer text={block.title} />
           </div>
           <For each={block.articles}>{(article, idx) => {
@@ -1997,8 +1887,6 @@ function Block(props: {
             href={hasDisabledNavigation(context) ? undefined : url}
             target="_blank"
             aria-disabled={hasDisabledNavigation(context)}
-            // the link is there for what a link offers (a new tab, copying it); a press asks first,
-            // as a profile's location does
             onClick={(e) => {
               cancelEvent(e);
               if(!hasDisabledNavigation(context)) void confirmOpenGoogleMaps(geo);
@@ -2010,8 +1898,7 @@ function Block(props: {
               photo={location}
               class={styles.Media}
               withoutPreloader
-              // the map's box stands while its picture comes: a block drawn again (a message sent comes
-              // back from the server) does not shrink its bubble for a moment
+              // the map's box stands while its picture comes: a block drawn again does not shrink its bubble for a moment
               fallback={<div class={styles.Media} />}
             />
             <GeoPin />
@@ -2032,10 +1919,9 @@ function Block(props: {
           <RichTextRenderer text={block.text} quote={quote('text')} />
         </p>
       );
-    // the data attributes are the composer's own markup for a pullquote, so a copied one pastes
-    // back as a pullquote
     case 'pageBlockPullquote':
       return (
+        // The composer reads these data attributes on paste to recover the pullquote from the copied markup.
         <div class={classNames(styles.Pullquote, 'quote-like')} data-pullquote="">
           <div class={classNames(styles.PullquoteText, 'text-italic')} data-pullquote-text="">
             <RichTextRenderer text={block.text} quote={quote('text')} />
@@ -2107,9 +1993,8 @@ function Block(props: {
       let ref: HTMLDivElement;
       const map: Map<HTMLDivElement, {width: number, height: number}> = new Map();
       const [sizeRevision, setSizeRevision] = createSignal(0);
+      // Keep one owner per collage item across album rows so moving it to another row preserves its media and playback.
       const items = createStablePageBlockEntries(() => block.items);
-      // * one owner for every item, wherever the layout puts it (prepareAlbum lays more than an album holds out an
-      // * album at a time): an item moved from one part to another keeps its media, a video its playback
       const ret = (
         <div
           ref={ref}
@@ -2146,8 +2031,7 @@ function Block(props: {
         </div>
       );
 
-      // laid out at the width it is shown at, so the gaps between the items stay the album's
-      // (the page stretches the collage to its width, which would stretch a narrower layout's gaps)
+      // laid out at the width it is shown at: the page stretches the collage, which would stretch a narrower layout's gaps
       const [layoutWidth, setLayoutWidth] = createSignal(0);
       onCleanup(observeResize(ref, (entry) => setLayoutWidth(Math.round(entry.contentRect.width))));
 
@@ -2167,8 +2051,7 @@ function Block(props: {
           minWidth: 100,
           spacing: ALBUM_ITEM_SPACING,
           maxHeight: INSTANT_VIEW_MEDIA_MAX_HEIGHT,
-          // * the items are blocks of the page, not messages of an album: the chat's selection and its
-          // * context menu read a mid off a `grouped-item`, and these have none
+          // the items are blocks of the page, not messages: the chat's selection and context menu read a mid off a `grouped-item`, and these have none
           noGroupedItem: true
         });
         ref.classList.toggle(styles.CollageStacked, stacked);
@@ -2191,8 +2074,6 @@ function Block(props: {
   }
 }
 
-// Flatten a RichText tree to its plain string (preformatted code is plain text; any inline
-// formatting is dropped since a code block renders verbatim).
 function richTextToString(text: RichText): string {
   if(!text) return '';
   switch(text._) {
@@ -2217,10 +2098,6 @@ function BlockLatex(props: {source: string}) {
   );
 }
 
-/**
- * @param noLinks the text is a control's label: its links and buttons are drawn as their text. They are not links
- * the host holds back, so it is not told of them.
- */
 function getInstantViewRichTextOptions(context: InstantViewContextValue, noLinks?: boolean) {
   let options = context.richTextOptions;
   if(noLinks) options = {...options, noLinks, onEntitiesDisabled: undefined};
@@ -2234,16 +2111,9 @@ function getInstantViewRichTextOptions(context: InstantViewContextValue, noLinks
   };
 }
 
-/**
- * layer 229 lets a page blockquote ask to start collapsed. It reuses the app-wide collapsable
- * quote (same classes, same resize observer), so the click that expands it is the one the host
- * already handles — the chat's for a rich message, this one's for a standalone page.
- */
 function CollapsableBlockquote(props: {collapsed?: boolean, children: JSX.Element}) {
   let ref: HTMLQuoteElement;
-  // read once: a block never switches between collapsed and open, and the class below has to
-  // carry `quote-like-collapsable` itself — Solid applies the class binding after the ref, so a
-  // class the ref added would be wiped
+  // read once: the class below has to carry `quote-like-collapsable` itself, as Solid applies the class binding after the ref and would wipe a class the ref added
   const collapsed = !!props.collapsed;
 
   const onClick = (e: MouseEvent) => {
@@ -2273,11 +2143,6 @@ function CollapsableBlockquote(props: {collapsed?: boolean, children: JSX.Elemen
   );
 }
 
-/**
- * Layer 229's buttons in a page: rows of them and single ones inside the text. A button does
- * what the bot keyboard's button of the same type does, acting on the message the page is shown
- * in; where the host hides links (a translation, a suspected spammer), buttons go inert with them.
- */
 function isPageButtonDisabled(context: InstantViewContextValue, button: RichPageButton) {
   return (!context.chat && !CHATLESS_BUTTON_TYPES.has(button.type._)) ||
     button.type._ === 'inlineButtonTypeDisabled' ||
@@ -2308,10 +2173,6 @@ function getRichPageButtonClasses(button: RichPageButton) {
   return getPageButtonClasses(getButtonBackground(button.style), button.text);
 }
 
-/**
- * The colour a button's label is drawn in (.PageButton), as the custom emoji renderer names it:
- * an emoji painted in the text's colour takes the label's, not the page's.
- */
 function getPageButtonTextColor(context: InstantViewContextValue, background?: ButtonBackground) {
   switch(background) {
     case 'primary': return 'white';
@@ -2319,23 +2180,15 @@ function getPageButtonTextColor(context: InstantViewContextValue, background?: B
     case 'danger': return 'danger-color';
   }
 
-  // a plain one is in the text's colour in an incoming message (.PageButton-default), primary elsewhere:
-  // an outgoing message's own primary in one (.bubble.is-out). The side is the bubble's, not `out`'s -
-  // a channel's own post is drawn incoming. Names resolve on the root, where primary is the page's
+  // the side is the bubble's, not `out`'s: a channel's own post is drawn incoming; names resolve on the root, where primary is the page's
   if(!context.chat) return 'primary-color';
   return context.message && context.chat.isOutMessage(context.message) ? 'message-out-primary-color' : 'primary-text-color';
 }
 
-/**
- * A canvas is a layer of its own for the compositor, which goes over every one of them at each change on the
- * screen: a message of thousands of buttons with a canvas each holds the tab for seconds every time, and a few
- * such messages do it as surely as one. So the buttons of every page in the tab hold this many between them, as
- * they are drawn; the emoji of a button past that are drawn on the text's canvas, in the text's colour.
- */
+/** A canvas is a compositor layer, which the compositor visits at every change on screen: thousands of buttons with a canvas each hold the tab for seconds. The buttons of all pages in the tab share this many; the emoji of the rest are drawn on the text's canvas. */
 const MAX_BUTTON_EMOJI_CANVASES = 200;
 let buttonEmojiCanvases = 0;
 
-/** A canvas for a button's emoji while the tab has one to give, given back with `middleware`. */
 function takeButtonEmojiCanvas(middleware: Middleware) {
   if(!middleware || buttonEmojiCanvases >= MAX_BUTTON_EMOJI_CANVASES) return false;
   ++buttonEmojiCanvases;
@@ -2343,11 +2196,6 @@ function takeButtonEmojiCanvas(middleware: Middleware) {
   return true;
 }
 
-/**
- * A button inside the text is drawn with it, and wrapRichText asks for its canvas (see the option):
- * one of its own, laid over it, when the text's cannot draw its emoji as the button shows its label -
- * in another colour, or dimmed with a disabled button.
- */
 function createInlineButtonEmojiRenderer(
   context: InstantViewContextValue,
   element: HTMLElement,
@@ -2373,14 +2221,11 @@ function PageButtonRow(props: {block: PageBlock.pageBlockButtonRow}) {
   );
 }
 
-// A bot edits its buttons in place - a row keeps its buttons, a button its object, only what the
-// button is changes (an Undo that turns on after the first move) - so every part of one follows the
-// button as it is now.
+// a bot edits buttons in place (a row keeps its buttons, a button its object): every part follows the button as it is now
 function PageButtonView(props: {button: PageButton}) {
   const context = useContext(InstantViewContext);
   const blockEmojiRenderer = useContext(BlockEmojiRendererContext);
   const disabled = createMemo(() => isPageButtonDisabled(context, props.button));
-  // a link button is a link: opening it takes the same path as a link in the text
   const anchor = createMemo(() => {
     const {type} = props.button;
     return !disabled() && type._ === 'inlineButtonTypeUrl' ? createUrlButtonAnchor(type.url) : undefined;
@@ -2388,9 +2233,6 @@ function PageButtonView(props: {button: PageButton}) {
   const icon = createMemo(() => getPageButtonIcon(props.button.type));
   const textColor = createMemo(() => getPageButtonTextColor(context, getButtonBackground(props.button.style)));
 
-  // the label's custom emoji are drawn in the button, so they take its colour and dim with it; the
-  // canvas is made the first time the label has any, while the tab has one to give - the row's (or the
-  // page's) draws them otherwise, as a text's
   const middleware = createMiddleware().get();
   let label: HTMLElement, emojiRenderer: CustomEmojiRendererElement, element: HTMLElement;
   const getEmojiRenderer = () => {
@@ -2413,17 +2255,14 @@ function PageButtonView(props: {button: PageButton}) {
       component={anchor() ? 'a' : 'button'}
       ref={(_element: HTMLElement) => {
         element = _element;
-        // a disabled button takes no pointer, so it never ripples
         ripple(element);
       }}
       class={classNames(
         ...getRichPageButtonClasses(props.button),
-        // the ripple keeps to the button's rounding (`rp` is the ripple's own, kept by the binding)
         'rp',
         'rp-overflow',
         icon()?.buttonClass,
         disabled() && styles.PageButtonDisabled,
-        // IV opens a link by this class (onClick above)
         anchor()?.className
       )}
       disabled={!anchor() ? disabled() : undefined}
@@ -2437,8 +2276,6 @@ function PageButtonView(props: {button: PageButton}) {
       <span
         ref={(_label) => {
           label = _label;
-          // the button was made anew as the other element (a link it became, or stopped being): its
-          // label's emoji canvas goes along, the old one is left with nothing in view
           if(emojiRenderer) _label.prepend(emojiRenderer);
         }}
         class={styles.PageButtonLabel}
@@ -2454,7 +2291,6 @@ function PageButtonView(props: {button: PageButton}) {
   );
 }
 
-/** The text drew its inline buttons (wrapRichText); give each its look and its action. */
 function wireInlinePageButtons(context: InstantViewContextValue, fragment: DocumentFragment) {
   fragment.querySelectorAll<HTMLElement>(RICH_TEXT_BUTTON_SELECTOR).forEach((element) => {
     const button = getRichTextButton(element);
@@ -2472,7 +2308,6 @@ function wireInlinePageButtons(context: InstantViewContextValue, fragment: Docum
       return;
     }
 
-    // a link button carries its link inside: the link takes the focus and opens itself
     if(Modes.a11y && button.type._ !== 'inlineButtonTypeUrl') {
       element.tabIndex = 0;
     }
@@ -2480,22 +2315,15 @@ function wireInlinePageButtons(context: InstantViewContextValue, fragment: Docum
     element.classList.add('rp-overflow');
     ripple(element);
 
-    // Enter and Space come through here too (role="button")
     attachClickEvent(element, (e) => {
       if(findUpAnchorWithin(e.target, element)) return;
       cancelEvent(e);
-      // a link button's link is its label: a press beside it (the padding, the ripple over it)
-      // opens that link the way a press on it does
       if(link && button.type._ === 'inlineButtonTypeUrl') link.click();
       else void activatePageButton(context, button, element, e);
     });
   });
 }
 
-/**
- * @param quote which text of a rich message it is (`getRichQuoteNodeId`), when a quote can take it
- * @param noLinks the text is a control's label (getInstantViewRichTextOptions)
- */
 function RichTextRenderer(props: {
   text: RichText,
   customEmojiRenderer?: () => CustomEmojiRendererElement,
@@ -2542,16 +2370,12 @@ function RichTextRenderer(props: {
       el.classList.add(styles.Anchor);
     });
     wireInlinePageButtons(context, fragment);
-    // In-page fragment links (`#x`) get wrapped by wrapUrl into `https://#x` and flagged as
-    // masked → wrapRichText attaches `showMaskedAlert` onclick. That alert is meaningless for
-    // a same-page scroll, strip it so the IV onClick delegator can run scrollToAnchor.
+    // `#x` links come wrapped as masked with an alert, meaningless for a same-page scroll: strip it so the IV onClick can scrollToAnchor
     fragment.querySelectorAll<HTMLAnchorElement>('a.anchor-url[onclick="showMaskedAlert(this)"]').forEach((el) => {
       if(FRAGMENT_HREF_RE.test(el.getAttribute('href') || '')) {
         el.removeAttribute('onclick');
       }
     });
-    // Inline math markers (`$x$`) are carried as plain-text base64 by the parser. Decode them into
-    // spans before insertion; streaming stays raw and the final render lets Temml typeset them.
     // a formula typeset after the text's resources were ready (it waited for the page's formula budget) lays it out
     // again
     return hydrateInlineMath(fragment, middleware, typesetMath, () => middleware() && context.onTextLayout?.({

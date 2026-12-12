@@ -116,19 +116,16 @@
     pointer-events: none;
   }
 
-  /* Chrome, Safari, Edge, Opera */
   &[type=number]::-webkit-inner-spin-button,
   &[type=number]::-webkit-outer-spin-button {
     -webkit-appearance: none;
     margin: 0;
   }
 
-  /* Firefox */
   &[type=number] {
     -moz-appearance: textfield;
   }
 
-  /* General reset (covers newer browsers moving to standard appearance) */
   &[type=number] {
     appearance: textfield;
   }
@@ -143,7 +140,6 @@
 
 .Label {
   position: absolute;
-  // `--offset` is measured from the inline start (see `SimpleFormField.Label`)
   inset-inline-start: var(--offset, 0px);
   top: 50%;
   transform: translateY(-50%);
@@ -170,7 +166,6 @@
     margin-inline-end: 0;
   }
 
-  // Keep the icon closer to top when the text wraps multiple lines
   &.withFixedIcon {
     align-self: stretch;
     padding-top: calc((var(--height) - 40px) / 2);

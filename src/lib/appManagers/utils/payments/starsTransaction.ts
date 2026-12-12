@@ -13,10 +13,10 @@ export const starsTransactionProviders: Partial<Record<StarsTransactionPeer['_']
   starsTransactionPeerUnsupported: 'Stars.Transaction.Unsupported'
 };
 
-/** The sign describes this balance change; a refund reverses the original operation. */
 export function getStarsTransactionPresentation(transaction: StarsTransaction) {
   const {pFlags: flags, stargift: gift} = transaction;
   const incoming = !starsAmountNanounits(transaction.amount).isNegative();
+  // A refund reverses the balance change, so use the original transaction's direction to choose the label.
   const outgoing = flags.refund ? incoming : !incoming;
   const ton = transaction.amount._ === 'starsTonAmount';
   let kind: string;

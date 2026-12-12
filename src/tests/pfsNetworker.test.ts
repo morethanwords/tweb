@@ -14,9 +14,6 @@ import bytesCmp from '@helpers/bytes/bytesCmp';
 import {randomBytes} from '@helpers/random';
 import tsNow from '@helpers/tsNow';
 
-// Perfect Forward Secrecy in the networker, without a server: the binding
-// message, and how a networker moves between temporary keys.
-
 async function makeTempAuthKey() {
   const authKey = await makePermAuthKey();
   authKey.expiresAt = tsNow(true) + TEMP_AUTH_KEY_EXPIRES_IN;
@@ -38,7 +35,6 @@ function makeTempAuthKeys(permAuthKey: MTAuthKey, options?: Partial<TempAuthKeys
   });
 }
 
-// * a networker over temporary keys, handed `authKey` by its holder of keys
 async function makePfsNetworker(authKey?: MTAuthKey) {
   const permAuthKey = await makePermAuthKey();
   const tempAuthKeys = makeTempAuthKeys(permAuthKey);
@@ -78,7 +74,6 @@ describe('auth.bindTempAuthKey', () => {
     expect(permAuthKeyId).toBe(longFromBytes(permAuthKey.id));
     expect(expiresAt).toBe(authKey.expiresAt);
 
-    // * auth_key_id + msg_key + AES-IGE, keys derived the 1.0 way (x = 0)
     expect(bytesCmp(encrypted.slice(0, 8), permAuthKey.id)).toBe(true);
     const msgKey = encrypted.slice(8, 24);
     const {aesKey, aesIv} = await MessageKeyUtils.getAesKeyIv(permAuthKey.key, msgKey, false, true);
@@ -100,7 +95,7 @@ describe('auth.bindTempAuthKey', () => {
       expires_at: authKey.expiresAt
     });
 
-    // * msg_key of 1.0: SHA1 of the plaintext without the padding
+    // The MTProto 1.0 msg_key hashes the unpadded plaintext.
     const hash = await cryptoWorker.invokeCrypto('sha1', plain.slice(0, 32 + length));
     expect(bytesCmp(hash.slice(4, 20), msgKey)).toBe(true);
   });
@@ -207,7 +202,6 @@ describe('TempAuthKeys', () => {
   });
 });
 
-// * A key kept between runs saves a cold start the handshake, the binding and the introduction
 describe('TempAuthKeys kept between runs', () => {
   const keep = (authKey: MTAuthKey, permAuthKey: MTAuthKey, expiresAt = authKey.expiresAt): StoredTempAuthKey => ({
     key: bytesToHex(authKey.key),

@@ -37,7 +37,6 @@ export function animateToNewRotationOrRatio(newRotation: number) {
   const initialScale = mediaState.scale;
   const initialTranslation = mediaState.translation;
   const initialRotation = mediaState.rotation;
-  // * turned a quarter, the picture's sides are swapped
   const [sourceWidth, sourceHeight] = isReversedRatio ? [h1, w1] : [w1, h1];
   const targetScale = getCoverScale(sourceWidth, sourceHeight, w2, h2);
   const targetTranslation = [0, 0];

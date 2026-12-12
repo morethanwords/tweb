@@ -1,9 +1,3 @@
-/*
- * Unit tests for AppGroupCallsManager.joinGroupCall — focused on the
- * `resolvedCallId` / `resolvedAccessHash` promotion the controller depends on
- * for invite-link / invite-message joins (where the placeholder instance.id
- * needs to be rewritten once the server echoes back the real id+access_hash).
- */
 
 import {describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
@@ -26,8 +20,6 @@ type JoinOptions = Parameters<AppGroupCallsManager['joinGroupCall']>[2];
 type CreateOptions = Parameters<AppGroupCallsManager['createConferenceCall']>[1];
 
 
-// Build a fake `updateGroupCallConnection` reply, optionally accompanied by
-// an `updateGroupCall` carrying the resolved id+access_hash.
 function buildUpdatesReply(includeGroupCall: {
   callId: string;
   accessHash: string;
@@ -139,8 +131,6 @@ function chainUpdate(callId: string | number, marker: number): Update.updateGrou
   };
 }
 
-// Create a minimally-wired AppGroupCallsManager: only the fields the
-// `joinGroupCall` body touches need to be real. Everything else is left undef.
 function makeManager(opts: {
   apiResponse: Updates;
   inputPeerSelf?: any;
@@ -167,7 +157,6 @@ function makeManager(opts: {
     getInputPeerById: (peerId: PeerId) => ({_: 'inputPeer', peerId})
   };
 
-  // AppManager fields are `protected`, so reach in via `as any`.
   Object.assign(manager as any, {
     apiManager: apiManagerMock,
     apiUpdatesManager: apiUpdatesManagerMock,
@@ -175,8 +164,6 @@ function makeManager(opts: {
     appUsersManager: {saveApiUsers: vi.fn()},
     appChatsManager: {saveApiChats: vi.fn()},
     rootScope: {myId: 42 as PeerId, dispatchEvent: vi.fn()},
-    // construct() isn't run here; mirror the per-call participant-state maps it
-    // initialises, since joinGroupCall (and hangUp) reset them for re-join hygiene.
     cachedStreamChannels: new Map(),
     conferenceRosterFetches: new Map(),
     groupCalls: new Map(),
@@ -231,9 +218,6 @@ describe('AppGroupCallsManager.joinGroupCall — resolvedCallId / resolvedAccess
     const reply = buildUpdatesReply(null);
     const manager = makeManager({apiResponse: reply});
 
-    // For the legacy case the controller must already know the id, so we
-    // wouldn't be using `e2eCallInput`. Use the id-form input + a synthetic
-    // group_call cache entry so `getGroupCallInput` succeeds.
     (manager as any).groupCalls = new Map<string, GroupCall>([
       ['42', {
         _: 'groupCall',
@@ -299,14 +283,9 @@ describe('AppGroupCallsManager.joinGroupCall — resolvedCallId / resolvedAccess
   });
 
   it('forwards `e2eCallInput` straight through as the `call` field (no synth from id)', async() => {
-    // The whole point of `e2eCallInput`: invitee paths (slug / inviteMessage)
-    // don't yet have an access_hash, so the manager must pass the override to
-    // the server rather than calling `getGroupCallInput` with the placeholder
-    // id (which would throw 'Group call not found').
     const reply = buildUpdatesReply({callId: 'resolved-1', accessHash: 'resolved-hash'});
     reply.updates.push(chainUpdate('resolved-1', 1));
 
-    // Sniff the request that the apiManager mock receives.
     let sniffedRequest: any;
     const manager = new AppGroupCallsManager();
     Object.assign(manager as any, {
@@ -325,7 +304,6 @@ describe('AppGroupCallsManager.joinGroupCall — resolvedCallId / resolvedAccess
         }
       },
       appPeersManager: {getInputPeerSelf: () => ({_: 'inputPeerSelf'})},
-      // construct() isn't run here; mirror the maps joinGroupCall resets.
       conferenceRosterFetches: new Map(),
       nextOffsets: new Map(),
       participantFetchGenerations: new Map(),
@@ -819,8 +797,6 @@ describe('AppGroupCallsManager participant fetch generations and versions', () =
       joinVideo: false
     });
 
-    // A replacement walk may begin while the join RPC is still pending. The
-    // generation bump must therefore happen before invokeApi, not after await.
     const freshWalk = manager.refreshConferenceParticipants(id, {includeSelf: true});
     expect(rosterRequestCount).toBe(2);
 
@@ -830,8 +806,6 @@ describe('AppGroupCallsManager participant fetch generations and versions', () =
     expect((manager as any).appUsersManager.saveApiUsers).not.toHaveBeenCalled();
     expect(manager.getCachedParticipants(id).size).toBe(0);
 
-    // The old walk's finally must use promise identity: it must not delete the
-    // newer generation's in-flight walk and accidentally start a third request.
     expect(manager.refreshConferenceParticipants(id, {includeSelf: true})).toBe(freshWalk);
     expect(rosterRequestCount).toBe(2);
 
@@ -862,8 +836,6 @@ describe('AppGroupCallsManager participant fetch generations and versions', () =
       throw new Error(`Unexpected method ${method}`);
     });
 
-    // The ordinary cached fast path remains untouched; only forced recovery
-    // requests enter the generation-specific single-flight bucket.
     await expect(manager.getGroupCallFull(id)).resolves.toBe(cachedCall);
     expect(fullRequests).toHaveLength(0);
 
@@ -932,9 +904,6 @@ describe('AppGroupCallsManager participant fetch generations and versions', () =
     expect(JSON.parse(pageRequests[0].options.cacheKey)).toEqual([id, 0, '']);
     expect(JSON.parse(pageRequests[1].options.cacheKey)).toEqual([id, 1, '']);
 
-    // Resolve the stale page while the replacement page is still pending. The
-    // old cursor snapshot is also undefined, so cursor identity alone cannot
-    // distinguish the two generations.
     pageResponses[0].resolve(groupParticipantsPage([groupCallParticipant(42, 111, true)]));
     const staleResult = await staleFetch;
     expect((manager as any).nextOffsets.has(id)).toBe(false);
@@ -1547,7 +1516,7 @@ describe('AppGroupCallsManager participant rows', () => {
   it('clamps participants_count at zero and takes the count an updateGroupCall carries', () => {
     const manager = makeManager({apiResponse: buildUpdatesReply(null)});
     manager.saveGroupCall(activeGroupCall('count', 'hash'));
-    // A poll row carries no `just_joined`, so its join was never counted.
+    // Roster fetches omit just_joined, so saving the fetched row never increments participants_count.
     manager.saveApiParticipant('count', fullRow(7));
 
     manager.saveApiParticipant('count', fullRow(7, {pFlags: {left: true}}));
@@ -1557,8 +1526,6 @@ describe('AppGroupCallsManager participant rows', () => {
     expect((manager.getGroupCall('count') as GroupCall.groupCall).participants_count).toBe(3);
   });
 
-  // The account is user 42 (makeManager). Only its own row, or a channel it joined a video chat as,
-  // is the one the account speaks with.
   it('takes no other user\'s row for ours, whatever the row says', () => {
     const manager = makeManager({apiResponse: buildUpdatesReply(null)});
     manager.saveGroupCall(activeGroupCall('rows', 'hash'));
@@ -1647,7 +1614,7 @@ describe('AppGroupCallsManager.startRecording', () => {
     const serializer = new TLSerialization();
     serializer.storeMethod(method, sentParams);
     const deserializer = new TLDeserialization(serializer.getBuffer());
-    deserializer.fetchInt(); // method id
+    deserializer.fetchInt();
     const flags = deserializer.fetchInt();
     deserializer.fetchObject('InputGroupCall');
     const title = flags & (1 << 1) ? deserializer.fetchString() : undefined;

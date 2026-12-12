@@ -144,7 +144,6 @@ vi.mock('@components/groupCall', () => ({
   default: mocks.showGroupCallPopup
 }));
 vi.mock('@components/groupCall/popupKind', () => ({
-  // `popups` holds the kind symbol of every popup the test pretends is open
   isGroupCallPopupShown: () => mocks.popups.includes(mocks.GROUP_CALL_POPUP_KIND)
 }));
 vi.mock('@components/call', () => ({default: vi.fn()}));
@@ -164,7 +163,6 @@ vi.mock('@components/groupCall/microphoneControl', () => ({
   performMicrophoneControlAction: vi.fn()
 }));
 vi.mock('@lib/apiManagerProxy', () => ({default: {invoke: vi.fn()}}));
-// * the plate's content is not rendered here: a 1-on-1's title and status have nowhere to go
 vi.mock('@helpers/dom/replaceContent', () => ({default: vi.fn()}));
 
 import createTopbarCall from '@components/topbarCall';
@@ -196,9 +194,6 @@ describe('topbar call visibility lifecycle', () => {
     const plate = mocks.plate!;
     const first = new mocks.GroupCallInstance();
 
-    // The plate is parked off-screen by CSS (`.pinned-call` transforms on
-    // `body.is-calling`). Flipping `hide` in the same frame as that class would
-    // leave the transform transition no start value and the plate would jump in.
     expect(plate.container.classList).not.toContain('hide');
 
     mocks.groupCallsController.groupCall = first;
@@ -208,7 +203,6 @@ describe('topbar call visibility lifecycle', () => {
 
     first.state = GROUP_CALL_STATE.CLOSED;
     first.dispatchEvent('state', GROUP_CALL_STATE.CLOSED);
-    // The exit animation owns the whole 250ms — nothing is torn down early.
     expect(document.body.classList).toContain('is-calling');
     vi.advanceTimersByTime(249);
     expect(document.body.classList).toContain('is-calling');
@@ -260,15 +254,12 @@ describe('topbar call visibility lifecycle', () => {
     mocks.groupCallsController.dispatchEvent('instance', replacement, true);
     vi.advanceTimersByTime(250);
 
-    // The replacement re-entered the plate mid-exit: the exit's timer must not
-    // pull the panel out from under it.
     expect(document.body.classList).toContain('is-calling');
     expect(mocks.plate!.container.classList).not.toContain('hide');
     controller.destroy();
   });
 
   it('holds the auto-lock while a call is on the plate and lets it go once the last one has ended, a 1-on-1 moved into a conference too', () => {
-    // * what the worker keeps for this tab: the activities switched on and not off yet
     const activities = new Set<string>();
     vi.mocked(apiManagerProxy.invoke).mockImplementation(((name: string, {activity, active}: {activity: string, active: boolean}) => {
       if(name === 'toggleUninteruptableActivity') {
@@ -285,8 +276,6 @@ describe('topbar call visibility lifecycle', () => {
     mocks.callsController.dispatchEvent('instance', {instance: call});
     expect(activities.size).toBe(1);
 
-    // * the other side moves the call into a conference: the 1-on-1 closes, shown as connecting, and the
-    // * conference takes the plate over
     mocks.callsController.dispatchEvent('conferenceMigration', {instance: call, state: 'started'});
     call.connectionState = CALL_STATE.CLOSED;
     call.dispatchEvent('state', CALL_STATE.CLOSED);

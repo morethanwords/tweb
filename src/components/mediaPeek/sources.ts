@@ -1,9 +1,8 @@
 import type {MediaPeekSource} from '@components/mediaPeek';
 
 /**
- * Media that has no message of its own to be looked up in — the photos and videos of an Instant View
- * page, as a rich message shows it — says here what a peek on it shows. A module of its own, so that
- * the page does not pull in the peek and everything the peek draws with.
+ * What a peek shows for media with no message of its own (an Instant View page's photos and videos).
+ * A module of its own, so the page does not pull in the peek.
  */
 const sources: WeakMap<Element, () => MediaPeekSource> = new WeakMap();
 
@@ -11,7 +10,6 @@ export function registerMediaPeekSource(element: HTMLElement, getSource: () => M
   sources.set(element, getSource);
 }
 
-// * the element at or around `target` that has said what it shows
 export function findRegisteredMediaPeekElement(target: HTMLElement) {
   for(let element = target; element; element = element.parentElement) {
     if(sources.has(element)) {

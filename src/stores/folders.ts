@@ -33,7 +33,6 @@ async function getNotificationCountForFilter(filterId: number, managers: Reading
 const useFoldersStore = createRoot(() => {
   const [selectedFolderId, _setSelectedFolderId] = createSignal<number>(FOLDER_ID_ALL);
   const [folderItems, setFolderItems] = createStore<StoredFolder[]>([]);
-  // * a tab is picked by its place in the row, not by its folder's id
   const getFolderIndex = (folderId: number) => folderItems.findIndex((item) => item.id === folderId);
   const selectedFolderIndex = createMemo(() => getFolderIndex(selectedFolderId()));
 
@@ -44,7 +43,6 @@ const useFoldersStore = createRoot(() => {
     setSelectedFolderId = onClick();
   });
 
-  // * a folder joined by a link is opened once it has a tab - whichever read puts it there - unless it is gone first
   const [joinedFolderId, setJoinedFolderId] = createSignal<number>();
   createEffect(() => {
     const folderId = joinedFolderId();
@@ -63,10 +61,7 @@ const useFoldersStore = createRoot(() => {
     }
   };
 
-  // * the folders' events come in bursts - a reload is updates, removals and an order at once - while what a tab
-  // * shows of a folder is read from the worker in between. So what comes back is written onto the tabs as they are
-  // * then, never onto a copy taken before the read, and only while it is still the latest word on its folder:
-  // * every event of a folder, and a hydration, marks it, and what was asked for before its last mark is dropped
+  // events come in bursts while a tab's folder is read from the worker in between: write what comes back onto the tabs as they are then, and only while it is the latest word on its folder (every event and hydration marks it)
   let lastMark = 0;
   const marks = new Map<number, number>();
   const markFolder = (folderId: number) => {
@@ -77,8 +72,7 @@ const useFoldersStore = createRoot(() => {
 
   const isLatestMark = (folderId: number, mark: number) => marks.get(folderId) === mark;
 
-  // * the folders' order as the events have left it, taken as they come - with a place for a folder still being
-  // * read. A new folder is the last one until an order says otherwise, as the worker places it
+  // Keep slots for folders whose reads are pending so the server's order survives out-of-order replies.
   let order: number[] = [];
   const sortByOrder = (items: StoredFolder[]) => {
     return items.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
@@ -155,7 +149,6 @@ const useFoldersStore = createRoot(() => {
     items.splice(existingItemIndex, 1);
     setFolderItems(items);
 
-    // * only the folder open goes back to All chats: the open tab and its list follow their folder to its new place
     if(untrack(selectedFolderId) === filterId) {
       setSelectedFolderId(0);
     }
@@ -168,8 +161,7 @@ const useFoldersStore = createRoot(() => {
 
   let lastHydrationId = 0;
   let listenersInited = false;
-  // * the unread counts a hydration reads are as of its start: the folders whose count changed while it read them
-  // * (all of them, for a flush) are read again once it has written
+  // the counts a hydration reads are as of its start: folders whose count changed meanwhile are read again once it has written
   let changedWhileReading = new Set<number>();
   let allChangedWhileReading = false;
   async function hydrateFilters(filters: MyDialogFilter[]) {
@@ -177,8 +169,7 @@ const useFoldersStore = createRoot(() => {
     changedWhileReading = new Set();
     allChangedWhileReading = false;
     initNotificationListeners();
-    // * before the reads start: a folder's event that comes while they run (one removed by the server, the start's
-    // * first among them) marks it, and the hydration's copy of it is dropped rather than published as a tab
+    // before the reads start: a folder's event during them marks it, and the hydration's copy is dropped
     if(!listenersInited) {
       listenersInited = true;
       initListeners();
@@ -186,8 +177,6 @@ const useFoldersStore = createRoot(() => {
 
     const folderFilters = getFolderTabsOrder(filters);
 
-    // * the hydration is the word on every folder known: the ones it has are written, the rest go - each unless an
-    // * event of its own comes after
     const marked = folderFilters.map((filter) => markFolder(filter.id));
     const hydratedIds = folderFilters.map((filter) => filter.id);
     const leaving = new Map<number, number>();
@@ -238,8 +227,7 @@ const useFoldersStore = createRoot(() => {
     }
   }
 
-  // * the tab goes to another account: these folders are not its, and whatever is still being read for them -
-  // * a hydration included - is for the previous account; the lists they open are gone already
+  // the tab went to another account: whatever is still being read, a hydration included, is for the previous one
   function resetForAccountSwitch() {
     ++lastHydrationId;
     marks.clear();
@@ -249,7 +237,6 @@ const useFoldersStore = createRoot(() => {
     _setSelectedFolderId(FOLDER_ID_ALL);
   }
 
-  // * from the first hydration on, and not later than it: the counts it reads are as of its start
   let notificationListenersInited = false;
   function initNotificationListeners() {
     if(notificationListenersInited) return;
@@ -285,7 +272,6 @@ const useFoldersStore = createRoot(() => {
       updateItemsOrder(order);
     });
 
-    // * the folder joined came with an event of its own just before, and its tab may still be read then
     rootScope.addEventListener('filter_joined', (filter) => {
       if(filter) {
         setJoinedFolderId(filter.id);
@@ -299,7 +285,6 @@ const useFoldersStore = createRoot(() => {
 
       const folderId = untrack(selectedFolderId);
       const isFolderAvailable = await rootScope.managers.filtersStorage.isFilterIdAvailable(folderId);
-      // * another folder picked meanwhile is the user's choice
       if(!isFolderAvailable && untrack(selectedFolderId) === folderId) {
         setSelectedFolderId(FOLDER_ID_ALL);
       }

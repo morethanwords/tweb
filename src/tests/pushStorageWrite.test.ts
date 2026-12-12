@@ -1,8 +1,3 @@
-/*
- * The service worker keeps what the tabs tell it (accounts, settings…) in its own storage. A value equal to
- * the default must still be written while the storage has not answered yet — the stored one may be another —
- * and a write that fails must not leave a rejected promise nobody holds.
- */
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import pause from '@helpers/schedulers/pause';
 
@@ -20,7 +15,6 @@ vi.mock('@lib/passcode/deferredIsUsingPasscode', () => ({default: {isUsingPassco
 vi.mock('@lib/passcode/keyStore', () => ({default: {get: async(): Promise<undefined> => undefined}}));
 vi.mock('@lib/files/idb', () => ({
   default: class {
-    // * by default the storage never answers
     get() {
       return mocks.read();
     }

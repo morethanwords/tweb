@@ -1,8 +1,3 @@
-/*
- * TON Connect's keys, boxes and signatures against fixed vectors: the wallet engine's own (`crypto.rs`,
- * `ton_connect/derived.rs`, `ton-connect-core/src/signing.rs`) and NaCl's crypto_box test vector.
- */
-
 import {describe, expect, it} from 'vitest';
 import bytesToHex from '@helpers/bytes/bytesToHex';
 import bytesFromHex from '@helpers/bytes/bytesFromHex';
@@ -20,12 +15,11 @@ import {
 import {ed25519Verify, ensureCryptoReady, x25519DerivePublic} from '@lib/calls/e2e/crypto';
 import sodium from 'libsodium-wrappers';
 
-/** the two official BIP-39 half vectors joined into one rotation phrase (wallet-engine crypto.rs) */
+// The two BIP-39 halves match the wallet engine's rotation vector in crypto.rs.
 const ROTATION_PHRASE = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about ' +
   'zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo wrong';
 const HALF = 'abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about';
 
-/** the tweetnacl "alice" key pair and "bob" public key */
 const ALICE_SECRET = '77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a';
 const ALICE_PUBLIC = '8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a';
 const BOB_SECRET = '5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb';
@@ -72,7 +66,6 @@ describe('TON Connect boxes', () => {
   it('seals like NaCl crypto_box: the known vector opens', async() => {
     await ensureCryptoReady();
     expect(bytesToHex(x25519DerivePublic(bytesFromHex(ALICE_SECRET)))).toBe(ALICE_PUBLIC);
-    // * the wire form is nonce || box
     const body = bytesFromHex(NACL_NONCE + NACL_BOX);
     const opened = await openFromPeer(bytesFromHex(BOB_SECRET), bytesFromHex(ALICE_PUBLIC), body);
     expect(bytesToHex(opened)).toBe(NACL_MESSAGE);

@@ -23,7 +23,6 @@ describe('layer 229 joined-via-community service action', () => {
   });
 
   test('has both wordings, with and without a known community', () => {
-    // the named variant takes the joiner and the community, the fallback only the joiner
     expect(lang['Chat.Service.JoinedViaCommunity']).toContain('%1$s');
     expect(lang['Chat.Service.JoinedViaCommunity']).toContain('%2$s');
     expect(lang['Chat.Service.JoinedViaCommunity.Unknown']).toContain('%1$s');

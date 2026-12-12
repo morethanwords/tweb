@@ -7,11 +7,6 @@ import {Message} from '@layer';
 import SlicedArray from '@helpers/slicedArray';
 import {splitDeepPath} from '@helpers/object/setDeepProperty';
 
-// A message sent to a chat whose history is not loaded yet (forwarded there, a file shared into it) is put into a
-// slice of its own at the chat's newest end. When the chat's newest page comes from the server it replaces that
-// slice - what the slice held of the server's is stale - but a message still being sent is the client's own: it
-// stays, at its place by id, until the server has it.
-
 const {peerId, idsManager, mid} = makeChannelIds();
 
 function setup(server: number[]) {
@@ -29,30 +24,24 @@ function setup(server: number[]) {
     return message;
   };
 
-  // * the chat's newest messages as the server has them
   vi.spyOn(manager, 'requestHistory').mockImplementation(async({limit}) => {
     const messages = server.slice(0, limit).map((id) => store(id));
     return {_: 'messages.channelMessages', messages, count: server.length, chats: [], users: [], topics: [], pts: 1, pFlags: {}} as any;
   });
 
-  // * as beforeMessageSending puts a message being sent into a chat whose history is not loaded
   const historyStorage = manager.getHistoryStorage(peerId);
   const send = (afterId: number, ephemeral?: boolean) => {
     const tempId = manager.generateTempMessageId(peerId, afterId);
     const message = store(tempId, {out: true, is_outgoing: true, ...(ephemeral && {ephemeral: true})});
     historyStorage.history.unshift(tempId);
     if(ephemeral) {
-      // * an ephemeral media's placeholder, which it keeps out of the chat's last message
       Object.assign(message, {ephemeral_id: 0});
     } else {
-      // * the chat's newest message now (setDialogTopMessage, for a chat in the list)
       historyStorage._maxId = tempId;
     }
     return tempId;
   };
 
-  // * the tab's copy of the chat's history, made as the tab makes it (apiManagerProxy's historyStorage mirror): the
-  // * worker's calls repeated on it, their arguments cloned on the way
   const tab = () => {
     const sliced = new SlicedArray<number>();
     for(const [name, payload] of invokeVoid.mock.calls) {
@@ -78,11 +67,9 @@ describe('a message being sent to a chat whose history is not loaded', () => {
     const {history} = await manager.getHistory({peerId, limit: 20});
 
     expect(history).toEqual([tempId, mid(100), mid(99), mid(98)]);
-    // * the chat opens at its newest message: the one being sent
     expect(historyStorage.maxId).toBe(tempId);
   });
 
-  // * the slice it went into held the chat's newest message, deleted since
   async function sentAfterDeleted() {
     const context = setup([mid(100), mid(99), mid(98)]);
     context.historyStorage.history.unshift(mid(101));

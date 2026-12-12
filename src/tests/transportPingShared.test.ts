@@ -1,7 +1,3 @@
-/*
- * The handshake picks its transport from what reaches the DC: an open WebSocket answers at once, a ping under way is
- * shared, and a ping that is over is no proof - its socket is closed, and WebSockets may have stopped working since.
- */
 import {beforeEach, expect, test, vi} from 'vitest';
 import deferredPromise from '@helpers/cancellablePromise';
 import {MTTransportController} from '@lib/mtproto/transports/controller';

@@ -5,14 +5,9 @@ import wrapEmojiText from '@lib/richTextProcessor/wrapEmojiText';
 import {getStickerSetInputById} from '@appManagers/utils/stickers/getStickerSetInput';
 import getStickeredMedia from '@appManagers/utils/stickers/getStickeredMedia';
 
-// * the packs a story takes its stickers and emoji from - those put on its media, which the server
-// * names, and those of the custom emoji in its caption and reaction areas - for "This story contains
-// * stickers from …" at the end of its menu (iOS getLinkedStickerPacks, Android StoryContainsEmojiButton).
-// * Stickers and emoji are told apart: the packs popup shows, sends and links one kind at a time
 export type StoryContainedPacksKind = 'stickers' | 'emoji';
 export type StoryContainedPacks = {
   inputs: InputStickerSet.inputStickerSetID[],
-  // * of the only pack
   title?: string
 };
 

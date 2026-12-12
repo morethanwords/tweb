@@ -114,7 +114,6 @@ describe('business chat links', () => {
     });
   });
 
-  /** A manager that knows these links, as the tab's own load leaves it. */
   async function withLinks(links: BusinessChatLink.businessChatLink[], invokeApi = vi.fn()) {
     const result = {_: 'account.businessChatLinks', links, chats: [] as any[], users: [] as any[]};
     const invokeApiSingleProcess = vi.fn(({processResult}) => Promise.resolve(processResult(result)));
@@ -147,7 +146,6 @@ describe('business chat links', () => {
     const editing = manager.editBusinessChatLink(link.link, {message: 'New'});
     const renaming = manager.editBusinessChatLink(link.link, {title: 'Shop'});
     await Promise.resolve();
-    // * the rename waits for the message's answer
     expect(invokeApi).toHaveBeenCalledTimes(1);
 
     messageSaved.resolve(makeLink({message: 'New'}));
@@ -219,7 +217,6 @@ describe('business chat links', () => {
     const created = makeLink({link: 'https://t.me/m/new', message: 'Hi'});
     const kept = makeLink({link: 'https://t.me/m/kept', message: 'Same'});
     const answer = (links: BusinessChatLink.businessChatLink[]) => ({_: 'account.businessChatLinks', links, chats: [] as any[], users: [] as any[]});
-    // * another tab's list: on its way while this tab writes
     const listed = deferredPromise<void>();
     const invokeApiSingleProcess = vi.fn()
     .mockImplementationOnce(({processResult}) => Promise.resolve(processResult(answer([edited, deleted, kept]))))
@@ -245,7 +242,6 @@ describe('business chat links', () => {
       created
     ]);
 
-    // * so a rename after it keeps the new message
     await manager.editBusinessChatLink(edited.link, {title: 'Shop'});
     expect(invokeApi).toHaveBeenLastCalledWith('account.editBusinessChatLink', {
       slug: edited.link,

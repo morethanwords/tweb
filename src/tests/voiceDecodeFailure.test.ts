@@ -3,10 +3,6 @@ import ListenerSetter from '@helpers/listenerSetter';
 import {SEND_PAID_WITH_STARS_DELAY} from '@appManagers/constants';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 
-// A recorded voice message is decoded to WAV only for the sender's own bubble to play it before the upload is done.
-// The decoder fails at times (it gives up after 10 s, its worker may not load): the message goes all the same, as the
-// Ogg file it was recorded in, rather than being dropped without a word.
-
 const mocks = vi.hoisted(() => ({
   decode: vi.fn(),
   setKeepAlive: vi.fn(),
@@ -48,8 +44,6 @@ const PEER_ID = (1 as UserId).toPeerId(false);
 function setup(prepareStarsForPayment = async(): Promise<any> => undefined, starsAmount = 0) {
   const sendFile = vi.fn();
   const onMessageSent = vi.fn();
-  // * the composer shows the chat the message was recorded in until it moves on to another: the chat lets go of it
-  // * at once, its bubbles a while later; a chat that goes with its account lets go of all of it
   let chatShown = true, bubblesShown = true;
   const input = {
     btnCancelRecord: document.createElement('button'),
@@ -61,7 +55,6 @@ function setup(prepareStarsForPayment = async(): Promise<any> => undefined, star
       starsAmount
     },
     getMiddleware: () => () => bubblesShown,
-    // * the composer as a voice message leaves it: an empty field, no reply
     isInputEmpty: () => true,
     helperType: undefined as string,
     replyToMsgId: undefined as number,
@@ -73,7 +66,6 @@ function setup(prepareStarsForPayment = async(): Promise<any> => undefined, star
   const recording = Object.create(ChatRecording.prototype);
   Object.assign(recording, {input, recordAccumulatedMs: 3000, recordPaused: true});
   recording.constructRecorder();
-  // * the recorder hands its data over as recording stops, and the composer sends it
   const recorded = () => mocks.recorder.ondataavailable(new Uint8Array([1, 2, 3]));
   const sendRecording = async() => {
     await recorded();
@@ -84,7 +76,6 @@ function setup(prepareStarsForPayment = async(): Promise<any> => undefined, star
     openAnotherChat: () => chatShown = false,
     switchAccount: () => chatShown = bubblesShown = false
   };
-  // * what the next message is begun with in the same chat
   const begin = {
     draft: () => input.isInputEmpty = () => false,
     reply: () => Object.assign(input, {helperType: 'reply', replyToMsgId: 5})
@@ -102,7 +93,6 @@ describe('a recorded voice message', () => {
     expect(options.file.type).toBe('audio/ogg');
     expect(onMessageSent).toHaveBeenCalledWith(false, true, false);
     expect(options.clearDraft).toBe(true);
-    // * the decoder is let go either way
     expect(mocks.setKeepAlive).toHaveBeenLastCalledWith(false);
   });
 
@@ -148,7 +138,6 @@ describe('a recorded voice message', () => {
     fail('timeout');
     await sending;
 
-    // * a payment asked for now would be the chat's or the account's shown now, as would what sending clears
     expect(input.paidMessageInterceptor.prepareStarsForPayment).not.toHaveBeenCalled();
     expect(byPeersPrice).not.toHaveBeenCalled();
     expect(sendFile).not.toHaveBeenCalled();
@@ -170,7 +159,6 @@ describe('a recorded voice message', () => {
 
     expect(sendFile).toHaveBeenCalledOnce();
     expect(sendFile.mock.calls[0][0]).toMatchObject({peerId: PEER_ID, isVoiceMessage: true});
-    // * nothing to pay, and what sending clears is the chat's shown now, not this one's
     expect(input.paidMessageInterceptor.prepareStarsForPayment).not.toHaveBeenCalled();
     expect(onMessageSent).not.toHaveBeenCalled();
   });
@@ -190,7 +178,6 @@ describe('a recorded voice message', () => {
 
     expect(sendFile).toHaveBeenCalledOnce();
     expect(sendFile.mock.calls[0][0].clearDraft).toBe(false);
-    // * sent from the chat shown, without its field or its reply cleared
     expect(onMessageSent).toHaveBeenCalledWith(false, false, false);
   });
 });

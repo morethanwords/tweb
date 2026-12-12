@@ -47,7 +47,6 @@ describe('stories of a profile album', () => {
     const onLoad = vi.fn();
     const {store: [, actions], dispose} = createRoot((dispose) => ({store: createStoriesStore({peerId: 1 as PeerId, pinned: true, manualLoad: true, onLoad}), dispose}));
 
-    // * All has more than a page; album 10 is done at once
     manager.getPinnedStories.mockResolvedValueOnce({count: 100, stories: Array.from({length: 30}, (_, i) => story(100 - i))});
     await actions.load();
     manager.getAlbumStories.mockResolvedValueOnce({count: 1, stories: [story(1)]});

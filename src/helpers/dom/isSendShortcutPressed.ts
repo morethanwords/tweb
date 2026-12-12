@@ -12,12 +12,6 @@ export function isImeKeyEvent(e: KeyboardEvent) {
 
 export default function isSendShortcutPressed(e: KeyboardEvent) {
   if(e.key === 'Enter' && !IS_MOBILE && !isImeKeyEvent(e)) {
-    /* if(e.ctrlKey || e.metaKey) {
-      this.messageInput.innerHTML += '<br>';
-      placeCaretAtEnd(this.message)
-      return;
-    } */
-
     const [appSettings] = useAppSettings();
     if(appSettings.sendShortcut === 'enter') {
       if(e.shiftKey || e.ctrlKey || e.metaKey) {

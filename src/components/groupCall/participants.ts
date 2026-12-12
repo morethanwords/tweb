@@ -36,13 +36,11 @@ export class GroupCallParticipantContextMenu {
   private chatId: ChatId;
   private targetPeerId: PeerId;
   private participant: GroupCallParticipant;
-  // * the row is an invitation's: nobody in the call to act on, only the invitation itself
   private pendingInvite: GroupCallPendingInvite;
   private instance: GroupCallInstance;
   private videoGrid: GroupCallVideoGrid;
   private canManageCall: boolean;
   private canRemove: boolean;
-  // * which items the menu last put up shows, and what it was opened on (a row, or a video tile)
   private shownItems: string;
   private openedOn: HTMLElement;
   private managers: AppManagers;
@@ -52,10 +50,6 @@ export class GroupCallParticipantContextMenu {
   private openGeneration = 0;
   private removeParentCleanup: () => void;
 
-  /**
-   * tdesktop's members context menu (calls_group_members.cpp, createRowContextMenu), opened on a
-   * row of the list and on a video tile alike.
-   */
   constructor(options: {
     listenerSetter: ListenerSetter,
     onContextElement: HTMLElement | HTMLElement[],
@@ -63,20 +57,16 @@ export class GroupCallParticipantContextMenu {
     instance: GroupCallInstance,
     videoGrid?: GroupCallVideoGrid
   }) {
-    // * what a participant's row offers; an invitation's has only its profile and the invitation's own
     const isParticipant = () => !this.pendingInvite;
     const isSelf = () => isParticipant() && !!this.participant.pFlags.self;
-    // muted by an admin, as opposed to by themselves
     const isForceMuted = () => !!this.participant.pFlags.muted && !this.participant.pFlags.can_self_unmute;
     const isMutedForMe = () => !!this.participant.pFlags.muted_by_you;
     const getTile = (type: GroupCallVideoTileType) => this.videoGrid?.getPeerTiles(this.targetPeerId)?.get(type);
-    // a lone video has nothing to be pinned over
     const canPin = (type: GroupCallVideoTileType, pinned: boolean) => {
       const tile = isParticipant() && getTile(type);
       return !!tile && this.videoGrid.count > 1 && (this.videoGrid.pinnedTile === tile) === pinned;
     };
-    // * as the item says, if it still applies: an update that moved the pin (their screen pinned over their camera)
-    // * leaves the menu up until it has read them again. A pinned video lets go whatever else is left in the grid
+    // as the item says if it still applies: an update that moved the pin leaves the menu up until it has read them again
     const setPinned = (type: GroupCallVideoTileType, pin: boolean) => {
       if(pin ? !canPin(type, false) : !getTile(type) || this.videoGrid.pinnedTile !== getTile(type)) return;
       if(pin) this.instance.pinSource(getTile(type).source);
@@ -84,7 +74,6 @@ export class GroupCallParticipantContextMenu {
     };
 
     this.buttons = [{
-      // * a conference's invitation: tdesktop's stop ringing and cancel invite (calls_group_members.cpp:1491)
       icon: 'close',
       text: 'VoiceChat.StopCalling',
       verify: () => !!this.pendingInvite?.canStopCalling,
@@ -116,8 +105,6 @@ export class GroupCallParticipantContextMenu {
       verify: () => canPin('presentation', true),
       onClick: () => setPinned('presentation', false)
     }, {
-      // whichever applies first: an admin lets the muted speak, anyone can undo their own mute,
-      // an admin mutes for everyone, anyone else for themselves
       icon: 'user_allow_speak',
       text: 'VoiceChat.UnmutePeer',
       verify: () => isParticipant() && !isSelf() && this.canManageCall && isForceMuted(),
@@ -162,10 +149,8 @@ export class GroupCallParticipantContextMenu {
       }
     }];
 
-    // * the items the menu shows, chosen as createContextMenu chose them: an update of its participant that changes
-    // * none of them - a roster poll saves every row again, a speaker's activity comes often - leaves the menu open
+    // an update of the participant that changes none of the items (a roster poll, a speaker's activity) leaves the menu open
     const getShownItems = () => this.buttons.map((button) => !!button.verify()).join();
-    // * a menu opened on a video tile goes with the tile: their video turned off, they are still in the call
     const isOpenerGone = () => {
       const opener = this.openedOn;
       if(!opener?.classList.contains('group-call-video-tile')) return false;
@@ -185,18 +170,15 @@ export class GroupCallParticipantContextMenu {
       buttons: this.buttons,
       listenTo,
       listenerSetter,
-      // a row of the list, or a video tile: both carry the participant's peer id
       findElement: (e) => findUpClassName(e.target, 'group-call-participant') || findUpClassName(e.target, 'group-call-video-tile'),
       resolveAppendTo: () => isFullScreen() ?
         PopupElement.getPopups(GROUP_CALL_POPUP_KIND)[0]?.container ?? getOverlayRoot() :
         getOverlayRoot(),
       onOpen: async(_e, target) => {
         const generation = ++this.openGeneration;
-        // * what an earlier opening read: not what this one will show
         this.participant = undefined;
         const peerId = target.dataset.peerId.toPeerId();
         this.pendingInvite = undefined;
-        // * an invitation's row: no participant to read, the instance has the invitation
         const pendingInvite = this.getPendingInvite(peerId);
         if(pendingInvite) {
           this.targetPeerId = peerId;
@@ -205,10 +187,7 @@ export class GroupCallParticipantContextMenu {
           return;
         }
 
-        // A chain-only member has no SFU participant behind them, so every
-        // action here (mute, mute-for-me, kick) would address a row the server
-        // doesn't know about. tdesktop keeps these rows inert too
-        // (calls_group_members_row.cpp:747).
+        // a chain-only member has no SFU participant: every action here would address a row the server does not know, so the row stays inert
         if(this.instance.isMemberWithAccess(peerId)) {
           return false;
         }
@@ -239,8 +218,6 @@ export class GroupCallParticipantContextMenu {
         return;
       }
 
-      // * one still on its way to open goes, as before - what it is to show is not known yet - and so does one of a
-      // * participant gone. With none up there is nothing to look at
       const shown = this.contextMenus.some((contextMenu) => contextMenu.isOpen);
       if(!shown || !this.participant || participant.pFlags.left) {
         this.closeContextMenu();
@@ -249,20 +226,16 @@ export class GroupCallParticipantContextMenu {
 
       this.participant = participant;
       const generation = this.openGeneration;
-      // * with what one may do to them read again, as an update that closed the menu used to have it read on the next
-      // * opening - and so once the update's other listeners are done: the video grid makes or takes away the
-      // * participant's tiles, which the pin items follow, in its own
+      // read again once the update's other listeners are done: the video grid makes or takes away the participant's tiles, which the pin items follow
       this.readRights(this.targetPeerId, generation).then((current) => {
         if(current && (getShownItems() !== this.shownItems || isOpenerGone())) {
           this.closeContextMenu();
         }
       }, () => {
-        // * what one may do to them is not known now: the menu goes, as it did on any update
         if(this.isOpeningCurrent(generation)) this.closeContextMenu();
       });
     });
 
-    // * the invitation the menu is for has changed (stopped ringing, gone, or they are in the call)
     listenerSetter.add(this.instance)('pendingInvites', () => {
       const shown = this.pendingInvite;
       if(!shown) return;
@@ -307,7 +280,6 @@ export class GroupCallParticipantContextMenu {
     return groupCall?._ === 'groupCall' && !!groupCall.pFlags.creator;
   }
 
-  /** A conference has no chat behind it: there its creator runs the call (tdesktop canManage). */
   private async canManage() {
     if(this.instance.e2e) {
       return this.isConferenceCreator();
@@ -321,7 +293,6 @@ export class GroupCallParticipantContextMenu {
       return peerId.isUser() && this.isConferenceCreator();
     }
 
-    // the chat speaking as itself is not someone to remove from it
     return peerId !== this.chatId.toPeerId(true) && this.managers.appChatsManager.hasRights(this.chatId, 'ban_users');
   }
 
@@ -330,10 +301,6 @@ export class GroupCallParticipantContextMenu {
     this.contextMenus.forEach((contextMenu) => contextMenu.close());
   }
 
-  /**
-   * Their profile, or the chat with them - on the call's account; the call carries on behind its plate
-   * either way.
-   */
   private async openPeer(profile: boolean) {
     const peerId = this.targetPeerId;
     PopupElement.getPopups(GROUP_CALL_POPUP_KIND)[0]?.hide();
@@ -404,7 +371,6 @@ export class GroupCallParticipantContextMenu {
         }
       });
     } catch(err) {
-      // Rejection is the confirmation popup's ordinary cancel path.
       return;
     }
 
@@ -421,12 +387,10 @@ export class GroupCallParticipantContextMenu {
     }
   }
 
-  // * whether the menu's opening `generation` still stands: nothing opened since, nothing destroyed
   private isOpeningCurrent(generation: number) {
     return !this.destroyed && this.openGeneration === generation;
   }
 
-  // * what one may do to the participant, read for the menu while its opening `generation` stands; whether it did
   private async readRights(peerId: PeerId, generation: number) {
     const [canManageCall, canRemove] = await Promise.all([this.canManage(), this.canRemoveParticipant(peerId)]);
     if(!this.isOpeningCurrent(generation)) return false;
@@ -467,7 +431,6 @@ export default class GroupCallParticipantsElement {
     managers: AppManagers,
     videoList?: HTMLElement,
     videoGrid?: GroupCallVideoGrid,
-    /** What grows the call, under its last participant. */
     actions?: Accessor<GroupCallParticipantsActions | undefined>
   }) {
     safeAssign(this, options);
@@ -476,7 +439,6 @@ export default class GroupCallParticipantsElement {
 
     const scrollable = this.scrollable = new Scrollable(undefined);
     scrollable.container.classList.add(className + '-scrollable');
-    // `scrolled-start` drives the fade at the top edge
     scrollable.attachBorderListeners();
 
     const container = this.container = document.createElement('div');
@@ -485,7 +447,6 @@ export default class GroupCallParticipantsElement {
     const sortedList = this.sortedList = new GroupCallParticipantsList(this.instance);
 
     const {instance, listenerSetter} = this;
-    // the rows, and the video tiles wherever the grid has put them
     this.contextMenu = new GroupCallParticipantContextMenu({
       ...options,
       onContextElement: [sortedList.list, options.videoGrid?.stage, options.videoGrid?.list].filter(Boolean),
@@ -493,7 +454,6 @@ export default class GroupCallParticipantsElement {
       instance
     });
 
-    // the video grid's tiles for this column sit above the rows and scroll with them
     if(options.videoList) {
       scrollable.append(options.videoList);
     }
@@ -513,7 +473,6 @@ export default class GroupCallParticipantsElement {
       }
     });
 
-    // * the invitations, after the participants and the chain-only members
     listenerSetter.add(instance)('pendingInvites', () => {
       this.refreshPendingInvites();
     });
@@ -523,20 +482,12 @@ export default class GroupCallParticipantsElement {
         this.sortedList.refreshState(peerId);
       }
     });
-    // Audio levels are only sampled while the list is on screen.
     this.releaseSpeaking = instance.watchSpeaking();
 
-    // Members that the e2e blockchain authorises but the SFU roster omits. They
-    // hold the current call key, so they get a row like anyone else — see
-    // `@lib/calls/e2e/conferenceMembership`.
     listenerSetter.add(instance)('membersWithAccess', ({current, previous, reassert}) => {
       const currentSet = new Set(current);
       const previousSet = new Set(previous);
-      // A peer leaving the set either joined the SFU for real (a live row takes
-      // over) or was removed from the chain (nothing left to show) — refreshRow
-      // resolves which by re-reading the participant. A change re-reads only the
-      // peers it moves: one read crosses to the worker, and the rows of a roster
-      // come in one at a time.
+      // refreshRow re-reads only the peers a change moves: one read crosses to the worker
       previous.filter((peerId) => !currentSet.has(peerId)).forEach((peerId) => {
         this.refreshRow(peerId);
       });
@@ -560,10 +511,7 @@ export default class GroupCallParticipantsElement {
     void this.setInstance(instance);
   }
 
-  // Re-render one row from whatever the instance currently knows about the peer
-  // (a real SFU participant, a chain-only member, our stand-in, or neither). Reading the
-  // participant crosses the manager proxy, so swallow a transient failure
-  // rather than dropping the row — or leaking an unhandled rejection.
+  // reading the participant crosses the manager proxy: swallow a transient failure rather than drop the row
   private async refreshRow(peerId: PeerId): Promise<void> {
     if(this.destroyed) return;
     const instance = this.instance;
@@ -583,7 +531,6 @@ export default class GroupCallParticipantsElement {
     }
   }
 
-  /** The instance's invitations as rows, once more: they changed, or the list is filled anew */
   private refreshPendingInvites(): Promise<void> {
     if(this.destroyed) return Promise.resolve();
     try {
@@ -596,32 +543,22 @@ export default class GroupCallParticipantsElement {
     }
   }
 
-  /** Resolves once its row is in place. */
   private updateParticipant(participant: GroupCallParticipant): Promise<void> {
     if(this.destroyed) return;
     const peerId = getPeerId(participant.peer);
     const mutationGeneration = ++this.rowMutationGeneration;
     this.rowMutationGenerations.set(peerId, mutationGeneration);
-    // * someone left is not someone who joined: their invitation's row stays as it is
     if(participant.pFlags.left && this.sortedList.isPendingRow(peerId)) {
       return;
     }
 
-    // * an invitation's row gives way to the participant's own
     if(this.sortedList.isPendingRow(peerId)) {
       this.sortedList.delete(peerId, true);
     }
 
     const has = this.sortedList.has(peerId);
     if(participant.pFlags.left) {
-      // A `left` update says the SFU dropped them, NOT that they lost the call
-      // key — that is the blockchain's word, and it is the one that matters
-      // here. Deleting the row on the server's say-so is how a disclosed
-      // chain-only key holder used to be erased for good: `getParticipantByPeerId`
-      // falls back to the synthetic, but nothing re-added the row afterwards,
-      // because publishMembersWithAccess only dispatches when the chain-only
-      // SET changes and the set is unchanged by a roster push. Nor does it take
-      // us off a conference we are in (getParticipantRow).
+      // a `left` update says the SFU dropped them, not that they lost the call key (the chain's word): deleting the row would erase a chain-only key holder for good, since nothing re-adds it
       if(this.instance.isMemberWithAccess(peerId) ||
         (this.instance.isConference && peerId === this.instance.selfPeerId)) {
         this.refreshRow(peerId);
@@ -652,9 +589,7 @@ export default class GroupCallParticipantsElement {
     return Promise.resolve(result).catch((err) => {
       if(this.destroyed || this.rowMutationGenerations.get(peerId) !== generation) return;
       if(operation === 'add' && this.sortedList.has(peerId)) {
-        // SortedList registers the element before its async index lookup. If
-        // that lookup fails, remove the half-created row so a later update can
-        // retry from a clean state.
+        // SortedList registers the element before its async index lookup: remove the half-created row if it fails
         this.sortedList.delete(peerId, true);
       }
       console.error(`group call participant row ${operation} failed`, err);
@@ -664,22 +599,6 @@ export default class GroupCallParticipantsElement {
   public async setInstance(instance: GroupCallInstance) {
     const generation = ++this.instanceGeneration;
     // @ts-ignore
-    /* const users = appUsersManager.users;
-    for(const userId in users) {
-      const participant: GroupCallParticipant = {
-        _: 'groupCallParticipant',
-        date: 0,
-        peer: {_: 'peerUser', user_id: userId.toPeerId()},
-        pFlags: {
-          muted: true
-        },
-        source: 1
-      };
-
-      instance.participants.set(userId.toPeerId(), participant);
-      this.updateParticipant(participant);
-    } */
-    // the rows already in the call just appear, as the chat list's first page does
     const unblockGlide = this.sortedList.blockGlide();
     try {
       const participants = await instance.participants;
@@ -689,13 +608,10 @@ export default class GroupCallParticipantsElement {
         placed.push(this.updateParticipant(participant));
       });
 
-      // The popup can open mid-call, after reconciliation already ran.
       instance.memberWithAccessPeerIds.forEach((peerId) => placed.push(this.refreshRow(peerId)));
-      // and we are on the list before the server lists us (getParticipantRow)
       if(!participants.has(instance.selfPeerId)) placed.push(this.refreshRow(instance.selfPeerId));
       await Promise.all(placed);
       if(this.destroyed || this.instance !== instance || this.instanceGeneration !== generation) return;
-      // * after everyone in the call, so that nobody listed gets an invitation's row
       await this.refreshPendingInvites();
     } catch(err) {
       if(!this.destroyed && this.instance === instance && this.instanceGeneration === generation) {

@@ -3,17 +3,10 @@ import {paceFrame} from 'widget-sandbox/renderer/core';
 import {ID, renderWidget, resetRendererTest, type Posted} from '@/tests/helpers/widgetSandboxRenderer';
 import {CANVAS_MAX_COLOR_STOPS, CANVAS_MAX_PAINTS, CANVAS_MAX_PATHS, CANVAS_MAX_PATH_SEGMENTS} from 'widget-sandbox/shared/canvas-policy';
 
-// The renderer's side of the changes taken from Telegram Web A (UPSTREAM.md, item 17): the SVG data of an added path,
-// the canvas backstops, the widget's frames at most 60 a second, a destroyed widget's script animations, and the
-// message's protection.
-
 const render = async() => renderWidget();
 
 afterEach(resetRendererTest);
 
-// ───────────── frames ─────────────
-
-/** How many of a `hz` display's frames over `seconds` go to the widget, per second. */
 const delivered = (hz: number, seconds: number, start = 1234.5) => {
   const perSecond = new Array(seconds).fill(0);
   let next = NaN;
@@ -61,10 +54,8 @@ describe('a widget\'s frames (renderer/core.ts paceFrame)', () => {
   it('starts again after a pause, and on another clock', () => {
     let pace = paceFrame(1000, NaN);
     expect(pace.deliver).toBe(true);
-    // shown again a second later
     pace = paceFrame(2000, pace.next);
     expect(pace.deliver).toBe(true);
-    // a clock far behind (another window's)
     pace = paceFrame(5, pace.next);
     expect(pace.deliver).toBe(true);
   });
@@ -74,7 +65,6 @@ describe('a widget\'s frames (renderer/core.ts paceFrame)', () => {
     const callbacks: FrameRequestCallback[] = [];
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => callbacks.push(cb));
     const frames = () => posted.filter((m) => m.type === 'frame').length;
-    // a 144 Hz display for a second, the engine asking for a frame again after each it gets
     renderer.onMessage({type: 'requestFrame'});
     for(let k = 0; k < 144; k++) {
       expect(callbacks.length).toBe(1);
@@ -87,13 +77,10 @@ describe('a widget\'s frames (renderer/core.ts paceFrame)', () => {
     }
     expect(frames()).toBeGreaterThanOrEqual(59);
     expect(frames()).toBeLessThanOrEqual(61);
-    // the engine asks for one only once: another request while one is out asks the browser for nothing more
     renderer.onMessage({type: 'requestFrame'});
     expect(callbacks.length).toBe(1);
   });
 });
-
-// ───────────── canvas ─────────────
 
 class FakePath {
   added: FakePath[] = [];
@@ -139,7 +126,6 @@ describe('canvas replay (renderer/core.ts)', () => {
     drawAll(Array.from({length: CANVAS_MAX_PATHS}, (_, i) => ['pn', i + 1]));
     draw(['pn', CANVAS_MAX_PATHS + 1], ['c', 'fill', {p: CANVAS_MAX_PATHS + 1}], ['c', 'fill', {p: 1}], ['c', 'fill', {p: CANVAS_MAX_PATHS}]);
     expect(filled).toHaveLength(2);
-    // a live id made again is no new one
     draw(['pn', 1, 'M0 0'], ['c', 'fill', {p: 1}]);
     expect((filled[2] as FakePath).d).toBe('M0 0');
   });
@@ -168,14 +154,11 @@ describe('canvas replay (renderer/core.ts)', () => {
     const path = filled[0] as FakePath;
     expect(path.calls).toHaveLength(CANVAS_MAX_PATH_SEGMENTS);
     expect(path.added).toHaveLength(0);
-    // SVG data longer than the cap draws nothing; data that fits does
     draw(['pn', 2, 'M'.padEnd(CANVAS_MAX_PATH_SEGMENTS + 1, '0')], ['pn', 3, 'M0 0'], ['c', 'fill', {p: 2}], ['c', 'fill', {p: 3}]);
     expect((filled[1] as FakePath).d).toBeUndefined();
     expect((filled[2] as FakePath).d).toBe('M0 0');
   });
 });
-
-// ───────────── destroy ─────────────
 
 describe('a destroyed widget\'s script animations (renderer/core.ts)', () => {
   it('are cancelled, those of a detached target too', async() => {
@@ -204,15 +187,12 @@ describe('a destroyed widget\'s script animations (renderer/core.ts)', () => {
     });
     renderer.onMessage({type: 'anim', now: performance.now(), anims: [anim(1, 50), anim(2, 51)]} as any);
     expect(seq).toBe(2);
-    // 51 leaves the DOM (kept by the engine, which may put it back): its animation stays the widget's
     ops({op: 'rm', id: 51});
     expect(cancelled).toEqual([]);
     renderer.destroy();
     expect(cancelled.sort()).toEqual([1, 2]);
   });
 });
-
-// ───────────── protection ─────────────
 
 describe('protected content (renderer/core.ts setInteractionPolicy)', () => {
   const fire = (target: EventTarget, type: string) => {
@@ -225,7 +205,7 @@ describe('protected content (renderer/core.ts setInteractionPolicy)', () => {
     r.ops({op: 'el', id: 60, tag: 'span', attrs: [['style', 'user-select: text']]}, {op: 'ins', parent: ID.p, id: 60, before: null},
       {op: 'text', id: 61, data: 'hello'}, {op: 'ins', parent: 60, id: 61, before: null});
     const span = r.body.querySelector('span');
-    // jsdom computes no user-select: the renderer reads it from the computed style
+    // Stub computed user-select because jsdom does not compute it and the renderer reads the computed value.
     const real = window.getComputedStyle;
     vi.spyOn(window, 'getComputedStyle').mockImplementation((el, pseudo) => {
       return el === span ? {userSelect: 'text'} as CSSStyleDeclaration : real(el, pseudo);
@@ -249,7 +229,6 @@ describe('protected content (renderer/core.ts setInteractionPolicy)', () => {
     expect(fire(span, 'cut')).toBe(true);
     expect(fire(span, 'mousedown')).toBe(true);
     expect(fire(span, 'selectstart')).toBe(true);
-    // and back
     renderer.setInteractionPolicy({isProtected: false});
     expect(fire(span, 'copy')).toBe(false);
     expect(fire(span, 'mousedown')).toBe(false);
@@ -261,13 +240,13 @@ describe('protected content (renderer/core.ts setInteractionPolicy)', () => {
     expect(fire(span, 'copy')).toBe(true);
   });
 
-  // jsdom takes no range inside a shadow tree into the page's selection: one that reaches over the widget's host
   it('clears a selection reaching into the widget when protection turns on', async() => {
     const {renderer, host} = await selectableText();
     const before = document.createElement('p');
     before.textContent = 'before';
     host.before(before);
     const sel = window.getSelection();
+    // Use a range spanning the shadow host because jsdom cannot add a shadow-tree range to the page selection.
     const range = document.createRange();
     range.setStart(before.firstChild, 0);
     range.setEndAfter(host);

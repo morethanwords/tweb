@@ -1,11 +1,3 @@
-/*
- * A discussion thread's count is the number of its comments as the server gives it (tdesktop shows
- * RepliesList::maybeFullCount unchanged): the post it starts from and the "Discussion started" line the client adds
- * are not counted, a page that did not cover the whole thread never makes its length the total nor lowers a known
- * one, and a cached slice whose total is unknown is loaded again instead of being shown as the whole thread.
- * The root a discussion starts from is taken whether or not the server put its replies on it.
- */
-
 import {describe, expect, test, vi} from 'vitest';
 import type {Message, MessagesMessages} from '@layer';
 import '@helpers/peerIdPolyfill';
@@ -263,11 +255,9 @@ describe('entering a discussion thread again', () => {
 describe('a channel cutoff', () => {
   test('makes unknown only the counts of threads it reaches', () => {
     const manager = new AppMessagesManager() as any;
-    // * mids as the client makes them of a channel's server ids
     const mid = (id: number) => MESSAGE_ID_OFFSET + id;
     const above = createHistoryStorage({type: 'replies', peerId: GROUP_PEER_ID, threadId: mid(ROOT)});
     const below = createHistoryStorage({type: 'replies', peerId: GROUP_PEER_ID, threadId: mid(100)});
-    // * above the cutoff, yet it lost messages to it
     const emptied = createHistoryStorage({type: 'replies', peerId: GROUP_PEER_ID, threadId: mid(ROOT + 1)});
     above.count = below.count = emptied.count = 1;
     above.wasFetched = below.wasFetched = emptied.wasFetched = true;

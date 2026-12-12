@@ -7,7 +7,6 @@ import classNames from '@helpers/string/classNames';
 
 type Limit = PremiumPromoFeature['content'][number];
 
-/** The "Doubled Limits" slide: one free-vs-premium bar per limit. */
 export default function LimitsList(props: {
   limits: Limit[],
   managers: AppManagers

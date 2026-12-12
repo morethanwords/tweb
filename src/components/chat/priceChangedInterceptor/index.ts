@@ -25,7 +25,7 @@ type ConstructorArgs = {
 };
 
 type OpenedTooltip = {
-  close: () => void; // * assigned right after showPriceChangedTooltip returns
+  close: () => void;
   withStarsAmount: number;
 };
 
@@ -61,7 +61,6 @@ class PriceChangedInterceptor {
   }
 
   init() {
-    // * what the send held back is let go by the stars store, once per tab
     this.listenerSetter.add(rootScope)('insufficent_stars_for_message', async({requestId, messageCount, invokeApiArgs}) => {
       const apiCallParams = invokeApiArgs[1];
 

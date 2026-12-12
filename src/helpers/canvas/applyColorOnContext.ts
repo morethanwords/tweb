@@ -18,8 +18,6 @@ export default function applyColorOnContext(
   context.globalCompositeOperation = 'source-over';
 }
 
-// draw a decoded frame at the origin, then overlay the tint across the whole canvas when a color is set.
-// shared by the lottie worker's paintStaged and the emoji compositor's sticker path (paintSticker).
 export function paintFrameTinted(
   context: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
   frame: CanvasImageSource,

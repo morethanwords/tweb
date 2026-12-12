@@ -2,12 +2,6 @@ import {describe, expect, it} from 'vitest';
 import getPaymentCredentials from '@components/popups/paymentCredentials';
 import type {AccountTmpPassword, PaymentSavedCredentials} from '@layer';
 
-/**
- * The checkout pays with what the user chose: a card entered or picked in it, else the saved card the
- * 2-Step Verification password unlocks. The password stays valid for a minute after it is entered —
- * long enough for the saved card to be declined and another one picked — and must not choose the card.
- */
-
 const saved: PaymentSavedCredentials = {_: 'paymentSavedCredentialsCard', id: 'saved-card', title: '•••• 4242'};
 const password: AccountTmpPassword = {_: 'account.tmpPassword', tmp_password: new Uint8Array([1, 2, 3]), valid_until: 0};
 const token = {type: 'card', id: 'tok_new'};

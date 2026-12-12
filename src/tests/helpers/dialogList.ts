@@ -6,12 +6,6 @@
 
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 
-/**
- * A chat list over a sorted list, both made without their constructors (which build the DOM): a suite hands each the
- * stubs its tests need - how the sorted list builds its rows and what it holds, the list's pages (`dialogsFetcher`).
- * The list keys its rows by peer and is past the app's first page, unless the stubs say otherwise
- * @param create makes the list by its own class instead (its listeners on)
- */
 export default async function setupDialogList({sortedList: sortedListStubs, list: listStubs, create}: {
   sortedList?: Record<string, any>,
   list?: Record<string, any>,

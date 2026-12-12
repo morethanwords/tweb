@@ -4,12 +4,6 @@ import {Middleware} from '@helpers/middleware';
 import {MyTopPeer} from '@lib/appManagers/appUsersManager';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
-/**
- * Renders one peer the way the left sidebar's search renders its top-peers row: a bigger avatar
- * over a first-name-only title, no subtitle, no status icons. Shared so surfaces that show the
- * same "people" tiles from a different source — the empty-column Chats tip card — look identical
- * to the search instead of re-implementing the item.
- */
 export function renderTopPeerItem({peerId, container, middleware, autonomous = true, noIcons = true}: {
   peerId: PeerId,
   container: HTMLElement,

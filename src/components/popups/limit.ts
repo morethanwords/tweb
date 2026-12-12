@@ -13,7 +13,6 @@ type LimitStrings = {
   icon: Icon
 };
 
-// * every list of pins says it the same way, with its own numbers
 const PIN_LIMIT: LimitStrings = {
   title: 'LimitReached',
   description: 'LimitReachedPinDialogs',
@@ -24,7 +23,6 @@ const PIN_LIMIT: LimitStrings = {
 
 const a: {[type in ApiLimitType]?: LimitStrings} = {
   pin: PIN_LIMIT,
-  // * the archive's pins: the same box with the archive's numbers (tdesktop's FolderPinsLimitBox)
   folderPin: PIN_LIMIT,
   folders: {
     title: 'LimitReached',
@@ -57,7 +55,6 @@ const a: {[type in ApiLimitType]?: LimitStrings} = {
   }
 };
 
-/** What `channelsTooMuch` needs to dress the popup: its own body, its buttons and the moment to show. */
 export type LimitPopupContext = {
   body: HTMLElement,
   buttons: PopupPeerButton[],
@@ -111,7 +108,6 @@ export default async function showLimitPopup(
     limitLine.container.querySelector('.limit-line')?.remove();
   }
 
-  // the picker `channelsTooMuch` builds lives here, where the popup body used to be
   const body = popupRef ? document.createElement('div') : undefined;
   body?.classList.add('popup-body');
 

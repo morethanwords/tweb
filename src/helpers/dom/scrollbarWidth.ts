@@ -21,7 +21,7 @@ function init() {
 
   measure();
 
-  // When macOS switches scrollbar mode, inner div resizes → callback fires
+  // On macOS this inner element resizes when the system's scrollbar mode changes.
   observeResize(inner, measure);
 }
 

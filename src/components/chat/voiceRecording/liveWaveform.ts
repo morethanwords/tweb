@@ -1,9 +1,3 @@
-// Canvas renderer for the in-input voice recording waveform.
-//   * During recording: bars push in from the right and scroll left once the
-//     visible window fills. Each bar is one normalized peak.
-//   * During pause/playback: peaks are frozen and a vertical playhead overlay
-//     splits "played" (dim) from "remaining" (bright) bars.
-
 const BAR_WIDTH = 3;
 const BAR_GAP = 3;
 const BAR_RADIUS = 1.5;
@@ -12,8 +6,6 @@ const MIN_BAR_HEIGHT = 3;
 export interface LiveWaveformOptions {
   height?: number;
   width?: number;
-  // CSS custom property names to read colors from the canvas element. Falls back
-  // to the resolved `color` if the var is empty.
   activeColorVar?: string;
   inactiveColorVar?: string;
 }
@@ -22,10 +14,6 @@ export default class LiveWaveform {
   public element: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   private peaks: number[] = [];
-  // Lifetime peak — used as the normalization reference. Speech of the same
-  // loudness renders at the same height because the reference doesn't shrink
-  // between syllables. A new louder peak rescales the reference upward; old
-  // bars already rendered keep their drawn height (we don't repaint them).
   private maxPeak = 0.05;
   private capacity = 0;
   private cssWidth = 0;
@@ -36,10 +24,6 @@ export default class LiveWaveform {
   private inactiveColorVar: string;
   private rafScheduled = false;
   private resizeObserver?: ResizeObserver;
-  // Called when the user clicks on the waveform. Argument is a 0..1 position
-  // along the bars (left edge = 0, right edge = 1). Only invoked while
-  // setSeekable(true) has been called — by convention the panel only enables
-  // seeking during playback.
   public onSeek?: (progress: number) => void;
   private seekable = false;
 
@@ -87,7 +71,6 @@ export default class LiveWaveform {
     this.element.height = Math.round(this.cssHeight * this.dpr);
     this.capacity = Math.max(1, Math.floor((this.cssWidth + BAR_GAP) / (BAR_WIDTH + BAR_GAP)));
 
-    // Trim oldest peaks if window shrinks below current buffer.
     if(this.peaks.length > this.capacity) {
       this.peaks.splice(0, this.peaks.length - this.capacity);
     }
@@ -104,8 +87,6 @@ export default class LiveWaveform {
     this.scheduleDraw();
   }
 
-  // Replace the entire peak buffer (used when computing the full waveform from
-  // recorded audio for the pause/playback view).
   public setPeaks(peaks: ArrayLike<number>) {
     const fitted: number[] = [];
     if(this.capacity <= 0) this.measureAndResize();
@@ -166,7 +147,6 @@ export default class LiveWaveform {
 
     const stride = BAR_WIDTH + BAR_GAP;
     const totalWidth = this.peaks.length * stride - BAR_GAP;
-    // Align bars to the right edge so live recording grows from the right.
     const startX = Math.max(0, w - totalWidth);
     const midY = h / 2;
 
@@ -174,10 +154,6 @@ export default class LiveWaveform {
     const activeColor = computed.getPropertyValue(this.activeColorVar).trim() || computed.color;
     ctx.fillStyle = activeColor;
 
-    // Progress overlay is only used during playback. Without progress every
-    // bar is primary (recording / paused-preview look). With progress set,
-    // bars left of the playhead stay primary and bars to the right fade to
-    // 30% (matches how the standard voice-message bubble draws unplayed bars).
     const hasProgress = this.progress != null;
     const progressPx = hasProgress ?
       startX + Math.max(0, Math.min(1, this.progress)) * totalWidth :

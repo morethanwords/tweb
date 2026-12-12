@@ -3,9 +3,6 @@ import type {PhotoSize} from '@layer';
 import {pngBytes} from '@/tests/fixtures/png';
 import {webpBytes} from '@/tests/fixtures/webp';
 
-// A static sticker's thumbnail comes as WebP. Where the browser does not show WebP it is converted to PNG first (and
-// the document marked so), and the picture made of it says which of the two it is - in Safari too, which shows WebP.
-
 vi.mock('@environment/userAgent', async(importOriginal) => ({
   ...await importOriginal<typeof import('@environment/userAgent')>(),
   IS_SAFARI: true

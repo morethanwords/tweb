@@ -17,32 +17,26 @@
   }
 }
 
-// * the gradient of the outgoing bubbles (`--message-out-gradient-image-<phase>`, `none` when the theme gives them one colour)
-// * over a part of one that clips it: a piece of it fixed to the chat's frame (`.bubbles`, whose transform makes it the
-// * box what is fixed in it is laid out in), the vertical one stretched across that from its column a pixel wide, the
-// * freeform one (`--message-out-gradient-freeform: 1`) as wide as the frame. The compositor keeps it in place as the
-// * chat scrolls and draws it from its picture, so a scroll restyles and repaints nothing more. A transform on the
-// * bubble or its wrapper takes the piece in, and it is placed there where the frame is (below)
+// The outgoing gradient (`--message-out-gradient-image-<phase>`, `none` for one colour) drawn as a piece fixed to the chat's
+// frame (`.bubbles`, whose transform makes it the box fixed things are laid out in), so the compositor keeps it in place
+// on scroll and nothing restyles. A transform on the bubble or its wrapper takes the piece in; it is then placed where
+// the frame is (below).
 @mixin message-out-gradient-piece {
   content: "";
   position: fixed;
-  // * where the frame is, against what took the piece in (below)
   inset: var(--message-out-gradient-top, 0) auto auto var(--message-out-gradient-left, 0);
   width: calc(1px + (var(--message-out-gradient-width, 100%) - 1px) * var(--message-out-gradient-freeform, 0));
   height: var(--message-out-gradient-height, 100%);
   border-radius: 0;
   background-size: 100% 100%;
   image-rendering: var(--message-out-gradient-rendering, auto);
-  // * the column across both ways: what took it in may start inside the bubble's tail
   transform: scaleX(calc(20000 - 19999 * var(--message-out-gradient-freeform, 0)));
   transform-origin: 50% 0;
   pointer-events: none;
 }
 
-// * the gradient's phases (`GRADIENT_PHASES`): the freeform one's, the same picture at every one of them otherwise
 $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 
-// * no piece of the gradient drawn, nor laid out: a piece is a layer of the compositor's even when it draws nothing
 @mixin message-out-gradient-hidden {
   --message-out-gradient-display: none;
   --message-out-gradient-next-display: none;
@@ -59,23 +53,19 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       background-image: var(--message-out-gradient-phase-image, var(--message-out-gradient-image-0));
     }
 
-    // * the freeform gradient's next phase, which comes up over this one as a message is sent and then takes its place
-    // * (`advanceOutgoingMessageGradient`): there from the start, as an opacity changed with the display set is not
-    // * animated
+    // the freeform gradient's next phase comes up over this one as a message is sent (`advanceOutgoingMessageGradient`):
+    // there from the start, as an opacity changed with the display set is not animated
     &::after {
       @include message-out-gradient-piece;
       display: var(--message-out-gradient-next-display, none);
       background-image: var(--message-out-gradient-next-image, var(--message-out-gradient-image-7));
       opacity: var(--message-out-gradient-next-opacity, 0);
-      // * the wallpaper's easing (`ChatBackgroundGradientRenderer`, easeOutQuad)
       transition: opacity var(--message-out-gradient-next-duration, 0ms) cubic-bezier(.25, .46, .45, .94);
     }
   }
 }
 
-// * the freeform gradient's phase and its move to the next one, classes of the chat's frame
-// * (`advanceOutgoingMessageGradient`), set on its pieces, not there: a property changed there restyles every message.
-// * The pictures are the nearest theme's, the same one at every phase but the freeform gradient's
+// classes of the chat's frame, set on the pieces and not there: a property changed there restyles every message
 @each $phase in $message-out-gradient-phases {
   .message-out-gradient-phase-#{$phase} {
     .bubbles-gradient,
@@ -95,7 +85,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
   }
 }
 
-// * as long as the scroll the wallpaper moves with, in steps of 50ms
 @for $step from 5 through 12 {
   .message-out-gradient-advance-#{$step * 50} {
     .bubbles-gradient,
@@ -106,17 +95,15 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
   }
 }
 
-// * the outgoing bubbles' gradient drawn for a whole chat at once (`OutgoingGradientUnion`): under the list, cut out by
-// * the shapes of the bubbles it is drawn for, which show a piece of their own when they are not cut out
 .bubbles-gradient {
   position: absolute;
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  // * the list's first child, as tall as the list and in sight wherever it is scrolled: the browser would keep it where
-  // * it is rather than a message, and a message above the screen that grows would push the ones in sight down
+  // Exclude this always-visible first child from scroll anchoring so the browser anchors to a message when content above it grows.
+  // the list's first child, as tall as the list and in sight wherever it is scrolled: the browser would keep a message
+  // there instead, and a message above the screen that grows would push the ones in sight down
   overflow-anchor: none;
-  // * the bubbles' colour under it, as a bubble paints it under its own piece
   background-color: var(--message-out-gradient-under, var(--message-out-background-color));
   @include message-out-gradient;
 
@@ -125,7 +112,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     background: none;
   }
 
-  // * resized to have the shapes read after the next layout
   &-sentinel {
     position: absolute;
     top: 0;
@@ -135,12 +121,8 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
   }
 }
 
-// * the flash a bubble gets when a jump lands on it: the highlight colour comes up and fades away,
-// * over an overlay that is painted with that colour and is taken away afterwards, by the timeout in
-// * `highlightBubble` (BUBBLE_HIGHLIGHT_DURATION, the same 2s). `forwards` is what holds the faded-out
-// * end until it is: the timeout runs in a task, so it is late by a frame at best and by however long
-// * the main thread is busy at worst — and with no fill mode the overlay snaps back to the full colour
-// * it is painted with, blinking once before it goes.
+// `forwards` holds the faded-out end until the timeout in `highlightBubble` (BUBBLE_HIGHLIGHT_DURATION) removes the
+// overlay: the timeout runs late, and with no fill mode the overlay would blink back to full colour first
 @mixin bubble-highlight-flash {
   body:not(.animation-level-0) & {
     animation: bubbleSelected 2s linear forwards;
@@ -150,26 +132,10 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 .bubbles-date-group {
   position: relative;
 
-  /* .sticky_sentinel {
-    visibility: visible;
-    background: #000;
-  } */
-
   .sticky_sentinel--top {
-    /* Adjust the height and top values based on your on your sticky top position.
-    e.g. make the height bigger and adjust the top so observeHeaders()'s
-    IntersectionObserver fires as soon as the bottom of the sentinel crosses the
-    top of the intersection container. */
     height: $bubble-overflow-big;
     top: 0;
   }
-
-  // .sticky_sentinel--bottom {
-  //   /* Height should match the top of the header when it's at the bottom of the
-  //   intersection container. */
-  //   height: 1px;
-  //   bottom: 0;
-  // }
 }
 
 .bubbles-group {
@@ -196,10 +162,8 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       transform: translateX(0);
 
       &.animating.backwards {
-        // keep animating `bottom` too: releasing the swipe on the LAST group fires
-        // `initMessageReply`, which grows the input and shifts `--chat-padding-bottom` (this
-        // avatar is pinned to it) — overriding the transition to `transform` only made that
-        // coincident `bottom` change snap instead of animate, so the avatar jumped vertically.
+        // keep animating `bottom` too: releasing the swipe on the LAST group fires `initMessageReply`, which grows the input and
+        // shifts `--chat-padding-bottom` (this avatar is pinned to it); transitioning only `transform` made it snap
         transition: transform var(--transition-standard-out), bottom var(--transition-standard-out);
       }
     }
@@ -213,7 +177,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       display: flex;
       flex-direction: column-reverse;
 
-      // make avatar clickable
       z-index: 2;
       pointer-events: none;
 
@@ -233,7 +196,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
   --line-height: var(--messages-line-height);
   --primary-color: var(--message-primary-color);
   --primary-color-rgb: var(--message-primary-color-rgb);
-  // links are in the accent colour: an outgoing message's own one
   --link-color: var(--primary-color);
   --secondary-text-color: var(--message-status-color);
   --peer-color-rgb: var(--message-primary-color-rgb);
@@ -246,10 +208,8 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
   display: flex;
   flex-wrap: wrap;
   box-sizing: border-box;
-  //flex-direction: column; // fix 'Unread messages', still need to refactor it
 
-  // * guest-chat messages force the guest bot's avatar even in a 1-on-1 chat (which otherwise
-  // * has no avatar column), so reserve room for it; group chats already indent via .is-chat
+  // guest-chat messages force the guest bot's avatar even in a 1-on-1 chat (no avatar column otherwise): reserve room
   &.is-guest-chat .bubble-content-wrapper {
     margin-inline-start: 2.875rem;
   }
@@ -327,10 +287,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     }
   }
 
-  // &.is-deleting:after {
-  //   display: none;
-  // }
-
   &:not(.service) {
     @include respond-to(not-handhelds) {
       --max-width: 85%;
@@ -372,12 +328,9 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 
       &.is-visible {
         visibility: visible;
-        // opacity: 1;
         transform: translateY(-50%) scale(1);
       }
 
-      // fade the icon out on release instead of dropping it in a single frame (it fades IN via the
-      // inline opacity ramp during the swipe, so match that on the way out)
       &.is-hiding {
         opacity: 0 !important;
 
@@ -390,13 +343,11 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 
   &.is-highlighted,
   &.is-selected,
-  /* .bubbles.is-selecting */ & {
+  & {
     &:after {
       position: absolute;
       left: 50%;
       transform: translateX(-50%);
-      /* top: 0;
-      bottom: 0; */
       top: -#{$bubble-overflow};
       bottom: -#{$bubble-overflow};
       content: " ";
@@ -404,28 +355,9 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     }
   }
 
-  /* &.is-highlighted, &.is-selected {
-    &:not(.is-group-last):after {
-      height: calc(100% + #{$bubble-overflow}) !important;
-    }
-
-    & + &:not(.is-group-last) {
-      &:after {
-        top: .125rem !important;
-        height: calc(100% - #{$bubble-overflow}) !important;
-      }
-    }
-  } */
-
   // ! if turn this on, there will be an empty space
-  /* &.is-highlighted, &.is-selected {
-    &.is-group-last:after {
-      bottom: #{$bubble-overflow} !important;
-    }
-  } */
 
   &.is-highlighted:after {
-    //background-color: rgba(0, 132, 255, .3);
     background-color: var(--message-highlighting-color);
 
     @include bubble-highlight-flash;
@@ -462,7 +394,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     }
   }
 
-  // * `is-active` is the context menu's target, `is-selected` is a selected message — same highlight
   &.is-selected,
   &.is-active {
     &:after {
@@ -481,7 +412,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     }
   }
 
-  //&.is-highlighted:after, &.is-first-unread:before, &.is-selected:after {
   &:after,
   &:before {
     width: 100vw;
@@ -509,8 +439,7 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     inset-inline-start: 0;
     display: flex;
     margin: 0;
-    // the bubble under it is the click target; the checkbox only shows what the selection holds.
-    // A touch device toggles on the press, and a tap's click on the box would tick it back
+    // the bubble under it is the click target. A touch device toggles on the press, and a tap's click on the box would tick it back
     pointer-events: none;
 
     .checkbox-box-border {
@@ -529,13 +458,8 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
   }
 
   & > &-select-checkbox {
-    //bottom: .75rem; // * by avatar
-    // * middle of a one-line bubble — which is also the middle of the avatar beside it (both are
-    // * the same height and sit on the same baseline), so every bubble takes the same offset
+    // middle of a one-line bubble, which is also the middle of the avatar beside it: every bubble takes the same offset
     bottom: .1875rem;
-    /* left: 0;
-    top: 50%;
-    transform: translateY(-50%); */
     .checkbox-box {
       box-shadow: 0px 0px 3px 0px rgba(0, 0, 0, .4);
     }
@@ -558,15 +482,13 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       pointer-events: none;
     }
 
-    // * with the a11y layer an album item's spoiler is a button of its own, which would reveal the
-    // * media instead of letting the click select the item - the item's checkbox lies over it too
+    // with the a11y layer an album item's spoiler is a button that would reveal the media instead of letting the click select
     .media-spoiler-container {
       pointer-events: none;
     }
   }
 
   &-content {
-    //min-width: 60px;
     min-width: 56px;
     max-width: 100%;
     border-start-start-radius: var(--border-start-start-radius);
@@ -575,9 +497,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     border-end-end-radius: var(--border-end-end-radius);
     box-shadow: 0 1px 2px 0 rgba(16, 35, 47, .15);
     position: relative;
-    // display: flex;
-    // flex-direction: column-reverse;
-    // align-items: flex-start;
     z-index: 2;
     user-select: none;
     background-color: var(--message-background-color);
@@ -586,10 +505,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       transition: none;
     }
 
-    /* html.no-touch .bubbles:not(.is-selecting) &,
-    html.is-touch .bubbles.is-selecting:not(.no-select) & {
-      user-select: text;
-    } */
     html.no-touch body:not(.no-select) .bubbles:not(.is-selecting) &,
     html.is-touch body:not(.no-select) .bubbles.is-selecting & { // * need no-select on body because chat-input transforms in channels
       user-select: text;
@@ -627,7 +542,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     --offset: calc(var(--size) * -.75);
     position: absolute;
     inset-inline-end: var(--offset);
-    // bottom: -.0625rem;
     bottom: 0;
     width: var(--size);
     height: 1.625rem;
@@ -644,7 +558,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 
     @include animation-level-transition(opacity var(--btn-corner-transition), transform var(--btn-corner-transition));
 
-    // reduced: it fades where it stands, in and out
     @include animation-level-below(2) {
       transform: none;
     }
@@ -669,16 +582,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       inset: 0;
     }
   }
-
-  /* &.with-beside-button &-content {
-    @include respond-to(handhelds) {
-      max-width: calc(100% - var(--message-handhelds-margin)) !important;
-    }
-  } */
-
-  /* &.with-beside-button &-content {
-    margin-right: calc(var(--message-beside-button-margin) * -1);
-  } */
 
   &.service {
     max-width: var(--chat-width);
@@ -756,7 +659,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     justify-content: center;
     color: var(--badge-text-color);
     border-radius: 50%;
-    //background: rgba(0, 0, 0, .16);
     background: var(--message-highlighting-color);
     cursor: pointer;
     transform: translateX(0);
@@ -799,7 +701,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
   &-view-button {
     --ripple-color: rgba(var(--peer-color-rgb), .1);
     border-radius: 6px;
-    // color: var(--message-primary-color);
     color: rgb(var(--peer-color-rgb));
     height: 2.5rem;
     margin: 0 0.5625rem .25rem;
@@ -840,11 +741,7 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 
   .summarize {
     position: sticky;
-    // --chat-padding-top clears the topbar + floating plates so the sticky button
-    // isn't hidden behind them (same baseline as sticky .is-date labels).
     top: calc(var(--chat-padding-top) + .5rem);
-    // bottom: calc(var(--message-beside-button-size) + var(--message-beside-button-margin));
-    // inset-inline-end: var(--message-beside-button-margin);
 
     &-container {
       position: absolute;
@@ -875,8 +772,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
   &:not(.forwarded):not(.must-have-name) {
     &:not(.is-group-first) {
       .name {
-      // .bubble-content > .name,
-      // .document-wrapper > .name {
         display: none;
       }
     }
@@ -897,8 +792,8 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     }
   }
 
-  // a link preview's large photo or video sets the bubble's width, as in Telegram Desktop: the headers above it
-  // (the reply, the name line with a forward or a bot) add nothing to that width, they fill what it gives and elide
+  // a link preview's large photo or video sets the bubble's width, as in Telegram Desktop: the headers above it add nothing
+  // to it, they fill what it gives and elide
   &.has-webpage.photo:not(.is-square-photo),
   &.has-webpage.video {
     .bubble-content > .reply,
@@ -954,7 +849,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       .attachment {
         padding-top: .25rem;
         padding-bottom: 1.25rem;
-        //max-width: fit-content!important;
         max-height: fit-content!important;
 
         display: block;
@@ -1014,7 +908,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       border-radius: 0;
       z-index: 1;
 
-      // * a sensitive one stands blurred under its warning until it is revealed
       &.is-sensitive-sticker {
         > img,
         > canvas,
@@ -1035,7 +928,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
         }
       }
 
-      // * a premium one's art faces the middle of the chat (reflect-x-at-*), its warning reads as it is
       &.reflect-x-at-start .sensitive-content-warning {
         transform: translate(-50%, -50%) scaleX(-1);
 
@@ -1054,9 +946,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     .attachment {
       max-width: var(--round-video-size) !important;
       max-height: var(--round-video-size) !important;
-      // border-radius: 50%;
-      // width: var(--round-video-size) !important;
-      // height: var(--round-video-size) !important;
     }
 
     .media-photo,
@@ -1065,7 +954,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       pointer-events: none;
     }
 
-    // * a sensitive one is covered as round as it is
     .media-spoiler-container {
       border-radius: 50%;
       overflow: hidden;
@@ -1081,9 +969,7 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     @include bubble-corners(start, end);
     user-select: none;
 
-    //-webkit-mask-image: -webkit-radial-gradient(circle, white 100%, black 100%); // fix safari overflow
-
-    display: flex; // lol
+    display: flex;
     justify-content: center;
     position: relative;
     cursor: pointer;
@@ -1124,9 +1010,8 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       position: relative;
       margin: 0 auto;
       z-index: 1;
-      // * a picture fitted into the box stays inside the box's frame (the border of a photo or a
-      // * video): cut off by it, the bubble showed less than the media viewer and the peek open from
-      // * and close back into
+      // a picture fitted into the box stays inside the box's frame (a photo's or video's border): cut off by it, the bubble
+      // showed less than the media viewer and the peek open from and close back into
       max-height: 100%;
     }
 
@@ -1156,9 +1041,8 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     }
   }
 
-  // An HTML widget: as wide as it was sent (`width` on the attachment), else as wide as a bubble may be;
-  // as tall as its content or its declared height. It has no intrinsic size, so the media limits above do
-  // not apply.
+  // An HTML widget: as wide as sent (`width` on the attachment), else as wide as a bubble may be; no intrinsic size, so the
+  // media limits above do not apply.
   &.widget-message {
     // the content too: an outgoing one (pushed to the end by its margin) is not stretched, and a widget, as wide as its
     // box, would take the width it started at
@@ -1197,7 +1081,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     .attachment {
       max-width: string.unquote('min(451px, 100%)');
       max-height: none;
-      //overflow: hidden;
     }
   }
 
@@ -1212,11 +1095,7 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       transition: none !important;
     }
 
-    /* .bubbles.is-selecting & {
-      -webkit-mask-image: -webkit-radial-gradient(circle, white 100%, black 100%); // fix safari overflow
-    } */
-
-    &-media { // * fix overflow for handhelds
+    &-media {
       border-radius: inherit;
 
       @include animation-level(0) {
@@ -1230,8 +1109,7 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       top: .5rem;
     }
 
-    // * the item a jump lands on: the flash a bubble gets, over the photo of this one item — and
-    // * over its spoiler cover, which takes the same level earlier in the tree
+    // the item a jump lands on: the flash over this item's photo and over its spoiler cover, which takes the same level
     &.is-highlighted:after {
       content: " ";
       position: absolute;
@@ -1244,8 +1122,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       @include bubble-highlight-flash;
     }
 
-    // * the selection drives its state with SetTransition (`forwards` while in, `animating` +
-    // * `backwards` while out), the context menu's target with its own pair of classes
     &.is-selected,
     &.is-active {
       border-radius: 0;
@@ -1273,7 +1149,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
         }
 
         &, .album-item-media {
-          //border-radius: .5rem;
           border-radius: 0;
         }
       }
@@ -1337,8 +1212,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 
   .reply {
     --font-size: var(--messages-secondary-text-size);
-    // min-width: string.unquote("max(120px, calc(100% - 1rem))");
-    // max-width: calc(100% - 1rem);
     margin: 0 $reply-padding-horizontal .5rem;
 
     &.mb-shorter {
@@ -1361,11 +1234,9 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       --primary-color-rgb: 255, 255, 255;
       --link-plate-color: #{$link-plate-service-color};
       --ripple-color: rgba(var(--primary-color-rgb), .1);
-      // padding: .375rem .5rem;
       border-radius: .25rem;
       position: absolute;
       top: 0;
-      // margin-bottom: 0;
       margin: 0;
       background-color: var(--message-highlighting-color);
       white-space: nowrap;
@@ -1380,11 +1251,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       color: #fff !important;
       padding: .375rem .625rem;
       line-height: var(--line-height);
-
-      // .peer-title {
-      //   font-weight: var(--font-weight-normal) !important;
-      //   // pointer-events: none;
-      // }
     }
 
     .bubble-name-rank {
@@ -1393,9 +1259,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 
     .reply {
       width: max-content;
-      // @include respond-to(handhelds) {
-      //   padding: 8px 6px 8px 8px;
-      // }
 
       &-content {
         margin-top: 0;
@@ -1434,13 +1297,13 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     margin: $message-padding-top $message-padding-horizontal $message-padding-bottom;
     max-width: 100%;
     color: var(--primary-text-color);
-    line-height: var(--line-height); // 21 / 16
+    line-height: var(--line-height);
     word-break: break-word;
-    white-space: pre-wrap; // * fix spaces on line begin
+    white-space: pre-wrap;
     position: relative;
 
     .custom-emoji {
-      display: inline-flex; // fix RTL thumb absolute position
+      display: inline-flex;
     }
 
     &.mt-bigger {
@@ -1513,9 +1376,8 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 
   .audio {
     --padding-left: 4rem;
-    // * offset the .message inner padding
     margin: -.25rem -.5rem;
-    user-select: none; // * because it's inside of .message that has user-select: text;
+    user-select: none;
 
     &-title {
       font-weight: var(--font-weight-bold);
@@ -1570,10 +1432,7 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
   &-call {
     cursor: pointer;
     padding: .125rem 0;
-    // The icon hangs off the end of the block, the way every official client
-    // draws it — tdesktop paints it at `paintw - historyCallIconPosition.x`
-    // (history_view_call.cpp:120), iOS at `boundingWidth - width - 8`
-    // (ChatMessageCallBubbleContentNode.swift:351).
+    // The icon hangs off the end of the block, as in tdesktop (history_view_call.cpp:120) and iOS
     padding-inline-start: .125rem;
     padding-inline-end: 3.5625rem;
     display: flex;
@@ -1624,9 +1483,8 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       white-space: nowrap;
     }
 
-    // Who was on the call — iOS puts their faces and a count on the status line
-    // (ChatMessageCallBubbleContentNode.swift:246-345), Android the same
-    // (ChatMessageCell.java:8896-8926). Insets are iOS' avatarsLeft/RightInset.
+    // Who was on the call: faces and a count on the status line, as iOS (ChatMessageCallBubbleContentNode.swift:246-345) and
+    // Android do; insets are iOS' avatarsLeft/RightInset.
     &-participants {
       display: flex;
       align-items: center;
@@ -1634,7 +1492,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       margin-inline-start: .3125rem;
 
       .stacked-avatars {
-        // The rings punch through to the bubble, not to the surface behind it.
         --border-color: var(--message-background-color);
         margin-inline-end: .3125rem;
       }
@@ -1647,18 +1504,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 
   .document {
     --icon-margin: .75rem;
-
-    // @include respond-to(handhelds) {
-    //   --icon-margin: .5rem;
-
-    //   .document-size {
-    //     font-size: .75rem;
-    //   }
-
-    //   &:not(.document-with-thumb) .document-ico {
-    //     padding: 1.125rem 0 0 0;
-    //   }
-    // }
 
     &-name {
       line-height: 1.4;
@@ -1731,15 +1576,13 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
         }
 
         body:not(.animation-level-0) & {
-          .document-selection/* ,
-          .document-wrapper:before */ {
+          .document-selection {
             animation: fade-in-opacity .2s linear forwards;
           }
 
           &.backwards,
           &.is-active-backwards {
-            .document-selection/* ,
-            .document-wrapper:before */ {
+            .document-selection {
               animation: fade-in-backwards-opacity .2s linear forwards;
             }
           }
@@ -1748,7 +1591,7 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 
       &.is-first {
         .document-selection {
-          top: #{-$bubble-overflow}; // * padding inner + half padding outer
+          top: #{-$bubble-overflow};
         }
 
         .document-wrapper {
@@ -1789,14 +1632,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       }
     }
 
-    // .document,
-    // .audio {
-    //   .time-inner {
-    //     position: relative;
-    //     bottom:
-    //   }
-    // }
-
     .time-inner {
       margin-bottom: 5px !important;
     }
@@ -1804,12 +1639,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     .reactions-tag {
       margin-bottom: .125rem !important;
     }
-
-    // .document-message {
-    //   .time-inner {
-    //     margin-bottom: -4px !important;
-    //   }
-    // }
   }
 
   &.poll-message {
@@ -1825,10 +1654,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 
   .document {
     height: 54px !important;
-
-    // @include respond-to(handhelds) {
-    //   height: 38px !important;
-    // }
   }
 
   &.poll-message {
@@ -1902,15 +1727,13 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     user-select: none;
     line-height: 1;
     vertical-align: middle;
-    pointer-events: none; // do not show title
+    pointer-events: none;
     display: inline-flex;
     z-index: 1;
-    /* display: inline-flex;
-    align-items: center; */
     cursor: pointer;
     margin-inline-start: .1875rem;
-    direction: ltr; // * rtl fix
-    float: right;   // * rtl fix
+    direction: ltr;
+    float: right;
 
     // * the line's end, which is the left in RTL (`float: inline-end` is not on our targets)
     .is-rtl & {
@@ -1921,9 +1744,7 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     &-sending-status {
       order: 5;
       font-size: calc(var(--messages-text-size) + 3px);
-      //vertical-align: middle;
-      // margin-left: 1px;
-      line-height: var(--messages-time-text-size); // of message
+      line-height: var(--messages-time-text-size);
       color: var(--message-status-color);
     }
 
@@ -1957,14 +1778,13 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     &-inner {
       pointer-events: all;
       position: absolute;
-      // bottom: 0;
       inset-inline-end: 0;
       display: flex;
       align-items: center;
       line-height: 1;
       padding: inherit;
       white-space: nowrap;
-      height: var(--messages-time-text-size); // * as font-size
+      height: var(--messages-time-text-size);
       visibility: visible;
       color: var(--message-time-color);
       bottom: #{$message-padding-bottom - 6px};
@@ -2023,7 +1843,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
         @include floating-time-backing;
         margin: inherit;
         max-width: inherit;
-        // padding: 0 .3125rem;
         height: inherit;
         bottom: 0 !important;
       }
@@ -2091,7 +1910,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     }
 
     &-icon {
-      // * same as .iconVolume
       order: 1;
       padding-block: 0;
       padding-inline: 3px 1px;
@@ -2115,8 +1933,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       opacity: 0;
     }
   }
-
-  // * mini player section
 
   &.show-controls .time.is-floating {
     opacity: 0;
@@ -2148,15 +1964,10 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     }
   }
 
-  // * mini player section end
-
-  // a rich message's link button is drawn as a button
   .anchor-url:not(.rich-button-link) {
     text-decoration: underline;
   }
 
-  // in a dark theme an outgoing message's links are as white as its text: every kind of them is told
-  // apart by its underline, as iOS does it
   .night &.is-out .message a:not(.peer-title):not(.rich-button-link) {
     text-decoration: underline;
   }
@@ -2185,8 +1996,8 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     font-size: var(--messages-secondary-text-size);
     line-height: calc(var(--messages-secondary-text-size) + .25rem);
     max-width: 100%;
-    // cut off for the ellipsis, but not the ripple of a held name, whose plate reaches past its text
-    // (helpers/dom/linkPress.ts); `clip` makes no formatting context of its own, `flow-root` does
+    // cut off for the ellipsis, but not the ripple of a held name, whose plate reaches past its text: `clip` makes no
+    // formatting context of its own, `flow-root` does
     display: flow-root;
     overflow: clip;
     overflow-clip-margin: $link-plate-bleed;
@@ -2198,8 +2009,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       vertical-align: text-bottom;
     }
 
-    // a name with icons is a flex row: it hugs them as a plain name hugs its text, so that what is
-    // pressed (the ripple of helpers/dom/linkPress.ts) and clicked is the name, not the whole line
     > .peer-title.with-icons,
     .name-first-line > .peer-title.with-icons {
       width: fit-content;
@@ -2223,14 +2032,10 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 
   .title-flex {
     display: flex;
-    // align-items: center;
     max-width: inherit;
     overflow: inherit;
-    // the margin `.name` clips with (it is not inherited by itself)
     overflow-clip-margin: inherit;
 
-    // * a name beside a tag gives way to it (desktop): one line, cut with an ellipsis, while the tag
-    // * stays whole. Clipped as `.name` is, so that a held name's plate still shows past its text
     > .bubble-name-first {
       flex: 0 1 auto;
       min-width: 0;
@@ -2240,17 +2045,16 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       text-overflow: ellipsis;
     }
 
-    // * the line is laid out in the interface's direction, whatever its texts' are: `.name` around it is
-    // * `dir=auto`, which an Arabic tag after a Latin name would turn right to left
+    // the line is laid out in the interface's direction whatever its texts' are: `.name` around it is `dir=auto`, which an
+    // Arabic tag after a Latin name would turn right to left
     direction: ltr;
 
     .is-rtl & {
       direction: rtl;
     }
 
-    // * the free room between the name and what follows it is a flexible gap of the line itself: a
-    // * margin on the name (`dir=auto`, so RTL for an Arabic one) would land on the other side of it and
-    // * push the name from the line's start
+    // the free room between the name and what follows is a flexible gap of the line itself: a margin on the name (`dir=auto`)
+    // would land on the other side in RTL and push the name from the line's start
     &::before {
       content: '';
       flex: 1 1 0;
@@ -2259,7 +2063,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 
     > .bubble-name-rank {
       flex-shrink: 0;
-      // * a tag's text keeps its own direction, as the name's (`dir=auto`)
       unicode-bidi: plaintext;
     }
 
@@ -2277,10 +2080,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       order: 999;
       @include text-overflow();
 
-      // * a member tag is the box of a pill, which the pointer and a press light up (desktop's
-      // * ripple): in the middle of the name line, a little shorter than it, the gap after the name
-      // * outside it. A plain tag's box is a pill's too and ends where the line does - the name
-      // * line clips anything past it - so its text stands where a pill's does
       &.is-member-tag {
         cursor: pointer;
         align-self: center;
@@ -2357,7 +2156,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
         z-index: -2;
         display: block;
         background-color: var(--message-background-color);
-        // * the tail's shape (11×20), cut out of an element so that it can take the gradient of the outgoing bubbles
         clip-path: path("M3 19h6V2c-.193 2.84-.876 5.767-2.05 8.782-.904 2.325-2.446 4.485-4.625 6.48A1 1 0 0 0 3 19z");
         transform: translateY(1px) scaleX(var(--reflect));
       }
@@ -2405,9 +2203,9 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       min-height: 36px;
       height: auto;
       max-height: 52px;
-      bottom: 47px; // * forward button + 9px margin
+      bottom: 47px;
       border-radius: 2rem;
-      inset-inline-end: -44px; // * because not 38px, as forward button
+      inset-inline-end: -44px;
       padding: .375rem 0 .5rem;
 
       &-text {
@@ -2439,10 +2237,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
             content: none;
           }
         }
-
-        // .tgico-next {
-        //   animation: arrow-shake .3s ease-out forwards;
-        // }
       }
 
       &-icon {
@@ -2513,8 +2307,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
         }
       }
 
-      // * of the bubble's colour where the accent it stands on is white (an outgoing one of a theme's colours at night),
-      // * as a tag's is
       &.is-chosen.forwards {
         --counter-color: var(--message-icon-text-color);
       }
@@ -2606,10 +2398,8 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     }
 
     .audio-transcribing-dots {
-      // Real dots instead of an animated `content`, which only a pseudo-element can do. They keep
-      // their width while hidden, so the text never shifts and nothing has to be reserved behind
-      // them; each has its own keyframes so they accumulate and reset together rather than blink
-      // out of step, which is what sharing one set with staggered delays would give.
+      // Real dots instead of an animated `content`: they keep their width while hidden so the text never shifts; each has
+      // its own keyframes so they accumulate and reset together rather than blink out of step
       &-dot {
         opacity: 0;
         animation-duration: 1.5s;
@@ -2628,7 +2418,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
           animation-name: audio-dots-3;
         }
 
-        // * with no animations they stand, all three shown
         @include animation-level-below(1) {
           animation: none;
           opacity: 1;
@@ -2663,8 +2452,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       flex-direction: column;
       width: 184px;
       padding: 1.125rem 1rem .625rem !important;
-      // padding-top: 1.125rem;
-      // padding-bottom: 1rem !important;
     }
 
     &-avatar-container {
@@ -2684,7 +2471,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       border-radius: 50%;
       overflow: hidden;
       pointer-events: none;
-      // cursor: pointer;
     }
 
     &-text {
@@ -2692,8 +2478,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     }
   }
 
-  // * the plate of a message this client cannot show, drawn as Android draws it (`UnsupportedBlockDrawable`): on the
-  // * wallpaper in the service lines' colours, in a bubble with no background of its own (`.just-media`)
   &-unsupported {
     display: flex;
     align-items: center;
@@ -2742,13 +2526,10 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     }
   }
 
-  // * its width gives way to a column narrower than it, with an avatars' margin beside it too, as text would wrap
   &.is-unsupported .bubble-content-wrapper {
     min-width: 0;
   }
 
-  // Generic "media + caption + button" service bubble (e.g. suggested profile
-  // photo). Centered round media, modeled on the story-mention bubble above.
   &-service-media {
     &-wrapper {
       flex-direction: column;
@@ -2881,10 +2662,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     &-results {
       max-width: 20rem;
     }
-
-    // .delimiter-with-text {
-    //   margin-top: .125rem;
-    // }
   }
 
   .verified-icon {
@@ -2903,14 +2680,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
   &-similar-channels {
     height: 0;
     overflow: hidden;
-
-    // @include animation-level(2) {
-    //   transition: height var(--transition-standard-in);
-    // }
-
-    // &.is-visible {
-    //   height: 9.125rem;
-    // }
   }
 
   &-sponsored {
@@ -2950,7 +2719,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     }
   }
 
-  // * its paid reaction's effect playing (reactions.ts)
   &.has-paid-effect {
     z-index: 3;
   }
@@ -2988,14 +2756,12 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
   --link-color: var(--primary-color);
   --message-highlighting-color: rgba(var(--primary-color-rgb), .3);
   margin: .25rem 0;
-  // max-width: 100%;
   font-size: var(--messages-secondary-text-size);
   line-height: var(--messages-secondary-line-height);
   text-decoration: none !important;
   color: var(--primary-text-color);
   display: block;
 
-  // * a shared contact is pressed, not read: never selected, as before it became a preview
   &.is-contact {
     user-select: none;
   }
@@ -3012,10 +2778,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 
   .document {
     height: 3.375rem;
-
-    // @include respond-to(handhelds) {
-    //   padding-left: 44px;
-    // }
   }
 
   .has-document {
@@ -3026,8 +2788,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
   &.has-square-photo {
     #{$parent} {
       &-preview {
-        // max-width: string.unquote('min(3rem, 100%)');
-        // max-height: string.unquote('min(3rem, 100%)');
         max-width: 100%;
         max-height: 100%;
         margin: 0;
@@ -3035,8 +2795,8 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
         &-resizer {
           width: 3rem;
           height: 3rem;
-          // * at the end of the line the text runs on (a `dir="auto"` message may run either way);
-          // * `float: inline-end` is not on every target, so a side first, and the UI's end in RTL
+          // at the end of the line the text runs on (a `dir="auto"` message may run either way); `float: inline-end` is not on every
+          // target, so a side first, and the UI's end in RTL
           float: right;
           margin-inline-start: .625rem;
 
@@ -3049,8 +2809,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
           }
         }
 
-        // sticker-set / custom-emoji preview grid: box is sized inline (boxSize px),
-        // so let the square resizer size to the grid instead of the fixed 3rem.
         &.webpage-stickerset-grid {
           max-width: none;
           max-height: none;
@@ -3063,7 +2821,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       }
     }
 
-    // * too small for the words: the eye alone
     .sensitive-content-warning {
       padding: .375rem;
 
@@ -3074,7 +2831,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
   }
 
   &-stickerset {
-    // square NxN grid of the set's preview stickers (side from ceil(sqrt(count)))
     &-grid {
       display: grid;
       grid-template-columns: repeat(var(--sticker-grid-side), 1fr);
@@ -3154,7 +2910,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
   &-name {
     display: block;
 
-    // a site's name is no underlined link, until the mouse is over it (helpers/dom/linkPress.ts)
     .anchor-url:not(.is-link-hovered) {
       text-decoration: none !important;
     }
@@ -3166,7 +2921,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       margin-inline-start: .4375rem;
       padding: 1.25px 5px;
       font-size: calc(var(--messages-text-size) - 5px);
-      // line-height: 15px;
       pointer-events: all;
       cursor: pointer;
       position: relative;
@@ -3178,15 +2932,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 
   &-text {
     word-break: break-word;
-
-    // &-margin-top {
-    //   margin-top: .125rem;
-    // }
-
-    // &-first-element {
-    //   display: block;
-    //   margin-top: -.3125rem;
-    // }
   }
 
   &-quote {
@@ -3194,7 +2939,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     overflow: hidden;
     width: 100%;
     display: flex;
-    // cursor: pointer;
   }
 
   &-content {
@@ -3215,7 +2959,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     $border: .0625rem;
     margin-top: $margin;
     border-top: $border solid rgba(var(--primary-color-rgb, 0, 0, 0), .2);
-    // text-transform: uppercase;
     position: relative;
 
     &-icon {
@@ -3237,10 +2980,9 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       @include text-overflow(false);
     }
 
-    // * The button reaches from the box's border line to its edge, past the content's padding, so a
-    // * press and its ripple take the whole width; the separator keeps to the text's width, as
-    // * tdesktop draws it (history_view_web_page.cpp, `inner.width()`). It is drawn inside the
-    // * padding, since the button's `overflow: hidden` would clip a border-box line
+    // The button reaches from the box's border line to its edge, past the content's padding, so a press and its ripple take
+    // the whole width; the separator keeps to the text's width (as tdesktop) and is drawn inside the padding, since the
+    // button's `overflow: hidden` would clip a border-box line
     &.is-button {
       margin-bottom: #{-$webpage-padding-vertical};
       margin-inline: #{-$webpage-padding};
@@ -3252,8 +2994,7 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       height: #{$height + $margin + $border};
       padding: #{math.div($margin, 2) + $border} #{$webpage-padding + .5rem} 0;
       pointer-events: none;
-      // * below a square thumbnail floating beside short text: a box that clips its overflow would
-      // * otherwise narrow itself to sit next to the float
+      // below a square thumbnail floating beside short text: a box that clips its overflow would narrow itself to sit next to the float
       clear: both;
       @include text-overflow(true);
 
@@ -3266,16 +3007,12 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
         background-color: rgba(var(--primary-color-rgb, 0, 0, 0), .2);
       }
 
-      // * where it stood before the button reached past the padding and lost its border
       #{$parent}-footer-icon {
         top: #{.125rem + $border};
         inset-inline-end: #{$webpage-padding - .125rem};
       }
     }
 
-    // * The same button, split into buttons of their own (a shared contact's MESSAGE | ADD): each
-    // * takes the caption's padding, so the press and its ripple reach the line above. Columns of
-    // * `1fr` are as wide as the widest button, and make the box wide enough for all of them
     &.is-split {
       display: grid;
       grid-auto-flow: column;
@@ -3287,10 +3024,8 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       padding: #{math.div($margin, 2)} .5rem 0;
       pointer-events: auto;
       cursor: pointer;
-      // * above the box's own ripple, which would take the press otherwise
       position: relative;
       z-index: 1;
-      // * a <button> with the a11y layer
       border: 0;
       background: none;
       color: inherit;
@@ -3299,8 +3034,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     }
   }
 
-  // * a round picture at the start, with the name and text beside it (a shared contact)
-  // * the picture keeps to the top, as tdesktop draws it, however many lines the text runs to
   &-with-thumb {
     display: flex;
     align-items: flex-start;
@@ -3316,15 +3049,13 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
         @include text-overflow(true);
       }
 
-      // * a line each (a contact's phones, emails, organization), every one cut short on its own
       #{$parent}-text {
         white-space: pre;
       }
     }
   }
 
-  // * the picture is part of the box's own control: a photo avatar would take the press for the
-  // * peer it shows, and open the chat where the box opens the vCard
+  // the picture is part of the box's own control: a photo avatar would take the press for the peer it shows and open the chat
   &-thumb {
     flex: 0 0 auto;
     pointer-events: none;
@@ -3343,8 +3074,8 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 
 .geo {
   &-container {
-    width: 23.25rem; // 372
-    height: 16.375rem; // 262
+    width: 23.25rem;
+    height: 16.375rem;
 
     &.is-expired {
       .geo-live-pin {
@@ -3468,7 +3199,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     &:after {
       border: 2px solid #fff;
       background-color: var(--primary-color);
-      // z-index: 3;
       width: 1rem;
       height: 1rem;
     }
@@ -3571,29 +3301,8 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
   }
 }
 
-// @keyframes arrow-shake {
-//   0% {
-//     transform: translateX(0);
-//   }
-
-//   25% {
-//     transform: translateX(-.25rem);
-//   }
-
-//   75% {
-//     transform: translateX(.125rem);
-//   }
-
-//   100% {
-//     transform: translateX(0);
-//   }
-// }
-
-// * fix scroll with only 1 bubble
 .bubbles-group-last {
   .bubble.is-group-last {
-    // margin-bottom: 0;
-
     &:after,
     .document-container.is-last .document-selection {
       bottom: #{-$bubble-overflow};
@@ -3601,8 +3310,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
   }
 }
 
-// .bubble-content-wrapper,
-// .bubbles-group-avatar,
 .can-zoom-fade {
   transform: scale(1) translateX(0);
   transform-origin: center;
@@ -3612,9 +3319,8 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     transition: var(--bubble-transition-in) !important;
   }
 
-  &.zoom-fade /* .bubble-content */ {
+  &.zoom-fade {
     transform: scale3d(.8, .8, 1) translateX(0);
-    //transform: scale(.8) translateX(0);
     opacity: 0;
   }
 }
@@ -3633,9 +3339,8 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     color: inherit;
   }
 
-  // * while selecting, a click anywhere on the pill must toggle it instead of firing the action
-  // * inside it (a gift button, a peer link, a story mention) — a date separator keeps its own
-  // * click, it opens the calendar rather than selecting anything
+  // while selecting, a click anywhere on the pill toggles it instead of firing the action inside it; a date separator keeps
+  // its own click (the calendar)
   .bubbles.is-selecting &:not(.is-date) .bubble-content-wrapper {
     pointer-events: none;
   }
@@ -3655,20 +3360,15 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
   .service-msg {
     --link-plate-color: #{$link-plate-service-color};
 
-    // * a chat theme change, which opens the theme picker
     &.is-clickable {
       cursor: pointer;
     }
 
     color: #fff;
-    //background-color: rgba(0, 0, 0, .24);
     background-color: var(--message-highlighting-color);
     font-size: var(--messages-service-text-size);
     padding: .28125rem .625rem;
-    // padding: .1875rem .5rem;
-    // line-height: var(--line-height);
     line-height: calc(var(--messages-service-text-size) + 5px);
-    // line-height: normal;
     border-radius: inherit;
     user-select: none;
     display: flex;
@@ -3736,7 +3436,7 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 
   &.is-out {
     gap: 0.5rem;
-    flex-direction: column; // override the .bubble.is-out
+    flex-direction: column;
     align-items: flex-end;
   }
 
@@ -3792,16 +3492,10 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
           border-end-start-radius: $bubble-border-radius-big;
         }
 
-        // * a rich message's media at its end, the time over it, rounds the tail's corner as a photo does
         &:not(.with-replies) .message.is-rich-bubble-end {
           --border-end-start-radius: #{$bubble-border-radius-big};
         }
       }
-
-      /* .bubble-content:after {
-        margin-left: -8.4px;
-        background-image: url('assets/img/msg-tail-left.svg');
-      } */
     }
 
     &:not(.can-have-tail) {
@@ -3825,24 +3519,12 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 
   .time {
     margin-inline-start: 5px;
-
-    // &-inner {
-    //   margin-bottom: -1px;
-    // }
   }
 
   .audio-subtitle,
   .audio-time {
     color: var(--secondary-text-color) !important;
   }
-
-  /* .poll {
-    &-answer-selected {
-      &:before {
-        margin-left: -1px;
-      }
-    }
-  } */
 
   .monospace-text {
     color: rgb(var(--peer-color-rgb));
@@ -3885,16 +3567,15 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       color: var(--message-out-primary-color);
     }
 
-    /* html:not(.is-firefox) */ &-wrapper {
+    &-wrapper {
       &.can-zoom-fade {
         transform-origin: var(--transform-origin-right-center);
       }
     }
   }
 
-  // * over what the bubble lays under its content (a background of its own, a document's selection's band), under the
-  // * content and what it lays under its text in turn (a custom emoji's canvas, under a spoiler; a found text's
-  // * highlight), which are a level up: they come before it, and were drawn over at the same level
+  // over what the bubble lays under its content, under the content and what it lays under its text (a custom emoji's
+  // canvas, a found text's highlight), which are a level up
   .bubble-gradient {
     display: var(--message-out-gradient-display, none);
     position: absolute;
@@ -3909,9 +3590,8 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     @include message-out-gradient;
   }
 
-  // * a bubble's own pieces are layers of their own from the start: one the main thread makes only as it comes into
-  // * sight was not there for a bubble a scroll of the compositor's brought in, which stood of one colour until the next
-  // * scroll. They are of the few bubbles not cut out of the chat's piece (`OutgoingGradientUnion`)
+  // a bubble's own pieces are layers from the start: one the main thread makes only as it comes into sight was missing for a
+  // bubble a compositor scroll brought in, which stood of one colour until the next scroll
   .bubble-gradient,
   .bubble-gradient ~ .bubble-tail {
     &::before,
@@ -3920,7 +3600,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     }
   }
 
-  // * cut out of the chat's piece (`OutgoingGradientUnion`), which is the bubble's gradient, its colour and its tail's
   &.is-gradient-joined {
     @include message-out-gradient-hidden;
 
@@ -3929,12 +3608,11 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     }
   }
 
-  // * with a gradient the bubble's colour is painted under its piece, in the piece's clip, and not by the bubble
-  // * (`--message-out-gradient-content-background`): the compositor may cut the piece a pixel short of the bubble's edge
+  // with a gradient the bubble's colour is painted under its piece, in the piece's clip, not by the bubble
+  // (`--message-out-gradient-content-background`): the compositor may cut the piece a pixel short of the bubble's edge
   @supports (clip-path: border-box) {
     &:not(.just-media) {
-      // * one the chat rendered with its piece (`has-gradient`): elsewhere a bubble is drawn without one (a message
-      // * prepared to be sent, an entry of the recent actions), and keeps its colour
+      // Only bubbles rendered with a gradient piece can give up their fill. Recent Actions and send previews still need it.
       .bubble-content.has-gradient {
         background-color: var(--message-out-gradient-content-background, var(--message-background-color));
       }
@@ -3943,18 +3621,16 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
         background-color: var(--message-out-gradient-under, var(--message-background-color));
       }
 
-      // * a selected document's cover of its band, which is under the piece already and would cover the piece now
+      // The gradient piece already covers the selected document band. Its own fill would obscure the gradient.
       .bubble-content.has-gradient .document-wrapper::before {
         background-color: var(--message-out-gradient-content-background, var(--message-background-color));
       }
     }
   }
 
-  // * one that holds a widget is of one colour all over (widget-sandbox's SDK §5.1): the one the gradient shows most
-  // * (`--message-out-gradient-solid-color`), which the widget is told is its background. The gradient moves under the
-  // * bubble as the chat scrolls, and a widget that paints its own background stood out against it. Its content paints
-  // * the colour, so it is not cut out of the chat's piece (`OutgoingGradientUnion`); its pieces have no picture, so
-  // * nothing takes a colour of the gradient for it (`readOutgoingMessageGradient`), mid-change too (`.morphing`)
+  // one that holds a widget is of one colour (widget-sandbox's SDK §5.1), the one the gradient shows most
+  // (`--message-out-gradient-solid-color`): a widget that paints its own background stood out against the moving gradient,
+  // so it is not cut out of the chat's piece (`OutgoingGradientUnion`) and its pieces have no picture
   &.widget-message {
     --message-background-color: var(--message-out-gradient-solid-color, var(--message-out-background-color));
     @include message-out-gradient-hidden;
@@ -3970,11 +3646,7 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     }
   }
 
-  // * a reaction over a gradient is a see-through tint of the accent, as on iOS and Android
-  // * (`--message-out-gradient-light-primary-color`), and its avatars are cut out of each other rather than parted by a
-  // * ring of its colour: each is cut where the next one, on its inline start, lies over it with its ring
   .message .reaction {
-    // * a chosen one is of its own colour, a tag's included
     &:not(.is-chosen),
     &.is-chosen.backwards {
       --background-color: var(--message-out-gradient-light-primary-color, var(--light-filled-message-primary-color));
@@ -3995,8 +3667,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     }
   }
 
-  // * a transform on it takes the pieces of its gradient in, which are placed where the frame was read to be before
-  // * it (`holdOutgoingMessageGradient`): a swipe, a ladder's zoom, a move aside for a change of another
   &.is-gesturing-reply,
   &.is-gradient-held,
   .can-zoom-fade {
@@ -4006,13 +3676,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     --message-out-gradient-height: var(--message-out-gradient-held-height);
   }
 
-  /* .bubble-content-wrapper {
-    > .user-avatar {
-      left: auto;
-      right: -2.5rem;
-    }
-  } */
-
   &.is-group-first, &.is-forced-rounded {
     --border-start-end-radius: #{$bubble-border-radius-big};
   }
@@ -4021,9 +3684,7 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     &.can-have-tail {
       --border-end-end-radius: 0 !important;
 
-      // * reflected by its shape, not by a transform, which would take its piece of the gradient in; at the whole pixel
-      // * the transform drew it at from its -8.4px, as what is not transformed is drawn where it lies (and a send
-      // * flight's copy lands on its pixels)
+      // reflected by its shape, not by a transform, which would take its piece of the gradient in; at the whole pixel it draws at
       .bubble-tail {
         inset-inline-end: -8px;
         bottom: -1px;
@@ -4035,7 +3696,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
         }
       }
 
-      // * of the gradient where the body is (a bubble of the chat's, not a layout of its own elsewhere)
       .bubble-gradient ~ .bubble-tail {
         @include message-out-gradient;
       }
@@ -4045,16 +3705,10 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
           border-end-end-radius: $bubble-border-radius-big;
         }
 
-        // * a rich message's media at its end, the time over it, rounds the tail's corner as a photo does
         &:not(.with-replies) .message.is-rich-bubble-end {
           --border-end-end-radius: #{$bubble-border-radius-big};
         }
       }
-
-      /* .bubble-content:after {
-        right: -8.4px;
-        background-image: url('assets/img/msg-tail-right.svg');
-      } */
     }
 
     &:not(.can-have-tail) {
@@ -4086,10 +3740,9 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     }
   }
 
-  // * the dog-ear's corner is cut off the icon instead of being painted over in the bubble's colour, which a gradient is
-  // * not, and the cut opens with the ear
   .document:not(.document-with-thumb) .document-ico {
     --dog-ear: 1.125rem;
+    // Cut the dog-ear out so it shows the gradient under the icon as the fold opens.
     clip-path: polygon(0 0, calc(100% - var(--dog-ear)) 0, 100% var(--dog-ear), 100% 100%, 0 100%);
 
     @include animation-level(2) {
@@ -4114,7 +3767,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     --dog-ear: 0px;
   }
 
-  // * the media's frame shows the bubble's own background, a gradient's part included
   &.photo,
   &.video {
     .attachment {
@@ -4206,8 +3858,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
   }
 
   .bubble-beside-button {
-    //transform: scaleX(-1);
-
     &.goto-original {
       transform: rotate(180deg);
     }
@@ -4226,10 +3876,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
           border-color: var(--message-background-color);
         }
       }
-
-      /* &:after {
-        left: -50vw;
-      } */
     }
   }
 
@@ -4279,7 +3925,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
     cursor: pointer;
     position: relative;
     overflow: hidden;
-    //line-height: var(--line-height);
     background: var(--message-highlighting-color);
     font-weight: var(--font-weight-bold);
     display: flex;
@@ -4314,13 +3959,11 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       transform: rotate(-45deg);
     }
 
-    // inlineButtonTypeDisabled (layer 229) — shown, but inert
     &.is-disabled {
       opacity: .5;
       pointer-events: none;
     }
 
-    // * a bubble's and the bot keyboard's under the input (`.reply-keyboard`) alike
     &-bg {
       color: #fff !important;
       background-color: rgba(var(--background-color-rgb), .8) !important;
@@ -4365,25 +4008,8 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 .reply-markup-button,
 .bubble-beside-button,
 .bubble-service-button {
-  // &:after {
-  //   display: block;
-  //   position: absolute;
-  //   top: 0;
-  //   right: 0;
-  //   bottom: 0;
-  //   left: 0;
-  //   border-radius: inherit;
-  //   opacity: 0;
-  //   z-index: -1;
-  //   background-color: #fff;
-  // }
-
   @include hover() {
     background-color: var(--message-highlighting-hover-color);
-    // &:after {
-    //   content: " ";
-    //   opacity: var(--hover-alpha);
-    // }
   }
 }
 
@@ -4473,7 +4099,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 .empty-bubble-placeholder {
   position: absolute;
   top: 50%;
-  // transform: translateY(-50%);
   left: 50%;
   transform: translate(-50%, -50%);
 
@@ -4489,10 +4114,8 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
 
     .bubble-content-wrapper {
       transform: translateX(0) scale3d(.8, .8, 1);
-      //transform: scale(.8) translateX(0);
       opacity: 0;
 
-      // reduced: it fades where it stands
       @include animation-level-only(1) {
         transform: none;
       }
@@ -4518,9 +4141,8 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       margin-inline-end: .25rem;
       font-size: 1.25rem;
       vertical-align: bottom;
-      // logical, not `margin-left`: the build lowers `margin-inline-end` into a
-      // higher-specificity `:lang()` rule that sets `margin-left` in RTL, which
-      // would swallow this optical nudge instead of mirroring it
+      // logical, not `margin-left`: the build lowers `margin-inline-end` into a higher-specificity `:lang()` rule that sets
+      // `margin-left` in RTL and would swallow this nudge instead of mirroring it
       margin-inline-start: -.1875rem;
     }
 
@@ -4628,7 +4250,6 @@ $message-out-gradient-phases: 0, 1, 2, 3, 4, 5, 6, 7;
       align-items: center;
       vertical-align: -0.2em;
       font-weight: 600;
-      // line-height: 1em;
       height: 1em;
     }
     .empty-bubble-placeholder-star-icon {

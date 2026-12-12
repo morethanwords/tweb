@@ -7,7 +7,6 @@ import {makeGridMediaAccessible} from '@helpers/dom/mediaPreviewAccessibility';
 import {toggleMediaSpoiler} from '@components/wrappers/mediaSpoiler';
 import {Document, Photo} from '@layer';
 
-// * the spoiler's dots and the videos under it play no part in a reveal's end
 vi.mock('@components/dotRenderer', () => ({default: {}}));
 vi.mock('@components/animationIntersector', () => ({default: {}}));
 
@@ -15,8 +14,6 @@ const photo = {_: 'photo', id: '1', sizes: []} as Photo.photo;
 const video = {_: 'document', id: '2', type: 'video'} as Document.document;
 const gif = {_: 'document', id: '3', type: 'gif'} as Document.document;
 
-// * a tile in its grid, which opens it by a click on it bubbling up (the grid's delegated click); a spoiler goes in
-// * before the tile is made accessible, as wrapGridMedia does
 function renderTile(media: Photo.photo | Document.document, spoiler?: HTMLElement) {
   const grid = document.createElement('div');
   const tile = document.createElement('div');
@@ -73,7 +70,6 @@ describe('a media grid tile', () => {
   test('with a spoiler\'s reveal button in it, is no button till the reveal, which makes it one and gives it the focus', () => {
     vi.useFakeTimers();
     try {
-      // * what wrapMediaSpoiler makes with the a11y layer: the control that reveals the media
       const spoiler = document.createElement('button');
       spoiler.classList.add('media-spoiler-container');
       const {tile, opened} = renderTile(gif, spoiler);

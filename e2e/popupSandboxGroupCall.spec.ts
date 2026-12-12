@@ -2,10 +2,6 @@ import {expect, type Page} from '@playwright/test';
 import {test} from './workerContext';
 import {nextFrames, openStory, preparePopupSandbox} from './popupSandbox.helpers';
 
-// While the call hears someone, waves rise behind their avatar in the list and the photo shrinks a
-// little (avatarBlobs.ts); once they fall silent, both go. The sandbox has no RTP receivers, so the
-// levels are handed to the speaking detector's sampler directly.
-
 declare global {
   interface Window {
     groupCallController: any;
@@ -66,9 +62,6 @@ for(const dir of ['ltr', 'rtl'] as const) test(`reopening a wide video chat plac
   expect(Math.abs(pill.x + pill.width / 2 - column.x - column.width / 2)).toBeLessThan(2);
 });
 
-// A conference that lost its connection stays on the screen as connecting while it rejoins: the
-// microphone and the camera choose what comes back, without capturing anything, whether or not the
-// server had listed us before; the screen does not come back; Leave ends it.
 for(const story of ['call/conferenceRejoining', 'call/conferenceRejoiningUnlisted']) test(`a conference reconnecting takes the microphone and the camera for when it is back (${story})`, async({page}) => {
   await preparePopupSandbox(page, false);
   await page.evaluate(() => {
@@ -99,8 +92,6 @@ for(const story of ['call/conferenceRejoining', 'call/conferenceRejoiningUnliste
   await expect(panel).toHaveCount(0);
 });
 
-// A camera press that is still waiting when the connection goes would wait for as long as the network is
-// gone: it does not keep the camera locked while the conference reconnects.
 test('a camera press under way when the conference starts reconnecting leaves the camera free', async({page}) => {
   await preparePopupSandbox(page, false);
   expect(await openStory(page, 'call/conference')).toBeNull();
@@ -110,7 +101,6 @@ test('a camera press under way when the conference starts reconnecting leaves th
     const {default: groupCallsController} = await window.e2eImport('/src/lib/calls/groupCallsController.ts');
     const instance = groupCallsController.groupCall;
     const toggle = instance.toggleVideoSharing.bind(instance);
-    // the first press waits on the transport, the later ones go through
     instance.toggleVideoSharing = () => {
       instance.toggleVideoSharing = toggle;
       return new Promise(() => {});
@@ -164,7 +154,6 @@ test('a speaker\'s avatar gets waves while they speak, and loses them once they 
   expect(await openStory(page, 'call/groupCall')).toBeNull();
   await page.waitForSelector('.group-call-participant .dialog-avatar');
 
-  // everyone is loud; only the rows whose microphone is open may show it
   await page.evaluate(() => {
     const instance = window.groupCallController.groupCall;
     const peerIds = [...document.querySelectorAll<HTMLElement>('.group-call-participant')].map((row) => +row.dataset.peerId);
@@ -173,19 +162,15 @@ test('a speaker\'s avatar gets waves while they speak, and loses them once they 
   });
 
   await expect.poll(async() => (await readRows(page)).filter((row) => row.speaking && row.painted).length).toBeGreaterThan(0);
-  // once the waves are in: green and full round a speaker, whose photo shrinks; none round the rest
   const settled = (row: Row) => row.speaking ?
     row.painted > 500 && row.green && /^scale\(0\.9\d*\)$/.test(row.transform) :
     row.painted === 0 && row.transform === '';
   await expect.poll(async() => (await readRows(page)).filter((row) => !settled(row)).map((row) => row.peerId)).toEqual([]);
 
-  // silence: the detector holds the speaker for 1.5 s, then the waves leave in 0.4 s
   await page.evaluate(() => window.groupCallTestLevels.clear());
   await expect.poll(async() => (await readRows(page)).every((row) => !row.painted && !row.transform), {timeout: 5000}).toBe(true);
 });
 
-// The rows slide to their new places (createListGlide), as the chat list's do: not while the
-// list fills on opening, only for what changes after.
 test('the rows under someone who leaves slide up, and the first fill just appears', async({page}) => {
   await preparePopupSandbox(page, false);
   // Rows can land one by one — a row's participant read from the worker, a page loaded by
@@ -214,15 +199,12 @@ test('the rows under someone who leaves slide up, and the first fill just appear
   });
 
   expect(await openStory(page, 'call/groupCallCrowd')).toBeNull();
-  // every row in, and a frame for any glide the last of them would start
   const count = await page.evaluate(async() => (await window.groupCallController.groupCall.participants).size);
   await expect.poll(() => page.locator('.group-call-participant').count()).toBe(count);
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   expect(await page.evaluate(() => window.groupCallTestGlides)).toEqual([]);
 
 
-  // Someone near the top leaves; returned are the rows below that can be seen on their way up, and
-  // who left — their own row may glide too in the frame before it is taken out, unseen.
   const leave = () => page.evaluate(async() => {
     const instance = window.groupCallController.groupCall;
     const rows = [...document.querySelectorAll<HTMLElement>('.group-call-participant')];
@@ -247,7 +229,6 @@ test('the rows under someone who leaves slide up, and the first fill just appear
   });
   const glidesBut = (left: string) => page.evaluate((left) => window.groupCallTestGlides.filter((peerId) => peerId !== left), left);
 
-  // the video tiles over the list fill the panel: rows out of sight just go to their places
   const offscreen = await leave();
   expect(offscreen.below).toEqual([]);
   await expect.poll(() => page.locator('.group-call-participant').count()).toBe(count - 1);
@@ -261,8 +242,6 @@ test('the rows under someone who leaves slide up, and the first fill just appear
     const viewport = element.getBoundingClientRect();
     element.scrollTop += row.getBoundingClientRect().top - (viewport.top + viewport.height / 2);
   });
-  // A scroll loads the next page of the roster, which in the sandbox still lists who left: their
-  // row comes back. Once the list holds still, someone leaves again.
   let rowsBefore = -1;
   await expect.poll(async() => {
     await nextFrames(page);
@@ -277,9 +256,6 @@ test('the rows under someone who leaves slide up, and the first fill just appear
   await expect.poll(() => glidesBut(inView.left)).toEqual(inView.below);
 });
 
-// A participant's menu shows what can be done to them by their mute flags, a raised hand and their video. The call
-// hears of every participant again and again - a roster poll saves each row anew, a speaker's activity - and the
-// menu went with each of those, under the cursor within seconds.
 test('a participant\'s menu stays open through updates that change nothing it shows, and goes on one that does', async({page}) => {
   await preparePopupSandbox(page, false);
   expect(await openStory(page, 'call/groupCallCrowd')).toBeNull();
@@ -315,9 +291,6 @@ test('a participant\'s menu stays open through updates that change nothing it sh
   await expect(menu).toBeHidden();
 });
 
-// The call's key opens into a card in the middle of the dimmed panel (fingerprintBadge.tsx), a
-// narrow one here, and folds back into its pill on Escape, which leaves the panel open, or on a
-// click on the dim.
 test('the encryption key opens into a card and folds back on Escape or a click outside', async({page}) => {
   await preparePopupSandbox(page, false);
   expect(await openStory(page, 'call/conference')).toBeNull();
@@ -325,7 +298,6 @@ test('the encryption key opens into a card and folds back on Escape or a click o
   const overlay = page.locator('.encryption-badge-overlay');
   await expect(card).toHaveAttribute('aria-expanded', 'false');
   await expect(overlay).toBeHidden();
-  // where the pill rests once the panel has finished opening
   let pill = await card.boundingBox();
   await expect.poll(async() => {
     const previous = pill;
@@ -357,11 +329,6 @@ test('the encryption key opens into a card and folds back on Escape or a click o
   await expect(card).toHaveAttribute('aria-expanded', 'false');
 });
 
-// A wide panel has the video beside the participants' column (at the inline end: on the left right
-// to left). The key's pill sits at the top of the column, over the participants rather than over
-// the video, and goes into the header beside its buttons while the column is hidden — by a
-// transform, its own layout staying as it was; the card it opens into is in the middle of the
-// panel all the same.
 for(const dir of ['ltr', 'rtl'] as const) test(`the encryption key's pill sits over the participants' column of a wide panel (${dir})`, async({page}) => {
   await preparePopupSandbox(page, false);
   await page.evaluate((dir) => window.popupSandbox.setDirection(dir), dir);
@@ -394,10 +361,8 @@ for(const dir of ['ltr', 'rtl'] as const) test(`the encryption key's pill sits o
     expect(pill.x).toBeGreaterThanOrEqual(columnBox.x);
     expect(pill.x + pill.width).toBeLessThanOrEqual(columnBox.x + columnBox.width);
     expect(Math.abs(centre(pill).x - centre(columnBox).x)).toBeLessThan(1);
-    // between the column's header and its first participant
     expect(pill.y).toBeGreaterThanOrEqual(header.y + header.height);
     expect(pill.y + pill.height).toBeLessThanOrEqual(firstRow.y);
-    // and the video has no row kept for it above
     expect(stage.y).toBeLessThan(pill.y);
   };
   await expectOverColumn();
@@ -411,7 +376,6 @@ for(const dir of ['ltr', 'rtl'] as const) test(`the encryption key's pill sits o
   expect(Math.abs(centre(open).x - centre(panelBox).x)).toBeLessThan(1);
   expect(Math.abs(centre(open).y - centre(panelBox).y)).toBeLessThan(2);
 
-  // folding, the pill is carried back by the morph alone: no transition of the track's own on top
   await page.evaluate(() => {
     const track = document.querySelector('.encryption-badge-track');
     track.querySelector('.encryption-badge-card').addEventListener('click', () => setTimeout(() => {
@@ -433,12 +397,9 @@ for(const dir of ['ltr', 'rtl'] as const) test(`the encryption key's pill sits o
       panel.boundingBox(),
       page.locator('.group-call-stage').boundingBox(),
       header.locator('.group-call-header-info').boundingBox(),
-      // the one button at the header's far end in full screen
       header.locator('.btn-icon[aria-label="Show participants"]').boundingBox()
     ]);
-    // in the middle of the band over the video, from the panel's top to where the stage begins
     expect(Math.abs(centre(pill).y - (panelNow.y + stage.y) / 2)).toBeLessThan(.5);
-    // right before the button, and after the title, which keeps some room of its own
     const [beforeButton, afterTitle] = dir === 'ltr' ?
       [button.x - (pill.x + pill.width), pill.x - (title.x + title.width)] :
       [pill.x - (button.x + button.width), title.x - (pill.x + pill.width)];
@@ -457,10 +418,8 @@ for(const dir of ['ltr', 'rtl'] as const) test(`the encryption key's pill sits o
   await expect(panel).toHaveClass(/is-right-column-shown/);
   await expectOverColumn();
 
-  // a full screen too narrow for the widest pill and the title: the title keeps its first letters
   await page.locator('.popup-body .btn-icon[aria-label="Hide participants"]').click();
   await expect(panel).not.toHaveClass(/is-right-column-shown/);
-  // a window in full screen cannot be resized
   await header.locator('.btn-icon[aria-label="Exit full screen"]').click();
   await expect(panel).not.toHaveClass(/is-full-screen/);
   await page.setViewportSize({width: 480, height: 600});
@@ -469,9 +428,6 @@ for(const dir of ['ltr', 'rtl'] as const) test(`the encryption key's pill sits o
   await expectInHeader();
 });
 
-// A press holds the pill at `scale: .97`, which eases back to 1 while the card opens. Its boxes, read
-// on screen at the click, are 3% short: the surface ended that much smaller than the card, whose own
-// fill then took over in the last frame, growing on every side. The surface's last frame is the card.
 test('a pressed pill opens into the card without growing in the last frame', async({page}) => {
   await preparePopupSandbox(page, false);
   expect(await openStory(page, 'call/conference')).toBeNull();
@@ -483,7 +439,6 @@ test('a pressed pill opens into the card without growing in the last frame', asy
     return before.x === after.x && before.y === after.y;
   }).toBe(true);
 
-  // the morph paused as soon as it starts, the press's own transition with it
   await page.evaluate(() => {
     document.querySelector('.encryption-badge-card').addEventListener('click', () => setTimeout(() => {
       (window as any).groupCallTestAnimations = document.getAnimations();
@@ -505,7 +460,6 @@ test('a pressed pill opens into the card without growing in the last frame', asy
     return {width: bottomRight.right - topLeft.left, height: bottomRight.bottom - topLeft.top};
   }, time);
 
-  // the first frame is the pressed pill
   const first = await surfaceAt(0);
   expect(first.width).toBeCloseTo(box.width * .97, 0);
   expect(first.height).toBeCloseTo(box.height * .97, 0);
@@ -519,9 +473,6 @@ test('a pressed pill opens into the card without growing in the last frame', asy
   expect(last.height).toBeCloseTo(open.height, 0);
 });
 
-// The panel goes full screen itself, and popups follow whatever goes full screen: moving this one
-// into its own container tore it down, and the app showed instead of the call. A popup opened from
-// the call in full screen goes inside it, and keeps its own layout there.
 test('full screen shows the video chat, with a popup opened from it on top', async({page}) => {
   await preparePopupSandbox(page, false);
   expect(await openStory(page, 'call/groupCallVideos')).toBeNull();
@@ -531,7 +482,6 @@ test('full screen shows the video chat, with a popup opened from it on top', asy
   await expect(page.locator('.popup-group-call')).toBeVisible();
   await expect(page.locator('.group-call')).toHaveClass(/is-full-screen/);
 
-  // the controls step aside until the pointer moves
   await page.mouse.move(300, 300);
   await page.mouse.move(320, 320);
   await page.locator('.group-call-buttons').getByRole('button', {name: 'Settings', exact: true}).click();
@@ -541,8 +491,6 @@ test('full screen shows the video chat, with a popup opened from it on top', asy
   expect(await page.evaluate(() => !!document.fullscreenElement?.classList.contains('group-call'))).toBe(true);
 });
 
-// The buttons say what they do under them, the way a private call's do (call/button.tsx), and the
-// words are their names. Over the video of a wide panel they go without them, as tdesktop's do.
 test('the call\'s buttons carry their names under them, and drop the words over the video', async({page}) => {
   await preparePopupSandbox(page, false);
   expect(await openStory(page, 'call/groupCallVideos')).toBeNull();

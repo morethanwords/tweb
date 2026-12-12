@@ -4,8 +4,6 @@
 
   gap: 0.75rem;
 
-  // * the combination reads left to right in any language, as the Keyboard Shortcuts tab shows it;
-  // * only as wide as its keys, so it still starts at the row's inline start
   direction: ltr;
   width: fit-content;
 }
@@ -38,7 +36,6 @@
   border-radius: 2px;
 
   color: white;
-  // background-color: #e0e3e5;
   background-color: hsl(from var(--secondary-color) h s calc(l + 8));
 
   transition: background-color 0.2s;
@@ -63,7 +60,6 @@
     }
 
     &.selected {
-      // background-color: hsl(from var(--primary-color) h s calc(l + 5));
       background-color: var(--primary-color);
     }
 

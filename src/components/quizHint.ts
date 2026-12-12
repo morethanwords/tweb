@@ -78,7 +78,7 @@ export const setQuizHint = (options: {
   setInnerHTML(textEl, options.textElement);
   options.appendTo.append(element);
 
-  void element.offsetLeft; // reflow
+  void element.offsetLeft;
   element.classList.add('active');
 
   const hide = () => {

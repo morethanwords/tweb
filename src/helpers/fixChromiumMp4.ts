@@ -75,16 +75,6 @@ function parseES_Descriptor(buf: Uint8Array) {
   return {decoderConfigDescriptor};
 }
 
-// function isoMakePath(box: any) {
-//   const path = []
-//   let cur = box
-//   while(cur._parent) {
-//     path.unshift(cur.type)
-//     cur = cur._parent
-//   }
-//   return path.join('.')
-// }
-
 const BROKEN_DSCI = [0x13, 0x88];
 // a proper working esds, containing:
 // - profile = AAC_LC, sample rate = 22050, channels = MONO
@@ -119,14 +109,12 @@ function fixMp4ForChromium(u8: Uint8Array) {
     if(esdsOffset === -1) break;
     pos = esdsOffset;
 
-    // validate size
-    const esdsSize = dv.getUint32(esdsOffset - 4); // mp4 box
+    const esdsSize = dv.getUint32(esdsOffset - 4);
     if(esdsSize < 0 || esdsOffset + esdsSize > u8.length) {
-      // invalid esds
       continue;
     }
 
-    // esds can only be inside mp4a
+    // Require a nearby mp4a sample entry so the AAC patch skips incidental esds matches.
     const mp4aOffset = findUint8ArrayBack(u8, MP4A, esdsOffset);
     if(mp4aOffset === -1 || esdsOffset - mp4aOffset > 100) continue;
 

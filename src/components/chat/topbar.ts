@@ -97,7 +97,6 @@ export default class ChatTopbar {
   private btnMore: HTMLElement;
 
   private autoDeleteBtnMenuOptions: ButtonMenuItemOptionsVerifiable;
-  /** The chat's own Delete, whose text depends on what the chat is (Delete Group, Leave Channel…). */
   private deleteChatBtnMenuOptions: ButtonMenuItemOptionsVerifiable;
 
   public plates: TopbarPlates;
@@ -126,15 +125,10 @@ export default class ChatTopbar {
   }
 
   public construct() {
-    // this.chat.log.error('Topbar construction');
-
     this.container = document.createElement('div');
     this.container.classList.add('sidebar-header', 'topbar', 'hide');
     this.container.dataset.floating = '0';
 
-    // Preview mode swaps the back arrow for a close icon — the popup wires this up to its
-    // own hide() via `chat.onPreviewClose`, and the folder back-unread badge is irrelevant
-    // here (there's no folder navigation behind a floating preview).
     const backIcon = this.chat.isPreview ? 'close' : 'left';
     this.btnBack = ButtonIcon(`${backIcon} sidebar-close-button`, {noRipple: true, ariaLabel: 'Close'});
     if(!this.chat.isPreview) {
@@ -143,7 +137,6 @@ export default class ChatTopbar {
       this.btnBack.append(this.btnBackBadge);
     }
 
-    // * chat info section
     this.chatInfoContainer = document.createElement('div');
     this.chatInfoContainer.classList.add('chat-info-container');
 
@@ -176,7 +169,6 @@ export default class ChatTopbar {
     person.append(content);
     this.chatInfo.append(person);
 
-    // * chat utils section
     this.chatUtils = document.createElement('div');
     this.chatUtils.classList.add('chat-utils');
 
@@ -212,9 +204,6 @@ export default class ChatTopbar {
     }
 
     this.chatUtils.append(...[
-      // this.chatAudio ? this.chatAudio.divAndCaption.container : null,
-      // this.pinnedMessage ? this.pinnedMessage.pinnedMessageContainer.divAndCaption.container : null,
-      // btnJoin / btnMute / btnDirectMessages moved into the chat-input control plate (see input.ts).
       this.btnCall,
       this.btnGroupCall,
       this.btnGroupCallMenu,
@@ -245,10 +234,6 @@ export default class ChatTopbar {
 
     this.plates.mount(this.floatingPlatesWrapper);
 
-    // * construction end
-
-    // * fix topbar overflow section
-
     this.listenerSetter.add(window)('resize', this.onResize);
     this.listenerSetter.add(mediaSizes)('changeScreen', this.onChangeScreen);
 
@@ -274,7 +259,6 @@ export default class ChatTopbar {
             return;
           }
 
-          // * a second click also cancels an opening that still waits for the profile
           this.appSidebarRight.toggleSidebar(!this.appSidebarRight.isShownOrOpening());
         } else {
           this.appSidebarRight.toggleSidebar(true);
@@ -383,7 +367,7 @@ export default class ChatTopbar {
     const isCallActive = !!(chat as MTChat.chat).pFlags?.call_active;
     const canManageCall = hasRights(chat, 'manage_call');
     if(type === 'nonadmin' && canManageCall && this.chat.isBroadcast) {
-      return false; // * hide live stream top button
+      return false;
     }
     const needActiveCall = !canManageCall;
     if(!isCallActive) {
@@ -804,7 +788,6 @@ export default class ChatTopbar {
 
         setAppSettings('logsDiffView', true);
 
-        // awaiting this doesn't help
         this.appSidebarRight.toggleSidebar(true, true);
 
         if(liteMode.isAvailable('animations')) await pause(100);
@@ -846,7 +829,6 @@ export default class ChatTopbar {
     }];
     this.deleteChatBtnMenuOptions = this.menuButtons[this.menuButtons.length - 1];
 
-    // the welcome messages section has one thing to offer: clearing them all (desktop's menu)
     this.menuButtons.forEach((button) => {
       const verify = button.verify;
       button.verify = () => this.chat.type !== ChatType.Welcome && (verify ? verify() : true);
@@ -883,7 +865,6 @@ export default class ChatTopbar {
     addContact(this.peerId, this.appSidebarRight);
   }
 
-  /** Bot we manage — opens the same tab as the profile's edit button. */
   public editBot() {
     if(!this.appSidebarRight.isTabExists(hotReloadGuard.tabs.AppEditBotTab)) {
       this.appSidebarRight.createTab(hotReloadGuard.tabs.AppEditBotTab).open(this.peerId);
@@ -949,10 +930,6 @@ export default class ChatTopbar {
     });
   })
 
-  /**
-   * The welcome section's menu holds one action, "Delete All": the button is there while there is
-   * something to delete. `load` asks the server on opening (shared with the list's own request).
-   */
   private async updateWelcomeMoreButton(load?: boolean) {
     const {peerId, btnMore} = this;
     if(this.chat.type !== ChatType.Welcome || !btnMore) return;
@@ -1013,8 +990,6 @@ export default class ChatTopbar {
       const size = folder.unreadUnmutedPeerIds.size;
       // * it is shown on handhelds only (`.back-unread-badge`): elsewhere a roll is for nobody
       setBadgeCount(this.btnBackBadge, size, formatNumber(size, 1), mediaSizes.isMobile);
-      // this.btnBack.classList.remove('tgico-left', 'tgico-previous');
-      // this.btnBack.classList.add(size ? 'tgico-previous' : 'tgico-left');
     });
 
     this.listenerSetter.add(rootScope)('chat_update', (chatId) => {
@@ -1067,7 +1042,7 @@ export default class ChatTopbar {
     });
 
     this.listenerSetter.add(rootScope)('right_sidebar_toggle', () => {
-      this.setFloating(); // * to calculate sponsored height
+      this.setFloating();
     });
 
     this.chat.addEventListener('setPeer', (mid, isTopMessage) => {
@@ -1157,7 +1132,6 @@ export default class ChatTopbar {
   };
 
   private onMuteClick = () => {
-    // * the topic's, as the menu item's own check and Unmute read it
     showMutePopup(this.peerId, this.chat.threadId);
   };
 
@@ -1174,7 +1148,6 @@ export default class ChatTopbar {
   };
 
   public destroy() {
-    // this.chat.log.error('Topbar destroying');
     this.listenerSetter.removeAll();
 
     this.status?.destroy();
@@ -1203,15 +1176,6 @@ export default class ChatTopbar {
   }
 
   private pinnedMessageSetupForKey: string | undefined;
-  /**
-   * Plate swap deferred from `setupPinnedMessageForPeer` until the
-   * bubbles-mount moment inside `bubbles.setPeer`. `kind='install'`
-   * carries a detached new plate and (optionally) a `prepareInitialPromise`
-   * that resolves once the new plate's content is rendered — awaited in
-   * `finishPeerChange`'s `Promise.all`, so by the time
-   * `revealPreparedPinnedMessage` runs the plate and bubbles paint together. `kind='destroy'` means the new peer has no plate,
-   * but the old one must stay visible until bubbles swap.
-   */
   private pendingPinnedSetup:
     | {kind: 'install', newPlate: ChatPinnedMessageController, prepareInitialPromise?: Promise<void>}
     | {kind: 'destroy'}
@@ -1247,7 +1211,6 @@ export default class ChatTopbar {
     }
     this.pinnedMessageSetupForKey = setupKey;
 
-    // Drop an orphaned pending plate from an even earlier peer change.
     if(this.pendingPinnedSetup?.kind === 'install') {
       this.pendingPinnedSetup.newPlate.destroy();
     }
@@ -1293,13 +1256,6 @@ export default class ChatTopbar {
     return prepareInitialPromise;
   }
 
-  /**
-   * Apply the deferred plate change synchronously. Called from the
-   * `finishPeerChange` sync callback, *after* `Promise.all(promises)`
-   * already awaited `prepareInitialPromise` — so the new plate's content
-   * is in the DOM by now. The install + reveal lands in the same task as
-   * the surrounding bubbles work, painting together.
-   */
   public revealPreparedPinnedMessage() {
     const pending = this.pendingPinnedSetup;
     if(!pending) {
@@ -1359,7 +1315,6 @@ export default class ChatTopbar {
     this.status?.destroy();
     const status = this.status = this.createStatus();
 
-    // * all at once: the auto-delete period is not awaited on its own before the rest starts
     const promises = [
       newAvatar?.readyThumbPromise,
       this.setTitleManual(),
@@ -1506,9 +1461,8 @@ export default class ChatTopbar {
           if(!middleware()) return;
           this.setTitle(count);
 
-          // ! костыль х2, это нужно делать в другом месте
           if(!count) {
-            this.chat.appImManager.setPeer(); // * close tab
+            this.chat.appImManager.setPeer();
 
             // ! костыль, это скроет закреплённые сообщения сразу, вместо того, чтобы ждать пока анимация перехода закончится
             const originalChat = this.chat.appImManager.chat;
@@ -1545,7 +1499,6 @@ export default class ChatTopbar {
           wrapOptions: {middleware},
           meAsNotes: this.chat.type === ChatType.Saved
         })
-        // generateTitleIcons(peerId)
       ]);
     }
 
@@ -1563,9 +1516,6 @@ export default class ChatTopbar {
       }
 
       replaceContent(this.title, titleEl);
-      // if(icons) {
-      //   this.title.append(...icons);
-      // }
     };
   }
 
@@ -1613,7 +1563,6 @@ export default class ChatTopbar {
     this.chat.updatePinnedFloatingHeight(reservedFloatingHeight);
   };
 
-  // * a count not known yet, or made unknown again while the history loads anew, is not a zero
   private setMessagesCount(el: I18n.IntlElement, key: LangPackKey, count: number | null, minusFirst?: boolean) {
     el.compareAndUpdate(typeof(count) !== 'number' ?
       {key: 'Loading', args: undefined} :
@@ -1809,5 +1758,4 @@ export default class ChatTopbar {
   }
 }
 
-// a method edited here takes effect on the open chats' top bars, without a reload (see @helpers/hotRegistry)
 if(import.meta.hot) import.meta.hot.accept();

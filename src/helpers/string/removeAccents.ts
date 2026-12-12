@@ -83,7 +83,6 @@ for(const to in FOLDED_TO) {
   }
 }
 
-/** A diacritic or a variation selector - what tdesktop's `IsDiacritic` drops */
 const DIACRITIC_REGEXP = /\p{Mn}/u;
 function isDiacritic(ch: string, code: number) {
   return DIACRITIC_REGEXP.test(ch) || code === 0x0674 || (code >= 0xFC5E && code <= 0xFC63);

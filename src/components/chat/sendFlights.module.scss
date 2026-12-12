@@ -1,8 +1,3 @@
-// The copies of what is being sent, drawn over the chat: in the composer, above the list and what the composer
-// holds, under the emoji panel (z-index 4), which the message lands under too.
-// The overlay is an origin, not a box; every part of a copy is laid out once, from it or from its parent's
-// corner, and then only moved, stretched and faded by the compositor. It is at the composer's bottom corner,
-// which stays where it is as the composer shrinks after a send.
 .overlay {
   position: absolute;
   left: 0;
@@ -11,17 +6,13 @@
   height: 0;
   z-index: 3;
   pointer-events: none;
-  // what the copies lay out is laid out here and nowhere else: of a size of its own, it is where a layout
-  // of them starts and stops
   contain: size layout style;
 
-  // a sticker or a GIF goes out of the panel it was chosen in, over it
   &.overPanel {
     z-index: 5;
   }
 }
 
-// laid out from their corner, as the parts of a background are (`bubbleShape.module.scss`)
 .flight,
 .window,
 .box {
@@ -36,7 +27,6 @@
   overflow: hidden;
 }
 
-// a picture grows from its middle
 .box {
   transform-origin: 50% 50%;
 }
@@ -45,7 +35,6 @@
   border-radius: 50%;
 }
 
-// the field's text as it was laid out in the field
 .fieldText {
   position: absolute !important;
   left: 0;
@@ -56,7 +45,6 @@
   background: none !important;
 }
 
-// the quote of the composer's reply panel, as big as it was there
 .quote {
   position: absolute !important;
   left: 0 !important;
@@ -65,7 +53,6 @@
   box-sizing: border-box;
 }
 
-// the bubble as it is laid out in the list, without its own background: the copy's background is it
 .bubble {
   position: absolute !important;
   left: 0 !important;
@@ -78,7 +65,6 @@
   background: none !important;
   box-shadow: none !important;
 
-  // the gradient of an outgoing bubble (`message-out-gradient`), out of the frame it is fixed to
   :global(.bubble-gradient),
   :global(.bubble-tail) {
     display: none !important;
@@ -96,8 +82,6 @@
   z-index: 0 !important;
 }
 
-// what holds such a picture in its message, there for the rules that style the picture through it, but neither
-// laid out nor drawn itself
 .context {
   display: contents !important;
 
@@ -107,8 +91,6 @@
   }
 }
 
-// what a box shows, filling it: over the place and the size of its own the copy of a control takes along
-// (`copyControl`) and over rules that place it where it stood (`.row-media`)
 .fill {
   position: absolute !important;
   inset: 0 !important;
@@ -117,7 +99,6 @@
   margin: 0 !important;
 }
 
-// what of the message is not seen while its copy flies into it, whatever transition it has
 .hidden.hidden {
   opacity: 0 !important;
   transition: none !important;

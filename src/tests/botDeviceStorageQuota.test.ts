@@ -4,11 +4,9 @@ import {SETTLED_BOT_STORES} from '@/tests/helpers/settledBotStores';
 
 const BOT_ID = 7 as BotId;
 
-// * the account's storage: each read and write takes a while, as IndexedDB does
 function makeManager() {
   const stored = new Map<string, string>();
   const manager = new AppBotsManager() as any;
-  // * the store is the account's user's
   manager.appStoragesManager = SETTLED_BOT_STORES;
   manager.webAppStorage = {
     get: async(key: string): Promise<string> => (await pause(1), stored.get(key)),

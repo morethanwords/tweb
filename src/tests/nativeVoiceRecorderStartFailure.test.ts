@@ -1,9 +1,3 @@
-/*
- * A voice message is recorded from the microphone through an AudioContext. When the recording cannot start
- * after the microphone was given (the context cannot take its stream, its worklet does not load), the
- * microphone has to be let go of: before, its tracks stayed live - the browser kept showing the microphone in
- * use - and the context stayed open, while stop() did nothing for a recorder that never started.
- */
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -81,7 +75,7 @@ test('a recorder whose start failed can start again', async() => {
   await expect(recorder.start()).rejects.toBe(mocks.workletError);
 
   mocks.workletError = undefined;
-  await expect(recorder.start()).rejects.toBeDefined(); // * jsdom has no AudioWorkletNode: it fails further on, again
+  await expect(recorder.start()).rejects.toBeDefined();
   expect(mocks.tracks).toHaveLength(2);
   mocks.tracks.forEach((track) => expect(track.stop).toHaveBeenCalled());
 });

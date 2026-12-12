@@ -11,7 +11,6 @@ const USE_FIX = IS_CHROMIUM;
 export const SHOULD_HANDLE_VIDEO_LEAK = USE_FIX;
 
 export async function onVideoLeak(video: HTMLVideoElement) {
-  // console.error('video is stuck', video.src, video, video.paused, videoPlaybackQuality);
   const firstElementChild = video.firstElementChild as HTMLSourceElement;
   if(!firstElementChild) {
     video.src = '';
@@ -44,7 +43,6 @@ export async function testVideoLeak(
   return onVideoLeak(video);
 }
 
-// * fix new memory leak of chrome
 export default async function handleVideoLeak(
   video: HTMLVideoElement,
   loadPromise?: Promise<any>
@@ -83,12 +81,10 @@ export default async function handleVideoLeak(
 }
 
 const eventsOrder = [
-  // 'timeupdate',
   'seeked',
   'canplay',
   'canplaythrough',
   'seeking'
-  // 'play'
 ];
 const eventsOrderLength = eventsOrder.length;
 
@@ -105,11 +101,6 @@ function onVideoLeakListener(e: Event) {
   ) {
     return;
   }
-
-  // const needLog = target.parentElement.dataset.docId === '';
-  // if(needLog) {
-  //   console.log('video event', event/* , target */, target.currentTime, target.duration);
-  // }
 
   let cache = sawEvents.get(target);
   if(!cache) {
@@ -130,8 +121,6 @@ function onVideoLeakListener(e: Event) {
       return;
     }
 
-    // console.log('bad video', target.currentTime, target.duration);
-
     const fallbackCallback = leakVideoFallbacks.get(target);
     if(fallbackCallback) {
       fallbackCallback();
@@ -140,23 +129,6 @@ function onVideoLeakListener(e: Event) {
       onVideoLeak(target).catch(noop);
     }
   }
-
-  // const lastEvent = sawEvents.get(target);
-  // if(!lastEvent) {
-  //   if(eventsOrder[0] === event) {
-  //     sawEvents.set(target, event);
-  //   }
-  // } else if(lastEvent !== event) {
-  //   const lastEventIndex = eventsOrder.indexOf(lastEvent);
-  //   const shouldBeEvent = eventsOrder[lastEventIndex + 1];
-  //   if(shouldBeEvent === event) { // save event for next check
-  //     sawEvents.set(target, event);
-  //   } else if(!shouldBeEvent) { // saw all events
-  //     onVideoLeak(target).catch(noop);
-  //   } else { // wrong event
-  //     sawEvents.delete(target);
-  //   }
-  // }
 }
 
 function attachVideoLeakListener(element: HTMLElement | Document, event: string) {

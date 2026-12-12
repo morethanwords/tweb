@@ -21,8 +21,7 @@ type EmojiLangPack = {
   },
   version: number,
   langCode: string,
-  // * how its differences were applied: a pack kept before they added and took out emoji (it replaced a keyword's emoji
-  // * with those to add or to take out) may hold keywords with wrong emoji, and is fetched whole once more
+  // a pack kept before differences replaced a keyword's emoji (format 0) may hold wrong emoji and is fetched whole again
   format: number
 };
 
@@ -39,7 +38,6 @@ const RECENT_MAX_LENGTH = 32;
 
 type EmojiType = 'native' | 'custom';
 type EmojiGroupType = 'esg' | 'stickers' | 'status' | 'profilePhoto';
-// * the stickers panel has groups of its own, as tdesktop's EmojiStatuses::requestStickerGroups asks for them
 const EMOJI_GROUPS_METHODS: {[type in EmojiGroupType]: 'messages.getEmojiGroups' | 'messages.getEmojiStickerGroups' | 'messages.getEmojiStatusGroups' | 'messages.getEmojiProfilePhotoGroups'} = {
   esg: 'messages.getEmojiGroups',
   stickers: 'messages.getEmojiStickerGroups',
@@ -68,66 +66,6 @@ export class AppEmojiManager extends AppManager {
 
   private emojiGroups: {[type in EmojiGroupType]?: MaybePromise<{group: EmojiGroup, document: MyDocument}[]>} = {};
 
-  /* public getPopularEmoji() {
-    return stateStorage.get('emojis_popular').then((popEmojis) => {
-      var result = []
-      if (popEmojis && popEmojis.length) {
-        for (var i = 0, len = popEmojis.length; i < len; i++) {
-          result.push({code: popEmojis[i][0], rate: popEmojis[i][1]})
-        }
-        callback(result)
-        return
-      }
-
-      return stateStorage.get('emojis_recent').then((recentEmojis) => {
-        recentEmojis = recentEmojis || popular || []
-        var shortcut
-        var code
-        for (var i = 0, len = recentEmojis.length; i < len; i++) {
-          shortcut = recentEmojis[i]
-          if (Array.isArray(shortcut)) {
-            shortcut = shortcut[0]
-          }
-          if (shortcut && typeof shortcut === 'string') {
-            if (shortcut.charAt(0) == ':') {
-              shortcut = shortcut.substr(1, shortcut.length - 2)
-            }
-            if (code = shortcuts[shortcut]) {
-              result.push({code: code, rate: 1})
-            }
-          }
-        }
-        callback(result)
-      });
-    });
-  }
-
-  function pushPopularEmoji (code) {
-    getPopularEmoji(function (popularEmoji) {
-      var exists = false
-      var count = popularEmoji.length
-      var result = []
-      for (var i = 0; i < count; i++) {
-        if (popularEmoji[i].code == code) {
-          exists = true
-          popularEmoji[i].rate++
-        }
-        result.push([popularEmoji[i].code, popularEmoji[i].rate])
-      }
-      if (exists) {
-        result.sort(function (a, b) {
-          return b[1] - a[1]
-        })
-      } else {
-        if (result.length > 41) {
-          result = result.slice(0, 41)
-        }
-        result.push([code, 1])
-      }
-      ConfigStorage.set({emojis_popular: result})
-    })
-  } */
-
   public getEmojiKeywords(langCode: string = App.langPackCode) {
     const promise = this.getKeywordsPromises[langCode];
     if(promise) {
@@ -149,7 +87,6 @@ export class AppEmojiManager extends AppManager {
 
       validateInitObject(EMOJI_LANG_PACK, pack);
 
-      // important
       pack.langCode = langCode;
       this.keywordLangPacks[langCode] = pack;
 
@@ -159,9 +96,7 @@ export class AppEmojiManager extends AppManager {
       }).then((keywordsDifference) => {
         pack.version = keywordsDifference.version;
 
-        // * a difference adds the emoji of an `emojiKeyword` to its keyword and takes those of an `emojiKeywordDeleted`
-        // * out of it, as tdesktop's ApplyDifference does: the keyword's other emoji stay (from version 0 every keyword
-        // * comes as an addition)
+        // a difference adds the emoji of `emojiKeyword` and removes those of `emojiKeywordDeleted`, as tdesktop does (from version 0 every keyword comes as an addition)
         const packKeywords = pack.keywords;
         for(const entry of keywordsDifference.keywords) {
           const {keyword, emoticons} = entry;
@@ -245,7 +180,6 @@ export class AppEmojiManager extends AppManager {
 
     q = q.toLowerCase().replace(/_/g, ' ');
 
-    // const perf = performance.now();
     let emojis: Array<string>/* , docIds: Array<DocId> */;
     if(q.trim()) {
       const set = this.index.search(q, minChars);
@@ -275,25 +209,6 @@ export class AppEmojiManager extends AppManager {
     });
 
     appEmojis.length = Math.min(limit, appEmojis.length);
-    // docIds = emojis.reduce((acc, emoji) => {
-    //   acc.push(...customEmojiIndex.search(emoji));
-    //   return acc;
-    // }, []);
-
-    // docIds = filterUnique(docIds);
-    // docIds.length = Math.min(40, docIds.length);
-
-    // appEmojis.push(
-    //   ...(docIds || []).map((docId) => ({docId, emoji: ''})),
-    //   ...emojis.map((emoji) => ({emoji}))
-    // );
-    // console.log('searchEmojis', q, 'time', performance.now() - perf);
-
-    /* for(let i = 0, length = emojis.length; i < length; ++i) {
-      if(emojis[i].includes(zeroWidthJoiner) && !emojis[i].includes('\ufe0f')) {
-        emojis[i] += '\ufe0f';
-      }
-    } */
 
     return appEmojis;
   }
@@ -408,9 +323,7 @@ export class AppEmojiManager extends AppManager {
       do {
         const ids = allIds.splice(0, 100);
         const promise = this.getCustomEmojiDocuments(ids).then((docs) => {
-          // * by id, as the other clients take them (tdesktop, tdlib, Android): the answer is not bound to the order
-          // * asked, and an id the server does not know may be left out of it - every id asked is answered, that one
-          // * with nothing, or it would be asked for again and again and its emoji wait for ever
+          // by id: the answer is not bound to the order asked, and an unknown id is answered with nothing, or it would be asked again forever
           const byId = new Map(docs.filter(Boolean).map((doc) => ['' + doc.id, doc]));
           ids.forEach((docId) => {
             const deferred = this.getCustomEmojiDocumentPromises.get(docId);

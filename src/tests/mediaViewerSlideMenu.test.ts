@@ -1,6 +1,5 @@
 import createSlideMenu from '@components/mediaViewer/slideMenu';
 
-// * the viewer as the menus see it: a slide generation, bumped on every slide, and the slide's target
 function makeViewer() {
   const viewer = {
     id: 1,
@@ -34,7 +33,6 @@ describe('a menu of the media viewer', () => {
     const toggle = slideMenu.toggle();
     toggle.onOpenBefore();
     viewer.page(2);
-    // * built after the page: its items were chosen for the slide that went
     toggle.onOpen();
     expect(toggle.canOpen()).toBe(false);
     expect(slideMenu.target()).toBeUndefined();
@@ -47,7 +45,7 @@ describe('a menu of the media viewer', () => {
     toggle.onOpen();
 
     viewer.page(2);
-    // * reused as it closes: `ButtonMenuToggle` asks `onOpenBefore` only, the items stay the first slide's
+    // When ButtonMenuToggle reuses a closing menu, it calls onOpenBefore without rebuilding the items or calling onOpen.
     toggle.onOpenBefore();
     expect(slideMenu.target()).toBeUndefined();
   });

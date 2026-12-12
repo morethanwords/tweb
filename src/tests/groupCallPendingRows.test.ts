@@ -117,7 +117,6 @@ describe('a group call\'s invitations in its list', () => {
     const {list} = makeList();
     await addParticipant(list, 10, 5);
     await addParticipant(list, 20, 9);
-    // a chain-only member: `date: 0`
     await addParticipant(list, 30, 0);
     await list.setPendingInvites([invite(41, false), invite(40, true)]);
 
@@ -138,7 +137,6 @@ describe('a group call\'s invitations in its list', () => {
     expect(pendingRow.querySelector('.group-call-participant-pending-icon')).not.toBeNull();
     expect(pendingRow.querySelector('canvas')).toBeNull();
     expect(pendingRow.classList.contains('is-pending')).toBe(true);
-    // nothing about a participant is asked for an invitation's row
     expect(instance.getParticipantRow).not.toHaveBeenCalled();
     expect(list.isPendingRow(40 as PeerId)).toBe(true);
     list.destroy();
@@ -176,7 +174,6 @@ describe('a group call\'s invitations in its list', () => {
 
     expect(list.isPendingRow(40 as PeerId)).toBe(false);
     expect(row(list, 40).querySelector('.muted-icon')).not.toBeNull();
-    // the instance's stale word gives them no invitation's row back
     await list.setPendingInvites([invite(40, true)]);
     expect(list.isPendingRow(40 as PeerId)).toBe(false);
     list.destroy();

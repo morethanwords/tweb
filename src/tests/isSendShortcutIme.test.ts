@@ -1,9 +1,6 @@
 import {setAppSettingsSilent} from '@stores/appSettings';
 import {isNewLineShortcutPressed, default as isSendShortcutPressed} from '@helpers/dom/isSendShortcutPressed';
 
-// The Enter that confirms an IME's candidate is not a send: WebKit reports it with isComposing already false
-// (the composition has ended by then) and keyCode 229, the code of a key an IME has taken.
-
 const enter = (init: KeyboardEventInit & {keyCode?: number} = {}) => {
   const event = new KeyboardEvent('keydown', {key: 'Enter', ...init});
   if(init.keyCode !== undefined) Object.defineProperty(event, 'keyCode', {value: init.keyCode});

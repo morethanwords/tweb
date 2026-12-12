@@ -2,11 +2,6 @@ import overlayChosenReactions, {ChosenReactions} from '@appManagers/utils/reacti
 import {chosenCount, count, fire, heart, like, paid, reactionsOf} from '@/tests/helpers/reactions';
 import type {MessagePeerReaction, MessageReactions, Peer, Reaction, ReactionCount} from '@layer';
 
-// The server's reactions of a message with the user's own as last sent put over them (tdesktop's MessageReactions::add
-// and ::remove over its list): counted in where the server does not count them yet, counted out where it counts ones no
-// longer chosen, the user among the recent ones of each they put on - and nothing put over twice, as the server's every
-// update may come with them put over it.
-
 const me: Peer = {_: 'peerUser', user_id: 1};
 const someone: Peer = {_: 'peerUser', user_id: 2};
 

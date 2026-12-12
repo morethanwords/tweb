@@ -39,8 +39,6 @@ describe('mergeEntities', () => {
   });
 
   test('merges thousands of entities into thousands at once', () => {
-    // A paragraph of a message: thousands of bold letters, then line breaks for the text to find. Each
-    // break was checked against every bold letter: seconds of the tab's and the worker's time.
     const bold = 4000, breaks = 40000;
     const current = Array.from({length: bold}, (_, i) => entity('messageEntityBold', i, 1));
     const found = Array.from({length: breaks}, (_, i) => entity('messageEntityLinebreak', bold + i, 1));

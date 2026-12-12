@@ -69,7 +69,6 @@ export default function createContextMenu<T extends ButtonMenuItemOptionsVerifia
   let element: HTMLElement;
   let destroyed = false;
   let openGeneration = 0;
-  // * the menu last put up is up while it is active
   const isOpen = () => !!element?.classList.contains('active');
 
   const open = (e: ContextMenuEvent) => {

@@ -1,9 +1,3 @@
-/*
- * With a passcode on, a push comes encrypted with the key of the account it is for, and whoever decrypts it - a tab,
- * for a click on its notification - holds the keys of every signed-in account. What it decrypts says whose key it
- * was, and the service worker finds that account by the place of the key's id, a slot nobody is signed in to
- * included.
- */
 import '@helpers/peerIdPolyfill';
 import bytesToHex from '@helpers/bytes/bytesToHex';
 import bytesToBase64 from '@helpers/bytes/bytesToBase64';
@@ -20,7 +14,6 @@ const pushKeys: Record<number, Uint8Array> = {
   3: new Uint8Array(256).map((_, i) => 255 - i)
 };
 
-// * accounts 1 and 3 are signed in, the slot between them is empty
 vi.mock('@appManagers/appManagersManager', () => ({
   default: {
     getManagersByAccount: async() => ({
@@ -36,7 +29,6 @@ vi.mock('@lib/accounts/accountController', () => ({
 }));
 vi.mock('@lib/passcode/deferredIsUsingPasscode', () => ({default: {isUsingPasscode: async() => true}}));
 
-// * as the server does it: the length and the JSON, encrypted as an MTProto 2.0 message from the server
 async function encryptPush(push: object, key: Uint8Array) {
   const json = new TextEncoder().encode(JSON.stringify(push));
   const plain = new Uint8Array(Math.ceil((4 + json.length) / 16) * 16);
@@ -67,7 +59,6 @@ describe('a push encrypted for one of the accounts', () => {
     expect(keysIdsBase64).toHaveLength(3);
     expect(keysIdsBase64[1]).toBeUndefined();
 
-    // * an encrypted push starts with its key's id
     const forThird = await encryptPush({loc_key: 'MESSAGE_TEXT', user_id: 300}, pushKeys[3]);
     expect(forThird.startsWith(keysIdsBase64[2])).toBe(true);
     expect(forThird.startsWith(keysIdsBase64[0])).toBe(false);

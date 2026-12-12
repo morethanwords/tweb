@@ -1,8 +1,3 @@
-// Anchored ephemeral messages: a bot answers a button press by showing the pressing user a
-// private version of the message the button is on, in place of the original. The client keeps
-// the original and restores it once the private version is deleted — by the bot, or by the user
-// through Revert.
-
 export const ANCHOR_CALLBACKS = {
   replace: 'anchor-replace',
   edit: 'anchor-edit',
@@ -16,7 +11,6 @@ const PRIVATE_KEYBOARD = {
   ]]
 };
 
-/** The ordinary message everybody sees, carrying the button that replaces it for one user. */
 export function makeAnchorMessage(chatId) {
   return {
     chat_id: chatId,

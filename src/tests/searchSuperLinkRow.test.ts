@@ -1,27 +1,14 @@
-/*
- * A row of the Links tab is one link to the message's address: its title, picture and description (the site's or the
- * sender's to write) open it, and the address is printed under the description. So:
- * - a message that hides its address asks in the row as it does in the chat: a preview the server did not mark safe, a
- *   text link that does not read as its address (unless the host is whitelisted);
- * - the description is a few lines at most, apart from the address, which it cannot push out of sight;
- * - the address is printed decoded for reading, but not its invisible characters: a direction control would make it
- *   read as another;
- * - the row opens the whole address, not the part of it that a search for links in it finds.
- */
-
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {Message, MessageEntity, MessageMedia} from '@layer';
 import {getMiddleware} from '@helpers/middleware';
 import {setAppStateSilent} from '@stores/appState';
 
 vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
-// the time a message was sent at needs a language pack, and is not what is tested
 vi.mock('@components/wrappers/sentTime', () => ({default: () => document.createElement('span')}));
 
 const HIDDEN_URL = 'https://example.com/login';
 const WHITELISTED_URL = 'https://telegram.org/login';
 
-// * the question itself is the link processor's: here it is enough that the row asks for it, and it cancels the click
 const showMaskedAlert = vi.fn((_anchor: HTMLAnchorElement, e: Event) => e.preventDefault());
 
 let processUrlFilter: (options: {message: Message.message, promises: Promise<any>[], middleware: ReturnType<ReturnType<typeof getMiddleware>['get']>}) => Promise<{element: HTMLElement}>;
@@ -94,12 +81,10 @@ async function renderRow(message: Message.message) {
 const textLink = (url: string, text = 'Log in once more'): MessageEntity[] =>
   [{_: 'messageEntityTextUrl', offset: 0, length: text.length, url}];
 
-/** Presses `element`; whether the press was left to open its link, nothing asked first. */
 function press(element: Element) {
   return element.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true}));
 }
 
-/** The address the row prints: the last link of its subtitle */
 function printedAddress(row: HTMLElement) {
   const links = row.querySelectorAll<HTMLAnchorElement>('.row-subtitle a');
   return links[links.length - 1];
@@ -111,7 +96,6 @@ describe('a row of the Links tab', () => {
     expect(press(row.querySelector('.row-title'))).toBe(false);
     expect(showMaskedAlert).toHaveBeenCalledTimes(1);
     expect(showMaskedAlert.mock.calls[0][0]).toBe(row);
-    // * a middle click is answered by this name
     expect(row.dataset.callback).toBe('showMaskedAlert');
   });
 
@@ -144,7 +128,6 @@ describe('a row of the Links tab', () => {
     const row = await renderRow(makeMessage('Log in once more' + '\n'.repeat(130) + '.', textLink(HIDDEN_URL)));
     const description = row.querySelector('.search-super-link-description');
     expect(description?.textContent).toContain('Log in once more');
-    // * its own text's direction, whatever the interface's
     expect(description.getAttribute('dir')).toBe('auto');
     const address = printedAddress(row);
     expect(address.href).toBe(HIDDEN_URL);
@@ -158,8 +141,6 @@ describe('a row of the Links tab', () => {
 
   test('prints the address decoded, but not the characters it is not drawn as', async() => {
     const text = await printAddress('https://x.test/%E2%81%A9%E2%80%8Fhttps://paypal.com/?%E2%80%8E%D0%BF%D1%80%D0%B8%D0%B2%D0%B5%D1%82');
-    // * the isolates, embeddings and overrides: the printed address is isolated left to right, and one of them would end
-    // * that or turn it around (a mark only orders what is around it, which nothing inside the isolation is)
     expect(text).not.toMatch(/[⁦-⁩‪-‮]/);
     expect(text).toContain('привет');
     expect(text.startsWith('https://x.test/')).toBe(true);

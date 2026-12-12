@@ -8,7 +8,6 @@ type TestTab = {
   isConfirmationNeededOnClose?: () => Promise<void>
 };
 
-// * the slider's tabs by id: each fake tab is its own id
 const tabsOf = <T>(history: T[]) => new Map(history.map((tab) => [tab, tab]));
 
 function createSlider(historyTabIds: TestTab[]) {
@@ -83,8 +82,6 @@ describe('SidebarSlider closeTabsUntilTab', () => {
   });
 });
 
-// * a screen closed once what it waited for is done (a folder deleted, its changes saved) may be closed by then: the
-// * user went back while the request was on its way. Closing it again took the place of another screen
 describe('SidebarSlider closeTabIfOpen', () => {
   it('closes a tab that is open', () => {
     const tab = {id: 'edit', close: vi.fn()};
@@ -111,7 +108,6 @@ describe('SidebarSlider back history', () => {
     navigations().forEach((item: any) => appNavigationController.removeItem(item));
   });
 
-  // * a tab opened on top of the slider: in its history, with an entry of its own
   function openTab(slider: any, tab: any) {
     slider.historyTabIds.push(tab);
     slider.pushNavigationItem(tab);
@@ -133,7 +129,6 @@ describe('SidebarSlider back history', () => {
     expect(slider.historyTabIds).toEqual([first, last]);
     expect(navigations()).toHaveLength(2);
 
-    // the back arrow closes the last tab, then the first, and asks nobody for the removed one
     slider.onCloseBtnClick();
     expect(slider.historyTabIds).toEqual([first]);
     slider.onCloseBtnClick();
@@ -162,7 +157,6 @@ describe('SidebarSlider back history', () => {
     const top = makeTab();
     const slider = createRealSlider([first, top]);
     slider.onTabsCountChange = vi.fn();
-    // * the next page of a popup over the column (Send Gift, the email setup): Back goes to its first page
     const popupPage = {type, onPop: () => false};
     appNavigationController.pushItem(popupPage);
 
@@ -171,7 +165,6 @@ describe('SidebarSlider back history', () => {
     expect(navigations()).toHaveLength(2);
     expect(navigations()).toContain(popupPage);
 
-    // * the last one too: the column has no tab open, the popup's page is still there
     slider.closeTab(first);
     expect(navigations()).toEqual([popupPage]);
     expect(slider.hasTabsInNavigation()).toBe(false);
@@ -199,7 +192,6 @@ describe('SidebarSlider back history', () => {
       expect(slider.historyTabIds).toEqual([]);
     }
 
-    // * the profile of the right column is one tab, reused: what it keeps is only what the navigation still has
     openTab(slider, profile);
     expect(slider.navigationItemsByTab.get(profile)).toEqual(navigations());
   });

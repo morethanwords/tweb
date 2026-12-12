@@ -124,7 +124,6 @@ describe('DialogsPlaceholder', () => {
       const container = document.createElement('div');
       const scrollable = {container: document.createElement('div')} as any;
       const onRemove = vi.fn();
-      // * a list whose rows it measures is in a tab not shown (the chat list under Settings)
       placeholder.attach({container, rect: {width: 0, height: 0}, onRemove, blockScrollable: scrollable});
       expect(scrollable.container.style.overflowY).toBe('hidden');
 

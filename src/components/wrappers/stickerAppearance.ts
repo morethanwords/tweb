@@ -1,9 +1,3 @@
-/**
- * Per-container thumb controller for wrapSticker's lottie path: shows an instant
- * silhouette, upgrades it to a preview image, then retires it (and any adopted
- * prior-generation media) once the player's canvas is provably on screen. Disposal
- * only makes it inert - the next generation adopts whatever DOM is left.
- */
 import type LottiePlayer from '@lib/lottie/lottiePlayer';
 import liteMode from '@helpers/liteMode';
 import {MOUNT_CLASS_TO} from '@config/debug';
@@ -34,15 +28,13 @@ export default function createStickerAppearance({container, thumbKey, middleware
 }) {
   let disposed = false;
   let mediaArrived = false;
-  let underlay: HTMLElement; // current silhouette / preview image
-  const previous: HTMLElement[] = []; // adopted prior-generation media, retired under the new layer
+  let underlay: HTMLElement;
+  const previous: HTMLElement[] = [];
 
   middleware?.onClean(() => {
     disposed = true;
   });
 
-  // adopt a reused container's leftovers: reuse a same-key thumb as the underlay, keep
-  // other media beneath until the new frame presents (the premium lock and DIVs stay)
   for(const child of Array.from(container.children) as HTMLElement[]) {
     if(child.classList.contains('premium-sticker-lock') || child.tagName === 'DIV') continue;
     else if(!underlay && child.dataset.stickerThumb === thumbKey) underlay = child;
@@ -50,8 +42,6 @@ export default function createStickerAppearance({container, thumbKey, middleware
   }
 
   const canBuildSilhouette = () => !disposed && !mediaArrived && !underlay && !previous.length;
-  // previous media blocks a plain image insert (a re-wrapped reaction keeps its full-res
-  // img); only onlyThumb re-wraps (replacePreviousMedia) replace it
   const canBuildImage = () => !disposed && !mediaArrived && underlay?.tagName !== 'IMG' && (replacePreviousMedia || !previous.length);
 
   const setSilhouette = (svg: SVGSVGElement) => {
@@ -95,16 +85,11 @@ export default function createStickerAppearance({container, thumbKey, middleware
     underlay = undefined;
     previous.length = 0;
 
-    // Cross-fade the canvas over the lightweight vector silhouette. A raster underlay stays
-    // fully opaque until the removal below, so fading over one would keep showing the loading
-    // state after the media became available. Callers that render an already-settled frame
-    // (such as a read dice) explicitly opt out with needFadeIn=false.
+    // A raster underlay stays opaque until presentation, so fading over it would prolong the loading state.
     const fade = needFadeIn !== false &&
       (needFadeIn || !top || top.tagName === 'svg') &&
       liteMode.isAvailable('animations');
 
-    // the canvas is attached and on top of the thumb by now (the player mounts it before
-    // firstFrame); fade it in over an empty cell or the vector silhouette on cold start
     if(fade && canvas) {
       canvas.classList.add('fade-in');
       await whenAnimationEnd(canvas, 400);
@@ -129,6 +114,4 @@ export default function createStickerAppearance({container, thumbKey, middleware
   };
 }
 
-// debug-mounted (like lottieLoader/liteMode) so the browser no-blink test can drive the real
-// controller against a local .tgs without bootstrapping the whole wrapSticker/doc pipeline
 MOUNT_CLASS_TO && (MOUNT_CLASS_TO.createStickerAppearance = createStickerAppearance);

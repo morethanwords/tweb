@@ -3,7 +3,6 @@ import onCanvasRestored, {isCanvasContextLost} from '@helpers/canvas/onCanvasRes
 import DotRendererCore from '@components/dotRendererCore';
 import {FakeCanvas, FakeWebGLCounters, makeFakeWebGL2Context} from '@/tests/helpers/fakeWebGL';
 
-/** A canvas whose 2D context a lost GPU takes and gives back, as Chromium does it. */
 function makeCanvas() {
   const canvas = new EventTarget() as EventTarget & {lost: boolean, getContext: () => unknown};
   canvas.lost = false;
@@ -72,7 +71,6 @@ describe('the spoilers\' simulation after a lost GPU', () => {
     vi.unstubAllGlobals();
   });
 
-  // * on canvases of a worker's kind, in contexts that count the programs made in them and those let go
   function makeCore(shadersLoaded = true) {
     const shaderTexts = (DotRendererCore as any).shaderTexts as {[url: string]: string};
     if(shadersLoaded) shaderTexts[VERTEX_URL] = shaderTexts[FRAGMENT_URL] = 'void main() {}';
@@ -103,7 +101,6 @@ describe('the spoilers\' simulation after a lost GPU', () => {
     expect(lost.defaultPrevented).toBe(true);
 
     canvas.dispatchEvent(new Event('webglcontextrestored'));
-    // * a context given back is no source a 2D canvas can draw from (Chromium), so it is let go for a new one
     expect(lostContexts.length).toBe(1);
     expect(lostContexts[0]).toBe(canvas.context);
     expect(core.canvas).not.toBe(canvas);
@@ -112,7 +109,6 @@ describe('the spoilers\' simulation after a lost GPU', () => {
     expect(getPrograms()).toBe(2);
     expect(onRestored).toHaveBeenCalledTimes(1);
 
-    // * and the new canvas goes through the same the next time
     const next = core.canvas;
     next.dispatchEvent(new Event('webglcontextrestored'));
     expect(core.canvas).not.toBe(next);
@@ -129,7 +125,6 @@ describe('the spoilers\' simulation after a lost GPU', () => {
 
     const current = core.canvas;
     core.destroy();
-    // * a redraw asked for before, a frame away, draws nothing
     expect(() => core.draw()).not.toThrow();
     current.dispatchEvent(new Event('webglcontextrestored'));
     expect(core.canvas).toBe(current);
@@ -150,7 +145,6 @@ describe('the spoilers\' simulation after a lost GPU', () => {
     loading.forEach((loaded) => loaded(new Response('void main() {}')));
     await expect(initPromise).resolves.toBe(true);
     expect(core.inited).toBe(true);
-    // * what was drawn while it loaded is drawn again with it
     expect(onRestored).toHaveBeenCalledTimes(1);
     expect(counters.shaders).toEqual([fresh.context, fresh.context]);
     expect(counters.programs).toEqual([fresh.context]);
@@ -197,7 +191,6 @@ describe('the spoilers\' simulation after a lost GPU', () => {
 
     counters.isLost = true;
     loading.forEach((loaded) => loaded(new Response('void main() {}')));
-    // * a browser may never give the context back: nothing waits for it
     await expect(initPromise).resolves.toBe(false);
     expect(core.inited).toBeFalsy();
     expect(counters.shaders).toEqual([]);

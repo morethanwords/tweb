@@ -1,11 +1,3 @@
-/*
- * What a story is handed when it opens.
- *
- * A story asks for a peer by KIND ("a channel", "a bot") rather than by id, so the same story can be
- * built from the fixtures or from the signed-in session's own dialogs. Everything the two modes
- * disagree about lives behind this interface; a story never learns which one it got.
- */
-
 import type {Message} from '@layer';
 import type {MyStarGift} from '@appManagers/appGiftsManager';
 import rootScope from '@lib/rootScope';
@@ -29,12 +21,10 @@ import {
 export type StoryPeerKind = 'private' | 'group' | 'supergroup' | 'channel' | 'bot' | 'self';
 
 export type PopupStoryContext = {
-  /** False for the fixtures, true when the story is built from the signed-in session. */
   isLive: boolean,
   peer(kind: StoryPeerKind): PeerId,
   mid(kind?: StoryPeerKind): number,
   message(kind?: StoryPeerKind): Message.message,
-  /** The chat controller a composer popup needs. Live: the one actually open. */
   chat(): any,
   gift(): MyStarGift,
   uniqueGift(): MyStarGift
@@ -59,7 +49,6 @@ export const mockContext: PopupStoryContext = {
   uniqueGift: () => myUniqueStarGift
 };
 
-/** What a live context could not find in the session; the panel shows it so the gap is not silent. */
 export type LiveContextGaps = StoryPeerKind[];
 
 function pickPeers(dialogs: {peerId: PeerId, top_message?: number}[]) {
@@ -84,11 +73,6 @@ function pickPeers(dialogs: {peerId: PeerId, top_message?: number}[]) {
   return found;
 }
 
-/**
- * Builds a context out of the running session: the currently open chat wins for its own kind, the
- * rest come from the dialog list. Kinds the account simply has none of (no channels, no bots) fall
- * back to the fixtures and are reported in `gaps`.
- */
 export async function createLiveContext(): Promise<{context: PopupStoryContext, gaps: LiveContextGaps}> {
   const {default: appImManager} = await import('@lib/appImManager');
   const managers = rootScope.managers;
@@ -96,7 +80,6 @@ export async function createLiveContext(): Promise<{context: PopupStoryContext, 
   const {dialogs} = await managers.dialogsStorage.getDialogs({limit: 200}) as any;
   const found = pickPeers(dialogs || []);
 
-  // The chat on screen is the one the user is looking at — prefer it for whatever kind it is.
   const openChat = appImManager.chat;
   const openPeerId = openChat?.peerId;
   if(openPeerId) {
@@ -128,7 +111,6 @@ export async function createLiveContext(): Promise<{context: PopupStoryContext, 
         const message = entry && apiManagerProxy.getMessageByPeer(entry.peerId, entry.mid);
         return (message as Message.message) ?? mockContext.message(kind);
       },
-      // The real chat controller, so a composer popup sends into the chat the user has open.
       chat: () => openChat ?? mockContext.chat(),
       gift: () => ownGifts[0] ?? mockContext.gift(),
       uniqueGift: () => ownUnique ?? mockContext.uniqueGift()

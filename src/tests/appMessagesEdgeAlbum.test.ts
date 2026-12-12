@@ -22,12 +22,6 @@ function makeMessage(mid: number, groupedId?: string): Message.message {
   } as Message.message;
 }
 
-/**
- * A page of a channel's history as the server gives it (newest first, an album's items by their grouped id), loaded
- * into a history that may hold slices already (`bottomSlice`: one known to reach the newest message), as a chat's
- * bubbles ask for it (`leaveOutEdgeAlbums`) unless said otherwise: the slice the page ends up in, and the second
- * requests made for albums
- */
 async function loadPage({page, slices = [], bottomSlice, offsetId = 0, addOffset = 0, offsetIdOffset, leaveOutEdgeAlbums = true}: {
   page: [mid: number, groupedId?: string][],
   leaveOutEdgeAlbums?: boolean,
@@ -89,7 +83,6 @@ describe('an album a page of the history ends in', () => {
   });
 
   it('is asked for whole for a reader that tells the end by a page shorter than asked for', async() => {
-    // * the profile's Saved tab
     const {history, fills} = await loadPage({
       page: [[106], [105], [104], [103, 'a'], [102, 'a'], [101, 'a']],
       leaveOutEdgeAlbums: false
@@ -154,7 +147,6 @@ describe('an album a page of the history ends in', () => {
   });
 
   it('stays at an end of the history the slice knows, which nothing goes on past', async() => {
-    // * not the bottom end by itself (offset_id_offset 5 with 4 newer), as the server answers for a basic group
     const {history, fills, maxId} = await loadPage({
       page: [[160, 'a'], [159, 'a'], [158, 'a'], [157, 'a'], [153], [152]],
       bottomSlice: [153, 152, 151],
@@ -169,7 +161,6 @@ describe('an album a page of the history ends in', () => {
   });
 
   it('is asked for whole with the other edge\'s when the two are all of the page', async() => {
-    // * around a message that is gone: two albums the page ends in, one at each edge
     const {history, fills} = await loadPage({
       page: [[108, 'b'], [107, 'b'], [106, 'a'], [105, 'a']],
       offsetId: 109,
@@ -182,7 +173,6 @@ describe('an album a page of the history ends in', () => {
   });
 
   it('is asked for whole with the other edge\'s when that one holds the message asked for', async() => {
-    // * the request that fills the album asked for takes in part of the other one again: it is filled too
     const {history, fills} = await loadPage({
       page: [[108, 'b'], [107, 'b'], [106], [105, 'a'], [104, 'a']],
       offsetId: 104,

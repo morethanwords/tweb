@@ -73,7 +73,6 @@ describe('which tab a new message belongs to', () => {
   const ME = 1 as PeerId, FRIEND = 2 as PeerId;
 
   test('the Saved tab of a profile takes what Saved Messages keeps in that peer\'s thread', () => {
-    // * the profile of FRIEND has no thread; the message is in Saved Messages (ME) under FRIEND
     expect(isMessageOfSharedMediaTab('saved', {peerId: FRIEND}, ME, FRIEND)).toBe(true);
     expect(isMessageOfSharedMediaTab('saved', {peerId: FRIEND}, ME, 3)).toBe(false);
     expect(isMessageOfSharedMediaTab('saved', {peerId: FRIEND}, ME, undefined)).toBe(false);

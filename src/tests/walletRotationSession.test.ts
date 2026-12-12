@@ -1,9 +1,3 @@
-/*
- * "Update Secret Phrase" through the wallet session, against a made-up engine and an in-memory vault: what is kept
- * where while an update is on its way, and how it settles — in this tab, in another one, or after a reload. Also the
- * custody records under one lock, and a transfer whose outcome is unknown. Nothing here talks to a chain or a server.
- */
-
 import type {WalletCustodyRecord} from '@lib/wallet/vault';
 import type {WalletStatus} from '@appManagers/appWalletManager';
 import bytesToHex from '@helpers/bytes/bytesToHex';
@@ -13,13 +7,11 @@ import base64ToBytes from '@helpers/string/base64ToBytes';
 const fake = vi.hoisted(() => {
   const ADDRESS = 'UQA8RRt6mUoTcShtSDlxDvF1SX6Femu9dMCB-ZTK3uQ-aU_k';
   const NOW = 1_800_000_000;
-  // * a rotation the engine really produced (tdesktop's gram_boc_tests): only its shape matters here
   const SIGNED_ROTATION = 'te6ccgEBAwEA2wABRYgAZ4xQk4U3opHAuJR05zBkP9ox03AUWUCLZzGptmq5eCIMAQHgb3k9gvcbRTBHo0i1Tf6H7+uEc/sWCnBvso+EvWulcg3Sln/+t8K1TbV3ZY0GMfu9SzGLZbD2mX2i7watvgPTB/u6mch//3/9cQAAAAECAwTCrGFc4SyQlfUmZksQauBUlmtXR6JkHwvHYR18E+fdLQIAgMaXjUHo2b8/kzmLv2VlyZq9CkIyoIsmPjPooy9ulySPlJzma5y5fVXX2hgk+42rJJWOyIv9orOu0TaS7uFk8Ac=';
   const words = (prefix: string) => Array.from({length: 24}, (_, i) => prefix + i);
   const OLD_WORDS = words('old');
   const NEW_WORDS = [...OLD_WORDS.slice(0, 12), ...words('new').slice(12)];
 
-  // * a stand-in key derivation: distinct words give distinct keys
   const key = (list: string[]) => {
     const text = list.join(' ');
     const out = new Array<number>(32);
@@ -65,7 +57,6 @@ const fake = vi.hoisted(() => {
 
   const module = {
     initializeWalletEngine: async() => {},
-    // * an address the engine cannot read: `bad:` ones
     convertTonAddress: async(address: string) => {
       if(address.startsWith('bad:')) throw new Error('invalid address');
       return address;
@@ -92,7 +83,6 @@ const fake = vi.hoisted(() => {
       createStatusless: async(config: any, options: {platformHost: BrowserPlatformHost}) => ({
         config,
         prepareKeyRotation: async(request: {validUntil: number, messageKind: string}) => {
-          // * signing reads the record's phrase, as the real engine does
           await readWords(options.platformHost, config.localSecretRef);
           const prepared = {
             replacementRecoveryPhrase: {phrase: NEW_WORDS.join(' ')},
@@ -115,12 +105,10 @@ const fake = vi.hoisted(() => {
     }
   };
 
-  // * the vault as IndexedDB keeps it: per user, every value a copy
   const disk = {
     secrets: new Map<string, Uint8Array>(),
     custody: undefined as WalletCustodyRecord,
     parked: new Map<string, WalletCustodyRecord>(),
-    /** runs once, between a read of the custody record and its answer: what lands meanwhile */
     afterCustodyRead: undefined as () => Promise<void>
   };
 
@@ -207,7 +195,6 @@ const fake = vi.hoisted(() => {
 
 vi.mock('@ton/wallet-engine', () => fake.module);
 vi.mock('@lib/wallet/vault', async() => ({default: fake.WalletVault, WalletVaultLockedError: fake.WalletVaultLockedError, createWalletJournalStore: () => ({}),
-  // * the tabs' lock as it is
   withTabsLock: (await vi.importActual<typeof import('@lib/wallet/vault')>('@lib/wallet/vault')).withTabsLock
 }));
 vi.mock('@lib/rootScope', () => ({default: {myId: 1, managers: fake.managers}}));
@@ -232,7 +219,6 @@ import {WalletStatuslessHostImpl, WalletSubmission} from '@lib/wallet/engineHost
 import pause from '@helpers/schedulers/pause';
 import {installWebLocks, removeWebLocks} from '@/tests/helpers/webLocks';
 
-/** the engine hosts made so far, and the transfer each would route a broadcast by now */
 const hosts = () => (WalletStatuslessHostImpl as any).made as {closed: boolean, managers: unknown, submission?: () => WalletSubmission}[];
 const routedNow = () => hosts().map((host) => host.submission?.()).filter(Boolean);
 
@@ -268,7 +254,6 @@ function trace(fee: string, account = fake.ADDRESS) {
   });
 }
 
-/** a fresh tab: a new session over the same vault and engine journal */
 function newSession() {
   return new WalletSession(1 as UserId);
 }
@@ -279,7 +264,6 @@ beforeEach(() => {
   fake.disk.secrets.clear();
   fake.disk.parked.clear();
   fake.disk.afterCustodyRead = undefined;
-  // * a value one test sets is not the next one's
   fake.engine.resolvePending.mockReset().mockResolvedValue({phase: 'idle'});
   fake.engine.send.mockReset();
   fake.managers.timeManager.getServerTime.mockReset().mockImplementation(async() => fake.NOW);
@@ -309,11 +293,9 @@ describe('quoting the update', () => {
     expect(request.endpoint).toBe('/api/emulate/v1/emulateTrace');
     const payload = JSON.parse(request.payload);
     expect(payload.ignore_chksig).toBe(true);
-    // * the same message, but not its signature
     expect(payload.boc).not.toBe(fake.SIGNED_ROTATION);
     expect(base64ToBytes(payload.boc).length).toBe(base64ToBytes(fake.SIGNED_ROTATION).length);
     expect(fake.engine.sendBoc).not.toHaveBeenCalled();
-    // * the quote's own update is valid for a short while only
     expect(fake.engine.prepared[0].validUntil).toBe(fake.NOW + 120);
     expect(fake.disk.custody.pendingRotation).toBeUndefined();
   });
@@ -343,7 +325,6 @@ describe('sending the update', () => {
     fake.engine.sendBoc.mockImplementation(async(request: any, config: any) => {
       atBroadcast = structuredClone(fake.disk.custody);
       routed = routedNow();
-      // * the update goes out on the old record's client, whose journal will hold it
       expect(config.recordId).toBe('record-old');
       expect(request.signedBoc).toBe(fake.SIGNED_ROTATION);
       expect(request.validUntil).toBe(fake.NOW + 300);
@@ -353,15 +334,12 @@ describe('sending the update', () => {
 
     await session.submitRotation(status(OLD_KEY));
 
-    // * before the broadcast: the old phrase signs, the new one waits beside it
     expect(atBroadcast.secretRef).toBe(OLD_SECRET);
     expect(atBroadcast.signingKey).toBe(OLD_KEY);
     expect(atBroadcast.pendingRotation).toMatchObject({newSigningKey: NEW_KEY, validUntil: fake.NOW + 300});
     expect(fake.engine.sendBoc.mock.calls[0][0].operationId).toBe(atBroadcast.pendingRotation.operationId);
-    // * an update is no transfer: nothing is routed to wallet.sendTransfer
     expect(routed).toEqual([]);
 
-    // * after: one record, the new phrase and key, the old key answered for until the server catches up
     const record = fake.disk.custody;
     expect(record).toMatchObject({
       recordId: atBroadcast.pendingRotation.recordId,
@@ -374,10 +352,8 @@ describe('sending the update', () => {
     expect(fake.disk.secrets.has(OLD_SECRET)).toBe(false);
     expect(fake.disk.secrets.has(record.secretRef)).toBe(true);
     expect((await session.getMatchingRecord(status(OLD_KEY)))?.recordId).toBe(record.recordId);
-    // * no second update until the backup was switched
     expect(await session.isRotationOffered(status(OLD_KEY))).toBe(false);
 
-    // * the backup goes off with the new key's proof; the server serves the new key by then
     await session.disableBackup(status(NEW_KEY));
     const args = fake.managers.appWalletManager.disableBackup.mock.calls[0][0];
     expect(bytesToHex(args.newPublicKey)).toBe(NEW_KEY);
@@ -430,7 +406,6 @@ describe('sending the update', () => {
 
 const NEW_SECRET = 'secret:record-new';
 
-/** a key update sent before: its new phrase beside the record's, its window closing in 100 s (and 60 more after) */
 function addPendingRotation() {
   fake.disk.secrets.set(NEW_SECRET, textEncoder.encode(fake.NEW_WORDS.join(' ')));
   fake.disk.custody.pendingRotation = {
@@ -456,7 +431,6 @@ describe('an update from before a reload', () => {
   it('is promoted when the journal says the chain confirmed it', async() => {
     fake.engine.resolvePending.mockResolvedValue({operationId: 'op-rotation', phase: 'confirmed'});
     const session = newSession();
-    // * the old key still signs meanwhile
     expect((await session.getMatchingRecord(status(OLD_KEY)))?.secretRef).toBe(OLD_SECRET);
     await (session as any).rotationResume;
     expect(fake.disk.custody).toMatchObject({secretRef: NEW_SECRET, signingKey: NEW_KEY, awaitingServerKey: OLD_KEY});
@@ -475,7 +449,6 @@ describe('an update from before a reload', () => {
   });
 
   it('holds transfers and backup changes back while it is unsettled', async() => {
-    // * the journal does not answer: the update stays pending
     fake.engine.resolvePending.mockReturnValue(new Promise(() => {}));
     const session = newSession();
     await expect(session.send(status(OLD_KEY), {destination: fake.ADDRESS, bounce: false, nanograms: '1'})).rejects.toMatchObject({type: 'WALLET_SEND_IN_PROGRESS'});
@@ -493,7 +466,6 @@ describe('an update another tab is sending', () => {
 
     let journaled: string, seenByB: WalletCustodyRecord, newPhraseKept: boolean;
     fake.engine.sendBoc.mockImplementation(async(request: any) => {
-      // * B's status poll lands after A stored the update and before A's engine journaled it
       await tabB.getMatchingRecord(status(OLD_KEY));
       await (tabB as any).rotationResume;
       seenByB = structuredClone(fake.disk.custody);
@@ -506,7 +478,6 @@ describe('an update another tab is sending', () => {
     await tabA.submitRotation(status(OLD_KEY));
     expect(seenByB.pendingRotation?.operationId).toBe(journaled);
     expect(newPhraseKept).toBe(true);
-    // * and the chain's confirmation makes the new phrase the record's
     expect(fake.disk.custody).toMatchObject({signingKey: NEW_KEY, secretRef: seenByB.pendingRotation.secretRef});
   });
 
@@ -572,12 +543,10 @@ describe('the custody records', () => {
   const OTHER_ADDRESS = 'UQ-another-wallet';
 
   it('keep a key restored while an old one is being dropped', async() => {
-    // * the device's key is of another wallet now: the account's wallet was replaced elsewhere
     fake.disk.custody.address = OTHER_ADDRESS;
     const old = structuredClone(fake.disk.custody);
     const session = newSession();
     let restoring: Promise<WalletCustodyRecord>;
-    // * the restore lands between the drop's read of the record and its delete
     fake.disk.afterCustodyRead = async() => {
       restoring = session.restoreFromWords(fake.NEW_WORDS, status(NEW_KEY));
       for(let i = 0; i < 20; ++i) await pause(0);
@@ -612,7 +581,6 @@ describe('the custody records', () => {
   });
 
   it('keep the new phrase of a confirmed update when the old one is restored against a stale status', async() => {
-    // * the chain took the update, the server still serves the old key
     fake.disk.secrets.set(NEW_SECRET, textEncoder.encode(fake.NEW_WORDS.join(' ')));
     Object.assign(fake.disk.custody, {secretRef: NEW_SECRET, signingKey: NEW_KEY, awaitingServerKey: OLD_KEY, rotatedSinceBackup: true});
     fake.disk.secrets.delete(OLD_SECRET);
@@ -624,7 +592,6 @@ describe('the custody records', () => {
 
   it('drop only the key the user was asked about', async() => {
     const session = newSession();
-    // * another tab put another key in its place while the question was open
     expect(await session.forgetKey('record-asked-about')).toBe(false);
     expect(fake.disk.custody?.recordId).toBe('record-old');
     expect(fake.disk.secrets.has(OLD_SECRET)).toBe(true);
@@ -636,7 +603,6 @@ describe('the custody records', () => {
 
   it('are not replaced, nor the phrase shown, while a key update is on its way', async() => {
     addPendingRotation();
-    // * the journal does not answer: the update stays pending
     fake.engine.resolvePending.mockReturnValue(new Promise(() => {}));
     const session = newSession();
     const askPassword = vi.fn();
@@ -652,7 +618,6 @@ describe('the custody records', () => {
 
 describe('a transfer whose outcome is unknown', () => {
   const params = {destination: fake.ADDRESS, bounce: false, nanograms: '1000000000'};
-  // * what the engine host does with the transfer's broadcast: the server is asked, and answers as it answers
   let broadcasted: WalletSubmission;
   const broadcast = (answer?: Parameters<WalletSubmission['onAnswer']>[0]) => {
     const submission = broadcasted = routedNow().pop();
@@ -703,7 +668,6 @@ describe('a transfer whose outcome is unknown', () => {
     expect(submission.draft).toBeTruthy();
     expect(toUser.draftRandomId).toBe(submission.randomId);
 
-    // * a transfer to a bare address leaves nothing in a chat
     expect((await newSession().send(status(OLD_KEY), params)).draftRandomId).toBeUndefined();
   });
 
@@ -735,7 +699,6 @@ describe('a transfer whose outcome is unknown', () => {
       const quoted = session.previewSend(status(OLD_KEY), params);
       await vi.advanceTimersByTimeAsync(1000);
       expect((await quoted).emulation.walletFeesNanograms).toBe('5');
-      // * any other refusal is the answer
       await expect(session.previewSend(status(OLD_KEY), params)).rejects.toThrow('exit code 37');
       await expect(session.previewSend(status(OLD_KEY), params)).rejects.toMatchObject({type: 'WALLET_PREVIEW_INCOMPLETE'});
       expect(fake.engine.previewSend).toHaveBeenCalledTimes(4);
@@ -749,21 +712,18 @@ describe('a transfer whose outcome is unknown', () => {
     made.length = 0;
     const session = newSession();
     await session.getClient(status(OLD_KEY));
-    // * the key is gone: a client that only reads takes the place of the one that signed
     fake.disk.custody = undefined;
     await session.getClient(status(OLD_KEY));
     for(let i = 0; i < 5; ++i) await pause(0);
     expect(made.map((host) => host.closed)).toEqual([true, false]);
   });
 
-  // * a dApp's transfer as the engine takes it, and the engine taking it
   const intent = (unixTimestamp: number) => ({messages: [], expiration: {kind: 'exact', unixTimestamp}}) as any;
   const submitted = async(request: any) => ({operationId: request.operationId, phase: 'submitted'});
 
   it('holds a dApp\'s deadline on the chain, never past a transfer\'s own', async() => {
     fake.engine.send.mockImplementation(submitted);
     const session = newSession();
-    // * the year 2100, and a minute from now
     await session.sendTonConnect(status(OLD_KEY), 'ton-connect:77:5', intent(4_102_444_800));
     await session.sendTonConnect(status(OLD_KEY), 'ton-connect:77:6', intent(fake.NOW + 60));
     expect(fake.engine.send.mock.calls.map(([request]: any[]) => request.intent.expiration)).toEqual([
@@ -773,12 +733,10 @@ describe('a transfer whose outcome is unknown', () => {
   });
 
   it('takes its turn the moment nothing sends, leaving no moment another transfer could take it in', async() => {
-    // * the user's own transfer, once it has the turn, keeps it until the engine is done with it
     let finishOwn: () => void;
     fake.engine.send.mockImplementation((request: any) => request.operationId.startsWith('ton-connect') ?
       submitted(request) :
       new Promise((resolve) => finishOwn = () => resolve(submitted(request))));
-    // * the server's time comes late: whatever waits for it is overtaken
     let release: () => void;
     const late = new Promise<void>((resolve) => release = resolve);
     fake.managers.timeManager.getServerTime.mockImplementation(async() => {
@@ -788,7 +746,6 @@ describe('a transfer whose outcome is unknown', () => {
     const session = newSession();
     const dApp = session.sendTonConnect(status(OLD_KEY), 'ton-connect:77:7', intent(fake.NOW + 60)).then(() => 'sent', (err) => err.type);
     for(let i = 0; i < 10; ++i) await pause(0);
-    // * the user presses Send meanwhile: one of the two goes, the other is refused — never the approved request
     const own = session.send(status(OLD_KEY), params).then(() => 'sent', (err) => err.type);
     for(let i = 0; i < 10; ++i) await pause(0);
     release();
@@ -808,7 +765,6 @@ describe('a transfer whose outcome is unknown', () => {
     await vi.waitFor(() => expect(fake.engine.send).toHaveBeenCalledTimes(1));
 
     const dApp = session.sendTonConnect(status(OLD_KEY), 'ton-connect:77:3', intent(fake.NOW + 60));
-    // * one whose time is up fails at once instead
     await expect(session.sendTonConnect(status(OLD_KEY), 'ton-connect:77:4', intent(fake.NOW))).rejects.toMatchObject({type: 'WALLET_LINK_EXPIRED'});
     for(let i = 0; i < 10; ++i) await pause(0);
     expect(fake.engine.send).toHaveBeenCalledTimes(1);
@@ -826,16 +782,13 @@ describe('a transfer whose outcome is unknown', () => {
     fake.engine.send.mockImplementation((request: any) => new Promise((resolve) => {
       release.push(() => resolve({operationId: request.operationId, phase: 'submitted'}));
     }));
-    // * two accounts of one tab: the first one's transfer is still out when the second one sends
     const first = new WalletSession(1 as UserId).send(status(OLD_KEY), {...params, userId: 7001 as UserId});
     await vi.waitFor(() => expect(fake.engine.send).toHaveBeenCalledTimes(1));
     const second = new WalletSession(2 as UserId).send(status(OLD_KEY), {...params, userId: 7002 as UserId});
     await vi.waitFor(() => expect(fake.engine.send).toHaveBeenCalledTimes(2));
 
-    // * each engine client's host routes a broadcast by its own account's transfer
     expect(made).toHaveLength(2);
     expect(made.map((host) => host.submission?.()?.userId)).toEqual([7001, 7002]);
-    // * the second one ending leaves the first one's in place
     release[1]();
     await second;
     expect(made.map((host) => host.submission?.()?.userId)).toEqual([7001, undefined]);
@@ -850,12 +803,10 @@ describe('a transfer whose outcome is unknown', () => {
     made.length = 0;
     const session = newSession();
     const tabManagers = rootScope.managers;
-    // * the tab now shows another account, whose managers this one's transfer must never reach
     (rootScope as any).managers = {timeManager: {getServerTime: () => Promise.reject(new Error('another account'))}};
     try {
       await session.send(status(OLD_KEY), {...params, expiresAt: fake.NOW + 60});
       expect(fake.engine.send).toHaveBeenCalledTimes(1);
-      // * the broadcast goes through the engine host made with the session's own managers
       expect(made.map((host) => host.managers)).toEqual([tabManagers]);
     } finally {
       (rootScope as any).managers = tabManagers;
@@ -947,7 +898,6 @@ describe('a client made ahead of a press (prepareClient)', () => {
     const create = made();
     const close = vi.fn(async() => {});
     create.mockImplementationOnce(async(config: any) => ({config, close}) as any);
-    // * left as soon as the engine is asked to make it
     const wanted = () => !create.mock.calls.length;
     const session = newSession();
 
@@ -972,7 +922,6 @@ describe('a client made ahead of a press (prepareClient)', () => {
   it('never takes the place of another client in use', async() => {
     const session = newSession();
     const create = made();
-    // * a client of what the server served before (a preview of another key), in use
     const other = await session.getClient(status(NEW_KEY));
     create.mockClear();
     expect(await session.prepareClient(status(OLD_KEY), () => true)).toBeUndefined();

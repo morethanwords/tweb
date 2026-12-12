@@ -36,7 +36,6 @@ import {shortAddress} from '@components/wallet/format';
 import {getWalletErrorLangKey, toastWalletError} from '@components/wallet/send';
 import styles from '@components/wallet/screens/recipient.module.scss';
 
-/** iOS resolves what is typed after this pause */
 const RESOLVE_DEBOUNCE = 400;
 
 type Resolution =
@@ -44,24 +43,15 @@ type Resolution =
   | {state: 'resolved', link: WalletTransferLink}
   | {state: 'failed', error: any};
 
-/**
- * Who to send to — the app's people picker (tdesktop: WalletSendRecipientBox): recent recipients first, then
- * chats and contacts, users only. An address, a .ton or .t.me name or a ton:// link typed into its search is checked
- * as it is typed (iOS): the Telegram user its wallet belongs to, or the address itself, is offered above the list, an
- * address that is none says so. The pick goes on to the amount screen, or for a collectible to its confirmation.
- */
 export default function WalletRecipientScreen(props: {params?: {nft?: WalletNftItem}}) {
   const wallet = useWallet();
   const store = wallet.store;
   const nft = props.params?.nft;
-  // * a pick still resolving when the screen was left (back, the window closed) goes nowhere
   const isCurrent = wallet.router.watchCurrent();
   let selector: AppSelectPeers;
 
   let busy = false;
-  /** `resolve` gives the recipient; a failure is said and the picker stays */
   const choose = async(resolve: () => Promise<WalletTransferLink>) => {
-    // * one pick at a time: a second one while the first resolves is dropped
     if(busy) return;
     busy = true;
     try {
@@ -73,7 +63,6 @@ export default function WalletRecipientScreen(props: {params?: {nft?: WalletNftI
         return;
       }
 
-      // * a link's amount and comment are for Grams: only its address counts here
       const own = store.status().state?.address;
       if(own && await store.session.isSameAddress(own, params.recipient.address)) {
         throw walletError('WALLET_NFT_OWN_WALLET');
@@ -93,7 +82,6 @@ export default function WalletRecipientScreen(props: {params?: {nft?: WalletNftI
     equals: (a, b) => a.kind === b.kind && a.value === b.value
   });
 
-  // * what the typed address, name or link stands for, checked a moment after the typing stops
   const [resolution, setResolution] = createSignal<Resolution>();
   let resolveTimer: number, resolveRevision = 0;
   createEffect(on(input, (value) => {
@@ -128,7 +116,6 @@ export default function WalletRecipientScreen(props: {params?: {nft?: WalletNftI
     return value?.state === 'failed' ? value.error : undefined;
   };
 
-  // * the pasted text goes into the search as if typed; what is not an address, a name or a link is said (iOS)
   const canPaste = !!navigator.clipboard?.readText;
   const paste = async() => {
     let text: string;
@@ -177,7 +164,6 @@ export default function WalletRecipientScreen(props: {params?: {nft?: WalletNftI
           }
         }))}
         onSearch={setSearch}
-        // * an address is not searched for among people: what it resolves to is all there is (tdesktop)
         listHidden={() => input().kind !== 'search'}
         aboveList={
           <Show when={input().kind !== 'search'}>
@@ -196,12 +182,10 @@ export default function WalletRecipientScreen(props: {params?: {nft?: WalletNftI
   );
 }
 
-/** Comes in with a fade (iOS: 0.2 s), when fades play */
 function fadeClass() {
   return liteMode.isAvailable('animations') ? styles.fadeIn : undefined;
 }
 
-/** The typed address: the Telegram user whose wallet it is, or the address (with the name it was found by) */
 function RecipientResult(props: {link: WalletTransferLink, onClick: () => void}) {
   const recipient = props.link.recipient;
   const peerId = recipient.userId?.toPeerId(false);
@@ -227,7 +211,6 @@ function RecipientResult(props: {link: WalletTransferLink, onClick: () => void})
   );
 }
 
-/** Nothing behind what was typed: the app's "No Results", with iOS's words for an address and for a name */
 function RecipientFailure(props: {input: WalletRecipientInput, error: any}) {
   const middlewareHelper = getMiddleware();
   onCleanup(() => middlewareHelper.destroy());

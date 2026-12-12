@@ -1,11 +1,3 @@
-/*
- * The service worker streams every file through a port of its own to the MTProto worker, handed over
- * by the first tab it counts as connected. A tab it does not count - one that answered the startup check
- * late, one it took for gone - must still get that port, or every video hangs until the worker restarts;
- * and a window with no app in it to answer, the Document PiP window, must never get it. The site may run
- * more than one MTProto worker, and the one the port leads to may go while a tab of another one stays:
- * that tab gets a new port then.
- */
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import deferred from '@/tests/helpers/deferred';
 
@@ -16,14 +8,10 @@ const mocks = vi.hoisted(() => ({
   listeners: {} as Record<string, (...args: any[]) => any>,
   onDisconnect: undefined as (source: any) => void,
   detached: [] as any[],
-  // * the ports whose other side was told to let go of them
   closed: [] as any[],
   cryptoClosed: [] as any[],
-  // * the ports the saves to disk that came through them were failed for
   downloadsGone: [] as any[],
-  // * the ports whose MTProto worker has told the lock it holds for them
   lockTold: new Set<any>(),
-  // * whether the worker a port went to answers through it, and the crypto worker through its port
   whenAnswers: vi.fn(),
   cryptoWhenAnswers: vi.fn()
 }));
@@ -35,7 +23,6 @@ vi.mock('@lib/serviceWorker/serviceMessagePort', () => ({
     }
 
     attachPort() {}
-    // * as a port does: whoever listens is told of the one let go of
     detachPort(port: any) {
       mocks.detached.push(port);
       mocks.onDisconnect?.(port);
@@ -111,7 +98,6 @@ class WindowClientStub {
 }
 
 const tab = new WindowClientStub('tab-1');
-// * the Document PiP window the app moves into: a window of the origin, with no app of its own to answer
 const pip = new WindowClientStub('pip-1', 'auxiliary');
 
 const startWorker = async() => {
@@ -161,7 +147,6 @@ describe('the service worker\'s MTProto port', () => {
     await startWorker();
     expect(hellosSentTo(tab)).toHaveLength(1);
 
-    // * the tab is busy or frozen while the worker starts, and answers well after it
     await vi.advanceTimersByTimeAsync(30e3);
     expect(portsSentTo(tab)).toHaveLength(0);
     answer.resolve();
@@ -226,10 +211,8 @@ describe('the service worker\'s MTProto port', () => {
 });
 
 describe('the service worker\'s MTProto port, with more than one MTProto worker', () => {
-  // * a tab of each of two MTProto workers of the site: a SharedWorker is one per URL
   let first: WindowClientStub, second: WindowClientStub;
   let getMtprotoMessagePort: () => MessagePort;
-  // * whether the first tab's worker answers through the port
   let firstAnswers: ReturnType<typeof deferred<boolean>>;
 
   beforeEach(async() => {
@@ -238,7 +221,6 @@ describe('the service worker\'s MTProto port, with more than one MTProto worker'
     answerHelloFrom(first, second);
     mocks.whenAnswers.mockReturnValueOnce((firstAnswers = deferred<boolean>()).promise);
 
-    // * the first tab is there as the service worker starts, and gets the port; the second one says hello later
     mocks.getWindowClients.mockResolvedValue([first]);
     ({getMtprotoMessagePort} = await startWorker());
     mocks.getWindowClients.mockResolvedValue([first, second]);
@@ -248,7 +230,6 @@ describe('the service worker\'s MTProto port, with more than one MTProto worker'
     expect(portsSentTo(second), 'one port for the site').toHaveLength(0);
   });
 
-  // * the first tab goes, the second one stays
   const firstTabGoes = async() => {
     mocks.getWindowClients.mockResolvedValue([second]);
     mocks.onDisconnect(first);
@@ -257,10 +238,8 @@ describe('the service worker\'s MTProto port, with more than one MTProto worker'
 
   test('goes to a tab of another worker once the worker it led to has gone', async() => {
     const port = getMtprotoMessagePort();
-    // * the first tab's worker took it
     mocks.lockTold.add(port);
 
-    // * the first tab is closed, and its worker goes with it: the lock it held for the port is let go of
     await firstTabGoes();
     expect(portsSentTo(second), 'the worker is there till its lock goes').toHaveLength(0);
     mocks.onDisconnect(port);
@@ -275,7 +254,6 @@ describe('the service worker\'s MTProto port, with more than one MTProto worker'
 
   test('goes to the next tab when the tab it went through goes before a worker has taken it', async() => {
     const port = getMtprotoMessagePort();
-    // * the tab's worker had closed: nobody took the port, nor told a lock for it
     await firstTabGoes();
 
     expect(mocks.detached.includes(port), 'what waits on it fails').toBe(true);
@@ -286,7 +264,6 @@ describe('the service worker\'s MTProto port, with more than one MTProto worker'
 
   test('goes to another tab that answers when the worker of the tab it went to does not answer through it', async() => {
     const port = getMtprotoMessagePort();
-    // * the first tab stays and answers hello first, as it did, while its worker keeps silent: gone, or stuck
     firstAnswers.resolve(false);
     await vi.advanceTimersByTimeAsync(5e3);
 
@@ -303,14 +280,12 @@ describe('the service worker\'s MTProto port, with more than one MTProto worker'
     });
     mocks.getWindowClients.mockResolvedValue([first, second, third]);
     mocks.listeners.hello(undefined, third);
-    // * the second tab's worker keeps silent too
     mocks.whenAnswers.mockReturnValueOnce(Promise.resolve(false));
 
     firstAnswers.resolve(false);
     await vi.advanceTimersByTimeAsync(0);
     expect(portsSentTo(second), 'the second worker\'s tab, in its turn').toHaveLength(1);
 
-    // * the third tab answers a moment later
     await vi.advanceTimersByTimeAsync(500);
     thirdAnswers.resolve();
     await vi.advanceTimersByTimeAsync(5e3);
@@ -318,7 +293,6 @@ describe('the service worker\'s MTProto port, with more than one MTProto worker'
     expect(portsSentTo(first), 'not back to the first tab').toHaveLength(1);
   });
 
-  // * the first tab stays, and its MTProto worker keeps silent: the port goes to the second tab's
   const firstWorkerSilent = async() => {
     firstAnswers.resolve(false);
     await vi.advanceTimersByTimeAsync(5e3);
@@ -344,13 +318,11 @@ describe('the service worker\'s MTProto port, with more than one MTProto worker'
   });
 
   test('goes to the tabs whose workers did not answer in turn, the one that answers first not always', async() => {
-    // * the second tab's worker keeps silent too, and then the first one's again
     mocks.whenAnswers.mockReturnValueOnce(Promise.resolve(false)).mockReturnValueOnce(Promise.resolve(false));
     firstAnswers.resolve(false);
     await vi.advanceTimersByTimeAsync(0);
     expect(portsSentTo(second), 'the second worker\'s tab').toHaveLength(1);
 
-    // * the first tab answers first every time
     await vi.advanceTimersByTimeAsync(5e3);
     expect(portsSentTo(first), 'the first one again, its worker may have been slow').toHaveLength(2);
     await vi.advanceTimersByTimeAsync(5e3);
@@ -358,7 +330,6 @@ describe('the service worker\'s MTProto port, with more than one MTProto worker'
   });
 
   test('is not taken back by the tab whose worker did not answer, however often it answers, while another may', async() => {
-    // * the second tab answers late, busy
     const secondAnswers = deferred();
     mocks.invoke.mockImplementation((type: string, payload: any, withAck: any, target: any) => {
       return type !== 'hello' ? new Promise(() => {}) : target === second ? secondAnswers.promise : Promise.resolve();
@@ -366,7 +337,6 @@ describe('the service worker\'s MTProto port, with more than one MTProto worker'
     firstAnswers.resolve(false);
     await vi.advanceTimersByTimeAsync(0);
 
-    // * a video asks for its file meanwhile, and every tab is asked again: the first one answers again at once
     fetchFrom(first);
     await vi.advanceTimersByTimeAsync(500);
     expect(hellosSentTo(first).length, 'asked again').toBeGreaterThan(1);
@@ -382,7 +352,6 @@ describe('the service worker\'s MTProto port, with more than one MTProto worker'
     const port = getMtprotoMessagePort();
     mocks.lockTold.add(port);
 
-    // * another tab of the same worker stays, and streams through it
     await firstTabGoes();
 
     expect(mocks.detached.includes(port)).toBe(false);
@@ -395,7 +364,6 @@ describe('the service worker\'s MTProto port, with more than one MTProto worker'
     await firstTabGoes();
     const next = getMtprotoMessagePort();
 
-    // * the first port's lock goes only now
     mocks.onDisconnect(port);
     await vi.advanceTimersByTimeAsync(0);
 
@@ -414,7 +382,6 @@ describe('the service worker\'s MTProto port, to a tab that stays', () => {
     const port = getMtprotoMessagePort();
     expect(portsSentTo(tab)).toHaveLength(1);
 
-    // * the tab answered hello, but its worker does not answer through the port, and the tab does not leave
     answer.resolve(false);
     await vi.advanceTimersByTimeAsync(5e3);
 
@@ -424,7 +391,6 @@ describe('the service worker\'s MTProto port, to a tab that stays', () => {
   });
 
   test('stays when only the crypto port goes unanswered', async() => {
-    // * a tab with no crypto worker runs it in its own thread, and hands the crypto port on to nobody
     mocks.cryptoWhenAnswers.mockResolvedValue(false);
     answerHelloFrom(tab);
     mocks.getWindowClients.mockResolvedValue([tab]);
@@ -447,7 +413,6 @@ describe('the service worker\'s MTProto port, to a tab that stays', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(portsSentTo(tab), 'it answered again, and waits').toHaveLength(1);
 
-    // * it goes, and another tab is there, which has not said hello
     mocks.getWindowClients.mockResolvedValue([other]);
     mocks.onDisconnect(tab);
     await vi.advanceTimersByTimeAsync(5e3);

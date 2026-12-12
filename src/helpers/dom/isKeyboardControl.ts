@@ -1,6 +1,5 @@
 import isTargetAnInput from '@helpers/dom/isTargetAnInput';
 
-/** Controls whose keys must not be redirected into a chat or story composer. */
 export default function isKeyboardControl(element: HTMLElement) {
   // `[role="link"]` sits next to `a[href]` on purpose: an element that stands in
   // for a link has to be treated like one, or its keys get redirected into the
@@ -18,7 +17,6 @@ export function keepsKeyFromComposer(event: KeyboardEvent) {
     (event.key === 'Insert' && event.ctrlKey);
 }
 
-/** A key that changes what other keys do and does nothing by itself: Shift, Control, Alt, Meta, Caps Lock. */
 export function isModifierKey(event: KeyboardEvent) {
   return ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(event.key);
 }

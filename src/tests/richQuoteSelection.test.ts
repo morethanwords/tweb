@@ -1,7 +1,6 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import type {PageBlock} from '@layer';
 
-// * copying a message's text, which the module that aligns drawn text with it does too, is not what is checked here
 vi.mock('@helpers/prepareTextWithEntitiesForCopying', () => ({default: vi.fn()}));
 
 import {setRichQuotePage, setRichQuoteSource} from '@components/chat/richQuoteSources';
@@ -11,9 +10,6 @@ const getRichQuoteFromSelection = (range: Range, maxLength: number) => {
   const selected = getRichQuoteSelection(range);
   return selected && makeRichQuoteOfSelection(selected, maxLength);
 };
-
-// * a selection in a rich message as it is drawn, made into its quote: each drawn text known by where it stands in the
-// * message, its offsets those of what it reads
 
 const paragraph = (text: string): PageBlock => ({_: 'pageBlockParagraph', text: {_: 'textPlain', text}});
 
@@ -42,7 +38,6 @@ describe('a rich quote of a selection', () => {
   afterEach(() => document.body.replaceChildren());
 
   it('takes an emoji the renderer completed as it reads in the message', () => {
-    // * `❤` is drawn `❤️` (`fixEmoji`): the quote's offset is in what the message reads
     const [element] = drawPage([paragraph('I ❤ text')], [{id: '0:text', text: 'I ❤️ text'}]);
     const quote = getRichQuoteFromSelection(select(element, 5, 9), 1024);
     expect(quote.rich).toEqual([{_: 'textPlain', text: 'text'}]);
@@ -50,7 +45,6 @@ describe('a rich quote of a selection', () => {
   });
 
   it('knows a text by where it stands, not by what it reads', () => {
-    // * a file's caption, drawn but no text a quote takes, reads as the paragraph after it does
     const blocks: PageBlock[] = [
       {_: 'pageBlockDocument', document_id: 1, caption: {_: 'pageCaption', text: {_: 'textPlain', text: 'same'}, credit: {_: 'textEmpty'}}},
       paragraph('same')
@@ -62,7 +56,6 @@ describe('a rich quote of a selection', () => {
   });
 
   it('takes a text with a picture in it, which reads nothing', () => {
-    // * a picture is drawn as a custom emoji of no text of its own (`\x01`, `wrapTelegramRichText`)
     const blocks: PageBlock[] = [{_: 'pageBlockParagraph', text: {_: 'textConcat', texts: [
       {_: 'textPlain', text: 'a '},
       {_: 'textImage', document_id: 1, w: 1, h: 1},
@@ -82,7 +75,6 @@ describe('a rich quote of a selection', () => {
     range.setEnd(element.lastChild, 5);
     const quote = getRichQuoteFromSelection(range, 1024);
     expect(quote.text).toBe('word');
-    // * "a " and the picture, which reads nothing, before it
     expect(quote.offset).toBe(3);
   });
 
@@ -117,7 +109,6 @@ describe('a rich quote of a selection', () => {
   });
 
   it('completes an emoji over the whole text, as the renderer does', () => {
-    // * `❤` and its selector in two texts of one: the renderer completes the whole, which needs nothing put in
     const blocks: PageBlock[] = [{_: 'pageBlockParagraph', text: {_: 'textConcat', texts: [
       {_: 'textPlain', text: 'I ❤'},
       {_: 'textPlain', text: '\ufe0f word'}
@@ -132,13 +123,11 @@ describe('a rich quote of a selection', () => {
     drawPage([paragraph('a'), paragraph('a'), paragraph('a')], [
       {id: '0:text', text: 'a'}, {id: '1:text', text: 'a'}, {id: '2:text', text: 'a'}
     ]);
-    // * the middle one: 2 in "a\na\na", 1 in "aaa"
     expect(getRichQuoteTextOffset(document.body.firstElementChild.parentElement, 2)).toBe(1);
     expect(getRichQuoteTextOffset(document.body.firstElementChild.parentElement, 4)).toBe(2);
   });
 
   it('finds where a quote starts in a text drawn longer, or with a line break drawn as none', () => {
-    // * "❤❤ aaa aaa" is drawn "❤️❤️ aaa aaa": the second "aaa", at 7 in the text, is at 9 in the drawing
     drawPage([paragraph('❤❤ aaa aaa')], [{id: '0:text', text: '❤️❤️ aaa aaa'}]);
     expect(getRichQuoteTextOffset(document.body, 7)).toBe(9);
     document.body.replaceChildren();

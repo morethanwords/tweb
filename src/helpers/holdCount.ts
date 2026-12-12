@@ -4,14 +4,12 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-/** How many hold each key: a Map, or a WeakMap of objects */
 type Counts<K> = {
   get(key: K): number | undefined,
   set(key: K, value: number): unknown,
   delete(key: K): boolean
 };
 
-/** One more holder of `key` */
 export function holdCount<K>(counts: Counts<K>, key: K) {
   counts.set(key, (counts.get(key) || 0) + 1);
 }

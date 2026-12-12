@@ -2,17 +2,14 @@ import {expect, type Page} from '@playwright/test';
 import {test} from './workerContext';
 import {preparePopupSandbox} from './popupSandbox.helpers';
 
-// A browser that shows WebP has stickers drawn from their WebP as it is; only one that does not show it
 // has them converted to PNG first, which is slow. What a canvas can encode says nothing of that: Safari
 // shows WebP and its canvas encodes none (asked for WebP, it gives PNG), so these pages get such a canvas.
 
-// * a sticker's thumbnail: a red disc on a transparent ground, 12×12, WebP with alpha as stickers are
 const THUMB_WEBP = 'UklGRu4AAABXRUJQVlA4WAoAAAAQAAAACwAACwAAQUxQSEoAAAABT6CobSM219vPozJJXEQEXqL1tBKMItmO8tg5IgEJsREpuSEB' +
   'E1v7jYiI/gsJEkleSa+8bUoeak4YLthu2Pv6OWDIQ03K26b0AFZQOCB+AAAAcAMAnQEqDAAMAADAEiWwAnS6AfgA1wDdAOAA6R3y' +
   'dAbAAsZYAP7ugSFS//TeCYKZA7xQyXPD0R40x9l/F/ZsP8Tb13//9wAepfo3504njm39YIgef+ez6v8Z8wEYf76wT/tF0m8PXPhA' +
   '3UlP6+/9gHpHmNAP00/vM+geQAAA';
 
-// * the sandbox once the app has found what pictures the browser shows, as the app waits for that before it starts
 async function openWithCanvasThatEncodesNoWebp(page: Page) {
   await page.addInitScript(() => {
     const {toDataURL, toBlob} = HTMLCanvasElement.prototype;
@@ -74,7 +71,6 @@ test('a static sticker\'s thumbnail is drawn from its WebP, without converting i
     });
   }, THUMB_WEBP);
 
-  // * the choice is made as the sticker is wrapped
   expect(await page.evaluate(() => (window as any).__webpConverted)).toEqual([]);
   const thumb = page.locator('.webp-sticker-under-test img');
   await expect(thumb).toHaveCount(1);

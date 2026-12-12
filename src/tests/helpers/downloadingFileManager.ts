@@ -4,11 +4,6 @@ import noop from '@helpers/noop';
 import {ApiFileManager} from '@appManagers/apiFileManager';
 import MemoryWriter from '@lib/files/memoryWriter';
 
-/**
- * An ApiFileManager that downloads with nothing around it: no log, no events, a cache that has nothing (or
- * `cached`) and writes each file into memory, the blobs it would keep pushed to `kept`. What answers the parts -
- * `requestFilePart`, `apiManager` - and anything else a test needs goes in `overrides`.
- */
 export default function makeDownloadingFileManager({cached, kept, ...overrides}: {
   cached?: Blob,
   kept?: Blob[],

@@ -15,7 +15,6 @@
       position: relative;
     }
 
-    // a plate standing among sections leaves the same gap under itself as one does
     &.is-between-sections {
       margin-bottom: var(--section-padding-bottom);
     }
@@ -55,7 +54,7 @@
       line-height: var(--line-height);
       border-radius: 1.25rem;
       margin: 0 .25rem;
-      min-width: 1px; // * fix width
+      min-width: 1px;
 
       @include animation-level(1) {
         transition: background-color var(--tabs-transition) !important;
@@ -63,7 +62,6 @@
 
       @include hover-background-effect();
 
-      // * a tab whose context menu is open keeps the hover plate, as a row or a menu toggle does
       &.menu-open {
         background-color: var(--light-secondary-text-color);
       }
@@ -74,7 +72,6 @@
 
       &.active {
         color: var(--primary-color);
-        // background: transparent !important;
 
         .menu-horizontal-div-item-background {
           opacity: 1;
@@ -139,11 +136,6 @@
     background: linear-gradient(180deg, var(--gradient-color), transparent 100%);
     position: absolute;
     width: 100%;
-    // visibility: hidden;
-
-    // .is-full-viewport & {
-    //   visibility: visible;
-    // }
 
     .night & {
       --alpha: 0.7;
@@ -152,7 +144,6 @@
     &-container {
       z-index: 2;
       position: relative;
-      // pointer-events: none;
     }
 
     &-smaller {
@@ -193,34 +184,6 @@
     }
   }
 
-  /* &[data-animation="tabs"] {
-    & > div {
-      --width: 100%;
-      transition: transform var(--tabs-transition);
-      transform: translateZ(0);
-
-      &.from {
-        animation: slide-tabs-from var(--tabs-transition) forwards;
-      }
-
-      &.to {
-        transform: translate3d(var(--width), 0, 0);
-        animation: slide-tabs-to var(--tabs-transition) forwards;
-      }
-    }
-
-    &.backwards > div {
-      &.from {
-        animation: slide-tabs-backwards-from var(--tabs-transition) forwards;
-      }
-
-      &.to {
-        transform: translate3d(calc(var(--width) * -1), 0, 0);
-        animation: slide-tabs-backwards-to var(--tabs-transition) forwards;
-      }
-    }
-  } */
-  
   &[data-animation="tabs"] .tabs-tab {
     transition: transform var(--tabs-transition);
   }
@@ -229,15 +192,7 @@
     transition: transform var(--tabs-transition);
   }
 
-  /* &[data-animation="navigation"] .tabs-tab {
-    transition: transform var(--tabs-transition), filter var(--tabs-transition);
-  } */
-
   &[data-animation="navigation"] {
-    /* .tabs-tab {
-      transition: transform var(--tabs-transition), filter var(--tabs-transition);
-    } */
-
     &.animating {
       .tabs-tab {
         transition: transform var(--transition-standard-in), filter var(--transition-standard-in);
@@ -251,27 +206,3 @@
     }
   }
 }
-
-/* @keyframes slide-tabs-from {
-  to {
-    transform: translate3d(calc(var(--width) * -1), 0, 0);
-  }
-}
-
-@keyframes slide-tabs-to {
-  to {
-    transform: translateZ(0);
-  }
-}
-
-@keyframes slide-tabs-backwards-from {
-  to {
-    transform: translate3d(var(--width), 0, 0);
-  }
-}
-
-@keyframes slide-tabs-backwards-to {
-  to {
-    transform: translateZ(0);
-  }
-} */

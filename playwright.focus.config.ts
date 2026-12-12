@@ -3,10 +3,6 @@ import popups, {appServer} from './playwright.popups.config';
 import {playwrightWorkers} from './scripts/testQueue';
 import e2ePort from './e2e/ports';
 
-// The popup suite's setup — the sandbox on a server that caches modules for the run, tests side by
-// side on a context shared per worker — for the focus sweep, which ran on the lottie config one
-// test at a time and took a quarter of an hour. Chromium only: what is photographed is Chromium's
-// painting.
 export default defineConfig<{freshContext: boolean}>({
   ...popups,
   testMatch: /focusPixels(?:Auth)?\.spec\.ts/,

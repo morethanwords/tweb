@@ -476,7 +476,6 @@ function hydratePastedTableTitle(
     .parse(parseHtmlFragment(node.attrs.titleRichHTML, ownerDocument), {preserveWhitespace: 'full'});
     titleRichText = tiptapDocumentToCaptionRichText(document.toJSON());
   } catch{
-    // The plain title parsed from data-table-title remains a safe fallback.
   }
 
   return node.type.create({

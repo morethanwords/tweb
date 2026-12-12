@@ -34,17 +34,9 @@ const ZERO_LENGTH: ReadonlySet<MessageEntity['_']> = new Set([
 export const isAtomicTextEntity = (entity: MessageEntity) => ATOMIC.has(entity._);
 
 export type SliceTextWithEntitiesOptions = {
-  /**
-   * An atomic entity a boundary cuts stays, over its part inside the range — what a copied
-   * selection keeps: the part of a code block still is code, the part of a link still links.
-   */
   keepCut?: boolean
 };
 
-/**
- * Entity-aware slice for offsets that are already known grapheme boundaries.
- * Prefer `sliceTextWithEntities` for arbitrary offsets.
- */
 export function sliceTextWithEntitiesAtGraphemeBoundaries(
   text: string,
   entities: MessageEntity[],
@@ -84,15 +76,7 @@ export function sliceTextWithEntitiesAtGraphemeBoundaries(
   return {text: slicedText, entities: out, from: start, to: end};
 }
 
-/**
- * Slices `text` over the UTF-16 range `[from, to)` while preserving entity
- * integrity. Boundaries are snapped inward to the nearest grapheme cluster so
- * surrogate pairs and emoji sequences are never split. Entities are clipped
- * to the resulting range; atomic entities (mentions, links, custom emoji,
- * etc.) are dropped if a boundary falls inside them, unless `keepCut`. Returns
- * the sliced text, the adjusted entities, and the actual `from`/`to` used after
- * snapping.
- */
+/** Boundaries snap inward to grapheme clusters; an atomic entity a boundary falls inside is dropped unless `keepCut`. Returns the actual `from`/`to` after snapping. */
 export function sliceTextWithEntities(
   text: string,
   entities: MessageEntity[],

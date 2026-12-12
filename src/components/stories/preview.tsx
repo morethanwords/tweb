@@ -53,11 +53,8 @@ hotEffect(import.meta.hot, () => {
   const interval = setInterval(pollStories, 300e3);
   return () => clearInterval(interval);
 });
-// * the beginnings of videos fetched ahead, by stream URL: the service worker keeps the chunks
 const prefetchedStreams: Set<string> = new Set();
 
-// * the stories shown were the previous account's - their unmounts still hold the counters, and the
-// * service worker keeps another account's chunks apart
 hotListen(import.meta.hot, rootScope, 'account_switched', () => {
   wrappedStories.clear();
   prefetchedStreams.clear();
@@ -107,7 +104,6 @@ const preloadStoryMedia = async(peerId: PeerId, storyItem: StoryItem) => {
 
     prefetchedStreams.add(url);
     try {
-      // * the service worker keeps the chunk as it answers: what is in it is not needed here
       const response = await fetch(url, {headers: {Range: 'bytes=0-'}});
       response.body?.cancel().catch(noop);
       if(!response.ok) prefetchedStreams.delete(url);
@@ -117,7 +113,6 @@ const preloadStoryMedia = async(peerId: PeerId, storyItem: StoryItem) => {
   }
 };
 
-// * the stories coming next, fetched one after another behind the one being watched
 export const preloadStoriesMedia = async(stories: {peerId: PeerId, storyItem: StoryItem}[], middleware: Middleware) => {
   for(const {peerId, storyItem} of stories) {
     if(!middleware()) {
@@ -151,7 +146,6 @@ export const wrapStoryMedia = (props: {
   noPlayButton?: boolean,
   onlyPreview?: boolean,
   useBlur?: boolean | number,
-  // * the original video rather than the lower quality beside it (isStoryHighQuality)
   highQuality?: boolean
 } & CommonProperties) => {
   const [thumb, setThumb] = createSignal<HTMLImageElement | HTMLCanvasElement>();
@@ -199,13 +193,10 @@ export const wrapStoryMedia = (props: {
           ...(props.noAspecter && {
             size: choosePhotoSize(photo, 150, 200)
           }),
-          // size: choosePhotoSize(photo, 150, 200),
           useRenderCache: false
         }),
         ...(props.forViewer && {
           size: getViewerPhotoSize(photo),
-          // * goes in decoded, to fade in over its thumb or take the place of the story before: a picture
-          // * shown once before went in with only its source and could still be empty when that was gone
           useRenderCache: false
         }),
         withoutPreloader: !props.withPreloader
@@ -214,8 +205,6 @@ export const wrapStoryMedia = (props: {
       result.then(async(result) => {
         if(!middleware()) return;
         if(props.childrenClassName) setChildrenClassName(result, props.childrenClassName);
-        // * painted in the frame it goes in: decoded off the frame, it stayed unpainted while it faded
-        // * in over its thumb and showed up whole once the fade was over
         if(props.forViewer && result.images.full instanceof HTMLImageElement) {
           result.images.full.decoding = 'sync';
         }
@@ -242,12 +231,9 @@ export const wrapStoryMedia = (props: {
         container: div,
         doc: document,
         altDoc: altDocument,
-        // ignoreStreaming: true,
         middleware,
         ...(props.forViewer && {
-          // noPreview: true,
           noInfo: true,
-          // noPlayButton: true,
           noAutoplayAttribute: true
         }),
         ...(props.forPreview && {
@@ -279,12 +265,11 @@ export const wrapStoryMedia = (props: {
           video.loop = false;
           video.muted = true;
 
-          // * goes in over its thumb once it has a frame: fades in, as a photo does
           if(thumb && !video.parentElement && liteMode.isAvailable('animations')) {
             video.classList.add('fade-in');
           }
 
-          if(IS_SAFARI) { // * force Safari to load the video
+          if(IS_SAFARI) {
             video.load();
           }
         }
@@ -297,10 +282,6 @@ export const wrapStoryMedia = (props: {
       return result;
     },
 
-    // * media of a kind this client cannot show (a newer layer's): a note in its place, as iOS and
-    // * Android have it — in the viewer, a tile has no room for one — and the story goes on by its
-    // * timer, as a photo does. Ready once whoever wrapped it has started listening, as a photo is;
-    // * only the viewer takes the note for its media, a tile's owner reads a photo's thumb off that
     unsupported: () => {
       const placeholder = document.createElement('div');
       placeholder.classList.add(styles.Unsupported);
@@ -309,6 +290,7 @@ export const wrapStoryMedia = (props: {
       }
 
       div.append(placeholder);
+      // Defer readiness until the wrapper's caller has attached its listeners, even though the unsupported placeholder needs no download.
       queueMicrotask(() => {
         if(!middleware()) return;
         setReady(true);
@@ -325,17 +307,12 @@ export const wrapStoryMedia = (props: {
     }
 
     case 'messageMediaDocument': {
-      // if(!props.group && props.forPreview) {
-      //   mediaResult = wrappers.photo(messageMedia);
-      // } else {
       mediaResult = wrappers.video(messageMedia);
-      // }
 
       break;
     }
 
     default: {
-      // * the note stands in its place: the viewer has no reply to offer for it either
       unsupported = true;
       wrappers.unsupported();
       break;
@@ -382,16 +359,6 @@ export const StoryPreview = (props: {
     onCleanup(() => {
       loadPromise?.reject();
     });
-
-    // catchError(() => {
-    //   wrapStoryMedia({
-    //     ...props,
-    //     storyItem,
-    //     forPreview: true
-    //   });
-    // }, (err) => {
-    //   console.error('error', err);
-    // });
 
     const {container, ready} = wrapStoryMedia({
       ...props,

@@ -18,7 +18,6 @@ type MediaViewerVisibleRect = {
   }
 };
 
-// * how far in from each side of the viewport its clipping ancestor cuts
 export function getMediaViewerClipInsets(options: {
   visibleRect: MediaViewerVisibleRect,
   viewportWidth: number,
@@ -27,8 +26,7 @@ export function getMediaViewerClipInsets(options: {
   const {visibleRect, viewportWidth, viewportHeight} = options;
   const {rect, overflow} = visibleRect;
 
-  // Mask only the sides actually hidden by a clipping ancestor. Using the
-  // thumbnail's other edges would trap the growing mover inside its source rect.
+  // mask only the sides a clipping ancestor hides: the thumbnail's other edges would trap the growing mover inside its source rect
   return {
     top: overflow.top ? Math.max(0, rect.top) : 0,
     right: overflow.right ? Math.max(0, viewportWidth - rect.right) : 0,
@@ -41,8 +39,6 @@ export default function getMediaViewerClipPath(options: Parameters<typeof getMed
   return insetClipPathOf(getMediaViewerClipInsets(options));
 }
 
-// * whether a box that clips inside the scrolling area hides `rect` whole, as a slideshow does all its
-// * slides but one. Its style is read only for a box that shows less than a pixel of the rect
 function isClippedAway(element: HTMLElement, rect: DOMRectMinified, boundary: HTMLElement) {
   for(let ancestor = element; ancestor && ancestor !== boundary; ancestor = ancestor.parentElement) {
     // * a box clips at its padding edge, inside the borders: a slideshow's next slide starts on its border
@@ -64,11 +60,9 @@ function isClippedAway(element: HTMLElement, rect: DOMRectMinified, boundary: HT
 }
 
 /**
- * How much of `element` its scrolling area shows, and - when the area cuts it - the clip that
- * reproduces the area's edges in viewport pixels, for what is opened from it to grow out from under
- * them. In a chat the area is the bubbles' viewport between the topbar and the input, not the
- * scrollable, which runs on under both. An element that a box inside the area hides whole is off
- * screen, as one scrolled away is
+ * How much of `element` its scrolling area shows and, when the area cuts it, the clip (viewport px) that lets what
+ * opens from it grow out from under the edges. In a chat the area is the bubbles' viewport between the topbar and
+ * the input, not the scrollable. An element a box inside the area hides whole counts as off screen.
  */
 export function getMediaSourceClip(element: HTMLElement, rect: DOMRectMinified = element.getBoundingClientRect()) {
   const overflowElement = findUpClassName(element, 'scrollable');
@@ -77,8 +71,7 @@ export function getMediaSourceClip(element: HTMLElement, rect: DOMRectMinified =
   }
 
   let overflowRect: DOMRectMinified;
-  // * only the bubbles run on under the topbar and the input: a chat's panels (stickers, emoji, GIFs)
-  // * scroll in areas of their own
+  // only the bubbles run on under the topbar and the input; the chat's panels scroll in areas of their own
   const bubblesViewport = findUpClassName(overflowElement, 'bubbles') &&
     findUpClassName(element, 'chat')?.querySelector<HTMLElement>(':scope > .bubbles-viewport');
   if(bubblesViewport) {
@@ -101,7 +94,6 @@ export function getMediaSourceClip(element: HTMLElement, rect: DOMRectMinified =
     getMediaViewerClipInsets({visibleRect, viewportWidth: windowSize.width, viewportHeight: windowSize.height}) :
     undefined;
   const clipPath = insets && insetClipPathOf(insets);
-  // * on screen, and not cut on both sides: a view can close back into it rather than fade out where it is
   const canCloseInto = !!visibleRect && visibleRect.overflow.vertical !== 2 && visibleRect.overflow.horizontal !== 2;
   return {overflowElement, visibleRect, insets, clipPath, canCloseInto};
 }

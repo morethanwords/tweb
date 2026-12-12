@@ -18,44 +18,28 @@ import {TICKER_CHIP_APPROACH, WalletCardScroll, WalletCardScrollHeader} from '@c
 import {formatFiat, groupAddress, splitGrams} from '@components/wallet/format';
 import styles from '@components/wallet/wallet.module.scss';
 
-/** iOS writes a dash where the fiat value goes until the rate is known */
 export const WALLET_NO_FIAT = '—';
 
-/** a balance's value in fiat: an empty wallet's without decimals (iOS: `$0`); nothing until the rate is known, not a zero */
 export function formatWalletBalanceFiat(nanos: string, fiatPerGram: number, currency: string) {
   return fiatPerGram ? formatFiat(nanos, fiatPerGram, currency, nanos === '0' ? 0 : undefined) : '';
 }
 
 export type WalletCardHandle = {
   root: HTMLElement,
-  /** the screen's scroll choreography; none without a header to fly to */
   scroll?: WalletCardScroll,
-  /** the gem's middle and visible width on the card, px from the card's corner */
   gem: () => {x: number, y: number, width: number},
-  /** the 3D card held flat against the pointer and the gyroscope (`WalletCard.holdTilt`) */
   holdTilt: (held: boolean) => void
 };
 
-/**
- * The balance card. With WebGL2 it is the design's 3D card (tilt, light, live gem), held still with reduced
- * animations; without it, or with the animations off, the flat card of the design with the same text on it. Given
- * the screen's header, it folds away under it as the history scrolls, and its balance flies into the header
- * (cardScroll.ts). Right to left its text stands mirrored, the gem and the QR chip with it.
- */
 export default function WalletCardView(props: {
-  /** nanos */
   balance: Accessor<string>,
-  /** the fiat line's rate: a dash until it is known */
   fiatPerGram: Accessor<number>,
   currency: Accessor<string>,
   name: Accessor<string>,
   address: Accessor<string>,
-  /** the card is on screen and its screen is the active one */
   visible: Accessor<boolean>,
-  /** how the balance is written in its two parts: cut to cents unless given */
   balanceParts?: (nanos: string) => {whole: string, fraction: string},
   scroller?: Accessor<HTMLElement>,
-  /** what the scroll needs from the screen: its header, the layer over the history, the history's last piece */
   header?: Accessor<WalletCardScrollHeader>,
   overlay?: Accessor<HTMLElement>,
   room?: Accessor<HTMLElement>,
@@ -76,12 +60,10 @@ export default function WalletCardView(props: {
   const showStaticBalance = () => {
     const {whole, fraction: fractionText} = balanceParts(props.balance());
     amount.textContent = whole;
-    // * the space before the ticker is its margin (visual/card/card.ts showBalance)
     fraction.textContent = fractionText;
     fiatValue.textContent = fiatText(formatWalletBalanceFiat(props.balance(), props.fiatPerGram(), props.currency()));
   };
 
-  // * the card's balance on its way to the header: built here, shown in the screen's layer over the history
   let flightRoot: HTMLDivElement, flightGroup: HTMLDivElement, flightPrimary: HTMLDivElement,
     flightIcon: HTMLDivElement, flightGem: HTMLCanvasElement, flightText: HTMLSpanElement,
     flightAmount: HTMLSpanElement, flightFraction: HTMLSpanElement, flightCurrency: HTMLSpanElement,
@@ -111,11 +93,8 @@ export default function WalletCardView(props: {
 
   let scroll: WalletCardScroll;
 
-  // * a balance long enough to reach the flat card's chip would run over it: the chip goes then (iOS fits the balance
-  // * in before the chip; both cards are still to learn that). On a card that folds its ticker comes nearer the chip,
-  // * so the balance has to leave it that room too - with every animation level, which can change while the card shows
+  // A balance long enough to reach the flat card's chip drops the chip; a folding card's ticker comes nearer, so the balance must leave that room at every animation level.
   const fitFlatChip = () => {
-    // * a card on a hidden screen has no layout to measure: it is measured once it shows (the resize observer)
     if(!root.clientWidth) return;
     const end = I18n.getIsRTL() ? DESIGN.width - balance.offsetLeft : balance.offsetLeft + balance.offsetWidth;
     chip.style.visibility = end > CHIP_BOX.x - (scroll ? TICKER_CHIP_APPROACH : 0) ? 'hidden' : '';
@@ -132,8 +111,7 @@ export default function WalletCardView(props: {
       }
     }
 
-    // * the language turned the other way: the gem and the chip follow the text once it stands mirrored, and the
-    // * balance's flight is measured again (the direction is put on the document after the signal changes)
+    // the direction lands on the document after the signal changes, so the flight is measured again
     createEffect(on(I18n.isRTL, (rtl) => {
       const cancel = requestWalletFrame(() => {
         if(card) card.setMirrored(rtl);
@@ -188,14 +166,13 @@ export default function WalletCardView(props: {
     });
 
     if(!card) {
-      // * the flat card's design units follow its width too, as the 3D card's do
       const resizeObserver = new ResizeObserver(() => {
         if(!root.clientWidth) return;
         design.style.transform = `scale(${root.clientWidth / DESIGN.width})`;
         fitFlatChip();
       });
       resizeObserver.observe(root);
-      // * the balance's own width changes without the card's when its font comes late
+      // Observe the balance too because a late font can widen it while the card stays the same size.
       resizeObserver.observe(balance);
       onCleanup(() => resizeObserver.disconnect());
       createEffect(() => {
@@ -206,21 +183,17 @@ export default function WalletCardView(props: {
       return;
     }
 
-    // * the digits as every other amount of the wallet writes them, the flat card's included
     card.setBalanceFormatter(balanceParts);
     createEffect(on(props.balance, (nanos) => card.setBalance(nanos)));
 
-    // * the fiat line follows the counting balance, in the chosen currency; a dash until the rate is known
     createEffect(() => {
       const perGram = props.fiatPerGram(), code = props.currency();
       card.setFiatFormatter((nanos) => fiatText(formatWalletBalanceFiat(nanos, perGram, code)));
     });
 
-    // * the background canvas covers all the card paints, its rim included: scrolled away, nothing is drawn
     const detach = addWalletFrameClient({
       frame: (now) => {
         card.frame(now);
-        // * the balance in flight follows the card's own tilt and its running count
         if(scroll?.isFlying) {
           scroll.syncText();
           scroll.onCardFrame();
@@ -237,8 +210,6 @@ export default function WalletCardView(props: {
     });
   });
 
-  // * a click is a press that did not move: dragging tilts the card or turns the gem; a press on the gem turns
-  // * it and opens nothing (iOS)
   let down: [number, number];
   const onPointerDown = (e: PointerEvent) => {
     down = [e.clientX, e.clientY];

@@ -1,7 +1,6 @@
 @use "sass:math";
 @use "../shared" as *;
 
-// * a theme's tile (the strip's height less its gaps) and the bubbles of the chat in miniature on it
 $theme-tile-width: 4.5rem;
 $theme-tile-height: 6rem;
 $theme-bubble-width: 2.5rem;
@@ -9,8 +8,6 @@ $theme-bubble-height: 1.25rem;
 $theme-bubble-out-top: .5rem;
 $theme-bubble-out-end: .375rem;
 
-// Section-edge extension: pulls -.5rem on each side so the element flushes to the section's
-// background edge instead of inheriting the section's .5rem horizontal gutter.
 %section-edge-extension {
   @include respond-to(not-handhelds) {
     width: calc(100% + 1rem);
@@ -20,8 +17,7 @@ $theme-bubble-out-end: .375rem;
   }
 }
 
-// Inner .5rem flush spacers — works with overflow-x:auto scroll containers where regular
-// padding-right would be lost when content overflows.
+// Use real end spacers so the gutters survive horizontal overflow.
 %inner-edge-spacers {
   &:before,
   &:after {
@@ -33,9 +29,6 @@ $theme-bubble-out-end: .375rem;
   }
 }
 
-// Used by .themes-container directly; the accent picker splits the two parts because its
-// section-edge extension lives on the GrowHeightReveal wrapper (otherwise overflow:hidden
-// would clip the extension).
 %horizontal-section-strip {
   display: flex;
   position: relative;
@@ -63,15 +56,6 @@ $theme-bubble-out-end: .375rem;
     display: flex;
     justify-content: center;
     cursor: pointer;
-    // transform: scale(1);
-
-    // @include animation-level(2) {
-    //   transition: transform var(--transition-standard-in);
-    // }
-
-    // &:active {
-    //   transform: scale(.9);
-    // }
 
     &:before {
       position: absolute;
@@ -103,10 +87,8 @@ $theme-bubble-out-end: .375rem;
       }
     }
 
-    // The global ring is drawn inside the edge, under the positioned wallpaper, and the selection
-    // ring outside is the same colour — so a focused tile, the selected one above all, would look
-    // exactly like a selected one. Draw focus inside instead, on top of the wallpaper, with a line
-    // in the surface colour that separates it from any wallpaper.
+    // The global ring is drawn inside the edge under the positioned wallpaper and the selection ring outside is the same colour,
+    // so a focused tile would look like a selected one: draw focus inside, on top, in the surface colour.
     :where(.a11y) &:focus-visible {
       outline: none;
 
@@ -163,15 +145,13 @@ $theme-bubble-out-end: .375rem;
     position: absolute;
     pointer-events: none;
 
-    // * a chat in miniature: the outgoing bubble at the inline end, as in the chat itself
     &.is-out {
       top: $theme-bubble-out-top;
       inset-inline-end: $theme-bubble-out-end;
       background-color: var(--light-filled-message-out-primary-color);
-      // * the theme's gradient of the outgoing bubbles (`message-out-gradient`) over the tile, as over a chat: the
-      // * bubble shows the part of it it stands on, as a bubble of the chat does - the whole of it in a bubble this
-      // * small would be every colour of it in a stripe. In fractions of the tile, which a host scaling the tile
-      // * keeps (`chatTips`)
+      // the theme's gradient of the outgoing bubbles (`message-out-gradient`) over the tile: each bubble shows the part it stands on
+      // (the whole of it in a bubble this small would be a stripe of every colour). In fractions of the tile, which a host
+      // scaling the tile keeps (`chatTips`)
       background-image: var(--message-out-gradient);
       background-size: math.percentage(math.div($theme-tile-width, $theme-bubble-width)) math.percentage(math.div($theme-tile-height, $theme-bubble-height));
       background-position:
@@ -202,12 +182,10 @@ $theme-bubble-out-end: .375rem;
     }
   }
 
-  // * the tile for no theme: a plain plate with its name, as in tdesktop
   &-container.is-empty {
     background-color: var(--light-secondary-text-color);
   }
 
-  // * two lines at most, so a long name in another language stops short of the emoticon
   &-label {
     @include text-overflow(2);
     margin-top: 1.5rem;
@@ -223,12 +201,7 @@ $theme-bubble-out-end: .375rem;
   }
 }
 
-// Accent-color picker row. Style mirrors iOS' ThemeAccentColorItem swatches:
-// outer ring = the preset's accent color, inner pill = the bubble fill (gradient
-// when the preset has two message_colors stops). The "default" swatch shows the
-// active theme's primary color via CSS vars so it tracks day↔night theme switches.
-// Section-edge extension lives on the GrowHeightReveal wrapper (.accent-picker-frame) so
-// the wrapper's overflow:hidden doesn't clip the negative-margin extension.
+// Put the negative margins on the reveal wrapper so its overflow clip leaves the accent strip's edge extension visible.
 .accent-picker-frame {
   @extend %section-edge-extension;
 }
@@ -238,8 +211,7 @@ $theme-bubble-out-end: .375rem;
   display: flex;
   align-items: center;
   padding: .75rem 0 .5rem 0;
-  // Override .scrollable defaults (position: absolute; inset: 0; height: 100%) so the picker
-  // flows in-place — its height drives the GrowHeightReveal wrapper instead of overflowing it.
+  // Override .scrollable defaults (position: absolute; inset: 0; height: 100%): the picker's height drives the GrowHeightReveal wrapper
   position: relative;
   height: auto;
   max-height: none;
@@ -252,8 +224,6 @@ $theme-bubble-out-end: .375rem;
 
   width: 2rem;
   height: 2rem;
-  // Pair-margin replaces flex `gap` so adjacent circles get .75rem between them, matching the
-  // way .theme-container handles inter-thumbnail spacing inside the same scroll strip.
   margin: 0 .375rem;
   border-radius: 50%;
   cursor: pointer;
@@ -261,7 +231,6 @@ $theme-bubble-out-end: .375rem;
   flex: 0 0 auto;
   background-color: var(--accent-circle-ring);
 
-  // Inner disc shows bubble fill (or fill gradient).
   &__inner {
     position: absolute;
     inset: 4px;
@@ -269,7 +238,6 @@ $theme-bubble-out-end: .375rem;
     background: linear-gradient(135deg, var(--accent-circle-fill-1), var(--accent-circle-fill-2));
   }
 
-  // Selected ring — matches the look of the larger .theme-container.active outline.
   &:before {
     position: absolute;
     content: " ";
@@ -293,8 +261,6 @@ $theme-bubble-out-end: .375rem;
     }
   }
 
-  // The "no preset" swatch shows the surface as a thin ring around the primary
-  // accent — visually distinct from real presets so it reads as "factory default".
   &--default &__inner {
     background: var(--surface-color);
     inset: 3px;

@@ -41,7 +41,6 @@ export const MIME_TYPE_ALIASES: Record<string, MTMimeType> = {
   'audio/x-ogg': 'audio/ogg',
   'audio/x-opus+ogg': 'audio/ogg',
   'audio/x-wav': 'audio/wav',
-  // * same container and decoder, only a different brand in the header
   'image/heif': 'image/heic',
   'video/x-quicktime': 'video/quicktime'
 };

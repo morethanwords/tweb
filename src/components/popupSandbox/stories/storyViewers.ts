@@ -17,7 +17,6 @@ import tsNow from '@helpers/tsNow';
 import setSandboxPremium from '@components/popupSandbox/premium';
 import noop from '@helpers/noop';
 
-// * one's own story, seen by more people than the fixtures hold: the rest are made here
 const MORE_VIEWERS = [
   'Kate Kim', 'Liam Lee', 'Mia Moore', 'Noah Nash', 'Olga Orlova', 'Paul Price', 'Quinn Quade', 'Rosa Ruiz',
   'Sam Stone', 'Tina Turner', 'Uma Underwood', 'Victor Vale', 'Wendy Wu', 'Xavier Xu'
@@ -46,7 +45,6 @@ const makeStory = (overrides: Partial<StoryItem.storyItem>): StoryItem.storyItem
   ...overrides
 });
 
-/** The views, reposts and forwards of one's own story; `seen` of them in all, the rest were not kept. */
 function makeViews(story: StoryItem.storyItem, seen: number) {
   const viewers = [CONTACT_PEER_ID, PREMIUM_PEER_ID, ...[...videoChatUsers, ...MORE_VIEWERS].map((user) => user.id.toPeerId(false))];
   const now = tsNow(true);
@@ -77,7 +75,6 @@ function makeViews(story: StoryItem.storyItem, seen: number) {
   return views;
 }
 
-/** Pages of the list, ordered and filtered the way the server is asked to. */
 function answerViewsList(all: StoryInteraction[], viewsCount: number) {
   return (_peerId: PeerId, _id: number, options: {offset?: string, q?: string, justContacts?: boolean, reactionsFirst?: boolean}): StoryInteractionsList => {
     let items = all.slice();
@@ -155,7 +152,6 @@ function storyViewersStory(options: {
     },
     open: async(ctx) => {
       MORE_VIEWERS.forEach((user) => seedMirror('peers', '' + user.id.toPeerId(false), user));
-      // * the stub an account without Premium meets, with the Premium the sandbox's own account has given back after
       const restorePremium = options.premium === false ? setSandboxPremium(false) : undefined;
 
       const {default: showStoryViewersPopup} = await import('@components/popups/storyViewers');
@@ -259,6 +255,4 @@ defineStories('Stories', [
   }
 ]);
 
-// The sandbox reloads on an edit anyway (watchForEdits). Accepting here keeps an edit of a popup this story imports
-// from climbing through the story to the app's root once the sandbox has been opened on the dev server.
 if(import.meta.hot) import.meta.hot.accept();

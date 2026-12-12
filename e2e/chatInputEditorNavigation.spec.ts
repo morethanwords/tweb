@@ -508,9 +508,7 @@ test('ArrowDown does not skip an empty media caption after a divider', async({pa
   expect(selection.text).toBe('');
 });
 
-// The first formula of a page shows its source until Temml loads. Typeset into a block formula, it
-// used to knock a node selection on it, or on an uneditable block beside it, out into the place after
-// it in WebKit.
+// The first formula of a page shows its source until Temml loads; typeset into a block formula it knocked a node selection out in WebKit.
 async function holdTemml(page: Page) {
   let release: () => void;
   const held = new Promise<void>((resolve) => release = resolve);

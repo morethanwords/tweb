@@ -2,7 +2,6 @@ import {bumpDuration, bumpShape, GEM_COMPLETION, gemTransferPresentation, joinRe
 import {liftAt, LIFT_DURATION, riseAt, RISE_DURATION} from '@components/wallet/chatCard/arrival';
 import {BURST_DURATION, playWalletCardBurst} from '@components/wallet/chatCard/burst';
 
-// * the frames the burst asks for, handed out by the test with the timestamps it chooses
 const frames = vi.hoisted(() => [] as FrameRequestCallback[]);
 vi.mock('@components/wallet/frameLoop', () => ({
   requestWalletFrame: (callback: FrameRequestCallback) => {
@@ -54,8 +53,6 @@ describe('wallet chat card motion', () => {
     expect(liftAt(LIFT_DURATION)).toBe(0);
   });
 
-  // * iOS DiamondTransferAnimation: the energy gathers in .45 s and goes in .7 s, a send starts with a hit that peaks
-  // * at .21 s, a receive without one, and the completion's blow is over in .9 s of its 1.8
   test('the gem gathers energy while its transfer goes and lets it go when it completes', () => {
     const start = gemTransferPresentation('sending', 0);
     expect([start.energy, start.scale, start.offset + 0]).toEqual([0, 1, 0]);
@@ -94,7 +91,6 @@ describe('wallet chat card stars', () => {
       frames.length = 0;
       let done = false;
       playWalletCardBurst({canvas, width: 200, height: 120, originX: 100, originY: 40, emitter: 30}).then(() => done = true);
-      // * the PiP window opened 90 s after the tab: its frame timestamps are that much behind the tab's clock
       for(let i = 0; i < BURST_DURATION / 16 + 4 && frames.length; ++i) {
         realm += 16;
         frames.shift()(realm - 90000);

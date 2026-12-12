@@ -5,7 +5,6 @@ import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
 vi.mock('@components/sidebarLeft', () => import('@/tests/mocks/stubModule'));
 vi.mock('@components/sidebarRight', () => import('@/tests/mocks/stubModule'));
-// * the chat's translation is off: what a preview shows is the original
 vi.mock('@hooks/usePeerTranslation', () => ({
   default: () => ({enabled: () => false, language: () => 'de'})
 }));
@@ -33,8 +32,6 @@ function albumItem(mid: number, caption = ''): Message.message {
 
 // the first import of messageForReply's graph is most of this test: ~20 s on a cold cache
 describe('a reply\'s preview of a message that can be translated', {timeout: 60_000}, () => {
-  // * one's own messages are translated as the others' are, so the preview of a reply to one goes through the
-  // * translation's path too, and shows what it showed before: an album's caption, whichever of its items is replied to
   it('shows the album\'s caption for an item without one', async() => {
     stubBrowserGlobals();
     const {default: wrapMessageForReply} = await import('@components/wrappers/messageForReply');

@@ -14,13 +14,6 @@ import appManagersManager from '@appManagers/appManagersManager';
 import deferredPromise from '@helpers/cancellablePromise';
 import makeError from '@helpers/makeError';
 
-// What a downloaded file is handed out and kept as.
-// An SVG opened in a tab of its own is a page of the app's origin, its script included. So a file someone sent is
-// never handed out as one, and a pattern (.tgv, a gzipped SVG) is unpacked into a picture only as a wallpaper's.
-// A file turned into another (a voice message into WAV where Ogg does not play) is kept in the cache by the size of
-// what it was turned into. A WebP picture is turned into PNG only where the browser does not show WebP, which the page
-// finds by decoding one and tells the worker in the set of pictures it shows.
-
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2 2"><script>alert(1)</script><path d="M0 0h1v1z"/></svg>';
 
 function makeDocument(mime_type: MTMimeType, file_name: string): MyDocument {
@@ -107,7 +100,6 @@ describe('ApiFileManager.download: SVG pictures', () => {
 });
 
 describe('ApiFileManager.download: a converted file in the cache', () => {
-  // * a voice message of 10 KB that decodes to `wavSize` bytes of WAV, where the browser cannot play Ogg
   async function convertVoice(wavSize: number) {
     setEnvironment({IS_FIREFOX: false, IMAGE_MIME_TYPES_SUPPORTED: new Set(['image/webp']), IS_OPUS_SUPPORTED: false} as any);
     const file = new Uint8Array(10000);
@@ -130,7 +122,6 @@ describe('ApiFileManager.download: a converted file in the cache', () => {
 describe('ApiFileManager.download: a WebP picture', () => {
   const PNG = Uint8Array.from(pngBytes(1, 1));
 
-  // * `save`: to the disk, as a person saves a file, instead of to be shown
   async function downloadWebp(shown: string[], {cached, save}: {cached?: Blob, save?: boolean} = {}) {
     setEnvironment({IS_FIREFOX: false, IMAGE_MIME_TYPES_SUPPORTED: new Set(shown), IS_OPUS_SUPPORTED: true} as any);
     const file = webpBytes();
@@ -147,7 +138,6 @@ describe('ApiFileManager.download: a WebP picture', () => {
         parts.push(options.offset);
         return requestFilePart(options);
       },
-      // * the disk is written to as a stream, part after part, whatever their length
       downloadStorage: {
         getFile: () => Promise.reject(makeError('NO_ENTRY_FOUND')),
         prepareWriting: ({mimeType}: {mimeType: string}) => {

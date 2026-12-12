@@ -27,8 +27,6 @@ function getLang() {
   });
 }
 
-// Format the key with the suggested-language strings without leaving the
-// app's I18n.strings map mutated — back up, swap in, format, restore.
 function formatSuggestedText(strings: LangPackString[]) {
   const backup: LangPackString[] = [];
   strings.forEach((string) => {
@@ -70,7 +68,6 @@ export default function LanguageChangeButton(): JSX.Element {
   const onClick = () => {
     appliedAlready = true;
     setSubmitting(true);
-    // * a language pack that did not come leaves the button to be pressed again
     I18n.getLangPackAndApply(suggestedLangCode).catch((err) => {
       console.error('suggested language error', err);
       appliedAlready = false;

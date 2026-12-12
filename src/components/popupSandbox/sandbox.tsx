@@ -9,19 +9,14 @@ const checked = createCheckedStories('popup-sandbox-checked');
 
 export type SandboxProps = {
   onOpen: (story: PopupStory) => void,
-  /** Set only when the sandbox is an overlay over a running app — closing it restores the app. */
   onClose?: () => void,
   activeId: () => string,
   unhandled: () => string[],
-  /** Whether this session has real data to offer. */
   canGoLive: boolean,
-  /** Only the standalone sandbox owns the theme (see SandboxPanel). */
   canSetTheme: boolean,
   dataSource: () => 'fixtures' | 'live',
   setDataSource: (source: 'fixtures' | 'live') => void,
-  /** Peer kinds the account has none of; those stories fall back to fixtures. */
   liveGaps: () => string[],
-  /** The open story had fixture manager answers that live mode does not apply. */
   droppedOverrides: () => boolean,
   allowWrites: () => boolean,
   setAllowWrites: (value: boolean) => void

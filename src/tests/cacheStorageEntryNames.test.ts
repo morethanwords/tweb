@@ -22,7 +22,6 @@ async function read(entryName: string) {
   return (await storage.get(entryName))?.text();
 }
 
-// * each name finds its own entry, the one holding its index
 async function expectEntriesByIndex(names: string[]) {
   for(let i = 0; i < names.length; ++i) {
     expect(await read(names[i]), JSON.stringify(names[i])).toBe('' + i);
@@ -30,7 +29,6 @@ async function expectEntriesByIndex(names: string[]) {
 }
 
 const VICTIM = 'document_5017245930584555';
-// * a web file's URL is the bot's: an invoice's photo, an inline result's thumbnail
 const CLIMBING_URLS = [
   'https://evil.example/%2e%2e/%2e%2e/%2e%2e/%2e%2e/' + VICTIM,
   'https://evil.example/%2E%2e/%2e./.%2E/../' + VICTIM,
@@ -87,7 +85,6 @@ describe('CacheStorageController entry names', () => {
       'webFile_https://example.com/photo.jpg?size=m'
     ];
 
-    // * where the old code put them
     const entries = getStore('cachedFiles');
     names.forEach((name, i) => entries.set(getRequestKey('/' + name), '' + i));
 

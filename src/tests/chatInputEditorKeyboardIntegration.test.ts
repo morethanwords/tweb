@@ -81,7 +81,6 @@ describe('Tiptap chat input editor: Keyboard', () => {
     expectSingleTerminalParagraph(input, tiptap);
   });
 
-  // nothing to separate: a line break in an empty composer only grew it by an empty row
   test.each([
     ['the new-line shortcut', {shiftKey: true}],
     ['Enter itself', {}],
@@ -99,7 +98,6 @@ describe('Tiptap chat input editor: Keyboard', () => {
     expect(tiptap.state.doc.childCount).toBe(1);
     expect(editor.getRichValue(false).value).toBe('');
 
-    // text there, the same shortcut breaks the line as before
     editor.setTextWithEntities('line');
     editor.focusAtEnd(false);
     input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, cancelable: true, shiftKey: true}));
@@ -282,8 +280,6 @@ describe('Tiptap chat input editor: Keyboard', () => {
     expect(inputField.placeholder.classList.contains('is-empty')).toBe(false);
   });
 
-  // A list is rich-only, as in the other clients; the marker still makes one
-  // while the field is collapsed.
   test.each([
     ['- ', 'pageBlockList'],
     ['1. ', 'pageBlockOrderedList']
@@ -470,8 +466,6 @@ describe('Tiptap chat input editor: Keyboard', () => {
     ]);
     expect(editor.getRichValue(false, false).value).toBe('first\n');
 
-    // a second new line is an empty line of the same paragraph, not a paragraph boundary that the
-    // text would lose
     newLine();
     typeTextThroughEditorView(tiptap, 'second');
 
@@ -513,7 +507,6 @@ describe('Tiptap chat input editor: Keyboard', () => {
     press('Backspace');
     expect(editor.getRichValue(false, false).value).toBe('first');
 
-    // loaded text keeps its lines as paragraphs; the empty one goes the same way
     editor.setTextWithEntities('first\n\nsecond');
     expect(logicalContent(tiptap).map((node) => node.type)).toEqual(['paragraph', 'paragraph', 'paragraph']);
     tiptap.commands.setTextSelection(tiptap.state.doc.child(0).nodeSize + 1);

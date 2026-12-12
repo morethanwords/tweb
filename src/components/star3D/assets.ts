@@ -16,7 +16,6 @@ import starsLight from '@vendor/telegram-3d-star/posters/stars-light.png?url';
 import starsLight2x from '@vendor/telegram-3d-star/posters/stars-light@2x.png?url';
 import starsLight3x from '@vendor/telegram-3d-star/posters/stars-light@3x.png?url';
 
-// * the star at rest for 1x, 2x and 3x screens, for no WebGL and animations off
 const POSTERS: {[kind in StarKind]: {[theme in StarTheme]: [string, string, string]}} = {
   premium: {
     dark: [premiumDark, premiumDark2x, premiumDark3x],
@@ -38,10 +37,6 @@ export function getStar3DPoster(kind: StarKind, theme: StarTheme) {
 
 let loading: Promise<StarAssets>;
 
-/**
- * The mesh's bytes and the decoded flecks, fetched once per page for every star (the package parses the mesh once
- * per buffer). A failed load is not kept, so the next star tries again.
- */
 export function loadStar3DAssets() {
   return loading ??= Promise.all([
     fetchArrayBuffer(meshUrl),

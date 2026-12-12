@@ -24,7 +24,6 @@ export default function handleScrollSideEvent(elem: HTMLElement, side: 'top' | '
       if(side === 'bottom' && isDown) callback();
       else if(side === 'top' && !isDown) callback();
       lastY = clientY;
-      // alert('isDown: ' + !!isDown);
     };
 
     const onTouchEnd = () => {
@@ -34,7 +33,6 @@ export default function handleScrollSideEvent(elem: HTMLElement, side: 'top' | '
   } else {
     listenerSetter.add(elem)('wheel', (e) => {
       const isDown = e.deltaY > 0;
-      // this.log('wheel', e, isDown);
       if(side === 'bottom' && isDown) callback();
       else if(side === 'top' && !isDown) callback();
     }, {passive: true});

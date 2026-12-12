@@ -12,9 +12,7 @@ import Button from '@components/buttonTsx';
 import {toastNew} from '@components/toast';
 import {useAuthFlow} from '@/pages/authFlow';
 
-// * the options asked for last, and by whose managers: the login is finished by the session that began it,
-// * so a sign-in of another account over the app asks its own. Options that did not come are not kept: the next
-// * button asks again instead of staying hidden until a reload
+// the login is finished by the session that began it, so a sign-in of another account over the app asks its own options; options that did not come are not kept, so the next button asks again
 let fetchedPasskeyOption: {
   managers: object,
   promise: Promise<[TrueDcId, AuthPasskeyLoginOptions]>
@@ -25,7 +23,6 @@ export default function PasskeyLoginButton(props: {
 } = {}): JSX.Element {
   if(!IS_WEB_AUTHN_SUPPORTED) return null;
 
-  // * of the account being signed in to, which the tab need not show
   const {managers, navigate, toIm, openAccount, isLeaving} = useAuthFlow();
   const [visible, setVisible] = createSignal(false);
   const [submitting, setSubmitting] = createSignal(false);
@@ -55,8 +52,6 @@ export default function PasskeyLoginButton(props: {
     });
   };
 
-  // * the browser's passkey prompt can outlive the button - the sign-in over the app closed under it: it is
-  // * taken down with it, and nothing of its answer, nor of a failure, comes over what is there now
   let gone = false;
   const isGone = () => gone || isLeaving();
   let credentialRequest: AbortController;
@@ -108,14 +103,13 @@ export default function PasskeyLoginButton(props: {
         toastNew({langPackKey: 'Login.Passkey.Error'});
       }
 
-      // * the options pressed with are spent: without new ones the button can do nothing, and goes
+      // Each login attempt spends its passkey challenge. A retry needs fresh options even when the previous attempt failed.
       await fetchPasskeyOption(true).catch(() => setVisible(false));
       setSubmitting(false);
     }
   };
 
   onMount(() => {
-    // * no options, no button
     fetchPasskeyOption().catch(noop);
   });
 

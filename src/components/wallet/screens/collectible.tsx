@@ -34,10 +34,6 @@ import styles from '@components/wallet/wallet.module.scss';
 import detailsStyles from '@components/wallet/screens/details.module.scss';
 import collectibleStyles from '@components/wallet/screens/collectible.module.scss';
 
-/**
- * What the collectible is, under its header: a username or a number in Fragment's words (tdesktop's
- * `CollectibleAboutText`), anything else in its own, as iOS shows it. A gift says it with its table instead.
- */
 function walletNftAbout(item: WalletNftItem, {kind, key}: WalletNftClass) {
   if(key && kind === 'username') return i18n('Wallet.Collectible.UsernameAbout', ['@' + key]);
   if(key && kind === 'number') return i18n('Wallet.Collectible.NumberAbout', ['+' + formatPhoneNumber(key).formatted]);
@@ -47,18 +43,12 @@ function walletNftAbout(item: WalletNftItem, {kind, key}: WalletNftClass) {
 
 type GiftTrait = 'model' | 'symbol' | 'backdrop';
 
-/** The gift's attributes and what each is called in its table, in iOS's order */
 const GIFT_TRAITS: [LangPackKey, GiftTrait][] = [
   ['StarGiftModel', 'model'],
   ['StarGiftPattern', 'symbol'],
   ['StarGiftBackdrop', 'backdrop']
 ];
 
-/**
- * A gift's table (iOS): its owner, then its model, symbol and backdrop with how rare each is. The rarity comes
- * with the gift itself once the server confirmed it is this item; until then, or without that, the item's own
- * traits stand alone.
- */
 function giftTable(item: WalletNftItem, gift: () => MyStarGift): TableRow[] {
   const attribute = (trait: GiftTrait) => {
     const attributes = gift()?.collectibleAttributes;
@@ -81,18 +71,12 @@ function giftTable(item: WalletNftItem, gift: () => MyStarGift): TableRow[] {
   ];
 }
 
-/** Any other collectible's traits, as its metadata names them */
 function traitsTable(item: WalletNftItem): TableRow[] {
   return (item.attributes || [])
   .filter((attribute) => attribute.trait_type && attribute.value)
   .map((attribute): TableRow => [<span dir="auto">{attribute.trait_type}</span>, <span dir="auto">{attribute.value}</span>]);
 }
 
-/**
- * One collectible: its picture (or animation), name and collection, what it is, its traits, and where it lives
- * on the chain. Send hands it on: the recipient screen picks the new owner, the collectible's confirmation sends
- * it. A Telegram username, number or gift is sold on Fragment: Sell opens its page there.
- */
 export default function WalletCollectibleScreen(props: {params: {item: WalletNftItem}}) {
   const wallet = useWallet();
   const item = props.params.item;
@@ -102,7 +86,6 @@ export default function WalletCollectibleScreen(props: {params: {item: WalletNft
   // * a gift URL only nominates the gift: when the gift turns out to live at another address, this item is not
   // * it and has nothing to sell there (tdesktop drops Sell on GIFT_ADDRESS_MISMATCH, keeps it when the lookup fails)
   const [foreignGift, setForeignGift] = createSignal(false);
-  // * the gift itself, once it turned out to be this item: its table shows how rare its attributes are
   const [gift, setGift] = createSignal<MyStarGift>();
   if(fragmentUrl && nftClass.kind === 'gift') {
     rootScope.managers.appGiftsManager.getGiftBySlug(nftClass.key).then((gift) => {

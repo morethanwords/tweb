@@ -35,20 +35,14 @@ const PREVIEWS: {[role in MemberTagRole]: LangPackKey} = {
 
 export type MemberTagInfoPopupOptions = {
   chatId: ChatId,
-  // * whose tag was clicked, the tag, and the colour it wore
   peerId: PeerId,
   rank: string,
   role: MemberTagRole
 };
 
-/**
- * What a tag is (desktop's TagInfoBox): whose it is and in which group, a member's tag beside an
- * admin's (or the owner's), and — when I may set mine — a button that does
- */
 export default async function showMemberTagInfoPopup(options: MemberTagInfoPopupOptions) {
   const {chatId, peerId, rank, role} = options;
   const chatPeerId = chatId.toPeerId(true);
-  // * the account it is asked on: it does not open once the tab is on another
   const managers = bindManagersToSession(rootScope.managers);
 
   const chat = apiManagerProxy.getChat(chatId);

@@ -1,4 +1,3 @@
-// * Jolly Cobra's animation.ts
 
 import {fastRaf} from '@helpers/schedulers';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';

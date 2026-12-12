@@ -9,10 +9,9 @@ const names = (type: string) => PLAIN_MESSAGE_EXTENSIONS
 
 describe('plain message schema', () => {
   test('carries every node and mark a plain message can represent', () => {
-    // `doc` has no content of its own and is not part of the classification.
     expect(new Set(names('node'))).toEqual(new Set(['doc', ...PLAIN_MESSAGE_NODE_NAMES]));
-    // `inlineQuote` is listed for the mode check but no extension provides it.
     const marks = new Set(PLAIN_MESSAGE_MARK_NAMES);
+    // inlineQuote belongs to the mode check only. No extension installs it as a schema mark.
     marks.delete('inlineQuote');
     expect(new Set(names('mark'))).toEqual(marks);
   });
@@ -23,8 +22,6 @@ describe('plain message schema', () => {
     .filter((extension) => !PLAIN_MESSAGE_EXTENSIONS.includes(extension))
     .map((extension) => extension.name);
 
-    // A rich block reaching a caption is the failure this schema exists to
-    // prevent, so name them rather than asserting a count.
     expect(dropped).toEqual(expect.arrayContaining([
       'heading', 'pullquote', 'details', 'chatTableWrapper', 'tableCell', 'tableHeader',
       'richMedia', 'richMap', 'richFooter', 'richDivider', 'richAnchor', 'inlineRichAnchor',

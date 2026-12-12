@@ -5,7 +5,6 @@ import type {GemView} from '@components/wallet/visual/gem/stage';
 import {gemAssets, gemHull} from '@components/wallet/visual/gem/geometry';
 import type {Vec2} from '@components/wallet/visual/math';
 
-/** a held gem's canvas, pt (iOS: the render size of an expanded diamond) */
 export const GEM_EXPANDED_CANVAS = 220;
 
 export class GemLensSource {
@@ -15,15 +14,10 @@ export class GemLensSource {
 
   constructor(private gem: GemView) {}
 
-  /** What it shows was drawn anew: it goes to the gem with the next update */
   public changed() {
     this.dirty = true;
   }
 
-  /**
-   * Every frame: `source` seen through the gem that stands at `center` of it, `width` points wide, as much as
-   * `strength` (0…1) says. Without a source, or with no strength, the gem shows nothing through it.
-   */
   public update(source: HTMLCanvasElement | undefined, center: Vec2, width: number, strength: number, opacity: number) {
     const gem = this.gem;
     if(!source || strength <= 0.002) {

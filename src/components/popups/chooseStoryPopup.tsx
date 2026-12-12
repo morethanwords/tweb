@@ -14,7 +14,6 @@ export default function showChooseStoryPopup(options: {
   onFinish: (result: {added: number[], removed: number[]} | null) => void
 }) {
   const {peerId, albumId} = options;
-  // closing without confirming answers `null`, but the buttons answer for themselves
   let finished = false;
   const finish = (result: {added: number[], removed: number[]} | null) => {
     finished = true;
@@ -45,7 +44,6 @@ export default function showChooseStoryPopup(options: {
 
     selection.toggleSelection(true, true);
 
-    // auto-select stories already in the album as they load
     const originalIds = new Set<number>();
     createEffect(on(() => state.peer?.stories, (stories) => {
       if(!stories) return;
@@ -77,7 +75,6 @@ export default function showChooseStoryPopup(options: {
       return {added, removed};
     };
 
-    // nothing to confirm until the picked set differs from what the album already holds
     const [canConfirm, setCanConfirm] = createSignal(false);
     createEffect(on(selection.count, () => {
       const {added, removed} = getResult();

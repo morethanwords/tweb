@@ -2,10 +2,8 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {hotEffect, sweepHotEffects} from '@helpers/hotModule';
 import {keepClasses, keepExports, keepValue, setReloadHandler} from '@helpers/hotRegistry';
 
-// a module, as the registry tells modules apart: by URL
 let modules = 0;
 const createHot = () => `/src/hot-test-${++modules}.ts`;
-// the reloads asked for, by module
 let reloaded: string[] = [];
 const reloads = (url: string) => reloaded.filter((path) => path === url).length;
 beforeEach(() => {
@@ -13,10 +11,8 @@ beforeEach(() => {
   setReloadHandler((path) => reloaded.push(path));
 });
 afterEach(() => setReloadHandler(undefined));
-// what the registry compares once the module has run
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-// two evaluations of the same module source
 function evaluate(version: number, constructorBody = '') {
   class Base {
     public greet() {
@@ -53,17 +49,12 @@ describe('keepClasses', () => {
     const second = evaluate(2);
     keepClasses(hot, second);
     expect(reloads(hot)).toBe(0);
-    // the same object, the same class everyone holds, the new code
     expect(live).toBeInstanceOf(first.Topbar);
     expect(live.greet()).toBe('topbar 2, base 2');
-    // what the edit removed is gone
     expect((live as any).onlyInFirst).toBeUndefined();
-    // and an instance made later by a holder of the old class runs the new code too
     expect(new first.Topbar().greet()).toBe('topbar 2, base 2');
-    // whichever evaluation made an instance, instanceof answers the same with either
     expect(new second.Topbar()).toBeInstanceOf(first.Topbar);
     expect(live).toBeInstanceOf(second.Topbar);
-    // a subclass keeps its own answer: a plain Topbar is no Sub
     class Sub extends first.Topbar {}
     expect(new first.Topbar()).not.toBeInstanceOf(Sub);
     expect(new Sub()).toBeInstanceOf(second.Topbar);
@@ -74,7 +65,6 @@ describe('keepClasses', () => {
     const hot = createHot();
     keepClasses(hot, evaluate(1));
     keepClasses(hot, evaluate(2, 'changed'));
-    // the constructor's source is the same text in both evaluations here — compare a really different one
     class A {
       public x = 1;
     }
@@ -86,7 +76,6 @@ describe('keepClasses', () => {
     keepClasses(other, {A: B});
     expect(reloads(other)).toBe(1);
 
-    // a live instance keeps the arrow function its field got: an edit of one cannot be swapped in either
     class C {
       public onClick = () => 1;
       public method() {
@@ -112,7 +101,6 @@ describe('keepClasses', () => {
     keepClasses(fields, {C: D});
     expect(reloads(fields)).toBe(1);
 
-    // Vite stamps the URLs of dynamic imports anew on every evaluation: that is no change of the class
     class F {
       public load = () => '/src/lazy.ts?t=1';
     }
@@ -128,7 +116,6 @@ describe('keepClasses', () => {
 
 describe('keepClasses, what a live instance holds', () => {
   it('sees a constructor edit past a default object parameter', () => {
-    // the default `{}` is the parameter list's, not the constructor's body
     class A {
       public x: number;
       constructor(options: {a?: number} = {}) {
@@ -148,14 +135,10 @@ describe('keepClasses, what a live instance holds', () => {
   });
 
   it('sees a constructor edit past commented-out code and strings with braces in them', () => {
-    // the dev server keeps comments in the source a class prints: their braces are no code
     class A {
       public x: number;
       public y: string;
       constructor() {
-        // if(rippleEnabled) {
-        // }
-        // }
         this.y = '}{';
         this.x = 1;
       }
@@ -164,9 +147,6 @@ describe('keepClasses, what a live instance holds', () => {
       public x: number;
       public y: string;
       constructor() {
-        // if(rippleEnabled) {
-        // }
-        // }
         this.y = '}{';
         this.x = 2;
       }
@@ -178,7 +158,6 @@ describe('keepClasses, what a live instance holds', () => {
   });
 
   it('tells a regular expression from a comment and from a division', () => {
-    // the escaped slash and the closing one of the expression are no `//` comment, which would swallow the `{`
     class Url {
       public strip(url: string) {
         if(!url.match(/^https?:\/\//)) {
@@ -248,14 +227,12 @@ describe('keepClasses, what a live instance holds', () => {
     const Second = make();
     keepClasses(hot, {Tabs: Second});
     expect(reloads(hot)).toBe(0);
-    // the filled registry survives, and the class a module that ran again holds reads it too
     expect(First.find('forum')).toBe(1);
     expect(Second.register).toBe(First.register);
     expect(Second.find('forum')).toBe(1);
   });
 
   it('updates a static function the module itself puts on the class', () => {
-    // as solidJsTabs/tabs does: Object.assign(scaffold(...), {getInitArgs})
     const make = (version: number) => Object.assign(class Tab {}, {getInitArgs: () => version});
     const hot = createHot();
     const First = make(1);
@@ -279,14 +256,10 @@ describe('keepClasses, what a live instance holds', () => {
     First.showPicker = () => 'picker';
     const Second = make();
     keepClasses(hot, {Tooltip: Second});
-    // what startup set on the first class, the later one reads
     expect(Second.open()).toBe('picker');
-    // and a write through either is one write
     Second.showPicker = () => 'another';
     expect(First.open()).toBe('another');
 
-    // two modules that keep the instances register the same class: the second must not copy the first's
-    // forwarding back onto the first class
     const elsewhere = createHot();
     const Third = make();
     keepClasses(elsewhere, {Tooltip: First});
@@ -305,7 +278,6 @@ describe('keepClasses, what a live instance holds', () => {
     const hot = createHot();
     keepClasses(hot, {Item: versions[0]});
     keepClasses(hot, {Item: versions[1]});
-    // a module that ran again made its instance of the second evaluation's class
     const made = new versions[1]();
     keepClasses(hot, {Item: versions[2]});
     expect(made.get()).toBe(3);
@@ -329,10 +301,8 @@ describe('keepClasses, what a live instance holds', () => {
     const hot = createHot();
     keepClasses(hot, {Input});
     keepClasses(hot, {Input: InputNext});
-    // the bound copy the instance got would keep calling the first version
     expect(reloads(hot)).toBe(1);
 
-    // a method only ever called takes the update
     class Called {
       public run() {
         return this.step();
@@ -391,7 +361,6 @@ describe('keepClasses, what a live instance holds', () => {
     const hot = createHot();
     const First = make();
     keepClasses(hot, {Row: First});
-    // as a row controller does when the first row is made
     Object.defineProperty(First.prototype, 'title', {get() {
       return 'title';
     }, configurable: true});
@@ -437,7 +406,6 @@ describe('keepClasses, what a live instance holds', () => {
         return 1;
       }
     }
-    // the edit took the override out: the live instances' bound copy is still Viewer's
     class ViewerWithout extends Base {}
     const hot = createHot();
     keepClasses(hot, {Viewer});
@@ -459,7 +427,6 @@ describe('keepClasses, what a live instance holds', () => {
     const methods = {Topbar: {createSubmenu: ['local', ['getDefaultOptions']], render: ['local', ['formatTitle']]}} as Record<string, Record<string, [string, string[]]>>;
     const hot = createHot();
     keepClasses(hot, {Topbar}, undefined, undefined, undefined, methods, () => ({getDefaultOptions: options(1), formatTitle: options(1)}));
-    // what only an unheld method reads changed: it is patched, and reads the new one
     keepClasses(hot, {Topbar}, undefined, undefined, undefined, methods, () => ({getDefaultOptions: options(1), formatTitle: options(2)}));
     await settled();
     expect(reloads(hot)).toBe(0);
@@ -490,8 +457,6 @@ describe('keepClasses, what a live instance holds', () => {
       }
     }
 
-    // its module ran again with the same code: no reload, and the two superclasses are one for `instanceof` - the
-    // live instances lead to the first, the ones made from now on to the second
     const rerun = createHot();
     const RerunBase = sameBase();
     keepClasses(rerun, {Sub: subOf(Base)});
@@ -500,13 +465,11 @@ describe('keepClasses, what a live instance holds', () => {
     expect(new (subOf(RerunBase))()).toBeInstanceOf(Base);
     expect(new (subOf(Base))()).toBeInstanceOf(RerunBase);
 
-    // edited: the live instances' chain still leads to the old superclass
     const edited = createHot();
     keepClasses(edited, {Sub: subOf(Base)});
     keepClasses(edited, {Sub: subOf(EditedBase)});
     expect(reloads(edited)).toBe(1);
 
-    // a superclass that patches itself is updated in place, under the live instances too
     const baseHot = createHot();
     const subHot = createHot();
     const FirstBase = sameBase();
@@ -555,7 +518,6 @@ describe('keepClasses, what a live instance holds', () => {
 });
 
 describe('keepClasses, construction', () => {
-  // three evaluations of a module: a method the construction does not call changes, then one it calls
   class Tab {
     public value: number;
     constructor() {
@@ -708,8 +670,6 @@ describe('keepClasses, static methods what was made with', () => {
     const player = createHot();
     keepValue(player, 'cache', () => FramesCache.createCache(), 'code', () => ({FramesCache}));
     await settled();
-    // the class's module ran with the edit, and took the update itself: the module that made the state does not run
-    // again
     keepClasses(cache, {FramesCache: FramesCacheEdited});
     await settled();
     expect(reloads(player)).toBe(1);
@@ -772,7 +732,6 @@ describe('keepClasses, static methods what was made with', () => {
     }
   });
 
-  // `this.constructor` is held: the transform's per-method object answers to that name with Object's constructor
   it('takes a class that reads this.constructor', async() => {
     class Player {
       public static frames = 1;
@@ -819,7 +778,6 @@ describe('keepClasses, static methods what was made with', () => {
     expect(reloads(player)).toBe(0);
   });
 
-  // what the instances were made by reads one of the classes the module's methods read: the others are not compared
   it('keeps the page for a module that runs again unchanged', async() => {
     class Scrollable {
       public static create() {
@@ -852,7 +810,6 @@ describe('keepClasses, static methods what was made with', () => {
 });
 
 describe('the registry in an AudioWorklet', () => {
-  // the worklet's realm loads the modules its processor imports, and has neither timers nor queueMicrotask
   it('registers without timers', async() => {
     class Denoiser {}
     const globals = globalThis as any;
@@ -892,7 +849,6 @@ describe('keepClasses, statics', () => {
 });
 
 describe('keepClasses, private members', () => {
-  // a method of another evaluation of the class is branded for that evaluation's private members
   it('reloads for a class with private members whenever its module runs again, its code changed or not', () => {
     const make = () => class Counter {
       #count = 0;
@@ -920,7 +876,6 @@ describe('keepClasses, private members', () => {
     };
     const hot = createHot();
     keepClasses(hot, {Sub: sub(base())});
-    // the superclass's module ran again: a method copied from the new Sub calls into the new Base through `super`
     keepClasses(hot, {Sub: sub(base())});
     expect(reloads(hot)).toBe(1);
   });
@@ -932,7 +887,6 @@ describe('keepClasses, what the classes hold or build with', () => {
       public element = 'markup';
     }
     const hot = createHot();
-    // the plugin hands their code over as a hash
     keepClasses(hot, {Dropdown}, {render: 'v1'});
     keepClasses(hot, {Dropdown}, {render: 'v1'});
     expect(reloads(hot)).toBe(0);
@@ -947,7 +901,6 @@ describe('keepClasses, what the classes hold or build with', () => {
     };
     const hot = createHot();
     keepClasses(hot, {Sizes}, {}, () => ({render: helper(), SIZES: {inline: 14}, KINDS: new Set(['call'])}));
-    // the same code and values, made again
     keepClasses(hot, {Sizes}, {}, () => ({render: helper(), SIZES: {inline: 14}, KINDS: new Set(['call'])}));
     await settled();
     expect(reloads(hot)).toBe(0);
@@ -969,7 +922,6 @@ describe('keepValue', () => {
   it('hands every later evaluation the value the first one made', () => {
     const hot = createHot();
     const first = keepValue(hot, 'store', () => ({made: Math.random()}), 'code');
-    // the module ran again: the same code
     expect(keepValue(hot, 'store', () => ({made: Math.random()}), 'code')).toBe(first);
     expect(keepValue(hot, 'other', () => ({made: Math.random()}), 'code')).not.toBe(first);
     expect(reloads(hot)).toBe(0);
@@ -1038,7 +990,6 @@ describe('keepExports', () => {
 });
 
 describe('hotEffect', () => {
-  // the evaluations of one module, as Vite's client makes their contexts: a new listener map filed under the path each time
   function moduleContexts(path: string) {
     const data = {};
     const hmrClient = {ctxToListenersMap: new Map<string, unknown>()};
@@ -1062,13 +1013,12 @@ describe('hotEffect', () => {
   it('leaves a setup made late, through an earlier evaluation\'s code, to the latest one', () => {
     const evaluate = moduleContexts('/src/c.ts');
     const first = evaluate();
-    evaluate(); // ran again before its lazy setup happened
+    evaluate();
     const cleanup = vi.fn();
-    // another module still calls the first evaluation's function, which sets up through its context
     hotEffect(first, () => cleanup);
     sweepHotEffects();
     expect(cleanup).not.toHaveBeenCalled();
-    evaluate(); // now it runs again: the setup goes
+    evaluate();
     sweepHotEffects();
     expect(cleanup).toHaveBeenCalledOnce();
   });
@@ -1090,9 +1040,8 @@ describe('hotEffect', () => {
     const cleanup = vi.fn();
     hotEffect(evaluate(), () => cleanup);
     sweepHotEffects();
-    // not run again yet: the setup stays
     expect(cleanup).not.toHaveBeenCalled();
-    evaluate(); // ran again, calling no hotEffect
+    evaluate();
     sweepHotEffects();
     expect(cleanup).toHaveBeenCalledOnce();
     sweepHotEffects();

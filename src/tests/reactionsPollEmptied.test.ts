@@ -4,13 +4,6 @@ import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId'
 import {chosenCount, count, emoji, paid, reactionsOf} from '@/tests/helpers/reactions';
 import '@helpers/peerIdPolyfill';
 
-/**
- * A channel's posts on screen have their reactions asked for every 10 seconds (messages.getMessagesReactions). The
- * server answers only for the posts that have reactions: one whose reactions were all taken off is left out, and
- * tdlib (GetMessagesReactionsQuery) and tdesktop (Reactions::pollCollected) take it as having none. It also answers
- * for no more than 100 posts at once (tdlib's MAX_MESSAGE_IDS).
- */
-
 const CHANNEL_ID = 100;
 const peerId = (CHANNEL_ID as ChatId).toPeerId(true);
 const peer = {_: 'peerChannel' as const, channel_id: CHANNEL_ID};
@@ -20,7 +13,6 @@ const someoneElses = reactionsOf({results: [count(emoji('🔥'), 2)]});
 function pollChannel(posts: {[mid: number]: MessageReactions}, answeredMids: number[], {
   isForum = false,
   topicOf = {} as {[mid: number]: number},
-  // * what happens between the question and the answer
   meanwhile = () => {}
 } = {}) {
   const processed: Updates.updates[] = [];
@@ -73,7 +65,6 @@ function pollChannel(posts: {[mid: number]: MessageReactions}, answeredMids: num
     manager,
     invokeApiSingleProcess,
     updates,
-    // * the reactions the chat is told each post has now
     told: () => new Map(updates().map((update) => [update.msg_id, update.reactions]))
   };
 }
@@ -114,7 +105,6 @@ test('a post in a forum topic is cleared in its topic', async() => {
 test('a post whose reactions an update changed while they were asked for keeps the newer ones', async() => {
   const posts: {[mid: number]: MessageReactions} = {2: someoneElses};
   const {manager, told} = pollChannel(posts, [], {
-    // * someone else's reaction came in an update, newer than what the answer knows of
     meanwhile: () => posts[2] = reactionsOf({results: [count(emoji('🔥'), 3)]})
   });
   await manager.getMessagesReactions(peerId, [2]);

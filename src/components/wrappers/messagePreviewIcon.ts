@@ -3,11 +3,6 @@ import type {MyDocument} from '@appManagers/appDocsManager';
 import type {MyMessage} from '@appManagers/appMessagesManager';
 import type {MessageMedia} from '@layer';
 
-/**
- * Exact 18px preview glyphs that exist in tdesktop but are not in tweb's icon
- * font yet. Keep the substitutions in one place so the real icons can replace
- * them without touching message classification or rendering.
- */
 export const MESSAGE_PREVIEW_ICON_FALLBACKS = {
   contact: 'person_filled',
   giveaway: 'gift',
@@ -44,7 +39,6 @@ function getServiceMessagePreviewIcon(message: Extract<MyMessage, {_: 'messageSe
     case 'messageActionGiveawayLaunch':
     case 'messageActionGiveawayResults':
       return MESSAGE_PREVIEW_ICON_FALLBACKS.giveaway;
-    // * a transfer is money, not a gift: the gem (Android's dialog cell draws the same)
     case 'messageActionGramTransfer':
       return 'gram_filled';
   }

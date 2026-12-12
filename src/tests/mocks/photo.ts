@@ -1,6 +1,5 @@
 import type {Photo} from '@layer';
 
-/** A photo as the server describes one, told apart by its id */
 export default function makePhoto(id: number): Photo.photo {
   return {
     _: 'photo',

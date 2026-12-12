@@ -111,7 +111,6 @@ describe('Slideshow', () => {
 
 type Item = {key: string};
 
-// the key of the item shown: the others are hidden from assistive tech
 function shownKeys(container: HTMLElement) {
   return [...container.querySelectorAll<HTMLElement>(`.${styles.Item}:not([aria-hidden="true"]) [data-key]`)]
   .map((element) => element.dataset.key);
@@ -153,7 +152,6 @@ describe('Slideshow stable selection', () => {
 });
 
 describe('Slideshow paging', () => {
-  // * a press moved by each of these in turn, then let go
   const drag = (...xDiffs: number[]) => {
     swipeMocks.options!.onFirstSwipe();
     xDiffs.forEach((xDiff) => swipeMocks.options!.onSwipe(xDiff, 0));
@@ -179,7 +177,6 @@ describe('Slideshow paging', () => {
     const slideshow = host.querySelector<HTMLElement>(`.${styles.Slideshow}`)!;
     vi.spyOn(slideshow, 'getBoundingClientRect').mockReturnValue(rect);
     const dots = host.querySelectorAll<HTMLButtonElement>(`.${styles.Dot}`);
-    // the item shown: the others, off to the sides, are hidden from assistive tech
     const shown = () => [...host.querySelectorAll<HTMLElement>(`.${styles.Item}`)]
     .map((item, index) => item.getAttribute('aria-hidden') === 'true' ? -1 : index)
     .filter((index) => index !== -1);
@@ -205,7 +202,7 @@ describe('Slideshow paging', () => {
   test('a short drag puts the item back, a longer one pages by one', () => {
     const {host, dispose, shown, onIndexChange} = renderKeyed();
 
-    drag(-3); // * a press that barely moved is a click
+    drag(-3);
     drag(-40);
     expect(onIndexChange).not.toHaveBeenCalled();
     expect(shown()).toEqual([0]);
@@ -222,7 +219,6 @@ describe('Slideshow paging', () => {
     const {host, dispose, onIndexChange} = renderKeyed();
 
     swipeMocks.options!.onFirstSwipe();
-    // * a mouse's first move: giving the gesture up here (true) would let its click open the item
     expect(swipeMocks.options!.onSwipe(0, 2)).not.toBe(true);
     swipeMocks.options!.onSwipe(-900, 2);
     swipeMocks.options!.onReset();
@@ -235,7 +231,6 @@ describe('Slideshow paging', () => {
   test('a wheel pages when it goes sideways, whichever window made the event', () => {
     const {host, dispose} = renderKeyed();
     const target = host.querySelector('span')!;
-    // * a plain object, as one from a Document PiP window is not this window's WheelEvent
     const wheel = (init: Partial<WheelEvent>) => swipeMocks.options!.verifyTouchTarget({type: 'wheel', target, ...init});
 
     expect(wheel({deltaX: 10, deltaY: 1})).toBe(true);
@@ -252,7 +247,7 @@ describe('Slideshow paging', () => {
     const cancel = vi.fn();
     const forget = setMediaPeekPress({element: host.querySelector('span')!, isShown: () => isPeekShown, cancel});
 
-    drag(-3); // * not a drag yet: the peek may still come
+    drag(-3);
     expect(cancel).not.toHaveBeenCalled();
 
     drag(-10, -900);
@@ -266,7 +261,6 @@ describe('Slideshow paging', () => {
     expect(shown()).toEqual([1]);
     forget();
 
-    // * a press that started elsewhere is none of this slideshow's
     const forgetOther = setMediaPeekPress({element: document.createElement('div'), isShown: () => true, cancel});
     drag(-900);
     expect(cancel).toHaveBeenCalledTimes(1);
@@ -287,12 +281,12 @@ describe('Slideshow paging', () => {
     swipeMocks.options!.onFirstSwipe();
     swipeMocks.options!.onSwipe(-40, 0);
     swipeMocks.options!.onReset();
-    item.click(); // * mouseup's click comes before the next frame
+    item.click();
     swipeMocks.frames.forEach((callback) => callback());
     swipeMocks.frames = undefined;
     expect(onItemClick).not.toHaveBeenCalled();
 
-    item.click(); // * a plain click does
+    item.click();
     expect(onItemClick).toHaveBeenCalledTimes(1);
 
     dispose();

@@ -22,16 +22,12 @@
  *         last-fetch.txt   — ISO timestamp
  */
 
-const TAG_ID = 40; // WebK
+const TAG_ID = 40;
 const BASE = 'https://bugs.telegram.org';
 const PAGE_SIZE = 50; // server returns 50 per batch
 const DELAY_MS = 1500; // between requests: 300 ms ran into "too many attempts" after ~16 list pages
-const RETRY_DELAY_MS = 30000; // first pause after a refusal, growing with each retry
+const RETRY_DELAY_MS = 30000;
 const RETRIES = 5;
-
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
 
 function parseArgs() {
   const args = process.argv.slice(2);
@@ -49,7 +45,6 @@ function parseArgs() {
 const REFUSAL = 'too many attempts';
 
 // * by where the site puts it, not by the words anywhere: an issue's own text may quote them
-/** The API answers a refusal as its `error` */
 const isApiRefusal = (text) => {
   try {
     return !!JSON.parse(text).error?.includes(REFUSAL);
@@ -88,12 +83,11 @@ function sleep(ms) {
   return new Promise(r => setTimeout(r, ms));
 }
 
-/** Parse an HTML card element string into a bug object */
 function parseCard(cardHtml) {
   const id = cardHtml.match(/data-card-id="(\d+)"/)?.[1];
   if(!id) return null;
 
-  // * the list shows "Fixed" on every card, whatever the issue's state: only its page tells (fetchIssueDetail)
+  // The list labels every card Fixed. Only the issue page has the actual status.
   const status = 'unknown';
 
   const titleMatch = cardHtml.match(/bt-card-title[^>]*>\s*([\s\S]*?)\s*<\/div>/);
@@ -152,7 +146,6 @@ function decodeHtmlEntities(str) {
     .replace(/&apos;/g, `'`);
 }
 
-/** Extract all cards from an HTML blob */
 function extractCards(html) {
   const cards = [];
   const re = /<a\s+href="\/c\/\d+"[^>]*class="bt-card-row"[\s\S]*?<\/a>/g;
@@ -164,7 +157,6 @@ function extractCards(html) {
   return cards;
 }
 
-/** Fetch full details from an individual issue page */
 async function fetchIssueDetail(issueId, cookieStr) {
   const html = await fetchText(`${BASE}/c/${issueId}`, {
     headers: {Cookie: cookieStr}
@@ -174,7 +166,6 @@ async function fetchIssueDetail(issueId, cookieStr) {
   const statusMatch = html.match(/class="bt-status[^"]*">([^<]+)</);
   const status = normalizeStatus(statusMatch?.[1] || 'unknown');
 
-  // the replies: the team's ("fixed", "can you send a log") and other users' confirmations
   const comments = [];
   const commentRe = /bt-comment-author-name"><span dir="auto">([^<]*)<\/span>[\s\S]*?datetime="([^"]+)"[\s\S]*?bt-comment-text">([\s\S]*?)<\/div>/g;
   let commentMatch;
@@ -186,30 +177,24 @@ async function fetchIssueDetail(issueId, cookieStr) {
     });
   }
 
-  // Body text (full description with steps & device info)
   const bodyMatch = html.match(/bt-issue-text bt-markdown[^>]*>([\s\S]*?)<\/div>\s*<div class="bt-issue-files/);
   const bodyHtml = bodyMatch?.[1] || '';
   const body = stripHtml(bodyHtml).trim();
 
-  // Votes
   const likeMatch = html.match(/cd-issue-like[^>]*>.*?data-value="(\d+)"/s);
   const dislikeMatch = html.match(/cd-issue-dislike[^>]*>.*?data-value="(\d+)"/s);
   const up = parseInt(likeMatch?.[1] || '0', 10);
   const down = parseInt(dislikeMatch?.[1] || '0', 10);
 
-  // Comments count
   const commentsMatch = html.match(/bt-header-cnt[^>]*>(\d+)<\/span>/);
   const comments_count = parseInt(commentsMatch?.[1] || '0', 10);
 
-  // Device info (extract from body)
   const deviceMatch = body.match(/Device info\s*([\s\S]*?)$/i);
   const device_info = deviceMatch?.[1]?.trim() || '';
 
-  // Steps to reproduce
   const stepsMatch = body.match(/Steps to reproduce\s*([\s\S]*?)(?:Device info|$)/i);
   const steps = stepsMatch?.[1]?.trim() || '';
 
-  // Author (in <span class="bt-issue-author"><span dir="auto">username...</span>)
   const authorMatch = html.match(/bt-issue-author[^>]*>\s*<span[^>]*dir="auto"[^>]*>([^<]+)/s);
   const author = authorMatch?.[1]?.trim() || '';
 
@@ -228,10 +213,6 @@ function stripHtml(html) {
     .trim();
 }
 
-// ---------------------------------------------------------------------------
-// Main
-// ---------------------------------------------------------------------------
-
 async function main() {
   const opts = parseArgs();
   const fs = await import('fs');
@@ -242,7 +223,6 @@ async function main() {
 
   console.error('[telegram-bugs] Fetching initial page...');
 
-  // Step 1: Get hash + cookies from initial page load
   const initResp = await fetch(`${BASE}/?tag_ids=${TAG_ID}&sort=time&type=issues`);
   const initHtml = await initResp.text();
   const hashMatch = initHtml.match(/apiUrl.*?hash=([a-f0-9]+)/);
@@ -257,11 +237,9 @@ async function main() {
 
   const apiUrl = `${BASE}/api?hash=${apiHash}`;
 
-  // Step 2: Parse cards from initial HTML
   let allCards = extractCards(initHtml);
   console.error(`[telegram-bugs] Initial page: ${allCards.length} cards`);
 
-  // Step 3: Find initial offset and paginate
   const offsetMatch = initHtml.match(/data-offset="([^"]+)"/);
   let offset = offsetMatch?.[1] || null;
 
@@ -309,17 +287,14 @@ async function main() {
     allCards = allCards.concat(pageCards);
     console.error(`[telegram-bugs] Total so far: ${allCards.length}`);
 
-    // Next offset
     const nextOffset = data.rows_html.match(/data-offset="([^"]+)"/);
     offset = nextOffset?.[1] || null;
   }
 
   console.error(`[telegram-bugs] Fetched ${allCards.length} total cards from list`);
 
-  // Step 4: Optionally fetch detailed info (and the real status) for each card, one request at a time
   const failed = [];
   if(opts.detailed) {
-    // * the older ones keep what the list gave
     const detailCards = opts.since ? allCards.filter(c => c.created_at >= opts.since) : allCards;
 
     console.error(`[telegram-bugs] Fetching details for ${detailCards.length} issues...`);
@@ -345,14 +320,11 @@ async function main() {
     }
   }
 
-  // Step 5: Filter by status if requested (known from the pages only)
   if(opts.status !== 'all') {
-    // * an issue whose page failed is kept, its status unknown, rather than silently dropped
     allCards = allCards.filter(c => c.status === opts.status || c.detail_failed);
     console.error(`[telegram-bugs] After status filter (${opts.status}): ${allCards.length}`);
   }
 
-  // Step 6: Deduplicate by ID
   const seen = new Set();
   const unique = [];
   for(const card of allCards) {
@@ -362,7 +334,6 @@ async function main() {
     }
   }
 
-  // Step 7: Save
   const outPath = path.join(cacheDir, 'issues-raw.json');
   fs.writeFileSync(outPath, JSON.stringify(unique, null, 2));
   // * an incomplete run is not cached as fresh: the next one fetches again

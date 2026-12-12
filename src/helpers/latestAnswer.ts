@@ -5,10 +5,8 @@ import {getMiddleware} from '@helpers/middleware';
  * for before a later report (or `invalidate`, an account switch) is older than what the tab has by then, and is dropped
  */
 export default function latestAnswer<T>(apply: (value: T) => void) {
-  // * cleaned by whatever comes later than the answers asked for so far
   const asked = getMiddleware();
   return {
-    /** what the worker reported */
     report(value: T) {
       asked.clean();
       apply(value);

@@ -5,10 +5,6 @@ import {SliceEnd} from '@helpers/slicedArray';
 import makeChannelHistoryManager from '@/tests/helpers/channelHistoryManager';
 import {Message} from '@layer';
 
-// A chat that cannot be shown (a restriction: sensitive content, an age check) shows nothing, and remembers nothing of
-// it: once it can be shown - sensitive content allowed, the age confirmed, with no reload - its history loads page by
-// page as any other's, instead of stopping at the first page as if that were all of it.
-
 const {peerId, idsManager, mid} = makeChannelIds();
 
 function setup() {
@@ -19,7 +15,6 @@ function setup() {
   vi.spyOn(manager, 'getMigration').mockReturnValue(undefined);
   vi.spyOn(manager as any, 'mergeReplyKeyboard').mockReturnValue(false);
 
-  // * the newest page of a channel of 100 posts
   vi.spyOn(manager, 'requestHistory').mockImplementation(async({limit}) => {
     const messages = Array.from({length: limit}, (_, idx) => {
       const message = {_: 'message', id: mid(100 - idx), mid: mid(100 - idx), peerId, date: 100 - idx, message: '', pFlags: {}} as any as Message.message;

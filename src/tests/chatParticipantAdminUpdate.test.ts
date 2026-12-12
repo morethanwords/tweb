@@ -3,10 +3,6 @@ import type {ChatFull, ChatParticipant, ChatParticipants, Update} from '@layer';
 import canEditAdmin from '@appManagers/utils/chats/canEditAdmin';
 import '@helpers/peerIdPolyfill';
 
-// A basic group's member made an admin, or no longer one, comes with updateChatParticipantAdmin, which says nothing
-// else. The cached member was rebuilt with this account as its inviter and now as its date - and that inviter is
-// what the administrators list shows as the one who promoted, and what canEditAdmin lets edit the admin by.
-
 const CHAT_ID = 5 as ChatId;
 const MY_ID = 1 as UserId;
 const MEMBER_ID = 10 as UserId;

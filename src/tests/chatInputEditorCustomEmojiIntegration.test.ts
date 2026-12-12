@@ -233,8 +233,6 @@ describe('Tiptap chat input editor: CustomEmoji', () => {
   });
 });
 
-// the field draws a custom emoji as its picture alone and sends the text it stands for: whatever is pasted, a custom
-// emoji in it stands for one emoji, and any other text is in sight as text
 describe('Tiptap chat input editor: what a custom emoji stands for', () => {
   const {mountEditor} = useChatInputEditorHarness();
   const customEmojiTexts = (value: string, entities: MessageEntity[]) => entities

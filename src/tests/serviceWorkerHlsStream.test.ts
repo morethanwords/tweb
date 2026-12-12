@@ -1,8 +1,4 @@
 // @vitest-environment node
-/*
- * A video's HLS segment is served at `hls_stream/<json>`, the type of the answer among what the JSON says. A page can
- * name that address too, with a type of its choosing: the answer is for a media element alone, and of a media type.
- */
 
 const fetchAndConcatFileParts = vi.fn(async() => new Uint8Array(new TextEncoder().encode('<script>alert(1)</script>')));
 

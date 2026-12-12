@@ -11,11 +11,6 @@ function getLayoutHeight(layout: ReturnType<Layouter['layout']>) {
 type Size = AlbumOptions['items'][number];
 type Params = Omit<AlbumOptions, 'items'> & {name: string};
 
-/**
- * every width an album is laid out at: a chat's bubbles (`mediaSizes`), the attachments popup
- * (`popups/newMedia`), a rich message's collage (`instantView`, at the width it measures, which is as
- * narrow as a column inside a quote)
- */
 const PARAMS: Params[] = [
   {name: 'chat', maxWidth: 340, minWidth: 100, spacing: ALBUM_ITEM_SPACING},
   {name: 'chat wide', maxWidth: 420, minWidth: 100, spacing: ALBUM_ITEM_SPACING},
@@ -23,13 +18,11 @@ const PARAMS: Params[] = [
   {name: 'collage', maxWidth: 400, minWidth: 100, spacing: ALBUM_ITEM_SPACING, maxHeight: INSTANT_VIEW_MEDIA_MAX_HEIGHT},
   {name: 'collage wide', maxWidth: 696, minWidth: 100, spacing: ALBUM_ITEM_SPACING, maxHeight: INSTANT_VIEW_MEDIA_MAX_HEIGHT},
   {name: 'collage narrow', maxWidth: 200, minWidth: 50, spacing: ALBUM_ITEM_SPACING, maxHeight: INSTANT_VIEW_MEDIA_MAX_HEIGHT},
-  // * the widths a collage of a quoted block is measured at, where a cell's minimum does not fit twice over
   {name: 'collage tiny', maxWidth: 120, minWidth: 100, spacing: ALBUM_ITEM_SPACING, maxHeight: INSTANT_VIEW_MEDIA_MAX_HEIGHT},
   {name: 'collage least', maxWidth: 101, minWidth: 100, spacing: ALBUM_ITEM_SPACING, maxHeight: INSTANT_VIEW_MEDIA_MAX_HEIGHT}
 ];
 
 const SHAPES: Record<string, Size> = {
-  // * the shapes of ordinary photos and videos
   '1:4': {w: 250, h: 1000},
   '1:2': {w: 500, h: 1000},
   '9:16': {w: 900, h: 1600},
@@ -40,13 +33,11 @@ const SHAPES: Record<string, Size> = {
   '16:9': {w: 1600, h: 900},
   '2:1': {w: 1000, h: 500},
   '3:1': {w: 3000, h: 1000},
-  // * and of the ones that broke the layout: a long screenshot, a panorama
   '1:10': {w: 100, h: 1000},
   '1:40': {w: 25, h: 1000},
   '10:1': {w: 10000, h: 1000}
 };
 
-/** the album as the app lays it out: its cells and the box it draws them in */
 function albumOf(items: Size[], params: Params) {
   return layoutAlbum({...params, items});
 }
@@ -55,10 +46,7 @@ function shapedAlbumOf(shapes: string[], params: Params) {
   return albumOf(shapes.map((shape) => SHAPES[shape]), params);
 }
 
-/** every way a layout can be broken: a cell with nothing to be seen in it, one outside the album, two over one another */
 function faultsOf({layout, width, height}: ReturnType<typeof layoutAlbum>, params: Params) {
-  // * an album with room for three cells of its own minimum holds every cell to one; a narrower one gives
-  // * what room it has instead, and promises only cells that are drawn, inside it and not over one another
   const holdsMinimums = params.maxWidth >= 3 * params.minWidth;
   const minWidth = holdsMinimums ? params.minWidth / 2 : 1;
   const minHeight = holdsMinimums ? Math.min(params.minWidth / 4, Math.floor((height - 2 * params.spacing) / 3)) : 1;
@@ -67,7 +55,6 @@ function faultsOf({layout, width, height}: ReturnType<typeof layoutAlbum>, param
   if(width > params.maxWidth + 0.5) faults.push(`the album is ${width} wide, of ${params.maxWidth}`);
   layout.forEach(({geometry}, index) => {
     const where = `cell ${index} (${geometry.x},${geometry.y} ${geometry.width}x${geometry.height})`;
-    // * a number that is none of them makes every comparison below false, and the browser ignores the style
     if(![geometry.x, geometry.y, geometry.width, geometry.height].every(Number.isFinite)) faults.push(`${where} is not a box`);
     if(geometry.width < minWidth) faults.push(`${where} is narrower than ${minWidth}`);
     if(geometry.height < minHeight) faults.push(`${where} is shorter than ${minHeight}`);
@@ -145,7 +132,6 @@ describe('grouped media layout', () => {
         for(const combination of combinations(names, count)) check(combination, params);
       }
 
-      // * five and up to an album's own most are laid out by the other layouter, over every row count it tries
       const next = createSeededRandom(1);
       for(let count = 5; count <= MESSAGES_ALBUM_MAX_SIZE; ++count) {
         for(let attempt = 0; attempt < 2000; ++attempt) {
@@ -158,8 +144,6 @@ describe('grouped media layout', () => {
   });
 
   test('moves an album\'s two columns by a pixel as a narrow collage widens by one', () => {
-    // * a column of three or four beside the first photo: past the width at which the first column stops
-    // * fitting its own minimum, the two share the room, and a resize across that width is not a jump
     const collages = ['1:2 1:1 1:1', '1:1 1:1 1:1 1:1', '1:4 1:1 1:1 1:1'];
     const jumps: string[] = [];
     for(const shapes of collages) {
@@ -181,29 +165,21 @@ describe('grouped media layout', () => {
 
   test('draws the albums of four whose cells had no width, or lay over one another', () => {
     const popup = PARAMS.find(({name}) => name === 'popup');
-    // * the photos as they were reported, by their own sizes
     const albums: Size[][] = [
-      // * a wide photo, two long screenshots and a wide one: the third cell came out 56px past its neighbour
       [{w: 800, h: 400}, {w: 100, h: 1000}, {w: 100, h: 1000}, {w: 600, h: 400}],
-      // * the same with a taller last one: the third cell came out one pixel wide
       [{w: 800, h: 400}, {w: 100, h: 1000}, {w: 100, h: 1000}, {w: 550, h: 1000}],
-      // * two wide photos and two screenshots: the column of three had nothing left for its last cell
       [{w: 600, h: 400}, {w: 800, h: 400}, {w: 100, h: 1000}, {w: 100, h: 1000}],
-      // * four of ordinary shapes, of which the third was drawn under the fourth
       [{w: 1000, h: 750}, {w: 250, h: 1000}, {w: 250, h: 1000}, {w: 1000, h: 500}]
     ];
 
     for(const album of albums) {
       const laid = albumOf(album, popup);
       expect(faultsOf(laid, popup)).toEqual([]);
-      // * and the album still takes the whole width it is given
       expect(laid.width).toBe(popup.maxWidth);
     }
   });
 
   test('lays an album of ordinary shapes out exactly as before the cells were held to a minimum', () => {
-    // * every geometry here is the layout's own, from before a cell of a line was given a least width and
-    // * height — an album that needs none of that is not to move by a pixel
     const albums: [string, string, string][] = [
       ['chat', '9:16 3:4', '0,0,150,252,13 151,0,189,252,7'],
       ['chat', '4:3 3:2', '0,0,340,170,11 0,171,340,170,14'],

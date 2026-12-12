@@ -34,7 +34,6 @@ export function ButtonMenuToggleHandler({
   options?: AttachClickOptions,
   onClose?: () => void
 }) {
-  // a11y: announce this trigger opens a menu and reflect its open/closed state.
   ensureButtonSemantics(el);
 
   el.setAttribute('aria-haspopup', 'menu');
@@ -76,10 +75,6 @@ export function filterButtonMenuItems(buttons: ButtonMenuItemOptionsVerifiable[]
   return filterAsync(buttons, verifyMenuItem);
 }
 
-/**
- * A menu whose every item fails its verify has nothing to open, so hide its trigger.
- * Returns a function to call whenever something the verifies depend on has changed.
- */
 export function createButtonMenuVisibility(
   button: HTMLElement,
   buttons: ButtonMenuItemOptionsVerifiable[],
@@ -129,7 +124,6 @@ export default function ButtonMenuToggle({
   noIcon?: boolean,
   icon?: (string & {}) | Icon,
   positionPadding?: MenuPositionPadding,
-  // * asked once more right before the menu shows: false drops an open its trigger outlived
   canOpen?: () => boolean
 }) {
   const resolvedButtonOptions = buttonOptions ? {...buttonOptions} : {};
@@ -163,17 +157,12 @@ export default function ButtonMenuToggle({
     closeTimeout = undefined;
   };
 
-  // * fix translation by deleting text elements on close
   const canDeleteTextElementsOnClose = buttons.filter((button) => !button.textElement);
   const previousButtons = buttons.slice();
-  // * the items that come with an element of their own (a row of several actions) keep it for the next open; the others'
-  // * are made anew at each
   const ownElements = new Map(buttons.filter((button) => button.element).map((button) => [button, button.element]));
 
   let element: HTMLElement, closeTimeout: number, tempId = 0, shownButtons: ButtonMenuItemOptionsVerifiable[];
 
-  // * the menu gone: what it was made of let go of (once it is out of sight, or at once for one to be made anew) - the
-  // * items it showed, and the menu's own now: an onOpenBefore may have put others in their place meanwhile
   const finishClose = () => {
     clearCloseTimeout();
     onCloseAfter?.();
@@ -182,6 +171,7 @@ export default function ButtonMenuToggle({
       try {button.dispose?.();} catch{}
       button.element = ownElements.get(button);
     });
+    // Rebuild generated labels on the next open so they pick up the current language.
     canDeleteTextElementsOnClose.forEach((button) => delete button.textElement);
     element.remove();
   };
@@ -192,8 +182,6 @@ export default function ButtonMenuToggle({
       const _tempId = ++tempId;
       await onOpenBefore?.(e);
       if(_tempId !== tempId) return;
-      // * also for the menu still closing, which is shown again as it stands - unless its items are others now (one
-      // * that could be done is no more, or the other way round): then it is made anew
       if(canOpen && !canOpen()) return;
       const filteredButtons = await filterButtonMenuItems(buttons);
       if(_tempId !== tempId) return;
@@ -231,11 +219,7 @@ export default function ButtonMenuToggle({
       await onOpen?.(e, _element);
       if(_tempId !== tempId) return;
 
-      // Resolve the mount lazily so a menu opened while the client is popped out lands in the active
-      // window's body (the Document PiP window), not the background tab. While an element is fullscreen
-      // the browser paints ONLY the fullscreen subtree (its top layer), so a menu mounted on document.body
-      // would be invisible — mount it inside the fullscreen element when the trigger lives there (e.g. the
-      // video player's playback-rate / quality / live menus).
+      // Mount lazily: in the active window's body (Document PiP), or inside the fullscreen element when the trigger lives there - the browser paints only the fullscreen subtree
       const fullScreenElement = getFullScreenElement();
       const mountTarget = appendTo ??
         (fullScreenElement?.contains(button) ? fullScreenElement : getOverlayRoot());

@@ -1,7 +1,3 @@
-// Graph walks shared by the build's boot chunks (vite.config.ts) and scripts/import-graph.mjs. A graph is given as
-// `edges(node)`: the nodes it imports.
-
-/** the nodes reachable from `roots`, the roots included; `accept(node)` false leaves a node out and does not go on from it */
 export function reachable(roots, edges, accept) {
   const seen = new Set();
   const stack = [];
@@ -15,10 +11,6 @@ export function reachable(roots, edges, accept) {
   return seen;
 }
 
-/**
- * strongly connected components (Tarjan's, iterative) of what is reachable from `roots`, in the order they are
- * completed: a component comes after those it imports
- */
 export function stronglyConnected(roots, edges) {
   let counter = 0;
   const index = new Map(), low = new Map(), onStack = new Set(), stack = [], components = [];

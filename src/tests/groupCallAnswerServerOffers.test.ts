@@ -1,10 +1,3 @@
-/*
- * Firefox answers a voice chat's server side instead of offering (ANSWER_SERVER_OFFERS): its own offer is only
- * read for the join, never applied, and every negotiation, the join's included, applies the server's side as an
- * offer and answers it — so Firefox is ICE-controlled from the start and receives under the server's codec
- * numbers. A participant's receiver comes from that offer and takes its entry and transforms there; the section
- * of a participant who left is taken by the next stream of its kind.
- */
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const joinMocks = vi.hoisted(() => ({
@@ -50,15 +43,12 @@ function makeCall() {
     releaseRemovedEntries: vi.fn()
   });
 
-  // Our microphone, sent on a transceiver addTrack made (its mid is the server offer's to give).
   const description = instance.createDescription();
   const audio = description.createEntry('audio');
   audio.setDirection('sendonly');
   audio.transceiver = {mid: null, sender: {}, receiver: {}} as any;
   transceivers.push(audio.transceiver);
 
-  // A participant's microphone after the join: an entry without a receiver yet (onParticipantUpdate), whose
-  // receiver the next offer makes.
   const addParticipant = (source: number) => {
     const entry = description.createEntry('audio');
     description.setEntrySource(entry, source);
@@ -99,7 +89,6 @@ describe('Firefox in a voice chat', () => {
 
     expect(connection.setRemoteDescription).toHaveBeenCalledTimes(1);
     expect(lastOffer().type).toBe('offer');
-    // The server receives our microphone.
     const [audio] = parseSdp(lastOffer().sdp).media;
     expect(audio.mediaType).toBe('audio');
     expect(audio.mid).toBe('0');
@@ -145,8 +134,6 @@ describe('Firefox in a voice chat', () => {
 });
 
 describe('a voice chat\'s roster in Firefox', () => {
-  // Firefox makes no transceiver for a participant, so the browser never asks for these negotiations: the call asks
-  // for them itself, and the controller, which negotiates on that, recovers the call when one fails.
   it('asks for the negotiation of every change, a participant leaving included', () => {
     const connection = {iceConnectionState: 'connected', dispatchEvent: vi.fn()};
     const main = {
@@ -175,7 +162,6 @@ describe('a sender joined without a microphone in Firefox', () => {
     vi.unstubAllGlobals();
   });
 
-  // The silent track addTrack makes the sender with, the context behind it, and a manager with nothing to send.
   const joinWithoutMicrophone = (entry: object) => {
     const context = {close: vi.fn(async() => {}), stop: vi.fn()};
     vi.stubGlobal('AudioContext', class {
@@ -231,7 +217,6 @@ describe('the server\'s connection data in Firefox', () => {
     const {default: realFilterServerCodecs} = await vi.importActual<typeof import('@lib/calls/helpers/filterServerCodecs')>('@lib/calls/helpers/filterServerCodecs');
     const serverData = structuredClone(mockConnectionData);
     const extensions = serverData.video['rtp-hdrexts'].slice();
-    // Firefox's offer numbers its extensions its own way: none of the server's under the server's number.
     const offer = parseSdp([
       'v=0', 'o=- 1 1 IN IP4 0.0.0.0', 's=-', 't=0 0',
       'm=video 9 UDP/TLS/RTP/SAVPF 120',

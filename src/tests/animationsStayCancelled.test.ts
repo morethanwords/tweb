@@ -5,17 +5,6 @@ import {startOnNextFrame} from '@components/chat/bubbleShape';
 import AiSendFlight from '@components/chat/aiSendFlight';
 import {queueAnimationFrames} from '@/tests/helpers/animationFrames';
 
-/**
- * An animation that is cancelled is over: nothing of the chat's starts it again, and an element taken out of the page
- * takes what it plays with it.
- *
- * - The ways of a changing message, a flying one and a flying reaction are timed from the next frame
- *   (`startOnNextFrame`): given a start time then. A change finished before that frame (a window change, the safety
- *   timeout of a tab hidden meanwhile) cancelled them, and a cancelled animation has no start time either: given one,
- *   it ran again, and held its last frame for good.
- * - The send button's aura breathes in an endless loop; it was taken out of the page with the loop still on.
- */
-
 type FakeAnimation = Animation & {target: Element, iterations: number};
 
 function fakeAnimation(target: Element, iterations = 1): FakeAnimation {
@@ -99,7 +88,6 @@ describe('the AI send flight', () => {
     return {flight, loops, parent};
   }
 
-  // * depart: the message goes; cancel: it is stopped
   test.each(['depart', 'cancel'] as const)('a send that ends by %s leaves no loop running', async(end) => {
     const {flight, loops, parent} = startFlight();
     flight[end]();

@@ -14,7 +14,6 @@ export default function showWebAppLocationAccessPopup(options: {
   onFinish: (result: boolean) => void
 }) {
   const {botId} = options;
-  // closing without answering reads as a decline, but the buttons answer for themselves
   let finished = false;
   const finish = (result: boolean) => {
     finished = true;

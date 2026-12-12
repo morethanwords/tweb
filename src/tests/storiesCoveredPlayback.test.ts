@@ -25,7 +25,6 @@ describe('a story under what covers the viewer', () => {
 
   it('keeps a play asked for under it till it is gone: one popup closing as the next opens', () => {
     const {store: [state, actions], dispose} = createViewer();
-    // * paused by the action that opened the first popup, which plays it on as that popup closes
     actions.pause();
     actions.setCovered(true);
     actions.play();

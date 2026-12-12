@@ -30,11 +30,6 @@ import {hotListen} from '@helpers/hotModule';
 
 type PeerSettingsKey = keyof PeerSettings['pFlags'];
 
-/**
- * `reopen_topic` and `set_bot_photo` are not peer settings — they mirror the two
- * sibling bars tdesktop stacks next to the contact status one (`TopicReopenBar`
- * and `ContactStatus::State::Type::SetBotPhoto`, `history_view_contact_status.cpp`).
- */
 type ActionKey = PeerSettingsKey | 'reopen_topic' | 'set_bot_photo';
 
 type ActionDef = {
@@ -42,19 +37,13 @@ type ActionDef = {
   onClick: () => void,
   danger?: boolean,
   icon?: Icon,
-  /** Reads as a prompt rather than a command, so it keeps its own casing. */
   keepCase?: boolean
 };
 
 type PeerSettingsActionDef = ActionDef & {key: PeerSettingsKey};
 
-/** The badge next to an unknown sender's name, when it is worth explaining. */
 type NoteworthyEmojiStatus = EmojiStatus.emojiStatus | EmojiStatus.emojiStatusCollectible;
 
-/**
- * The `request_chat_*` peer settings, which describe the join request that made this
- * stranger able to write to us. Rendered as a tappable info line instead of buttons.
- */
 type RequestChatInfo = {
   peerId: PeerId,
   title: string,
@@ -72,14 +61,7 @@ const LANG_KEY_MAP: {[key in ActionKey]?: LangPackKey} = {
   set_bot_photo: 'SetProfilePhoto'
 };
 
-/**
- * Session state for the set-photo prompt, keyed by bot. tdesktop keeps the same two
- * fields on `BotInfo`, i.e. for as long as the session lives:
- * - `openedEmpty` — whether that bot's chat was empty the first time we opened it;
- *   only then is the prompt ever offered (`FinalizeSetBotPhotoFirstOpenState`).
- * - `hidden` — the prompt's cross, which dismisses it locally without touching the
- *   server-side settings bar.
- */
+// Desktop records emptiness on the bot chat's first open and keeps prompt dismissal local to the account session.
 const botPhotoPromptOpenedEmpty = new Map<PeerId, boolean>();
 const botPhotoPromptHidden = new Set<PeerId>();
 hotListen(import.meta.hot, rootScope, 'account_switched', () => {
@@ -103,8 +85,6 @@ function ActionsPlateBody(props: {
 }) {
   return (
     <Show
-      // keyed: the line is built imperatively, so a switch straight from one
-      // request-chat peer to another has to rebuild it rather than keep the old title
       keyed
       when={props.requestChat()}
       fallback={
@@ -165,7 +145,6 @@ function ActionsPlateBody(props: {
         const peerTitle = new PeerTitle();
         peerTitle.update({peerId: info.peerId});
 
-        // * the chat's title is isolated like the name, so neither reorders the sentence around it
         const chatTitle = document.createElement('span');
         setInnerHTML(chatTitle, wrapEmojiText(info.title));
 
@@ -307,8 +286,7 @@ export default function createChatActionsPlate(
       descriptionLangKey: 'ChatWithAdminMessage',
       descriptionLangArgs: [wrapEmojiText(info.title), formatFullSentTime(info.date, true, true)],
       buttons: [{
-        // `isCancel` keeps `addCancelButton` from adding a second button — tdesktop's
-        // box acknowledges and dismisses with this one.
+        // `isCancel` keeps `addCancelButton` from adding a second button
         langKey: 'IUnderstand',
         isCancel: true,
         callback: () => {
@@ -319,8 +297,6 @@ export default function createChatActionsPlate(
   };
 
   const onClose = () => {
-    // The set-photo prompt is ours alone: tdesktop's cross only sets `setBotPhotoHidden`,
-    // it never hides the server-side settings bar.
     if(canSetBotPhoto && !peerSettingsActions.length) {
       botPhotoPromptHidden.add(currentPeerId);
       canSetBotPhoto = false;
@@ -332,8 +308,6 @@ export default function createChatActionsPlate(
       managers.appProfileManager.hidePeerSettingsBar(currentPeerId);
     }
 
-    // Only the peer-settings half is dismissable — a still-closed topic keeps
-    // offering the reopen button.
     peerSettingsActions = [];
     applyState();
   };
@@ -369,7 +343,6 @@ export default function createChatActionsPlate(
       plate.setHidden(false);
     } else {
       let list = canReopenTopic ? [reopenTopicAction, ...peerSettingsActions] : peerSettingsActions;
-      // tdesktop offers the set-photo prompt only when no peer setting claims the bar.
       if(!list.length && canSetBotPhoto) {
         list = [setBotPhotoAction];
       }
@@ -380,11 +353,9 @@ export default function createChatActionsPlate(
       plate.setHidden(!visible.length);
     }
 
-    // The plate measures itself ('auto'), and its content height changes with the mode.
     topbar.setFloating();
   };
 
-  /** A forum topic is the only thread kind that can be closed and reopened. */
   const supportsTopicReopen = (peerId: PeerId, threadId: number) => {
     return !!threadId && !!peerId?.isAnyChat() && chat.type === ChatType.Chat;
   };
@@ -412,10 +383,6 @@ export default function createChatActionsPlate(
     applyState();
   };
 
-  /**
-   * Everything but "was the chat empty when first opened" is on the cached user, so a
-   * chat that can't possibly want the prompt costs no round-trip at all.
-   */
   const isBotPhotoPromptPossible = (peerId: PeerId) => {
     if(!peerId?.isUser() || botPhotoPromptHidden.has(peerId)) {
       return false;
@@ -457,11 +424,7 @@ export default function createChatActionsPlate(
     applyState();
   };
 
-  /**
-   * tdesktop's `ContactStatus::PeerState` is a priority chain, not a flat filter: a
-   * contact only ever gets the share-phone bar, and the join-request line takes the
-   * whole bar from everything below it.
-   */
+  // Desktop gives contacts and join requests precedence over other actions, even when a contact has no share-phone flag.
   const recomputePeerSettings = () => {
     const settings = currentSettings;
     const pFlags = settings?.pFlags;
@@ -495,15 +458,7 @@ export default function createChatActionsPlate(
     });
   };
 
-  /**
-   * The badge is worth a word only when it carries information: a collectible, or a
-   * custom emoji of the sender's own. The recolorable ones every Premium subscriber
-   * picks from say nothing, and tdesktop skips them the same way (its `coloredSetId`
-   * check — here the `text_color` attribute that makes an emoji follow the text).
-   *
-   * Resolving the document can hit the network, so this runs after the plate is up
-   * rather than on the chat-open path, and the note simply appears once it lands.
-   */
+  /** Resolving the document can hit the network: this runs after the plate is up, not on the chat-open path */
   const refreshEmojiStatusNote = async() => {
     const peerId = currentPeerId;
     const status = peerId?.isUser() && peerSettingsActions.length ?
@@ -519,6 +474,7 @@ export default function createChatActionsPlate(
         const attribute = doc?.attributes.find((attr) => {
           return attr._ === 'documentAttributeCustomEmoji';
         }) as DocumentAttribute.documentAttributeCustomEmoji;
+        // `text_color` identifies recolorable status emoji, which Desktop also excludes from the explanation.
         if(!attribute?.pFlags?.text_color) {
           noteworthy = status;
         }
@@ -530,13 +486,11 @@ export default function createChatActionsPlate(
     }
 
     setEmojiStatus(noteworthy);
-    // the note is a line of its own, so the plate just got taller or shorter
     topbar.setFloating();
   };
 
   const listenerSetter = new ListenerSetter();
 
-  // The topic's `closed` flag arrives as a `messageActionTopicEdit` service message.
   listenerSetter.add(rootScope)('dialogs_multiupdate', (dialogs) => {
     if(!currentThreadId || !dialogs.get(currentPeerId)?.topics?.has(currentThreadId)) {
       return;
@@ -545,8 +499,6 @@ export default function createChatActionsPlate(
     refreshCanReopenTopic();
   });
 
-  // ...and the rights that let us reopen it can change under us (tdesktop watches
-  // `adminRightsValue` for the same reason).
   listenerSetter.add(rootScope)('chat_update', (chatId) => {
     if(!currentThreadId || currentPeerId !== chatId.toPeerId(true)) {
       return;
@@ -555,8 +507,6 @@ export default function createChatActionsPlate(
     refreshCanReopenTopic();
   });
 
-  // Becoming a contact swaps the whole branch of the chain (tdesktop watches the
-  // `Contact` user flag).
   listenerSetter.add(rootScope)('contacts_update', (userId) => {
     if(currentPeerId !== userId.toPeerId(false)) {
       return;
@@ -567,14 +517,12 @@ export default function createChatActionsPlate(
     refreshEmojiStatusNote();
   });
 
-  // The badge itself can be set, swapped or dropped while we sit in the chat.
   listenerSetter.add(rootScope)('user_update', (userId) => {
     if(currentPeerId === userId.toPeerId(false)) {
       refreshEmojiStatusNote();
     }
   });
 
-  // Once the bot has a photo the prompt is done — tdesktop drops it on `Photo` updates.
   listenerSetter.add(rootScope)('avatar_update', ({peerId}) => {
     if(currentPeerId !== peerId) {
       return;

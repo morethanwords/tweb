@@ -3,10 +3,6 @@ import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {Message, MessageEntity, MessageMedia, TodoCompletion} from '@layer';
 import createDeferredCalls, {DeferredCall} from '@/tests/helpers/deferredCalls';
 
-// A checklist's ticks are sent in batches, half a second after the last one. Every tick has to reach
-// the server, whenever it is made; a batch the server refuses is not asked again, and what it showed
-// goes back to what the server has, whatever was ticked meanwhile.
-
 const peerId = (42 as UserId).toPeerId(false);
 const myPeer = {_: 'peerUser', user_id: 1} as const;
 
@@ -47,7 +43,6 @@ function setup(messages: Message.message[]) {
   Object.assign(manager as any, {
     rootScope: {dispatchEvent: vi.fn(), myId: (1 as UserId).toPeerId(false)},
     apiManager: {invokeApi},
-    // * a test answers with what the server's updates do to the list
     apiUpdatesManager: {processUpdateMessage: vi.fn((updates?: {apply?: () => void}) => updates?.apply?.())},
     appPeersManager: {
       getInputPeerById: () => ({_: 'inputPeerUser', user_id: 42, access_hash: '0'}),
@@ -94,7 +89,6 @@ describe('checklist ticks batching', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0].params).toMatchObject({completed: [1], incompleted: [], msg_id: 7});
 
-    // * the first request has not come back yet
     await toggle(manager, 7, 2);
     await vi.advanceTimersByTimeAsync(1000);
     expect(calls).toHaveLength(1);
@@ -161,7 +155,6 @@ describe('checklist ticks batching', () => {
 
     refuse(calls[0]);
     await vi.advanceTimersByTimeAsync(0);
-    // * the untick still waiting to be sent is what shows
     expect(completionsOf(message)).toEqual([]);
 
     expect(calls).toHaveLength(2);
@@ -201,7 +194,6 @@ describe('checklist ticks batching', () => {
     await vi.advanceTimersByTimeAsync(500);
     await toggle(manager, 7, 1, 'uncomplete');
 
-    // * the server's answer ticks the task again, under the untick still waiting
     calls[0].deferred.resolve(answer([{_: 'todoCompletion', id: 1, completed_by: myPeer, date: 200}]));
     await vi.advanceTimersByTimeAsync(0);
     expect(completionsOf(message)).toEqual([]);

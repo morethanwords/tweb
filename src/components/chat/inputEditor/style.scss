@@ -547,27 +547,21 @@
 
     }
 
-    // a file or an audio: a row drawn as a bubble draws one, its upload included; a failed one offers
-    // its actions at the row's end, in the interface's colours rather than over a picture
     &-item-row {
-      // the row's gutter: an audio's play button sits in from the audio's own edge, so an audio's
-      // gutter is that much narrower and the button lines up with a file's icon and the text around
       --rich-media-row-padding: var(--padding-horizontal, 0px);
-      // the menu at the row's end, in the middle of its height, with the row's text kept clear of it
       --rich-media-row-more-inset: 1rem;
       min-height: 3rem;
       padding-inline: var(--rich-media-row-padding) calc(var(--rich-media-row-more-inset) + 3rem);
 
       &[data-media-type="pageBlockAudio"] {
+        // Offset the audio row by its play button's inset so the button lines up with document icons and the surrounding text.
         --rich-media-row-padding: calc(var(--padding-horizontal, 0px) - .5rem);
       }
 
-      // a file not sent yet does nothing on a click but what a photo's click does
       &[data-media-type="pageBlockDocument"] > .document {
         cursor: inherit;
       }
 
-      // centred whatever size the composer gives its buttons
       > .chat-input-rich-media-more {
         right: auto;
         inset-inline-end: var(--rich-media-row-more-inset);
@@ -735,7 +729,6 @@
     background-color: var(--selection-background-color);
   }
 
-  // layer 229's buttons: drawn as they will be sent, a click opens their box
   .chat-input-rich-button {
     &.ProseMirror-selectednode {
       outline: 2px solid var(--primary-color);
@@ -752,7 +745,6 @@
     display: flex;
     align-items: center;
     gap: .25rem;
-    // the row's space is the line's, as on a page, so two rows share it rather than add it up
     margin-block: var(--page-button-row-spacing);
 
     &.ProseMirror-selectednode .chat-input-button-row-buttons {
@@ -773,9 +765,6 @@
   }
 }
 
-// A quote's fold switch (`quotes.ts`): an invisible button over the corner icon that
-// `.can-send-collapsed` draws, there only while the input offers the fold. Every field that
-// edits quotes gets it, not only the composer.
 .chat-input-quote-toggle {
   display: none;
   position: absolute;
@@ -817,15 +806,10 @@
   --padding-horizontal: 0px;
 }
 
-// A field with vertical padding of its own (InputField's, a form field's) takes no block spacing
-// around its lines either. A message field has none: its lines keep it, as the chat input's do.
 .chat-input-plain-field:not(.input-message-input) > [data-chat-input-paragraph] {
   --iv-scale: 0;
 }
 
-// An emoji the platform's font would draw differently (`extensions/emojiImages.ts`): the text stays
-// in the document and under the caret, its glyph goes transparent, and the app's image is painted in
-// its place at the size `.emoji-image` has in a message. Every field on the composer's engine gets it.
 .chat-input-emoji-image {
   display: inline-block;
   width: 18px;
@@ -838,14 +822,13 @@
   background-repeat: no-repeat;
   background-size: contain;
 
-  // selected, the browser would paint the glyph in its selection colour over the image
+  // The browser would otherwise paint the underlying glyph in its selection color over the emoji image.
   &::selection {
     color: transparent;
     background-color: transparent;
   }
 }
 
-// the parts of one emoji split over text nodes after its first, which carries the image
 .chat-input-emoji-image-rest {
   display: inline-block;
   width: 0;
@@ -859,7 +842,6 @@
   }
 }
 
-// the selection's own colour, behind the image, while the field holds the selection
 .ProseMirror-focused .chat-input-emoji-image-selected {
   background-color: Highlight;
 }

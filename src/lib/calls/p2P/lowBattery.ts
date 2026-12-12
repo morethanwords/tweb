@@ -1,12 +1,4 @@
-/*
- * The "battery is low" flag of the MediaState a 1-on-1 call sends, so the
- * peer can show it (and keep its own video demands modest).
- *
- * Telegram iOS calls the battery low below 10% while not charging
- * (TelegramCallsUI PresentationCall.swift batteryLevelIsLowSignal). The
- * browser counterpart is the Battery Status API — Chromium only; elsewhere the
- * flag simply stays false.
- */
+// The Battery Status API is Chromium only; elsewhere the flag stays false. iOS calls it low below 10% while not charging.
 
 import noop from '@helpers/noop';
 
@@ -18,10 +10,6 @@ export function isBatteryLevelLow(battery: Pick<BatteryLike, 'level' | 'charging
   return battery.level >= 0 && battery.level < LOW_BATTERY_LEVEL && !battery.charging;
 }
 
-/**
- * Calls `onChange` with the current flag once it is known (only when it is
- * low) and on every change after that. Returns the unsubscribe.
- */
 export default function watchLowBattery(
   onChange: (isLow: boolean) => void,
   getBattery: (() => Promise<BatteryLike>) | undefined = typeof(navigator) !== 'undefined' &&

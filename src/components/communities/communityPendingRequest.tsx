@@ -44,7 +44,6 @@ export async function showCommunityRequestError(options: {
       });
       return;
     } catch{
-      // Fall through to the request error below.
     }
   }
 

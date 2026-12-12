@@ -6,10 +6,8 @@ type Kind = 'plain' | 'asyncify';
 
 const WASM = path.resolve(__dirname, '../../vendor/widget-sandbox-quickjs/dist');
 
-/** The QuickJS build the engine routes use: the plain one (`inline`, JSPI) or the asyncify one. */
 export const wasmBytes = (kind: Kind) => fs.readFileSync(path.join(WASM, kind === 'plain' ? 'emscripten-module.wasm' : 'emscripten-module.asyncify.wasm'));
 
-/** The QuickJS build of `kind`, compiled (once per suite: callers keep the module). */
 export const compileQuickJS = (kind: Kind) => WebAssembly.compile(wasmBytes(kind));
 
 /**

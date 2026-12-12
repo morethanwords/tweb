@@ -4,23 +4,12 @@ import {bindActiveWindowListener, getAppWindow} from '@helpers/appWindow';
 import {PEER_STORIES_POLL_INTERVAL} from '@appManagers/utils/stories/canPollPeerStories';
 import noop from '@helpers/noop';
 
-/*
- * What the peers on screen that the story feed does not follow (`canPollPeerStories`) have in stories, kept up
- * to date as the other apps keep it (iOS `AccountViewTracker.refreshStoryStatsForPeerIds`, Android
- * `UserListPoller`, Web A `usePeerStoriesPolling`): their avatars say when they come into sight, and the peers
- * seen since the last flush go to the worker in one call (`appStoriesManager.pollPeersStories`), which asks the
- * server for each at most once an interval. While some stay in sight they are offered again each interval;
- * nothing is sent while the tab is hidden, and nothing runs once none is in sight.
- */
-
-// * a scroll through a list sends its peers once it settles, as Android (300 ms) and Web A (500 ms) do
 const FLUSH_DELAY = 500;
 
 type Watched = {peerId: PeerId, managers: AppManagers};
 
 const watched: Map<Element, Watched> = new Map();
 const inSight: Set<Element> = new Set();
-// * by the managers of the account session each came from: those of a session that is over send nothing
 const pending: Map<AppManagers, Set<PeerId>> = new Map();
 let flushTimeout: number, repollTimeout: number, stopWaitingForShow: () => void;
 
@@ -109,10 +98,6 @@ function scheduleRepoll() {
   }, PEER_STORIES_POLL_INTERVAL);
 }
 
-/**
- * Watches `element`, an avatar of `peerId`, for coming into sight; a second call for it moves it to another
- * peer. `managers` are those of the account session it is shown in.
- */
 export function watchPeerStories(element: HTMLElement, peerId: PeerId, managers: AppManagers) {
   const item = watched.get(element);
   if(item?.peerId === peerId && item.managers === managers) {
@@ -127,7 +112,6 @@ export function watchPeerStories(element: HTMLElement, peerId: PeerId, managers:
   observer.observe(element);
 }
 
-/** Stops watching `element`: its avatar is gone, shows another peer, or one no longer polled. */
 export function unwatchPeerStories(element: Element) {
   if(!watched.delete(element)) {
     return;

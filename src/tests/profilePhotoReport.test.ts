@@ -62,7 +62,6 @@ describe('reporting a profile photo', () => {
     const choose = await report(new Uint8Array());
     expect(choose._).toBe('reportResultChooseOption');
     const options = (choose as any).options as {text: string, option: Uint8Array}[];
-    // * no language pack here: the keys stand for their strings
     expect(options.map(({text}) => text)).toEqual([
       'ReportChatSpam', 'ReportChatViolence', 'ReportChatChild', 'ReportChatPornography', 'ReportChatCopyright', 'ReportChatOther'
     ]);
@@ -82,7 +81,6 @@ describe('reporting a profile photo', () => {
   it('says nothing of a report whose account was left meanwhile, and that any other failed', async() => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     mocks.toastNew.mockClear();
-    // * session-bound managers drop the answer of an account the tab switched away from
     const left = vi.fn().mockRejectedValue({type: 'MIDDLEWARE'});
     showReportAdPopup('photo', left);
     await vi.waitFor(() => expect(left).toHaveBeenCalled());

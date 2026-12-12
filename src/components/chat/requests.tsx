@@ -12,7 +12,6 @@ import {Accessor, createEffect, createSignal, Show} from 'solid-js';
 import TopbarPlate, {createTopbarPlate, TopbarPlateController} from '@components/chat/topbarPlate';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
-/** Matches the plate's buttons — the stack mirrors the close button's slot. */
 const AVATAR_SIZE = 40;
 
 type RequestData = {
@@ -37,8 +36,7 @@ function RequestsPlateBody(props: {
     key: 'Chat.Header.RequestToJoin',
     args: [0]
   });
-  // The plate is a fixed 48px — a large pending count has to ellipsize
-  // instead of wrapping the label onto a second line.
+  // Keep the count on one line because this plate reserves a fixed 48 px in the top bar.
   titleElement.element.classList.add('text-overflow-no-wrap');
 
   // The label lives outside the `Show`, so it is updated from an effect — every
@@ -49,9 +47,6 @@ function RequestsPlateBody(props: {
     if(d) titleElement.compareAndUpdate({args: [d.length]});
   });
 
-  // Same shape as the translation plate — a centred pill with the close button
-  // floating over the plate's end — with the requesters' faces leading it, the
-  // way every other client puts them in front of the label.
   return (
     <>
       {/* `keyed` so a new `RequestData` swaps the stack: a plain `Show` only

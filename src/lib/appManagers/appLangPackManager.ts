@@ -21,7 +21,6 @@ export class AppLangPackManager extends AppManager {
     }, {override: ignoreCache});
   }
 
-  /** The language itself: its name and, `pFlags.rtl`, whether it is written right to left. */
   public getLanguage(langCode: string, langPack: string) {
     return this.apiManager.invokeApiCacheable('langpack.getLanguage', {
       lang_code: langCode,
@@ -29,7 +28,6 @@ export class AppLangPackManager extends AppManager {
     });
   }
 
-  /** Every language of a pack, for the language list in Settings */
   public getLanguages(langPack: string) {
     return this.apiManager.invokeApiCacheable('langpack.getLanguages', {
       lang_pack: langPack

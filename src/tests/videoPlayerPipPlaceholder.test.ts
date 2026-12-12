@@ -1,8 +1,3 @@
-/*
- * Picture-in-picture asked for before a video has loaded (a live stream starting) opens a stand-in first: a
- * hidden <video> on the overlay root showing a still of the video through a canvas stream. It stayed there
- * after the player went - with its live track and a canvas of the video's size - one more for every such player.
- */
 import '@/tests/mocks/chatInputIntegrationUi';
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 
@@ -27,7 +22,6 @@ afterEach(() => {
   document.body.textContent = '';
 });
 
-// * a player of a video with no duration yet, asked for picture-in-picture: the stand-in is made and waits to load
 function requestBeforeLoad() {
   const {container, video} = mountVideo();
   const player = new VideoPlayer({video, container, width: 320, height: 180});

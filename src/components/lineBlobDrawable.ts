@@ -8,11 +8,8 @@
 export const MAX_SPEED = 8.2;
 export const MIN_SPEED = 0.8;
 
-// import { MIN_SPEED, MAX_SPEED } from '@components/BlobDrawable';
-
 type Radius = number[];
 
-// how far a blob's point goes towards its next place per frame at rest, scaled by MIN/MAX_SPEED
 export function getBlobSpeed() {
   return 0.017 + 0.003 * Math.random();
 }
@@ -76,8 +73,6 @@ export default class LineBlobDrawable {
   public draw(left: number, top: number, right: number, bottom: number, canvas: HTMLCanvasElement, paint: (ctx: CanvasRenderingContext2D) => void, pinnedTop: number, progressToPinned: number) {
     if(canvas.getContext) {
       const ctx = canvas.getContext('2d');
-      // ctx.globalAlpha = 0.5;
-      // ctx.lineWidth = 1;
 
       ctx.beginPath();
       ctx.moveTo(right, bottom);
@@ -108,7 +103,6 @@ export default class LineBlobDrawable {
         }
       }
 
-      // ctx.scale(1.0, 1.0);
       paint(ctx);
       ctx.fill();
       ctx.closePath();

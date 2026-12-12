@@ -34,16 +34,12 @@ import forgetSettledRequest from '@helpers/forgetSettledRequest';
 import OptimisticListChanges from '@appManagers/utils/optimisticListChanges';
 
 const CACHE_TIME = 3600e3;
-// * a page of messages.searchStickers, as tdesktop asks for it (stickers_list_widget.cpp)
 const SEARCH_STICKERS_LIMIT = 50;
-// * a page of messages.getOldFeaturedStickers: kOfficialLoadLimit in tdesktop, 40 in Android as well
 const OLD_FEATURED_STICKERS_LIMIT = 40;
-// * a page of messages.getArchivedStickers, as Android's ArchivedStickersActivity asks for it
 const ARCHIVED_STICKERS_LIMIT = 15;
-// * kReadFeaturedSetsTimeout in tdesktop's apiwrap.cpp: the trending sets seen meanwhile are read together
+// Match Desktop's one-second window for batching reads of featured sets.
 const READ_FEATURED_STICKERS_DELAY = 1000;
 
-// * the keys of the changes of a sticker in either list (apiFileManager.invokeApiWithReference), by the sticker's id
 const FAVED_STICKERS_KEY = 'favedStickers:';
 const RECENT_STICKERS_KEY = 'recentStickers:';
 
@@ -52,7 +48,6 @@ const OUR_STICKERS_SEARCH = '1';
 
 export type FoundStickersPage = {
   stickers: MyDocument[],
-  // * undefined once the server has nothing more
   nextOffset?: number
 };
 
@@ -70,7 +65,6 @@ export class AppStickersManager extends AppManager {
   private getAnimatedEmojiSoundsPromise: Promise<void>;
 
   private favedStickers: MyDocument[];
-  // * the changes faveSticker made to the list that the server has yet to answer
   private favedStickersChanges = new OptimisticListChanges<MyDocument>();
   private recentStickers: MyDocument[];
 
@@ -78,10 +72,8 @@ export class AppStickersManager extends AppManager {
 
   private attachedStickers: Map<string, Promise<StickerSet.stickerSet[]>>;
 
-  // * the server's sticker search, page by page, per query and languages: kept for the session
   private foundStickers: Map<string, Promise<FoundStickersPage>>;
 
-  // * the trending sets the server counts as unseen, and those seen since that go to it together
   private featuredUnread: Set<string>;
   private featuredRead: Set<string>;
   private readFeaturedTimeout: number;
@@ -104,7 +96,6 @@ export class AppStickersManager extends AppManager {
             await this.apiFileManager.downloadMedia({media: doc as Document.document});
           }
         });
-        // this.getFavedStickersStickers();
       }, 1000);
 
       if(!this.getGreetingStickersPromise) {
@@ -146,23 +137,6 @@ export class AppStickersManager extends AppManager {
           order: update.order
         });
       }
-
-      // updateStickerSets: (update) => {
-      //   if(update.pFlags.masks) {
-      //     return;
-      //   }
-
-      //   this.storage.clear(false);
-
-      //   if(update.pFlags.emojis) {
-
-      //   } else {
-      //     this.favedStickers = undefined;
-      //     this.recentStickers = undefined;
-      //     this.onStickersUpdated('recent', true);
-      //     this.onStickersUpdated('faved', true);
-      //   }
-      // }
     });
   }
 
@@ -196,8 +170,6 @@ export class AppStickersManager extends AppManager {
       this.getGreetingStickersTimeout = undefined;
     }
 
-    // * searched anew: nothing greets yet, so the search kept by the emoji, if any, found nothing. One that fails or
-    // finds nothing is not kept: the next greeting searches again
     this.getGreetingStickersPromise ??= forgetFailedRequest(this.getStickersByEmoticon({
       emoticon: '👋⭐️',
       includeServerStickers: true,
@@ -215,7 +187,7 @@ export class AppStickersManager extends AppManager {
         this.greetingStickers.push(doc);
       }
 
-      this.apiFileManager.downloadMedia({media: this.greetingStickers[0]}); // preload next sticker
+      this.apiFileManager.downloadMedia({media: this.greetingStickers[0]});
 
       return doc;
     });
@@ -270,7 +242,6 @@ export class AppStickersManager extends AppManager {
             return cachedSet;
           }
         } catch(err) {
-          // * the copy kept here could not be read: the server is asked
           this.log.error('getStickerSet: cached set', cacheKey, err);
         }
       }
@@ -305,7 +276,6 @@ export class AppStickersManager extends AppManager {
 
   public getAnimatedEmojiSounds(overwrite?: boolean) {
     if(this.getAnimatedEmojiSoundsPromise && !overwrite) return this.getAnimatedEmojiSoundsPromise;
-    // * one that failed is not kept: the next ask goes to the server again
     const promise = this.getAnimatedEmojiSoundsPromise = forgetFailedRequest(Promise.all([
       this.apiManager.getAppConfig(overwrite),
       this.apiManager.getConfig()
@@ -317,11 +287,6 @@ export class AppStickersManager extends AppManager {
       for(const emoji in appConfig.emojies_sounds) {
         const sound = appConfig.emojies_sounds[emoji];
         const bytes = base64ToBytes(sound.file_reference_base64);
-
-        // if(TEST_FILE_REFERENCE_REFRESH) {
-        //   bytes[0] = bytes[1] = bytes[2] = bytes[3] = bytes[4] = 0;
-        //   sound.access_hash += '999';
-        // }
 
         const doc = this.appDocsManager.saveDoc({
           _: 'document',
@@ -339,17 +304,12 @@ export class AppStickersManager extends AppManager {
           dc_id: config.this_dc,
           file_reference: bytes,
           mime_type: 'audio/ogg'
-          // size: 101010 // test loading everytime
         }, {
           type: 'emojiesSounds'
         });
 
         this.sounds[emoji] = doc;
       }
-
-      // if(TEST_FILE_REFERENCE_REFRESH) {
-      //   TEST_FILE_REFERENCE_REFRESH = false;
-      // }
     }), () => this.getAnimatedEmojiSoundsPromise, () => this.getAnimatedEmojiSoundsPromise = undefined);
 
     return promise;
@@ -391,7 +351,6 @@ export class AppStickersManager extends AppManager {
       const docEmoticon = fixEmoji(doc.stickerEmojiRaw);
       for(const emoticon in this.getStickersByEmoticonsPromises) {
         const promise = this.getStickersByEmoticonsPromises[emoticon];
-        // * a search still on its way may fail: that is for whoever asked for it, with nothing to reorder here
         promise.then((stickers) => {
           const _doc = findAndSplice(stickers, (_doc) => _doc.id === doc.id);
           if(_doc) {
@@ -425,7 +384,6 @@ export class AppStickersManager extends AppManager {
     const id = isAnimation ? STICKERS_LOCAL_IDS.EMOJI_ANIMATIONS : STICKERS_LOCAL_IDS.EMOJI;
     const cacheKey = this.getCacheKey(getStickerSetInputByLocalId(id));
     const stickerSet = this.storage.getFromCache(cacheKey);
-    // const stickerSet = await this.getStickerSet({id});
     if(!stickerSet?.documents) return;
 
     if(isAnimation) {
@@ -549,7 +507,6 @@ export class AppStickersManager extends AppManager {
 
     this.saveStickerSetLocal(newSet);
 
-    // console.log('stickers wrote', this.stickerSets);
     const needSave = isStickerSetAdded(stickerSet.set) || STICKERS_LOCAL_IDS_SET.has(newSet.set.id as any);
     stickerSet.refreshTime = Date.now();
     this.storage.set({[cacheKey]: stickerSet}, !needSave);
@@ -576,29 +533,6 @@ export class AppStickersManager extends AppManager {
     };
   }
 
-  /* public getStickerSetThumbURL(stickerSet: MTStickerSet) {
-    const thumb = stickerSet.thumb;
-    const dcId = stickerSet.thumb_dc_id;
-
-    const isAnimated = stickerSet.pFlags?.animated;
-
-    const input: inputStickerSetThumb = {
-      _: 'inputStickerSetThumb',
-      stickerset: this.getStickerSetInput(stickerSet),
-      volume_id: thumb.location.volume_id,
-      local_id: thumb.location.local_id
-    };
-
-    const url = getFileURL('document', this.getStickerSetThumbDownloadOptions(stickerSet));
-    return url;
-
-    //return promise;
-  } */
-
-  /**
-   * Covered sets — trending, found — carry the set and some of its stickers: kept, so that opening one
-   * starts from what is already here
-   */
   private saveCoveredStickerSets(sets: StickerSetCovered[]) {
     sets.forEach((covered) => {
       this.saveStickerSet({
@@ -616,12 +550,6 @@ export class AppStickersManager extends AppManager {
       method: 'messages.getFeaturedStickers',
       processResult: (res) => {
         assumeType<MessagesFeaturedStickers.messagesFeaturedStickers>(res);
-
-        // forEachReverse(res.sets, (covered, idx, arr) => {
-        //   if(covered.set.pFlags.videos && !getEnvironment().IS_WEBM_SUPPORTED) {
-        //     arr.splice(idx, 1);
-        //   }
-        // });
 
         this.saveCoveredStickerSets(res.sets);
         // * the current sets' read marks are the server's, the older sets' stay as their pages said
@@ -641,11 +569,6 @@ export class AppStickersManager extends AppManager {
     return res.sets;
   }
 
-  /**
-   * The trending sets that are no longer among the current ones (`messages.getOldFeaturedStickers`), page by
-   * page as the trending list is scrolled on, the way tdesktop and Android load them. `offset` counts the
-   * old sets loaded so far; `nextOffset` is undefined once there are no more.
-   */
   public getOldFeaturedStickers(offset: number) {
     return this.apiManager.invokeApiSingleProcess({
       method: 'messages.getOldFeaturedStickers',
@@ -664,18 +587,12 @@ export class AppStickersManager extends AppManager {
 
         return {
           sets: res.sets,
-          // * a short page is the last one (Android's endReached)
           nextOffset: res.sets.length < OLD_FEATURED_STICKERS_LIMIT ? undefined : offset + res.sets.length
         };
       }
     });
   }
 
-  /**
-   * Trending sets the user has seen: those the server still counts as unread are marked read
-   * (`messages.readFeaturedStickers`), together with the others seen within a second, as tdesktop's
-   * readFeaturedSetDelayed does. Any other set is left alone, so a list can report all it shows.
-   */
   public readFeaturedStickerSets(ids: StickerSet.stickerSet['id'][]) {
     for(const id of ids) {
       const key = '' + id;
@@ -696,10 +613,7 @@ export class AppStickersManager extends AppManager {
     }, READ_FEATURED_STICKERS_DELAY);
   }
 
-  /**
-   * One page of the user's archived sets, newest first: `offsetId` is the last set of the page before
-   * (0 for the first), and `count` how many there are in all — a `limit` of 0 asks for just that.
-   */
+  // Pass a limit of 0 to ask the server for the total without loading a page.
   public getArchivedStickers(offsetId: StickerSet.stickerSet['id'] = 0, limit = ARCHIVED_STICKERS_LIMIT) {
     return this.apiManager.invokeApiSingleProcess({
       method: 'messages.getArchivedStickers',
@@ -803,8 +717,6 @@ export class AppStickersManager extends AppManager {
         this.onStickersUpdated('faved', true);
       }
     }, (err) => {
-      // * taken out, the list put back in place, where the list's hash keeps it too, and the panel is told so with no
-      // toast
       const faved = this.favedStickersChanges.revert(change, this.favedStickers);
       if(faved) {
         this.rootScope.dispatchEvent('stickers_updated', {type: 'faved', stickers: faved, reverted: true});
@@ -830,10 +742,6 @@ export class AppStickersManager extends AppManager {
     }).filter(({stickerSet}) => stickerSet);
   }
 
-  /**
-   * Applies a local state change to every cached copy of the set and returns the copy to dispatch.
-   * `forget` keeps a set that is no longer among the user's own in memory only.
-   */
   private updateStickerSet(set: StickerSet.stickerSet, update: (set: StickerSet.stickerSet) => void, forget?: boolean) {
     const cached = this.getCachedStickerSets(set);
     if(!cached.length) {
@@ -852,7 +760,6 @@ export class AppStickersManager extends AppManager {
     return cached[0].stickerSet.set;
   }
 
-  /** The set as it is kept here now - a copy from elsewhere (a popup's, a page's) may be behind of it */
   private getKeptStickerSet(set: StickerSet.stickerSet) {
     return this.getCachedStickerSets(set)[0]?.stickerSet.set ?? set;
   }
@@ -898,7 +805,6 @@ export class AppStickersManager extends AppManager {
       this.onStickerSetChanged('stickers_installed', set);
     }
 
-    // the server made room for this set by archiving the least used ones
     if(result._ === 'messages.stickerSetInstallResultArchive') {
       result.sets.forEach((covered) => this.onStickerSetArchived(covered.set));
     }
@@ -929,10 +835,6 @@ export class AppStickersManager extends AppManager {
     this.rootScope.dispatchEvent(name, set);
   }
 
-  /**
-   * Adds the sets that are not among the user's, or takes out those that are, leaving the rest as they are: as Android's
-   * EmojiPacksAlert does with the packs of a message, "Add 2 packs" adds the two and keeps a third added already
-   */
   public setStickerSetsAdded(sets: StickerSet.stickerSet[], added: boolean) {
     return Promise.all(sets.map((set) => {
       return isStickerSetAdded(this.getKeptStickerSet(set)) === added ? false : this.toggleStickerSet(set);
@@ -950,12 +852,6 @@ export class AppStickersManager extends AppManager {
       },
       processResult: (res) => {
         assumeType<MessagesFoundStickerSets.messagesFoundStickerSets>(res);
-
-        // forEachReverse(res.sets, (covered, idx, arr) => {
-        //   if(covered.set.pFlags.videos && !getEnvironment().IS_WEBM_SUPPORTED) {
-        //     arr.splice(idx, 1);
-        //   }
-        // });
 
         this.saveCoveredStickerSets(res.sets);
 
@@ -978,12 +874,6 @@ export class AppStickersManager extends AppManager {
 
   private processAllStickersResult = (allStickers: MessagesAllStickers) => {
     assumeType<MessagesAllStickers.messagesAllStickers>(allStickers);
-
-    // forEachReverse(allStickers.sets, (stickerSet, idx, arr) => {
-    //   if(stickerSet.pFlags.videos && !getEnvironment().IS_WEBM_SUPPORTED) {
-    //     arr.splice(idx, 1);
-    //   }
-    // });
 
     return allStickers;
   };
@@ -1044,7 +934,6 @@ export class AppStickersManager extends AppManager {
           emoticon
         },
         processResult: (stickers) => stickers,
-        // * asked anew, the answer is not the one kept by its hash: a refreshed reference comes with it
         overwrite
       }) : undefined,
       includeOurStickers ? this.preloadStickerSets() : [],
@@ -1057,8 +946,6 @@ export class AppStickersManager extends AppManager {
         ) :
         [];
       const cachedStickersAnimated: Document.document[] = [], cachedStickersStatic: Document.document[] = [];
-
-      // console.log('getStickersByEmoticon', messagesStickers, installedSets, recentStickers);
 
       const iteratePacks = (packs: StickerPack.stickerPack[]) => {
         for(const emoticon of emoticonArray) {
@@ -1086,23 +973,10 @@ export class AppStickersManager extends AppManager {
         iteratePacks(set.packs);
       }
 
-      /* const entities = parseEntities(emoticon);
-      if(entities.length === 1) {
-        [cachedStickersAnimated, cachedStickersStatic].forEach((s) => {
-          forEachReverse(s, (doc, idx) => {
-            const docEmoticon = fixEmoji(doc.stickerEmojiRaw);
-            if(docEmoticon !== emoticon) {
-              s.splice(idx, 1);
-            }
-          });
-        });
-      } */
-
       const stickers = [...new Set(cachedStickersAnimated.concat(cachedStickersStatic, foundStickers))]/* .filter((doc) => !doc.animated) */;
       return this.filterShowableStickers(stickers, excludePremiumEffectStickers);
     });
 
-    // * a search that failed is not kept: the next one for these emoji asks again
     return this.getStickersByEmoticonsPromises[cacheKey] = forgetFailedRequest(
       promise,
       () => this.getStickersByEmoticonsPromises[cacheKey],
@@ -1110,7 +984,6 @@ export class AppStickersManager extends AppManager {
     );
   }
 
-  /** Leaves out (in place) what this browser cannot play, and premium effects when asked to */
   private filterShowableStickers(stickers: MyDocument[], excludePremiumEffectStickers?: boolean) {
     forEachReverse(stickers, (sticker, idx, arr) => {
       if((sticker.sticker === StickerType.WebM && !getEnvironment().IS_WEBM_SUPPORTED) ||
@@ -1141,10 +1014,6 @@ export class AppStickersManager extends AppManager {
     return emojis;
   }
 
-  /**
-   * The user's own stickers — installed and recent — for the emoji the query stands for. The server's
-   * search for the same query is `searchStickersOnServer`; the official clients show these first.
-   */
   public async searchStickers(query: string): Promise<MyDocument[]> {
     return this.getStickersByEmoticon({
       emoticon: await this.splitSearchQuery(query),
@@ -1152,21 +1021,11 @@ export class AppStickersManager extends AppManager {
     });
   }
 
-  /**
-   * The languages a sticker query is taken to be in: the interface's and English — those the local search
-   * reads emoji keywords in (AppEmojiManager.getBothEmojiKeywords). tdesktop sends the input method's,
-   * which a browser does not tell.
-   */
+  // Browsers do not expose the input method language that Desktop sends, so use the same languages as local emoji keyword search.
   private getStickersSearchLangCodes() {
     return filterUnique([this.networkerFactory.language, App.langPackCode]);
   }
 
-  /**
-   * One page of the server's sticker search (`messages.searchStickers`) for the query as typed, like
-   * tdesktop's StickersListWidget: `offset` 0 is the first page, and the page's `nextOffset` the one after
-   * it — undefined once there is nothing more. Pages are kept for the session per query and languages;
-   * `langCodes` are the interface's unless a page is asked for again as it was (a file reference's refresh).
-   */
   public searchStickersOnServer(
     query: string,
     offset = 0,
@@ -1193,13 +1052,11 @@ export class AppStickersManager extends AppManager {
       hash: 0
     }).then((found): FoundStickersPage => {
       const stickers = found._ === 'messages.foundStickers' ?
-        // * the languages too: a page asked for in others may not hold the same stickers
         this.saveStickers(found.stickers, {type: 'stickerSearchQuery', q: query, offset, langCodes}) :
         [];
 
       return {
         stickers: this.filterShowableStickers(stickers.slice()),
-        // * only an offset past this one goes on, as tdesktop's searchStickersResultsDone reads it
         nextOffset: found.next_offset > offset ? found.next_offset : undefined
       };
     }), () => this.foundStickers.get(key), () => this.foundStickers.delete(key));
@@ -1236,10 +1093,6 @@ export class AppStickersManager extends AppManager {
     });
   }
 
-  /**
-   * The packs of the stickers put on a photo or a video (one with `has_stickers`, or a document with
-   * `documentAttributeHasStickers`), as a story says where its stickers come from
-   */
   public getAttachedStickers(type: 'photo' | 'document', id: Long) {
     const key = type + '_' + id;
     let promise = this.attachedStickers.get(key);

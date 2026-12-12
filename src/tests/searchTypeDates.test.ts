@@ -2,10 +2,6 @@ import '@helpers/peerIdPolyfill';
 import getSearchType from '@appManagers/utils/messages/getSearchType';
 import {MessagesFilter} from '@layer';
 
-// A chat's shared media is kept between searches: the photos of the chat are one list, filled as it is
-// scrolled. A search limited to some dates (the date chip of the search) holds only what falls in them, so it
-// is not that list and is not kept as it: asked for anew, like a search for words.
-
 const peerId = (42 as UserId).toPeerId(false);
 const inputFilter: MessagesFilter = {_: 'inputMessagesFilterPhotoVideo'};
 

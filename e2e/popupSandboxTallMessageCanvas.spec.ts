@@ -4,28 +4,13 @@ import {test} from './workerContext';
 import {preparePopupSandbox} from './popupSandbox.helpers';
 import {MemoryProbe} from './memory.helpers';
 
-/*
- * What a message's spoilers and custom emoji cost is the pixels of the canvases they are drawn on. A message taller
- * than a band (1920 css px) has them only for the bands near what its scrollable shows - the screen, and a screen
- * more above and below - not for all of it: with a screen of 400 px that is never more than two bands, and never
- * less than the screen itself. A spoiler under no drawn canvas stays hidden. What is drawn does not depend on the
- * bands: a band that stays near keeps its picture, one that comes near again shows it at once, an emoji on the line
- * between two is whole, a reveal is one circle from one moment, and the emoji are loaded as soon as any part of the
- * box is in view. The sandbox page is only a host with the app's modules; the message stands in a scrollable of its
- * own and is scrolled for real. A canvas of a pixel holds nothing: it is the least a canvas a worker draws on can be
- * shown at.
- */
-
 const BAND = 1920;
 const SCREEN = 400;
 const WIDTH = 300;
 
-/** The pixels kept may be no more than those of the two bands a screen and a screen around it meet */
 const budget = (dpr: number) => 2 * BAND * WIDTH * dpr * dpr;
-/** and no fewer than those of the screen */
 const shown = (dpr: number) => SCREEN * WIDTH * dpr * dpr;
 
-/** A reveal the page sends a band, as the probe keeps it */
 type SentUnwrap = {id: number, startTime: number};
 
 type Probe = {
@@ -33,10 +18,8 @@ type Probe = {
   dpr: number,
   height: () => number,
   opacity?: (index: number) => string,
-  // * by band, the pixels the page last gave the compositor
   tileSizes?: () => number[],
   sent?: () => {glyphs: number[], unwraps: SentUnwrap[], resets: number},
-  // * how long the worker is told a reveal takes, instead of what the page says
   revealFor?: (duration: number) => void
 };
 declare global {
@@ -55,7 +38,6 @@ const tileSize = (page: Page, index: number) => page.evaluate((index) => window.
 const skipSpoilerOverlay = (browserName: string) => test.skip(browserName === 'firefox', 'the chat puts no overlay over a spoiler in Firefox (mountMessageSpoilerOverlay)');
 const skipWorkerEmoji = (browserName: string) => test.skip(browserName === 'webkit', 'Safari\'s custom emoji are drawn on the page');
 
-/** From now on every size given to a canvas, once it is given, goes to `window.onCanvasSize` */
 const watchCanvasSizes = (page: Page) => page.evaluate(() => {
   for(const name of ['width', 'height']) {
     const descriptor = Object.getOwnPropertyDescriptor(HTMLCanvasElement.prototype, name);
@@ -66,7 +48,6 @@ const watchCanvasSizes = (page: Page) => page.evaluate(() => {
   }
 });
 
-/** The first band goes far, and comes near again with the screen at `back` */
 async function sendFirstBandAway(page: Page, back: number) {
   await scrollTo(page, 3 * BAND);
   await expect.poll(() => tileSize(page, 0)).toBe(0);
@@ -74,7 +55,6 @@ async function sendFirstBandAway(page: Page, back: number) {
   await expect.poll(() => tileSize(page, 0)).toBeGreaterThan(0);
 }
 
-/** A scrollable of SCREEN x WIDTH on the page, at its top left, for the fixture to put its box in */
 const mountScrollable = (page: Page) => page.evaluate(([width, height]) => {
   const scrollable = window.tallScrollable = document.createElement('div');
   scrollable.className = 'scrollable';
@@ -82,13 +62,12 @@ const mountScrollable = (page: Page) => page.evaluate(([width, height]) => {
   document.body.append(scrollable);
 }, [WIDTH, SCREEN]);
 
-/** What the page shows at a point, red or blue: the worker's canvas cannot be read from the page */
+// Use a screenshot because the page cannot read back the canvas transferred to the worker.
 async function colorAt(page: Page, x: number, y: number) {
   const [r, g, b] = PNG.sync.read(await page.screenshot({clip: {x, y, width: 1, height: 1}, scale: 'css'})).data;
   return r > 200 && g < 60 && b < 60 ? 'red' : b > 200 && r < 60 && g < 60 ? 'blue' : 'other';
 }
 
-/** An emoji of the worker-drawn renderer at `top` css px from the box's top, its frames given straight to the compositor */
 const EMOJI = {left: 40, size: 32};
 async function putWorkerEmoji(page: Page, top: number) {
   await page.evaluate(async([top, left, size]) => {
@@ -112,7 +91,6 @@ async function putWorkerEmoji(page: Page, top: number) {
 
 const sendEmojiFrame = (page: Page, color: string) => page.evaluate((color) => (window as any).sendEmojiFrame(color), color);
 
-/** Its emoji all held still: the compositor draws nothing anew for it */
 const holdWorkerEmoji = (page: Page) => page.evaluate(() => {
   const renderer = window.tallEmojiRenderer;
   renderer.updateSuspended = () => {};
@@ -123,15 +101,6 @@ test.beforeEach(async({page}) => {
   await preparePopupSandbox(page, false);
 });
 
-/**
- * A message with a spoiler at its top and one at its bottom, five hundred lines apart, under the app's overlay - or
- * (`whole`) five hundred lines spoiled whole; `after` px of something else below it
- */
-/**
- * A message of spoilers over a box of 500 lines: a spoiler of a line at the top and one at the bottom, or (`whole`) one
- * over all of it, with `after` px below; drawn by the spoiler worker, or (`onPage`) on the page, as a browser without
- * one draws it; as wide as the scrollable, or `width`
- */
 async function mountSpoilerMessage(page: Page, {whole = false, after = 0, onPage = false, width = 0} = {}) {
   await mountScrollable(page);
   await page.evaluate(async([whole, after, onPage, width]) => {
@@ -140,7 +109,6 @@ async function mountSpoilerMessage(page: Page, {whole = false, after = 0, onPage
       (BluffSpoilerController as any).workerSimSupported = false;
     }
 
-    // * what the page tells the spoiler worker: the canvases' sizes, the letters it sends, the reveals
     const sizes = new Map<number, number>();
     const glyphs: number[] = [];
     const unwraps: SentUnwrap[] = [];
@@ -178,7 +146,6 @@ async function mountSpoilerMessage(page: Page, {whole = false, after = 0, onPage
 
     const spoilers = () => Array.from(message.querySelectorAll<HTMLElement>('.spoiler-text'));
     window.tallCanvasProbe = {
-      // * the worker's canvases, or the page's where the page draws the spoilers itself
       pixels: () => {
         let sum = 0;
         if(sizes.size) sizes.forEach((value) => sum += value);
@@ -197,10 +164,6 @@ async function mountSpoilerMessage(page: Page, {whole = false, after = 0, onPage
   return probeSize(page);
 }
 
-/**
- * A renderer of custom emoji over a box 10000 px tall: a message's drawn by a worker, the field's drawn on the page, or
- * (`message`) a message's drawn on the page, as Safari draws it (`noOffscreenCanvas`)
- */
 async function mountEmojiRenderer(page: Page, kind: 'offscreen' | 'page' | 'message', {height = 10000} = {}) {
   if(kind === 'message') {
     await page.addInitScript(() => localStorage.setItem('noOffscreenCanvas', '1'));
@@ -212,7 +175,6 @@ async function mountEmojiRenderer(page: Page, kind: 'offscreen' | 'page' | 'mess
     const {CustomEmojiRendererElement} = await window.e2eImport('/src/lib/customEmoji/renderer.ts');
     const {default: compositor} = await window.e2eImport('/src/lib/customEmoji/compositorMessagePort.ts');
 
-    // * the sizes the page gives the compositor's canvases of a renderer, the last ones
     let sizes: number[] = [];
     const invoke = compositor.invokeCompositorVoid.bind(compositor);
     compositor.invokeCompositorVoid = (method: string, payload: any, transfer?: Transferable[]) => {
@@ -223,7 +185,6 @@ async function mountEmojiRenderer(page: Page, kind: 'offscreen' | 'page' | 'mess
       return invoke(method, payload, transfer);
     };
 
-    // * the one drawn on the page gets the pixel ratio a player gives it
     const renderer = window.tallEmojiRenderer = CustomEmojiRendererElement.create({isSelectable: kind === 'page'});
     if(!renderer.offscreen) renderer.canvas.dpr = window.devicePixelRatio;
 
@@ -250,20 +211,17 @@ test('a tall message keeps its spoilers\' pixels only near the screen, and a spo
   const {dpr, height} = await mountSpoilerMessage(page);
   expect(height).toBeGreaterThan(4 * BAND);
 
-  // * at the top: the first spoiler drawn over, the last one far and hidden
   await expect.poll(() => pixels(page)).toBeGreaterThanOrEqual(shown(dpr));
   await page.waitForTimeout(600); // * the text under a drawn spoiler is let show 400 ms after it is drawn
   expect(await pixels(page)).toBeLessThanOrEqual(budget(dpr));
   expect(await page.evaluate(() => window.tallCanvasProbe.opacity(-1))).toBe('0');
 
-  // * at the bottom: the other way round
   await scrollTo(page, height);
   await expect.poll(() => pixels(page)).toBeGreaterThanOrEqual(shown(dpr));
   await page.waitForTimeout(600);
   expect(await pixels(page)).toBeLessThanOrEqual(budget(dpr));
   expect(await page.evaluate(() => window.tallCanvasProbe.opacity(0))).toBe('0');
 
-  // * in the middle, far from both
   await scrollTo(page, Math.round(height / 2));
   await page.waitForTimeout(600);
   expect(await pixels(page)).toBeLessThanOrEqual(budget(dpr));
@@ -284,12 +242,10 @@ test('a tap reveals every band of a tall message from one moment, and a band tha
   await tapTop();
   await expect.poll(() => page.evaluate(() => window.tallCanvasProbe.sent().glyphs.length)).toBe(1);
   const {glyphs: [first], unwraps} = await page.evaluate(() => window.tallCanvasProbe.sent());
-  // * one a canvas, every one from the same moment
   expect(unwraps.length).toBeGreaterThan(1);
   expect(typeof(unwraps[0].startTime)).toBe('number');
   expect(new Set(unwraps.map(({startTime}) => startTime)).size).toBe(1);
 
-  // * the first band goes far and comes back, and the spoiler closes again (open, it stays so for ten seconds)
   await scrollTo(page, Math.round(height / 2));
   await page.waitForTimeout(600);
   await scrollTo(page, 0);
@@ -305,14 +261,12 @@ test('a band of a tall message that stays near the screen keeps its spoiler canv
   const {dpr} = await mountSpoilerMessage(page, {whole: true, onPage: true, width: WIDTH - 20.5});
   await expect.poll(() => pixels(page)).toBeGreaterThanOrEqual(shown(dpr));
 
-  // * a size given to a canvas clears it, the one it has too: what the first band's canvas is given from now on
   await watchCanvasSizes(page);
   await page.evaluate(() => {
     const writes = (window as any).canvasSizeWrites = new Map<HTMLCanvasElement, number>();
     (window as any).onCanvasSize = (canvas: HTMLCanvasElement) => writes.set(canvas, (writes.get(canvas) ?? 0) + 1);
   });
 
-  // * the screen and a screen around it reach into the second band
   await scrollTo(page, BAND - SCREEN);
   await expect.poll(() => page.evaluate(() => window.tallScrollable.querySelectorAll('canvas')[1]?.width ?? 0)).toBeGreaterThan(0);
   expect(await page.evaluate(() => (window as any).canvasSizeWrites.get(window.tallScrollable.querySelector('canvas')) ?? 0)).toBe(0);
@@ -325,7 +279,6 @@ test('a reveal over several bands of a tall spoiler measures its letters once', 
   await scrollTo(page, BAND - SCREEN);
   await expect.poll(() => page.evaluate(() => window.tallCanvasProbe.tileSizes().filter(Boolean).length)).toBe(2);
 
-  // * every piece of text measured, by the text node and where in it
   await page.evaluate(() => {
     const measured = (window as any).measuredRanges = [] as string[];
     const nodes = new Map<Node, number>();
@@ -338,7 +291,6 @@ test('a reveal over several bands of a tall spoiler measures its letters once', 
   });
 
   await page.mouse.click(40, SCREEN / 2);
-  // * the letters of each band near the screen
   await expect.poll(() => page.evaluate(() => window.tallCanvasProbe.sent().glyphs.length)).toBe(2);
   const {measured, distinct} = await page.evaluate(() => {
     const measured: string[] = (window as any).measuredRanges;
@@ -372,7 +324,6 @@ for(const kind of ['offscreen', 'page'] as const) {
     await scrollTo(page, height);
     await page.waitForTimeout(300);
 
-    // * what the load waits for: something in view
     const watched = await page.evaluate(async() => {
       const {getMockManagers} = await window.e2eImport('/src/components/popupSandbox/environment.ts');
       const {default: CustomEmojiElement} = await window.e2eImport('/src/lib/customEmoji/element.ts');
@@ -399,8 +350,6 @@ test('a band of a tall message that stays near the screen keeps its custom emoji
   await expect.poll(() => pixels(page)).toBeGreaterThanOrEqual(shown(dpr));
   await putPageEmoji(page, 100);
 
-  // * its player paused, and a mark beside it on the first band, as a frame drawn there before leaves it: nothing draws
-  // * the band anew
   await page.evaluate(() => {
     for(const player of window.tallEmojiRenderer.playersSynced.values()) player.pause();
     const context = window.tallEmojiRenderer.canvas.getContext('2d');
@@ -408,7 +357,6 @@ test('a band of a tall message that stays near the screen keeps its custom emoji
     context.fillRect(200, 0, 10, 10);
   });
 
-  // * the second band comes near, the first stays
   await scrollTo(page, BAND - SCREEN);
   await expect.poll(() => tileSize(page, 1)).toBeGreaterThan(0);
   expect(await page.evaluate(() => Array.from(window.tallEmojiRenderer.canvas.getContext('2d').getImageData(205, 5, 1, 1).data))).toEqual([0, 0, 255, 255]);
@@ -435,7 +383,6 @@ test('a band of a tall message that comes near the screen leaves the others as t
   skipWorkerEmoji(browserName);
 
   const {dpr} = await mountEmojiRenderer(page, 'offscreen');
-  // * an emoji near the first band's end, in view while the second band is still far (a screen below the screen)
   const top = BAND - 520, from = BAND - SCREEN - 420;
   await scrollTo(page, from);
   await expect.poll(() => pixels(page)).toBeGreaterThanOrEqual(shown(dpr));
@@ -446,13 +393,11 @@ test('a band of a tall message that comes near the screen leaves the others as t
   const x = EMOJI.left + EMOJI.size / 2;
   await expect.poll(() => colorAt(page, x, top - from + EMOJI.size / 2)).toBe('red');
 
-  // * held still, a frame comes that it does not draw
   await holdWorkerEmoji(page);
   await sendEmojiFrame(page, '#00f');
   await page.waitForTimeout(300);
   expect(await colorAt(page, x, top - from + EMOJI.size / 2)).toBe('red');
 
-  // * the second band comes near
   const to = from + 50;
   await scrollTo(page, to);
   await expect.poll(() => tileSize(page, 1)).toBeGreaterThan(0);
@@ -460,11 +405,6 @@ test('a band of a tall message that comes near the screen leaves the others as t
   expect(await colorAt(page, x, top - to + EMOJI.size / 2)).toBe('red');
 });
 
-/** An emoji of a message drawn on the page at `top` css px from the box's top, its player playing a red frame */
-/**
- * An emoji at `top` of the box of a renderer drawn on the page, drawn with its player playing: faded in, or (`fading`)
- * once, at the start of its fade over a placeholder, its player paused there
- */
 async function putPageEmoji(page: Page, top: number, {fading = false} = {}) {
   await page.evaluate(async([top, left, size, fading]) => {
     const {default: CustomEmojiElement} = await window.e2eImport('/src/lib/customEmoji/element.ts');
@@ -488,7 +428,6 @@ async function putPageEmoji(page: Page, top: number, {fading = false} = {}) {
     renderer.customEmojis.set('1', elements);
     renderer.playersSynced.set(elements, video);
     if(fading) {
-      // * not a picture: an emoji fades in over the placeholder that is no picture of it
       element.append(document.createElement('span'));
       renderer.forceRender();
       video.pause();
@@ -507,8 +446,6 @@ test('a band of a tall message that comes near the screen does not take the plac
 
   const {dpr} = await mountEmojiRenderer(page, 'offscreen');
   await expect.poll(() => pixels(page)).toBeGreaterThanOrEqual(shown(dpr));
-  // * what the compositor says it has drawn in full, which the page then shows instead of the placeholders - to the
-  // * port's one listener of it, the renderers'
   await page.evaluate(async() => {
     const {default: compositor} = await window.e2eImport('/src/lib/customEmoji/compositorMessagePort.ts');
     const painted: string[] = (window as any).paintedGroups = [];
@@ -521,20 +458,17 @@ test('a band of a tall message that comes near the screen does not take the plac
   });
   const painted = () => page.evaluate(() => (window as any).paintedGroups.slice());
 
-  // * an emoji of the first band whose first frame comes while the renderer is held still
   await putWorkerEmoji(page, 100);
   await holdWorkerEmoji(page);
   await sendEmojiFrame(page, '#f00');
   await page.waitForTimeout(300);
   expect(await painted()).toEqual([]);
 
-  // * the second band comes near, and is drawn
   await scrollTo(page, BAND - SCREEN - 370);
   await expect.poll(() => tileSize(page, 1)).toBeGreaterThan(0);
   await page.waitForTimeout(300);
   expect(await painted()).toEqual([]);
 
-  // * let go, it is drawn where it is
   await page.evaluate(() => window.tallEmojiRenderer.sendCompositor('suspendRenderer', {suspended: false}));
   await expect.poll(painted).toEqual(['test']);
 });
@@ -542,13 +476,11 @@ test('a band of a tall message that comes near the screen does not take the plac
 test('a band of a tall message that comes near the screen keeps the placeholders of the emoji it does not draw (drawn on the page)', async({page}) => {
   const {dpr} = await mountEmojiRenderer(page, 'message');
   await expect.poll(() => pixels(page)).toBeGreaterThanOrEqual(shown(dpr));
-  // * on the first band, its last frame drawn at the start of its fade - the placeholder under it is still seen
   await putPageEmoji(page, 100, {fading: true});
   await page.waitForTimeout(500); // * past the fade's length
 
   const placeholders = () => page.evaluate(() => [...window.tallEmojiRenderer.customEmojis.get('1')][0].childNodes.length);
   expect(await placeholders()).toBe(1);
-  // * the second band comes near, the first stays
   await scrollTo(page, BAND - SCREEN);
   await expect.poll(() => tileSize(page, 1)).toBeGreaterThan(0);
   expect(await placeholders()).toBe(1);
@@ -563,7 +495,6 @@ test('a band of a tall message that comes near the screen again shows its custom
   const red = () => page.evaluate(([x, y]) => window.tallEmojiRenderer.canvas.getContext('2d').getImageData(x, y, 1, 1).data[0], [(EMOJI.left + 16) * dpr, (top + 16) * dpr]);
   expect(await red()).toBe(255);
 
-  // * its player paused (an animation runs, the chat is out of view): nothing draws it anew
   await page.evaluate(() => {
     for(const player of window.tallEmojiRenderer.playersSynced.values()) player.pause();
   });
@@ -577,7 +508,6 @@ test('a band of a tall message that comes near the screen reads no layout once i
   await expect.poll(() => pixels(page)).toBeGreaterThanOrEqual(shown(dpr));
   await putPageEmoji(page, 100);
 
-  // * a read of the layout in the same run as a canvas's new size, before anything else may run
   await watchCanvasSizes(page);
   await page.evaluate(() => {
     const probe = window as any;
@@ -596,7 +526,6 @@ test('a band of a tall message that comes near the screen reads no layout once i
     Element.prototype.getClientRects = counted(Element.prototype.getClientRects);
   });
 
-  // * the second band comes near
   await scrollTo(page, BAND - SCREEN);
   await expect.poll(() => page.evaluate(() => window.tallCanvasProbe.tileSizes().filter(Boolean).length)).toBe(2);
   await page.waitForTimeout(300);
@@ -613,21 +542,17 @@ test('a tall spoiler whose bands go far in the middle of a reveal keeps nothing 
   const probe = await MemoryProbe.attach(browser, page);
   const workerMemory = async() => {
     await probe.collectGarbage();
-    // * what the spoiler worker's typed arrays and image data take
     return (await probe.isolates()).filter(({kind}) => kind === 'spoilerRenderer').reduce((sum, {backing}) => sum + backing, 0);
   };
 
   const before = await workerMemory();
-  // * a reveal that is still running when it is measured
   await page.evaluate(() => window.tallCanvasProbe.revealFor(120_000));
   const box = await page.locator('.spoiler-text').first().boundingBox();
   await page.mouse.click(box.x + 20, Math.max(box.y, 0) + 10);
   await page.waitForTimeout(1000);
   const revealing = await workerMemory();
-  // * the dust of the band near the screen: at least a byte a pixel of a band
   expect(revealing - before).toBeGreaterThan(BAND * WIDTH / 2 * dpr * dpr);
 
-  // * the message out of reach, every band of it far
   await scrollTo(page, height + 3 * SCREEN);
   await expect.poll(() => pixels(page)).toBe(0);
   await page.waitForTimeout(300);
@@ -642,7 +567,6 @@ test('the bands of a tall message keep the width they are drawn at while a heavy
   .map((canvas) => Math.round(canvas.getBoundingClientRect().width)));
   const [drawn] = await widths();
 
-  // * something drawn on it, and the box narrowed while an animation runs
   await page.evaluate(async() => {
     const {dispatchHeavyAnimationEvent} = await window.e2eImport('/src/hooks/useHeavyAnimationCheck.ts');
     window.tallEmojiRenderer.isCanvasClean = false;
@@ -652,14 +576,12 @@ test('the bands of a tall message keep the width they are drawn at while a heavy
   await page.waitForTimeout(300);
   expect(new Set(await widths())).toEqual(new Set([drawn]));
 
-  // * over: the new width
   await page.evaluate(() => (window as any).endHeavyAnimation());
   await expect.poll(async() => new Set(await widths())).toEqual(new Set([200]));
 });
 
 test('an emoji of a tall field on the line between two bands flies whole', async({page}) => {
   await mountEmojiRenderer(page, 'page');
-  // * the field after its renderer, with an emoji across the first band's edge
   await page.evaluate((BAND) => {
     const input = document.createElement('div');
     const placeholder = document.createElement('span');
@@ -672,7 +594,6 @@ test('an emoji of a tall field on the line between two bands flies whole', async
   await scrollTo(page, BAND - SCREEN / 2);
   await expect.poll(() => page.evaluate(() => window.tallCanvasProbe.tileSizes().filter(Boolean).length)).toBe(2);
 
-  // * both bands drawn: the first red, the second blue
   const halves = await page.evaluate(async() => {
     const {getFieldEmoji} = await window.e2eImport('/src/components/chat/sendFlights.ts');
     const renderer = window.tallEmojiRenderer;
@@ -693,7 +614,6 @@ test('an emoji of a tall field on the line between two bands flies whole', async
 });
 
 test('the first band of a box drawn on the page is as tall as a band once the box grows past one', async({page}) => {
-  // * a box of exactly one band: one canvas over all of it, of the very pixels its first band has
   const {dpr} = await mountEmojiRenderer(page, 'page', {height: BAND});
   await expect.poll(() => pixels(page)).toBeGreaterThanOrEqual(shown(dpr));
 

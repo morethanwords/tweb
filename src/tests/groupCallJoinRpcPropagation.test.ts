@@ -21,8 +21,6 @@ import mockConnectionData from '@/mock/webrtc/data';
 import deferred from './helpers/deferred';
 import makeSpyLogger from '@/tests/helpers/spyLogger';
 
-// The SFU answer is validated before it reaches the SDP (sdpSafety), so a
-// placeholder `{}` no longer passes — use the real shape.
 const validAnswer = JSON.stringify(mockConnectionData);
 
 function activeCall(id: string, accessHash: string): GroupCall.groupCall {
@@ -135,7 +133,6 @@ describe('GroupCallConnectionInstance join error propagation', () => {
       'setting video sender parameters failed',
       parameterError
     ));
-    // Two-layer screen share, maintain-resolution, in one setParameters.
     expect(sender.setParameters).toHaveBeenCalledWith({
       degradationPreference: 'maintain-resolution',
       encodings: [
@@ -483,8 +480,6 @@ describe('GroupCallConnectionInstance join error propagation', () => {
       })
     })).rejects.toBe(activationError);
 
-    // Server acceptance is observable to the controller, which performs the
-    // single compensating leave. No answer SDP may be installed meanwhile.
     expect(instance.joinAccepted).toBe(true);
     expect(instance.acceptedCallInput).toEqual(accepted.acceptedCallInput);
     expect(joinGroupCall).toHaveBeenCalledTimes(1);

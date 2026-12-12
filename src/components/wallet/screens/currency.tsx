@@ -21,7 +21,6 @@ import apiManagerProxy from '@lib/apiManagerProxy';
 import type {WalletRates} from '@appManagers/appWalletManager';
 import styles from '@components/wallet/wallet.module.scss';
 
-/** a currency's name in the app's language, where the browser knows it; the list's own English one otherwise */
 function currencyName(code: string, names: Intl.DisplayNames) {
   try {
     const name = names?.of(code);
@@ -30,10 +29,6 @@ function currencyName(code: string, names: Intl.DisplayNames) {
   return Currencies[code].title;
 }
 
-/**
- * The currency the wallet counts its Grams in — the app's picker over the currencies the rates know, in iOS's
- * order, named in the app's language
- */
 export default function WalletCurrencyScreen() {
   const wallet = useWallet();
   const store = wallet.store;
@@ -64,7 +59,6 @@ export default function WalletCurrencyScreen() {
       renderResultsFunc: (keys) => {
         const middleware = selector.middlewareHelperLoader.get();
         (keys as any[] as string[]).forEach((code, i) => {
-          // * the hints stand apart from the rest (Android: a gap after them); a search lists one run
           if(!query && i && i === hints.length) {
             const delimiter = generateDelimiter();
             delimiter.classList.add(styles.pickerDelimiter);

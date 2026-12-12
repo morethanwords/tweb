@@ -1,8 +1,3 @@
-/*
- * A photo or a video with stickers is rendered frame by frame, a static sticker from its image. The renderer
- * waited for the image's load alone: an image that could not be decoded never loaded, and the render - with its
- * progress ring on the attachment and the send button locked - waited for good.
- */
 import '@/tests/mocks/chatInputIntegrationUi';
 import {afterEach, expect, test, vi} from 'vitest';
 
@@ -21,7 +16,6 @@ afterEach(() => {
 function start(decoded: boolean) {
   vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:sticker');
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
-  // * what a browser does with the sticker's image: decodes it, or fails to and fires error instead of load
   Object.defineProperty(HTMLImageElement.prototype, 'decode', {
     configurable: true,
     value(this: HTMLImageElement) {

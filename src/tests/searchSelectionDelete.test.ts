@@ -22,8 +22,6 @@ beforeAll(async() => {
   ({SearchSelection} = await import('@components/chat/selection'));
 });
 
-// * A profile's Saved tab lists Saved Messages from it: Delete sent their ids to the profile's chat, deleting whatever
-// * carried them there
 describe('SearchSelection: Delete deletes in the chat the selected messages are in', () => {
   beforeEach(() => {
     mocks.showDeleteMessagesPopup.mockReset();
@@ -63,7 +61,6 @@ describe('SearchSelection: Delete deletes in the chat the selected messages are 
   });
 
   it('offers no Delete for Saved Messages and the profile\'s chat picked together', async() => {
-    // A selection outlives switching tabs
     const selection = await select([[MY_ID, 5], [PROFILE_PEER_ID, 9]]);
     await vi.waitFor(() => expect(selection.selectionDeleteBtn.classList.contains('hide')).toBe(true));
 

@@ -43,7 +43,6 @@
   }
 
   &Filled {
-    // * filled from the inline start (90deg is to the right), from the end when reversed
     --fill-angle: calc(90deg * var(--reflect));
     position: absolute;
     inset: 0;
@@ -95,7 +94,6 @@
   justify-content: center;
   gap: var(--hint-icon-gap);
   font-weight: var(--font-weight-bold);
-  // * flies in from the inline start
   transform: scale(.6) translate(calc(-280px * var(--reflect)), 16px) rotate(calc(-30deg * var(--reflect)));
   left: var(--left);
   right: var(--right);

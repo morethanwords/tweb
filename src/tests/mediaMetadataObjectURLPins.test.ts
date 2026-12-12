@@ -88,11 +88,9 @@ describe('media metadata object URL pins', () => {
       ]));
     }).toThrow('metadata rejected');
 
-    // the staged pin is released, the previously committed one survives
     expect(unpins.get('blob:test/second')).toHaveBeenCalledOnce();
     expect(unpinFirst).not.toHaveBeenCalled();
 
-    // the failed update did not corrupt the committed set
     setMediaMetadata(null);
     expect(unpinFirst).toHaveBeenCalledOnce();
   });

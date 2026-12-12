@@ -1,13 +1,9 @@
 import '@helpers/peerIdPolyfill';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 
-// A forum shown as topics is read by reading its topics, and is never marked unread (as tdesktop's
-// Thread::canToggleUnread). One whose topics are all read but which carries the "unread" mark (set on another
-// device) is read by clearing the mark, as any chat is.
-
 const peerId = (77 as ChatId).toPeerId(true);
 
-// * getForumUnreadCount counts the first 20 topics only: `sampled` is what it sees of `unreadTopics`
+// getForumUnreadCount samples the first 20 topics, so the folder may have unread topics outside the sample.
 function setup(unreadTopics: number, unreadMark = true, sampled = unreadTopics) {
   const manager = new AppMessagesManager();
   const dialog = {_: 'dialog', peerId, pFlags: unreadMark ? {unread_mark: true} : {}, unread_count: 0, top_message: 10} as any;

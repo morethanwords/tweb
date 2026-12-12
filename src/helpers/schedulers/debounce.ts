@@ -1,5 +1,3 @@
-// * Jolly Cobra's schedulers
-
 import ctx from '@environment/ctx';
 import {AnyFunction} from '@types';
 import noop from '@helpers/noop';
@@ -46,12 +44,10 @@ export default function debounce<F extends AnyFunction>(
     }
 
     const _waitingTimeout = ctx.setTimeout(() => {
-      // will run if should run last or first but with new call
       if(shouldRunLast && (!shouldRunFirst || hadNewCall)) {
         invoke(args);
       }
 
-      // if debounce was called during invoking
       if(waitingTimeout === _waitingTimeout) {
         waitingTimeout = waitingPromise = resolve = reject = undefined;
         hadNewCall = false;

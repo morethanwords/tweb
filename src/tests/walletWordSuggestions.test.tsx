@@ -1,9 +1,3 @@
-/*
- * The suggestions under a secret phrase's word field are taken from the keyboard too: Up and Down move along them
- * (the caret keeps Left and Right), and Enter, Space and Tab take the one moved to — the first until then. The field
- * says which one it is to a screen reader. Nothing here talks to a server.
- */
-
 import {createSignal} from 'solid-js';
 import {render} from 'solid-js/web';
 import {afterEach, describe, expect, it, vi} from 'vitest';
@@ -23,7 +17,6 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-/** two word fields, the first one focused with `typed` in it */
 function mount(typed: string) {
   const container = document.createElement('div');
   document.body.append(container);
@@ -50,7 +43,6 @@ function mount(typed: string) {
     first,
     second,
     options,
-    // * answers whether the key went on as it does (not prevented)
     press: (key: string) => first.dispatchEvent(new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true})),
     picked: () => options().find((option) => option.getAttribute('aria-selected') === 'true')
   };
@@ -103,7 +95,6 @@ describe('the suggestions under a word field', () => {
   it('let Tab go on from a word typed in full that starts other words too', () => {
     const field = mount('act');
     expect(field.options().map((option) => option.textContent)).toEqual(['act', 'action', 'actor']);
-    // * Tab moves focus as it does, so in the last field it is not held there
     expect(field.press('Tab')).toBe(true);
     expect(field.words()[0]).toBe('act');
   });

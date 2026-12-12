@@ -514,7 +514,6 @@ describe('CommunityPeerDialogList', () => {
     expect(row.dataset.communityId).toBe('5');
     expect(row.dataset.communityChatKind).toBe('requestable');
 
-    // the kind follows the item, and a dropped key leaves nothing stale behind
     setItems([{peerId, subtitle: 'Chat', kind: 'hidden'}]);
     expect(row.dataset.communityChatKind).toBe('hidden');
   });

@@ -6,24 +6,20 @@ import type {ThreadedWorkerEvents} from '@lib/mainWorker/mainMessagePort';
 import type {ThreadMemoryStats} from '@lib/debug/memoryStats';
 import {toLocalDataKeyBytes, type EncryptLocalDataArgs} from '@lib/crypto/utils/aesLocal';
 
-
 type CryptoEvent = {
   invoke: <T extends keyof CryptoMethods>(payload: {method: T, args: Parameters<CryptoMethods[T]>}) =>
     SuperMessagePort.TransferableResultValue<ReturnType<CryptoMethods[T]>>,
   port: (payload: void, source: MessageEventSource, event: MessageEvent) => void,
   terminate: () => void,
-  memoryStats: (payload: void) => ThreadMemoryStats // see @lib/debug/memoryStats
+  memoryStats: (payload: void) => ThreadMemoryStats
 } & ThreadedWorkerEvents;
 
-// * More than this many bytes waiting per worker to be encrypted or decrypted asks for one more worker
-// * (`onBusy`): a downloaded file's parts, half a megabyte each, are what fills the pool; the messages of
-// * an ordinary session, small, never do.
+// More than this many bytes per worker asks for one more worker: a downloaded file's half-megabyte parts fill the pool.
 const AES_BYTES_PER_WORKER = 1024 * 1024;
 
 export class CryptoMessagePort<Master extends boolean = false> extends SuperMessagePort<CryptoEvent, CryptoEvent, Master> {
   private lastIndex: number;
   private aesBytesInFlight: number;
-  /** The workers have more to do than `AES_BYTES_PER_WORKER` each: the only work spread over them. */
   public onBusy: () => void;
 
   constructor() {
@@ -40,8 +36,7 @@ export class CryptoMessagePort<Master extends boolean = false> extends SuperMess
   }): Promise<Awaited<SuperMessagePort.TransferableResultValue<ReturnType<CryptoMethods[T]>>>> {
     const payload = {method, args};
     const listeners = this.listeners['invoke'];
-    if(listeners?.size) { // already in worker
-      // try {
+    if(listeners?.size) {
       let result: any = listeners.values().next().value.callback(payload);
       if(!IS_WORKER) { // * in the tab (`Modes.noWorker`) no port is in between to take the result out of its wrapper
         result = Promise.resolve(result).then((result) => {
@@ -50,9 +45,6 @@ export class CryptoMessagePort<Master extends boolean = false> extends SuperMess
       }
 
       return result;
-      // } catch(err) {
-      //   return Promise.reject(err);
-      // }
     }
 
     const isSpread = method === 'aes-encrypt' || method === 'aes-decrypt';

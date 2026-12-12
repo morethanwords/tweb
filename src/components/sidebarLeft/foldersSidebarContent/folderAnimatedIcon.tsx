@@ -16,7 +16,6 @@ export default function FolderAnimatedIcon(props: {
 }) {
   const Fallback = () => {
     onMount(() => props.onFail?.());
-    // Keep the div for maintaining the layout
     return <div class={props.class}></div>;
   };
 

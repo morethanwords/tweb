@@ -121,13 +121,7 @@ export default class InputFieldAnimated extends InputField {
     this.measureHeight();
   }
 
-  /**
-   * While held, the field keeps at least the height it has, and changes it smoothly though it cannot be typed in: a
-   * text that replaces another one in a message about to go (the AI editor's rewrite on send) does not shrink the field
-   * before it goes, and grows it without a jump. Its text stands at the top meanwhile, where the one it replaced
-   * started, and goes along with the top as the field grows. Let go, it takes the height of what it holds, and the
-   * text is centred again once it has.
-   */
+  /** While held, the field keeps at least its height and changes it smoothly though it cannot be typed in: a text that replaces another one in a message about to go (the AI editor's rewrite on send) neither shrinks the field before it goes nor grows it with a jump. */
   public holdHeight(hold: boolean) {
     this.heldHeight = hold ? this.measuredHeight : undefined;
     if(hold) {

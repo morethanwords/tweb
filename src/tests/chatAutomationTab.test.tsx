@@ -336,7 +336,6 @@ const botUser = () => ({
   username: 'automation_bot'
 });
 
-// * the tab of a connected bot, rendered: the managers answer as given, the rest with the bot and nothing
 function mountTab(
   connectedBot: ConnectedBot.connectedBot,
   managers: {appUsersManager?: object, appBusinessManager?: object} = {},
@@ -472,8 +471,6 @@ describe('ChatAutomationTab bot input', () => {
     expect(container.textContent).not.toContain('ChatAutomation.SelectedCount');
   });
 
-  // * each list offers three of the four kinds of chats, but another app can choose the fourth: it is shown in the
-  // * list with the others, and an edit of the list that leaves it ticked keeps it
   it.each([
     ['only the chosen', {existing_chats: true}, 'included', 'ChatAutomation.ExistingChats', 'existing_chats'],
     ['all but the chosen', {exclude_selected: true, new_chats: true}, 'excluded', 'ChatAutomation.NewChats', 'new_chats']
@@ -491,7 +488,6 @@ describe('ChatAutomationTab bot input', () => {
     expect(picker.extraCategories.map((category: any) => category.text)).toContain(text);
     expect([...picker.selectedExtras]).toEqual(expect.arrayContaining([expect.any(String)]));
 
-    // * another user added to the list, the kinds left as they were
     picker.takeOut([(11).toPeerId(false), (12).toPeerId(false)], new Set(picker.selectedExtras));
     await vi.advanceTimersByTimeAsync(0);
     mocks.saveButtonProps.onClick();

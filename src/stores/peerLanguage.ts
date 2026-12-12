@@ -10,7 +10,6 @@ import {useAppSettings} from '@stores/appSettings';
 import getDoNotTranslateLanguages from '@helpers/getDoNotTranslateLanguages';
 import isOwnMessage from '@appManagers/utils/messages/isOwnMessage';
 
-// https://core.telegram.org/api/translation
 export const MIN_TOTAL_PROCESSED_MESSAGES = 8;
 export const MIN_FOREIGN_PERCENTAGE = 0.65;
 
@@ -49,7 +48,6 @@ let _createStore = () => {
   createRoot(() => {
     const [appSettings] = useAppSettings();
     myLanguages = createMemo(() => {
-      // * the interface's language is what a translation goes into: never foreign
       const myLanguages = new Set(
         getDoNotTranslateLanguages(appSettings.translations.doNotTranslate).concat(I18n.langCodeNormalized())
       );
@@ -114,7 +112,6 @@ let _createStore = () => {
     resetPeerLanguage(peerId);
   });
   rootScope.addEventListener('state_cleared', resetPeerLanguages);
-  // * a peer's messages are another set of messages for another account
   rootScope.addEventListener('account_switched', resetPeerLanguages);
 };
 
@@ -277,8 +274,7 @@ export function processMessageForTranslation(
   const textSource = source && !('_' in source) ? source : undefined;
   const message = messageSource || getCurrentMessage(peerId, mid);
   if(!message || message.pFlags.currentlyTyping) return Promise.resolve();
-  // * a chat is in the language the others write in: one's own messages, translated as theirs are, say nothing of it
-  // * (a channel's posts are the channel's, whoever wrote them)
+  // Use other participants' messages to infer chat language. Channel posts count for the channel regardless of who wrote them.
   if(isOwnMessage(message, rootScope.myId) && !message.pFlags.post) return Promise.resolve();
 
   const text = textSource?.sourceText ?? getMessageSourceText(message);

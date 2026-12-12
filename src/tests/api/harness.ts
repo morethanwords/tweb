@@ -72,7 +72,7 @@ export async function createTestClient(opts: CreateTestClientOpts) {
   stateManager.userId = opts.seed.userId as UserId;
 
   const {STATE_INIT} = await import('@config/state');
-  // worker normally hydrates this from the main thread; in node we seed defaults
+  // The browser worker gets its initial state from the main thread, which the Node harness has to supply.
   (stateManager as any).state = JSON.parse(JSON.stringify(STATE_INIT));
 
   stateManager.resetStoragesPromise.resolve({
@@ -100,7 +100,6 @@ export async function createTestClient(opts: CreateTestClientOpts) {
     managers,
     apiManager: managers.apiManager,
     dispose() {
-      // best-effort cleanup; networker timers will clear when the process exits
     }
   };
 }

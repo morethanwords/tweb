@@ -9,15 +9,12 @@ import prepareTextWithEntitiesForCopying from '@helpers/prepareTextWithEntitiesF
 import {setRichQuotePage, setRichQuoteSource} from '@components/chat/richQuoteSources';
 import {listenRichMessageCopy} from '@components/chat/richMessageCopy';
 
-// * a selection in a rich message as it is drawn, copied by the client and pasted into the composer
-
 const customEmoji: RichText = {_: 'textCustomEmoji', document_id: '5431456208487716895', alt: '🎨'};
 const blocks: PageBlock[] = [
   {_: 'pageBlockHeading2', text: concat(customEmoji, plain(' A new look'))},
   {_: 'pageBlockParagraph', text: plain('Web K got a softer design')}
 ];
 
-/** The page as `instantView` draws it: the heading's custom emoji an element of no text of its own */
 function drawPage() {
   const page = document.createElement('div');
   setRichQuotePage(page, () => blocks);
@@ -99,7 +96,6 @@ describe('a selection of a rich message, copied and pasted', () => {
 
   it('leaves to the browser a selection that starts in text that is none of the message\'s, a file\'s caption', () => {
     const {page, paragraph} = drawPage();
-    // * drawn as `instantView` draws a file's caption: no text a selection counts
     const fileCaption = document.createElement('div');
     fileCaption.textContent = 'a file';
     page.insertBefore(fileCaption, paragraph);
@@ -108,7 +104,6 @@ describe('a selection of a rich message, copied and pasted', () => {
     range.setEnd(paragraph.firstChild, 9);
     expect(copySelection(range).copied).toBe(false);
 
-    // * past its end the selection is the message's again
     range.setStart(fileCaption.firstChild, 6);
     expect(copySelection(range)).toMatchObject({copied: true, text: 'Web K got'});
   });

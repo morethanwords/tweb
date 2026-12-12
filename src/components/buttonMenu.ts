@@ -65,7 +65,6 @@ export type ButtonMenuItemOptions = {
   dispose?: () => void,
   onOpen?: () => void,
   onClose?: () => void
-  /* , cancelEvent?: true */
 };
 
 export type ButtonMenuItemOptionsVerifiable = ButtonMenuItemOptions & {
@@ -93,10 +92,6 @@ export function setButtonMenuItemLoading(
   }
 }
 
-/**
- * An item that cannot act where the menu was opened stays in place, dimmed and
- * inert, rather than disappearing: what the menu holds does not jump around.
- */
 export function setButtonMenuItemDisabled(
   options: ButtonMenuItemOptions,
   disabled: boolean,
@@ -134,10 +129,7 @@ export function ButtonMenuItem(options: ButtonMenuItemOptions) {
     (className ? ' ' + className : '') +
     (options.danger ? ' danger' : '');
 
-  // a11y: each clickable item is a menuitem; tabindex makes it focusable while
-  // the menu is open so the focus trap (Tab/Shift+Tab) and arrow-key navigation
-  // can reach it. The menu element itself is visibility:hidden until `.active`,
-  // so these are not tab-reachable until the menu is actually open.
+  // a11y: each clickable item is a menuitem; tabindex lets the focus trap and arrow keys reach it (the hidden menu is not tab-reachable until `.active`)
   if(onClick || options.inner) {
     el.setAttribute('role', 'menuitem');
     if(Modes.a11y) el.tabIndex = 0;
@@ -207,8 +199,7 @@ export function ButtonMenuItem(options: ButtonMenuItemOptions) {
 
   const keepOpen = !!checkboxField || !!options.keepOpen;
 
-  // * cancel mobile keyboard close
-  onClick && attachClickEvent(el, /* CLICK_EVENT_NAME !== 'click' || keepOpen ? */ /* async */(e) => {
+  onClick && attachClickEvent(el, (e) => {
     cancelEvent(e);
     // pointer events are off, but a key press still clicks
     if(isButtonMenuItemDisabled(el)) return;
@@ -217,17 +208,6 @@ export function ButtonMenuItem(options: ButtonMenuItemOptions) {
     if(menu && !menu.classList.contains('active')) {
       return;
     }
-
-    // let closed = false;
-    // if(!keepOpen && !options.checkForClose) {
-    //   closed = true;
-    //   contextMenuController.close();
-    // }
-
-    // wait for closing animation
-    // if(options.waitForAnimation && rootScope.settings.animationsEnabled && !options.checkForClose) {
-    //   await pause(125);
-    // }
 
     onClick(e);
     if(options.checkForClose?.() === false) {
@@ -282,7 +262,6 @@ export function ButtonMenuItem(options: ButtonMenuItemOptions) {
   return ret.filter(Boolean);
 }
 
-// * what each menu `ButtonMenuSync` made acts on, for the items `appendButtonMenuItems` adds to it later
 const MENU_BUTTONS: WeakMap<HTMLElement, {buttons: ButtonMenuItemOptions[], listenerSetter?: ListenerSetter}> = new WeakMap();
 
 function setButtonMenuListenerSetter(buttons: ButtonMenuItemOptions[], listenerSetter?: ListenerSetter) {
@@ -293,13 +272,10 @@ function setButtonMenuListenerSetter(buttons: ButtonMenuItemOptions[], listenerS
   }
 }
 
-// Without the a11y layer: the ordinary tab model — plain action rows are tab
-// stops activated by Enter/Space, native checkbox/radio controls own their focus.
 function setButtonMenuTabStops(buttons: ButtonMenuItemOptions[]) {
   if(Modes.a11y) return;
   buttons.forEach(({element, onClick, checkboxField}) => {
     if(!onClick || checkboxField || !element?.classList.contains('btn-menu-item')) return;
-    // * a row of actions of its own (a zoom's smaller and bigger) does nothing itself
     if(!element.hasAttribute('role') && element.querySelector('[role="menuitem"]')) return;
     element.tabIndex = 0;
   });
@@ -310,7 +286,7 @@ export function ButtonMenuSync({listenerSetter, buttons, radioGroups}: {
   radioGroups?: {
     name: string,
     onChange: (value: string, e: Event) => any,
-    checked: number // idx
+    checked: number
   }[],
   listenerSetter?: ListenerSetter
 }) {
@@ -331,7 +307,6 @@ export function ButtonMenuSync({listenerSetter, buttons, radioGroups}: {
   setButtonMenuListenerSetter(buttons, listenerSetter);
   MENU_BUTTONS.set(el, {buttons, listenerSetter});
 
-  // a separator stands between items: none ahead of the first one a `verify` left, nor past the last
   const elements = flatten(buttons.map(ButtonMenuItem));
   while(elements[0]?.tagName === 'HR') elements.shift();
   while(elements[elements.length - 1]?.tagName === 'HR') elements.pop();
@@ -417,11 +392,6 @@ export function ButtonMenuSync({listenerSetter, buttons, radioGroups}: {
   return el;
 }
 
-/**
- * Adds items to the end of a menu `ButtonMenuSync` made, while it is shown — for what only an answer
- * from the server tells (the links of a bank card). They act as the ones it was made with, from the
- * keyboard too: the menu's own handler finds them among its items.
- */
 export function appendButtonMenuItems(menu: HTMLElement, buttons: ButtonMenuItemOptions[]) {
   const made = MENU_BUTTONS.get(menu);
   setButtonMenuListenerSetter(buttons, made?.listenerSetter);

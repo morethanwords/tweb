@@ -30,7 +30,6 @@
     transform: translateX(-3px); // * fix image alignment
   }
 
-  // the gold 3D star, centred, with 12 px of room above and below it
   &-hero {
     height: 144px;
     transform: none; // the picture's alignment fix does not apply to a centred star
@@ -73,10 +72,6 @@
     position: absolute;
     width: calc(50% - .25rem);
     opacity: 1;
-
-    // @include hover() {
-    //   --background-color: #F1F3F5;
-    // }
 
     @include animation-level-transition(opacity var(--transition-standard-in), transform var(--transition-standard-in), width var(--transition-standard-in));
 
@@ -134,13 +129,6 @@
 
     &-content {
       padding: .5rem;
-
-      // .row {
-      //   &-media {
-      //     top: .4375rem !important;
-      //     inset-inline-start: .4375rem !important;
-      //   }
-      // }
     }
   }
 
@@ -160,8 +148,6 @@
         border-radius: $border-radius-big;
         width: inherit !important;
         height: inherit !important;
-        // outline: none;
-        // background-color: unset;
       }
   
       &-counter {
@@ -404,7 +390,6 @@
 
         &-text {
           @include text-overflow();
-          // font-size: .875rem !important;
           line-height: 1 !important;
           display: flex;
           flex-direction: column;
@@ -420,7 +405,6 @@
   }
 
   &-senders {
-    // Layout only — the line/text framing is `.delimiter-with-text`.
     &-delimiter {
       padding: 0 1rem;
       margin-top: 1.625rem;
@@ -500,7 +484,6 @@
       position: absolute;
       bottom: -0.25rem;
       left: 50%;
-      // * centred, nudged a pixel toward the inline end for the star the count starts with
       transform: translateX(calc(-50% + 1px * var(--reflect)));
       font-size: 0.75rem;
       line-height: 1;
@@ -527,7 +510,6 @@
   .popup-stars-slider {
     margin: 0.25rem 1rem 1.75rem;
     position: relative;
-    // * the fill runs from the inline start, as the slider does
     --limit-background: linear-gradient(calc(90deg * var(--reflect)), #FFAA00, #FFCD3A);
     --limit-height: 1.875rem;
     --hint-height: 3rem;

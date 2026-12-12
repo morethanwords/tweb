@@ -5,7 +5,6 @@ import {createHash} from 'node:crypto';
 import * as babel from '@babel/core';
 import {checkManifest} from './tiptap-audit/manifest.mjs';
 
-// Inspect pinned upstream source without importing or executing its test code.
 const root = process.argv[2];
 if(!root) throw new Error('Usage: node scripts/audit-tiptap-tests.mjs UPSTREAM_CHECKOUT [--check MANIFEST]');
 const git = (...args) => execFileSync('git', args, {cwd: root}).toString();
@@ -66,7 +65,7 @@ for(const file of paths.filter((file) => /\.(?:[cm]?[jt]sx?)$/.test(file))) {
     const call = chain(node.callee);
     if(!/^(?:it|test|specify)(?:\.|$)/.test(call)) return;
     if(/^test\.(?:describe|step|beforeEach|afterEach|beforeAll|afterAll|extend|use)(?:\.|$)/.test(call)) return;
-    if(/\.each$/.test(call)) return; // The outer each(table)(title, callback) is recorded below.
+    if(/\.each$/.test(call)) return;
     const title = node.arguments[0];
     if(!title || !node.arguments.some((arg) => ['ArrowFunctionExpression', 'FunctionExpression'].includes(arg.type)) && !/\.todo$/.test(call)) {
       unhandled.push({file, line: node.loc.start.line, call, source: text(node)});
@@ -92,7 +91,6 @@ for(const file of paths.filter((file) => /\.(?:[cm]?[jt]sx?)$/.test(file))) {
   else if(tests.length) extra.push({file, tests});
 }
 
-// Include imported fixture data/helpers/configuration, not just test declarations.
 const support = paths.filter((file) => !/\.(?:test|spec)\./.test(file) &&
   (/(?:__tests__|demos\/test)\//.test(file) || /^(?:vitest|playwright)\.config\.ts$/.test(file)))
 .map((file) => ({file, sha256: hash(fs.readFileSync(path.join(root, file)))}));

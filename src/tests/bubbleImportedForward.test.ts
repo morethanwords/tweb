@@ -5,13 +5,6 @@ import lang from '@/lang';
 import '@helpers/peerIdPolyfill';
 import type {Message, MessageFwdHeader} from '@layer';
 
-/**
- * A message of an imported history (`messageFwdHeader.imported`) is made from a file the importer uploaded: its
- * author's name and its date are whatever the file says. Its forward header is a name alone, as a forward from an
- * account that hides itself has, so its time says it is imported (tdesktop: "imported" beside the time and "This
- * message was imported from another app" over the dates in its tooltip).
- */
-
 let MessageRender: typeof import('@components/chat/messageRender').MessageRender;
 
 beforeAll(async() => {
@@ -46,7 +39,6 @@ function renderTime(pFlags: MessageFwdHeader.messageFwdHeader['pFlags']) {
 
 test('an imported message says so beside its time and first in the time\'s tooltip', () => {
   const time = renderTime({imported: true});
-  // * the time is in the bubble twice: the one that keeps its room, and the one shown over it
   const shown = time.querySelector('.time-inner');
   const marks = time.querySelectorAll('.time-imported');
 

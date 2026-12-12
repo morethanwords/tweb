@@ -4,8 +4,6 @@ import AppAttachMenuBotsManager from '@appManagers/appAttachMenuBotsManager';
 import type {InputReplyTo} from '@layer';
 import {makeReplyInputManager, replyInputPeer} from '@/tests/helpers/replyInput';
 
-// * a mini app opened in a forum topic (or a comments thread) answers into that thread, as a message sent there goes:
-// * with no message to reply to, reply_to points at the thread's root (tdesktop's ReplyToForMTP, data_histories.cpp)
 const PEER_ID = (777 as ChatId).toPeerId(true);
 const MY_ID = (42 as UserId).toPeerId(false);
 const BOT_ID = 7 as BotId;
@@ -56,7 +54,6 @@ describe('a mini app opened in a thread', () => {
     expect(sentReplyTo()).toBeUndefined();
   });
 
-  // * a saved dialog's thread is the peer the messages were saved from, not a message to reply to
   it('in a saved dialog, replies to nothing', async() => {
     const {manager, sentReplyTo} = makeManager();
     await manager.requestWebView({botId: BOT_ID, peerId: MY_ID, threadId: MY_ID});

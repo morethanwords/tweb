@@ -1,10 +1,3 @@
-/*
- * The conference join popup. Everything it says comes from data the caller
- * passes in — who invited us and who is already in the call — so the wording
- * is the whole feature: tdesktop's `ConferenceCallJoinConfirm` names up to
- * three people and counts the rest against the call's full count.
- */
-
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';
@@ -81,7 +74,6 @@ let container: HTMLElement;
 // promise — that one only settles once the popup is answered.
 async function open(options: ConferenceJoinPopupOptions) {
   const promise = showConferenceJoinPopup(options);
-  // The popup is built once the peer titles resolve.
   await vi.waitFor(() => expect(mocks.popupFactory).toBeTypeOf('function'));
 
   container = document.createElement('div');
@@ -111,7 +103,6 @@ describe('conference join popup', () => {
     expect(text('title')).toBe('ConferenceCall.Join.Title');
     expect(text('subtitle')).toBe(`ConferenceCall.Join.TextInviter:peer${INVITER}`);
     expect(text('footer-button')).toBe('ConferenceCall.Join.Button');
-    // Nobody in the call yet — nothing to separate or to list.
     expect(container.querySelector('[data-testid="stacked-avatars"]')).toBeNull();
 
     (container.querySelector('[data-testid="footer-button"]') as HTMLElement).click();
@@ -125,7 +116,6 @@ describe('conference join popup', () => {
     await expect(promise).rejects.toBeUndefined();
 
     dispose();
-    // Being invited by yourself is not information.
     const {promise: second} = await open({inviterPeerId: MY_ID, participantPeerIds: []});
     expect(text('subtitle')).toBe('ConferenceCall.Join.Text');
     mocks.onClose!();
@@ -150,8 +140,6 @@ describe('conference join popup', () => {
       participantsCount: 12
     });
 
-    // Only three faces fit; 12 in the call minus the two named leads the text,
-    // so the plural form is picked from the count.
     expect(container.querySelector('[data-testid="stacked-avatars"]').getAttribute('data-peer-ids'))
     .toBe(`${A},${B},${C}`);
     expect(container.textContent).toContain(`ConferenceCall.Join.AlreadyMany:10|peer${A}|peer${B}`);

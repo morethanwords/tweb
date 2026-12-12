@@ -1,12 +1,3 @@
-/*
- * A link that carries a message to write (`t.me/<user>?text=`, `t.me/+<phone>?text=`, a business chat link `t.me/m/<slug>`
- * with its formatting) puts it into the chat's draft whether or not that chat is the one open, as tdesktop's
- * SetChatLinkDraft does - for a private chat only, as tdesktop calls it for users: a group's field keeps what is typed
- * in it. The input of a chat that opens takes it as it is built (`ChatInput.updateMessageInput`); the
- * input of the chat already open is not built again, so the text reaches it as a draft - written once, as the chat is
- * set, also when there is no message in it to land on and when a narrow window only brings it back into view.
- */
-
 import '@/tests/mocks/chatInputIntegrationUi';
 
 import {AppImManager} from '@lib/appImManager';
@@ -33,7 +24,6 @@ function makeHost(openPeerId: PeerId, openThreadId?: number) {
     chat,
     chats: [chat],
     isSamePeer: prototype.isSamePeer,
-    // * no chat here moved to a supergroup
     getPeerMigratedTo: (): undefined => undefined,
     appChatBackground: {getReadyPromise: () => Promise.resolve()},
     selectTab: vi.fn(),

@@ -140,7 +140,6 @@ describe('inactivity period row', () => {
   const mountPicked = (days: number, held: Promise<number> = Promise.reject(new Error())) => {
     const answers: {resolve: () => void, reject: () => void}[] = [];
     const save = vi.fn(() => new Promise<void>((resolve, reject) => answers.push({resolve, reject: () => reject(new Error())})));
-    // * what the manager says the server holds once the saves on their way are answered
     const reload = vi.fn(() => held);
     held.catch(() => {});
     const signal = createSignal(days);
@@ -158,7 +157,6 @@ describe('inactivity period row', () => {
 
   it('hands every period picked to the manager at once, and keeps the newest when only the older is refused', async() => {
     const {answers, save, reload, shown, dispose} = mountPicked(365);
-    // * the manager keeps their order: held back here, a screen opened again could get ahead of them
     expect(save.mock.calls).toEqual([[30], [90]]);
     await flush();
     expect(shown()).toBe('90');
@@ -177,7 +175,6 @@ describe('inactivity period row', () => {
   });
 
   it('shows the period the server holds when the newest is refused, whoever set it', async() => {
-    // * this screen's 30 was taken, then another tab's 180
     const {answers, reload, shown, dispose} = mountPicked(365, Promise.resolve(180));
     await flush();
     answers[0].resolve();
@@ -209,7 +206,6 @@ describe('inactivity period row', () => {
 
 describe('a setting shown before the server takes it', () => {
   it('hands every value to the manager at once, so another screen cannot get between them', () => {
-    // * the manager's queue keeps the order it is given: held back on one screen, a value would go after the other's
     const save = vi.fn((_value: number) => new Promise<void>(() => {}));
     const first = createOptimisticSave(save, vi.fn());
     const second = createOptimisticSave(save, vi.fn());
@@ -251,7 +247,6 @@ describe('a setting shown before the server takes it', () => {
   it('shows Suggest Frequent Contacts as the manager has it after a refusal, not as this screen last knew it', async() => {
     const rejects: (() => void)[] = [];
     const revert = vi.fn();
-    // * another tab turned it off meanwhile
     const reload = vi.fn(() => Promise.resolve(false));
     const save = createOptimisticSave((_enabled: boolean) => new Promise((_, reject) => rejects.push(() => reject(new Error()))), revert, reload);
 

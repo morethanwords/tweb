@@ -94,7 +94,6 @@ const ChatReactionsTab: Component = () => {
   };
 
   const showSaveError = (error: ApiError) => {
-    // * the account session the save was made in is over: its answer is dropped, and there is nothing to say
     if(error?.type === 'MIDDLEWARE') {
       return;
     }
@@ -108,8 +107,6 @@ const ChatReactionsTab: Component = () => {
       toastNew({langPackKey: 'Error.AnError'});
     }
   };
-
-  // * Groups: All / Some / None, saved by itself a moment after a change and on leaving
 
   const [groupDraft, setGroupDraft] = createSignal<GroupReactionsDraft>();
   let groupTouched = false;
@@ -137,9 +134,7 @@ const ChatReactionsTab: Component = () => {
     saveGroupDebounced();
   };
 
-  // * the cache changes only once the server accepted a save, so the autosave of an editor closed a moment ago
-  // * can land after this one opened: a draft nobody touched here follows it
-  // * (one that comes while the screen still loads is read again once it has loaded: `fullUpdatedWhileLoading`)
+  // A previous editor's autosave can reach the cache after this editor opens. An untouched draft must pick up that save.
   let fullUpdatedWhileLoading = false;
   tab.listenerSetter.add(rootScope)('chat_full_update', (id) => {
     if(id !== chatId || groupTouched) {
@@ -172,8 +167,6 @@ const ChatReactionsTab: Component = () => {
   ];
   const radioName = createUniqueId();
 
-  // * Channels: the modern editor, saved by its button
-
   const [channelDraft, setChannelDraft] = createSignal<ChannelReactionsDraft>();
   const [confirmed, setConfirmed] = createSignal<ReactionsSavePayload>();
   const [paidShown, setPaidShown] = createSignal(false);
@@ -197,7 +190,6 @@ const ChatReactionsTab: Component = () => {
   };
   const needsBoosts = () => boostLevel() !== undefined && requiredLevel() > boostLevel();
 
-  /** The channel's level as the server has it now (it may have been boosted meanwhile); undefined when not known */
   const refreshBoostLevel = () => {
     return managers.appBoostsManager.getBoostsStatus(peerId).then((status) => {
       const level = status.level ?? 0;
@@ -211,7 +203,6 @@ const ChatReactionsTab: Component = () => {
 
   const openReactionsBoosts = (explain?: boolean) => {
     const reason = getCustomReactionsBoostReason(requiredLevel());
-    // * the Boosts tab says nothing about why it was opened, unlike the popup the others get
     if(explain) managers.appProfileManager.canViewStatistics(peerId).then((isAdmin) => {
       if(isAdmin && isAlive()) toastNew({langPackKey: reason.descriptionLangKey, langPackArguments: reason.descriptionArgs});
     });
@@ -235,7 +226,6 @@ const ChatReactionsTab: Component = () => {
   });
   let field: ChatReactionsFieldApi;
 
-  /** An edit of the field's text: what of it is reactions goes in the draft */
   const onFieldEdit = (tokens: PickedEmoji[], caret: number) => {
     const result = editChannelField(channelDraft(), tokens, caret, {
       catalog: catalogItems(),
@@ -251,7 +241,6 @@ const ChatReactionsTab: Component = () => {
     return result.caret;
   };
 
-  /** Resolves to whether the server took the reactions; the button closes the tab once it has */
   const saveChannel = async(close: boolean) => {
     const payload = channelPayload();
     if(saving() || !payload) {
@@ -261,21 +250,18 @@ const ChatReactionsTab: Component = () => {
     setSaving(true);
     picker?.dropdown.toggle(false);
     try {
-      // * custom emoji past the channel's level, as it is now: boosting first, nothing is sent
       const required = requiredLevel();
       if(required && required > await refreshBoostLevel()) {
         if(isAlive()) openReactionsBoosts(true);
         return false;
       }
 
-      // * the editor was discarded while the level was being read: what it held is not sent
       if(!isAlive()) {
         return false;
       }
 
       await managers.appChatsManager.setChatAvailableReactions(chatId, payload.reactions, payload.options);
       setConfirmed(payload);
-      // * the editor was closed (discarded) while the request was in flight: there is no tab to close
       if(close && isAlive()) tab.close();
       return true;
     } catch(err) {
@@ -298,7 +284,6 @@ const ChatReactionsTab: Component = () => {
 
   tab.isConfirmationNeededOnClose = useIsConfirmationNeededOnClose({
     hasChanges: () => isBroadcast() && hasChannelChanges(),
-    // a failed save keeps the tab open, changes and all
     saveAllSettings: async() => {
       if(!await saveChannel(false)) throw new Error('CHAT_REACTIONS_NOT_SAVED');
     },
@@ -309,9 +294,6 @@ const ChatReactionsTab: Component = () => {
   const togglePaid = (paid: boolean) => {
     changeChannelDraft(setChannelPaid(channelDraft(), paid));
   };
-
-  // * The emoji picker: the active standard reactions first, then every pack and the search — the
-  // * channel's boosts decide about custom emoji here, not the admin's own Premium
 
   let fieldElement: HTMLElement;
   let picker: {dropdown: EmoticonsDropdown, emojiTab: EmojiTab, closing?: boolean};
@@ -331,11 +313,9 @@ const ChatReactionsTab: Component = () => {
       return;
     }
 
-    // * the caret among the field's reactions, Stars first when on
     const caret = field.getCaret();
     const paidOffset = +draft.paid;
 
-    // * a picked one taken again is taken off (Android)
     const index = getChannelFieldReactions(draft).findIndex((other) => hasReaction([other], reaction));
     if(index !== -1) {
       field.setNextCaret(index < caret ? caret - 1 : caret);
@@ -354,7 +334,6 @@ const ChatReactionsTab: Component = () => {
       return;
     }
 
-    // * Stars come in first, anything else after the caret
     field.setNextCaret(reaction._ === 'reactionPaid' ? caret + 1 : Math.min(freeIndex, draft.reactions.length) + paidOffset + 1);
     changeChannelDraft(result.draft);
   };
@@ -365,14 +344,12 @@ const ChatReactionsTab: Component = () => {
     }
 
     if(picker) {
-      // * a click on the field while it closes is the click that closed it
       if(!picker.closing) picker.dropdown.toggle(false);
       return;
     }
 
     const activeDocIds = activeCatalog().map((reaction) => reaction.select_animation?.id).filter(Boolean);
-    // * the channel's custom reactions come right after them, so that each can be taken off from here
-    // * (their packs may not be the admin's, and the field has no Backspace on a touch device)
+    // Keep selected custom reactions in the picker so touch users can remove them even if their packs are unavailable.
     const getMainDocIds = () => [...activeDocIds, ...selectedCustomDocIds()];
     const emojiTab = new EmojiTab({
       managers,
@@ -414,7 +391,6 @@ const ChatReactionsTab: Component = () => {
       }
     });
 
-    // * with the keyboard layer the picker holds the focus while open and gives it back to the field
     picker = {dropdown, emojiTab};
     emojiTab.setActiveDocIds(pickerDocIds());
     setPickerOpen(true);
@@ -438,8 +414,6 @@ const ChatReactionsTab: Component = () => {
     picker = undefined;
   });
 
-  // * Loading
-
   onMount(() => {
     tab.eventListener.addEventListener('destroy', () => {
       if(saveGroupDebounced.isDebounced()) {
@@ -457,7 +431,6 @@ const ChatReactionsTab: Component = () => {
       ]);
 
       let chatFull = loadedChatFull;
-      // * an update that came meanwhile is in the cache by now
       while(fullUpdatedWhileLoading) {
         fullUpdatedWhileLoading = false;
         chatFull = await managers.appProfileManager.getChatFull(chatId);
@@ -490,7 +463,6 @@ const ChatReactionsTab: Component = () => {
       setConfirmed(buildChannelPayload(draft, {activeEmoticons: activeEmoticons(), paidShown: paidShown()}));
       setLoaded(true);
 
-      // * the level is only for the hint and the check before sending (asked again then): the server checks it anyway
       refreshBoostLevel();
     })());
   });

@@ -9,7 +9,6 @@ fs.mkdirSync(logsPath);
 
 getChangelogFiles().forEach(({filePath, lang}) => {
   parseChangelog(fs.readFileSync(filePath, 'utf-8')).forEach(({version, body}) => {
-    // * what is coming is nobody's to read yet
     if(version === UNRELEASED) {
       return;
     }

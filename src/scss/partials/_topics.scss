@@ -13,8 +13,6 @@
     --width: 100%;
     background-color: var(--surface-color) !important;
     width: var(--width) !important;
-    // max-width: unquote("min(100%, 20rem)") !important;
-    // display: flex !important;
 
     &.community-forum-tab {
       background-color: var(--background-color) !important;
@@ -50,16 +48,6 @@
       }
     }
 
-    // &:before {
-    //   position: absolute;
-    //   content: " ";
-    //   width: 1px;
-    //   left: -1px;
-    //   top: 0;
-    //   bottom: 0;
-    //   background-color: var(--border-color);
-    // }
-
     .sidebar-header {
       padding: 0 .75rem;
 
@@ -75,10 +63,6 @@
       &__subtitle {
         padding-inline-start: .625rem;
       }
-
-      // .btn-icon {
-      //   padding: .375rem;
-      // }
     }
 
   }
@@ -141,11 +125,8 @@
     font-size: calc(var(--size) / 2);
     line-height: 1.875 !important;
     display: inline-flex;
-    // width: var(--size);
-    // height: var(--size);
     position: relative;
     justify-content: center;
-    // align-items: center;
     vertical-align: middle;
 
     &-general {
@@ -156,35 +137,12 @@
 
     &-svg {
       position: absolute;
-      // left: 0;
       width: inherit;
       height: inherit;
-      // fill: url(#topic-icon-gradient);
-      // stroke: #000;
     }
 
-    // &-gradient {
-    //   &-stop-1 {
-    //     stop-color: var(--color-top);
-    //   }
-
-    //   &-stop-2 {
-    //     stop-color: var(--color-bottom);
-    //   }
-    // }
-
     &-content {
-      // position: absolute;
-      // top: 50%;
-      // left: 50%;
-      // transform: translate(-50%, -50%);
-
       position: relative;
-      // display: inline-block;
-      // width: inherit;
-      // height: inherit;
-      // min-width: inherit;
-      // min-height: inherit;
     }
   }
 }
@@ -226,14 +184,11 @@
     }
 
     .emoji-padding {
-      // height: 25rem;
       display: flex;
       flex-direction: column;
     }
 
     .super-emoji-topic-icon {
-      // position: relative;
-
       .topic-icon {
         --size: var(--esg-emoji-size);
         --custom-emoji-size: inherit;
@@ -246,7 +201,5 @@
 .topic-dialogs-override .chatlist-chat {
   min-height: 4rem;
   padding-inline-start: .75rem;
-  // * a topic row is a `chatlist-chat-bigger` too, but has no avatar to stand off the checkbox:
-  // * its lane is the plain one (`_chatlist.scss`)
   --select-lane-shift: initial;
 }

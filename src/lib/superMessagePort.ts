@@ -60,16 +60,12 @@ type DataCloneError = {
   message: string
 };
 
-// interface OpenTask extends SuperMessagePortTask {
-//   type: 'open'
-// }
-
 interface LockTask extends SuperMessagePortTask {
   type: 'lock',
   payload: string
 }
 
-type Task = InvokeTask | ResultTask | AckTask | PingTask | PongTask | BatchTask | CloseTask/*  | OpenTask */ | LockTask;
+type Task = InvokeTask | ResultTask | AckTask | PingTask | PongTask | BatchTask | CloseTask | LockTask;
 type TaskMap = {
   [type in Task as type['type']]?: (task: Extract<Task, type>, source: MessageEventSource, event: MessageEvent<any>) => void | Promise<any>
 };
@@ -78,16 +74,9 @@ export type AckedResult<T> = {
   cached: boolean,
   result: Promise<T>
 };
-// export type AckedResult<T> = {
-//   cached: true,
-//   result: T
-// } | {
-//   cached: false,
-//   result: Promise<T>
-// };
 
 type ListenPort = WindowProxy | MessagePort | ServiceWorker | Worker | ServiceWorkerContainer;
-type SendPort = Pick<MessageEventSource, 'postMessage'>/* WindowProxy | MessagePort | ServiceWorker | Worker */;
+type SendPort = Pick<MessageEventSource, 'postMessage'>;
 
 export type MessageListenPort = ListenPort;
 
@@ -95,27 +84,17 @@ type ListenerCallback = (payload: any, source: MessageEventSource, event: Messag
 type Listeners = Record<string, ListenerCallback>;
 
 const USE_LOCKS = true;
-// * how long a page waits for its worker's first answer, and the service worker for the MTProto worker it hands its
-// * port to
+// how long a page waits for its worker's first answer, and the service worker for the MTProto worker it hands its port to
 export const WORKER_ANSWER_TIMEOUT = 15e3;
 const USE_BATCHING = true;
 
-// * how long the lock a page told can take to show among the origin's locks: one that never does is of a page gone
 const LOCK_REQUEST_WAIT = 10_000;
 
-// Stuck-invoke watchdog (DEBUG only).
 const STUCK_WATCHDOG_INTERVAL_MS = 2000;
 const STUCK_WARN_FIRST_MS = 5000;
 const STUCK_WARN_PERSIST_MS = 30000;
 
-// const PING_INTERVAL = DEBUG && false ? 0x7FFFFFFF : 5000;
-// const PING_TIMEOUT = DEBUG && false ? 0x7FFFFFFF : 10000;
-
-// A task payload holds the raw arguments of the call it carries — for 'computeSRP'
-// argument 0 is the user's plaintext cloud password, the one credential SRP exists to
-// keep on the device. logger.error always reaches console.error (LogTypes.Error survives
-// DEBUG being off) and, in the worker realm, the exportable log ring buffer, so a task
-// must never be logged whole: identify it instead.
+// A task payload holds the raw call arguments (for 'computeSRP' the user's plaintext cloud password), and logger.error reaches console.error and the worker's exportable log buffer even with DEBUG off: never log a task whole, identify it.
 function describeTask(task: Task) {
   return {
     id: task?.id,
@@ -124,8 +103,6 @@ function describeTask(task: Task) {
   };
 }
 
-// The parts a pending invoke is identified by, kept apart so the readable name is only
-// built where it is actually printed.
 type AwaitingTaskName = {
   taskType: string,
   taskName?: string,
@@ -166,15 +143,12 @@ class SuperMessagePort<
   protected pingResolves: Map<SendPort, () => void>;
 
   protected taskId: number;
-  // * the task name is stored unjoined on purpose: every invoke allocates this entry,
-  // * but only the stuck watchdog and the debug log ever read it, so building the
-  // * string here would be per-call garbage for something almost nobody looks at
+  // the task name is stored unjoined on purpose: only the stuck watchdog and the debug log read it, so joining here would be per-call garbage
   protected awaiting: {
     [id: number]: AwaitingTaskName & {
       resolve: any,
       reject: any,
       port?: SendPort,
-      // * asked of whoever is there (no `port`): the task and the ports it went to, to ask again (`detachPort`)
       task?: InvokeTask,
       sentTo?: SendPort[],
       createdAt: number,
@@ -191,7 +165,6 @@ class SuperMessagePort<
   protected processTaskMap: TaskMap;
 
   protected onPortDisconnect: (source: MessageEventSource) => void;
-  // protected onPortConnect: (source: MessageEventSource) => void;
 
   protected heldLocks: Map<SendPort, {resolve: () => void, id: string}>;
   protected requestedLocks: Map<string, SendPort>;
@@ -217,17 +190,11 @@ class SuperMessagePort<
       ping: this.processPingTask,
       pong: this.processPongTask,
       close: this.processCloseTask,
-      // open: this.processOpenTask,
       lock: this.processLockTask,
       batch: this.processBatchTask
     };
 
-    // Watchdog: when a port-bridged invoke hangs (handler unregistered, port
-    // never started, peer crashed), the proxy quietly accumulates entries in
-    // `awaiting` forever and the UI just doesn't progress. Periodically log
-    // anything older than the threshold so the symptom surfaces immediately
-    // — particularly important in Modes.noWorker where there's no cross-thread
-    // boundary to blame.
+    // watchdog: a port-bridged invoke that hangs (handler unregistered, port never started, peer crashed) would sit in `awaiting` forever with nothing in the UI saying so; log anything older than the threshold
     if(DEBUG) {
       this.stuckWatchdogInterval = ctx.setInterval(this.scanStuckAwaiting, STUCK_WATCHDOG_INTERVAL_MS) as any;
     }
@@ -251,10 +218,6 @@ class SuperMessagePort<
     this.onPortDisconnect = callback;
   }
 
-  // public setOnPortConnect(callback: (source: MessageEventSource) => void) {
-  //   this.onPortConnect = callback;
-  // }
-
   public attachPort(port: MessageEventSource) {
     this.attachListenPort(port);
     this.attachSendPort(port);
@@ -271,10 +234,6 @@ class SuperMessagePort<
     (port as MessagePort).start?.();
 
     this.sendPorts.push(port);
-    // this.sendPing(port);
-
-    // const task = this.createTask('open', undefined);
-    // this.postMessage(port, task);
 
     if(typeof(window) !== 'undefined' && USE_LOCKS) {
       if('locks' in navigator) {
@@ -291,11 +250,7 @@ class SuperMessagePort<
     this.releasePending();
   }
 
-  /**
-   * A lock held for as long as this side has the port, told to the other side, which lets go of the port once the
-   * lock is let go of (`processLockTask`): this side has gone, or let go of the port itself. A page holds one for every
-   * port it attaches; a worker, for a port it is to be known gone by
-   */
+  /** A lock held as long as this side has the port, told to the other side, which lets go of the port once it is let go of (`processLockTask`). A page holds one per attached port; a worker, for a port it is to be known gone by. */
   public holdLock(port: SendPort) {
     if(!USE_LOCKS || !('locks' in navigator) || this.heldLocks.has(port)) {
       return;
@@ -306,14 +261,10 @@ class SuperMessagePort<
     const promise = new Promise<void>((resolve) => this.heldLocks.set(port, {resolve, id}))
     .then(() => this.heldLocks.delete(port));
     navigator.locks.request(id, () => promise);
-    // * told at once, not once granted: a shared worker has the page from `new SharedWorker()` on, and a page closed
-    // * or reloaded in between was never detached there - every call that waits for all the pages
-    // * (`invokeExceptSourceAsync`) waited for it forever. The other side asks for it only once this request is
-    // * there (`processLockTask`), or it could be granted it first and take this page for a gone one
+    // told at once, not once granted: a page closed or reloaded between `new SharedWorker()` and the grant was never detached there, and `invokeExceptSourceAsync` waited for it forever. The other side asks only once this request is there (`processLockTask`), or it could be granted first and take this page for a gone one
     this.resendLockTask(port);
   }
 
-  /** Whether the side at this port has told the lock it holds for it: it is let go of once that side goes */
   public isLockTold(port: MessageEventSource) {
     for(const source of this.requestedLocks.values()) {
       if(source === port) {
@@ -333,9 +284,6 @@ class SuperMessagePort<
     this.pushTask(this.createTask('lock', lock.id), port);
   }
 
-  /**
-   * Whether the other side answers in `timeout`: a worker that closes as this side comes to it never does
-   */
   public whenAnswers(port: SendPort, timeout: number) {
     const answered = new Promise<boolean>((resolve) => {
       this.pingResolves.set(port, () => resolve(true));
@@ -345,7 +293,6 @@ class SuperMessagePort<
     return withTimeout(answered, timeout, false).finally(() => this.pingResolves.delete(port));
   }
 
-  /** Lets go of the port and tells the other side to: what waits on it there fails as well, and that side lets go of it */
   public closePort(port: SendPort) {
     this.postMessage(port, this.createTask('close', undefined));
     this.detachPort(port as ListenPort);
@@ -372,7 +319,6 @@ class SuperMessagePort<
         entry.reject(error);
         delete this.awaiting[id];
       } else if(entry.sentTo) {
-        // * every port it went to has gone unanswered: asked of whoever is there now, or comes next
         indexOfAndSplice(entry.sentTo, port as SendPort);
         if(!entry.sentTo.length) {
           entry.sentTo = undefined;
@@ -389,48 +335,31 @@ class SuperMessagePort<
         return;
       }
 
-      // try {
-      //   const perf = performance.now();
-      //   const clone = structuredClone(task); clone;
-      //   this.log('postMessage clone time',
-      //     task.type,
-      //     performance.now() - perf,
-      //     task.type === 'batch' ? task.payload.length : undefined
-      //   );
-      // } catch(err) {
-      //   console.error('postMessage clone error', err);
-      // }
-
       port.postMessage(task, task.transfer as any);
     });
   }
 
   protected onMessage = (event: MessageEvent) => {
     const task: Task = event.data;
-    // this.log('got message', task);
 
-    const source: MessageEventSource = event.source || event.currentTarget as any; // can have no source
+    const source: MessageEventSource = event.source || event.currentTarget as any;
 
     // @ts-ignore
     this.processTaskMap[task.type](task, source, event);
   };
 
   protected async releasePending() {
-    // return;
-
-    if(/* !this.listenPorts.length || !this.sendPorts.length ||  */this.releasingPending) {
+    if(this.releasingPending) {
       return;
     }
 
     this.releasingPending = true;
-    // const perf = performance.now();
 
     if(USE_BATCHING) {
       await Promise.resolve();
     }
-    // await pause(0);
 
-    this.debug && this.log.debug('releasing tasks, length:', this.pending.size/* , performance.now() - perf */);
+    this.debug && this.log.debug('releasing tasks, length:', this.pending.size);
 
     this.pending.forEach((portTasks, port) => {
       let tasks: Task[] = portTasks;
@@ -469,10 +398,6 @@ class SuperMessagePort<
       });
 
       tasks.forEach((task) => {
-        // if(USE_BATCHING && task.type === 'batch') {
-        //   this.log(`batching ${task.payload.length} tasks`);
-        // }
-
         this.sendTask(ports, task);
       });
 
@@ -596,30 +521,7 @@ class SuperMessagePort<
       return;
     }
 
-    // * will finish the init promise with incoming result
     const previousResolve: (acked: AckedResult<any>) => void = deferred.resolve;
-    // const previousReject = deferred.reject;
-
-    // if(payload.cached) {
-    //   if('result' in payload) {
-    //     previousResolve({
-    //       cached: true,
-    //       result: payload.result
-    //     });
-    //   } else {
-    //     previousReject(payload.error);
-    //   }
-    // } else {
-    //   const ret: AckedResult<any> = {
-    //     cached: false,
-    //     result: new Promise((resolve, reject) => {
-    //       deferred.resolve = resolve;
-    //       deferred.reject = reject;
-    //     })
-    //   };
-
-    //   previousResolve(ret);
-    // }
 
     const ret: AckedResult<any> = {
       cached: payload.cached,
@@ -666,11 +568,6 @@ class SuperMessagePort<
     });
   };
 
-  // * it's just an 'open' callback, DO NOT attach port from here
-  // protected processOpenTask = (task: OpenTask, source: MessageEventSource, event: MessageEvent) => {
-  //   this.onPortConnect?.(source);
-  // };
-
   protected processLockTask = async(task: LockTask, source: MessageEventSource, event: MessageEvent) => {
     const id = task.payload;
     if(this.requestedLocks.has(id)) {
@@ -683,7 +580,6 @@ class SuperMessagePort<
       this.requestedLocks.delete(id);
     };
 
-    // * the page tells its lock as it asks for it: granted to it, or waiting for that, it is among the origin's locks
     if(!(await SuperMessagePort.isLockRequested(id))) {
       onGone();
       return;
@@ -821,8 +717,7 @@ class SuperMessagePort<
     this.pushTask(task, port);
   }
 
-  // typed cross-invoke: subclasses whose UI->worker methods aren't part of Send (both bundles
-  // share one <false> instance) route through these instead of per-class @ts-ignore wrappers
+  // subclasses whose UI->worker methods aren't part of Send (both bundles share one <false> instance) route through these instead of per-class @ts-ignore wrappers
   protected invokeVoidAs<M extends Listeners, T extends keyof M>(type: T, payload: Parameters<M[T]>[0], port?: SendPort, transfer?: Transferable[]) {
     this.invokeVoid(type as any, payload as any, port, transfer);
   }
@@ -869,7 +764,7 @@ class SuperMessagePort<
       );
     }
 
-    if(IS_WORKER/*  || true */) {
+    if(IS_WORKER) {
       const clearLogInterval = () => {
         clearInterval(interval);
       };
@@ -879,7 +774,6 @@ class SuperMessagePort<
         this.log.error('task still has no result', describeTask(task), port);
       }, IS_WORKER ? 60e3 : 5e3);
     } else if(false) {
-      // let timedOut = false;
       const startTime = Date.now();
       promise.finally(() => {
         const elapsedTime = Date.now() - startTime;
@@ -891,10 +785,6 @@ class SuperMessagePort<
       });
 
       const TIMEOUT = 10;
-      // const timeout = ctx.setTimeout(() => {
-      //   timedOut = true;
-      //   // this.log.error(`task is processing more than ${TIMEOUT} milliseconds`, task, port);
-      // }, TIMEOUT);
     }
 
     return promise;
@@ -913,7 +803,6 @@ class SuperMessagePort<
     const ports = this.sendPorts.slice();
     indexOfAndSplice(ports, source);
 
-    // * a port that goes meanwhile has nothing left to be told
     await Promise.all(ports.map((target) => this.invoke(type, payload, undefined, target).catch((err: ApiError) => {
       if(err?.type !== 'PORT_DISCONNECTED') {
         throw err;

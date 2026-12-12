@@ -18,7 +18,6 @@ export interface RtmpAdminPopupProps {
   peerId: PeerId
   active?: boolean
   onEndStream?: () => void
-  /** The stream's account, when it may not be the one the tab shows (opened from the stream itself). */
   managers?: AppManagers
 }
 

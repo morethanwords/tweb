@@ -6,12 +6,10 @@
 
   #{$parent} {
     &-container {
-      //max-height: 468px;
       height: auto;
       max-height: string.unquote('min(640px, 100%)');
       min-width: string.unquote('min(100%, 22.5rem)');
       max-width: 22.5rem;
-      // padding: 0;
     }
 
     &-title {

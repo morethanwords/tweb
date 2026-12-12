@@ -9,8 +9,6 @@ beforeAll(async() => {
   ChatBackgroundPatternRenderer = (await import('@components/chat/patternRenderer')).default;
 }, 60_000);
 
-// A wallpaper's pattern is drawn tile by tile across each row of the canvas. However narrow its picture, the tiles
-// that fill a row are a bounded number: a tile is never narrower than a wallpaper's picture may be (1:40).
 const MAX_ASPECT = 40;
 
 function fill(source: {width: number, height: number}, width: number, height: number) {
@@ -19,7 +17,6 @@ function fill(source: {width: number, height: number}, width: number, height: nu
 
   const canvas = document.createElement('canvas');
   const tiles: number[] = [];
-  // * a renderer that goes on past what the rule allows is stopped, so that the count says it
   const budget = 100000;
   const context = {
     fillRect: () => {},

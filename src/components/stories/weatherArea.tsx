@@ -13,22 +13,11 @@ export function getTemperatureUnit() {
   return appSettings.temperatureUnit ?? getDefaultTemperatureUnit();
 }
 
-/**
- * Clicking the widget flips °C ↔ °F and remembers it, like tdesktop — the story carries celsius
- * and nothing else says which one this reader wants.
- */
 export function toggleTemperatureUnit() {
   setAppSettings('temperatureUnit', getTemperatureUnit() === 'celsius' ? 'fahrenheit' : 'celsius');
 }
 
-/**
- * `mediaAreaWeather` — an emoji and a temperature on a coloured pill.
- *
- * Every measurement is a fraction of the media area's HEIGHT, taken from iOS
- * (`StoryItemOverlaysView.WeatherView`): .203 of padding, a .71 emoji, .06 of a gap, the
- * temperature at .69, then .2 of padding. The area only fixes the pill's height and its centre —
- * the width follows the text, so the pill can stick out of the area on either side.
- */
+/** Measurements are fractions of the media area's height, from iOS (`StoryItemOverlaysView.WeatherView`). */
 export default function StoryWeatherArea(props: {
   mediaArea: MediaArea.mediaAreaWeather,
   /** The area's own height, as a percentage of the story — the pill's whole scale. */
@@ -52,8 +41,6 @@ export default function StoryWeatherArea(props: {
     middleware,
     loop: true
   }).catch(() => {
-    // not every weather emoji has an animated sticker behind it — show the plain one rather than
-    // a hole where the icon should be
     if(!middleware()) return;
     emojiDiv.classList.remove('media-sticker-wrapper');
     emojiDiv.append(wrapEmojiText(emoji));
@@ -61,7 +48,6 @@ export default function StoryWeatherArea(props: {
 
   const temperature = createMemo(() => formatTemperature(props.mediaArea.temperature_c, getTemperatureUnit()));
 
-  // a pill can never be rounder than half its height
   const radius = getMediaAreaRadius(coordinates);
 
   return (

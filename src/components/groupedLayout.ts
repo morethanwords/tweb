@@ -30,26 +30,11 @@ export const RectPart = {
   Left: 8
 };
 
-/**
- * The least of `minWidth` a cell is drawn at, as a part of it. A layout gives the cells of a line their own lengths and
- * the one between them whatever is left, so that one can come out with nothing of its photo to be seen,
- * with no length at all, or with less than none — and a cell of no width the browser draws at the size of
- * its content, over its neighbours. tdesktop and iOS hold a line's outer cells to a minimum and leave the
- * one between them without one; Android gives it a minimum of its own as well (`dp(58)` of its `dp(120)`),
- * which is where the width here comes from. A cell goes shorter than it goes narrow: a wide photo in a
- * narrow column is short because that is its shape, not because the layout left it no room.
- */
+/** The least of `minWidth` a cell is drawn at: a layout gives the middle cell of a line what is left, which can be nothing or less, and a cell of no width is drawn at its content's size over its neighbours. Android's `dp(58)` of `dp(120)`. */
 const MIN_CELL_WIDTH_PART = 1 / 2;
 const MIN_CELL_HEIGHT_PART = 1 / 4;
 
-/**
- * The cells of one line — a row's widths, a column's heights — each at least `min` long, the line itself
- * exactly as long as it was. A cell that falls short takes the minimum, and the cells with length to spare
- * give up what it lacks, in proportion to their own length. Lengths that all fit come back untouched, so a
- * layout that needs none of this keeps every pixel its formula gave it.
- */
 function fitLine(lengths: number[], total: number, min: number) {
-  // * a minimum that does not fit the line is no minimum: there the cells share the line equally instead
   const fit = Math.min(min, Math.floor(total / lengths.length));
   if(accumulate(lengths, 0) === total && lengths.every((length) => length >= fit)) return lengths;
 
@@ -58,14 +43,12 @@ function fitLine(lengths: number[], total: number, min: number) {
   for(;;) {
     rest = total - held.reduce((count, isHeld) => count + +isHeld, 0) * fit;
     sum = lengths.reduce((sum, length, index) => held[index] ? sum : sum + length, 0);
-    // * a cell whose share of what the held ones leave would itself fall short is held to the minimum too
     const index = lengths.findIndex((length, index) => !held[index] && length * rest < fit * sum);
     if(index === -1) break;
     held[index] = true;
   }
 
   const fitted = lengths.map((length, index) => held[index] ? fit : Math.floor(length * rest / sum));
-  // * the pixels the rounding leaves over go to the longest cell, so the line is exactly as long as it was
   const longest = fitted.reduce((longest, length, index) => length > fitted[longest] ? index : longest, 0);
   fitted[longest] += total - accumulate(fitted, 0);
   return fitted;
@@ -93,7 +76,7 @@ export class Layouter {
     this.count = sizes.length;
     this.ratios = Layouter.countRatios(sizes);
     this.proportions = Layouter.countProportions(this.ratios);
-    this.averageRatio = accumulate(this.ratios, 1) / this.count; // warn
+    this.averageRatio = accumulate(this.ratios, 1) / this.count;
     this.maxSizeRatio = maxWidth / this.maxHeight;
   }
 
@@ -105,17 +88,9 @@ export class Layouter {
     return Math.round(this.minWidth * MIN_CELL_HEIGHT_PART);
   }
 
-  /**
-   * The two columns an album of three or four stands in: the one at the start takes what the column of the
-   * others leaves it, and where that is less than a cell's least width — an album too narrow for both —
-   * the two share what there is instead of one of them going without. A column that fits is left as it is,
-   * to the pixel.
-   */
   private fitColumns(wantedStart: number, end: number) {
     const room = this.maxWidth - this.spacing;
-    // * what the column at the start is left with, which the fit then raises to the minimum by taking from the
-    // * other — from there, and not from the width its photo asked for, so that one pixel of the album's own
-    // * width moves the two columns by one pixel and no more
+    // the start column is raised to the minimum from what it is left with, not from the width its photo asked for: one pixel of the album moves the columns by one pixel
     const start = Math.min(wantedStart, room - end);
     return start >= this.minCellWidth ? [start, end] : fitLine([start, end], room, this.minCellWidth);
   }
@@ -226,8 +201,6 @@ export class Layouter {
         (this.maxWidth - this.spacing) / this.ratios[0] /
           (1 / this.ratios[0] + 1 / this.ratios[1]))),
       this.maxWidth - this.spacing - minimalWidth);
-    // * the row of two: the first is held to one and a half of a cell's least width, and in an album narrower
-    // * than that the second is left with less than nothing
     const [firstWidth, secondWidth] = fitLine(
       [this.maxWidth - wantedSecondWidth - this.spacing, wantedSecondWidth],
       this.maxWidth - this.spacing,
@@ -257,8 +230,6 @@ export class Layouter {
       (this.maxHeight - this.spacing) / 2.,
       (this.ratios[1] * (this.maxWidth - this.spacing) /
         (this.ratios[2] + this.ratios[1]))));
-    // * the column of two: the lower cell is as tall as the two photos' shapes put it, which for a photo
-    // * far wider than the one above leaves it a few pixels of the column
     const [secondHeight, thirdHeight] = fitLine(
       [firstHeight - wantedThirdHeight - this.spacing, wantedThirdHeight],
       firstHeight - this.spacing,
@@ -271,7 +242,6 @@ export class Layouter {
         Math.min(
           thirdHeight * this.ratios[2],
           secondHeight * this.ratios[1]))));
-    // * a photo far taller than it is wide asks for a column of a few pixels: it is drawn as narrow as a cell goes
     const [leftWidth, rightWidth] = this.fitColumns(
       Math.max(this.minCellWidth, Math.round(firstHeight * this.ratios[0])),
       wantedRightWidth
@@ -340,7 +310,6 @@ export class Layouter {
         this.minWidth * 1.,
         (this.maxWidth - 2 * this.spacing) * 0.33),
       h * this.ratios[3]));
-    // * the row of three: the one in the middle takes what the outer two leave, down to nothing at all
     const [width0, width1, width2] = fitLine(
       [w0, w - w0 - w2 - 2 * this.spacing, w2],
       w - 2 * this.spacing,
@@ -372,7 +341,6 @@ export class Layouter {
 
   private layoutFourLeftAndOther(): ReturnType<Layouter['layout']> {
     const h = this.maxHeight;
-    // * a photo far taller than it is wide asks for a column of a few pixels: it is drawn as narrow as a cell goes
     const wantedW0 = Math.max(this.minCellWidth, Math.round(Math.min(
       h * this.ratios[0],
       (this.maxWidth - this.spacing) * 0.6)));
@@ -383,8 +351,6 @@ export class Layouter {
     );
     const h0 = Math.round(w / this.ratios[1]);
     const h1 = Math.round(w / this.ratios[2]);
-    // * the column of three: the last takes what the two above leave, which the rounding of a narrow
-    // * column turns into nothing — one pixel of such a column stands for a hundred of a tall photo's height
     const [height0, height1, height2] = fitLine(
       [h0, h1, h - h0 - h1 - 2 * this.spacing],
       h - 2 * this.spacing,
@@ -458,7 +424,7 @@ class ComplexLayouter {
 
     const attempts: Attempt[] = [];
     const multiHeight = (offset: number, count: number) => {
-      const ratios = this.ratios.slice(offset, offset + count); // warn
+      const ratios = this.ratios.slice(offset, offset + count);
       const sum = accumulate(ratios, 0);
       return (this.maxWidth - (count - 1) * this.spacing) / sum;
     };
@@ -469,7 +435,7 @@ class ComplexLayouter {
         heights.push(multiHeight(offset, count));
         offset += count;
       }
-      attempts.push({lineCounts, heights}); // warn
+      attempts.push({lineCounts, heights});
     };
 
     for(let first = 1; first !== this.count; ++first) {

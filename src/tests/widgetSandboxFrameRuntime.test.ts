@@ -2,10 +2,6 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import pause from '@helpers/schedulers/pause';
 import {stubIdleResizeObserver} from '@/tests/helpers/widgetSandboxRenderer';
 
-// The `frame` transport's page (renderer/frame-runtime.ts), driven through the port it hands the embedding window. The
-// host makes `init` wait for the engine's files, and sends what changed meanwhile (the theme, the client's reduced
-// motion) before it: none of it may be lost with the validator that does not exist yet.
-
 const frame = vi.hoisted(() => ({made: [] as {colorScheme?: string, reducedMotion?: boolean}[]}));
 vi.mock('widget-sandbox/host/validator', async(importOriginal) => {
   const actual = await importOriginal<typeof import('widget-sandbox/host/validator')>();
@@ -15,7 +11,6 @@ vi.mock('widget-sandbox/host/validator', async(importOriginal) => {
       constructor(diag: (kind: string, detail: string) => void, env?: {colorScheme?: string, reducedMotion?: boolean}) {
         super(diag);
         frame.made.push(env);
-        // (the vendor.d.ts constructor takes the diag alone)
         (this as unknown as {env: object}).env = env;
       }
     }
@@ -23,7 +18,6 @@ vi.mock('widget-sandbox/host/validator', async(importOriginal) => {
 });
 vi.mock('widget-sandbox/host/glue', () => ({createGlue: () => ({receive() {}, kill() {}, destroy() {}})}));
 
-/** The host's end of the port the frame made, once the frame has announced itself. */
 async function openFrame() {
   stubIdleResizeObserver();
   vi.stubGlobal('matchMedia', () => ({matches: false, addEventListener() {}, removeEventListener() {}}));

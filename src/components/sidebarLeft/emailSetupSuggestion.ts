@@ -14,7 +14,6 @@ export default function createEmailSetupSuggestion() {
   createEffect(() => {
     const pendingSuggestions$ = pendingSuggestions();
     if(!pendingSuggestions$.has(EMAIL_SETUP_KEY) && !pendingSuggestions$.has(EMAIL_SETUP_KEY_NOSKIP)) {
-      // * the requirement is gone (the email was set on another device, or it is no longer required)
       popup?.close();
       popup = undefined;
       return;

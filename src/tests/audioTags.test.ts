@@ -1,8 +1,3 @@
-/**
- * A track sent from a file keeps the name and the artist its tags give it, and its album cover
- * as the document's thumbnail: the server takes all of that from the client, so a client that
- * does not read the tags sends every song as "Unknown Artist".
- */
 
 import type {AppMessagesManager} from '@appManagers/appMessagesManager';
 import readAudioTags from '@helpers/files/readAudioTags';
@@ -55,8 +50,6 @@ describe('readAudioTags', () => {
     await expect(readAudioTags(new File([bytes], file, {type}))).resolves.toMatchObject({title, performer: TAGGED_AUDIO_PERFORMER});
   });
 
-  // * the cover the shipped mediabunny takes out (patches/mediabunny.patch) is the picture whole: its type, and the
-  // * bytes a JPEG or a PNG starts and ends with
   test.each(TAGGED_AUDIO.filter(({cover}) => cover))('takes the whole cover out of $file', async({file, type}) => {
     const {Input, BlobSource, ALL_FORMATS} = await import('mediabunny');
     const bytes = readFileSync(`src/tests/fixtures/audio/${file}`);

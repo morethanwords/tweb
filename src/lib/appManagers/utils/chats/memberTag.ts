@@ -7,7 +7,6 @@ import canEditAdmin from '@appManagers/utils/chats/canEditAdmin';
 // * the clients hard-code it: there is no app config key for it
 export const MEMBER_TAG_MAX_LENGTH = 16;
 
-// * says which colour a tag wears: grey for a member, green for an admin, violet for the owner
 export type MemberTagRole = 'member' | 'admin' | 'owner';
 
 const EMOJI_REG_EXP = new RegExp(emojiRegExp, 'g');
@@ -16,12 +15,10 @@ export function getMemberTagRole(participant: ChatParticipant | ChannelParticipa
   return isParticipantCreator(participant) ? 'owner' : (isParticipantAdmin(participant) ? 'admin' : 'member');
 }
 
-// * a tag takes no emoji: the field drops them as they are typed
 export function removeMemberTagEmoji(text: string) {
   return text.replace(EMOJI_REG_EXP, '');
 }
 
-// * a tag is one line of text: no emoji, no line breaks, no padding
 export function cleanMemberTag(text: string) {
   return removeMemberTagEmoji(text)
   .replace(/\s+/g, ' ')
@@ -29,15 +26,10 @@ export function cleanMemberTag(text: string) {
   .slice(0, MEMBER_TAG_MAX_LENGTH);
 }
 
-// * groups only: neither channels, nor their direct messages, nor communities
 export function canHaveMemberTags(chat: Chat) {
   return chat?._ === 'chat' || (chat?._ === 'channel' && !!chat.pFlags.megagroup && !chat.pFlags.monoforum);
 }
 
-/**
- * Whether I may set `peerId`'s tag (desktop's rules): mine when the group lets me, anyone else's
- * with the right to — an admin's or the owner's only when I may edit that admin too
- */
 export function canEditMemberTag(
   chat: Chat,
   peerId: PeerId,

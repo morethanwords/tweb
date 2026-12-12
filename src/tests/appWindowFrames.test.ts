@@ -1,15 +1,9 @@
-/*
- * The app's own frames (`fastRaf`, `fastRafConventional`, `doubleRaf`, `appFrame`) are drawn by the window the app is
- * in: the tab's, or a Document PiP window's while the app is there, which goes on drawing while the tab under it is
- * hidden and draws none. One waiting for its frame as the app moves is drawn by the window it went to, and once.
- */
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import {setAppWindow} from '@helpers/appWindow';
 import {appFrame, doubleRaf, fastRaf, fastRafConventional} from '@helpers/schedulers';
 import {leaveWindows, tabAndWindow} from '@/tests/helpers/appWindowFrame';
 import settled from '@/tests/helpers/settled';
 
-/** The tab and another window of the app, drawn by hand, and the batches asked for there, with what they drew */
 function batches() {
   const {windows, run: draw} = tabAndWindow();
   const drawn: string[] = [];
@@ -49,9 +43,7 @@ describe('the app\'s own frames', () => {
   });
 
   test.each([
-    // * as the client goes into a Document PiP window, and the tab behind it is hidden before its next frame
     ['going into another window', 'tab', 'other'],
-    // * as the client goes back, and the window it left draws no more
     ['leaving a window for the tab', 'other', 'tab']
   ] as const)('the app %s while they wait, the window it went to draws them, once', (_, from, to) => {
     const {windows, draw, drawn, ask} = batches();
@@ -74,7 +66,6 @@ describe('the app\'s own frames', () => {
     const {windows, draw} = batches();
 
     const frames = doubleRaf();
-    // * later in the batch that asks for `doubleRaf`'s second frame
     fastRaf(() => setAppWindow(windows.other));
     draw.tab();
     draw.tab();

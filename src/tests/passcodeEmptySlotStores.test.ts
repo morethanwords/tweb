@@ -1,11 +1,3 @@
-/*
- * The MTProto worker makes a slot's managers only as something asks for them: a slot nobody is signed in to may never
- * get them. What the slot keeps on the disk from before (sticker sets, what its bots kept) is encrypted all the same as
- * the passcode goes on, and read with the new key once it changes: the passcode's change goes through every store the
- * worker has registered, and a slot's are registered without its managers.
- *
- * Everything here is fake: the keys xor the payload, the stored values are made-up strings.
- */
 import {indexedDB} from 'fake-indexeddb';
 import {decryptForTest, changePasscodeKey, fakeEncryptionKey, setUpFakeIndexedDB, turnPasscodeOn} from '@/tests/helpers/fakeLocalEncryption';
 
@@ -29,7 +21,6 @@ vi.mock('@lib/mainWorker/mainMessagePort', () => ({
 }));
 
 const EMPTY_SLOT = 3;
-// * what the slot kept in the clear before its user signed out elsewhere (Web A)
 const KEPT = {
   stickerSets: ['set:1', 'old sticker set'],
   webapp: ['bot:device:token', 'old mini app value'],
@@ -64,10 +55,8 @@ test('an empty slot\'s stores are encrypted as the passcode goes on and re-keyed
   }
 
   const {default: appManagersManager} = await import('@appManagers/appManagersManager');
-  // * the tab's state: nobody is signed in to the slot
   appManagersManager.setAccountState(EMPTY_SLOT, undefined, {storages: new Map(), callback: async() => {}});
 
-  // * the passcode goes on, as the worker's toggleUsingPasscode turns it on
   await turnPasscodeOn(KEY_A);
 
   const encryptedOf = async(storeName: keyof typeof KEPT) => {
@@ -82,7 +71,6 @@ test('an empty slot\'s stores are encrypted as the passcode goes on and re-keyed
     expect(decryptForTest(await encryptedOf(name), KEY_A), `${name} is encrypted with the passcode's key`).toEqual({[key]: value});
   }
 
-  // * the passcode changes: what was encrypted with the old key is read with it and written with the new one
   await changePasscodeKey(KEY_B);
   for(const storeName in KEPT) {
     const name = storeName as keyof typeof KEPT;

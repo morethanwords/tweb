@@ -24,7 +24,6 @@ import type {DataJSON, Update} from '@layer';
 import deferred from './helpers/deferred';
 
 
-// * the channel whose stream is joined
 const CHAT_ID = 7 as ChatId;
 
 const INPUT_CALL = {
@@ -151,7 +150,6 @@ describe('RtmpCallsController recovery serialization', () => {
   });
 });
 
-// * a link's stream, which the user agreed to watch: never another the chat has started since
 describe('RtmpCallsController joining the stream asked for', () => {
   it('joins it while it is the chat\'s', async() => {
     const joinGroupCall = vi.fn().mockResolvedValue(joinUpdate());
@@ -175,8 +173,6 @@ describe('RtmpCallsController joining the stream asked for', () => {
 });
 
 describe('RtmpCallsController stream management', () => {
-  // The channel's owner and any admin allowed to manage its calls run the stream (tdesktop
-  // canManageGroupCall); `can_delete_channel` is the owner's alone.
   it.each([
     ['lets an admin with the right to manage calls run the stream', true],
     ['keeps a viewer without that right a viewer', false]
@@ -187,11 +183,7 @@ describe('RtmpCallsController stream management', () => {
   });
 });
 
-// * While a channel's stream is being joined, its plate over the chat ("watch") and its profile's action step aside
-// * (useCurrentRtmpCall's peerId). A join that does not get in - the stream is over, the network failed - gives them
-// * back: before, they stayed hidden for that channel until another stream was joined.
 describe('joining a channel\'s stream', () => {
-  // * the hook as the plate and the profile use it, and the channel's stream joined with its full chat from `getChatFull`
   function startJoin(getChatFull: () => Promise<any>) {
     const managers: any = {appProfileManager: {getChatFull}};
     Object.assign(rtmpCallsController as any, {managers});
@@ -205,7 +197,6 @@ describe('joining a channel\'s stream', () => {
   it('gives the channel its plate and profile action back when the join does not get in', async() => {
     const chatFull = deferred<any>();
     const {current, joining, dispose} = startJoin(() => chatFull.promise);
-    // * while it is joined, the channel's plate steps aside
     expect(current.peerId()).toBe(CHAT_ID.toPeerId(true));
 
     chatFull.reject(new Error('network'));
@@ -216,7 +207,6 @@ describe('joining a channel\'s stream', () => {
 
   it('leaves another channel being joined meanwhile as it is', async() => {
     const {current, joining, dispose} = startJoin(() => Promise.reject(new Error('over')));
-    // * the user asked for another channel's stream before the first answered
     const nextPeerId = (8 as ChatId).toPeerId(true);
     (rtmpCallsController as any).dispatchEvent('startedJoining', nextPeerId);
     await expect(joining).rejects.toThrow('over');

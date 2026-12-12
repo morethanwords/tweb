@@ -22,45 +22,14 @@ import StickersTipCard from '@components/chatTips/stickersCard';
 import {TipSlotProvider} from '@components/chatTips/tipCard';
 import styles from '@components/chatTips/chatTips.module.scss';
 
-/**
- * Tip cards for the empty chat column — what the middle column shows while no chat is open
- * (nothing but the wallpaper, before this), after the macOS client's `WidgetController`
- * (Telegram-Mac/WidgetController.swift). One tip at a time, centred, stepped through with the
- * Previous / Next pills under it. Each card carries the real control it talks about, so the app
- * is configurable without ever leaving the empty screen:
- *
- * - **Appearance** — light/dark/system plus the cloud-theme thumbnails.
- * - **Stickers** — the "Suggest Stickers by Emoji" mode plus a few trending packs.
- * - **Chats** — the peers to jump back into, filtered by popular / recently searched / recently
- *   closed (see `appUsersManager.pushRecentlyClosedChat`).
- *
- * The deck collapses to a service pill with the corner toggle, and stays collapsed (and on the tip
- * it was left on) across reopens.
- */
-
-// Order follows macOS' `WidgetController.viewDidLoad` — Appearance, Stickers, then Recent Peers.
-// (Its App Icon widget in between has no tweb equivalent.)
 const TIPS: Component[] = [AppearanceTipCard, StickersTipCard, ChatsTipCard];
 
-/** How far a waiting card sits to the side, in px. macOS slides its widgets by 50. */
 const SLIDE = 50;
 
-/**
- * Animation group for everything the cards play, so it can be parked wholesale while a chat is
- * open — the deck stays mounted and ready, but its stickers have no business looping behind a
- * conversation.
- */
 const ANIMATION_GROUP = 'CHAT-TIPS';
 
-/** Show the deck anyway if the card that is up never reports in (a failed fetch, say). */
 const REVEAL_TIMEOUT = 2000;
 
-/**
- * A single-column layout — a handheld, or the width at which the chat list turns into a drawer
- * over the chat — has no empty column to fill: the chat list itself is the empty state there, and
- * the chat column only ever shows up with a chat in it. So the deck isn't drawn at all, not just
- * hidden: nothing mounts, nothing is fetched, until the window is wide enough for two columns.
- */
 function ChatTips(props: {page: HTMLElement}) {
   const mediaSizes = useMediaSizes();
   return (
@@ -80,42 +49,26 @@ function ChatTipsDeck(props: {page: HTMLElement}) {
 
   const [appSettings, setAppSettings] = useAppSettings();
 
-  // The selected tip and the collapsed state are persisted, so reopening the empty column — or the
-  // app — comes back to the tip you left on instead of rewinding to the first.
   const index = () => Math.min(appSettings.chatTips?.index ?? 0, TIPS.length - 1);
   const hidden = () => !!appSettings.chatTips?.hidden;
 
-  // Each card renders its title under this id; the slot is named by it, and a step reads it out.
   const titleIds = TIPS.map(() => createUniqueId());
   const carouselId = createUniqueId();
 
-  // A step swaps the card in place while focus stays on the nav pill, so nothing would tell a
-  // screen reader the card changed. Say its title — short, unlike the card itself.
   const [announcement, setAnnouncement] = createSignal('');
   let carousel: HTMLDivElement;
 
-  // Cyclic — with three tips and two labelled buttons, wrapping around beats dead ends.
   const step = (by: number) => {
     const next = (index() + by + TIPS.length) % TIPS.length;
     setAppSettings('chatTips', 'index', next);
-    // the owning document: the client can be moved into a Document PiP window
     setAnnouncement(carousel.ownerDocument.getElementById(titleIds[next])?.textContent ?? '');
   };
 
-  // Where a card waits while it isn't the one showing: its side is its cyclic position relative to
-  // the current tip — next waits at the inline end, previous at the start (right and left in LTR;
-  // the stylesheet turns the offset with `--reflect`). That makes a step animate correctly both
-  // ways without tracking which way we went, because the card being left behind becomes "previous"
-  // and leaves toward the start while the arriving one was "next" and comes in from the end
-  // (mirrored when stepping back).
   const offsetOf = (i: number) =>
     (i - index() + TIPS.length) % TIPS.length === 1 ? `${SLIDE}px` : `${-SLIDE}px`;
 
   const shown = () => !peerId();
 
-  // The deck stays folded until the card that is up has its content, then springs in with the same
-  // animation the collapse toggle plays — so the column never shows a card assembling itself.
-  // One-way: stepping on to a card that is still loading keeps the deck up rather than folding it.
   const [revealed, setRevealed] = createSignal(false);
   const onTipReady = (i: number) => i === index() && setRevealed(true);
   const revealTimeout = setTimeout(() => setRevealed(true), REVEAL_TIMEOUT);
@@ -130,8 +83,6 @@ function ChatTipsDeck(props: {page: HTMLElement}) {
   createEffect(() => {
     if(shown() && !folded()) {
       animationIntersector.unlockGroup(ANIMATION_GROUP);
-      // Re-observing is what makes the intersector recompute visibility: a player paused by hand
-      // stays out of its `visible` set, and `unlockGroup`'s own re-check won't resume it.
       animationIntersector.refreshGroup(ANIMATION_GROUP);
     } else {
       animationIntersector.lockGroup(ANIMATION_GROUP);
@@ -165,9 +116,6 @@ function ChatTipsDeck(props: {page: HTMLElement}) {
     subscribeOn(rootScope)('theme_changed', sync);
   };
 
-  // Opening a chat hides the deck but never tears it down: a rebuild would refetch and re-wrap
-  // every sticker, and closing the chat would show the cards assembling themselves again. They
-  // stay mounted and ready, just not painted.
   return (
     <div ref={pinServiceColor} class={classNames(styles.host, !shown() && styles.hostHidden)}>
       {/* Portalled to the page and fixed, the way the auth flow pins its corner buttons.
@@ -208,8 +156,6 @@ function ChatTipsDeck(props: {page: HTMLElement}) {
               `transitionend`) can't leave a dead card on top swallowing clicks. */}
           <div class={styles.stage}>
             <For each={TIPS}>{(Tip, i) => (
-              // A waiting card is only faded, so `inert` is what takes it out of the tab order
-              // and the accessibility tree — with the keyboard layer: it blocks pointer clicks too.
               <div
                 ref={(slot) => holdWhileWaiting(slot, i)}
                 class={classNames(styles.slot, i() === index() && styles.slotActive)}
@@ -266,14 +212,8 @@ const MOUNT_CLASS = 'chat-tips-mount';
 
 type MountElement = HTMLElement & {disposeChatTips?: () => void};
 
-/**
- * Mounts the tips right above the chat stack: `anchor` is `appImManager.chatsContainer`, so the
- * cards paint over the empty chat but stay under the call / audio plates appended after it.
- */
 export function renderChatTips(anchor: HTMLElement) {
-  // Clear any earlier mount by looking at the DOM rather than at module state. A hot update can
-  // leave several instances of this module alive at once — each with its own module scope, so
-  // each would only ever see (and clean up) its own mount, and the leftovers pile up.
+  // Find old mounts in the DOM because hot updates can leave them owned by earlier module instances.
   document.querySelectorAll<MountElement>('.' + MOUNT_CLASS).forEach((el) => {
     el.disposeChatTips?.();
     el.remove();
@@ -283,7 +223,6 @@ export function renderChatTips(anchor: HTMLElement) {
   container.classList.add(MOUNT_CLASS, styles.mount);
   anchor.after(container);
 
-  // * the page the chats are in, where the deck's corner button goes
   const page = anchor.closest<HTMLElement>('.page-chats') || document.body;
   container.disposeChatTips = render(() => (
     <SolidJSHotReloadGuardProvider>
@@ -299,10 +238,6 @@ export function renderChatTips(anchor: HTMLElement) {
 if(import.meta.hot) {
   import.meta.hot.accept();
 
-  // `appImManager` calls `renderChatTips` once, at start-up. A hot update of this module — or of
-  // any card or of the stylesheet, which all propagate up to here — re-evaluates the file with
-  // nobody left to mount it, and the deck just vanishes. Re-mount onto the anchor the previous
-  // instance recorded.
   const anchor = import.meta.hot.data.anchor as HTMLElement | undefined;
   if(anchor?.isConnected) {
     renderChatTips(anchor);

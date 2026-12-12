@@ -4,8 +4,6 @@ import makeDialogFilter from '@/tests/helpers/dialogFilter';
 import makeFiltersStorage from '@/tests/helpers/filtersStorage';
 import copy from '@helpers/object/copy';
 
-// * a folder's place (`localId`) names the index its chats are sorted by in it (`index_<localId>`), so two folders
-// * never share one
 describe('FiltersStorage keeping the folders\' places', () => {
   const makeStorage = async() => {
     const storage = makeFiltersStorage();
@@ -24,11 +22,9 @@ describe('FiltersStorage keeping the folders\' places', () => {
 
   it('keeps a folder in its place when it is saved from a copy read before the folders were reordered', async() => {
     const storage = await makeStorage();
-    // * as the folder's edit screen holds it
     const edited = copy(storage.getFilter(2));
     edited.title = {...edited.title, text: 'Renamed'};
 
-    // * the folders are reordered on another device meanwhile
     (storage as any).onUpdateDialogFilterOrder({_: 'updateDialogFilterOrder', order: [0, 3, 2]});
     const reordered = places(storage);
 

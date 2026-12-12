@@ -1,5 +1,3 @@
-// Plays a WAV into Chromium as its microphone (fake capture device) and
-// records what getUserMedia delivers, in real time.
 // usage: node run_chrome.mjs <input.wav> <output.wav> <ns|raw>
 //   ns   noiseSuppression: true (what tweb asks for today), AEC and AGC off
 //   raw  all processing off: checks the capture path itself

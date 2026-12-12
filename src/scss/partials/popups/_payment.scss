@@ -35,9 +35,7 @@
     gap: 0.5rem;
   }
 
-  // * `keepInputLeftToRight`, the star gift price: digits with no letter among them order left to right,
-  // * while the field keeps its direction (its paddings, the side its icons are on) — and in a
-  // * right-to-left layout the text stays on the label's side rather than following the digits
+  // keepInputLeftToRight: digits order left to right while the field keeps its direction; in RTL the text stays on the label's side
   &-ltr-input {
     unicode-bidi: plaintext;
 
@@ -67,9 +65,6 @@
     display: flex;
     justify-content: space-between;
     margin-bottom: 1rem;
-    // height: 6.25rem;
-
-    // max-height: 100px;
     overflow: hidden;
     flex: 0 0 auto;
 
@@ -83,7 +78,6 @@
       flex: 0 0 auto;
       border-radius: $border-radius-medium;
       margin-inline-end: 1rem;
-      // background-color: var(--secondary-color);
 
       .media-photo {
         border-radius: inherit;
@@ -97,9 +91,6 @@
 
       &-title {
         font-weight: var(--font-weight-bold);
-        // font-size: var(--font-size-20);
-        // line-height: var(--line-height-20);
-        // margin: 5px 0;
 
         font-size: var(--font-size-16);
         line-height: var(--line-height-16);
@@ -107,17 +98,12 @@
 
       &-description,
       &-bot-name {
-        // flex: 1 1 auto;
         font-size: var(--font-size-14);
         line-height: 1.25rem;
-        // color: var(--secondary-text-color);
-
-        // @include text-overflow(false);
       }
 
       &-bot-name {
         color: var(--secondary-text-color);
-        // flex: 0 0 auto;
       }
     }
   }
@@ -190,7 +176,6 @@
     &-input {
       color: inherit !important;
       font-weight: inherit !important;
-      // text-align: right;
       display: inline;
     }
   }

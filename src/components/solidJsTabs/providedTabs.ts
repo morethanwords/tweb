@@ -10,7 +10,6 @@ export type ProvidedTabs = {
   AppPrivacyAndSecurityTab: typeof AppPrivacyAndSecurityTab;
   AppUserPermissionsTab: typeof AppUserPermissionsTab;
 
-  // Other non solid-js tabs
   AppNewGroupTab: typeof AppNewGroupTab;
 };
 
@@ -24,6 +23,4 @@ export const providedTabs = {
   AppAddMembersTab,
   AppPrivacyAndSecurityTab,
   AppUserPermissionsTab
-
-  // Others to be assigned...
 } as ProvidedTabs;

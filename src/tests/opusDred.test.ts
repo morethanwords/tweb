@@ -1,10 +1,3 @@
-/*
- * Opus DRED in calls (lib/calls/opusDred) with the vendored libopus: the
- * build and its weights, packet headers, the switches, the adaptive loss
- * figure, the sender that re-encodes the browser's packets with DRED and the
- * receiver that rebuilds what was lost from the next packet's DRED and plays
- * it late.
- */
 import {createHash} from 'crypto';
 import {readFileSync} from 'fs';
 import {resolve} from 'path';
@@ -42,7 +35,6 @@ function readVendored(name: string) {
 let modules: Record<'simd' | 'portable', WebAssembly.Module>;
 let weights: ArrayBuffer;
 let library: OpusLibrary;
-// Ten seconds of syllables with pauses, in 60 ms packets as a browser makes them.
 let speech: Float32Array;
 let browserPackets: Uint8Array[];
 
@@ -117,13 +109,9 @@ describe('the vendored libopus', () => {
 
 describe('Opus packet headers', () => {
   it('give the duration without decoding', () => {
-    // CELT fullband 20 ms, one frame.
     expect(getOpusPacketSamples(Uint8Array.of(0xf8, 1, 2))).toBe(960);
-    // Two frames of SILK wideband 20 ms (code 1).
     expect(getOpusPacketSamples(Uint8Array.of(0x49, 1, 2))).toBe(1920);
-    // Code 3: three CELT 20 ms frames, padded.
     expect(getOpusPacketSamples(Uint8Array.of(0xfb, 0x43, 0, 1))).toBe(2880);
-    // Code 3 with no frames, more than 120 ms, nothing at all.
     expect(getOpusPacketSamples(Uint8Array.of(0xfb, 0x00))).toBe(0);
     expect(getOpusPacketSamples(Uint8Array.of(0xfb, 0x07))).toBe(0);
     expect(getOpusPacketSamples(new Uint8Array())).toBe(0);
@@ -187,10 +175,8 @@ describe('the adaptive loss figure', () => {
       for(let i = 0; i < 120; ++i) figure.update(fraction, at += 1000);
       return figure.percent;
     };
-    // From below, 5% takes 5% and its margin.
     expect(settle(0.055)).toBe(1);
     expect(settle(0.065)).toBe(5);
-    // From above, it holds down to 5% less its margin.
     expect(settle(0.045)).toBe(5);
     expect(settle(0.035)).toBe(1);
   });
@@ -209,7 +195,6 @@ describe('the adaptive loss figure', () => {
 describe('the sender', () => {
   it('puts DRED in the voiced packets, at the group calls\' bitrate, packet for packet', () => {
     const sender = new DredSender(library, {mode: 'fixed', packetLossPercent: 25});
-    // What the call sends: the browser's own packet where the sender leaves it.
     const sent = browserPackets.map((packet) => sender.process(packet) ?? packet);
     expect(sent.every((packet) => packet && getOpusPacketSamples(packet) === PACKET)).toBe(true);
     const voiced = sent.filter((_, i) => {
@@ -230,7 +215,6 @@ describe('the sender', () => {
     const silence = encoder.encode(new Float32Array(PACKET));
     expect(sender.process(silence)).toBeUndefined();
     expect(sender.stats.silent).toBe(1);
-    // Sound again: re-encoded, with DRED once the encoder has heard enough of it.
     const reencoded = browserPackets.map((packet) => sender.process(packet)).filter(Boolean);
     expect(reencoded.length).toBeGreaterThan(browserPackets.length / 2);
     expect(reencoded.some((packet) => hasDred(library, packet))).toBe(true);
@@ -242,7 +226,6 @@ describe('the sender', () => {
     const stages = new OpusDredStages();
     const stage = stages.createSendStage();
     const garbage = Uint8Array.of(0xfb, 0x03, 0xff, 0xff);
-    // Neither the library nor the call's setup in yet: everything passes.
     expect(stage.process(browserPackets[30])).toBeUndefined();
     stages.configure({send: {mode: 'fixed', packetLossPercent: 25}, receive: false});
     expect(stage.process(browserPackets[30])).toBeUndefined();
@@ -250,7 +233,6 @@ describe('the sender', () => {
     expect(stage.process(browserPackets[30])).toBeInstanceOf(Uint8Array);
     expect(stage.process(garbage)).toBeUndefined();
     expect(stages.report().errors).toBe(1);
-    // Another codec of the audio line is not touched, nor counted as an error.
     expect(stage.process(browserPackets[30], 'audio/telephone-event')).toBeUndefined();
     expect(stages.report().errors).toBe(1);
     stages.destroy();
@@ -263,7 +245,6 @@ describe('the sender', () => {
     const first = stages.createSendStage();
     browserPackets.slice(20, 40).forEach((packet) => first.process(packet));
     first.dispose();
-    // The sender of a rejoin: a transform of its own on the same worker.
     const second = stages.createSendStage();
     expect(first.process(browserPackets[40])).toBeUndefined();
     expect(second.process(browserPackets[40])).toBeInstanceOf(Uint8Array);
@@ -341,7 +322,6 @@ describe('the receiver', () => {
   });
 
   it('plays lost speech late in the packets that follow, then lets the sender\'s through again', () => {
-    // Two packets lost at a time in the first take's speech.
     const losses = new Set([30, 31, 45, 52, 53]);
     const {receiver, delivered} = receive((index) => losses.has(index));
     const {stats} = receiver;
@@ -349,7 +329,6 @@ describe('the receiver', () => {
     expect(stats.lostMs).toBe(5 * PACKET_MS);
     expect(stats.rebuiltMs).toBe(5 * PACKET_MS);
     expect(stats.skippedGaps).toBe(0);
-    // The packets after a gap carry owed audio, each a valid packet of the slot's duration.
     const carried = delivered.filter(({payload}) => payload);
     expect(carried.length).toBeGreaterThan(0);
     expect(delivered.find(({index}) => index === 32).payload).toBeDefined();
@@ -358,8 +337,6 @@ describe('the receiver', () => {
       expect(decoder.decode(payload).length).toBe(PACKET);
     }
 
-    // What was owed is worked off, by quiet pieces and pitch periods, well
-    // before the second take: from there on the sender's packets go through.
     expect(stats.droppedQuietMs + stats.droppedPeriodsMs).toBeGreaterThanOrEqual(stats.rebuiltMs - 5);
     const lastCarried = carried[carried.length - 1].index;
     expect(lastCarried).toBeLessThan(sent.length / 2);
@@ -376,7 +353,6 @@ describe('the receiver', () => {
     expect(restart.delivered.every(({payload}) => payload === undefined)).toBe(true);
     restart.receiver.destroy();
 
-    // Packet 41 comes 1.5 s late, after the one before it was lost.
     const stall = receive((index) => index === 40, {arrival: (index) => index * PACKET_MS + (index >= 41 ? 1500 : 0)});
     expect(stall.receiver.stats.gaps).toBe(1);
     expect(stall.receiver.stats.skippedGaps).toBe(1);
@@ -385,13 +361,11 @@ describe('the receiver', () => {
   });
 
   it('starts over with a sender whose sequence numbers and timestamps went back', () => {
-    // Restarted at 0 after 40 packets, timestamps anew from far behind.
     const {receiver} = receive(() => false, {
       sequence: (index) => index < 40 ? 5000 + index : index - 40,
       timestamp: (index) => index < 40 ? 900000 + index * PACKET : (index - 40) * PACKET
     });
     expect(receiver.stats.restarts).toBe(1);
-    // Rebuilding again right away: a later loss is rebuilt.
     receiver.destroy();
     const after = receive((index) => index === 60, {
       sequence: (index) => index < 40 ? 5000 + index : index - 40,
@@ -402,14 +376,12 @@ describe('the receiver', () => {
   });
 
   it('leaves out a late packet whose audio it rebuilt already, and only that', () => {
-    // 31 comes after 32: rebuilt from 32's DRED, it would be heard twice.
     const order = sent.map((_, index) => index);
     order.splice(31, 2, 32, 31);
     const {receiver, delivered} = receive(() => false, {order});
     expect(receiver.stats.rebuiltMs).toBe(PACKET_MS);
     expect(delivered.find(({index}) => index === 31).payload).toBe(DROP_PACKET);
     expect(receiver.stats.lateDropped).toBe(1);
-    // One whose gap was not rebuilt (the packet after it came after a stall) goes on as it is.
     const stalled = receive(() => false, {order, arrival: (index) => index * PACKET_MS + (index === 32 ? 1500 : 0)});
     expect(stalled.receiver.stats.rebuiltMs).toBe(0);
     expect(stalled.delivered.find(({index}) => index === 31).payload).toBeUndefined();
@@ -418,7 +390,6 @@ describe('the receiver', () => {
   });
 
   it('starts the decoder afresh after a stall rather than concealing it', () => {
-    // 4.8 s of audio missing before packet 41, then the stream goes on.
     const {receiver, delivered} = receive(() => false, {timestamp: (index) => index * PACKET + (index > 40 ? 80 * PACKET : 0)});
     expect(receiver.stats.gaps).toBe(1);
     expect(receiver.stats.skippedGaps).toBe(1);
@@ -429,8 +400,6 @@ describe('the receiver', () => {
   });
 
   it('takes the sequence numbers a sender skips for padding as no loss', () => {
-    // Bandwidth probing puts packets without audio on the stream: they use
-    // sequence numbers and never reach a frame transform.
     const {receiver, delivered} = receive(() => false, {sequence: (index) => index * 3});
     expect(receiver.stats.gaps).toBe(0);
     expect(receiver.stats.restarts).toBe(0);
@@ -452,7 +421,6 @@ describe('the receiver', () => {
     stages.load({module: modules.simd, weights});
     stages.configure({receive: true});
     const stage = stages.createReceiveStage();
-    // The first sender loses a packet, the second does not.
     sent.forEach((packet, index) => {
       if(index !== 33) stage.process(packet, {synchronizationSource: 1, sequenceNumber: index, rtpTimestamp: index * PACKET});
       if(index < 60) stage.process(packet, {synchronizationSource: 2, sequenceNumber: index, rtpTimestamp: index * PACKET});
@@ -470,7 +438,6 @@ describe('the receiver', () => {
       const stages = new OpusDredStages();
       stages.load({module: modules.simd, weights});
       stages.configure({receive: true});
-      // A voice chat: a transform of its own for each participant's audio.
       const silent = stages.createReceiveStage(), speaking = stages.createReceiveStage();
       sent.slice(20, 40).forEach((packet, index) => {
         silent.process(packet, {synchronizationSource: 1, sequenceNumber: index, rtpTimestamp: index * PACKET});

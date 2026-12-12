@@ -2,21 +2,16 @@ import {createComponent, render} from 'solid-js/web';
 import ListenerSetter from '@helpers/listenerSetter';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 
-// * the tab and the settings it writes to
 const setAppSettings = vi.fn();
 const settings = {liteMode: {all: false, animations: false, motion: false}} as any;
 
 vi.mock('@components/solidJsTabs/superTabProvider', () => ({
   useSuperTab: () => [{container: document.createElement('div'), listenerSetter: new ListenerSetter()}]
 }));
-// * no workers
 vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
 vi.mock('@stores/appSettings', () => ({
   useAppSettings: () => [settings, (...args: any[]) => setAppSettings(...args)]
 }));
-
-// * Power saving: switching "all" on and straight off again must leave it off. Turning it on waits a moment (so the
-// * switch shows) before it is written, and that write must not come after the write of the switch back.
 
 describe('power saving switch', () => {
   let dispose: () => void;

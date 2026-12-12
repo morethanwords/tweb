@@ -32,8 +32,8 @@ class PopupSlider extends SidebarSlider {
     this.detached = true;
   }
 
-  // * a tab whose init ends while the popup goes still opens, out of the navigation it has left
   protected pushNavigationItem(tab: SliderSuperTab) {
+    // An initializing tab can finish after its popup closes. It must not add an entry to the navigation it left.
     if(this.detached) return;
     super.pushNavigationItem(tab);
   }
@@ -43,10 +43,6 @@ class PopupSlider extends SidebarSlider {
   }
 }
 
-/**
- * A sidebar's tabs in a popup of the sidebar's size, which goes once its last tab is closed. A
- * `hidden` one waits for `show`: for its first tab to have something to show.
- */
 export default function showSliderPopup(options: {
   managers: ReadingManagers,
   navigationType: NavigationItem['type'],
@@ -54,7 +50,6 @@ export default function showSliderPopup(options: {
   onClose?: () => void
 }) {
   const [shown, setShown] = createSignal(!options.hidden);
-  // * the popup and its tabs are screens of the account session they are opened in
   const managers = bindManagersToSession(options.managers);
 
   const element = document.createElement('div');
@@ -69,7 +64,6 @@ export default function showSliderPopup(options: {
     managers
   });
 
-  // * the dialog is named by the tab on top, as a popup is by its title
   const nameByTopTab = () => {
     const history = slider.getHistory();
     const tab = history[history.length - 1];
@@ -81,7 +75,7 @@ export default function showSliderPopup(options: {
 
   slider.onTabsCountChange = () => {
     if(slider.hasTabsInNavigation()) {
-      // * the slider counts a tab in before it puts it on top
+      // The tab count changes before the slider pushes the tab into history. Read the top tab in a microtask.
       queueMicrotask(nameByTopTab);
       return;
     }
@@ -89,7 +83,6 @@ export default function showSliderPopup(options: {
     setShown(false);
   };
 
-  // * closed before it showed, it takes along a tab that comes in after
   let closed = false, wasShown = !options.hidden;
   let dispose: () => void;
   createPopup(() => {
@@ -106,7 +99,6 @@ export default function showSliderPopup(options: {
           options.onClose?.();
         }}
         onCloseAfterTimeout={() => {
-          // wait for the popup to close; whoever waits for closed tabs (an account switch) waits for these too
           trackTabsDestruction(pause(200).then(() => {
             slider.closeAllTabs();
           }));
@@ -136,7 +128,6 @@ export default function showSliderPopup(options: {
         return;
       }
 
-      // * one that never showed goes at once
       options.onClose?.();
       slider.closeAllTabs();
       dispose();

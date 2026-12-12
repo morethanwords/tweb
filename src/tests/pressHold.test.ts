@@ -1,8 +1,3 @@
-/*
- * What comes up by itself takes no press until it has been left alone for a moment: a press meanwhile — anywhere in
- * the window — starts the moment over, and once it is over the next press acts.
- */
-
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import createPressHold, {PRESS_HOLD_DURATION} from '@helpers/dom/pressHold';
 
@@ -21,7 +16,6 @@ describe('a press hold', () => {
     hold.start();
     vi.advanceTimersByTime(PRESS_HOLD_DURATION - 1);
     expect(hold.take()).toBe(false);
-    // * the refused press started it over
     vi.advanceTimersByTime(PRESS_HOLD_DURATION - 1);
     expect(hold.held()).toBe(true);
     vi.advanceTimersByTime(1);
@@ -35,7 +29,6 @@ describe('a press hold', () => {
     hold.start();
     vi.advanceTimersByTime(PRESS_HOLD_DURATION);
     expect(hold.held()).toBe(false);
-    // * the browser leaves the full screen the surface came up over: only now is it seen
     document.dispatchEvent(new Event('fullscreenchange'));
     expect(hold.take()).toBe(false);
     vi.advanceTimersByTime(PRESS_HOLD_DURATION);
@@ -71,7 +64,6 @@ describe('a press hold', () => {
       hold.start();
       vi.advanceTimersByTime(PRESS_HOLD_DURATION / 2);
       press(down);
-      // * held down past the moment: its release would be a click or a key's press
       vi.advanceTimersByTime(PRESS_HOLD_DURATION * 3);
       expect(hold.held()).toBe(false);
       press(up);
@@ -88,7 +80,6 @@ describe('a press hold', () => {
     hold.start();
     press('pointerdown');
     vi.advanceTimersByTime(PRESS_HOLD_DURATION);
-    // * its release went elsewhere: the next one of that pointer is new
     press('pointerdown');
     press('pointerup');
     expect(hold.held()).toBe(false);
@@ -100,7 +91,6 @@ describe('a press hold', () => {
     const hold = createPressHold();
     hold.start();
     press('keydown');
-    // * the key starts repeating only after the moment is over
     vi.advanceTimersByTime(PRESS_HOLD_DURATION * 2);
     window.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', code: 'Enter', repeat: true}));
     expect(hold.held()).toBe(true);
@@ -109,13 +99,11 @@ describe('a press hold', () => {
   });
 
   it('tells keys from pointers by the event, from whichever window it comes', () => {
-    // * a window of its own (Document Picture-in-Picture) makes its events of its own classes
     const key = (type: string, code: string) => Object.assign(new Event(type), {code, repeat: false});
     const hold = createPressHold();
     hold.start();
     window.dispatchEvent(key('keydown', 'Space'));
     vi.advanceTimersByTime(PRESS_HOLD_DURATION * 2);
-    // * another key goes down meanwhile, and the first one is let go: its release is no press of its own
     window.dispatchEvent(key('keydown', 'ShiftLeft'));
     window.dispatchEvent(key('keyup', 'Space'));
     expect(hold.take()).toBe(false);

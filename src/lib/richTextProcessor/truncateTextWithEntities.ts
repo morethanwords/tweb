@@ -1,10 +1,6 @@
 import {MessageEntity} from '@layer';
 import {sliceTextWithEntities} from '@lib/richTextProcessor/sliceTextWithEntities';
 
-/**
- * Uses Unicode horizontal ellipsis (U+2026) instead of "..."
- * for better typography, line breaking, and internationalization.
- */
 const ELLIPSIS = '…';
 
 export function truncateTextWithEntities(
@@ -17,7 +13,6 @@ export function truncateTextWithEntities(
   }
 
   if(n <= ELLIPSIS.length) {
-    // Not enough room for content + ellipsis; just return as much ellipsis as fits.
     return {text: ELLIPSIS.slice(0, Math.max(0, n)), entities: []};
   }
 

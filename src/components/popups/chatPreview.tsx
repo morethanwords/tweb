@@ -30,13 +30,6 @@ export type ChatPreviewOptions = {
   anchor?: ChatPreviewAnchor
 };
 
-/**
- * Build a preview anchor from a dialog row. Anchors to the LEFT COLUMN's inline-end edge
- * (instead of the row's own edge) so the 8px gap from the sidebar is constant
- * regardless of the row's internal padding. Shared by Shift+Click and the context-menu
- * "Preview" entry — both want the popup pinned the same way. In RTL the column stands on
- * the right of the screen, so that edge is its left one.
- */
 export function chatPreviewAnchorFromDialogRow(li: HTMLElement): ChatPreviewAnchor {
   const rect = li.getBoundingClientRect();
   const columnEl = li.closest<HTMLElement>('#column-left, .sidebar-left');
@@ -63,7 +56,6 @@ const MARGIN = 8;
 export default function showChatPreviewPopup(options: ChatPreviewOptions): void {
   if(!options.peerId || options.peerId === NULL_PEER_ID) return;
 
-  // Shift+clicking through several dialogs in a row should swap the preview, not stack them.
   PopupElement.getPopups(CHAT_PREVIEW_POPUP_KIND).forEach((p) => p.hide());
 
   const [show, setShow] = createSignal(true);
@@ -88,19 +80,12 @@ export default function showChatPreviewPopup(options: ChatPreviewOptions): void 
     chat.isStandalone = true;
     chat.onPreviewClose = () => handle.hide();
     chat.setType(ChatType.Chat);
-    // `recomputePaddings` runs in the Chat constructor with the default (main-chat)
-    // padding budget. Now that `isPreview` is set, redo the math so `bubbles-padding-top`
-    // collapses from 4.5rem to 3.5rem (only the basic topbar, no pinned/floating plates).
+    // The Chat constructor sized the padding before isPreview was set. Recompute it with the preview's shorter top bar.
     chat.recomputePaddings();
     chat.container.classList.add('chat-preview', 'active');
     chatRef = chat;
 
-    // Resolve the peer's wallpaper + theme reactively, mirroring `Chat._handleBackgrounds`.
-    // `<ChatBackground peerId>` only consults the *cached* full-user — for a peer not yet
-    // fetched (or a chat/channel with a `theme_emoticon`) it returns {} and we'd render
-    // the global wallpaper forever. `useFullPeer` triggers a fetch on first read and
-    // re-fires the createMemo when the full peer lands, so the popup picks up the proper
-    // wallpaper as soon as it's loaded.
+    // ChatBackground's peerId lookup only reads cached users. Load the full peer here so uncached users and channels get their own wallpaper.
     const fullPeer = useFullPeer(options.peerId);
     const isNight = useIsNightTheme();
     const resolvedBg = createMemo(() => getChatBackgroundFromFullPeer(fullPeer(), isNight()));
@@ -190,25 +175,15 @@ export default function showChatPreviewPopup(options: ChatPreviewOptions): void 
 
       let left: number, top: number;
       if(mediaSizes.isMobile) {
-        // On a handheld the left column — and thus the anchor — spans the full width, so
-        // there's nowhere to sit the popup beside the row. Centre it in the viewport on
-        // both axes rather than tracking the anchor (which would leave it floating at a
-        // different height for every row). `width`/`height` are already fitted, so the
-        // gutters come out symmetric; `Math.max` pins it at MARGIN if it can't fit.
         left = Math.max(MARGIN, (vw - width) / 2);
         top = Math.max(MARGIN, (vh - height) / 2);
       } else {
-        // The popup opens past the anchor's inline end (right of it, left of it in RTL)
-        // and flips to the other side when it does not fit there.
         const isRTL = I18n.getIsRTL();
         const afterRight = rectRight + MARGIN;
         const beforeLeft = rectLeft - width - MARGIN;
         left = isRTL ? beforeLeft : afterRight;
         top = ay - height / 2;
 
-        // Keep the popup fully on-screen, clamping against the *fitted* size. Headless/
-        // zero-size measurements fall through to the natural anchor offset instead of
-        // collapsing to a negative coordinate.
         const maxLeft = vw > MARGIN * 2 ? vw - width - MARGIN : Infinity;
         const maxTop = vh > MARGIN * 2 ? vh - height - MARGIN : Infinity;
         if(isRTL ? left < MARGIN && vw > MARGIN * 2 : left > maxLeft) {
@@ -222,13 +197,6 @@ export default function showChatPreviewPopup(options: ChatPreviewOptions): void 
       containerEl.style.setProperty('--preview-top', top + 'px');
     }
 
-    /**
-     * Append a Mark-as-Read / Mark-as-Unread button to the chat-input-control plate. Reuses
-     * the same `.chat-input-plate-button` look the existing control buttons (Join, Unblock,
-     * Bot Start, …) get. The built-in buttons get hidden — for some preview peers (bots,
-     * blocked users, unjoined channels) `finishPeerChange` would otherwise un-hide one of
-     * them and we'd end up with two visible buttons in the plate.
-     */
     function injectMarkUnreadButton() {
       const plateCenter = chat.container.querySelector('.chat-input-control .chat-input-plate-center');
       if(!plateCenter) return;
@@ -238,10 +206,6 @@ export default function showChatPreviewPopup(options: ChatPreviewOptions): void 
       btn.classList.add('btn-primary', 'btn-transparent', 'text-bold', 'chat-input-control-button', 'chat-input-plate-button');
       plateCenter.append(btn);
 
-      // ChatInput's `finishPeerChange` toggles built-in buttons (botStart, join, unblock, …)
-      // every time the peer changes — and it runs *after* this synchronous inject. Re-hide
-      // those siblings every time the plate's class list mutates so our button stays the
-      // only visible one.
       const keepOnlyOurButton = () => {
         plateCenter.querySelectorAll<HTMLElement>(':scope > button').forEach((b) => {
           if(b !== btn && !b.classList.contains('hide')) b.classList.add('hide');
@@ -253,7 +217,7 @@ export default function showChatPreviewPopup(options: ChatPreviewOptions): void 
       middleware.onDestroy(() => observer.disconnect());
 
       const setLabel = (key: LangPackKey) => replaceContent(btn, i18n(key));
-      setLabel('MarkAsRead'); // placeholder until we resolve the actual state
+      setLabel('MarkAsRead');
 
       const refresh = async() => {
         const dialog = await getDialog();
@@ -264,8 +228,6 @@ export default function showChatPreviewPopup(options: ChatPreviewOptions): void 
       };
       refresh();
 
-      // Keep the label in sync with state mutations performed elsewhere (other client, this
-      // very button, etc.). `subscribeOn` cleans up automatically when the popup disposes.
       subscribeOn(rootScope)('dialog_unread', (payload: {peerId: PeerId}) => {
         if(payload.peerId === options.peerId) refresh();
       });
@@ -275,8 +237,6 @@ export default function showChatPreviewPopup(options: ChatPreviewOptions): void 
         const dialog = await getDialog();
         if(!dialog) return;
         const isUnread = await managers.appMessagesManager.isDialogUnread(dialog);
-        // Same branching as `DialogsContextMenu.onUnreadClick` — keeps mono-forum, thread and
-        // regular dialogs behaving consistently with the rest of the app.
         if(options.monoforumThreadId) {
           managers.appMessagesManager.markDialogUnread({
             peerId: options.peerId,
@@ -311,9 +271,6 @@ export default function showChatPreviewPopup(options: ChatPreviewOptions): void 
           <ChatBackground
             theme={resolvedBg().theme}
             wallPaper={resolvedBg().wallPaper}
-            // `auto` => first render with the cached global theme is instant (no flicker on
-            // open), and the second render — once `useFullPeer` delivers the peer's custom
-            // wallpaper — fades in over 200ms instead of snapping in a single frame.
             transition="auto"
             width={PREVIEW_W}
             height={PREVIEW_H}

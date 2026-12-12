@@ -42,32 +42,20 @@ type DraftSyncState = {
   id: number;
   status: 'failed' | 'pending';
   queue: SerializedQueue;
-  /** whether the save under way goes through: `syncDraft`'s answer, for the same draft given again meanwhile too */
   saved?: Promise<boolean>;
-  /**
-   * ends the save's hold on what the server gives of the draft while its request has not gone yet: a newer save taking
-   * its place, or a clear calling it off, means it never will (a preparation of its rich message may never end)
-   */
+  /** ends the save's hold on the server's draft while its request has not gone yet: a newer save or a clear means it never will */
   release?: () => void;
 };
 
-/**
- * What this session did with a draft, which what the server gives of it is measured against (tdesktop's
- * History::skipCloudDraftUpdate): while a save is under way the server's copy may predate it, once it has ended one
- * dated before that is older than it, and a read asked for before the draft last changed here may predate the change
- */
+/** The record the server's copy is measured against (tdesktop's skipCloudDraftUpdate). */
 type DraftSaves = {
-  /** saves under way */
   pending: number;
-  /** `draftsClock` as the draft last changed here (a save ended, a draft of the server's was taken) */
   changed: number;
-  /** server time: a copy of the server's dated before it is no newer than the last save */
   acceptAfter: number;
 };
 
-/** seconds a save's end is given for the clocks: a copy of the server's dated within them is older (tdesktop's kSkipCloudDraftsFor) */
+// Allow two seconds for clock skew after saving a draft, as tdesktop does in `kSkipCloudDraftsFor`.
 const CLOUD_DRAFT_SKIP_FOR = 2;
-/** how long a re-read of the drafts waits, for the drafts left out meanwhile to go in one */
 const DRAFT_SYNC_RECONCILE_DELAY = 2000;
 
 export class AppDraftsManager extends AppManager {
@@ -75,11 +63,8 @@ export class AppDraftsManager extends AppManager {
   private draftSyncId = 0;
   private draftSyncStates = new Map<string, DraftSyncState>();
   private draftSaves = new Map<string, DraftSaves>();
-  /** ticks as a draft changes here: a read of what holds drafts notes it as it is asked for (`getDraftsClock`) */
   private draftsClock = 0;
-  /** the drafts a read of them brought, with the tick it was asked for at */
   private draftReads = new WeakMap<Update.updateDraftMessage, number>();
-  /** the drafts left out, whose chats to ask for again once no save of them is under way */
   private draftSyncReconcileKeys = new Map<string, ClearDraftArgs>();
   private draftSyncReconcileTimeout: number;
   private getAllDraftPromise: Promise<void>;
@@ -122,7 +107,7 @@ export class AppDraftsManager extends AppManager {
       }
     });
 
-    /* return  */this.appStateManager.storage.get('drafts').then((drafts) => {
+    this.appStateManager.storage.get('drafts').then((drafts) => {
       this.drafts = drafts || {};
       for(const key in this.drafts) {
         const [peerId, threadId] = key.split('_');
@@ -152,10 +137,8 @@ export class AppDraftsManager extends AppManager {
     return '' + peerId + (threadId ? '_' + threadId : '');
   }
 
-  /** Whose draft an update carries: a peer's, a topic's or a monoforum thread's */
   private getUpdateDraftTarget(update: Update.updateDraftMessage) {
     const peerId = this.appPeersManager.getPeerId(update.peer);
-    // * an empty draft is the thread's too: one cleared elsewhere, or by a message sent there from another device
     const monoforumThreadId = peerId !== this.rootScope.myId && update.saved_peer_id ?
       this.appPeersManager.getPeerId(update.saved_peer_id) :
       undefined;
@@ -168,15 +151,11 @@ export class AppDraftsManager extends AppManager {
     return {peerId, threadId, monoforumThreadId};
   }
 
-  /** Where a draft's media came from, for its file references to be renewed from there */
   private getReferenceContext(peerId: PeerId, threadId?: number): ReferenceContext.referenceContextDraft {
     return {type: 'draft', peerId, threadId: threadId || undefined};
   }
 
-  /**
-   * The drafts clock's tick: read before asking the server for what holds drafts (the drafts, the dialogs), and
-   * handed back with what that brings, which is older than a change of the draft here after it (`skipCloudDraft`)
-   */
+  /** Read before asking the server for what holds drafts, handed back with what it brings (`skipCloudDraft`). */
   public getDraftsClock() {
     return this.draftsClock;
   }
@@ -193,21 +172,13 @@ export class AppDraftsManager extends AppManager {
     return saves;
   }
 
-  /** a save has ended, gone through or not: what the server gives of the draft from now on is measured against it */
   private endDraftSave(saves: DraftSaves) {
     --saves.pending;
     saves.changed = ++this.draftsClock;
     saves.acceptAfter = Math.max(saves.acceptAfter, this.timeManager.getServerTime() + CLOUD_DRAFT_SKIP_FOR);
   }
 
-  /**
-   * Whether a draft the server gives is older than what this session has of it, and is to be left out: while a save
-   * is under way, the server may have taken the save after it; once the saves have ended, one dated before the last
-   * ended is older; and one a read brought (`askedAt`, the drafts clock's tick it was asked for at) is older when the
-   * draft changed here after the read was asked for - a save ended, or a draft pushed was taken - whatever its date
-   * (the server may have answered the read before). A read asked for after that is the server's draft as it stands,
-   * its absence included
-   */
+  /** Whether a draft the server gives is older than this session's and is left out; `askedAt` is the drafts clock tick the read was asked at. */
   private skipCloudDraft(key: string, draft: DraftMessage, askedAt?: number) {
     const saves = this.draftSaves.get(key);
     if(!saves) return false;
@@ -246,14 +217,6 @@ export class AppDraftsManager extends AppManager {
     return this.drafts[this.getKey(peerId, threadId)];
   }
 
-  // private generateDialog(peerId: PeerId) {
-  //   const dialog = this.dialogsStorage.generateDialog(peerId);
-  //   dialog.draft = this.drafts[peerId];
-  //   this.dialogsStorage.saveDialog(dialog);
-  //   this.appMessagesManager.newDialogsToHandle[peerId] = dialog;
-  //   this.appMessagesManager.scheduleHandleNewDialogs();
-  // }
-
   public addMissedDialogsOrVoid() {
     if(this.getAllDraftsResolved) return;
     return this.addMissedDialogs();
@@ -263,7 +226,6 @@ export class AppDraftsManager extends AppManager {
     return this.getAllDrafts().then(() => {
       this.getAllDraftsResolved = true;
 
-      // MTProtoMessagePort.getInstance<false>().invoke('log', {m: '[my-debug] drafts', drafts: this.drafts})
       for(const key in this.drafts) {
         if(key.indexOf('_') !== -1) { // exclude threads
           const peerId = key.split('_')[0]?.toPeerId() || 0;
@@ -275,13 +237,11 @@ export class AppDraftsManager extends AppManager {
         const dialog = this.appMessagesManager.getDialogOnly(peerId);
         if(!dialog) {
           this.appMessagesManager.reloadConversation(peerId);
-          // this.generateDialog(peerId);
         }
       }
     });
   }
 
-  /** `asked`: the drafts asked for again (`reconcileDroppedDrafts`), which the read says are gone by leaving them out */
   private requestAllDrafts(asked?: Map<string, ClearDraftArgs>) {
     const askedAt = this.draftsClock;
     return this.apiManager.invokeApi('messages.getAllDrafts')
@@ -335,9 +295,7 @@ export class AppDraftsManager extends AppManager {
     draft: DraftMessage,
     notify?: boolean,
     force?: boolean,
-    /** the server's, as a dialog brings it: left out when older than what this session has (`skipCloudDraft`) */
     cloud?: boolean,
-    /** the drafts clock's tick the read that brought it was asked for at (`getDraftsClock`) */
     askedAt?: number
   }) {
     const key = this.getKey(peerId, monoforumThreadId || threadId);
@@ -365,7 +323,6 @@ export class AppDraftsManager extends AppManager {
     });
 
     if(notify) {
-      // console.warn(dT(), 'save draft', peerId, apiDraft, options)
       this.rootScope.dispatchEvent('draft_updated', {
         peerId,
         threadId,
@@ -435,11 +392,7 @@ export class AppDraftsManager extends AppManager {
     }
   }
 
-  /**
-   * A draft lives long, and comes back from storage after a reload, so the file references of its
-   * media expire. The drafts fetched anew renew them in place; the drafts themselves are left as
-   * they are, since applying them again would redraw a composer whose media is loading right then.
-   */
+  /** The fetched drafts renew file references in place; applying them again would redraw a composer whose media is loading. */
   public refreshRichMessageMedia() {
     return this.apiManager.invokeApiSingleProcess({
       method: 'messages.getAllDrafts',
@@ -456,7 +409,6 @@ export class AppDraftsManager extends AppManager {
   }
 
   public syncDraft({peerId, threadId, monoforumThreadId, localDraft, inputRichMessage, saveOnServer = true, force = false}: SyncDraftArgs) {
-    // console.warn(dT(), 'sync draft', peerID)
     const key = this.getKey(peerId, monoforumThreadId || threadId);
     const serverDraft = this.drafts[key];
     const syncState = this.draftSyncStates.get(key);
@@ -464,12 +416,10 @@ export class AppDraftsManager extends AppManager {
       draftsAreEqual(serverDraft, localDraft) &&
       (!saveOnServer || syncState?.status !== 'failed')
     ) {
-      // console.warn(dT(), 'equal drafts', localDraft, serverDraft)
       // * the same draft on its way to the server: it is the server's once that save goes through
       return (saveOnServer && syncState?.saved) || true;
     }
 
-    // console.warn(dT(), 'changed draft', localDraft, serverDraft)
     const params: MessagesSaveDraft = {
       peer: this.appPeersManager.getInputPeerById(peerId),
       message: ''
@@ -655,12 +605,7 @@ export class AppDraftsManager extends AppManager {
     return true;
   }
 
-  /**
-   * Local clearing after send cancels preparation, but retains the queue until
-   * any already dispatched write settles so a new draft cannot overtake it. A
-   * save still waiting there would reach the server after the send's
-   * `clear_draft` and bring the draft back.
-   */
+  /** Clearing after send keeps the queue until a dispatched write settles, so a waiting save cannot reach the server after `clear_draft`. */
   private cancelDraftSync(key: string) {
     const previousSync = this.draftSyncStates.get(key);
     if(previousSync) {
@@ -708,7 +653,6 @@ export class AppDraftsManager extends AppManager {
     }
   }
 
-  /** drops a draft kept here, tells whoever shows it, and lets no save still on its way bring it back */
   private dropDraft({peerId, threadId, monoforumThreadId, force}: ClearDraftArgs & {force?: boolean}) {
     this.saveDraft({
       peerId,

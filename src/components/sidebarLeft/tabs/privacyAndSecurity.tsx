@@ -53,19 +53,15 @@ const PrivacyAndSecurity: Component = () => {
   const [privacyCaption, setPrivacyCaption] = createSignal<LangPackKey>();
   const [newChatsHidden, setNewChatsHidden] = createSignal(false);
   const [sensitiveHidden, setSensitiveHidden] = createSignal(true);
-  // * undefined while the server has not said: the switch offers nothing until it does (the next open)
   const topPeersSignal = createSignal<boolean>();
-  // * 0 until `account.getAccountTTL` answers — the screen does not wait for it
   const accountTTLSignal = createSignal(0);
 
-  // * the manager sends the flips in turn; one refused with none behind it puts back what the server holds
   const saveTopPeers = createOptimisticSave((enabled: boolean) => {
     return tab.managers.appUsersManager.toggleTopPeers(enabled);
   }, (enabled) => {
     topPeersSignal[1](enabled);
     toastNew({langPackKey: 'Error.AnError'});
   }, () => tab.managers.appUsersManager.isTopPeersEnabled());
-  // * the switch has already moved: it showed the other value before
   const onTopPeersChange = (enabled: boolean) => saveTopPeers(enabled, !enabled);
 
   const onClearClick = () => {
@@ -128,9 +124,7 @@ const PrivacyAndSecurity: Component = () => {
       {
         let blockedPeerIds: PeerId[];
         let passwordState: AccountPassword;
-        // * the password as it is now, not as when the tab opened: set, removed or its email cancelled meanwhile (here,
-        // * by a step of these screens, or on another device) - the flow two-step verification opens depends on it
-        // * and none once the tab's account session is over (`MIDDLEWARE`): its state is not the account shown now
+        // Refresh the password state when opening the flow. Another device may have changed the password or its recovery email since Privacy opened.
         const refreshPasswordState = async() => {
           const state = await tab.managers.passwordManager.getState().catch((err: ApiError): AccountPassword => {
             return err?.type === 'MIDDLEWARE' ? undefined : passwordState;
@@ -245,10 +239,8 @@ const PrivacyAndSecurity: Component = () => {
               </Row>
               <Row clickable={() => {
                 if(twoFactorFrozen()) return;
-                // * until the state is read again: a second press meanwhile would open the flow twice
                 setTwoFactorFrozen(true);
                 refreshPasswordState().then((state) => {
-                  // * Privacy was left, or another of its screens opened, while the state was read: it opens nothing after all
                   const history = tab.slider.getHistory();
                   if(!state || history[history.length - 1] !== tab) return;
                   hotReloadGuard.tabs.AppTwoStepVerificationTab.openChecked(tab.slider, state);
@@ -300,11 +292,6 @@ const PrivacyAndSecurity: Component = () => {
         };
 
         tab.listenerSetter.add(rootScope)('peer_block', () => {
-          /* const {blocked, peerId} = update;
-          if(!blocked) blockedPeerIds.findAndSplice((p) => p === peerId);
-          else blockedPeerIds.unshift(peerId);
-          blockedCount += blocked ? 1 : -1;
-          setBlockedCount(blockedCount); */
           updateBlocked();
         });
 
@@ -328,8 +315,6 @@ const PrivacyAndSecurity: Component = () => {
             setEmailFrozen(false);
             setEmailHidden(false);
           }
-
-          // console.log('password state', state);
         };
 
         tab.managers.passwordManager.getState().then(applyPasswordState);
@@ -516,7 +501,6 @@ const PrivacyAndSecurity: Component = () => {
 
             const subtitle: JSX.Element[] = [i18n(langKey)];
             if(disallowLength || allowLength) {
-              // * signed counts read left to right in any language, "(-2, +3)", not "(2-, 3+)"
               const counts = `(${[-disallowLength, allowLength ? '+' + allowLength : 0].filter(Boolean).join(', ')})`;
               subtitle.push(' ', <span dir="ltr">{counts}</span>);
             }
@@ -634,7 +618,6 @@ const PrivacyAndSecurity: Component = () => {
         }
       }
 
-      // * read off the people list the search keeps warm, so the switch opens in its place
       promises.push(tab.managers.appUsersManager.isTopPeersEnabled().then(topPeersSignal[1], noop));
       tab.managers.appAccountManager.getAccountTTL().then(accountTTLSignal[1], noop);
 

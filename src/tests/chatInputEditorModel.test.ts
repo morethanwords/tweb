@@ -168,7 +168,6 @@ describe('chat input editor Telegram entity model', () => {
     expect(serialized.entities).toEqual(source);
   });
 
-  // * a code block's own last line break ends its line, and so the line of a quote it ends: no empty line follows it
   test('does not duplicate a trailing newline covered by pre at the end of a quote', () => {
     const text = 'code\nnext';
     const source: MessageEntity[] = [
@@ -241,7 +240,6 @@ describe('chat input editor Telegram entity model', () => {
     expect(resaved.text.match(/next/g)).toHaveLength(1);
   });
 
-  // * the quote's last line break is the code's only where the code ends there: code going on past it keeps its text once
   test.each([
     {name: 'code running on past it', source: [
       {_: 'messageEntityPre', offset: 0, length: 3, language: ''},
@@ -518,8 +516,6 @@ describe('chat input editor Telegram entity model', () => {
     });
   });
 
-  // A list is rich-only: text that looks like one is a plain message, and has to
-  // stay one when it is loaded back for editing.
   test('keeps list-looking lines as text with their entities', () => {
     const text = [
       'intro',

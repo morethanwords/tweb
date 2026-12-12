@@ -3,11 +3,6 @@ import ListenerSetter from '@helpers/listenerSetter';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {leaveWindows} from '@/tests/helpers/appWindowFrame';
 
-/**
- * The grid lays its tiles out on the next frame. While the client is in a Document PiP window the tab behind it is
- * hidden and its frames do not come, so the frame has to be the PiP window's.
- */
-
 vi.mock('@lib/rootScope', () => ({default: {addEventListener: vi.fn(), removeEventListener: vi.fn()}}));
 vi.mock('@lib/apiManagerProxy', () => ({default: new Proxy({}, {get: () => () => {}})}));
 vi.mock('@lib/calls/groupCallInstance', () => ({default: class {}}));

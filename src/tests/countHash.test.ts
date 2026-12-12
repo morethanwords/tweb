@@ -37,8 +37,7 @@ describe('countHash', () => {
   });
 
   test('stays within uint64 for negative ids', () => {
-    // Document ids are int64 and routinely negative; the fold is over uint64, so the result must
-    // still be a plain unsigned value that `storeLong` can serialize.
+    // Document IDs can be negative int64s. The folded hash has to fit the unsigned value storeLong serializes.
     const hash = BigInt(countHash(['-6062379710199898950', '-1']));
     expect(hash >= BigInt(0)).toBe(true);
     expect(hash <= UINT64_MAX).toBe(true);

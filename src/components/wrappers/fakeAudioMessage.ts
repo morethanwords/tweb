@@ -14,23 +14,13 @@ export function allocateFakeAudioMid() {
   return --lastFakeMid;
 }
 
+// Playback identifies tracks by peerId and mid, so a reopened profile playlist must reuse the same synthetic mid.
 const getSavedMusicMid = cacheCallback((_key: string) => allocateFakeAudioMid());
 
-/**
- * The id of a song of a profile's music: one for the tab's whole life, so that the playlist opened again while the
- * player goes through the previous one's songs shows the very tracks it plays.
- */
 export function getSavedMusicFakeMid(peerId: PeerId, docId: DocId) {
   return getSavedMusicMid(`${peerId}_${docId}`);
 }
 
-/**
- * A local, never-sent message wrapping an audio document, so it can be rendered with the regular
- * `wrapDocument` / `AudioElement` machinery — which needs a message to hang playback state off.
- *
- * Used where tracks exist outside of any chat history: the profile playlist and the music picker.
- * `mid` comes from `allocateFakeAudioMid` (playback identifies a track by peerId+mid, across every list).
- */
 export default async function createFakeAudioMessage({doc, peerId, mid, savedMusic}: {
   doc: MyDocument,
   peerId: PeerId,

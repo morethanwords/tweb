@@ -7,10 +7,6 @@ import {Update} from '@layer';
 import createDeferredCalls from '@/tests/helpers/deferredCalls';
 import {stubModifyMessage} from '@/tests/helpers/modifyMessageStub';
 
-// A read is never undone: an update that reads less than the chat is read already — the echo of an earlier read of
-// this tab, overtaken by a later one applied here, or another client's read that comes late — leaves the read cursors
-// and the unread count where they are (tdesktop: History::applyInboxReadUpdate, setInboxReadTill takes the max).
-
 const {channelId, peerId, idsManager, mid} = makeChannelIds();
 
 function setup({isBroadcast = true}: {isBroadcast?: boolean} = {}) {
@@ -81,7 +77,6 @@ describe('a read update that reads less than the chat is read', () => {
   test('takes the unread flag off what it reads and leaves the counters', () => {
     const {manager, dialog, storage} = setup();
     (manager as any).onUpdateReadHistory(readInbox(70, 0));
-    // * one the cursor passed while it was not loaded here, loaded since with its flag
     const message = {_: 'message', mid: mid(45), peerId, pFlags: {unread: true}};
     storage.set(message.mid, message);
 
@@ -107,7 +102,6 @@ describe('a read update that reads less than the chat is read', () => {
     const {manager, dialog, historyStorage, storage} = setup();
     const readOutbox = (maxId: number): Update.updateReadChannelOutbox => ({_: 'updateReadChannelOutbox', channel_id: channelId, max_id: maxId});
     (manager as any).onUpdateReadHistory(readOutbox(70));
-    // * one of ours that the cursor passed while it was not loaded here, loaded since with its flag
     const message = {_: 'message', mid: mid(45), peerId, pFlags: {out: true, unread: true}};
     storage.set(message.mid, message);
 
@@ -134,12 +128,10 @@ describe('a read update that reads less than the chat is read', () => {
     const {manager, calls, dialog} = setup();
 
     void manager.readHistory({peerId, maxId: mid(50)});
-    // * read on while the first is on its way: applied here, sent once the first is answered
     void manager.readHistory({peerId, maxId: mid(70)});
     expect(calls.map(({params}) => params.max_id)).toEqual([50]);
     expect(dialog.unread_count).toBe(0);
 
-    // * the server tells of the first read before it answers it
     (manager as any).onUpdateReadHistory(readInbox(50, 20));
     expect(dialog.read_inbox_max_id).toBe(mid(70));
     expect(dialog.unread_count).toBe(0);

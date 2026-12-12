@@ -40,19 +40,12 @@ import {CallAccount, captureCallAccount, getCallAccountOf, holdEndedCall} from '
 import type {ActiveAccountNumber} from '@lib/accounts/types';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
-/**
- * How long a call that closed here waits for the server's own phoneCallDiscarded — the one that may
- * ask for a rating. Hanging up ourselves closes the call before phone.discardCall answers.
- */
+/** How long a call that closed here waits for the server's phoneCallDiscarded, which may ask for a rating: hanging up ourselves closes the call before phone.discardCall answers */
 const ENDED_CALL_DISCARD_WAIT = 60e3;
 
-/** iOS gives the call screen half a second to go before it asks (`CallController.presentCallRating`). */
+// Match iOS's half-second delay so the call screen can dismiss before the rating prompt.
 const CALL_RATING_DELAY = 500;
 
-/**
- * Both sides took the call: the key exchange has begun, or the call is up or reconnecting. What
- * tdesktop's `Call::handleUpdate` checks before it follows a migration (calls_call.cpp:54).
- */
 function isCallAccepted(instance: CallInstance) {
   const state = instance.connectionState;
   return state === CALL_STATE.EXCHANGING_KEYS ||
@@ -62,37 +55,25 @@ function isCallAccepted(instance: CallInstance) {
 
 export type ConferenceUpgrade = {
   conference: GroupCallInstance,
-  // the conference's invite link, the one whose slug the 1-on-1 was ended with
   link: string
 };
 
-/**
- * How long an upgrade whose handoff discard the server refused waits for the server's own discard of
- * the call: the refusal means the call has ended already, and only that discard says whether the other
- * side handed it over to a conference of its own first.
- */
+/** How long an upgrade whose handoff discard the server refused waits for the server's own discard: the refusal means the call has ended already, and only that discard says whether the other side handed it over to a conference of its own first */
 const HANDOFF_DISCARD_WAIT = 3e3;
 
-/** A 1-on-1 being handed over to a conference of ours, from our discard of it until the upgrade settles. */
 type ConferenceHandoff = {
-  // * the slug of our conference, the one our discard hands the call over with
   slug: string,
-  // * the server's first word on the call's end: the slug it was handed over with, '' for a plain end
   discardedWith?: string,
   onDiscarded?: () => void
 };
 
 export type CallMedia = {muted: boolean, video: boolean};
-// * what the user wants of the conference that took the call over: the call's state carried over, its
-// * screen among it, and whatever they pressed in the conference since (`touched`) - whether or not its
-// * media could take it yet
 type CallMediaIntent = CallMedia & {screen: boolean, touched: Record<GroupCallUserMediaKind, boolean>};
 
 type EndedCall = {
   instance: CallInstance,
   inputPhoneCall: InputPhoneCall,
   timeout: number,
-  // * its account's word on it reaches the tab whichever account the tab shows meanwhile
   release: () => void
 };
 
@@ -104,36 +85,27 @@ export class CallsController extends EventListenerBase<{
     instance: CallInstance,
     state: 'started' | 'completed' | 'failed'
   }) => void,
-  // * an upgrade of ours lost to the other side's: the conference of ours shown since the 1-on-1 ended
-  // * gives way to theirs, which is joined next (`conferenceMigration` settles after)
+  // * an upgrade of ours lost to the other side's: the conference of ours shown since the 1-on-1 ended gives way to theirs, which is joined next
   conferenceSuperseded: (details: {instance: CallInstance, conference: GroupCallInstance}) => void,
-  // * asked before an incoming call rings: whether something that rang first holds the device (a conference
-  // * invitation, conferenceInvitesController), which makes the call busy
+  // * asked before an incoming call rings: whether something that rang first holds the device (a conference invitation), which makes the call busy
   isRingingElsewhere: () => boolean
 }> {
   private log: ReturnType<typeof logger>;
   private managers: TabManagers;
   private audioAsset: ReturnType<typeof getCallAudioAsset>;
-  // Call waiting rings through its own player: the shared one may be busy with
-  // the current call's outgoing / connect tone, and stopping that tone with the
-  // waiting call would silence the call that is actually being made.
+  // Call waiting rings through its own player: the shared one may be busy with the current call's tone, and stopping that tone would silence the call being made.
   private callWaitingAudioAsset: AudioAssetPlayer<Record<'incoming', string>>;
   private callWaitingInstance: CallInstance;
   private instances: Map<CallId, CallInstance>;
   private sortedInstances: Array<CallInstance>;
   private tempId: number;
   private migratingCalls = new WeakSet<CallInstance>();
-  // Calls the other side has ended with the migrate reason, from the moment the discard is seen:
-  // the migration itself may wait behind a transition (an upgrade of our own) that has to give way.
+  // Calls the other side has ended with the migrate reason, from the moment the discard is seen: the migration may wait behind a transition (an upgrade of our own) that has to give way.
   private migratedAwayCalls = new WeakSet<CallInstance>();
-  // Calls our upgrade is handing over, by id: the call leaves `instances` the moment our discard closes
-  // it, and the server's discard that comes meanwhile still decides whose conference both sides go to.
+  // Calls our upgrade is handing over, by id: the call leaves `instances` when our discard closes it, and the server's discard that comes meanwhile still decides whose conference both sides go to.
   private conferenceHandoffs = new Map<CallId, ConferenceHandoff>();
-  // Calls that connected and closed here, until the server's phoneCallDiscarded for them comes:
-  // a call we hang up ourselves leaves `instances` the moment it closes, and the discarded update
-  // that carries `need_rating` only arrives with the answer to phone.discardCall.
+  // Calls that connected and closed here until the server's phoneCallDiscarded comes: a call we hang up ourselves leaves `instances` at once, and `need_rating` only arrives with the answer to phone.discardCall.
   private endedCalls = new Map<CallId, EndedCall>();
-  // A call is offered for rating once, whatever repeats the flag.
   private ratingRequested = new WeakSet<CallInstance>();
 
   public construct(managers: TabManagers) {
@@ -150,10 +122,7 @@ export class CallsController extends EventListenerBase<{
     this.sortedInstances = [];
 
     if(typeof(window) !== 'undefined') {
-      // The tab can go away with a call up. The SharedWorker outlives it while
-      // any other tab exists, so a fire-and-forget discard through the manager
-      // still reaches the server and the peer sees the call end instead of a
-      // stall until the server times it out.
+      // The SharedWorker outlives the tab while any other tab exists, so a fire-and-forget discard through the manager still reaches the server and the peer sees the call end instead of a stall.
       window.addEventListener('pagehide', () => this.discardAllOnUnload());
     }
 
@@ -184,9 +153,6 @@ export class CallsController extends EventListenerBase<{
 
       instance.onUpdatePhoneCallSignalingData(data);
     });
-
-    // Conference chain delivery (sub_chain_id 0 = blocks, 1 = broadcasts)
-    // is handled by `GroupCallInstance.attachE2e` for the active instance.
   }
 
   private async handleCallUpdate(call: PhoneCall): Promise<void> {
@@ -194,45 +160,27 @@ export class CallsController extends EventListenerBase<{
     const instance = this.instances.get(call.id);
 
     if(instance?.isClosing && call._ !== 'phoneCallDiscarded') {
-      // A request/accept/confirm response can be delivered through the
-      // update channel before the manager proxy resolves to its caller-side
-      // post-await guard. Never let that early delivery revive crypto/media
-      // work for an instance whose close transaction already started.
+      // A request/accept/confirm response can arrive through the update channel before the manager proxy resolves to its post-await guard: never let it revive crypto/media work for an instance whose close transaction already started.
       return;
     }
 
-    // `setPhoneCall` replaces the state the exchange reads (g_a_hash, g_b, the
-    // connections), so every state that has a direction or an order is checked
-    // against the instance before it is taken — tdesktop `checkCallCommonFields`,
-    // tdlib's per-state gating in `do_update_call`. A mismatching update is
-    // ignored, never a reason to hang up.
+    // `setPhoneCall` replaces the state the exchange reads, so every state with a direction or an order is checked against the instance before it is taken (tdesktop `checkCallCommonFields`); a mismatching update is ignored, never a reason to hang up.
     switch(call._) {
       case 'phoneCallDiscarded': {
         this.noteHandoffDiscard(call);
 
-        // Read before setPhoneCall: the discarded call carries no access hash, and a rating has to
-        // name the call it rates.
+        // Read before setPhoneCall: the discarded call carries no access hash, and a rating has to name the call.
         const inputPhoneCall = instance?.getInputPhoneCall();
         if(instance) {
-          // * read before setPhoneCall: the state the call was in when the other side ended it
           const wasAccepted = isCallAccepted(instance);
           instance.setPhoneCall(call);
-          // Server-initiated migration to a conference call: the 1-on-1
-          // is being ended specifically so both parties can rejoin via
-          // the new GroupCall. Hand off via the conference path (which
-          // suppresses the "call ended" audio and preserves media intent)
-          // instead of the normal hangUp. The support gate guarantees the
-          // browser can attach the per-receiver encryption transforms.
-          // Only a call both sides took is followed (tdesktop calls_call.cpp:54, :909): one still
-          // ringing or being requested just ends, it never puts anyone into a conference.
+          // Server-initiated migration: the 1-on-1 is ended so both parties can rejoin via the new GroupCall, handed off via the conference path (no "call ended" audio, media intent preserved). Only a call both sides took is followed (tdesktop calls_call.cpp:54): one still ringing or being requested just ends.
           if(call.reason?._ === 'phoneCallDiscardReasonMigrateConferenceCall' && wasAccepted) {
             this.migratedAwayCalls.add(instance);
             if(IS_CONFERENCE_CALL_SUPPORTED) {
               await this.migrateToConference(instance, call.reason.slug);
             } else {
-              // This is still a transport handoff attempt, even though this
-              // browser cannot complete it. Do not play a normal "call
-              // ended" / "failed" tone on top of the capability toast.
+              // Still a transport handoff attempt though this browser cannot complete it: no "call ended" / "failed" tone on top of the capability toast.
               this.migratingCalls.add(instance);
               await instance.hangUp(call.reason, true);
               toastNew({langPackKey: 'ConferenceCall.Unsupported'});
@@ -255,10 +203,7 @@ export class CallsController extends EventListenerBase<{
           break;
         }
 
-        // Only the caller confirms, and only once it holds `a` (tdesktop:
-        // "Unexpected phoneCallAccepted for an incoming call"; tdlib takes it
-        // in WaitRequestResult alone). Anything else must not touch the
-        // exchange — before this gate the callee crashed on `dh.a` and hung up.
+        // Only the caller confirms, and only once it holds `a` (tdesktop; tdlib takes it in WaitRequestResult alone): anything else must not touch the exchange, where `dh.a` is unset for the callee.
         if(!instance.isOutgoing || !instance.dh?.a) {
           this.log.warn('ignoring phoneCallAccepted for a call that is not awaiting acceptance', call.id);
           break;
@@ -282,11 +227,7 @@ export class CallsController extends EventListenerBase<{
         }
 
         if(!this.isProtocolCompatible(call.protocol)) {
-          // tdesktop finds this out only once tgcalls refuses to create the
-          // instance after the key exchange (ERROR_INCOMPATIBLE → finish(Failed),
-          // i.e. phoneCallDiscardReasonDisconnect). The request already tells:
-          // end it with the same reason instead of ringing for a call that
-          // cannot connect.
+          // End it with the reason tdesktop uses once tgcalls refuses the instance (ERROR_INCOMPATIBLE → Disconnect), instead of ringing for a call that cannot connect.
           this.log.warn('caller speaks no protocol version this client does', call.id);
           void managers.appCallsManager.discardCall(
             call.id,
@@ -300,9 +241,7 @@ export class CallsController extends EventListenerBase<{
           break;
         }
 
-        // The first to ring holds the device: a call that comes while a conference invitation rings is busy
-        // (tdesktop makes the invitation the current call, iOS the ringing state). Ended before it rings, it
-        // takes nothing from the invitation - neither its ringtone nor its screen.
+        // The first to ring holds the device: a call that comes while a conference invitation rings is busy, and one ended before it rings takes nothing from the invitation (ringtone, screen).
         if(this.dispatchResultableEvent('isRingingElsewhere').some(Boolean)) {
           this.log('busy: a conference invitation rang first', call.id);
           void managers.appCallsManager.discardCall(
@@ -323,14 +262,12 @@ export class CallsController extends EventListenerBase<{
 
         incoming.overrideConnectionState(CALL_STATE.PENDING);
         incoming.setPhoneCall(call);
-        // Unanswered is "missed" — unless another call is still up when the
-        // timer fires, which is what "busy" means to the caller.
+        // Unanswered is "missed", unless another call is still up when the timer fires ("busy" to the caller).
         incoming.setHangUpTimeout(CALL_REQUEST_TIMEOUT, () => {
           return this.isOtherCallActive(incoming) ? 'phoneCallDiscardReasonBusy' : 'phoneCallDiscardReasonMissed';
         });
 
-        // tdesktop sends this before ringing (calls_call.cpp startIncoming): it
-        // is what turns the caller's "waiting" into "ringing".
+        // Sent before ringing (tdesktop startIncoming): turns the caller's "waiting" into "ringing".
         void incoming.managers.appCallsManager.receivedCall(call.id).catch((err) => {
           this.log.error('phone.receivedCall failed', err);
         });
@@ -342,26 +279,18 @@ export class CallsController extends EventListenerBase<{
           break;
         }
 
-        // The caller derived the key from phone.confirmCall's answer; the
-        // update only mirrors it.
+        // The caller derived the key from phone.confirmCall's answer; the update only mirrors it.
         if(instance.isOutgoing) {
           instance.setPhoneCall(call);
           break;
         }
 
-        // `dh.g_a` is what getEmojisFingerprint hashes into the emoji SAS — the only
-        // human-verifiable MITM defence of the call — so a server-relayed value must
-        // never land there before it is checked against the commitment, and a failed
-        // check has to be fatal instead of leaving a poisoned value behind.
-        // `dh.g_a` being set already means there is nothing to accept, and the
-        // in-flight flag closes the window that the two awaits below open for a
-        // second, forged update.
+        // `dh.g_a` is hashed into the emoji SAS, the only human-verifiable MITM defence, so a server-relayed value must never land there before it is checked against the commitment, and a failed check must be fatal. An already-set `dh.g_a` means nothing to accept; the in-flight flag closes the window the two awaits below open for a second, forged update.
         if(instance.encryptionKey || instance.dh?.g_a || instance.isVerifyingPeerG_a) {
           break;
         }
 
-        // Not accepted yet, so there is no `b` to derive a key with: tdlib
-        // takes phoneCall in WaitAcceptResult / WaitConfirmResult alone.
+        // Not accepted yet, so there is no `b` to derive a key with (tdlib takes phoneCall in WaitAcceptResult / WaitConfirmResult alone).
         if(!instance.dh?.b) {
           this.log.warn('ignoring phoneCall for a call that has not been accepted', call.id);
           break;
@@ -391,17 +320,14 @@ export class CallsController extends EventListenerBase<{
           break;
         }
         if(instance.isClosing) break;
-        // The server's long arrives as a JS number whenever it fits 53 bits
-        // (fetchLong), the local one is always a decimal string — a strict
-        // compare dropped one correct incoming call in a thousand.
+        // The server's long arrives as a JS number whenever it fits 53 bits, the local one is always a decimal string: a strict compare dropped a correct incoming call.
         if(String(call.key_fingerprint) !== key_fingerprint) {
           this.log.error('Incorrect key fingerprint', {expected: key_fingerprint, actual: String(call.key_fingerprint)});
           await instance.hangUp('phoneCallDiscardReasonDisconnect');
           break;
         }
 
-        // Authenticated against both the commitment and the key fingerprint — only
-        // now may it drive the SAS.
+        // Authenticated against both the commitment and the key fingerprint: only now may it drive the SAS.
         instance.dh.g_a = g_a;
         instance.encryptionKey = key;
         instance.joinCall();
@@ -416,12 +342,7 @@ export class CallsController extends EventListenerBase<{
     }
   }
 
-  /**
-   * `Instance::handleCallUpdate` (calls_instance.cpp:676): a request that names
-   * someone else as the callee, or ourselves as the caller, is not ours to ring
-   * for, and one older than the ring window is already over ("Ignoring too old
-   * call").
-   */
+  /** A request that names someone else as the callee, or ourselves as the caller, is not ours to ring for, and one older than the ring window is over (tdesktop `Instance::handleCallUpdate`) */
   private isIncomingCallRequestPlausible(call: PhoneCall.phoneCallRequested) {
     const myId = rootScope.myId;
     if(call.participant_id.toPeerId() !== myId || call.admin_id.toPeerId() === myId) {
@@ -437,16 +358,12 @@ export class CallsController extends EventListenerBase<{
     return true;
   }
 
-  // This client speaks exactly the tgcalls versions in getCallProtocol; a peer
-  // whose list has none of them cannot be connected to whatever happens next.
+  // This client speaks exactly the tgcalls versions in getCallProtocol; a peer whose list has none of them cannot be connected to.
   private isProtocolCompatible(protocol: PhoneCallProtocol) {
     return !!protocol?.library_versions?.some((version) => CALL_PROTOCOL_LIBRARY_VERSIONS.includes(version));
   }
 
-  /**
-   * Whether a call other than `exclude` is up — another 1-on-1, a group call
-   * or a live stream. What "busy" means to an incoming call or invitation.
-   */
+  /** Whether a call other than `exclude` is up (another 1-on-1, a group call or a live stream): what "busy" means to an incoming call or invitation */
   public isOtherCallActive(exclude?: CallInstance) {
     const {currentCall} = this;
     const {groupCall} = groupCallsController;
@@ -457,12 +374,7 @@ export class CallsController extends EventListenerBase<{
     );
   }
 
-  /**
-   * `#?call=<id>` — a tab opened from the notification of a call that rang
-   * while no tab of this account was open. The manager still holds the call
-   * while it rings; anything else (answered, discarded, already ringing here)
-   * is no reason to open a popup.
-   */
+  /** `#?call=<id>`: a tab opened from the notification of a call that rang while no tab of this account was open; anything but a call the manager still holds ringing is no reason to open a popup */
   public async ringRequestedCall(callId: CallId) {
     if(!this.instances) {
       return;
@@ -476,16 +388,11 @@ export class CallsController extends EventListenerBase<{
     rootScope.dispatchEvent('call_update', call);
   }
 
-  // A ringing incoming call is not this tab's alone: the other devices keep
-  // ringing, and tdesktop leaves it on quit too (`isQuitPrevent`).
+  // A ringing incoming call is not this tab's alone: the other devices keep ringing (tdesktop leaves it on quit too).
   private isEndedByUnload(instance: CallInstance) {
     return !instance.isClosing && (instance.isOutgoing || instance.connectionState !== CALL_STATE.PENDING);
   }
 
-  /**
-   * Whether leaving the page would end a call: one `discardAllOnUnload` hangs
-   * up, a group call or a live stream.
-   */
   public wouldUnloadEndCall() {
     const {groupCall} = groupCallsController;
     return !!(
@@ -502,7 +409,7 @@ export class CallsController extends EventListenerBase<{
         continue;
       }
 
-      // tdesktop `Call::hangup`: an outgoing call nobody answered is missed.
+      // Desktop reports an unanswered outgoing call as missed when we hang up.
       const reason = state === CALL_STATE.PENDING || state === CALL_STATE.REQUESTING ?
         'phoneCallDiscardReasonMissed' :
         'phoneCallDiscardReasonHangup';
@@ -515,9 +422,7 @@ export class CallsController extends EventListenerBase<{
     }
   }
 
-  // A second incoming call while another call is current (call waiting): it
-  // has to be heard, quietly, and fall silent as soon as it stops pending —
-  // answered here (it becomes current), answered elsewhere, or given up on.
+  // A second incoming call while another is current (call waiting) must be heard, quietly, and fall silent as soon as it stops pending.
   private setCallWaitingRinging(instance: CallInstance, ringing: boolean) {
     if(ringing) {
       this.callWaitingInstance = instance;
@@ -533,8 +438,6 @@ export class CallsController extends EventListenerBase<{
     return this.sortedInstances?.[0];
   }
 
-  // * `accountNumber`: the call has to be that account's too - another account's call with the same user is
-  // * another call
   public getCallByUserId(userId: UserId, accountNumber?: ActiveAccountNumber) {
     for(const [callId, instance] of this.instances) {
       if(instance.interlocutorUserId === userId && (accountNumber === undefined || instance.accountNumber === accountNumber)) {
@@ -549,7 +452,6 @@ export class CallsController extends EventListenerBase<{
     protocol?: PhoneCallProtocol,
     account?: CallAccount
   }) {
-    // Ringing or dialing: the microphone is not far off.
     preloadCallAssets();
     const {account = captureCallAccount(this.managers), ...rest} = options;
     const call = new CallInstance({
@@ -589,17 +491,12 @@ export class CallsController extends EventListenerBase<{
             // A migration is a transport handoff, not a user-visible call end.
             // Keep the controller-wide asset quiet while the conference joins.
             this.audioAsset.stop();
-          } else if(!call.isOutgoing && !call.wasTryingToJoin) { // incoming call has been accepted on other device or ended
+          } else if(!call.isOutgoing && !call.wasTryingToJoin) {
             this.audioAsset.stop();
-          } else if(call.wasTryingToJoin && !hasConnected) { // something has happened during the key exchanging
+          } else if(call.wasTryingToJoin && !hasConnected) {
             this.audioAsset.play({name: 'failed'});
           } else {
-            // `discardReason` is only set by hangUp, and a CLOSED transition can
-            // arrive without it — a transport failure derives CLOSED straight
-            // from the engine state. Dereferencing it unconditionally threw
-            // there, and EventListenerBase swallows listener errors, so the
-            // end-of-call sound was silently skipped instead of anything
-            // visible breaking.
+            // `discardReason` is only set by hangUp: a transport failure derives CLOSED straight from the engine state, and EventListenerBase swallows listener errors, so a bare dereference would silently skip the end-of-call sound.
             this.audioAsset.play(call.discardReason?._ === 'phoneCallDiscardReasonBusy' ? {name: 'busy'} : {name: 'end'});
           }
         } else if(state === CALL_STATE.PENDING) {
@@ -613,11 +510,7 @@ export class CallsController extends EventListenerBase<{
         } else if(state === CALL_STATE.EXCHANGING_KEYS) {
           this.audioAsset.playIfDifferent({name: 'connect'});
         } else if(state === CALL_STATE.CONNECTING) {
-          // A call that already connected and lost its transport is reconnecting,
-          // not connecting for the first time: loop the reconnect tone instead of
-          // the one-shot connect chime, which restarts every 1.1s under `loop`.
-          // `hasConnected` rather than `duration` — the latter is whole seconds,
-          // so a drop in the first second left the reconnect silent.
+          // A call that already connected and lost its transport is reconnecting: loop the reconnect tone instead of the one-shot connect chime (it restarts every 1.1s under `loop`). `hasConnected` rather than `duration`, whose whole seconds left a drop in the first second silent.
           if(hasConnected) {
             this.audioAsset.playIfDifferent({name: 'connecting', loop: true});
           }
@@ -676,11 +569,7 @@ export class CallsController extends EventListenerBase<{
     }
   }
 
-  /**
-   * The server marks some ended calls `need_rating`. As on iOS (`PresentationCall`: the prompt
-   * needs `callWasActive`), only a call that actually connected is offered, and only once; a
-   * handoff to a conference is no end of a call to rate.
-   */
+  /** Only a call that actually connected is offered for rating (as on iOS), once; a handoff to a conference is no end of a call to rate */
   private requestCallRating(
     call: PhoneCall.phoneCallDiscarded,
     instance: CallInstance | undefined,
@@ -707,8 +596,6 @@ export class CallsController extends EventListenerBase<{
     }, CALL_RATING_DELAY);
   }
 
-  // * `account`: the one the call is placed from - the caller's when it asked, whichever the tab shows by
-  // * the time the call is up or answered
   public async startCallInternal(userId: UserId, isVideo: boolean, account = captureCallAccount(this.managers)) {
     this.log('p2pStartCallInternal', userId, isVideo);
 
@@ -742,9 +629,7 @@ export class CallsController extends EventListenerBase<{
       const dh = await managers.appCallsManager.generateDh();
       if(call.isClosing) return;
 
-      // * `call.dh` is what lets phoneCallAccepted in (handleCallUpdate), so it is set only once the request is
-      // * answered: until then the call has a placeholder id, and an acceptance taken under it would reveal g_a
-      // * before g_b is fixed, the PENDING below rewinding the exchange for a second g_b (tdesktop: no id, no match)
+      // * `call.dh` is what lets phoneCallAccepted in, so it is set only once the request is answered: an acceptance taken under the placeholder id would reveal g_a before g_b is fixed (tdesktop: no id, no match)
       const phoneCall = await managers.appCallsManager.requestCall(
         userId,
         call.protocol,
@@ -753,9 +638,7 @@ export class CallsController extends EventListenerBase<{
       );
       if(call.isClosing) {
         if(phoneCall._ !== 'phoneCallEmpty' && phoneCall._ !== 'phoneCallDiscarded') {
-          // requestCall was accepted after a local close won the race. The
-          // manager has already saved the exact echoed id/access_hash, so
-          // discard it before the global transition may release.
+          // requestCall was accepted after a local close won the race: discard the echoed call before the global transition may release.
           await managers.appCallsManager.discardCall(
             phoneCall.id,
             0,
@@ -782,16 +665,7 @@ export class CallsController extends EventListenerBase<{
     }
   }
 
-  // ===== 1-on-1 → conference migration =====
-  //
-  // Called when a 1-on-1 PhoneCall is discarded with the migrate reason. We
-  // stop the P2P engine but DO NOT play the "call ended" tone, and we
-  // carry over only media intent (mute/video). P2P duration and its emoji
-  // fingerprint do not describe the new conference security context and must
-  // not leak into it. The migration reason's
-  // slug is then resolved to the canonical call and joined through the same
-  // controller path as an invite link.
-  //
+  // Called when a 1-on-1 is discarded with the migrate reason: the P2P engine stops WITHOUT the "call ended" tone, and only media intent (mute/video) is carried over - P2P duration and emoji fingerprint do not describe the conference's security context. The migration slug is resolved to the canonical call and joined through the invite-link path.
   private migrateToConference(instance: CallInstance, slug: string): Promise<void> {
     return callTransitionCoordinator.run(async() => {
       // * the discard does not close the call, and the turn may come after a transition that asked the user
@@ -805,12 +679,7 @@ export class CallsController extends EventListenerBase<{
     });
   }
 
-  /**
-   * `media`: the 1-on-1's microphone and camera as the user left them - read before it closes, which
-   * stops its capture. `started`: an upgrade of ours that lost to this migration has announced the
-   * handoff already. `screen`: the screen the user shares, taken from the 1-on-1 before it closes (or
-   * from the conference of ours that lost), owned here until the conference joined adopts it.
-   */
+  /** `media`: microphone and camera as the user left them, read before the 1-on-1 closes (which stops its capture). `started`: an upgrade of ours that lost to this migration has announced the handoff already. `screen`: the shared screen, owned here until the conference joined adopts it */
   private async migrateToConferenceInternal(
     instance: CallInstance,
     slug: string,
@@ -820,9 +689,7 @@ export class CallsController extends EventListenerBase<{
   ): Promise<void> {
     this.log('migrateToConference', instance.id);
 
-    // Tear down the 1-on-1 without sending discard or playing audio. The
-    // server already discarded the call; instance.hangUp with no reason
-    // skips the API call but still walks the state machine to CLOSED.
+    // Tear down without sending discard or playing audio: the server already discarded the call; hangUp with no reason skips the API call but still walks the state machine to CLOSED.
     this.migratingCalls.add(instance);
     if(!started) {
       this.dispatchEvent('conferenceMigration', {instance, state: 'started'});
@@ -845,7 +712,6 @@ export class CallsController extends EventListenerBase<{
         chatId: NULL_PEER_ID,
         muted: media.muted,
         joinVideo: media.video,
-        // * the conference goes on on the account of the call it replaces
         account: getCallAccountOf(instance),
         // * the screen goes with the conference from the moment it is the call on screen: leaving it while
         // * its join stalls stops the capture there and then
@@ -874,25 +740,15 @@ export class CallsController extends EventListenerBase<{
     }
   }
 
-  // ===== 1-on-1 → conference upgrade (Add People) =====
-  //
-  // tdesktop `Panel::chooseSourceAndInvite` → `Instance::startOrJoinConferenceCall({migrating})`
-  // (calls_panel.cpp:503, calls_instance.cpp:295): the conference is created and joined with the
-  // 1-on-1's microphone, and only once the server took it is the 1-on-1 ended — with its slug,
-  // so the other side follows (`phoneCallDiscardReasonMigrateConferenceCall`, never an invite).
-  // Until then the 1-on-1 goes on untouched: a failure leaves it as it was. The conference follows
-  // the 1-on-1's microphone meanwhile and takes its camera once it is the call; a screen being shared
-  // goes on in it from the commit, without asking the browser again (calls_group_call.cpp:717).
+  // The conference is created and joined with the 1-on-1's microphone, and only once the server took it is the 1-on-1 ended - with its slug, so the other side follows (`phoneCallDiscardReasonMigrateConferenceCall`, never an invite; tdesktop `startOrJoinConferenceCall({migrating})`). Until then the 1-on-1 goes on untouched: a failure leaves it as it was. The conference follows the 1-on-1's microphone meanwhile and takes its camera once it is the call; a screen being shared goes on in it from the commit without asking the browser again.
   private conferenceUpgrades = new WeakMap<CallInstance, Promise<ConferenceUpgrade>>();
 
-  /** One upgrade per call: a second press shares the one under way. */
   public upgradeToConference(instance: CallInstance): Promise<ConferenceUpgrade> {
     let promise = this.conferenceUpgrades.get(instance);
     if(promise) {
       return promise;
     }
 
-    // * a failed one can be asked for again
     promise = forgetFailedRequest(
       callTransitionCoordinator.run(() => this.upgradeToConferenceInternal(instance)),
       () => this.conferenceUpgrades.get(instance),
@@ -918,16 +774,12 @@ export class CallsController extends EventListenerBase<{
       throw new Error('CALL_NOT_ESTABLISHED');
     }
 
-    // * the conference goes on on the account of the call it replaces
     const account = getCallAccountOf(instance);
-    // * what the join tells the server; the microphone follows the 1-on-1 from here on (`followCallMedia`)
     const announcedMuted = instance.isMuted;
     let conference: GroupCallInstance;
     let link: string;
     let stopFollowing: () => void;
-    // * the 1-on-1 closing while the conference is prepared takes the conference with it at once - it has no
-    // * control on screen to stop its microphone with - and stops the waits for it and its link: a start
-    // * under way is abandoned (its capture stops there and then, the rest is rolled back by the start itself)
+    // * the 1-on-1 closing while the conference is prepared takes the conference with it at once (it has no control on screen to stop its microphone) and stops the waits for it and its link; a start under way is abandoned
     let dropping: Promise<void>;
     let onCallClosed: () => void;
     const callClosed = new Promise<void>((resolve) => onCallClosed = resolve);
@@ -945,8 +797,7 @@ export class CallsController extends EventListenerBase<{
     };
     instance.addEventListener('state', onCallState);
     try {
-      // * not shown until it takes over: the 1-on-1 is the call on screen until the commit below. No
-      // * camera before that: it is the 1-on-1's until then, and it goes over with the call
+      // * not shown until it takes over: the 1-on-1 is the call on screen until the commit, so no camera before that
       const starting = groupCallsController.startConference({
         selfUserId: BigInt(account.myId),
         chatId: NULL_PEER_ID,
@@ -958,13 +809,11 @@ export class CallsController extends EventListenerBase<{
       });
       conference = await Promise.race([starting, callClosed.then((): GroupCallInstance => undefined)]);
       if(!conference) {
-        // * given up on: one that comes up all the same goes at once
         starting.then((late) => this.dropUnusedConference(late), (): void => undefined);
       } else {
         // * at once: the start resolves straight from its negotiation, before the connection can send
         stopFollowing = this.followCallMedia(instance, conference, announcedMuted);
       }
-      // * closed while the conference was being made
       onCallState();
 
       link = (conference.groupCall as GroupCall.groupCall)?.invite_link;
@@ -976,9 +825,7 @@ export class CallsController extends EventListenerBase<{
       }
     } catch(err) {
       this.log.error('upgradeToConference: conference start failed', err);
-      // * the start path has left a half-made conference already (its rollback); one abandoned with the
-      // * 1-on-1 ends as the 1-on-1 has, below
-      // * a failure after the other side's own migration was recorded ends below as CALL_MIGRATED, silently
+      // * a start-path failure has rolled back already; one abandoned with the 1-on-1 ends as the 1-on-1 has; a failure after the other side's migration was recorded ends below as CALL_MIGRATED, silently
       if(!conference && !instance.isClosing && !this.migratedAwayCalls.has(instance)) {
         toastNew({langPackKey: 'Error.AnError'});
         throw err;
@@ -988,9 +835,7 @@ export class CallsController extends EventListenerBase<{
     }
 
     const slug = link && extractConferenceSlug(link);
-    // * nothing to hand the other side over with, or nobody left to hand over - the call has ended, or
-    // * the other side has moved it into a conference of its own, which goes ahead once this gives way:
-    // * the conference was made for nothing, and goes with the 1-on-1 left as it is
+    // * nothing to hand over with (call ended, or the other side moved it into a conference of its own, which goes ahead once this gives way): the conference was made for nothing and goes with the 1-on-1 left as it is
     const migratedAway = this.migratedAwayCalls.has(instance);
     // * the conference closing while its link was pending leaves nothing to hand over to: the 1-on-1 is not discarded
     const conferenceGone = !conference || conference.isClosing;
@@ -1011,8 +856,7 @@ export class CallsController extends EventListenerBase<{
       throw new Error(reason);
     }
 
-    // * the commit: the 1-on-1 ends as a handoff, without its end tone, its "call ended" or a rating,
-    // * and the conference goes on with the microphone and camera as the user left them in it
+    // * the commit: the 1-on-1 ends as a handoff, without end tone, "call ended" or rating, and the conference goes on with the media as the user left them
     const media: CallMedia = {muted: instance.isMuted, video: instance.isSharingVideo};
     stopFollowing();
 
@@ -1041,21 +885,14 @@ export class CallsController extends EventListenerBase<{
   ): Promise<ConferenceUpgrade> {
     const callId = instance.id;
     this.dispatchEvent('conferenceMigration', {instance, state: 'started'});
-    // * the conference is the call on screen - its top bar, its panel in place of the 1-on-1's, its
-    // * microphone and camera as the user left them - before the 1-on-1 ends here, so there is a working
-    // * mute and leave at every moment of the hand-off, however long the discard's answer takes (tdesktop
-    // * builds the conference's panel first, calls_instance.cpp:295). The answer only decides whose
-    // * conference stands: a competing one replaces this one below
-    // * the other side is being called into it from the moment it shows - by the hand-off, not an invitation
+    // * the conference is the call on screen before the 1-on-1 ends here, so mute and leave work at every moment of the hand-off however long the discard's answer takes (tdesktop builds the conference's panel first); the answer only decides whose conference stands, and the other side is called into it by the hand-off, not an invitation
     conference.registerHandoffPendingInvite(instance.interlocutorUserId.toPeerId(false));
-    // * the screen the user shares in the 1-on-1, taken before its capture stops with it
+    // Take a clone before hangUp stops the original screen capture.
     const screen = ScreenCaptureTransfer.cloneOf(instance.screenCaptureStream);
     groupCallsController.publishGroupCall(conference);
     const intent = this.followMediaIntent(conference, media, !!screen);
     this.carryCallMediaOver(conference, intent, announcedMuted);
-    // * closes the 1-on-1 at once (its capture with it), before the request goes out
     const discarding = instance.hangUp({_: 'phoneCallDiscardReasonMigrateConferenceCall', slug});
-    // * the screen goes on in the conference only from here, never while the 1-on-1 is the call
     if(screen) {
       this.carryScreenOver(conference, screen, intent);
     }
@@ -1063,8 +900,7 @@ export class CallsController extends EventListenerBase<{
       try {
         await discarding;
       } catch(err) {
-        // * closed here either way. Refused, the call has ended already - perhaps handed over by the
-        // * other side, which only the server's discard of it tells
+        // * closed here either way; refused, the call has ended already - perhaps handed over by the other side, which only the server's discard tells
         this.log.error('upgradeToConference: discarding the 1-on-1 failed', err);
         await this.waitForHandoffDiscard(handoff);
       }
@@ -1072,11 +908,7 @@ export class CallsController extends EventListenerBase<{
       this.conferenceHandoffs.delete(callId);
     }
 
-    // * both sides handed the call over at once, and the server took the other side's: both go to that
-    // * conference - ours is left and theirs joined, as a migration replaces a call, with nobody invited
-    // * to ours and nothing told about it. Ours is the call on screen by now, so this is a migration of
-    // * it: whatever the user has done in ours meanwhile stands - left, it is followed nowhere; theirs
-    // * takes the microphone and camera as the user wants them in ours
+    // * both sides handed the call over at once and the server took the other side's: both go to that conference - ours is left and theirs joined as a migration replaces a call, nobody invited, and whatever the user did in ours meanwhile stands (theirs takes the microphone and camera as they want them in ours)
     const {discardedWith} = handoff;
     if(discardedWith && discardedWith !== slug) {
       this.log.warn('upgradeToConference: the other side handed the call over first');
@@ -1091,8 +923,7 @@ export class CallsController extends EventListenerBase<{
       }
 
       const latest: CallMedia = {muted: intent.muted, video: intent.video};
-      // * the screen as ours shares it now - before it goes, which stops its capture: what it adopted or
-      // * the user started there, or what it has not adopted yet; nothing the user has stopped
+      // * the screen as ours shares it now, before its capture stops: what it adopted, what the user started there, or what it has not adopted yet; nothing the user has stopped
       const latestScreen = intent.touched.screen || !screen?.isLive ?
         ScreenCaptureTransfer.cloneOf(conference.screenCaptureStream) :
         screen.pass();
@@ -1115,12 +946,7 @@ export class CallsController extends EventListenerBase<{
     }
   }
 
-  /**
-   * The conference an upgrade makes, while it waits to take over, sends nothing the user has turned off
-   * in the 1-on-1: the microphone is cut there the moment it is muted here, never after a round trip,
-   * and opened again only as far as the join announced it - an unmute the server was not told of waits
-   * for the commit (`carryCallMediaOver`). Returns what stops following, after taking the latest state.
-   */
+  /** The conference an upgrade makes sends nothing the user has turned off in the 1-on-1: the microphone is cut there the moment it is muted here, and opened again only as far as the join announced it (`carryCallMediaOver`). Returns what stops following, after taking the latest state */
   private followCallMedia(instance: CallInstance, conference: GroupCallInstance, announcedMuted: boolean) {
     const follow = () => {
       if(conference.isClosing || !conference.streamManager) {
@@ -1140,12 +966,7 @@ export class CallsController extends EventListenerBase<{
     };
   }
 
-  /**
-   * What the user wants of the conference that took the call over, from the commit on: the call's state,
-   * then each press of the conference's own microphone or camera - read as the press is made, whether
-   * the conference's media can take it yet or not. Each press carries the state it asks for, which is
-   * stored as it is - never worked out from how many presses were made.
-   */
+  /** What the user wants of the conference that took the call over, from the commit on: the call's state, then each press of the conference's own microphone or camera, read as the press is made. Each press carries the state it asks for, stored as it is - never worked out from how many presses were made */
   private followMediaIntent(conference: GroupCallInstance, media: CallMedia, screen = false): CallMediaIntent {
     const intent: CallMediaIntent = {
       ...media,
@@ -1174,12 +995,7 @@ export class CallsController extends EventListenerBase<{
     return intent;
   }
 
-  /**
-   * After the commit the conference has the 1-on-1's last state: what the join could not announce - an
-   * unmute or a mute that came after it, the camera - is set once the server lists us in it. The user's
-   * own press of the microphone or the camera in the conference before that is newer, and wins: that
-   * part is not set.
-   */
+  /** After the commit the conference has the 1-on-1's last state: what the join could not announce is set once the server lists us in it, but the user's own press in the conference before that is newer and wins */
   private carryCallMediaOver(conference: GroupCallInstance, intent: CallMediaIntent, announcedMuted: boolean) {
     const {touched} = intent;
     const media: CallMedia = {muted: intent.muted, video: intent.video};
@@ -1224,13 +1040,7 @@ export class CallsController extends EventListenerBase<{
     conference.addEventListener('state', onState);
   }
 
-  /**
-   * The screen a 1-on-1 shared goes on in the conference that took it over: shared through the
-   * conference's own start (its order and its encryption) once the server lists us in it, with the
-   * capture taken from the 1-on-1 - the browser is not asked again. The user's own press of the screen in
-   * the conference before that wins, and so do its closing and another call replacing it: the capture is
-   * stopped then. A share that cannot start says so, and the conference goes on without it.
-   */
+  /** The screen a 1-on-1 shared goes on in the conference through its own start once the server lists us in it, with the capture taken from the 1-on-1 (the browser is not asked again). The user's own press of the screen in the conference before that wins, and so do its closing and another call replacing it: the capture stops then. A share that cannot start says so, and the conference goes on without it */
   private carryScreenOver(conference: GroupCallInstance, screen: ScreenCaptureTransfer, intent: CallMediaIntent) {
     const carry = () => {
       if(intent.touched.screen || !screen.isLive || conference.isClosing || !groupCallsController.isCurrentGroupCall(conference)) {
@@ -1256,7 +1066,6 @@ export class CallsController extends EventListenerBase<{
       return;
     }
 
-    // * a press of the screen settles it at once (after followMediaIntent has taken it)
     const onChange = () => {
       if(carry()) {
         conference.removeEventListener('state', onChange);
@@ -1267,7 +1076,6 @@ export class CallsController extends EventListenerBase<{
     conference.addEventListener('userMediaAction', onChange);
   }
 
-  /** The server's first discard of a call an upgrade of ours is handing over. */
   private noteHandoffDiscard(call: PhoneCall.phoneCallDiscarded) {
     const handoff = this.conferenceHandoffs.get(call.id);
     if(!handoff || handoff.discardedWith !== undefined) {
@@ -1287,7 +1095,6 @@ export class CallsController extends EventListenerBase<{
   }
 }
 
-// made once: a hot update keeps it and moves it onto the edited class (see @helpers/hotRegistry)
 const callsController = new CallsController();
 DEBUG && (MOUNT_CLASS_TO.callsController = callsController);
 export default callsController;

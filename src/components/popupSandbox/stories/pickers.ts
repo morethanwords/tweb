@@ -1,9 +1,3 @@
-/*
- * Popups that ask for something: a date, a peer, a country, a poll.
- *
- * Popup modules are imported inside `open()` — see the note in `confirmations.ts`.
- */
-
 import noop from '@helpers/noop';
 import {defineStories} from '../registry';
 import {NOW} from '../fixtures';
@@ -191,7 +185,6 @@ defineStories('Pickers', [
         import('@lib/solidjs/hotReloadGuardProvider')
       ]);
 
-      // a bot's `buttonTypeRequestPoll` with `quiz`: the kind of poll is fixed
       openCreatePollPopup({quiz: true, onSubmit: noop}, HotReloadGuard);
     }
   },
@@ -208,8 +201,6 @@ defineStories('Pickers', [
     }
   },
   {
-    // A poll answer's link, pressed: what it is and where it goes, before Open. The host is long, and its end is
-    // what names the site
     id: 'pollLink/preview',
     title: 'Poll link — open it',
     open: async(ctx) => {
@@ -257,9 +248,6 @@ defineStories('Pickers', [
     }
   },
   {
-    // The only popup that reserves room for a floating footer with `PopupElement.FooterPlaceholder`,
-    // and until now the only one without a story — so that reserve was rendered nowhere the
-    // sweep could see it. `enumerateDevices` needs no permission to answer, just a list.
     id: 'outputDevice',
     title: 'Audio output picker',
     open: async() => {
@@ -280,6 +268,4 @@ defineStories('Pickers', [
   }
 ]);
 
-// The sandbox reloads on an edit anyway (watchForEdits). Accepting here keeps an edit of a popup this story imports
-// from climbing through the story to the app's root once the sandbox has been opened on the dev server.
 if(import.meta.hot) import.meta.hot.accept();

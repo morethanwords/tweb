@@ -4,9 +4,6 @@ import {render} from 'solid-js/web';
 import type {PopupConfirmationOptions} from '@components/confirmationPopup';
 import pause from '@helpers/schedulers/pause';
 
-// * the switch of the keyboard and screen-reader layer in Settings → Experimental asks about the restart itself,
-// * instead of waiting for the check in the header (#746)
-
 const STORAGE_KEY = 'experimental_flags';
 
 const mocks = vi.hoisted(() => ({
@@ -21,7 +18,6 @@ vi.mock('@components/solidJsTabs/superTabProvider', () => ({
   useSuperTab: () => [mocks.tab]
 }));
 
-// * as the popup does it: the button is in the page by the time it shows, and the promise settles with the answer
 vi.mock('@components/confirmationPopup', () => ({
   default: (options: PopupConfirmationOptions) => new Promise<void>((resolve, reject) => {
     const element = document.createElement('button');
@@ -63,8 +59,7 @@ vi.mock('@components/rowTsx', () => {
   return {default: Row};
 });
 
-// * its props are read as they are asked for: every mount takes the modules anew (the flags are read as they load),
-// * and what this file renders is of another copy of Solid than the tab's signals
+// Read the save props on demand because vi.resetModules gives the tab's signals a different Solid instance from the test renderer.
 vi.mock('@components/saveButton', () => ({
   default: (props: {hasChanges: boolean, onClick: () => void}) => {
     mocks.save = props;
@@ -100,7 +95,6 @@ async function mount(options: {kept?: string[], a11y?: boolean} = {}) {
   if(options.kept) localStorage.setItem(STORAGE_KEY, JSON.stringify(options.kept));
   vi.resetModules();
   const modes = await import('@config/modes');
-  // * the layer of the running page, which the stored flag only becomes after a restart
   modes.default.a11y = !!options.a11y;
   const {default: ExperimentalTab} = await import('@components/sidebarLeft/tabs/experimental');
 
@@ -151,7 +145,6 @@ describe('Settings → Experimental: the keyboard and screen-reader switch', () 
     expect(mocks.popups.length).toBe(1);
     expect(mocks.popups[0].options.titleLangKey).toBe('Experimental.Restart.Title');
     expect(mocks.popups[0].options.descriptionLangKey).toBe('Experimental.A11y.RestartOn');
-    // * nothing is kept before the answer
     expect(mounted.kept()).toEqual([]);
     expect(mocks.reloadEveryTab).not.toHaveBeenCalled();
 
@@ -175,7 +168,6 @@ describe('Settings → Experimental: the keyboard and screen-reader switch', () 
     expect(mounted.kept()).toEqual([]);
     expect(mocks.reloadEveryTab).not.toHaveBeenCalled();
 
-    // * and asks again the next time
     mounted.input.click();
     expect(mocks.popups.length).toBe(2);
   });
@@ -209,7 +201,6 @@ describe('Settings → Experimental: the keyboard and screen-reader switch', () 
       document.body.removeEventListener('keydown', onKeyDown);
     }
 
-    // * Tab on Cancel and Enter on Restart go on as they did
     expect(heard).toEqual(['cancel Tab', 'restart Enter']);
   });
 

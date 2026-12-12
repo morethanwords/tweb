@@ -47,7 +47,6 @@ export default abstract class CallConnectionInstanceBase {
     ));
   }
 
-  /** A parsed JSON object received on the data channel. */
   protected onDataChannelMessage(message: Record<string, unknown>): void {}
 
   public createDescription() {

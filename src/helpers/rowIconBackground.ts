@@ -131,19 +131,11 @@ export function getRowIconBackgroundColor(icon: Icon) {
     ROW_ICON_COLOR_VALUES[hashIconName(icon) % ROW_ICON_COLOR_VALUES.length];
 }
 
-/**
- * Reproduces the Figma Row icon backdrop without mix-blend-mode.
- *
- * Figma draws a white 100% -> 0% alpha gradient at 14% fill opacity over an
- * opaque base color using plus-lighter. The blend can clip individual RGB
- * channels before the gradient reaches its top edge, so those clipping points
- * are emitted as extra CSS stops instead of approximating the result with two
- * colors.
- */
 export function getRowIconBackground(color: string) {
   const backdrop = hexToRgb(color);
   const offsets = new Set([0, 1]);
 
+  // Figma's plus-lighter gradient clips channels at different points, so include those stops to match its backdrop.
   backdrop.forEach((value, index) => {
     const maximumAddition = OVERLAY_COLOR[index] * OVERLAY_OPACITY;
     if(!maximumAddition || value + maximumAddition <= 255) {

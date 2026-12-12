@@ -7,7 +7,6 @@ export default function untrackActions<T extends Record<string, AnyFunction>>(ac
     const callback = actions[action];
     // @ts-ignore
     actions[action] = (...args: any[]) => {
-      // console.log('action', action, args);
       return untrack(() => callback(...args));
     };
   }

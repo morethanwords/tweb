@@ -3,11 +3,6 @@ import type {ColorRgba} from '@helpers/color';
 import {test} from './workerContext';
 import {preparePopupSandbox} from './popupSandbox.helpers';
 
-// A picture with transparent parts goes through the media editor as it is: its half-transparent parts keep their
-// colour (the editor's WebGL canvas takes what it draws as premultiplied, the picture is not), sharpening its edges
-// does not colour them, and as it is sent as a JPEG, which has no alpha, it is drawn on white - while editing as well
-// as in the JPEG, as an attachment is, not on black. Drawn by the browser's own WebGL here.
-
 const COLOR = [100, 50, 200] as const;
 
 test('a picture with transparent parts keeps its colours through the media editor, and goes on white as a JPEG', async({page, browserName}) => {
@@ -31,7 +26,6 @@ test('a picture with transparent parts keeps its colours through the media edito
       return canvas;
     };
 
-    /** A picture of the colour: its left half at one opacity, its right half at another */
     const picture = (left: number, right: number, [red, green, blue]: readonly number[] = [r, g, b]) => {
       const canvas = makeCanvas();
       const context = canvas.getContext('2d');
@@ -42,7 +36,6 @@ test('a picture with transparent parts keeps its colours through the media edito
       return canvas.toDataURL('image/png');
     };
 
-    /** As the editor draws it, with nothing adjusted but what is given */
     const drawEdited = async(mediaSrc: string, options: {sharpen?: number, contrast?: number, onWhite?: boolean} = {}) => {
       const canvas = makeCanvas();
       const gl = canvas.getContext('webgl', {preserveDrawingBuffer: true});
@@ -61,24 +54,18 @@ test('a picture with transparent parts keeps its colours through the media edito
       return canvas;
     };
 
-    /** The pixels at `x` on either side of the picture's middle */
     const read = (image: HTMLCanvasElement | ImageBitmap, ...xs: number[]) => {
       const context = drawMediaToCanvas(image).getContext('2d');
       return xs.map((x) => [...context.getImageData(x, height / 2, 1, 1).data] as ColorRgba);
     };
 
-    // * left: nothing; right: at half its opacity
     const halfTransparent = picture(0, 0.5);
     const plain = await drawEdited(halfTransparent);
-    // * left: at less than half its opacity; right: opaque - sharpened, the two sides of the edge keep the colour
     const sharpened = await drawEdited(picture(121 / 255, 1), {sharpen: 1});
     const whitened = await drawEdited(halfTransparent, {onWhite: true});
-    // * all but black, at an opacity on either side of the one where its premultiplied colour rounds to black: the
-    // * two sides alike, with the contrast lowered (an adjustment of no colour is not defined)
+    // Choose opacities on either side of the point where premultiplication rounds this near-black colour to black.
     const darkened = await drawEdited(picture(127 / 255, 128 / 255, [1, 1, 1]), {contrast: -0.5, onWhite: true});
 
-    // * as it is sent: a JPEG of the editor's layers - here of one not drawn on white, as where the picture does not
-    // * reach (rounding at its edge): what it leaves transparent is white all the same
     const resultCanvas = makeCanvas();
     const rendered = await renderToImage({
       context: {editorState: {stickersLayersInfo: {}}, imageQuality: 1},
@@ -90,7 +77,6 @@ test('a picture with transparent parts keeps its colours through the media edito
     });
     const bitmap = await createImageBitmap(rendered.getResult().blob);
 
-    // * a pixel of either half, and the two at the edge between them
     const halves = [width / 4, width * 3 / 4], edgeXs = [width / 2 - 1, width / 2];
     return {
       drawn: read(plain, ...halves),
@@ -106,7 +92,6 @@ test('a picture with transparent parts keeps its colours through the media edito
   };
 
   const [r, g, b] = COLOR;
-  // * half of the colour, half white
   const halfOnWhite = [...COLOR.map((channel) => Math.round((channel + 255) / 2)), 255] as ColorRgba;
 
   const white: ColorRgba = [255, 255, 255, 255];

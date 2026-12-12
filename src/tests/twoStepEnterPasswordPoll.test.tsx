@@ -1,9 +1,3 @@
-/*
- * Settings → Privacy → Two-Step Verification, the step that asks for the current password: while it is shown it asks
- * the server for the password's state every 10 s (to keep the hint and the SRP parameters current). Once the step is
- * left (its tab closes and its Solid root is disposed, scaffoldSolidJSTab.onCloseAfterTimeout) the asking stops; before,
- * it stopped only when the password was accepted, and every visit left a poll running for the rest of the session.
- */
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import {JSX} from 'solid-js';
@@ -46,7 +40,6 @@ vi.mock('@lib/richTextProcessor/wrapEmojiText', () => ({default: (text: string) 
 
 import TwoStepVerificationEnterPassword from '@components/sidebarLeft/tabs/2fa/enterPassword';
 
-// a password is set, with a hint
 const STATE = {_: 'account.password', pFlags: {has_password: true}, hint: 'pet'};
 
 afterEach(() => {

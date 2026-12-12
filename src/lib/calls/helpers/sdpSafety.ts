@@ -1,15 +1,5 @@
-/*
- * Guards for strings that get interpolated into an SDP we hand to the browser.
- *
- * SDP is line-oriented: a CR or LF inside an attribute value ends that line
- * early and everything after it is parsed as further SDP. On the P2P (1-on-1)
- * path the remote peer supplies ufrag / pwd / fingerprint directly, so without
- * this the peer writes our session description rather than just their half of
- * it (sdpBuilder addTransport interpolates all of them verbatim).
- *
- * These fields have no legitimate use for a line break, so a violation is a
- * signalling error to reject — not something to sanitise and carry on with.
- */
+// A CR or LF in an interpolated SDP value ends the line early, so a peer would write our session description. These fields
+// have no use for one: a violation is rejected, not sanitised.
 
 import type {GroupCallParticipantVideoSourceGroup} from '@layer';
 import type {GroupCallConnectionTransport, P2PMediaContent, P2PMessage, UpdateGroupCallConnectionData} from '@lib/calls/types';
@@ -27,14 +17,7 @@ function isNonEmptySdpString(value: unknown): value is string {
   return isSdpSafeString(value) && value.length > 0;
 }
 
-/**
- * Runtime validation for the peer-controlled InitialSetup JSON.
- *
- * This deliberately validates types as well as line safety. Template-string
- * interpolation calls Array#toString/Object#toString, so merely checking CR/LF
- * when the value happens to be a string lets a JSON array smuggle a second SDP
- * line through (for example, `["x\r\na=candidate:evil"]`).
- */
+/** Validates types as well as line safety: template interpolation calls toString, so a JSON array like `["x\r\na=candidate:evil"]` would smuggle a second SDP line. */
 export function isSdpSafeSetup(setup: unknown): setup is InitialSetup {
   if(!isRecord(setup) || setup['@type'] !== 'InitialSetup') {
     return false;
@@ -58,18 +41,8 @@ export function isSdpSafeSetup(setup: unknown): setup is InitialSetup {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Field-level guards for the other SDP sources.
-//
-// The InitialSetup check above covers the 1-on-1 transport. Everything else
-// the builders interpolate comes from JSON as well — the peer's
-// NegotiateChannels on the 1-on-1 path, the SFU's join answer and the
-// participants' source groups on the group path — and none of it has a
-// legitimate use for whitespace, let alone a line break. These validate the
-// shape the builders assume (an integer wherever `${n}` is emitted, a
-// printable token wherever a string is) and bound every array, so a value can
-// neither end a line early nor make the builder stringify an object.
-// ---------------------------------------------------------------------------
+// Everything else the builders interpolate also comes from peer/SFU JSON: validate the shape they assume (an integer wherever
+// `${n}` is emitted, a printable token for strings) and bound every array.
 
 const SDP_TOKEN = /^[\x21-\x7e]{1,256}$/;
 const SETUP_ROLES = new Set(['active', 'passive', 'actpass']);
@@ -92,8 +65,7 @@ function isSdpToken(value: unknown): value is string {
   return typeof value === 'string' && SDP_TOKEN.test(value);
 }
 
-// Optional string fields travel as '' when absent (tgcalls emits
-// `subtype: ""` on every feedback type, candidates carry empty rel-addr).
+// Optional string fields travel as '' when absent (tgcalls emits `subtype: ""`).
 function isOptionalSdpToken(value: unknown): boolean {
   return value === undefined || value === '' || isSdpToken(value);
 }
@@ -102,9 +74,7 @@ function isSdpInteger(value: unknown, max = Number.MAX_SAFE_INTEGER): value is n
   return Number.isInteger(value) && (value as number) >= 0 && (value as number) <= max;
 }
 
-// An SSRC: a 32-bit integer, as a number or (tgcalls) a decimal string. The
-// server sends its sources as SIGNED int32 (fromTelegramSource turns them back
-// into the unsigned value the SDP carries), so negatives are ordinary here.
+// A 32-bit integer, as a number or a decimal string; the server sends sources signed, so negatives are ordinary.
 function isSdpSsrc(value: unknown): boolean {
   const n = typeof value === 'string' && /^-?\d{1,10}$/.test(value) ? Number(value) : value;
   return Number.isInteger(n) && (n as number) >= -0x80000000 && (n as number) <= 0xffffffff;
@@ -161,10 +131,7 @@ function isSdpSafeSsrcGroups(value: unknown, key: 'ssrcs' | 'sources'): boolean 
   });
 }
 
-// The group-call validators name the offending field instead of answering
-// false: the SFU's answer is opaque server data, and a rejected join has to say
-// which field it rejected before anyone can tell a hostile relay from an
-// honest one the validator did not anticipate. `undefined` means safe.
+// Group-call validators name the offending field (`undefined` means safe): a rejected join has to say which one.
 function unsafePayloadTypes(value: unknown, path: string): string | undefined {
   if(!isBoundedArray(value, MAX_PAYLOAD_TYPES)) return path;
   for(let i = 0; i < value.length; ++i) {
@@ -221,11 +188,6 @@ function unsafeTransport(value: unknown): string | undefined {
   }
 }
 
-/**
- * The peer's NegotiateChannels contents (1-on-1): every field SDPBuilder.addP2p
- * emits — rtpmap, fmtp, rtcp-fb, extmap, ssrc-group and the content's ssrc,
- * which doubles as its mid.
- */
 export function isSdpSafeContents(contents: unknown): contents is P2PMediaContent[] {
   return isBoundedArray(contents, MAX_CONTENTS) && contents.every((content) => {
     return isRecord(content) &&
@@ -237,10 +199,7 @@ export function isSdpSafeContents(contents: unknown): contents is P2PMediaConten
   });
 }
 
-/**
- * A negotiation's id (1-on-1): kept for the rest of the call once handled, and echoed in our answer. tgcalls
- * makes it of a uint32, this client of a counter.
- */
+/** Kept for the rest of the call and echoed in our answer; tgcalls makes it a uint32, this client a counter. */
 export function isSdpSafeExchangeId(value: unknown): value is string {
   return isSdpToken(value);
 }
@@ -250,11 +209,7 @@ function isAbsent(value: unknown): value is undefined | null {
   return value === undefined || value === null;
 }
 
-/**
- * The peer's Candidates (1-on-1). None of it goes into an SDP, but all of it is kept: a candidate waits for the
- * negotiation it belongs to, and one that belongs to none waits for the rest of the call. So each field the
- * queue keeps has a type and a length, and a message carries no more candidates than the queue holds.
- */
+/** None of it goes into an SDP but all of it is kept (a candidate waits for its negotiation), so each field has a type and a length and the count is bounded. */
 export function isSdpSafeCandidates(message: unknown): message is Candidates {
   return isRecord(message) &&
     message['@type'] === 'Candidates' &&
@@ -271,18 +226,11 @@ export function isSdpSafeCandidates(message: unknown): message is Candidates {
     });
 }
 
-/** A participant's `video` / `presentation` source groups (group calls). */
 export function isSdpSafeSourceGroups(groups: unknown): groups is GroupCallParticipantVideoSourceGroup[] {
   return isSdpSafeSsrcGroups(groups, 'sources');
 }
 
-/**
- * The SFU's join answer / updateGroupCallConnection params (group calls): the
- * transport and codec tables SDPBuilder.addConference and fixLocalOffer emit.
- * Also covers the presentation upgrade answer (the same shape minus audio).
- * Returns the path of the first field that cannot be interpolated, or
- * undefined when the whole answer is safe.
- */
+/** Returns the path of the first field that cannot be interpolated, or undefined when safe. */
 export function getUnsafeConnectionDataReason(data: unknown): string | undefined {
   if(!isRecord(data)) return 'data';
   const transport = unsafeTransport(data.transport);

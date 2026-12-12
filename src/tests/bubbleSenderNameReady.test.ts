@@ -5,12 +5,6 @@ import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import '@helpers/peerIdPolyfill';
 import type {Message} from '@layer';
 
-/**
- * A bubble is attached, and the chat keeps its scroll, only once the loads its render reports have settled
- * (`promises`). The sender's name comes after an await (its text, its emoji status), so it is one of them: a
- * bubble attached before it gets its name a frame later, a line taller, and moves everything below it.
- */
-
 const pendingTitles = new Map<PeerId, CancellablePromise<string>>();
 vi.mock('@components/wrappers/getPeerTitle', () => ({
   default: (options: {peerId: PeerId}) => {
@@ -26,7 +20,6 @@ let ChatBubbles: typeof import('@components/chat/bubbles').default;
 beforeAll(async() => {
   ChatBubbles = (await loadChatBubbles()).bubbles.default;
   (await import('@stores/appState')).setAppStateSilent('appConfig', {});
-  // * the bubble's time is formatted in the language's locale
   await (await import('@lib/langPack')).default.getCacheLangPackAndApply();
 }, LOAD_CHAT_BUBBLES_TIMEOUT);
 
@@ -67,7 +60,6 @@ function settled(promise: Promise<unknown>) {
   };
 }
 
-/** A group's message from someone else: the first of its sender's, so it shows their name */
 async function renderGroupMessage(changes: Partial<Message.message> = {}) {
   const message = {
     _: 'message',
@@ -118,8 +110,6 @@ test('a name that fails to render does not end the wait for the bubble\'s other 
 
 test('the render of a group message replying with a quote waits for the name of the one it replies to', async() => {
   const REPLIED_ID = 7 as PeerId;
-  // * a reply to someone else's message, quoting several lines of it: the quote is taller than a reply's least height,
-  // * so a name line drawn after the bubble is attached would make it grow
   const {bubble, loads} = await renderGroupMessage({
     reply_to: {
       _: 'messageReplyHeader',

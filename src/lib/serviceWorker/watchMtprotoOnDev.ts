@@ -26,25 +26,5 @@ export function watchMtprotoOnDev({connectedWindows, onWindowConnected}: Args) {
     } else {
       logMtprotoBug.debug('has-windows');
     }
-
-    // const timeout = self.setTimeout(() => {
-    //   if(!connectedWindows.size) return;
-
-    //   logMtprotoBug.debug('triggered');
-
-    //   if(_mtprotoMessagePort) serviceMessagePort.detachPort(_mtprotoMessagePort);
-    //   else serviceMessagePort.cancelAllTasks();
-    //   logMtprotoBug.debug('cleared port ', _mtprotoMessagePort ? 'attached' : 'all');
-
-    //   const it = connectedWindows.values().next();
-    //   if(!it.done) {
-    //     sendMessagePort(it.value);
-    //     logMtprotoBug.debug('updated port');
-    //   }
-    // }, 0.5e3);
-
-  // serviceMessagePort.invoke('pingMtProtoWorker', undefined).catch(noop).finally(() => {
-  //   self.clearTimeout(timeout);
-  // });
   }, 2e3);
 }

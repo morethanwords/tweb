@@ -49,30 +49,19 @@ import {showPremiumGiftsToast} from '@components/popups/myQrCode/premiumToast';
 import {OPEN_MS, revealOpening, sampledKeyframes, SHEET_CLOSE_MS, SHEET_EASING, SHEET_OPEN_MS, sheetEase} from '@components/popups/myQrCode/reveal';
 import styles from '@components/popups/myQrCode.module.scss';
 
-// `QrShareView`'s wave: a new colour spreads from the card over 600 ms, quick at first and gliding long (1 - (1 - t)^2.4)
 const WAVE_MS = 600;
 const WAVE_EASING = 'cubic-bezier(.2, .65, .35, 1)';
-// … past the farthest corner by this much, so its soft edge leaves the screen
 const WAVE_OVERSHOOT = 60;
-// the island's buttons fade into the sheet as it starts growing, and back as it ends shrinking
 const ISLAND_FADE_MS = 90;
-// the sheet's content rises this far into place with it (`drawSheet`), and goes over this time as it closes
 const SHEET_CONTENT_RISE = 14, SHEET_CONTENT_OUT_MS = 170;
-// at the reduced level the sheet fades (the stylesheet's time)
 const SHEET_FADE_MS = 200;
 
 type WaveOrigin = {x: number, y: number, width: number, height: number};
 
-/**
- * The backdrop: gradient layers one over the other. A colour the user picks spreads from the card as a growing circle
- * with a light ring at its front (Android's wave); one that comes otherwise fades in over the old one.
- */
 function Backdrop(props: {
   css: () => string,
   colorsKey: () => string,
-  /** Where the wave starts (the card's middle), in the surface's box */
   origin: () => WaveOrigin,
-  /** The ring's colour: the new centre, most of the way to white */
   ringColor: () => string,
   wave: () => boolean
 }) {
@@ -112,7 +101,6 @@ function Backdrop(props: {
     const css = props.css(), key = props.colorsKey();
     if(!css) return;
 
-    // the same colours on another size: the layer is redrawn where it stands
     if(stack.current && key === shownKey) {
       stack.current.style.backgroundImage = css;
       return;
@@ -121,14 +109,12 @@ function Backdrop(props: {
     shownKey = key;
     const layer = document.createElement('div');
     layer.style.backgroundImage = css;
-    // the first one comes with the screen, at once
     stack.set(layer, {instant: !stack.current, reveal});
   });
 
   return host;
 }
 
-/** Once the popup has faded in: its own `opacity` transition has ended, or its time is out (one that did not run) */
 function fadedIn(popup: HTMLElement) {
   return new Promise<void>((resolve) => {
     const done = () => {
@@ -148,9 +134,7 @@ function MyQrCodePopup(props: {
   peer: User.user,
   title: string,
   shareTheme?: ShareTheme,
-  /** The own profile, or a public channel the user may change the info of: the theme can be set */
   canEdit?: boolean,
-  /** `tg://settings/qr-code/share`: the Share button flashes once the screen is up, the way tdesktop points at it */
   highlightShare?: boolean
 }) {
   const {managers, peerId, peer} = props;
@@ -176,14 +160,11 @@ function MyQrCodePopup(props: {
   managers.appProfileManager.getProfileByPeerId(peerId).catch(noop);
 
   const [backdrops] = createResource(() => managers.appProfileManager.getShareThemeBackdrops().catch((): ShareThemeBackdropOption[] => undefined));
-  // the served colours, else Android's built-in table (`backdropTable`)
   const palette = createMemo(() => usableBackdrops(backdrops()));
   const appearance = createMemo(() => shareThemeToAppearance(shareTheme(), palette()));
   const colors = createMemo(() => backdropColors(appearance().backdrop));
 
-  /* The link and what is written under the code */
   const username = createMemo(() => getPeerActiveUsernames(peer)[0]);
-  // the own profile: username, phone or a contact link, and the fee code; anyone else: a plain link
   const own = createQrLink({managers, peer: peer as User.user, enabled: isSelf});
   const url = createMemo(() => {
     if(own.enabled) return own.url();
@@ -199,7 +180,6 @@ function MyQrCodePopup(props: {
     return {text: props.title.toUpperCase(), kind: 'name'};
   });
 
-  /* The geometry, read once and on resize */
   const [size, setSize] = createSignal({width: 0, height: 0});
   let surfaceElement: HTMLDivElement;
   useObserveResize(() => surfaceElement, (entry) => {
@@ -208,7 +188,6 @@ function MyQrCodePopup(props: {
   });
 
   const ready = () => size().width > 0;
-  // the fee pill, or for a contact link the time left, stands under the card
   const pillShown = () => own.fee.visible() || own.kind() === 'contact';
   const surface = createMemo(() => surfaceGeometry(size().width, size().height, {captioned: !!caption(), pill: pillShown()}));
   const cardRect = createMemo<Rect>(() => {
@@ -217,16 +196,13 @@ function MyQrCodePopup(props: {
   });
   const gradient = createMemo(() => backdropGradient(colors(), surface()));
 
-  /* Editing: a choice shows at once and is saved after a pause (`themeSaver`) */
   const saver = createThemeSaver({
     account,
     peerId,
     save: ({theme, shown}) => accountManagers.appProfileManager.setShareTheme(peerId, theme, shown),
-    // the manager has put the full peer back; the screen keeps the choice, as on Android
     onError: () => toastNew({langPackKey: 'Error.AnError'})
   });
 
-  // the colour a gift gives way to: the last one shown
   let lastColor: Appearance;
   createEffect(() => {
     const current = appearance();
@@ -235,13 +211,9 @@ function MyQrCodePopup(props: {
     }
   });
 
-  // a colour of the built-in table has no server id: it shows at once, and is saved once the served list has come, by
-  // its name (`QrShareServer.backdropWaitsForIds`)
   let waitsForIds = false;
   const commit = (next: Appearance, giftInput?: InputSavedStarGift) => {
     changedByUser = true;
-    // a built-in colour remembered from before the served list came (the colour a gift gives way to) is the served one
-    // of its name by now
     const list = palette();
     if(waitsForServedId(next) && list !== BUILT_IN_BACKDROPS) {
       next = withBackdrop(next, list, list.find((option) => option.name === next.backdrop.name));
@@ -256,21 +228,17 @@ function MyQrCodePopup(props: {
       setShareTheme(toSave.shown);
       saver.schedule(toSave);
     } else if(next.kind === 'gift') {
-      // a gift nothing names cannot be saved, and an earlier choice still waiting is outdated
       setShareTheme({_: 'shareThemeGift', stargift: next.gift});
       saver.cancel();
     }
   };
 
-  // the served list has come: the colour waiting for it is saved by its id, or, missing from it, becomes the default
   createEffect(on(palette, (list) => {
     if(!waitsForIds || list === BUILT_IN_BACKDROPS) return;
     const current = untrack(appearance);
     commit(withBackdrop(current, list, list.find((option) => option.name === current.backdrop.name)));
   }, {defer: true}));
 
-  // the screen goes away with a built-in colour still waiting: it is saved by its name once the served list has come, on
-  // the account it was chosen on
   const saveWhenServed = () => {
     if(!waitsForIds) return;
     const waiting = untrack(appearance);
@@ -285,7 +253,6 @@ function MyQrCodePopup(props: {
   const toggleEmoji = (emoji: ThemeEmoji) => commit(withEmojiToggled(appearance(), emoji, lastColor ?? withBackdrop(appearance(), palette())));
   const pickEmoji = (docId: DocId) => toggleEmoji({documentId: docId});
   const pickGift = ({gift, input}: ThemeGift) => {
-    // the gift on show tapped again goes, and the last colour comes back, as on Android
     if(appearance().kind === 'gift' && appearance().gift?.id === gift.id) {
       commit(lastColor ?? withBackdrop(appearance(), palette()));
       return;
@@ -295,7 +262,6 @@ function MyQrCodePopup(props: {
     if(next) commit(next, giftToInput(gift, isSelf, input));
   };
 
-  /* The panels: the island's buttons open one, the card makes room above it */
   type PanelId = 'colors' | 'emoji' | 'gifts';
   const PANELS: {id: PanelId, icon: Icon, iconClass: string, title: LangPackKey}[] = [
     {id: 'colors', icon: 'colorize', iconClass: styles.iconColors, title: 'QRCode.Colors'},
@@ -303,14 +269,11 @@ function MyQrCodePopup(props: {
     {id: 'gifts', icon: 'gift', iconClass: styles.iconGifts, title: 'StarGiftTitle'}
   ];
   const [panel, setPanel] = createSignal<PanelId>();
-  // what the sheet holds: the panel open, and the one it closes with until it has shrunk into the island
   const [shownPanel, setShownPanel] = createSignal<PanelId>();
-  // a panel is built when it is first opened, and kept: the emoji tab and the gifts are costly to build
   const [visited, setVisited] = createSignal<PanelId[]>([]);
   const buttons: {[id in PanelId]?: HTMLElement} = {};
   let sheetElement: HTMLDivElement;
 
-  // the sheet is named after the panel on show; closed, it is hidden from everything
   const panelTitle = () => {
     const shown = PANELS.find((item) => item.id === panel());
     return shown && I18n.format(shown.title, true);
@@ -318,7 +281,6 @@ function MyQrCodePopup(props: {
 
   const fullSheetHeight = createMemo(() => sheetHeightFor(size().height, size().width));
   const sheetSize = createMemo(() => ({width: size().width - 2 * SHEET_INSET, height: fullSheetHeight()}));
-  // the gifts shrink the sheet to one row for up to three, and to the empty state for none (`QrShareView.updateSheetH`)
   const [giftsLayout, setGiftsLayout] = createSignal<GiftsLayout>();
   const sheetHeight = createMemo(() => {
     const full = fullSheetHeight();
@@ -329,22 +291,16 @@ function MyQrCodePopup(props: {
 
   const navigationItem: NavigationItem = {
     type: 'dropdown',
-    // Escape, and the back of a phone: the panel first, the popup after
     onPop: () => {
       closePanel(true);
     }
   };
 
-  /* The island grows into the sheet and back, as on Android (`stepSheet`, `drawSheet`): the sheet's clip goes between
-     their shapes on one quick-then-soft curve, 420 ms open and 360 ms closed. The island's buttons give way to the
-     sheet as it starts and come back as it ends; the content comes with the sheet, rising 14 px into place, and goes
-     first as it closes, over 170 ms. A turn midway starts from where the shape stands. */
   let islandElement: HTMLDivElement;
   let morph: Animation[] = [], closeTimer: number;
   // the card moves for a panel over its transition, and only then: the screen's geometry changing (its first measure as
   // it opens, a pill or a caption that comes later, a resize) puts it in its place at once
   const [cardMoving, setCardMoving] = createSignal(false);
-  // the panel on show, and the card's move to make room for it: together, so that the move has its transition
   const changePanel = (id: PanelId | undefined) => batch(() => {
     setCardMoving(liteMode.isAvailable('motion'));
     setPanel(id);
@@ -362,7 +318,6 @@ function MyQrCodePopup(props: {
     clearTimeout(closeTimer);
     if(!liteMode.isAvailable('motion') || !islandElement) {
       stopMorph();
-      // at the reduced level the sheet fades, its content in it
       if(!open) closeTimer = window.setTimeout(finishClose, liteMode.isAvailable('animations') ? SHEET_FADE_MS : 0);
       return;
     }
@@ -379,7 +334,6 @@ function MyQrCodePopup(props: {
         sheetElement.animate({opacity: [0, 1]}, {duration: ISLAND_FADE_MS}),
         islandElement.animate({opacity: [1, 0]}, {duration: ISLAND_FADE_MS, fill: 'forwards'})
       );
-      // the content with the sheet: whole once it is 80% of the way
       if(content) morph.push(content.animate(sampledKeyframes((u) => {
         const shown = Math.min(1, sheetEase(u) / 0.8);
         return {opacity: shown, transform: `translateY(${(1 - shown) * SHEET_CONTENT_RISE}px)`};
@@ -389,7 +343,6 @@ function MyQrCodePopup(props: {
     }
 
     if(content) morph.push(content.animate(sampledKeyframes((u) => ({opacity: (1 - u) ** 1.7})), {duration: SHEET_CONTENT_OUT_MS, fill: 'forwards'}));
-    // the last of it, where the shapes are one, hands over to the island
     const handover = {duration: SHEET_CLOSE_MS, fill: 'forwards'} as const;
     const shape = sheetElement.animate({clipPath: [from, islandShape]}, {...handover, easing: SHEET_EASING});
     morph.push(
@@ -406,7 +359,6 @@ function MyQrCodePopup(props: {
 
     changePanel(undefined);
     if(!fromNavigation) appNavigationController.removeItem(navigationItem);
-    // the focus goes back to the button that opened it
     if(Modes.a11y) buttons[opened]?.focus();
   }
 
@@ -416,7 +368,6 @@ function MyQrCodePopup(props: {
       return;
     }
 
-    // collectibles as a theme are for Premium; the colours and the preset emoji are for everyone
     if(id === 'gifts' && !rootScope.premium) {
       showPremiumGiftsToast();
       return;
@@ -430,7 +381,6 @@ function MyQrCodePopup(props: {
     });
     if(!wasOpen) appNavigationController.pushItem(navigationItem);
     if(Modes.a11y) {
-      // into the panel, onto the pressed one, else the first
       nodeFrame(sheetElement, () => {
         const target = sheetElement.querySelector<HTMLElement>(`[data-panel="${id}"] [aria-pressed="true"]`) || sheetElement.querySelector<HTMLElement>(`[data-panel="${id}"] button`);
         target?.focus();
@@ -438,7 +388,6 @@ function MyQrCodePopup(props: {
     }
   };
 
-  // a press on the backdrop puts the panel away
   const onSurfacePointerDown = (event: PointerEvent) => {
     if(!panel()) return;
     const target = event.target as HTMLElement;
@@ -453,7 +402,6 @@ function MyQrCodePopup(props: {
 
   if(props.canEdit) preloadAppliedEmoji(managers);
 
-  /* Copy: the picture is made at the click, from what the screen holds */
   let getQr: () => HTMLCanvasElement | undefined = noop as any;
   let getField: () => HTMLCanvasElement | undefined = noop as any;
   let cached: {key: string, qr: HTMLCanvasElement, field: HTMLCanvasElement | undefined, image: Promise<Blob>};
@@ -487,15 +435,11 @@ function MyQrCodePopup(props: {
     expiringToast: () => own.fee.isExpiring() ? 'QRCode.NoPaid.Toast.Expiring' : 'QRCode.LinkExpiring'
   });
 
-  // the backdrop's wave goes for a new colour; the card itself stands still, at its size, whatever changes (Android
-  // bounces it for a pick)
   const colorsKey = () => [colors().center, colors().mid, colors().edge, colors().vertical].join();
-  // the card's middle on screen, with a panel's lift and shrink
   const cardMiddle = () => cardRect().top + (cardLayout()?.shift ?? 0) + surface().card.height * (cardLayout()?.scale ?? 1) / 2;
   let cardPlace: HTMLDivElement;
 
-  // the export buttons step back for a panel, and while the free code runs on its minute: such a code is not one to
-  // hand out, as on Android; nor is one of the other kind, still on screen while the code asked for is on its way
+  // Android keeps the free-minute code on screen only. While a mode change is pending, the visible QR still belongs to the previous mode.
   const exportAway = () => !!panel() || own.fee.mode() === 'temporary' || own.fee.pending();
 
   let shareButton: HTMLElement;
@@ -509,15 +453,9 @@ function MyQrCodePopup(props: {
 
   const label = () => `${I18n.format('QRCode.Title', true)}: ${props.title}, ${url()}`;
 
-  /* The screen's open, as on Android (`QrShareView.setReveal`) but where it stands: the popup fades in, the controls
-     grow from 0.85 on a spring (860 ms), the code builds itself in its place once the screen is in, and the emoji pop
-     in once it is open. Android also raises the screen 64 px and grows the card: here the code does not fly in. The
-     close is the popup's fade. Below the full level everything is there at once. */
-  // when the code's build began (0: it builds nothing), and when the open ended, for the emoji
   const [introStart, setIntroStart] = createSignal<number>();
   const [opened, setOpened] = createSignal<number>();
   const growControls = () => {
-    // what is on show of the controls, and the pill under the card
     const controls = [
       ...surfaceElement.querySelectorAll<HTMLElement>(`.${styles.close}, .${styles.copy}, .${styles.bar} .${styles.control}, .${styles.island}`),
       ...[...cardPlace.children].slice(1) as HTMLElement[]
@@ -567,7 +505,6 @@ function MyQrCodePopup(props: {
           '--qr-control': colors().control,
           '--qr-mid': colors().mid,
           '--qr-ink': colors().ink,
-          // what reads on a pill of the foreground's colour: the ink, made for white, or white on the dark foreground
           '--qr-on-foreground': colors().foreground === '#ffffff' ? colors().ink : '#ffffff'
         }}
       >
@@ -584,14 +521,12 @@ function MyQrCodePopup(props: {
           height={() => size().height}
           focus={() => ({x: size().width / 2, y: cardMiddle()})}
           opened={opened}
-          // the backdrop moves the pattern under a finger; the card, the panels and the buttons keep their presses, and an open panel its backdrop
           canDrag={(target) => !panel() && !target.closest(`.${styles.cardPlace}, .${styles.sheet}, .${styles.island}, .${styles.control}, .${styles.close}`)}
           fieldRef={(get) => { getField = get; }}
         />
         <div
           ref={cardPlace}
           class={classNames(styles.cardPlace, cardMoving() && styles.cardPlaceMoving)}
-          // a move a newer one interrupts is cancelled, not ended: the newer one's end ends it
           onTransitionEnd={(event) => event.target === event.currentTarget && setCardMoving(false)}
           style={{
             left: cardRect().left + 'px',
@@ -617,7 +552,6 @@ function MyQrCodePopup(props: {
         <Show when={props.canEdit}>
           <div
             class={classNames(styles.sheet, panel() && styles.sheetOpen, !panel() && shownPanel() && styles.sheetClosing)}
-            // what is shrinking away is out of reach already
             inert={Modes.a11y && !panel() && !!shownPanel()}
             ref={sheetElement}
             id="qr-sheet"
@@ -714,7 +648,6 @@ export default async function showMyQrCodePopup(peerId: PeerId = rootScope.myId,
   ));
 }
 
-/** The own profile, or a channel with a public username whose info the user may change (the server takes no other) */
 async function canEditShareTheme(managers: AppManagers, peerId: PeerId) {
   if(peerId === rootScope.myId) return true;
   if(peerId.isUser()) return false;

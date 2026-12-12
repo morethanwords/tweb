@@ -1,11 +1,5 @@
-/**
- * Will be used for FILE_REFERENCE_EXPIRED
- * @param key
- * @param wasObject
- * @param newObject
- */
 export default function safeReplaceArrayInObject<K>(key: K, wasObject: any, newObject: any) {
-  if('byteLength' in newObject[key]) { // Uint8Array
+  if('byteLength' in newObject[key]) {
     newObject[key] = [...newObject[key]];
   }
 
@@ -15,7 +9,6 @@ export default function safeReplaceArrayInObject<K>(key: K, wasObject: any, newO
       wasObject[key][i] = v;
     });
 
-    /* wasObject[key].set(newObject[key]); */
     newObject[key] = wasObject[key];
   }
 }

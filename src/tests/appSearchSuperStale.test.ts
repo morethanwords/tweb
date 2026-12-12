@@ -59,14 +59,10 @@ describe('AppSearchSuper stale loads', () => {
   });
 });
 
-// * A deleted message leaves the left column's search of all chats: its row stayed among what was found, and opened
-// * nothing. Only its rows go - what was fetched and where the next page goes on from stay as they were (a deleted
-// * message has no message behind it, and is not drawn from that list again)
 describe('AppSearchSuper deleted messages', () => {
   const ALICE = 10 as PeerId;
   const CHANNEL = -20 as PeerId;
 
-  // * a search of a tab of files, shown, and of the Chats tab's messages, whose rows are dialog elements
   function createSearch() {
     const found = [{peerId: ALICE, mid: 5}, {peerId: CHANNEL, mid: 5}, {peerId: CHANNEL, mid: 6}];
     const filesContent = document.createElement('div');
@@ -87,7 +83,6 @@ describe('AppSearchSuper deleted messages', () => {
       usedFromHistory: {inputMessagesFilterDocument: 3},
       selection: {isSelecting: false, deleteSelectedMids: vi.fn()},
       lazyLoadQueue: {delete: vi.fn()},
-      // * a list that shrank to its end: scrolled up by the browser, so a scroll's own check takes it for one going up
       scrollable: {scrollSize: 500, clientSize: 500, scrollPosition: 0, onScrollOffset: 300, lastScrollDirection: -1, onScrolledBottom: vi.fn()}
     };
 
@@ -100,15 +95,12 @@ describe('AppSearchSuper deleted messages', () => {
 
     proto.removeDeletedMessagesRows.call(self, CHANNEL, [5]);
 
-    // * Alice's message of the same id is another message
     expect(shown(files)).toEqual([`${ALICE}_5`, `${CHANNEL}_6`]);
     expect(shown(chats)).toEqual([]);
     expect(dialogElement.remove).toHaveBeenCalled();
-    // * a tile whose picture was still to load is not loaded for nothing
     expect(self.lazyLoadQueue.delete.mock.calls.map(([{div}]: [{div: HTMLElement}]) => getBubbleFullMid(div))).toEqual([`${CHANNEL}_5`, `${CHANNEL}_5`]);
     expect(self.historyStorage.inputMessagesFilterDocument).toHaveLength(3);
     expect(self.usedFromHistory.inputMessagesFilterDocument).toBe(3);
-    // * the tab shown, its end in view now, asks for its next page
     await vi.waitFor(() => expect(self.scrollable.onScrolledBottom).toHaveBeenCalledOnce());
   });
 

@@ -48,7 +48,6 @@ import StickerType from '@config/stickerType';
 import readValue from '@helpers/solid/readValue';
 import {MEDIA_SPOILER_CLASS} from '@components/wrappers/mediaSpoilerClass';
 
-// https://github.com/telegramdesktop/tdesktop/blob/master/Telegram/SourceFiles/history/view/media/history_view_sticker.cpp#L40
 export const STICKER_EFFECT_MULTIPLIER = 1 + 0.245 * 2;
 const EMOJI_EFFECT_MULTIPLIER = 3;
 const UNMOUNT_THUMBS = true;
@@ -57,7 +56,6 @@ const locksUrls: {[docId: string]: string} = {};
 
 export const videosCache: {[key: string]: Promise<any>} = {};
 
-// * neither the premium lock nor a spoiler over the sticker is its thumbnail
 const getThumbFromContainer = (container: HTMLElement) => {
   let element = container.firstElementChild as HTMLElement;
   while(element && (element.classList.contains('premium-sticker-lock') || element.classList.contains(MEDIA_SPOILER_CLASS))) {
@@ -133,7 +131,6 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
   }
 
   if(stickerType === StickerType.Lottie) {
-    // LottieLoader.loadLottie();
     lottieLoader.loadLottieWorkers();
   }
 
@@ -143,9 +140,6 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
       div.dataset.stickerEmoji = emoji;
     }
 
-    // div.dataset.stickerPlay = '' + +(play || false);
-    // div.dataset.stickerLoop = '' + +(loop || false);
-
     div.classList.add('media-sticker-wrapper');
   });
 
@@ -153,38 +147,6 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
     play = false;
     loop = false;
   }
-
-  /* if(stickerType === 3) {
-    const videoRes = wrapVideo({
-      doc,
-      boxWidth: width,
-      boxHeight: height,
-      container: div,
-      group,
-      lazyLoadQueue,
-      middleware,
-      withoutPreloader: true,
-      loadPromises,
-      noPlayButton: true,
-      noInfo: true
-    });
-
-    if(videoRes.thumb) {
-      if(videoRes.thumb.images.thumb) {
-        videoRes.thumb.images.thumb.classList.add('media-sticker', 'thumbnail');
-        videoRes.thumb.images.thumb.setAttribute('alt', '');
-      }
-
-      if(videoRes.thumb.images.full) {
-        videoRes.thumb.images.full.classList.add('media-sticker');
-        videoRes.thumb.images.full.setAttribute('alt', '');
-      }
-    }
-
-    return videoRes.loadPromise;
-  } */
-
-  // console.log('wrap sticker', doc, div, onlyThumb);
 
   let cacheContext: ThumbCache;
   const getCacheContext = (type: string = cacheContext?.type) => {
@@ -195,8 +157,6 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
 
   const effectThumb = getStickerEffectThumb(doc);
   if(isOut !== undefined && effectThumb) {
-    // * turned toward the middle of the chat from whichever side the message is on (CSS, so a
-    // * language switched on the fly turns it too)
     div.forEach((div) => div.classList.add(isOut ? 'reflect-x-at-end' : 'reflect-x-at-start'));
   }
 
@@ -240,10 +200,6 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
   };
   let loadThumbPromise = deferredPromise<void>();
   let haveThumbCached = false;
-  // per-container appearance controller - the single owner of the thumb/underlay/
-  // canvas layering; adopts a previous generation's media as the bottom layer
-  // (replacing the old isEmptyContainer occupancy gate) and retires it only under
-  // a provably presented upper layer
   const thumbKey = doc.id + '-' + lottieCachedThumbToneIndex;
   const appearances = (div as HTMLElement[]).map((container) => createStickerAppearance({
     container,
@@ -261,11 +217,9 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
       isThumbNeededForType ||
       onlyThumb
     ) &&
-    withThumb !== false/*  && doc.thumbs[0]._ !== 'photoSizeEmpty' */
+    withThumb !== false
   ) {
     let thumb = lottieCachedThumb || doc.thumbs[0];
-
-    // console.log('wrap sticker', thumb, div);
 
     if('url' in thumb) {
       haveThumbCached = true;
@@ -294,41 +248,6 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
 
         const {svg} = createSvgFromBytes((thumb as PhotoSize.photoStrippedSize).bytes, doc.w, doc.h);
 
-        // const defs = document.createElementNS(ns, 'defs');
-        // const linearGradient = document.createElementNS(ns, 'linearGradient');
-        // linearGradient.setAttributeNS(null, 'id', 'g');
-        // linearGradient.setAttributeNS(null, 'x1', '-300%');
-        // linearGradient.setAttributeNS(null, 'x2', '-200%');
-        // linearGradient.setAttributeNS(null, 'y1', '0');
-        // linearGradient.setAttributeNS(null, 'y2', '0');
-        // const stops = [
-        //   ['-10%', '.1'],
-        //   ['30%', '.07'],
-        //   ['70%', '.07'],
-        //   ['110%', '.1']
-        // ].map(([offset, stopOpacity]) => {
-        //   const stop = document.createElementNS(ns, 'stop');
-        //   stop.setAttributeNS(null, 'offset', offset);
-        //   stop.setAttributeNS(null, 'stop-opacity', stopOpacity);
-        //   return stop;
-        // });
-        // const animates = [
-        //   ['-300%', '1200%'],
-        //   ['-200%', '1300%']
-        // ].map(([from, to], idx) => {
-        //   const animate = document.createElementNS(ns, 'animate');
-        //   animate.setAttributeNS(null, 'attributeName', 'x' + (idx + 1));
-        //   animate.setAttributeNS(null, 'from', from);
-        //   animate.setAttributeNS(null, 'to', to);
-        //   animate.setAttributeNS(null, 'dur', '3s');
-        //   animate.setAttributeNS(null, 'repeatCount', 'indefinite');
-        //   return animate;
-        // });
-        // linearGradient.append(...stops, ...animates);
-        // defs.append(linearGradient);
-        // svg.append(defs);
-
-        // if(liteMode.isAvailable('animations') && !isCustomEmoji) path.setAttributeNS(null, 'fill', 'url(#g)');
         div.forEach((div, idx) => appearances[idx].setSilhouette(idx > 0 ? svg.cloneNode(true) as SVGSVGElement : svg));
         haveThumbCached = true;
         loadThumbPromise.resolve();
@@ -341,7 +260,7 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
           });
         };
 
-        if((IMAGE_MIME_TYPES_SUPPORTED.has('image/webp') || doc.pFlags.stickerThumbConverted || cacheContext.url)/*  && false */) {
+        if((IMAGE_MIME_TYPES_SUPPORTED.has('image/webp') || doc.pFlags.stickerThumbConverted || cacheContext.url)) {
           haveThumbCached = true;
           r();
         } else {
@@ -385,8 +304,6 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
           } else if('bytes' in thumb) {
             const res = getImageFromStrippedThumb(doc, thumb as PhotoSize.photoStrippedSize, true);
             res.loadPromise.then(() => r(res.image, '', idx));
-
-            // return managers.appDocsManager.getThumbURL(doc, thumb as PhotoSize.photoStrippedSize).promise.then(r);
           } else {
             appDownloadManager.downloadMediaURL({
               media: doc,
@@ -416,7 +333,7 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
     loadPromises.push(loadThumbPromise);
   }
 
-  if(onlyThumb/*  || true */) { // for sticker panel
+  if(onlyThumb) {
     return ret;
   }
 
@@ -433,7 +350,6 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
       }
 
       const animation = await lottieLoader.loadAnimationWorker({
-        // * a renderer's synced player lives as long as `loadStickerMiddleware`, not as the emoji that asked
         ...getPlayerOwnership((div as HTMLElement[])[0], middleware, loadStickerMiddleware),
         loop,
         autoplay: play,
@@ -467,8 +383,6 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
             ));
         });
       }
-
-      // const deferred = deferredPromise<void>();
 
       const setLockColor = willHaveLock ? () => {
         const apply = (lockUrl: string) => (div as HTMLElement[]).forEach((div) => div.style.setProperty('--lock-url', `url(${lockUrl})`));
@@ -509,9 +423,6 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
       }
 
       return animation;
-
-      // return deferred;
-      // await new Promise((resolve) => setTimeout(resolve, 5e3));
     } else if(asStatic || stickerType === StickerType.WebM) {
       const isSingleVideo = isAnimated && syncedVideo;
       const cacheName = isSingleVideo ? framesCache.generateName('' + doc.id, 0, 0, undefined, undefined) : undefined;
@@ -541,13 +452,10 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
             let playedTimes = 0;
             const onEnded = () => {
               if(++playedTimes < loop) {
-                // * a play of ended media starts it over - while it may still play on its own, as the attribute would
-                // * (Power Saving takes `autoplay` off; the intersector plays the rest once it is back)
                 if(video.autoplay) safePlay(video);
                 return;
               }
 
-              // * as the lottie player's last lap (`onLap`): nothing plays it again
               video.autoplay = video._autoplay = false;
               video.removeEventListener('ended', onEnded);
             };
@@ -603,8 +511,7 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
               }
 
               const isVideo = media instanceof HTMLVideoElement;
-              if(isVideo/*  && media.isConnected */) {
-                // * video sticker can have arbitrary dimensions
+              if(isVideo) {
                 const {videoWidth, videoHeight} = media;
                 const ratio = videoWidth / videoHeight;
 
@@ -617,14 +524,12 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
                 }
 
                 if(!isSavingLottiePreview(doc, toneIndex, w, h)) {
-                  // const perf = performance.now();
                   const canvas = document.createElement('canvas');
                   canvas.width = w;
                   canvas.height = h;
                   const ctx = canvas.getContext('2d');
                   ctx.drawImage(media, 0, 0, canvas.width, canvas.height);
                   saveLottiePreview(doc, canvas, toneIndex);
-                  // console.log('perf', performance.now() - perf);
                 }
               }
 
@@ -648,7 +553,6 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
                       exportLoad: undefined,
                       needFadeIn: false,
                       lazyLoadQueue: undefined
-                      // onlyThumb: true
                     }).then(({render}) => {
                       return render;
                     }).finally(() => {
@@ -716,7 +620,6 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
           let promise: Promise<any>;
           if(stickerType !== StickerType.Static && asStatic) {
             const thumb = choosePhotoSize(doc, width, height, false) as PhotoSize.photoSize;
-            // promise = managers.appDocsManager.getThumbURL(doc, thumb).promise
             promise = appDownloadManager.downloadMediaURL({media: doc, thumb, queueId: lazyLoadQueue?.queueId});
           } else {
             promise = appDownloadManager.downloadMediaURL({media: doc, queueId: lazyLoadQueue?.queueId});
@@ -748,7 +651,7 @@ export default async function wrapSticker({doc, div, middleware, loadStickerMidd
     (lazyLoadQueue.push({div: div[0], load, middleware}), Promise.resolve()) :
     load();
 
-  if(downloaded && (asStatic/*  || stickerType === 3 */)) {
+  if(downloaded && (asStatic)) {
     loadThumbPromise = loadPromise as any;
     loadPromises?.push(loadThumbPromise);
   }
@@ -801,7 +704,6 @@ export async function fireStickerEffect({e, container, doc, managers, middleware
   container.dataset.playing = '1';
 
   await loadPromise;
-  // * the effect flies from the message's side of the chat toward the middle; RTL swaps the sides
   const isOnRight = !!isOut !== isDocumentRTL();
   const {animationDiv, stickerPromise} = wrapStickerAnimation({
     doc,
@@ -816,7 +718,7 @@ export async function fireStickerEffect({e, container, doc, managers, middleware
     scrollable
   });
 
-  if(isOut !== undefined && !isOnRight/*  && !relativeEffect */) {
+  if(isOut !== undefined && !isOnRight) {
     animationDiv.classList.add('reflect-x');
   }
 
@@ -831,7 +733,6 @@ function attachStickerEffectHandler(options: Omit<Parameters<typeof fireStickerE
   options.managers.appStickersManager.preloadSticker(options.doc.id, true);
 
   const detach = attachClickEvent(options.container, (e) => {
-    // * one still under its spoiler is revealed first, by the chat's own click
     if(hasMediaSpoiler(options.container)) return;
     fireStickerEffect({...options, e});
   });
@@ -866,9 +767,6 @@ export function StickerTsx(props: {
     await lastRender;
     if(doc !== props.sticker) return
 
-    // each generation dies with its middleware: the previous player is removed
-    // (lottieLoader's onClean) and its appearance controller disposed; the new
-    // wrap adopts the leftover DOM as its bottom layer
     middleware.clean();
 
     // the clean above makes a superseded in-flight generation's load() throw

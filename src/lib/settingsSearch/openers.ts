@@ -8,15 +8,7 @@ import type {ConnectedBot} from '@layer';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
-/**
- * Sections the search cannot open on its own: wizard steps and detail views that
- * only make sense with the state their opener hands them (a specific session, a
- * folder being edited, a password entered on the previous step).
- *
- * They — and everything below them — are dropped from the index, so every result
- * the user sees is actually reachable. The row that leads into them is still
- * indexed, since it lives in the parent section.
- */
+/** Sections the search cannot open on its own: they need state their opener hands them. They and everything below are dropped from the index; the row leading into them lives in the parent. */
 export const NON_NAVIGABLE_SECTIONS = new Set([
   'AppTwoStepVerificationEnterPasswordTab',
   'AppTwoStepVerificationReEnterPasswordTab',
@@ -43,15 +35,11 @@ export const NON_NAVIGABLE_SECTIONS = new Set([
   'AppNotificationExceptionsTab'
 ]);
 
-/**
- * Rows a tab renders only with the a11y layer (`?a11y=1`). The extractor indexes them either way;
- * without the layer their results would open a screen that does not have them.
- */
+/** Rows a tab renders only with the a11y layer (`?a11y=1`); the extractor indexes them either way. */
 export const A11Y_ONLY_ENTRIES = new Set([
   'AppGeneralSettingsTab:GeneralSettings.IncreaseContrast'
 ]);
 
-/** Rows of the wallet, which Settings shows only once it is released (`WALLET_RELEASED`) */
 export const WALLET_ENTRIES = new Set([
   'AppSettingsTab:WalletAttachMoney'
 ]);
@@ -62,10 +50,6 @@ const getConstructor = (sectionId: string) => {
   return (hotReloadGuard.tabs as any)[sectionId] as SliderSuperTabConstructable & {getInitArgs?: (...args: any[]) => any};
 };
 
-/**
- * Creates the tab and opens it — unless the navigation was abandoned while its
- * payload was loading, in which case there is nothing left to open it over.
- */
 const openTab = async(
   slider: SidebarSlider,
   ctor: SliderSuperTabConstructable,
@@ -81,11 +65,6 @@ const openTab = async(
   return tab;
 };
 
-/**
- * Sections whose payload the search has to fetch itself. Everything else opens
- * through {@link openSectionTab}, which passes the tab's own `getInitArgs` when
- * it declares one and nothing otherwise.
- */
 const SECTION_OPENERS: {[sectionId: string]: SectionOpener} = {
   AppPrivacyLastSeenTab: async(slider, middleware) => {
     const settings = await rootScope.managers.appPrivacyManager.getGlobalPrivacySettings();
@@ -99,7 +78,7 @@ const SECTION_OPENERS: {[sectionId: string]: SectionOpener} = {
     const managers = bindManagersToSession(rootScope.managers);
     const authorizations = await managers.appAccountManager.getAuthorizations();
 
-    // The bot row is optional — a failed request must not keep the sessions list closed.
+    // The bot row is optional. Its lookup must not keep the sessions list closed.
     let connectedBot: ConnectedBot.connectedBot;
     try {
       connectedBot = await managers.appBusinessManager.getConnectedBot();
@@ -116,7 +95,6 @@ const SECTION_OPENERS: {[sectionId: string]: SectionOpener} = {
     return openTab(slider, hotReloadGuard.tabs.AppBlockedUsersTab, middleware, {peerIds});
   },
   AppChatAutomationTab: async(slider, middleware) => {
-    // the bot is optional here too — the tab opens with an empty row without it
     let connectedBot: ConnectedBot.connectedBot;
     try {
       connectedBot = await rootScope.managers.appBusinessManager.getConnectedBot();
@@ -125,17 +103,13 @@ const SECTION_OPENERS: {[sectionId: string]: SectionOpener} = {
     return openTab(slider, hotReloadGuard.tabs.AppChatAutomationTab, middleware, {connectedBot});
   },
   AppPrivacyMessagesTab: (slider, middleware) => {
-    // opened on its own, so there is no privacy row waiting for the new value
     return openTab(slider, hotReloadGuard.tabs.AppPrivacyMessagesTab, middleware, {onSaved: () => {}});
   },
-  // a free account gets the Business promo instead, as it does from Edit Profile
   AppBusinessHoursTab: (slider) => hotReloadGuard.tabs.openBusinessEditorTab(slider, hotReloadGuard.tabs.AppBusinessHoursTab),
   AppBusinessLocationTab: (slider) => hotReloadGuard.tabs.openBusinessEditorTab(slider, hotReloadGuard.tabs.AppBusinessLocationTab),
   AppBusinessChatLinksTab: (slider) => hotReloadGuard.tabs.openBusinessEditorTab(slider, hotReloadGuard.tabs.AppBusinessChatLinksTab),
   AppBusinessIntroTab: (slider) => hotReloadGuard.tabs.openBusinessEditorTab(slider, hotReloadGuard.tabs.AppBusinessIntroTab),
-  // the current passcode is asked for first, as it is from Privacy and Security
   AppPasscodeLockTab: (slider) => hotReloadGuard.tabs.AppPasscodeLockTab.openChecked(slider),
-  // and so is the cloud password while one is set
   AppTwoStepVerificationTab: async(slider, middleware) => {
     const state = await rootScope.managers.passwordManager.getState();
     if(middleware && !middleware()) {
@@ -148,23 +122,16 @@ const SECTION_OPENERS: {[sectionId: string]: SectionOpener} = {
     const authorizations = await rootScope.managers.appSeamlessLoginManager.getWebAuthorizations();
     return openTab(slider, hotReloadGuard.tabs.AppActiveWebSessionsTab, middleware, authorizations);
   },
-  // the payload Settings gives it (its rows load it as the tab opens)
   AppEditProfileTab: (slider, middleware) => {
     return openTab(slider, hotReloadGuard.tabs.AppEditProfileTab, middleware, hotReloadGuard.tabs.getEditProfileInitArgs(true));
   },
   AppMessagesAutoDeleteTab: async(slider, middleware) => {
     const period = await rootScope.managers.appPrivacyManager.getDefaultAutoDeletePeriod();
-    // opened on its own, so there is no Privacy row waiting for the new value
     return openTab(slider, hotReloadGuard.tabs.AppMessagesAutoDeleteTab, middleware, {period, onSaved: noop});
   }
 };
 
-/**
- * Opens one section in `slider` and resolves with its tab once it is on screen.
- * `fromTab` is the tab we descend from — a tab's `getInitArgs` prefetches through
- * its managers, the same way the Settings list does it. Resolves with nothing when
- * `middleware` says the navigation was abandoned while the payload was loading.
- */
+/** Resolves with nothing when `middleware` says the navigation was abandoned while the payload loaded. `fromTab` is the tab we descend from: its `getInitArgs` prefetches through its managers. */
 export async function openSectionTab(
   sectionId: string,
   slider: SidebarSlider,

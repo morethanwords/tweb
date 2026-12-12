@@ -1,7 +1,3 @@
-/*
- * A footer button busy with what it started shows a spinner over its label - and says it is busy to a screen reader,
- * which the spinner does not
- */
 import {createSignal} from 'solid-js';
 import {closePopups, settlePopups} from '@/tests/mocks/popupTimers';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';

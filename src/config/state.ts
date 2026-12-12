@@ -16,9 +16,7 @@ import type {BotConnectionReview} from '@appManagers/appBusinessManager';
 import type {UnconfirmedAuthorization} from '@appManagers/appAccountManager';
 import type {ContactsSortMode} from '@appManagers/utils/users/sortContacts';
 
-// Factory tinted ("Dark") collapses onto the first base-color preset (blue) so the accent picker
-// can omit a separate "default" swatch — resetting to factory now reaches the same state the user
-// gets by tapping the blue circle.
+// Use the first blue preset for factory Tinted so reset matches the picker, which omits a separate default swatch.
 const TINTED_DEFAULT_PRESET = getAccentPresetsForBase('baseThemeTinted')[0];
 
 const STATE_VERSION = App.version;
@@ -35,9 +33,9 @@ export type Background = {
   blur: boolean,
   highlightingColor?: string,
   color?: string,
-  slug?: string,        // image slug
-  intensity?: number,   // pattern intensity
-  id: string | number,  // wallpaper id
+  slug?: string,
+  intensity?: number,
+  id: string | number,
 };
 
 export type AppThemeSettings = Modify<ThemeSettings, {
@@ -59,8 +57,6 @@ export type AutoDownloadPeerTypeSettings = {
 export type StateSettings = {
   messagesTextSize: number,
   distanceUnit: 'kilometers' | 'miles',
-  // Only written once the reader flips a story's weather widget; until then the unit follows the
-  // locale, so there is nothing to store and no settings row to show (same as tdesktop).
   temperatureUnit?: 'celsius' | 'fahrenheit',
   sendShortcut: 'enter' | 'ctrlEnter',
   animationsEnabled?: boolean, // ! DEPRECATED
@@ -98,16 +94,10 @@ export type StateSettings = {
   themes: AppTheme[],
   theme: AppTheme['name'],
   increaseContrast: boolean,
-  // Last explicitly-picked theme variant on each side. The burger-menu Dark-Mode toggle uses
-  // these so toggling away and back returns to the same variant (e.g. tinted ↔ classic ↔ tinted)
-  // instead of always flipping to the legacy night/classic pair. Updated in themeController on
-  // settings.theme changes; radios/UI / `switchTheme(name)` direct calls feed it.
   lastThemeNames: {
     dark: Extract<AppTheme['name'], 'night' | 'tinted'>,
     light: Extract<AppTheme['name'], 'day' | 'light'>
   },
-  // Empty-column tip cards (@components/chatTips): which tip is showing, and whether the deck is
-  // collapsed to the "select a chat" pill. macOS keeps the same collapse in FastSettings.emptyTips.
   chatTips: {
     index: number,
     hidden: boolean
@@ -118,7 +108,7 @@ export type StateSettings = {
     desktop: boolean,
     sentMessageSound: boolean,
     suggested: boolean,
-    volume: number, // [0..1]
+    volume: number,
     novibrate?: boolean,
     nopreview?: boolean
   },
@@ -129,16 +119,15 @@ export type StateSettings = {
   notifyAllAccounts: boolean,
   tabsInSidebar: boolean,
   showPeerIds: boolean,
-  /** Ids of the settings-search results picked last, most recent first. */
   settingsSearchRecent: string[],
   seenTooltips: {
     storySound: boolean,
     noForwards: boolean,
     sidebarResize: boolean,
-    guestBotPrivacy: number, // how many times the guest-bot hint has been shown (capped at 2, like iOS)
-    storyReactions: boolean, // * "long tap for more reactions" on a story's heart, once ever (iOS, Android)
-    storyStealthReply: boolean, // * the warning that a reply or reaction shows you in Stealth Mode, once ever (iOS)
-    walletGram: number // how many times the wallet's "Gram" hint over the card's gem has been shown (capped at 3, like iOS)
+    guestBotPrivacy: number,
+    storyReactions: boolean,
+    storyStealthReply: boolean,
+    walletGram: number
   },
   playbackParams: ReturnType<AppMediaPlaybackController['getPlaybackParams']>,
   translations: {
@@ -180,39 +169,20 @@ export type StateSettings = {
   // Renaming only reaches the server on the next initConnection, which
   // networkerFactory forces by dropping `connectionInited`.
   customDeviceModel: string,
-  // Persisted device choices for the audio/video stack used by the
-  // SettingsCallsPanel ("Speakers and Camera" tab) and the per-call settings
-  // popup. Empty string = follow the OS default (no setSinkId / no deviceId
-  // constraint). `micVolume` is a 0..2 multiplier applied to the captured
-  // input via a GainNode in StreamManager; 1 = unity.
   callDevices: {
     speakerId: string,
     microphoneId: string,
     cameraId: string,
     micVolume: number,
-    // The call settings' "Noise suppression" switch: RNNoise on the
-    // microphone where the browser can run it (calls/noiseSuppression),
-    // otherwise the browser's own `noiseSuppression` constraint. On by
-    // default, as the browser's suppression was before the switch existed.
     noiseSuppression: boolean
   },
-  // What the composer's recording button captures when the input is empty.
-  // 'voice' shows a microphone icon and records OGG/Opus; 'video' shows a
-  // videocamera icon and records a round 360x360 video note. Toggled by
-  // clicking the button itself (when input is empty), matches the per-client
-  // toggle in tdesktop / iOS / Android.
   recordingMediaType: 'voice' | 'video',
-  // The order the contacts tab lists them in, kept between visits the way Android and iOS keep it
-  // (tdesktop opens its contacts by last seen every time)
   contactsSortMode: ContactsSortMode,
   stories: {
-    // other people's story videos play in their original quality, not the lower one the server keeps
-    // beside it — Premium only, as on iOS and Android (Android's default: on)
     highQuality: boolean
   }
 };
 
-// (1 - use swatch, 2 - use picker color), (color from swatch), (color from picker)
 export type SavedBrushColor = [1 | 2, string, string];
 
 type CacheSomething<T> = {
@@ -227,18 +197,14 @@ export type State = {
   communityDialogs: {[communityId: string]: Dialog.dialogCommunity},
   joinedCommunityIds: ChatId[] | null,
   botCommands: {[peerId: PeerId]: {[botId: string]: BotCommand[]}},
-  // the permanent code that removes the message fee of the own QR code, kept across opens
   noPaidMessagesToken: {token: string, url: string, permanent?: boolean} | null,
-  // contactsList: UserId[],
   contactsListCachedTime: number,
   updates: Partial<{
     seq: number,
     pts: number,
     date: number
   }>,
-  // filters?: FiltersStorage['filters'], // ! DEPRECATED
   filtersArr?: FiltersStorage['filtersArr'],
-  // * `messages.dialogFilters.tags_enabled` - undefined until the server has been asked
   filtersTagsEnabled?: boolean,
   maxSeenMsgId: number,
   stateCreatedTime: number,
@@ -255,30 +221,22 @@ export type State = {
     }
   },
   recentSearch: PeerId[],
-  /** Peers whose chat was left behind — closed outright, or switched away from. Newest first. */
   recentlyClosedChats: PeerId[],
-  /** The wallet each profile showed when last opened: the memory of whose address is whose */
   walletAddresses: {[userId: UserId]: string},
   version: typeof STATE_VERSION,
   build: typeof BUILD,
   authState: AuthState,
-  /** Who it is kept for: Web A signs other users in and out of the same slot (see loadState) */
   userId?: UserId,
-  /** Key: `getPinnedMessagesKey(peerId, threadId)` — thread-scoped in a forum topic. */
   hiddenPinnedMessages: {[peerIdOrThreadKey: string]: number},
-  /** Key: a history storage's (a topic's is its own), value: the message of the bot keyboard the user closed there. */
   closedReplyKeyboards: {[historyStorageKey: string]: number},
-  /** Key: a history storage's, value: the message of the force reply whose answer in the field the user dropped there. */
   droppedForceReplies: {[historyStorageKey: string]: number},
   // * the AI editor's request made on every message a chat sends, by chat, topic or direct-message conversation
   // * (getAiSendStyleKey), as a string (keepAiSendStyle). Not in the settings: a passcode does not encrypt those
   aiSendStyles: {[chatKey: string]: string},
   hideChatJoinRequests: {[peerId: PeerId]: number},
   botConnectionReviews: BotConnectionReview[],
-  // stateId?: number, // ! DEPRECATED
   notifySettings: {[k in GlobalNotifySettingsKey]?: PeerNotifySettings.peerNotifySettings},
   confirmedWebViews: BotId[],
-  /** The bots whose games the user let pass their name and id to the game's pages. */
   confirmedGames: BotId[],
   hiddenSimilarChannels: number[],
   appConfig: MTAppConfig,
@@ -293,38 +251,14 @@ export type State = {
   },
   accountContentSettings: CacheSomething<AccountContentSettings>,
   unconfirmedAuthorizations: UnconfirmedAuthorization[],
-  /** When the session this client runs on was created — see FRESH_AUTHORIZATION_PERIOD */
   currentAuthorizationDate: number,
 
-
-  // playbackParams?: StateSettings['playbackParams'], // ! MIGRATED TO SETTINGS
-  // chatContextMenuHintWasShown?: StateSettings['chatContextMenuHintWasShown'], // ! MIGRATED TO SETTINGS
-  // seenTooltips?: StateSettings['seenTooltips'], // ! MIGRATED TO SETTINGS
-  // translations?: StateSettings['translations'], // ! MIGRATED TO SETTINGS
   settings?: StateSettings // ! DEPRECATED, BUT DON'T REMOVE BEFORE FULL MIGRATION
 };
 
 export type CommonState = {
   settings: StateSettings
 };
-
-// const BACKGROUND_DAY_MOBILE: Background = {
-//   blur: false,
-//   slug: '',
-//   color: '#dbddbb,#6ba587,#d5d88d,#88b884',
-//   highlightingColor: 'hsla(86.4, 43.846153%, 45.117647%, .4)',
-//   intensity: 0,
-//   id: '1'
-// };
-
-// const BACKGROUND_NIGHT_MOBILE: Background = {
-//   blur: false,
-//   slug: '',
-//   color: '#0f0f0f',
-//   highlightingColor: 'hsla(0, 0%, 3.82353%, 0.4)',
-//   intensity: 0,
-//   id: '-1'
-// };
 
 export const DEFAULT_THEME: Theme = {
   _: 'theme',
@@ -387,12 +321,6 @@ export const DEFAULT_THEME: Theme = {
     _: 'themeSettings',
     pFlags: {},
     base_theme: {_: 'baseThemeTinted'},
-    // accent + wallpaper aligned with iOS Dark Blue ("nightAccent"). See submodules/Telegram-iOS/
-    // submodules/TelegramPresentationData/Sources/DefaultDarkTintedPresentationTheme.swift —
-    // the home wallpaper is the `.blue` baseColor variant from `colorWallpaper` (line 13-14):
-    //   case .blue: return (.variant7, 40, [0x1e3557, 0x182036, 0x1c4352, 0x16263a])
-    // accent + bubble gradient come from the blue base-color preset so factory state matches what
-    // the accent picker offers as its first swatch (the "default" swatch is hidden on tinted).
     accent_color: TINTED_DEFAULT_PRESET.accent_color,
     message_colors: TINTED_DEFAULT_PRESET.message_colors,
     wallpaper: {
@@ -452,9 +380,6 @@ export const DEFAULT_THEME: Theme = {
   pFlags: {default: true}
 };
 
-// Per-base highlighting colors used when nothing has been computed from a wallpaper yet.
-// Stored on every settings entry so that switching the active base theme keeps highlights coherent
-// (mirrors how iOS persists a per-base TelegramThemeSettings array).
 const DEFAULT_HIGHLIGHTING_COLORS: {[base in BaseTheme['_']]?: string} = {
   baseThemeClassic: 'hsla(86.4, 43.846153%, 45.117647%, .4)',
   baseThemeNight: 'hsla(299.142857, 44.166666%, 37.470588%, .4)',
@@ -614,8 +539,8 @@ export const SETTINGS_INIT: StateSettings = {
   instantView: {
     scale: 1
   },
-  cacheTTL: 86400 * 7, // 1 week
-  cacheSize: 0, // Auto
+  cacheTTL: 86400 * 7,
+  cacheSize: 0,
   showArchiveInChatList: true,
   mediaEditor: {
     colorByBrush: {}
@@ -643,7 +568,6 @@ export const STATE_INIT: State = {
   joinedCommunityIds: null,
   botCommands: {},
   noPaidMessagesToken: null,
-  // contactsList: [],
   contactsListCachedTime: 0,
   updates: {},
   filtersArr: [],
@@ -668,7 +592,6 @@ export const STATE_INIT: State = {
   aiSendStyles: {},
   hideChatJoinRequests: {},
   botConnectionReviews: [],
-  // stateId: nextRandomUint(32),
   notifySettings: {},
   confirmedWebViews: [],
   confirmedGames: [],

@@ -12,16 +12,12 @@ export function bigIntFromBytesNative(bytes: Uint8Array | number[]) {
   return BigInt('0x0' + bytesToHex(bytes));
 }
 
-// * big-endian, the fewest bytes that hold it (one for zero), as big-integer's toArray(256) gives
 export function bigIntToBytesNative(value: bigint) {
   return bytesFromHex(value.toString(16));
 }
 
 const WINDOW = 5;
 
-/**
- * base ^ exponent mod modulus, by a sliding window over the exponent's bits.
- */
 export function modPowNative(base: bigint, exponent: Uint8Array | number[], modulus: bigint) {
   if(modulus === BIG_1) {
     return BIG_0;
@@ -29,7 +25,6 @@ export function modPowNative(base: bigint, exponent: Uint8Array | number[], modu
 
   base %= modulus;
 
-  // * odd powers base^1, base^3, ... base^(2^WINDOW - 1)
   const odd: bigint[] = [base];
   const square = base * base % modulus;
   for(let i = 1; i < (1 << (WINDOW - 1)); ++i) {
@@ -53,7 +48,6 @@ export function modPowNative(base: bigint, exponent: Uint8Array | number[], modu
       continue;
     }
 
-    // * the longest window from here that ends with a set bit
     let end = Math.min(i + WINDOW, bitsLength);
     while(!bit(end - 1)) {
       --end;

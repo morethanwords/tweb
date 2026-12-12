@@ -5,14 +5,7 @@ import groupCallsController from '@lib/calls/groupCallsController';
 import type GroupCallInstance from '@lib/calls/groupCallInstance';
 import GROUP_CALL_STATE from '@lib/calls/groupCallState';
 
-/**
- * Reactive view of the group call this tab has joined, `undefined` when none.
- *
- * The controller keeps its reference after a hang-up and only dispatches
- * `instance` for a *new* call, so the closing edge has to come from the
- * instance's own `state` event — otherwise a left call would keep looking
- * joined forever.
- */
+/** The controller keeps its reference after a hang-up and dispatches `instance` only for a new call: the closing edge comes from the instance's own `state` event. */
 export function useCurrentGroupCall() {
   const [instance, setInstance] = createSignal<GroupCallInstance | undefined>();
 

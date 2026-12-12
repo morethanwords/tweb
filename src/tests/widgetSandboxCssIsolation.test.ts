@@ -11,7 +11,6 @@ import walkSources from '@/tests/helpers/walkSources';
 import {referenceMediaToContainer, referenceRewritePreferences} from '@/tests/helpers/widgetSandboxMediaReference';
 import {WIDGET_FIXTURES} from '@/tests/helpers/widgetFixtures';
 
-// vendor.d.ts declares what the client uses; this is the part of the renderer this file tests
 interface ShadowRenderer {
   readonly element: HTMLDivElement,
   readonly shadow: ShadowRoot,
@@ -35,7 +34,6 @@ const collect = () => {
 };
 const SHADOW = {colorScheme: 'light' as const, scope: 'shadow' as const};
 
-/** jsdom has no matchMedia: the renderer asks the window only for the colour scheme's change events. */
 const windowMatchMedia = vi.fn(() => ({matches: false, addEventListener() {}, removeEventListener() {}}) as unknown as MediaQueryList);
 beforeEach(() => {
   windowMatchMedia.mockClear();
@@ -45,10 +43,7 @@ afterEach(() => {
   delete (window as Partial<Window>).matchMedia;
 });
 
-// ───────────── Web A 1.1: the page's custom properties stop at the host ─────────────
-
 describe('the page\'s custom properties are reset on the shadow host', () => {
-  /** The computed style the page gives an element: these custom properties, beside an ordinary one. */
   const computed = (names: string[]) => Object.assign(['color', ...names], {getPropertyValue: () => ''}) as unknown as CSSStyleDeclaration;
   let pageVariables: string[] = [];
   const reads: Element[] = [];
@@ -77,7 +72,6 @@ describe('the page\'s custom properties are reset on the shadow host', () => {
     pageVariables = ['--leak', '--accent-color'];
     const {sheet, renderer} = mount();
     expect(sheet().textContent).toBe(':host{--leak:initial!important;--accent-color:initial!important}');
-    // before the widget's own root, which keeps the renderer's variables (inline on it)
     expect(sheet().nextElementSibling?.hasAttribute('data-tw-root')).toBe(true);
     renderer.destroy();
   });
@@ -108,7 +102,6 @@ describe('the page\'s custom properties are reset on the shadow host', () => {
     expect(writes).toHaveBeenCalledTimes(1);
     expect(style.textContent).toBe(':host{--a:initial!important;--b:initial!important}');
 
-    // moved under other ancestors (staging → bubble): their names are read again, the old ones stay reset
     const bubble = document.createElement('div');
     bubble.className = 'page-parent';
     document.body.append(bubble);
@@ -148,8 +141,6 @@ describe('the page\'s custom properties are reset on the shadow host', () => {
   });
 });
 
-// ───────────── Web A 1.4: @media in the shadow scope ─────────────
-
 describe('@media in the shadow scope is a container query on the widget, or nothing', () => {
   const sheet = (css: string) => {
     const {diag, diags} = collect();
@@ -183,17 +174,16 @@ describe('@media in the shadow scope is a container query on the widget, or noth
   it('em is measured in the size of `font-size: medium`, rem in the root\'s: two different browser sizes', () => {
     const em = mediaToContainer('(min-width: 20em)')!;
     const rem = mediaToContainer('(min-width: 20rem)')!;
-    expect(containerMatches(em, 400, 100)).toBe(true); // 16 px by default: 320
-    expect(containerMatches(em, 400, 100, 24)).toBe(false); // medium 24 px: 480
+    expect(containerMatches(em, 400, 100)).toBe(true);
+    expect(containerMatches(em, 400, 100, 24)).toBe(false);
     expect(containerMatches(em, 480, 100, 24)).toBe(true);
-    // medium 24 px (the browser's default), root 16 px (the page's own): 20em is 480, 20rem is 320
     expect(containerMatches(em, 400, 100, 24, 16)).toBe(false);
     expect(containerMatches(rem, 400, 100, 24, 16)).toBe(true);
     expect(containerMatches(em, 480, 100, 24, 16)).toBe(true);
     expect(containerMatches(rem, 319, 100, 24, 16)).toBe(false);
     expect(containerMatches(rem, 320, 100, 24, 16)).toBe(true);
-    expect(containerMatches(mediaToContainer('(max-width: 10rem)')!, 241, 100, 16, 24)).toBe(false); // root 24 px: 240
-    expect(containerMatches(mediaToContainer('(min-width: 200px)')!, 200, 100, 24, 24)).toBe(true); // px is not scaled
+    expect(containerMatches(mediaToContainer('(max-width: 10rem)')!, 241, 100, 16, 24)).toBe(false);
+    expect(containerMatches(mediaToContainer('(min-width: 200px)')!, 200, 100, 24, 24)).toBe(true);
   });
 
   it('is null for what is no size query, or not well formed', () => {
@@ -271,7 +261,6 @@ describe('@media in the shadow scope is a container query on the widget, or noth
     expect(env.matchMedia('(orientation: landscape) and (max-width: 20em)')).toBe(true);
     expect(env.matchMedia('(hover: hover)')).toBe(false);
     expect(env.matchMedia('print')).toBe(false);
-    // the size the renderer measured last: no layout per call
     Object.defineProperty(renderer.element, 'clientWidth', {configurable: true, get: () => { throw new Error('layout'); }});
     expect(env.matchMedia('(min-width: 300px)')).toBe(true);
     expect(windowMatchMedia).not.toHaveBeenCalled();
@@ -280,7 +269,6 @@ describe('@media in the shadow scope is a container query on the widget, or noth
   });
 
   it('the conformance set\'s at-rules convert, the rest are dropped', () => {
-    // the fixture's own stylesheet (the one after the harness's): width probes #mw1-3, hover #hh, print #pr
     const html = fs.readFileSync(path.join(WIDGET_FIXTURES, 'conformance/auto/08-at-rules.html'), 'utf8');
     const styles = [...html.matchAll(/<style>([\s\S]*?)<\/style>/g)].map((m) => m[1]);
     const css = styles[styles.length - 1];
@@ -292,8 +280,6 @@ describe('@media in the shadow scope is a container query on the widget, or noth
   });
 });
 
-// ───────────── Web A 1.4, differential: every query upstream v0.6.3 converted still converts ─────────────
-
 describe('@media conversion against upstream v0.6.3\'s, over generated queries', () => {
   // The expected answers come from CSS's own grammar (Media Queries 4 and CSS Values 4), written out below beside each
   // generated query: a feature is a test on the box (w × h), a condition is `and` / `or` / `not` of them. Neither the
@@ -302,19 +288,15 @@ describe('@media conversion against upstream v0.6.3\'s, over generated queries',
   interface Gen {
     text: string,
     test: Test,
-    /** Boxes where this one is about to change its answer. */
     edges: [number, number][],
-    /** The reference (upstream v0.6.3) does not convert it: a form it never knew, the vendored converter goes further. */
     extension: boolean
   }
 
-  // CSS <number> tokens: integers, decimals, a leading dot, exponents with sign and case, a sign.
   const NUMBERS: [string, number][] = [
     ['0', 0], ['1', 1], ['16', 16], ['300', 300], ['480', 480], ['300.5', 300.5], ['0.5', 0.5], ['12.25', 12.25], ['.5', 0.5],
     ['.25', 0.25], ['3e2', 300], ['3E2', 300], ['3e+2', 300], ['30e1', 300], ['3e-1', 0.3], ['.3e3', 300], ['1.5e2', 150],
     ['1e0', 1], ['+300', 300], ['+3e2', 300], ['+.5', 0.5], ['4.8e1', 48], ['2.5E+1', 25], ['5e-1', 0.5]
   ];
-  // CSS pixels per unit as CSS defines them (1in = 2.54cm = 96px = 72pt = 6pc, 1Q = 1/40cm); em and rem are the host's `medium` (16px unless set)
   const UNITS: [string, number, boolean][] = [
     ['px', 1, true], ['PX', 1, true], ['Px', 1, true], ['em', 16, true], ['EM', 16, true], ['rem', 16, true], ['Rem', 16, true],
     ['in', 96, true], ['cm', 96 / 2.54, false], ['mm', 96 / 25.4, false], ['Q', 96 / 101.6, false], ['pt', 96 / 72, false], ['pc', 16, true]
@@ -342,7 +324,6 @@ describe('@media conversion against upstream v0.6.3\'s, over generated queries',
   const ratioEdges = (r: number): [number, number][] => [100, 1000].flatMap((h): [number, number][] => [[r * h, h], [r * h - 1, h], [r * h + 1, h]]);
   const ratioOf = (w: number, h: number) => w / h;
 
-  /** Every width feature of one length (and a second for the two-sided range): plain, min-, max-, and the range syntax. */
   const widthFeatures = (L: Length, L2: Length): Gen[] => {
     const edges = widthEdges(L.px, L.exact);
     const one = (text: string, test: Test, extension = false): Gen => ({text, test, edges, extension});
@@ -352,12 +333,9 @@ describe('@media conversion against upstream v0.6.3\'s, over generated queries',
       one(`(max-width: ${L.text})`, (w) => w <= L.px)
     ];
     for(const op of ['<', '<=', '>', '>=', '=']) {
-      // `width op L` and `L op width`; the reference only knows `width < L` and `width > L` and the ones that follow
       out.push(one(`(width ${op} ${L.text})`, (w) => cmp(w, op, L.px), op === '='));
-      // the reference's pattern wants the `<` or `>` after the name: `(300px <= width)` it never converted
       out.push(one(`(${L.text} ${op} width)`, (w) => cmp(L.px, op, w), true));
     }
-    // `L1 < width < L2` ascending and `L2 > width > L1` descending (both operators point the same way)
     for(const [a, b] of [['<', '<'], ['<', '<='], ['<=', '<'], ['<=', '<=']]) {
       out.push({text: `(${L.text} ${a} width ${b} ${L2.text})`, test: (w) => cmp(L.px, a, w) && cmp(w, b, L2.px), edges: [...edges, ...widthEdges(L2.px, L2.exact)], extension: false});
       const [c, d] = [a.replace('<', '>'), b.replace('<', '>')];
@@ -373,7 +351,6 @@ describe('@media conversion against upstream v0.6.3\'s, over generated queries',
       one(`(min-aspect-ratio: ${R.text})`, (w, h) => ratioOf(w, h) >= R.value),
       one(`(max-aspect-ratio: ${R.text})`, (w, h) => ratioOf(w, h) <= R.value)
     ];
-    // the range syntax with aspect-ratio: the reference's pattern only knew it for width and height
     for(const op of ['<', '<=', '>', '>=', '=']) {
       out.push(one(`(aspect-ratio ${op} ${R.text})`, (w, h) => cmp(ratioOf(w, h), op, R.value), true));
       out.push(one(`(${R.text} ${op} aspect-ratio)`, (w, h) => cmp(R.value, op, ratioOf(w, h)), true));
@@ -383,26 +360,20 @@ describe('@media conversion against upstream v0.6.3\'s, over generated queries',
   };
   const noEdges: [number, number][] = [];
   const BOOLEANS: Gen[] = [
-    // a Boolean feature is true when its value is not zero: the width, the ratio (width over height) ...
     {text: '(width)', test: (w) => w !== 0, edges: [[0, 100], [1, 100]], extension: true},
     {text: '(aspect-ratio)', test: (w) => w !== 0, edges: [[0, 100], [1, 100]], extension: true},
-    // ... and the orientation, which is always portrait or landscape
     {text: '(orientation)', test: () => true, edges: noEdges, extension: true}
   ];
   const ORIENTATION: Gen[] = ['portrait', 'landscape', 'PORTRAIT', 'Landscape'].map((o) => ({
     text: `(orientation: ${o})`, test: (w, h) => (o.toLowerCase() === 'portrait') === (h >= w), edges: [[100, 100], [101, 100], [99, 100]], extension: false
   }));
 
-  // Preferences (Media Queries 5): the answer is the client's, per environment. A Boolean preference feature is true
-  // unless its value is `none` / `no-preference`: `(prefers-color-scheme)` is true for light and dark alike,
-  // `(prefers-reduced-motion)` is true exactly when reduced motion is on. `reduce` is that same condition, `no-preference` its negation.
   const ENVS = [
     {scheme: 'light', reduce: false}, {scheme: 'light', reduce: true}, {scheme: 'dark', reduce: false}, {scheme: 'dark', reduce: true}
   ] as const;
   let ENV: {scheme: 'light' | 'dark', reduce: boolean} = ENVS[0];
   const pref = (text: string, test: () => boolean, extension = false): Gen => ({text, test, edges: noEdges, extension});
   const PREFERENCES: Gen[] = [
-    // the Boolean colour scheme is a form upstream never rewrote
     pref('(prefers-color-scheme)', () => true, true),
     ...['light', 'dark', 'LIGHT', 'Dark'].map((v) => pref(`(prefers-color-scheme: ${v})`, () => v.toLowerCase() === ENV.scheme)),
     pref('(prefers-reduced-motion)', () => ENV.reduce),
@@ -410,7 +381,6 @@ describe('@media conversion against upstream v0.6.3\'s, over generated queries',
     ...['no-preference', 'No-Preference'].map((v) => pref(`(prefers-reduced-motion: ${v})`, () => !ENV.reduce))
   ];
 
-  /** The same feature in other spellings: spaces inside, none around the operators, upper case, newlines. */
   const dress = (f: Gen, variant: number): Gen => {
     const text = [
       f.text,
@@ -422,13 +392,11 @@ describe('@media conversion against upstream v0.6.3\'s, over generated queries',
     return {...f, text};
   };
 
-  // a preference answered "never" is written as `(min-width: 99999px)`: no widget is that wide, so the boxes stay below it
   const grid = (g: Gen): [number, number][] => [...WIDTHS.flatMap((w) => HEIGHTS.map((h): [number, number] => [w, h])), ...g.edges].filter(([w]) => w < 99999);
 
   const queries: Gen[] = [];
   const add = (q: Gen) => queries.push(q);
 
-  // every feature, bare and after a media type, in a spelling of its own
   const features: Gen[] = [];
   LENGTHS.forEach((L, i) => features.push(...widthFeatures(L, LENGTHS[(i * 7 + 3) % LENGTHS.length].px >= L.px ? LENGTHS[(i * 7 + 3) % LENGTHS.length] : LENGTHS[LENGTHS.length - 1 - i % 5])));
   RATIOS.forEach((R, i) => features.push(...aspectFeatures(R, RATIOS[(i * 5 + 2) % RATIOS.length])));
@@ -436,7 +404,6 @@ describe('@media conversion against upstream v0.6.3\'s, over generated queries',
   features.forEach((f, i) => add(dress(f, i)));
   PREFERENCES.forEach((f) => [0, 1, 2, 3, 4].forEach((v) => add(dress(f, v))));
 
-  // compound queries from a fixed seed: lists, media types, and / or / not, nesting
   const rand = createSeededRandom(20261113);
   const pick = <T>(list: T[]) => list[rand(list.length)];
   const word = (w: string) => pick([w, w.toUpperCase(), w[0].toUpperCase() + w.slice(1)]);
@@ -452,7 +419,6 @@ describe('@media conversion against upstream v0.6.3\'s, over generated queries',
   const notOf = (c: Gen): Gen => ({...c, text: `${word('not')}${space()}${c.text}`, test: (w, h) => !c.test(w, h), extension: true});
   const flat = (n: number) => join('and', Array.from({length: n}, feature));
 
-  /** A condition as `<media-condition>` allows: features joined by one operator, `not`, nested in parentheses. */
   const condition = (depth: number): Gen => {
     switch(rand(depth ? 6 : 4)) {
       case 0: return feature();
@@ -463,7 +429,6 @@ describe('@media conversion against upstream v0.6.3\'s, over generated queries',
       default: return notOf(parens(condition(depth - 1)));
     }
   };
-  /** One entry of a media query list: a condition alone, or a media type with `and` and a condition without a top-level `or`. */
   const entry = (): Gen => {
     const type = pick(['screen', 'all']);
     switch(rand(6)) {
@@ -475,12 +440,10 @@ describe('@media conversion against upstream v0.6.3\'s, over generated queries',
         return {...c, text: `${rand(2) ? word('only') + ' ' : ''}${word(type)}${space()}${word('and')}${space()}${c.text}`};
       }
       case 4: {
-        // `screen and (a or b)` takes the `or` in parentheses, and `not` before a condition
         const c = rand(2) ? parens(join('or', [feature(), feature()])) : notOf(feature());
         return {...c, text: `${word(type)}${space()}${word('and')}${space()}${c.text}`, extension: true};
       }
       default: {
-        // `not screen and (a)` negates the whole query; `not all` matches nothing
         const c = flat(1 + rand(2));
         return {text: `${word('not')} ${word(type)}${space()}${word('and')}${space()}${c.text}`, test: (w, h) => !c.test(w, h), edges: c.edges, extension: true};
       }
@@ -505,10 +468,8 @@ describe('@media conversion against upstream v0.6.3\'s, over generated queries',
   });
 
   const hasPreference = (text: string) => /prefers-/i.test(text);
-  /** The gate (`mediaInProfile`) is upstream's: a query it refuses (range syntax with units) becomes "never" before any conversion. */
   const gated = (q: Gen) => hasPreference(q.text) && !mediaInProfile(q.text);
   const cssEnv = () => ({colorScheme: ENV.scheme, scope: 'shadow' as const, reducedMotion: ENV.reduce});
-  /** What the sanitizer and the validator do to a query before the size conversion. */
   const converted = (text: string) => mediaToContainer(hasPreference(text) ? rewriteMediaQuery(text, cssEnv()) : text);
 
   it('has preference queries in every form', () => {
@@ -562,7 +523,7 @@ describe('@media conversion against upstream v0.6.3\'s, over generated queries',
       const validator = new Validator(() => {}, cssEnv());
       const wrong: string[] = [];
       for(const q of queries) {
-        if(!mediaInProfile(q.text)) continue; // the gate answers "never" for these, in a rule and in matchMedia alike
+        if(!mediaInProfile(q.text)) continue;
         const asked = env.matchMedia(validator.rewriteMediaQuery(q.text));
         if(asked !== q.test(320, 200)) wrong.push(`${JSON.stringify(q.text)}: matchMedia ${asked}`);
       }
@@ -575,7 +536,6 @@ describe('@media conversion against upstream v0.6.3\'s, over generated queries',
       const wrong: string[] = [];
       for(const q of queries) {
         const where = JSON.stringify(q.text);
-        // the profile gate is upstream's: range syntax with units or exponents (`(400px <= width)`) is outside profile 1
         const rangeWithUnits = (q.text.toLowerCase().match(/\([^()]*[<>=][^()]*\)/g) ?? []).some((g) => /[a-z]/.test(g.replace(/aspect-ratio|width|orientation/g, '')));
         if(rangeWithUnits) {
           if(mediaInProfile(q.text)) wrong.push(`passed the profile gate: ${where}`);
@@ -626,7 +586,6 @@ describe('@media conversion against upstream v0.6.3\'s, over generated queries',
     for(const q of ['(min-width: 50vw)', '(min-width: 10ch)', '(min-width: 300)', '(min-width: calc(1px + 2px))', '(aspect-ratio: 16:9)']) {
       expect(mediaToContainer(q), q).toBeNull();
     }
-    // a negative length is no valid feature value: the browser ignores such a query (it matches nothing), so does this
     for(const q of ['(min-width: -5px)', '(max-width: -1em)', '(width: -3e2px)']) {
       const converted = mediaToContainer(q);
       expect(converted === null || WIDTHS.every((w) => !containerMatches(converted, w, 100)), q).toBe(true);
@@ -638,8 +597,6 @@ describe('@media conversion against upstream v0.6.3\'s, over generated queries',
     expect(mediaToContainer('screen and ((min-width: 1px) or (max-width: 2px))')).toBe('tw (min-width:1px) or (max-width:2px)');
   });
 });
-
-// ───────────── Web A 1.5: cursor keywords only ─────────────
 
 describe('cursor takes keywords only', () => {
   const IMAGE = 'url(data:image/png;base64,iVBORw0KGgo=) 4 4, auto';
@@ -676,17 +633,13 @@ describe('cursor takes keywords only', () => {
     const attrs = (id: number) => Object.fromEntries(out.find((op) => op.id === id)!.attrs);
     expect(attrs(2).cursor).toBeUndefined();
     expect(attrs(3)).toMatchObject({cursor: 'pointer', fill: 'url(#g)'});
-    // and through `attr` ops
     const set = validator.processOps([{op: 'attr', id: 3, name: 'cursor', value: IMAGE}]);
     expect(JSON.stringify(set)).not.toContain('url(');
   });
 });
 
-// ───────────── feature detection answers false for exactly what the change's rules drop ─────────────
-
 describe('CSS.supports and @supports agree with the sanitizer on the change\'s declaration rules', () => {
   const nested = (n: number) => 'calc('.repeat(n) + '1px' + ')'.repeat(n);
-  // [property, value, kept]: what the rules say (cursor keywords only, UPSTREAM.md 17; syntax depth cap 32, item 18)
   const TABLE: [string, string, boolean][] = [
     ['cursor', 'pointer', true],
     ['cursor', 'not-allowed', true],
@@ -702,7 +655,6 @@ describe('CSS.supports and @supports agree with the sanitizer on the change\'s d
 
   for(const [prop, value, kept] of TABLE) {
     it(`${prop}: ${value.slice(0, 40)} is ${kept ? 'kept' : 'dropped'} by all three`, () => {
-      // dropped = no declaration left (the whole sheet goes when it nests too deeply)
       expect(sanitizeStylesheet(`a{${prop}:${value}}`, () => {}).includes(`${prop}:`)).toBe(kept);
       expect(supportsDeclaration(prop, value)).toBe(kept);
       expect(cssSupports(prop, value)).toBe(kept);
@@ -718,8 +670,6 @@ describe('CSS.supports and @supports agree with the sanitizer on the change\'s d
     expect(sanitizeStylesheet('@supports not (cursor: pointer){a{cursor:grab}}', () => {})).toBe('');
   });
 });
-
-// ───────────── Web A 2.5, 3.3 ─────────────
 
 describe('the shadow host and css-tree', () => {
   it('the host has no tap highlight and stays left to right', () => {

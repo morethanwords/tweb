@@ -65,10 +65,7 @@ export class ConferenceEntry {
     return this.peerId = peerId;
   }
 
-  /**
-   * With `track`, the transceiver is addTrack's: the only kind a remote offer binds its sections to, so
-   * the one Firefox's sending goes through (it answers the server's offers, see ANSWER_SERVER_OFFERS).
-   */
+  /** With `track`, the transceiver is addTrack's: the only kind a remote offer binds sections to, so what Firefox sends through (ANSWER_SERVER_OFFERS). */
   public createTransceiver(connection: RTCPeerConnection, init?: RTCRtpTransceiverInit, track?: MediaStreamTrack) {
     if(init?.direction) {
       this.setDirection(init.direction);
@@ -108,16 +105,11 @@ export function generateSsrc(type: WebRTCLineType, source: number | GroupCallPar
 
 export default class LocalConferenceDescription implements UpdateGroupCallConnectionData {
   public readonly sessionId: string;
-  // public ssrcs: Ssrc[];
   public readonly transport: GroupCallConnectionTransport;
   public readonly audio?: AudioCodec;
   public readonly video: VideoCodec;
   public readonly screencast?: VideoCodec;
-  /**
-   * How our own audio is encoded, where it is not the browser's default: Opus
-   * DRED re-encodes the packets of a sender that gets 60 ms packets at 64
-   * kbit/s (lib/calls/opusDred/opusDredCall.ts).
-   */
+  /** Opus DRED re-encodes the packets of a sender that gets 60 ms packets at 64 kbit/s (opusDredCall.ts). */
   public outgoingAudio?: {packetMs: number, maxAverageBitrate: number};
 
   private maxSeenId: number;
@@ -128,7 +120,6 @@ export default class LocalConferenceDescription implements UpdateGroupCallConnec
 
   constructor(public connection: RTCPeerConnection) {
     this.sessionId = '' + Date.now();
-    // this.ssrcs = [];
     this.maxSeenId = -1;
     this.entries = [];
     this.entriesByMid = new Map();
@@ -179,12 +170,7 @@ export default class LocalConferenceDescription implements UpdateGroupCallConnec
   }
 
   public setEntryPeerId(entry: ConferenceEntry, peerId: ConferenceEntry['peerId']) {
-    // Drop the old binding first. This used to be called only on freshly
-    // created entries (peerId undefined), so "an entry appears under exactly
-    // one peerId" held by construction; re-binding a live entry (an SSRC the
-    // server moved between participants) would otherwise leave it indexed under
-    // both, and getEntriesByPeerId would report the previous owner as still
-    // owning a stream that is no longer theirs.
+    // Drop the old binding first: re-binding a live entry (an SSRC moved between participants) must not leave it indexed under both peerIds.
     if(entry.peerId !== undefined && entry.peerId !== peerId) {
       const previous = this.entriesByPeerId.get(entry.peerId);
       if(previous) {

@@ -1,5 +1,4 @@
-// * The 2048-bit safe prime of Telegram's Diffie-Hellman groups (https://core.telegram.org/mtproto/security_guidelines):
-// * the auth-key handshake takes no other, the calls' and 2FA's validation takes it without the slow checks
+// Telegram's 2048-bit safe prime (core.telegram.org/mtproto/security_guidelines): the auth-key handshake takes no other; the calls' and 2FA's validation skips the slow checks for it.
 export const KNOWN_DH_PRIME_HEX =
   'c71caeb9c6b1c9048e6c522f70f13f73980d40238e3e21c14934d037563d930f' +
   '48198a0aa7c14058229493d22530f4dbfa336f6e0ac925139543aed44cce7c37' +

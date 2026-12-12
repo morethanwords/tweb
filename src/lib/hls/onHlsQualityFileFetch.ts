@@ -58,7 +58,6 @@ function getHlsQualityCacheFilename(docId: string) {
 
 async function getHlsQualityFile(docId: string, accountNumber: ActiveAccountNumber): Promise<Blob> {
   try {
-    // throw '';
     const file = await cacheStorage.getFile(getHlsQualityCacheFilename(docId));
     swLog.info('using cached quality file', docId);
     return file;

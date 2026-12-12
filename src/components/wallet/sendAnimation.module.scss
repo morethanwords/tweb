@@ -4,10 +4,6 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-// What the send flow adds to a pending history row while it plays: the plate the row rises on, the sheen and
-// the stars, the row's own gem and the clock on the avatar. All of it sits under the row's text but over the
-// list, and is hidden when nothing plays.
-
 .lifted {
   z-index: 1;
   border-radius: 22px !important;

@@ -8,11 +8,7 @@ import encodeEntities from '@helpers/string/encodeEntities';
 
 type TextWithEntitiesForCopying = Omit<TextWithEntities, '_'>;
 
-/**
- * The text and entities of what was copied, next to the HTML other apps read. The draft markup
- * cannot hold all of it — a code block is inline code there, a date has lost its format — so the
- * composer pastes a copy from these, as it opens a message for editing.
- */
+// Keep the text and entities beside the clipboard HTML because draft markup loses details such as code blocks and date formats.
 export const COPIED_ATTRIBUTE = 'data-text-with-entities';
 
 /**
@@ -67,7 +63,6 @@ function markupToElements(fragment: DocumentFragment) {
     const {language, collapsed} = element.dataset;
     if(language) replacement.dataset.language = language;
     if(collapsed) replacement.dataset.collapsed = collapsed;
-    // a quote in an RTL language reads right to left anywhere
     if(element.dir) replacement.dir = element.dir;
     replacement.append(...Array.from(element.childNodes));
     element.replaceWith(replacement);
@@ -88,7 +83,6 @@ function markupToElements(fragment: DocumentFragment) {
   });
 }
 
-// * `blocks`: what was copied of a rich message, which its text and entities write out flat
 type CopiedTextWithEntities = TextWithEntitiesForCopying & {shape: string, blocks?: PageBlock[]};
 
 /**
@@ -106,7 +100,6 @@ function getCopiedShape(node: Node): string {
   const attributes = Array.from(element.attributes)
   .filter(({name}) => name.startsWith('data-'))
   .map(({name, value}) => `${name}="${value}"`);
-  // a mention's address is its user's id, which it carries as data
   const href = element.tagName === 'A' && element.dataset.follow === undefined && element.getAttribute('href');
   if(href) {
     let url = href;
@@ -124,10 +117,6 @@ function getCopiedShape(node: Node): string {
 
 const getContentShape = (parent: Node) => Array.from(parent.childNodes).map(getCopiedShape).join('');
 
-/**
- * What a copy made by `prepareTextWithEntitiesForCopying` in `root` carries, while its HTML is still
- * as it was written: a part of it, or one edited in another app, is read as its HTML.
- */
 export function getCopiedTextWithEntities(root: ParentNode) {
   const element = root.querySelector(`[${COPIED_ATTRIBUTE}]`);
   if(!element) {
@@ -144,6 +133,7 @@ export function getCopiedTextWithEntities(root: ParentNode) {
     entity.offset >= 0 &&
     entity.length > 0 &&
     entity.offset + entity.length <= copied.text.length;
+  // Use the saved entities only when the HTML shape matches. A partial or externally edited copy must be parsed from its HTML.
   if(
     typeof(copied?.text) !== 'string' ||
     !Array.isArray(copied.entities) ||
@@ -162,10 +152,6 @@ export function getCopiedTextWithEntities(root: ParentNode) {
   };
 }
 
-/**
- * `blocks`, when the copy is of a rich message: the composer pastes those rather than the flat text,
- * a heading as a heading, a list as a list.
- */
 export default function prepareTextWithEntitiesForCopying(
   textWithEntities: TextWithEntitiesForCopying | TextWithEntitiesForCopying[],
   meta?: string[],
@@ -200,7 +186,6 @@ export default function prepareTextWithEntitiesForCopying(
     return meta?.[idx] ? encodeEntities(meta[idx]) + '<br>' + str : str;
   }).join('<br><br>');
 
-  // read back as a paste reads it
   const metadata: CopiedTextWithEntities = {
     ...copied,
     shape: getContentShape(parseHtmlFragment(html)),
@@ -209,7 +194,6 @@ export default function prepareTextWithEntitiesForCopying(
 
   return {
     text: copied.text,
-    // runs of spaces stay as the message shows them
     html: `<span style="white-space: pre-wrap" ${COPIED_ATTRIBUTE}="${encodeEntities(JSON.stringify(metadata))}">${html}</span>`
   };
 }

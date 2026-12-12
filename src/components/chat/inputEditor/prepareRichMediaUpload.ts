@@ -166,7 +166,6 @@ export default async function prepareRichMediaUpload(
   inputFile: File,
   type?: RichMessageMediaFileType
 ): Promise<SendFileDetails> {
-  // a file block goes as it is: nothing converted, nothing scaled down
   if(type === 'document') return {file: inputFile};
   const file = normalizeRichMessageMediaFile(inputFile);
   const mimeType = getFileMimeType(file);

@@ -2,17 +2,7 @@ import {expect, Page, test} from '@playwright/test';
 import {openChatList} from './chatList.helpers';
 
 /*
- * Folder tags, as the official apps have them: a row of a folder's chat list wears a tag for
- * every other folder with a colour its chat is in, under the message, and is a line taller for
- * it - the rows below make room, and a row above the screen that grows or shrinks leaves what is on
- * it where it was. They are Premium's, so an account without it sees a locked
- * switch in the folders settings, which offers Premium.
- *
- * Nothing is sent anywhere: a row is handed a copy of its dialog with the folder it is meant to be
- * in, and on an account without Premium, or with the tags off, the two are turned on in the page
- * only - an account that has both shows its tags as they are. It needs a signed-in account
- * with a folder that has a colour, so like the other signed-in specs it runs against an
- * authorized preview, and skips rather than reporting a pass it never made:
+ * Needs a signed-in account with a folder that has a colour. Nothing is sent: rows get a patched dialog copy, and Premium and the tags switch are turned on in the page only. Skips without an authorized preview rather than reporting a pass it never made:
  *
  *   bash scripts/start-preview.sh --detach    # prints the URL, say http://localhost:9001
  *   PLAYWRIGHT_BASE_URL=http://localhost:9001 pnpm exec playwright test e2e/dialogFolderTags.spec.ts
@@ -28,7 +18,6 @@ type Setup = {
   indexKey: string,
   wasTagsEnabled: boolean,
   wasPremium: boolean,
-  /** whether the switch and Premium were put on for the test, and have to be taken back */
   forced: boolean
 };
 
@@ -52,7 +41,6 @@ function setUp(page: Page): Promise<Setup> {
     });
     if(pair === -1) return null;
 
-    // * the switch is asked of the server as the session starts
     let tagsEnabled: boolean;
     for(let i = 0; i < 40 && tagsEnabled === undefined; ++i) {
       tagsEnabled = (await w.rootScope.managers.appStateManager.getState()).filtersTagsEnabled;
@@ -89,13 +77,11 @@ function tearDown(page: Page, setup: Setup) {
       w.rootScope.premium = setup.wasPremium;
       w.rootScope.dispatchEventSingle('premium_toggle', setup.wasPremium);
     }
-    // * whatever the account really has
     const dialog = await w.rootScope.managers.appMessagesManager.getDialogOnly(setup.peerId);
     await w.appDialogsManager.setUnreadMessagesN({dialog, dialogElement: w.appDialogsManager.xd.getDialogElement(setup.peerId)});
   }, setup);
 }
 
-/** Renders the row with its dialog in the folder or out of every one */
 function renderDialog(page: Page, setup: Setup, inFolder: boolean) {
   return page.evaluate(async({setup, inFolder}) => {
     const w = window as any;
@@ -106,7 +92,6 @@ function renderDialog(page: Page, setup: Setup, inFolder: boolean) {
     if(inFolder) dialog[setup.indexKey] = dialog.index_0;
 
     await w.appDialogsManager.setUnreadMessagesN({dialog, dialogElement: w.appDialogsManager.xd.getDialogElement(setup.peerId)});
-    // * the rows below slide to their places
     await new Promise((resolve) => setTimeout(resolve, 500));
   }, {setup, inFolder});
 }
@@ -117,7 +102,6 @@ function topOf(page: Page, peerId: number) {
   }, peerId);
 }
 
-/** The rows of All chats the screen shows, top to bottom, with where they are on it */
 function rowsOnScreen(page: Page) {
   return page.evaluate(() => {
     const list = (window as any).appDialogsManager.xd.sortedList.list as HTMLElement;
@@ -178,7 +162,6 @@ test.describe('folder tags in the chat list', () => {
       await expect(row).toHaveClass(/has-folder-tags/);
       await expect(row.locator('.folder-tag').first()).toHaveText(setup.title);
       expect((await row.boundingBox()).height).toBe(TAGGED_ROW_HEIGHT);
-      // * the tags go under the message
       const [subtitle, tags] = await Promise.all([
         row.locator('.dialog-subtitle').boundingBox(),
         row.locator('.dialog-folder-tags').boundingBox()
@@ -186,7 +169,6 @@ test.describe('folder tags in the chat list', () => {
       expect(tags.y).toBeGreaterThanOrEqual(subtitle.y + subtitle.height);
       expect(await topOf(page, setup.nextPeerId), 'the row below did not make room').toBe(nextTop + TAGGED_ROW_HEIGHT - ROW_HEIGHT);
 
-      // * a list down to its avatars has no room for them, and its rows go back to their height
       await page.evaluate(() => {
         const w = window as any;
         w.appDialogsManager.forumTab = {};
@@ -202,7 +184,6 @@ test.describe('folder tags in the chat list', () => {
       });
       await expect(row).toHaveClass(/has-folder-tags/);
 
-      // * and so does a chat that leaves the folder
       await renderDialog(page, setup, false);
       await expect(row).not.toHaveClass(/has-folder-tags/);
       expect(await topOf(page, setup.nextPeerId)).toBe(nextTop);
@@ -221,19 +202,15 @@ test.describe('folder tags in the chat list', () => {
     try {
       await renderDialog(page, setup, false);
       const rowTop = await topOf(page, setup.peerId);
-      // * the row goes above the screen, a few rows' height up
       const scrolled = await scrollChatList(page, rowTop + 4 * TAGGED_ROW_HEIGHT);
       test.skip(scrolled < rowTop + 4 * TAGGED_ROW_HEIGHT, 'the chat list is too short to scroll a row out of sight');
 
       const before = await settledRowsOnScreen(page);
       expect(before.map(({peerId}) => peerId)).not.toContain(setup.peerId);
 
-      // * a line taller above the screen
       await renderDialog(page, setup, true);
       expect(await rowsOnScreen(page), 'the rows on screen moved when one above it got its tags').toEqual(before);
 
-      // * the list narrows, and every row loses its tags at once: the one at the top of the screen
-      // * stays, those under it close up on it as the rows on screen lose theirs
       await page.evaluate(() => {
         const w = window as any;
         w.appDialogsManager.forumTab = {};

@@ -8,7 +8,6 @@ describe('Tiptap chat input editor: Math', () => {
   test('pastes formulas copied out of a rich message bubble as formulas', () => {
     const {editor} = mountEditor();
     const tiptap = (editor as TiptapEditorInternals).editor;
-    // the bubble shows the rendered MathML; the source rides in the composer's own attributes
     const html = '<p>Energy <span data-inline-math="" data-source="E=mc^2"><math><mi>E</mi></math></span></p>' +
       '<div><span data-block-math="" data-source="\\frac{a}{b}"><math display="block"><mfrac><mi>a</mi><mi>b</mi></mfrac></math></span></div>';
     expect(tiptap.view.pasteHTML(html, new Event('paste') as ClipboardEvent)).toBe(true);

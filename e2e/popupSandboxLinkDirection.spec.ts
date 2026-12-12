@@ -2,13 +2,6 @@ import {expect} from '@playwright/test';
 import {test} from './workerContext';
 import {preparePopupSandbox} from './popupSandbox.helpers';
 
-/*
- * A link that reads as its address reads left to right as the address does, whatever is around it: a direction
- * override before it, or a right-to-left line it stands in. Its first character is drawn left of its last, and of an
- * address in two runs (split by a right-to-left mark) the first run stays on the left. How a line is ordered is the
- * browser's, so the app's own markup is laid out and measured.
- */
-
 const ADDRESS = 'https://link.example/=txen?nigol/gro.rehto//:sptth';
 const SPLIT = 'https://link.example/\u200fhttps://other.example/login';
 
@@ -28,7 +21,6 @@ test('a text link that reads as its address is laid out left to right', async({p
       return line.querySelector('a');
     };
 
-    // the left of the character at `index` of the link's text
     const leftOf = (link: HTMLAnchorElement, index: number) => {
       const range = document.createRange();
       const text = link.firstChild as Text;

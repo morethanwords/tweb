@@ -12,15 +12,9 @@
   --popup-border-radius: 2.5rem;
   --popup-background-color: var(--background-color);
 
-  // --popup-footer-padding: #{$popup-footer-padding};
-  // --popup-footer-button-height: #{$popup-footer-button-size};
   --popup-footer-padding: #{$popup-footer-abitlarger-padding};
   --popup-footer-button-height: #{$popup-footer-abitlarger-button-size};
-  // A footer with one button in it, which is what every popup in the app has today. Two things
-  // read it: the height an empty footer still holds (`forward` shows its footer before there is
-  // a button to put in it), and the room a floating footer asks of the content it covers.
-  // Anything more in a footer — a second button, a caption — makes it taller, and CSS cannot
-  // measure that: a popup that floats such a footer reserves the difference itself.
+  // A footer with one button. Taller footers (a second button, a caption) cannot be measured by CSS: a popup that floats one reserves the difference itself.
   --popup-footer-height: calc(var(--popup-footer-padding) * 2 + var(--popup-footer-button-height));
   --popup-footer-gradient-start: 50%;
 
@@ -29,12 +23,10 @@
   right: 0;
   bottom: 0;
   left: 0;
-  // max-width: none;
   z-index: 4;
   background-color: rgba(0, 0, 0, .3);
   margin: 0;
   padding: 1.875rem;
-  // box-shadow: none;
   opacity: 0;
   visibility: hidden;
   transition-property: opacity, visibility;
@@ -101,7 +93,6 @@
     min-height: string.unquote('min(100%, var(--popup-min-height))');
     max-height: string.unquote('min(100%, var(--popup-max-height))');
 
-    // reduced: the popup fades in where it stands
     @include animation-level-below(2) {
       transition: none;
     }
@@ -158,11 +149,9 @@
       .popup-title,
       .popup-header-background {
         opacity: 0;
-        // visibility: hidden;
 
         @include animation-level(1) {
           transition: opacity var(--transition-standard-in)/* , visibility 0s */;
-          // transition-delay: 0s, var(--transition-standard-in-time);
         }
       }
 
@@ -170,8 +159,6 @@
         .popup-title,
         .popup-header-background {
           opacity: 1;
-          // visibility: visible;
-          // transition-delay: 0s, 0s !important;
         }
       }
     }
@@ -198,57 +185,34 @@
     .scrollable {
       position: relative;
     }
-
-    // .scrollable-y-bordered {
-    //   &:last-child {
-    //     margin-bottom: -1px;
-    //     // border will blink if child is added
-    //     // border-bottom: none;
-    //   }
-    // }
   }
 
-  // The scroll is the container's own flex child — a scroll is absolutely positioned by default.
   #{&}-container > #{&}-scrollable {
     position: relative;
     flex: 1 1 auto;
     min-height: 0;
   }
 
-  // The body inside a scroll is sized by its content — and fills the scrollport when there is
-  // less of it than that. It clips nothing: the shadows the cards paint below themselves are
-  // the scroll's business, not the body's.
   #{&}-scrollable > #{&}-body {
-    // `min-height` fills the scrollport where the scroll lays out as a block, `flex` where a
-    // popup has made it a column — and never shrinks below what the body actually holds
     min-height: 100%;
     flex: 1 0 auto;
+    // Leave shadow clipping to the scrollport so section cards can paint below the body.
     overflow: visible;
   }
 
-  // The last card ends flush with the scroll, so its shadow would be cut off at that edge. The
-  // clip box reaches into the footer's padding just far enough to keep it, and the negative
-  // margin hands those pixels straight back — the footer, and everything in it, stays put.
-  // Only against a footer that is right below it in the flow: the pixels have to land in
-  // something that can spare them, and a floating footer is not part of that column at all.
-  // The content's own z-indexes stay inside the scroll: a field's label (2) would otherwise paint
-  // over the footer (1) where the bleed puts it behind the footer's edge.
+  // bleed: the clip box reaches into the footer's padding to keep the last card's shadow, the negative margin hands the pixels back; only against a flow footer.
+  // the content's z-indexes stay inside the scroll: a field's label (2) would paint over the footer (1)
   &-scrollable:has(+ #{&}-footer-shaded) {
     padding-bottom: $popup-scroll-bleed;
     margin-bottom: -$popup-scroll-bleed;
     isolation: isolate;
   }
 
-  // A floating footer is painted over the end of the scroll. The browser does
-  // not know that: tabbing to a row down there scrolls it only just inside the
-  // box, which parks it behind the footer with its focus ring out of sight.
-  // This tells the scroll where its usable edge actually is.
+  // a floating footer covers the scroll's end: tells the scroll its usable edge so a focused row is not parked behind it
   :where(.a11y) &-container:has(> #{&}-footer-floating) .scrollable-y {
     scroll-padding-bottom: var(--popup-footer-height);
   }
 
-  // The flow footer draws the line the scroll used to: it lands on the junction itself rather
-  // than inside the bleed, and it is there only while content actually runs behind that edge.
   #{&}-footer-shaded {
     // the scroll is positioned, so the footer has to be as well to paint over the bleed
     position: relative;
@@ -266,8 +230,6 @@
     }
   }
 
-  // A section's trailing gap is the distance to the *next* section; after the last one the
-  // footer's own padding is that distance, so the content stops there.
   &-body:has(+ #{&}-footer),
   &-scrollable:has(+ #{&}-footer) {
     .sidebar-left-section-container:last-child {
@@ -278,11 +240,9 @@
   &-footer {
     flex: 0 0 auto;
     padding: var(--popup-footer-padding);
-    // a footer with nothing in it yet still stands a button tall
     min-height: var(--popup-footer-height);
 
     &-placeholder {
-      // the room a floating footer takes out of the content behind it
       height: var(--popup-footer-height);
     }
 
@@ -294,12 +254,6 @@
       border-radius: calc(var(--popup-footer-button-height) / 2);
       text-transform: uppercase;
     }
-
-    // &.abitlarger,
-    // &-abitlarger {
-    //   --popup-footer-padding: #{$popup-footer-abitlarger-padding};
-    //   --popup-footer-button-height: #{$popup-footer-abitlarger-button-size};
-    // }
 
     &-caption {
       display: block;
@@ -362,8 +316,6 @@
       align-items: center;
     }
 
-    // * busy (`preloader`, its callback still out): a spinner in the label's colour stands in for the label,
-    // * which stays the button's name
     &.is-pending {
       opacity: 1;
 
@@ -418,9 +370,7 @@
   }
 }
 
-// A movable panel (the call popups) squares off a corner pushed into the window's own corner —
-// `--movable-round-*` is 0 there (movableElement.ts). No more specific than the container's own
-// radius, so a full-screen or bottom-sheet panel still squares all of them.
+// --movable-round-* is 0 in the window's corner (movableElement.ts); no more specific than the container's radius, so a full-screen or bottom-sheet panel still squares all corners
 :where(.popup.movable-element) > .popup-container {
   border-radius:
     calc(var(--popup-border-radius) * var(--movable-round-tl, 1))

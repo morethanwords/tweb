@@ -104,10 +104,6 @@ export type AttachedLink = {
   preview?: MessageMedia.messageMediaWebPage;
 };
 
-/**
- * Finalized attached media — what gets sent to the server. Excludes the
- * transient `Pending` state used while a video is being rendered locally.
- */
 export type FinalizedAttachedMedia = AttachedPhoto | AttachedVideo | AttachedSticker | AttachedLink;
 
 export type AttachedMedia = FinalizedAttachedMedia | Pending;
@@ -117,11 +113,9 @@ export type SupportedMediaType = 'photo' | 'video' | 'gif' | 'sticker' | 'link';
 export type CreatePollContextExtra = {
   isBroadcast: Accessor<boolean>;
   supportedMediaTypes: Accessor<SupportedMediaType[]>;
-  /** set when a bot keyboard asked for a poll: a quiz (`true`) or a regular one, and nothing else */
   quiz?: boolean;
 };
 
-/** What turning a poll into a quiz changes besides itself: a quiz takes no added options and no revotes. */
 export const QUIZ_POLL_SETTINGS: Pick<CreatePollStore, 'hasCorrectAnswer' | 'allowAddingOptions' | 'allowRevoting'> = {
   hasCorrectAnswer: true,
   allowAddingOptions: false,
@@ -189,9 +183,7 @@ export const createPollStoreContextValue = (extra: CreatePollContextExtra): Crea
     }
   });
 
-  // Add an option to the end of the list when the last item has a value
   createComputed(() => {
-    // track options and their texts
     for(const option of store.pollOptions) {
       track(() => option.text);
     }

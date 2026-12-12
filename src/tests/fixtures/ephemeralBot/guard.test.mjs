@@ -58,8 +58,6 @@ describe('parseGuardConfig', () => {
 });
 
 describe('isUnanswerableQueryError', () => {
-  // an expired or already-resolved query returns on every poll until the batch is acknowledged,
-  // so treating it as fatal wedges the fixture on that one update forever
   test.each([
     'answerChatJoinRequestQuery: Bad Request: query is too old and response timeout expired or query ID is invalid',
     'sendChatJoinRequestWebApp: Bad Request: RESULT_INVALID'
@@ -87,7 +85,6 @@ describe('getJoinRequestRejectionReason', () => {
     .toBe('chat-not-allowed');
   });
 
-  // an ordinary "approve new members" request carries no query_id and belongs to the admins
   test('leaves a plain join request alone', () => {
     expect(getJoinRequestRejectionReason({...joinRequest, query_id: undefined}, config))
     .toBe('not-a-guard-query');
@@ -150,7 +147,6 @@ describe('processJoinRequest', () => {
     .toBeLessThan(answerJoinRequestQuery.mock.invocationCallOrder[0]);
   });
 
-  // holding the app back lets the client open the query first, so the URL arrives as a decision
   test('can hold the Mini App back until the client has opened the query', async() => {
     const {sendJoinRequestWebApp, waited, promise} = run({
       config: {...config, webAppUrl: 'https://a.org', webAppStartDelayMs: 4000, webAppDelayMs: 500}
@@ -161,7 +157,6 @@ describe('processJoinRequest', () => {
     expect(sendJoinRequestWebApp).toHaveBeenCalledTimes(1);
   });
 
-  // the same query is redelivered until getUpdates is acknowledged
   test('answers a query only once', async() => {
     const handledQueryIds = new Set();
     await run({handledQueryIds}).promise;

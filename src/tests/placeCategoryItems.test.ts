@@ -14,15 +14,12 @@ function createCategory(ids: string[]) {
   return {container, items};
 }
 
-// * the row as it stands: the items, and their elements in the container, which must say the same
 function order({container, items}: ReturnType<typeof createCategory>) {
   const shown = Array.from(container.children).map((element) => (element as HTMLElement).dataset.id).join('');
   expect(items.map((item) => item.document.id).join('')).toBe(shown);
   return shown;
 }
 
-// * the faved and the recent stickers of the panel follow the list the manager sends (another device used or faved
-// * a sticker, a fave put back): the row is to be that list, in its order
 describe('a category put in the order of a list', () => {
   it.each([
     ['ABC', 'XABC'],

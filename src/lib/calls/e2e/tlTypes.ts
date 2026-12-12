@@ -1,64 +1,32 @@
-/*
- * Encode/decode for the e2e.chain.* TL types used by the conference call
- * blockchain + emoji-broadcast protocol.
- *
- * Schema source: /Users/kuzmenko/projects/tdlib/td/generate/scheme/e2e_api.tl
- * Constructor magics: see TL_MAGIC in ./tl.ts.
- *
- * Wire format notes:
- *  - `flags:#` writes a uint32 bitmask; `flag.N?T` fields are present only
- *    when bit N is set.
- *  - `flag.N?true` is a marker-only flag — its presence is the value; no
- *    body bytes follow.
- *  - `int64` / `long` is two LE int32 halves; we surface as bigint.
- *  - `int256` / `int512` are raw fixed-length bytes (no length prefix).
- */
-
 import {TL_MAGIC, TLReader, TLWriter} from './tl';
 
-// Permission bits inside groupParticipant.flags.
 export const PERM_ADD_USERS = 1 << 0;
 export const PERM_REMOVE_USERS = 1 << 1;
-// tdlib GroupParticipantFlags::SetValue. tweb keeps no kv trie, so nothing acts
-// on this bit — but it must survive a decode/encode round trip, because the
-// block signature is verified over a RE-SERIALIZATION of the decoded block.
+// Nothing here acts on SetValue (no kv trie), but it must survive a decode/encode round trip: the block signature is verified
+// over a re-serialization.
 export const PERM_SET_VALUE = 1 << 2;
-// GroupParticipantFlags::AllPermissions. tdlib rejects a participant carrying
-// anything outside this mask (Blockchain.cpp:340-343).
+// tdlib rejects a participant carrying anything outside this mask (Blockchain.cpp:340-343).
 export const PERM_ALL_PARTICIPANT = PERM_ADD_USERS | PERM_REMOVE_USERS | PERM_SET_VALUE;
 
-// State-proof flags.
 const SP_FLAG_GROUP_STATE = 1 << 0;
 const SP_FLAG_SHARED_KEY = 1 << 1;
 
-// Block flags.
 const BLOCK_FLAG_SIGNATURE_PUBLIC_KEY = 1 << 0;
-
-// ===== GroupParticipant =====
 
 export interface GroupParticipant {
   userId: bigint;
-  publicKey: Uint8Array; // 32 bytes
+  publicKey: Uint8Array;
   canAddUsers: boolean;
   canRemoveUsers: boolean;
-  version: number; // int32
+  version: number;
   /**
-   * The flags byte exactly as it arrived, when it did.
-   *
-   * The permission bits we act on are the two booleans above, but the block
-   * signature is checked over a re-serialization of the DECODED block, so any
-   * bit we drop on decode is a bit we sign differently from the sender. tdlib
-   * round-trips `flags` verbatim (Blockchain.cpp:32-40) and keeps SetValue,
-   * which we have no use for — so rebuilding the field from two booleans made
-   * every block carrying that bit hash and verify differently here than in
-   * every official client. Undefined for participants we construct ourselves;
-   * `participantFlags` then derives the field from the booleans.
+   * The flags byte exactly as decoded. The signature is checked over a re-serialization, so a bit dropped here (tdlib keeps
+   * SetValue) would hash differently from every official client. Undefined for participants we build; `participantFlags` then
+   * derives it from the booleans.
    */
   flags?: number;
 }
 
-// The flags to serialize for a participant: what arrived on the wire if we
-// decoded it, otherwise derived from the permissions we set.
 export function participantFlags(p: GroupParticipant): number {
   if(p.flags !== undefined) return p.flags;
   let flags = 0;
@@ -67,12 +35,7 @@ export function participantFlags(p: GroupParticipant): number {
   return flags;
 }
 
-// NOTE on per-element magic: empirically, the server tolerates the magic
-// prefix on GroupParticipant elements inside a vector (chain validation
-// either way returns CONF_WRITE_CHAIN_INVALID vs BLOCK_INVALID depending
-// on combination — both are post-parse errors). Keep magic for symmetry
-// with the outer types until a byte-level reference from tdlib pins the
-// exact wire convention.
+// The server tolerates the magic on GroupParticipant elements in a vector (empirical); kept for symmetry with the outer types.
 export function encodeGroupParticipant(w: TLWriter, p: GroupParticipant): void {
   w.magic(TL_MAGIC.groupParticipant);
   w.int64(p.userId);
@@ -89,9 +52,6 @@ export function decodeGroupParticipant(r: TLReader): GroupParticipant {
   const version = r.int32();
   const canAddUsers = (flags & PERM_ADD_USERS) !== 0;
   const canRemoveUsers = (flags & PERM_REMOVE_USERS) !== 0;
-  // Carry the raw field only when it holds something the two booleans cannot
-  // express. For an ordinary participant the derived value is byte-identical,
-  // so this stays an exact round trip and callers never see the extra key.
   const derived = (canAddUsers ? PERM_ADD_USERS : 0) | (canRemoveUsers ? PERM_REMOVE_USERS : 0);
   return {
     userId,
@@ -103,11 +63,9 @@ export function decodeGroupParticipant(r: TLReader): GroupParticipant {
   };
 }
 
-// ===== GroupState =====
-
 export interface GroupState {
   participants: GroupParticipant[];
-  externalPermissions: number; // int32 — bitmask of perms for non-members
+  externalPermissions: number;
 }
 
 export function encodeGroupState(w: TLWriter, s: GroupState): void {
@@ -123,14 +81,9 @@ export function decodeGroupState(r: TLReader): GroupState {
   return {participants, externalPermissions};
 }
 
-// ===== SharedKey =====
-
 export interface SharedKey {
-  // Ephemeral X25519 public key used to encrypt the per-participant headers.
-  ek: Uint8Array; // 32 bytes
-  // AES-CBC ciphertext of the new random shared secret.
+  ek: Uint8Array;
   encryptedSharedKey: Uint8Array;
-  // Per-participant header parallel arrays.
   destUserIds: bigint[];
   destHeaders: Uint8Array[];
 }
@@ -154,8 +107,6 @@ export function decodeSharedKey(r: TLReader): SharedKey {
   const destHeaders = r.vector((rr) => new Uint8Array(rr.bytes()));
   return {ek, encryptedSharedKey, destUserIds, destHeaders};
 }
-
-// ===== Change (union) =====
 
 export type Change =
   | {kind: 'noop'; nonce: Uint8Array}
@@ -205,10 +156,8 @@ export function decodeChange(r: TLReader): Change {
   }
 }
 
-// ===== StateProof =====
-
 export interface StateProof {
-  kvHash: Uint8Array; // 32 bytes — root hash of the kv trie
+  kvHash: Uint8Array;
   groupState?: GroupState;
   sharedKey?: SharedKey;
 }
@@ -233,15 +182,12 @@ export function decodeStateProof(r: TLReader): StateProof {
   return {kvHash, groupState, sharedKey};
 }
 
-// ===== Block =====
-
 export interface Block {
-  // 64-byte Ed25519 signature over the same TL encoding with this field
-  // replaced by 64 zero bytes (NOT omitted). See blockchain.md.
+  // Signed over the same encoding with this field as 64 zero bytes (NOT omitted).
   signature: Uint8Array;
-  prevBlockHash: Uint8Array; // 32 bytes (UInt256(0) for the zero block)
+  prevBlockHash: Uint8Array;
   changes: Change[];
-  height: number; // int32 — must be exactly prev.height + 1
+  height: number;
   stateProof: StateProof;
   // When omitted, the signer is the first participant in group_state.
   signaturePublicKey?: Uint8Array;
@@ -269,28 +215,21 @@ export function decodeBlock(r: TLReader): Block {
   const height = r.int32();
   const stateProof = decodeStateProof(r);
   const signaturePublicKey = (flags & BLOCK_FLAG_SIGNATURE_PUBLIC_KEY) ? new Uint8Array(r.int256()) : undefined;
-  // A block is always the whole buffer — reject trailing bytes (tdlib
-  // from_tl_serialized calls fetch_end()). The server controls these bytes.
+  // A block is the whole buffer: reject trailing bytes (server-controlled).
   if(!r.eof()) throw new Error('decodeBlock: trailing data after block');
   return {signature, prevBlockHash, changes, height, stateProof, signaturePublicKey};
 }
 
-// Serialize a block to wire bytes.
 export function serializeBlock(b: Block): Uint8Array {
   const w = new TLWriter();
   encodeBlock(w, b);
   return w.finish();
 }
 
-// Serialize for signature verification: same as serializeBlock but with the
-// 64-byte signature field zeroed. The block hash, by contrast, uses the
-// real signature in place (see blockchain.md "Signature serialization is
-// the trap").
+// As serializeBlock with the signature zeroed; the block hash uses the real signature.
 export function serializeBlockForSigning(b: Block): Uint8Array {
   return serializeBlock({...b, signature: new Uint8Array(64)});
 }
-
-// ===== GroupBroadcastNonceCommit / Reveal =====
 
 export interface GroupBroadcastNonceCommit {
   signature: Uint8Array;
@@ -354,7 +293,6 @@ export function decodeGroupBroadcast(r: TLReader): GroupBroadcast {
   } else {
     throw new Error(`decodeGroupBroadcast: unknown magic ${magic.toString(16)}`);
   }
-  // Reject trailing bytes (tdlib fetch_end()); these are server-controlled.
   if(!r.eof()) throw new Error('decodeGroupBroadcast: trailing data after broadcast');
   return result;
 }

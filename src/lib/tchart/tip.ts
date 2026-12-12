@@ -253,7 +253,6 @@ export default class TTip {
 
     const x = this.opts.data.x[this.prevXInd];
 
-    // area case
     if(!this.opts.data.detailsFunc) {
       this.toggle(false, true);
       this.opts.additional.onClick(true, x);
@@ -318,7 +317,6 @@ export default class TTip {
     }
 
     if(this.$lineFill) {
-      // this.$lineFill.style.backgroundColor = 'rgba(var(--tchart-background-color-rgb), 0.1)';
       this.$lineFill.style.backgroundColor = this.opts.settings.COLORS.grid;
     }
   }
@@ -465,7 +463,6 @@ export default class TTip {
       this.$tip.classList.remove('tchart--tip__error');
       this.$tip.classList.remove('tchart--tip__loading');
 
-      // add to animaion query request to disable tooltip selection overlay
       if(this.opts.graphStyle === 'bar') {
         this.opts.animator.add([{
           prop: 'barInd',
@@ -614,7 +611,6 @@ export default class TTip {
     const xPos = getXIndex(opts.data.x, x);
     let xInd = (opts.graphStyle === 'bar' || opts.graphStyle === 'step' ? Math.floor(xPos) : Math.round(xPos));
 
-    // prevent out of canvas points
     if(opts.graphStyle !== 'bar' && opts.graphStyle !== 'step') {
       const lx = (opts.data.x[xInd] - state.x1) / (state.x2 - state.x1 + offsetForBarGraphScale);
       const cx = ((lx * (dims.w - pLeft - pRight) + pLeft) << 0);
@@ -636,8 +632,6 @@ export default class TTip {
     }
 
 
-    // add to anitaion query request to redraw graph
-    // it will notice barInd: xInd and draw needed selection
     if(opts.graphStyle === 'bar') {
       opts.animator.add([{
         prop: 'barInd',
@@ -729,13 +723,11 @@ export default class TTip {
       }
 
       if(!params.isMove) {
-        // reset max width for current tooltip shown session
         this.maxLabelWidth = 0;
         this.maxValueWidth = 0;
         this.maxPercentageWidth = 0;
         this.maxDateWidth = 0;
 
-        // calc content paddings
         const compStyles = window.getComputedStyle(this.$tip);
         this.rowPaddings = parseInt(compStyles.getPropertyValue('padding-left'), 10) + parseInt(compStyles.getPropertyValue('padding-right'), 10);
       }
@@ -745,7 +737,6 @@ export default class TTip {
         this.fillPercentages(xInd, sumAll);
       }
 
-      // calc max labels and values width
       this.labels.forEach((item, ind) => {
         const isVisible = opts.state[`e_${ind}`] && !isNaN(opts.data.ys[ind].y[xInd]);
         if(isVisible) {
@@ -761,11 +752,9 @@ export default class TTip {
       });
 
 
-      // calc tooltip width to fit all labels and values witout overlaping each another
       let minWidth = this.rowPaddings + this.maxLabelWidth + 20 +this.maxValueWidth;// 20 - min margin between label and value
-      minWidth += opts.graphStyle === 'area' ? this.maxPercentageWidth : 0; // percentages block for area
+      minWidth += opts.graphStyle === 'area' ? this.maxPercentageWidth : 0;
 
-      // and don't forget about date caption, 20 - space for detail arrow
       const dateWidth = this.rowPaddings + this.$tipDt.offsetWidth + 20;
       if(dateWidth > this.maxDateWidth) {
         this.maxDateWidth = dateWidth;
@@ -853,7 +842,7 @@ export default class TTip {
 
     opts.data.ys.forEach((item, ind) => {
       if(opts.state[`e_${ind}`]) {
-        const percentageWidth = (maxLen * 8 + 17); // with right padding
+        const percentageWidth = (maxLen * 8 + 17);
         // * the label steps past the percentage at the inline start: leftwards in RTL
         const labelTransform = 'translateX(calc(' + percentageWidth + 'px * var(--reflect)))';
         this.labels[ind].$label.style.transform = labelTransform;

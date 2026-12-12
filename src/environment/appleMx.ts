@@ -1,7 +1,6 @@
 let IS_APPLE_MX = false;
 
 try {
-  // Awesome detect from https://stackoverflow.com/a/65412357
   const ctx = document.createElement('canvas').getContext('webgl');
   const extension = ctx.getExtension('WEBGL_debug_renderer_info');
   const renderer: string = extension && ctx.getParameter(extension.UNMASKED_RENDERER_WEBGL) || '';

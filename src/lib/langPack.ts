@@ -71,11 +71,9 @@ export const langPack: {[actionType: string]: LangPackKey} = {
   'messageActionBotAllowed': 'Chat.Service.BotPermissionAllowed'
 };
 
-export type LangPackKey = /* string |  */keyof typeof lang | keyof typeof langSign;
+export type LangPackKey = keyof typeof lang | keyof typeof langSign;
 
-// * base codes of the languages written right to left, for a pack the server has not said that of
-// * (`langPackLanguage.rtl`, kept with the pack): one stored before it was kept, or a code it does not
-// * know. A regional or custom pack (`fa-af`, `ar-raw`) goes by the part before the dash
+// base codes of right-to-left languages, for a pack the server has not said that of (stored before `rtl` was kept, or an unknown code). A regional or custom pack (`fa-af`, `ar-raw`) goes by the part before the dash
 const RTL_LANG_CODES = new Set(['ar', 'arc', 'ckb', 'dv', 'fa', 'he', 'iw', 'ps', 'sd', 'ug', 'ur', 'yi']);
 
 export function isRTLLangCode(langCode: string) {
@@ -88,7 +86,6 @@ export type FormatterArguments = FormatterArgument[];
 export const UNSUPPORTED_LANG_PACK_KEY: LangPackKey = IS_MOBILE ? 'Message.Unsupported.Mobile' : 'Message.Unsupported.Desktop';
 const TEST_LOCAL = IS_BETA && true;
 
-/** A string of the client's own English pack: where the server's pack has none, it stands in. */
 type LocalLangPackString = LangPackString & {local?: true};
 
 namespace I18n {
@@ -103,8 +100,7 @@ namespace I18n {
   let lastRequestedNormalizedLangCode: string;
   let lastAppliedLangCode: string;
   let timeFormat: State['settings']['timeFormat'];
-  // * a signal, so what is laid out in JS (icons, menus, transitions) can follow a language switched
-  // * on the fly; read it untracked through `getIsRTL()` anywhere outside a reactive scope
+  // a signal so what JS lays out (icons, menus, transitions) follows a language switched on the fly; outside a reactive scope read it untracked through `getIsRTL()`
   export const [isRTL, setIsRTL] = createSignal(false);
 
   export function getLastRequestedLangCode() { return lastRequestedLangCode; }
@@ -115,7 +111,6 @@ namespace I18n {
 
   export const [langCodeNormalized, setLangCodeNormalized] = createSignal<TranslatableLanguageISO>();
 
-  // the bundled strings and their version: in dev a hot update swaps in the edited ones (see the end of the module)
   let localVersion = langPackLocalVersion;
   const localStrings: {lang?: typeof import('@/lang'), langSign?: typeof import('@/langSign')} = {};
   export function getLocalVersion() { return localVersion; }
@@ -125,22 +120,13 @@ namespace I18n {
   }
 
   let forcedRTL: boolean = Modes.rtl || undefined;
-  // * the direction of the language applied last, which a forced one stands over
   let languageRTL: boolean;
 
-  /** Overrides the language's direction until called with `undefined` (the popup sandbox's switch). */
   export function forceRTL(rtl: boolean | undefined) {
     forcedRTL = rtl;
     applyDirection(lastRequestedLangCode, languageRTL);
   }
 
-  /**
-   * Lays the document out in the direction of the language `langCode` (`?rtl=1` forces right to left
-   * whatever the language): `dir` drives the logical properties, `.is-rtl` the `--reflect` math and
-   * what cannot be written logically. Also names the document's language, for screen readers and
-   * `:lang()`. `rtl` is the server's word on the language (`langPackLanguage.rtl`); without it the
-   * language goes by its code.
-   */
   export function applyDirection(langCode: string, rtl = isRTLLangCode(langCode)) {
     languageRTL = rtl;
     rtl = forcedRTL ?? rtl;
@@ -238,7 +224,6 @@ namespace I18n {
       importLocalStrings(),
       rootScope.managers.appLangPackManager.getCountriesList(langCode, ignoreCache),
       polyfillPromise,
-      // * no word from the server (a code it does not know) leaves the direction to the code
       rootScope.managers.appLangPackManager.getLanguage(langCode, web ? 'web' : App.langPack).catch((): undefined => undefined)
     ]);
   }
@@ -314,7 +299,7 @@ namespace I18n {
   }
 
   export const polyfillPromise = (function checkIfPolyfillNeeded() {
-    if(typeof(Intl) !== 'undefined' && typeof(Intl.PluralRules) !== 'undefined'/*  && false */) {
+    if(typeof(Intl) !== 'undefined' && typeof(Intl.PluralRules) !== 'undefined') {
       return Promise.resolve();
     } else {
       return import('./pluralPolyfill').then((_Intl) => {
@@ -403,12 +388,7 @@ namespace I18n {
     rootScope.dispatchEventSingle('language_apply');
   }
 
-  /**
-   * dev: the edited lang.ts / langSign.ts (or the version the dev server bumps) taken in place. The bundled strings
-   * win over the server's there anyway (TEST_LOCAL), so this gives what applying the whole pack again would.
-   */
-  // one at a time: Vite calls the accept callback once for each of the modules a batch updated, and an application that
-  // read the strings before another finished would write the older ones back over it
+  // one update at a time: Vite calls the accept callback once per module of a batch, and one that read the strings before another finished would write the older ones back over it
   let localUpdates: Promise<void> = Promise.resolve();
   export function applyLocalUpdate(update: Partial<typeof localStrings> & {version?: number}) {
     return localUpdates = localUpdates.then(() => applyLocalUpdateNow(update)).catch((err) => {
@@ -435,8 +415,6 @@ namespace I18n {
     }));
     (await importLocalStrings()).forEach((module) => {
       formatLocalStrings(module.default).forEach((string) => {
-        // marked as getLangPackAndApply and applyLangPack mark them: English laid over a right-to-left pack is a
-        // fallback, isolated left to right
         (string as LocalLangPackString).local = true;
         strings.set(string.key as LangPackKey, string);
         if(languageRTL) untranslatedKeys.add(string.key as LangPackKey);
@@ -457,14 +435,13 @@ namespace I18n {
   const IconMap: Record<string, Icon | (() => HTMLElement)> = {
     '>': 'next',
     '<': 'previous'
-    // '⭐️': currencyStarIcon as () => HTMLElement
   };
 
   const iconsNoWhitespace = '><';
   const iconsKeys = Object.keys(IconMap);
 
   export function superFormatter(input: string, args?: FormatterArguments, indexHolder?: {i: number}): Exclude<FormatterArgument, FormatterArgument[]>[] {
-    if(!indexHolder) { // set starting index for arguments without order
+    if(!indexHolder) {
       indexHolder = {i: 0};
       const indexes = input.match(/(%|un)\d+/g);
       if(indexes?.length) {
@@ -477,14 +454,11 @@ namespace I18n {
 
     let lastIndex = 0;
     input.replace(regExp, (match, p1: any, p2: any, p3: any, p4: string, p5: string, offset: number, string: string) => {
-      // console.table({match, p1, p2, offset, string});
-
       if(offset > lastIndex) {
         out.push(string.slice(lastIndex, offset));
       }
 
       if(p1) {
-        // offset += p1.length;
         let element: HTMLElement;
         switch(p1) {
           case '**': {
@@ -517,20 +491,15 @@ namespace I18n {
         } else {
           a = args?.[indexHolder.i++] as HTMLAnchorElement;
 
-          if(a instanceof DocumentFragment) { // right after wrapRichText
+          if(a instanceof DocumentFragment) {
             a = a.firstChild as any;
           }
 
-          // A string whose link carries its own placeholder ("[x](%1$@)", the shape the macOS
-          // packs use) makes the index scan above start past the argument the anchor was passed
-          // in, so there is nothing here to hang the link on; a text whose arguments are ordered
-          // differently from the call (a stored pack from before a reorder) hands it a number.
-          // Render the label rather than throwing: one malformed string used to take down
-          // everything around it.
+          // a string whose link carries its own placeholder ("[x](%1$@)", the macOS packs) or arguments ordered differently from the call (a stored pack from before a reorder) leaves nothing to hang the link on: render the label rather than throwing
           if(typeof(a) !== 'object') {
             a = undefined;
           } else if(a) {
-            a.textContent = ''; // reset content
+            a.textContent = '';
           }
         }
 
@@ -577,11 +546,9 @@ namespace I18n {
 
   const COUNT_EXPONENTS: {[suffix: string]: number} = {K: 3, M: 6, B: 9, T: 12};
 
-  // * a count handed over as text: digits in groups ("1 234", "1,234"), a fraction ("12.50"), a shortened one ("1.5K")
   function parseFormattedCount(text: string): {value: number, fractionDigits: number} {
     const match = text.replace(/[\s,]/g, '').match(/^-?(\d+)(?:\.(\d+))?([KMBT])?$/);
     if(!match) return {value: +replaceNonNumber(text), fractionDigits: 0};
-    // * the scale goes in as a decimal exponent: "8.05T" is exactly 8050000000000
     const exponent = COUNT_EXPONENTS[match[3]] || 0;
     return {value: +`${match[1]}.${match[2] || 0}e${exponent}`, fractionDigits: match[3] ? 0 : (match[2] || '').length};
   }
@@ -589,8 +556,7 @@ namespace I18n {
   function selectPlural(count: number | string) {
     if(typeof(count) !== 'string') return pluralRules.select(count);
     const {value, fractionDigits} = parseFormattedCount(count);
-    // * "51.00" is not "one" of anything: the digits shown after the point count
-    // * (the polyfill of a browser with no Intl.PluralRules does not know fractions)
+    // "51.00" is not "one" of anything: the digits shown after the point count (the polyfill of a browser with no Intl.PluralRules does not know fractions)
     const locale = fractionDigits && pluralRules.resolvedOptions?.().locale;
     return (locale ? new Intl.PluralRules(locale, {minimumFractionDigits: Math.min(fractionDigits, 20)}) : pluralRules).select(value);
   }
@@ -610,34 +576,18 @@ namespace I18n {
       } else if(str._ === 'langPackString') {
         input = str.value;
       } else {
-        // input = '[' + key + ']';
         input = key;
       }
     } else {
-      // input = '[' + key + ']';
       input = key;
     }
 
     const result = superFormatter(input, args);
-    if(plain) { // * let's try a hack now... (don't want to replace []() entity)
+    if(plain) {
       return result.map((item) => item instanceof HTMLBRElement ? '\n' : (item instanceof Node ? item.textContent : item)).join('') as any;
     } else {
       return result as any;
     }
-
-    /* if(plain) {
-      if(args?.length) {
-        const regExp = /un\d|%\d\$.|%./g;
-        let i = 0;
-        input = input.replace(regExp, (match, offset, string) => {
-          return '' + args[i++];
-        });
-      }
-
-      return input;
-    } else {
-      return superFormatter(input, args);
-    } */
   }
 
   export const weakMap: WeakMap<HTMLElement, IntlElementBase<IntlElementBaseOptions>> = new WeakMap();
@@ -663,11 +613,6 @@ namespace I18n {
     abstract update(options?: Options): void;
   }
 
-  /**
-   * English standing in for a string a right-to-left pack lacks reads left to right, its full stop
-   * at its end: its text goes into a left-to-right isolate. The spaces at its edges, which join it
-   * to its neighbours, stay outside, and the element itself keeps the direction of its line.
-   */
   function isolateUntranslated(element: HTMLElement) {
     const isolate = document.createElement('span');
     isolate.dir = 'ltr';
@@ -682,6 +627,7 @@ namespace I18n {
       return match[0];
     };
 
+    // Keep joining whitespace outside the LTR isolate so the surrounding line controls its direction.
     const leading = edge(isolate.firstChild, /^\s+/);
     const trailing = edge(isolate.lastChild, /\s+$/);
     element.append(...[leading, isolate, trailing].filter(Boolean));
@@ -761,19 +707,17 @@ namespace I18n {
     return dateTimeFormat;
   }
 
-  // * format() on a cached formatter is still ~20x the cost of string concatenation, and times repeat heavily —
-  // * memoize per minute of day (max 1440 entries); keying by formatter makes the memo die with it on locale/format change
+  // format() on a cached formatter is still ~20x the cost of string concatenation and repeats heavily: memoize per minute of day (max 1440 entries); keyed by formatter so the memo dies with it on a locale/format change
   const timeStringsCache: WeakMap<Intl.DateTimeFormat, Map<number, string>> = new WeakMap();
   const TIME_STRING_OPTIONS: Intl.DateTimeFormatOptions = {hour: '2-digit', minute: '2-digit'};
   const TIME_STRING_OPTIONS_JSON = JSON.stringify(TIME_STRING_OPTIONS);
   function warmTimeStrings(dateTimeFormat: Intl.DateTimeFormat, timeStrings: Map<number, string>) {
-    // * a later locale/format change orphans this generation — drop the leftover work
     if(cachedDateTimeFormats.get(TIME_STRING_OPTIONS_JSON) !== dateTimeFormat) {
       return;
     }
 
     const date = new Date();
-    let budget = 240; // * ~0.2ms per chunk, the rest resumes from the next idle period
+    let budget = 240;
     for(let minutesKey = 0; minutesKey < 1440; ++minutesKey) {
       if(timeStrings.has(minutesKey)) {
         continue;
@@ -799,12 +743,11 @@ namespace I18n {
   }
 
   function formatTimeString(date: Date) {
-    // * skip getDateTimeFormat's per-call JSON.stringify on this hot path
+    // Reuse the serialized options key to avoid JSON.stringify on every timestamp.
     const dateTimeFormat = cachedDateTimeFormats.get(TIME_STRING_OPTIONS_JSON) || getDateTimeFormat(TIME_STRING_OPTIONS);
     let timeStrings = timeStringsCache.get(dateTimeFormat);
     if(!timeStrings) {
       timeStringsCache.set(dateTimeFormat, timeStrings = new Map());
-      // * pre-render the whole day off the critical path so batches of distinct times never pay for Intl
       scheduleWarmTimeStrings(dateTimeFormat, timeStrings);
     }
 
@@ -838,11 +781,10 @@ namespace I18n {
       safeAssign(this, options);
 
       let text: string;
-      if(this.options.hour && this.options.minute && Object.keys(this.options).length === 2/*  && false */) {
+      if(this.options.hour && this.options.minute && Object.keys(this.options).length === 2) {
         // * no capitalizeFirstLetter here — hu renders 'de. 12:05' and must not become 'De. 12:05'
         text = formatTimeString(this.date);
       } else {
-        // * https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/Locale/hourCycle#adding_an_hour_cycle_via_the_locale_string
         const dateTimeFormat = getDateTimeFormat(this.options);
         text = capitalizeFirstLetter(dateTimeFormat.format(this.date));
       }
@@ -906,12 +848,10 @@ export function join(elements: (Node | string)[], useLast = true, plain?: boolea
 export async function handleUpdateLangPack(update: {difference: LangPackDifference}) {
   const {difference} = update;
 
-  // Check if this update is for the current language
   if(difference.lang_code !== I18n.getLastRequestedLangCode()) {
     return;
   }
 
-  // Get current langPack from storage
   const storedLangPack = await I18n.getCacheLangPack();
   if(storedLangPack?.lang_code !== difference.lang_code || storedLangPack.lang_code !== I18n.getLastRequestedLangCode()) {
     return;
@@ -922,15 +862,12 @@ export async function handleUpdateLangPack(update: {difference: LangPackDifferen
     return;
   }
 
-  // Apply updates to langPack
   if(difference.strings) {
     const storedStrings = storedLangPack.strings ||= [];
     for(const string of difference.strings) {
-      // * the entry the server sent earlier, not the bundled English one kept beside it: the last entry of a key is the
-      // * one shown, so a replaced English entry would stay under the older server one
+      // the entry the server sent earlier, not the bundled English one beside it: the last entry of a key is the one shown
       const existingIndex = storedStrings.findIndex((s) => s.key === string.key && !(s as LocalLangPackString).local);
       if(string._ === 'langPackStringDeleted') {
-        // the bundled English string shows again
         if(existingIndex !== -1) storedStrings.splice(existingIndex, 1);
       } else if(existingIndex !== -1) {
         storedStrings[existingIndex] = string;
@@ -940,39 +877,19 @@ export async function handleUpdateLangPack(update: {difference: LangPackDifferen
     }
   }
 
-  // if(difference.countries) {
-  //   const storedCountries = storedLangPack.countries ||= {_: 'help.countriesList', countries: [], hash: 0};
-  //   for(const country of difference.countries.countries) {
-  //     const existingIndex = storedCountries.countries.findIndex((c) => c.default_name === country.default_name);
-  //     if(existingIndex !== -1) {
-  //       storedCountries.countries[existingIndex] = country;
-  //     } else {
-  //       storedCountries.countries.push(country);
-  //     }
-  //   }
-  //   // Update hash if provided
-  //   if(difference.countries.hash) {
-  //     storedCountries.hash = difference.countries.hash;
-  //   }
-  // }
-
-  // Update version
   storedLangPack.version = difference.version;
   storedLangPack.from_version = difference.from_version;
 
-  // Save updated langPack and apply it
   await I18n.saveLangPack(storedLangPack, true);
 }
 
 export function handleUpdateLangPackTooLong(update: {lang_code: string}) {
   const {lang_code} = update;
 
-  // Check if this update is for the current language
   if(lang_code !== I18n.getLastRequestedLangCode()) {
     return;
   }
 
-  // I18n.getLangPack(lang_code, undefined, true);
   checkLangPackForUpdates();
 }
 
@@ -982,7 +899,6 @@ export function handleStateCleared() {
 
 export async function checkLangPackForUpdates() {
   const storedLangPack = await I18n.getCacheLangPack();
-  // * a pack stored before its language's direction was kept asks the server once
   if(storedLangPack.rtl === undefined) {
     // oxlint-disable-next-line tweb/managers-before-await -- the pack is the app's, any account fetches it
     const language = await rootScope.managers.appLangPackManager.getLanguage(storedLangPack.lang_code, 'web').catch((): undefined => undefined);
@@ -999,15 +915,13 @@ export async function checkLangPackForUpdates() {
   }
 }
 
-// Listen for events from rootScope to handle server updates
 rootScope.addEventListener('langpack_update', handleUpdateLangPack);
 rootScope.addEventListener('langpack_update_too_long', handleUpdateLangPackTooLong);
 rootScope.addEventListener('state_cleared', handleStateCleared);
 
 MOUNT_CLASS_TO && (MOUNT_CLASS_TO.I18n = I18n);
 
-// An edit of the strings, or the version bump every dev-server start writes (watch-lang.js), would otherwise reload
-// every open page of the checkout. This module must stay out of the workers for that: they have no HMR client.
+// An edit of the strings or the dev-server version bump (watch-lang.js) would reload every open page. Stays out of the workers: they have no HMR client
 if(import.meta.hot) {
   import.meta.hot.accept(['../lang', '../langSign', '../langPackLocalVersion'], ([lang, langSign, version]) => {
     I18n.applyLocalUpdate({lang: lang as any, langSign: langSign as any, version: version?.default});

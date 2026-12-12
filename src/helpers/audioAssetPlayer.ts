@@ -93,7 +93,6 @@ export default class AudioAssetPlayer<AssetMap extends Record<string, string>> {
   }
 
   public playWithTimeout(options: PlayOptions<AssetMap>, timeout: number) {
-    // timeout = 0;
     const tempId = ++this.tempId;
     setTimeout(() => {
       if(this.tempId !== tempId) {

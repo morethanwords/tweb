@@ -14,13 +14,8 @@ import {makeAnsweringManagers} from '@/tests/helpers/answeringManagers';
 import {layoutChat, makeLayoutComposer} from '@/tests/helpers/composerLayout';
 
 const BOT_PEER_ID = BOT_ID.toPeerId(false);
-// * a chat other than the bot's
 const OTHER_PEER_ID = (5 as UserId).toPeerId(false);
 
-/**
- * The composer hears what changes under it until the test ends (what else it updates on a change is not this test's);
- * `change()`: the bot's profile changed
- */
 function listen(input: any) {
   Object.assign(input, {
     listenerSetter: new ListenerSetter(),
@@ -32,7 +27,6 @@ function listen(input: any) {
   return () => rootScope.dispatchEventSingle('peer_full_update', BOT_PEER_ID);
 }
 
-/** What the composer draws the bot's controls on, and with what */
 function botControls() {
   return {
     botCommandsToggle: document.createElement('div'),
@@ -43,21 +37,17 @@ function botControls() {
   };
 }
 
-/** A composer of the bot's controls alone: `controls` (botControls) */
 function controlsComposer(controls: ReturnType<typeof botControls>) {
   return Object.assign(Object.create(ChatInput.prototype), controls) as any;
 }
 
-/** The composer of an open chat (a bot's, or a person's), listening to what changes under it */
 function setup({isBot = true}: {isBot?: boolean} = {}) {
   const userFull = makeBotFullWithMenuButton(webAppMenuButton);
   const updateBotCommands = vi.fn();
   const input = Object.assign(Object.create(ChatInput.prototype), {
     chat: {peerId: BOT_PEER_ID, isBot},
-    // * the bot's chat is on screen: its composer was laid out for it
     laidOutPeerId: BOT_PEER_ID,
     profileLayouts: getMiddleware(),
-    // * the chat switches it also listens to are not this test's
     appImManager: {addEventListener: vi.fn(), removeEventListener: vi.fn()},
     botCommandsToggle: document.createElement('div'),
     managers: {appProfileManager: {getCachedFullUser: async() => userFull}},
@@ -67,12 +57,10 @@ function setup({isBot = true}: {isBot?: boolean} = {}) {
   return {
     input,
     change: listen(input),
-    // * its button drawn this many times in all, the last time from the profile as it is now
     drawn: (times: number) => vi.waitFor(() => {
       expect(updateBotCommands).toHaveBeenCalledTimes(times);
       expect(updateBotCommands).toHaveBeenLastCalledWith(userFull);
     }),
-    // * nor drawn by what is on its way
     neverDrawn: async() => {
       await pause(0);
       expect(updateBotCommands).not.toHaveBeenCalled();
@@ -80,7 +68,6 @@ function setup({isBot = true}: {isBot?: boolean} = {}) {
   };
 }
 
-// * the full-peer store hears the same event: its request is not this test's
 const managersBefore = rootScope.managers;
 beforeAll(() => {
   (rootScope as any).managers = {appProfileManager: {getProfileByPeerId: () => new Promise(() => {})}};
@@ -101,10 +88,10 @@ test('a bot\'s profile changed while its chat is open (its menu button, its comm
 
 test('a profile that comes while the chat is being laid out is drawn once it is, not over the chat before it', async() => {
   const {input, change, drawn, neverDrawn} = setup();
-  input.laidOutPeerId = OTHER_PEER_ID; // * the composer still shows the chat before it
+  input.laidOutPeerId = OTHER_PEER_ID;
   const layout = input.layingOut?.();
   change();
-  await neverDrawn(); // * the layout draws the profile it read: not over it
+  await neverDrawn();
 
   input.laidOut?.(BOT_PEER_ID, layout);
   await drawn(1);
@@ -115,14 +102,11 @@ test('a profile that came while the bot\'s chat was being laid out is not drawn 
   const layout = input.layingOut?.();
   change();
   input.laidOut?.(OTHER_PEER_ID, input.layingOut?.());
-  // * nor over another chat whose layout was begun with it
   input.laidOut?.(OTHER_PEER_ID, layout);
 
   await neverDrawn();
 });
 
-// * the chat laid out twice at once (what it can send changed as it opened), both layouts having read the profile
-// * before it changed: whichever is done last, the profile drawn is the new one; a layout begun after it has it
 test('a profile that comes while the chat is being laid out twice is drawn after each of the two layouts', async() => {
   const {input, change, drawn} = setup();
   const first = input.layingOut?.();
@@ -139,9 +123,6 @@ test('a profile that comes while the chat is being laid out twice is drawn after
   await drawn(2);
 });
 
-// * the chat laid out again after the profile changed (it read the new one): the opening layout, which read the old one,
-// * has the new one drawn over what it drew once it is done - whether before the later layout or after it; the later
-// * one draws nothing more
 test.each([
   ['before', true],
   ['after', false]
@@ -164,8 +145,6 @@ test.each([
   await drawn(1);
 });
 
-// * the chat laid out again (what it can send changed) and done while its opening layout is still on its way: a profile
-// * that changes then is drawn at once, and again once the opening layout, which read it before, is done
 test('a profile that comes while an earlier layout of the chat is still on its way is drawn after that layout too', async() => {
   const {input, change, drawn} = setup();
   const opening = input.layingOut?.();
@@ -177,8 +156,6 @@ test('a profile that comes while an earlier layout of the chat is still on its w
   await drawn(2);
 });
 
-// * the whole opening, as the chat runs it: the layout reads the bot's profile, the bot changes its menu button before the
-// * layout is put up, and the composer ends up with the new one (what the composer has nothing of here is `anything()`)
 test('a menu button changed while the bot\'s chat opens is the one the composer shows once it has opened', async() => {
   // * imported here: imported with the file, its graph would take the place of this file's mocked worker proxy
   const {orAnything} = await import('@/tests/helpers/chatBubbles');
@@ -201,7 +178,7 @@ test('a menu button changed while the bot\'s chat opens is the one the composer 
   profile = button('New');
   change();
   layout();
-  expect(composer.botMenuButton?.text).toBe('Old'); // * the layout draws what it read
+  expect(composer.botMenuButton?.text).toBe('Old');
 
   await vi.waitFor(() => expect(composer.botMenuButton?.text).toBe('New'));
 });
@@ -231,8 +208,6 @@ test('an open commands list closes when the bot has none left, as when a menu bu
   expect(toggle).not.toHaveBeenCalled();
 });
 
-// * the layout's own read of the bot's profile heard again (its fetch announces the profile it brings), or another part of
-// * the profile changed: the controls the composer shows already are not drawn again - their entrance goes on as it was
 test('the bot\'s controls already shown are not drawn again; a changed menu button is', () => {
   const controls = botControls();
   const {updateBotCommandsToggle} = controls;
@@ -244,14 +219,12 @@ test('the bot\'s controls already shown are not drawn again; a changed menu butt
   input.updateBotCommands({...structuredClone(profile), about: 'Another about'});
   expect(updateBotCommandsToggle).toHaveBeenCalledTimes(1);
 
-  // * the same text, another address: what a press opens changes
   const moved = structuredClone(profile);
   (moved.bot_info.menu_button as any).url += '?v=2';
   input.updateBotCommands(moved);
   expect(updateBotCommandsToggle).toHaveBeenCalledTimes(2);
   expect(input.botMenuButton.url).toBe((moved.bot_info.menu_button as any).url);
 
-  // * a bot of commands only: the toggle's name is the language's, read anew with the profile
   const commandsOnly = makeUserFull(BOT_ID, makeBotInfo(BOT_ID, startCommand));
   input.updateBotCommands(commandsOnly);
   const format = vi.spyOn(I18n, 'format').mockReturnValue('Команды бота');

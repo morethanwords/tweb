@@ -1,14 +1,3 @@
-/**
- * Opus DRED inside a frame transform worker — opusDred.worker.ts for calls
- * without end-to-end encryption, the encryption worker for conferences, where
- * DRED goes on before a frame is encrypted and comes off after it is
- * decrypted: the library loaded once per worker, a DredSender for each
- * sending transform, a DredReceiver for each incoming stream (SSRC), and the
- * figures the call logs.
- *
- * Stages work before the library and the call's setup are in, passing packets
- * through, and give back what they hold once their transform is done.
- */
 import OpusLibrary from '@lib/calls/opusDred/opusCodec';
 import type {OpusDredAssets} from '@lib/calls/opusDred/opusDredAssets';
 import DredReceiver, {DredReceiverStats, DROP_PACKET} from '@lib/calls/opusDred/dredReceiver';
@@ -16,14 +5,11 @@ import DredSender, {AdaptiveLossFigure, DredSendConfig, DredSenderStats} from '@
 
 export {DROP_PACKET};
 
-/** What a call does with DRED. */
 export type OpusDredSetup = {
-  /** Undefined: nothing is sent with DRED. */
   send?: DredSendConfig,
   receive: boolean
 };
 
-/** What an adaptive sender follows: the loss the peer reports (0…1) and the call's bandwidth estimate. */
 export type OpusDredSendUpdate = {
   lossFraction?: number,
   bitrate?: number
@@ -40,24 +26,20 @@ export type OpusDredStreamMetadata = {
   synchronizationSource?: number,
   sequenceNumber?: number,
   rtpTimestamp?: number,
-  /** The frame's codec, where the browser tells it ('audio/opus'). */
   mimeType?: string
 };
 
-/** A stage of one transform: `process` for each frame, `dispose` once the transform is done. */
 export type OpusDredStage<T extends unknown[]> = {
   process: (packet: Uint8Array, ...args: T) => Uint8Array | undefined,
   dispose: () => void
 };
 
-/** Whether a frame is Opus, by what the browser tells of it: an audio line may carry others (comfort noise, DTMF). */
+// An audio line may carry other codecs (comfort noise, DTMF).
 function isOpus(mimeType: string | undefined) {
   return !mimeType || mimeType.toLowerCase() === 'audio/opus';
 }
 
-// A stage that keeps failing passes everything through from then on.
 const MAX_ERRORS = 50;
-// A stream silent for this long gives its decoder back: looked for this often.
 const STREAM_IDLE_MS = 60000;
 const IDLE_SWEEP_MS = 10000;
 
@@ -73,7 +55,6 @@ export default class OpusDredStages {
   private library: OpusLibrary;
   private setup: OpusDredSetup;
   private senders = new Set<DredSender>();
-  // The streams of each receiving transform.
   private receiveStages = new Set<Map<number, Stream>>();
   private lossFigure = new AdaptiveLossFigure();
   private bitrate: number;
@@ -83,7 +64,6 @@ export default class OpusDredStages {
   private finishedReceiverStats: DredReceiverStats;
   private sweptAt = 0;
 
-  /** Loads the library once; weights that do not parse leave DRED off. */
   public load(assets: OpusDredAssets) {
     if(this.library) {
       return;
@@ -97,7 +77,6 @@ export default class OpusDredStages {
     }
   }
 
-  /** What the call does with DRED: nothing happens before the library is loaded. */
   public configure(setup: OpusDredSetup) {
     this.setup = {send: setup.send, receive: setup.receive};
   }
@@ -125,7 +104,6 @@ export default class OpusDredStages {
     if(this.bitrate !== undefined) sender.setBitrate(this.bitrate);
   }
 
-  /** For one sending transform: the packet to send in place of the browser's, or undefined to send that. */
   public createSendStage(): OpusDredStage<[mimeType?: string]> {
     let sender: DredSender;
     let errors = 0;
@@ -166,10 +144,6 @@ export default class OpusDredStages {
     };
   }
 
-  /**
-   * For one receiving transform: the payload to deliver in place of `packet`,
-   * undefined to deliver it, or DROP_PACKET to leave it out.
-   */
   public createReceiveStage(): OpusDredStage<[metadata: OpusDredStreamMetadata]> {
     const streams = new Map<number, Stream>();
     this.receiveStages.add(streams);
@@ -182,8 +156,7 @@ export default class OpusDredStages {
 
         const ssrc = metadata.synchronizationSource ?? 0;
         const arrivedAt = performance.now();
-        // A participant who stopped speaking sends nothing to its own transform:
-        // the streams that still do sweep the others.
+        // A participant who stopped speaking sends nothing to its own transform: the streams that still do sweep the others.
         if(arrivedAt - this.sweptAt > IDLE_SWEEP_MS) {
           this.sweptAt = arrivedAt;
           for(const stage of this.receiveStages) this.forgetIdleStreams(stage, arrivedAt);
@@ -214,7 +187,6 @@ export default class OpusDredStages {
     };
   }
 
-  /** Everything so far, summed over the senders and the streams. */
   public report(): OpusDredReport {
     const report: OpusDredReport = {errors: this.errors, failure: this.failure};
     if(this.setup?.send) {

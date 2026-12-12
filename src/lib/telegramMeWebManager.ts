@@ -13,7 +13,7 @@ import tsNow from '@helpers/tsNow';
 import sessionStorage from '@lib/sessionStorage';
 
 export class TelegramMeWebManager {
-  private disabled = /* false &&  */(Modes.test || !App.isMainDomain);
+  private disabled = (Modes.test || !App.isMainDomain);
 
   public setAuthorized(canRedirect: boolean) {
     if(this.disabled) {

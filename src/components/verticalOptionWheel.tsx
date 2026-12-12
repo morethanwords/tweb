@@ -146,8 +146,6 @@ export const VerticalOptionWheel = <V, >(props: {
 
   let lastDiffs: DiffWithTime[] = []
 
-  // let c = -1;
-
   const swipeArgs: SwipeDirectiveArgs = {
     onStart: () => {
       initialScroll = scrollable()?.scrollTop ?? 0;
@@ -161,10 +159,7 @@ export const VerticalOptionWheel = <V, >(props: {
       const localScrollable = scrollable();
       if(!localScrollable) return;
 
-      // c = (c + 1) % 4;
-      // if(c % 4 === 0) {
       pushDiffWithTime(yDiff);
-      // }
 
       if(Math.abs(yDiff) > dragThreshold) setHasDraggedALittle(true);
 
@@ -217,7 +212,7 @@ export const VerticalOptionWheel = <V, >(props: {
 
       const currentScrollTop = localScrollable.scrollTop;
 
-      if(currentScrollTop === lastScrollTop) return false; // hit an end
+      if(currentScrollTop === lastScrollTop) return false;
 
       lastScrollTop = localScrollable.scrollTop;
       localScrollable.scrollTop = lastScrollTop + speed;

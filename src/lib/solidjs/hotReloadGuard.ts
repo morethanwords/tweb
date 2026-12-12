@@ -182,13 +182,9 @@ export type SolidJSHotReloadGuardContextValue = {
   openInstantViewInAppBrowser: typeof openInstantViewInAppBrowser;
   openPdfInAppBrowser: typeof openPdfInAppBrowser;
   showOpenPdfInAppBrowser: typeof showOpenPdf;
-  /** the panel of a call the user is in: the call popups open each other through it */
   showOngoingCall: typeof showOngoingCall;
-  /** it closes and reopens the app's screens, so it is the top level too */
   switchAccount: typeof switchAccount;
-  /** the sign-in of an account added over the app gives way to what was asked for from outside it */
   closeAddAccount: typeof closeAddAccount;
-  /** every tab scaffold: their registry imports each tab's component, i.e. the whole app */
   tabs: typeof tabs;
 };
 
@@ -206,10 +202,6 @@ export type LockScreenHotReloadGuardContextValue = Pick<
 export const SolidJSHotReloadGuardContext = createContext<SolidJSHotReloadGuardContextValue>(null);
 export const LockScreenHotReloadGuardContext = createContext<LockScreenHotReloadGuardContextValue>(null);
 
-/**
- * If importing a module causes the page to reload when you make changes in your SolidJS component
- * provide the values through the SolidJSHotReloadGuardProvider
- */
 export function useHotReloadGuard() {
   const contextValue = useContext(SolidJSHotReloadGuardContext);
   if(!contextValue) throw new Error('useHotReloadGuard should not be used outside a <SolidJSHotReloadGuardProvider />');

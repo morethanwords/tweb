@@ -65,7 +65,6 @@
   width: var(--size);
   height: var(--size);
   top: 50%;
-  // * from the inline start, as the native range under it runs in RTL
   inset-inline-start: calc((100% - var(--size)) * var(--normalized) + var(--size) / 2);
 
   border-radius: 50%;

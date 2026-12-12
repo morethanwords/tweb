@@ -79,14 +79,8 @@ const LIST_HTML_ATTRIBUTES = (ordered: boolean) => ({
 });
 
 /**
- * StarterKit's own extensions, listed explicitly and in its order.
- *
- * It is a barrel: it statically imports every extension it can compose, so the
- * eleven this composer replaces with its own nodes (paragraphs, headings,
- * quotes, code, list items, …) shipped in the bundle regardless of being
- * configured off — and `link` dragged `linkifyjs` along with it. Keep the order
- * in sync with StarterKit's `addExtensions`: schema node order decides the
- * default block type.
+ * Listed explicitly instead of StarterKit, whose barrel bundles every extension it can compose
+ * (and `link` drags in `linkifyjs`). Keep StarterKit's order: schema node order decides the default block type.
  */
 export const TIPTAP_BASE_EXTENSIONS = [
   ChatBold,
@@ -102,7 +96,6 @@ export const TIPTAP_BASE_EXTENSIONS = [
   ChatUnderline
 ];
 
-// what a list pasted into a field without lists is read with (ChatPlainListPaste)
 let richSchema: Schema;
 
 export const CHAT_INPUT_EXTENSIONS: AnyExtension[] = [
@@ -173,12 +166,7 @@ type MarkSpecConfig = {
   marks?: unknown
 };
 
-/**
- * ProseMirror resolves `excludes` and a node's `marks` against the schema and
- * throws on a name it cannot find, so a mark kept here may not keep pointing at
- * one that was dropped. Rewriting the spec beats hand-maintaining a second set
- * of exclusions that would drift from the first.
- */
+/** ProseMirror throws on an `excludes` or node `marks` name missing from the schema, so a kept mark may not point at a dropped one. */
 function withResolvableMarkNames(
   extension: AnyExtension,
   keptMarkNames: ReadonlySet<string>
@@ -204,24 +192,14 @@ function composeExtensions(keep: (extension: AnyExtension) => boolean): AnyExten
   return kept.map((extension) => withResolvableMarkNames(extension, keptMarkNames));
 }
 
-/**
- * The composer's extensions minus everything a plain message cannot represent.
- * Derived rather than listed again: a rich node added above is excluded here
- * automatically, and a plain one has to be classified in `plainSchema.ts`, which
- * is the same place `getMode` reads.
- */
+/** Derived, not listed again: a new plain node has to be classified in `plainSchema.ts`, which `getMode` reads too. */
 export const PLAIN_MESSAGE_EXTENSIONS: AnyExtension[] = composeExtensions(isPlainMessageExtension);
 
-/** The same, minus the block structure a one-line field has nowhere to put. */
 export const SINGLE_LINE_MESSAGE_EXTENSIONS: AnyExtension[] = composeExtensions(isSingleLineMessageExtension);
 
 const declaredFormattingExtensions = new Map<string, AnyExtension[]>();
 
-/**
- * A plain field's extensions, narrowed to the formatting it declares. A field
- * declaring all of it — a caption, a forward comment — shares the sets above;
- * the rest are composed once per combination, since a field is mounted often.
- */
+/** Composed once per combination of declared formatting, since fields are mounted often. */
 export function getPlainMessageExtensions(singleLine: boolean, formatting: InputFormattingTypes): AnyExtension[] {
   if(formatting === 'all') return singleLine ? SINGLE_LINE_MESSAGE_EXTENSIONS : PLAIN_MESSAGE_EXTENSIONS;
   const key = `${+singleLine}:${[...formatting].sort().join(',')}`;

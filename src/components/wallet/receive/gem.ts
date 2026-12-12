@@ -4,11 +4,6 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-// The live gem in the middle of the Add Funds code, as on iOS (InteractiveDiamondComponent, centred): it turns
-// once in 26 s; held, it grows almost fourfold and the code shows through its facets; pulled, it turns with the
-// finger, and a throw spins it. On the sheet's first appearance it drops in: five times its size, a little up
-// and down into its place with a slight undershoot.
-
 import {Appearance, GemView} from '@components/wallet/visual/gem/stage';
 import {GEM_EXPANDED_CANVAS, GemLensSource} from '@components/wallet/visual/gem/lens';
 import {settle} from '@components/wallet/visual/motion';
@@ -18,17 +13,12 @@ import {GEM_DRAG_SCALE, GemPull} from '@components/wallet/visual/gem/pull';
 import type {Vec2} from '@components/wallet/visual/math';
 
 const IDLE_SPIN = 2 * Math.PI / 26;
-/** held: 1 + 2.75 times */
 const HOLD_GROW = 2.75;
-/** the growth's spring and the damped swing back after a release, seconds */
 const GRIP_IN = 0.46;
 const RELEASE = 1.96;
-/** the gem's canvas while it drops in five times its size */
 const OPENING_CANVAS = 320;
-/** the code through the grown gem */
 const LENS_OPACITY = 0.9;
 
-/** The drop-in: iOS's InteractiveDiamondIntro at speed 1.5 and damping .64, after the reveal's .03 s */
 const DROP_DELAY = 0.03;
 const DROP_SPEED = 1.5;
 const DROP_OMEGA = 2 * Math.PI / 0.9;
@@ -43,7 +33,6 @@ function dropProgress(elapsed: number) {
 
 export class WalletQrGem {
   private gem: GemView;
-  /** at rest: the gem's width and its canvas, points */
   private width = 0;
   private resting = 0;
   private canvasSide = 0;
@@ -58,24 +47,19 @@ export class WalletQrGem {
   private lensCanvas: HTMLCanvasElement;
   private lensDirty = true;
   private lens: GemLensSource;
-  /** without movement: the gem at rest is drawn, and stands so until something changes */
   private stillDrawn = false;
 
-  /** Throws without WebGL2 */
   constructor(
     private canvas: HTMLCanvasElement,
     private hit: HTMLElement,
     private options: {
-      /** the gem turns by itself, drops in and spins when thrown */
       motion: boolean,
-      /** a finger came down on it */
       onHold?: () => void
     }
   ) {
     this.gem = new GemView(canvas, {
       appearance: Appearance.blue,
       rotationSpeed: options.motion ? IDLE_SPIN : 0,
-      // * without movement it stands still: only the finger turns it
       swayScale: options.motion ? 1 : 0,
       lightBackground: true
     });
@@ -87,20 +71,17 @@ export class WalletQrGem {
     hit.addEventListener('pointercancel', this.onUp);
   }
 
-  /** The cleared square it stands in, CSS px: the gem is .72 of it */
   public setCutout(side: number) {
     this.width = side * 0.72;
     this.resting = Math.ceil(side);
     this.canvasSide = 0;
   }
 
-  /** The finished code the grown gem refracts, and the gem's centre on it, CSS px */
   public setCode(canvas: HTMLCanvasElement, center: Vec2, side: number) {
     this.code = {canvas, center, side};
     this.lensDirty = true;
   }
 
-  /** Movement turned on or off while it stands (the system's reduced motion): it stops where it is, or turns on */
   public setMotion(motion: boolean) {
     if(this.options.motion === motion) return;
     this.options.motion = motion;
@@ -110,7 +91,6 @@ export class WalletQrGem {
     this.stillDrawn = false;
   }
 
-  /** The drop-in, from `start` (the reveal's start) */
   public drop(start: number) {
     if(this.options.motion) this.dropStart = start;
   }
@@ -126,7 +106,6 @@ export class WalletQrGem {
       if(elapsed >= WALLET_GEM_DROP_TIME) {
         this.dropStart = null;
       } else {
-        // * past its place it comes back half as far
         const progress = dropProgress(elapsed);
         const bounce = progress > 1 ? 0.49 : 1;
         const remaining = 1 - progress;
@@ -152,7 +131,6 @@ export class WalletQrGem {
 
     this.gem.style.widthPoints = this.width * scale * (1 + HOLD_GROW * this.grip);
     this.updateLens();
-    // * without movement nothing on the gem runs by itself: at rest its light holds, and it is drawn once
     if(!this.options.motion && !this.busy) {
       if(this.stillDrawn) return;
       this.stillDrawn = true;
@@ -164,7 +142,6 @@ export class WalletQrGem {
     this.gem.render(now);
   }
 
-  /** The page was hidden: no jump on return */
   public resetClock() {
     this.gem.resetClock();
   }
@@ -182,7 +159,6 @@ export class WalletQrGem {
     return this.held || (this.holdChange !== null && now - this.holdChange < RELEASE && this.gripFrom !== 0);
   }
 
-  /** The growth under the finger: 0 at rest, 1 grown; a release swings past rest and settles */
   private gripAt(now: number) {
     if(this.holdChange === null) return 0;
     const elapsed = now - this.holdChange;
@@ -198,7 +174,6 @@ export class WalletQrGem {
     this.holdChange = now;
   }
 
-  /** The code through the grown gem: the modules bent by its facets, inside its silhouette */
   private updateLens() {
     const grown = this.grip > 0.002 && !!this.code && this.canvasSide === GEM_EXPANDED_CANVAS;
     const half = GEM_EXPANDED_CANVAS / 2;
@@ -226,7 +201,6 @@ export class WalletQrGem {
 
     const now = clock.now();
     this.drag = new GemPull(e, now);
-    // * a press ends the drop-in where it is: the gem is the finger's now
     this.dropStart = null;
     this.gem.beginDrag(now);
     this.hold(true, now);

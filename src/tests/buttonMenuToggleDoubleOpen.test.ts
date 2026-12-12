@@ -57,7 +57,6 @@ describe('ButtonMenuToggle', () => {
     frames[0]();
     await vi.waitFor(() => expect(openBtnMenu).toHaveBeenCalledTimes(1));
 
-    // * closed: the menu stays a moment, for its way out
     const [[menu, onClose]] = openBtnMenu.mock.calls as [HTMLElement, () => void][];
     onClose();
     canOpen = false;
@@ -69,7 +68,6 @@ describe('ButtonMenuToggle', () => {
     menu.remove();
   });
 
-  // * opened, then closed: the menu stays a moment for its way out, as `onClose` it was opened with says
   const openAndClose = async(button: HTMLElement) => {
     simulateClickEvent(button);
     await vi.waitFor(() => expect(frames.length).toBe(1));
@@ -126,7 +124,6 @@ describe('ButtonMenuToggle', () => {
     const button = ButtonMenuToggle({
       direction: 'bottom-left',
       buttons,
-      // * (as the left sidebar's menu makes its accounts' items anew at each open)
       onOpenBefore: async() => {
         if(openBtnMenu.mock.calls.length) buttons.splice(0, 1, {icon: 'edit', text: 'Community.Edit', onClick: () => {}});
       }

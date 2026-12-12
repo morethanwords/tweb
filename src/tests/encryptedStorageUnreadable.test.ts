@@ -26,7 +26,6 @@ const expectStored = (disk: IDBStorage<any>, expected: Record<string, unknown>) 
   expect(decryptForTest(await disk.get<Uint8Array>('data'), KEY)).toEqual(expected);
 });
 
-// * a store of the account that keeps `kept`, opened while the browser refuses its first read
 async function openUnreadable(accountNumber: 1 | 2 | 3, kept: Record<string, unknown>) {
   const db = getDatabaseState(accountNumber);
   const disk = new IDBStorage(db, 'session__encrypted');
@@ -38,9 +37,6 @@ async function openUnreadable(accountNumber: 1 | 2 | 3, kept: Record<string, unk
   return {disk, layer};
 }
 
-// * with the passcode on, a store is kept as one encrypted record and written whole after each change (the accounts'
-// * auth keys among them, in `localStorage__encrypted`). One that could not be read when it was opened is not an empty
-// * one: written as it was in memory then, it would take the place of all that is kept
 test('a store that could not be read is not written over with only what came since', async() => {
   const {disk, layer} = await openUnreadable(3, {kept: 1, gone: 2});
 
@@ -48,7 +44,6 @@ test('a store that could not be read is not written over with only what came sin
   await layer.delete('gone');
 
   await expectStored(disk, {kept: 1, added: 3});
-  // * and what is kept is there to read now
   expect(await layer.get(['kept', 'added', 'gone'])).toEqual([1, 3, undefined]);
 });
 
@@ -63,8 +58,6 @@ test('a store with nothing in it is written as before', async() => {
   await expectStored(disk, {first: 1});
 });
 
-// * moving a store in (the leftovers of an unencrypted one) after a read that failed: what is kept stays beside it, and
-// * over it where both have a value, as the newer one
 test('a store moved in after a failed read is written beside what is kept', async() => {
   const {disk, layer} = await openUnreadable(2, {kept: 1});
 
@@ -73,14 +66,10 @@ test('a store moved in after a failed read is written beside what is kept', asyn
   expect(await layer.get(['kept'])).toEqual([1]);
 });
 
-// * turning the passcode off copies each store back into the clear, then clears it: one that could not be read is not
-// * taken for an empty one while it still cannot - nothing would be copied, and what it keeps would be cleared for good.
-// * The store goes on in the clear all the same: what is written after it is kept
 test('a store that could not be read is not cleared by turning the passcode off, and goes on in the clear', async() => {
   const db = getDatabaseState(1);
   const {disk} = await openUnreadable(1, {kept: 1});
   const storage = new AppStorage(db, 'session');
-  // * and it cannot be read when the passcode is turned off either
   const readAgain = vi.spyOn(IDBStorage.prototype, 'get').mockImplementation(() => Promise.reject(refused()));
 
   await AppStorage.toggleEncryptedForAll(false);
@@ -89,6 +78,6 @@ test('a store that could not be read is not cleared by turning the passcode off,
   const stored = await disk.get<Uint8Array>('data');
   expect(stored && decryptForTest(stored, KEY)).toEqual({kept: 1});
 
-  storage.set({after: 2}); // * not awaited: written on its own time, or never
+  storage.set({after: 2});
   await vi.waitFor(async() => expect(await new IDBStorage(db, 'session').get('after')).toBe(2));
 });

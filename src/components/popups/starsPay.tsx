@@ -54,12 +54,10 @@ type StarsPaymentForm =
   | PaymentsPaymentReceipt.paymentsPaymentReceiptStars
   | PaymentsPaymentForm.paymentsPaymentFormStarGift;
 
-/** What the caller gets back: the same `finish` event the class popup dispatched. */
 export type StarsPayHandle = PaymentFormEmitter;
 
 export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHandle {
   const {handle: emitter, onShow} = createPaymentHandle(() => closePopup());
-  // * the account the payment is asked on: a step after a switch (a retry, a form fetched again) does not go
   const managers = bindManagersToSession(rootScope.managers);
   const middlewareHelper = getMiddleware();
   const middleware = middlewareHelper.get();
@@ -91,7 +89,6 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
   let result: PopupPaymentResult = 'cancelled';
   let finished = false;
   let popupOpened = false;
-  // the popup can be closed while a payment is on its way: `finish` then waits for how it went
   let popupClosed = false;
   const deferredCloseCallbacks: (() => void)[] = [];
 
@@ -107,14 +104,12 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
 
   const drainDeferred = () => deferredCloseCallbacks.splice(0).forEach((callback) => callback());
 
-  /** Ends one with no popup to close: what it holds goes, and its caller is told. */
   const endUnopened = () => {
     middlewareHelper.destroy();
     emitFinish();
     drainDeferred();
   };
 
-  /** The popup only exists once its content has loaded — before that, finishing is all there is to do. */
   const closePopup = () => {
     if(popupOpened) {
       setShow(false);
@@ -124,15 +119,14 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
     endUnopened();
   };
 
-  /** The payment is over, one way or the other. */
   const finishPayment = () => popupClosed ? emitFinish() : closePopup();
 
+  // Closing during a payment must leave finish pending until the server returns the payment result.
   const onPopupClose = () => {
     popupClosed = true;
     if(!paying()) emitFinish();
   };
 
-  /** A payment that did not go through: the payer is told, and with no popup to stay on, the caller is too. */
   const failPayment = (err: ApiError) => {
     result = 'failed';
     setPaying(false);
@@ -167,7 +161,6 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
       return false;
     }
 
-    // * a price that was not shown in this currency is no agreement either
     if(expectedPrice.amount !== undefined && bigInt(amount as number).equals(expectedPrice.amount as number)) {
       return true;
     }
@@ -192,14 +185,12 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
   };
 
   let test = TEST_FIRST_TIME;
-  // `retried`: the form has just been fetched again after it expired — once is enough
   const onConfirm = async(retried?: boolean) => {
     if(isReceipt || subscription?.pFlags.bot_canceled || (!paymentForm && !chatInvite && !subscription)) {
       closePopup();
       return;
     }
 
-    // one payment at a time, and none for a popup the user has already closed
     if(paying() || popupClosed) return;
 
     if(expectedPrice && paymentForm) {
@@ -249,7 +240,6 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
           ton: isTon,
           onTopup: async() => {
             try {
-              // the purchase is checked against the balance the top-up has just changed
               await Promise.all([
                 reloadForm(),
                 managers.appPaymentsManager[isTon ? 'getStarsStatusTon' : 'getStarsStatus'](true)
@@ -278,14 +268,14 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
         }
 
         setPaying(false);
-        if(popupClosed) { // closed while the form was fetched again: nothing was paid, and `finish` waits
+        if(popupClosed) {
           result = 'cancelled';
           finishPayment();
           return;
         }
 
         onConfirm(true);
-      } else if(type === 'BALANCE_TOO_LOW') { // the popup is gone, and with it the offer to top up
+      } else if(type === 'BALANCE_TOO_LOW') {
         result = 'cancelled';
         setPaying(false);
         finishPayment();
@@ -357,7 +347,6 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
       })()
     ]);
 
-    // * hidden before it opened (a Stars package's checkout whose window closed): it has ended already, and shows nothing
     if(!middleware()) {
       return;
     }
@@ -371,8 +360,6 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
     createPopup(() => {
       const _title = transactionTitle;
 
-      // `useUser` / `useChat` are store subscriptions — they belong to this root, and reading them
-      // once here keeps the footer and the table on the same snapshot
       const subscriptionUser = subscription && peerId.isUser() && useUser(peerId.toUserId());
       const subscriptionPresentation = subscription && getStarsSubscriptionPresentation(
         subscription,
@@ -380,7 +367,6 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
         subscriptionUser && subscriptionUser._ === 'user' && !subscriptionUser.pFlags.bot
       );
 
-      /** The price the popup talks about — from the form, the invite, the subscription or the transaction. */
       let amount: Long;
       if(paymentForm) {
         const labeledPrice = paymentForm.invoice.prices[0];
@@ -445,7 +431,7 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
               disabled={paying() || fulfilling()}
               callback={() => {
                 onConfirm();
-                return false; // * `onConfirm` decides when (and whether) the popup closes
+                return false;
               }}
             >
               {confirmText}
@@ -693,7 +679,6 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
                     standaloneMessage.id = getServerMessageId(transaction.msg_id);
                     standaloneMessage.mid = transaction.msg_id;
 
-                    // * the message's own ids: the viewer tells the items of one message apart by them and the index
                     const targets: AppMediaViewer['target'][] = media.map((media, index) => {
                       return {element: null as HTMLElement, mid: standaloneMessage.mid, peerId: standaloneMessage.peerId, index, message: standaloneMessage};
                     });
@@ -772,7 +757,6 @@ export default function showStarsPayPopup(options: StarsPayOptions): StarsPayHan
     });
   };
 
-  // * a form whose content could not be made (or that threw as it was drawn) shows nothing: it ends here, failed
   construct().catch((err) => {
     console.error('stars pay popup error', err);
     result = 'failed';

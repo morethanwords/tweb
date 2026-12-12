@@ -5,7 +5,6 @@ import ListLoader, {ListLoaderOptions} from '@helpers/listLoader';
 export default class AvatarListLoader<Item extends {photoId: Photo.photo['id']}> extends ListLoader<Item, any> {
   private peerId: PeerId;
   private managers: ReadingManagers;
-  // The public (fallback) photo, shown as the LAST item (self profile only).
   private fallbackPhotoId: Photo.photo['id'];
   private fallbackAppended: boolean;
 
@@ -13,7 +12,7 @@ export default class AvatarListLoader<Item extends {photoId: Photo.photo['id']}>
     super({
       ...options,
       loadMore: (anchor, older, loadCount) => {
-        if(this.peerId.isAnyChat() || !older) return Promise.resolve({count: 0, items: []}); // ! это значит, что открыло аватар чата, но следующих фотографий нет.
+        if(this.peerId.isAnyChat() || !older) return Promise.resolve({count: 0, items: []});
 
         const maxId = anchor?.photoId;
         // The public (fallback) photo isn't part of the user's photo sequence and
@@ -33,9 +32,7 @@ export default class AvatarListLoader<Item extends {photoId: Photo.photo['id']}>
 
           let count = value.count;
           if(this.fallbackPhotoId) {
-            // One extra item beyond the real photos.
             if(count !== undefined) count += 1;
-            // Append the public photo once, after the last real page.
             if(!this.fallbackAppended && value.photos.length < loadCount) {
               items.push({element: null as HTMLElement, photoId: this.fallbackPhotoId} as any);
               this.fallbackAppended = true;

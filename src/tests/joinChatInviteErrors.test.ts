@@ -1,10 +1,5 @@
 import '@helpers/peerIdPolyfill';
 
-/*
- * Joining by an invite link says why it did not work: a request sent, an expired link, a full channel list (the limit
- * popup, then the join goes on), anything else in the generic error - never silence.
- */
-
 const mocks = vi.hoisted(() => ({
   importChatInvite: vi.fn(),
   toastNew: vi.fn(),

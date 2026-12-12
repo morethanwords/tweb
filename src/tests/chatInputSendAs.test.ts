@@ -8,13 +8,6 @@ import type {ChatSendAsOptions} from '@components/chat/sendAs';
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
 vi.mock('@components/wrappers/peerTitle', () => ({default: async() => document.createElement('span')}));
 
-/**
- * The composer makes a Send As control for every chat it is laid out for, and the outgoing chat's control stays on
- * screen until the next chat is put up, still hearing of its own chat. Who a chat's messages go out as is set by that
- * chat's control alone, and a chat put up has its control alone in the composer - also after a chat that was left
- * before it was put up.
- */
-
 const MY_ID = (1).toPeerId();
 const MY_CHANNEL_ID = (-500).toPeerId();
 const GROUP_A = (-1001).toPeerId();
@@ -28,11 +21,9 @@ const {controls, defaultSendAs} = vi.hoisted(() => ({
     destroyed: boolean,
     peerFullUpdate: (sendAsPeerId: PeerId) => void
   }[],
-  // * who each group's messages go out as by default (`channelFull.default_send_as`)
   defaultSendAs: new Map<PeerId, PeerId>()
 }));
 
-// * what the control tells the composer, without its drawing and its requests
 vi.mock('@components/chat/sendAs', () => ({default: class {
   public peerId: PeerId;
   public destroyed = false;
@@ -51,7 +42,6 @@ vi.mock('@components/chat/sendAs', () => ({default: class {
     return () => this.options.onReady(this.container, true);
   }
 
-  // * its chat's full info came again: a destroyed one no longer hears of it
   public peerFullUpdate(sendAsPeerId: PeerId) {
     if(this.destroyed) return;
     this.options.onChange(sendAsPeerId);
@@ -78,7 +68,6 @@ function createInput() {
     updateMessageInputPlaceholder: () => {}
   }) as ChatInput;
 
-  // * the chat goes to a group: its layout is made, and put up when `putUp` is called
   const open = async(peerId: PeerId) => {
     chat.peerId = peerId;
     const layout = await input.finishPeerChange({peerId, middleware: () => chat.peerId === peerId});
@@ -115,7 +104,6 @@ test('the outgoing chat\'s control, hearing of its chat while the next one is la
   groupC.putUp();
   expect(input.sendAsPeerId).toBe(MY_CHANNEL_ID);
 
-  // * and once the next chat is up
   controlOf(GROUP_A).peerFullUpdate(MY_ID);
   expect(input.sendAsPeerId).toBe(MY_CHANNEL_ID);
 });

@@ -1,12 +1,6 @@
 import createUpdatesManager, {newChannelMessageUpdate, newMessageUpdate, push} from '@/tests/helpers/updatesManager';
 import {Message, Peer, Update} from '@layer';
 
-// An incoming message is applied from its update when the client knows every peer the message names, and asks
-// for a difference otherwise (tdesktop's AllDataLoadedForMessage: peerLoaded for the author and the forward's
-// origin, whatever kind of peer they are). A channel as the author — a group's anonymous admin, a message sent as
-// a channel, a channel's post brought into its discussion group — or as a forward's origin was looked up among
-// the users, never found, and every such message cost a difference before it was shown.
-
 const groupId = 50 as ChatId;
 const otherChannelId = 60 as ChatId;
 const userId = 7 as UserId;

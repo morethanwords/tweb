@@ -1,9 +1,7 @@
 import {MessageEntity} from '@layer';
 import encodeSpoiler from '@lib/richTextProcessor/encodeSpoiler';
 
-/**
- * ! This function is still unsafe to use with .innerHTML
- */
+/** ! Still unsafe to use with .innerHTML */
 export default function wrapPlainText(text: string, entities: MessageEntity[] = []) {
   entities.forEach((entity) => {
     if(entity._ === 'messageEntitySpoiler') {
@@ -12,15 +10,4 @@ export default function wrapPlainText(text: string, entities: MessageEntity[] = 
   });
 
   return text;
-  // if(entities?.length) {
-  //   entities = entities.filter((entity) => entity._ === 'messageEntitySpoiler');
-  // }
-
-  // return wrapRichText(text, {
-  //   entities,
-  //   noEncoding: true,
-  //   noTextFormat: true,
-  //   noLinebreaks: true,
-  //   noLinks: true
-  // }).textContent;
 }

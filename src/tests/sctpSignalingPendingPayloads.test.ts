@@ -1,8 +1,3 @@
-/*
- * What SctpSignaling holds of our own signaling while the peer has not completed the handshake: whether it
- * ever does is up to the peer, and so is how much there is to send meanwhile, so the hold is bounded - the
- * first payloads kept, the rest dropped - and it all goes out once the handshake completes.
- */
 import {describe, expect, it} from 'vitest';
 import ByteBuf from '@lib/calls/p2P/byteBuf';
 import {SctpSignaling} from '@lib/calls/p2P/sctpSignaling';
@@ -27,7 +22,6 @@ function createPacket(verificationTag: number, type: number, body: ByteBuf) {
   return packet;
 }
 
-// * the peer starts an association and never echoes the cookie: the handshake stays in its middle
 function startHalfway(signaling: SctpSignaling) {
   const body = ByteBuf.alloc(16);
   body.writeUInt32BE(0x11223344, 0);
@@ -47,7 +41,6 @@ function countDataPackets(signaling: SctpSignaling) {
   return signaling.drainPackets().filter((packet) => packet[12] === SCTP_DATA).length;
 }
 
-// * the peer gets halfway, we have so many one-byte payloads to send, and then the peer completes: how many went out
 function holdAndComplete(signaling: SctpSignaling, count: number) {
   startHalfway(signaling);
   for(let i = 0; i < count; ++i) {

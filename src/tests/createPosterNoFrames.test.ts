@@ -1,17 +1,11 @@
 import withTimeout from '@helpers/schedulers/withTimeout';
 
-// A file of a video type may hold no picture at all (sound alone in an .mp4 or a .webm): its first frame cannot be
-// drawn. The poster of such a "video" fails, and says so, rather than never answering - the poll's media slot waits
-// for it and has its own way out of a failure.
-
 vi.mock('@helpers/canvas/scaleMediaElement', () => ({
-  // * what drawing a video with no frames comes to: createImageBitmap throws
   default: () => Promise.reject(new DOMException('The source has no frames', 'InvalidStateError'))
 }));
 
 import {createPosterFromVideo} from '@helpers/createPoster';
 
-// * a video element that seeks at once: what the poster asks of it, and nothing more
 function makeSeekingVideo() {
   const video = document.createElement('video');
   Object.defineProperty(video, 'duration', {value: 3});

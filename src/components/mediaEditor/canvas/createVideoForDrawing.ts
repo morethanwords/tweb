@@ -6,9 +6,6 @@ import onMediaLoad from '@helpers/onMediaLoad';
 
 
 type Options = {
-  /**
-   * [0, 1] will be multiplied by duration
-   */
   currentTime?: number;
   muted?: boolean;
   waitToSeek?: boolean;
@@ -32,7 +29,7 @@ export default async function createVideoForDrawing(mediaSrc: string, options: O
   video.src = mediaSrc;
   video.autoplay = true;
   video.controls = false;
-  video.muted = true; // prevent sound playing while we're waiting for metadata
+  video.muted = true;
 
   weakRefs.push(new WeakRef(video));
 
@@ -42,7 +39,6 @@ export default async function createVideoForDrawing(mediaSrc: string, options: O
     video.pause();
   }, {once: true});
 
-  // Theoretically we should not have any errors here as this is handled in the media popup
   try {
     const promise = onMediaLoad(video);
     await handleVideoLeak(video, promise);
@@ -50,7 +46,7 @@ export default async function createVideoForDrawing(mediaSrc: string, options: O
     if(waitToSeek) {
       const deferred = deferredPromise<void>();
       video.addEventListener('seeked', () => void deferred.resolve(), {once: true});
-      timeout = self.setTimeout(() => deferred.resolve(), 500); // just in case
+      timeout = self.setTimeout(() => deferred.resolve(), 500);
 
       video.currentTime = video.duration * currentTime;
 

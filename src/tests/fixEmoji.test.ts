@@ -3,8 +3,6 @@ import fixEmoji from '@lib/richTextProcessor/fixEmoji';
 
 const covered = (text: string, entities: MessageEntity[]) => entities.map(({offset, length}) => text.slice(offset, offset + length));
 
-// The rule: ❤, ♀ and ♂ without U+FE0F get one, and it belongs to the emoji before it — an entity
-// holding the emoji holds it too, one starting after the emoji starts after it.
 function fix(text: string, ...entities: [MessageEntity['_'], number, number][]) {
   const objects = entities.map(([_, offset, length]) => ({_, offset, length}) as MessageEntity);
   const fixed = fixEmoji(text, objects);
@@ -36,7 +34,6 @@ describe('fixEmoji', () => {
   });
 
   test('fixes thousands of hearts among thousands of entities at once', () => {
-    // A message's paragraph: every heart moved every entity after it, one by one — seconds of the worker's time.
     const hearts = 32768, entities = 12000;
     const text = '❤'.repeat(hearts) + 'x'.repeat(entities);
     const objects = Array.from({length: entities}, (_, i) => ({_: 'messageEntityBold', offset: hearts + i, length: 1}) as MessageEntity);
@@ -47,8 +44,6 @@ describe('fixEmoji', () => {
   });
 });
 
-// The text's entities move with it as copies: the given ones are a caption's in a store (which drops writes) or kept
-// to be wrapped again, and each wrap covers what it did.
 describe('wrapMessageEntities', () => {
   const TEXT = '❤❤ see telegram.org';
 

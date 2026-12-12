@@ -106,14 +106,12 @@ export function generateFmp4Init(iso: any, params: Fmp4InitChunkParams) {
               const dopsBox = opusBox.entries[0];
               if(dopsBox.type !== 'dOps') throw new Error('Invalid Opus box');
 
-              // replace Opus box with FLAC. the re-encoding will be done by the muxer
               const flacBox: any = ISOBoxer.createFullBox('fLaC', stblBox, -1);
               flacBox.reserved1 = [0, 0, 0];
               flacBox.reserved2 = [0, 0];
               flacBox.reserved3 = [0, 0];
               flacBox.data_reference_index = opusBox.data_reference_index;
               flacBox.channel_count = dopsBox.output_channel_count; // opus box may contain incorrect channel count
-              // libopus decoder result settings
               flacBox.sample_size = 16;
               flacBox.sample_rate = 48000;
 
@@ -142,8 +140,6 @@ export function generateFmp4Init(iso: any, params: Fmp4InitChunkParams) {
             newStblBoxes.push(stblBox);
             continue;
           }
-
-          // other boxes are ignored
         }
 
         stbl.boxes = newStblBoxes;
@@ -223,7 +219,7 @@ export async function generateFmp4Segment(params: Fmp4SegmentOptions) {
 
     const trun: any = ISOBoxer.createFullBox('trun', traf);
     trun.flags = 0x1 | 0x100 | 0x200 | 0x400 | 0x800; // data‐offset‐present + chunk related flags
-    trun.data_offset = 0; // will be set later
+    trun.data_offset = 0;
 
     if(opusTrackId === tfhd.track_ID) {
       const flacFrames = await reencodeOpusToFlac({
@@ -238,7 +234,7 @@ export async function generateFmp4Segment(params: Fmp4SegmentOptions) {
           __data: frame.data,
           sample_duration: Math.round(frame.duration * mdhd.timescale),
           sample_size: frame.data.byteLength,
-          sample_flags: (2 << 24), // sync
+          sample_flags: (2 << 24),
           sample_composition_time_offset: 0
         };
       });
@@ -275,7 +271,7 @@ export async function generateFmp4Segment(params: Fmp4SegmentOptions) {
   const moofSize = moof.getLength();
 
   for(const trun of truns) {
-    trun.data_offset = moofSize + myMdatOffset + 8; // mp4 box header
+    trun.data_offset = moofSize + myMdatOffset + 8;
     for(const sample of trun.samples) {
       myMdat.data.set(sample.__data, myMdatOffset);
       myMdatOffset += sample.sample_size;

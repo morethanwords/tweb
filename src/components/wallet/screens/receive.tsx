@@ -28,28 +28,15 @@ import {WalletQrGem} from '@components/wallet/receive/gem';
 import styles from '@components/wallet/screens/receive.module.scss';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
-/**
- * Add Funds, as on iOS (WalletReceiveScreen): a blue sheet with the white card in the middle — the code with the
- * live gem in it, or, after a copy, the address itself — the address running around the card, and a way to buy
- * GRAM. The colours are the same in every theme.
- */
-
 type Face = 'qr' | 'address';
 
 const CARD_RADIUS = 28;
 const PILL_HEIGHT = 28;
 const RING_OFFSET = 14;
-/** the card turning over */
 const FLIP_DURATION = 400;
-/** the code and the card's faces coming in without movement */
 const FADE_DURATION = 180;
-/** the code is a transfer link to the address, as on iOS */
 const QR_PREFIX = 'ton://transfer/';
 
-/**
- * iOS's geometry for a sheet `width` wide in a window at most `height` tall: the card is 256 wide where there is
- * room, never under 216 unless the width says so; a small card tightens the gaps
- */
 function receiveLayout(width: number, height: number) {
   const widthLimited = Math.max(1, width - 104);
   const cardWidth = Math.min(256, widthLimited, Math.max(Math.min(216, widthLimited), Math.max(1, height - 338)));
@@ -74,10 +61,8 @@ function receiveLayout(width: number, height: number) {
   };
 }
 
-/** the tallest the wallet window may be (`--wallet-panel-max`), in the window the app is in (the tab, or its PiP) */
 const windowHeight = () => mediaSizes.isMobile ? getAppWindow().innerHeight : Math.min(720, getAppWindow().innerHeight - 48);
 
-/** a curve that goes there and back, as keyframes */
 const arc = (frame: (value: number) => Keyframe) => Array.from({length: 21}, (_, index) => frame(Math.sin(Math.PI * index / 20)));
 
 export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
@@ -86,11 +71,9 @@ export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
   const address = () => store.friendlyAddress() || store.status().state?.address;
   const [layout, setLayout] = createSignal(receiveLayout(mediaSizes.isMobile ? getAppWindow().innerWidth : 420, windowHeight()));
   const [face, setFace] = createSignal<Face>(props.params?.face === 'address' ? 'address' : 'qr');
-  // * the face turning away: it stays on screen until the turn is over
   const [leaving, setLeaving] = createSignal<Face>();
   const [cutout, setCutout] = createSignal<WalletQrLayout['cutoutRect']>();
   const [flatGem, setFlatGem] = createSignal(!liteMode.isAvailable('animations'));
-  // * read live: the system's reduced motion (with the a11y layer) can come or go while the sheet is open
   const motion = createMemo(() => liteMode.isAvailable('motion'));
   const [fontsReady, setFontsReady] = createSignal(false);
   const [announcement, setAnnouncement] = createSignal('');
@@ -102,14 +85,10 @@ export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
   let ring: WalletAddressRing, gem: WalletQrGem;
   let flipAnimations: Animation[] = [], flipTimeout: number;
 
-  // * the screen comes in with its code ready: it starts to appear as the screen does
   let codeSettled: () => void;
   wallet.router.holdEntrance(new Promise<void>((resolve) => codeSettled = resolve));
 
-  // MARK: The code
-
   let code: {address: string, matrix: WalletQrMatrix, layout: WalletQrLayout, canvas: HTMLCanvasElement};
-  /** the address whose code has come in: the reveal plays once per address */
   let revealedAddress: string;
   let revealPending = false;
   let reveal: {start: number, runner?: WalletQrReveal};
@@ -133,7 +112,6 @@ export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
     }
   };
 
-  // * the raw address comes first and the friendly one a moment later: only the last build started goes on
   createEffect(on([address, layout], async([value, {imageSide}]) => {
     if(!value) return;
     const id = ++buildId;
@@ -163,8 +141,6 @@ export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
     }
   }));
 
-  // MARK: Frames
-
   onMount(() => {
     const screen = root.closest<HTMLElement>('[data-screen]');
     const measure = (width: number) => {
@@ -173,7 +149,6 @@ export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
       if(next.width !== current.width || next.cardWidth !== current.cardWidth) setLayout(next);
     };
 
-    // * sized before it comes in: the window's height follows the screen's as it slides
     measure(screen?.parentElement?.clientWidth || layout().width);
     const resizeObserver = new ResizeObserver(([entry]) => {
       if(entry.contentRect.width) measure(entry.contentRect.width);
@@ -192,7 +167,6 @@ export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
       try {
         gem = new WalletQrGem(gemCanvas, gemHit, {
           motion: motion(),
-          // * a press on the gem during the reveal shows the code at once
           onHold: finishReveal
         });
         const rect = cutout();
@@ -219,7 +193,6 @@ export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
         if(motion()) {
           gem?.drop(now);
         } else {
-          // * without movement the code just fades in
           drawCode();
         }
       }
@@ -240,7 +213,6 @@ export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
       if(gem && code && isFaceShown('qr')) gem.frame(now);
     };
 
-    // * nothing is drawn while the screen is under another one or the window is closing
     const detach = addWalletFrameClient({
       frame,
       isVisible: () => wallet.shown() && !!screen && !screen.hidden,
@@ -256,7 +228,6 @@ export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
     onCleanup(detach);
   });
 
-  // * the ring and the gem stop where they are, or turn on from there with no jump
   createEffect(on(motion, (value) => {
     gem?.setMotion(value);
     ring?.resetClock();
@@ -268,7 +239,6 @@ export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
     gem?.destroy();
   });
 
-  // * the address around the card, once its font is in
   createEffect(() => {
     const value = address(), {ringWidth, ringHeight, cardWidth, cardHeight} = layout();
     if(!fontsReady()) return;
@@ -283,12 +253,6 @@ export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
     }, pixelRatio());
   });
 
-  // MARK: The card
-
-  /**
-   * The card turns over to the other face: half a turn about its vertical axis with a dip in size and a shade at
-   * the edge; without movement the faces crossfade. Nothing on it answers until it is done.
-   */
   const turn = (to: Face) => {
     const from = face();
     if(from === to || leaving()) return;
@@ -315,7 +279,6 @@ export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
 
     if(liteMode.isAvailable('motion')) {
       const options: KeyframeAnimationOptions = {duration: FLIP_DURATION, easing: 'ease-out', fill: 'both'};
-      // * it turns over the other way right to left, as the line runs
       const half = I18n.getIsRTL() ? -180 : 180;
       flipAnimations = [
         outgoing.animate([{transform: 'rotateY(0deg)'}, {transform: `rotateY(${half}deg)`}], options),
@@ -336,7 +299,6 @@ export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
     flipTimeout = window.setTimeout(done, (liteMode.isAvailable('motion') ? FLIP_DURATION : FADE_DURATION) + 20);
   };
 
-  // * the plain address goes to the clipboard; the card's other face is what says so
   const copyAddress = () => {
     const value = address();
     if(!value || leaving()) return;
@@ -351,9 +313,6 @@ export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
     turn('qr');
   };
 
-  // MARK: Buy
-
-  // * Telegram's own provider sells GRAM here; without it the button explains that buying is unavailable
   const [onramp, setOnramp] = createSignal<boolean>();
   const [opening, setOpening] = createSignal(false);
   rootScope.managers.appWalletManager.isOnrampAvailable().then((available) => setOnramp(available), () => setOnramp(false));
@@ -369,7 +328,6 @@ export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
     setOpening(true);
     try {
       const session = await rootScope.managers.appWalletManager.createOnrampSession(value);
-      // * the provider is a bot's Mini App: the app opens the link itself, as it opens the old wallet's bot
       if(!session?.url || !wrapUrl(session.url).onclick) {
         throw new Error('wallet: the onramp link is not an app link');
       }
@@ -389,7 +347,6 @@ export default function WalletReceiveScreen(props: {params?: {face?: Face}}) {
   };
 
   return (
-    // * a short window scrolls the sheet, with no bar on the blue (the app's scrollers hide theirs too)
     <div ref={root} class={classNames(styles.root, 'no-scrollbar', layout().small && styles.small)}>
       <h2 class="sr-only">{i18n('WalletAddFunds')}</h2>
       <button

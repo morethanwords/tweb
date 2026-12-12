@@ -94,7 +94,6 @@ describe('Stars and Gram transaction normalization', () => {
     expect(h.saveMessageMedia).toHaveBeenCalledWith(
       {media: photo}, 'media', {
         type: 'starsTransaction', peerId: CHANNEL, mid: entry.msg_id,
-        // * what renews its file reference: the transaction asked for again in our own balance
         ownerPeerId: SELF, transactionId: 'transaction', refund: undefined, ton: undefined
       }
     );
@@ -119,7 +118,6 @@ describe('Stars and Gram transaction normalization', () => {
     expect(h.saveMessageMedia).toHaveBeenCalledWith(
       expect.anything(), 'media', {
         type: 'starsTransaction', peerId: CHANNEL, mid: entry.msg_id,
-        // * in the channel's balance, which it is of
         ownerPeerId: CHANNEL, transactionId: 'transaction', refund: undefined, ton: undefined
       }
     );
@@ -170,12 +168,6 @@ describe('Stars and Gram transaction normalization', () => {
   });
 });
 
-/**
- * A cold session knows its own id but has not been sent its own `User` yet, so the user cache is
- * empty. Every read of our own stars ledger used to build its peer out of that cache and threw
- * `Cannot read properties of undefined (reading 'access_hash')` in the worker — opening Settings
- * reads the balance, so it crashed there first.
- */
 function coldSessionHarness() {
   const status: PaymentsStarsStatus = {
     _: 'payments.starsStatus',
@@ -247,7 +239,7 @@ describe('Stars ledger reads on a session that has not been sent its own user ye
     expect(h.appPeersManager.getInputPeerById(SELF)).toEqual({_: 'inputPeerSelf'});
     expect(h.appUsersManager.getUserInput(selfUserId)).toEqual({_: 'inputUserSelf'});
 
-    // * once the server has sent it, the explicit peer comes back - some methods reject inputPeerSelf
+    // Some methods reject inputPeerSelf, so use the explicit peer once the server has supplied our User.
     Object.assign(h.appUsersManager.getUsers(), {
       [selfUserId]: {_: 'user', id: selfUserId, access_hash: 'hash', pFlags: {self: true}}
     });
@@ -260,15 +252,11 @@ describe('Stars ledger reads on a session that has not been sent its own user ye
 
   it('does not invent an access_hash for a user it has never seen', () => {
     const h = coldSessionHarness();
-    // * a missing non-self user is a real bug at the call site, so it must not turn into a
-    // * silently malformed inputPeerUser
     expect(() => h.appPeersManager.getInputPeerById(BUYER)).toThrow();
   });
 });
 
 describe('Stars balance', () => {
-  // the balance is cached as the request's promise: a failed one was kept, and every purchase after
-  // it failed the same way until a reload
   it.each([
     ['getStarsStatus' as const],
     ['getStarsStatusTon' as const]
@@ -280,7 +268,6 @@ describe('Stars balance', () => {
 
     await expect(h.manager[method]()).rejects.toEqual({type: 'FLOOD_WAIT_5'});
     expect(await h.manager[method]()).toBe(h.status);
-    // ...and keeps what it got
     expect(await h.manager[method]()).toBe(h.status);
     expect(h.invokeApiSingleProcess).toHaveBeenCalledTimes(2);
   });

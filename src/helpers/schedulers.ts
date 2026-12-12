@@ -1,22 +1,4 @@
-// * Jolly Cobra's schedulers
 import {NoneToVoidFunction} from '@types';
-
-/*
-export function throttleWithTickEnd<F extends AnyToVoidFunction>(fn: F) {
-  return throttleWith(onTickEnd, fn);
-}
-
-export function throttleWithNow<F extends AnyToVoidFunction>(fn: F) {
-  return throttleWith(runNow, fn);
-}
-
-export function onTickEnd(cb: NoneToVoidFunction) {
-  Promise.resolve().then(cb);
-}
-
-function runNow(fn: NoneToVoidFunction) {
-  fn();
-} */
 
 /**
  * Callbacks batched into one frame are unrelated to each other, so one of them throwing must not
@@ -37,12 +19,9 @@ function runFastRafCallback(callback: NoneToVoidFunction) {
  * goes on drawing while the tab under it is hidden and draws none. `undefined` is the tab's own
  */
 let framesWindow: Window;
-/** A frame asked for by `appFrame`, and the request it is waiting for now: whose `cancel` calls that request off */
 type AskedFrame = {callback: FrameRequestCallback, request?: {cancel?: () => void}};
-/** The frames asked for by `appFrame` still to come */
 const askedFrames = new Set<AskedFrame>();
 
-/** A frame of `win`, and the way to call it off there */
 export function windowFrame(win: Window, callback: FrameRequestCallback): () => void {
   const id = win.requestAnimationFrame(callback);
   return () => win.cancelAnimationFrame(id);
@@ -58,11 +37,6 @@ function requestFrame(asked: AskedFrame) {
   });
 }
 
-/**
- * `callback` in a frame of the window the app is in, asked again of the window it goes to while it waits: a frame asked of
- * the window it has left may never come (a tab going behind a Document PiP window, a PiP window closing). The function it
- * gives calls it off
- */
 export function appFrame(callback: FrameRequestCallback): () => void {
   const asked: AskedFrame = {callback};
   askedFrames.add(asked);
@@ -75,7 +49,6 @@ export function appFrame(callback: FrameRequestCallback): () => void {
   };
 }
 
-/** Draws the app's frames in those of `win` from now on, the frames waiting for one included */
 export function setFramesWindow(win: Window) {
   framesWindow = win === window ? undefined : win;
   [...askedFrames].forEach((asked) => {
@@ -86,10 +59,6 @@ export function setFramesWindow(win: Window) {
   });
 }
 
-/**
- * The window `node` stands in: the tab's, or a Document PiP window's while the app's DOM is there. One in no window yet
- * (made, not put in) goes where the app is
- */
 export function nodeWindow(node: Node) {
   return (node?.isConnected && node.ownerDocument?.defaultView) || framesWindow || window;
 }
@@ -154,10 +123,6 @@ export function doubleRaf() {
   });
 }
 
-/**
- * A frame of the window `node` stands in, and the way to call it off. The app's DOM moves into a Document PiP window and
- * back: a frame asked of the tab while that is in the background may never come
- */
 export function nodeFrame(node: Node, callback: FrameRequestCallback) {
   return windowFrame(nodeWindow(node), callback);
 }

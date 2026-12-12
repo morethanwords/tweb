@@ -49,7 +49,7 @@ export type ChatInviteJoinWebView = {
 };
 export type ChatRights = keyof ChatBannedRights['pFlags'] | keyof ChatAdminRights['pFlags'] |
   'change_type' | 'change_permissions' | 'delete_chat' | 'view_participants' |
-  'invite_links' | 'create_giveaway' | 'just_admin' | 'toggle_forum'/*  | 'view_statistics' */;
+  'invite_links' | 'create_giveaway' | 'just_admin' | 'toggle_forum';
 
 const TEST_SPONSORED = false;
 
@@ -76,21 +76,14 @@ type GetAdminLogsFetcherKeyArgs = Pick<FetchAdminLogsArgs, 'channelId' | 'flags'
 
 export class AppChatsManager extends AppManager {
   private storage: AppStoragesManager['storages']['chats'];
-  /** The chats kept on disk are in: what is asked of them before then finds none */
   public loaded: Promise<unknown>;
 
   private chats: {[id: ChatId]: Exclude<Chat, Chat.chatEmpty>};
-  // private usernames: any;
-  // private channelAccess: any;
-  // private megagroups: {[id: number]: true};
 
   private recommendations: {[chatId: ChatId]: MaybePromise<MessagesChats>};
-  // * the paid messages price the full channel last named for this user (0 — exempt)
   private fullPaidMessagesStars: Map<ChatId, number> = new Map();
-  // * the admin behind a message posted as the channel, by `${chatId}_${mid}`: asked once a session,
-  // * an answer that did not come included (desktop's `LookupMessageAuthor`)
+  // * asked once a session, a failed answer included
   private messageAuthors: Map<string, Promise<PeerId>> = new Map();
-  // * the saves of a chat's allowed reactions sent and the newest one applied, see `setChatAvailableReactions`
   private reactionsSaves: {[chatId: ChatId]: {sent: number, applied: {reactions: number, limit: number, paid: number}, values: ChatAvailableReactionsOptions & {reactions?: ChatReactions}}} = {};
 
   // * a status set for a time is not taken off by the server when it runs out
@@ -241,21 +234,11 @@ export class AppChatsManager extends AppManager {
       }
       return;
     }
-    /* if(chat._ !== 'chat' && chat._ !== 'channel') {
-      return;
-    } */
-
-    // * exclude from state
-    // defineNotNumerableProperties(chat, ['rTitle', 'initials']);
 
     const oldChat = this.chats[chat.id];
     const previousCommunityId = oldChat?._ === 'channel' ?
       oldChat.linked_community_id?.toChatId() :
       undefined;
-
-    /* if(oldChat && !override) {
-      return;
-    } */
 
     (chat as Chat.chat).pFlags ??= {};
 
@@ -281,11 +264,6 @@ export class AppChatsManager extends AppManager {
     }
 
     const changedUsername = this.appUsersManager.setUsernameToCache(chat, oldChat);
-
-    /* if(chat.username) {
-      let searchUsername = searchIndexManager.cleanUsername(chat.username);
-      this.usernames[searchUsername] = chat.id;
-    } */
 
     this.emojiStatusExpiry.sync(chat.id, chat as Chat.channel);
 
@@ -416,10 +394,6 @@ export class AppChatsManager extends AppManager {
     return true;
   }
 
-  /**
-   * A chat changed in place: the tabs' copy of it (what they read synchronously), the listeners and the copy kept
-   * for the next start follow
-   */
   private onChatChanged(chat: Exclude<Chat, Chat.chatEmpty>) {
     this.mirrorChat(chat);
     this.rootScope.dispatchEvent('chat_update', chat.id);
@@ -430,26 +404,13 @@ export class AppChatsManager extends AppManager {
     }
   }
 
-  /**
-   * Check the user's ability to do an action in chat
-   * @param id
-   * @param action creator can still send messages to left channel. so this function shows server rights. see canSendToPeer for local rights in messages manager.
-   * @param rights do not provide this parameter when checking rights for self
-   * @param isThread
-   * @returns
-   */
+  /** `action`: creator can still send to a left channel, so this shows the server rights; see canSendToPeer for local rights */
   public hasRights(id: ChatId, action: ChatRights, rights?: ChatAdminRights | ChatBannedRights, isThread?: boolean) {
-    // * what the member sends is let past the group's own restrictions once their boosts are enough, wherever it
-    // * is asked (tdesktop's unrestrictedByBoosts in amRestricted)
     const defaultBansLifted = rights === undefined && isSendRight(action) && this.isRestrictionLiftedByBoosts(id, action);
     return hasRights(this.getChat(id), action, rights, isThread, defaultBansLifted);
   }
 
-  /**
-   * Whether boosts can let the member past the group's own restriction of `action` (no `action`: slow mode's
-   * wait), as iOS and Android have it: a supergroup that asks for boosts to lift them — not a broadcast group,
-   * where only admins write — and never past a ban of the member's own. Read from the full chat already fetched
-   */
+  /** Whether boosts can lift the group's restriction of `action` (supergroup only, never past a ban); read from the full chat already fetched. */
   public canBoostsLiftRestriction(id: ChatId, action?: ChatRights) {
     const chat = this.getChat(id) as Chat.channel;
     if(
@@ -465,7 +426,6 @@ export class AppChatsManager extends AppManager {
     return !!channelFull?.boosts_unrestrict;
   }
 
-  // * a member who has given the group as many boosts as it asks for is let past what boosts can lift
   public isRestrictionLiftedByBoosts(id: ChatId, action?: ChatRights) {
     if(!this.canBoostsLiftRestriction(id, action)) {
       return false;
@@ -497,21 +457,9 @@ export class AppChatsManager extends AppManager {
     }).then(this.onChatUpdated.bind(this, id));
   }
 
-  /* public resolveUsername(username: string) {
-    return this.usernames[username] || 0;
-  } */
-
-  /* public saveChannelAccess(id: ChatId, accessHash: string) {
-    this.channelAccess[id] = accessHash;
-  } */
-
-  /* public saveIsMegagroup(id: ChatId) {
-    this.megagroups[id] = true;
-  } */
-
   public isChannel(id: ChatId) {
     const chat = this.chats[id];
-    return !!(chat && (chat._ === 'channel' || chat._ === 'channelForbidden')/*  || this.channelAccess[id] */);
+    return !!(chat && (chat._ === 'channel' || chat._ === 'channelForbidden'));
   }
 
   public isCommunity(id: ChatId) {
@@ -520,10 +468,6 @@ export class AppChatsManager extends AppManager {
   }
 
   public isMegagroup(id: ChatId) {
-    /* if(this.megagroups[id]) {
-      return true;
-    } */
-
     const chat: Chat = this.chats[id];
     return !!(chat as Chat.channel)?.pFlags?.megagroup;
   }
@@ -557,7 +501,6 @@ export class AppChatsManager extends AppManager {
       chat._ === 'communityForbidden' ||
       (chat as any as Chat.chatEmpty)._ === 'chatEmpty' ||
       (chat as Chat.chat).pFlags.left ||
-      // || (chat as any).pFlags.kicked
       (chat as Chat.chat).pFlags.deactivated) {
       good = false;
     }
@@ -575,10 +518,7 @@ export class AppChatsManager extends AppManager {
     return !!(chat.admin_rights?.pFlags?.manage_direct_messages);
   }
 
-  /**
-   * Who of the admins wrote a message of the channel's direct messages posted as the channel, for
-   * an admin to see (`channels.getMessageAuthor`); nothing when the server does not say
-   */
+  /** Nothing when the server does not say. */
   public getMessageAuthor(chatId: ChatId, mid: number) {
     const key = `${chatId}_${mid}`;
     let promise = this.messageAuthors.get(key);
@@ -596,9 +536,6 @@ export class AppChatsManager extends AppManager {
     return promise;
   }
 
-  /**
-   * The amount of stars necessary to be paid for every message if the target chat had enabled it
-   */
   public getStarsAmount(chatId: ChatId): number | undefined {
     const chat = this.getChat(chatId);
     if(chat?._ !== 'channel' || chat.admin_rights) return;
@@ -638,7 +575,7 @@ export class AppChatsManager extends AppManager {
       return {
         _: 'inputChannel',
         channel_id: id,
-        access_hash: chat.access_hash/*  || this.channelAccess[id] */ || '0'
+        access_hash: chat.access_hash || '0'
       };
     }
   }
@@ -766,8 +703,6 @@ export class AppChatsManager extends AppManager {
   }
 
   public onChatUpdated = (chatId: ChatId, updates?: Updates, forceInvalidation?: boolean) => {
-    // console.log('onChatUpdated', chatId, updates);
-
     this.apiUpdatesManager.processUpdateMessage(updates);
     // * can have no updates on editAdmin
     if(
@@ -884,11 +819,9 @@ export class AppChatsManager extends AppManager {
   }
 
   public deleteChat(id: ChatId) {
-    // return this.leaveChat(id).then(() => {
     return this.apiManager.invokeApi('messages.deleteChat', {
       chat_id: id
     });
-    // });
   }
 
   public convertToGigagroup(id: ChatId) {
@@ -1058,7 +991,6 @@ export class AppChatsManager extends AppManager {
     return this.setChatPhoto(id, inputChatPhoto);
   }
 
-  /** One of the chat's earlier photos made its photo again ("Set as Main") */
   public setExistingPhoto(id: ChatId, photoId: Photo.photo['id']) {
     return this.setChatPhoto(id, {
       _: 'inputChatPhoto',
@@ -1100,7 +1032,6 @@ export class AppChatsManager extends AppManager {
 
     // * the title is already the one asked for (e.g. saved by an earlier try of a screen that failed halfway)
     return promise.then(this.onChatUpdated.bind(this, id), (err: ApiError) => {
-      // * the title the server has already: as in tdesktop, both replies say so
       if(err.type !== 'CHAT_NOT_MODIFIED' && err.type !== 'CHAT_TITLE_NOT_MODIFIED') {
         throw err;
       }
@@ -1263,10 +1194,7 @@ export class AppChatsManager extends AppManager {
       params.paid_enabled = paidEnabled;
     }
 
-    // * of saves overlapping in flight (an autosave and the flush on leaving), an answer that comes after a newer
-    // * one was applied changes nothing
-    // * the generation is kept per field: an answer applies each field it carries unless a newer save
-    // * that carried the same field was applied already
+    // of overlapping saves, an answer after a newer one was applied changes nothing, per field
     const saves = this.reactionsSaves[id] ??= {sent: 0, applied: {reactions: 0, limit: 0, paid: 0}, values: {}};
     const generation = ++saves.sent;
     const apply = () => {
@@ -1498,9 +1426,6 @@ export class AppChatsManager extends AppManager {
     return this.toggleSomething(chatId, 'toggleAutotranslation', enabled);
   }
 
-  /**
-   * Sets (or removes, when `stickerSet` is omitted) the group's sticker set or custom emoji pack.
-   */
   public async setGroupStickerSet(chatId: ChatId, stickerSet?: StickerSet.stickerSet, isEmoji?: boolean) {
     await this.apiManager.invokeApi(isEmoji ? 'channels.setEmojiStickers' : 'channels.setStickers', {
       channel: this.getChannelInput(chatId),
@@ -1570,11 +1495,7 @@ export class AppChatsManager extends AppManager {
     });
   }
 
-  /**
-   * Approves or dismisses every pending join request at once, or only those that came through
-   * `link`. The pending counter is the server's: its `updatePendingJoinRequests` when the answer carries
-   * one, else the queue read anew - never put at zero, which a request that came meanwhile contradicts.
-   */
+  /** The pending counter is the server's (`updatePendingJoinRequests`, else the queue read anew), never put at zero. */
   public hideAllChatJoinRequests(chatId: ChatId, approved: boolean, link?: string) {
     return this.apiManager.invokeApi('messages.hideAllChatJoinRequests', {
       peer: this.appChatsManager.getInputPeer(chatId),
@@ -1720,11 +1641,6 @@ export class AppChatsManager extends AppManager {
       fetchItems: ({offsetId, limit}) => this.fetchAdminLogs({channelId, search, flags, admins, offsetId, limit}),
       getId: (log) => log.id
     });
-
-    // const slices = cachedFetcher.cachedSlices.map(s => [...s])
-
-    // MTProtoMessagePort.getInstance<false>().invoke('log', {m: 'my-debug', result, slices})
-    // console.log('my-debug', {channelId, offsetId, limit, backLimit, result, slices})
 
     return result;
   }

@@ -1,36 +1,3 @@
-// The amount's digits — a port of the line cells from Rolling.swift, in DOM:
-// - a typed glyph pops in: the cell opens with an overshooting spring, the
-//   glyph comes out of a light blur and overshoots in size a little;
-// - glyph over glyph (zero to a digit) melts like a drop: blur and an alpha
-//   threshold, the old one sinks onto the line, the new one rises from it;
-// - on a currency swap the glyphs roll on a drum.
-// Digits recognise each other by their place in the number, and commas — by
-// the digit group they hold: a digit typed at the end appears at the end
-// instead of reassembling the middle.
-//
-// Usage — what the amount screen calls (the screen owns the frame loop):
-//
-//   const digits = new Digits(container);  // container: a flex line with `align-items: baseline`
-//                                          // and the digits' font (48px/56px 600 in the design)
-//   document.fonts?.ready.then(() => digits.remeasure());
-//
-//   const entry = new AmountEntry();       // the typed state (entry.ts)
-//   digits.set(entry.integerText, entry.fractionText, 'type', true, true);  // on open: instant
-//   digits.set(entry.integerText, entry.fractionText, 'type');              // a digit / point typed
-//   digits.set(entry.integerText, entry.fractionText, 'type', false);       // erased
-//   digits.set(entry.integerText, entry.fractionText, 'spin', up);          // currency swapped: the drum
-//   digits.tick(clock.now());              // every frame: melts and the drum
-//
-//   digits.cells                           // the current cells: the screen scales `cell.el` per
-//                                          // frame (the send ripple) and redraws `cell.glyph`'s
-//                                          // `cell.c` into the gem lens
-//   digits.destroy();
-//
-// The currency code and the converted amount next to the line are RollText
-// lines (roll.ts): `new RollText(el, {pitch: 32 * 0.71 * 0.8})`, `set(text)`,
-// `spin(fromSegments, toSegments, {up, colorFrom, colorTo, start: clock.now()})`
-// and `frame(clock.now())` every frame.
-
 import {settle, ease, inertia, linearEasing} from '@components/wallet/visual/motion';
 import {clock} from '@components/wallet/visual/clock';
 import {DrumCell, SPIN} from '@components/wallet/visual/amount/roll';
@@ -39,12 +6,8 @@ import getLayoutScale from '@helpers/dom/getLayoutScale';
 import '@components/wallet/visual/amount/cells.scss';
 
 const TYPING = 0.22;
-/**
- * Zero melting into a digit — longer than on iOS (0.12 there): on the web the
- * drop otherwise flashed for a single frame, and the swap read as a click.
- */
+/** Longer than iOS's 0.12: on the web the drop flashed for a single frame. */
 const MELT = 0.3;
-/** Cap height of 48px Roboto. */
 const CAP = 34;
 
 const SETTLE = linearEasing(settle);
@@ -52,7 +15,6 @@ const EASE = linearEasing(ease);
 
 export interface DigitCell {
   el: HTMLElement,
-  /** The visible glyph; absent on the cells of a running drum. */
   glyph?: HTMLElement,
   c: string,
   frac: boolean,
@@ -109,7 +71,6 @@ export class Digits {
     if(!this.widths.has(key)) {
       this.measurer.className = `amount-cell${frac ? ' fraction' : ''}`;
       this.measurer.textContent = c;
-      // * the line may be scaled to fit: the cell's width is the unscaled one
       const w = layoutWidth(this.measurer);
       if(w > 0) this.widths.set(key, w);
       return w;
@@ -117,7 +78,6 @@ export class Digits {
     return this.widths.get(key);
   }
 
-  /** Fonts have loaded — widths are measured again. */
   public remeasure() {
     this.widths.clear();
     for(const cell of this.cells) cell.el.style.width = `${this.width(cell.c, cell.frac)}px`;
@@ -132,14 +92,9 @@ export class Digits {
     return {el, glyph, c, frac, key};
   }
 
-  /**
-   * A new line: `integer` with commas, `fraction` with the point. `mode` —
-   * 'type' (typing) or 'spin' (currency recount); `up` — which way to roll.
-   */
   public set(integer: string, fraction: string, mode: 'type' | 'spin' = 'type', up = true, instant = false) {
     this.finishDrum();
     const tokens: Token[] = [];
-    // A comma goes by its place from the right: the k-th from the right holds the same boundary.
     const commas = [...integer].filter((c) => c === ',').length;
     let comma = 0, digit = 0;
     for(const c of integer) {
@@ -150,7 +105,6 @@ export class Digits {
 
     if(instant || mode === 'spin') return this.replaceAll(tokens, mode === 'spin' && !instant, up);
 
-    // Integer digits: a common head, a common tail, the middle — one by one.
     const oldDigits = this.cells.filter((c) => !c.frac && c.c !== ',');
     const newDigits = tokens.filter((t) => !t.frac && t.c !== ',');
     let head = 0;
@@ -158,7 +112,7 @@ export class Digits {
     let tail = 0;
     while(tail < oldDigits.length - head && tail < newDigits.length - head &&
       oldDigits[oldDigits.length - 1 - tail].c === newDigits[newDigits.length - 1 - tail].c) tail++;
-    const match = new Map<Token, DigitCell>(); // new digit → old cell
+    const match = new Map<Token, DigitCell>();
     for(let i = 0; i < head; i++) match.set(newDigits[i], oldDigits[i]);
     for(let k = 0; k < tail; k++) match.set(newDigits[newDigits.length - 1 - k], oldDigits[oldDigits.length - 1 - k]);
     const oldMiddle = oldDigits.slice(head, oldDigits.length - tail);
@@ -181,7 +135,6 @@ export class Digits {
       return cell;
     });
 
-    // The gone ones stay in their old place while they shrink.
     const gone = this.cells.filter((c) => !used.has(c));
     const order: DigitCell[] = [];
     let goneIndex = 0;
@@ -194,8 +147,6 @@ export class Digits {
     }
     while(goneIndex < gone.length) order.push(gone[goneIndex++]);
 
-    // Where the glyphs stood — the move is counted from these places, on screen, then back in the line's own
-    // pixels (it may be scaled to fit).
     const before = new Map(next.filter((c) => !c.isNew).map((c): [DigitCell, number] => [c, c.el.getBoundingClientRect().left]));
     const scale = getLayoutScale(this.container, this.container.getBoundingClientRect());
     this.container.replaceChildren(this.measurer, ...order.map((c) => c.el));
@@ -224,13 +175,10 @@ export class Digits {
       this.releaseCells(old);
       return;
     }
-    // The drum: the integer part — digits from the right, the fraction — from
-    // the left. Every digit rolls from the old glyph to the new one, all stop together.
     const split = (list: {c: string, frac: boolean}[]) =>
       [list.filter((t) => !t.frac).map((t) => t.c), list.filter((t) => t.frac).map((t) => t.c)];
     const [oldInteger, oldFraction] = split(old), [newInteger, newFraction] = split(tokens);
     const cells: DrumCell[] = [];
-    // * the drum rolls in the line's own ink (black in the design), so it follows the theme
     const ink = getComputedStyle(this.container).color;
     const pair = (a: string[], b: string[], frac: boolean, right: boolean) => {
       const n = Math.max(a.length, b.length), out: [string, string][] = [];
@@ -260,7 +208,6 @@ export class Digits {
     this.drum = {cells, start: clock.now(), tokens};
     if(!this.drumFilter) this.drumFilter = smearFilter();
     this.container.style.filter = `url(#${this.drumFilter.id})`;
-    // The drum cells are the same «cells» for the send ripple.
     this.cells = cells.map((c) => ({el: c.el, c: '', frac: false}));
     this.releaseCells(old);
     this.tickDrum(this.drum.start);
@@ -272,12 +219,10 @@ export class Digits {
     const t = now - d.start;
     let pace = 0;
     for(const cell of d.cells) pace = Math.max(pace, cell.frame(t, cell.pitch));
-    // The vertical smear — by the travel speed, as long as the glyph's path.
     this.drumFilter.blur.setAttribute('stdDeviation', `0 ${(CAP * 0.45 * pace * pace / 2).toFixed(2)}`);
     if(t > SPIN + 0.02) this.finishDrum();
   }
 
-  /** The drum has stopped (or typing interrupted it) — the line is plain cells again. */
   private finishDrum() {
     const d = this.drum;
     if(!d) return;
@@ -287,12 +232,6 @@ export class Digits {
     this.replaceAll(d.tokens, false);
   }
 
-  /**
-   * A glyph moves to a new place: the cell already stands where it belongs,
-   * but is drawn where it was and catches up with an overshoot. A comma dives
-   * under the line meanwhile — goes around the digit from below, where digits
-   * have no ink — and grows a little: it reads as flying around, not as a shift.
-   */
   private slide(cell: DigitCell, dx: number) {
     const comma = cell.c === ',';
     const hop = comma ? 34 * 0.22 : 0;
@@ -331,12 +270,6 @@ export class Digits {
     }).catch((): void => {});
   }
 
-  /**
-   * Glyph over glyph — as a drop. The cell has its own filter: blur, an
-   * alpha threshold and a slight edge softening. The old glyph sinks onto
-   * the line and spreads into a puddle, the new one rises from it and
-   * overshoots a little in size. `tick` drives the frames.
-   */
   private melt(cell: DigitCell, c: string) {
     const from = cell.c;
     cell.c = c;
@@ -359,7 +292,6 @@ export class Digits {
     this.melts.push({cell, start: clock.now()});
   }
 
-  /** A frame of the melts and the bounce (and of the drum). */
   public tick(now: number) {
     this.tickDrum(now);
     if(!this.melts.length) return;
@@ -368,15 +300,12 @@ export class Digits {
       const k = Math.min(1, Math.max(0, e / MELT));
       const {cell} = m;
       if(k < 1) {
-        // The drop lives in the middle of the travel: at the ends the glyph matches the plain one.
         const fuse = Math.pow(Math.sin(Math.PI * k), 0.6);
         // The blur radius on iOS is about three sigmas: the sigma here is three times smaller.
         cell.goo.blur.setAttribute('stdDeviation', (CAP * 0.075 * fuse).toFixed(2));
-        // The old one sinks to the line and spreads sideways.
         const sink = ease(k);
         cell.ghost.style.opacity = String(Math.pow(1 - k, 0.7));
         cell.ghost.style.transform = `translateX(-50%) scale(${1 + 0.14 * sink}, ${1 - 0.42 * sink})`;
-        // The new one rises from the puddle — with a spring in height.
         const rise = settle(k);
         cell.glyph.style.opacity = String(Math.pow(k, 0.6));
         cell.glyph.style.transform = `scale(${1.12 - 0.12 * rise}, ${0.55 + 0.45 * rise})`;
@@ -388,7 +317,6 @@ export class Digits {
         cell.el.style.filter = '';
         cell.glyph.style.opacity = '';
       }
-      // Having melted, the glyph still bounces a little in size.
       const after = e - MELT;
       const b = 1 + 0.12 * Math.exp(-after / 0.1) * Math.sin(2 * Math.PI * after / 0.28);
       cell.glyph.style.transform = `scale(${b})`;
@@ -400,10 +328,6 @@ export class Digits {
     });
   }
 
-  /**
-   * Cells that left the line give their drop filters back. The filter object
-   * stays on the cell: a melt still in flight keeps writing to it harmlessly.
-   */
   private releaseCells(cells: DigitCell[]) {
     for(const cell of cells) {
       if(!cell.goo || !this.goos.has(cell.goo)) continue;
@@ -412,7 +336,6 @@ export class Digits {
     }
   }
 
-  /** Stops the drum and the melts and removes the measurer and the SVG filters. */
   public destroy() {
     this.drum = null;
     this.melts = [];

@@ -18,18 +18,10 @@ export function getStar3DMotion(level: AnimationLevel): Star3DMotion {
   return {autoplay: full, interactive: full, reducedMotion: false};
 }
 
-/**
- * The look for the colour painted behind the star — light or dark by its luminance, the way the package decides it —
- * or, with no opaque colour found, the theme's page colour
- */
 export function getStar3DLook(background: string | undefined, isNight: boolean): Look {
   return resolveLook(undefined, background || PAGE_COLORS[isNight ? 'dark' : 'light']);
 }
 
-/**
- * The particle field's width: the visible width of the box that clips it, less twice the star's distance from that
- * box's middle, so that the field, centred on the star, never reaches past either of its edges
- */
 export function getStar3DFieldWidth(clipWidth: number, starOffset: number): number {
   return Math.max(0, Math.floor(clipWidth - 2 * Math.abs(starOffset)));
 }

@@ -15,7 +15,6 @@ import {LangPackKey} from '@lib/langPack';
 import classNames from '@helpers/string/classNames';
 import styles from '@components/wallet/tonConnect/tonConnect.module.scss';
 
-/** an app's icon from its manifest (proxied by Telegram, never fetched from the app), or the first letter of its name */
 export function TonConnectAppIcon(props: {icon?: WebDocument, name?: string, size?: number, loading?: boolean, class?: string}) {
   const size = () => props.size ?? 88;
   const letter = () => Array.from(props.name?.trim() || '')[0];
@@ -54,10 +53,6 @@ export function getTonConnectFailureText(failure: TonConnectFailure | 'failed') 
   return FAILURE_TEXTS[failure] || 'Wallet.Connect.Failed';
 }
 
-/**
- * Says what became of a request: what may have gone out gets an alert that waits for an answer (iOS outcomeUnknown),
- * the rest a toast
- */
 export function showTonConnectFailure(failure: TonConnectFailure | 'failed') {
   if(failure === 'outcomeUnknown') {
     showWalletAlert({title: 'Wallet.Transfer.PendingTitle', text: 'Wallet.Connect.OutcomeUnknown'});
@@ -67,12 +62,10 @@ export function showTonConnectFailure(failure: TonConnectFailure | 'failed') {
   toastNew({langPackKey: getTonConnectFailureText(failure)});
 }
 
-/** a block of text that keeps its line breaks, under a popup's header */
 export function TonConnectText(props: {children: JSX.Element, class?: string}) {
   return <div class={classNames(styles.text, props.class)}>{props.children}</div>;
 }
 
-/** hands a popup's own hide out, so the flow can close the sheet when what it shows is gone */
 export function PopupCloser(props: {register: (hide: () => void) => void}) {
   const context = usePopupContext();
   props.register(() => context.hide());

@@ -8,10 +8,6 @@ import {makeChannelIds} from '@/tests/helpers/channelIds';
 import sliceValues from '@/tests/helpers/sliceValues';
 import {Message} from '@layer';
 
-// A supergroup made of a group shows the group's media after its own: the media of a chat (shared media, the media
-// viewer, a filter) run on past the supergroup's oldest one into the group's, as its history does past its message 1,
-// and are counted through both - as one list, newest first.
-
 const {peerId: channelPeerId, idsManager, mid: channelMid} = makeChannelIds();
 const groupPeerId = (50 as ChatId).toPeerId(true);
 const PHOTOS = {_: 'inputMessagesFilterPhotos'} as const;
@@ -42,9 +38,6 @@ function setup(posts: {channel: number[], group: number[]}, migrated = true) {
     rootScope: {dispatchEvent: vi.fn()}
   });
 
-  // * the server: the messages of one part, newest first, from those older than the offset, moved by `addOffset`
-  // * (a negative one takes in as many newer); `offset_id_offset` is how many of them are not older than the offset.
-  // * A group's list that fits in the page comes whole, uncounted
   vi.spyOn(manager, 'requestHistory').mockImplementation(async({peerId, offsetId, addOffset = 0, limit}) => {
     const isChannel = peerId === channelPeerId;
     const all = isChannel ? posts.channel.map(channelMid) : posts.group;
@@ -65,6 +58,7 @@ function setup(posts: {channel: number[], group: number[]}, migrated = true) {
       _: isChannel ? 'messages.channelMessages' : 'messages.messagesSlice',
       messages,
       count: all.length,
+      // The server reports the offset's position before applying add_offset to the returned page.
       offset_id_offset: offsetId ? position : undefined,
       chats: [],
       users: [],
@@ -110,7 +104,6 @@ describe('the media of a supergroup made of a group', () => {
     const {manager, photosStorage} = setup({channel: [50, 20, 10], group: [9, 7, 5]});
 
     await manager.getHistory({peerId: channelPeerId, inputFilter: PHOTOS, limit: 1});
-    // * the media viewer opened on an older photo: the place around it, apart from the newest
     await manager.getHistory({peerId: channelPeerId, inputFilter: PHOTOS, offsetId: channelMid(20), limit: 1, backLimit: 1});
     const older = await manager.getHistory({peerId: channelPeerId, inputFilter: PHOTOS, offsetId: channelMid(10), limit: 3});
 
@@ -132,7 +125,7 @@ describe('the media of a supergroup made of a group', () => {
     const {manager, photosStorage} = setup({channel: [30, 20], group: [9, 7, 5, 3]});
 
     await manager.getHistory({peerId: channelPeerId, inputFilter: PHOTOS, limit: 3});
-    photosStorage().count = undefined; // * asked again, as a reopened tab does
+    photosStorage().count = undefined;
     await manager.getHistory({peerId: channelPeerId, inputFilter: PHOTOS, limit: 20});
 
     expect(sliceValues(photosStorage().history)).toEqual([[channelMid(30), channelMid(20), 9, 7, 5, 3]]);
@@ -142,7 +135,6 @@ describe('the media of a supergroup made of a group', () => {
     const {manager, photosStorage} = setup({channel: [30, 20, 10], group: [9, 7, 5]});
 
     await manager.getHistory({peerId: channelPeerId, inputFilter: PHOTOS, limit: 4});
-    // * the media viewer, on a photo of the group, loads the newer ones
     const newer = await manager.getHistory({peerId: channelPeerId, inputFilter: PHOTOS, offsetId: 7, limit: 1, backLimit: 3});
 
     expect(newer.history).toEqual([channelMid(10), 9, 7, 5]);
@@ -179,8 +171,6 @@ describe('the media of a supergroup made of a group', () => {
   test('opened near the newest, run on into the group\'s only past the supergroup\'s oldest', async() => {
     const {manager} = setup({channel: [90, 80, 70, 60, 50, 40], group: [9, 7]});
 
-    // * the media viewer on the newest photo: nothing is newer, so the server gives more of the older ones instead -
-    // * none of them the supergroup's oldest
     await manager.getHistory({peerId: channelPeerId, inputFilter: PHOTOS, offsetId: channelMid(90), limit: 1, backLimit: 2});
     const older = await manager.getHistory({peerId: channelPeerId, inputFilter: PHOTOS, offsetId: channelMid(70), limit: 3});
 
@@ -206,14 +196,11 @@ describe('the media of a supergroup made of a group', () => {
     expect(await place(channelMid(20))).toBe('2 of 6');
     expect(await place(9)).toBe('4 of 6');
     expect(await place(5)).toBe('6 of 6');
-    // * a small group's list comes whole, with no place from the server
     expect(await place(9, [9])).toBe('4 of 4');
     expect(await place(7, [9, 7])).toBe('5 of 5');
   });
 });
 
-// * The same storage of any chat: a page newer than a slice it holds, which does not reach the newest, is not that
-// * slice - what lies between them is not known until it is asked for.
 describe('a chat\'s list asked for newer than a slice it holds', () => {
   test('is loaded', async() => {
     const {manager} = setup({channel: [50, 40, 30, 20, 10, 9], group: []}, false);

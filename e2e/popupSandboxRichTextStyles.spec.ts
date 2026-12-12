@@ -86,8 +86,6 @@ test('with $serif-fonts off, neither serif web font is shipped', async({page}) =
   expect(await page.evaluate((families) => [...document.fonts]
   .map((font) => font.family.replace(/"/g, ''))
   .filter((family) => families.includes(family)), SERIF_FAMILIES)).toEqual([]);
-  // and nothing stands in for them: italic text and headings are in the app's own font, as before
-  // the serif fonts, rather than in a system serif that reads as the fonts turned off
   expect(await page.evaluate(() => {
     const em = document.createElement('em');
     em.textContent = 'italic';

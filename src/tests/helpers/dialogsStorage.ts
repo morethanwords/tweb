@@ -4,7 +4,6 @@ import {FOLDER_ID_ALL} from '@appManagers/constants';
 import makeDialogFilter from '@/tests/helpers/dialogFilter';
 import '@helpers/peerIdPolyfill';
 
-/** The date the dialogs storage tests give their chats' top messages, give or take */
 export const DIALOG_DATE = 1770733527;
 
 const makeHistoryStorage = () => ({
@@ -16,7 +15,6 @@ const makeHistoryStorage = () => ({
   count: 0
 });
 
-/** A dialogs storage with the managers it reads stubbed out; `managers` adds methods to them or replaces some */
 export function createDialogsStorage(managers: Record<string, Record<string, any>> = {}) {
   const storage = new DialogsStorage();
   const stubs: Record<string, Record<string, any>> = {
@@ -94,7 +92,6 @@ export function createDialogsStorage(managers: Record<string, Record<string, any
   return storage;
 }
 
-/** A user's dialog as the server sends it */
 export function makeDialog(userId: number, fields?: Partial<MTDialog.dialog>): MTDialog.dialog {
   return {
     _: 'dialog',
@@ -111,10 +108,6 @@ export function makeDialog(userId: number, fields?: Partial<MTDialog.dialog>): M
   } as any;
 }
 
-/**
- * A storage of All Chats whose chats' top messages are of the dates a test gives them (`dates`, by `peerId_mid`):
- * `save` puts a chat in it as a page of the list does, `order` reads its chats from the top
- */
 export function createAllChatsStorage() {
   const dates = new Map<string, number>();
   const storage = createDialogsStorage({
@@ -136,7 +129,6 @@ export function createAllChatsStorage() {
     }
   });
 
-  // * `fields`: the rest of the dialog the server sends
   const save = (userId: number, topMessage: number, date: number, options: {keepPlace?: boolean, fields?: Partial<MTDialog.dialog>} = {}) => {
     dates.set(`${userId}_${topMessage}`, date);
     const dialog = makeDialog(userId, {top_message: topMessage, ...options.fields});
@@ -148,10 +140,6 @@ export function createAllChatsStorage() {
   return {storage, dates, save, order};
 }
 
-/**
- * `createAllChatsStorage` with the storage's own listeners of the app's events, as it is made (`after`): `listeners`
- * keeps the last one given for each event, for the test to fire
- */
 export async function createListeningAllChatsStorage() {
   const chats = createAllChatsStorage();
   const {storage} = chats;

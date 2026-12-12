@@ -6,10 +6,8 @@
 import {readStoredJSON} from '@helpers/storedChoice';
 
 /*
- * The flags Settings → Experimental keeps on for this site, beside the ones a URL carries (`?debug=1`): every
- * tab of the origin starts with them. Raw localStorage on purpose - Modes is made of them while the modules are
- * still being evaluated, long before the app's own storage exists. A worker has no localStorage: its page hands
- * them over in the worker's URL (makeWorkerURL), the way it hands over its own URL's flags.
+ * Raw localStorage on purpose: Modes is made of the kept flags while modules are still being evaluated. A worker has none,
+ * so its page hands them over in the worker's URL (makeWorkerURL).
  */
 
 export const KEPT_FLAGS_KEY = 'experimental_flags';
@@ -45,35 +43,20 @@ export function isFlagInURL(flag: string) {
   return new URLSearchParams(location.search).getAll(flag).includes('1');
 }
 
-/**
- * The tab is on the test servers: the URL's `?test=1` (the tab's alone - the test servers have storage of their own, so
- * the switch is never the whole site's), or a build made for an account that lives on them (VITE_TEST_DC, from a
- * preview's seed - see vite.preview.config.ts), where no link needs `?test=1` to work. What Modes says, and the boot
- * snapshot's reader before any module (scripts/inline-scripts-plugin.ts gives it the build's)
- */
+/** The `?test=1` is the tab's alone: the test servers have storage of their own. Read by the boot snapshot's reader too (scripts/inline-scripts-plugin.ts gives it the build's) */
 export function isTestDcMode() {
   return isFlagInURL('test') || !!import.meta.env.VITE_TEST_DC;
 }
 
-/**
- * Whether the address asks for a sandbox, as it is: `?popups=1` (the popup sandbox) or `?widgets=1` (the widget
- * sandbox) - read by the boot snapshot's reader too; whether the build has the sandboxes is config/debug's to say
- */
 export function readSandboxParams(search: string) {
   const params = new URLSearchParams(search);
   return {popups: params.has('popups'), widgets: params.has('widgets')};
 }
 
-/** On by the URL (`?name=1`), or among the flags kept on for the whole site (`getKeptFlags`, as the caller read them) */
 export function isFlagOnWith(flag: KeptFlag, keptFlags: ReadonlySet<KeptFlag>) {
   return isFlagInURL(flag) || keptFlags.has(flag);
 }
 
-/**
- * The chat list painted on a reload from the last session's snapshot, and kept for the next (lib/bootSnapshot): off
- * unless `?snapshot=1` or the kept flag turns it on, and never on the test servers, whose accounts are kept apart.
- * What Modes says (`Modes.snapshot`), and the snapshot's reader before any module with the kept flags as they are now
- */
 export function isBootSnapshotOn(keptFlags: ReadonlySet<KeptFlag>) {
   return isFlagOnWith('snapshot', keptFlags) && !isTestDcMode();
 }

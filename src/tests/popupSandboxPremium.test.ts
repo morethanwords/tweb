@@ -3,9 +3,6 @@ import rootScope from '@lib/rootScope';
 import pause from '@helpers/schedulers/pause';
 import setSandboxPremium from '@components/popupSandbox/premium';
 
-// The popup sandbox, opened over a signed-in app, shows a story's popup with or without Premium whatever the account
-// has. That is its own tab's: the account's other tabs keep showing the Premium it has, then and after the popup closes.
-
 test('the sandbox\'s Premium is heard in its tab only, and so is the one it gives back', async() => {
   const invokeVoid = vi.fn();
   vi.spyOn(MTProtoMessagePort, 'getInstance').mockReturnValue({invokeVoid} as any);

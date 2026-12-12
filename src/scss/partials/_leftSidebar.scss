@@ -1,15 +1,12 @@
 @use "../shared" as *;
 
-// * the height of what lies over the chat list (appDialogsManager): not inherited, so the scrollables
-// * that read it are all it restyles, not the rows inside them
 @property --chatlist-overlay-height {
   syntax: '<length>';
   inherits: false;
   initial-value: 0px;
 }
 
-// * how far the stories over the chat list are folded (stories/list.tsx), given to the boxes that move
-// * with it alone - not inherited, so a frame of the fold does not restyle the rows inside them
+// Keep this non-inheriting so each frame of the stories fold restyles its consumers without restyling the chat rows inside them.
 @property --stories-scrolled {
   syntax: '<length>';
   inherits: false;
@@ -24,9 +21,7 @@
   display: flex;
   flex-direction: column;
 
-  // Width is owned entirely by JS — helpers/updateColumnWidths.ts sets
-  // --left-column-visual-width based on the viewport rules (fixed at
-  // --default-column-width in floating mode, user-resizable otherwise).
+  // Width is owned by JS: helpers/updateColumnWidths.ts sets --left-column-visual-width.
   flex: var(--left-column-visual-width) 1 auto;
   width: var(--left-column-visual-width);
 
@@ -35,15 +30,9 @@
   box-shadow: var(--column-box-shadow);
   z-index: 1;
   margin-block: var(--page-chats-padding);
-  // --folders-sidebar-offset (0px or 5.5rem) sits side-by-side with the
-  // page padding so the column lands 8px past the folders panel when shown.
   margin-inline-start: calc(var(--page-chats-padding) + var(--folders-sidebar-offset));
 
-  // Icon-only search affordance shown when the sidebar is collapsed and
-  // there's no room for the full search input. Visibility is owned by JS —
-  // sidebarLeft/index.ts toggles `.is-visible` from a Solid effect driven by
-  // useHasFoldersSidebar / useIsSidebarCollapsed / useHasOpenLeftTabs /
-  // useIsAnimatingLeftSearchOut. SCSS only reads the class.
+  // Icon-only search affordance for the collapsed sidebar; visibility is owned by JS (`.is-visible`, sidebarLeft/index.ts), SCSS only reads the class.
   .sidebar-header-search-trigger {
     display: none;
 
@@ -55,17 +44,12 @@
     }
   }
 
-  // A floating forum/community remains mounted while its own management tabs
-  // are open. Move it out of the hit-testing layer so the selected slider tab
-  // receives both pointer and keyboard interaction.
+  // A floating forum stays mounted while its management tabs are open: out of the hit-testing layer, so the selected slider tab gets pointer and keyboard.
   &.has-real-tabs .topics-container.is-floating {
     transform: translateX(calc(100% * var(--reflect)));
     pointer-events: none;
   }
 
-  // * while chats are being selected the sidebar wears a header of its own (DialogsSelection):
-  // * a `sidebar-header` like any other, laid over the usual one and faded in, so nothing in that
-  // * one has to know about the selection
   .chatlist-selection-header {
     position: absolute;
     top: 0;
@@ -79,8 +63,6 @@
       transition: opacity .2s ease-in-out;
     }
 
-    // * `forwards` is what `SetTransition` flips at once in either direction - the class of the
-    // * state itself is only taken off once the fade it started has run out
     &.is-visible.forwards {
       opacity: 1;
       pointer-events: all;
@@ -95,7 +77,6 @@
       padding-inline-end: .5rem;
     }
 
-    // * the start padding is read by the collapsed column's burger too, to stand centred over the avatars
     .has-vertical-folders & {
       --header-padding-inline-start: .5rem;
       padding-inline: var(--header-padding-inline-start);
@@ -115,12 +96,9 @@
   }
 
   &.is-collapsed {
-    // Smooth pop-out when a tab / search / forum opens (80px → 360px) and
-    // the reverse on close. Only in collapsed mode — the resize handle's
-    // live drag stays instant via `body.resizing-left-sidebar`. Duration /
-    // curve match the slider tab's own translate transition
-    // (`--transition-standard-in` in `_slider.scss .animating .tabs-tab`)
-    // so the column and the incoming tab arrive in lockstep.
+    // Smooth pop-out when a tab / search / forum opens, only in collapsed mode (the resize handle's live drag stays instant
+    // via `body.resizing-left-sidebar`); duration and curve match the slider tab's own translate transition so the two arrive
+    // in lockstep.
     transition: width var(--transition-standard-in);
 
     body.resizing-left-sidebar &,
@@ -166,18 +144,9 @@
       }
     }
 
-    // Burger in collapsed mode.
-    //
-    // With folders sidebar: the burger and the search trigger occupy the
-    // exact same slot — opening search just swaps the icon. No
-    // width-grow animation, no margin shift. Hidden via `display: none`
-    // (rather than `width: 0`) so there's no layout state to animate
-    // through, and the visible margin matches the trigger's `.75rem`
-    // offset.
-    //
-    // Without folders sidebar: the in-sidebar burger is the only menu
-    // trigger, so when the column is narrow and nothing is open inside
-    // we float it at a fixed offset over the chatlist.
+    // Burger in collapsed mode. With the folders sidebar it takes the search trigger's slot (hidden via `display: none`, not
+    // `width: 0`, so no layout state animates). Without it, a narrow column with nothing open floats it at a fixed offset over
+    // the chatlist.
     .left-sidebar-burger {
       body.has-folders-sidebar & {
         &:not(.is-visible) {
@@ -190,7 +159,6 @@
       }
     }
 
-    // * centred over the avatars: half of what the narrow column leaves beside it, less the header's padding
     body:not(.has-folders-sidebar) & .left-sidebar-burger {
       margin-inline-start: calc((var(--sidebar-collapsed-width) - 2.5rem) / 2 - var(--header-padding-inline-start, 1rem));
     }
@@ -238,10 +206,8 @@
       }
     }
 
-    // Hide wide header contents while the column is narrow (no tab open, or
-    // mid-open animation) — only the burger and the JS-driven collapsed
-    // search affordance remain. Listed explicitly so the search trigger's
-    // own visibility (managed in JS via `.is-visible`) stays untouched.
+    // Hide wide header contents while the column is narrow: listed explicitly so the search trigger's own visibility (JS,
+    // `.is-visible`) stays untouched.
     &:not(.has-open-tabs),
     &.force-hide-search {
       .main-search-sidebar-header {
@@ -289,9 +255,8 @@
   }
 
   @include respond-to(handhelds) {
-    // Let the parent grid (`#main-columns`, `grid-template-columns: 100%`)
-    // stretch this item; combined with both inline margins it fits the
-    // viewport without overflowing past the right edge.
+    // Let the parent grid (`#main-columns`, `grid-template-columns: 100%`) stretch this item, so with both inline margins it
+    // fits the viewport without overflowing past the right edge.
     width: auto;
     max-width: none;
     margin-inline-end: var(--page-chats-padding);
@@ -303,16 +268,10 @@
   }
 
   @include respond-to(floating-left-sidebar) {
-    // Absolute (not fixed) so the drawer participates in #main-columns' box
-    // and inherits its height via top/bottom — no separate height/inset:0
-    // gymnastics. Out of flex flow either way, so the chat lays out
-    // unaffected.
     position: absolute;
     top: 0;
     bottom: 0;
     inset-inline-start: 0;
-    // Slide fully off-screen (own width + the outer page padding) so no peek
-    // shows through the chat when the drawer is closed.
     transform: translate3d(calc((var(--left-column-visual-width) + var(--page-chats-padding)) * -1 * var(--reflect)), 0, 0);
     transition: transform var(--layer-transition);
 
@@ -350,16 +309,10 @@
     position: absolute;
     top: 0;
     inset-inline: 0;
-    // above anything the list itself lifts (a row being dragged, the checkbox of a selected one):
-    // the list scrolls under this panel, so nothing in it belongs on top
+    // above anything the list lifts (a row being dragged, the checkbox of a selected one): the list scrolls under this panel
     z-index: 3;
-    // Children (pending suggestion, gradient, folder tabs) flow naturally — adding a panel above
-    // the tabs just stacks instead of overlapping.
   }
 
-  // * what the list fades through while it is built again (`appDialogsManager.refillListFaded`):
-  // * the column's colour laid over the rows, under the panel - the rows themselves are never
-  // * animated, so the fade starts at once however long the list is. Mounted for the fade only
   .chatlist-cover {
     position: absolute;
     inset: 0;
@@ -385,7 +338,6 @@
 
       &-container {
         position: absolute;
-        // inset: 0 0 auto;
         inset: 0;
         z-index: -1;
       }
@@ -446,7 +398,7 @@
       align-items: center;
 
       .selector-user {
-        display: flex; // * fix last item's margin
+        display: flex;
         margin-inline-end: .375rem;
 
         @include hover() {
@@ -470,7 +422,6 @@
     position: relative;
     flex: 1 1 auto;
 
-    // * the chat list held unseen at the start (`AppDialogsManager.listGate`): its skeleton is seen in its place
     &.is-list-held {
       visibility: hidden;
 
@@ -484,8 +435,6 @@
       position: absolute;
       border-bottom: none !important;
       transition: transform var(--tabs-transition);
-      // Match the live overlay height so suggestion + tabs never cover the first chatlist row
-      // (variable set by ResizeObserver in appDialogsManager — see .chatlist-overlay).
       padding-top: var(--chatlist-overlay-height, 0);
 
       .has-pending-suggestion &,
@@ -519,7 +468,6 @@
   }
 
   .item-main .sidebar-content {
-    // overflow: unset;
     justify-content: center;
 
     .btn-corner {
@@ -538,9 +486,6 @@
         z-index: 1;
       }
 
-      /* html:not(.no-touch) & {
-        transform: translateZ(0);
-      } */
       &:not(.is-hidden) {
         transform: translateZ(0);
 
@@ -549,10 +494,6 @@
         }
       }
     }
-
-    /* html.no-touch &:hover .btn-corner:not(.is-hidden) {
-      transform: translateZ(0);
-    } */
   }
 
   .connection-status-bottom {
@@ -587,8 +528,8 @@
   background-color: rgba(0, 0, 0, 0.3);
   transition: opacity .4s;
 
-  // * a `:has()` down a chain of children: `html:has(#column-left…)` searched the whole document each
-  // * time this was restyled - and it is on every node inserted anywhere, ~0.6 ms each, 28 ms a chat opened
+  // a `:has()` down a chain of children: `html:has(#column-left…)` searched the whole document on every restyle, and it is
+  // on every node inserted anywhere, ~0.6 ms each, 28 ms a chat opened
   @include respond-to(no-floating-left-sidebar) {
     body:has(> #page-chats > #main-columns > #column-left.is-collapsed.has-open-tabs) &:not(.force-hide) {
       opacity: 1;
@@ -615,15 +556,9 @@
     }
   }
 
-  // Holds the burger / back-button / animated state icon at the start of
-  // .main-search-sidebar-header. JS adds `.is-visible` when search opens
-  // (the burger needs to appear next to the input).
-  //
-  // Width/opacity animate only when there's nothing else to the left of
-  // the search input at the moment the burger appears — JS captures
-  // that as the `.appear-animated` class so this transition fires for
-  // both the open and the close of the burger in the expanded sidebar,
-  // but stays out of the way of the instant collapsed-mode swap.
+  // Holds the burger / back-button / state icon at the start of .main-search-sidebar-header. Width/opacity animate only when
+  // nothing else is to the left of the input when the burger appears (JS captures that as `.appear-animated`), so the
+  // instant collapsed-mode swap stays out of the way.
   .left-sidebar-burger {
     position: relative;
     width: 2.5rem;
@@ -659,7 +594,7 @@
       right: 0;
       bottom: 0;
       left: 0;
-      z-index: 2; // over forum
+      z-index: 2;
       margin: 0;
 
       &.is-visible {
@@ -675,15 +610,9 @@
     }
   }
 
-  // Animate the burger opening AND closing when there's no other button
-  // sitting where it appears (the only such case in practice is the
-  // expanded sidebar — collapsed always has the search trigger as a peer).
-  // The decision is captured in JS via `.appear-animated` because the
-  // structural check (trigger's .is-visible) would race the Solid effect
-  // that removes that class — by the time CSS sees paint, the trigger has
-  // already vanished and pure :has() can't tell "trigger was just here"
-  // from "trigger never was". The class persists across the open lifetime,
-  // so the close transition (width 2.5rem → 0) also runs.
+  // The burger animates in and out when no other button sits where it appears (in practice the expanded sidebar). Decided in
+  // JS via `.appear-animated`: a structural check would race the Solid effect that removes the trigger's `.is-visible`. The
+  // class persists across the open lifetime, so the close transition runs too.
   .left-sidebar-burger.appear-animated {
     @include animation-level-transition(width 0.12s, opacity 0.12s, margin-inline-start 0.12s);
   }
@@ -785,7 +714,6 @@
     flex: 1 1 auto;
   }
 
-  // * the chips found for a query and the tabs: the one leaving is laid over the other (`onHelperLength`)
   .search-helper-leaving {
     position: absolute;
     inset-block: 0;
@@ -861,7 +789,6 @@
   }
 
   .sidebar-content {
-    // height: calc(100% + 92px);
     transform: translateY(calc(92px - var(--stories-scrolled, 92px)));
 
     @include animation-level(2) {
@@ -875,9 +802,8 @@
     margin-bottom: 1rem;
   }
 
-  // * a folder's colour, while the tags are shown, sits where the grip is until the grip shows up:
-  // * Android swaps the one for the other too. At once - the grip comes in on a transition of its
-  // * own, and one fading out under the other only muddles the two
+  // a folder's colour sits where the grip is until the grip shows up, as Android swaps them: at once, as the grip comes in on
+  // a transition of its own and one fading out under the other muddles the two
   .chat-folder-color {
     position: absolute;
     top: 50%;
@@ -898,7 +824,7 @@
 .two-step-verification {
   background-color: var(--surface-color) !important;
 
-  .sidebar-left-section { // * main tab verified with mockup
+  .sidebar-left-section {
     box-shadow: none !important;
 
     &-caption {
@@ -925,10 +851,6 @@
     height: 168px;
     margin: .625rem auto 1.1875rem;
   }
-
-  // .input-wrapper .btn-primary:first-child:last-child {
-  //   margin-top: .25rem;
-  // }
 
   &-enter-password {
     .media-sticker-wrapper {
@@ -972,7 +894,6 @@
       height: 160px;
       margin: 1rem auto 1.3125rem;
 
-      // * an optical nudge of the artwork, which is never mirrored
       .lottie,
       .lottie-vector {
         left: .625rem;
@@ -995,8 +916,6 @@
   }
 }
 
-// Public (fallback) photo: the remove row shows the set photo as its media; an
-// upload overlays a dark scrim + a small centered progress ring (click cancels).
 .privacy-public-photo-remove {
   .row-title {
     color: var(--danger-color);
@@ -1034,7 +953,6 @@
   }
 }
 
-/* A session / connected-website row: bold name, small muted date, one-line rest. */
 .session-row {
   .row-title {
     font-weight: var(--font-weight-bold);
@@ -1084,7 +1002,6 @@
     background-color: var(--background-color);
     border-radius: 2px;
     z-index: 1;
-    // * centred on the point `RangeStepsSelector` puts it at, from the inline start
     margin-inline-start: calc(var(--option-width) / -2);
 
     &.active {
@@ -1099,7 +1016,6 @@
       top: -1.875rem;
     }
 
-    // * the outer labels hang inwards from their ends of the track
     &.is-first &-text {
       inset-inline: -2px auto;
       transform: unset;
@@ -1145,7 +1061,6 @@
       }
 
       $media-corner-radius: calc(#{$border-radius-big} - 4px);
-      // * the corners are by place in the grid (`markGridCornerItem`), which runs along the line
       &.is-corner-tl {
         &:after { border-start-start-radius: $border-radius-big; }
         .grid-item-media { border-start-start-radius: $media-corner-radius; }
@@ -1170,18 +1085,13 @@
 
         .grid-item-media {
           transform: scale(.91);
-          overflow: hidden; // clip the canvas to the rounded corner
+          overflow: hidden;
         }
       }
 
-      // The tile is a `role="button"` and does take the global focus ring, but
-      // its media child is positioned and paints over an outline, so nothing of
-      // it is ever seen. This overlay already sits above that child to draw the
-      // selection border — reuse it, so the corner radii and the stacking are
-      // the ones the grid already has, and add a line just inside it. The line
-      // is what separates "focused" from "selected", and it reads against any
-      // wallpaper because it is drawn in the surface colour rather than in
-      // another tint of the border's own.
+      // The tile is a `role="button"` and takes the global focus ring, but its media child paints over an outline: reuse the
+      // overlay above that child that draws the selection border and add a line just inside it, in the surface colour so it
+      // reads on any wallpaper and separates "focused" from "selected".
       :where(.a11y) &:focus-visible {
         outline: none;
 
@@ -1244,9 +1154,6 @@
 }
 
 .empty-placeholder {
-  // left: 50%;
-  // transform: translate(-50%, -50%);
-  // position: absolute;
   top: 40%;
   transform: translateY(-50%);
   text-align: center;
@@ -1301,7 +1208,6 @@
 }
 
 .is-forum-visible {
-  // .item-main,
   .can-have-forum {
     .row-row,
     .input-search,
@@ -1310,8 +1216,6 @@
       pointer-events: none;
     }
 
-    // * the bot's button takes the pointer back from the row it sits in, and is a tab stop of its
-    // * own: it gives up both with the row, and is gone once the row has faded out
     .dialog-subtitle-badge-bot-app {
       visibility: hidden;
       pointer-events: none;
@@ -1324,7 +1228,6 @@
   }
 
   &.backwards {
-    // .item-main,
     .can-have-forum {
       .row-row,
       .input-search,
@@ -1343,7 +1246,6 @@
   }
 
   &.animating {
-    // .item-main,
     .can-have-forum {
       .row-row,
       .input-search,
@@ -1351,7 +1253,6 @@
         transition: opacity var(--transition-standard-in);
       }
 
-      // * kept until the row has faded out - and back at once when it fades in again
       .dialog-subtitle-badge-bot-app {
         transition: visibility var(--transition-standard-in);
       }
@@ -1362,7 +1263,6 @@
     }
 
     &.backwards {
-      // .item-main,
       .can-have-forum {
         .row-row,
         .input-search,
@@ -1420,7 +1320,6 @@
     0% 100%,
     0 0
   );
-  // clip-path: polygon(15% 0, 100% 0%, 100% 85%, 15% 0, 0% 0%, 0 15%, 85% 100%, 0% 100%, 0 0);
 
   &::after {
     content: '';
@@ -1458,8 +1357,6 @@
     box-shadow: 0 0 0px 0.5px rgba(128, 128, 128, 1);
   }
 
-  // Left column: handle sits on its inline-end edge (the right one in LTR).
-  // Right column: handle on its inline-start edge. Both face the chat.
   &-left {
     inset-inline-end: -3px;
   }
@@ -1468,7 +1365,6 @@
     inset-inline-start: -3px;
   }
 
-  // * a menu open (contextMenuController)
   html.has-open-btn-menu &,
   #column-left.is-collapsed.has-open-tabs &-left {
     display: none;
@@ -1478,10 +1374,8 @@
     display: none;
   }
 
-  // Right column stays resizable on non-touch devices even when the left
-  // sidebar is floating (601–925px). Handhelds (≤600px) keep it hidden:
-  // the right column is full-width there and html.no-touch usually isn't
-  // set anyway.
+  // Right column stays resizable on non-touch devices even when the left sidebar is floating (601–925px); handhelds (≤600px)
+  // keep it hidden.
   html.no-touch &-right {
     @include respond-to(floating-left-sidebar) {
       display: block;
@@ -1493,7 +1387,6 @@
     opacity: 1;
   }
 
-  // Make the primary color a bit lighter / darker
   &::before {
     content: '';
     display: block;

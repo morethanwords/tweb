@@ -1,10 +1,6 @@
 import type {MessageEntity} from '@layer';
 import {SERVICE_PEER_ID, VERIFICATION_CODES_BOT_ID} from '@appManagers/constants';
 
-/**
- * A login code in a text from the service notifications or the verification codes bot,
- * as the spoiler that hides it wherever the message is previewed
- */
 export default function getLoginCodeEntity(
   peerId: PeerId,
   text: string

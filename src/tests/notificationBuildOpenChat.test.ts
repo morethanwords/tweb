@@ -1,8 +1,6 @@
 import '@helpers/peerIdPolyfill';
 import isNotificationOfOpenChat from '@lib/notifications/isNotificationOfOpenChat';
 
-// * A new message was not notified when the open chat had the same id, though it came to another signed-in account's
-// * chat: the open chat is the account's the tab shows
 describe('a notification of a message in the open chat', () => {
   const peerId = (100 as ChatId).toPeerId(true);
   const open = {accountNumber: 1 as const, peerId, threadId: undefined as number, idle: false};

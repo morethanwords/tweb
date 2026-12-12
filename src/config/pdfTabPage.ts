@@ -5,7 +5,6 @@
  */
 export const PDF_TAB_PARAM = 'pdf';
 
-/** The address is a PDF's tab of its own */
 export function isPdfTabUrl(url: string) {
   return new URL(url).searchParams.has(PDF_TAB_PARAM);
 }

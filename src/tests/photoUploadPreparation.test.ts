@@ -27,8 +27,6 @@ describe('shared photo upload preparation', () => {
     expect(prepare(5000, 5000, 'image/gif', PHOTO_HEAVY_BYTES + 1, true)).toBeUndefined();
   });
 
-  // * the server's PHOTO_INVALID_DIMENSIONS, as tdesktop's ValidateThumbDimensions puts it: no side 0, none more
-  // * than 20 times the other
   test('takes for a photo no image with a side 0 or more than 20 times the other', () => {
     expect(isValidPhotoDimensions(1, 1)).toBe(true);
     expect(isValidPhotoDimensions(2000, 100)).toBe(true);

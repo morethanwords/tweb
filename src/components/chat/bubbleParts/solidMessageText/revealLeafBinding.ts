@@ -10,12 +10,6 @@ export type MessageTextRevealLeafBinding = {
   ready: Accessor<boolean>
 };
 
-/**
- * Registers one reveal leaf and exposes whether its latest local update has
- * had visibility applied by the body coordinator. The acknowledgement signal
- * changes only for this leaf, so unchanged leaves do not wake up for every
- * global source revision.
- */
 export default function createMessageTextRevealLeafBinding(options: {
   coordinator?: MessageTextRevealCoordinator,
   value: Accessor<TextWithEntities>,

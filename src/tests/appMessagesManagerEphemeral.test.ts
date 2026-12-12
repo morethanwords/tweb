@@ -435,7 +435,6 @@ describe('AppMessagesManager ephemeral messages', () => {
         pFlags: expect.objectContaining({force_large_media: true})
       }
     }));
-    // a preview the user moved above the text stays above it (layer 229 `invert_media`)
     expect(sendEphemeralMessage).toHaveBeenLastCalledWith(
       expect.not.objectContaining({invert_media: true})
     );
@@ -672,7 +671,6 @@ describe('AppMessagesManager ephemeral messages', () => {
     expect(errorEvents()).toHaveLength(2);
   });
 
-  // * an ephemeral send is recorded, an ordinary one throws
   const watchSendPaths = (manager: ReturnType<typeof makeManager>['manager']) => {
     const sendEphemeralMessage = vi.fn(() => Promise.resolve());
     manager.sendEphemeralMessage = sendEphemeralMessage;
@@ -943,7 +941,6 @@ describe('AppMessagesManager ephemeral messages', () => {
       noOutgoingMessage?: boolean,
       keepOutOfDialog?: boolean
     }) => {
-      // a placeholder while it uploads, as desktop's local sending item — never the chat's last
       expect(options.noOutgoingMessage).toBe(false);
       expect(options.keepOutOfDialog).toBe(true);
       placeholder = message;
@@ -965,7 +962,6 @@ describe('AppMessagesManager ephemeral messages', () => {
     });
     await new Promise((resolve) => setTimeout(resolve, 0));
 
-    // it reads as what it becomes: an ephemeral message only visible to its bot
     expect(placeholder.pFlags.ephemeral).toBe(true);
     expect((placeholder as any).ephemeral_receiver_id).toBe(BOT_ID);
     expect(cancelPendingMessage).toHaveBeenCalledWith('123');
@@ -1054,7 +1050,6 @@ describe('AppMessagesManager ephemeral messages', () => {
       })
     });
 
-    // no bubble of its own: the storage still holds exactly the anchor message
     expect(storage.size).toBe(1);
     const anchored = storage.get(anchorMid) as Message.message;
     expect(anchored.message).toBe('bot stand-in');
@@ -1062,7 +1057,6 @@ describe('AppMessagesManager ephemeral messages', () => {
     expect(anchored.pFlags.ephemeral).toBeUndefined();
     expect(anchored.ephemeral_id).toBe(11);
     expect(anchored.ephemeral_receiver_id).toBe(SELF_ID);
-    // it stays out of the ephemeral overlay — it already sits in the real history
     expect(manager.getEphemeralHistory({peerId: PEER_ID})).toEqual([]);
     expect(dispatchEvent.mock.calls.some(([event]) => event === 'ephemeral_history_append')).toBe(false);
 
@@ -1076,8 +1070,6 @@ describe('AppMessagesManager ephemeral messages', () => {
     expect((storage.get(anchorMid) as Message.message).message).toBe('bot stand-in, revised');
     expect(storage.size).toBe(1);
 
-    // the server sends the anchor over again (a history reload): the stand-in stays on top, and
-    // the fresh copy is what Revert will bring back
     const refetched: Message.message = {...original, pFlags: {}, message: 'original text, refetched'};
     manager.keepAnchoredEphemeralOverRefetch(PEER_ID, refetched);
     expect(refetched.message).toBe('bot stand-in, revised');
@@ -1124,10 +1116,8 @@ describe('AppMessagesManager ephemeral messages', () => {
     dispatchEvent.mockClear();
     manager.forgetAnchoredEphemeralsForPeer(PEER_ID);
 
-    // the whole history is going away, so nothing is written back over the message
     expect((storage.get(anchorMid) as Message.message).message).toBe('stand-in');
     expect(dispatchEvent.mock.calls.some(([event]) => event === 'message_edit')).toBe(false);
-    // and the registration is gone, so a later delete cannot resurrect the backup either
     manager.onUpdateDeleteEphemeralMessages({
       _: 'updateDeleteEphemeralMessages',
       peer: {_: 'peerChannel', channel_id: CHAT_ID},
@@ -1160,8 +1150,6 @@ describe('AppMessagesManager ephemeral messages', () => {
     });
 
     anchored(20, 'first stand-in');
-    // a second one must not take the anchor: its backup would be the FIRST stand-in, and
-    // reverting would hand the reader the bot's text as if it were the original
     anchored(21, 'second stand-in');
 
     expect((storage.get(anchorMid) as Message.message).message).toBe('first stand-in');
@@ -1179,7 +1167,6 @@ describe('AppMessagesManager ephemeral messages', () => {
     const {manager, storage} = makeManager();
     const anchorServerId = 40;
     const anchorMid = new AppMessagesIdsManager().generateMessageId(anchorServerId, CHAT_ID);
-    // the anchor resolves to this mid, but what sits there has not reached the server yet
     const pending = {
       _: 'message',
       pFlags: {is_outgoing: true},
@@ -1201,7 +1188,6 @@ describe('AppMessagesManager ephemeral messages', () => {
 
     expect(pending.message).toBe('still sending');
     expect(pending.pFlags.ephemeral_anchored).toBeUndefined();
-    // it became an ordinary ephemeral message of its own instead
     expect(manager.getEphemeralMessage(PEER_ID, 16).mid).toBe(EPHEMERAL_MESSAGE_ID_OFFSET + 16);
   });
 
@@ -1228,7 +1214,6 @@ describe('AppMessagesManager ephemeral messages', () => {
       message: makeEphemeralMessage(17, {anchor_msg_id: anchorServerId, message: 'stand-in'})
     });
 
-    // the anchor keeps its real mid, but the keyboard it shows belongs to the bot
     await manager.getEphemeralCallbackAnswer(PEER_ID, anchorMid, new Uint8Array([3]));
     expect(invokeApi).toHaveBeenCalledWith('ephemeral.getCallbackAnswer', expect.objectContaining({
       id: 17
@@ -1269,7 +1254,6 @@ describe('AppMessagesManager ephemeral messages', () => {
     expect(message.pFlags.noforwards).toBe(true);
     expect(message.rich_message).toBe(richMessage);
 
-    // an edit has to be able to take them back off again
     manager.onUpdateEditEphemeralMessage({
       _: 'updateEditEphemeralMessage',
       message: makeEphemeralMessage(30, {message: 'plain now'})
@@ -1295,7 +1279,6 @@ describe('AppMessagesManager ephemeral messages', () => {
       receiver_id: BOT_ID
     }))).toBe(BOT_ID.toPeerId(false));
 
-    // a real chat peer still wins over the bot/receiver fallback
     expect(manager.getEphemeralPeerId(makeEphemeralMessage(15))).toBe(PEER_ID);
   });
 
@@ -1318,7 +1301,7 @@ describe('AppMessagesManager ephemeral messages', () => {
 
   it('puts an ephemeral message from a bot chat into that chat, whatever peer_id says', () => {
     const {manager} = makeManager();
-    // in a private chat with a bot the server names the reader in peer_id
+    // In a private bot chat the server puts the reader's ID in an incoming ephemeral message's peer_id.
     const incoming = makeEphemeralMessage(16, {peer_id: {_: 'peerUser', user_id: SELF_ID}});
     const botPeerId = manager.getEphemeralPeerId(incoming);
     expect(botPeerId).toBe(BOT_ID.toPeerId(false));
@@ -1330,8 +1313,6 @@ describe('AppMessagesManager ephemeral messages', () => {
   it('lets a keyboard an ephemeral message brings become the chat keyboard, until it goes', () => {
     const {baseHistory, dispatchEvent, manager} = makeManager();
     const now = Date.now() / 1000 | 0;
-    // our own ephemeral command comes back first: its random mid must not count as the last
-    // outgoing message, or a single-use keyboard answering it would start out hidden
     manager.onUpdateNewEphemeralMessage({_: 'updateNewEphemeralMessage', message: makeEphemeralMessage(39, {
       pFlags: {out: true},
       from_id: {_: 'peerUser', user_id: SELF_ID},
@@ -1350,8 +1331,6 @@ describe('AppMessagesManager ephemeral messages', () => {
     expect((baseHistory.replyMarkup as ReplyMarkup.replyKeyboardMarkup)?.pFlags.hidden).toBeUndefined();
     expect(dispatchEvent).toHaveBeenCalledWith('history_reply_markup', {peerId: PEER_ID});
 
-    // ephemeral mids sit above every history mid: an older history keyboard must not take over,
-    // a newer one must, whatever the mids say
     const regular = (mid: number, date: number) => ({
       _: 'message',
       pFlags: {},
@@ -1393,7 +1372,6 @@ describe('AppMessagesManager ephemeral messages', () => {
     })});
     const stored = manager.getEphemeralMessage(PEER_ID, 50) as Message.message;
 
-    // a topic's input reads the topic's storage, the chat's own still takes every keyboard
     expect(threadHistories.get(42)?.replyMarkup?.mid).toBe(stored.mid);
     expect(baseHistory.replyMarkup?.mid).toBe(stored.mid);
     expect(threadHistories.get(43)).toBeUndefined();
@@ -1432,7 +1410,6 @@ describe('AppMessagesManager ephemeral messages', () => {
     const asked = baseHistory.replyMarkup;
     expect(asked?.mid).toBe(700);
 
-    // an unrelated message of ours leaves a (non-single-use) force-reply standing
     expect(manager.mergeReplyKeyboard(baseHistory, make(701, now + 1, {pFlags: {out: true}, message: 'hi'}))).toBe(false);
 
     expect(manager.mergeReplyKeyboard(baseHistory, make(702, now + 2, {
@@ -1440,11 +1417,9 @@ describe('AppMessagesManager ephemeral messages', () => {
       message: 'the answer',
       reply_to_mid: 700
     }))).toBe(true);
-    // replaced, not mutated: only top-level writes reach the mirror
     expect(baseHistory.replyMarkup).not.toBe(asked);
     expect((baseHistory.replyMarkup as ReplyMarkup.replyKeyboardForceReply).pFlags.hidden).toBe(true);
 
-    // a photo with no text answers it too (tdesktop's lastForceReplyReplied)
     manager.mergeReplyKeyboard(baseHistory, make(703, now + 3, {
       reply_markup: {_: 'replyKeyboardForceReply', pFlags: {}}
     }));
@@ -1455,7 +1430,6 @@ describe('AppMessagesManager ephemeral messages', () => {
     }))).toBe(true);
     expect((baseHistory.replyMarkup as ReplyMarkup.replyKeyboardForceReply).pFlags.hidden).toBe(true);
 
-    // a pin of the prompt answers nothing, though its service message points at the prompt as well
     manager.mergeReplyKeyboard(baseHistory, make(705, now + 5, {
       reply_markup: {_: 'replyKeyboardForceReply', pFlags: {}}
     }));
@@ -1474,7 +1448,6 @@ describe('AppMessagesManager ephemeral messages', () => {
       const {manager} = harness;
       manager.welcomeMessagesStorage = {};
       manager.welcomeMessagesHashes = new Map();
-      // the real mid scheme: a template's id becomes a channel mid, and back
       manager.saveMessage = (message: Message.message, {storage}: {storage: MessagesStorage}) => {
         message.peerId = PEER_ID;
         message.mid = manager.appMessagesIdsManager.generateMessageId(message.id, CHAT_ID);
@@ -1524,7 +1497,6 @@ describe('AppMessagesManager ephemeral messages', () => {
     it('sends a template to nobody yet, and edits and deletes it by its own id', async() => {
       const {invokeApi, manager} = makeWelcomeManager();
 
-      // a reply the composer still holds (a bot's force-reply, say) must not ride along
       await manager.sendText({
         peerId: PEER_ID,
         text: 'Welcome aboard',
@@ -1551,7 +1523,6 @@ describe('AppMessagesManager ephemeral messages', () => {
         receiver_id: {_: 'inputUserEmpty'}
       }));
 
-      // saving it unchanged is no failure: nothing may reject into the composer
       invokeApi.mockImplementationOnce(() => Promise.reject({type: 'MESSAGE_NOT_MODIFIED'}));
       await expect(manager.editMessage(message, 'Hi there')).resolves.toBeUndefined();
 
@@ -1577,7 +1548,6 @@ describe('AppMessagesManager ephemeral messages', () => {
 
       await manager.deleteAllWelcomeMessages(PEER_ID);
       expect(invokeApi).toHaveBeenCalledWith('ephemeral.deleteAllWelcomeMessages', expect.anything());
-      // its send is off, so no echo brings it back after the server has cleared the rest
       expect(manager.pendingByRandomId['42']).toBeUndefined();
       expect(manager.getWelcomeMessagesCount(PEER_ID)).toBe(0);
     });

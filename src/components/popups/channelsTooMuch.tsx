@@ -9,9 +9,6 @@ import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {getServerTime} from '@stores/serverTime';
 
-/**
- * expect chat migration
- */
 export async function handleChannelsTooMuch(getPromise: () => Promise<any>) {
   try {
     return await getPromise();

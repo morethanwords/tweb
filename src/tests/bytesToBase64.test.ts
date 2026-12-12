@@ -1,8 +1,3 @@
-/*
- * The padding of a base64 string is what the length leaves over. It used to be guessed from trailing 'A's,
- * which also ate real zero bits at the end of data whose length divides by three.
- */
-
 import {describe, expect, it} from 'vitest';
 import bytesToBase64 from '@helpers/bytes/bytesToBase64';
 

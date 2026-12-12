@@ -37,10 +37,6 @@ export function findDialogListElement(target: EventTarget) {
   return findUpTag(target, DIALOG_LIST_ELEMENT_TAG);
 }
 
-/**
- * The chat a row of a chat list opens: a row of a channel's direct messages names the subscriber and keeps the channel
- * in its parent, a topic's row keeps the topic in its thread
- */
 export function getDialogElementChat(element: HTMLElement) {
   const peerId = element.dataset.peerId.toPeerId();
   const monoforumParentPeerId = +element.dataset.monoforumParentPeerId || undefined;
@@ -58,9 +54,7 @@ export type DialogDom = {
   titleSpanContainer: HTMLSpanElement,
   statusSpan: HTMLSpanElement,
   lastTimeSpan: HTMLSpanElement,
-  /** the pill a pinned row's time stands in, with the pin in front of it */
   timePill?: HTMLElement,
-  /** the grip a pinned row is dragged by while its list can be reordered */
   sortableIcon?: HTMLElement,
   unreadBadge?: HTMLElement,
   unreadAvatarBadge?: HTMLElement,
@@ -68,9 +62,7 @@ export type DialogDom = {
   mentionsBadge?: HTMLElement,
   reactionsBadge?: HTMLElement,
   pollVotesBadge?: HTMLElement,
-  /** an unread incoming Gram transfer, in the mention's place */
   gramBadge?: HTMLElement,
-  /** opens a bot's main mini app without opening the chat */
   botAppButton?: HTMLElement,
   lastMessageSpan: HTMLSpanElement,
   containerEl: HTMLElement,
@@ -95,12 +87,7 @@ export type DialogDom = {
    * rendered subtitle is still the one in the DOM.
    */
   lastMessageRenderParts?: HTMLElement[],
-  /**
-   * The lifetime of what the subtitle in the row wraps (the custom emoji of the text, a spoiler over
-   * the media) - a child of the row's own, destroyed when another subtitle takes its place
-   */
   subtitleMiddlewareHelper?: MiddlewareHelper,
-  /** search-result rows: the query lit up inside the rendered message text */
   textHighlight?: TextHighlight,
   /**
    * The row shows an activity ("typing…", `setDialogTyping`) and the subtitle leaves it alone until
@@ -135,10 +122,6 @@ export function disposeTextHighlight(dom: DialogDom) {
   dom.textHighlight = undefined;
 }
 
-/**
- * Puts the subtitle of a row in - crossfading from the activity it takes the place of, which
- * came in the same way (`setDialogTyping`)
- */
 export function setDialogSubtitle(dom: DialogDom, nodes: Node[], middlewareHelper?: MiddlewareHelper) {
   dom.subtitleMiddlewareHelper?.destroy();
   dom.subtitleMiddlewareHelper = middlewareHelper;
@@ -154,15 +137,8 @@ export function setDialogSubtitle(dom: DialogDom, nodes: Node[], middlewareHelpe
   );
 }
 
-/**
- * Whether the subtitle in the DOM is still exactly what `setLastMessage` put
- * there — anyone else writing into `lastMessageSpan` (a community dialog
- * falling back to its chat count, a search result, a sidebar picker) has to
- * invalidate the skip.
- */
 export function isRenderedSubtitleIntact(dom: DialogDom) {
   const parts = dom.lastMessageRenderParts;
-  // * crossfading in, the parts are what it fades to (`setDialogSubtitle`)
   const childNodes = getCrossfadingTo(dom.lastMessageSpan) ?? dom.lastMessageSpan.childNodes;
   return !!parts &&
     parts.length === childNodes.length &&
@@ -204,9 +180,7 @@ export type DialogElementOptions = {
   asAllChats?: AsAllChatsType,
   autoDeletePeriod?: number,
   avatarElement?: HTMLElement,
-  /** the row is in a folder's chat list, and wears the tags of the other folders its chat is in */
   folderTags?: DialogFolderTagsContext,
-  /** the peer's account, when the tab may show another one meanwhile (a call's participants) */
   accountNumber?: ActiveAccountNumber
 };
 
@@ -215,7 +189,6 @@ export type DialogElementBadgeState = {
   pinned: boolean,
   unread: boolean,
   unreadText?: string,
-  /** the count `unreadText` stands for - tells which way a changed one rolls */
   unreadCount?: number,
   unreadMention?: boolean,
   unreadAvatar: boolean,
@@ -229,7 +202,6 @@ export type DialogElementBadgeState = {
 };
 
 type DialogElementBadgeKey = Parameters<DialogElement['toggleBadgeByKey']>[0];
-/** the badges that stand in the subtitle, one after another - the avatar's stands on the avatar */
 type DialogElementSubtitleBadgeKey = Exclude<DialogElementBadgeKey, 'unreadAvatarBadge'>;
 
 type DialogElementAppliedBadgeState = {
@@ -246,14 +218,11 @@ export interface DialogElement extends RowTsxController {}
 export class DialogElement {
   public dom: DialogDom;
   public isMainList: boolean;
-  /** what the row last saw of its bot's main mini app - `user_update` redraws it on a change */
   public hasBotMainApp: boolean;
   public middlewareHelper: MiddlewareHelper;
   public folderTags?: DialogFolderTags;
   private peerTitle: PeerTitle;
-  /** the badges that come in, or back, once the leaving ones are lifted (`holdBadgesInPlace`) */
   private waitingBadges: Set<HTMLElement>;
-  /** the lifts that wait for their frame (`holdBadgesInPlace`) */
   private pendingHolds: number;
   private lastBadgeState: DialogElementAppliedBadgeState;
 
@@ -323,8 +292,6 @@ export class DialogElement {
         peerId: fromName ? NULL_PEER_ID : usePeerId,
         peerTitle: fromName,
         withStories,
-        // Animate video avatars only in the primary chat list (withStories), not
-        // in compact pickers / search rows.
         withVideoAvatar: withStories,
         wrapOptions: newWrapOptions,
         meAsNotes: isSavedDialog,
@@ -378,26 +345,13 @@ export class DialogElement {
     loadPromises?.push(peerTitlePromise);
     titleSpanContainer.append(peerTitle.element);
 
-    // const titleIconsPromise = generateTitleIcons(peerId).then((elements) => {
-    //   titleSpanContainer.append(...elements);
-    // });
-
-    // if(loadPromises) {
-    //   loadPromises.push(titleIconsPromise);
-    // }
-    // }
-
     const span = this.subtitle;
-    // span.classList.add('user-last-message');
 
     const li = this.container;
     li.classList.add('chatlist-chat', 'chatlist-chat-' + avatarSize);
     if(!autonomous) {
       (li as HTMLAnchorElement).href = '#' + peerId;
     }
-    // if(rippleEnabled) {
-    //   ripple(li);
-    // }
 
     if(avatarSize === 'bigger') {
       this.container.classList.add('row-big');
@@ -412,7 +366,7 @@ export class DialogElement {
     if(asAllChats) li.dataset.isAllChats = 'true';
 
     const statusSpan = document.createElement('span');
-    statusSpan.classList.add('message-status', 'sending-status'/* , 'transition', 'reveal' */);
+    statusSpan.classList.add('message-status', 'sending-status');
 
     const lastTimeSpan = document.createElement('span');
     lastTimeSpan.classList.add('message-time');
@@ -422,11 +376,6 @@ export class DialogElement {
     rightSpan.append(statusSpan, lastTimeSpan);
 
     this.subtitleRow.classList.add('dialog-subtitle');
-
-    // if(I18n.isRTL) {
-    //   // this.subtitle.dir = '';
-    //   // this.subtitle.dir = 'rtl';
-    // }
 
     const dom: DialogDom = this.dom = {
       avatarEl: avatar,
@@ -451,7 +400,6 @@ export class DialogElement {
       });
     }
 
-    // this will never happen for migrated legacy chat
     if(!autonomous) {
       (li as any).dialogDom = dom;
 
@@ -519,7 +467,6 @@ export class DialogElement {
     pill.append(Icon('pin_status_filled', 'dialog-time-pill-pin'), lastTimeSpan);
   }
 
-  /** The grip a pinned row is dragged by, shown only while its list can be reordered */
   public createSortableIcon() {
     if(this.dom.sortableIcon) return;
     const icon = this.dom.sortableIcon = createRowSortableIcon();
@@ -556,12 +503,10 @@ export class DialogElement {
     this.dom.subtitleEl.append(badge);
   }
 
-  // * the gem on the unread colour, as iOS marks a chat whose last message is a transfer not read yet
   public createGramBadge() {
     if(this.dom.gramBadge) return;
     const badge = this.dom.gramBadge = document.createElement('div');
     badge.className = `dialog-subtitle-badge badge badge-${BADGE_SIZE} dialog-subtitle-badge-gram`;
-    // * it stands for the unread count too: a screen reader hears what the gem says
     const label = i18n('Wallet.ChatList.UnreadTransfer');
     label.classList.add('sr-only');
     badge.append(Icon('gram_filled'), label);
@@ -582,16 +527,13 @@ export class DialogElement {
       `dialog-subtitle-badge badge badge-${BADGE_SIZE} btn-color-primary dialog-subtitle-badge-bot-app`,
       {text: 'Open', noRipple: true, asDiv: !Modes.a11y}
     );
-    // * every such button says "Open" - it is the bot's name that tells them apart
     const {titleSpan} = this.dom;
     titleSpan.id ||= createUniqueId();
     button.setAttribute('aria-describedby', titleSpan.id);
-    // * the list opens the chat on a press anywhere in the row (setListClickListener), but not on this
     button.dataset.dialogListAction = 'true';
     button.addEventListener('click', (e) => {
-      cancelEvent(e); // * the row is a link
+      cancelEvent(e);
       const peerId = this.dom.listEl.dataset.peerId.toPeerId();
-      // * turning the confirmation down rejects, and leaves nothing to do
       hotReloadGuard.appImManager.openWebApp({botId: peerId.toUserId(), main: true, peerId}).catch(noop);
     });
     this.dom.subtitleEl.append(button);
@@ -630,14 +572,10 @@ export class DialogElement {
       ['botAppButton', botApp]
     ];
 
-    // * a badge leaves the subtitle from where it stands, out of its flow (`holdBadgesInPlace`)
     const leaving = transitionDuration && previous && liteMode.isAvailable('animations') ? states
     .filter(([key, visible]) => key !== 'unreadAvatarBadge' && !visible && previous[key] && this.dom[key])
     .map(([key]) => key as DialogElementSubtitleBadgeKey) : [];
 
-    // * the pinned rows of a list form the block that can be reordered within itself, and
-    // * `Sortable` reads that block off the DOM - see attachPinnedDialogsReorder. The class is what
-    // * shows a row pinned too: its time is a pill with a pin (`createTimePill`)
     this.dom.listEl.classList.toggle(PINNED_DIALOG_CLASS_NAME, !!options.pinned);
 
     if(options.pinned) {
@@ -680,7 +618,6 @@ export class DialogElement {
         continue;
       }
 
-      // an already mounted badge that keeps its visibility needs no transition
       if(mounted[key] && previous?.[key] === visible) {
         continue;
       }
@@ -737,7 +674,6 @@ export class DialogElement {
     };
   }
 
-  /** what the unread badge says - its DOM holds the plain text only while the count stands still */
   public get unreadText() {
     return this.lastBadgeState?.unreadText;
   }
@@ -754,7 +690,6 @@ export class DialogElement {
     coming: {key: DialogElementSubtitleBadgeKey, badge: HTMLElement}[]
   ) {
     const row = this.subtitleRow;
-    // * one called back meanwhile stays where it is, and one sent away meanwhile does not come
     const isStill = ({key, badge}: typeof coming[0], shown: boolean) => {
       return this.dom[key] === badge && !!this.lastBadgeState?.[key] === shown;
     };
@@ -770,8 +705,6 @@ export class DialogElement {
         return;
       }
 
-      // * all measured before any is lifted, as lifting one moves the rest; one with no box to measure
-      // * (a row out of sight - the subtitle of a collapsed list) just goes
       const isRTL = I18n.getIsRTL();
       const width = row.clientWidth;
       places = leaving.filter((badge) => {
@@ -816,7 +749,6 @@ export class DialogElement {
       this.lastBadgeState[key] = hasBadge;
     }
 
-    // * called back before it was gone - unless it waits for the leaving ones to be lifted first
     if(hasBadge && !this.waitingBadges?.has(this.dom[key])) {
       this.dom[key].classList.remove('is-held-in-place');
     }

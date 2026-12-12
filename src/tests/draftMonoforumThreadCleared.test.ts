@@ -29,7 +29,7 @@ async function setup() {
     rootScope: {myId: (1 as UserId).toPeerId(false), dispatchEvent}
   });
   (manager as unknown as {after(): void}).after();
-  await pause(0); // * the drafts kept from before come back from storage
+  await pause(0);
 
   const receive = (draft: DraftMessage) => updates.receive({
     peer: {_: 'peerChannel', channel_id: 200},
@@ -40,8 +40,6 @@ async function setup() {
   return {manager, dispatchEvent, receive};
 }
 
-// * a thread's draft cleared elsewhere (or by a message sent there from another device) comes as an empty draft of
-// * the thread: it is the thread's that goes, as tdesktop's ClearPeerCloudDraft(peer, topic, monoforumPeerId)
 test('clears a monoforum thread\'s draft when the server says it is gone', async() => {
   const {manager, dispatchEvent, receive} = await setup();
   receive({_: 'draftMessage', pFlags: {}, date: 1, message: 'Hello'});

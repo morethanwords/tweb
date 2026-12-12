@@ -3,8 +3,6 @@ import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import rootScope from '@lib/rootScope';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
-// A game's "share score" forwards the game message with the sender's score; "share game" forwards it plain.
-
 const mocks = vi.hoisted(() => ({
   listeners: {} as Record<string, () => void>,
   showForwardPopup: vi.fn()

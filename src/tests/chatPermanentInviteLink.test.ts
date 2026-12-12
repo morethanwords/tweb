@@ -5,11 +5,6 @@ import {AppProfileManager} from '@appManagers/appProfileManager';
 import AppChatInvitesManager from '@appManagers/appChatInvitesManager';
 import makeApiManagerMethods from '@/tests/helpers/apiManagerMethods';
 
-// "Revoke Link" on a private group's or channel's type screen asked for a link with messages.exportChatInvite and no
-// more: the server only added one more link, the old permanent one kept letting people in, and the profile went on
-// showing it. Android's type screen (ChatEditTypeActivity.generateLink) and its invite sheet ask with
-// legacy_revoke_permanent, which makes the permanent link anew and revokes the old one; the new one is the chat's.
-
 const CHAT_ID = 5 as ChatId;
 const invite = (link: string): ExportedChatInvite.chatInviteExported => ({
   _: 'chatInviteExported',
@@ -21,13 +16,11 @@ const invite = (link: string): ExportedChatInvite.chatInviteExported => ({
 
 function setup(exportedInvite?: ExportedChatInvite) {
   const full = {_: 'channelFull', id: CHAT_ID, pFlags: {}, exported_invite: exportedInvite} as ChatFull.channelFull;
-  // * every request the manager sends, deduplicated or not
   const invokeApi = vi.fn().mockResolvedValue(invite('https://t.me/+new'));
   const dispatchEvent = vi.fn();
   const manager = Object.assign(Object.create(AppProfileManager.prototype), {
     chatsFull: {[CHAT_ID]: full},
     getChatFull: async() => full,
-    // * the app's request methods, deduplication included, over the spy
     apiManager: makeApiManagerMethods((method, params) => invokeApi(method, params)),
     appPeersManager: {getInputPeerById: () => ({_: 'inputPeerChannel', channel_id: CHAT_ID, access_hash: 0})},
     rootScope: {dispatchEvent}
@@ -70,8 +63,6 @@ describe('a chat\'s permanent invite link', () => {
   });
 });
 
-// * the chat's link revoked on its invite links screen: the server makes a new one in its place, and what hands out the
-// * chat's link (its type screen, the invite links screen opened again, "invite via link") had the dead one for minutes
 describe('a chat\'s link revoked on its invite links screen', () => {
   const revoke = (profileManager: AppProfileManager, link: string) => {
     const invites = Object.assign(Object.create(AppChatInvitesManager.prototype), {

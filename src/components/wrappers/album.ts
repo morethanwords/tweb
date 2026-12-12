@@ -45,11 +45,6 @@ export default function wrapAlbum({messages, media, attachmentDiv, middleware, u
     items.push({size, media: media as any, message: isMessage ? message as Message.message : undefined});
   }
 
-  /* // * pending
-  if(storage[0] < 0) {
-    items.reverse();
-  } */
-
   prepareAlbum({
     container: attachmentDiv,
     items: items.map((i) => ({w: i.size.w, h: i.size.h})),

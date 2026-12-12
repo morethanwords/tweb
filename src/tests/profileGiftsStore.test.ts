@@ -4,10 +4,8 @@ import {StarGiftCollection} from '@layer';
 
 const mocks = vi.hoisted(() => ({
   getProfileGifts: vi.fn(),
-  // * taken, unless a test answers them by hand
   toggleChatGiftNotifications: vi.fn((_peerId: PeerId, _enabled: boolean) => Promise.resolve<unknown>(true)),
   reorderCollections: vi.fn((_peerId: PeerId, _order: number[]) => Promise.resolve<unknown>(true)),
-  // * what the server holds, read after a refusal
   getChatGiftNotifications: vi.fn((_peerId: PeerId) => Promise.resolve<boolean>(undefined)),
   getCollections: vi.fn((_peerId: PeerId) => Promise.resolve<StarGiftCollection[]>(undefined))
 }));
@@ -58,7 +56,6 @@ function makeStore(initialFilters?: Parameters<typeof createProfileGiftsStore>[0
   return {store, actions, onSaveFailed, dispose};
 }
 
-/** Each call of `fn` from now on, answered by the test, in the order they were made */
 function answerByHand(fn: typeof mocks.reorderCollections | typeof mocks.toggleChatGiftNotifications | typeof mocks.getProfileGifts) {
   const calls: {resolve: (value: unknown) => void, reject: (err: unknown) => void}[] = [];
   fn.mockImplementation(() => new Promise((resolve, reject) => calls.push({resolve, reject})));
@@ -66,7 +63,6 @@ function answerByHand(fn: typeof mocks.reorderCollections | typeof mocks.toggleC
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve));
-// * what the store does on this event of rootScope's
 const listenerOf = (name: string) => vi.mocked(rootScope.addEventListener).mock.calls.find(([type]) => type === name)[1] as (event: unknown) => void;
 
 afterEach(() => {
@@ -86,12 +82,10 @@ test('takes the channel\'s gift notifications from the list, and puts them back 
 
   const calls = answerByHand(mocks.toggleChatGiftNotifications);
   actions.toggleChatNotifications(true);
-  // * at once, before the server answers
   expect(store.chatNotificationsEnabled).toBe(true);
   await flush();
   expect(mocks.toggleChatGiftNotifications).toHaveBeenCalledWith(PEER_ID, true);
 
-  // * as the server holds it, read again after the refusal
   mocks.getChatGiftNotifications.mockResolvedValueOnce(false);
   calls[0].reject({type: 'CHAT_ADMIN_REQUIRED'});
   await flush();
@@ -105,7 +99,6 @@ test('takes the channel\'s gift notifications from the list, and puts them back 
   await flush();
   expect(store.chatNotificationsEnabled).toBe(true);
 
-  // * not to be had either: not known, so nothing is offered to change
   actions.toggleChatNotifications(false);
   mocks.getChatGiftNotifications.mockRejectedValueOnce({type: 'NETWORK_BAD_REQUEST'});
   await flush();
@@ -120,7 +113,6 @@ test('a toggle has the last word over a page asked for before it, and overlappin
   const {store, actions, onSaveFailed, dispose} = makeStore();
   await actions.loadNext();
 
-  // * asked for before the toggle, answered after it is saved
   let resolvePage: (page: unknown) => void;
   mocks.getProfileGifts.mockReturnValueOnce(new Promise((resolve) => resolvePage = resolve));
   const page = actions.loadNext(true);
@@ -130,24 +122,20 @@ test('a toggle has the last word over a page asked for before it, and overlappin
   await page;
   expect(store.chatNotificationsEnabled).toBe(true);
 
-  // * one asked for after it is the manager's to answer after the toggle: it is taken
   mocks.getProfileGifts.mockResolvedValueOnce({next: '', gifts: [], count: 0, chatNotificationsEnabled: false});
   await actions.loadNext(true);
   expect(store.chatNotificationsEnabled).toBe(false);
 
-  // * on and off again before either is answered: the first is taken, the second refused
   const calls = answerByHand(mocks.toggleChatGiftNotifications);
   actions.toggleChatNotifications(true);
   actions.toggleChatNotifications(false);
   await flush();
-  // * both handed to the manager at once: its queue sends them one after another
   expect(calls).toHaveLength(2);
   calls[0].resolve(true);
   await flush();
   mocks.getChatGiftNotifications.mockResolvedValueOnce(true);
   calls[1].reject({type: 'FLOOD_WAIT_X'});
   await flush();
-  // * on, as the server has it
   expect(store.chatNotificationsEnabled).toBe(true);
   expect(onSaveFailed).toHaveBeenCalledOnce();
   dispose();
@@ -202,7 +190,6 @@ test('with the layer, Done taking the focus away as the reorder ends hands it to
     setActive(false);
     expect(document.activeElement).toBe(chips[1]);
 
-    // * a focus put elsewhere stays there
     setActive(true);
     elsewhere.focus();
     setActive(false);
@@ -223,7 +210,6 @@ test('the row the lists\' bars share shows while any of them is on, and a bar wa
   });
   const gifts = document.createElement('div'), stories = document.createElement('div');
   const disposeGifts = plate(() => true, gifts);
-  // * mounted idle while the other is on: the row stays as it is
   const disposeStories = plate(storiesShown, stories);
   expect(mount.classList.contains('is-selecting')).toBe(true);
   expect(stories.parentElement.classList.contains('search-super-selection-idle')).toBe(true);
@@ -232,7 +218,6 @@ test('the row the lists\' bars share shows while any of them is on, and a bar wa
   setStoriesShown(true);
   expect(stories.parentElement.classList.contains('search-super-selection-idle')).toBe(false);
   disposeGifts();
-  // * one is still on
   expect(mount.classList.contains('is-selecting')).toBe(true);
   setStoriesShown(false);
   expect(mount.classList.contains('is-selecting')).toBe(false);
@@ -260,11 +245,9 @@ test('puts the collections in the order they were dragged into, and back in the 
   expect(order()).toEqual([3, 1, 2]);
   actions.reorderCollections([1, 3, 2]);
   await flush();
-  // * both handed to the manager at once, in the order dropped: its queue sends them one after another
   expect(mocks.reorderCollections.mock.calls).toEqual([[PEER_ID, [3, 1, 2]], [PEER_ID, [1, 3, 2]]]);
   calls[0].resolve(true);
   await flush();
-  // * read again after the refusal: the first drop, which the server took
   mocks.getCollections.mockResolvedValueOnce([collection(3), collection(1), collection(2)]);
   calls[1].reject({type: 'FLOOD_WAIT_X'});
   await flush();
@@ -272,7 +255,6 @@ test('puts the collections in the order they were dragged into, and back in the 
   expect(order()).toEqual([3, 1, 2]);
   expect(onSaveFailed).toHaveBeenCalledOnce();
 
-  // * a refusal with a newer drop behind it leaves the order to that one
   actions.reorderCollections([2, 3, 1]);
   actions.reorderCollections([2, 1, 3]);
   await flush();
@@ -312,7 +294,6 @@ test('a page that failed is asked for again by the next scroll', async() => {
 const gift = (slug: string) => ({type: 'stargift', raw: {_: 'starGiftUnique', slug}} as any);
 const slugs = (items: {raw: unknown}[]) => items.map((item) => (item.raw as any).slug);
 
-/** All loaded, collection 5 among its collections; then collection 5 opened and left for All before its first page came */
 async function leaveCollectionBeforeItsFirstPage() {
   const pages = answerByHand(mocks.getProfileGifts);
   const {store, actions, dispose} = makeStore();
@@ -321,8 +302,8 @@ async function leaveCollectionBeforeItsFirstPage() {
   pages[0].resolve({next: '', gifts: [gift('mine')], count: 1, collections: [collection(5)]});
   await all;
 
-  actions.setFilters({chosenCollection: 5}); // * not loaded yet: asked for
-  actions.setFilters({chosenCollection: ALL_COLLECTIONS_ID}); // * back to All, from what was loaded
+  actions.setFilters({chosenCollection: 5});
+  actions.setFilters({chosenCollection: ALL_COLLECTIONS_ID});
   return {pages, store, actions, dispose};
 }
 
@@ -346,7 +327,7 @@ test('a refresh of the list that failed is replaced, not added to, by the page a
   const onListUpdate = listenerOf('star_gift_list_update');
   vi.useFakeTimers();
   try {
-    onListUpdate({peerId: PEER_ID}); // * a gift came: the list is asked for anew
+    onListUpdate({peerId: PEER_ID});
     await vi.advanceTimersByTimeAsync(500);
     pages[1].reject({type: 'FLOOD_WAIT_120'});
     await vi.advanceTimersByTimeAsync(0);
@@ -354,7 +335,7 @@ test('a refresh of the list that failed is replaced, not added to, by the page a
     vi.useRealTimers();
   }
 
-  const next = actions.loadNext(); // * the next scroll
+  const next = actions.loadNext();
   pages[2].resolve({next: '', gifts: [gift('new'), gift('old')], count: 2});
   await next;
 
@@ -364,7 +345,7 @@ test('a refresh of the list that failed is replaced, not added to, by the page a
 
 test('a collection left before its first page came is asked for again when opened again', async() => {
   const {pages, store, actions, dispose} = await leaveCollectionBeforeItsFirstPage();
-  actions.setFilters({chosenCollection: 5}); // * its first page still not here
+  actions.setFilters({chosenCollection: 5});
   pages[pages.length - 1].resolve({next: '', gifts: [gift('collection')], count: 1});
   await flush();
 
@@ -379,7 +360,7 @@ test('a collection left while its next page comes keeps the pages it had, and go
   pages[0].resolve({next: 'more', gifts: [gift('first')], count: 2, collections: [collection(5)]});
   await first;
 
-  actions.loadNext(); // * a scroll: the next page on its way
+  actions.loadNext();
   actions.setFilters({chosenCollection: 5});
   actions.setFilters({chosenCollection: ALL_COLLECTIONS_ID});
   expect(slugs(store.items)).toEqual(['first']);
@@ -403,14 +384,12 @@ describe('a gift pinned or unpinned', () => {
     saved: {pFlags: pinned ? {pinned_to_top: true} : {}, date}
   });
   const savedIds = (items: {input?: unknown}[]) => items.map((item) => (item.input as {saved_id: string}).saved_id);
-  // * the list as the server gave it, sorted as asked; `next`: a page after it
   const listOf = async(sort: 'value' | 'date', gifts: ReturnType<typeof savedGift>[], next = '') => {
     mocks.getProfileGifts.mockResolvedValue({next, count: gifts.length, collections: [], gifts});
     const made = makeStore({sort});
     await made.actions.loadNext();
     return made;
   };
-  // * the gifts pinned now, by their ids
   const pin = (store: {items: {input?: unknown}[]}, ...ids: string[]) => listenerOf('pinned_stargifts')({
     peerId: PEER_ID,
     gifts: ids.map((id) => store.items.find((item) => (item.input as {saved_id: string}).saved_id === id).input)
@@ -425,8 +404,6 @@ describe('a gift pinned or unpinned', () => {
     dispose();
   });
 
-  // * as tdesktop's markUnpinned: down past the pinned ones and the gifts newer than it, to the first that is not; the
-  // * others staying as they are
   test('unpinned, goes down past the gifts newer than it, the others staying in their order', async() => {
     const {store, dispose} = await listOf('value', [savedGift('p', 2, true), savedGift('x', 4), savedGift('y', 5), savedGift('z', 1)]);
 

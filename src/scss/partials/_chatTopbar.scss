@@ -8,7 +8,6 @@ body.is-pinned-audio-shown {
   --topbar-floating-audio-height: calc(var(--topbar-audio-height) + var(--plates-gap));
 }
 
-// * fix blank space underneath topbar when animating
 body.is-pinned-audio-shown, body.is-calling.forwards {
   .topbar {
     transition-delay: 0s, .25s !important;
@@ -17,7 +16,6 @@ body.is-pinned-audio-shown, body.is-calling.forwards {
 
 .pinned-call,
 .pinned-audio {
-  // the transport glyphs are svgs now, sized like the icon-font buttons they replaced
   .pinned-audio-play-icon,
   .audio-animated-icon {
     width: 1.5rem;
@@ -27,10 +25,8 @@ body.is-pinned-audio-shown, body.is-calling.forwards {
     justify-content: center;
   }
 
-  // The glyph is drawn with padding inside its own box, so at the shared icon size it reads smaller
-  // than the icon-font buttons beside it. Scaling the glyph rather than its slot leaves the plate's
-  // spacing exactly where it was — and it is the svg alone, or the play button's box would scale it
-  // a second time.
+  // The glyph has padding inside its box and reads smaller than the icon-font buttons beside it: scale the svg alone, not
+  // the slot (which keeps the plate's spacing), or the play button's box would scale it twice.
   .audio-animated-icon {
     scale: 1.25;
   }
@@ -152,7 +148,7 @@ body.is-pinned-audio-shown, body.is-calling.forwards {
 	.chat-info {
 		flex: 1 1 auto;
 		padding-inline-start: 49px;
-    width: 1px; // * fix width
+    width: 1px;
 
     &-container {
       display: flex;
@@ -165,8 +161,6 @@ body.is-pinned-audio-shown, body.is-calling.forwards {
     }
 	}
 
-  // * the search field covers the header on a phone: it leaves the keyboard's way once the field has faded in over it
-  // * (the crossfade of chat.ts animateElements), and comes back at once when search closes
   &.is-searching-mobile .chat-info-container {
     visibility: hidden;
 
@@ -193,7 +187,7 @@ body.is-pinned-audio-shown, body.is-calling.forwards {
 		font-weight: 400;
 		font-size: 0.875rem;
 		margin-inline-end: .5rem;
-		padding: 0 1.375rem; // same as in new media popup
+		padding: 0 1.375rem;
 
 		&:not(.hide) + .chat-mute-button {
 			display: none;

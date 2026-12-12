@@ -8,8 +8,6 @@ import {Dynamic} from 'solid-js/web';
 
 const className = 'webpage';
 
-// * The footer's button split into buttons of their own, each with its own action (a shared
-// * contact's MESSAGE | ADD) — where the caption stands for the whole box (INSTANT VIEW), these do not
 export type WebPageFooterButton = {
   content: JSX.Element,
   ref?: (el: HTMLElement) => void,
@@ -122,7 +120,6 @@ export default function WebPageBox(props: {
   title?: Parameters<typeof WebPageTitle>[0],
   text?: Parameters<typeof WebPageText>[0]['children'],
   media?: Parameters<typeof WebPageMedia>[0],
-  // * a round picture at the inline start, with the name, title and text beside it (a contact's avatar)
   thumb?: JSX.Element,
   ref?: (el: HTMLAnchorElement) => void,
   class?: string,
@@ -168,7 +165,6 @@ export default function WebPageBox(props: {
 
   const ret = (
     <Dynamic
-      // * a link may hold no other controls, so a box with buttons of its own is a plain element
       component={props.clickable && !props.footer?.buttons ? 'a' : 'div'}
       ref={props.ref}
       class={classNames(

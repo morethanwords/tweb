@@ -4,7 +4,7 @@ import cutWithEllipsis from '@helpers/string/cutWithEllipsis';
 // * a login in front of the host can pass for a host itself (`https://telegram.org:…@example.com`): enough of it to be
 // * seen as one, never so much that it pushes the host out of the window
 const MAX_LOGIN_LENGTH = 64;
-// * the longest a domain name can be; one longer cannot be resolved, and its end is what names the site
+// DNS names are limited to 253 characters. Preserve the suffix when truncating an overlong host because it identifies the site.
 const MAX_HOST_LENGTH = 253;
 // * what follows the host. An address is one unbroken word, and laying out a word of hundreds of thousands of
 // * characters blocks the tab for tens of seconds
@@ -15,19 +15,12 @@ function toPrintable(text: string) {
   return text.replace(/[^\x21-\x7e]/gu, (char) => {
     try {
       return encodeURIComponent(char);
-    } catch(err) { // a lone surrogate
+    } catch(err) {
       return '%EF%BF%BD';
     }
   });
 }
 
-/**
- * An address someone else chose, written out where the user decides whether to open it: as the browser will take it
- * (`URL.href`: the host in punycode, whatever else is not ASCII percent-encoded), left to right, in one piece that
- * breaks anywhere, the host in bold. The host is always there whole (but for its end if it is longer than a domain
- * name can be); a login in front of it and what is too long to read after it (`tailLength`, where room is short) are
- * cut short.
- */
 export default function wrapLinkAddress(url: string, tailLength = MAX_TAIL_LENGTH) {
   const element = document.createElement('span');
   element.classList.add(styles.address);

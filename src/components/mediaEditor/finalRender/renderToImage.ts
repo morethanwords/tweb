@@ -28,7 +28,6 @@ export default async function renderToImage({
   const {editorState: {stickersLayersInfo}, canImageResultInGIF, dontCreatePreview, imageQuality} = context;
   const imageType = getResultImageType(context);
 
-  // * as an attachment is: a transparent picture is not sent on black
   fillUnderJpeg(ctx, imageType, resultCanvas.width, resultCanvas.height);
   ctx.drawImage(imageCanvas, 0, 0);
   ctx.drawImage(brushCanvas, 0, 0);
@@ -54,11 +53,7 @@ export default async function renderToImage({
     }
   });
 
-  // Encode with the caller-supplied format/quality (defaults to JPEG at the
-  // browser's default quality). NB canvas.toBlob() defaults to PNG, and a
-  // large/detailed image as PNG is ~10MB → the server rejects it as a photo with
-  // PHOTO_SAVE_FILE_INVALID; JPEG keeps it small. The caller (e.g. newMedia) decides
-  // whether to compress further (heavy photo → lower quality) or stay near-lossless.
+  // canvas.toBlob() defaults to PNG: a large image is ~10MB and the server rejects it as a photo (PHOTO_SAVE_FILE_INVALID)
   const result = await new Promise<MediaEditorFinalResultPayload>((resolve) =>
     resultCanvas.toBlob(blob => resolve({
       blob,

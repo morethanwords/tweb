@@ -10,21 +10,14 @@ import {invokeVoidAll, log} from '@lib/serviceWorker/index.service';
 type DownloadType = Uint8Array;
 type DownloadItem = ServiceDownloadTaskPayload & {
   log: ReturnType<typeof logger>,
-  // transformStream: TransformStream<DownloadType, DownloadType>,
   readableStream: ReadableStream<DownloadType>,
-  // writableStream: WritableStream<DownloadType>,
-  // writer: WritableStreamDefaultWriter<DownloadType>,
-  // controller: TransformStreamDefaultController<DownloadType>,
   controller: ReadableStreamController<Uint8Array>,
   promise: CancellablePromise<void>,
-  // downloadPromise: Promise<void>,
   used?: boolean,
-  // * the MTProto worker's port its parts come through
   port: MessageEventSource
 };
 const downloadMap: Map<string, DownloadItem> = new Map();
-// * a download is made in the MTProto worker after the tab has heard of its request (downloadRequestReceived): two
-// * threads away and back, and busy ones take longer than any fixed pause. Its request waits for it, up to this
+// a download is made in the MTProto worker after the tab has heard of its request, two threads away and back: busy ones take longer than any fixed pause, so the request waits, up to this
 const DOWNLOAD_WAIT_TIMEOUT = 10e3;
 const downloadWaits: Map<string, CancellablePromise<void>> = new Map();
 const DOWNLOAD_ERROR = makeError('UNKNOWN');
@@ -44,16 +37,7 @@ const events: A = {
     const log = logger('DOWNLOAD-' + id);
     log('prepare');
 
-    // const y = (20 * 1024 * 1024) / payload.limitPart;
-    // const strategy = new ByteLengthQueuingStrategy({highWaterMark: y});
-    // let controller: TransformStreamDefaultController<DownloadType>;
     const strategy = new CountQueuingStrategy({highWaterMark: 1});
-    // const transformStream = new TransformStream<DownloadType, DownloadType>(/* {
-    //   start: (_controller) => controller = _controller,
-    // },  */undefined, strategy, strategy);
-
-    // const {readable, writable} = transformStream;
-    // const writer = writable.getWriter();
 
     const promise = deferredPromise<void>();
     promise.then(() => {
@@ -63,8 +47,6 @@ const events: A = {
     }, () => {
       downloadMap.delete(id);
     });
-
-    // writer.closed.then(promise.resolve, promise.reject);
 
     let controller: ReadableStreamController<any>;
     const readable = new ReadableStream({
@@ -78,19 +60,9 @@ const events: A = {
       }
     }, strategy);
 
-    // writer.closed.catch(noop).finally(() => {
-    //   log.error('closed writer');
-    //   onEnd();
-    // });
-
-    // const downloadPromise = writer.closed.catch(() => {throw DOWNLOAD_ERROR;});
     const item: DownloadItem = {
       ...payload,
-      // transformStream,
       readableStream: readable,
-      // writableStream: writable,
-      // writer,
-      // downloadPromise,
       promise,
       controller,
       log,
@@ -100,7 +72,6 @@ const events: A = {
     downloadMap.set(id, item);
     downloadWaits.get(id)?.resolve();
 
-    // return downloadPromise;
     return promise.catch(() => {throw DOWNLOAD_ERROR});
   },
 
@@ -110,10 +81,6 @@ const events: A = {
       return Promise.reject();
     }
 
-    // log('got chunk', id, chunk.length);
-
-    // return item.controller.enqueue(chunk);
-    // return item.writer.write(chunk);
     // @ts-ignore
     return item.controller.enqueue(chunk);
   },
@@ -127,8 +94,6 @@ const events: A = {
     item.log('finalize');
 
     item.promise.resolve();
-    // return item.controller.terminate();
-    // return item.writer.close();
     return item.controller.close();
   },
 
@@ -141,8 +106,6 @@ const events: A = {
     item.log('cancel');
 
     item.promise.reject();
-    // return item.controller.error();
-    // return item.writer.abort();
     return item.controller.error();
   }
 };
@@ -157,8 +120,7 @@ export default function handleDownload(serviceMessagePort: ServiceMessagePort<fa
   };
 }
 
-// * the port the parts of these come through is gone, and no more of them comes: they fail rather than wait for good. One
-// * that has all its parts (finalized) is read to its end
+// the port these come through is gone and no more parts come: they fail rather than wait for good; one with all its parts (finalized) is read to its end
 function cancelDownloadsThrough(port: MessageEventSource) {
   for(const item of downloadMap.values()) {
     if(item.port === port && !item.promise.isFulfilled) {
@@ -208,7 +170,6 @@ function cancelAllDownloads() {
   log('cancelling all downloads');
   if(downloadMap.size) {
     for(const [id, item] of downloadMap) {
-      // item.writer.abort().catch(noop);
       item.controller.error();
     }
   }

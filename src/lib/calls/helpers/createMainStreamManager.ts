@@ -8,8 +8,7 @@ import {logger} from '@lib/logger';
 const log = logger('GROUP-CALL');
 
 export type MainStreamManager = StreamManager & {
-  // `inputError` remains as the compatibility alias for microphone failures.
-  // Callers that expose media-specific UI should use the two explicit fields.
+  // Compatibility alias for microphone failures; media-specific UI uses the two explicit fields.
   inputError?: unknown,
   audioInputError?: unknown,
   videoInputError?: unknown
@@ -36,10 +35,7 @@ export default async function createMainStreamManager(muted?: boolean, joinVideo
     }
   }
 
-  // getUserMedia is all-or-nothing: a camera-only denial rejects the combined
-  // request without exposing the already-usable microphone. Probe each kind
-  // independently after that failure so migration can continue audio-only (or
-  // video-only) and surface the error for the device that actually failed.
+  // getUserMedia is all-or-nothing: after a failure probe each kind separately to find the device that failed.
   const [audioResult, videoResult] = await Promise.allSettled([
     getCallStream({audio: constraints.audio}, muted),
     getStream({video: constraints.video})

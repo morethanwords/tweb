@@ -105,7 +105,6 @@ describe('canClearHistory', () => {
   });
 });
 
-// * nothing ticked, nothing failing, the peer's names
 function resetMocks() {
   vi.clearAllMocks();
   mocks.confirm.mockResolvedValue(false);
@@ -231,7 +230,6 @@ describe('clearHistoryWithConfirmation', () => {
   });
 });
 
-// * the date picker's range of days: the days go for the other side only if the user ticks it, as the whole chat does
 describe('clearHistoryDaysWithConfirmation', () => {
   const days = {minDate: 1760400000, maxDate: 1760572799};
 

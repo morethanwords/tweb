@@ -1,19 +1,15 @@
 import {vi} from 'vitest';
 import {createRenderer, type RendererEnv} from 'widget-sandbox/renderer/core';
 
-/** Puts back what a renderer test stubbed, and empties the page: `afterEach(resetRendererTest)`. */
 export function resetRendererTest() {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   document.body.replaceChildren();
 }
 
-/** What a renderer posted to its host. */
 export type Posted = {type: string, [key: string]: any};
-/** The ids of the body and the paragraph `renderWidget` starts the widget with. */
 export const ID = {body: 2, p: 3};
 
-/** The `limit` messages a renderer posted: the widget was stopped for a budget. */
 export const limitMessages = (posted: Posted[]) => posted.filter((msg) => msg.type === 'limit');
 
 /** A ResizeObserver that keeps nothing it is handed (the setup's mock records every call); `vi.unstubAllGlobals()` undoes it. */
@@ -31,7 +27,6 @@ export function stubIdleResizeObserver() {
  * undoes what this stubs with `vi.unstubAllGlobals()`.
  */
 export function renderWidget(env: Partial<RendererEnv> = {}) {
-  // one that keeps nothing it is handed (the setup's mock records every call)
   stubIdleResizeObserver();
   const host = document.createElement('div');
   document.body.append(host);

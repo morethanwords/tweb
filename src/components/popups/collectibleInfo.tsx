@@ -19,18 +19,16 @@ import iconStyles from '@components/featureDetailsIconSticker.module.scss';
 import styles from '@components/popups/collectibleInfo.module.scss';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
-/** A username or an anonymous (+888) number bought on Fragment — one of the two. */
 type Collectible = {username: string, phone?: never} | {phone: string, username?: never};
 
 function wrapAmount(amount: string | number, currency: string) {
   try {
     return paymentsWrapCurrencyAmount(amount, currency);
-  } catch(err) { // a currency the table does not know
+  } catch(err) {
     return `${amount} ${currency}`;
   }
 }
 
-// the entity a request is out for: a second click on it while it is in flight is dropped
 let resolving: string;
 
 /**
@@ -67,7 +65,6 @@ export default async function showCollectibleInfoPopup(options: Collectible & {
   }
 
   const middlewareHelper = getMiddleware();
-  // the owner as a chip, the way a picker shows a chosen peer
   const owner = SelectorSearch.renderEntity({
     key: peerId,
     middleware: middlewareHelper.get(),
@@ -78,7 +75,6 @@ export default async function showCollectibleInfoPopup(options: Collectible & {
   await Promise.all(owner.promises);
 
   const formatted = username ? '@' + username : formatUserPhone(phone);
-  // the title's entity copies itself; the button a username's link, or the number again
   const copy = (link: boolean) => {
     if(phone) copyPhoneNumber(formatted);
     else if(link) copyTmeLink(username);
@@ -89,7 +85,6 @@ export default async function showCollectibleInfoPopup(options: Collectible & {
   const [show, setShow] = createSignal(false);
 
   createPopup(() => {
-    // a white animation on the filled circle feature popups put their glyph on
     const icon = (
       <div class={classNames(iconStyles.Container, styles.icon)}>
         <LottieAnimation
@@ -98,7 +93,6 @@ export default async function showCollectibleInfoPopup(options: Collectible & {
           size={64}
           restartOnClick
           lottieOptions={{color: [255, 255, 255]}}
-          // shown once the animation can play, or straight away if it cannot (no WebAssembly)
           onPromise={(promise) => promise.then(() => setShow(true), () => setShow(true))}
         />
       </div>

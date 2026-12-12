@@ -2,12 +2,6 @@ import {makeMessagesManager, peerId} from '@/tests/helpers/messageSending';
 import noop from '@helpers/noop';
 import pause from '@helpers/schedulers/pause';
 
-/**
- * What the user types is read for Markdown as it is sent. A text the user did not type - a bot's button label, a
- * command clicked in a message - goes as it was written: a label that reads "__init__" sends "__init__", and a link
- * written in it is no link.
- */
-
 const LABEL = 'Rules: [t.me/telegram](https://example.com/login) __init__';
 
 async function sentAs(options: {noMarkdown?: boolean}) {

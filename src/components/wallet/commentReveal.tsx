@@ -22,24 +22,15 @@ import noop from '@helpers/noop';
 import Modes from '@config/modes';
 import styles from '@components/wallet/commentReveal.module.scss';
 
-/**
- * Where its cover was pressed, from the corner of what holds the comment, in its own pixels (it may move as the comment
- * opens: a message making room for it, a card's bounce scaling it), or its middle (a key, a retry, the comment opening
- * by itself)
- */
 export type CommentRevealFrom = {x: number, y: number, of: HTMLElement} | 'center';
 
-/** the soft edge of the opening circle: its inner part is open, the rest of its radius fades (the dust's reveal) */
 const EDGE = .7;
-/** with reduced animations the cover fades out and the text in where they stand, ms */
 const FADE_OUT = 150;
 const FADE_IN = 200;
 const FADE_OUT_KEYFRAMES = [...CROSS_FADE_KEYFRAMES].reverse();
 
-/** the comment and its cover in one cell: the cover stays over the text till it is blown away */
 export const WALLET_COMMENT_CELL_CLASS = styles.cell;
 
-/** where a click on a cover was in `of`: its point, or its middle for a keyboard's or a script's click (detail 0) */
 export function commentPressPoint(event: MouseEvent | undefined, of: HTMLElement): CommentRevealFrom {
   if(!event?.detail) return 'center';
   const rect = of.getBoundingClientRect();
@@ -47,11 +38,6 @@ export function commentPressPoint(event: MouseEvent | undefined, of: HTMLElement
   return {x: (event.clientX - rect.left) / scale, y: (event.clientY - rect.top) / scale, of};
 }
 
-/**
- * What a covered comment shows: its cover till the text comes (`open`), then the text opening from where the cover was
- * pressed (`from`), the cover blown away over it till it is gone (`uncover`). A keyboard's focus, left on the cover's
- * button, moves to the comment's box (focusable with the a11y layer)
- */
 export function createCommentReveal(container: () => HTMLElement) {
   const [text, setText] = createSignal<string>();
   const [from, setFrom] = createSignal<CommentRevealFrom>();
@@ -70,14 +56,11 @@ export function createCommentReveal(container: () => HTMLElement) {
     text,
     from,
     covered: () => text() === undefined || !uncovered(),
-    /** the text came and the cover is still over it, blown away */
     blowing: () => text() !== undefined && !uncovered(),
-    // * the cover is gone: nothing of it is held on to (its dust's nodes)
     uncover: () => {
       setUncovered(true);
       ink = undefined;
     },
-    /** the ref of the cover's dust (WalletCommentCover), and the element it gave */
     ink: (element: HTMLElement) => ink = element,
     cover: () => ink,
     open: (value: string, point: CommentRevealFrom) => {
@@ -87,7 +70,6 @@ export function createCommentReveal(container: () => HTMLElement) {
       });
       keepFocus();
     },
-    /** covered again: another comment */
     reset: () => batch(() => {
       setText(undefined);
       setFrom(undefined);
@@ -98,20 +80,11 @@ export function createCommentReveal(container: () => HTMLElement) {
 
 export type CommentReveal = ReturnType<typeof createCommentReveal>;
 
-/**
- * A covered comment's cover: a button that opens it (`onOpen`), getting what opening it needs ready once, as a mouse
- * or a pen comes over it or presses it, or it takes the focus (`onPrepare`) — not on a finger's touch, which may be a
- * scroll going past: its tap opens it. Once the text came it stays over the text, the room the text's, out of the
- * keyboard's and assistive technology's way, till its dust (`reveal.ink`) is blown away
- */
 export function WalletCommentCover(props: {
   reveal: CommentReveal,
   class?: string,
-  /** nothing can open it yet (the wallet is not released): it is no button, its look aside */
   plain?: boolean,
-  /** opening it is under way */
   busy?: boolean,
-  /** read as it is needed: none while there is nothing to get ready */
   onPrepare?: () => void,
   onOpen: (event: MouseEvent) => void,
   children: JSX.Element
@@ -122,8 +95,8 @@ export function WalletCommentCover(props: {
     prepared = true;
     props.onPrepare();
   };
+  // A touch can be the start of a scroll. Prepare on a touch only when the cover is opened.
   const pointerPrepare = (event: PointerEvent) => event.pointerType !== 'touch' && prepare();
-  // * read once, as it is made
   const enabled = !props.plain;
   const came = props.reveal.blowing;
 
@@ -147,25 +120,14 @@ export function WalletCommentCover(props: {
   );
 }
 
-/**
- * The text of a transfer's comment, selectable. One that opens from under its cover (`from`) opens as a message's
- * spoiler does: a circle grows from where the cover was pressed, blowing the cover's dust away and showing the text in
- * it, and the cover goes once the circle has passed it all (`onUncovered`). The cover is not swapped for dust of the
- * text's shape first: it keeps its own till the circle takes it. With reduced animations the text fades in over the
- * cover fading out; without any it is just there.
- */
 export default function WalletCommentText(props: {
   text: string,
   class?: string,
-  /** it opens now, from there; without it the text is just there */
   from?: CommentRevealFrom,
-  /** the cover's dust over the text (WalletCommentCover's), blown away as it opens */
   cover?: () => HTMLElement,
-  /** the cover is gone: it can be taken away */
   onUncovered?: () => void
 }) {
   let container: HTMLDivElement, textElement: HTMLDivElement, cover: HTMLElement;
-  // * it opens once, as it comes
   const from = props.from;
   const [waving, setWaving] = createSignal(false);
   let cancel: () => void, fade: Animation, fadeIn: Animation, unlistenScroll: () => void;
@@ -180,12 +142,9 @@ export default function WalletCommentText(props: {
   };
 
   const wave = () => {
-    // * read once, as the text came: the circle grows from the press, inside what the text and the cover take, to
-    // * their farthest corner. Each of the two is masked by it in its own box
     const rect = container.getBoundingClientRect();
     const coverRect = cover?.getBoundingClientRect() ?? rect;
     const box = boxAround([rect, coverRect]);
-    // * the press, in the pixels of what holds the comment, on the screen as that is now
     const of = from !== 'center' && from.of.getBoundingClientRect();
     const ofScale = of && getLayoutScale(from.of, of);
     const x = of ? clamp(of.left + from.x * ofScale, box.left, box.right) : centerX(box);
@@ -269,7 +228,6 @@ export default function WalletCommentText(props: {
     }, noop);
   });
 
-  // * gone before the cover (another comment came): the cover stays whole
   onCleanup(() => {
     cancel?.();
     unlistenScroll?.();

@@ -10,7 +10,6 @@ declare global {
 
 const QUESTION = '.popup-peer.active';
 
-// * the same question a bot's request for the phone number asks; its answer is kept on the page
 async function askQuestion(page: Page) {
   await page.evaluate(() => {
     window.popupAnswer = undefined;
@@ -24,7 +23,6 @@ async function askQuestion(page: Page) {
   });
 
   await page.locator(QUESTION).waitFor({state: 'attached'});
-  // * its keys are listened to from the next task after it shows
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
 }
 
@@ -89,7 +87,6 @@ for(const a11y of [false, true]) {
     await addFullScreenTarget(page, 'frame');
     await goFullScreen(page);
 
-    // * a browser that does not let the page leave full screen at once: the question stays covered
     await page.evaluate(() => {
       const stay = () => Promise.resolve();
       Object.assign(document, {exitFullscreen: stay, webkitExitFullscreen: stay, webkitCancelFullScreen: stay});
@@ -122,14 +119,12 @@ test('a page of the in-app browser that is not shown holds no full screen', asyn
   });
 
   await goFullScreen(page);
-  // * another page is shown in its place, as when a Mini App opens another one
   await page.evaluate(async() => {
     const {openInAppBrowser} = await window.e2eImport('/src/components/browser.tsx');
     openInAppBrowser({title: 'Second', icon: document.createElement('span'), dispose: () => {}, content: document.createElement('div')});
   });
   await expect.poll(() => fullScreenElement(page)).toBeNull();
 
-  // * and the page in the background asking for it again
   await page.keyboard.press('f');
   await expect.poll(() => page.evaluate(() => window.fullScreenEntries)).toEqual(['DIV', 'none', 'DIV', 'none']);
 });

@@ -1,11 +1,3 @@
-/*
- * Handshakes that hear nothing, in one suite with the shared setup (the mocks, the timers, the connections that never
- * answer).
- *
- * With PFS a new permanent key has a temporary one made beside it, on a connection of its own. That one is only a head
- * start: when it stalls, the temporary key that is asked for is made on the caller's connection after a short grace,
- * which the key's own budget does not pay for.
- */
 import {afterEach, expect, test, vi} from 'vitest';
 
 vi.mock('@lib/mtproto/rsaKeysManager', () => ({default: {prepare: vi.fn()}}));
@@ -18,7 +10,6 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-// * connections that never answer
 function silentTransports() {
   const transports: {send: ReturnType<typeof vi.fn>, destroy: ReturnType<typeof vi.fn>}[] = [];
   const dcConfigurator = {
@@ -31,11 +22,8 @@ function silentTransports() {
   return {transports, dcConfigurator};
 }
 
-// * the server's time is the clock's: a key made now lives TEMP_AUTH_KEY_EXPIRES_IN from now
 const timeManager = {generateId: () => '1', getServerTime: () => Math.floor(Date.now() / 1000)};
 
-// * the permanent key is made at once, the temporary one beside it never answers, and the caller's connection makes
-// * one in `fallbackDelay`
 function setup(fallbackDelay: number) {
   const {transports, dcConfigurator} = silentTransports();
   const authorizer = new Authorizer({timeManager: timeManager as any, dcConfigurator: dcConfigurator as any});
@@ -67,7 +55,6 @@ test('a stalled prepared key gives way to the caller\'s connection after the gra
   const {authorizer, transports, callerTransport, tempKey, sendReqPQ} = setup(100);
 
   await authorizer.auth(2);
-  // * the permanent key's connection and the prepared one's
   expect(transports).toHaveLength(2);
 
   const made = authorizer.authTemp(2, false, callerTransport, TEMP_AUTH_KEY_EXPIRES_IN);
@@ -80,7 +67,6 @@ test('a stalled prepared key gives way to the caller\'s connection after the gra
 
 test('the grace is not taken from the key\'s own budget: a slow fallback is still made, bound and introduced', async() => {
   vi.useFakeTimers();
-  // * the caller's connection takes all but a moment of the budget it has to itself
   const {authorizer, callerTransport, tempKey} = setup(29e3);
   await authorizer.auth(2);
 
@@ -109,11 +95,6 @@ test('the grace is not taken from the key\'s own budget: a slow fallback is stil
   expect(tempAuthKeys.getAuthKey()).toBe(tempKey);
 });
 
-/*
- * A permanent key made anew (the server forgot the old one) goes over a connection of its own, which has no deadline
- * of its own: a handshake that hears nothing is given up, its connection closed, and tried again; after the last try
- * the DC's check ends, so the temporary keys' retries go on instead of waiting for good.
- */
 test('gives up a key made anew whose handshake hears nothing, and closes each connection it tried', async() => {
   vi.useFakeTimers();
   const {transports, dcConfigurator} = silentTransports();

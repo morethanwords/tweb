@@ -6,10 +6,6 @@ import classNames from '@helpers/string/classNames';
 import I18n from '@lib/langPack';
 import styles from '@components/scaleMenuButton.module.scss';
 
-/**
- * A menu's "A 100% A": what a page shows made smaller or bigger, a step at a time (Instant View's text, a PDF). Each A is
- * an item of the menu of its own, which the arrow keys reach (getEnabledMenuItems); the row itself does nothing.
- */
 export default function scaleMenuButton(props: {scale: () => number, onChange: (bigger: boolean) => void}): ButtonMenuItemOptionsVerifiable {
   const onClick = (bigger: boolean, e: MouseEvent) => {
     cancelEvent(e);

@@ -45,10 +45,6 @@
 
     &-icon {
       transform: rotate(0deg);
-
-      // @include animation-level(2) {
-      //   transition: transform var(--transition-standard-in);
-      // }
     }
 
     &.is-expanded &-icon {

@@ -1,8 +1,3 @@
-/*
- * The server may answer a `msg_resend_req` with `msgs_state_info` instead of the messages. The request is done
- * then, and nothing of it stays behind: neither the sent message nor the answers it was waiting for.
- */
-
 import '@lib/crypto/crypto.worker';
 import {makeAuthorizedNetworker} from '@/tests/networkerHarness';
 

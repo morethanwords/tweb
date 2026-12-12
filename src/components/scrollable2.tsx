@@ -36,11 +36,6 @@ export default function Scrollable(props: {
   style?: JSX.CSSProperties,
   axis?: 'x' | 'y',
   withBorders?: 'both' | 'top' | 'bottom' | 'manual',
-  /**
-   * Keep `isScrolledToStart` / `isScrolledToEnd` up to date without drawing the borders.
-   * `withBorders` implies it; this is for a consumer that only reads the state off the context
-   * (a floating popup header, say) and doesn't want a border on the scrollable itself.
-   */
   trackEnds?: boolean,
   onScrolledTop?: () => void,
   onScrolledBottom?: () => void,
@@ -104,29 +99,21 @@ export default function Scrollable(props: {
   onCleanup(removeHeavyAnimationListener);
 
   const onScroll = () => {
-    // if(this.debug) {
-    // this.log('onScroll call', this.onScrollMeasure);
-    // }
-
-    // return;
-
     if(isHeavyAnimationInProgress) {
       scrollMeasurement.cancel();
       needCheckAfterAnimation = true;
       return;
     }
 
-    // if(this.onScrollMeasure || ((this.scrollLocked || (!this.onScrolledTop && !this.onScrolledBottom)) && !this.splitUp && !this.onAdditionalScroll)) return;
-    if((!props.onScrolledTop && !props.onScrolledBottom)/*  && !this.splitUp */ && !onScrollCallbacks().length && IS_OVERLAY_SCROLL_SUPPORTED()) return;
+    if((!props.onScrolledTop && !props.onScrolledBottom) && !onScrollCallbacks().length && IS_OVERLAY_SCROLL_SUPPORTED()) return;
     scrollMeasurement.schedule(() => {
       const _scrollPosition = scrollPosition();
-      lastScrollDirection = lastScrollPosition === _scrollPosition ? 0 : (lastScrollPosition < _scrollPosition ? 1 : -1); // * 1 - bottom, -1 - top
+      lastScrollDirection = lastScrollPosition === _scrollPosition ? 0 : (lastScrollPosition < _scrollPosition ? 1 : -1);
       lastScrollPosition = _scrollPosition;
 
       updateThumb(_scrollPosition);
 
-      // lastScrollDirection check is useless here, every callback should decide on its own
-      if(true/*  && lastScrollDirection !== 0 */) {
+      if(true) {
         onScrollCallbacks().forEach((callback) => callback());
       }
 
@@ -137,13 +124,8 @@ export default function Scrollable(props: {
   const checkForTriggers = () => {
     if(!props.onScrolledTop && !props.onScrolledBottom) return;
 
-    // if(this.isHeavyAnimationInProgress) {
-    //   this.onScroll();
-    //   return;
-    // }
-
     const _scrollSize = scrollSize();
-    if(!_scrollSize) { // незачем вызывать триггеры если блок пустой или не виден
+    if(!_scrollSize) {
       return;
     }
 
@@ -152,13 +134,11 @@ export default function Scrollable(props: {
     const _onScrollOffset = onScrollOffset();
     const maxScrollPosition = _scrollSize - _clientSize;
 
-    // this.log('checkForTriggers:', scrollTop, maxScrollTop);
-
-    if(props.onScrolledTop && _scrollPosition <= _onScrollOffset && lastScrollDirection <= 0/* && direction === -1 */) {
+    if(props.onScrolledTop && _scrollPosition <= _onScrollOffset && lastScrollDirection <= 0) {
       props.onScrolledTop();
     }
 
-    if(props.onScrolledBottom && (maxScrollPosition - _scrollPosition) <= _onScrollOffset && lastScrollDirection >= 0/* && direction === 1 */) {
+    if(props.onScrolledBottom && (maxScrollPosition - _scrollPosition) <= _onScrollOffset && lastScrollDirection >= 0) {
       props.onScrolledBottom();
     }
   };
@@ -178,12 +158,10 @@ export default function Scrollable(props: {
     const divider = _scrollSize / _clientSize / 0.75;
     const thumbSize = Math.max(20, _clientSize / divider);
     const value = _scrollPosition / (_scrollSize - _clientSize) * _clientSize;
-    // const b = (scrollPosition + clientSize) / scrollSize;
     const b = _scrollPosition / (_scrollSize - _clientSize);
     const maxValue = _clientSize - thumbSize;
     if(_clientSize < _scrollSize) {
       thumbRef.style.height = thumbSize + 'px';
-      // this.thumb.style.top = `${Math.min(maxValue, value - thumbSize * b)}px`;
       thumbRef.style.transform = `translateY(${Math.min(maxValue, value - thumbSize * b)}px)`;
     } else {
       thumbRef.style.height = '0px';
@@ -202,7 +180,6 @@ export default function Scrollable(props: {
     ref.addEventListener('scroll', (e) => {
       cancelEvent(e);
       setIgnoreScrollEvent(false);
-      // this.addScrollListener();
     }, {capture: true, passive: false, once: true});
   };
 
@@ -248,7 +225,6 @@ export default function Scrollable(props: {
     e.stopPropagation();
     const container = ref;
     if(!e.deltaX && container.scrollWidth > container.clientWidth) {
-      // * scrolling down moves along the line, to the left in RTL
       container.scrollLeft += e.deltaY / 4 * (isDocumentRTL() ? -1 : 1);
       cancelEvent(e);
     }

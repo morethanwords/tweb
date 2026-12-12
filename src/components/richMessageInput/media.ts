@@ -15,7 +15,6 @@ import {isAnimatedWebp} from '@lib/webp/container';
 export type RichMediaUploadTaskItem = ChatInputRichMediaUploadItem & {
   /** Bumped by every start and by a cancel, so a superseded run drops its result. */
   attempt: number,
-  /** What goes up: the file as prepared for it */
   details?: SendFileDetails,
   file: File,
   /**
@@ -32,16 +31,12 @@ export type RichMediaUploadTaskItem = ChatInputRichMediaUploadItem & {
 
 export type RichMediaUploadSession = {
   isCurrent: () => boolean,
-  // `asFile`: the file goes as a file block
   authorize: (files: {file: File, asFile: boolean}[]) => Promise<boolean>,
-  // `asFile`: a file block (`uploadRichMessageMedia`)
   prepare: (details: SendFileDetails, fileName: string, asFile?: boolean) => Promise<PreparedRichMessageMedia>,
   upload: (details: SendFileDetails, fileName: string, asFile?: boolean) => Promise<UploadedRichMessageMedia>,
   cancel: (fileName: string) => void
 };
 
-// a file or an audio is a row, drawn as a bubble draws one: from the local document its upload is
-// prepared with, the upload shown and cancelled by the row
 const isRowItem = (item: RichMediaUploadTaskItem) => item.type === 'audio' || item.type === 'document';
 
 export type RichMediaUploadServices = {
@@ -54,7 +49,6 @@ type RichMediaUploadTask = {
   id: string,
   items: RichMediaUploadTaskItem[],
   session: RichMediaUploadSession,
-  /** Cancelled by the user, kept while Undo can bring the media back. */
   stopped?: boolean
 };
 
@@ -168,11 +162,7 @@ export default class RichMediaUploads {
     void this.run(task);
   }
 
-  /**
-   * The user's cancel. The transfer stops and the media leaves the document as
-   * an undoable edit; the task keeps its files for as long as history can bring
-   * the media back (`reconcile`), and starts over if it does.
-   */
+  // Cancellation is undoable. Keep the task's files while history can restore its media so the upload can restart.
   private stop(task: RichMediaUploadTask) {
     task.stopped = true;
     task.items.forEach((item) => {
@@ -246,7 +236,6 @@ export default class RichMediaUploads {
       if(item.uploadingFileName) {
         this.uploadsByFileName.delete(item.uploadingFileName);
       }
-      // cancelled where a bubble's is, by its row: as the editor's own cancel does
       if((err as ApiError)?.type === 'UPLOAD_CANCELED') {
         this.stop(task);
         return;
@@ -273,7 +262,6 @@ export default class RichMediaUploads {
     return item.uploadingFileName = getFileNameForUpload(uploadFile);
   }
 
-  /** A row's upload prepared: the local document the row is drawn from. */
   private async prepareRow(
     session: RichMediaUploadSession,
     item: RichMediaUploadTaskItem,
@@ -336,9 +324,6 @@ export default class RichMediaUploads {
       const file = normalizeRichMessageMediaFile(inputFile);
       const mimeType = getFileMimeType(file);
       let type = getRichMessageMediaFileType(mimeType, file.name, asFile);
-      // * a photo is one still picture: an animated one goes in as a file, keeping its animation - but for a picture
-      // * put into a collage or a slideshow, a layout of pictures, or in place of a block's picture, where it stays one,
-      // * of its first frame
       if(type === 'photo' && !itemAction && await isAnimatedWebp(file)) {
         type = 'document';
       }
@@ -346,7 +331,6 @@ export default class RichMediaUploads {
       return {file, mimeType, type};
     }));
     if(!isCurrent()) return false;
-    // a collage or a slideshow takes photos and videos only
     if(itemAction && entries.some(({type}) => type !== 'photo' && type !== 'video')) {
       toastNew({langPackKey: 'RichMessage.Error.UnsupportedContent'});
       return false;
@@ -381,7 +365,6 @@ export default class RichMediaUploads {
       });
       return {editor, id, items, session};
     });
-    // what never went in: its previews, and the uploads prepared for its rows
     const releaseTaskPreviews = () => {
       tasks.forEach((task) => {
         task.items.forEach((item) => {

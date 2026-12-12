@@ -1,8 +1,3 @@
-/*
- * A call belongs to the account it was placed or answered on: the tab may switch to another account
- * while it runs. The call is handed managers tied to its account for good (the tab's own follow whichever
- * account it shows), and while it lives what is said about it is taken from its own account only.
- */
 import {describe, expect, it, vi} from 'vitest';
 
 vi.mock('@lib/rootScope', () => ({default: {myId: 77}}));
@@ -52,16 +47,13 @@ describe('callAccount', () => {
     const call = holdCall(other);
     call.setId('700');
 
-    // * the account shown follows the same call - a member of its chat - and sees it otherwise
     expect(takesCallEvent('group_call_participant', [{groupCallId: '700'}], shown)).toBe(false);
     expect(takesCallEvent('group_call_participant', [{groupCallId: 700}], other)).toBe(true);
     expect(takesCallEvent('group_call_update', [{id: '700'}], other)).toBe(true);
     expect(takesCallEvent('group_call_chain_blocks', [{callId: '700'}], shown)).toBe(false);
-    // * anything else is left to the usual rules
     expect(takesCallEvent('group_call_update', [{id: '701'}], other)).toBeUndefined();
     expect(takesCallEvent('history_append', [{peerId: 1}], other)).toBeUndefined();
 
-    // * a P2P call learns its id once requested
     const p2p = holdCall(other);
     expect(takesCallEvent('call_update', [{id: '800'}], shown)).toBeUndefined();
     p2p.setId('800');
@@ -86,7 +78,6 @@ describe('callAccount', () => {
     const other = shown === 1 ? 2 : 1;
     const release = holdEndedCall(other, '900');
 
-    // * the discard that may ask for a rating comes from the call's account, not from the one shown
     expect(takesCallEvent('call_update', [{id: '900'}], other)).toBe(true);
     expect(takesCallEvent('call_update', [{id: '900'}], shown)).toBe(false);
     expect(hasCallInTab()).toBe(false);

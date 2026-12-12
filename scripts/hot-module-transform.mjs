@@ -1,19 +1,7 @@
 /**
- * Dev only: rewrites an app module as the dev server serves it so that a hot update — which runs the module again —
- * keeps what live code holds of its previous evaluation, without the module asking for it (src/helpers/hotRegistry.ts
- * does the keeping). Called by scripts/hot-reload-plugin.mjs on the code the other plugins made of the module; what
- * the module declares is read off its source, so that what a compiler adds (Solid's templates, solid-refresh's
- * component wrappers, an enum's object) is told from what the author wrote.
- *
- * - a top-level `const` whose value is state — anything but literal data and functions, or data the module mutates —
- *   is made once per page: `const x = keepValue(url, 'x', () => (init), '<hash of its code>', () => [what it reads])`;
- * - a top-level `let` that a function reads or writes becomes such a value too, a cell (`{v}`) every use goes through;
- * - every top-level class is registered after the module has run (keepClasses), with the module's functions the
- *   classes hold as values or build their instances with;
- * - its exported functions are registered by the code they reach (keepFunctions), for another module that holds one;
- * - a module that accepts its own updates registers its exports (keepExports).
- *
- * Every edit stays on the line it is on and the calls go at the end, so the source map of the code it gets still holds.
+ * Dev only (called by scripts/hot-reload-plugin.mjs): rewrites an app module as served so that a hot update keeps what
+ * live code holds of its previous evaluation. Every edit stays on its line and the calls go at the end, so the source
+ * map of the code it gets still holds.
  */
 import {parseSync} from 'vite';
 import MagicString from 'magic-string';
@@ -24,10 +12,8 @@ const REGISTRY = '/src/helpers/hotRegistry.ts';
 const FN = new Set(['FunctionExpression', 'ArrowFunctionExpression', 'FunctionDeclaration']);
 const TS_WRAPPERS = new Set(['TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TSTypeAssertion',
   'TSInstantiationExpression', 'ParenthesizedExpression']);
-// what changes the object it is called on
 const MUTATORS = new Set(['push', 'pop', 'shift', 'unshift', 'splice', 'sort', 'reverse', 'fill', 'copyWithin', 'set',
   'add', 'delete', 'clear']);
-// nodes of a type annotation: erased, no reference of theirs is real
 const TYPE_KEYS = new Set(['typeAnnotation', 'returnType', 'typeParameters', 'typeArguments', 'superTypeParameters',
   'superTypeArguments', 'implements', 'decorators']);
 
@@ -50,7 +36,6 @@ function walk(node, enter, parent, key) {
   }
 }
 
-// oxc's parser, the fast way: an ESTree program with UTF-16 offsets
 function parse(code, lang) {
   const {program, errors} = parseSync('module.' + lang, code);
   if(errors.length) throw new Error(errors[0].message);
@@ -59,7 +44,6 @@ function parse(code, lang) {
 
 const hash = (text) => createHash('sha1').update(text).digest('base64url').slice(0, 16);
 
-// the names a pattern declares
 function patternNames(node, out = []) {
   node = unwrap(node);
   if(!node) return out;
@@ -73,7 +57,6 @@ function patternNames(node, out = []) {
   return out;
 }
 
-// whether a node is a name read, not a key, a property name, a label or a declaration's own name
 function isReference(node, parent, key) {
   if(!parent) return true;
   switch(parent.type) {
@@ -105,7 +88,6 @@ function referencedNames(node, names, out = new Set()) {
   return out;
 }
 
-// literal data and functions: what each evaluation makes again with no loss
 function isCode(node) {
   node = unwrap(node);
   if(!node) return true;
@@ -125,7 +107,6 @@ function isCode(node) {
   }
 }
 
-// a name, or a property read off one, with no call on the way
 function isAlias(node) {
   node = unwrap(node);
   while(node?.type === 'MemberExpression') {
@@ -149,14 +130,12 @@ function containsAwait(node) {
   return found;
 }
 
-// the name at the root of `a.b.c` / `a[b].c`
 function rootName(node) {
   node = unwrap(node);
   while(node && (node.type === 'MemberExpression' || TS_WRAPPERS.has(node.type))) node = unwrap(node.object ?? node.expression);
   return node?.type === 'Identifier' ? node.name : undefined;
 }
 
-/** The top-level names whose object or array the module changes: it is state, not a table */
 function mutatedNames(ast) {
   const out = new Set();
   walk(ast, (n) => {
@@ -173,7 +152,6 @@ function mutatedNames(ast) {
   return out;
 }
 
-// what a call changes that is not its receiver: `Object.assign(target, ...)` and the like
 function changedArgument(call) {
   const callee = unwrap(call.callee);
   if(callee.type !== 'MemberExpression' || callee.computed || unwrap(callee.object).type !== 'Identifier') return;
@@ -192,14 +170,8 @@ const ANONYMOUS_DEFAULT = '__hotDefault';
 // defineSolidElement swaps the component into the element class it registered first (swapComponentFromHMR)
 const SELF_UPDATING = /(^|\/)solidjs\/defineSolidElement(\.tsx?)?$/;
 
-// what every evaluation shares or that patches itself: no dependency to compare
 const STABLE_KINDS = new Set(['state', 'let', 'class', 'component', 'namespace']);
 
-/**
- * What the module declares at its top level, from its source: each name's kind —
- * import, fn (a function, code), class, state (kept), table (data made again), let (kept as a cell when a function uses
- * it) — and the nodes to read references off.
- */
 function analyzeSource(source, lang) {
   const ast = parse(source, lang);
   const bindings = new Map();
@@ -231,7 +203,6 @@ function analyzeSource(source, lang) {
       }
       if(declaration.id) exportedLocals.add(declaration.id.name);
       else if(FN.has(declaration.type)) {
-        // a function with no name of its own: the served code names it (anonymousDefault)
         set(ANONYMOUS_DEFAULT, {kind: 'fn', node: declaration});
         exportedLocals.add(ANONYMOUS_DEFAULT);
         continue;
@@ -253,7 +224,6 @@ function analyzeSource(source, lang) {
         set(declaration.id.name, {kind: 'table', node: declaration});
         break;
       case 'TSModuleDeclaration':
-        // a namespace with state of its own: made anew and filled again every evaluation (keepNamespaces)
         if(declaration.id?.type === 'Identifier' && declaration.body?.type === 'TSModuleBlock' && namespaceHoldsState(declaration.body)) {
           set(declaration.id.name, {kind: 'namespace', node: declaration});
         }
@@ -269,12 +239,8 @@ function analyzeSource(source, lang) {
           else if(init.type === 'ClassExpression') kind = 'class';
           else if(containsAwait(init)) kind = 'table';
           else if(isCode(init) && !isEmptyContainer(init)) kind = 'table';
-          // another name for what is declared elsewhere (`const STORY = MESSAGE`, `const Emoji = Versions['']`): no
-          // state of its own, read anew from what it names every evaluation
           else if(isAlias(init)) kind = 'alias';
-          // what the module hands itself over through `import.meta.hot.data`: each evaluation reads it anew
           else if(/import\.meta\.hot\??\.data/.test(slice(source, init))) kind = 'table';
-          // a factory that takes the update itself: run again, it hands back what its first run made, updated
           else if(init.type === 'CallExpression' && unwrap(init.callee).type === 'Identifier' &&
             SELF_UPDATING.test(bindings.get(unwrap(init.callee).name)?.source ?? '')) kind = 'table';
           else kind = 'state';
@@ -284,7 +250,6 @@ function analyzeSource(source, lang) {
     }
   }
 
-  // a table the module changes is state, through another name for it too
   for(let name of mutatedNames(ast)) {
     for(let hops = 0; bindings.get(name)?.kind === 'alias' && hops < 10; ++hops) name = rootName(bindings.get(name).init);
     const info = bindings.get(name);
@@ -295,7 +260,6 @@ function analyzeSource(source, lang) {
   return {ast, bindings, exportedLocals, selfAccepting};
 }
 
-// a `let`, or a const that is not literal data or a function, among the namespace's own declarations
 function namespaceHoldsState(block) {
   return block.body.some((statement) => {
     const declaration = statement.type === 'ExportNamedDeclaration' ? statement.declaration : statement;
@@ -304,11 +268,9 @@ function namespaceHoldsState(block) {
   });
 }
 
-// the top-level statements a function body can take as they are: no declaration of the module's own in them
 const WRAPPABLE = new Set(['ExpressionStatement', 'IfStatement', 'ForStatement', 'ForOfStatement', 'ForInStatement',
   'WhileStatement', 'DoWhileStatement', 'BlockStatement', 'TryStatement', 'SwitchStatement']);
 
-// no `var` or function declaration that would leave the module's scope for the function's, no top-level await
 function wrappable(statement) {
   let ok = true;
   walk(statement, (n) => {
@@ -319,8 +281,6 @@ function wrappable(statement) {
   return ok;
 }
 
-// whether an expression acts on one of `names`: calls a method of it, assigns to it or to a property of it, updates or
-// deletes one, hands it to `Object.assign` and the like (not inside a function it makes: that runs later, if at all)
 function actsOn(expression, names) {
   let found = false;
   walk(expression, (n) => {
@@ -343,10 +303,6 @@ function patternNamesOfDeclaration(declaration) {
   return declaration.id ? [declaration.id.name] : [];
 }
 
-/**
- * What a piece of the module is made with, followed through the module's own functions: their code (`text`) and what
- * they read that another evaluation could give differently (`deps`: imports, the module's tables).
- */
 function madeWith(roots, analysis, source) {
   const {bindings} = analysis;
   const names = new Set(bindings.keys());
@@ -360,11 +316,9 @@ function madeWith(roots, analysis, source) {
     seen.add(name);
     const info = bindings.get(name);
     if(!info) continue;
-    // another name for a part of kept state reads what that state holds now: no code of it to compare
     if(info.kind === 'alias' && STABLE_KINDS.has(bindings.get(rootName(info.init))?.kind)) continue;
     if(info.kind === 'import' || info.kind === 'table' || info.kind === 'alias') {
       deps.add(name);
-      // a table of the module's own is code too (`{run: () => helper()}`): its text, and what its functions call
       if(info.kind === 'table' && info.node) {
         texts.set(name, slice(source, info.node));
         referencedNames(info.node, names).forEach((ref) => queue.push(ref));
@@ -373,25 +327,15 @@ function madeWith(roots, analysis, source) {
       texts.set(name, slice(source, info.node));
       referencedNames(info.node, names).forEach((ref) => queue.push(ref));
     } else if(info.kind === 'class') {
-      // patched in place and one family across evaluations: what was made with its static methods compares by their
-      // version (keepClasses' `statics`)
       deps.add(name);
     }
-    // a component renders its latest version, state and lets are the same object every evaluation
   }
   return {texts, deps: [...deps].sort()};
 }
 
-/**
- * The names a class holds as values or builds its instances with: everything its constructor, field initializers,
- * static blocks and `extends` read, what a method hands out (an argument, an assignment, a returned or stored value)
- * and the factory whose result a method stores on the instance — not what a method only calls (the method is patched,
- * and calls the new one) nor what a closure made inside a method reads (such a closure keeps the old code: the stated
- * limit).
- */
+/** The names a class holds as values or builds instances with: not what a method only calls (it is patched) nor what a closure made in a method reads (stated limit) */
 function classHeldNames(classNode, names, ownClasses) {
   const out = new Set();
-  // a superclass of the module's own is patched with it, and `extends` calls none of its static methods
   if(classNode.superClass) referencedNames(classNode.superClass, names).forEach((name) => !ownClasses.has(name) && out.add(name));
   for(const member of classNode.body.body) {
     if(member.type === 'MethodDefinition' && member.kind !== 'constructor') {
@@ -409,14 +353,11 @@ function classHeldNames(classNode, names, ownClasses) {
         );
         if(escapes) out.add(n.name);
       });
-      // what a method stores on the instance from a factory (`this.audio = createChatAudio(...)`): the instance holds
-      // what the old factory made
       walk(body, (n) => {
         if(n !== body && FN.has(n.type)) return false;
         if(n.type !== 'AssignmentExpression' || unwrap(n.left).type !== 'MemberExpression' || unwrap(unwrap(n.left).object).type !== 'ThisExpression') return;
         const value = unwrap(n.right);
         if(value?.type !== 'CallExpression') return;
-        // a factory of the module or an import, or one a class or an object holds (`CustomEmojiElement.create()`)
         const factory = rootName(value.callee);
         if(names.has(factory)) out.add(factory);
       });
@@ -427,11 +368,6 @@ function classHeldNames(classNode, names, ownClasses) {
   return out;
 }
 
-/**
- * The markup each part of a served class makes through Solid's templates, which an edit of the markup alone changes
- * while the code that makes it stays as it was: '' for its constructor and field initializers (what the live instances
- * were built with), and each instance method by name
- */
 function classMarkup(classNode, templates) {
   const out = {};
   const add = (key, node) => {
@@ -449,10 +385,7 @@ function classMarkup(classNode, templates) {
   return Object.fromEntries(Object.entries(out).map(([key, text]) => [key, hash(text)]));
 }
 
-/**
- * The methods a class calls as it makes an instance — `this.x(...)` in its constructor or a field initializer, not in a
- * closure made there: part of the construction, which the live instances have been through (an edit of one reloads)
- */
+// Edits to methods called during construction require a reload because existing instances already ran them.
 function constructionCalls(classNode) {
   const out = new Set();
   const visit = (root) => walk(root, (n) => {
@@ -468,14 +401,11 @@ function constructionCalls(classNode) {
   return [...out];
 }
 
-/** A class's static fields whose initializer may do something (a call, `new`): made once per page, as top-level state */
 function staticStateFields(classNode) {
   return classNode.body.body.filter((member) => member.type === 'PropertyDefinition' && member.static && !member.computed &&
     member.value && !isCode(member.value) && !containsAwait(member.value)).map((member) => ({name: member.key.name, init: member.value}));
 }
 
-// where a static field's initializer is in the served code: a field still, an assignment in a static block (what a
-// compiler makes of a field without define semantics), or one after the class
 function servedStaticInits(served, className) {
   const out = new Map();
   const isTarget = (node) => {
@@ -506,18 +436,13 @@ function servedStaticInits(served, className) {
   return out;
 }
 
-// the top-level runtime names of the code being served (what a thunk may name), and their declarators
 function analyzeServed(code) {
   const ast = parse(code, 'js');
   const names = new Set();
   const declarators = new Map();
   const defaults = [];
-  // `export {a as b} from 'x'`, `export * from 'x'`, `export * as ns from 'x'`: what the module hands on of another
   const reexports = [];
-  // what it exports of its own top level (a compiler may have made an import of a re-export): exported name, local name
   const exportEntries = [];
-  // its classes, by name, and Solid's templates: the markup a JSX expression makes, hoisted out of the code that makes
-  // it (`var _tmpl$2 = template('<form class=...>')`)
   const classes = new Map();
   const templates = new Map();
   const nameOf = (node) => node.type === 'Literal' ? node.value : node.name;
@@ -569,10 +494,6 @@ function analyzeServed(code) {
 
 const cellName = (name) => '__hotLet$' + name;
 
-/**
- * The uses of top-level `let`s a function reads or writes, to go through a cell: Babel's scope analysis finds them
- * exactly (a name shadowed in a function is another variable). Returns the names it cells and the edits.
- */
 function cellLets(code, letNames) {
   const require = createRequire(import.meta.url);
   const babel = require('@babel/core');
@@ -584,20 +505,18 @@ function cellLets(code, letNames) {
       for(const name of letNames) {
         const binding = path.scope.getBinding(name);
         if(!binding || (binding.kind !== 'let' && binding.kind !== 'var') || binding.path.parentPath?.parentPath !== path) continue;
-        // a destructuring `let` cannot become one cell: left as it is, its uses too
         if(binding.path.node.id?.type !== 'Identifier') continue;
         const uses = [...binding.referencePaths, ...binding.constantViolations];
         const inClosure = (p) => !!p.findParent((parent) => parent.isFunction() || parent.isClassProperty() ||
           parent.isClassPrivateProperty() || parent.isStaticBlock());
         if(!uses.some(inClosure)) continue;
-        // an export of it would export the cell: leave it as it is
         if(binding.referencePaths.some((p) => p.parentPath.isExportSpecifier())) continue;
         celled.add(name);
         const replacement = cellName(name) + '.v';
         const replace = (node, parent) => {
           const shorthand = parent?.type === 'ObjectProperty' && parent.shorthand && (parent.value === node || parent.key === node ||
             (parent.value?.type === 'AssignmentPattern' && parent.value.left === node));
-          // a bare call keeps no receiver: `callback()` must not become a call on the cell
+          // Strip the cell receiver from bare calls and tags so their original `this` is preserved.
           const callee = (parent?.type === 'CallExpression' || parent?.type === 'OptionalCallExpression') && parent.callee === node ||
             (parent?.type === 'TaggedTemplateExpression' && parent.tag === node);
           if(shorthand) {
@@ -621,21 +540,18 @@ function cellLets(code, letNames) {
           const node = violation.node;
           if(node.type === 'AssignmentExpression') targets(node.left, node);
           else if(node.type === 'ForOfStatement' || node.type === 'ForInStatement') targets(node.left, node);
-          // UpdateExpression: its argument is a reference too
         }
       }
       path.stop();
     }
   });
 
-  // one edit per place: a name both read and written (`x++`) is listed twice
   const unique = new Map();
   for(const edit of edits) unique.set(edit.start, edit);
   return {celled, edits: [...unique.values()]};
 }
 
-// from the end, so the offsets before each edit hold; at one offset an insertion goes before the replacement and before
-// what an earlier insertion put there. What the code had keeps its place in the source map
+// from the end, so the offsets before each edit hold; at one offset an insertion goes before the replacement
 function applyEdits(code, edits) {
   const out = new MagicString(code);
   edits.sort((a, b) => b.start - a.start || b.end - a.end);
@@ -646,7 +562,6 @@ function applyEdits(code, edits) {
   return out;
 }
 
-// what the registry compares by name once the module has run
 const thunk = (names) => names.length ? `() => ({${names.join(', ')}})` : undefined;
 
 /**
@@ -660,10 +575,7 @@ export function transformForHot(source, code, options) {
 }
 
 /**
- * The same, with the source map of the edits for the dev server to lay over the code's own where they move code along
- * its lines (`id`: the module, for the map). No line ever moves; where no column of the module's own code does either
- * — the calls only added at the ends of lines, as in most modules — the code's own map is right as it is (`map: null`),
- * and the dev server is spared laying a map over it, which it pays for every module it serves.
+ * The same, with the source map of the edits (`map: null` when no column of the module's own code moves)
  * @param {string} source
  * @param {string} code
  * @param {{lang: 'ts' | 'tsx' | 'js' | 'jsx', id: string}} options
@@ -675,7 +587,6 @@ export function transformForHotWithMap(source, code, options) {
   return {code: out.toString(), map: movesCode ? out.generateMap({hires: 'boundary', source: options.id}) : null};
 }
 
-// nothing but blanks from a position to the end of its line: text added there moves nothing along the line
 const LINE_END = /[ \t]*(?:\r?\n|$)/y;
 const atLineEnd = (code, position) => {
   LINE_END.lastIndex = position;
@@ -686,7 +597,6 @@ function hotTransform(source, code, {lang}) {
   const analysis = analyzeSource(source, lang);
   const {bindings, exportedLocals} = analysis;
   const served = analyzeServed(code);
-  // an anonymous default function gets a name, for keepFunctions to register it by
   if(bindings.get(ANONYMOUS_DEFAULT)) {
     const statement = served.ast.body.find((each) => each.type === 'ExportDefaultDeclaration' && FN.has(each.declaration.type) && !each.declaration.id);
     if(statement) {
@@ -705,8 +615,7 @@ function hotTransform(source, code, {lang}) {
     }
   }
 
-  // solid-refresh: it makes a module with components accept its own updates, and each component a proxy that renders
-  // the latest version — the same across evaluations, as a patched class is, never code that went stale
+  // solid-refresh's proxies render the latest version, so they are the same across evaluations
   const components = new Set([...code.matchAll(/\b(?:const|let|var)\s+([\w$]+)\s*=\s*_?\$\$component\(/g)].map((match) => match[1]));
   for(const name of components) {
     const info = bindings.get(name);
@@ -714,10 +623,9 @@ function hotTransform(source, code, {lang}) {
   }
   const selfAccepting = analysis.selfAccepting || /\$\$refresh\(/.test(code);
   const edits = served.edits;
-  const stable = new Set(); // names every evaluation shares: no dep to compare
+  const stable = new Set();
   const runtimeDeps = (deps) => deps.filter((name) => served.names.has(name) && !stable.has(name));
 
-  // lets a function uses: cells
   const letNames = [...bindings].filter(([name, info]) => info.kind === 'let' && !exportedLocals.has(name) && served.declarators.get(name)).map(([name]) => name);
   let celled = new Set();
   if(letNames.length) {
@@ -726,13 +634,10 @@ function hotTransform(source, code, {lang}) {
     edits.push(...result.edits);
   }
 
-  // top-level statements that act on what the module keeps: made once, with the state. A table such a statement reads
-  // is kept with it — the statement acted on the first evaluation's (`aliases.unshift(...)` on a table's arrays,
-  // through another name), and a table made anew would miss what it did
+  // made once, with the state; a table such a statement reads is kept with it, since the statement acted on the first one
   const allNames = new Set(bindings.keys());
   const keptNames = () => {
     const out = new Set([...[...bindings].filter(([name, info]) => info.kind === 'state' && served.names.has(name)).map(([name]) => name), ...celled]);
-    // another name for kept state or a part of it: what a statement does through it, it does to the state
     for(let grew = true; grew;) {
       grew = false;
       for(const [name, info] of bindings) {
@@ -761,10 +666,7 @@ function hotTransform(source, code, {lang}) {
 
   for(const [name, info] of bindings) if(info.kind === 'state' || celled.has(name)) stable.add(name);
 
-  // a dynamic import imports by the URL its evaluation named, which Vite stamped before any later edit: code an earlier
-  // evaluation made (kept state, a field's arrow function, a held method, a listener) would load the module as it was
-  // then — a kept tab's `getComponentModule` its old code for good. Every run registers the module's imports anew,
-  // stamped by Vite, and each one calls the latest by its specifier (an edit adding one shifts no other)
+  // a dynamic import loads the URL its evaluation named, stamped before any later edit: every run registers the imports anew
   const lateImports = {};
   walk(served.ast, (n) => {
     if(n.type !== 'ImportExpression') return;
@@ -790,7 +692,6 @@ function hotTransform(source, code, {lang}) {
     return [{start: init.start, end: init.start, text: head}, {start: init.end, end: init.end, text: ')' + tail}];
   };
 
-  // state consts: kept
   const keptDeclarators = new Set();
   for(const [name, info] of bindings) {
     if(info.kind !== 'state' || info.isDefault) continue;
@@ -801,26 +702,22 @@ function hotTransform(source, code, {lang}) {
     const init = served_.declarator.init;
     const callee = init.type === 'CallExpression' && unwrap(init.callee);
     if(callee?.type === 'Identifier' && /^_?\$\$context$/.test(callee.name) && init.arguments.length === 3) {
-      // solid-refresh registers a context on every evaluation and invalidates the update when one is missing: keep the
-      // context itself, let the registration run
+      // Keep the context but rerun Solid Refresh's registration, which invalidates updates when a context is missing.
       edits.push(...keep(key, init.arguments[2], info.init));
     } else {
       edits.push(...keep(key, init, info.init));
     }
   }
 
-  // `export default <state>`
   const defaultInfo = bindings.get('default');
   if(defaultInfo?.isDefault && served.defaults.length === 1) {
     edits.push(...keep('default', served.defaults[0], defaultInfo.init));
   }
 
-  // celled lets: the declaration makes the cell
   for(const name of celled) {
     const info = bindings.get(name);
     const {declarator} = served.declarators.get(name);
     if(declarator.id.type !== 'Identifier') {
-      // a destructuring `let` cannot become one cell: leave it (rare)
       continue;
     }
     edits.push({start: declarator.id.start, end: declarator.id.end, text: cellName(name)});
@@ -832,7 +729,6 @@ function hotTransform(source, code, {lang}) {
     }
   }
 
-  // the statements found above: run once, with the state
   let statementIndex = 0;
   for(const statement of wrapped) {
     const text = code.slice(statement.start, statement.end);
@@ -843,10 +739,8 @@ function hotTransform(source, code, {lang}) {
     edits.push({start: statement.end, end: statement.end, text: `}, ${JSON.stringify(fingerprint)}${depsThunk ? ', ' + depsThunk : ''});`});
   }
 
-  // classes, with what they hold
   const trailer = [];
-  // how many there were: one the edit removed leaves its effect on the kept state. Every module says it, none or not: an
-  // edit may remove the last of them with the state they acted on
+  // every module says how many: an edit may remove the last of them
   trailer.push(`__hotStatements(__hotUrl, ${statementIndex});`);
   const classNames = [...bindings].filter(([name, info]) => info.kind === 'class' && served.names.has(name)).map(([name]) => name);
   if(classNames.length) {
@@ -854,7 +748,6 @@ function hotTransform(source, code, {lang}) {
     const held = new Set();
     for(const name of classNames) classHeldNames(bindings.get(name).node, names, new Set(classNames)).forEach((ref) => held.add(ref));
     const {texts, deps} = madeWith([...held], analysis, source);
-    // each function by name, for the reload to say which
     const sources = Object.fromEntries([...texts].sort(([a], [b]) => a < b ? -1 : 1).map(([name, code]) => [name, hash(code)]));
     const depsThunk = thunk(runtimeDeps(deps));
     const construction = {};
@@ -862,7 +755,6 @@ function hotTransform(source, code, {lang}) {
       const calls = constructionCalls(bindings.get(name).node);
       if(calls.length) construction[name] = calls;
     }
-    // per method, what it reads of the module: a copy a live instance holds of it (bound, a listener) keeps that
     const methods = {};
     const methodDeps = new Set();
     for(const name of classNames) {
@@ -877,8 +769,6 @@ function hotTransform(source, code, {lang}) {
       }
       if(Object.keys(info).length) methods[name] = info;
     }
-    // each class's static methods as code: their text, and the module functions and tables they reach — what was made
-    // with one is made with all that
     const statics = {};
     for(const name of classNames) {
       const members = bindings.get(name).node.body.body.filter((member) => member.static &&
@@ -909,7 +799,6 @@ function hotTransform(source, code, {lang}) {
     while(args[args.length - 1] === 'undefined') args.pop();
     trailer.push(`__hotClasses(__hotUrl, {${classNames.join(', ')}}${args.map((arg) => ', ' + arg).join('')});`);
 
-    // static fields that do something as they are made: kept like top-level state
     for(const name of classNames) {
       const fields = staticStateFields(bindings.get(name).node);
       if(!fields.length) continue;
@@ -921,11 +810,9 @@ function hotTransform(source, code, {lang}) {
     }
   }
 
-  // namespaces with state: running the module again reloads
   const namespaces = [...bindings].filter(([name, info]) => info.kind === 'namespace' && served.names.has(name)).map(([name]) => name);
   if(namespaces.length) trailer.push(`__hotNamespaces(__hotUrl, ${JSON.stringify(namespaces)});`);
 
-  // its exported functions, by the code they reach: what another module holds of one compares by it
   const exportedFunctions = [...exportedLocals].filter((name) => bindings.get(name)?.kind === 'fn' && served.names.has(name));
   if(exportedFunctions.length) {
     const infos = {};
@@ -941,13 +828,11 @@ function hotTransform(source, code, {lang}) {
     trailer.push(`__hotFunctions(__hotUrl, () => ({${exportedFunctions.join(', ')}}), ${JSON.stringify(infos)}${depsThunk ? ', ' + depsThunk : ''});`);
   }
 
-  // a module that accepts its own updates: its exports
   const reexportImports = [];
   if(selfAccepting) {
     const entries = served.exportEntries
     .filter(({local}) => served.names.has(local) && !celled.has(local))
     .map(({exported, local}) => exported === local ? local : `${JSON.stringify(exported)}: ${local}`);
-    // what it hands on of other modules: their namespaces, read under names of its own
     const nameOf = (node) => node.type === 'Literal' ? node.value : node.name;
     served.reexports.forEach((statement, index) => {
       const namespace = '__hotReexport$' + index;
@@ -961,15 +846,14 @@ function hotTransform(source, code, {lang}) {
         }
       }
     });
-    // none left is a change too: an edit may remove the last of them
+    // Register even an empty export set so removing the last export is detected.
     trailer.push(`__hotExports(__hotUrl, () => ({${entries.join(', ')}}));`);
   }
 
   const prelude = `import {keepValue as __hotKeep, keepClasses as __hotClasses, keepExports as __hotExports, keepFunctions as __hotFunctions, keepNamespaces as __hotNamespaces, keepStatement as __hotStatement, endStatements as __hotStatements, beginEvaluation as __hotBegin, keepImports as __hotImports, latestImport as __hotImport} from ${JSON.stringify(REGISTRY)};${reexportImports.join('')}const __hotUrl = import.meta.url;__hotBegin(__hotUrl);${
     Object.keys(lateImports).length ? `__hotImports(__hotUrl, {${Object.entries(lateImports).map(([specifier, text]) => `${JSON.stringify(specifier)}: () => ${text}`).join(', ')}});` : ''
   }`;
-  // at the end of the line the first import ends on, if nothing follows it there: no column of the module's own code
-  // moves then, and the imports run before its code wherever they stand
+  // at the end of the first import's line, if nothing follows: no column of the module's own code moves
   const first = served.ast.body[0];
   const preludeAt = first?.type === 'ImportDeclaration' && atLineEnd(code, first.end) ? first.end : 0;
   edits.push({start: preludeAt, end: preludeAt, text: prelude});

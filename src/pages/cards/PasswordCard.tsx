@@ -36,11 +36,6 @@ type Spec = Extract<CardSpec, {name: 'password'}>;
 
 const TEST = false;
 
-/**
- * Card variant of `pagePassword`. Single password input over a `PasswordMonkey`
- * animation, with a "forgot password" link that leads to `emailRecover` (or to
- * full account reset if recovery isn't available).
- */
 export default function PasswordCard(_props: {spec: Spec}) {
   const {managers, navigate, toIm, isLeaving} = useAuthFlow();
 
@@ -50,7 +45,6 @@ export default function PasswordCard(_props: {spec: Spec}) {
 
   let getStateInterval: number | undefined;
   let state: AccountPassword;
-  // * the state on its way: the one a check waits for when it comes before it
   let statePromise: Promise<AccountPassword> | undefined;
   let resetLoading = false;
   // * an answer that comes after the card has gone - dropped, once the sign-in over the app was closed -
@@ -58,14 +52,9 @@ export default function PasswordCard(_props: {spec: Spec}) {
   let gone = false;
   const isGone = () => gone || isLeaving();
 
-  /* ---------- state ---------- */
-
   const [submitting, setSubmitting] = createSignal(false);
   const [nextKey, setNextKey] = createSignal<LangPackKey>('Login.Next');
-  // * what is not the password being wrong: too many tries, or a failure - a sentence, so a line under the field
   const [errorContent, setErrorContent] = createSignal<JSX.Element>();
-
-  /* ---------- input ---------- */
 
   const passwordInputField = new PasswordInputField({
     label: 'LoginPassword',
@@ -73,15 +62,12 @@ export default function PasswordCard(_props: {spec: Spec}) {
   });
   const passwordInput = passwordInputField.input as HTMLInputElement;
 
-  /* ---------- forgot link ---------- */
-
   const resetLink = i18n('ForgotPassword', [
     anchorCallback(() => {
       if(resetLoading) return;
       resetLoading = true;
 
       managers.passwordManager.requestRecovery().then((res) => {
-        // * the card left meanwhile (Cancel): the way it went stays
         if(isGone()) {
           return;
         }
@@ -144,8 +130,6 @@ export default function PasswordCard(_props: {spec: Spec}) {
   ]);
   resetLink.classList.add(styles.forgotLink);
 
-  /* ---------- state polling (session relevance) ---------- */
-
   function getState() {
     if(isGone()) {
       return;
@@ -159,7 +143,6 @@ export default function PasswordCard(_props: {spec: Spec}) {
       return;
     }
 
-    // * a failed one is asked again by the next poll, or by the check that needs it
     const promise = statePromise = forgetFailedRequest(
       managers.passwordManager.getState(),
       () => statePromise,
@@ -169,7 +152,6 @@ export default function PasswordCard(_props: {spec: Spec}) {
       state = _state;
 
       if(state.hint) {
-        // the user's own words: they order by their own direction
         const hint = htmlToSpan(wrapEmojiText(state.hint));
         setDirection(hint);
         replaceContent(passwordInputField.label, hint);
@@ -207,8 +189,6 @@ export default function PasswordCard(_props: {spec: Spec}) {
     );
   }
 
-  /* ---------- submit ---------- */
-
   function onSubmit(e?: Event) {
     if(e) cancelEvent(e);
 
@@ -223,7 +203,7 @@ export default function PasswordCard(_props: {spec: Spec}) {
     setErrorContent(undefined);
 
     const value = passwordInput.value;
-    passwordInputField.setValueSilently('' + Math.random()); // prevent saving suggestion
+    passwordInputField.setValueSilently('' + Math.random());
     passwordInputField.setValueSilently(value);
 
     checkPassword(value).then((response) => {
@@ -233,7 +213,6 @@ export default function PasswordCard(_props: {spec: Spec}) {
             clearInterval(getStateInterval);
             getStateInterval = undefined;
           }
-          // * the monkey stays until the card is gone (`onCleanup`): the client fades in over it
           toIm();
           break;
         default:
@@ -252,7 +231,6 @@ export default function PasswordCard(_props: {spec: Spec}) {
       passwordInputField.input.classList.add('error');
       setNextKey('Login.Next');
 
-      // * only a password the server turned down is called incorrect
       const floodError = tooManyAttempts(err);
       if(floodError) {
         setErrorContent(floodError);
@@ -277,8 +255,6 @@ export default function PasswordCard(_props: {spec: Spec}) {
       return onSubmit();
     }
   });
-
-  /* ---------- lifecycle ---------- */
 
   let cancelFocus: (() => void) | undefined;
   onMount(() => {

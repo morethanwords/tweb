@@ -34,7 +34,6 @@ export default class WheelClassifier {
 
     const ev = this.events;
 
-    // интервалы
     const intervals: number[] = [];
     for(let i = 1; i < ev.length; i++) {
       intervals.push(ev[i].t - ev[i - 1].t);
@@ -42,7 +41,6 @@ export default class WheelClassifier {
 
     const avgInterval = avg(intervals);
 
-    // затухание дельты
     let decayCount = 0;
     for(let i = 1; i < ev.length; i++) {
       if(ev[i].d < ev[i - 1].d) decayCount++;
@@ -50,7 +48,6 @@ export default class WheelClassifier {
 
     const decayRatio = decayCount / (ev.length - 1);
 
-    // разброс дельт
     const deltas = ev.map(e => e.d);
     const deltaStd = stddev(deltas);
     const deltaAvg = avg(deltas);

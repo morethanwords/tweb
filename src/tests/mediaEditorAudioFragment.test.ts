@@ -1,8 +1,3 @@
-/*
- * An edited video keeps its sound by decoding the source's audio in an AudioContext. The context is
- * only a decoder there: left open, it keeps the audio device and its rendering thread running for as
- * long as the tab lives - one more for every video sent from the editor with its sound on.
- */
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 import extractAudioFragment from '@components/mediaEditor/finalRender/extractAudioFragment';
 

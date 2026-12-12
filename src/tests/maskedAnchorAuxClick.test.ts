@@ -34,7 +34,6 @@ describe('masked anchor aux click', () => {
     document.body.replaceChildren();
   });
 
-  // in the tab, and in a Document PiP window the client moved into, which takes its links there
   test.each([
     ['', (callback: (win: Window) => void) => callback(window)],
     [' in the window the client moved into', withAppInFrame]
@@ -49,7 +48,6 @@ describe('masked anchor aux click', () => {
     expect(event.defaultPrevented).toBe(true);
   }));
 
-  // a web-page box keeps the same handler in its dataset instead of an inline attribute
   test('asks before a middle click opens a masked web-page box', () => {
     const box = makeAnchor({'data-callback': 'showMaskedAlert'});
 
@@ -66,7 +64,6 @@ describe('masked anchor aux click', () => {
     expect(event.defaultPrevented).toBe(false);
   });
 
-  // the alert names `anchor.href`, so it must not answer for a link the user did not click
   test('leaves a plain link nested in a masked box to the browser', () => {
     const box = makeAnchor({'data-callback': 'showMaskedAlert'});
     const nested = document.createElement('a');
@@ -85,7 +82,6 @@ describe('masked anchor aux click', () => {
     expect(showMaskedAlert).not.toHaveBeenCalled();
   });
 
-  // hidden links (a non-contact's message) are swallowed before this listener runs
   test('keeps its hands off an already cancelled click', () => {
     const anchor = makeAnchor({onclick: 'showMaskedAlert(this)'});
     anchor.addEventListener('auxclick', (e) => e.preventDefault());

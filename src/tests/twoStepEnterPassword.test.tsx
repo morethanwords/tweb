@@ -10,7 +10,6 @@ const mocks = vi.hoisted(() => ({
   getState: vi.fn(),
   createTab: vi.fn(),
   tab: undefined as any,
-  // * the step is in the settings' history: not closed, not gone back from
   shown: true
 }));
 
@@ -43,7 +42,6 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-/** Opens Settings > Two-Step Verification for an account with a password, types it and presses Continue */
 async function openAndSubmit(password = 'right password') {
   mocks.shown = true;
   mocks.tab = {
@@ -87,7 +85,6 @@ describe('settings: two-step verification password', () => {
   });
 
   it('asks for new SRP parameters and checks once more when the server has spent them', async() => {
-    // * the tab's own first poll still answers the state it was opened with
     mocks.getState.mockResolvedValueOnce(STATE_1).mockResolvedValue(STATE_2);
     mocks.check.mockImplementation(checkWithSpentFirstSrp);
 
@@ -106,7 +103,6 @@ describe('settings: two-step verification password', () => {
     await openAndSubmit();
     expect(mocks.check).toHaveBeenCalledTimes(1);
 
-    // * the step is left while the new parameters are on their way: a try the server counts is not spent for it
     mocks.shown = false;
     fresh.resolve(STATE_2);
     await flush();

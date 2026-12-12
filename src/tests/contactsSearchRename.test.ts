@@ -4,10 +4,6 @@ import type {User} from '@layer';
 import noop from '@helpers/noop';
 import {makeContactUser, makeContactsAnswer, makeUserSavingManager} from '@/tests/helpers/contactsManager';
 
-// Contact search (the Contacts tab, the sidebar's search, pickers) looks a contact up by the words they were indexed
-// with when they joined the list. A contact renamed afterwards (Edit Contact), or one who took a new username, was
-// still found by the old name only, for the rest of the session.
-
 const USER_ID = 10 as UserId;
 
 const contact = (first_name: string, username?: string): User.user => ({

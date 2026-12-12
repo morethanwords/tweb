@@ -8,10 +8,6 @@ export type DeactivatedScreen = {
   onClick: () => void
 };
 
-/**
- * The screen over a tab the app cannot go on in as it is - another tab or app took over, a newer version runs
- * elsewhere, the app did not load: the page goes grey under a word on why, and a click anywhere does `onClick`
- */
 export function showDeactivatedScreen({title, subtitle, onClick}: DeactivatedScreen) {
   document.body.classList.add('deactivated');
 

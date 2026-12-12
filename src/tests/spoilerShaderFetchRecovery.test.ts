@@ -44,9 +44,6 @@ describe('spoiler shader fetch recovery', () => {
     const core = makeCore();
     await expect(core.init()).rejects.toThrow('network');
 
-    // the whole bug: `shaderTexts[url] ??= fetch(...)` used to keep handing the dead promise to
-    // every later attempt, so one stalled request disabled spoilers — and therefore every chat
-    // containing one — for the rest of the session
     expect(getShaderTexts()[VERTEX_URL]).toBeUndefined();
     expect(getShaderTexts()[FRAGMENT_URL]).toBeUndefined();
 
@@ -72,8 +69,6 @@ describe('spoiler shader fetch recovery', () => {
     const core = makeCore();
     const readyResult = core.init() as Promise<boolean>;
 
-    // `wrapMediaSpoiler` awaits this result; bounding it is what keeps a silent renderer from
-    // parking the message batch — and with it the chat's whole peer change
     await expect(withTimeout(readyResult, 10, 'timed-out')).resolves.toBe('timed-out');
   });
 });
@@ -95,7 +90,6 @@ describe('withTimeout timer hygiene', () => {
 });
 
 describe('a spoiler without WebGL', () => {
-  // a GPU on the blocklist, WebGL turned off, Firefox headless: `getContext('webgl2')` answers null
   const makeContextlessCore = () => new DotRendererCore(
     new FakeCanvas(0, 0, null) as any,
     {vertex: VERTEX_URL, fragment: FRAGMENT_URL}

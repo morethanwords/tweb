@@ -2,21 +2,12 @@ import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBu
 import {ChatType} from '@components/chat/chatType';
 import '@helpers/peerIdPolyfill';
 
-/**
- * What a chat's messages seen read is the chat's history itself (a chat, a thread of comments): the list of its pinned
- * messages, of its recent actions, of search results shows some of them, not the ones around them. tdesktop's
- * PinnedWidget reads nothing (`listMarkReadTill` / `listMarkContentsRead` are empty), its admin log neither. Such a list
- * here read the chat up to the message seen, and the pinned one - whose history storage is the chat's - up to the
- * chat's newest message once its newest pin was seen: every message of the chat read unseen.
- */
-
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 
 beforeAll(async() => {
   ChatBubbles = (await loadChatBubbles()).bubbles.default;
 }, LOAD_CHAT_BUBBLES_TIMEOUT);
 
-// * an unread message of a list of this type rendered: watched to be read, its history and its mention or reaction
 function renderUnread(type: ChatType) {
   const observe = vi.fn();
   const harness: any = Object.assign(Object.create(ChatBubbles.prototype), {

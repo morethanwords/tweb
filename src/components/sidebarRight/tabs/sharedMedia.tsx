@@ -139,10 +139,8 @@ const SharedMedia: Component = () => {
         show = await tab.managers.dialogsStorage.canManageTopic(await tab.managers.dialogsStorage.getForumTopic(peerId, tab.threadId));
       } else {
         const chat = apiManagerProxy.getChat(chatId);
-        // Mirror tdesktop's EditPeerInfoBox::Available — the Edit button is shown to any
-        // admin, not only those holding the change_info right, so an admin who can manage
-        // members/permissions/etc. can still reach the edit screen.
         if(chat._ === 'channel') {
+          // As on tdesktop, admins with only member or permission rights still need the Edit screen.
           show = !chat.pFlags.monoforum && (hasRights(chat, 'just_admin') || hasRights(chat, 'change_info'));
         } else {
           show = hasRights(chat, 'change_info') || hasRights(chat, 'change_permissions');
@@ -185,7 +183,6 @@ const SharedMedia: Component = () => {
           }, HotReloadGuard));
         });
 
-        // * keep same layout
         if(tab.noProfile) {
           tab.container.classList.add('profile-container');
 
@@ -229,8 +226,7 @@ const SharedMedia: Component = () => {
       const inputFilter = mediaTab.inputFilter;
       const history = historyStorage[inputFilter];
       if(!history) {
-        // * an empty tab stays hidden and never gets loaded, so count the message right here to reveal
-        // * the tab — its content will be loaded once it gets selected
+        // Count new messages in unloaded tabs here. A tab with a zero counter stays hidden and cannot load itself.
         if(
           isCounterDrivenMediaTab(mediaTab) &&
           tab.peerId === peerId &&
@@ -270,7 +266,6 @@ const SharedMedia: Component = () => {
       ) {
         tab.searchSuper.usedFromHistory[inputFilter] += filtered.length;
         tab.searchSuper.performSearchResult({messages: filtered, mediaTab, append: false}).then((length) => {
-          // * a count not known yet is left to the next load, which takes the server's
           const counter = tab.searchSuper.counters[mediaTab.type];
           if(counter !== undefined) tab.searchSuper.setCounter(mediaTab.type, counter + length);
         });
@@ -338,14 +333,9 @@ const SharedMedia: Component = () => {
             notFound.add(mediaTab);
           }
         }
-
-        // can have element in different tabs somehow
-        // break;
       }
     }
 
-    // * a tab that has never been loaded (an empty one stays hidden, and a hidden one never loads) has
-    // * no history to look the deleted mids up in — refresh its counter from the server instead
     if(tab.peerId === peerId && tab.threadId === threadId) {
       for(const mediaTab of tab.searchSuper.mediaTabs) {
         if(isCounterDrivenMediaTab(mediaTab) && !historyStorage[mediaTab.inputFilter]) {
@@ -390,11 +380,8 @@ const SharedMedia: Component = () => {
     tab.scrollable.onScroll();
   };
 
-  // ===== build (the former init body) =====
-
   tab.container.classList.add('shared-media-container');
 
-  // * header
   const newCloseBtn = Button('btn-icon sidebar-close-button', {noRipple: true, ariaLabel: 'Close'});
   tab.closeBtn.replaceWith(newCloseBtn);
   tab.closeBtn = newCloseBtn;
@@ -456,7 +443,6 @@ const SharedMedia: Component = () => {
 
     const enabled = (Object.keys(MEDIA_COUNTER_LANG_KEYS) as (keyof SearchSuperMediaCounters)[])
     .filter((key) => mediaFilters[key]);
-    // don't mention a type that has nothing, but never end up with an empty subtitle
     const nonEmpty = enabled.filter((key) => mediaCounters[key]);
     const parts: Node[] = [];
     for(const key of nonEmpty.length ? nonEmpty : enabled.slice(0, 1)) {
@@ -593,8 +579,6 @@ const SharedMedia: Component = () => {
 
   tab.header.append(transitionContainer, btnMenu);
 
-  // * body
-
   const HEADER_HEIGHT = 56;
   const ADDITIONAL_OFFSET = 16;
   const OFFSET = HEADER_HEIGHT + ADDITIONAL_OFFSET;
@@ -605,7 +589,6 @@ const SharedMedia: Component = () => {
     const rect = (isSingle ? tab.searchSuper.container : tab.searchSuper.nav).getBoundingClientRect();
     if(!rect.width) return;
 
-    // * from the tab's own top: the sidebar stands at the page's padding, the profile popup lower
     const top = rect.top - tab.container.getBoundingClientRect().top - 1;
     const isSharedMedia = top <= OFFSET;
     setIsSharedMedia(isSharedMedia);
@@ -694,8 +677,6 @@ const SharedMedia: Component = () => {
     } else if(editTab instanceof hotReloadGuard.tabs.AppEditContactTab) {
       editTab.open(peerId);
     } else {
-      // all four edit tabs are scaffolds now; their structural types don't
-      // subtract from the instanceof union, so cast to the editChat one.
       (editTab as InstanceType<typeof AppEditChatTab>).open({chatId: peerId.toChatId()});
     }
   }, {listenerSetter: tab.listenerSetter});
@@ -794,7 +775,6 @@ const SharedMedia: Component = () => {
         return;
       }
 
-      // * a bot's similar peers are bots
       const key: LangPackKey = type === 'similar' && tab.peerId.isUser() ? 'SimilarBotsCount' : item[1];
       subtitles.get(type).compareAndUpdate({key, args: [length]});
     },

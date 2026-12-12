@@ -1,10 +1,6 @@
 import '@helpers/peerIdPolyfill';
 import {importWebApp, resetWebAppBridge, webAppBridge} from '@/tests/mocks/webAppBridge';
 
-// A mini app's and a payment form's frame runs scripts, so the sandbox keeps it off the app's own origin - except that
-// "allow-same-origin" with a page of the app's own origin (or a URL that runs as it: javascript:, data:) lets its
-// scripts reach the parent and lift the sandbox. The attribute goes only to another site's page.
-
 let WebApp: typeof import('@components/webApp')['default'];
 
 beforeAll(async() => {

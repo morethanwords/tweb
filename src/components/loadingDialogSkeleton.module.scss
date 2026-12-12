@@ -31,7 +31,7 @@
   &.size64 {
     height: 64px;
 
-    .Avatar { // Those values were randomly set, adjust as needed)
+    .Avatar {
       width: 48px;
       height: 48px;
     }
@@ -94,7 +94,6 @@
   @include common;
 }
 
-// * the shimmer runs along the line - to the left in RTL - by one period of the mask
 @keyframes shimmer {
   0% {
     mask-position: 50% 0;

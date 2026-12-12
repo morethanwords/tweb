@@ -32,7 +32,6 @@ type PrivacyException = {
   setSubtitle: Setter<JSX.Element>
 };
 
-// * the kinds of user an exception can name besides peers, chosen in its picker
 const PREMIUM_CATEGORY: AppAddMembersExtraCategory = {key: 'premium', icon: 'premium_badge', text: 'PrivacyPremium'};
 const MINI_APPS_CATEGORY: AppAddMembersExtraCategory = {
   key: 'miniapps',
@@ -55,7 +54,6 @@ export default class PrivacySection {
     allow?: Set<string>
   } = {};
   public type: PrivacyType;
-  // * the rules as the screen loaded them, and the part of them it edits (`getEditedState`)
   private loadedRules: PrivacyRule[];
   private loadedState: string;
 
@@ -79,7 +77,6 @@ export default class PrivacySection {
     myContactsAndPremium?: boolean,
     privacyType?: PrivacyType,
     allowMiniApps?: boolean,
-    // * "Premium users" offered in "Always allow" (elsewhere it is offered only while chosen, to be taken off)
     allowPremium?: boolean
   }) {
     if(options.captions) {
@@ -120,7 +117,6 @@ export default class PrivacySection {
       return (
         <Section
           name={options.title}
-          // an empty caption element `replaceCaption` fills in as the type changes
           caption={true}
           contentProps={{ref: (element) => radioContent = element}}
           captionRef={(element) => radioCaption = element}
@@ -224,7 +220,6 @@ export default class PrivacySection {
                     selectedPeerIds: _peerIds,
                     selectedExtras: new Set(_extras),
                     extraCategories,
-                    // * the kinds of user apart from the peers, under titles of their own, as tdesktop does
                     ...(extraCategories.length && {
                       extraCategoriesSectionLangKey: 'PrivacyUserTypes',
                       peersSectionLangKey: 'PrivacyUsersAndGroups'
@@ -248,15 +243,10 @@ export default class PrivacySection {
       }
     }
 
-    /* setTimeout(() => {
-      this.setRadio(PrivacyType.Contacts);
-    }, 0); */
-
     const promise = rulesPromise.then((rules) => {
       const details = rules ? getPrivacyRulesDetails(rules) : undefined;
       const originalType = options.privacyType || details?.type;
 
-      // * the exceptions are kept on a screen that does not show them too, for a save to send them back
       if(details) {
         this.peerIds = {};
         this.extras = {};
@@ -270,8 +260,7 @@ export default class PrivacySection {
           if(options.allowMiniApps && (k === 'allow' ? details.allowMiniApps : details.disallowMiniApps)) {
             extras.add(MINI_APPS_CATEGORY.key);
           }
-          // * "Premium users" as the account has them, or chosen ahead on a screen that offers them while it stands
-          // * at "Everybody", for a switch away to take them along, as tdesktop does
+          // Seed the Premium exception while Everybody already covers it so switching away can carry the allowance forward, as on tdesktop.
           if(k === 'allow' && (details.allowPremium || (options.allowPremium && originalType === PrivacyType.Everybody))) {
             extras.add(PREMIUM_CATEGORY.key);
           }
@@ -308,7 +297,6 @@ export default class PrivacySection {
   }
 
   public onTabDestroy = async() => {
-    // * a save on the way out reaches the account it was made in, even once the tab is on another one
     const session = getManagersSession(this.options.managers);
     const managers = bindManagersToAccount(rootScope.managers, getCurrentAccount());
     if(this.isLocked()) {
@@ -319,7 +307,6 @@ export default class PrivacySection {
       return;
     }
 
-    // * a visit that changed nothing saves nothing: what the screen sends is only what it shows
     if(this.getEditedState(this.type) === this.loadedState) {
       return;
     }
@@ -389,17 +376,13 @@ export default class PrivacySection {
       this.options.allowMiniApps ? ['privacyValueAllowBots', 'privacyValueDisallowBots'] : []
     ));
 
-    // * the screen is gone by now: a refusal (a list too long, ...) is the only place the user learns the change was
-    // * lost. What closes the screen does not wait for the answer, as before
     Promise.resolve(managers.appPrivacyManager.setPrivacy(this.options.inputKey, rules)).catch((err: ApiError) => {
-      // * not over the account the tab moves to meanwhile, which has nothing to do with it
       if(!isSessionLeaving(session)) {
         toastError(err, 'setPrivacy error:');
       }
     });
   };
 
-  // * what the screen edits - the type and the exceptions - to tell a change from a visit
   private getEditedState(type: PrivacyType) {
     const sorted = (values: Iterable<PeerId | string> = []) => [...values].map(String).sort();
     return JSON.stringify([

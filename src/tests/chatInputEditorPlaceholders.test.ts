@@ -90,8 +90,7 @@ describe('chat input placeholder subsystem', () => {
       },
       dom: root,
       focus,
-    // Pullquote quote-icon widgets make the corresponding DOM position
-    // ambiguous, so this deliberately returns the opposite boundary.
+    // Pullquote decoration widgets make the DOM position ambiguous, so this stub returns the other boundary.
     posAtDOM: () => 3,
       state
     } as unknown as EditorView;

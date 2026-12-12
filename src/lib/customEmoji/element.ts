@@ -19,7 +19,6 @@ export default class CustomEmojiElement extends HTMLElement {
   public clean: boolean;
   public lastChildWas: Node;
   public savedChildren: Node[];
-  // public docId: DocId;
   public placeholder: HTMLImageElement;
   public middlewareHelper: MiddlewareHelper;
   public static: boolean;
@@ -51,10 +50,6 @@ export default class CustomEmojiElement extends HTMLElement {
   }
 
   public connectedCallback() {
-    // if(this.isConnected) {
-    //   return;
-    // }
-
     if(this.player) {
       animationIntersector.addAnimation({
         animation: this,
@@ -64,8 +59,6 @@ export default class CustomEmojiElement extends HTMLElement {
         type: 'emoji'
       });
     }
-
-    // this.connectedCallback = undefined;
   }
 
   public disconnectedCallback() {
@@ -84,10 +77,6 @@ export default class CustomEmojiElement extends HTMLElement {
     if(this.clean) {
       return;
     }
-
-    // if(this.docId === '5399836826758290421') {
-    //   console.log('clear', this, this.isConnected);
-    // }
 
     this.clean = true;
     this.pause();
@@ -122,7 +111,7 @@ export default class CustomEmojiElement extends HTMLElement {
 
     CustomEmojiRendererElement.globalLazyLoadQueue?.delete({div: this});
 
-    /* this.disconnectedCallback =  */this.elements =
+    this.elements =
       this.renderer =
       this.player =
       this.syncedPlayer =
@@ -174,7 +163,6 @@ export default class CustomEmojiElement extends HTMLElement {
   public remove() {
     super.remove();
     this.clear();
-    // this.elements = this.renderer = this.player = undefined;
   }
 
   public get autoplay() {
@@ -190,5 +178,4 @@ if(!customElements.get(TAG_NAME)) {
   customElements.define(TAG_NAME, CustomEmojiElement);
 }
 
-// a method edited here takes effect on the emoji on screen, without a reload (see @helpers/hotRegistry)
 if(import.meta.hot) import.meta.hot.accept();

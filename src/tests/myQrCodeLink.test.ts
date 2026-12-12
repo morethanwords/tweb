@@ -10,7 +10,6 @@ describe('qr own link', () => {
     expect(chooseOwnLink({phone: '1', phoneRules: nobody, addedByPhoneRules: all})).toBe('phone');
     expect(chooseOwnLink({phone: '1', phoneRules: nobody, addedByPhoneRules: nobody})).toBe('contact');
     expect(chooseOwnLink({phoneRules: all})).toBe('contact');
-    // rules that have not loaded say no
     expect(chooseOwnLink({phone: '1'})).toBe('contact');
   });
 
@@ -18,10 +17,8 @@ describe('qr own link', () => {
     const contacts = [{_: 'privacyValueAllowContacts'}] as any;
     const someone = [{_: 'privacyValueAllowUsers', users: [5]}] as any;
     expect(isPhonePublic(contacts, nobody)).toBe(true);
-    // the first deciding rule decides, the others are passed over
     expect(isPhonePublic([...someone, ...nobody, ...all], all)).toBe(true);
     expect(isPhonePublic([...someone, ...nobody, ...all], nobody)).toBe(false);
-    // hidden, and finding by number left unset or open to everybody
     expect(isPhonePublic(someone, [])).toBe(true);
     expect(isPhonePublic(nobody, undefined)).toBe(true);
     expect(isPhonePublic(nobody, contacts)).toBe(false);

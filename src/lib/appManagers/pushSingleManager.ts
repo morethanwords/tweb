@@ -99,7 +99,6 @@ export class PushSingleManager {
       managers: typeof managersByAccount[keyof typeof managersByAccount]
     }[] = [];
 
-    // * only the accounts in use: a slot nobody is signed in to has none
     Object.entries(managersByAccount).forEach(([accountNumber, managers]) => {
       const peerId = managers.appPeersManager.peerId;
       if(!!peerId) {
@@ -142,11 +141,7 @@ export class PushSingleManager {
       return managers.apiManager.invokeApi('account.registerDevice', {
         ...params,
         secret: keys[idx].key
-      })/* .then(() => {
-        return managers.apiManager.invokeApi('account.updateDeviceLocked', {
-          period: 5
-        });
-      }); */
+      })
     });
 
     await Promise.all(promises);
@@ -186,7 +181,6 @@ export class PushSingleManager {
     this.log('unregistered device');
   }
 
-  // * https://github.com/DrKLO/Telegram/blob/3708e9847a96ed681ff811d391749cc4535b03f2/TMessagesProj/src/main/java/org/telegram/messenger/GcmPushListenerService.java#L56
   public async decryptPush(pString: string, idBase64: string): Promise<PushNotificationObject> {
     const pushKey = await this.getKeys().then((keys) => keys.find((key) => key.idBase64 === idBase64));
     if(!pushKey) {

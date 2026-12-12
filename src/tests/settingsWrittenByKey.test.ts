@@ -1,7 +1,3 @@
-// Every thread of the site - a tab, an MTProto worker, more than one of those when its tabs are of other URLs - keeps a
-// copy of the settings, and a copy may be older than what another thread has written since. A thread writes the
-// settings it changes, into what is on the disk, and leaves the others as they are there; the other threads are told
-// what it wrote, once it is there, and take it into their copies.
 import type {SettingsWritten} from '@config/broadcastChannel';
 import {joinDeepPath} from '@helpers/object/setDeepProperty';
 import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
@@ -17,10 +13,8 @@ const BEFORE = {
   passcode: {enabled: false, autoLockTimeoutMins: 0}
 };
 
-// * two settings, as keys in them
 const LOOP = joinDeepPath('stickers', 'loop');
 const SUGGEST = joinDeepPath('stickers', 'suggest');
-// * and in the state
 const inState = (key: string) => joinDeepPath('settings', key);
 
 const shown = () => dispatchedEvents(dispatchEvent, 'settings_updated').map(({key, value}) => ({key, value}));
@@ -32,10 +26,6 @@ beforeEach(async() => {
   await onDisk().save('settings', BEFORE);
 });
 
-/**
- * A thread of the site with the settings as it read them as it started (`read`: what is on the disk by default, none
- * with null); of the test servers with `test`
- */
 async function startThread(read?: object | null, {test}: {test?: boolean} = {}) {
   const thread = await startSettingsThread();
   if(test) {
@@ -98,7 +88,6 @@ test('a setting changed while saving is frozen is not written, by that write or 
 
 test('a setting changed again while its write is on its way stays as changed last', async() => {
   const {appStateManager} = await startThread();
-  // * an object of the settings and a setting in it, in one write
   void appStateManager.setByKey(inState('stickers'), {...BEFORE.stickers, suggest: 'none'});
   await appStateManager.setByKey(inState(LOOP), false);
   await appStateManager.setByKey(inState(LOOP), true);
@@ -120,7 +109,6 @@ test('with no settings on the disk, the thread\'s own go whole', async() => {
 });
 
 describe('what a start fills in or moves', () => {
-  // * a start of a newer build: what it read lacks a setting it knows, which it fills in with its default
   const read = {...BEFORE, stickers: {suggest: 'all'}};
   const filledIn = {...BEFORE, stickers: {suggest: 'all', loop: true}};
   const change = {keys: [LOOP], from: {settings: read as any}};
@@ -146,11 +134,9 @@ describe('what a start fills in or moves', () => {
   });
 
   test('gives way to what another thread has written since they were read, though it was not heard, and shows it', async() => {
-    // * written by another thread once they were read, before this one listened
     await onDisk().save('settings', {...read, theme: 'night', stickers: {suggest: 'none'}});
     const {appStateManager, readSettingsWrittenSince} = await startThread(null);
 
-    // * as a worker starts: the settings the tab read go in, then what was written since is read and taken
     await appStateManager.pushToState('settings', structuredClone(filledIn) as any, true, false, change);
     appStateManager.takeSettingsWrittenElsewhere(await readSettingsWrittenSince(read as any));
     await flush();
@@ -178,7 +164,6 @@ describe('what a start fills in or moves', () => {
 });
 
 describe('the other threads', () => {
-  // * what each thread is told of the settings written elsewhere
   const listen = (thread: Awaited<ReturnType<typeof startThread>>) => {
     const told: SettingsWritten[] = [];
     thread.listenSettingsWrittenElsewhere((written) => told.push(written));

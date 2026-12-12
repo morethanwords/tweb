@@ -21,7 +21,6 @@ const path = require('path');
 const DEFAULT_OUT_DIR = path.join(__dirname, './out/lottie');
 const IDENTITY = {translate: '0 0', rotate: '0', scale: '1 1'};
 
-/** Group transform components, in the order Lottie composes them. */
 const COMPONENTS = [
   {kind: 'translate', key: 'p', format: (value) => point(value[0], value[1])},
   {kind: 'rotate', key: 'r', format: (value) => num(scalar(value))},
@@ -77,7 +76,6 @@ const pathData = (shape) => {
   return out.join(' ');
 };
 
-/** Lottie out/in tangents of a keyframe -> SMIL keySplines. */
 const easing = (keyframe) => {
   const {i, o} = keyframe;
   [['o.x', o.x], ['o.y', o.y], ['i.x', i.x], ['i.y', i.y]].forEach(([name, raw]) => {
@@ -88,7 +86,6 @@ const easing = (keyframe) => {
   return [o.x, o.y, i.x, i.y].map((value) => num(scalar(value))).join(' ');
 };
 
-/** The shared timeline of a set of properties, or nulls when none animate. */
 const keyframeTimes = (properties) => {
   let times = null;
   let ease = null;
@@ -131,9 +128,8 @@ const isIdentity = (transform) => {
 };
 
 /**
- * Lottie transform -> ordered SVG transform components. Identity constants are
- * dropped; everything else keeps the translate / rotate / scale / -anchor order
- * so the composed matrix matches what a Lottie player would build.
+ * Keeps the translate / rotate / scale / -anchor order so the composed matrix
+ * matches what a Lottie player would build.
  */
 const components = (transform, times) => {
   ['sk', 'sa'].forEach((key) => {
@@ -155,11 +151,6 @@ const components = (transform, times) => {
   return out;
 };
 
-/**
- * Shared SMIL timing. `endPercent` is where the motion lands inside the
- * composition; the remaining tail is held so that looping the animation with
- * repeatCount keeps the original cadence.
- */
 const timing = (endPercent, ease, durationMs) => {
   const duration = num6(durationMs / 1000);
   if(endPercent >= 100) {
@@ -167,6 +158,7 @@ const timing = (endPercent, ease, durationMs) => {
       'fill="freeze" begin="0s"';
   }
 
+  // Hold the last keyframe for the rest of the composition so repeats keep the Lottie's original cadence.
   return `dur="${duration}s" calcMode="spline" keyTimes="0;${num6(endPercent / 100)};1" ` +
     `keySplines="${ease};0 0 1 1" fill="freeze" begin="0s"`;
 };

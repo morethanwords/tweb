@@ -26,8 +26,7 @@ export type ApiLimitType = 'pin' | 'folderPin' | 'folders' |
   'gifs' | 'folderPeers' | 'uploadFileParts' | 'recommendedChannels' |
   'savedPin';
 
-// * a single-process request overwritten by a newer one with its key answers with the newer one - also once the newer
-// * one is done and gone from the map, or its older reply would be processed after the fresh one
+// a single-process request overwritten by a newer one answers with the newer one, also once that is done and gone from the map, or its older reply would be processed after the fresh one
 const SUPERSEDED_BY: WeakMap<Promise<any>, Promise<any>> = new WeakMap();
 
 export default abstract class ApiManagerMethods extends AppManager {
@@ -99,7 +98,6 @@ export default abstract class ApiManagerMethods extends AppManager {
     o = {...options};
     (options as MTMessage).messageId = o.prepareTempMessageId;
 
-    // console.log('will invokeApi:', method, params, options);
     return this.invokeApi(method, params, o);
   }
 
@@ -114,7 +112,6 @@ export default abstract class ApiManagerMethods extends AppManager {
     // @ts-ignore
     o.params ??= {};
     o.options ??= {};
-    // console.log('will invokeApi:', method, params, options);
 
     const {params, options, method, overwrite} = o;
 
@@ -136,12 +133,11 @@ export default abstract class ApiManagerMethods extends AppManager {
       method,
       processResult: (result) => {
         if(result._.includes('NotModified')) {
-          // this.debug && this.log.warn('NotModified saved!', method, queryJSON);
           return cached.result;
         }
 
-        if(result.hash/*  || result.messages */) {
-          const hash = result.hash/*  || this.computeHash(result.messages) */;
+        if(result.hash) {
+          const hash = result.hash;
 
           if(!this.hashes[method]) this.hashes[method] = {};
           cached = this.hashes[method][queryJSON] = {
@@ -149,10 +145,9 @@ export default abstract class ApiManagerMethods extends AppManager {
             result
           };
         } else if(cached) {
-          // * an answer with no hash (a list emptied of all) is not kept under the hash of the one before: a later
-          // NotModified for that hash — the same list back — would give this one instead. It is kept under hash 0, which
-          // asks as no hash does, so a request asked anew (no hash) still goes on its own rather than joining one asked
-          // as usual. One a later answer kept meanwhile stays
+          // an answer with no hash (a list emptied of all) is kept under hash 0, not under the hash of the one before: a later
+          // NotModified for that hash would give this one instead. Hash 0 asks as no hash does, so a request asked anew still
+          // goes on its own. One a later answer kept meanwhile stays
           if(this.hashes[method][queryJSON] === cached) {
             cached = this.hashes[method][queryJSON] = {hash: 0, result};
           } else {
@@ -203,8 +198,7 @@ export default abstract class ApiManagerMethods extends AppManager {
       return oldPromise;
     }
 
-    // * the newest request with this key: one on its way - in the method's map as it is now, which is another one
-    // * once this one emptied and went - else the one that overwrote this one, if that is done already
+    // the newest request with this key: one on its way in the method's map as it is now, else the one that overwrote this one, if that is done already
     const getNewPromise = () => {
       const promise = cache[method]?.get(cacheKey);
       return promise && promise !== p ? promise : SUPERSEDED_BY.get(p);
@@ -299,7 +293,7 @@ export default abstract class ApiManagerMethods extends AppManager {
       item.error = error;
     });
 
-    // * a failure is kept no longer than an answer: with no time to keep it for, the next call asks again
+    // a failure is kept no longer than an answer: with no time to keep it for, the next call asks again
     if(!timeout) {
       forgetFailedRequest(promise, () => cache[queryJSON]?.promise, () => delete cache[queryJSON]);
     }
@@ -329,7 +323,6 @@ export default abstract class ApiManagerMethods extends AppManager {
             delete cache[queryJSON];
           }
         } catch(err) {
-          // this.log.error('clearCache error:', err, queryJSON, item);
         }
       }
     }
@@ -388,12 +381,10 @@ export default abstract class ApiManagerMethods extends AppManager {
     });
   }
 
-  /** The DC this connection landed on, the one nearest to the user, and the user's country by IP */
   public getNearestDc() {
     return this.invokeApi('help.getNearestDc');
   }
 
-  /** What the server has to say about a `tg://` link this client does not know (tdesktop's `requestDeepLinkInfo`). */
   public getDeepLinkInfo(path: string) {
     return this.invokeApiSingle('help.getDeepLinkInfo', {path});
   }
@@ -428,8 +419,8 @@ export default abstract class ApiManagerMethods extends AppManager {
 
       const a = map[type];
       const key = Array.isArray(a) ? a[isPremium ? 1 : 0] : a;
-      // * a limit the config does not have read as `undefined`: "You can't pin more than undefined chats" in the
-      // * limit popup, and every local check against it (`count > undefined`) let the action through
+      // a limit the config does not have reads as `undefined`: "You can't pin more than undefined chats" in the limit popup,
+      // and every local check against it (`count > undefined`) let the action through
       return (appConfig[key] as number) ?? LIMIT_DEFAULTS[key];
     });
   }

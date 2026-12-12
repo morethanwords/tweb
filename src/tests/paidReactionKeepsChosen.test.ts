@@ -2,12 +2,6 @@ import {chosenCount, paid} from '@/tests/helpers/reactions';
 import makeChannelPostReactions, {chosenOf as chosen, heart, liked} from '@/tests/helpers/channelPostReactions';
 import {ReactionCount} from '@layer';
 
-// Stars sent to a post are not one of the reactions the user chose, which the limit (one without Premium) counts:
-// sending them pushes none of those out, as in tdesktop (MessageReactions::add never takes the paid one). Counted as
-// a new choice, they took the user's own 👍 off the post on screen while the stars waited to be sent, and a tap on
-// 👍 to put it back really took it off.
-
-/** a post with the user's own 👍 among 3, at the limit of one */
 function setupLiked() {
   return makeChannelPostReactions(1, liked());
 }

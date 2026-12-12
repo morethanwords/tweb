@@ -1,15 +1,6 @@
-/**
- * What Opus DRED needs in a call: libopus with DRED (src/vendor/opus-dred,
- * compiled once per tab) and its neural weights, loaded when a call is about
- * to start. The weights are the bytes tgcalls pins (group/GroupOpusDred.h:
- * the blob of libopus 1.6.1), checked by size and SHA-256 before any call gets
- * them: a blob of another Opus release does not fit the library.
- *
- * A group call waits for them a while as it starts (waitOpusDredAssets) and
- * starts without DRED past that, while the download goes on for the next
- * call; once a call has waited in vain, later calls of the tab do not wait.
- * A 1:1 call never waits: it takes them if they are in.
- */
+// The weights are the bytes tgcalls pins (group/GroupOpusDred.h, libopus 1.6.1), checked by size and SHA-256: a blob of another
+// Opus release does not fit the library. A group call waits for them a while and starts without DRED past that (later calls
+// of the tab do not wait); a 1:1 call never waits.
 import IS_WEB_ASSEMBLY_BASELINE_SUPPORTED from '@environment/webAssemblyBaselineSupport';
 import IS_WEB_ASSEMBLY_SIMD_SUPPORTED from '@environment/webAssemblySimdSupport';
 import IS_RTP_SCRIPT_TRANSFORM_SUPPORTED from '@environment/rtpScriptTransformSupport';
@@ -23,7 +14,7 @@ import opusWeightsUrl from '@vendor/opus-dred/weights.bin?url';
 
 export const OPUS_DNN_WEIGHTS_SIZE = 1998208;
 export const OPUS_DNN_WEIGHTS_SHA256 = 'f4aed08a74ad36089194989e17514f0d9cd17ecde4d5c866470ea764387a84c8';
-/** iOS's wait for the weights as a group call starts. */
+// The four-second wait for group-call weights follows Telegram iOS.
 export const OPUS_DRED_ASSETS_WAIT_MS = 4000;
 
 export type OpusDredAssets = {
@@ -31,10 +22,6 @@ export type OpusDredAssets = {
   weights: ArrayBuffer
 };
 
-/**
- * Whether calls can have DRED here: the library runs, and a call's frames can
- * be reached (RTCRtpScriptTransform).
- */
 export const IS_OPUS_DRED_SUPPORTED = IS_WEB_ASSEMBLY_BASELINE_SUPPORTED && IS_RTP_SCRIPT_TRANSFORM_SUPPORTED;
 
 const log = logger('OPUS-DRED');
@@ -60,7 +47,6 @@ async function load(): Promise<OpusDredAssets> {
   return {module, weights};
 }
 
-/** Starts loading them (once a tab; again after a failure), and their promise. */
 export function loadOpusDredAssets() {
   if(!IS_OPUS_DRED_SUPPORTED) {
     return Promise.reject(new Error('Opus DRED is not supported here'));
@@ -75,16 +61,10 @@ export function loadOpusDredAssets() {
   });
 }
 
-/** The assets if they are in, without waiting: a 1:1 call's. */
 export function getLoadedOpusDredAssets() {
   return assets;
 }
 
-/**
- * A group call's: the assets if they come within OPUS_DRED_ASSETS_WAIT_MS,
- * undefined otherwise (the download goes on for the next call). After a wait
- * in vain, later calls of this tab take them only if they are in.
- */
 export async function waitOpusDredAssets(): Promise<OpusDredAssets | undefined> {
   if(assets || !IS_OPUS_DRED_SUPPORTED) {
     return assets;

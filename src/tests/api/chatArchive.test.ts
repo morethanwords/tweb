@@ -63,7 +63,6 @@ const DRY = process.env.TG_ARCHIVE_DRY === '1';
 const SINCE = process.env.TG_ARCHIVE_SINCE;
 
 const PAGE = 100;
-// the newest messages are re-read on every sync so edits and reactions land
 const TAIL = 200;
 const CHECKPOINT_PAGES = 50;
 const PAUSE_MS = 300;
@@ -75,7 +74,6 @@ type Meta = {
   type: ChatType,
   title: string,
   username?: string,
-  // the same chat as tweb's URL hash and the Bot API spell it
   ids: {tweb: string, botApi: string},
   accessHash?: string,
   accountUserId: number,
@@ -87,7 +85,6 @@ type Meta = {
   maxId?: number,
   complete: boolean,
   since?: string,
-  // the session file the chat is read with — later runs reuse it
   seed?: string,
   firstDate?: string,
   lastDate?: string,
@@ -148,7 +145,6 @@ function readMetas() {
   .filter(Boolean);
 }
 
-/** The archive folders a peer spec can be; a bare negative id is either kind of group. */
 function peerKeys(spec: PeerSpec) {
   switch(spec.kind) {
     case 'user': return ['user' + spec.id];
@@ -158,7 +154,6 @@ function peerKeys(spec: PeerSpec) {
   }
 }
 
-/** The session an already archived chat was read with, so a refresh needs no --seed. */
 function archivedSeed(spec: PeerSpec) {
   const keys = peerKeys(spec);
   const username = spec.kind === 'username' ? spec.username.toLowerCase() : undefined;
@@ -237,7 +232,6 @@ describeOrSkip('tg chat archive', () => {
 
   const invoke: typeof client.apiManager.invokeApi = (...args) => client.apiManager.invokeApi(...args);
 
-  /** Meta of an earlier run by this account: its access hash spares the dialog scan. */
   function cachedTarget(keys: string[]): Target {
     for(const key of keys) {
       const meta = readJson<Meta>(join(ROOT, key, 'meta.json'));
@@ -252,7 +246,6 @@ describeOrSkip('tg chat archive', () => {
   }
 
   async function findInDialogs(matches: (peer: Peer) => boolean): Promise<Target> {
-    // folder 0 is the main list, folder 1 the archive
     for(const folderId of [0, 1]) {
       let offsetDate = 0, offsetId = 0, offsetPeer: InputPeer = {_: 'inputPeerEmpty'}, scanned = 0;
       for(;;) {
@@ -301,7 +294,6 @@ describeOrSkip('tg chat archive', () => {
     if(cached) return cached;
 
     if(spec.kind === 'chatOrChannel') {
-      // a basic group needs no access hash — ask for it directly first
       const result = await invoke('messages.getChats', {id: [+spec.id]}).catch((): undefined => undefined);
       const chat = result?.chats.find((chat) => chat._ === 'chat' && String(chat.id) === spec.id);
       if(chat) return targetFromPeer({_: 'peerChat', chat_id: chat.id}, [], result.chats);
@@ -375,7 +367,6 @@ describeOrSkip('tg chat archive', () => {
 
     const since = SINCE === 'all' ? undefined : (SINCE ?? previous?.since);
     const sinceTs = since ? new Date(`${since}T00:00:00`).getTime() / 1000 : 0;
-    // a boundary moved further back leaves older history to fetch
     const boundaryMovedBack = previous?.since && (!since || since < previous.since);
 
     const meta: Meta = {
@@ -453,7 +444,6 @@ describeOrSkip('tg chat archive', () => {
           if(!archived) continue;
           oldestTs = Math.min(oldestTs, archived.ts);
           if(archived.ts < sinceTs) continue;
-          // a message read again keeps its record unless it was edited since (and its mark always)
           store.set(archived.id, mergeArchivedMessage(store.get(archived.id), archived));
           seen.add(archived.id);
           lowest = Math.min(lowest, archived.id);
@@ -487,14 +477,12 @@ describeOrSkip('tg chat archive', () => {
       read = (await backfill(0, MAX)).fetched;
     } else {
       const oldMaxId = meta.maxId;
-      // FULL re-reads everything; a plain sync stops once it overlaps the archive
       const top = await walk(0, FULL ? MAX : Infinity, FULL ? undefined : (lowest, fetched) => lowest <= oldMaxId && fetched >= TAIL);
       read = top.fetched;
       if(top.reachedStart) {
         if(Number.isFinite(top.lowest)) meta.minId = top.lowest;
         meta.complete = true;
       } else if(top.lowest > oldMaxId) {
-        // a capped FULL run that never reached the old archive: coverage restarts here
         meta.minId = top.lowest;
         meta.complete = false;
       }

@@ -51,7 +51,6 @@ export default class RangeStepsSelector<T extends any = any> {
     text.classList.add('range-setting-selector-option-text');
     text.replaceChildren(label);
     option.append(text);
-    // * from the inline start, as the track fills from there
     option.style.insetInlineStart = `${idx / maxIndex * 100}%`;
 
     if(idx === 0 && !this.noFirstLast) option.classList.add('is-first');

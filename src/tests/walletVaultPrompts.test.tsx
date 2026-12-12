@@ -1,9 +1,3 @@
-/*
- * The wallet's passcode prompts stand over an action that waits for them: making the vault, unlocking it. A prompt
- * left while its passcode is still being checked counts as left the moment it starts closing — a check that ends
- * while the popup fades out does not let the waiting action go on. Nothing here talks to a server.
- */
-
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 type FakePopup = {dismiss: () => void};
@@ -21,19 +15,18 @@ vi.mock('@helpers/dom/shake', () => ({default: () => {}}));
 vi.mock('@lib/wallet/vault', () => ({WalletVaultExistsError: class extends Error {}}));
 vi.mock('@components/passwordInputField', () => ({default: class {}}));
 vi.mock('@components/inputField', () => ({InputState: {Neutral: 0, Error: 2}}));
-// * every field holds the same passcode, long enough
 vi.mock('@components/inputFieldTsx', () => ({
   InputFieldTsx: (props: any) => {
     props.instanceRef({value: '1234', setState: () => {}, container: document.createElement('div')});
     return <input />;
   }
 }));
-// * like the real one: closing calls `onClose` at once and `onCloseAfterTimeout` once the popup has faded out
 vi.mock('@components/popups/indexTsx', async() => {
   const {createEffect, on} = await import('solid-js');
   const {render} = await import('solid-js/web');
   const PopupElement = (props: any) => {
     let destroyed = false;
+    // The real popup calls onClose at the start of closing and onCloseAfterTimeout after the fade.
     const destroy = () => {
       if(destroyed) return;
       destroyed = true;
@@ -65,7 +58,6 @@ vi.mock('@components/popups/indexTsx', async() => {
 import {showWalletVaultCreatePopup, showWalletVaultUnlockPopup} from '@components/wallet/vaultPrompts';
 import type WalletVault from '@lib/wallet/vault';
 
-/** a vault whose passcode check takes as long as the test says */
 function slowVault() {
   let finish: (value?: boolean) => void;
   const check = () => new Promise<boolean>((resolve) => finish = (value = true) => resolve(value));
@@ -73,7 +65,6 @@ function slowVault() {
   return {vault, finish: (value?: boolean) => finish(value)};
 }
 
-/** what the prompt's promise came to, once it did */
 function outcome(promise: Promise<void>) {
   const result: {value?: 'done' | 'left'} = {};
   promise.then(() => result.value = 'done', () => result.value = 'left');

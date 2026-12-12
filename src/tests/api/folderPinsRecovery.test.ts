@@ -38,9 +38,6 @@ describeOrSkip('pinned orders vs folders', () => {
 
     const peerId = pinned[0].peerId;
 
-    // reproduce the damage the shipped build persisted: the dialog stamped folder 1,
-    // its pin moved into the archive's order, and the load-time prune having dropped
-    // it from the main folder's order
     const dialog = managers.dialogsStorage.getDialogOnly(peerId);
     dialog.folder_id = 1;
     const order0 = managers.dialogsStorage.getPinnedOrders(0);
@@ -52,7 +49,6 @@ describeOrSkip('pinned orders vs folders', () => {
       order1: [...managers.dialogsStorage.getPinnedOrders(1)]
     });
 
-    // what any next dialogs answer for this peer does
     await managers.appMessagesManager.reloadConversation(peerId);
 
     const healed = managers.dialogsStorage.getDialogOnly(peerId);
@@ -81,7 +77,6 @@ describeOrSkip('pinned orders vs folders', () => {
     const peerId = pinned[0].peerId;
     const before = managers.dialogsStorage.getVisiblePinnedCount(0);
 
-    // the update the server sends when the chat is archived from another device
     managers.apiUpdatesManager.processLocalUpdate({
       _: 'updateFolderPeers',
       folder_peers: [{

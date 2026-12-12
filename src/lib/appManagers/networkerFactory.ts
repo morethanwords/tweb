@@ -19,7 +19,6 @@ export class NetworkerFactory extends AppManager {
   public language = navigator.language || App.langPackCode;
   private customDeviceModel = '';
   public updatesProcessor: (obj: any) => void = null;
-  // public onConnectionStatusChange: (status: ConnectionStatusChange) => void = null;
   public akStopped = false;
 
   constructor() {
@@ -47,7 +46,6 @@ export class NetworkerFactory extends AppManager {
     this.updatesProcessor = callback;
   }
 
-  // * what every networker is made with
   private getCommonOptions() {
     return {
       timeManager: this.timeManager,
@@ -91,11 +89,7 @@ export class NetworkerFactory extends AppManager {
     return networker;
   }
 
-  /**
-   * A networker for a single job over a connection of its own — binding a
-   * temporary key, or asking the server whether it knows a permanent one. It
-   * stays out of the pool: no connection status, no updates, no salt to keep.
-   */
+  // Keep one-off auth networkers outside the pool so they cannot publish connection status, process updates or persist salts.
   public getHelperNetworker(options: Pick<
     ConstructorParameters<typeof MTPNetworker>[0],
     'dcId' | 'permAuthKey' | 'authKey' | 'serverSalt' | 'onAuthKeyNotFound'
@@ -135,10 +129,7 @@ export class NetworkerFactory extends AppManager {
     this.resetConnectionInited();
   }
 
-  /**
-   * The name this device shows up under in everyone's Active Sessions. Only
-   * initConnection carries it, so re-init the client networkers to push it.
-   */
+  /** Only initConnection carries the device's name in Active Sessions, so re-init the client networkers to push it */
   public setDeviceModel(deviceModel: string) {
     deviceModel ||= '';
     if(this.customDeviceModel === deviceModel) {

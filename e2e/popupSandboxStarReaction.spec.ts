@@ -2,10 +2,6 @@ import {expect, Page} from '@playwright/test';
 import {test} from './workerContext';
 import {openStory, preparePopupSandbox} from './popupSandbox.helpers';
 
-// * the paid reaction popup over a channel post: whom the user is shown as starts from their own reaction on the
-// * post when there is one, else from the choice the account remembers (as Telegram Desktop), and the checkbox, the
-// * sender menu and what Send sends all start from that one value. Opening the popup asks the server for nothing.
-
 type Remembered = 'byName' | 'anonymous' | 'channel';
 type Mine = 'anonymous' | 'byName' | 'none';
 
@@ -45,7 +41,6 @@ async function openPopup(page: Page, mine: Mine, remembered: Remembered) {
             {_: 'paidReactionPrivacyPeer', peer: {_: 'inputPeerChannel', channel_id: channelId, access_hash: '0'}},
         togglePaidReactionPrivacy: (): void => undefined
       },
-      // * the sender menu: the server lists the channels the user may react as, not the user
       appPeersManager: {isChannel: () => true, isMonoforum: () => false},
       appChatsManager: {
         getSendAs: () => [{_: 'sendAsPeer', pFlags: {}, peer: {_: 'peerChannel', channel_id: channelId}}]
@@ -81,7 +76,6 @@ for(const remembered of ['byName', 'channel'] as const) {
   test(`a post the user reacted to anonymously stays anonymous, whatever the account remembers (${remembered})`, async({page}) => {
     const popup = await openPopup(page, 'anonymous', remembered);
     await expect(popup.getByRole('checkbox')).not.toBeChecked();
-    // * the sender menu has come up - it reports its sender before it draws its avatar
     await expect(popup.locator('.new-message-send-as-avatar').first()).toBeAttached();
     expect(await getToggles(page)).toBe(0);
 
@@ -97,11 +91,9 @@ test('a post the user has not reacted to goes as the channel the account remembe
 
   await popup.locator('.popup-stars-send-as').click();
   const menu = page.locator('.new-message-send-as-menu');
-  // * the senders, under the menu's heading
   const senders = menu.locator('.btn-menu-item:not(.btn-menu-item-header)');
   await expect(senders).toHaveCount(2);
   await expect(senders.filter({hasText: 'Sandbox Channel'})).toHaveCount(1);
-  // * and the user's own name
   await expect(senders.filter({hasNotText: 'Channel'})).toHaveCount(1);
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);

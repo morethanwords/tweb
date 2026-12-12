@@ -3,7 +3,6 @@
 // with no address of its own takes the next one for its anchor before the slots in its label.
 const SLOTS_AND_LINKS = /\[(.+?)\]\((.*?)\)|un\d|%\d\$.|%\S/g;
 
-// * the arguments a text shows numbers in
 function getCountedArgumentIndexes(input: string) {
   const explicit = input.match(/(%|un)\d+/g);
   let nextIndex = explicit?.length ? Math.max(...explicit.map((slot) => +slot.replace(/\D/g, ''))) : 0;

@@ -19,10 +19,6 @@ vi.mock('@helpers/appWindow', () => ({
 
 import animationIntersector from '@components/animationIntersector';
 
-/**
- * What plays from the start (a widget) is paused as it is added where the observer will not say to: the window idle,
- * or its group held as it is — a chat kept behind a thread open over it.
- */
 describe('a group held as it is', () => {
   it('is one whose chat is kept behind another, until it is let go', () => {
     expect(animationIntersector.isGroupHeld('chat-1')).toBe(false);

@@ -4,11 +4,6 @@ import type {Update, User, Username} from '@layer';
 import {AppUsersManager} from '@appManagers/appUsersManager';
 import startManager from '@/tests/helpers/startManager';
 
-// A contact is shown by the name I saved them under ("Mom"). When they renamed themselves, updateUserName put their
-// own name in its place: the chat list and every title showed it until a fresh copy of the user brought "Mom" back.
-// Telegram Desktop (api_updates.cpp, mtpc_updateUserName), Android (MessagesController, TL_updateUserName) and Web A
-// (updates for UpdateUserName) keep a contact's names and take only the usernames.
-
 const USER_ID = 10 as UserId;
 const usernames: Username[] = [{_: 'username', username: 'new_handle', pFlags: {active: true}}];
 
@@ -16,7 +11,6 @@ function setup(pFlags: User.user['pFlags']) {
   const user = {_: 'user', id: USER_ID, first_name: 'Mom', last_name: '', pFlags} as User.user;
   const saveApiUser = vi.fn();
   const manager = new AppUsersManager();
-  // * the manager starts as the worker starts it, and the server's update goes where it registered it
   const dispatch = startManager(manager, {forceUserOnline: vi.fn(), saveApiUser});
 
   (manager as any).users[USER_ID] = user;

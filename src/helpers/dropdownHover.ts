@@ -39,7 +39,6 @@ export default class DropdownHover extends EventListenerBase<{
   protected detachClickEvent: () => void;
   private keyboardTrigger: HTMLElement;
 
-  /** How long the closed panel stays laid out: `delay` is its own fade's, a subclass may keep it longer. */
   protected getCloseDelay(delay: number): number {
     return delay;
   }
@@ -200,14 +199,12 @@ export default class DropdownHover extends EventListenerBase<{
           return;
         }
 
-        // console.log('onmouseover element');
         this.clearTimeout('toggle');
       };
     }
   }
 
   public toggle = async(enable?: boolean) => {
-    // if(!this.element) return;
     // * by whether it is open, not shown: closing, it is still laid out a while (`getCloseDelay`), and a press then opens
     // * it again
     const willBeActive = enable ?? !this.isActive();
@@ -230,7 +227,7 @@ export default class DropdownHover extends EventListenerBase<{
       await Promise.all(res);
 
       this.element.style.display = '';
-      void this.element.offsetLeft; // reflow
+      void this.element.offsetLeft;
       this.element.classList.add('active');
       if(this.keyboardTrigger) {
         this.element.ownerDocument.defaultView.requestAnimationFrame(() => {
@@ -253,17 +250,6 @@ export default class DropdownHover extends EventListenerBase<{
         this.forceClose = false;
         this.dispatchEvent('opened');
       }, delay);
-
-      // ! can't use together with resizeObserver
-      /* if(isTouchSupported) {
-        const height = this.element.scrollHeight + appImManager.chat.input.inputContainer.scrollHeight - 10;
-        console.log('[ESG]: toggle: enable height', height);
-        appImManager.chat.bubbles.scrollable.scrollTop += height;
-      } */
-
-      /* if(touchSupport) {
-        this.restoreScroll();
-      } */
     } else {
       this.dispatchEvent('close');
       this.ignoreMouseOut.clear();
@@ -283,21 +269,7 @@ export default class DropdownHover extends EventListenerBase<{
         this.forceClose = false;
         this.dispatchEvent('closed');
       }, this.getCloseDelay(delay));
-
-      /* if(isTouchSupported) {
-        const scrollHeight = this.container.scrollHeight;
-        if(scrollHeight) {
-          const height = this.container.scrollHeight + appImManager.chat.input.inputContainer.scrollHeight - 10;
-          appImManager.chat.bubbles.scrollable.scrollTop -= height;
-        }
-      } */
-
-      /* if(touchSupport) {
-        this.restoreScroll();
-      } */
     }
-
-    // animationIntersector.checkAnimations(false, EMOTICONSSTICKERGROUP);
   };
 
   public isActive() {

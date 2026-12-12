@@ -24,7 +24,6 @@ export class BatchProcessor<Item extends any = any> {
 
   constructor(options: {
     log?: BatchProcessor['log'],
-    // middleware: MiddlewareHelper,
     process: BatchProcessor<Item>['process'],
     possibleError?: BatchProcessor['possibleError']
   }) {
@@ -167,7 +166,6 @@ export default class SortedList<SortedElement extends SortedElementBase, SortedE
     this.batchProcessor = new BatchProcessor<SortedElement>({
       log: this.log,
       process: async(batch, m, log) => {
-        // const elements = await Promise.all(batch.map((element) => this.onElementCreate(element)));
         const elements = batch;
         const promises = elements.map((element) => this.update(element.id, element));
         await m(Promise.all(promises));
@@ -224,7 +222,6 @@ export default class SortedList<SortedElement extends SortedElementBase, SortedE
     const element = this.get(id);
     if(element) {
       return;
-      // return element;
     }
 
     const base: SortedElementBase = {
@@ -250,8 +247,6 @@ export default class SortedList<SortedElement extends SortedElementBase, SortedE
       ]);
     }
     return this.batchProcessor.addToQueue(result);
-
-    // return element;
   }
 
   public delete(id: SortedElementId, noScheduler?: boolean) {

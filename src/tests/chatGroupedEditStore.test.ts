@@ -6,18 +6,6 @@ import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 import {ChatType} from '@components/chat/chatType';
 import '@helpers/peerIdPolyfill';
 
-/**
- * An album changed (one of its messages edited or deleted) is drawn anew in its bubble, found by the album's first
- * message. The scheduled messages are a store of their own, with ids of their own that are the same numbers as the
- * history's (tdesktop gives them local ids for that): a scheduled album edited in the scheduled list was drawn into
- * the chat's own bubble of the history's message of that number - the chat stands open under the scheduled list - and
- * an album of the history edited, into the scheduled list's. An album is drawn anew only in a chat of its own store,
- * and so is a post's count of comments, which is of the history's messages.
- *
- * The chat's bubbles are made as a chat makes them, so what is checked is what the chat does on the events the worker
- * sends, not a part of it.
- */
-
 const PEER_ID = -100;
 
 const chat: Record<string, any> = {

@@ -61,9 +61,7 @@ export default function showReportAdPopup(
     toastNew({langPackKey: type === 'ad' ? (hasReported ? 'Ads.Reported' : 'AdHidden') : 'Reported2'});
   };
 
-  // * returns whether the popup should hide, and toasts otherwise
   const handleError = (err: ApiError, option?: Uint8Array, text?: string) => {
-    // * the account it was made on is left (session-bound managers, as a photo's report has): it goes, saying nothing
     if(err?.type === 'MIDDLEWARE') {
       return true;
     }
@@ -91,7 +89,7 @@ export default function showReportAdPopup(
           context.hide();
         }
 
-        setOption(); // reset for another click
+        setOption();
         return undefined as ReportAdResult;
       }));
 
@@ -121,7 +119,7 @@ export default function showReportAdPopup(
             rendered
           ]);
         });
-        setOption(); // reset for another click
+        setOption();
       });
 
       const [transition, setTransition] = createSignal(false);
@@ -135,7 +133,7 @@ export default function showReportAdPopup(
         const isStart = e.type === 'transitionstart';
         setTransition(isStart);
         clearTimeout(timeout);
-        if(isStart) { // * fix
+        if(isStart) {
           timeout = window.setTimeout(() => {
             setTransition(false);
           }, 300);
@@ -333,7 +331,6 @@ export default function showReportAdPopup(
   }
 
   report(initial?.option ?? new Uint8Array, initial?.text).then((reportResult) => {
-    // * a seeded first request can complete the report right away
     const terminal = getTerminalState(reportResult);
     if(terminal) {
       finishReport(terminal.hasReported);
@@ -386,8 +383,6 @@ export function showPeerReport(peerId: PeerId) {
         return false;
       }
 
-      // * the server wants specific messages for this report option,
-      // * ask the user to select them like tdesktop does
       if(!selecting) {
         selecting = true;
         selectMessagesToReport(peerId, option, text);
@@ -398,9 +393,6 @@ export function showPeerReport(peerId: PeerId) {
   );
 }
 
-// * continuation of a peer report after MESSAGE_ID_REQUIRED: re-sends the report
-// * with the selected messages and the previously chosen option, the server
-// * resumes the flow from there (comment step, next options or reported)
 export function showSelectedMessagesReport(
   peerId: PeerId,
   mids: number[],
@@ -435,10 +427,6 @@ export function showStoryReport(peerId: PeerId, ids: number[], onFinish?: () => 
   );
 }
 
-/**
- * The reasons tdesktop and iOS give for a profile or chat photo, in their order. "Other" asks what is wrong, as
- * on Android and iOS; the rest are sent at once.
- */
 const PROFILE_PHOTO_REPORT_REASONS: [LangPackKey, ReportReason['_']][] = [
   ['ReportChatSpam', 'inputReportReasonSpam'],
   ['ReportChatViolence', 'inputReportReasonViolence'],

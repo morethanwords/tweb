@@ -66,11 +66,7 @@ const EditChatInviteLink: Component = () => {
     setUsersLimitHidden(checked);
   };
 
-  // * the expiry a step stands for, as saved and shown: a date of the server's - one picked or opened with as it is, a
-  // * period from now by the server's clock
   const getExpireDate = (value: Date | number) => value instanceof Date ? value.getTime() / 1000 | 0 : getServerTime() + value;
-  // * the one shown is the one saved: taken as a step is chosen (the server's clock may be set right before the save) -
-  // * unless a period chosen so long ago is over by then, which is from now again, as before
   let expireDate = 0;
   const [expiryTitle, setExpiryTitle] = createSignal<JSX.Element>(i18n('EditInvitation.Never'));
   const setExpiry = (timestamp: number) => {
@@ -120,7 +116,6 @@ const EditChatInviteLink: Component = () => {
           }) as ChatInvite;
         }
       } catch(err) {
-        // * a link the server would not take: the screen stays as it was, to be changed and saved again
         removeLoader();
         toastError(err as ApiError, 'invite link save error');
         return;
@@ -215,7 +210,6 @@ const EditChatInviteLink: Component = () => {
           <Row clickable={() => {
             let initDate: Date, shown: number;
             if(range.value) {
-              // * the expiry shown (a period over by now from now again)
               refreshElapsedPeriod();
               shown = expireDate;
               initDate = makeDateFromTimestamp(shown);
@@ -226,11 +220,9 @@ const EditChatInviteLink: Component = () => {
 
             showDatePickerPopup({
               initDate,
-              // * its dates are the server's
               now: getServerTimeMs,
               withTime: true,
-              // * the minute shown, confirmed as it is, keeps the expiry to its second: cut to the minute, one in its last
-              // * minute would be over already
+              // Keep the original seconds when confirming the same displayed minute. Rounding down can expire a link in its last minute.
               onPick: (timestamp) => setCustomTimestamp(shown && timestamp === shown - shown % 60 ? shown : timestamp),
               btnConfirmLangKey: 'Save'
             });
@@ -304,7 +296,6 @@ const EditChatInviteLink: Component = () => {
       range.setSteps(steps, steps.length - 1);
 
       if(invite?.usage_limit) {
-        // * the whole limit, which is what the server takes back: not what is left of it
         const value = Math.max(stepValues[0], invite.usage_limit);
         setNumber(value);
         setCustomNumber(value);
@@ -333,7 +324,7 @@ const EditChatInviteLink: Component = () => {
       });
     }
 
-    // * a link keeps its admin approval through an edit: a group's link has it from another app, with no switch here
+    // Preserve approval on a group link created by another client even when this editor offers no switch.
     if(invite) {
       const value = !!invite.pFlags?.request_needed;
       setApproveNewMembers(value);

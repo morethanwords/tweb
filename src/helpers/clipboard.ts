@@ -3,7 +3,6 @@ import {getAppWindow} from '@helpers/appWindow';
 import {FOCUS_TRAP_ATTACHED_ATTRIBUTE, refocusIfLost} from '@helpers/dom/focusTrap';
 
 export type CopyToClipboardOptions = {
-  /** Re-throw the underlying error instead of swallowing it (e.g. so a caller can show a toast) */
   rethrow?: boolean;
 };
 
@@ -34,7 +33,6 @@ export function writeClipboardItem(data: ClipboardItemData, appWindow = getAppWi
   return clipboard.write([new ClipboardItemConstructor(data)]);
 }
 
-// https://stackoverflow.com/a/30810322
 function fallbackCopyTextToClipboard(
   text: string,
   html?: string,
@@ -60,7 +58,6 @@ function fallbackCopyTextToClipboard(
     });
   }
 
-  // Avoid scrolling to bottom
   textArea.style.top = '0';
   textArea.style.left = '0';
   textArea.style.position = 'fixed';
@@ -105,7 +102,6 @@ export async function copyTextToClipboard(text: string, html?: string, options?:
     }, appWindow);
   } catch(err) {
     console.error('clipboard error', err);
-    // The fallback will rethrow if it also fails and the caller opted in
     fallbackCopyTextToClipboard(text, html, options, appWindow);
   }
 }

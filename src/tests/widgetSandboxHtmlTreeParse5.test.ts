@@ -5,9 +5,6 @@ import {parseHtmlTree} from 'widget-sandbox/host/html-tree';
 import {parseHtmlTreeParse5} from 'widget-sandbox/host/html-tree-parse5';
 import {WIDGET_FIXTURES, widgetFixtureFiles} from '@/tests/helpers/widgetFixtures';
 
-// The engine worker (the `worker` transport) has no DOMParser: it parses a widget's HTML with parse5 in its own engine
-// (UPSTREAM.md, item 8), into the tree the page builds with the browser's parser. What both give is checked for both in
-// widgetSandboxHtmlTree.test.ts; here, the worker's tree against the page's, and its own bound.
 describe('a widget\'s HTML parsed in the engine worker', () => {
   it('gives the tree the page gives for every fixture widget', () => {
     const files = widgetFixtureFiles();

@@ -1,9 +1,3 @@
-/*
- * Browser fixture for e2e/callNoiseSuppression.spec.ts. The microphone is a
- * WebAudio track looping generated syllables over white noise, so the call
- * noise suppressor runs on a known signal in a real browser; the levels of
- * the microphone and of what the call would send are sampled side by side.
- */
 import denoiseMicrophone, {getNoiseSuppressionStatus} from '@lib/calls/noiseSuppression/noiseSuppression';
 import {mixSignals, syntheticSpeech, SYNTHETIC_VOICE_RATE, whiteNoise} from '@/tests/helpers/syntheticVoice';
 import loopingMicrophone from './loopingMicrophone';
@@ -71,13 +65,11 @@ const fixture = {
     sent.stop();
   },
 
-  /** What the system does to a capture it stops feeding (an audio interruption) and resumes. */
   muteMicrophone(muted: boolean) {
     microphoneMuted = muted;
     microphone.dispatchEvent(new Event(muted ? 'mute' : 'unmute'));
   },
 
-  /** What an unplugged device does to its track. */
   endMicrophone() {
     microphone.dispatchEvent(new Event('ended'));
   },

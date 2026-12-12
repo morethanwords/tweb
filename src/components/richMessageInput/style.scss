@@ -49,8 +49,6 @@
     }
 
     .new-message-wrapper {
-      // * shown and hidden where it stands as the AI button is, at its other corner; going as the field shrinks, it
-      // * slides under Send, which hides it there
       .toggle-message-input-size {
         inset-inline-end: var(--padding-horizontal);
         position: absolute;
@@ -63,7 +61,6 @@
         }
       }
 
-      // * in its corner while it goes too
       > .chat-input-ai-editor-button {
         inset-inline-end: auto;
         inset-inline-start: var(--padding-horizontal);

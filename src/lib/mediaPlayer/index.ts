@@ -66,12 +66,7 @@ export default class VideoPlayer extends ControlsHover {
   protected gradient: HTMLElement;
   public liveEl: HTMLElement;
 
-  /* protected videoParent: HTMLElement;
-  protected videoWhichChild: number; */
-
   protected onMenuToggle?: (open: boolean) => void;
-  // Fired while the seek-bar time preview (.media-progress-line__current-time-info)
-  // is shown/hidden, so the host can hide chrome that would stack with it (caption).
   protected onTimePreviewToggle?: (visible: boolean) => void;
   protected onPip?: (pip: boolean) => void;
   protected onPipClose?: () => void;
@@ -260,7 +255,7 @@ export default class VideoPlayer extends ControlsHover {
       controls.prepend(this.progress.container);
     }
 
-    if(play/*  && video.paused */) {
+    if(play) {
       playOrPlayMuted(video).finally(() => { // due to autoplay, play will not call
         this.setIsPlaying(!this.video.paused);
       });
@@ -291,7 +286,6 @@ export default class VideoPlayer extends ControlsHover {
     }
 
     this.wrapper.classList.toggle('is-playing', isPlaying);
-    // * the icon comes after the button is made: its name comes with it
     const icon: Icon = isPlaying ? 'pause_filled' : 'play_filled';
     const label = iconButtonLabel(icon);
     this.toggles.forEach((toggle) => {
@@ -308,8 +302,6 @@ export default class VideoPlayer extends ControlsHover {
 
     const html = this.buildControls();
     wrapper.insertAdjacentHTML('beforeend', html);
-    // * playback is never mirrored: the controls run left to right in an RTL layout too, the live
-    // * stream's included (its viewer count is text in the language's own direction, `dir="auto"`)
     keepLeftToRight(wrapper.querySelector<HTMLElement>(`.${skin}__controls`));
     let timeDuration: HTMLElement;
 
@@ -393,22 +385,19 @@ export default class VideoPlayer extends ControlsHover {
         if(this.listenKeyboardEvents) listenerSetter.add(getAppWindow().document)('keydown', (e: KeyboardEvent) => {
           if(
             overlayCounter.overlaysActive > 1 ||
-            // * with the a11y layer a key a focused control or an open menu took is theirs, not the player's
-            // * and Space on a focused button is a click, which cancelling the key would eat (the big play button
-            // * has no click of its own: its Space is the player's; a link opens with Enter, so its Space is too)
+            // with the a11y layer a key a focused control or an open menu took is theirs, not the player's; Space on a focused button is a click, which cancelling the key would eat (the big play button has no click of its own, and a link opens with Enter: their Space is the player's)
             (Modes.a11y && (e.defaultPrevented || contextMenuController.isOpened() || (
               e.code === 'Space' && e.target !== this.mainToggle &&
               (e.target as HTMLElement).closest?.('button, select, textarea, input:not([type="range"])')
             ))) ||
             getAppWindow().document.pictureInPictureElement === video ||
             (this.listenKeyboardEvents === 'fullscreen' && !this.isFullScreen())
-          ) { // forward popup is active, etc
+          ) {
             return;
           }
 
           const {key, code} = e;
-          // * F and M are the player's alone: held with Ctrl, Cmd or Alt they are the app's search (Ctrl/Cmd/Alt+F) or
-          // * the system's (the window's full screen and minimizing on a Mac), and Option types a character
+          // F and M are the player's alone: with Ctrl, Cmd or Alt they are the app's search or the system's (full screen, minimizing on a Mac), and Option types a character
           const isAlone = !e.ctrlKey && !e.metaKey && !e.altKey;
 
           let good = true;
@@ -609,7 +598,6 @@ export default class VideoPlayer extends ControlsHover {
 
     const emptyPipVideo = this.emptyPipVideo;
     const loaded = await onMediaLoad(emptyPipVideo).then(() => true, () => false);
-    // * the player went while its stand-in was loading (and the stand-in with it), or it did not load
     if(!loaded || this.emptyPipVideo !== emptyPipVideo) return;
     emptyPipVideo.requestPictureInPicture();
 
@@ -661,7 +649,6 @@ export default class VideoPlayer extends ControlsHover {
   protected toggleFullScreen() {
     const player = this.wrapper;
 
-    // * https://caniuse.com/#feat=fullscreen
     if(IS_APPLE_MOBILE) {
       const video = this.video as any;
       video.webkitEnterFullscreen();
@@ -670,21 +657,7 @@ export default class VideoPlayer extends ControlsHover {
     }
 
     if(!isFullScreen()) {
-      /* const videoParent = this.video.parentElement;
-      const videoWhichChild = whichChild(this.video);
-      const needVideoRemount = videoParent !== player;
-
-      if(needVideoRemount) {
-        this.videoParent = videoParent;
-        this.videoWhichChild = videoWhichChild;
-        player.prepend(this.video);
-      } */
-
-      // Fullscreen genuinely can't be entered while the client is popped into a Document PiP window:
-      // the Fullscreen API is disabled there by spec, AND Chrome won't carry the click's user-activation
-      // from the PiP window over to the tab — so there's no single gesture that can fullscreen the tab's
-      // video either. Rather than silently fail (or close PiP with nothing to show for it), tell the user
-      // to return to the tab first. Outside PiP this branch is a no-op.
+      // Fullscreen can't be entered from a Document PiP window: the API is disabled there by spec and Chrome won't carry the click's user activation over to the tab. Rather than fail silently, tell the user to return to the tab first
       if(isClientPipOpen()) {
         toastNew({langPackKey: 'ClientPip.FullscreenHint'});
         return;
@@ -693,18 +666,6 @@ export default class VideoPlayer extends ControlsHover {
       requestFullScreen(player);
       this.checkInteraction();
     } else {
-      /* if(this.videoParent) {
-        const {videoWhichChild, videoParent} = this;
-        if(!videoWhichChild) {
-          videoParent.prepend(this.video);
-        } else {
-          videoParent.insertBefore(this.video, videoParent.children[videoWhichChild]);
-        }
-
-        this.videoParent = null;
-        this.videoWhichChild = -1;
-      } */
-
       cancelFullScreen();
     }
   }
@@ -763,7 +724,6 @@ export default class VideoPlayer extends ControlsHover {
 
     this.progress?.cleanup();
 
-    // * the picture-in-picture stand-in (made before the video loaded) goes with the player, with its canvas stream
     if(this.emptyPipVideo) {
       stopStreamTracks(this.emptyPipVideo.srcObject as MediaStream);
       clearMediaElementSource(this.emptyPipVideo);

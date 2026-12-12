@@ -44,9 +44,7 @@ import {toastNew} from '@components/toast';
 import {createEffect, createSignal, on, onCleanup, onMount, Show, untrack, useContext} from 'solid-js';
 import createPressHold from '@helpers/dom/pressHold';
 
-// iOS PrivateCallScreen colour palettes (CallBackgroundLayer.swift).
-// 4 colours per state; ChatBackgroundGradientRenderer expects exactly 4 to
-// reproduce the Telegram "swirl" gradient.
+// 4 colours per state: ChatBackgroundGradientRenderer expects exactly 4 (iOS PrivateCallScreen palettes)
 const GRADIENT_COLORS = {
   connecting: '568fd6,626ed5,a667d5,7664da',
   active:     'acbd65,459f8d,53a4d1,3e917a',
@@ -68,18 +66,10 @@ let previousState: MovableState = {...INIT_STATE};
 
 type AnyCallInstance = CallInstance | ConferenceInviteInstance;
 
-// One panel per instance: the top bar and the calls controller both ask for a
-// popup for the same call, and neither should end up with two of them.
+// The top bar and the calls controller can both request a panel for the same instance.
 const shownInstances = new Set<AnyCallInstance>();
 
-/**
- * The 1-on-1 a panel showed has started to become a conference: the conference's panel opens as
- * soon as the conference is there — at once when it was made here first (Add People), once it is
- * joined when the other side made it. Outlives the 1-on-1's panel, which closes with the call, and
- * lasts until the migration settles: a conference that replaces the one shown first (the other
- * side's upgrade won over ours) takes its place too - only while the panel of ours is open: one the
- * user has closed stays closed.
- */
+/** Opens the conference's panel when the 1-on-1's migration yields one, only while our panel is open (a closed one stays closed); a conference that replaces the one shown takes its place too */
 function showConferenceInPlaceOf(instance: CallInstance) {
   const existing = groupCallsController.groupCall;
   if(existing && !existing.isClosing) {
@@ -90,7 +80,6 @@ function showConferenceInPlaceOf(instance: CallInstance) {
   const listenerSetter = new ListenerSetter();
   let shown: GroupCallInstance;
   const show = (conference: GroupCallInstance | undefined) => {
-    // * the one shown already is not opened again: its panel may have been closed since
     if(conference && conference !== shown && !conference.isClosing) {
       shown = conference;
       hotReloadGuard.showOngoingCall?.(conference);
@@ -126,39 +115,21 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
 
   shownInstances.add(instance);
 
-  /**
-   * Set when this popup shows a ringing conference invitation rather than a
-   * 1-on-1 call. tdesktop shows both through the same `Calls::Panel`
-   * (calls_panel.cpp:527) — there is no media, no key exchange and no
-   * settings to offer until the invitation is accepted, so those parts of the
-   * screen are simply not built.
-   */
   const inviteInstance = instance instanceof ConferenceInviteInstance ? instance : undefined;
-  /**
-   * The 1-on-1 call behind this popup. Only defined when `inviteInstance` is
-   * not: everything media-related (controls, video tiles, the fingerprint)
-   * belongs to an actual call, and none of it is built for an invitation.
-   */
   const callInstance = inviteInstance ? undefined : instance as CallInstance;
   const peerId = instance.interlocutorUserId.toPeerId();
-  // * the call's: the tab may switch to another account while the panel is up
   const {accountNumber} = instance;
 
   const [show, setShow] = createSignal(true);
   const [noVideo, setNoVideo] = createSignal(true);
   const [isFull, setIsFull] = createSignal(false);
   const [twoButtonRows, setTwoButtonRows] = createSignal(false);
-  // the call can become a conference here: the server says so and this browser can take part in one
   const [canAddPeople, setCanAddPeople] = createSignal(false);
 
   let containerEl!: HTMLDivElement;
 
-  // Pieces the imperative update path keeps mutating. They are built by
-  // DOM-returning helpers (`ButtonIcon`, `avatarNew`), so they stay plain
-  // elements; the call buttons (`CallButton`) follow signals of their own.
   let description: CallDescriptionElement;
   let microphoneIcon: GroupCallMicrophoneIconMini;
-  // * the peer's "microphone is off" notice's icon
   let mutedIcon: GroupCallMicrophoneIconMini;
   let btnFullScreen: HTMLButtonElement;
   let btnExitFullScreen: HTMLButtonElement;
@@ -166,11 +137,6 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
   let movablePanel: MovablePanel;
   let controlsHover: ControlsHover;
 
-  // One renderer per gradient state. Only the canvas matching `gradientState`
-  // is opaque and drifts; the others sit at opacity 0, holding the picture they
-  // were drawn with, and crossfade in/out on state change. Pre-warming all of
-  // them means the newly-revealed canvas already has a gradient, which starts
-  // moving as its fade starts — no "static until first tick" pop.
   let gradientRenderers: Record<GradientStateKey, ChatBackgroundGradientRenderer>;
   let gradientCanvases: Record<GradientStateKey, HTMLCanvasElement>;
   let gradientCancels: Partial<Record<GradientStateKey, () => void>> = {};
@@ -182,23 +148,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
     output?: HTMLElement
   } = {};
 
-  // Ambient gradient motion for one state's canvas. Chained — when one
-  // `toNextPosition` finishes (animateValue's `onEnd`) the next tick fires
-  // immediately, so the gradient drifts continuously without gaps or
-  // overlap. Each state has its own cancel handle so `close` can drop all
-  // three rAF loops independently.
-  //
-  // The progress value is pre-warped to undo the renderer's internal
-  // `easeOutQuadApply`. Without this, even with `animateValue`'s linear
-  // easing the gradient still slows at the end of each 2s tick and jumps
-  // back to full speed when the next tick starts — visible as a hitching
-  // motion. The renderer computes `transitionValue = 2v - v²`; setting
-  // `v = 1 - sqrt(1 - t)` makes `transitionValue ≡ t`, i.e. constant tail
-  // velocity, i.e. constant-speed drift.
-  //
-  // Only the canvas shown drifts: a faded-out one keeps the picture it stood at, and starts again as
-  // it is shown - three loops for one visible backdrop cost two full redraws of nothing every frame
-  // for the whole call.
+  // Ambient drift, chained via animateValue's onEnd. Progress is pre-warped (v = 1 - sqrt(1 - t)) to undo the renderer's easeOutQuadApply (2v - v²): else the drift slows and jumps at each tick. Only the shown canvas drifts: faded-out ones keep their picture and restart when shown
   const tickGradient = (state: GradientStateKey) => {
     const renderer = gradientRenderers?.[state];
     if(!renderer || gradientCancels[state]) return;
@@ -216,25 +166,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
     renderer.toNextPosition(() => progress);
   };
 
-  // Sequenced crossfade between pre-warmed gradient canvases:
-  //   1. Bump the new canvas's z-index so it stacks ABOVE the previous one
-  //      during the fade.
-  //   2. Reveal it (`is-hidden` → off) — opacity 0 → 1 over the CSS
-  //      transition. The previous canvas stays at opacity 1 underneath, so
-  //      the user always sees a fully-opaque gradient — no half-and-half
-  //      composite over the popup's dark background (that's what made the
-  //      old simultaneous-fade flash black mid-transition).
-  //   3. After the new canvas finishes fading in, hide the previous one. By
-  //      then it's fully covered, so its 1→0 fade-down is imperceptible.
-  //
-  // Uses z-index rather than `parentElement.append(node)` because moving the
-  // canvas in the DOM commits the previous opacity in the same paint as the
-  // class flip — the browser sees no "from" value to transition from and
-  // snaps the new canvas to opacity 1 in one frame. Z-index changes don't
-  // disturb the transition baseline.
-  //
-  // The hide timeout is tracked so a rapid follow-up state change cancels
-  // the pending hide of an intermediate state (and re-uses its canvas).
+  // Crossfade: raise the new canvas by z-index, never by re-appending it (moving it commits the previous opacity in the same paint and the transition snaps); the previous canvas stays opaque underneath until the new one has faded in. The hide timeout is tracked so a rapid follow-up change cancels it
   const setGradientState = (next: GradientStateKey) => {
     if(next === gradientState) return;
     const prev = gradientState;
@@ -244,25 +176,17 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
     const nextCanvas = gradientCanvases?.[next];
     if(!prevCanvas || !nextCanvas) return;
 
-    // Layer the new canvas above the previous one for the duration of the
-    // fade. Both stay BELOW the video container (z -1) and the avatar /
-    // buttons / header (z 0+) — the SCSS default is z -3 so we promote to
-    // -2 for the next gradient and leave prev / others at -3.
+    // Both stay below the video container (z -1) and the avatar/buttons/header (z 0+): the SCSS default is z -3, the next gradient is promoted to -2
     for(const key of Object.keys(gradientCanvases) as GradientStateKey[]) {
       const canvas = gradientCanvases[key];
       canvas.style.zIndex = key === next ? '-2' : '';
     }
 
-    // Force the browser to commit the current `is-hidden` state (opacity 0)
-    // as the transition baseline before we toggle it off. Without this read
-    // the next `is-hidden` removal and the toggle land in the same paint
-    // and the canvas snaps to opacity 1 with no fade.
+    // Force a read so the current `is-hidden` (opacity 0) is committed as the transition baseline before it is toggled off
     void nextCanvas.offsetWidth;
     nextCanvas.classList.remove('is-hidden');
     tickGradient(next);
 
-    // Cancel any pending hide from a prior transition — the canvas it was
-    // meant to hide may now be the active one.
     if(gradientHideTimeout !== undefined) {
       clearTimeout(gradientHideTimeout);
       gradientHideTimeout = undefined;
@@ -271,8 +195,6 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
     const FADE_MS = 600;
     gradientHideTimeout = window.setTimeout(() => {
       gradientHideTimeout = undefined;
-      // Skip if the state has flipped back to `prev` since we scheduled
-      // (i.e. prev is now the active canvas).
       if(gradientState === prev) return;
       // * its drift goes on to the end of the move it is in (cut short, the renderer's own loop would
       // * wait for the rest of it for good), and no other starts (tickGradient)
@@ -380,15 +302,11 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
     }).element;
 
     title.classList.add(className + '-title');
-    // The popup shell names its role="dialog" from the title it finds inside
-    // (see indexTsx.tsx); the call panel's heading is this peer title.
     title.setAttribute('data-popup-title', '');
 
     const subtitle = document.createElement('div');
     subtitle.classList.add(className + '-subtitle');
 
-    // Reception, as the engine measures it (0..4), while the call is connected — undefined hides
-    // the bars, the way Android waits for its first count.
     const [signalBars, setSignalBars] = createSignal<number>();
     if(callInstance) {
       subtitle.classList.add(qualityStyles.subtitle);
@@ -397,14 +315,9 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
 
     description = new CallDescriptionElement(subtitle);
 
-    // The call's key, once the two sides have one: a pill in the middle of the header that opens
-    // into a card over the whole panel (EncryptionBadge). Shown from the moment the panel asks for
-    // its emoji — the pending reels covering the moment they take — and never while the call is
-    // still ringing or exchanging keys, which the status line says instead.
     const [fingerprintShown, setFingerprintShown] = createSignal(false);
     const [fingerprint, setFingerprint] = createSignal<readonly string[]>();
     let fingerprintRequested = false, fingerprintFailed = false;
-    // whose screen to compare with, isolated: a name in another direction keeps the sentence's order
     const fingerprintPeerName = () => {
       const name = document.createElement('span');
       name.dir = 'auto';
@@ -442,17 +355,6 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       }
     };
 
-    // iOS-style gradient backdrop. Uses the same renderer as chat backgrounds
-    // (Telegram "swirl" gradient): 50×50 ImageData blended in JS, stretched
-    // via CSS to fill the popup. `toNextPosition(getProgress)` is the same
-    // pattern passcodeLockScreen.tsx uses — `animateValue` drives a 0→1
-    // progress value with LINEAR easing (constant speed; the renderer's
-    // default ease-in-out makes the swirl jerk between positions) and
-    // chains itself via `onEnd` so each tick fires the moment the previous
-    // one settles — continuous drift, no gap, no overlap.
-    //
-    // Pre-warm one canvas + renderer per state and stack them. State change
-    // is a CSS opacity crossfade between the layered canvases.
     gradientRenderers = {} as Record<GradientStateKey, ChatBackgroundGradientRenderer>;
     gradientCanvases = {} as Record<GradientStateKey, HTMLCanvasElement>;
     for(const key of Object.keys(GRADIENT_COLORS) as GradientStateKey[]) {
@@ -468,11 +370,6 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       }
     }
 
-    /**
-     * The "who is already in this call" pill — tdesktop's
-     * `Panel::initConferenceInvite` (calls_panel.cpp:527): up to three userpics
-     * plus the participant count, and nothing at all below two participants.
-     */
     const constructConferenceParticipants = (inviteInstance: ConferenceInviteInstance) => {
       const peerIds = inviteInstance.participants;
       if(peerIds.length < 2) {
@@ -496,10 +393,6 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       return container;
     };
 
-    // Avatar / name / duration live in a centred column when there is no
-    // video. With video, the column slides to the top and shrinks. The
-    // wrapper makes that a single transform target instead of having to
-    // animate each element separately.
     const info = document.createElement('div');
     info.classList.add(className + '-info');
     info.append(avatarContainer, title, subtitle);
@@ -510,10 +403,6 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       }
     }
 
-    // The action cluster at the header's end (settings + fullscreen), glued
-    // together on the end edge regardless of how many of them are visible at
-    // a time; the key's pill stands in the middle, over the header. A ringing invitation has neither a call to
-    // configure nor video to expand, so it gets no action cluster at all.
     const headerActions = document.createElement('div');
     headerActions.classList.add(className + '-header-actions');
 
@@ -550,11 +439,6 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       }
     }
 
-    // The pills above the controls. A weak link — iOS raises its banner once the quality drops to a
-    // fifth (`PrivateCallScreen`: `quality <= 0.2`), i.e. at no bars at all. Then what the other
-    // side's MediaState says about them: a closed microphone, and a battery about to run out
-    // (tdesktop `Panel::createRemoteLowBattery`, macOS `CallTooltipType.batteryLow`). They share one
-    // column, so two of them at once stack instead of overlapping.
     let partyStates: HTMLElement;
     let weakNetworkNotice: CallNotice;
     let mutedNotice: CallNotice;
@@ -592,7 +476,6 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       );
     }
 
-    // What the buttons show; `updateInstance` keeps it in step with the call.
     const [isClosed, setIsClosed] = createSignal(false);
     const [canAccept, setCanAccept] = createSignal(false);
     // * a ringing call comes up by itself, under whatever is being pressed then (a Mini App, a game): Accept takes
@@ -601,7 +484,6 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
     createEffect(on(canAccept, (can) => can && acceptHold.start()));
     const [declineLabel, setDeclineLabel] = createSignal<LangPackKey>('Call.Decline');
     const [isMuted, setIsMuted] = createSignal(false);
-    // follows the microphone icon's animation, a step behind `isMuted`
     const [muteFilled, setMuteFilled] = createSignal(false);
     const [sharingVideo, setSharingVideo] = createSignal(false);
     const [sharingScreen, setSharingScreen] = createSignal(false);
@@ -612,15 +494,12 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       runControlAction(action, errorKey, () => setMediaBusy(false));
     };
 
-    // * one picker at a time: the press waits for the one it opened
     const [addPeopleBusy, setAddPeopleBusy] = createSignal(false);
     const onAddPeopleClick = () => {
       setAddPeopleBusy(true);
       runControlAction(() => addPeopleToCall(callInstance), 'Error.AnError', () => setAddPeopleBusy(false));
     };
 
-    // The call becomes a conference while this panel shows it — Add People here, or the other side's:
-    // the conference's panel takes this one's place (tdesktop moves the call's window over to it).
     if(callInstance) {
       listenerSetter.add(callsController)('conferenceMigration', ({instance: migrating, state}) => {
         if(migrating === callInstance && state === 'started') {
@@ -704,10 +583,6 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
       </div>
     ) as HTMLElement;
 
-    // Reception drives the bars, the weak-network pill and the palette, as in iOS
-    // `PrivateCallScreen`: connecting (purple/blue) before the call is up, active (green/teal)
-    // while it is, and weak (warm orange/pink) when the bars drop to none. Only a connected call
-    // has a reception to speak of — a reconnecting one is back to "Connecting...".
     const updateSignal = () => {
       if(callInstance.isClosing) {
         return;
@@ -715,6 +590,7 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
 
       const isConnected = callInstance.connectionState === CALL_STATE.CONNECTED;
       const bars = isConnected ? callInstance.signalBars : undefined;
+      // Match iOS's weak-network threshold of 20%, represented here as zero bars.
       const isWeak = bars === 0;
       setSignalBars(bars);
       weakNetworkNotice.setVisible(isWeak);
@@ -734,10 +610,6 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
         return;
       }
 
-      // A ringing invitation has none of the state below it: no media to mirror
-      // into the controls, no video tiles, no emoji fingerprint. Only the accept
-      // button's visibility and the status line change, and both stop mattering
-      // the moment the invitation is accepted or declined.
       if(inviteInstance) {
         const isPending = connectionState === CALL_STATE.PENDING;
         setDeclineLabel(isPending ? 'Call.Decline' : 'Call.End');
@@ -874,7 +746,6 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
             return true;
           }
         },
-        // onResize: () => this.toggleBigLayout(),
         previousState: !instance.wasTryingToJoin && !instance.isOutgoing ? {...INIT_STATE} : previousState
       });
 
@@ -890,7 +761,6 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
         element: containerEl,
         listenerSetter,
         showOnLeaveToClassName: 'call-buttons',
-        // a tap on the key opens it, and leaves the controls as they are
         ignoreClickClassName: 'encryption-badge'
       });
       controlsHover.showControls(false);
@@ -921,7 +791,6 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
             title={i18n('Call.EncryptedAlertTitle')}
             text={i18n('Call.EncryptedAlertText', [fingerprintPeerName()])}
             onExpandedChange={(expanded) => {
-              // the header stays while the card is open over the panel
               controlsHover.lockControls(expanded ? true : undefined);
               if(!expanded) controlsHover.showControls();
             }}
@@ -947,9 +816,6 @@ export default function showCallPopup(instance: AnyCallInstance, options: {
     microphoneIcon?.destroy();
     mutedIcon?.destroy();
 
-    // Stop every state's rAF loop and tear down the renderers. Nulling
-    // `gradientRenderers` first stops any late `tickGradient` from
-    // re-arming itself.
     if(gradientHideTimeout !== undefined) {
       clearTimeout(gradientHideTimeout);
       gradientHideTimeout = undefined;

@@ -5,17 +5,7 @@ import makeStarsBalance, {starsStatus} from '@/tests/helpers/starsBalance';
 import {makeUpdates} from '@/tests/helpers/messageSending';
 import type {MessageReactions} from '@layer';
 
-/**
- * Stars sent to a post wait five seconds to be taken back, held back from the balance the tab shows; then they go out
- * (`messages.sendPaidReaction`), and the post shows them at once. Only the payment going through lets them go — as
- * spent. A payment the server turns away (the post deleted meanwhile, the stars spent on another device, paid
- * reactions turned off) spent nothing: the stars held back are the user's again, and the post shows the stars it
- * really has, as in tdesktop (`MessageReactions::finishPaidSending`: `credits->unlock`, the local count dropped).
- * Before, both stayed until a reload: the balance showed too little, and the post stars nobody had paid.
- */
-
 const STARS = 5;
-// * what the chat held the stars back under while they could be taken back
 const RESERVATION = 'reservation';
 
 function harness() {
@@ -37,7 +27,6 @@ function harness() {
       expect(send.params.count).toBe(STARS);
       return send; // * not its promise: an async function would wait for it
     },
-    /** stars sent to the post on a known balance of 100, turned away with `type` */
     async refusedWith(type: string) {
       await balance.loadBalance(100);
       const send = await this.sendStars();
@@ -69,7 +58,7 @@ describe('Stars sent to a post that the server turns away', () => {
     const send = await h.sendStars();
     send.deferred.reject({type: 'BALANCE_TOO_LOW'});
     await vi.advanceTimersByTimeAsync(1_000);
-    h.answerBalance(3); // * spent on another device
+    h.answerBalance(3);
     await vi.advanceTimersByTimeAsync(0);
 
     expect(h.balanceEvents()).toEqual([{balance: 3, fulfilledReservedStars: {[RESERVATION]: STARS}, ton: false}]);
@@ -80,7 +69,6 @@ describe('Stars sent to a post that the server turns away', () => {
     const before = h.message.reactions;
     await h.refusedWith('REACTION_INVALID');
 
-    // * as it was before them - the server leaves a post with no reactions out of its answer - and as the server has it
     expect(h.message.reactions).toBe(before);
     expect(h.paidShown()).toBe(10);
     expect(h.callsOf('messages.getMessagesReactions').map(({params}) => params.id)).toEqual([[7]]);
@@ -91,7 +79,6 @@ describe('Stars sent to a post that the server turns away', () => {
     await h.loadBalance(100);
     const send = await h.sendStars();
     expect(h.paidShown()).toBe(15);
-    // * someone else's stars came meanwhile, without ours: what the post shows now is the server's
     const meanwhile = {_: 'messageReactions', pFlags: {}, results: [countOf(paid, 12)]} as MessageReactions;
     h.message.reactions = meanwhile;
     send.deferred.reject({type: 'REACTION_INVALID'});
@@ -112,7 +99,6 @@ describe('Stars sent to a post that the server turns away', () => {
 
     first.deferred.reject({type: 'REACTION_INVALID'});
     await vi.advanceTimersByTimeAsync(0);
-    // * the second's still on its way
     expect(h.paidShown()).toBe(20);
 
     second.deferred.reject({type: 'REACTION_INVALID'});

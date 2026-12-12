@@ -22,11 +22,6 @@ const DEFAULT_CLOSE = 20 * 60;
 
 const fullDay = (): BusinessPeriod => ({start: 0, end: ONE_DAY_MINUTES - 1});
 
-/**
- * One day of the business-hours schedule — Android's `OpeningHoursDayActivity`.
- * Edits stay here until Save hands them to the hours tab; leaving with unsaved
- * edits asks whether to save or discard them.
- */
 const BusinessHoursDay = () => {
   const [tab] = useSuperTab<AppBusinessHoursDayTabType>();
   const {min, max, maxPeriodsCount} = tab.payload;
@@ -36,8 +31,6 @@ const BusinessHoursDay = () => {
   );
   const [enabled, setEnabled] = createSignal(!!tab.payload.periods.length);
 
-  // An "off" day keeps its periods until it is saved, so switching it back on
-  // restores what the user had — as Android does.
   const result = (): BusinessPeriod[] => enabled() ?
     periods.map((period) => ({start: period.start, end: period.end})) :
     [];
@@ -70,14 +63,11 @@ const BusinessHoursDay = () => {
     return periods[periods.length - 1].end < Math.min(ONE_DAY_MINUTES - 2, max - 2);
   });
 
-  // The hint hangs under whichever card comes last — the add button, or with no room
-  // for another interval the last one listed — as on Android. A section holding the
-  // caption alone would take the caption-only spacing instead.
   const infoCaption = (isLast: boolean) => isLast && !canAdd() ? 'BusinessHoursDayInfo' as const : undefined;
 
   const toggle = (value: boolean) => {
     setEnabled(value);
-    if(value && !periods.length) { // a day switched on is open all day until told otherwise
+    if(value && !periods.length) {
       setPeriods([fullDay()]);
     }
   };
@@ -100,7 +90,7 @@ const BusinessHoursDay = () => {
   const remove = (index: number) => {
     setPeriods(produce((list) => {
       list.splice(index, 1);
-      if(!list.length) { // an empty enabled day means "open all day", not "closed"
+      if(!list.length) {
         list.push(fullDay());
       }
     }));
@@ -142,7 +132,6 @@ const BusinessHoursDay = () => {
       </Section>
 
       <GrowHeightReveal when={enabled()} appear={false}>
-        {/* "Open 24 hours" is the day with no intervals listed */}
         <GrowHeightList each={is24() ? [] : periods}>{(period, index) => (
           <Section caption={infoCaption(index() === periods.length - 1)}>
             <Row clickable={() => pickTime(index(), 'start')}>

@@ -257,7 +257,6 @@ export function renderNewAuthorization(toElement: HTMLElement) {
 
   render(() => {
     const authorizations = useUnconfirmedAuthorizations();
-    // * the next one crossfades in when the first is answered, the count changes in place
     const authorization = createMemo(() => authorizations()[0], undefined, {
       equals: (previous, next) => previous?.hash === next?.hash
     });

@@ -1,10 +1,3 @@
-/*
- * What keeps a Gram transfer from being paid twice and a key from being lost unannounced: `wallet.sendTransfer` (and
- * the wallet replace) is never resent by the request layer, a transfer with no clear answer leaves the chat instead of
- * failing on a guess, and logging out says which wallet keys it destroys (tdesktop's WalletLossOnLogout). Nothing here
- * talks to a server.
- */
-
 import type {WalletCustodyRecord} from '@lib/wallet/vault';
 import type {WalletStatus} from '@appManagers/appWalletManager';
 import bytesFromHex from '@helpers/bytes/bytesFromHex';
@@ -36,7 +29,6 @@ const fake = vi.hoisted(() => {
 });
 
 vi.mock('@lib/wallet/vault', async() => ({default: fake.WalletVault, createWalletJournalStore: () => ({}),
-  // * the tabs' lock as it is
   withTabsLock: (await vi.importActual<typeof import('@lib/wallet/vault')>('@lib/wallet/vault')).withTabsLock
 }));
 
@@ -189,7 +181,6 @@ describe('a Gram transfer handed to the server', () => {
 });
 
 describe('what logging out destroys of the wallet', () => {
-  // * one account in its two friendly spellings, and another one
   const SERVED = 'UQCD39VS5jcptHL8vMjEXrzGaRcCVYto7HUn4bpAOg8xqEBI';
   const SERVED_BOUNCEABLE = 'EQCD39VS5jcptHL8vMjEXrzGaRcCVYto7HUn4bpAOg8xqB2N';
   const OTHER = 'UQDKbjIcfM6ezt8KjKJJLshZJJSqX7XOA4ff-W72r5gqPuwA';

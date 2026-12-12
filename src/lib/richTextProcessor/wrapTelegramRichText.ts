@@ -16,39 +16,14 @@ export default function wrapTelegramRichText(
 ): TextWithEntities {
   const textWithEntities = wrapTextWithEntities(processRichText(richText, options));
 
-  // if(!options) {
-  //   return textWithEntities;
-  // }
-
-  // * convert textUrl to textAnchor
-  // textWithEntities.entities.forEach((entity) => {
-  //   if(entity._ === 'messageEntityTextUrl') {
-  //     try {
-  //       let url = new URL(entity.url);
-  //       if(url.protocol !== 'tg:' || url.host !== 'iv') {
-  //         return;
-  //       }
-
-  //       url = new URL(decodeURIComponent(url.searchParams.get('url')));
-  //       const hash = url.hash;
-  //       url.hash = '';
-  //       if(url.toString() === options.url) {
-  //         debugger;
-  //       }
-  //     } catch(err) {}
-  //   }
-  // });
-
   return textWithEntities;
 }
 
 type Output = LocalTextWithEntities & {
-  // the part being added is in a spoiler, however deep in its formatting
   insideSpoiler?: boolean
 };
 
-// Every part of a rich text adds to one output, the text and entities made so far, where it stands: a part that
-// returned its own, to be copied into its parent's at its offset, was copied again at every level above it.
+// Every part adds to one output where it stands: a part returning its own, copied into its parent's, was copied again at every level above.
 function processRichText(richText: RichText, options: Options): TextWithEntities {
   const output: Output = {text: '', entities: []};
   appendRichText(richText, options, output);
@@ -103,8 +78,7 @@ function appendRichText(richText: RichText, options: Options, output: Output): v
         length
       }), options, output);
     case 'textUrl': {
-      // fetchLong only returns a number for longs inside the safe-integer range — a bare truthy
-      // check would take a stringified '0' for a real webpage
+      // fetchLong returns a number only for longs in the safe-integer range: a bare truthy check would take a stringified '0' for a real webpage
       const hasWebPage = !!richText.webpage_id && richText.webpage_id !== '0';
       return wrapEntity(richText.text, (offset, length) => ({
         _: 'messageEntityTextUrl',
@@ -137,9 +111,6 @@ function appendRichText(richText: RichText, options: Options, output: Output): v
         richTextTarget: richText.phone
       } as MessageEntity), options, output);
     case 'textMath':
-      // Carry inline math as a base64 marker (like master's markdown path) so the IV's
-      // RichTextRenderer -> hydrateInlineMath() renders it with Temml. Consumers that want plain
-      // text (e.g. reply/search summaries) decode the marker back to the raw LaTeX source.
       output.text += encodeInlineMath(richText.source);
       return;
     case 'textImage':
@@ -159,8 +130,7 @@ function appendRichText(richText: RichText, options: Options, output: Output): v
         length
       }), options, output);
     case 'textSpoiler': {
-      // * a spoiler inside a spoiler hides nothing more, and each is elements of its own to draw and, under the
-      // * dust, to measure: a table of letters under as many of them as a text nests held its chat for seconds
+      // a spoiler inside a spoiler hides nothing more, and each nested one costs elements to draw and measure: as many of them held a chat for seconds
       if(output.insideSpoiler) return appendRichText(richText.text, options, output);
 
       output.insideSpoiler = true;
@@ -254,31 +224,22 @@ function appendRichText(richText: RichText, options: Options, output: Output): v
         length
       } as any), options, output);
     case 'textAnchor': {
-      // * an anchor is a place of a page that its links go to, and its name is the server's as given: it is an
-      // * element's id only on a page, made the page's own by its prefix. Text drawn anywhere else (a chat list row,
-      // * a reply, a caption in the media viewer) keeps its text only - a bare id would shadow the app's own ids
+      // an anchor is an element's id only on a page (made its own by the prefix): elsewhere a bare id would shadow the app's own ids, so only its text is kept
       if(!options?.anchorPrefix) {
         return appendRichText(richText.text, options, output);
       }
 
-      // const url = options?.url && new URL(options.url);
-      // if(url) url.hash = richText.name;
       return wrapEntity(richText.text, (offset, length) => ({
         _: 'messageEntityAnchor',
         offset,
         length,
         name: options.anchorPrefix + richText.name,
         richTextReference: length > 0
-        // url: 'tg://iv?' + (url ?
-        //   'url=' + encodeURIComponent(url.toString()) :
-        //   'anchor=' + encodeURIComponent('#' + richText.name)
-        // )
       } as MessageEntity), options, output);
     }
     case 'textDiff': {
       if(!options?.displayTextDiff) return appendRichText(richText.text, options, output);
 
-      // the old text, then the new one
       wrapEntity(richText.old_text, (offset, length) => ({
         _: 'messageEntityDiffDelete',
         offset,
@@ -291,9 +252,6 @@ function appendRichText(richText: RichText, options: Options, output: Output): v
       }), options, output);
     }
     case 'textButton': {
-      // layer 229's inline page button. The entity only marks where it is; the page that shows
-      // it decides what it does. A link button also carries the link itself, so opening it goes
-      // through the same checks as any other link in the text.
       const index = output.entities.length;
       const offset = output.text.length;
       appendRichText(richText.text, options, output);
@@ -319,7 +277,6 @@ function wrapEntity(
   output: Output
 ): void {
   const offset = output.text.length;
-  // * its place before the entities inside it, which come next
   const index = output.entities.push(undefined) - 1;
   appendRichText(innerRichText, options, output);
   output.entities[index] = createEntity(offset, output.text.length - offset);

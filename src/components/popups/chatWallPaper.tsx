@@ -49,22 +49,16 @@ function Picker(props: {peerId: PeerId, fullPeer: UserFull.userFull, managers: A
     props.onApplied?.();
   };
 
-  // * what the chat had when the picker opened decides the first tiles
   const own = props.fullPeer?.wallpaper;
   const {theme} = getChatBackgroundFromFullPeer(props.fullPeer);
-  // * dropping the chat's wallpaper leaves what the chat is drawn on under its theme, or the app's — tdesktop's
-  // * reset tile
   const resetPaper = unwrap(themeController.getThemeWallpaper(theme ?? themeController.getTheme()));
 
-  // * the chat's own is the reset one set up another way (other colours, blur, dimming): a tile of its own, which
-  // * Reset drops — tdesktop tells them apart by id alone, and its Reset then does nothing
   const ownVariesReset = !!own && !!resetPaper &&
     getWallPaperKey(own) === getWallPaperKey(resetPaper) &&
     !isSameWallPaper(own, resetPaper);
 
   let resetTile: HTMLElement;
   const onReset = async() => {
-    // * nothing of its own to drop: as tdesktop, just closes
     if(!own || (resetPaper && isSameWallPaper(own, resetPaper))) {
       context.hide();
       return;
@@ -95,7 +89,7 @@ function Picker(props: {peerId: PeerId, fullPeer: UserFull.userFull, managers: A
     };
 
     resetTile = resetPaper && add(resetPaper, I18n.format('Reset', true))?.container;
-    // * the tile added last holds the id's place in the grid, the one marked below
+    // A wallpaper with the reset tile's ID can have different colours, blur or dimming. It needs its own tile so Reset can drop those settings.
     if(ownVariesReset) keys.delete(getWallPaperKey(own));
     if(own) add(own);
     wallPapers.forEach((wallPaper) => {
@@ -111,7 +105,6 @@ function Picker(props: {peerId: PeerId, fullPeer: UserFull.userFull, managers: A
   const onUploadClick = () => {
     AppBackgroundTab.pickWallPaperFile(managers).then((picked) => {
       if(!picked) return;
-      // * the picker gone meanwhile (closed, the tab on another account): the image is for nothing now
       if(disposed) discardPickedWallPaper(picked.wallPaper, managers);
       else preview(picked.wallPaper, true);
     });
@@ -142,29 +135,20 @@ function Picker(props: {peerId: PeerId, fullPeer: UserFull.userFull, managers: A
   );
 }
 
-/**
- * The wallpapers a private chat can take, tdesktop's BackgroundBox for one chat: its reset tile
- * first, the one in use marked, a picked image or a tile previewed before it is applied.
- */
 export default async function showChatWallPaperPopup(options: {
   peerId: PeerId,
   managers?: AppManagers,
   onApplied?: () => void,
-  // * whether what asked for it still wants it once the list is there: a panel may have closed, a chat moved on
   middleware?: () => boolean
 }) {
-  // * the account it is asked on, or the opener's: it does not open once the tab is on another
   const managers = bindManagersToSession(options.managers || rootScope.managers);
-  // * a chat's managers are its account's for good: whose screen it is, is the session it was asked on
   const session = getManagersSession(managers);
-  // * the list and the chat's full peer first: with them at hand the grid is built with the popup, which opens as tall
-  // * as it stays, with the chat's own wallpaper and its theme's
   const wallPapersPromise = ChatBackgroundStore.getCachedWallPapers() ?
     undefined :
     managers.appThemesManager.getWallPapers().catch((): WallPaper[] => undefined);
   const fullPeer = await managers.appProfileManager.getProfileByPeerId(options.peerId).catch((): UserFull => undefined);
   const wallPapers = await wallPapersPromise;
-  // * the list is cached as the account shown now's: not once the tab is on another
+  // setCachedWallPapers tags the list with the account shown at write time. Check the session before caching the reply.
   if(isSessionLeaving(session)) {
     return;
   }

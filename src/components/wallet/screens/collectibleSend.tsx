@@ -34,18 +34,11 @@ import styles from '@components/wallet/wallet.module.scss';
 const FEE_DEBOUNCE = 400;
 
 type NftQuote = {
-  /** the preview's, and the send's after it: the transfer's query id comes from it */
   operationId: string,
   fee?: string,
   error?: any
 };
 
-/**
- * The last look before a collectible leaves (tdesktop's collectible transfer box): what, to whom, the network
- * fee from a fresh emulation that also checks the wallet still owns it, and an optional public comment. The
- * wallet attaches a little Gram to the call and gets back what the transfer leaves, so the fee and that must fit
- * the balance.
- */
 export default function WalletCollectibleSendScreen(props: {params: {recipient: WalletRecipient, nft: WalletNftItem}}) {
   const wallet = useWallet();
   const store = wallet.store;
@@ -53,7 +46,6 @@ export default function WalletCollectibleSendScreen(props: {params: {recipient: 
   const name = walletNftName(nft);
   const [comment, setComment] = createSignal('');
   const [quote, setQuote] = createSignal<NftQuote>();
-  // * the last fee quoted: a comment being typed asks again, and what the transfer needs should not flicker
   const [knownFee, setKnownFee] = createSignal<string>();
   const [busy, setBusy] = createSignal(false);
   let commentField: WalletCommentFieldHandle;
@@ -88,18 +80,14 @@ export default function WalletCollectibleSendScreen(props: {params: {recipient: 
     clearTimeout(timer);
   });
 
-  // * what the transfer takes from the balance: the Grams it carries, and the fee once it is known
   const needed = createMemo(() => bigInt(NFT_TRANSFER_ATTACHED_NANOS).add(bigInt(knownFee() ?? '0')).toString());
   const insufficient = createMemo(() => {
-    // * before the fee is known the Grams it carries alone may already not fit; an unknown balance is no verdict
     const balance = store.status().state?.balance;
     if(balance !== undefined && compareNanos(needed(), String(balance)) > 0) return true;
     const error = quote()?.error;
     return !!error && getWalletErrorLangKey(error) === 'Wallet.Error.Insufficient';
   });
 
-  // * a refusal the user cannot get past by trying again: no collectible to send. Too few Grams is told apart:
-  // * Top Up takes the user to Add Funds (iOS)
   const refusal = createMemo((): LangPackKey => {
     const error = quote()?.error;
     return error && !insufficient() ? getWalletErrorLangKey(error) : undefined;
@@ -111,7 +99,6 @@ export default function WalletCollectibleSendScreen(props: {params: {recipient: 
 
   const send = async() => {
     if(busy() || blocked()) return;
-    // * a comment past its limit is not cut: the field says so and nothing goes (tdesktop)
     if(tooLong()) {
       commentField?.refuse();
       return;
@@ -137,7 +124,7 @@ export default function WalletCollectibleSendScreen(props: {params: {recipient: 
       }
 
       toastWalletError(err);
-      // * a refused transfer used up its operation: the next press goes with a fresh quote
+      // A refused send consumes its operation ID. Quote again to give the next attempt a fresh one.
       if(!disposed) requote();
     } finally {
       if(!disposed) setBusy(false);

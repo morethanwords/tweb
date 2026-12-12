@@ -60,8 +60,7 @@ type CommunityProjection = {
 
 // A hidden peer that only moves between folders shifts a real folder's count:
 // it leaves the count of the folder it came from and joins the one it went to.
-// Peers that appear or disappear from the projection are already accounted for
-// by the total-count offset, so they contribute nothing here.
+// The total-count offset already accounts for peers entering or leaving the projection.
 export function getCommunityProjectionFolderCountDelta(
   previousPeerFolderIds: ReadonlyMap<PeerId, number>,
   nextPeerFolderIds: ReadonlyMap<PeerId, number>,
@@ -118,11 +117,8 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
   private projectedPeerFolderIds = new Map<PeerId, number>();
   private filterPinnedPeerIds = new Set<PeerId>();
   private communityProjectionDestroyed = false;
-  // * while the list shows only unread chats: the folder's chats that have been unread since it was
-  // * built, from its counter (`folder_unread`). One read meanwhile stays until the list is built
-  // * again - kept here, not by the rows the list holds, which it drops far out of sight
+  // * kept here, not by the rows the list holds, which it drops far out of sight
   private keptPeerIds: Set<PeerId>;
-  // * which build of the list the set is of: every `clear` starts another
   private keptBuild = 0;
 
   constructor({filterId, ...args}: ConstructorArgs) {
@@ -177,7 +173,6 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
       const peerId = userId.toPeerId();
       // * also for a row a page on its way builds: it read the user before
       this.changeRows('user', async(peerId, dialogElement) => {
-        // * the row offers its bot's main mini app only while the bot has one (setUnreadMessages)
         if(
           dialogElement.hasBotMainApp !== undefined &&
           dialogElement.hasBotMainApp !== !!apiManagerProxy.getUser(userId)?.pFlags?.bot_has_main_app
@@ -204,11 +199,7 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
       this.updateDialog(dialog);
     });
 
-    // Desktop repaints the chat-list row on every streamed revision
-    // (HistoryStreamedDrafts::update -> HistoryItem::invalidateChatListEntry), so the row
-    // previews the text as it arrives. A streamed draft never becomes the dialog's
-    // top_message here, so pass it explicitly; passing nothing falls back to the real last
-    // message, which is what the row must show again once the draft is gone.
+    // A streamed draft is never top_message: pass it explicitly; passing nothing shows the real last message, which the row needs once the draft is gone.
     const setStreamedMessagePreview = async(peerId: PeerId, message?: Message.message) => {
       if(!this.isActive) {
         return;
@@ -254,9 +245,7 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
       setStreamedMessagePreview(draft.peerId, message);
     });
 
-    // 'remove' has nothing else behind it — without this the row would keep previewing a
-    // draft that has expired. 'finalize' is followed by the ordinary new-message pipeline,
-    // but refreshing here too costs nothing and closes the gap until it runs.
+    // 'remove' has nothing behind it: refresh here or the row keeps previewing an expired draft
     this.listenerSetter.add(rootScope)('streamed_message_remove', ({draft}) => {
       setStreamedMessagePreview(draft.peerId);
     });
@@ -308,7 +297,7 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
 
     // * a chat that turns unread joins a list of unread ones, and one that is read stays in it until
     // * the list is built again - the chat just opened does not slip away from under the pointer.
-    // * The counter is updated after the dialog is, so the chat is added from here
+    // Read membership here because the folder's unread counter updates after the dialog event.
     this.listenerSetter.add(rootScope)('folder_unread', (folder) => {
       const kept = this.keptPeerIds;
       if(folder.id !== this.filterId || !kept) {
@@ -389,7 +378,6 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
     return this.filterId !== FOLDER_ID_ARCHIVE && untrack(unreadOnly);
   }
 
-  // * the chats the list lets in while it shows only some of the folder's, for stepping between them
   public getShownPeerIds() {
     return this.isUnreadOnly ? [...this.keptPeerIds ?? []] : undefined;
   }
@@ -402,12 +390,10 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
     return this.filterId;
   }
 
-  /** Whether the user's status says online */
   public isUserOnline(managers: ReadingManagers, userId: UserId) {
     return managers.appUsersManager.getUserStatus(userId).then((status) => status?._ === 'userStatusOnline');
   }
 
-  /** Reads the user's status (a failed read is offline) and shows it on the avatar, unless `stillShown` says the row is gone */
   public async refreshOnlineStatus(managers: ReadingManagers, userId: UserId, element: HTMLElement, stillShown?: () => boolean) {
     const online = await this.isUserOnline(managers, userId).catch(() => false);
     if(stillShown && !stillShown()) {
@@ -470,9 +456,6 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
     // does not - the one the rows are selected in (Android reorders its pins there too). Not among
     // unread chats only: the order of the pins that are shown is not the order of all of them
     this.attachPinnedReorder(() => this.appDialogsManager.selection.isSelecting && !this.isUnreadOnly);
-
-    // list.classList.add('hide');
-    // scrollable.container.style.backgroundColor = '#' + (Math.random() * (16 ** 6 - 1) | 0).toString(16);
 
     return {scrollable, list: sortedDialogList.list};
   }
@@ -672,8 +655,6 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
     const isInFolder = ({folderId, filterIndex}: CommunityProjection['dialogs'][0]) => {
       return REAL_FOLDERS.has(this.filterId) ? folderId === this.filterId : filterIndex !== undefined;
     };
-    // * among unread chats only, a community is shown while one of its chats in the folder has been
-    // * unread since the list was built, like a chat
     const rowCommunityIds = new Set(
       projection.filter((item) => {
         return !isUnreadOnly || item.dialogs.some((dialog) => isInFolder(dialog) && this.keptPeerIds?.has(dialog.peerId));
@@ -750,8 +731,6 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
       }
     }
 
-    // * among unread chats only, the count is of the chats kept (`keptPeerIds`): a chat that was
-    // * never unread moving between folders shifts nothing in it
     const folderCountDelta = REAL_FOLDERS.has(this.filterId) && !isUnreadOnly ?
       getCommunityProjectionFolderCountDelta(
         this.projectedPeerFolderIds,
@@ -761,7 +740,6 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
       0;
     this.projectedPeerIds = hiddenPeerIds;
     this.projectedPeerFolderIds = peerFolderIds;
-    // Community rows join the list, their hidden ordinary peers leave it.
     const communityRowsCount = hasCommunityRows ? rowCommunityIds.size : 0;
     let hiddenCount = hiddenPeerIds.size;
     if(isUnreadOnly) {
@@ -978,7 +956,6 @@ export class AutonomousDialogList extends AutonomousDialogListBase<Dialog> {
   }
 
   protected paintRowState(dialogElement: DialogElement, dialog: Dialog) {
-    // * the timer a row is built with (`loadDialogAutoDeletePeriod`), which a newer copy of the dialog may have changed
     if(this.sortedList.isMainList) {
       dialogElement.dom?.avatarEl?.setAutoDeletePeriod(getDialogAutoDeletePeriod(dialog));
     }

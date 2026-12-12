@@ -36,7 +36,6 @@ export function getActualRectForCustomRect(parentRect: DOMRect, rect: CustomDOMR
   };
 }
 
-// * where a press is: a mouse event's place, or one made up for a press that has none (a click from the keyboard)
 export type PressPoint = Pick<MouseEvent, 'clientX' | 'clientY'>;
 
 export function computeMaxDistToMargin(e: PressPoint, parentRect: DOMRect, rects: CustomDOMRect []) {
@@ -50,10 +49,6 @@ export function computeMaxDistToMargin(e: PressPoint, parentRect: DOMRect, rects
   )));;
 }
 
-/**
- * How far the farthest corner of a `width` × `height` box is from the point `x`, `y` in it: the radius a reveal
- * growing from that point needs to cover the whole box
- */
 export function farthestCornerDistance(x: number, y: number, width: number, height: number) {
   return Math.max(
     Math.hypot(x, y),
@@ -63,8 +58,7 @@ export function farthestCornerDistance(x: number, y: number, width: number, heig
   );
 }
 
-// * the worker's dust (`dust`) gathers into the letters on the way, which takes longer than the classic reveal of the
-// * legacy path
+// the worker's dust gathers into the letters on the way, which takes longer than the legacy reveal
 const DUST_SLOWDOWN = 1.7;
 
 export function getTimeForDist(dist: number, dust: boolean) {
@@ -133,7 +127,6 @@ function blendColors(base: RGBA, overlay: RGBA): RGBA {
   };
 }
 
-// * what the element and its ancestors paint, one over another, up to `until` (not included)
 function blendBackgrounds(element: HTMLElement, until?: Element, maxDepth = 10) {
   let color: RGBA = {r: 0, g: 0, b: 0, a: 0};
 
@@ -151,17 +144,12 @@ function blendBackgrounds(element: HTMLElement, until?: Element, maxDepth = 10) 
 
 const toRgb = (color: RGBA) => `rgb(${color.r}, ${color.g}, ${color.b})`;
 
-// * `maxDepth`: how many boxes up to look; what is not opaque by then has no colour of its own (undefined)
 export function computeFinalBackgroundColor(element: HTMLElement, maxDepth?: number) {
   const color = blendBackgrounds(element, undefined, maxDepth);
   return color.a === 1 ? toRgb(color) : undefined;
 }
 
-/**
- * The part of the page a spoiler can be seen in: inside every box between it and the message
- * that clips what overflows it - a collapsed quote, the content of a details that is closed or opening.
- * Drawn outside of it, the dots of a hidden spoiler covered the text next to it.
- */
+/** The part of the page a spoiler can be seen in: inside every box between it and the message that clips overflow (a collapsed quote, a closed or opening details); drawn outside it, the dots covered the text next to it */
 function getSpoilerClipRect(el: HTMLElement, root: HTMLElement) {
   let clip: {left: number, top: number, right: number, bottom: number};
   for(let element = el.parentElement; element && element !== root; element = element.parentElement) {
@@ -180,8 +168,7 @@ function getSpoilerClipRect(el: HTMLElement, root: HTMLElement) {
 }
 
 export function getCustomDOMRectsForSpoilerSpan(el: HTMLElement, parentRect: DOMRect, root: HTMLElement): CustomDOMRect[] {
-  // * a bubble of a gradient paints no colour of its own (`message-out-gradient`): the mask is of what is over the
-  // * gradient (a quote's tint), over the gradient's colour where the spoiler is
+  // a gradient bubble paints no colour of its own (message-out-gradient): the mask is of what is over the gradient (a quote's tint), over the gradient's colour where the spoiler is
   const content = el.closest('.bubble-content');
   const gradient = content && readOutgoingMessageGradient(content);
   const over = gradient && blendBackgrounds(el, content);
@@ -222,7 +209,7 @@ export function adjustSpaceBetweenCloseRects(rects: CustomDOMRect[]): CustomDOMR
       if(dist <= MAX_SPACE_BETWEEN_SPOILER_LINES) {
         if(dist < 0) continue;
 
-        const flooredHalfDist = Math.floor(dist / 2); //  try to make whole pixels
+        const flooredHalfDist = Math.floor(dist / 2);
         const restHalfDist = dist - flooredHalfDist;
 
         rects[nextIdx] = {...nextRect, top: nextRect.top - flooredHalfDist, height: nextRect.height + flooredHalfDist};

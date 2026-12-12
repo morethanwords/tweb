@@ -1,6 +1,5 @@
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 
-// * MOUNT_CLASS_TO is how the registry is reachable from a test, exactly as it is from the console
 const ctx = vi.hoisted(() => ({}) as any);
 
 vi.mock('@config/debug', () => ({default: false, MOUNT_CLASS_TO: ctx}));
@@ -49,8 +48,6 @@ describe('scrollable shared listeners', () => {
     expect(refs).toHaveLength(1);
     expect(refs[0]).toBeInstanceOf(WeakRef);
     expect(refs[0].deref()).toBe(scrollable);
-    // * the whole point: nothing module-level holds the instance strongly, so an owner that never
-    // * calls destroy() no longer pins it - and with it, its container's entire subtree
     expect([...registry()].some((ref) => (ref as any) === scrollable)).toBe(false);
   });
 
@@ -59,8 +56,7 @@ describe('scrollable shared listeners', () => {
     make();
     make();
     make();
-    // * at most one, whatever the order tests run in: the subscription may already have happened in
-    // * an earlier test. With a listener per instance this would be three
+    // An earlier test may already have installed the module's resize listener, so this spy can see zero additions.
     expect(spy.mock.calls.filter(([type]) => String(type) === 'resize').length).toBeLessThanOrEqual(1);
     spy.mockRestore();
   });
@@ -79,7 +75,6 @@ describe('scrollable shared listeners', () => {
   it('catches up an instance created while an animation is already running', async() => {
     const animation = await runHeavyAnimation();
     const late = make();
-    // * a shared subscription cannot re-fire the start, so setListeners has to ask
     expect(late.isHeavyAnimationInProgress).toBe(true);
 
     await animation.end();

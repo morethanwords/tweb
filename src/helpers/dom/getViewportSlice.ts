@@ -17,7 +17,6 @@ export default function getViewportSlice({
   selector?: string,
   elements?: HTMLElement[]
 }) {
-  // const perf = performance.now();
   overflowRect ??= overflowElement.getBoundingClientRect();
   elements ??= Array.from(overflowElement.querySelectorAll<HTMLElement>(selector));
 
@@ -60,32 +59,6 @@ export default function getViewportSlice({
     visible.unshift(...invisibleTop.splice(Math.max(0, invisibleTop.length - extraMinLength), extraMinLength));
     visible.push(...invisibleBottom.splice(0, extraMinLength));
   }
-
-  // if(extraSize && visible.length) {
-  //   const maxTop = visible[0].rect.top;
-  //   const minTop = maxTop - extraSize;
-  //   const minBottom = visible[visible.length - 1].rect.bottom;
-  //   const maxBottom = minBottom + extraSize;
-
-  //   for(let length = invisibleTop.length, i = length - 1; i >= 0; --i) {
-  //     const element = invisibleTop[i];
-  //     if(element.rect.top >= minTop) {
-  //       invisibleTop.splice(i, 1);
-  //       visible.unshift(element);
-  //     }
-  //   }
-
-  //   for(let i = 0, length = invisibleBottom.length; i < length; ++i) {
-  //     const element = invisibleBottom[i];
-  //     if(element.rect.bottom <= maxBottom) {
-  //       invisibleBottom.splice(i--, 1);
-  //       --length;
-  //       visible.push(element);
-  //     }
-  //   }
-  // }
-
-  // console.log('getViewportSlice time:', performance.now() - perf);
 
   return {invisibleTop, visible, invisibleBottom};
 }

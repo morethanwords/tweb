@@ -26,22 +26,15 @@ beforeAll(async() => {
   WebApp = await importWebApp();
 }, 120_000);
 
-/**
- * A bot's mini app opened from a chat (`peerId`, `threadId`), or from none (the side menu), while the chat open now is
- * `openChat`; the app asks to start an inline query (web_app_switch_inline_query). `canSendInline`: whether the bot's
- * inline results can be sent there; `onMigratedLookup`: what happens while the chat's supergroup is looked up
- */
 function openMiniApp(
   opened: {peerId?: PeerId, threadId?: number},
   openChat: {peerId: PeerId, threadId?: number, type?: ChatType},
   {migratedTo, canSendInline = true, onMigratedLookup, onOpen, isChatColumnShown = true, joinChat}: {
-    // * an invite's check, opened while joining a chat
     joinChat?: object,
     migratedTo?: PeerId,
     canSendInline?: boolean,
     onMigratedLookup?: () => void,
     onOpen?: () => void,
-    // * a phone shows one column at a time
     isChatColumnShown?: boolean
   } = {}
 ) {

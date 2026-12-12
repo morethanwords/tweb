@@ -15,7 +15,6 @@ export function PremiumGiftBubble(props: {
   class?: string
   assetName?: LottieAssetName
   sticker?: MyDocument
-  // * shown in place of a sticker
   media?: JSX.Element
   title?: JSX.Element
   subtitle: JSX.Element

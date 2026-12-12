@@ -1,14 +1,3 @@
-/**
- * The frame transform worker of a call without end-to-end encryption, for
- * Opus DRED (opusDredStages.ts): it loads the library as it starts, the host
- * attaches `new RTCRtpScriptTransform(worker, {direction})` to the call's
- * microphone sender and to each incoming audio receiver, and sends the call's
- * setup.
- *
- * A frame goes on with its payload replaced, or as it came when DRED has
- * nothing to do with it or fails on it; one whose audio was already rebuilt
- * and played late is left out.
- */
 import OpusDredStages, {DROP_PACKET, OpusDredStreamMetadata} from '@lib/calls/opusDred/opusDredStages';
 import type {OpusDredWorkerRequest, OpusDredWorkerResponse} from '@lib/calls/opusDred/opusDredProtocol';
 
@@ -49,13 +38,11 @@ self.addEventListener('message', (event: MessageEvent<OpusDredWorkerRequest>) =>
   }
 });
 
-// Installed unconditionally: Chrome defines `onrtctransform` only once the
-// event has been seen (see encrypt.worker.ts).
+// Chrome defines `onrtctransform` only once the event has been seen (see encrypt.worker.ts).
 (self as any).onrtctransform = (event: any) => {
   const transformer = event.transformer;
   const direction = (transformer.options as {direction: 'send' | 'recv'}).direction;
   let stage: {dispose: () => void};
-  // The payload to put in the frame, undefined to leave it, DROP_PACKET to leave the frame out.
   let transform: (frame: EncodedAudioFrame) => Uint8Array | undefined;
   if(direction === 'send') {
     const send = stage = stages.createSendStage();
@@ -80,7 +67,6 @@ self.addEventListener('message', (event: MessageEvent<OpusDredWorkerRequest>) =>
       try {
         packet = transform(frame);
       } catch{
-        // The frame goes on as it came.
       }
 
       if(packet === DROP_PACKET) {

@@ -138,7 +138,6 @@ export function renderPendingSuggestion(toElement: HTMLElement) {
       document.body.classList.toggle('has-pending-suggestion', !!suggestionConstructor());
     });
 
-    // * one suggestion taking another's place crossfades in it
     return (
       <CrossfadeBlock value={suggestionConstructor()} class={styles.suggestionContainer}>
         {(constructor) => constructor()}

@@ -30,7 +30,6 @@ describe('PasscodeLockScreenController.lock', () => {
     ]);
 
     expect(mocks.overlay.querySelectorAll('.passcode-lock-screen').length).toBe(1);
-    // * told once to what the lock screen does not cover (a PDF's tab of its own)
     expect(mocks.dispatchEventSingle.mock.calls).toEqual([['app_locked']]);
   });
 });

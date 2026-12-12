@@ -7,10 +7,6 @@ import {attachClickEvent} from '@helpers/dom/clickEvent';
 import noop from '@helpers/noop';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
-/**
- * The × on a recent category's title that clears it once the user confirms — the recent stickers, the
- * recent reactions. `clear` gets the managers of the session the button was pressed in.
- */
 export default function appendClearRecentButton({category, managers, titleLangKey, descriptionLangKey, clear}: {
   category: {elements: {title: HTMLElement}, middlewareHelper: MiddlewareHelper},
   managers: ReadingManagers,

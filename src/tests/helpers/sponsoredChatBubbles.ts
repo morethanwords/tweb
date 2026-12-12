@@ -6,10 +6,6 @@
 
 import type {MessagesSponsoredMessages} from '@layer';
 
-/**
- * A `ChatBubbles` harness (its prototype, from `loadChatBubbles`) for the ads of a channel: the chat, the bookkeeping
- * of its ads as before a load, and the load itself answering `ads`. The rest is the suite's own, in `overrides`.
- */
 export default function makeSponsoredHarness(
   ChatBubbles: {prototype: object},
   peerId: PeerId,

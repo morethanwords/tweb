@@ -9,7 +9,6 @@ import Modes from '@config/modes';
 export default function reorderByKey(e: KeyboardEvent, {previous, next, getRun, move}: {
   previous: string[],
   next: string[],
-  /** the item the key went to, and the run it moves in; nothing for a key that went to none */
   getRun: (target: HTMLElement) => {item: HTMLElement, items: HTMLElement[]} | undefined,
   move: (items: HTMLElement[], from: number, to: number) => void
 }) {

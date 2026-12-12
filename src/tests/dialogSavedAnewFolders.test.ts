@@ -5,8 +5,6 @@ import {createAllChatsStorage, DIALOG_DATE} from '@/tests/helpers/dialogsStorage
 
 const UNREAD = 5;
 
-// * a chat the list has comes again in an answer of the server - a page of the list, a reload of the chat - and it is
-// * saved anew over the kept one: it is in the folders it fits now, and only in them, and counted as unread there only
 describe('a chat saved anew', () => {
   const setup = () => {
     const chats = createAllChatsStorage();
@@ -14,7 +12,6 @@ describe('a chat saved anew', () => {
     const folders: Record<number, ReturnType<typeof makeDialogFilter>> = {
       [FOLDER_ID_ALL]: makeDialogFilter(FOLDER_ID_ALL, FOLDER_ID_ALL),
       [FOLDER_ID_ARCHIVE]: makeDialogFilter(FOLDER_ID_ARCHIVE, FOLDER_ID_ARCHIVE),
-      // * a folder of the unread chats
       2: makeDialogFilter(2, 4, {pFlags: {contacts: true, exclude_read: true}})
     };
 
@@ -44,7 +41,6 @@ describe('a chat saved anew', () => {
   test('leaves All chats for the archive when it comes archived', () => {
     const {save, peers, unread} = setup();
 
-    // * archived elsewhere, and the update that said so not seen here
     save(100, {unread_count: UNREAD, folder_id: FOLDER_ID_ARCHIVE});
 
     expect(peers(FOLDER_ID_ALL)).toEqual([200]);

@@ -1,12 +1,3 @@
-/*
- * The pieces every "edit the media of an existing message" entry point needs:
- * what the media editor has to be handed for a given message, and — derived
- * from that — whether the entry point may be offered at all.
- *
- * Lives outside input.ts because the chat input is no longer the only way in:
- * the bubble context menu and the media viewer offer the same action.
- */
-
 import type {MediaEditorProps} from '@components/mediaEditor/mediaEditor';
 import type {LangPackKey} from '@lib/langPack';
 import {MAX_EDITABLE_VIDEO_SIZE} from '@components/mediaEditor/support';
@@ -26,7 +17,6 @@ export type OpenMediaPayload = {
   fileName: string;
   mediaType: MediaEditorProps['mediaType']
   createCanvasSource: (url: string, middleware: Middleware) => Promise<HTMLImageElement | HTMLVideoElement>;
-  /** what to hand appDownloadManager — the downloader itself stays out of this module */
   downloadOptions: DownloadMediaOptions;
 };
 
@@ -40,19 +30,11 @@ export function canEditMediaWithEditor(media: MessageMedia) {
   return !!getOpenMediaPayload(media);
 }
 
-/**
- * Whether this message's own media can be reopened in the media editor and sent
- * back as a replacement. Photos and playable videos/gifs only — a file, a voice
- * note or an oversized video has nothing for the editor to work with.
- *
- * Says nothing about the right to edit the message itself: callers still have to
- * pass `appMessagesManager.canEditMessage`.
- */
+/** Says nothing about the right to edit the message itself: callers still pass `appMessagesManager.canEditMessage`. */
 export function canEditMessageMediaWithEditor(message: Message.message | null | undefined) {
   return getMediaTypeForMessage(message) === 'media' && canEditMediaWithEditor(message.media);
 }
 
-/** How every entry point into that flow labels itself. */
 export function getEditMediaLangKey(message: Message.message | null | undefined): LangPackKey {
   return message?.media?._ === 'messageMediaPhoto' ? 'EditThisPhoto' : 'EditThisVideo';
 }

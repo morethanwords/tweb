@@ -28,16 +28,6 @@ import type {MarkupTooltipTypes} from '@components/chat/markupTooltip';
 import {getChatInputEditor} from '@components/chat/inputEditor/registry';
 import {isProseMirrorPaste} from '@components/chat/inputEditor/paste';
 
-/**
- * What a field can be filled with. Text plus entities is the representation the
- * app already holds wherever it loads a draft, a message being edited or a fact
- * check; rendering it into DOM only to parse it back is what the editor made
- * unnecessary, so the setter takes it as is and each backend renders it once.
- *
- * A field without an editor still renders it to DOM here, with no animation
- * group and no middleware — one that has custom emoji to keep alive for a
- * limited time builds its own node and passes that instead.
- */
 export type InputFieldValue = Parameters<typeof replaceContent>[1] | LocalTextWithEntities;
 
 // A node always carries a `nodeType`; asking for one instead of `instanceof Node`
@@ -72,14 +62,6 @@ export async function insertRichTextAsHTML(input: HTMLElement, text: string, ent
   });
 
   const richInputHandler = USING_BOMS ? RichInputHandler.getInstance() : undefined;
-  // const restore = richInputHandler.prepareApplyingMarkdown();
-
-  // fragment.querySelectorAll('.input-filler').forEach((el) => el.remove());
-
-  // const fillers = Array.from(input.querySelectorAll<HTMLElement>('.input-filler')).map((el) => {
-  //   el.contentEditable = 'false';
-  //   return el;
-  // });
 
   const customEmojiElements = Array.from(fragment.querySelectorAll<HTMLImageElement>('.custom-emoji-placeholder')).map((el) => {
     el.dataset.ces = '1';
@@ -89,23 +71,14 @@ export async function insertRichTextAsHTML(input: HTMLElement, text: string, ent
   const html = documentFragmentToHTML(fragment);
   renderer?.destroy();
 
-  // console.log(html);
-
   const pre = getCaretPosNew(input);
-  // console.log('pre', pre);
   let textNode: ChildNode, textNodeValue: string;
   if(pre.node) {
-    // if(pre.node?.nodeValue === BOM && false) {
-    //   textNode = document.createTextNode(textNodeValue = BOM);
-    //   (pre.node.parentNode as any as ChildNode).after(textNode);
-    //   pre.selection.modify('extend', 'forward', 'character');
-    //   pre.selection.collapseToEnd();
-    // }
   } else {
     const range = input.ownerDocument.createRange();
     let node = input.lastChild;
     if(!node) {
-      input.append(node /* = textNode */ = input.ownerDocument.createTextNode(''));
+      input.append(node = input.ownerDocument.createTextNode(''));
     }
 
     range.setStartAfter(node);
@@ -114,11 +87,6 @@ export async function insertRichTextAsHTML(input: HTMLElement, text: string, ent
     pre.selection.addRange(range);
   }
 
-  // const fragmentLastChild = fragment.lastChild;
-
-  // const s = document.createElement('span');
-  // (node as ChildNode).replaceWith(s);
-  // s.append(node);
   input.addEventListener('input', cancelEvent, {capture: true, once: true, passive: false});
   richInputHandler?.onBeforeInput({inputType: 'insertContent'});
   input.ownerDocument.execCommand('insertHTML', false, html);
@@ -128,9 +96,6 @@ export async function insertRichTextAsHTML(input: HTMLElement, text: string, ent
     (el as any).customEmojiElement = customEmojiElement;
     customEmojiElement.placeholder = el;
   });
-  // fillers.forEach((el) => {
-  //   el.contentEditable = 'inherit';
-  // });
   input.querySelectorAll<HTMLElement>('.pc').forEach((el) => {
     el.contentEditable = 'false';
   });
@@ -142,50 +107,12 @@ export async function insertRichTextAsHTML(input: HTMLElement, text: string, ent
       (textNode as CharacterData).replaceData(nodeValue.indexOf(textNodeValue), textNodeValue.length, '');
     }
   }
-  // restore();
   richInputHandler?.removeExtraBOMs(input);
   simulateEvent(input, 'input');
-
-  // if(textNode) {
-  //   const selection = document.getSelection();
-  //   const node = fragmentLastChild.nextSibling || fragmentLastChild;
-  //   const range = document.createRange();
-  //   range.setStartAfter(node);
-  //   range.collapse(true);
-  //   selection.removeAllRanges();
-  //   selection.addRange(range);
-  // }
-
-  // const after = getCaretPosNew(input);
-  // console.log('after', after);
-  // if(after.node?.nodeValue === BOM) {
-  //   const smth = findUpClassName(after.node.parentElement, 'input-something');
-  //   if(smth) {
-  //     const selection = document.getSelection();
-  //     const node = smth.nextSibling;
-  //     const range = document.createRange();
-  //     range.setStartAfter(node);
-  //     range.collapse(true);
-  //     selection.removeAllRanges();
-  //     selection.addRange(range);
-
-  //     // if(after.offset === 0) after.selection.modify('extend', 'forward', 'character');
-  //     // after.selection.modify('extend', 'forward', 'character');
-  //     // after.selection.collapseToEnd();
-  //   }
-  // }
-
-  // setCaretAt(fragmentLastChild.nextSibling);
-
-  // console.log('ASD');
 }
 
 let init = () => {
-  // Paste into a contenteditable that has no editor. Such a field carries no
-  // formatting — its value is a string plus, at most, emoji — so the clipboard's
-  // HTML has nothing to land in, and what the source itself calls plain text is
-  // the content. Follow the active window so paste into a popped-out
-  // (Document PiP) input is still intercepted.
+  // a contenteditable without an editor carries no formatting: the clipboard's plain text is the content. Follows the active window so paste into a Document PiP input is still intercepted.
   bindActiveWindowListener((w) => w.document, 'paste', (e) => {
     const input = findUpAttribute(e.target, 'contenteditable="true"');
     if(!input) {
@@ -196,7 +123,6 @@ let init = () => {
     e.preventDefault();
 
     let text = e.clipboardData.getData('text/plain').replace(/\r/g, '');
-    // A field built without linebreaks has one line to put this on.
     if(input.dataset.noLinebreaks) text = text.replace(/\n/g, '');
 
     const peerId = (input.dataset.peerId || NULL_PEER_ID).toPeerId();
@@ -206,23 +132,6 @@ let init = () => {
 
   init = null;
 };
-
-// ! it doesn't respect symbols other than strongs
-/* const checkAndSetRTL = (input: HTMLElement) => {
-  //const isEmpty = isInputEmpty(input);
-  //console.log('input', isEmpty);
-
-  //const char = [...getRichValue(input)][0];
-  const char = (input instanceof HTMLInputElement ? input.value : input.innerText)[0];
-  let direction = 'ltr';
-  if(char && checkRTL(char)) {
-    direction = 'rtl';
-  }
-
-  //console.log('RTL', direction, char);
-
-  input.style.direction = direction;
-}; */
 
 export enum InputState {
   Neutral = 0,
@@ -364,16 +273,8 @@ export default class InputField {
       input.setAttribute('role', 'textbox');
       input.setAttribute('aria-multiline', `${!!options.withLinebreaks}`);
       if(!canBeEdited) input.setAttribute('aria-readonly', 'true');
-      // * browser & extension translators rewrite the text nodes right inside the contenteditable,
-      // * so the value read back from the DOM is the translated one — with broken entities and custom emojis
+      // translators rewrite the text nodes inside the contenteditable: the value read back is the translated one, with broken entities and custom emojis
       input.translate = false;
-      // const observer = new MutationObserver(() => {
-      //   //checkAndSetRTL(input);
-
-      //   if(processInput) {
-      //     processInput();
-      //   }
-      // });
 
       RichInputHandler.getInstance();
 
@@ -405,60 +306,23 @@ export default class InputField {
       }
 
       onInputCallbacks.push(() => {
-        // console.log('input');
-        // return;
-        // * because if delete all characters there will br left
         const isEmpty = this.isEmpty();
         const editor = getChatInputEditor(input);
         if(isEmpty && !editor) {
-          // const textNode = Array.from(input.childNodes).find((node) => node.nodeType === node.TEXT_NODE) || document.createTextNode('');
           input.replaceChildren();
-          // input.append(document.createTextNode('')); // need first text node to support history stack
         }
 
         this.setEmpty();
 
-        // const fillers = Array.from(input.querySelectorAll('.emoji-filler')) as HTMLElement[];
-        // fillers.forEach((filler) => {
-        //   const textContent = filler.textContent;
-        //   if(textContent === BOM) {
-        //     return;
-        //   }
-
-        //   if(textContent) {
-
-        //   } else {
-        //     let curChild = filler.firstChild;
-        //     while(curChild) {
-        //       curChild = curChild.nextSibling;
-        //     }
-        //   }
-
-        //   filler.classList.remove('emoji-filler');
-        // });
-
-        // Array.from(input.querySelectorAll('br, span:empty')).forEach((el) => {
-        //   const parentElement = el.parentElement;
-        //   (parentElement === input ? el : parentElement).remove();
-        // });
         !editor && USING_BOMS && Array.from(input.querySelectorAll('br:not(.br-not-br)')).forEach((el) => {
-          // const parentElement = el.parentElement;
           el.remove();
-          // if(!parentElement.children.length && !parentElement.textContent) {
-          //   parentElement.textContent = '';
-          // }
         });
 
         if(!editor) {
           insertCustomFillers(Array.from(input.querySelectorAll('.input-something')));
           processCustomEmojisInInput(input);
         }
-
-        // .forEach((el) => el.remove());
       });
-
-      // ! childList for paste first symbol
-      // observer.observe(input, {characterData: true, childList: true, subtree: true});
     } else {
       this.container.innerHTML = `
       <input type="text" ${name ? `name="${name}"` : ''} autocomplete="${autocomplete ?? 'off'}" ${label ? 'required=""' : ''} class="input-field-input">
@@ -466,7 +330,6 @@ export default class InputField {
 
       input = this.container.firstElementChild as HTMLElement;
       if(!canBeEdited) (input as HTMLInputElement).readOnly = true;
-      // input.addEventListener('input', () => checkAndSetRTL(input));
 
       onInputCallbacks.push(() => {
         const isEmpty = this.isEmpty();
@@ -485,16 +348,12 @@ export default class InputField {
     }
 
     if(placeholder) {
-      // if(options.placeholderAsElement) {
       this.placeholder = document.createElement('span');
       this.placeholder.id = createUniqueId();
       if(!label) input.setAttribute('aria-labelledby', this.placeholder.id);
       this.placeholder.classList.add('input-field-placeholder');
       this.container.append(this.placeholder);
       _i18n(this.placeholder, placeholder, undefined);
-      // } else {
-      //   _i18n(input, placeholder, undefined, 'placeholder');
-      // }
     }
 
     if(withBorder !== false && withBorder || label || placeholder) {
@@ -515,9 +374,6 @@ export default class InputField {
       this.container.append(this.label);
     }
 
-    // Give the control an accessible name by associating it with the floating
-    // label (or, failing that, the placeholder). `aria-labelledby` works for
-    // both the plain <input> and the contenteditable rich-text div.
     const namingElement = this.label || this.placeholder;
     labelControl(input, namingElement);
 
@@ -535,8 +391,6 @@ export default class InputField {
         const isError = diff < 0;
         input.classList.toggle('error', isError);
         labelEl.classList.toggle('error', isError);
-
-        // this.onLengthChange && this.onLengthChange(inputLength, isError);
 
         if(isError || diff <= showLengthOn) {
           this.setLabel();
@@ -587,7 +441,7 @@ export default class InputField {
     }
 
     if(this.options.plainText) {
-      (this.input as HTMLInputElement).select(); // * select text
+      (this.input as HTMLInputElement).select();
     } else {
       selectElementContents(this.input);
     }
@@ -607,7 +461,6 @@ export default class InputField {
     return this.options.plainText ?
       (this.input as HTMLInputElement).value :
       getRichValueWithCaret(this.input, false, false).value;
-    // return getRichValue(this.input);
   }
 
   set value(value: InputFieldValue) {
@@ -680,7 +533,7 @@ export default class InputField {
   public setDraftValue(value = '', silent?: boolean) {
     let _value: Parameters<typeof replaceContent>[1] = value;
     if(!this.options.plainText) {
-      _value = /* documentFragmentToHTML */(wrapDraftText(value));
+      _value = (wrapDraftText(value));
     }
 
     if(silent) {
@@ -716,8 +569,6 @@ export default class InputField {
   public setState(state: InputState, label?: LangPackKey, labelOptions?: any[]) {
     const isError = !!(state & InputState.Error);
 
-    // Without the a11y layer the error replaces the floating label's text, as it
-    // always did; the layer gives it an element of its own to announce.
     if(label && isError && Modes.a11y) {
       if(!this.errorLabel) {
         this.errorLabel = this.container.ownerDocument.createElement('span');

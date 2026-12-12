@@ -146,8 +146,6 @@ export const ChatCustomEmoji = Node.create({
         documentId !== null &&
         documentId !== ''
       );
-      // * a message field draws its custom emoji, as does a field that asks to (`data-draws-custom-emoji`:
-      // * a channel's reactions); any other shows their emoji
       const drawsCustomEmoji = input.classList.contains('input-message-input') || input.dataset.drawsCustomEmoji !== undefined;
       if(!drawsCustomEmoji || !hasDocumentId) {
         const dom = document.createElement('span');

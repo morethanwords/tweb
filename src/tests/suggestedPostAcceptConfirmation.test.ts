@@ -1,8 +1,3 @@
-/*
- * What a suggested post's Accept asks before it approves: the side that pays (the subscriber, when the channel
- * answers with its own terms) is told how much it pays and when, as Telegram Desktop tells it - the price in the
- * message may be far above, out of sight.
- */
 import {applyLocalLangPack} from '@/tests/helpers/localLangPack';
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
@@ -31,10 +26,8 @@ vi.mock('@lib/solidjs/hotReloadGuard', async(importOriginal) => {
 vi.mock('@lib/apiManagerProxy', () => ({default: {getState: vi.fn(), getAppConfig: vi.fn(), getCacheContext: vi.fn()}}));
 vi.mock('@lib/accounts/bindManagersToAccount', () => ({bindManagersToSession: (managers: unknown) => managers}));
 vi.mock('@components/confirmationPopup', () => ({default: mocks.confirmationPopup}));
-// * the date as the chat writes it elsewhere; what it looks like is not this test's
 vi.mock('@helpers/date', async(importOriginal) => ({
   ...(await importOriginal<typeof import('@helpers/date')>()),
-  // * a fragment, as the real one returns
   formatFullSentTime: () => {
     const fragment = document.createDocumentFragment();
     fragment.append('the date');

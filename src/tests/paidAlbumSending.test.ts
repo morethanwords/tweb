@@ -5,9 +5,6 @@ import noop from '@helpers/noop';
 import pause from '@helpers/schedulers/pause';
 import deferred from '@/tests/helpers/deferred';
 
-// A paid album is one message carrying all its media: the first file makes it, and every other file
-// goes into it. None of them may become a message of its own, which nothing would ever send.
-
 const peerId = (-77 as ChatId).toPeerId(true);
 
 function setup() {
@@ -96,9 +93,9 @@ describe('sending an album', () => {
       });
       await vi.advanceTimersByTimeAsync(0);
 
-      manager.sendQueuedPaidMessages(peerId); // * the tab's 5 seconds to undo are over
+      manager.sendQueuedPaidMessages(peerId);
       await vi.advanceTimersByTimeAsync(1_000);
-      finishUploads(); // * the files take longer than that
+      finishUploads();
       await vi.advanceTimersByTimeAsync(10_000);
 
       expect(invokeApi.mock.calls.map(([method]) => method)).toContain('messages.sendMultiMedia');
@@ -121,7 +118,7 @@ describe('sending an album', () => {
     });
     await pause(10);
 
-    manager.cancelQueuedPaidMessages(peerId); // * Undo
+    manager.cancelQueuedPaidMessages(peerId);
     expect(cancelPendingMessage).toHaveBeenCalledTimes(2);
   });
 
@@ -133,7 +130,6 @@ describe('sending an album', () => {
       await pause(0);
       return {message, send: () => uploaded, uploadingFileName: 'file'} as any;
     });
-    // * the album's message is pending until Undo calls its send off
     const pendingByRandomId: Record<string, object> = {[message.random_id]: {}};
     vi.spyOn(manager, 'cancelPendingMessage').mockImplementation(((randomId: string) => {
       delete pendingByRandomId[randomId];
@@ -152,7 +148,7 @@ describe('sending an album', () => {
     }).catch(noop);
     await pause(10);
 
-    manager.cancelQueuedPaidMessages(peerId); // * Undo, its files still uploading
+    manager.cancelQueuedPaidMessages(peerId);
     failUpload({type: 'FILE_PART_INVALID'});
     await pause(10);
 

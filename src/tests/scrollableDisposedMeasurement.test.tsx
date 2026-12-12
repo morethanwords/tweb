@@ -1,8 +1,3 @@
-/*
- * A scrollable let go of — destroyed, or its Solid owner disposed — while the measurement of its scroll waits is not
- * measured any more: not by the window it stood in, nor by the one the app goes to meanwhile (into a Document PiP
- * window). One that lives on is measured by them as before.
- */
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import {setAppWindow} from '@helpers/appWindow';
@@ -11,10 +6,8 @@ import {leaveWindows, moveAppWith, tabAndWindow} from '@/tests/helpers/appWindow
 import Scrollable from '@components/scrollable';
 import Scrollable2 from '@components/scrollable2';
 
-// * measured by the timers of the element's window
 vi.mock('@environment/overlayScrollSupport', () => ({IS_OVERLAY_SCROLL_SUPPORTED: () => true}));
 
-/** A scrollable in the tab, scrolled, with what tells that its scroll was measured, and the way to let go of it */
 type Made = {element: HTMLElement, measured: () => boolean, letGo: () => void};
 
 const KINDS: Array<[string, (node: HTMLElement) => Made]> = [

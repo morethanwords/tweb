@@ -1,33 +1,10 @@
-/*
- * Transport recovery for a 1-on-1 call: when the ICE path breaks (a network
- * switch, a NAT rebinding, a dropped Wi-Fi), restart ICE instead of hanging up.
- *
- * Native tgcalls never gives a failed transport a second chance through the
- * browser's own machinery — it gathers continually and watches the OS network
- * monitor — so this ports what a browser can do of it:
- * - restart ICE on `failed`, on a `disconnected` that lasts 2 s, when the
- *   browser comes back `online` and when `navigator.connection` reports a new
- *   network while ICE is disconnected or failed (InstanceV2ReferenceImpl.cpp
- *   maybeRestartIce / updateIsConnected). Chrome fires `change` on every
- *   downlink/rtt estimate update too, so where the connection type is known
- *   only a new type counts, and a first connection still checking is left to
- *   finish its checks;
- * - at most one restart per 5 s until the transport is back
- *   (minRestartIntervalMs there), and another every 5 s for as long as ICE
- *   stays failed or disconnected;
- * - give a call that never connected 20 s of failure before it is dropped
- *   (NativeNetworkingImpl.cpp checkConnectionTimeout). A call that did connect
- *   is ended by the controller's reconnect timeout instead.
- *
- * Either side may restart: a native V2 peer never does, so a callee whose own
- * network changed has to. A restart the callee merely infers from ICE state
- * waits a little for the caller's (which the callee then answers), so both
- * sides do not usually offer at once; glare is resolved by the signaling layer
- * anyway (the callee rolls its offer back).
- *
- * The class only decides WHEN; the restart itself (restartIce + a new offer)
- * and the hang-up are callbacks into CallInstance.
- */
+// Native tgcalls never gives a failed transport a second chance through the browser's machinery, so this ports what a browser can
+// do (InstanceV2ReferenceImpl.cpp maybeRestartIce): restart ICE on `failed`, on a `disconnected` lasting 2 s, when the browser
+// comes back `online`, and on a new `navigator.connection` network while ICE is disconnected or failed (Chrome fires `change` on
+// every estimate update, so where the type is known only a new type counts). At most one restart per 5 s. A call that never
+// connected gets 20 s of failure before it is dropped (NativeNetworkingImpl.cpp).
+// Either side may restart (a native V2 peer never does); a restart inferred from ICE state waits for the caller's first, and
+// glare is resolved by the signaling layer.
 
 import type {Logger} from '@lib/logger';
 
@@ -38,7 +15,6 @@ export const P2P_NEVER_CONNECTED_FAILURE_TIMEOUT_MS = 20000;
 // on an ICE-state trigger. Network-change triggers are local knowledge and
 // restart at once on either side.
 export const P2P_CALLEE_RESTART_DELAY_MS = 2000;
-// A restart that cannot begin right now (an offer/answer in flight) is retried.
 export const P2P_ICE_RESTART_RETRY_MS = 1000;
 
 export type P2PRecoveryTrigger =
@@ -53,19 +29,12 @@ type NetworkInformationLike = EventTarget & {type?: string, effectiveType?: stri
 export type P2PConnectionRecoveryOptions = {
   isOutgoing: boolean,
   log: Logger,
-  /**
-   * Restart ICE now. `false`: the connection cannot start one at the moment
-   * (a negotiation is in flight) — it is asked again shortly.
-   */
+  /** `false`: the connection cannot start one now (a negotiation is in flight); it is asked again shortly. */
   restart: (trigger: P2PRecoveryTrigger) => boolean,
-  /** The transport has failed for 20 s and the call has never connected. */
   giveUp: () => void,
-  /** Recovery events for the call's debug log. */
   onEvent?: (event: string) => void,
   now?: () => number,
-  /** Where `online` is fired; `window` by default. */
   windowTarget?: EventTarget,
-  /** `navigator.connection` by default (Chromium only). */
   networkInformation?: NetworkInformationLike
 };
 
@@ -87,7 +56,6 @@ export default class P2PConnectionRecovery {
 
   private readonly windowTarget: EventTarget | undefined;
   private readonly networkInformation: NetworkInformationLike | undefined;
-  // The connection type last seen (Chromium on Android/ChromeOS reports it).
   private networkType: string | undefined;
 
   constructor(private options: P2PConnectionRecoveryOptions) {
@@ -156,7 +124,6 @@ export default class P2PConnectionRecovery {
           clearTimeout(this.failureTimer);
           this.failureTimer = undefined;
         }
-        // Recovered: the next failure may restart at once.
         this.lastRestartAt = undefined;
         if(wasRecovering || this.restartCount) {
           this.log('transport recovered', {iceConnectionState: state, restarts: this.restartCount});
@@ -198,9 +165,7 @@ export default class P2PConnectionRecovery {
   public setConnectionState(state: RTCPeerConnectionState, iceConnectionState = this.iceConnectionState) {
     if(this.isStopped || state !== 'failed') return;
 
-    // The transport failed while ICE still connects: DTLS broke, which no ICE
-    // restart can mend — end the call instead of reconnecting until the
-    // controller's timeout.
+    // DTLS broke while ICE still connects: no ICE restart can mend it.
     if(iceConnectionState === 'connected' || iceConnectionState === 'completed') {
       this.log('giving up: DTLS failed over a connected ICE path');
       this.options.giveUp();
@@ -211,11 +176,7 @@ export default class P2PConnectionRecovery {
     this.requestRestart('connection-failed');
   }
 
-  /**
-   * The peer restarted ICE (an InitialSetup with new credentials): answering
-   * its offer restarts our side too, so a pending local restart is dropped and
-   * the throttle window starts now.
-   */
+  // Answering the peer's restart restarts our side too: a pending local restart is dropped.
   public onRemoteRestart() {
     if(this.isStopped) return;
     this.lastRestartAt = this.now();
@@ -238,7 +199,6 @@ export default class P2PConnectionRecovery {
       return;
     }
 
-    // An estimate update on the same network, not a switch.
     if(type !== undefined && type === previousType) {
       return;
     }
@@ -261,7 +221,6 @@ export default class P2PConnectionRecovery {
   }
 
   private shouldSkip(trigger: P2PRecoveryTrigger) {
-    // Nothing to recover before ICE has even begun.
     if(this.iceConnectionState === 'new') {
       return true;
     }
@@ -307,7 +266,6 @@ export default class P2PConnectionRecovery {
   }
 
   private attemptRestart(trigger: P2PRecoveryTrigger) {
-    // Whatever was scheduled, this attempt stands for it.
     this.clearRestartTimer();
     if(this.isStopped || this.shouldSkip(trigger)) return;
 
@@ -320,9 +278,7 @@ export default class P2PConnectionRecovery {
     ++this.restartCount;
     this.log('ICE restarted', {trigger, restarts: this.restartCount});
 
-    // A restart that leads nowhere may not change the ICE state again (no
-    // network, no candidates): keep trying while it reads failed or
-    // disconnected. One still checking is left to finish.
+    // A restart that leads nowhere may not change the ICE state again: keep trying while it reads failed or disconnected.
     this.clearRetryTimer();
     this.retryTimer = setTimeout(() => {
       this.retryTimer = undefined;

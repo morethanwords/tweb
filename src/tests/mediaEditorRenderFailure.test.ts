@@ -1,9 +1,3 @@
-/*
- * An edited video, and a photo with animated stickers, are rendered frame by frame through a VideoEncoder,
- * with a player for each sticker (and for a video, listeners on the window and a video element of its own).
- * When the render fails - a sticker that cannot be downloaded or played, an encoder error - the result is
- * refused, and what the render made has to go with it, as it goes when the render is cancelled or done.
- */
 import {afterEach, expect, test, vi} from 'vitest';
 import pause from '@helpers/schedulers/pause';
 
@@ -96,7 +90,6 @@ const sticker = (id: number) => ({id, type: 'sticker', scale: 1, sticker: {stick
 const canvas = () => document.createElement('canvas');
 const ctx = () => ({clearRect: vi.fn(), fillRect: vi.fn(), drawImage: vi.fn()} as any);
 
-// * what both renders take: a 100 px square with two animated stickers
 const frameInputs = () => ({
   scaledWidth: 100,
   scaledHeight: 100,
@@ -109,8 +102,6 @@ const frameInputs = () => ({
 
 const renderGIF = () => renderToVideoGIF(frameInputs());
 
-// * the video element the render draws its frames from: seeks at once; `atEnd`, it stays at its end, with no frame
-// * left to render
 function makeVideo(atEnd = false) {
   const video = new EventTarget() as any;
   let currentTime = 0;
@@ -186,7 +177,6 @@ test('a video\'s sticker that cannot be played lets go of the encoder, the playe
   });
 
   await expect(result.getResult()).rejects.toBe(mocks.initError);
-  // * the encoder is made meanwhile, after the sticker failed
   await vi.waitFor(expectAllLetGo);
   expect(removeWindowListener.mock.calls.map(([type]) => type)).toEqual(expect.arrayContaining(['focus', 'blur']));
   expect(video.src).toBe('');
@@ -197,7 +187,6 @@ test('a video\'s render that fails while the window is out of focus stops checki
     ...frameInputs(),
     renderingPayload: {media: {video: makeVideo(true), width: 100, height: 100}} as any,
     hasAnimatedStickers: true,
-    // * its thumbnail cannot be drawn: the render fails after its frames were checked for
     imageCanvasGL: {} as WebGLRenderingContext,
     drawToImageCanvas: vi.fn()
   });

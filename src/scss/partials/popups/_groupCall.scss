@@ -1,7 +1,5 @@
 @use "../../shared" as *;
 
-// CallButton (call/button.tsx) is shared by private calls and group calls: a native button, with a
-// focus ring of its own in either popup, with the keyboard layer.
 :where(.a11y) .call-button:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: 3px;
@@ -10,13 +8,9 @@
 .popup-group-call {
   $parent: ".popup";
 
-  // A panel, not a sheet: its corners stay close to the tiles inside, which sit half a rem in and
-  // are rounded a rem — concentric.
   --popup-border-radius: #{$border-radius-big};
 
   &:not(.movable-element) {
-    // max-width: 420px;
-    // margin: 0 auto;
     top: 7rem;
 
     .group-call {
@@ -39,10 +33,8 @@
     }
   }
 
-  // reset the color in inner popup
   .popup {
     z-index: 6;
-    // color: var(--primary-text-color);
   }
 }
 
@@ -109,7 +101,6 @@
     align-items: center;
     justify-content: space-between;
     position: absolute;
-    // far enough up for the microphone's waves to swell to their full size
     bottom: 2rem;
     align-self: center;
     z-index: 1;
@@ -141,14 +132,12 @@
     }
   }
 
-  // The microphone and its waves. The waves spill over the neighbouring buttons, under them.
   &-microphone {
     position: relative;
 
     &-blobs {
       --size: 8.75rem;
       position: absolute;
-      // around the button, not the button and its name
       top: calc(var(--call-button-size) / 2);
       left: 50%;
       width: var(--size);
@@ -180,9 +169,8 @@
   &-participant {
     padding-inline-end: .5rem;
 
-    // On the e2e blockchain (so it holds the current call key) but absent from
-    // the SFU roster — visible, but not connected to the media and not
-    // actionable. Mirrors tdesktop's inert `State::WithAccess` row.
+    // On the e2e blockchain (so it holds the current call key) but absent from the SFU roster: visible, not connected to the
+    // media and not actionable.
     &.is-with-access {
       .group-call-participant-muted-icon-container {
         opacity: .5;
@@ -219,7 +207,6 @@
       inset-inline-end: .5rem;
     }
 
-    // An invitation's row (participantsList.ts): a still icon where the microphone goes.
     &-pending-icon {
       position: absolute;
       inset-inline-end: .5rem;
@@ -233,8 +220,6 @@
       pointer-events: none;
     }
 
-    // Sliding to a new place (createListGlide): opaque over the rows it passes, as the chat list's
-    // moving rows are, and over them when it passes more than one.
     &.is-moving {
       --background: var(--surface-color);
     }
@@ -243,7 +228,6 @@
       z-index: 1;
     }
 
-    // The waves behind a speaker's avatar (avatarBlobs.ts), centred on it.
     &-blobs {
       position: absolute;
       top: calc(50% - var(--size) / 2);
@@ -262,9 +246,8 @@
     }
   }
 
-  // One camera or screencast. The grid (videoGrid.ts) gives it its size and moves it with a
-  // transform from the top left corner of its host (physical: the grid mirrors its rects in RTL).
-  // It grows in and shrinks out from its inline-start corner.
+  // One camera or screencast. The grid (videoGrid.ts) sizes it and moves it with a transform from the top left corner of its host
+  // (physical: the grid mirrors its rects in RTL). It grows in and shrinks out from its inline-start corner.
   &-video-tile {
     position: absolute;
     top: 0;
@@ -296,7 +279,6 @@
     &-avatar {
       flex: 0 0 auto;
 
-      // a small tile keeps its avatar in proportion
       @container (max-height: 160px) {
         scale: .7;
       }
@@ -306,7 +288,6 @@
       }
     }
 
-    // sized by the tile (videoTile.ts) to cover or fit it, and centred
     &-video {
       position: absolute;
       top: 50%;
@@ -316,7 +297,6 @@
       object-fit: cover;
     }
 
-    // the speaker's outline (macOS), drawn inside the tile so it never needs room around it
     &-outline {
       position: absolute;
       inset: 0;
@@ -359,7 +339,6 @@
       }
     }
 
-    // the name over a shade at the bottom
     &:after {
       content: " ";
       position: absolute;
@@ -368,8 +347,6 @@
       pointer-events: none;
     }
 
-    // On the stage both step aside with the controls while the pointer rests, sliding out at the
-    // bottom (tdesktop's wide panel); the tile itself still says whose video it is.
     &:after,
     &-info {
       @include animation-level-transition(opacity var(--transition-standard-in), translate var(--transition-standard-in));
@@ -446,7 +423,6 @@
     }
   }
 
-  // Where a tile moving between the stage and the column flies: over both (videoGrid.ts).
   &-video-flight {
     position: absolute;
     inset: 0;
@@ -454,13 +430,11 @@
     pointer-events: none;
   }
 
-  // The tiles above the participants: their host only holds the room the grid asks for.
   &-video-list {
     position: relative;
     flex: 0 0 auto;
   }
 
-  // The big area of a wide panel.
   &-stage {
     display: none;
     position: absolute;
@@ -469,7 +443,6 @@
     bottom: .5rem;
     left: .5rem;
 
-    // the pointer steps aside with the controls when it rests
     .group-call:not(.show-controls) & {
       cursor: none;
 
@@ -488,12 +461,9 @@
       position: relative;
       border-radius: inherit;
       height: auto;
-      // a little air between the header and the first row or tile, and room for the buttons
-      // floating over the end of the list
       padding-top: .25rem;
       padding-bottom: 7.5rem;
 
-      // what scrolls under the header fades out rather than being sliced off by it
       &:not(.scrolled-start) {
         mask-image: linear-gradient(to bottom, transparent, #000 1rem);
       }
@@ -512,12 +482,9 @@
       color: var(--gc-secondary-text-color);
     }
 
-    // the people, and what grows the call under them (participantsSection.tsx), in a popup's
-    // section — rounded as the video tiles over it are
     &-section {
       --section-padding-inline: 0;
       --section-padding-bottom: 0;
-      // no wider than its rows need, in a panel stretched full screen too
       max-width: 600px;
       margin-inline: auto;
 
@@ -583,9 +550,8 @@
       display: none;
     }
 
-    // The participants column. It slides in and out with a transform — its width never changes —
-    // and the tiles on the stage make room for it with theirs. A child: a popup opened from a
-    // panel in full screen sits inside it, and its body is not the column.
+    // The participants column slides with a transform (its width never changes) and the stage tiles make room with theirs. A
+    // child: a popup opened from a panel in full screen sits inside it, and its body is not the column.
     > .popup-body {
       position: absolute;
       top: 0;
@@ -616,7 +582,6 @@
       padding: .75rem;
       bottom: 2.5rem;
 
-      // over the video the buttons go without their names, as tdesktop's and macOS's do
       .group-call-button-text {
         display: none;
       }
@@ -662,7 +627,6 @@
       }
     }
 
-    // centred over the stage, which the column (at the inline end) narrows
     &.is-right-column-shown {
       .group-call-buttons {
         transform: translateX(calc(var(--gc-right-column-width) / -2 * var(--reflect)));

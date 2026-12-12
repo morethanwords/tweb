@@ -29,7 +29,6 @@ describeOrSkip('server-verified mention reads (issue #380)', () => {
 
     let createdChatId: number | undefined;
 
-    // Trace B's outgoing API calls so we can see what actually went over the wire.
     const realInvokeB = dual.B.apiManager.invokeApi.bind(dual.B.apiManager);
     (dual.B.apiManager as any).invokeApi = (method: string, params: any, opts: any) => {
       console.log('  [B → server]', method, summarize(params));
@@ -46,20 +45,17 @@ describeOrSkip('server-verified mention reads (issue #380)', () => {
     };
 
     try {
-      // 0. Make sure each side knows its own User (saveMessages reads getSelf().id)
       await Promise.all([
         dual.A.apiManager.invokeApi('users.getUsers', {id: [{_: 'inputUserSelf'}]}),
         dual.B.apiManager.invokeApi('users.getUsers', {id: [{_: 'inputUserSelf'}]})
       ]);
 
-      // 1. B's username
       const bMe: any = (await dual.B.apiManager.invokeApi('users.getUsers', {id: [{_: 'inputUserSelf'}]}))[0];
       const usernameB = bMe?.username as string | undefined;
       if(!usernameB) throw new Error('B has no username; needed to add to a fresh group');
 
       console.log('[step 1] B is', bMe?.id, '@' + usernameB);
 
-      // 2. A resolves B by username -> InputUser with access_hash
       const resolved: any = await dual.A.apiManager.invokeApi('contacts.resolveUsername' as any, {
         username: usernameB
       } as any);
@@ -72,7 +68,6 @@ describeOrSkip('server-verified mention reads (issue #380)', () => {
 
       console.log('[step 2] A resolved @' + usernameB, '-> id', bResolvedUser.id);
 
-      // 3. A creates a small group with B as member
       const title = 'tweb-test-' + Date.now();
       const created: any = await dual.A.apiManager.invokeApi('messages.createChat' as any, {
         users: [bInputUser],
@@ -90,7 +85,6 @@ describeOrSkip('server-verified mention reads (issue #380)', () => {
         throw new Error('Failed to create chat: ' + JSON.stringify(updates).slice(0, 300));
       }
 
-      // 4. A sends message with @mention entity
       const messageText = '@' + usernameB + ' test mention #' + Date.now();
       await dual.A.apiManager.invokeApi('messages.sendMessage' as any, {
         peer: {_: 'inputPeerChat', chat_id: createdChatId},
@@ -105,10 +99,8 @@ describeOrSkip('server-verified mention reads (issue #380)', () => {
 
       console.log('[step 4] A sent:', messageText);
 
-      // 5. Give server a moment to fan out the update
       await sleep(2000);
 
-      // 6. B fetches the dialog from server (truth source)
       const bDialogPeer = {
         _: 'inputDialogPeer',
         peer: {_: 'inputPeerChat', chat_id: createdChatId}
@@ -126,14 +118,11 @@ describeOrSkip('server-verified mention reads (issue #380)', () => {
 
       expect(serverBefore?.unread_mentions_count).toBeGreaterThanOrEqual(1);
 
-      // 7. Apply the dialogs response into B's local state so the local-apply
-      //    path (the one Bug 6 fixes) actually has the dialog + message present.
       dual.B.managers.dialogsStorage.applyDialogs(bDialogsBefore);
 
       const groupPeerId = (-createdChatId) as PeerId;
 
-      // 8. Pull the actual chat history (so the mention message lands in
-      //    historyMessagesStorage — same as bubbles.ts does on chat open).
+      // The dialog's top_message can be the server's member-added service message, so look up the mention in history.
       const history: any = await dual.B.apiManager.invokeApi('messages.getHistory' as any, {
         peer: {_: 'inputPeerChat', chat_id: createdChatId},
         offset_id: 0,
@@ -146,8 +135,6 @@ describeOrSkip('server-verified mention reads (issue #380)', () => {
       } as any);
       dual.B.managers.appMessagesManager.saveMessages(history.messages, {});
 
-      // Find the actual mention text message in history (top_message can be
-      // a "user added" service message inserted by the server after createChat).
       const mentionMsg = (history.messages as any[]).find((m) =>
         m._ === 'message' &&
         (m.pFlags?.mentioned || m.entities?.some((e: any) => e._ === 'messageEntityMention'))
@@ -161,22 +148,16 @@ describeOrSkip('server-verified mention reads (issue #380)', () => {
 
       console.log('[step 8] mention message id:', mentionServerMid, 'local mid:', mentionLocalMid);
 
-      // 9. B fires real readMessages (no stub). This is the path #380 covers.
-      // The fix in readMessages should also fire messages.readMentions
-      // automatically when any of the read mids is a mention.
       await dual.B.managers.appMessagesManager.readMessages(groupPeerId, [mentionLocalMid]);
 
-      // also fire history-read so the dialog is fully marked read
       await dual.B.managers.appMessagesManager.readHistory({
         peerId: groupPeerId,
         maxId: mentionLocalMid,
         force: true
       });
 
-      // 10. Give server time to register the read
       await sleep(2000);
 
-      // 11. Re-fetch the dialog from server to learn the truth
       const bDialogsAfter: any = await dual.B.apiManager.invokeApi('messages.getPeerDialogs' as any, {
         peers: [bDialogPeer]
       } as any);
@@ -188,7 +169,6 @@ describeOrSkip('server-verified mention reads (issue #380)', () => {
         top_message: serverAfter?.top_message
       });
 
-      // 12. Local state on B side
       const localDialog = dual.B.managers.dialogsStorage.getDialogOnly(groupPeerId);
 
       console.log('[step 12] local AFTER read:', {
@@ -199,7 +179,6 @@ describeOrSkip('server-verified mention reads (issue #380)', () => {
       expect(serverAfter?.unread_mentions_count ?? 0).toBe(0);
       expect(localDialog?.unread_mentions_count ?? 0).toBe(0);
     } finally {
-      // Cleanup: A (creator) deletes the chat for both sides.
       if(createdChatId !== undefined) {
         try {
           await dual.A.apiManager.invokeApi('messages.deleteChat' as any, {chat_id: createdChatId} as any);
@@ -209,7 +188,6 @@ describeOrSkip('server-verified mention reads (issue #380)', () => {
           console.warn('[cleanup] A deleteChat failed:', err?.type || err?.message || err);
         }
 
-        // B also clears its inbox copy (without revoke — non-admins cannot revoke chat)
         try {
           await dual.B.apiManager.invokeApi('messages.deleteHistory' as any, {
             peer: {_: 'inputPeerChat', chat_id: createdChatId},

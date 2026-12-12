@@ -10,16 +10,11 @@ import noop from '@helpers/noop';
 const IDLE_ASSET = 'TwoFactorSetupMonkeyIdle';
 const TRACKING_ASSET = 'TwoFactorSetupMonkeyTracking';
 
-/** How long a card waits for its monkey before it opens without it (a slow link, a failed fetch): */
 const PRELOAD_WAIT_MS = 1000;
 
 let loaded: Promise<void>;
 
-/**
- * Loads what the monkey is drawn from - its two animations, and what a page's first sticker otherwise starts after its
- * card has opened (lottieLoader.loadLottieEngine) - so that the card opens with it drawn. Started on the card before it (the number), as soon as one is typed; whatever opens the code card waits for
- * it. Resolves once loaded, or after PRELOAD_WAIT_MS, and never rejects; a failed load is tried again by the next call.
- */
+/** Loads what the monkey is drawn from (its two animations and the lottie engine) so the card opens with it drawn; started on the card before it. Resolves once loaded or after PRELOAD_WAIT_MS, never rejects; a failed load is retried by the next call */
 export function preloadTrackingMonkey() {
   loaded ??= forgetFailedRequest(Promise.all([
     lottieLoader.loadLottieEngine(),
@@ -69,10 +64,6 @@ export default class TrackingMonkey {
         this.playAnimation(inputField.value.length);
       });
     }
-
-    /* codeInput.addEventListener('focus', () => {
-      playAnimation(Math.max(codeInput.value.length, 1));
-    }); */
   }
 
   // 1st symbol = frame 15
@@ -92,35 +83,18 @@ export default class TrackingMonkey {
 
       this.animation.canvas[0].style.display = '';
     } else {
-      /* const cb = (frameNo: number) => {
-        if(frameNo <= 1) { */
-      /* idleAnimation.play();
-          idleAnimation.canvas.style.display = '';
-          animation.canvas.style.display = 'none'; */
-      /*     animation.removeListener('enterFrame', cb);
-        }
-      };
-      animation.addListener('enterFrame', cb); */
-
       frame = 0;
     }
-    // animation.playSegments([1, 2]);
 
     const direction = this.needFrame > frame ? -1 : 1;
-    // console.log('keydown', length, frame, direction);
 
     this.animation.setDirection(direction);
     if(this.needFrame !== 0 && frame === 0) {
       this.animation.setSpeed(7);
     }
-    /* let diff = Math.abs(needFrame - frame * direction);
-    if((diff / 20) > 1) animation.setSpeed(diff / 20 | 0); */
     this.needFrame = frame;
 
     this.animation.play();
-
-    /* animation.goToAndStop(15, true); */
-    // animation.goToAndStop(length / max * );
   }
 
   public load() {
@@ -157,9 +131,6 @@ export default class TrackingMonkey {
         }
 
         this.animation.addEventListener('enterFrame', (currentFrame) => {
-          // console.log('enterFrame', currentFrame, needFrame);
-          // let currentFrame = Math.round(e.currentTime);
-
           if((this.animation.direction === 1 && currentFrame >= this.needFrame) ||
             (this.animation.direction === -1 && currentFrame <= this.needFrame)) {
             this.animation.setSpeed(1);
@@ -167,8 +138,6 @@ export default class TrackingMonkey {
           }
 
           if(currentFrame === 0 && this.needFrame === 0) {
-            // animation.curFrame = 0;
-
             if(this.idleAnimation) {
               this.idleAnimation.canvas[0].style.display = '';
               this.idleAnimation.play();
@@ -176,7 +145,6 @@ export default class TrackingMonkey {
             }
           }
         });
-        // console.log(animation.getDuration(), animation.getDuration(true));
 
         return lottieLoader.waitForFirstFrame(_animation);
       })

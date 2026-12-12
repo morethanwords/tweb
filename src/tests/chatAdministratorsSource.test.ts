@@ -154,7 +154,6 @@ describe('chat administrators source', () => {
     expect(open).toHaveBeenCalledWith(participant);
     expect(mocks.pickerOptions).toMatchObject({
       peerType: ['channelParticipants', 'custom'],
-      // * a member stage alone shows the user by name; the stage after it must not turn them into Saved Messages
       meAsSaved: false
     });
 
@@ -260,8 +259,6 @@ describe('chat administrators source', () => {
     expect(open).toHaveBeenCalledWith(missing);
   });
 
-  // * the picker lists people outside the chat right under its members, row for row alike: promoting one adds them,
-  // * so it is said, with who it is, and asked before their rights open (as adding a member is asked)
   it.each([
     ['a channel', undefined, 'AddAdminNotSubscriberConfirm'],
     ['a supergroup', supergroup, 'AddAdminNotMemberConfirm']
@@ -277,7 +274,6 @@ describe('chat administrators source', () => {
     mocks.confirmationPopup.mockRejectedValueOnce(undefined);
     await mocks.pickerOptions.onSelect([{peerId: userId}]);
     expect(mocks.confirmationPopup).toHaveBeenCalledWith(expect.objectContaining({
-      // * the picker's own, of the account it was opened on
       managers: tab.managers,
       peerId: userId,
       descriptionLangKey,

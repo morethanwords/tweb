@@ -1,18 +1,8 @@
-/**
- * RNNoise (BSD-3-Clause, the build in src/vendor/rnnoise) driven frame by
- * frame. One instance denoises one mono 48 kHz stream in 10 ms frames and
- * hands back RNNoise's voice-activity probability for each.
- *
- * The WebAssembly carries the code; the model comes as a weight blob
- * (rnnoise_model_from_buffer), so a retrained model needs no rebuild.
- *
- * No imports and nothing a worklet scope lacks: the AudioWorklet runs it, and
- * the offline evaluation of the same binary imports this file as is.
- */
+// No imports and nothing a worklet scope lacks: the AudioWorklet runs it, and the offline evaluation of the same binary imports it as is.
 export const RNNOISE_SAMPLE_RATE = 48000;
 export const RNNOISE_FRAME_SIZE = 480;
 
-// RNNoise expects 16-bit sample values held in floats.
+// RNNoise takes floats in the signed 16-bit PCM range.
 const SAMPLE_SCALE = 32768;
 
 type RnnoiseExports = {
@@ -62,10 +52,9 @@ export default class RnnoiseDenoiser {
     }
   }
 
-  /** Denoises one frame of RNNOISE_FRAME_SIZE samples in [-1, 1]. */
   public processFrame(input: Float32Array, output: Float32Array): number {
     const {exports} = this;
-    // An allocation that grew the memory detached the previous view.
+    // Growing WebAssembly memory detaches the old view, so refresh it when the buffer changes.
     if(this.heap?.buffer !== exports.memory.buffer) {
       this.heap = new Float32Array(exports.memory.buffer);
     }
@@ -85,7 +74,6 @@ export default class RnnoiseDenoiser {
     return voiceProbability;
   }
 
-  /** Forgets everything heard so far, as a new instance would. */
   public reset() {
     const {exports} = this;
     exports.rnnoise_destroy(this.state);
@@ -102,8 +90,7 @@ export default class RnnoiseDenoiser {
     }
 
     exports.rnnoise_destroy(this.state);
-    // A model over a buffer is a bare allocation: rnnoise_model_free would
-    // drag stdio (it closes model files) into the build for nothing.
+    // A model over a buffer is a bare allocation: rnnoise_model_free would drag stdio into the build.
     exports.free(this.model);
     exports.free(this.weightsPointer);
     exports.free(this.inputPointer);

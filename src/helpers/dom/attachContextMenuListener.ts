@@ -54,7 +54,6 @@ export function attachContextMenuListener({
     }));
   });
 
-  // can't cancel further events coming after 'contextmenu' event
   if((IS_APPLE && IS_TOUCH_SUPPORTED) || listenerOptions) {
     // The keyboard path above also exists on touch-capable devices. Their
     // long-press listener must not swallow the synthetic contextmenu event.
@@ -101,22 +100,16 @@ export function attachContextMenuListener({
         onCancel();
 
         if(contextMenuController.isOpened()) {
-          add('touchend', cancelEvent, {once: true}); // * fix instant closing
+          add('touchend', cancelEvent, {once: true});
         }
       }, TOUCH_HOLD_DURATION);
     }, listenerOptions);
-
-    /* if(!isSafari) {
-      add('contextmenu', (e: any) => {
-        cancelEvent(e);
-      }, {passive: false, capture: true});
-    } */
   } else {
     add('contextmenu', IS_TOUCH_SUPPORTED ? (e: any) => {
       callback(e);
 
       if(contextMenuController.isOpened()) {
-        add('touchend', cancelEvent, {once: true}); // * fix instant closing
+        add('touchend', cancelEvent, {once: true});
       }
     } : callback, listenerOptions);
   }

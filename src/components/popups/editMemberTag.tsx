@@ -13,20 +13,13 @@ import styles from '@components/popups/editMemberTag.module.scss';
 export type EditMemberTagPopupOptions = {
   chatId: ChatId,
   peerId: PeerId,
-  // * the tag and the role as the caller knows them; without a role the participant is asked for
   rank?: string,
   role?: MemberTagRole,
   onSaved?: (rank: string) => void
 };
 
-/**
- * "Edit tag" (desktop's EditCustomRankBox): the author's message with the tag on it, the field with
- * what the tag is for, and Save. An empty field saved removes the tag. Nothing changes before the
- * server has it
- */
 export default async function showEditMemberTagPopup(options: EditMemberTagPopupOptions) {
   const {chatId, peerId} = options;
-  // * the account it is asked on: it does not open once the tab is on another
   const managers = bindManagersToSession(rootScope.managers);
   let {rank, role} = options;
   if(!role) {

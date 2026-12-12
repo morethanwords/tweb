@@ -49,13 +49,8 @@ const EditContact: Component = () => {
 
     let canSuggestBirthday = false;
 
-    // Tracks the personal/suggest photo section so it can be re-rendered in place
-    // after the personal photo is set/suggested/reset.
     let photoSectionContainer: HTMLElement | undefined;
 
-    // Built as a function (not inline) so it can be re-rendered in place after the
-    // personal photo is set/reset — e.g. dropping the "Reset" button + flipping
-    // "Update Photo" back to "Set Photo" once the custom photo is removed.
     async function buildPhotoSection(): Promise<HTMLElement> {
       const [user, fullUser] = await Promise.all([
         tab.managers.appUsersManager.getUser(userId),
@@ -133,7 +128,7 @@ const EditContact: Component = () => {
       // the old personal_photo), so getProfile() alone would keep the wrong Set/Update
       // label + Reset-button visibility. refreshFullPeer drops the cache + refetches.
       await tab.managers.appProfileManager.refreshFullPeer(peerId);
-      if(!old.isConnected) return; // tab closed while the fresh profile loaded
+      if(!old.isConnected) return;
       const fresh = await buildPhotoSection();
       if(!old.isConnected) return;
       old.replaceWith(fresh);
@@ -185,7 +180,6 @@ const EditContact: Component = () => {
           maxLength: 128,
           withLinebreaks: true
         });
-        // The field owns an editor and an emoji dropdown; both go with the tab.
         tab.middlewareHelper.get().onClean(() => noteInputField.cleanup());
         if(fullUser?.note) {
           noteInputField.setRichOriginalValue(fullUser.note);

@@ -37,20 +37,6 @@ import PeerTitle from '@components/peerTitle';
 
 import '@components/call/settingsPopup.scss';
 
-// The shared in-call settings sheet. Both the group-call panel (legacy video chat)
-// and the 1-on-1 call panel open this — the only difference is which sections show:
-//
-//   group call:  [Display me as?] [Edit title? Mute new participants?] [Speakers] [Microphone+meter]
-//                [Share invite] [Leave]
-//   P2P call:    ......................................................... [Speakers] [Microphone+meter]
-//                ........ [End]
-//
-// The settings popup owns no call-state; everything routes through the
-// instance handed in. It follows that instance's lifecycle so a closed or
-// replaced call cannot leave its independent mic/camera previews capturing.
-// Closing the popup never tears down the call — only the explicit footer
-// action does.
-
 export type CallSettingsPopupOptions = {
   mode: 'groupCall',
   instance: GroupCallInstance,
@@ -65,7 +51,6 @@ export default function showCallSettingsPopup(options: CallSettingsPopupOptions)
     const isGroupCall = options.mode === 'groupCall';
     const groupCallInstance = isGroupCall ? options.instance : undefined;
     const p2pInstance = !isGroupCall ? options.instance : undefined;
-    // * read again when the chat changes while the sheet is open (below): rights given or taken away
     const [canManage, setCanManage] = createSignal(isGroupCall ? options.canManage : false);
     const [, setAppSettings] = useAppSettings();
     const callDevices = useCallDeviceSettings();
@@ -81,14 +66,9 @@ export default function showCallSettingsPopup(options: CallSettingsPopupOptions)
       !!(groupCallInstance?.groupCall as GroupCall.groupCall)?.pFlags?.join_muted
     );
     const [shareInviteBusy, setShareInviteBusy] = createSignal(false);
-    // A legacy video chat only: a conference is joined as the account and has no chat to rename it in.
     const isVideoChat = !!groupCallInstance && !groupCallInstance.e2e;
     const [isBroadcast, setIsBroadcast] = createSignal(false);
-    // what "Display me as..." offers, once the server said there is a choice (tdesktop showChooseJoinAs)
     const [joinAsOptions, setJoinAsOptions] = createSignal<GroupCallJoinAsOptions>();
-    // What "Share Invite Link" does, by the call's chat (shareInviteAction.ts); a conference has no
-    // chat and always shares its own link. Read from what is cached, the full chat loaded when it is
-    // not — the row waits for it rather than the sheet.
     const [shareAction, setShareAction] = createSignal<GroupCallShareInviteAction>(
       groupCallInstance && !isVideoChat ? {kind: 'call'} : undefined
     );
@@ -121,7 +101,6 @@ export default function showCallSettingsPopup(options: CallSettingsPopupOptions)
         console.error('group call join-as list failed', err);
       });
 
-      // * the latest question's answer is the one kept
       let manageRightsGeneration = 0;
       subscribeOn(rootScope)('chat_update', (updatedChatId) => {
         if(updatedChatId !== chatId) return;
@@ -190,8 +169,6 @@ export default function showCallSettingsPopup(options: CallSettingsPopupOptions)
     });
 
     if(groupCallInstance) {
-      // Reflect remote `updateGroupCall` join_muted changes; a parallel
-      // admin may flip the flag while this popup is open.
       subscribeOn(rootScope)('group_call_update', (call) => {
         if(call.id !== groupCallInstance.id) return;
         setJoinMuted(!!(call as GroupCall.groupCall)?.pFlags?.join_muted);
@@ -201,11 +178,7 @@ export default function showCallSettingsPopup(options: CallSettingsPopupOptions)
     const onToggleNoiseSuppression = (checked: boolean) => {
       const previous = isCallNoiseSuppressionEnabled();
       setAppSettings('callDevices', 'noiseSuppression', checked);
-      // Re-acquire the mic so the change takes effect mid-call: RNNoise wraps
-      // a fresh capture, the browser's constraint applies to one. Sharing the
-      // transaction path of picker changes keeps an older failure from
-      // rolling back a newer device choice, and the call decides whether it
-      // has a microphone to swap — a muted one included.
+      // Re-acquire the mic so the change takes effect mid-call: RNNoise wraps a fresh capture. It shares the transaction path of picker changes, so an older failure cannot roll back a newer device choice
       void changeCallDevice('microphone', callDevices.deviceId('microphone')).catch((err) => {
         setAppSettings('callDevices', 'noiseSuppression', previous);
         console.error('apply noise suppression failed', err);
@@ -216,8 +189,6 @@ export default function showCallSettingsPopup(options: CallSettingsPopupOptions)
     const onToggleMuteNewParticipants = (checked: boolean) => {
       if(!groupCallInstance) return;
       setJoinMuted(checked);
-      // Optimistic UI: server echoes via updateGroupCall and the
-      // subscription above reconciles if it disagrees.
       groupCallInstance.managers.appGroupCallsManager.toggleGroupCallSettings(
         groupCallInstance.id,
         {joinMuted: checked}

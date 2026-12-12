@@ -10,15 +10,6 @@ import '@components/chat/topbarGroupCall/topbarGroupCall.scss';
 
 const AVATAR_SIZE = 36;
 
-/**
- * Layout follows the group-call bar of the other clients: icon + title on one
- * side, the join button on the other, and a preview of who is already in the
- * call sitting on the plate's horizontal centre.
- *
- * The two sides are equal-width columns rather than plain flex items, so the
- * stack lands on the real centre of the plate (like tdesktop, which paints it
- * at `width / 2`) instead of wherever the text happens to end.
- */
 export const TopbarGroupCall = (props: {
   title?: string,
   participantsCount: number,

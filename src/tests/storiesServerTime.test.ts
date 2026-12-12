@@ -1,8 +1,6 @@
-// * the worker's offset, as its last answer from the server set it: the server's clock is three hours behind this device's
 const WORKER_OFFSET = vi.hoisted(() => -3 * 3600);
 vi.mock('@lib/rootScope', async() => ({
   default: (await import('@/tests/helpers/storiesRootScope')).default({
-    // * what @stores/serverTime asks for
     apiManager: {getServerTimeOffset: () => Promise.resolve(WORKER_OFFSET)}
   })
 }));
@@ -16,17 +14,11 @@ import {makeTimeManager} from '@/tests/helpers/deviceClock';
 import {createStoriesStore} from '@components/stories/store';
 import rootScope from '@lib/rootScope';
 
-// A story's expire_date is the server's. The feed let a story go, and called it expired, by this device's clock: with
-// the device three hours ahead of the server (a wrong time zone with the time set to match is common), a story with
-// ten minutes left left the feed three hours early. Messages and statuses already go by the server's clock
-// (timeManager's offset), and so does Telegram Desktop for stories (base::unixtime::now()).
-
 const PEER_ID = 10 as PeerId;
 const SERVER_NOW = 1_700_000_000;
 const DEVICE_AHEAD = -WORKER_OFFSET;
 
 function setup() {
-  // * what the server's answers taught it
   const timeManager = makeTimeManager(WORKER_OFFSET);
   const cache = {peerId: PEER_ID, stories: [] as number[]};
   const dispatchEvent = vi.fn();
@@ -86,7 +78,6 @@ describe('a story with time left by the server\'s clock, on a device whose clock
     expect(dispatchEvent).toHaveBeenCalledWith('story_expired', {peerId: PEER_ID, id: 1});
   });
 
-  // * the feed's store with a story of ten minutes left
   const createFeedStore = () => {
     const story = {_: 'storyItem', id: 1, date: SERVER_NOW - 60, expire_date: SERVER_NOW + 600, pFlags: {}} as StoryItem.storyItem;
     return createStoriesStore({peers: [{peerId: PEER_ID, stories: [story], index: 0, count: 1} as any], manualLoad: true});

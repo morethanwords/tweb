@@ -1,15 +1,3 @@
-// The card background in WebGL2. The layer itself is not tilted: the shader
-// draws the card straight from its projected corners, with the perspective
-// divide — the highlight and the brushing lie on it as on a real surface.
-// Between the face and the back there is a stack of slices: they make up the
-// edge seen under a tilt.
-//
-// The face is the material of the iOS card (WalletCardBackground.metal): deep
-// blue metal turned on a lathe, in linear light, with a studio light reflected
-// in a wedge through the centre that turns with the tilt, stars in soft light
-// inside it, and the colour saturated as the card is put on screen. The light
-// does not follow the device's turn as on iOS: no gyroscope here.
-
 import {createProgram, uniformLocations, getWebGL2Context, loseContext, UniformMap} from '@components/wallet/visual/gl';
 import {starsCanvas, noiseData, qrCanvas} from '@components/wallet/visual/card/textures';
 import {CHIP_BOX, DESIGN} from '@components/wallet/visual/card/layout';
@@ -304,7 +292,6 @@ void main() {
   fragColor = vec4(clamp(screen, 0.0, 1.0) * coverage, coverage);
 }`;
 
-/** The lens under the grown gem, in card design units. */
 export interface CardLens {
   center: Vec2,
   hull: Vec2[],
@@ -312,7 +299,6 @@ export interface CardLens {
   spin: number
 }
 
-/** The face and the back of the card in clip space: bottom-left, bottom-right, top-left, top-right. */
 export interface CardSlab {
   front: Vec4[],
   back: Vec4[]
@@ -320,15 +306,11 @@ export interface CardSlab {
 
 export interface CardBackgroundFrame {
   time: number,
-  /** Nod, turn — with the gyroscope and the idle sway. */
   highlightTilt: Vec2,
-  /** Nod, turn — without the idle sway. */
   surfaceTilt: Vec2,
   slab: CardSlab,
   lens: CardLens,
-  /** the QR chip's alpha and blur (design points); fully there when not given */
   chip?: Vec2,
-  /** the QR chip's left edge, design points (layout.ts cardChipX) */
   chipX: number
 }
 
@@ -349,7 +331,6 @@ export class CardBackground {
   private cardHeight: number;
   private pixelRatio: number;
 
-  /** Throws when WebGL2 is unavailable. */
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     const gl = getWebGL2Context(canvas, {alpha: true, premultipliedAlpha: true, antialias: false, depth: false,
@@ -389,7 +370,6 @@ export class CardBackground {
     this.hull = new Float32Array(96);
   }
 
-  /** A card of `width`×`height` screen points; the layer is wider by the padding. */
   public setSize(width: number, height: number, pixelRatio: number) {
     const pad = CardBackground.padding;
     this.cardWidth = width;
@@ -402,10 +382,6 @@ export class CardBackground {
     }
   }
 
-  /**
-   * How many slices make the edge solid: one per pixel of the largest shift of
-   * the back from the face.
-   */
   public slices(slab: CardSlab): number {
     let shift = 0;
     for(let i = 0; i < 4; i++) {
@@ -460,8 +436,6 @@ export class CardBackground {
       gl.uniform1f(u.u_lensStrength, 0);
     }
     gl.bindVertexArray(this.vao);
-    // Edge slices from the back to the face, each a ring round the card: the middle, which the face covers, is not
-    // rasterized at all. The face goes last, on top.
     if(slices) {
       gl.uniform1i(u.u_edge, 1);
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 10, slices);
@@ -471,7 +445,6 @@ export class CardBackground {
     gl.bindVertexArray(null);
   }
 
-  /** Loses the context: the canvas cannot be drawn into with WebGL again. */
   public destroy() {
     if(!this.gl) return;
     loseContext(this.gl);

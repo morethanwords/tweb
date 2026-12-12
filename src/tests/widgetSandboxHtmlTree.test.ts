@@ -2,9 +2,6 @@ import {describe, expect, it} from 'vitest';
 import {parseHtmlTree} from 'widget-sandbox/host/html-tree';
 import {parseHtmlTreeParse5} from 'widget-sandbox/host/html-tree-parse5';
 
-// The page parses a widget's HTML with the browser's own parser for the sandbox (UPSTREAM.md, item 5), and the engine
-// worker, which has no DOMParser, with parse5 in its own engine (item 8): the shim builds its DOM from either tree as it
-// would from parse5's (widgetSandboxHtmlTreeParse5.test.ts holds the worker's own cases).
 describe.each([
   ['the page', parseHtmlTree],
   ['the engine worker', parseHtmlTreeParse5]
@@ -24,7 +21,6 @@ describe.each([
     expect(bodyAttrs).toEqual(['class', 'b']);
     expect(body[0]).toEqual(['p', 0, ['id', 'x'], ['a', ['b', 0, [], ['c']]]]);
     expect(body[1]).toEqual([0, 'note']);
-    // the <tbody> a browser adds
     expect(body[2]).toEqual(['table', 0, [], [['tbody', 0, [], [['tr', 0, [], [['td', 0, [], ['1']]]]]]]]);
   });
 
@@ -44,7 +40,6 @@ describe.each([
   });
 
   it('leaves HTML past 16 KB to the shim, where the CPU and memory limits stop it', () => {
-    // parse5 is quadratic in the nesting; a browser's parser builds a DOM of any size outside the widget's memory limit
     const flat = '<p>a</p>'.repeat(2048);
     expect(flat.length).toBe(16 * 1024);
     expect(parse({html: flat})[4].length).toBe(2048);
@@ -62,7 +57,6 @@ describe.each([
 
 describe('a widget\'s HTML parsed by the page', () => {
   it('leaves to the shim HTML with a <noscript>, which the browser\'s parser takes as markup, scripting off', () => {
-    // in the head a script in it would come out after it, and run
     expect(parseHtmlTree(JSON.stringify({html: '<head><noscript><script>x()</script></noscript></head><body>b</body>'}))).toBe('');
     expect(parseHtmlTree(JSON.stringify({html: '<NoScript><b>n</b></NoScript>', context: 'div'}))).toBe('');
   });

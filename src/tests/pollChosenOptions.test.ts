@@ -6,12 +6,6 @@ import pollStyles from '@components/chat/bubbleParts/pollMessageContent/styles.m
 import checkboxStyles from '@components/staticCheckbox.module.scss';
 import '@helpers/peerIdPolyfill';
 
-/**
- * In a poll of several answers, what is ticked is voted for when Vote is pressed. Answers added by members can be
- * deleted meanwhile, which moves the ones below them up the list: a tick stays on its answer, not on its place, and the
- * tick of a deleted answer goes with it.
- */
-
 vi.mock('@components/wrappers/getPeerTitle', () => ({default: async() => 'Member'}));
 vi.mock('@components/generateTitleIcons', () => ({default: async() => ({elements: [] as HTMLElement[]})}));
 
@@ -40,7 +34,6 @@ const GROUP = {_: 'peerChat', chat_id: 100};
 
 const text = (value: string) => ({_: 'textWithEntities', text: value, entities: [] as any[]});
 const answer = (label: string, byte: number) => ({_: 'pollAnswer', text: text(label), option: new Uint8Array([byte])});
-// * only an answer added after the poll was posted has `added_by`, and only such an answer can be deleted
 const addedAnswer = (label: string, byte: number, addedBy = AUTHOR) => ({...answer(label, byte), added_by: addedBy, date: 1790000000 + byte});
 
 const POLL = {
@@ -58,7 +51,6 @@ const POLL = {
   hash: '1'
 };
 
-// * one answer only: a press votes at once
 const SINGLE_POLL: typeof POLL = {...POLL, pFlags: {...POLL.pFlags, multiple_choice: undefined}};
 
 const messageWith = (poll: typeof POLL) => ({
@@ -89,7 +81,6 @@ const shown = (bubble: Element) => rows(bubble).map(labelOf);
 const ticked = (bubble: Element) => rows(bubble).filter((row) => row.querySelector('.' + checkboxStyles.checked)).map(labelOf);
 const labelOfBytes = (bytes: Uint8Array) => POLL.answers.find((answer) => compareUint8Arrays(answer.option, bytes))?.text.text;
 
-/** the group with the poll open in this tab: the bubble, its poll and the polls manager behind it are the client's own */
 async function openPoll(poll = POLL) {
   const requests: {method: string, params: any}[] = [];
   const tabEvents: any = new EventListenerBase();
@@ -118,7 +109,6 @@ async function openPoll(poll = POLL) {
   const managers = new Proxy({}, {get: (_, name) => name === 'appPollsManager' ? pollsManagerFromTab : silentManager});
   registerHotReloadGuard({rootScope: Object.assign(tabEvents, {managers, myId: MY_USER_ID}), TranslatableMessageTsx});
 
-  // * what saving a received poll message makes of it
   const message: any = structuredClone(messageWith(poll));
   message.mid = message.id;
   message.peerId = message.peer_id.chat_id.toPeerId(true);

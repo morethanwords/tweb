@@ -1,8 +1,5 @@
 /**
- * Whether a menu item stays in its menu. A `verify` that throws or rejects (a request the server refused,
- * a flood wait) leaves out its own item only: every menu filters its items through here, so one failing
- * check can never keep the whole menu from opening. A flow the tab has left (the account switched away,
- * the screen gone) still stops the menu, as it stops anything else.
+ * A `verify` that throws or rejects leaves out its own item only; a flow the tab has left still stops the menu.
  */
 export default async function verifyMenuItem(item: {verify?: () => boolean | Promise<boolean>}) {
   if(!item?.verify) {

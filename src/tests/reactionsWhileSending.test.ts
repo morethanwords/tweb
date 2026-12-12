@@ -8,25 +8,12 @@ import {makeUpdates} from '@/tests/helpers/messageSending';
 import {chosenCount, count, fire, paid, reactionsOf} from '@/tests/helpers/reactions';
 import type {MessageReactions, Reaction, ReactionCount, Update, Updates} from '@layer';
 
-// While the user's own reactions to a post are on their way, the server's word on its reactions keeps coming: a poll
-// of the posts on screen asked before the tap, the answer to an earlier tap, an edit. Each is what the server had then,
-// without the user's last choice in it: taken as it came, the user's reaction went and came back, and with the
-// answers of two taps crossing the older one had the last word. The server's are kept apart from the user's own as last
-// sent and shown with those put over them (as tdesktop's MessageReactions keeps its own over the server's list):
-// nothing the server tells meanwhile is lost, nothing of the user's goes away and back, and a refusal shows the post as
-// the server has it.
-
-/**
- * A channel's post with `results` among its reactions; the user may choose `limit` of them. Every update of its reactions
- * goes through the messages manager as one from the server does, every sending waits for the test to answer it
- */
 function harness(limit: number, results: ReactionCount[]) {
   const {manager, message} = makeChannelPostReactions(limit, results);
   const {calls, invokeApi} = createDeferredCalls();
   manager.clear(true);
   manager.apiManager.invokeApi = invokeApi;
 
-  /** the post's reactions as [emoticon, count, whether the user's own] */
   const shown = () => message.reactions?.results.map((reactionCount: ReactionCount) => [
     reactionCount.reaction._ === 'reactionEmoji' ? reactionCount.reaction.emoticon : reactionCount.reaction._,
     reactionCount.count,
@@ -34,7 +21,6 @@ function harness(limit: number, results: ReactionCount[]) {
   ]);
 
   const messages = new AppMessagesManager() as any;
-  // * what the post is kept with on disk: what the server tells, not what is only shown
   const kept: ReturnType<typeof shown>[] = [];
   const keep = () => kept.push(shown());
   const modify = stubModifyMessage(messages);
@@ -81,24 +67,20 @@ function harness(limit: number, results: ReactionCount[]) {
     kept,
     take,
     update,
-    /** the post's reactions read, as the messages manager reads them when they are seen */
     read: () => manager.readReactions(message),
     tap: (reaction: Reaction, count?: number) => manager.sendReaction({message, reaction, count}),
-    /** the post's reactions as the server tells of them, not in answer to a sending */
     serverSays: (results: ReactionCount[], min?: true) => take(update(reactions(results, min))),
     answer: (index: number, results: ReactionCount[]) => calls[index].deferred.resolve({
       ...makeUpdates(),
       updates: [update(reactions(results))]
     }),
     refuse: (index: number) => calls[index].deferred.reject(apiError('REACTION_INVALID')),
-    /** an admin takes someone's `reaction` off the post */
     removeParticipants: (reaction: Reaction) => manager.removeParticipantReactionsLocally({
       peerId: message.peerId,
       participantPeerId: (2 as UserId).toPeerId(false),
       mid: message.mid,
       knownReaction: reaction
     }),
-    // * the answers given taken in
     settled: () => flushTimers(),
     shown
   };
@@ -109,7 +91,6 @@ describe('the user\'s reaction on its way', () => {
     const h = harness(1, []);
     await h.tap(like);
 
-    // * a poll asked before the tap: someone's 🔥 has come, the 👍 is not there yet
     h.serverSays([count(fire, 1)]);
     expect(h.shown()).toEqual([['🔥', 1, false], ['👍', 1, true]]);
 
@@ -141,7 +122,6 @@ describe('the user\'s reaction on its way', () => {
     h.answer(1, [chosenCount(heart, 1, 0)]);
     await h.settled();
     expect(chosenOf(h.message.reactions)).toEqual([['❤', 1]]);
-    // * the 👍 the earlier tap put on, which the later one took off
     h.answer(0, [chosenCount(like, 1, 0)]);
     await h.settled();
 
@@ -207,7 +187,6 @@ describe('the user\'s reaction on its way', () => {
 
     expect(h.shown()).toEqual([['reactionPaid', 5, true], ['🔥', 1, false], ['👍', 1, true]]);
     expect(h.message.reactions.recent_reactions.some((reaction) => reaction.pFlags.unread)).toBe(false);
-    // * the server's word the refusal shows
     h.refuse(0);
     await h.settled();
     expect(h.message.reactions.recent_reactions.some((reaction) => reaction.pFlags.unread)).toBe(false);
@@ -234,7 +213,6 @@ describe('the user\'s reaction on its way', () => {
     await h.tap(heart);
     expect(h.shown()).toEqual([['❤', 2, true]]);
 
-    // * an edit of the post, whose ❤ the server may count the user's own in already
     h.serverSays([count(heart, 2)], true);
 
     expect(h.shown()).toEqual([['❤', 2, true]]);
@@ -275,7 +253,6 @@ describe('the user\'s reaction on its way', () => {
     const h = harness(1, liked());
     await h.tap(heart);
 
-    // * the user's own 👍 the ❤ took the place of is the server's still, and someone's 🔥 has come
     h.serverSays([...liked(), count(fire, 1)]);
     expect(h.shown()).toEqual([['👍', 2, false], ['🔥', 1, false], ['❤', 1, true]]);
 
@@ -288,7 +265,6 @@ describe('the user\'s reaction on its way', () => {
     const h = harness(2, liked());
     await h.tap(heart);
 
-    // * an edit of the post: its reactions as everyone gets them, with no word of which are the user's
     h.serverSays([count(like, 4)], true);
     expect(h.shown()).toEqual([['👍', 4, true], ['❤', 1, true]]);
 

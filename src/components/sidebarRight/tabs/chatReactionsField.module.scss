@@ -1,12 +1,9 @@
-// * the reactions as a line of emoji that wraps, at the size of the old chips
 .field {
   min-height: 3.375rem;
   padding-inline-end: 3rem;
   font-size: 1.5rem;
   line-height: 1.75rem;
   white-space: pre-wrap;
-  // * emoji have no direction of their own: the line runs as the interface does, whatever `dir` the
-  // * editor puts on it from its content
   direction: inherit;
   overflow-wrap: anywhere;
 
@@ -24,7 +21,6 @@
 .wrap {
   position: relative;
 
-  // * the custom emoji are drawn over the field's own background (the composer has none)
   :global(.custom-emoji-renderer) {
     z-index: 2;
   }

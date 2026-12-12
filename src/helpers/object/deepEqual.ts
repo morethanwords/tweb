@@ -17,10 +17,6 @@ export default function deepEqual<T>(x: T, y: T, ignoreKeys?: (keyof T)[]): bool
   ) : (x === y);
 }
 
-/**
- * Where `after` differs from `before`, as paths (`joinDeepPath`; '' for the whole when one of them is no object): down
- * through the objects both have, an array or any other value taken whole
- */
 export function changedDeepPaths(before: unknown, after: unknown, path: string[] = []): string[] {
   if(!isRecord(before) || !isRecord(after)) {
     return deepEqual(before, after) ? [] : [joinDeepPath(...path)];

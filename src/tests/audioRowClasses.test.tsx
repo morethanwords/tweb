@@ -1,15 +1,3 @@
-/**
- * The audio row's classes are its contract with the rest of the app: styles key off them, and so do
- * `bubbles` (temp→real swap), `selection` (checkbox placement), `findMediaTargets` (playlist order)
- * and the global `messages_media_read` sweep. The row is a Solid component now, so Solid owns
- * `class` on that node — which is exactly where earlier attempts lost `audio` off the music variant,
- * and where a joined class string would silently drop the `audio-48 search-super-item` a playlist
- * row picks up after it is built.
- *
- * So this pins both halves: that every class is declared on Row's `classList`, and that a reactive
- * `classList` really does leave foreign classes alone. The second half goes through `RippleElement`,
- * which is the element Row renders and the one that decides how classes reach the DOM.
- */
 
 import {vi} from 'vitest';
 import {render} from 'solid-js/web';
@@ -20,7 +8,6 @@ vi.mock('@environment/touchSupport', () => ({default: false}));
 
 const SOURCE_PATH = 'src/components/audio.tsx';
 
-/** Every class the row puts on its own root — see `AudioRowState` in audio.tsx. */
 const ROOT_CLASSES = [
   'audio',
   'audio-details',
@@ -52,7 +39,6 @@ describe('audio row classes', () => {
       expect(classList).toContain(`'${className}'`);
     }
 
-    // `el` is the row root. A `classList.add` there would be undone by the next reactive update.
     expect(source).not.toContain('el.classList.add');
     expect(source).not.toContain('el.classList.remove');
   });
@@ -91,7 +77,6 @@ describe('audio row classes', () => {
     expect(row.classList.contains('audio-details')).toBe(true);
     expect(row.classList.contains('downloading')).toBe(false);
 
-    // what the playlist and shared media do once the row is handed back to them
     row.classList.add('audio-48', 'search-super-item');
 
     setState('downloading', true);

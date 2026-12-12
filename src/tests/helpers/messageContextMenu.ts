@@ -27,7 +27,6 @@ export function makeMessageContextMenuButtons(
       ...chat
     },
     message,
-    // * an instance's handler, bound while the buttons are built
     onFaveStickerClick: () => {},
     ...menu
   });

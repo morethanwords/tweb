@@ -193,8 +193,6 @@ export default function Giveaway(props: {
   giveaway: MessageMedia.messageMediaGiveaway | MessageMedia.messageMediaGiveawayResults,
   loadPromises?: Promise<any>[]
 }) {
-  // props.giveaway.countries_iso2 = ['UA', 'PL', 'AE'];
-
   const middleware = createMiddleware().get();
   const giveaway = props.giveaway;
   const isResults = giveaway._ === 'messageMediaGiveawayResults';
@@ -206,7 +204,6 @@ export default function Giveaway(props: {
     if(country) {
       span.append(wrapEmojiText(getCountryEmoji(iso2) + ' ' + (country.name || country.default_name)));
     } else {
-      // * a country this client does not know has no flag to draw: the code alone
       span.dir = 'ltr';
       span.append(iso2);
     }

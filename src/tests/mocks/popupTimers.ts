@@ -4,13 +4,11 @@ vi.mock('@components/animationIntersector', () => ({
   default: {checkAnimations2: vi.fn()}
 }));
 
-/** The popups shown or closed meanwhile are done: the double rAF of a show, the close transition after it */
 export async function settlePopups() {
   await vi.advanceTimersByTimeAsync(100);
   await vi.advanceTimersByTimeAsync(300);
 }
 
-/** Every popup a test left is gone, its timers run out, and the clock is real again */
 export async function closePopups() {
   const {default: PopupElement} = await import('@components/popups/indexTsx');
   PopupElement.POPUPS.slice().forEach((popup) => popup.destroy());

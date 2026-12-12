@@ -2,12 +2,6 @@ import {expect, Page} from '@playwright/test';
 import {test} from './workerContext';
 import {openStory, preparePopupSandbox} from './popupSandbox.helpers';
 
-/*
- * A forward goes to the chats its picker shows as chosen - each once. A forum's topics open as a list of their own,
- * handed what is ticked so far, and hand their selection back on the way out; a chat unticked after that is no
- * recipient, and one that stays ticked gets the forward once.
- */
-
 type Keys = {alice: string, bob: string, forum: string, topic: string};
 
 async function openForwardPopup(page: Page): Promise<Keys> {
@@ -18,12 +12,10 @@ async function openForwardPopup(page: Page): Promise<Keys> {
       window.e2eImport('/src/components/popupSandbox/bootstrapState.ts'),
       window.e2eImport('/src/components/popupSandbox/environment.ts')
     ]);
-    // * the sandbox's supergroup as a forum of one topic
     seedMirror('peers', '' + MEGAGROUP_PEER_ID, {...megagroupChat, pFlags: {...megagroupChat.pFlags, forum: true}});
     const topic = {_: 'forumTopic', pFlags: {}, id: 2 ** 32 + 5, title: 'Plans', icon_color: 0x6FB9F0, index_0: 1};
     getMockManagers().override({
       dialogsStorage: {
-        // * a forum's peer id as the folder asks for its topics
         getDialogs: ({filterId, query}: {filterId?: number, query?: string} = {}) => ({
           dialogs: filterId === MEGAGROUP_PEER_ID ? [topic] : query ? [] : dialogs.slice(),
           isEnd: true
@@ -45,7 +37,6 @@ async function openForwardPopup(page: Page): Promise<Keys> {
   return keys;
 }
 
-// * the list on screen: the chats, or a forum's topics over them
 const LIST = '.popup-forward .selector.active';
 const row = (page: Page, key: string) => page.locator(`${LIST} .row[data-peer-id="${key}"]`);
 const chips = (page: Page) => page.locator(`${LIST} .selector-user`).evaluateAll((chips) => {
@@ -57,7 +48,6 @@ async function openTopics(page: Page, keys: Keys) {
   await expect(row(page, keys.topic)).toBeVisible();
 }
 
-// * Send, and every chat or topic the message then went to, in order
 async function send(page: Page) {
   await page.locator('.popup-forward .simple-message-input-confirm').click();
   await expect(page.locator('.popup-forward')).toHaveCount(0);

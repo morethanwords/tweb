@@ -1,9 +1,3 @@
-// The tab tells the service worker every 10 s that it is alive, with the push settings and the signed in accounts
-// (the worker stores them for the pushes it shows). One ping is under way at a time: a settings change sends one at
-// once in its place. Each ping set its next one only after asking the tab's worker for the accounts, so a ping
-// already on its way when the next started — the two at the app's start, a burst of settings changes (a slider
-// dragged) — went on as a loop of its own, for as long as the tab lived.
-
 const mocks = vi.hoisted(() => ({
   getKeysIdsBase64: vi.fn((): Promise<string[]> => Promise.resolve([])),
   getAccounts: vi.fn((): Promise<any[]> => Promise.resolve([]))
@@ -29,7 +23,6 @@ function setup() {
   return {manager, pings};
 }
 
-/** once what was started is sent: one ping every 10 s from then on, and the count it started from */
 async function expectOnePingEvery10s(pings: () => number) {
   await vi.advanceTimersByTimeAsync(0);
   const first = pings();
@@ -82,7 +75,6 @@ describe('the push ping', () => {
 
   test('a read that is still out is not asked again while the other one fails', async() => {
     mocks.getAccounts.mockImplementation(() => Promise.reject(new Error('storage')));
-    // * the tab's worker does not answer
     mocks.getKeysIdsBase64.mockImplementation(() => new Promise(() => {}));
     const {manager} = setup();
 

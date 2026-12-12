@@ -293,12 +293,7 @@ function withTrailingPlaceholder(
   return {...document, content};
 }
 
-/**
- * Everything the clipboard brought, as one line. The schema of a one-line field
- * has no block structure, so what arrives is already paragraphs of inline
- * content; they are concatenated rather than separated, which is what pasting
- * two lines into such a field used to do.
- */
+/** The paragraphs of a one-line field's schema are concatenated, not separated. */
 function flattenSliceToInline(slice: Slice) {
   const inline: ProseMirrorNode[] = [];
   const collect = (fragment: Fragment) => {
@@ -1265,7 +1260,6 @@ const BLOCK_DRAWN_MARKS: {[name: string]: readonly string[]} = {
   pullquoteText: ['italic']
 };
 
-/** Whether `test` holds for every text block the selection touches (`$inside` points into it). */
 function everySelectedTextblock(state: EditorState, test: ($inside: ResolvedPos) => boolean) {
   const {from, to, empty, $from} = state.selection;
   if(empty) return $from.parent.isTextblock && test($from);
@@ -1327,7 +1321,6 @@ function selectedTopLevelTextblocks(state: EditorState) {
   return blocks;
 }
 
-/** A quote's author: its caption block, or the caption kept in its attributes while it has none. */
 function blockquoteCaptionText(quote: ProseMirrorNode) {
   const caption = quote.lastChild?.type.name === 'blockquoteCaption' ?
     quote.lastChild :
@@ -1358,7 +1351,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
   private pendingScrollTargetPosition: number;
   private customEmojiPointer: CustomEmojiPointerState;
   private structuralDoubleClickSelection: StructuralDoubleClickSelection;
-  // a cut or a drag under way: it moves what it takes out (`startMove`)
   private moving = false;
   private unregister: () => void;
   private destroyed = false;
@@ -1883,8 +1875,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
           return event.defaultPrevented;
         },
         handlePaste: (view, event, slice) => {
-          // The editor document is the source of truth. Keep ProseMirror's parsed
-          // structure except for Chromium's closed single-paragraph mismatch.
           markProseMirrorPaste(event);
           if(this.options.singleLine) {
             view.dispatch(view.state.tr.replaceSelection(flattenSliceToInline(slice)).scrollIntoView());
@@ -2239,7 +2229,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
     const {state} = this.editor;
     const {selection} = state;
     const all = selection instanceof AllSelection;
-    // a part of one line keeps its line's kind: a code block's lines are still code
     const document = all ? state.doc :
       inlineSelectionDocument(state) || state.schema.topNodeType.create(null, selection.content().content);
     const {text, entities} = tiptapToTelegram(document, all && this.trailingPlaceholder);
@@ -2457,7 +2446,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
     return withTrailingPlaceholder(document, hasExistingPlaceholder);
   }
 
-  /** The document as written: without the trailing paragraph, where the field has one. */
   private withoutTrailingPlaceholder(document: ProseMirrorNode) {
     return this.trailingPlaceholder ? withoutTrailingPlaceholder(document) : document;
   }
@@ -2530,7 +2518,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
   }
 
   public toggleHeading(level: InstantViewHeadingLevel) {
-    // a plain field has no headings: its shortcut does nothing there
     if(!this.editor.schema.nodes.heading) return false;
     const chain = this.editor.chain().focus();
     return this.editor.isActive('heading', {level}) ?
@@ -2789,7 +2776,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
     const {state} = this.editor;
     const can = this.editor.can();
     switch(type) {
-      // a plain field's schema holds no list, so it has no command to ask either
       case 'bulletList': return !!can.toggleBulletList?.();
       case 'orderedList': return !!can.toggleOrderedList?.();
       case 'taskList': return !!can.toggleTaskList?.();
@@ -2797,7 +2783,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
       // that lets the real command convert a list item.
       case 'heading': return canInsertBlockAtSelection(state, 'heading');
       case 'codeBlock': return !this.editor.isActive('codeBlock') && canInsertBlockAtSelection(state, 'codeBlock');
-      // Called without content, these convert the selected top-level lines.
       case 'details':
       case 'footer':
       case 'pullquote': return selectedTopLevelTextblocks(state).length > 0;
@@ -2813,7 +2798,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
   public canApplyMarkup(type: MarkdownType) {
     if(!this.editor.isEditable || !this.supportsMarkup(type)) return false;
     const {state} = this.editor;
-    // a code block holds plain text: nothing of the tooltip applies to it, a quote included
     if(everySelectedTextblock(state, ($inside) => !!$inside.parent.type.spec.code)) return false;
     if(type === 'quote') return canInsertBlockAtSelection(state, 'blockquote');
     const name = markupName(type);
@@ -3188,7 +3172,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
         !Number.isInteger(activeIndex) ||
         activeIndex < 0 ||
         activeIndex >= visualItems.length ||
-        // a file and an audio go in no collage or slideshow
         items.some(({type}) => type !== 'photo' && type !== 'video') ||
         (action === 'replace' && items.length !== 1) ||
         (action === 'add' &&
@@ -3885,7 +3868,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
     return this.replaceAllContent(richMessageToTiptap(message));
   }
 
-  /** Edit the content while retaining the document's policy and undo history. */
   private replaceAllContent(document: JSONContent) {
     let doc: ProseMirrorNode;
     try {
@@ -4070,11 +4052,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
     return true;
   }
 
-  /**
-   * Whether the mounted schema can carry this markup at all. A plain field has no
-   * `highlight` mark to toggle, so the control for it must not be offered rather
-   * than fail on click.
-   */
   public supportsMarkup(type: MarkdownType) {
     if(type === 'quote') return !!this.editor.schema.nodes.blockquote;
     return !!this.editor.schema.marks[markupName(type)];
@@ -4089,7 +4066,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
     href?: string,
     dateSuffix?: string
   }) {
-    // a shortcut does nothing the tooltip does not offer
     if(!this.canApplyMarkup(type)) return false;
     if(type === 'quote') {
       const {$from, $to, empty} = this.editor.state.selection;
@@ -4238,7 +4214,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
   }
 
   public restoreSelection(selection: ChatInputEditorSelection, focus = true) {
-    // A caret carried over a reload is the person's own, whether or not it is focused.
     this.caretPlaced = true;
     const max = this.editor.state.doc.content.size;
     const from = Math.max(0, Math.min(max, selection.from));
@@ -4251,8 +4226,6 @@ class TiptapChatInputEditor implements ChatInputEditor {
       try {
         restoredSelection = CellSelection.create(this.editor.state.doc, from, to);
       } catch{
-        // The table may have changed while a toolbar popup was open. Fall back
-        // to the nearest valid text selection below.
       }
     }
     if(!restoredSelection) {

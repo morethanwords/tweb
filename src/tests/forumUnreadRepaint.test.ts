@@ -2,12 +2,6 @@ import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBu
 import deferredPromise from '@helpers/cancellablePromise';
 import '@helpers/peerIdPolyfill';
 
-/**
- * A forum's unread count that is not known yet comes in later and the row is drawn again. It is drawn from the
- * dialog as it is by then: the dialog the first draw began with may have been read in between, and drawing from it
- * would bring the mark of unread back to a forum that is read.
- */
-
 let AppDialogsManager: any;
 
 beforeAll(async() => {
@@ -33,7 +27,6 @@ test('draws a forum again from its dialog as it is when its unread count arrives
     }
   });
 
-  // * what the row does once it has the counts is not what this is about: the draw is told to come again, and stops there
   manager.setUnreadMessages({dialog: unreadAtFirst, dialogElement: {dom: {}}}).catch(() => {});
   await new Promise((resolve) => setTimeout(resolve));
   forumCount.resolve({count: 0, hasUnmuted: false});

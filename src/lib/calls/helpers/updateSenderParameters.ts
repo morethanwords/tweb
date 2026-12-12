@@ -1,8 +1,4 @@
-/**
- * Read a sender's parameters, let `update` change them in place, and write
- * them back only when it reports a change. Resolves whether it wrote.
- * setParameters must not overlap on one sender — callers serialize.
- */
+// setParameters must not overlap on one sender: callers serialize.
 export default async function updateSenderParameters(
   sender: RTCRtpSender | undefined,
   update: (parameters: RTCRtpSendParameters) => boolean
@@ -20,11 +16,7 @@ export default async function updateSenderParameters(
   return true;
 }
 
-/**
- * A shared screen keeps its resolution and gives up frame rate under
- * congestion, so text stays legible — native sets MAINTAIN_RESOLUTION on its
- * screencast channel. Reports whether it changed the parameters.
- */
+/** Keeps resolution and gives up frame rate under congestion so shared text stays legible (native: MAINTAIN_RESOLUTION). */
 export function preferScreencastResolution(parameters: RTCRtpSendParameters) {
   if(parameters.degradationPreference === 'maintain-resolution') {
     return false;

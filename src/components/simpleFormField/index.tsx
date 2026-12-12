@@ -175,8 +175,6 @@ SimpleFormField.Label = (props: ParentProps<{
 
     const rect = parentElement.getBoundingClientRect();
     const inputRect = context.offsetElement().getBoundingClientRect();
-    // from the inline start, the side the label sits on; a flipped layout mirrors it, so the
-    // distance holds when the direction changes later
     setOffset(isDocumentRTL(parentElement.ownerDocument) ? rect.right - inputRect.right : inputRect.left - rect.left);
   });
 
@@ -296,13 +294,6 @@ SimpleFormField.WithAutoLengthCounter = (inProps: WithAutoLengthCounterProps) =>
   );
 };
 
-/**
- * Aggregates a boolean state across multiple independent consumers.
- *
- * Each consumer obtains its own setter via `useSetter()`. The aggregated
- * `value` is `true` whenever at least one consumer has set its flag to `true`.
- * The setter is automatically reset on cleanup of the calling owner.
- */
 export const useForceState = () => {
   type ObjectRef = {};
 

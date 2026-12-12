@@ -22,7 +22,6 @@ export default function parseMediaSectionInfo(sdp: SDP, channel: SDPMediaSection
   const telegramSourceGroups = parseSourceGroups(clientInfo['ssrc-group']);
   const [hash, fingerprint] = clientInfo.fingerprint.split(' ', 2);
   const ssrc = clientInfo.ssrc && toTelegramSource(+clientInfo.ssrc.split(' ', 1)[0]);
-  // ssrc = telegramSourceGroups ? telegramSourceGroups[0].sources[0] : ssrc;
 
   return {
     raw: clientInfo,

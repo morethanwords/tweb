@@ -8,29 +8,20 @@ import createAppWindowIntersectionObserver, {type AppWindowIntersectionObserver}
 import clamp from '@helpers/number/clamp';
 
 /**
- * A canvas drawn over a whole box - a message's spoilers, its custom emoji - has as many pixels as the box, seen or
- * not, and a message of a thousand short lines took hundreds of megabytes for one spoiler. A box taller than a band
- * is covered in bands of this height (css px), a canvas each, and a band's canvas has its pixels only while the band
- * is near what its scrollable shows (NEAR_MARGIN). A band's canvas stays where it is: only its size changes, and a
- * canvas a worker draws is shown at the size of the picture drawn for it, so it never stands a frame ahead of its
- * picture somewhere else. A multiple of the height of the tile the spoilers' dust is read from (120 css px), so the
- * dust goes on from one band into the next, and of 1.25, 1.5, 1.75, 2 and 2.625: a band starts on a device pixel
+ * A canvas drawn over a whole box (spoilers, custom emoji) has as many pixels as the box, seen or not: a box taller than a band is covered in bands of this height (css px), a canvas each, with pixels only while near what its scrollable shows (NEAR_MARGIN). A band's canvas stays where it is and only its size changes, so it never stands a frame ahead of its picture. A multiple of 120 css px (the spoiler dust tile) so dust continues across bands, and of 1.25, 1.5, 1.75, 2 and 2.625: a band starts on a device pixel.
  */
 export const BAND_HEIGHT = 1920;
 
-/** As much as the scrollable shows, above it and below */
 const NEAR_MARGIN = '100% 0px';
 
 export function getBandCount(height: number) {
   return Math.max(1, Math.ceil(height / BAND_HEIGHT));
 }
 
-/** Where band `index` starts, from the box's top, in css px */
 export function getBandTop(index: number) {
   return index * BAND_HEIGHT;
 }
 
-/** The part of a box `height` tall that band `index` covers, in css px */
 export function getBandHeight(index: number, height: number) {
   return clamp(height - getBandTop(index), 0, BAND_HEIGHT);
 }
@@ -38,11 +29,7 @@ export function getBandHeight(index: number, height: number) {
 export type NearBands = ReturnType<typeof watchNearBands>;
 
 /**
- * Which bands of a box are near what its scrollable shows. A box of one band is near as a whole; for a taller one
- * each band has an element of its own in `container` (in the box, laid out from its corner) that an
- * IntersectionObserver rooted at the scrollable watches - one of the viewport would not see past what the scrollable
- * shows. `onChange` is called when a band comes near or leaves. A band that comes with a taller box is far until the
- * observer has said, but the first, which the whole box was before: a box growing past one band keeps its pixels
+ * Which bands of a box are near what its scrollable shows. Each band of a taller box has an element in `container` watched by an IntersectionObserver rooted at the scrollable (a viewport one would not see past it). A new band is far until the observer says, except the first: a box growing past one band keeps its pixels.
  */
 export default function watchNearBands(container: HTMLElement, onChange: () => void) {
   const sentinels: HTMLElement[] = [];
@@ -71,7 +58,6 @@ export default function watchNearBands(container: HTMLElement, onChange: () => v
   };
 
   return {
-    /** The box is `value` tall (css px) */
     setHeight(value: number) {
       height = value;
       const count = getBandCount(height);
@@ -122,7 +108,6 @@ export default function watchNearBands(container: HTMLElement, onChange: () => v
       return near.has(index);
     },
 
-    /** How many bands the box has */
     get count() {
       return observes ? getBandCount(height) : 1;
     },

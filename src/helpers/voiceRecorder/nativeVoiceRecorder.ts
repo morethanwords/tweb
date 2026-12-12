@@ -1,10 +1,3 @@
-// Native voice recorder built on the standard web platform — no WASM:
-//   getUserMedia → AudioContext(48k) → AudioWorklet (PCM tap) →
-//     WebCodecs AudioEncoder (opus) → OGG/Opus muxer.
-//
-// Mirrors the parts of the opus-recorder API that input.ts uses, so the
-// caller can swap implementations without conditionals at the use site.
-
 import OggOpusWriter from './oggOpusWriter';
 import isNativeVoiceRecorderSupported from './isNativeSupported';
 import getStream from '@lib/calls/helpers/getStream';
@@ -93,17 +86,12 @@ export default class NativeVoiceRecorder {
     };
   }
 
-  // Choose the microphone to record with (empty/undefined = OS default). The
-  // caller passes the user's pick from Settings → Speakers and Camera
-  // (appSettings.callDevices.microphoneId), same source as calls. Applied on the
-  // next start().
   public setMicrophoneId(microphoneId?: string) {
     this.config.mediaTrackConstraints = microphoneId ? {deviceId: {exact: microphoneId}} : true;
   }
 
-  // * one start at a time: asked again while the microphone and the graph are being set up (a second press of
-  // * Record), it waits for that start - its own would take the fields this one fills, and the cleanup of a failed
-  // * one would let go of the other's microphone, leaving its own on
+  // one start at a time: a second one would take the fields this one fills, and the cleanup of a failed one would
+  // let go of the other's microphone
   public start(): Promise<void> {
     return this.startPromise ??= this.startOnce().finally(() => {
       this.startPromise = undefined;
@@ -113,16 +101,12 @@ export default class NativeVoiceRecorder {
   private async startOnce(): Promise<void> {
     if(this.state !== 'inactive') return;
 
-    // Reuse the call stack's getUserMedia chokepoint: if the selected mic is
-    // gone it strips the deviceId, clears the stale appSettings.callDevices.
-    // microphoneId and retries on the OS default — same self-healing as calls.
     this.stream = await getStream({audio: this.config.mediaTrackConstraints});
 
     try {
       this.audioContext = new AudioContext({sampleRate: this.config.encoderSampleRate});
-      // The context is made after an await (the permission prompt), so the browser may leave
-      // it suspended — a suspended context never calls the worklet and the voice message
-      // would record as silence. Not awaited: resume() may stay pending, and start() must not hang.
+      // Made after an await (the permission prompt), so the browser may leave it suspended, which records silence.
+      // Not awaited: resume() may stay pending.
       if(this.audioContext.state === 'suspended') {
         this.audioContext.resume().catch(() => {});
       }
@@ -163,11 +147,10 @@ export default class NativeVoiceRecorder {
       this.workletNode.port.onmessage = (e: MessageEvent<Float32Array>) => this.onWorkletMessage(e.data);
 
       this.sourceNode.connect(this.workletNode);
-      // AudioWorkletNode needs a downstream consumer for process() to be called;
-      // outputs are silent (we never write to them).
+      // AudioWorkletNode needs a downstream consumer for process() to run
       this.workletNode.connect(this.audioContext.destination);
     } catch(err) {
-      // * the microphone was given but nothing records: it is let go of, as stop() does nothing while inactive
+      // Release the microphone directly on setup failure because stop() does nothing while the recorder is still inactive.
       this.releaseInput();
       this.closeEncoder();
       await this.closeContext();
@@ -223,8 +206,6 @@ export default class NativeVoiceRecorder {
     this.writer.writePacket(data, durationSamples);
   }
 
-  // Pause keeps the worklet → encoder pipeline wired up but ignores incoming
-  // PCM samples. The encoder is flushed so the OGG snapshot is playable.
   public async pause(): Promise<void> {
     if(this.state !== 'recording') return;
     this.state = 'paused';
@@ -242,8 +223,6 @@ export default class NativeVoiceRecorder {
     this.onresume();
   }
 
-  // Build a playable OGG of everything captured so far without ending the
-  // recording. Used to preview the in-progress voice message during pause.
   public getSnapshot(): Uint8Array {
     return this.writer ? this.writer.snapshot() : new Uint8Array(0);
   }
@@ -271,7 +250,6 @@ export default class NativeVoiceRecorder {
     this.onstop();
   }
 
-  // * the microphone and the graph it feeds
   private releaseInput() {
     try {
       this.sourceNode?.disconnect();

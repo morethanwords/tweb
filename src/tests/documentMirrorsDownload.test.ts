@@ -4,13 +4,6 @@ import deferredPromise from '@helpers/cancellablePromise';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import getDownloadMediaDetails from '@appManagers/utils/download/getDownloadMediaDetails';
 
-/*
- * A file shown in more than one place (another message, shared media, another tab) shows a save of it started in one
- * of them everywhere. The other rows used to be clicked by script for that, which started a download of the file
- * whenever none was on its way any more - with the automatic download of files off, and over and over, as each new
- * download's own news clicked the rows again. A row that shows a download started elsewhere only joins it.
- */
-
 vi.mock('@components/wrappers/photo', () => ({default: async() => ({images: {}})}));
 vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
 
@@ -26,8 +19,6 @@ beforeAll(async() => {
   registerHotReloadGuard({appImManager: {} as any});
 });
 
-// * `downloading`: the file on its way as the row is drawn — saved to the disk (streamed), or downloaded whole to be read in
-// * the app (a PDF, a Markdown file)
 async function renderRow(id: string, options: {downloading?: 'saved' | 'read', autoDownloadSize?: number} = {}) {
   const doc = {_: 'document', id, file_name: 'archive.zip', mime_type: 'application/zip', size: 30 * 1024 * 1024};
   const {fileName: onItsWay} = getDownloadMediaDetails({media: doc as any, downloadId: options.downloading === 'saved' ? '1' : undefined});

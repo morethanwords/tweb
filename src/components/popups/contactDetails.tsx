@@ -77,8 +77,6 @@ function ContactDetailsRow(props: VcardItem & {formatPhone: (phone: string) => s
   );
 }
 
-// * The fields of a shared contact's vCard (tdesktop's VcardBoxFactory in history_view_contact.cpp),
-// * each copied by a click, as in a profile. `formatPhone`: the bubble's own, so a number reads the same
 export default function showContactDetailsPopup(
   items: VcardItem[],
   formatPhone: (phone: string) => string = makeContactPhoneFormatter([])

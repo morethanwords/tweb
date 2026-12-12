@@ -10,10 +10,6 @@ import noop from '@helpers/noop';
 
 export type StoragesResults = Awaited<ReturnType<typeof loadStorages>>;
 
-/**
- * Will start loading storages before getting the state from the main thread \
- * In case of migration, will refetch the storages, because storages were modified
- */
 export default async function loadStorages(accountNumber: number, storages: StoragesStorages, resetStoragesPromise: ResetStoragesPromise) {
   const recordPromise = recordPromiseBound(logger('STORAGES-LOADER-' + accountNumber));
   const storagesKeys = Object.keys(storages) as Array<keyof StoragesStorages>;
@@ -34,7 +30,7 @@ export default async function loadStorages(accountNumber: number, storages: Stor
 
   arr.splice(0, storagesKeys.length);
 
-  // * will reset storages before setting the new state
+  // The reads started before state arrived, so the migration can invalidate their results.
   const {storages: resetStorages, callback} = await resetStoragesPromise;
 
   if(resetStorages.size) {
@@ -73,8 +69,3 @@ export default async function loadStorages(accountNumber: number, storages: Stor
 
   return storagesResults;
 }
-
-// let promise: ReturnType<typeof loadStoragesInner>;
-// export default function loadStorages(storages: StoragesStorages, resetStoragesPromise: ResetStoragesPromise) {
-//   return promise ??= loadStoragesInner(storages, resetStoragesPromise);
-// }

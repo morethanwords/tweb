@@ -61,7 +61,6 @@ $round-border-radius: 100px;
 .ArrowIcon {
   font-size: 1.15rem;
   line-height: 1.15rem;
-  // * the down chevron turned to point along the line, to its end
   transform: rotate(calc(-90deg * var(--reflect)));
   opacity: 0.75;
 }

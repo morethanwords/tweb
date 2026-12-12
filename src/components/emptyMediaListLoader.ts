@@ -13,17 +13,6 @@ import type {
   MediaListLoaderOptions
 } from './appMediaPlaybackController';
 
-/**
- * A `MediaListLoader` implementation that exposes an always-empty playlist.
- *
- * Intended for media that should play in isolation (e.g. a poll's
- * description / explanation audio) — the playback controller still
- * tracks the media as the currently-playing one, but `next` / `previous`
- * navigation does nothing because there is nothing to navigate to.
- *
- * Use the exported `emptyMediaListLoaderFactory` as the
- * `listLoaderFactory` on an `AudioElement`.
- */
 export class EmptyMediaListLoader extends ListLoader<MediaItem, Message.message> implements MediaListLoader {
   public onEmptied?: () => void;
 
@@ -32,7 +21,6 @@ export class EmptyMediaListLoader extends ListLoader<MediaItem, Message.message>
       loadMore: async() => ({count: 0, items: []})
     });
 
-    // No prev / no next — we're loaded "to the ends" in both directions.
     this.setLoaded(true, true);
     this.setLoaded(false, true);
   }
@@ -47,7 +35,6 @@ export class EmptyMediaListLoader extends ListLoader<MediaItem, Message.message>
   }
 
   public goRound(_length: number, _dispatchJump?: boolean): void {
-    // Empty playlist: navigation is a no-op.
   }
 
   public getPrevious(_withOtherSide?: boolean): MediaItem[] {
@@ -63,7 +50,6 @@ export class EmptyMediaListLoader extends ListLoader<MediaItem, Message.message>
   }
 
   public cleanup() {
-    // No external resources to release.
   }
 }
 

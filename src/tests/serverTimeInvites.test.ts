@@ -1,6 +1,3 @@
-// * An invite link's expiry is a date of the server's: whether the link still works is up to the server's clock, not
-// * to this device's, which may be off by minutes or hours.
-
 import type {ChatInvite} from '@components/sidebarRight/tabs/chatInviteLinkShared';
 import type * as InviteLinks from '@components/sidebarRight/tabs/chatInviteLinkShared';
 import {SERVER_NOW, restoreDeviceClock, skewDeviceClock} from '@/tests/helpers/serverClock';

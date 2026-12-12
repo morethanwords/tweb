@@ -4,7 +4,6 @@ import {QUOTE_ENTITY_TYPES} from '@lib/richQuote';
 import findUpClassName from '@helpers/dom/findUpClassName';
 import getRichValueWithCaret from '@helpers/dom/getRichValueWithCaret';
 
-/** `range`: the part of the selection to take, the selection itself if not given */
 export default function getRichSelection(target: HTMLElement, range = target.ownerDocument.defaultView.getSelection().getRangeAt(0)) {
   // * what reads as a single character — an emoji's image, a custom emoji, whatever it draws inside
   const isAtom = (node: Node) => !node.hasChildNodes() || !!(node as HTMLElement).dataset?.stickerEmoji;
@@ -27,7 +26,6 @@ export default function getRichSelection(target: HTMLElement, range = target.own
   const startValue = startContainer.nodeValue;
   const endValue = endContainer.nodeValue;
 
-  // * find the index
   const needle = '\x02';
   const container = findUpClassName(target, 'spoilers-container');
   const skipSelectors: string[] = ['.reply'];
@@ -73,7 +71,6 @@ export default function getRichSelection(target: HTMLElement, range = target.own
   if(insertedEndNode) insertedEndNode.remove();
   else endContainer.nodeValue = endValue;
 
-  // * have to fix entities
   const {value: valueAfter, entities} = getRichValueWithCaret(container, true);
   const value = valueAfter.slice(startIndex, endIndex);
   for(let i = 0; i < entities.length; ++i) {

@@ -3,9 +3,6 @@ import deferred from '@/tests/helpers/deferred';
 import makeSilentLogger from '@/tests/helpers/silentLogger';
 import {IntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 
-// A notification takes a few awaits to build (the account count, the peer's avatar). A message read in that time is
-// cancelled by its key, which only closes notifications already shown, so the one being built was shown after all.
-
 vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
 vi.stubGlobal('fetch', () => new Promise(() => {}));
 
@@ -67,7 +64,6 @@ describe('a notification being built', () => {
     manager.notificationsShown = {};
     manager.cancelledKeys = new Set();
     manager.log = makeSilentLogger();
-    // * the pending counts' flush is not what is looked at here
     vi.spyOn(manager, 'scheduleNotificationCancelFlush').mockImplementation(() => {});
     return {manager, notify};
   }

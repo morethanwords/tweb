@@ -4,10 +4,6 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-// * createAppWindowIntersectionObserver follows the app's window (Document PiP): made anew there with its options, it
-// * watches what it watched, and the answers the one made in the window the app has left still had on their way say
-// * nothing
-
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import createAppWindowIntersectionObserver from '@helpers/dom/createAppWindowIntersectionObserver';
 import {setAppWindow} from '@helpers/appWindow';
@@ -42,7 +38,6 @@ const fakeWindow = () => {
 };
 
 describe('createAppWindowIntersectionObserver', () => {
-  // * jsdom has none, and where there is none nothing is observed
   beforeEach(() => vi.stubGlobal('IntersectionObserver', fakeWindow().IntersectionObserver));
   afterEach(() => {
     setAppWindow(window);
@@ -72,7 +67,6 @@ describe('createAppWindowIntersectionObserver', () => {
     second.made[0].callback([entry], undefined);
     expect(callback).toHaveBeenCalledTimes(1);
 
-    // * nor do the answers of one disconnected
     observer.disconnect();
     second.made[0].callback([entry], undefined);
     expect(callback).toHaveBeenCalledTimes(1);

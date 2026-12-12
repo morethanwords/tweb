@@ -39,7 +39,6 @@ describeOrSkip('bot profile photo', () => {
 
     console.log('  bot @' + BOT_USERNAME, 'photo before:', (await getPhoto())?._);
 
-    // 1. upload.saveFilePart* -> InputFile
     const bytes = readFileSync('public/assets/img/logo_512.png');
     const inputFile = await client.managers.apiFileManager.upload({
       file: new Blob([bytes], {type: 'image/png'}),
@@ -47,7 +46,6 @@ describeOrSkip('bot profile photo', () => {
     });
     console.log('  uploaded', inputFile._, 'parts:', (inputFile as any).parts);
 
-    // 2. photos.uploadProfilePhoto with the bot flag
     const uploaded: any = await client.apiManager.invokeApi('photos.uploadProfilePhoto', {
       bot: inputUser,
       file: inputFile
@@ -61,7 +59,6 @@ describeOrSkip('bot profile photo', () => {
     expect(afterUpload?._).toBe('userProfilePhoto');
     expect(String(afterUpload.photo_id)).toBe(String(uploaded.photo.id));
 
-    // 3. photos.updateProfilePhoto{bot, inputPhotoEmpty} -> removal
     const cleared: any = await client.apiManager.invokeApi('photos.updateProfilePhoto', {
       bot: inputUser,
       id: {_: 'inputPhotoEmpty'}

@@ -37,7 +37,6 @@ describe('canEditMessageMediaWithEditor', () => {
     expect(canEditMessageMediaWithEditor(documentMessage({type: 'round'}))).toBe(false);
     expect(canEditMessageMediaWithEditor(documentMessage({type: 'voice'}))).toBe(false);
     expect(canEditMessageMediaWithEditor(documentMessage({type: 'sticker'}))).toBe(false);
-    // a plain file may be REPLACED from the attach menu, but there is nothing to draw on
     expect(canEditMessageMediaWithEditor(documentMessage({type: 'pdf'}))).toBe(false);
   });
 

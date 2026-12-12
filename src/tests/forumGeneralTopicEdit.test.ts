@@ -5,9 +5,6 @@ import lastItem from '@helpers/array/lastItem';
 import {makeUpdates} from '@/tests/helpers/messageSending';
 import {makeChannelIds} from '@/tests/helpers/channelIds';
 
-// The General topic of a forum has no icon of its own: renamed, it goes to the server without one, as every official
-// client sends it (tdesktop EditForumTopicBox, iOS editForumChannelTopic). An icon of 0 would still be an icon to set.
-
 const {peerId, mid} = makeChannelIds(1000 as ChatId);
 
 function setup() {

@@ -1,13 +1,7 @@
-/*
- * The wallet key never outlives the account on this device: signing an account out wipes its wallet's keys. A slot
- * signed out while another slot still holds the same account — a second sign-in to an account already signed in is
- * dropped that way — leaves the account on the device, and with it its wallet's keys.
- */
 
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 
 const fake = vi.hoisted(() => ({
-  /** the slots of the device: what each holds */
   slots: {} as Record<number, {userId?: number}>,
   wiped: [] as number[]
 }));
@@ -20,7 +14,6 @@ vi.mock('@lib/accounts/accountController', async(importOriginal) => {
       get: async(accountNumber: number) => fake.slots[accountNumber] || {},
       getAccounts: async() => Object.entries(fake.slots).map(([accountNumber, data]) => [+accountNumber, data]),
       getTotalAccounts: async() => Object.keys(fake.slots).length,
-      // * the real lookup, over the slots above
       findOtherSlotOf: real.findOtherSlotOf,
       removeIf: async(accountNumber: number, isIt: (data: {userId?: number}) => boolean) => {
         const data = fake.slots[accountNumber];
@@ -59,7 +52,6 @@ import makeAccountApiManager from '@/tests/helpers/accountApiManager';
 
 async function signOut(accountNumber: number) {
   const {apiManager} = await makeAccountApiManager(accountNumber, {
-    // * the worker serves the account the slot holds
     rootScope: {myId: fake.slots[accountNumber]?.userId, dispatchEvent: () => {}},
     invokeApi: async() => true
   });
@@ -78,7 +70,6 @@ describe('signing a slot out', () => {
   });
 
   it('keeps them when another slot still holds the same account', async() => {
-    // * the account signed in again, into slot 2: that slot is dropped, the account stays in slot 1
     fake.slots = {1: {userId: 1001}, 2: {userId: 1001}};
     await signOut(2);
     expect(fake.wiped).toEqual([]);

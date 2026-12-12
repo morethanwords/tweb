@@ -1,8 +1,3 @@
-/*
- * What a 1-on-1 call asks the camera and the screen for (p2P/utils
- * getUserStream). Without constraints the browser picked 640×480 for the
- * camera and an unbounded, untuned capture for the screen.
- */
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -54,7 +49,6 @@ describe('P2P camera capture', () => {
     mocks.appSettings.callDevices.cameraId = 'camera-1';
 
     expect(getP2pVideoConstraints('user', 'camera-2')).toEqual({...CAMERA_720P, deviceId: {exact: 'camera-2'}});
-    // '' is "the system default", not "the saved camera".
     expect(getP2pVideoConstraints('user', '')).toEqual({...CAMERA_720P, facingMode: 'user'});
   });
 });

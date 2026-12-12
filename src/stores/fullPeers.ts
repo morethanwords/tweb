@@ -26,7 +26,6 @@ const requestFullPeer = (peerId: PeerId, overwrite?: boolean) => {
 
 hotListen(import.meta.hot, rootScope, 'peer_full_update', requestFullPeer);
 
-// * the same peer is another peer full for another account (rights, bio, pinned message)
 hotListen(import.meta.hot, rootScope, 'account_switched', () => {
   expirations.clear();
   setState(reconcile({}));
@@ -64,7 +63,6 @@ export function useFullPeer(peerId: PeerId) {
   )();
 }
 
-/** Sync read of the cached fullPeer (no fetch, no reactive subscription). */
 export function getCachedFullPeer(peerId: PeerId): PeerFull | undefined {
   return unwrap(state[peerId]);
 }

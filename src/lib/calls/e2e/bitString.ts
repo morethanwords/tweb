@@ -1,43 +1,22 @@
-/*
- * BitString — a bit-addressable byte sequence used by the TdE2E trie.
- * Port of tdlib/tde2e/td/e2e/BitString.{cpp,h}.
- *
- * Bit order: big-endian. Bit 0 = MSB of first byte. The trie addresses keys
- * as bit sequences, where common-prefix length determines branching.
- *
- * Client-side scope (see notes/trie.md):
- *  - construct from a byte slice
- *  - bitLength, getBit, substr, equals, commonPrefixLength
- *  - TL serialize/parse (used by `store(BitString)` + `fetch_bit_string` in C++)
- *
- * Internal representation differs from C++: we store the full backing
- * Uint8Array + begin_bit + bit_length, with no negative-offset shared pointer
- * trick. The serialized wire form matches exactly.
- */
+/* Port of tdlib/tde2e/td/e2e/BitString. Bit order is big-endian (bit 0 = MSB of the first byte); the serialized wire form matches tdlib's exactly. */
 
 import {TLReader, TLWriter} from './tl';
 
-// Mask of bits [from, 8) — MSB-first; e.g. beginMask(3) = 0b00011111.
 function beginMask(from: number): number {
   return (0xff >> from) & 0xff;
 }
 
-// Mask of bits [0, to) — e.g. endMask(5) = 0b11111000.
 function endMask(to: number): number {
   return (0xff << (8 - to)) & 0xff;
 }
 
-// Combined mask for a single byte that holds bits [from, to). Used when an
-// entire BitString fits inside one byte.
 function createMask(from: number, to: number): number {
   return beginMask(from) & endMask(to);
 }
 
 export class BitString {
-  // The whole backing buffer. Bits start at `beginBit` within `data[0]`.
-  // Views (substrings) share the buffer.
   readonly data: Uint8Array;
-  readonly beginBit: number; // 0..7
+  readonly beginBit: number;
   readonly bitLengthValue: number;
 
   constructor(data: Uint8Array, beginBit: number, bitLength: number) {
@@ -59,7 +38,6 @@ export class BitString {
     return new BitString(new Uint8Array(0), 0, 0);
   }
 
-  // Wrap a raw key slice (key is exactly 8*data.length bits, beginBit=0).
   public static fromBytes(data: Uint8Array): BitString {
     return new BitString(data, 0, data.length * 8);
   }
@@ -99,14 +77,12 @@ export class BitString {
     const newLength = Math.min(length, this.bitLengthValue - pos);
     if(newLength < 0) throw new Error('BitString.substr: pos beyond bitLength');
 
-    // Adjust beginBit; share the underlying buffer offset by whole bytes.
     const absStart = this.beginBit + pos;
     const newBeginBit = absStart & 7;
     const byteOffset = absStart >> 3;
     return new BitString(this.data.subarray(byteOffset), newBeginBit, newLength);
   }
 
-  // Concatenate bit strings into a fresh BitString. Useful for trie key paths.
   public static concat(parts: BitString[]): BitString {
     let total = 0;
     for(const p of parts) total += p.bitLengthValue;
@@ -124,8 +100,6 @@ export class BitString {
     }
     return new BitString(bytes, 0, total);
   }
-
-  // ===== Wire serialization (matches tdlib's `store(BitString)`/`fetch_bit_string`) =====
 
   // Header layout: uint32 = (begin_bit << 16) | (begin_bit + bit_length).
   // Then masked first byte (if begin_bit != 0), then full middle bytes, then
@@ -152,7 +126,6 @@ export class BitString {
         writer.uint8(this.data[0] & beginMask(begin));
         n++;
       }
-      // Full middle bytes — no masking.
       for(let i = 0; i < bytesSize; i++) {
         writer.uint8(this.data[fullMiddleStart + i]);
         n++;
@@ -168,7 +141,6 @@ export class BitString {
     }
   }
 
-  // Inverse of `store`. Always called from a TLReader; mutates the reader offset.
   public static parse(reader: TLReader): BitString {
     const beginEnd = reader.uint32();
     const begin = (beginEnd >>> 16) & 0xff;

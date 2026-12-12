@@ -398,7 +398,7 @@ describe('getStarGiftActionLangParams', () => {
       expect(render(message)).toBe('<b>peer2</b> sent an upgrade worth <b>500 Stars</b> for the gift you received from <b>peer3</b>');
     });
 
-    // * the plural form is picked from the first argument, so every counted text has to lead with it
+    // I18n picks the plural form from the first argument, so the count has to come first.
     test('leads every counted text with the count', () => {
       const messages = [
         createMessage(createGift(), {peerId: SENDER_ID, fromId: SENDER_ID}),

@@ -8,16 +8,7 @@ import type {
   ChatInputRichButtonColor
 } from '@components/chat/inputEditor/types';
 
-/**
- * Layer 229's buttons in the composer, without the editor: the node names, and how a node's
- * attributes map to what the message carries. The nodes themselves live in
- * `extensions/richButtons.ts`; the serializer only needs this much.
- *
- * Both nodes are leaves. A button's label — text, custom emoji, dates — is inline content kept
- * as JSON in its `label` attribute, and a row keeps its buttons' attributes in `buttons`: a label
- * is edited in the button's box, never in place, so there is no text in there for the caret, the
- * arrows or a block command to find.
- */
+/** Both nodes are leaves: a label is inline content kept as JSON in `label`, edited in the button's box, never in place. */
 export const RICH_BUTTON_NODE_NAME = 'richButton';
 export const BUTTON_ROW_NODE_NAME = 'buttonRow';
 // WebA's limit for a row; more would not fit a bubble anyway
@@ -41,12 +32,10 @@ export function richButtonLabelContent(text: string): JSONContent[] {
   return text ? [{type: 'text', text}] : [];
 }
 
-/** The label as the box edits it: text, and each custom emoji as its own emoji. */
 export function richButtonLabelText(label: JSONContent[] = []): string {
   return label.map((node) => node.type === 'text' ? node.text || '' : `${node.attrs?.emoji || ''}`).join('');
 }
 
-/** A button node's attributes; `label` keeps what a custom emoji or a date carries beyond the text. */
 export function richButtonAttributes(
   button: Omit<ChatInputRichButton, 'text'> & {text?: string},
   label: JSONContent[] = richButtonLabelContent(button.text)
@@ -102,7 +91,6 @@ export function richButtonFromInlineType(
   }
 }
 
-/** The profile button goes by user id; the manager adds the user to the message's `users`. */
 export function richButtonInlineType(button: Omit<ChatInputRichButton, 'text'>): InlineButtonType | undefined {
   switch(button.action) {
     case 'url':

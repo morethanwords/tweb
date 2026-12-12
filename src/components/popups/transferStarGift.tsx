@@ -201,7 +201,6 @@ export function transferStarGiftConfirmationPopup(options: {
   })
 }
 
-// * the gift can be transferred in `seconds`, and not before
 function toastTransferLater(seconds: number) {
   toastNew({
     langPackKey: 'StarGiftTransferCooldown',
@@ -266,9 +265,6 @@ export default function transferStarGift(gift: MyStarGift, toPeerId?: PeerId): P
           try {
             await managers.appGiftsManager.transferStarGift(gift.input, peerId, gift.ownerId);
           } catch(err) {
-            // * said, and the form stays for another try (a refused button keeps it): unsaid, nothing seemed to happen. Too
-            // * early by the server's clock, it says when, as tdesktop does (STARGIFT_TRANSFER_TOO_EARLY_<seconds>) - on
-            // * the account that asked, as toastError does
             const tooEarly = (err as ApiError).type?.match(/^STARGIFT_TRANSFER_TOO_EARLY_(\d+)$/);
             if(!tooEarly) toastError(err as ApiError, 'transfer gift error', managers);
             else if(!isSessionLeaving(getManagersSession(managers))) toastTransferLater(+tooEarly[1]);

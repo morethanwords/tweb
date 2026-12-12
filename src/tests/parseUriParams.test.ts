@@ -1,8 +1,3 @@
-/*
- * The parameters of an address the app reads at its start (`#?tgaddr=…`, a sign-in handed over by a website) and on
- * every change of its hash: anyone can write a link, so a malformed escape in it must not throw the reading away.
- */
-
 import {describe, expect, test} from 'vitest';
 import parseUriParams, {parseUriParamsLine} from '@helpers/string/parseUriParams';
 

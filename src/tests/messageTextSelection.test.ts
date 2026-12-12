@@ -8,10 +8,6 @@ vi.mock('@lib/apiManagerProxy', () => ({
   default: {addEventListener: () => {}, getState: () => Promise.resolve({})}
 }));
 
-// * the message of a selection made by a triple click, and its quote (bugs.telegram.org/c/42240). Two bubbles, each with
-// * its text in a `.message.spoilers-container`, the time and an unselectable part inside it, as a bubble has them; the
-// * ends of the selections are those real triple clicks make (Chromium: from the line's text to the element after its
-// * line break, or to the next message's start; Firefox: on the message's element itself)
 const html = `
   <style>.time, .reactions { user-select: none; }</style>
   <div class="bubbles">
@@ -105,7 +101,6 @@ describe('the one message a selection is taken from', () => {
 
   it('nothing when two messages are selected', () => {
     expect(getSingleTextSelection(makeRange(messageA.childNodes[2], 3, messageB.firstChild, 5), SELECTOR)).toBeUndefined();
-    // * the next message's emoji count as what is selected of it
     expect(getSingleTextSelection(makeRange(messageB.firstChild, 3, messageC, 1), SELECTOR)).toBeUndefined();
   });
 });
@@ -113,7 +108,6 @@ describe('the one message a selection is taken from', () => {
 describe('the quote of a line selected by a triple click', () => {
   it('is the first line, at the message\'s start', () => {
     const quote = quoteOf(makeRange(messageA.firstChild, 0, messageA, 2));
-    // * with the line break the triple click takes, which the menu's Quote leaves out as it does any trailing space
     expect(quote.text).toBe('first line\n');
     expect(quote.offset).toBe(0);
   });
@@ -153,8 +147,6 @@ describe('the quote of a line selected by a triple click', () => {
   });
 });
 
-// * a message as the chat draws it now: its text one text node, its lines split by line feeds, the time and an empty
-// * clearfix after it; the ends are those Firefox's triple click puts there (Chromium's stay inside the text)
 describe('the quote of a line of a message drawn as one text, selected by a triple click in Firefox', () => {
   const text = () => messageE.firstElementChild.querySelector('span span span').firstChild;
   const lastLineAt = 'one line\ntwo line\n'.length;
@@ -189,14 +181,11 @@ describe('a selection over the whole chat', () => {
     const all = makeRange(bubbles, 0, bubbles, bubbles.childNodes.length);
     const cloneContents = vi.spyOn(Range.prototype, 'cloneContents');
     expect(getSingleTextSelection(all, SELECTOR)).toBeUndefined();
-    // * two messages looked at, not a thousand clones of what comes before each
     expect(cloneContents.mock.calls.length).toBeLessThanOrEqual(2);
     cloneContents.mockRestore();
   });
 });
 
-// * the same selections as the menu's Quote and a copy read them, through what reads them on the page: the
-// * document's selection, and its copy event
 describe('a line selected by a triple click, quoted from the menu and copied', () => {
   let setMessageTextSource: typeof import('@components/chat/messageTextCopy').setMessageTextSource;
   beforeAll(async() => {
@@ -218,7 +207,6 @@ describe('a line selected by a triple click, quoted from the menu and copied', (
   });
 
   it('copies the message\'s own text of the last line, the selection running on into the next message (Chromium)', () => {
-    // * its reactions below the text, not among it
     messageA.querySelector('.reactions').remove();
     setMessageTextSource(messageA, () => ({text: 'first line\nsecond line', entities: []}));
     expect(copySelection(makeRange(messageA.childNodes[2], 0, messageB, 0))).toMatchObject({copied: true, text: 'second line'});

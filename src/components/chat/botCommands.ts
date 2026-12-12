@@ -36,14 +36,11 @@ export default class ChatBotCommands extends AutocompletePeerHelper {
       const filtered = processPeerFullForCommands(userId.toPeerId(false), full);
 
       const PADDING_TOP = 8;
-      // const PADDING_BOTTOM = 8;
       const PADDING_BOTTOM = 24;
       const height = filtered.length * 50 + PADDING_TOP + PADDING_BOTTOM;
       this.container.style.setProperty('--height', height + 'px');
 
       this.render(filtered, middleware);
-
-      // this.container.style.top =
     });
   }
 }

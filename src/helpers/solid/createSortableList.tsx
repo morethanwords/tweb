@@ -17,7 +17,7 @@ import {requestRAF} from './requestRAF';
 import {subscribeOn} from './subscribeOn';
 
 
-type Id = string | number; // probably could be anything
+type Id = string | number;
 
 export type CreateSortableListArgs<T> = {
   items: Accessor<T[]>;
@@ -51,7 +51,6 @@ type DragContext<T> = CreateSortableListArgs<T> & {
   elements: Map<Id, HTMLElement>;
   rects: RectMap;
 
-  // Will get assigned as properties (context.containerRect = ...)
   containerRect?: DOMRectEditable;
   containerScrollHeight?: number;
   cancelFinishingAnimation?: () => void;
@@ -113,7 +112,6 @@ const createDragContextValue = <T, >({container, items, getId, onReorder}: Creat
   };
 
   const [dragState, setDragState] = createStore<DragState>(
-    // Unlink from initial state so it doesn't mutate it directly
     structuredClone(intialDragState)
   );
 

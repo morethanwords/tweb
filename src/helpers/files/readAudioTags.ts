@@ -23,7 +23,6 @@ async function prepareCover({data, mimeType}: AttachedImage) {
     const image = new Image();
     await renderImageFromUrlPromise(image, objectURLs.create(new Blob([data as Uint8Array<ArrayBuffer>], {type: mimeType})));
     const {naturalWidth: width, naturalHeight: height} = image;
-    // * what tdesktop takes for a thumbnail: no empty or needle-thin picture
     if(!isValidPhotoDimensions(width, height)) {
       return;
     }

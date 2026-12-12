@@ -1,16 +1,7 @@
-/*
- * A mini app's gyroscope and accelerometer (web_app_start_gyroscope / _accelerometer) are read from devicemotion, whose
- * rotationRate and acceleration are null on a device without the sensor (DeviceMotionEvent), and may be incomplete in
- * the first samples (Firefox fires before every sensor has a reading). A sensor is told it started by its first whole
- * reading, and fails as UNSUPPORTED if none came in time; the other sensor is told about all the same. Before, the
- * handler threw on a null reading at every event, and a sensor without data in the first sample stopped the other's
- * answer.
- */
 import '@helpers/peerIdPolyfill';
 import {constructWebApp, importWebApp, webAppBridge} from '@/tests/mocks/webAppBridge';
 
 let WebApp: typeof import('@components/webApp')['default'];
-// * the time a sensor is given to answer
 let WAIT: number;
 
 beforeAll(async() => {
@@ -40,7 +31,6 @@ function deviceMotion(fields: {rotationRate: any, acceleration: any}) {
 
 const ROTATION = {alpha: 1, beta: 2, gamma: 3};
 const NO_SENSORS = {rotationRate: null as any, acceleration: null as any};
-// * a reading of a device with a gyroscope and no accelerometer
 const GYROSCOPE_ONLY = {rotationRate: ROTATION, acceleration: null as any};
 const sent = () => webAppBridge.dispatched.map(({type, data}) => data?.error ? `${type}:${data.error}` : type);
 
@@ -72,7 +62,6 @@ describe('a mini app reading the motion sensors', () => {
     expect(sent()).toEqual(['gyroscope_started', 'gyroscope_changed', 'accelerometer_failed:UNSUPPORTED', 'gyroscope_changed']);
   });
 
-  // * a hidden tab gets no motion events: the time running out there says nothing of the sensor
   test('a gyroscope that failed for want of readings starts when one comes later', () => {
     vi.advanceTimersByTime(WAIT);
     deviceMotion(GYROSCOPE_ONLY);
@@ -80,7 +69,6 @@ describe('a mini app reading the motion sensors', () => {
     expect(sent()).toEqual(['gyroscope_failed:UNSUPPORTED', 'gyroscope_started', 'gyroscope_changed']);
   });
 
-  // * refresh_rate is optional (1000 ms when left out)
   test('an accelerometer asked for with no rate starts like any other', () => {
     webAppBridge.listeners.web_app_start_accelerometer({});
     deviceMotion({rotationRate: null, acceleration: {x: 1, y: 2, z: 3}});

@@ -6,10 +6,6 @@ import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {simulateClickEvent} from '@helpers/dom/clickEvent';
 import rootScope from '@lib/rootScope';
 
-// Saving one's profile sends the name and bio, a new username and a new personal channel as requests of their own.
-// A refusal of the username or of the channel is said (the generic error toast), as the refusal of the name is,
-// instead of being lost with the request that lost the race.
-
 const mocks = vi.hoisted(() => ({
   tab: undefined as any,
   toastError: vi.fn()

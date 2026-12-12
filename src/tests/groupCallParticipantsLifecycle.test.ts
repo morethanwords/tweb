@@ -210,10 +210,8 @@ function makeContextTarget(peerId: number) {
   return {container, row};
 }
 
-// * the menus a test opened, taken down after it whatever it came to: one left listening hears the next test's updates
 const openedMenus: VoidFunction[] = [];
 
-// * a participant's menu opened on their row (an invitation's, with `invites`), and the call's updates of them
 async function openParticipantMenu({getParticipantByPeerId, videoGrid, invites, peerId = 1}: {
   getParticipantByPeerId?: Parameters<typeof makeInstance>[0],
   videoGrid?: object,
@@ -239,7 +237,6 @@ async function openParticipantMenu({getParticipantByPeerId, videoGrid, invites, 
   };
   openedMenus.push(close);
 
-  // * on their row, or on what else carries their peer id (a video tile)
   const open = (target: HTMLElement = row) => {
     const event = new MouseEvent('contextmenu', {bubbles: true});
     Object.defineProperty(event, 'target', {value: target});
@@ -252,10 +249,7 @@ async function openParticipantMenu({getParticipantByPeerId, videoGrid, invites, 
     menu,
     managers,
     open,
-    // * taken down before the test ends (it is anyway after it)
     close,
-    // * rootScope is an EventTarget here: the listener takes the event itself for the payload. The menu looks at an
-    // * update once it has read the rights again
     update: async(fields: object) => {
       (rootScope as unknown as EventTarget).dispatchEvent(Object.assign(new Event('group_call_participant'), {
         groupCallId: instance.id,
@@ -266,6 +260,7 @@ async function openParticipantMenu({getParticipantByPeerId, videoGrid, invites, 
   };
 }
 
+// Close every menu after each test because an open menu still listens for participant updates.
 afterEach(() => {
   openedMenus.splice(0).forEach((close) => close());
   mocks.buttonMenuGates.length = 0;
@@ -403,9 +398,7 @@ describe('group call participant UI teardown', () => {
       videoList
     });
 
-    // the tiles belong to the video grid, which outlives nothing here: only their place is this list's
     expect(mocks.scrollables[0].container.firstElementChild).toBe(videoList);
-    // the rows, in their section, under the tiles
     const section = videoList.nextElementSibling as HTMLElement;
     expect(section.classList.contains('group-call-participants-section')).toBe(true);
     expect(section.contains(mocks.lists[0].list)).toBe(true);
@@ -435,8 +428,6 @@ describe('group call participant UI teardown', () => {
   describe('an update of the participant whose menu is open', () => {
     it('leaves the menu open when none of its items change', async() => {
       const {update} = await openParticipantMenu();
-      // * as a roster poll saves the row again, a speaker's activity, and a hand raised by someone else: the menu has
-      // * nothing to show of that
       await update({});
       await update({date: 2, active_date: 3, volume: 5000});
       await update({raise_hand_rating: '1'});
@@ -459,7 +450,6 @@ describe('group call participant UI teardown', () => {
 
     it('closes it when what one may do to them changed meanwhile', async() => {
       const {managers, update} = await openParticipantMenu();
-      // * no longer an admin of the call's chat
       managers.appChatsManager.hasRights.mockResolvedValue(false);
       await update({});
 
@@ -501,7 +491,6 @@ describe('group call participant UI teardown', () => {
       const {update} = await openParticipantMenu({
         videoGrid: {count: 2, pinnedTile: undefined, getPeerTiles: () => tiles}
       });
-      // * as the video grid makes the screen's tile in its own listener, once its track is there
       const makeTile = () => tiles.set('presentation', {});
       (rootScope as unknown as EventTarget).addEventListener('group_call_participant', makeTile);
       await update({presentation: {_: 'groupCallParticipantVideo', endpoint: 'e', source_groups: []}});
@@ -514,7 +503,6 @@ describe('group call participant UI teardown', () => {
       const tile = document.createElement('div');
       tile.classList.add('group-call-video-tile');
       tile.dataset.peerId = '1';
-      // * the call's only video: a lone tile has nothing to pin, so the items do not change as it goes
       const tiles = new Map<string, object>([['video', {element: tile}]]);
       const {open, update} = await openParticipantMenu({
         videoGrid: {count: 1, pinnedTile: undefined, getPeerTiles: () => tiles}
@@ -523,7 +511,6 @@ describe('group call participant UI teardown', () => {
       await open(tile);
       mocks.contextClose.mockClear();
 
-      // * their camera turned off: the video grid takes the tile away in its own listener
       const takeTile = () => tiles.delete('video');
       (rootScope as unknown as EventTarget).addEventListener('group_call_participant', takeTile);
       await update({});
@@ -540,7 +527,6 @@ describe('group call participant UI teardown', () => {
       const {instance, menu} = await openParticipantMenu({videoGrid});
       const unpinAll = vi.fn();
       Object.assign(instance, {pinSource: vi.fn(), unpinAll});
-      // * someone else's camera turned off: theirs is the only video left, still pinned, the menu still up
       videoGrid.count = 1;
       (menu as any).buttons.find((button: {text: string}) => button.text === 'VoiceChat.UnpinVideo').onClick();
 
@@ -556,7 +542,6 @@ describe('group call participant UI teardown', () => {
       const pinSource = vi.fn();
       const unpinAll = vi.fn();
       Object.assign(instance, {pinSource, unpinAll});
-      // * the screen they began sharing, pinned over the camera while the menu is still up
       tiles.set('presentation', screen);
       videoGrid.pinnedTile = screen;
       (menu as any).buttons.find((button: {text: string}) => button.text === 'VoiceChat.UnpinVideo').onClick();
@@ -573,7 +558,6 @@ describe('group call participant UI teardown', () => {
       contextMenuController.close();
 
       const reopened = open();
-      // * the same as the first reading: compared with it, nothing would have changed
       await update({});
       reading.resolve({...participant(1), pFlags: {muted: true}});
       await reopened;
@@ -582,8 +566,6 @@ describe('group call participant UI teardown', () => {
     });
   });
 
-  // Reading a row crosses to the worker, and the rows of a roster come in one at a time: a change of
-  // who has access re-reads the peers it moves, a roster poll's repair re-reads them all.
   it('re-reads only the rows a change of the has-access set moves', async() => {
     const getParticipantRow = vi.fn().mockResolvedValue(undefined);
     const instance = makeInstance(getParticipantRow);
@@ -609,8 +591,6 @@ describe('group call participant UI teardown', () => {
     listenerSetter.removeAll();
   });
 
-  // selfPeerId is 1 (makeInstance). In a conference our row is ours to keep: a `left` row about our peer
-  // asks the instance again (getParticipantRow), anyone else's `left` takes their row off.
   it('keeps our own row on a conference\'s list when a `left` row names our peer', async() => {
     const ownRow = {...participant(1), pFlags: {self: true, can_self_unmute: true}};
     const listenerSetter = new ListenerSetter();

@@ -5,14 +5,6 @@ import clamp from './number/clamp';
 /**
  * Port of tdesktop's `HistoryView::ReadMetricsTracker` (history_view_read_metrics_tracker.cpp):
  * collects per-post engagement metrics (`messages.reportReadMetrics`) while channel posts are in
- * the viewport.
- *
- * The DOM layer drives it with a batch each time visibility may have changed — call
- * {@link startBatch}, then {@link push} for every channel post currently overlapping the viewport
- * (with its top/height in the SAME coordinate space as the viewport bounds passed to startBatch),
- * then {@link endBatch}. Between batches an internal timer advances grace periods, accumulates
- * in-view time and enforces the max-duration cap. Finalized metrics are handed to `onFinalize`.
- *
  * Coordinate space is arbitrary but must be consistent within a batch; this port uses client
  * (getBoundingClientRect) pixels.
  */
@@ -64,6 +56,7 @@ export default class ReadMetricsTracker {
 
   constructor(private onFinalize: (finalized: FinalizedReadMetric) => void) {}
 
+  // Push every post overlapping the viewport before endBatch. Omitted posts enter the exit grace period.
   public startBatch(peerId: PeerId, visibleTop: number, visibleBottom: number) {
     this.batchNow = Date.now();
     this.sync(this.batchNow);
@@ -181,8 +174,6 @@ export default class ReadMetricsTracker {
     this.refreshPaused(Date.now());
   }
 
-  // Finalizes (and reports, if long enough) every tracked post and stops the timer. Call when the
-  // screen is destroyed or its content (peer) is replaced.
   public finalizeAll() {
     this.sync(Date.now());
     for(const [msgId, tracked] of this.tracked) {

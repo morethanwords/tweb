@@ -7,16 +7,10 @@ import {wrapSolidComponent} from '@helpers/solid/wrapSolidComponent';
 
 export type GroupCallParticipantsActions = {
   addPeople: () => void,
-  /** A conference adds people, a video chat invites the chat's members. */
   addPeopleLabel: LangPackKey,
   shareLink?: () => void
 };
 
-/**
- * The participants in a section of their own, the way the app lists people elsewhere, and under
- * the last of them what grows the call — tdesktop's `Members::setupAddMember`: a conference offers
- * "Add People" and "Share Link" there, a video chat "Invite Members" (calls_group_members.cpp).
- */
 export default function createGroupCallParticipantsSection(options: {
   list: HTMLElement,
   actions?: Accessor<GroupCallParticipantsActions | undefined>,

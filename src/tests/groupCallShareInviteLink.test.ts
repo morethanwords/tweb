@@ -1,11 +1,3 @@
-/*
- * "Share invite link" follows tdesktop's ShareInviteLinkAction
- * (calls_group_settings.cpp): the listener link always; the speaker link
- * (`can_self_unmute`) besides only for someone who can manage the call in its
- * chat, and never for an RTMP stream; a speaker link that fails leaves the
- * listener one; a listener link that fails is an error, never the host chat's
- * invite link instead.
- */
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -32,7 +24,6 @@ import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 // the code under test reads the switch from the registry
 registerHotReloadGuard({switchAccount: mocks.switchAccount});
 
-// * the call's own account's: the link is exported there and shared to its chats
 const managers = {
   appGroupCallsManager: {exportGroupCallInvite: mocks.exportGroupCallInvite},
   appChatsManager: {hasRights: mocks.hasRights},
@@ -49,7 +40,6 @@ function makeInstance(rtmp = false, accountNumber = getCurrentAccount()) {
   } as unknown as GroupCallInstance;
 }
 
-/** A conference — the link belongs to the call itself, not to a chat behind it. */
 function makeConference(creator?: boolean) {
   return {
     id: 'call-1',
@@ -146,7 +136,6 @@ describe('shareGroupCallInviteLink', () => {
     const order: string[] = [];
     mocks.showGroupCallInviteLinkBox.mockImplementationOnce(() => void order.push('share'));
 
-    // * the settings popup that started it closes with the switch: the share goes on
     let alive = true;
     mocks.switchAccount.mockImplementationOnce(async() => {
       order.push('switch');

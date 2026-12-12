@@ -1,9 +1,3 @@
-/*
- * The wallet window's screens may guard their leaving (turning the backup off asks before its write-down or quiz
- * goes): back, Escape and closing the window ask the screen first, a yes leaves, a no stays — and while one
- * question is up, no second one opens.
- */
-
 import {render} from 'solid-js/web';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import type {NavigationItem} from '@components/appNavigationController';
@@ -19,7 +13,6 @@ vi.mock('@components/appNavigationController', () => ({
     }
   }
 }));
-// * no slides: a screen goes at once
 vi.mock('@helpers/liteMode', () => ({default: {isAvailable: () => false}}));
 
 import {createWalletRouter, WalletLeaveGuard, WalletRouter} from '@components/wallet/router';
@@ -47,7 +40,6 @@ function mount(guards: Partial<Record<Name, WalletLeaveGuard>>) {
   return router;
 }
 
-/** the question a guard asks: answered from the test */
 function question() {
   let answer: (yes: boolean) => void;
   const promise = new Promise<void>((resolve, reject) => answer = (yes) => yes ? resolve() : reject());
@@ -101,7 +93,6 @@ describe('wallet screens that guard their leaving', () => {
 
     const item = navigation.items.pop();
     expect(item.onPop(true)).toBe(false);
-    // * the controller puts back an item whose pop said no
     navigation.items.push(item);
     expect(router.current().name).toBe('phrase');
 
@@ -134,7 +125,6 @@ describe('wallet screens that guard their leaving', () => {
 
     asked.answer(true);
     await settle();
-    // * one yes, one step back
     expect(router.current().name).toBe('keys');
   });
 

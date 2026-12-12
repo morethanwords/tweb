@@ -64,9 +64,7 @@ describe('a widget block', () => {
   });
 
   const mount = async(props: Partial<Parameters<typeof WidgetBlock>[0]>) => {
-    // the properties stay reactive: a getter in `props` is read by the block as the signal it stands for
     const {dispose} = await mountWidgetBlock(render, () => WidgetBlock(Object.defineProperties({html: '<div></div>', widgetKey: 'e2e:webA'}, Object.getOwnPropertyDescriptors(props)) as any), runtime.inits);
-    // the host is the block's once it is shown
     await pause(0);
     return dispose;
   };

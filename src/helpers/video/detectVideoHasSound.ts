@@ -2,16 +2,8 @@ import clearMediaElementSource from '@helpers/dom/clearMediaElementSource';
 
 
 /**
- * Best-effort detection of whether a video contains an audio track.
- *
- * Strategy:
- * 1. Firefox: `audioTracks.length > 0` (when enabled) or the legacy `mozHasAudio`.
- * 2. Chromium/WebKit: `webkitAudioDecodedByteCount` — requires the video to have
- *    actually been played for the counter to advance, so we play it muted briefly.
- * 3. If none of the indicators are available, we conservatively return `true`.
- *
- * Accepts either a `Blob`/`File` (a temporary `<video>` is created and disposed of)
- * or an already-loaded `HTMLVideoElement` (reused in place — caller keeps ownership).
+ * Best-effort; `true` when no indicator is available. Takes a `Blob`/`File` (a temporary `<video>` is disposed of)
+ * or a loaded `HTMLVideoElement` (reused, the caller keeps ownership).
  */
 export default async function detectVideoHasSound(source: Blob | File | HTMLVideoElement): Promise<boolean> {
   if(source instanceof HTMLVideoElement) {
@@ -45,7 +37,6 @@ export default async function detectVideoHasSound(source: Blob | File | HTMLVide
 }
 
 async function probeVideoElementHasSound(video: HTMLVideoElement): Promise<boolean> {
-  // Firefox path.
   const audioTracks = (video as any).audioTracks;
   if(audioTracks && typeof audioTracks.length === 'number') {
     return audioTracks.length > 0;
@@ -82,6 +73,5 @@ async function probeVideoElementHasSound(video: HTMLVideoElement): Promise<boole
     if(typeof decoded === 'number') return decoded > 0;
   }
 
-  // Unknown engine — assume the safer answer (has sound).
   return true;
 }

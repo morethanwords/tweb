@@ -153,7 +153,6 @@ export default async function showBoostsViaGiftsPopup(
           return;
         }
 
-        // const stepValues = filterUnique(premiumGiftCodeOptions.map((o) => o.users));
         const stepValues = [1, 3, 5, 7, 10, 25, 50, 100].filter((v) => premiumGiftCodeOptions.some((o) => o.users === v));
         const steps = range.generateSteps(stepValues);
         const focusValue = untrack(subscriptionsCount);
@@ -206,7 +205,6 @@ export default async function showBoostsViaGiftsPopup(
         />
       );
     } else {
-      // the selection control leads the row and the avatar follows it, like in the peer selector
       const createTypeCheckbox = (checked: boolean) => {
         const field = new CheckboxField({...radioOptions, checked, name: 'giveaway-type'});
         field.label.classList.add(ROW_SELECTION_CHECKBOX_CLASS);
@@ -512,7 +510,7 @@ export default async function showBoostsViaGiftsPopup(
               </RowTsx>
             );
           }}</For>
-          {/* (peerIds().length - 1) < channelsLimit &&  */addChannelButton}
+          {addChannelButton}
         </Section>
         <Section
           name="BoostsViaGifts.Users"
@@ -718,7 +716,6 @@ export default async function showBoostsViaGiftsPopup(
       });
     };
 
-    // the footer's button reads this component's state, so the whole shell is rendered from here
     return (
       <>
         <PopupElement.Header floating>

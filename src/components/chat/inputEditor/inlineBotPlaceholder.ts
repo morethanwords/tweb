@@ -9,7 +9,6 @@ export default function setInlineBotPlaceholder(editor: Editor, placeholder?: st
   const decorations = inlineBotPlaceholderKey.getState(editor.state);
   if(!placeholder && (!decorations || decorations === DecorationSet.empty)) return;
 
-  // Other fields need no plugin; install it only when a bot supplies a hint.
   if(!decorations) {
     editor.registerPlugin(new Plugin<DecorationSet>({
       key: inlineBotPlaceholderKey,

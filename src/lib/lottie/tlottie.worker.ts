@@ -13,9 +13,9 @@ import SuperMessagePort from '@lib/superMessagePort';
 type WorkerFramesCacheEntry = {frames: Map<number, ImageBitmap>, refs: Set<number>};
 const framesCacheByName: Map<string, WorkerFramesCacheEntry> = new Map();
 
-const compositorPorts: Map<MessageEventSource, MessagePort> = new Map(); // tab source port -> compositor decode port
+const compositorPorts: Map<MessageEventSource, MessagePort> = new Map();
 
-const suspendedPorts: Set<MessageEventSource> = new Set(); // tabs that are hidden - their free-run clocks are stopped
+const suspendedPorts: Set<MessageEventSource> = new Set();
 
 type RenderOffscreenResult = {frameNo: number};
 
@@ -26,7 +26,6 @@ export class TLottieItem {
   private fps: number;
 
   private dead: boolean;
-  // private context: OffscreenCanvasRenderingContext2D;
 
   private imageData: ImageData;
 
@@ -52,7 +51,7 @@ export class TLottieItem {
     direction: number,
     minFrame: number,
     maxFrame: number,
-    loop: boolean // true: wrap forever; false: stop at the far bound (play-once)
+    loop: boolean
   };
   private freeRunSuspended: boolean;
 
@@ -61,17 +60,14 @@ export class TLottieItem {
     private width: number,
     private height: number,
     private wasmUrl: string,
-    private raw?: boolean/* ,
-    private canvas: OffscreenCanvas */
+    private raw?: boolean
   ) {
   }
 
   public initOffscreen(offscreen: LottieOffscreenInit) {
     this.offscreen = true;
     this.canvases = offscreen.canvases;
-    // the UI cacheName is generated from pre-pixelRatio dimensions while this item renders at the
-    // scaled size; the cache is shared across tabs (SharedWorker pool) and tabs can differ in
-    // effective dpr - key by the scaled dimensions so a hit never serves a wrong-size bitmap
+    // the UI cacheName is generated from pre-pixelRatio dimensions while this item renders at the scaled size, and tabs sharing the cache (SharedWorker pool) can differ in dpr: key by the scaled dimensions so a hit never serves a wrong-size bitmap
     this.cacheName = offscreen.cacheName && `${this.wasmUrl}|${offscreen.cacheName}-${this.width}x${this.height}`;
     this.cachingDelta = offscreen.cachingDelta;
     this.color = offscreen.color;
@@ -95,14 +91,6 @@ export class TLottieItem {
     }
 
     this.tlottie = tlottie;
-
-    // this.context = canvas.getContext('2d');
-    /* let frame = 0;
-    setInterval(() => {
-      if(frame >= this.frameCount) frame = 0;
-      let _frame = frame++;
-      this.render(_frame, null);
-    }, 1000 / this.fps); */
 
     try {
       const animation = this.tlottie.createAnimation(json, fitzModifier, source);
@@ -151,7 +139,6 @@ export class TLottieItem {
 
   public render(frameNo: number, clamped?: Uint8ClampedArray) {
     this.assertRenderable(frameNo);
-    // return;
 
     try {
       const data = this.renderToHeap(frameNo);
@@ -166,8 +153,6 @@ export class TLottieItem {
         } else {
           clamped.set(data);
         }
-
-        // this.context.putImageData(new ImageData(clamped, this.width, this.height), 0, 0);
 
         return new SuperMessagePort.TransferableResult({frameNo, frame: clamped}, [clamped.buffer]);
       }
@@ -193,7 +178,7 @@ export class TLottieItem {
 
       return this.heapToBitmap(data).then((bitmap) => {
         let inCache = false;
-        if(entry && this.cachingDelta && (frameNo % this.cachingDelta || !frameNo)) { // today's exact UI cache write rule
+        if(entry && this.cachingDelta && (frameNo % this.cachingDelta || !frameNo)) {
           entry.frames.set(frameNo, bitmap);
           inCache = true;
         }
@@ -208,13 +193,11 @@ export class TLottieItem {
     }
   }
 
-  // transfer-vs-cache rule: a cached bitmap must NEVER be transferred (it would detach
-  // for every other item sharing the cache) - ship a copy; an uncached staged bitmap
-  // transfers directly (emoji items have no canvases, nothing presents it)
+  // a cached bitmap must NEVER be transferred (it would detach for every other item sharing the cache): ship a copy; an uncached staged one transfers directly
   private async deliver(frameNo: number): Promise<RenderOffscreenResult> {
     const staged = this.stagedFrame;
     const port = staged && compositorPorts.get(this.port);
-    if(!port) { // skip silently when the port is missing
+    if(!port) {
       return {frameNo};
     }
 
@@ -300,7 +283,7 @@ export class TLottieItem {
 
     for(const bitmap of entry.frames.values()) {
       if(bitmap === this.stagedFrame) {
-        this.stagedFrameInCache = false; // closed on the next stage() replace
+        this.stagedFrameInCache = false;
         continue;
       }
 
@@ -316,7 +299,7 @@ export class TLottieItem {
     this.freeRun = {...params, timeout: undefined, frThen: Date.now()};
 
     if(suspendedPorts.has(this.port)) {
-      this.freeRunSuspended = true; // starts on resumeTab
+      this.freeRunSuspended = true;
       return;
     }
 
@@ -335,7 +318,7 @@ export class TLottieItem {
       return;
     }
 
-    safeAssign(freeRun, params); // skips undefined values
+    safeAssign(freeRun, params);
   }
 
   public suspendFreeRun() {
@@ -359,7 +342,7 @@ export class TLottieItem {
     }
 
     this.freeRunSuspended = false;
-    freeRun.frThen = Date.now(); // resnap the deadline past the suspension gap
+    freeRun.frThen = Date.now();
     this.armFreeRun();
   }
 
@@ -384,7 +367,7 @@ export class TLottieItem {
     }
 
     const now = Date.now();
-    freeRun.frThen = Math.max(now, freeRun.frThen + freeRun.frInterval); // deadline-corrected cadence
+    freeRun.frThen = Math.max(now, freeRun.frThen + freeRun.frInterval);
     freeRun.timeout = setTimeout(this.freeRunTick, freeRun.frThen - now);
   }
 
@@ -396,9 +379,7 @@ export class TLottieItem {
 
     freeRun.timeout = undefined;
 
-    // mirrors mainLoopForwards/mainLoopBackwards: loop wraps at the bound, play-once
-    // parks on it and ends - exactly the command-mode onLap trigger (curFrame unchanged
-    // across the step while the next step would still overrun the bound)
+    // Keep boundary steps in sync with LottiePlayer's command loops so handing playback between clocks preserves the end frame.
     const {curFrame, skipDelta, direction, minFrame, maxFrame, loop} = freeRun;
     const forwards = direction === 1;
     const frame = forwards ?
@@ -409,16 +390,15 @@ export class TLottieItem {
       (forwards ? (frame + skipDelta) > maxFrame : (frame - skipDelta) < minFrame);
 
     try {
-      await this.renderOffscreen(frame); // posts to the compositor itself when compositorDelivery
+      await this.renderOffscreen(frame);
 
       if(this.dead || this.freeRun !== freeRun || this.freeRunSuspended) {
         return;
       }
 
-      this.presentFrame(); // no-op for emoji items (zero contexts) and when the staged frame was transferred
+      this.presentFrame();
     } catch(err) {
-      // any throw here (render OR present) must not kill the clock silently - hand
-      // the player back to the UI so it downgrades to command mode and logs the cause
+      // any throw here must not kill the clock silently: hand the player back to the UI so it downgrades to command mode and logs the cause
       this.stopFreeRun('error');
       if(!this.dead) {
         lottieMessagePort.invokeVoid('freeRunStopped', {
@@ -432,8 +412,6 @@ export class TLottieItem {
     }
 
     if(ended) {
-      // play-once finished on `frame` (now painted) - stop the worker clock and hand
-      // the final frame to the UI so it settles into the paused end-of-play state
       this.stopFreeRun('ended');
       if(!this.dead) {
         lottieMessagePort.invokeVoid('freeRunEnded', {reqId: this.reqId, curFrame: frame}, this.port);
@@ -519,7 +497,7 @@ lottieMessagePort.addMultipleEventsListeners({
   },
 
   loadFromData: async({reqId, blob, wasmUrl, width, height, toneIndex, raw, offscreen}, source) => {
-    const item = items[reqId] = new TLottieItem(reqId, width, height, wasmUrl, raw/* , canvas */);
+    const item = items[reqId] = new TLottieItem(reqId, width, height, wasmUrl, raw);
     item.port = source;
     try {
       if(offscreen) {
@@ -530,17 +508,6 @@ lottieMessagePort.addMultipleEventsListeners({
       const tlottie = await loadTLottieWasm(wasmUrl);
       const fitzModifier = typeof(toneIndex) === 'number' && Number.isInteger(toneIndex) && toneIndex >= 1 && toneIndex <= 5 ?
         toneIndex as TLottieFitzModifier : 0;
-
-      // ! WARNING, с этой проверкой не все стикеры работают, например - ДУРКА
-      /* if(!/"tgs":\s*?1./.test(jsString)) {
-        throw new Error('Invalid file');
-      } */
-
-      /* let perf = performance.now();
-      let json = JSON.parse(jsString);
-      console.log('sticker decode:', performance.now() - perf); */
-
-      // console.log('Rendering sticker:', reqId, 'now rendered:', Object.keys(items).length);
 
       return item.init(json, tlottie, fitzModifier, blob);
     } catch(err) {
@@ -599,7 +566,6 @@ lottieMessagePort.addMultipleEventsListeners({
         cachedFrameBytes += canvasBytes(frame);
       }
 
-      // * refs empty while the entry is still mapped means every owner died without destroy()
       if(!entry.refs.size) ++orphanedCaches;
     }
 

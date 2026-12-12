@@ -67,13 +67,13 @@ const scrollAdjustmentThreshold = 1;
 
 const createListItemStates = <T, >(list: Accessor<T[]>) => {
   const rawStates = mapArray(list, (payload, idx) => {
-    const [cachedHeight, setCachedHeight] = createSignal<number>(); // to be immediately set when first estimating
+    const [cachedHeight, setCachedHeight] = createSignal<number>();
     const [offset, setOffset] = createSignal(0);
     const [translate, setTranslate] = createSignal(0);
 
     return {
       payload,
-      prevCachedHeight: 0, // to be immediately set when first estimating
+      prevCachedHeight: 0,
       cachedHeight,
       setCachedHeight,
       offset,
@@ -152,12 +152,10 @@ const createVirtualRenderState = <T, >({
     equals: (a, b) => a.length === b.length && a.every((item, i) => item === b[i])
   });
 
-  // Here we care only by reference
   const [trackedRenderedItems, setTrackedRenderedItems] = createSignal<ListItemState<T>[]>([]);
 
   createEffect(() => {
-    // We'll rerun the effect every time the rendered items change (but after measuring),
-    // making sure it fills the viewport even if the items didn't change their height after updating
+    // Track rendered items after measurement so the list can keep filling even when the new rows have unchanged heights.
     trackedRenderedItems();
 
     const list = listItemStates();
@@ -232,7 +230,7 @@ const createVirtualRenderState = <T, >({
         currentOffset += height;
       }
 
-      toRender.forEach(item => void item.cachedHeight()); // the height will be recomputed immediately and rerun this effect (if there are changes)
+      toRender.forEach(item => void item.cachedHeight());
 
       if(Math.abs(scrollTopAdjustment) > scrollAdjustmentThreshold)
         untrack(scrollable).scrollTop += scrollTopAdjustment;
@@ -240,8 +238,6 @@ const createVirtualRenderState = <T, >({
       setHeight(prev => prev + totalHeightDiff);
       setRenderedItems(toRender);
     });
-
-    // console.log('my-debug rerender', {localScrollTop, viewportTop, viewportBottom, prevRenderedItemsLength: prevRenderedItems.length, toRenderLength: toRender.length})
   });
 
   return {
@@ -291,8 +287,6 @@ const createItemComponent = <T, El extends HTMLElement>({
     requestRAF(() => {
       if(isCleaned()) return;
 
-      // we're already in a batch
-
       const height = measureElementHeight(ref);
       setCachedHeight(height);
       setIsMeasuring(false);
@@ -301,7 +295,6 @@ const createItemComponent = <T, El extends HTMLElement>({
 
       runWithOwner(owner, () => {
         registerResizeCallback(ref, ({size}) => {
-          // setCachedHeight(size.height);
           // Looks like the resize observer is giving a little bit different height, especially visible when scrolled to bottom then collapse one element
           setCachedHeight(measureElementHeight(ref));
         });

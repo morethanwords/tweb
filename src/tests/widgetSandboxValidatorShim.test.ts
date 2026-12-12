@@ -3,16 +3,12 @@ import {Validator} from 'widget-sandbox/host/validator';
 import {loadShim, shimHost} from '@/tests/helpers/widgetSandboxShim';
 import isCollected from '@/tests/helpers/collectGarbage';
 
-// The vendored validator and shim as they changed with the changes taken from Telegram Web A (UPSTREAM.md, item 17):
-// canvas paths and their limits, live regions, an SVG <style>, matchMedia's change events, reduced motion.
-
 type Ops = Record<string, any>[];
 const strictValidator = (diags: string[] = []) => {
   const validator = new Validator((kind, detail) => diags.push(kind + ': ' + detail));
   validator.setPolicy('strict');
   return validator;
 };
-/** A strict validator with a canvas (id 2), and what its `canvas` op of `cmds` comes out as. */
 const canvasValidator = () => {
   const diags: string[] = [];
   const validator = strictValidator(diags);
@@ -28,7 +24,6 @@ describe('Path2D handles and paths (sandbox/canvas.ts, Web A 1.12 and 1.3)', () 
     const held = [{}, {}, {}];
     expect(held.map((o) => pool.take(o))).toEqual([1, 2, 3]);
     expect(() => pool.take({})).toThrow(RangeError);
-    // the second's object is gone
     pool.slots[1] = {deref: (): undefined => undefined};
     expect(pool.take({})).toBe(2);
     expect(() => pool.take({})).toThrow(RangeError);
@@ -83,7 +78,6 @@ describe('Path2D handles and paths (sandbox/canvas.ts, Web A 1.12 and 1.3)', () 
     expect(gradient._id).toBeLessThanOrEqual(policy.CANVAS_MAX_PAINTS);
   });
 
-  // last of the shim's paths: it leaves the pool of Path2D handles full
   it('numbers live paths 1…4096 and throws a RangeError for one more', async() => {
     const {Path2D, policy} = await loadShim();
     const live: any[] = [];
@@ -94,7 +88,7 @@ describe('Path2D handles and paths (sandbox/canvas.ts, Web A 1.12 and 1.3)', () 
       error = e;
     }
     expect(error).toBeInstanceOf(RangeError);
-    // the paths of the tests before may not be collected yet: they hold the rest
+    // Paths from earlier tests may still occupy slots until the garbage collector runs.
     expect(live.length).toBeGreaterThan(policy.CANVAS_MAX_PATHS - 8);
     const ids = live.map((p) => p._id);
     expect(new Set(ids).size).toBe(live.length);
@@ -102,7 +96,6 @@ describe('Path2D handles and paths (sandbox/canvas.ts, Web A 1.12 and 1.3)', () 
   });
 });
 
-/** SVG path data of the longest length the shim sends: 32 KiB. */
 const MAX_PATH_DATA = 'M0 0' + 'h1'.repeat(16 * 1024 - 2);
 
 describe('canvas commands of paths, gradients and their limits (host/validator.ts, Web A 1.2, 1.3, 1.12)', () => {
@@ -119,7 +112,6 @@ describe('canvas commands of paths, gradients and their limits (host/validator.t
     expect(send([['pn', 1, null], ['pc', 1, 'addSvgPath', 'M0 0L1 1'], ['pc', 1, 'addSvgPath', longest]])[0].cmds).toEqual([
       ['pn', 1, null], ['pc', 1, 'addSvgPath', 'M0 0L1 1'], ['pc', 1, 'addSvgPath', longest]
     ]);
-    // no data, or data that is no string: refused
     expect(send([['pc', 1, 'addSvgPath'], ['pc', 1, 'addSvgPath', 5]])).toEqual([]);
     expect(validator.stopped).toBeNull();
     expect(send([['pc', 1, 'addSvgPath', longest + ' ']])).toEqual([]);
@@ -136,7 +128,6 @@ describe('canvas commands of paths, gradients and their limits (host/validator.t
       expect(send([cmd])).toEqual([]);
       expect(validator.stopped).toMatch(/^Canvas limit exceeded/);
     }
-    // a reference to one is refused: it names nothing
     const {send, validator} = canvasValidator();
     expect(send([['c', 'fill', {p: policy.CANVAS_MAX_PATHS + 1}], ['s', 'fillStyle', {g: 0}]])).toEqual([]);
     expect(validator.stopped).toBeNull();
@@ -157,10 +148,8 @@ describe('canvas commands of paths, gradients and their limits (host/validator.t
     const {send, validator} = canvasValidator();
     expect(MAX_PATH_DATA.length).toBe(32 * 1024);
     const svgAdds = (count: number) => Array.from({length: count}, () => ['pc', 4, 'addSvgPath', MAX_PATH_DATA]);
-    // four times the longest data is the cap: one more segment is past it
     expect(policy.CANVAS_MAX_PATH_SEGMENTS).toBe(4 * MAX_PATH_DATA.length);
     expect(send([['pn', 4, MAX_PATH_DATA], ...svgAdds(3)])[0].cmds).toHaveLength(4);
-    // made again, the path is empty
     expect(send([['pn', 4, null], ...svgAdds(4)])[0].cmds).toHaveLength(5);
     expect(validator.stopped).toBeNull();
     expect(send([['pc', 4, 'lineTo', 1, 1]])).toEqual([]);
@@ -194,7 +183,6 @@ describe('live regions (host/validator.ts, Web A 1.6)', () => {
     expect(element({role: 'status'}).attrs).toEqual([]);
     expect(element({role: 'Alert button'}).attrs).toEqual([['role', 'button']]);
     expect(element({role: 'log\talertdialog  region'}).attrs).toEqual([['role', 'region']]);
-    // a timer and a marquee are no live region by themselves
     expect(element({role: 'timer'}).attrs).toEqual([['role', 'timer']]);
     expect(element({role: 'marquee'}).attrs).toEqual([['role', 'marquee']]);
   });
@@ -230,7 +218,6 @@ describe('an SVG <style> (host/validator.ts, Web A 1.7)', () => {
 });
 
 describe('matchMedia\'s change events (sandbox/globals.ts, Web A 2.3)', () => {
-  /** The renderer's answer to each media query, and how many times it was asked. */
   const answers = new Map<string, boolean>();
   const asked = new Map<string, number>();
   const setUp = async() => {
@@ -254,9 +241,7 @@ describe('matchMedia\'s change events (sandbox/globals.ts, Web A 2.3)', () => {
       expect(mql.matches).toBe(e.matches);
     });
     answers.set('(min-width: 100px)', true);
-    // the shim's answers hold for a task
     nextTask();
-    // read before the change is told: the old shim took it as the baseline and told nothing
     expect(mql.matches).toBe(true);
     mediaChanged();
     answers.set('(min-width: 100px)', false);
@@ -285,12 +270,10 @@ describe('matchMedia\'s change events (sandbox/globals.ts, Web A 2.3)', () => {
     mediaChanged();
     const before = asked.get(query);
     mediaChanged();
-    // onchange still holds it
     expect(asked.get(query)).toBe(before + 1);
     mql.onchange = null;
     mediaChanged();
     expect(asked.get(query)).toBe(before + 1);
-    // listening again: evaluated again
     mql.addEventListener('change', listener);
     mediaChanged();
     expect(asked.get(query)).toBeGreaterThan(before + 1);
@@ -304,7 +287,6 @@ describe('matchMedia\'s change events (sandbox/globals.ts, Web A 2.3)', () => {
     const listener = (e: any) => told.push(e.matches);
     const ac = new AbortController();
     mql.addEventListener('change', listener);
-    // ignored as a duplicate: its signal owns nothing
     mql.addEventListener('change', listener, {signal: ac.signal});
     ac.abort();
     answers.set(query, true);

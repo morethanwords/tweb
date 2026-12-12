@@ -19,8 +19,7 @@ export default class InputSearch {
   public backBtn: HTMLElement;
 
   public prevValue = '';
-  // * the debounce's, in the window the app is in (the tab's own is held back while the client is in a PiP window); a
-  // * move into or out of a PiP window, whose closing would take the timer with it, makes the change at once
+  // the debounce runs in the window the app is in (the tab's own is held back in a PiP window); a move into or out of PiP, whose closing would take the timer with it, makes the change at once
   private cancelTimeout: () => void;
   private debounced: () => void;
   private unbindWindowChange: () => void;
@@ -60,7 +59,6 @@ export default class InputSearch {
     noPlaceholderAnimation?: boolean
   } = {}) {
     this.inputField = new InputField({
-      // placeholder,
       plainText: true,
       withBorder: !options.noBorder
     });
@@ -174,7 +172,6 @@ export default class InputSearch {
       onTransitionEnd: loading ? undefined : () => {
         this.statusPreloader.preloader.remove();
       }
-      // useRafs: this.statusPreloader.preloader.isConnected ? 0 : 2
     });
   }
 
@@ -202,8 +199,6 @@ export default class InputSearch {
     ].filter(Boolean));
     this.container.append(this.currentPlaceholder);
 
-    // The visible placeholder is a custom element, not the native attribute,
-    // so the input has no accessible name without this.
     this.input.setAttribute('aria-label', I18n.format(langPackKey, true, args));
   };
 

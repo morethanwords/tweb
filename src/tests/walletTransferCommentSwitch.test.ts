@@ -4,10 +4,6 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-// * a chat's comment opened as the tab switches to another account: the wallet's state asked for by the account it
-// * started on is dropped by the switch (the session's managers answer MIDDLEWARE), which is no failure to tell of -
-// * nothing comes back, no alert; a real failure still comes back as one
-
 import {beforeEach, describe, expect, test, vi} from 'vitest';
 import type {Message} from '@layer';
 
@@ -48,7 +44,6 @@ describe('decryptTransferComment', () => {
 
   test('the wallet\'s state dropped by a switch to another account: nothing comes back, nothing is asked further', async() => {
     state.getStatus = () => {
-      // * the switch happened while the answer was on its way
       state.leaving = true;
       return Promise.reject({type: 'MIDDLEWARE'});
     };
@@ -99,7 +94,6 @@ describe('prepareTransferCommentInSight', () => {
     prepareTransferCommentInSight();
     await vi.waitFor(() => expect(getStatus).toHaveBeenCalledTimes(1));
 
-    // * switched in place to another account
     state.session = {accountNumber: 2, ended: false};
     expect(isTransferCommentSighted()).toBe(false);
     prepareTransferCommentInSight();

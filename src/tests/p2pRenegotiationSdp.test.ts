@@ -1,20 +1,3 @@
-/*
- * What keeps media flowing through a 1-on-1 call's renegotiations — found in a
- * live two-browser call, where each failure silently dropped a direction:
- *
- * - Each side numbers its own m-sections (the peer's content is keyed by its
- *   SSRC), so a MID header extension names a section the receiver does not
- *   have, and libwebrtc drops a BUNDLE packet with an unknown MID even when its
- *   SSRC is signalled. Native tgcalls never negotiates MID/RID; neither do we.
- * - An answer lists only the contents the peer accepted from our offer. The
- *   peer's own outgoing sources, announced by its earlier offers, must survive
- *   in the remote answer we build, or their SSRCs vanish and their media with
- *   them (the callee lost all incoming media once it renegotiated).
- * - The callee of a video call starts its camera before the caller's offer
- *   arrives; only a fresh offer can carry that transceiver.
- * - Opus is capped at native's 32 kbit/s: with transport-cc on audio and no
- *   maxaveragebitrate, Chrome let the allocation push it to 510 kbit/s.
- */
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -103,9 +86,6 @@ describe('P2P RTP header extensions', () => {
 });
 
 describe('P2P remote answer to our renegotiation', () => {
-  // The callee's offer after the call is up: the shared audio section (the
-  // caller's audio arrives on it), the caller's video it receives, its own new
-  // camera, the data channel.
   const localOffer = [
     'v=0',
     'o=- 1 2 IN IP4 127.0.0.1',
@@ -149,8 +129,6 @@ describe('P2P remote answer to our renegotiation', () => {
     ''
   ].join('\r\n');
 
-  // The remote description in force: the caller's offer, which put its audio
-  // on the shared section and its camera on the 6666 section.
   const remoteOffer = [
     'v=0',
     'o=- 1 2 IN IP4 0.0.0.0',
@@ -193,7 +171,6 @@ describe('P2P remote answer to our renegotiation', () => {
     });
   }
 
-  // The caller accepted our audio and our camera.
   const accepted: P2PMediaContent[] = [
     {type: 'audio', ssrc: '1111', payloadTypes: OPUS, rtpExtensions: []},
     {type: 'video', ssrc: '2222', ssrcGroups: [{semantics: 'FID', ssrcs: ['2222', '3333']}], payloadTypes: VP8, rtpExtensions: []}

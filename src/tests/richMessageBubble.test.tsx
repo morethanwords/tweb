@@ -13,7 +13,6 @@ const richMessageMocks = vi.hoisted(() => ({
   openInstantView: vi.fn()
 }));
 
-// * as it is: out of a chat's bubbles, the change is made at once
 vi.mock('@components/chat/changeBubble', async(importOriginal) => {
   const actual = await importOriginal<typeof import('@components/chat/changeBubble')>();
   return {default: vi.fn(actual.default)};
@@ -46,7 +45,6 @@ vi.mock('@components/chat/bubbleParts/solidMessageText', () => ({
 
 vi.mock('@lib/solidjs/hotReloadGuardProvider', () => ({
   default: (props: {children: JSX.Element}) => props.children,
-  // * no chat: a change of a bubble is made at once (`changeBubble`)
   hotReloadGuard: {}
 }));
 
@@ -64,9 +62,7 @@ vi.mock('@lib/solidjs/hotReloadGuard', () => ({
 }));
 
 vi.mock('@lib/richMessage', async(importOriginal) => ({
-  // * what reads a page's texts (a quote's place in them) as it is
   ...await importOriginal<typeof import('@lib/richMessage')>(),
-  // * a photo at the end is the media the time goes over (`getRichMessageBubbleEdges` has tests of its own)
   getRichMessageBubbleEdges: (blocks: Page.page['blocks']) => ({
     firstMedia: -1,
     firstText: -1,
@@ -148,7 +144,6 @@ describe('RichMessageBubble Read More lifecycle', () => {
     changeBubbleSpy.mockClear();
   });
 
-  // * a part as a chat shows it once it is final, with "Read more"
   function mountPart() {
     const host = document.createElement('div');
     document.body.append(host);
@@ -228,7 +223,6 @@ describe('RichMessageBubble Read More lifecycle', () => {
       />
     ), host);
 
-    // A partial rich message has nothing complete to open yet, and the tail is still growing.
     expect(host.querySelector('button')).toBeNull();
     expect(host.querySelector('[data-streaming-tail]')).toBeNull();
 
@@ -267,7 +261,6 @@ describe('RichMessageBubble Read More lifecycle', () => {
     expect(host.querySelector('button')).toBeNull();
     expect(richMessageMocks.openInstantView).not.toHaveBeenCalled();
 
-    // A newer revision is a part again: the cached page holds the old source, and the new one is asked for anew.
     setSourceRevision(2);
     await vi.waitFor(() => expect(host.querySelector('button')).not.toBeNull());
     expect(richMessageMocks.readPage()?.pFlags.part).toBe(true);
@@ -317,8 +310,6 @@ describe('RichMessageBubble Read More lifecycle', () => {
     richMessageMocks.getRichMessage.mockResolvedValueOnce(richMessage(false));
     const {host, unmount} = mountPart();
 
-    // * loaded, it is handed to the chat as a change of the bubble the part is in, which grows down from where it was
-    // * pressed: the chat keeps its top where it is
     host.querySelector('button').click();
     await vi.waitFor(() => expect(changeBubbleSpy).toHaveBeenCalledTimes(1));
     const [element, , options] = changeBubbleSpy.mock.calls[0];
@@ -344,7 +335,6 @@ describe('RichMessageBubble Read More lifecycle', () => {
     const button = host.querySelector('button');
     button.focus();
     button.click();
-    // * loading, it keeps the focus: it is marked disabled, not disabled
     expect(button.disabled).toBe(false);
     expect(document.activeElement).toBe(button);
 
@@ -363,7 +353,6 @@ describe('RichMessageBubble Read More lifecycle', () => {
     richMessageMocks.getRichMessage.mockResolvedValueOnce(whole);
     const {host, unmount} = mountPart();
 
-    // * the part reads 'answer', the whole message 'answer\nthe rest'
     const rest = getRichQuoteRest(host.firstElementChild);
     expect(rest.holds('swe', 2)).toBe(false);
     expect(rest.holds('the rest', 7)).toBe(true);
@@ -380,7 +369,6 @@ describe('RichMessageBubble Read More lifecycle', () => {
     expect(await shown).toBe(true);
     expect(richMessageMocks.readPage()?.blocks).toBe(whole.blocks);
     expect(getRichQuoteRest(host.firstElementChild)).toBeUndefined();
-    // * the jump leaves the focus where it was, with the a11y layer too
     expect(document.activeElement).toBe(document.body);
 
     unmount();
@@ -406,13 +394,11 @@ describe('RichMessageBubble width', () => {
     ), host);
     const wrapper = host.firstElementChild as HTMLElement;
     const isFull = () => [...wrapper.classList].some((name) => /RichMessageWrapperFull/.test(name));
-    // * the bubble is told too: on a phone it takes the whole width with it
     const isBubbleFull = () => !!layouts[layouts.length - 1]?.fullWidth;
 
     expect(isFull()).toBe(false);
     expect(isBubbleFull()).toBe(false);
 
-    // a bot edits the message in place: a board comes in, and the width follows it
     setCurrent({...page(value), blocks: [...value.blocks, {_: 'pageBlockTable', pFlags: {}, title: {_: 'textEmpty'}, rows: []}]});
     await Promise.resolve();
     expect(isFull()).toBe(true);
@@ -480,7 +466,6 @@ describe('RichMessageBubble time over its last media', () => {
     await Promise.resolve();
     expect(mounted.overMedia()).toBe(true);
 
-    // * gone (a translation shown as text instead): the bubble takes the time back
     mounted.dispose();
     expect(mounted.overMedia()).toBe(false);
   });
@@ -495,7 +480,6 @@ describe('RichMessageBubble time over its last media', () => {
     const [coming, setComing] = createSignal(true);
     const streaming = mount({rich: final, page: () => page(final), showTail: coming});
     expect(streaming.overMedia()).toBe(false);
-    // * the answer finishes: its tail goes, and the time goes over the media
     setComing(false);
     await Promise.resolve();
     expect(streaming.overMedia()).toBe(true);
@@ -508,13 +492,11 @@ describe('RichMessageBubble time over its last media', () => {
     const {host, layout, dispose} = mount({rich: part, page: () => page(part)});
 
     const button = host.querySelector('button');
-    // * in the text, after the page's blocks, not beside them at the bubble's edge
     expect(host.querySelector('[data-instant-view-blocks]').contains(button)).toBe(true);
     expect(layout().timeSlot).toBeTruthy();
     expect(layout().timeSlot.parentElement).toBe(button.parentElement);
     expect(layout().timeText).toBeTruthy();
 
-    // * opened, the line is gone and the time with it
     button.click();
     await vi.waitFor(() => expect(host.querySelector('button')).toBeNull());
     expect(layout().timeSlot).toBeUndefined();

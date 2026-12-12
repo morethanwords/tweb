@@ -86,7 +86,6 @@ const AutoDeleteMessages = () => {
     });
   };
 
-  // * the period picked here, saved or not yet, the way Android hands it to its picker
   const applyToExistingLink = anchorCallback(() => applyAutoDeleteToChats(tab.managers, period()));
 
   return (

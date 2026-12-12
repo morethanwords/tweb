@@ -8,8 +8,6 @@ import type {WallPaper} from '@layer';
 import type {MockInstance} from 'vitest';
 import {setAppSettingsSilent} from '@stores/appSettings';
 
-// * the cache answers nothing - as for the default pattern in an account the tab switched to in place, which
-// * never had it put in. A few misses, then an answer, so that code which asks without end still finishes
 function mockCacheMisses() {
   let calls = 0;
   return vi.spyOn(ChatBackgroundStore, 'getBackground').mockImplementation(() => {
@@ -25,7 +23,6 @@ function setUp(wallPaperSlug?: string) {
     });
   }
 
-  // * as in the app: the theme is the settings store's own node (`getTheme`), which nothing writes to directly
   setAppSettingsSilent({theme: 'day', themes: [theme]});
   const host = {
     managers: {},
@@ -36,7 +33,6 @@ function setUp(wallPaperSlug?: string) {
   return {theme: themeController.getTheme(), host};
 }
 
-// * the cache asked this many times, then the background put on once, with these arguments
 function expectPutOn(
   getBackground: MockInstance,
   host: ReturnType<typeof setUp>['host'],
@@ -74,7 +70,6 @@ test('a wallpaper that cannot be had is looked up once, and the one chosen stays
   await host.setCurrentBackground(false, true);
 
   expectPutOn(getBackground, host, 1, true, undefined);
-  // * a failure now (the cache, the server) is not one for good: it is asked for again next time
   expect(getWallPaperSlug(theme)).toBe('custom-wallpaper');
 });
 

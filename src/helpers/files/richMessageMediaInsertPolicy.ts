@@ -113,7 +113,6 @@ export function groupRichMessageMediaEntries<T extends {
   type: RichMessageMediaFileType
 }>(entries: T[]) {
   const groups: T[][] = [];
-  // photos and videos make an album; a file and an audio stand alone
   const visual = ({type}: T) => type === 'photo' || type === 'video';
   entries.forEach((entry) => {
     const previous = groups[groups.length - 1];

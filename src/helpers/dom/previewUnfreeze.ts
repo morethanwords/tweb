@@ -1,19 +1,6 @@
 import {IS_PREVIEW, IS_SANDBOX_PAGE} from '@config/debug';
 
-/*
- * The preview tab runs permanently hidden, and Chrome throttles DOM timers in
- * hidden tabs down to one wake-up per minute (or freezes them outright) — so
- * every setTimeout-driven flow (transitions, queues, previewRaf's rAF shim)
- * eventually stalls. Worker threads are exempt from that throttling, so under
- * the preview flag every window timer is re-driven by a tiny inline worker:
- * the page executes timer callbacks in response to worker messages, which are
- * delivered immediately regardless of visibility.
- *
- * The Page Visibility API is spoofed to 'visible' as well, so the app never
- * pauses media, animations or polling the way it would in a real background
- * tab. Must be imported before any other module (see src/index.ts) so no code
- * captures the native timers. Production builds fold all of this away.
- */
+// The preview tab runs hidden and Chrome throttles its timers to one wake-up a minute, stalling every setTimeout-driven flow, so under the preview flag every window timer is re-driven by a tiny inline worker (workers are exempt). Page Visibility is spoofed to 'visible' too. Must be imported before any other module so nothing captures the native timers.
 if((IS_PREVIEW || IS_SANDBOX_PAGE) && typeof(window) !== 'undefined') {
   type StoredTimer = {callback: (...args: any[]) => void, args: any[], isInterval?: boolean};
 
@@ -73,7 +60,6 @@ if((IS_PREVIEW || IS_SANDBOX_PAGE) && typeof(window) !== 'undefined') {
   }) as any;
   window.cancelIdleCallback = clear as any;
 
-  // * pretend the tab is visible and focused, so nothing pauses itself
   const defineGetter = (object: any, property: string, value: any) => {
     try {
       Object.defineProperty(object, property, {get: () => value, configurable: true});

@@ -1,8 +1,3 @@
-/*
- * The camera and the microphone are asked for once at a time (getStreamCached keeps the ask for a second one). An ask
- * the browser refuses (no access to the device) is the asker's to hear of, through what it awaits: the copy kept for a
- * second ask is no unhandled rejection of its own.
- */
 import {describe, expect, it, vi} from 'vitest';
 import collectUnhandledRejections from '@/tests/helpers/collectUnhandledRejections';
 import deferred from '@/tests/helpers/deferred';

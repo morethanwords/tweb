@@ -1,6 +1,5 @@
 import type {Message, ReplyMarkup} from '@layer';
 
-/** An empty message a bot sent to a private chat (id and mid alike), carrying `reply_markup` */
 export function makeBotMessage(mid: number, peerId: PeerId, botId: UserId, reply_markup: ReplyMarkup): Message.message {
   return {
     _: 'message',

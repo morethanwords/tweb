@@ -23,8 +23,6 @@ export const STICKERS_LOCAL_IDS: {[key in STICKERS_LOCAL_ID]: STICKER_LOCAL_SET_
 
 export const STICKERS_LOCAL_IDS_SET: Set<STICKER_LOCAL_SET_ID> = new Set(Object.values(STICKERS_LOCAL_IDS) as any);
 
-// let TEST_FILE_REFERENCE_REFRESH = true;
-
 export type MyStickerSetInput = Exclude<InputStickerSet, InputStickerSet.inputStickerSetEmpty>;
 
 export type MyMessagesStickerSet = MessagesStickerSet.messagesStickerSet;

@@ -1,10 +1,3 @@
-/*
- * A StreamManager analyses only our own microphone (the speaking indicator for
- * "you"); remote levels come from RTP. Its AudioContext is created with the
- * first microphone track — a camera/screen-only manager has none — and `stop()`
- * used to only stop the tracks, leaving a running audio thread and its analyser
- * graph behind.
- */
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import StreamManager from '@lib/calls/streamManager';
 

@@ -6,13 +6,7 @@ const rules: Set<() => void> = new Set();
 let watchingWindow: boolean;
 
 /**
- * A rule of its own, in a `<style>` put into `parent`, for giving properties to just the elements
- * `selector` matches. A custom property set on a container is worked out anew for every element in
- * it - a chat, a chat list: a thousand elements and more - while a rule changed through the CSSOM has
- * only the elements it matches restyled (with a registered custom property that is not inherited,
- * only them and not what is inside them). Writing the `<style>`'s text instead would have the page
- * take the sheet in anew each time. The `<style>` goes with `parent` wherever it is moved, a Document
- * PiP window included. `remove` takes it away, with `parent` still in use.
+ * A rule of its own for the elements `selector` matches: a custom property set on a container is worked out for every element in it, while a rule changed through the CSSOM restyles only the matches; writing the `<style>`'s text would make the page take the sheet in anew each time. `remove` takes it away.
  */
 export default function createStyleRule(parent: HTMLElement, selector: string) {
   const style = document.createElement('style');

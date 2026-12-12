@@ -1,11 +1,3 @@
-/*
- * A worker makes the managers of every slot once, for the account each slot holds as it starts, and Web A signs accounts
- * in and out of the same slots while the worker lives on. Managers made for an account that has left its slot since keep
- * all of it - its chats, its state, the key it talked over - so a tab uses a slot's managers only while they act for the
- * session the slot holds now: nobody, in a slot nobody is signed in to. Otherwise they go as a session the server refused
- * goes, with nothing signed out and no slot touched, and every tab of the worker starts again with a worker that reads the
- * slot as it is: the tab that asked where it was going, and one that was adding an account goes on with it once back.
- */
 import {storage, clearStorage} from '@/tests/helpers/sessionStorageFake';
 import pause from '@helpers/schedulers/pause';
 import deferredPromise from '@helpers/cancellablePromise';
@@ -19,16 +11,10 @@ import type {ActiveAccountNumber} from '@lib/accounts/types';
 import {setURLAccount} from '@lib/accounts/constants';
 
 const tab = vi.hoisted(() => ({
-  // * the slots' restarts the tab has made just now (appNavigationController.takeReloadTurn, by key)
   reloadTurnsTaken: new Set<string>(),
-  // * where the tab starts again as the managers of a slot go, and the account session it asked in
-  // * (apiManagerProxy.startAgainAt)
   startsAgainAt: undefined as {url: string, session: AccountSession},
-  // * the tab is on its way to start again (apiManagerProxy.isStartingAgain)
   startingAgain: false,
-  // * where the tab has started again itself (appNavigationController.reload)
   reloads: [] as string[],
-  // * whether the passcode is on cannot be read: a sign-out fails half way
   passcodeUnread: false
 }));
 
@@ -68,22 +54,15 @@ vi.mock('@lib/apiManagerProxy', () => ({
 const ALICE = 1000;
 const BOB = 2000;
 const CAROL = 3000;
-// * whom the tab shows
 const OWN = 4000;
 const SLOT = 2 as ActiveAccountNumber;
-// * the tab's address on the slot
 const SLOT_URL = (() => {
   const url = new URL('https://web.telegram.org/k/');
   setURLAccount(url, SLOT);
   return url.href;
 })();
-// * the sign-in screens of the account being added are up
 const STILL_ADDING = () => true;
 
-/**
- * The worker's managers of the slot, made for `userId` (nobody: undefined) as the worker started, talking over its key:
- * `startedAgain`, the sign-outs they have told the tabs of; `requests`, what they have sent
- */
 async function managersMadeFor(userId?: number, accountNumber = SLOT) {
   const startedAgain: object[] = [];
   const requests: string[] = [];
@@ -100,25 +79,21 @@ async function managersMadeFor(userId?: number, accountNumber = SLOT) {
   return {apiManager, startedAgain, requests, userId};
 }
 
-/** Alice in the slot, and the worker's managers of it made for her */
 function managersOfAliceInSlot() {
   storage.values[`account${SLOT}`] = record(ALICE);
   return managersMadeFor(ALICE);
 }
 
-/** Alice's managers of the slot, with Web A having signed her out of it */
 async function managersOfAliceSignedOut() {
   const alices = await managersOfAliceInSlot();
   delete storage.values[`account${SLOT}`];
   return alices;
 }
 
-/** The managers have gone as nothing signed out: every tab of the worker starts again, from the slot where they were */
 const wentFromSlot = (managers: {startedAgain: object[], userId: number}, accountNumber = SLOT) => vi.waitFor(() => {
   expect(managers.startedAgain).toEqual([{accountNumber, userId: managers.userId, slotsStay: true, slotLeft: true}]);
 });
 
-/** The tab has let go of Alice's managers of the slot, Web A having signed her out of it: every tab has started again */
 async function startedAgainForAlice() {
   const alices = await managersOfAliceSignedOut();
   expect(await isSlotServed(SLOT, alices as any)).toBe(false);
@@ -126,18 +101,15 @@ async function startedAgainForAlice() {
   return alices;
 }
 
-/** Nothing for the tab to go on with after a start, nor a minute to wait for one */
 function nothingAfterStart() {
   expect(tab.startsAgainAt).toBeUndefined();
   expect(takeAddAccountAfterStart()).toBe(false);
   expect(tab.reloadTurnsTaken.size).toBe(0);
 }
 
-// * as the storage fake writes
 const write = storage.set.getMockImplementation();
 
 beforeEach(() => {
-  // * a new worker for each test
   vi.resetModules();
   clearStorage();
   // * a write reaches the tabs a moment later than a read
@@ -179,7 +151,6 @@ describe('the managers of a slot serve it', () => {
     const {apiManager} = await managersMadeFor();
     expect(await apiManager.servesSlot()).toBe(true);
 
-    // * a sign-in begun here keeps its DC apart, with no user yet
     storage.values[`account${SLOT}`] = {sign_in_dc_id: 2};
     expect(await apiManager.servesSlot()).toBe(true);
 
@@ -197,7 +168,6 @@ describe('the managers of a slot serve it', () => {
     const {apiManager} = await managersMadeFor();
     const {default: AccountController} = await import('@lib/accounts/accountController');
 
-    // * as ApiManager.setUserAuth goes: the user is announced, and the slot is written
     (apiManager as any).rootScope.myId = BOB;
     const recorded = AccountController.update(SLOT, {userId: BOB, dcId: 2});
     expect(await apiManager.servesSlot()).toBe(true);
@@ -211,8 +181,6 @@ describe('the managers of a slot serve it', () => {
   });
 
   test('that go when told to, as a session the server refused goes - with nothing signed out, wherever the session stands now', async() => {
-    // * Alice signed out elsewhere: Web A has put Bob in her slot... while a sign-out in another worker moved her session
-    // * into the first slot, where it lives on
     storage.values.account1 = record(ALICE);
     storage.values[`account${SLOT}`] = record(BOB, {dc2_auth_key: OTHER_AUTH_KEY});
     const alices = await managersMadeFor(ALICE);
@@ -234,7 +202,6 @@ describe('the managers of a slot serve it', () => {
   test('that go when told to while another account of the worker signs out, start the tabs again once that one is done too', async() => {
     storage.values.account1 = record(CAROL);
     const carols = await managersMadeFor(CAROL, 1);
-    // * the server does not answer Carol's sign-out: it is done without it a while later
     (carols.apiManager as any).invokeApi = () => new Promise(noop);
     const alices = await managersOfAliceSignedOut();
 
@@ -243,7 +210,6 @@ describe('the managers of a slot serve it', () => {
     await pause(300);
     expect(alices.startedAgain).toEqual([]);
 
-    // * Web A has signed Carol out meanwhile: her sign-out moves no slot either
     delete storage.values.account1;
     await vi.waitFor(() => expect(carols.startedAgain).toHaveLength(1), {timeout: 3000});
     await wentFromSlot(alices);
@@ -274,10 +240,8 @@ describe('a tab', () => {
 
     expect(await isSlotServed(SLOT, alices as any, {addAccount: STILL_ADDING})).toBe(false);
     await wentFromSlot(alices);
-    // * where any tab goes: its own account stays
     expect(tab.startsAgainAt).toBeUndefined();
 
-    // * back: the account is added on, once
     expect(takeAddAccountAfterStart()).toBe(true);
     expect(takeAddAccountAfterStart()).toBe(false);
   });
@@ -306,7 +270,6 @@ describe('a tab', () => {
     const managers = {apiManager: {servesSlot: (go?: boolean) => go ? Promise.resolve(false) : answer}};
 
     const served = isSlotServed(SLOT, managers as any, {addAccount: STILL_ADDING, url: new URL(SLOT_URL)});
-    // * the tab switches to another account before the worker's answer
     setCurrentAccount(3);
     answer.resolve(false);
 
@@ -369,7 +332,6 @@ describe('a tab', () => {
   test('started again for the slot just now and still finding its managers another account\'s, does nothing through them - and goes on, starting', async() => {
     await startedAgainForAlice();
 
-    // * the managers a worker started since has made for the slot, still not of the account it holds
     const alices = await managersMadeFor(ALICE);
     expect(await isSlotServed(SLOT, alices as any, {addAccount: STILL_ADDING})).toBe(false);
     expect(await isSlotServed(SLOT, alices as any, {url: new URL(SLOT_URL)})).toBe(false);
@@ -445,7 +407,6 @@ describe('a tab', () => {
         expect(tab.reloads).toEqual([SLOT_URL]);
         expect(served).toBeUndefined();
 
-        // * started again itself, and still no restart
         starting();
         await vi.advanceTimersByTimeAsync(31e3);
         expect(tab.reloads).toEqual([SLOT_URL]);
@@ -461,7 +422,6 @@ describe('a tab', () => {
       await vi.advanceTimersByTimeAsync(20e3);
       expect(tab.reloads).toEqual([]);
 
-      // * told late, after the tab went on - and switched to another account
       tab.reloadTurnsTaken.clear();
       tab.startingAgain = false;
       const answer = deferredPromise<boolean>();

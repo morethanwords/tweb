@@ -18,7 +18,6 @@ describe('the QR field\'s drag', () => {
     document.body.replaceChildren();
   });
 
-  // * Document PiP: the app's window is switched before its DOM moves there, and back the same way
   it('follows the press in the window the screen stands in after the app has moved', async() => {
     const iframe = document.createElement('iframe');
     document.body.append(iframe);
@@ -41,7 +40,6 @@ describe('the QR field\'s drag', () => {
     expect(inPip.mock.calls.map(([type]) => type)).toContain('pointermove');
     expect(inTab.mock.calls.map(([type]) => type)).not.toContain('pointermove');
 
-    // * and back in the tab
     setAppWindow(window);
     document.body.append(surface);
     await Promise.resolve();

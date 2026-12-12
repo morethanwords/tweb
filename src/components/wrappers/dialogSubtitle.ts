@@ -29,7 +29,6 @@ export default async function renderDialogSubtitleParts(options: {
   withoutMessageIcon?: boolean,
   prependPeerId?: PeerId,
   middleware: MiddlewarePromise,
-  /** the lifetime of what the parts hold, the custom emoji of the text among them */
   wrapMiddleware?: Middleware,
   textColor: string,
   messageRenderer?: MessageRenderer,
@@ -76,21 +75,15 @@ export default async function renderDialogSubtitleParts(options: {
     willPrepend.push(...options.mediaParts);
   }
 
-  // * the names the preview opens with: who wrote, then the chat they wrote in.
-  // * The arrow points from the one into the next and the last of them hands the
-  // * line over to the message with a colon — so a lone chat name keeps the
-  // * arrow (it is not someone speaking) while a lone sender keeps the colon.
   const names: (Promise<HTMLElement> | HTMLElement)[] = [];
   const withChatName = !!options.prependPeerId;
   let draftLabel: HTMLElement;
-  // * a business bot writes in a private chat for its owner: it is named, as anyone writing in a group is
   const businessBotId = lastMessage?._ === 'message' && lastMessage.via_business_bot_id;
 
   if(draftMessage) {
     const span = document.createElement('span');
     span.classList.add('danger');
     span.append(i18n('Draft'), ': ');
-    // * not a name — it labels the message and stays right in front of it
     draftLabel = span;
   } else if(
     lastMessage?._ === 'message' &&
@@ -167,7 +160,6 @@ export default async function renderDialogSubtitleParts(options: {
 
   willPrepend.unshift(...names);
 
-  // * the row's title names the sender: a transfer's line leaves the name out
   const wrapOptions: Partial<
     WrapMessageForReplyOptions & WrapRichTextOptions
   > = {textColor, middleware: options.wrapMiddleware, compact: 'list'};
@@ -207,10 +199,6 @@ export default async function renderDialogSubtitleParts(options: {
   return [...resolvedPrepend, fragment].map((part, idx, parts) => {
     const span = document.createElement('span');
     span.classList.add('dialog-subtitle-span');
-    // * every part isolates its own direction, so an RTL name or message reads
-    // * correctly without reordering the parts around it — that is what the
-    // * subtitle used a flex row for, at the cost of a separate ellipsis per
-    // * part; as one inline line it is elided once, at the end
     span.dir = 'auto';
     if(idx === parts.length - 1) {
       span.classList.add('dialog-subtitle-span-last');

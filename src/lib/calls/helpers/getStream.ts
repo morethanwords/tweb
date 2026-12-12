@@ -4,13 +4,7 @@ import {logger} from '@lib/logger';
 
 const log = logger('getStream');
 
-// The single chokepoint for call-related `getUserMedia` calls. Every call
-// path (P2P + group + previews) goes through here, so the stale-device-id
-// recovery logic lives in exactly one place.
-//
-// Two browsers raise different names for the same "deviceId.exact no longer
-// matches a physical device" condition: Chromium / Safari say
-// `OverconstrainedError`, Firefox says `NotFoundError`.
+// A stale exact device id gives `NotFoundError` in Firefox and `OverconstrainedError` in Chromium and Safari.
 function isMissingDeviceError(err: unknown): boolean {
   if(!err || typeof err !== 'object') return false;
   const name = (err as {name?: unknown}).name;
@@ -29,9 +23,7 @@ function stripDeviceId<T extends boolean | MediaTrackConstraints | undefined>(
 
 function applyMuted(stream: MediaStream, muted: boolean | undefined): MediaStream {
   if(muted !== undefined) {
-    // `muted` is the voice-call microphone intent. A combined audio+video
-    // acquisition must not silently disable the camera when the user joins
-    // muted but explicitly chose to keep video on.
+    // A combined audio+video acquisition must not disable the camera when the user joins muted.
     stream.getAudioTracks().forEach((track) => track.enabled = !muted);
   }
   return stream;
@@ -52,26 +44,8 @@ function clearStaleDeviceId(kind: 'microphoneId' | 'cameraId', requestedDeviceId
   return true;
 }
 
-// Acquire a media stream for the call subsystem with self-healing fallback
-// when the persisted device id is stale.
-//
-// Recovery uses an **incremental** retry so a working preference isn't
-// thrown out alongside a dead one:
-//   1. Try the requested constraints unchanged.
-//   2. If they fail with the missing-device error AND both audio and video
-//      asked for an exact deviceId, retry keeping audio's deviceId but
-//      dropping video's. On success the camera was the culprit — clear
-//      cameraId, keep microphoneId.
-//   3. If step 2 also reports a missing device, try the symmetric probe: keep
-//      video's exact deviceId and drop audio's. On success only the microphone
-//      was stale, so cameraId survives.
-//   4. Otherwise (single-deviceId failure, or both probes failed) drop every
-//      requested deviceId, clear the matching appSettings fields, and retry on
-//      OS defaults.
-//
-// `muted` is only honoured if explicitly provided — leaving it `undefined`
-// means "don't touch track enabled flags" (callers that don't care about
-// muted state can skip the second argument).
+// Incremental retry so a working preference is not thrown out with a dead one: probe each exact deviceId separately
+// before dropping all. `muted: undefined` leaves the tracks' enabled flags alone.
 export default async function getStream(
   constraints: MediaStreamConstraints,
   muted?: boolean
@@ -86,15 +60,10 @@ export default async function getStream(
     const requestedMicrophoneId = getRequestedDeviceId(constraints.audio);
     const requestedCameraId = getRequestedDeviceId(constraints.video);
 
-    // Nothing to fall back FROM — propagate the original error so the caller
-    // surfaces it (this is a real "no device at all" condition, not a stale
-    // persisted choice).
     if(!audio.stripped && !video.stripped) throw err;
 
     log.warn('saved device id is stale, attempting fallback', {audioHadDeviceId: audio.stripped, videoHadDeviceId: video.stripped, error: (err as {name?: string})?.name});
 
-    // Both had deviceId — try keeping audio first; if that succeeds, the
-    // camera was the only stale device and the mic preference survives.
     if(audio.stripped && video.stripped) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
@@ -108,10 +77,6 @@ export default async function getStream(
         if(!isMissingDeviceError(err2)) throw err2;
       }
 
-      // The first probe only proved that keeping audio still fails. Preserve a
-      // working camera preference by trying the mirror image before clearing
-      // both ids; a stale microphone plus a valid camera is a common USB/headset
-      // hot-unplug case.
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: audio.value,
@@ -122,7 +87,6 @@ export default async function getStream(
         return applyMuted(stream, muted);
       } catch(err3) {
         if(!isMissingDeviceError(err3)) throw err3;
-        // Both exact ids may be stale — fall through to the dual-clear path.
       }
     }
 

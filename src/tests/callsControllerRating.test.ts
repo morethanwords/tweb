@@ -1,11 +1,3 @@
-/*
- * The rating prompt a 1-on-1 call ends with. The server asks for it with `need_rating` on the
- * call's phoneCallDiscarded; like iOS (`PresentationCall`: `callWasActive`), only a call that had
- * connected is offered — once — and it is rated by the input the instance kept, since the
- * discarded constructor carries no access hash. A call we hang up ourselves has left the
- * controller's map by the time the server's discarded update comes back, and must still be found.
- */
-
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const mocks = vi.hoisted(() => {
@@ -32,7 +24,6 @@ const mocks = vi.hoisted(() => {
     private inputPhoneCall: any;
     private listeners = new Map<string, Set<Listener>>();
 
-    // the account the controller bound the call to: its managers and identity are the call's own
     public managers: any;
     public accountNumber: number;
     public myId: PeerId;
@@ -226,7 +217,6 @@ function dispatchDiscarded(pFlags: {need_rating?: true, video?: true}, reason: o
   });
 }
 
-/** The prompt waits for the call panel to go first; let that pass. */
 async function settle() {
   await vi.advanceTimersByTimeAsync(1000);
 }
@@ -247,12 +237,10 @@ describe('CallsController call rating', () => {
 
     await dispatchDiscarded({need_rating: true});
     expect(instance.hangUpCalls).toEqual([[{_: 'phoneCallDiscardReasonHangup'}, true]]);
-    // not before the panel had its moment to close
     expect(mocks.showRateCallPopup).not.toHaveBeenCalled();
 
     await settle();
     expect(mocks.showRateCallPopup).toHaveBeenCalledTimes(1);
-    // * rated on the call's account
     expect(mocks.showRateCallPopup).toHaveBeenCalledWith({call: INPUT_PHONE_CALL, isVideo: false, managers: instance.managers});
   });
 
@@ -269,14 +257,12 @@ describe('CallsController call rating', () => {
     const {controller, instance} = createCall({connected: true});
 
     await instance.hangUp('phoneCallDiscardReasonHangup');
-    // closed and gone from the map before phone.discardCall answers
     expect(controller.getCallByUserId(123 as UserId)).toBeUndefined();
 
     await dispatchDiscarded({need_rating: true, video: true});
     await settle();
 
     expect(mocks.showRateCallPopup).toHaveBeenCalledTimes(1);
-    // * rated on the call's account
     expect(mocks.showRateCallPopup).toHaveBeenCalledWith({call: INPUT_PHONE_CALL, isVideo: true, managers: instance.managers});
   });
 
@@ -306,7 +292,6 @@ describe('CallsController call rating', () => {
 
     await dispatchDiscarded({need_rating: true});
     await dispatchDiscarded({need_rating: true});
-    // the engine reporting its transport closed walks the instance to CLOSED once more
     instance.overrideConnectionState(CALL_STATE.CLOSED);
     await dispatchDiscarded({need_rating: true});
     await settle();

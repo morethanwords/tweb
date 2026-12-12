@@ -4,11 +4,6 @@ import {ChatType} from '@components/chat/chatType';
 import '@helpers/peerIdPolyfill';
 import type {Message, PeerSettings} from '@layer';
 
-/**
- * A game's card is its button as much as the one under the message: a press on it plays the game. A sender whose
- * links and buttons the chat holds back (one it still offers to report or block) gets the card without its action.
- */
-
 vi.mock('@components/wrappers/getPeerTitle', () => ({default: async() => ''}));
 vi.mock('@components/generateTitleIcons', () => ({default: async() => ({elements: [] as HTMLElement[]})}));
 
@@ -17,7 +12,6 @@ let ChatBubbles: typeof import('@components/chat/bubbles').default;
 beforeAll(async() => {
   ChatBubbles = (await loadChatBubbles()).bubbles.default;
   (await import('@stores/appState')).setAppStateSilent('appConfig', {});
-  // * the bubble's time is formatted in the language's locale
   await (await import('@lib/langPack')).default.getCacheLangPackAndApply();
 }, LOAD_CHAT_BUBBLES_TIMEOUT);
 
@@ -51,7 +45,6 @@ function makeHarness(peerSettings: PeerSettings) {
   return {harness, playGame};
 }
 
-/** A game the other side of a private chat sent through an inline bot */
 async function renderGame(peerSettings: PeerSettings, changes: Partial<Message.message> = {}) {
   const message = {
     _: 'message',
@@ -100,12 +93,10 @@ test('a game\'s card plays the game', async() => {
 test('the card of a game from a sender whose buttons are held back plays nothing', async() => {
   const {bubble, card, press, playGame} = await renderGame(unknownSender);
 
-  // * what the game is stays: its title and description
   expect(card.textContent).toContain('Lumberjack');
   expect(card.textContent).toContain('Beat my score!');
   expect(card.querySelector('.webpage-footer')).toBeNull();
   expect(card.tagName).toBe('DIV');
-  // * the mark the bubble is drawn again by once the sender is known
   expect(bubble.dataset.hiddenLinks).toBe('1');
 
   press();
@@ -123,7 +114,6 @@ test('a game the account sent to such a sender keeps its card', async() => {
 });
 
 test('a game with a text of its own is drawn again once its sender turns out unknown', () => {
-  // * the text is a Solid body, which takes a change of the policy where it stands; the card is the bubble's own
   const message = {
     _: 'message',
     mid: 1,

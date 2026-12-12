@@ -1,9 +1,3 @@
-/*
- * A private chat's own wallpaper: the picker and the preview before it is applied.
- *
- * Popup modules are imported inside `open()` — see the note in `confirmations.ts`.
- */
-
 import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 import {defineStories} from '../registry';
@@ -65,6 +59,4 @@ defineStories('Chat wallpaper', [
   }
 ]);
 
-// The sandbox reloads on an edit anyway (watchForEdits). Accepting here keeps an edit of a popup this story imports
-// from climbing through the story to the app's root once the sandbox has been opened on the dev server.
 if(import.meta.hot) import.meta.hot.accept();

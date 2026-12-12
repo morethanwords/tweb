@@ -1,8 +1,5 @@
-// A browser never settles an operation of a connection that its close() overtakes: Firefox none of them, Chrome
-// none but getStats and a sender's replaceTrack. Whatever waits for one would wait for good - a screen share stopped
-// while it starts holds the queue behind it, a microphone opened as the call ends is never let go of. A connection
-// made through settleOnClose rejects them instead, as it does an operation asked of it once closed. Only what is
-// still in flight is kept for that, so a long call keeps no finished negotiation.
+// A browser never settles operations a close() overtakes (Firefox none, Chrome all but getStats and replaceTrack), so whatever
+// waits would wait for good. A connection made here rejects them; only in-flight ones are kept.
 const inFlight: WeakMap<RTCPeerConnection, Set<(reason: unknown) => void>> = new WeakMap();
 
 const OPERATIONS = ['createOffer', 'createAnswer', 'setLocalDescription', 'setRemoteDescription', 'addIceCandidate'] as const;
@@ -41,7 +38,6 @@ export default function settleOnClose<T extends RTCPeerConnection>(connection: T
   return connection;
 }
 
-// A sender's replaceTrack, ended with its connection made through settleOnClose.
 export function replaceTrackUntilClosed(
   connection: RTCPeerConnection | undefined,
   sender: RTCRtpSender,

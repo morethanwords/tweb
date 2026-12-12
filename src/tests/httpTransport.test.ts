@@ -1,10 +1,3 @@
-/*
- * The HTTPS transport: an answer is read as it comes and no further than the longest packet the server sends (the
- * browser has inflated it already, so what went over the wire does not bound it), the body of a refused request is
- * not read at all, and a plain request the server refuses is refused to its sender instead of being sent again for
- * ever - over HTTP the transport error comes as the status code.
- */
-
 import pause from '@helpers/schedulers/pause';
 import HTTP from '@lib/mtproto/transports/http';
 
@@ -15,7 +8,6 @@ vi.mock('@lib/mtproto/transports/controller', () => ({
 
 const CHUNK = 64 * 1024;
 
-/** A body of `length` zeros for every request, given out a chunk at a time; `pulled` counts the bytes read out of them. */
 function answerWith(status: number, length: number, chunk = CHUNK) {
   const body = {pulled: 0};
   const makeStream = () => {
@@ -42,7 +34,6 @@ function answerWith(status: number, length: number, chunk = CHUNK) {
 
 const request = new Uint8Array(40);
 
-/** The length of the answer a request got, or what it failed with. */
 const outcome = (promise: Promise<Uint8Array>) => promise.then(
   (packet) => packet.byteLength,
   (err: any) => err instanceof Response ? 'status ' + err.status : err?.type ?? err
@@ -50,7 +41,6 @@ const outcome = (promise: Promise<Uint8Array>) => promise.then(
 
 function makeTransport(withNetworker: boolean) {
   const http = new HTTP(2, 'https://test', '-test');
-  // * what a networker that takes the transport leaves it with
   if(withNetworker) http.noScheduler = true;
   return http;
 }
@@ -75,7 +65,6 @@ describe('the length of an answer', () => {
   test('to a networker: a file part goes through, far more than that is not read on', async() => {
     const http = makeTransport(true);
 
-    // * a file part is 1 MB
     answerWith(200, 2 * 1024 * 1024);
     expect(await outcome(http.send(request) as any)).toBe(2 * 1024 * 1024);
 
@@ -94,7 +83,6 @@ describe('the length of an answer', () => {
     const http = makeTransport(true);
     const {body} = answerWith(500, 4 * 1024 * 1024);
     expect(await outcome(http.send(request) as any)).toBe('status 500');
-    // * let a read that would have gone on in the background show
     await pause(20);
     expect(body.pulled).toBe(0);
   });

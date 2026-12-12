@@ -1,9 +1,3 @@
-/*
- * Chat, moderation, invites and bot popups.
- *
- * Popup modules are imported inside `open()` — see the note in `confirmations.ts`.
- */
-
 import noop from '@helpers/noop';
 import tsNow from '@helpers/tsNow';
 import setSandboxPremium from '@components/popupSandbox/premium';
@@ -26,7 +20,6 @@ const qrBackdrop = (backdrop_id: number, name: string, center_color: number, edg
   {_: 'shareThemeBackdropOption', backdrop_id, name, center_color, edge_color, pattern_color, text_color}
 );
 
-/** A few of the colours the server serves for a share theme: the default, saturated, a light one and the tuned blue */
 const QR_BACKDROPS = [
   qrBackdrop(1, 'Black', 0x363738, 0x0E0F0F, 0x000000, 0x8C8F91),
   qrBackdrop(2, 'Emerald', 0x4BCB97, 0x137F5D, 0x0A5A40, 0x127A58),
@@ -49,20 +42,16 @@ const QR_PROFILE_ANSWERS = {
   setShareTheme: () => true
 };
 
-/** The emoji panel's presets are custom emoji of a set the fixtures do not have: the panel shows its own chrome only */
 const QR_EMOJI_ANSWERS = {
   appStickersManager: {getStickerSet: (): {documents: any[]} => ({documents: []})},
-  // the installed packs as the server lists them: none
   appEmojiManager: {getCustomEmojis: () => ({_: 'messages.allStickers', hash: 0, sets: [] as any[]}), getCachedCustomEmojiDocuments: (): any[] => []}
 };
 
-/** The own QR code; its stories differ only in what the managers answer */
 const openOwnQrCode = async(ctx: PopupStoryContext) => {
   const {default: showMyQrCodePopup} = await import('@components/popups/myQrCode');
   await showMyQrCodePopup(ctx.peer('self'));
 };
 
-/** `premium`: the popup of an account with Premium (the sandbox's own one may have none), given back as it closes */
 async function openStoriesStealthMode(premium?: boolean) {
   const {default: showStoriesStealthModePopup} = await import('@components/popups/storiesStealthMode');
   await showStoriesStealthModePopup({onClose: premium ? setSandboxPremium(true) : undefined});
@@ -174,7 +163,6 @@ defineStories('Chat & moderation', [
     },
     open: async(ctx) => {
       const {showProfilePhotoReport} = await import('@components/popups/reportAd');
-      // * the photo goes no further than the report, which the sandbox answers
       showProfilePhotoReport(ctx.peer('private'), 'sandbox-photo', 'ReportProfilePhotoTitle');
     }
   },
@@ -246,7 +234,6 @@ defineStories('Chat & moderation', [
     open: openOwnQrCode
   },
   {
-    // a theme with emoji on a colour: the pattern turns and drifts, and the backdrop drags it
     id: 'myQrCodeEmoji',
     title: 'My QR code with emoji',
     managers: {
@@ -263,7 +250,6 @@ defineStories('Chat & moderation', [
     open: openOwnQrCode
   },
   {
-    // a message fee: the pill under the card takes it off with a temporary code
     id: 'myQrCodeFee',
     title: 'My QR code with a message fee',
     managers: {
@@ -287,7 +273,6 @@ defineStories('Chat & moderation', [
     open: openOwnQrCode
   },
   {
-    // no collectible to style the code with: the gifts sheet says so, and offers the gift store
     id: 'myQrCodeNoGifts',
     title: 'My QR code without gifts',
     managers: {
@@ -298,7 +283,6 @@ defineStories('Chat & moderation', [
     open: openOwnQrCode
   },
   {
-    // somebody else's code: their theme, nothing to change
     id: 'myQrCodeOtherUser',
     title: 'QR code of another user',
     managers: {appProfileManager: QR_PROFILE_ANSWERS, ...QR_EMOJI_ANSWERS},
@@ -447,6 +431,4 @@ defineStories('Chat & moderation', [
   }
 ]);
 
-// The sandbox reloads on an edit anyway (watchForEdits). Accepting here keeps an edit of a popup this story imports
-// from climbing through the story to the app's root once the sandbox has been opened on the dev server.
 if(import.meta.hot) import.meta.hot.accept();

@@ -81,11 +81,7 @@ const BusinessLocationForm = (props: {
 
   const canSave = createMemo(() => hasChanges() && !isTooLong() && (isEmpty() || !!trimmedAddress()));
 
-  /**
-   * Resolves to whether the location was saved. The header button closes the tab
-   * once it is; the "unsaved changes" popup does not, since the slider is already
-   * closing the tab — closing it here as well would close the tab beneath it too.
-   */
+  /** Resolves to whether the location was saved. The "unsaved changes" popup must not close the tab: the slider is already closing it. */
   const save = async(close: boolean) => {
     if(saving()) return false;
     setSaving(true);
@@ -147,7 +143,6 @@ const BusinessLocationForm = (props: {
 
   tab.isConfirmationNeededOnClose = useIsConfirmationNeededOnClose({
     hasChanges: canSave,
-    // a failed save keeps the tab open, changes and all
     saveAllSettings: async() => {
       if(!await save(false)) throw new Error('BUSINESS_LOCATION_NOT_SAVED');
     },

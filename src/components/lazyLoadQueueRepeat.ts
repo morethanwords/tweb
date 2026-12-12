@@ -37,15 +37,6 @@ export default class LazyLoadQueueRepeat extends LazyLoadQueueIntersector {
     this.elementsMap.clear();
   }
 
-  /* public async processItem(item: LazyLoadElement) {
-    //await super.processItem(item);
-    await LazyLoadQueueBase.prototype.processItem.call(this, item);
-
-    if(this.lazyLoadMedia.length) {
-      this.processQueue();
-    }
-  } */
-
   public observe(el: LazyLoadElement) {
     this.elementsMap.set(el.div, el);
     super.observe(el);

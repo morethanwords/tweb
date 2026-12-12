@@ -58,7 +58,6 @@ const flush = async() => {
   }
 };
 
-/** Mounts the card, types a first name and presses its button */
 async function mountAndSubmit() {
   const container = document.createElement('div');
   document.body.append(container);

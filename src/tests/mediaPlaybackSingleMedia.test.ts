@@ -21,7 +21,6 @@ describe('AppMediaPlaybackController.setSingleMedia', () => {
     media.pause = vi.fn(() => {
       paused = true;
     });
-    // a playlist track that has gone from the controller's registry by the time the recording ends
     controller.playingMedia = media;
     controller.playingMediaType = 'audio';
     controller.go = vi.fn(() => true);

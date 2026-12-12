@@ -89,7 +89,6 @@ export function getBoostsOverviewItems(boostsStatus: PremiumBoostsStatus) {
     value: makeAbsStats(boostsStatus.next_level_boosts - boostsStatus.boosts)
   }];
 
-  // * the premium audience is optional in the status
   return items.filter((item) => item.value);
 }
 

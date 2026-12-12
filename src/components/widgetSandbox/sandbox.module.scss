@@ -6,9 +6,6 @@
 $panel-room: calc(var(--sandbox-panel-width, 20rem) + 1rem);
 $narrow: 50rem;
 
-// The widget sandbox's stage: the widgets in a column of a message's width, clear of the panel on the left
-// (the popup sandbox's, $panel-room) and over a running app when opened from inside one. The panel stands at the left
-// edge in either direction (popupSandbox/sandbox.module.scss, .Dock), so the room kept for it is on the left too.
 .Stage {
   position: fixed;
   inset: 0;
@@ -47,12 +44,10 @@ $narrow: 50rem;
   margin: 0 auto 1rem;
 }
 
-// what a message draws around its widget: the time over it is placed against it
 .Bubble {
   position: relative;
 }
 
-// the time over the widget's bottom corner, as the chat's floating time over media (`.time.is-floating`)
 .Time {
   @include floating-time;
   font-size: var(--messages-time-text-size);
@@ -82,14 +77,11 @@ $narrow: 50rem;
   color: var(--secondary-text-color);
 }
 
-// The Bench view (benchView.tsx): its switches and the table, and the box its widgets run in while it measures them (a
-// grid of the bench's own, bench.ts).
 .Bench {
   display: flex;
   flex-direction: column;
   gap: .75rem;
   max-width: 72rem;
-  // clear of the panel's Hide toggle
   margin: 2rem auto 0;
 }
 
@@ -177,8 +169,6 @@ $narrow: 50rem;
   font-size: .8125rem;
 }
 
-// the lower half of the window, clear of the panel as the stage's content is (.Stage's room for it): the widgets measured
-// all in sight, none under the panel, which stands over the stage
 .BenchBox {
   position: fixed;
   inset: 50vh 0 0 $panel-room;

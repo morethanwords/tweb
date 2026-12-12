@@ -9,17 +9,13 @@ const CHANNEL_ID = 300;
 
 type TopicsUnread = Awaited<ReturnType<DialogsStorage['getForumUnreadCount']>>;
 
-// * what is unread of a forum is its topics, of one shown as messages its messages (`view_forum_as_messages`): the
-// * switch, made here or elsewhere, changes what its folders count and what its row shows
 describe('a forum switched to be shown as messages', () => {
-  // * `topics`: what of its topics is unread - none, by default; a promise while they are not loaded
   const setup = (fields: Record<string, any>, initialTopics: TopicsUnread = {count: 0, hasUnmuted: false}) => {
     let topics: TopicsUnread | Promise<TopicsUnread> = initialTopics;
     const {storage, dates} = createAllChatsStorage();
     const forumPeerId = CHANNEL_ID.toPeerId(true);
     Object.assign((storage as any).appPeersManager, {isForum: (peerId: PeerId) => peerId === forumPeerId});
     (storage as any).appChatsManager.getChat = () => ({_: 'channel', id: CHANNEL_ID, pFlags: {megagroup: true, forum: true}});
-    // * the manager's own count, of this storage's topics
     (storage as any).appMessagesManager.getDialogUnreadCount = AppMessagesManager.prototype.getDialogUnreadCount.bind({
       appPeersManager: (storage as any).appPeersManager,
       dialogsStorage: storage
@@ -37,7 +33,6 @@ describe('a forum switched to be shown as messages', () => {
       unread: () => [...storage.getFolder(FOLDER_ID_ALL).unreadPeerIds],
       unreadUnmuted: () => [...storage.getFolder(FOLDER_ID_ALL).unreadUnmutedPeerIds],
       rowsTold: () => dispatchedEvents(dispatchEvent, 'dialog_unread').map(({dialog}) => dialog.peerId),
-      // * the switch, as it comes
       showAsMessages: (enabled: boolean) => (storage as any).onUpdateChannelViewForumAsMessages({_: 'updateChannelViewForumAsMessages', channel_id: CHANNEL_ID, enabled}),
       setTopics: (value: typeof topics) => topics = value
     };

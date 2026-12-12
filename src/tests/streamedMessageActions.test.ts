@@ -12,12 +12,6 @@ import type {Message} from '@layer';
 
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
 
-/**
- * A bot's answer still being streamed in has no id on the server yet: the temporary one it is shown under is the id of
- * the message before it plus a fraction, and rounded it names that message. Nothing that names a message to the server
- * is done to it - not offered, and not done by the shortcuts and popups that pick a message by themselves.
- */
-
 const GROUP_ID = (50 as ChatId).toPeerId(true);
 const BOT_ID = (3 as UserId).toPeerId(false);
 const MEMBER_ID = (2 as UserId).toPeerId(false);
@@ -25,7 +19,6 @@ const MEMBER_ID = (2 as UserId).toPeerId(false);
 const BEFORE_MID = 10;
 const STREAMED_MID = BEFORE_MID + 0.0001;
 
-// * the message before it: another member's
 const memberMessage = {
   _: 'message',
   mid: BEFORE_MID,

@@ -5,11 +5,6 @@ import {AppProfileManager} from '@appManagers/appProfileManager';
 
 vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
 
-// A chat with a blocked user shows "Unblock" in place of the composer, and a blocked bot "Restart". That is read
-// without waiting (isCachedUserBlocked). Once the user's full profile had run out (3 minutes), the read gave nothing
-// while the profile was asked anew: the chat opened with the usual composer, and a profile update meanwhile (a
-// wallpaper, a theme) swapped "Unblock" for it and back. What was known stays known while the new answer comes.
-
 const USER_ID = 2 as UserId;
 
 function setup(options: {full?: 'fresh' | 'expired', blockedUpdate?: boolean}) {
@@ -21,7 +16,6 @@ function setup(options: {full?: 'fresh' | 'expired', blockedUpdate?: boolean}) {
 
   Object.assign(manager as any, {
     usersFull,
-    // * a fresh profile is answered at once, one that ran out is asked anew
     getProfile: (userId: UserId) => options.full === 'fresh' ? usersFull[userId] : new Promise(() => {})
   });
 

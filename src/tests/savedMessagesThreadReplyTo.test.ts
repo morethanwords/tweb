@@ -2,13 +2,6 @@ import {makeReplyInputManager} from '@/tests/helpers/replyInput';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
 import type {MessageSendingParams} from '@appManagers/appMessagesManager';
 
-/**
- * A thread of Saved Messages is the peer its messages came from - My Notes, where one can write, is one's own - not a
- * message. Sent from My Notes, a note went with that peer's id taken for a message's: as the message it replies to and
- * the topic it is in. The server let it pass while no message of Saved Messages had that id; one that had would have
- * been replied to.
- */
-
 const myId = (5000516844 as UserId).toPeerId(false);
 const channelId = (100 as ChatId).toPeerId(true);
 

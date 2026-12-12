@@ -6,19 +6,8 @@
 
 import cssRulesToText from '@helpers/dom/cssRulesToText';
 
-/**
- * A Document Picture-in-Picture window starts as a blank document — none of the app's CSS reaches it.
- * This clones every stylesheet from `source` into `target` and keeps them live:
- *  - `<style>`/`<link>` additions & removals (Vite HMR, themeController's appended night-`<style>`);
- *  - the `<html>` class + inline style (the `.night` toggle, theme CSS custom properties, and the
- *    JS-owned layout vars `--vh` / `--chat-width` / `--left-column-width` …) mirrored on every change;
- *  - the `<body>` class (`has-chat`, `right-column-floats`, `is-mobile`, …).
- *
- * Per-source-sheet node mapping means unchanged sheets are never re-created, so theme/layout updates
- * don't flash the whole PiP. Returns a disposer that stops every observer.
- */
+/** Clones every stylesheet from `source` into the blank Document PiP `target` and keeps them live (style/link changes, the `<html>` class and inline style, the `<body>` class). Sheets are mapped per source node, so unchanged ones are never re-created and theme updates don't flash. Returns a disposer. */
 export default function mirrorDocumentStyles(source: Document, target: Document): () => void {
-  // Maps a source stylesheet's owner node -> the cloned node we maintain in `target.head`.
   const mirrored = new Map<Node, HTMLStyleElement | HTMLLinkElement>();
 
   const syncSheets = () => {

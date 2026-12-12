@@ -6,7 +6,6 @@ import type {ChatInputRichMediaLayout, ChatInputRichMediaType, ChatInputRichMedi
 import {getDocumentRowBlockId, type DocumentRowBlock} from '@lib/richMessage';
 import {MESSAGES_ALBUM_MAX_SIZE} from '@appManagers/constants';
 
-/** Media still on its way, which is nothing yet; an Add or a Replace on its way stands on media already there */
 export function isNewRichMediaUpload(attrs: Record<string, unknown>) {
   return !!attrs?.uploadId && !attrs?.uploadAction;
 }
@@ -65,7 +64,6 @@ export function emptyPageCaption() {
   };
 }
 
-/** The block a media item of the composer is, by its type, around the photo or document `id`. */
 export function richMediaItemBlock(
   type: ChatInputRichMediaType,
   id: Long

@@ -107,7 +107,6 @@ test('returning to the tab on a new day expires yesterday\'s birthday suggestion
   )).length)).toBe(1);
 });
 
-// a display name is whatever its owner typed
 const MARKUP_TITLE = '<img src=x onerror="window.copiedMarkupRan = true">';
 
 test('an admin log copy holds the actor\'s name as text', async({page}) => {
@@ -147,8 +146,6 @@ test('an admin log copy holds the actor\'s name as text', async({page}) => {
   }
 });
 
-// a dialog's focus trap (the Translate or AI editor popup, with the keyboard layer) takes the focus
-// back from whatever takes it outside the dialog
 for(const trapped of [false, true]) test(`a copy the clipboard API refuses puts its HTML on the clipboard without rendering it${trapped ? ' (in a focus trap)' : ''}`, async({page, browserName}) => {
   await preparePopupSandbox(page, false, {a11y: trapped});
   if(browserName === 'chromium') {
@@ -195,10 +192,8 @@ for(const trapped of [false, true]) test(`a copy the clipboard API refuses puts 
     return {added, copies, focusedBack};
   }, {html, trapped});
 
-  // the text it was copied from is all the document saw of it
   expect(copied.added).toEqual(['TEXTAREA']);
   expect(copied.copies).toEqual([{text: 'Copied text', html}]);
-  // the dialog's control the copy was asked from keeps the focus
   if(trapped) expect(copied.focusedBack).toBe(true);
   expect(await page.evaluate(() => (window as any).copiedMarkupRan)).toBeUndefined();
 
@@ -211,7 +206,6 @@ for(const trapped of [false, true]) test(`a copy the clipboard API refuses puts 
       };
     });
     expect(clipboard.text).toBe('Copied text');
-    // what the browser reads back is sanitized: the formatting is there, the handler is not
     expect(clipboard.html).toContain('<b>Copied</b> text');
   }
 });
@@ -233,25 +227,18 @@ test('a media editor text layer outlines its text as text', async({page}) => {
   expect(await page.evaluate(() => (window as any).copiedMarkupRan)).toBeUndefined();
 });
 
-// * the strip of sticker sets is built off the tab's tree and moved under the editor's tabs: looked up through the
-// * strip's own ownerDocument (a template's, while the strip is in no document) the tabs were never found, and the tab
-// * showed an empty band above its search
 test('the media editor\'s stickers tab puts its sticker sets under the tabs', async({page}) => {
   test.setTimeout(120_000);
   const editor = await openMediaEditor(page);
   await editor.getByRole('tab', {name: 'Stickers', exact: true}).click();
   const strip = editor.locator('.media-editor__tabs > .media-editor__stickers-thumb-list-scrollable');
   await expect(strip).toHaveCount(1);
-  // * beside the tablist, never in it: its buttons are no tabs
   await expect(editor.locator('[role="tablist"] .media-editor__stickers-thumb-list-scrollable')).toHaveCount(0);
-  // * the sandbox has no sets to show: the strip is hidden, and out of the keyboard's and the screen reader's way too
   await expect(strip).toHaveClass(/stickers-thumb-list-scrollable--hidden/);
   await expect(strip).toHaveJSProperty('inert', true);
   await expect(strip).toHaveAttribute('aria-hidden', 'true');
 });
 
-// * the sender's upgrade of a gift its recipient has already turned into Stars: the server keeps the upgrade link, the
-// * payment form for it is refused - and the button used to wait for that form for good. The own upgrade the same way
 for(const prepaid of [false, true]) test(`an upgrade${prepaid ? ' paid for someone else' : ''} whose payment form is refused says so and frees its button`, async({page}) => {
   await preparePopupSandbox(page, false);
   await page.evaluate(async(prepaid) => {
@@ -273,7 +260,6 @@ for(const prepaid of [false, true]) test(`an upgrade${prepaid ? ' paid for someo
   await expect(page.locator('.popup-star-gift-upgrade.active')).toHaveCount(1);
 });
 
-// * a refused request used to leave the button that sent it disabled for good, with no word of it
 test('showing my last seen time, refused, says so and frees its button', async({page}) => {
   await preparePopupSandbox(page, false);
   await page.evaluate(async() => {
@@ -289,7 +275,6 @@ test('showing my last seen time, refused, says so and frees its button', async({
   await expect(page.locator('.popup-toggle-read-date.active')).toHaveCount(1);
 });
 
-// * a payment form the server would not give was a press lost without a word
 test('a Premium gift whose payment form is refused says so and frees its button', async({page}) => {
   await preparePopupSandbox(page, false);
   await page.evaluate(async() => {

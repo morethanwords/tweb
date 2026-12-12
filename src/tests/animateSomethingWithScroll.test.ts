@@ -18,7 +18,6 @@ function createAnimation(container = document.createElement('div')) {
     placeholder
   );
   const observer = findResizeObserver(placeholder);
-  // * to the animation's own observer, even once it let go (an entry the browser had queued): it must not restore then
   const resize = () => observer.emit([{target: placeholder}]);
   return {container, completion, restore, observer, resize};
 }

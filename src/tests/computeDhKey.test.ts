@@ -1,11 +1,3 @@
-/*
- * The shared DH secret of a 1-on-1 call is a fixed 256-byte key for every
- * native client (tdesktop mtproto_auth_key.cpp FillData left-pads it). mod-pow
- * yields the minimal encoding, so a secret with a zero top byte — about one
- * call in two hundred — used to come out 255 bytes long: a different
- * fingerprint and shifted key-derivation offsets, i.e. the call was dropped
- * against a native peer while tweb↔tweb never noticed.
- */
 import {describe, expect, it} from 'vitest';
 import '../lib/crypto/crypto.worker';
 import cryptoWorker from '@lib/crypto/cryptoMessagePort';
@@ -18,9 +10,7 @@ function fingerprintOf(sha1: Uint8Array): string {
 }
 
 describe('computeDhKey', () => {
-  // With a = 1 the shared secret IS the peer value, so a peer value whose top
-  // byte is zero (still inside the 2^(2048-64) window verifyDhPublicValue
-  // demands) reproduces the leading-zero secret deterministically.
+  // An exponent of 1 fixes the shared secret to this peer value, whose leading zero still leaves it inside the DH validation window.
   const peerValue = new Uint8Array(256);
   peerValue[1] = 0x80;
   for(let i = 2; i < 256; ++i) peerValue[i] = (i * 37) & 0xff;

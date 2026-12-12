@@ -7,10 +7,6 @@ import {simulateClickEvent} from '@helpers/dom/clickEvent';
 import type {AvatarEditPayload} from '@components/avatarEdit';
 import type {InputFile} from '@layer';
 
-// The avatar picker hands a video avatar over as its cover picture, its clip and the moment the cover is taken from.
-// A new channel, like a group or a channel edited and like one's own profile, is given all three - not the picture
-// alone, which made a still avatar of what was picked as a video one.
-
 const mocks = vi.hoisted(() => ({
   tab: undefined as any,
   onAvatarChange: undefined as (payload: AvatarEditPayload) => void

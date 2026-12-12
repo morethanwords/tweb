@@ -4,16 +4,11 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-// * a comment opening from under its cover (commentReveal) when the app moves to another window mid-way (Document PiP
-// * closed): the frames of the window it left may never come, and it ends there - the text open, the cover gone -
-// * rather than staying masked
-
 import {render} from 'solid-js/web';
 import {afterEach, describe, expect, test, vi} from 'vitest';
 
 const level = vi.hoisted(() => ({motion: true}));
 vi.mock('@helpers/liteMode', () => ({default: {isAvailable: (key: string) => key === 'motion' ? level.motion : true}}));
-// * frames that never come: those of a window closed under the app
 vi.mock('@components/wallet/frameLoop', () => ({requestWalletFrame: () => () => {}}));
 vi.mock('@lib/richTextProcessor/wrapEmojiText', () => ({default: (text: string) => text}));
 

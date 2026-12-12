@@ -1,20 +1,11 @@
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 
-/*
- * Which tab is the main one. A tab writes its instance (`xt_instance`) to localStorage: a t.me link reads which
- * account was active last, and a tab with a worker of its own (no SharedWorker, or `?noSharedWorker=1`) reads whether
- * another one runs - it starts its connections only when it is the active tab or when no other runs, and gives way
- * otherwise. Whether the tab of an instance is still there its Web Lock says, so an instance is written when what it
- * says changes, not every 5 s from every tab; only without Web Locks its time says that, and is kept fresh.
- */
-
 const {store, writes, state} = vi.hoisted(() => ({
   store: {} as Record<string, any>,
   writes: [] as any[],
   state: {idle: true, account: 1}
 }));
 
-// * keyed as LocalStorage keys them: a tab on the test servers has records of its own
 vi.mock('@lib/sessionStorage', async() => {
   const {default: Modes} = await import('@config/modes');
   const prefix = Modes.test ? 't_' : '';
@@ -44,7 +35,6 @@ import findAndSpliceAll from '@helpers/array/findAndSpliceAll';
 type Tab = import('@lib/singleInstance').SingleInstance;
 type HeldLock = {name: string, mode: LockMode, owner: number};
 
-// * the browser's Web Locks as far as the tabs use them: held until the callback's promise settles, or the tab is gone
 const locks = {
   held: [] as HeldLock[],
   owner: 0,
@@ -192,7 +182,6 @@ describe('a tab with a worker of its own next to tabs side by side', () => {
     const own = await openTab({shared: false, idle: false});
     expect(isMain(own)).toBe(true);
 
-    // * the user goes to another window: the tabs side by side run, so this one stops
     await check(own, true);
     expect(isMain(own)).toBe(false);
 
@@ -217,7 +206,6 @@ describe('a tab with a worker of its own next to tabs side by side', () => {
     const sideBySide2 = await openTab({shared: true, idle: true});
     await check(own, true);
     expect(isMain(own)).toBe(false);
-    // * Web A opened: the tabs side by side stop, and do not keep this one out any more
     (sideBySide2 as any).onOtherClient();
     expect(sideBySide2.deactivatedReason).toBe('otherClient');
     await vi.advanceTimersByTimeAsync(0);
@@ -260,7 +248,6 @@ describe('without Web Locks', () => {
     expect(writes.length).toBe(7);
     expect(isMain(background)).toBe(false);
 
-    // * closed: nothing writes any more
     for(let i = 0; i < 5; ++i) {
       vi.advanceTimersByTime(5000);
       await check(background, true);

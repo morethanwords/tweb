@@ -6,21 +6,15 @@ import denoiseMicrophone, {RnnoiseLoadingError, shouldUseRnnoise} from '@lib/cal
 import {logger} from '@lib/logger';
 
 const log = logger('getCallStream');
-// A group call takes its microphone only once it has joined.
+// The RNNoise model can finish loading before a group call has adopted the track, so retry recapture for a while.
 const ADOPTION_POLL_MS = 1000;
 const ADOPTION_TIMEOUT_MS = 30000;
 
-/**
- * The browser's suppression stood in for RNNoise while its model was still
- * loading: once the model is in, the call sending that microphone captures it
- * again, the way it changes devices, and gets RNNoise.
- */
 async function upgradeWhenLoaded(track: MediaStreamTrack, loaded: Promise<unknown>) {
   try {
     await loaded;
     const {recaptureCallMicrophone} = await import('@lib/calls/applyDeviceToActiveCall');
     for(let waited = 0; waited <= ADOPTION_TIMEOUT_MS; waited += ADOPTION_POLL_MS) {
-      // Hung up, switched to another device, or the switch turned off.
       if(track.readyState !== 'live' || !shouldUseRnnoise()) return;
       if(await recaptureCallMicrophone(track)) return;
       await pause(ADOPTION_POLL_MS);
@@ -30,12 +24,7 @@ async function upgradeWhenLoaded(track: MediaStreamTrack, loaded: Promise<unknow
   }
 }
 
-/**
- * getStream for what a call sends: with the "Noise suppression" switch on,
- * the microphone comes back denoised by RNNoise (noiseSuppression.ts), and
- * was captured without the browser's own suppression for it. Previews, level
- * meters and voice messages stay on plain getStream.
- */
+// Previews, level meters and voice messages stay on plain getStream.
 export default async function getCallStream(constraints: MediaStreamConstraints, muted?: boolean) {
   const stream = await getStream(constraints, muted);
   if(!constraints.audio || !shouldUseRnnoise() || !stream.getAudioTracks().length) {
@@ -50,8 +39,7 @@ export default async function getCallStream(constraints: MediaStreamConstraints,
     if(err instanceof RnnoiseLoadingError) loading = err.loaded;
   }
 
-  // Browsers do not switch their suppression on for a live track, so the
-  // microphone is captured again with it rather than going out unprocessed.
+  // A live track does not get the browser's suppression switched on, so the microphone is captured again with it.
   if(!constraintSupported('noiseSuppression')) {
     return stream;
   }

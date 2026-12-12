@@ -5,23 +5,13 @@ import {getPeerIdWithSelf} from '@appManagers/utils/peers/getPeerId';
 
 export type FolderChatsSide = 'included' | 'excluded';
 
-/**
- * Takes the chats out of one of a folder's lists, each half of it by its own chats: the peer ids, and the input
- * peers sent to the server. The two need not be in step - the folder's edit screen leaves out of the ids the chats
- * it cannot show (a channel left), whose input peers stay - so a place in one says nothing of the other
- */
+/** The peer ids and the input peers are not in step: the edit screen leaves out of the ids the chats it cannot show (a channel left), whose input peers stay. */
 function dropPeers(peerIds: PeerId[], inputPeers: InputPeer[], drop: (peerId: PeerId) => boolean, myId: PeerId) {
   findAndSpliceAll(peerIds || [], (peerId) => drop(peerId));
   findAndSpliceAll(inputPeers || [], (inputPeer) => drop(getPeerIdWithSelf(inputPeer, myId)));
 }
 
-/**
- * What the folder's picker of included or excluded chats makes of the folder (a copy of it, changed in place): that
- * side's chats are the ones chosen (`peerIds`, with their `inputPeers`), and so are its chat types - of the flags the
- * picker offers (`offeredFlags`), the ones chosen (`chosenFlags`); every other flag of the folder stays as it is. A
- * chat chosen leaves the other side, and an excluded one its pin; a pinned chat not included any more is unpinned.
- * `myId`: the account's own peer, which an input peer of Saved Messages stands for
- */
+/** `myId`: the account's own peer, which an input peer of Saved Messages stands for. Only the `offeredFlags` of the folder are replaced. */
 export default function applyFolderChatsChoice(options: {
   filter: MyDialogFilter,
   side: FolderChatsSide,

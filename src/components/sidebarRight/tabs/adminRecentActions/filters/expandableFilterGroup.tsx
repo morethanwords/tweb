@@ -32,8 +32,6 @@ export const ExpandableFilterGroup = (props: ExpandableFilterGroupProps) => {
 
   const isMainChecked = createMemo(() => props.items.every(item => item.checked()));
 
-  // The checkboxes are real controls only with the keyboard layer. Without it the rows take the
-  // clicks and the checkboxes just show the state, as they did before the layer.
   const checkboxClass = Modes.a11y ? styles.RowCheckbox : classNames(styles.RowCheckbox, styles.RowCheckboxPassive);
 
   return (

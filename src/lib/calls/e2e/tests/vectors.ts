@@ -3,8 +3,6 @@
 
 export type VectorBytes = string; // hex-encoded
 
-// Message encryption vectors from EncryptionTestVectors.h
-// These test encrypt_data_with_deterministic_padding + encrypt_header operations
 export const MESSAGE_ENCRYPTION_VECTORS = [
   {
     name: 'empty_message',
@@ -115,7 +113,6 @@ export const MESSAGE_ENCRYPTION_VECTORS = [
   }
 ];
 
-// Ed25519 handshake/ECDH vectors from e2e.cpp
 export const HANDSHAKE_VECTORS = [
   {
     name: 'pregenerated_ed25519_keys',
@@ -132,8 +129,6 @@ export const HANDSHAKE_VECTORS = [
   }
 ];
 
-// Blockchain validation test cases from blockchain.cpp
-// These are structural validation tests with specific block configurations
 export const BLOCKCHAIN_VECTORS = [
   {
     name: 'zero_block_empty_group_state',
@@ -222,7 +217,6 @@ export const BLOCKCHAIN_VECTORS = [
   }
 ];
 
-// Call/handshake integration tests from e2e.cpp
 export const CALL_VECTORS = [
   {
     name: 'qr_handshake_basic',
@@ -250,7 +244,6 @@ export const CALL_VECTORS = [
   }
 ];
 
-// Type export for test vector metadata
 export type TestVector = {
   name: string;
   sourceFile: string;

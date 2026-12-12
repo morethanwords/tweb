@@ -25,11 +25,9 @@ import {getPendingInviteSortIndex, getPendingInviteStatusLangKey} from '@compone
 interface SortedParticipant extends SortedElementBase<PeerId> {
   dom: DialogDom,
   middlewareHelper: MiddlewareHelper,
-  // * a participant's row: their microphone and what they are doing
   mutedIcon?: GroupCallParticipantMutedIcon,
   status?: GroupCallParticipantStatusElement,
   blobs?: GroupCallAvatarBlobs,
-  // * an invitation's row (tdesktop's Invited / Calling): a still icon and its status, nothing to act on
   pending?: {
     icon: HTMLElement,
     status: HTMLElement,
@@ -46,23 +44,19 @@ export default class GroupCallParticipantsList extends SortedList<SortedParticip
   protected avatarSize: DialogElementSize = 'abitbigger';
   protected rippleEnabled = true;
   protected autonomous = true;
-  protected createChatListOptions: Parameters<AppDialogsManager['createChatList']>[0] = {/* new: true,  */dialogSize: 72};
+  protected createChatListOptions: Parameters<AppDialogsManager['createChatList']>[0] = {dialogSize: 72};
   private liveElements = new Set<SortedParticipant>();
-  // rows slide to their new places, as the chat list's do
   private glide: ReturnType<typeof createListGlide>;
   private destroyed = false;
   private generation = 0;
   private participants = new Map<PeerId, GroupCallParticipant>();
-  // * the invitations the instance reported last, but for whoever got a participant's row since
   private pendingInvites = new Map<PeerId, PendingRow>();
-  // * what the instance reported last, to show again for whoever leaves
   private lastInvites: readonly GroupCallPendingInvite[] = [];
 
   constructor(private instance: GroupCallInstance) {
     super({
       getIndex: async(element) => {
         if(element.pending) {
-          // * one gone from the list keeps where it was until its row goes
           const row = this.pendingInvites.get(element.id);
           return row ? getPendingInviteSortIndex(row.order) : element.index;
         }
@@ -86,8 +80,6 @@ export default class GroupCallParticipantsList extends SortedList<SortedParticip
 
           const speaking = this.instance.isSpeaking(element.id);
           const state = getGroupCallParticipantMutedState(participant, speaking);
-          // On the e2e chain but absent from the SFU roster: has the call key,
-          // isn't connected to the media. See conferenceMembership.ts.
           const withAccess = this.instance.isMemberWithAccess(element.id);
 
           element.dom.listEl.classList.toggle('is-with-access', withAccess);
@@ -145,13 +137,6 @@ export default class GroupCallParticipantsList extends SortedList<SortedParticip
         (base as SortedParticipant).mutedIcon = mutedIcon;
         (base as SortedParticipant).status = status;
 
-        /* instance.getParticipantByPeerId(base.id).then((participant) => {
-          const mutedState = getGroupCallParticipantMutedState(participant);
-
-          mutedIcon.setState(mutedState);
-          status.setState(mutedState, participant);
-        }); */
-
         return base as SortedParticipant;
       },
       updateElementWith: fastRaf
@@ -165,17 +150,12 @@ export default class GroupCallParticipantsList extends SortedList<SortedParticip
     });
   }
 
-  /** The participant a row shows from now on, handed in with its update. */
   public setParticipant(peerId: PeerId, participant: GroupCallParticipant) {
     this.participants.set(peerId, participant);
-    // * a participant now: whatever the invitation said is over
     this.pendingInvites.delete(peerId);
   }
 
-  /**
-   * The membership goes at once, only the row's DOM waits for its frame: an invitation made in
-   * between is not turned away for someone who has left. And whoever left may have one to show.
-   */
+  /** The membership goes at once, only the row's DOM waits for its frame: an invitation made in between is not turned away for someone who has left. */
   public delete(peerId: PeerId, noScheduler?: boolean) {
     const wasPending = this.isPendingRow(peerId);
     const deleted = super.delete(peerId, noScheduler);
@@ -193,16 +173,10 @@ export default class GroupCallParticipantsList extends SortedList<SortedParticip
     return this.pendingInvites.has(peerId) && !this.participants.has(peerId);
   }
 
-  /** The row is an invitation's, not a participant's */
   public isPendingRow(peerId: PeerId) {
     return !!this.get(peerId)?.pending;
   }
 
-  /**
-   * Show the invitations the instance has (getPendingInvites): a row each, after everyone in the call,
-   * in the order they were made. Nobody with a participant's row gets one, and a row whose invitation
-   * is gone goes. Resolves once the new rows are in place.
-   */
   public setPendingInvites(invites: readonly GroupCallPendingInvite[]): Promise<void> {
     if(this.destroyed) return Promise.resolve();
     this.lastInvites = invites;
@@ -264,8 +238,6 @@ export default class GroupCallParticipantsList extends SortedList<SortedParticip
     return this.glide.block();
   }
 
-  // Speaking changes only a row's icon colour and status line: re-render it
-  // without re-sorting the list.
   public refreshState(peerId: PeerId) {
     const element = this.get(peerId);
     if(element && !this.destroyed) {
@@ -273,18 +245,15 @@ export default class GroupCallParticipantsList extends SortedList<SortedParticip
     }
   }
 
-  // Someone muted for us still speaks: their waves go red, as on macOS.
   private updateBlobs(element: SortedParticipant, speaking: boolean, state: GROUP_CALL_PARTICIPANT_MUTED_STATE) {
     const states = GROUP_CALL_PARTICIPANT_MUTED_STATE;
     const shown = speaking && (state === states.SPEAKING || state === states.MUTED_FOR_ME);
     let {blobs} = element;
     if(!blobs) {
-      // * nor any canvas for waves that would not show
       if(!shown || !liteMode.isAvailable('motion')) {
         return;
       }
 
-      // made on the first word and dropped with the last wave: most rows never need a canvas
       const avatar = element.dom.avatarEl.node;
       const created = blobs = element.blobs = new GroupCallAvatarBlobs({
         avatar,

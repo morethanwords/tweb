@@ -1,12 +1,6 @@
 import createUpdatesManager from '@/tests/helpers/updatesManager';
 import {UpdatesDifference, UpdatesState} from '@layer';
 
-// The account's updates are checked against its state, and caught up with by a difference. One refused by the
-// server is asked for again a moment later, then later each time up to a minute, or when a flood wait says, as
-// tdesktop and tdlib do (failDifferenceStartTimerFor, schedule_get_difference). Before, a refused state at the
-// first start left every update ignored for the session, and a refused difference left the account behind, saying
-// "Updating", until another update came to show the gap.
-
 const state: UpdatesState = {_: 'updates.state', pts: 10, qts: 0, date: 100, seq: 3, unread_count: 0};
 const empty: UpdatesDifference.updatesDifferenceEmpty = {_: 'updates.differenceEmpty', date: 101, seq: 3};
 const refused = {type: 'PERSISTENT_TIMESTAMP_INVALID', code: 400};
@@ -30,7 +24,6 @@ function setup(answers: Record<string, any[]>, savedState?: Partial<UpdatesState
   return {manager, saved, asked, dispatchEvent};
 }
 
-/** the second ask comes a second after the first refusal, the third two seconds after the second */
 async function expectAskedAgainLaterEachTime(asked: unknown[]) {
   await vi.advanceTimersByTimeAsync(1000);
   expect(asked).toHaveLength(2);
@@ -108,7 +101,6 @@ describe('a difference', () => {
 
   test('the first after the start, refused, is asked for again as the first: with its limit, and still the start\'s', async() => {
     const {manager, asked} = setup({'updates.getDifference': [refused, empty]}, {pts: 10, date: 100, seq: 3});
-    // * what waits for the server to have checked the device's clock (an emoji status's end) waits for it too
     const synced = vi.fn();
     manager.whenInitialSynced().then(synced);
 

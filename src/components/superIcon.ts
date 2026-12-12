@@ -6,7 +6,6 @@ import {LottieColor} from '@lib/lottie/lottiePlayer';
 import liteMode from '@helpers/liteMode';
 import {mixColors} from '@helpers/color';
 
-// how many times a colour fade re-tints the icon after its first step
 const COLOR_TRANSITION_STEPS = 4;
 
 export type SuperLottieIconAddItemOptions = {name: LottieAssetName, parts: LottieIconItemPartOptions};
@@ -24,7 +23,6 @@ export class SuperLottieIcon<Options extends {
   protected partState: Options['PartState'];
   protected colorState: Options['ColorState'];
   protected loaded: boolean;
-  // a colour change fades over this long instead of landing in one frame
   protected colorTransition?: number;
   private shownColor: LottieColor;
   private colorTimeout: number;
@@ -43,14 +41,6 @@ export class SuperLottieIcon<Options extends {
     });
 
     safeAssign(this, options);
-
-    // hook the first call
-    /* const originalFunction = this.setState.bind(this);
-    this.setState = (partState, colorState) => {
-      this.setState = originalFunction;
-      this.load(partState, colorState);
-      return originalFunction(partState, colorState);
-    }; */
   }
 
   public load(partState: Options['PartState'], colorState?: Options['ColorState']) {
@@ -74,9 +64,6 @@ export class SuperLottieIcon<Options extends {
     return Promise.all(promises).then(noop);
   }
 
-  /**
-   * Will redirect setting color state to part callback to synchronize the rendering
-   */
   public setState(partState: Options['PartState'], colorState?: Options['ColorState'], partCallback?: () => void) {
     if(!this.loaded) this.load(partState, colorState);
 
@@ -128,9 +115,7 @@ export class SuperLottieIcon<Options extends {
         return;
       }
 
-      // Re-tinted a few times on the way, not every frame: a paused icon is rendered again by
-      // the lottie worker for each step, a playing one takes the colour of the moment with its
-      // next frame.
+      // Re-tinted a few times, not every frame: a paused icon is re-rendered by the lottie worker for each step.
       const start = performance.now();
       const step = () => {
         const progress = Math.min(1, (performance.now() - start) / this.colorTransition);

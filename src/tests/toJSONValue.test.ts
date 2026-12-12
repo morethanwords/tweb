@@ -1,8 +1,3 @@
-/*
- * `toJSONValue` builds the MTProto JSONValue the app log is sent with. The deserializer turns one
- * back into a plain value, so a round trip through both has to give back what went in.
- */
-
 import {describe, expect, test} from 'vitest';
 import toJSONValue from '@appManagers/utils/toJSONValue';
 import {TLDeserialization, TLSerialization} from '@lib/mtproto/tl_utils';

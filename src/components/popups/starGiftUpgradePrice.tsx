@@ -79,7 +79,6 @@ export function createStarGiftUpgradePricePopup(props: {
 
   return createPopup(() => {
     onMount(() => {
-      // * a frame of the window the popup opens in, or of the next one if the app moves meanwhile
       const showInFrame = createAppWindowFrameScheduler(() => {
         showInFrame.cancel();
         setShow(true);

@@ -1,13 +1,6 @@
 import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBubbles';
 import '@helpers/peerIdPolyfill';
 
-/**
- * Paid media the user has not bought is asked for again every 30 seconds while its bubbles are in the list and can be
- * seen (`messages.getExtendedMedia`; tdesktop's `ViewsManager::pollExtendedMedia` polls the items it paints): what is
- * bought - on another device, by the bot's invoice - comes as updates then. The chat asked once, 30 seconds after the
- * first such bubble, and never again for as long as the chat was open, its next peers included.
- */
-
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 
 beforeAll(async() => {
@@ -44,7 +37,6 @@ function makeHarness(getExtendedMedia = vi.fn((peerId: PeerId, mids: number[]) =
     bubbles: {}
   });
 
-  // * as renderMessage registers a bubble of paid media not bought
   const render = (mid: number) => {
     harness.bubbles[`${PEER_ID}_${mid}`] = document.createElement('div');
     harness.extendedMediaMessages.add(mid);
@@ -89,7 +81,6 @@ test('no paid media left: nothing more is asked for, until a bubble of it is ren
   await vi.advanceTimersByTimeAsync(30_000);
   expect(getExtendedMedia).toHaveBeenCalledTimes(1);
 
-  // * the bubble is gone (its middleware takes its mid out)
   harness.extendedMediaMessages.delete(5);
   delete harness.bubbles[`${PEER_ID}_5`];
   await vi.advanceTimersByTimeAsync(90_000);
@@ -105,7 +96,6 @@ test('the paid media of a list on its way out is not asked for as the next chat\
   const {harness, getExtendedMedia, render} = makeHarness();
   render(5);
 
-  // * another chat opens: the bubbles are forgotten at once, the old list's middlewares go once it is taken out
   harness.bubbles = {};
   harness.chat.peerId = -200;
   await vi.advanceTimersByTimeAsync(30_000);
@@ -135,7 +125,6 @@ test('a chat whose column a phone has left for the chat list asks for nothing un
   const {getExtendedMedia, render} = makeHarness();
   render(5);
 
-  // * back to the chat list: the chat stays open, and its bubbles rendered, behind it
   columnShown = false;
   await vi.advanceTimersByTimeAsync(90_000);
   expect(getExtendedMedia).not.toHaveBeenCalled();
@@ -147,11 +136,9 @@ test('a chat whose column a phone has left for the chat list asks for nothing un
 
 test('a chat preview, which stands by itself over the chats, asks for its paid media', async() => {
   const {appImManager, getExtendedMedia, render} = makeHarness();
-  // * not one of the chats: shown over the one that is open
   appImManager.chats.length = 0;
   appImManager.chat = {};
   appImManager.chats.push(appImManager.chat);
-  // * on a phone it is held up over the chat list too
   columnShown = false;
   render(5);
 

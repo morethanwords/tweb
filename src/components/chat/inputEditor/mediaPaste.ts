@@ -80,8 +80,6 @@ export function dragEventHasFiles(event: DragEvent) {
   return types.contains ? types.contains('Files') : types.indexOf('Files') >= 0;
 }
 
-// Any file goes into the expanded editor: a photo or a video as media, music as an audio, the rest —
-// and whatever is attached as a file — as a file block.
 export function shouldInsertRichMediaFiles<T>(
   files: T[],
   target: ChatInputEditorSelection | undefined

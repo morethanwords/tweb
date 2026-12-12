@@ -14,12 +14,11 @@ import {
   WalletNftClassifyInput
 } from '@lib/wallet/nftKind';
 
-// * the vectors of tdesktop's gram/tests/gram_nft_tests.cpp and its fixtures
+// Keep Desktop's gram_nft_tests.cpp fixtures so both clients check classification against the same on-chain collections.
 const FOREIGN_RAW = '0:0c8f3fcc4abd589206a2cdf1469e37092c1adad272fbe7db97104569c16f0ff2';
 const NUMBER_RAW = '0:0e41dc1dc3c9067ed24248580e12b3359818d83dee0304fabcf80845eafafdb2';
 const USERNAME_RAW = '0:80d78a35f955a14b679faa887ff4cd5bfc0f43b4a4eea2a7e6927f3701b273c2';
 const GIFT_COLLECTION_RAW = '0:4C71F300665314AF55B75FC91D130DDF24C5006961F8F9772613947945F14863';
-// * the same collections the way the explorer writes them (the fixtures' address books)
 const NUMBER_FRIENDLY = 'EQAOQdwdw8kGftJCSFgOErM1mBjYPe4DBPq8-AhF6vr9si5N';
 const USERNAME_FRIENDLY = 'EQCA14o1-VWhS2efqoh_9M1b_A9DtKTuoqfmkn83AbJzwnPi';
 const GIFT_ITEM_RAW = '0:CA0CFD519F763102B5BEC9D9E3AF43592EA362FB773FA319EA09C4F162C171E0';
@@ -46,7 +45,6 @@ describe('Telegram collectibles', () => {
       'username',
       'katrinakaif'
     );
-    // * a real-shaped URI under another collection is forged metadata
     expectClass({collection: FOREIGN_RAW, contentUri: NUMBER_URI}, 'generic');
   });
 
@@ -80,7 +78,6 @@ describe('Telegram collectibles', () => {
     expectClass({collection: NUMBER_RAW, name: '+888 0768 4929'}, 'number', '88807684929');
     expectClass({collection: USERNAME_RAW, name: '@tolya'}, 'username', 'tolya');
     expectClass({collection: USERNAME_RAW, name: 'tolya'}, 'username', 'tolya');
-    // * the collection still makes the kind, without a key to sell it by
     expectClass({collection: USERNAME_RAW, name: '@to.lya'}, 'username');
     expectClass({collection: NUMBER_RAW, name: '888 0768 4929'}, 'number');
     expectClass({collection: NUMBER_RAW, name: '+888-0768'}, 'number');
@@ -139,7 +136,6 @@ describe('the server\'s collectibles', () => {
       collection_address: GIFT_COLLECTION_RAW,
       content_url: document(GIFT_URI, true)
     }))).toEqual({kind: 'generic', key: ''});
-    // * a number's name still names it
     expect(classifyWalletNft(item({
       collection_address: NUMBER_FRIENDLY,
       name: '+888 0768 4929',
@@ -160,7 +156,6 @@ describe('the server\'s collectibles', () => {
     expect(isWalletNftGift(gift(GIFT_ITEM_RAW), GIFT_ITEM_FRIENDLY)).toBe(true);
     expect(isWalletNftGift(gift(GIFT_ITEM_FRIENDLY), GIFT_ITEM_RAW.toLowerCase())).toBe(true);
     expect(isWalletNftGift(gift(FOREIGN_RAW), GIFT_ITEM_FRIENDLY)).toBe(false);
-    // * a gift that is not on the chain, or not unique, is no item's
     expect(isWalletNftGift(gift(), GIFT_ITEM_FRIENDLY)).toBe(false);
     expect(isWalletNftGift({_: 'starGift'} as StarGift, GIFT_ITEM_FRIENDLY)).toBe(false);
     expect(isWalletNftGift(gift('not an address'), 'not an address')).toBe(false);
@@ -212,7 +207,6 @@ describe('the server\'s collectibles', () => {
     .toEqual({name: 'Plush Pepes', url: 'https://fragment.com/gifts/plushpepe'});
     expect(getWalletNftCollection(extra({collection: {name: 'Punks', external_link: 'https://punks.example.com', url: 'https://fragment.com/punks'}})))
     .toEqual({name: 'Punks', url: 'https://fragment.com/punks'});
-    // * the flat fields first
     expect(getWalletNftCollection(extra({collection_name: 'Flat', collection: {name: 'Nested'}})).name).toBe('Flat');
     expect(getWalletNftCollection(extra({collection_name: '', collection: 'Punks'}))).toEqual({name: undefined, url: undefined});
     expect(getWalletNftCollection(extra([1, 2]))).toEqual({name: undefined, url: undefined});

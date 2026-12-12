@@ -11,32 +11,15 @@ import liteMode from '@helpers/liteMode';
 import isDocumentRTL from '@helpers/dom/isDocumentRTL';
 import Modes from '@config/modes';
 
-/**
- * The screens inside the wallet window. A new one slides in from the inline end (the right, or the left in a
- * right-to-left layout) while the previous one moves a third towards the start; back is the reverse, and the
- * window's height travels with them. With reduced animations the screens cross-fade instead, the height still
- * following; with none they swap at once. Between the slides the window eases to the top screen's own new height too.
- * A screen under the top one stays mounted (the main screen keeps its card), only hidden. A screen may guard its
- * leaving (`guardLeave`): back, Escape and closing the window ask it first.
- */
-
 const DURATION = 360;
 const EASING = 'cubic-bezier(0.22, 0.9, 0.3, 1)';
-/** the cross-fade of reduced animations: the screen coming in takes this long, the one leaving a little less */
 const FADE_DURATION = 200;
 const FADE_OUT_DURATION = 150;
-/** the longest a screen may hold its entrance for its data (`holdEntrance`) */
 const HOLD_MAX = 1500;
-/** the window easing to the top screen's new height (a list that loaded, a notice that came); shorter when reduced */
 const FOLLOW_DURATION = 250;
 const FOLLOW_REDUCED_DURATION = 200;
-/** a smaller step of the screen's height is one frame of its own animation: the window just follows it */
 const FOLLOW_MIN_STEP = 12;
 
-/**
- * What of the wallet changes its height by itself eases from the old one to the new, as the window does to its top
- * screen's (`followHeight`): a transfer's details as its comment opens
- */
 export function easeWalletHeight(element: HTMLElement, from: number, to: number) {
   const motion = liteMode.isAvailable('motion');
   return element.animate([{height: `${from}px`}, {height: `${to}px`}], {
@@ -61,21 +44,10 @@ type Running = {
 
 export type WalletRouter<Name extends string = string> = ReturnType<typeof createWalletRouter<Name>>;
 
-/**
- * What leaving a screen waits for: nothing (it goes at once), or a question — it goes once that resolves, and stays
- * when it rejects
- */
 export type WalletLeaveGuard = () => Promise<unknown> | void;
 
-/** the id of the screen entry a component renders in */
 const WalletScreenContext = createContext<number>();
 
-/**
- * `above` opens the window straight on a screen over the first one, with no slide: the back step still leads
- * to the first screen. `prepare` loads what a screen needs before it is rendered (its lazy code): a screen measured
- * before it has its content would slide in at the wrong height; `false` from it drops the screen. `shown` is the window's own: the screens' back
- * steps go above the window's, so they wait for it to show, and the window closing ends the router.
- */
 export function createWalletRouter<Name extends string>(
   initial: Name,
   above?: {name: Name, params?: any},
@@ -89,22 +61,17 @@ export function createWalletRouter<Name extends string>(
   }
 
   const [stack, setStack] = createSignal<WalletScreenEntry<Name>[]>(initialStack);
-  // * the stack plus a screen that is leaving and still animates out
   const [rendered, setRendered] = createSignal<WalletScreenEntry<Name>[]>(stack());
   const [running, setRunning] = createSignal(false);
   const elements: Map<number, HTMLElement> = new Map();
   const navigationItems: Map<number, NavigationItem> = new Map();
   const leaveGuards: Map<number, WalletLeaveGuard> = new Map();
   const entranceHolds: Map<number, Promise<unknown>[]> = new Map();
-  // * one question at a time
   let asking = false;
   let root: HTMLElement;
   let current: Running;
-  // * the window closed or the router is gone: what was still loading or waiting goes nowhere
   let alive = true;
-  // * the window's own navigation item is there: the screens' ones may go above it
   let navigationReady = !shown || shown();
-  // * the window easing to the top screen's new height, and the screens' heights as last laid out (`followHeight`)
   let follow: Animation;
   const heights: Map<HTMLElement, number> = new Map();
 
@@ -129,7 +96,6 @@ export function createWalletRouter<Name extends string>(
 
   const slide = (from: HTMLElement, to: HTMLElement, direction: 1 | -1, done: () => void) => {
     settle();
-    // * the slide takes the window's height over from where it stands, an ease to the screen's own height midway
     const easedHeight = follow?.playState === 'running' && root ? root.offsetHeight : undefined;
     follow?.cancel();
     if(!from || !to || !root || !liteMode.isAvailable('animations')) {
@@ -152,7 +118,6 @@ export function createWalletRouter<Name extends string>(
     const options: KeyframeAnimationOptions = {duration, easing: motion ? EASING : 'ease-out', fill: 'both'};
     let animations: Animation[];
     if(motion) {
-      // * forward comes from the inline end and pushes the old screen towards the start: mirrored right to left
       const reflect = isDocumentRTL(root.ownerDocument) ? -1 : 1;
       const end = `translateX(${100 * reflect}%)`, start = `translateX(${-30 * reflect}%)`;
       const incoming = direction > 0 ?
@@ -163,14 +128,12 @@ export function createWalletRouter<Name extends string>(
         [{transform: 'translateX(0)'}, {transform: end}];
       animations = [to.animate(incoming, options), from.animate(outgoing, options)];
     } else {
-      // * reduced: nothing travels, the screens cross-fade where they stand
       animations = [
         to.animate([{opacity: 0}, {opacity: 1}], options),
         from.animate([{opacity: 1}, {opacity: 0}], {...options, duration: FADE_OUT_DURATION})
       ];
     }
 
-    // * the window's height follows the screens either way
     animations.push(root.animate([{height: `${startHeight}px`}, {height: `${endHeight}px`}], options));
 
     setRunning(true);
@@ -187,18 +150,12 @@ export function createWalletRouter<Name extends string>(
     };
   };
 
-  /**
-   * The top screen changed its height by itself — its list loaded, a notice came or went — and the window, sized by
-   * it, would jump: it eases to it from where it stood. A screen that animates its own height moves it by small steps,
-   * one a frame: the window follows those as they are, and goes on easing only when it already was. Read in a resize
-   * observer, after the frame's layout and before its paint: the old height is never drawn twice.
-   */
+  /** Read in a resize observer, after the frame's layout and before its paint: the old height is never drawn twice. */
   const followHeight = (entries: ResizeObserverEntry[]) => {
     for(const entry of entries) {
       const element = entry.target as HTMLElement;
       const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.contentRect.height;
       const previous = heights.get(element);
-      // * a hidden screen has no height: it comes back as a new one
       if(!height) heights.delete(element);
       else heights.set(element, height);
       if(
@@ -214,6 +171,7 @@ export function createWalletRouter<Name extends string>(
       }
 
       const following = follow?.playState === 'running';
+      // Small height steps can be frames of the screen's own animation. Let them size the window directly unless it is already easing.
       if(!following && Math.abs(height - previous) < FOLLOW_MIN_STEP) continue;
       const from = following ? root.offsetHeight : previous;
       follow?.cancel();
@@ -222,9 +180,6 @@ export function createWalletRouter<Name extends string>(
   };
   const resizeObserver = new ResizeObserver(followHeight);
 
-  /**
-   * Escape or the browser's back: the top screen goes. One whose guard asks keeps its item until the answer.
-   */
   const popByNavigation = (entry: WalletScreenEntry<Name>) => () => {
     if(pop(undefined, true) === false) {
       return false;
@@ -253,8 +208,6 @@ export function createWalletRouter<Name extends string>(
     }
   };
 
-  // * with the keyboard layer, the screen that comes in takes the focus, the way a dialog does — unless it took it
-  // * itself while it came in (the amount's field, on its first frame)
   const focusScreen = (entry: WalletScreenEntry<Name>) => {
     if(!Modes.a11y) return;
     const element = elements.get(entry.id);
@@ -263,10 +216,6 @@ export function createWalletRouter<Name extends string>(
     target?.focus({preventScroll: true});
   };
 
-  /**
-   * Shows a rendered entry once it is ready: its element exists (a lazy screen may take a frame) and what it holds
-   * its entrance for has come (see `holdEntrance`). `instant` swaps the screens without a slide.
-   */
   const enter = (from: WalletScreenEntry<Name>, entry: WalletScreenEntry<Name>, instant?: boolean) => {
     return new Promise<void>((resolve) => {
       const run = async(attempt: number) => {
@@ -281,7 +230,6 @@ export function createWalletRouter<Name extends string>(
           await Promise.race([Promise.allSettled(holds), new Promise((resolve) => setTimeout(resolve, HOLD_MAX))]);
         }
 
-        // * gone back meanwhile, or the window closed: the entry left without having come in
         if(!alive || !stack().includes(entry)) {
           resolve();
           return;
@@ -290,7 +238,6 @@ export function createWalletRouter<Name extends string>(
         const fromElement = elements.get(from.id), toElement = elements.get(entry.id);
         if(instant) {
           settle();
-          // * the screen that goes takes its height ease with it
           follow?.cancel();
           if(fromElement) fromElement.hidden = true;
           if(toElement) toElement.hidden = false;
@@ -306,10 +253,6 @@ export function createWalletRouter<Name extends string>(
     });
   };
 
-  /**
-   * A screen over the current one. Its code is loaded first (`prepare`) and it comes in once ready (see `enter`);
-   * the promise settles when it does.
-   */
   const push = async(name: Name, params?: any, options: {instant?: boolean} = {}) => {
     const from = current_();
     if(!alive || (from.name === name && !params)) {
@@ -317,7 +260,6 @@ export function createWalletRouter<Name extends string>(
     }
 
     const prepared = await prepare?.(name);
-    // * moved on while the screen loaded, or the window closed: the push is for a screen that is no longer there
     if(!alive || current_() !== from || prepared === false) {
       return;
     }
@@ -329,10 +271,7 @@ export function createWalletRouter<Name extends string>(
     return enter(from, entry, options.instant);
   };
 
-  /**
-   * What leaving `entries` waits for: nothing, or the first guard's question — `true` leaves, `false` stays.
-   * While a question is up, a guarded screen stays without another one.
-   */
+  /** What leaving `entries` waits for: nothing, or the first guard's question — `true` leaves, `false` stays. */
   const askLeave = (entries: WalletScreenEntry<Name>[]): Promise<boolean> | undefined => {
     for(const entry of entries) {
       const guard = leaveGuards.get(entry.id);
@@ -350,10 +289,6 @@ export function createWalletRouter<Name extends string>(
     }
   };
 
-  /**
-   * Back one screen, straight to `name`, or to the index `name` picks of the stack. A guarded screen asks first (see
-   * `guardLeave`): then nothing moves yet and `false` comes back.
-   */
   const pop = (
     name?: Name | ((list: WalletScreenEntry<Name>[]) => number),
     fromNavigation?: boolean,
@@ -391,7 +326,6 @@ export function createWalletRouter<Name extends string>(
     const to = list[index];
     const answer = !confirmed && askLeave(removed);
     if(answer) {
-      // * the screens may have moved on meanwhile, or the window closed: a yes only leaves the screen it was asked for
       answer.then((leave) => leave && alive && current_() === from && pop(name, false, true));
       return false;
     }
@@ -408,9 +342,6 @@ export function createWalletRouter<Name extends string>(
     });
   };
 
-  /**
-   * Swaps the top screen for another without a back step
-   */
   const replace = async(name: Name, params?: any) => {
     const from = current_();
     if(!alive) return;
@@ -438,9 +369,6 @@ export function createWalletRouter<Name extends string>(
     });
   };
 
-  /**
-   * Leaving the screen this is called in — back, Escape, closing the window — asks `guard` first
-   */
   const guardLeave = (guard: WalletLeaveGuard) => {
     const id = useContext(WalletScreenContext);
     leaveGuards.set(id, guard);
@@ -449,10 +377,6 @@ export function createWalletRouter<Name extends string>(
     });
   };
 
-  /**
-   * The screen this is called in comes in once `promise` settles — its content in place, its height final — or
-   * after `HOLD_MAX` at most
-   */
   const holdEntrance = (promise: Promise<unknown>) => {
     const id = useContext(WalletScreenContext);
     const holds = entranceHolds.get(id) || [];
@@ -460,27 +384,18 @@ export function createWalletRouter<Name extends string>(
     entranceHolds.set(id, holds);
   };
 
-  /**
-   * For a screen's work that ends later (a recipient resolving): whether the screen this is called in is still the
-   * top one of a window still open. Call it in the screen's setup, use the function it gives when the work is done.
-   */
+  /** Whether the screen this is called in is still the top one of a window still open. Call it in the screen's setup. */
   const watchCurrent = () => {
     const id = useContext(WalletScreenContext);
     return () => alive && current_().id === id;
   };
 
-  /**
-   * For a screen that ends itself while screens it opened may stand above it (its work done elsewhere): back to the
-   * screen under it, past those. Call it in the screen's setup, use the function it gives when the screen is done.
-   */
+  /** Back to the screen under this one, past those it opened. Call it in the screen's setup. */
   const bindLeave = () => {
     const id = useContext(WalletScreenContext);
     return () => pop((list) => list.findIndex((entry) => entry.id === id) - 1);
   };
 
-  /**
-   * Closing the window: what leaving every screen waits for, if anything (see `askLeave`)
-   */
   const askClose = () => askLeave(stack().slice().reverse());
 
   const end = () => {
@@ -489,12 +404,10 @@ export function createWalletRouter<Name extends string>(
     navigationItems.clear();
   };
 
-  // * the screen the window opened on above the first one goes back like a pushed one
   initialStack.slice(1).forEach(pushNavigation);
 
   if(shown) {
     createEffect(on(shown, (isShown) => {
-      // * it closes for good (it was shown before): no back step of its screens may outlive it
       if(!isShown) {
         end();
         return;

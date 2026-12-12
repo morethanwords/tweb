@@ -1,7 +1,3 @@
-// * The paid global posts search tells how long until the free searches come back, by the date the server gave
-// * (`wait_till`, a date of the server's): counted on the server's clock, and once it is past the free search is back,
-// * whatever this device's clock says. A wait a refused search gives is a period, counted on this device's clock.
-
 import '@/tests/mocks/langPackKeys';
 import {render} from 'solid-js/web';
 import type {SearchPostsFlood} from '@layer';
@@ -24,7 +20,6 @@ beforeAll(async() => {
   const {default: rootScope} = await import('@lib/rootScope');
   rootScope.managers = {appMessagesManager: {
     checkSearchPostsFlood: async() => mocks.flood,
-    // * the paid search refused: only after a while, or for Stars
     getHistory: async(): Promise<never> => {
       throw {type: 'FLOOD_WAIT_60_OR_STARS_10'};
     }
@@ -37,7 +32,6 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-/** The button under the query, the device's clock `skew` seconds off the server's */
 async function searchButton(wait_till: number, skew: number) {
   mocks.flood = {_: 'searchPostsFlood', pFlags: {}, total_daily: 10, remains: 0, wait_till, stars_amount: 10};
   skewDeviceClock(skew);
@@ -65,7 +59,6 @@ test('counts a wait a refused search gave on this device\'s clock, the server\'s
   button.click();
   await vi.waitFor(() => expect(document.body.querySelector('button')?.textContent).toContain('PostsSearch.FreeUnlocksIn'));
 
-  // * a minute to wait; the server's clock turns out two minutes ahead
   const {default: rootScope} = await import('@lib/rootScope');
   rootScope.dispatchEventSingle('server_time_offset', 120);
   await pause(1100);

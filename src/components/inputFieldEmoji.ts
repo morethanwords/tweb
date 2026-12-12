@@ -22,9 +22,6 @@ export class InputFieldEmoji extends InputField {
       ...options
     })
 
-    // Every field of this class sends text plus entities, so it gets the
-    // composer's engine: the clipboard, undo and custom emoji then behave as in
-    // the chat input, and a one-line field gets the one-line schema.
     this.editor = attachPlainMessageEditor(this.input);
 
     const {button, dispose} = createEmojiDropdownButton({

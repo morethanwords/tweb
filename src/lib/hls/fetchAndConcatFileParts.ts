@@ -49,14 +49,12 @@ export async function fetchAndConcatFileParts(
 
 async function fetchFilePart(params: RequestFilePartIdentificationParams, range: StreamFetchingRange) {
   try {
-    // throw '';
     const filename = getChunkFilename(params, range);
     const blob: Blob = await cacheStorage.getFile(filename, 'blob');
     const bytes = await readBlobAsUint8Array(blob);
     return bytes;
   } catch{
-    // * asked of the MTProto worker connected now: when it goes with the last tab, the request fails instead of
-    // * waiting for an answer that never comes, and a retry asks the next one
+    // asked of the MTProto worker connected now: when it goes with the last tab the request fails instead of waiting forever, and a retry asks the next one
     const {bytes} = await serviceMessagePort.invoke('requestFilePart', {
       ...params,
       ...range

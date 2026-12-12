@@ -27,22 +27,17 @@ test('factorize', async() => {
 
   const methods = [
     'factorize' as const
-    // 'factorize-tdlib' as const,
-    // 'factorize-new-new' as const
   ];
 
   for(const {good, pq} of data) {
     for(const method of methods) {
       const perf = performance.now();
       await cryptoWorker.invokeCrypto(method, pq).then((pAndQ) => {
-        // console.log(method, performance.now() - perf, pAndQ);
         if(good) {
           expect(pAndQ).toEqual(good);
         }
       });
     }
-
-    // break;
   }
 });
 
@@ -50,8 +45,6 @@ test('sha1', () => {
   const bytes = new Uint8Array(bytesFromHex('ec5ac983081eeb1da706316227000000044af6cfb1000000046995dd57000000d55105998729349339eb322d86ec13bc0884f6ba0449d8ecbad0ef574837422579a11a88591796cdcc4c05690da0652462489286450179a635924bcc0ab83848'));
   return cryptoWorker.invokeCrypto('sha1', bytes)
   .then((bytes) => {
-    // console.log(bytesFromArrayBuffer(buffer));
-
     expect(bytes).toEqual(new Uint8Array([
       55, 160, 249, 190, 133, 135,
       3,  45,  56, 157, 186,  81,
@@ -69,22 +62,15 @@ test('sha256', async() => {
 
   const client_salt = new Uint8Array([58, 45, 208, 42, 210, 96, 229, 224, 220, 241, 61, 180, 91, 93, 132, 127, 29, 81, 244, 35, 114, 240, 134, 109, 60, 129, 157, 117, 214, 173, 161, 93, 61, 215, 199, 129, 184, 20, 247, 52]);
 
-  // ! ! ! ! ! ! ! ! ! ! THIS IS WRONG WAY TO ENCODE AND CONCAT THEM AFTER ! ! ! ! ! ! ! ! ! ! ! ! !
-  /* let clientSaltString = '';
-  for(let i = 0; i < client_salt.length; i++) clientSaltString += String.fromCharCode(client_salt[i]); */
-
   const payload = [
     ['£', 'b4fe151e413445357b1c0935e7cf04a429492ebd23dc62bfadb2f898c431c1fd'],
     ['haha', '090b235e9eb8f197f2dd927937222c570396d971222d9009a9189e2b6cc0a2c1'],
     ['😂😘❤️😍😊😁👁👍🏿', 'f3cd34d2345934e10d95d01c7eae9040a6f3c4e20a02a392078b762d876ece8a'],
     ['$', '09fc96082d34c2dfc1295d92073b5ea1dc8ef8da95f14dfded011ffb96d3e54b'],
-    // [clientSaltString + '😂😘❤️😍😊😁👁👍🏿' + clientSaltString, 'c2ac294f00e8ac4db6b94099f2014d763315cb2127b1e1ea178cfc3f302680d0'],
     [new Uint8Array(Array.from(client_salt).concat(Array.from(new TextEncoder().encode('😂😘❤️😍😊😁👁👍🏿')), Array.from(client_salt))), 'f11950fb40baf391b06a57e7490c8ad4d99ec0c1516c2bc7e529895296616ea7']
   ];
 
   await Promise.all(payload.map((pair) => {
-    // const uint8 = new TextEncoder().encode(pair[0]);
-    // CryptoWorker.sha256Hash(new Uint8Array(pair[0].split('').map((c) => c.charCodeAt(0)))).then((bytes) => {
     return cryptoWorker.invokeCrypto('sha256', pair[0]).then((bytes) => {
       const hex = bytesToHex(bytes);
       expect(hex).toEqual(pair[1]);
@@ -94,7 +80,6 @@ test('sha256', async() => {
 
 test('rsa', () => {
   const publicKey: RSAPublicKeyHex = {
-    // "fingerprint": "15032203592031600005",
     'modulus': 'e8bb3305c0b52c6cf2afdf7637313489e63e05268e5badb601af417786472e5f93b85438968e20e6729a301c0afc121bf7151f834436f7fda680847a66bf64accec78ee21c0b316f0edafe2f41908da7bd1f4a5107638eeb67040ace472a14f90d9f7c2b7def99688ba3073adb5750bb02964902a359fe745d8170e36876d4fd8a5d41b2a76cbff9a13267eb9580b2d06d10357448d20d9da2191cb5d8c93982961cdfdeda629e37f1fb09a0722027696032fe61ed663db7a37f6f263d370f69db53a0dc0a1748bdaaff6209d5645485e6e001d1953255757e4b8e42813347b11da6ab500fd0ace7e6dfa3736199ccaf9397ed0745a427dcfa6cd67bcb1acff3',
     'exponent': '010001'
   };
@@ -146,7 +131,6 @@ test('rsa', () => {
   });
 });
 
-// what SRP derives the 2FA password hash with (srp.ts), against Node's own implementation
 test('pbkdf2', async() => {
   const {pbkdf2Sync} = await import('crypto');
   const buffer = new Uint8Array([
@@ -287,8 +271,6 @@ describe('AES-CTR', () => {
     const encrypted = encryptedHead.concat(encryptedTail);
 
     expect(encrypted).toEqual(good);
-
-    // expect(encrypted).toEqual(good);
   });
 
   test('decrypt', async() => {

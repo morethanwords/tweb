@@ -5,13 +5,6 @@ import {FullMid, makeFullMid, splitFullMid} from '@appManagers/utils/messages/fu
 import {EPHEMERAL_MESSAGE_ID_OFFSET} from '@appManagers/constants';
 import '@helpers/peerIdPolyfill';
 
-/**
- * A reply followed to the message it quotes leaves the reply to go back to: the go-down button goes there first,
- * while it is still below. Once the list has been scrolled past it, the button goes down to the end - as it does
- * with nothing to go back to. With every reply scrolled past, the press used to throw (a `pop` of the emptied
- * stack) and do nothing; only the next press went down.
- */
-
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 
 beforeAll(async() => {
@@ -28,9 +21,7 @@ function makeBubble(mid: number, top?: number) {
 
 function makeHarness({followed, rendered, onScreen}: {
   followed: number[],
-  // * the mids rendered, by where their bubble's top stands
   rendered: {[mid: number]: number},
-  // * the bubbles on screen, oldest first: by their id, and where they stand in the history when that is not their id
   onScreen: (number | {mid: number, position?: number})[]
 }) {
   const setMessageId = vi.fn();
@@ -57,7 +48,6 @@ function makeHarness({followed, rendered, onScreen}: {
     followStack: followed.map((mid) => makeFullMid(PEER_ID, mid)),
     bubbles,
     getViewportSlice: () => ({visible: onScreen.map((bubble) => ({element: items.get(bubble)?.element ?? makeBubble(-1)}))}),
-    // * an ad inside a post (no position) is no item of the list
     bubbleGroups: {getItemByBubble: (element: HTMLElement) => elements.get(element)}
   });
 
@@ -100,7 +90,6 @@ test('a reply not rendered, older than the screen (sliced away above), is not go
 });
 
 test('an ephemeral message or an ad at the bottom of the screen is told by where it stands, not by its id', async() => {
-  // * an ephemeral id is past every id of the history; it stands after the message it was filed by
   const {harness, setMessageId} = makeHarness({
     followed: [50],
     rendered: {},

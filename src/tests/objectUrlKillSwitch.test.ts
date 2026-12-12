@@ -67,8 +67,6 @@ describe('object URL kill switch (Modes.noObjectUrlRevoke)', () => {
     expect(apiManagerProxy.invokeVoid).not.toHaveBeenCalled();
   });
 
-  // * the switch guards the shared machinery only — a tab-local preview URL is
-  // * still disposed, since leaking those was a plain bug
   it('still revokes tab-local scope URLs on dispose', () => {
     const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
     const createSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:kill-switch/local');

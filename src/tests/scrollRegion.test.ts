@@ -21,8 +21,6 @@ describe('scroll region focusability', () => {
   });
 
   it('keeps a panel of controls out of the tab order', () => {
-    // a settings screen: Tab already walks its rows and scrolls it on the way,
-    // so an extra stop on the wrapper is an outline around the whole panel
     const el = scroller('<input type="checkbox"><button>Save</button>');
     el.tabIndex = 0;
 
@@ -34,7 +32,6 @@ describe('scroll region focusability', () => {
   });
 
   it('makes a region with nothing focusable inside reachable, and names it', () => {
-    // a reading region — plain text that a keyboard user could not scroll otherwise
     const el = scroller('<p>Some text nobody can focus.</p>');
 
     updateScrollRegionFocusable(el, 'Terms of Service');

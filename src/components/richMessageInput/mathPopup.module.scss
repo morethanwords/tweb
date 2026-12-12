@@ -1,5 +1,3 @@
-// a confirmation box (`popup-peer`) takes its content's width between its own bounds; this one is
-// as wide as its preview needs
 .popup:global(.popup-peer) {
   --popup-min-width: 25rem;
 }
@@ -31,7 +29,6 @@
   min-width: max-content;
 }
 
-// the sample shown before anything is typed
 .previewContentEmpty {
   color: var(--secondary-text-color);
   min-width: 100%;

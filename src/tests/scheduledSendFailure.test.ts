@@ -6,14 +6,9 @@ import {SliceEnd} from '@helpers/slicedArray';
 import {logger, LogTypes} from '@lib/logger';
 import {Message} from '@layer';
 
-// A scheduled message is the scheduled list's until it is sent: one whose send fails stays there, marked failed, and
-// one whose send is called off (its file's upload cancelled or failed) leaves it - neither is the chat's history, nor
-// its shared media.
-
 const peerId = (42 as UserId).toPeerId(false);
 const PHOTOS = {_: 'inputMessagesFilterPhotos'} as const;
 
-// * a message being sent, as the send puts it into its storage and among the pending ones
 function putPending(manager: AppMessagesManager, storage: MessagesStorage, randomId: string, fields: Partial<Message.message>) {
   const tempId = manager.generateTempMessageId(peerId);
   const message = {
@@ -54,12 +49,10 @@ function setup() {
   vi.spyOn(manager, 'getDialogOnly').mockReturnValue(undefined);
   const handleReleasingMessage = vi.spyOn(manager as any, 'handleReleasingMessage').mockImplementation(() => {});
 
-  // * the chat's photos, all of them known: a photo sent now would go at their top
   const photos = manager.getSearchStorage({peerId, inputFilter: PHOTOS});
   photos.history.first.setEnd(SliceEnd.Both);
   photos.count = 0;
 
-  // * photos being scheduled, as the send puts them into the scheduled list (`groupedId`: as one album)
   const scheduled = manager.getScheduledMessagesStorage(peerId);
   const schedule = (randomId: string, groupedId?: string) => {
     const message = putPending(manager, scheduled, randomId, {
@@ -134,7 +127,6 @@ describe('a scheduled message', () => {
   });
 });
 
-// * The same for any message: one called off is gone, while a failure of one still being sent shows on it.
 describe('a message whose send fails', () => {
   test('is marked failed where it is, and not put back once its send is called off', () => {
     const {manager} = setup();

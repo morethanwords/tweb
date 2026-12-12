@@ -15,7 +15,6 @@ beforeAll(async() => {
 
 beforeEach(() => {
   resetWebAppBridge();
-  // * the frame's bridge: what the mini app is answered goes among the other steps
   webAppBridge.onDispatch = (type, data) => mocks.steps.push(type + ' ' + JSON.stringify(data));
   mocks.steps.length = 0;
   document.exitFullscreen = async() => {
@@ -28,7 +27,6 @@ afterEach(() => {
   delete (document as {exitFullscreen?: () => Promise<void>}).exitFullscreen;
 });
 
-/** A mini app as a page of the in-app browser (`onScreen` says whether that page is the one shown), or in a popup. */
 function openMiniApp({inBrowser = true, onScreen = true}: {inBrowser?: boolean, onScreen?: boolean} = {}) {
   const body = document.createElement('div');
   body.requestFullscreen = async() => {

@@ -32,7 +32,6 @@ type RichTextMark =
   'underline' |
   'url';
 
-// the marks the wrappers of rich text put on what they hold
 const RICH_TEXT_MARK_BY_TYPE: {[type in RichText['_']]?: RichTextMark} = {
   textBold: 'bold',
   textItalic: 'italic',
@@ -73,7 +72,6 @@ function withMark(
   return isEditableRichText(text.text, new Set([...marks, mark]));
 }
 
-/** Whether a text holds, at any depth, a piece `match` picks */
 const holdsRichText = (text: RichText, match: (text: RichText) => boolean) => !!findRichText(text, match);
 
 const isLinkText = (text: RichText) => text._ === 'textUrl' || text._ === 'textEmail' || text._ === 'textPhone';
@@ -94,7 +92,6 @@ function withAnchorMark(anchor: RichText.textAnchor, marks: ReadonlySet<RichText
   );
 }
 
-/** What the composer keeps on a button's label: text, custom emoji and dates, as desktop does. */
 function isEditableButtonLabel(text: RichText): boolean {
   switch(text._) {
     case 'textEmpty':
@@ -110,7 +107,6 @@ function isEditableButtonLabel(text: RichText): boolean {
   }
 }
 
-/** A button the composer can author back: its kind is one a user may put into a message. */
 function isEditableButton(button: PageButton | RichText.textButton) {
   return !!richButtonFromInlineType(button.type, button.style) &&
     !isEmptyRichText(button.text) &&
@@ -144,8 +140,6 @@ function isEditableRichText(text: RichText, marks: ReadonlySet<RichTextMark> = n
     case 'textEmail':
     case 'textPhone':
       return !isEmptyRichText(text.text) && withMark(text, marks, 'url');
-    // a named target, not a link: around text the link mark can hold it loads as one (`#name`),
-    // around anything else as a marker at the text's start, the text keeping its own formatting
     case 'textAnchor':
       return !!text.name && (
         isEmptyRichText(text.text) ||
@@ -173,7 +167,6 @@ function isEditableRichText(text: RichText, marks: ReadonlySet<RichTextMark> = n
   }
 }
 
-// the composer's marks, by the rich text each comes from
 const RICH_TEXT_MARKS_BY_TIPTAP_MARK: {[type: string]: RichTextMark} = {
   bold: 'bold',
   italic: 'italic',
@@ -189,10 +182,6 @@ const RICH_TEXT_MARKS_BY_TIPTAP_MARK: {[type: string]: RichTextMark} = {
   formattedDate: 'date'
 };
 
-/**
- * Whether an anchor's text loads under the link mark the composer keeps an anchor with text as,
- * inside the marks around it (by their types): the loader and the editability check decide alike.
- */
 export function canAnchorTextHoldLink(anchor: RichText.textAnchor, markTypes: string[] = []) {
   const marks = new Set(markTypes.map((type) => RICH_TEXT_MARKS_BY_TIPTAP_MARK[type]).filter(Boolean));
   return withAnchorMark(anchor, marks);
@@ -257,10 +246,6 @@ function isEditableCaption(caption: PageBlock.pageBlockPhoto['caption']) {
   return isEditableRichText(caption.text) && isSafeOpaqueRichText(caption.credit);
 }
 
-/**
- * Whether a text loads with a link, which a details title, the block's toggle, is loaded without
- * (`detailsBlockToTiptap`): an anchor does around text that can hold one (`canAnchorTextHoldLink`)
- */
 function loadsWithLink(text: RichText, marks: ReadonlySet<RichTextMark> = new Set()): boolean {
   if(isLinkText(text) || isTargetOverText(text) && withAnchorMark(text, marks)) return true;
   const mark = RICH_TEXT_MARK_BY_TYPE[text._];

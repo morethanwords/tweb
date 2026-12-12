@@ -109,15 +109,13 @@ export const PollMessageContent =
       }
     });
 
-    // ----- Setup / external dependencies -----
     const {rootScope, AppMediaViewerStatic, appSidebarRight, AppPollResultsTab, TranslatableMessageTsx, DocumentTsx} = useHotReloadGuard();
     const {maxOptionLength} = useCreatePollLimits();
     const middleware = createMiddleware().get();
     const questionId = createUniqueId();
 
-    // ----- Local state -----
     const [explanationToggled, setExplanationToggled] = createSignal(false);
-    // * the answers ticked and not yet voted for, by what they are: an answer deleted above one moves it up the list
+    // Keep pending choices by option bytes because live deletions can shift their row indices.
     const [chosenOptions, setChosenOptions] = createSignal<Uint8Array[]>([]);
     const [canFooterBeClickable, setCanFooterBeClickable] = createSignal(false);
     const [isAddingNewOptionActive, setIsAddingNewOptionActive] = createSignal(false);
@@ -210,7 +208,6 @@ export const PollMessageContent =
       if(pollId === props.poll.id) applyServerVoteRestriction(state);
     });
 
-    // ----- Poll options store & derived props -----
     const [pollOptions, , findOptionIndex] = usePollOptionsStore({
       props,
       userId: rootScope.myId
@@ -280,7 +277,6 @@ export const PollMessageContent =
 
     setCanFooterBeClickable(willFooterBeClickable());
 
-    // ----- Mutations -----
     const resetInteractiveState = () => batch(() => {
       setChosenOptions([]);
       setIsAddingNewOptionActive(false);
@@ -309,7 +305,6 @@ export const PollMessageContent =
       if(activeVoteRestriction()) untrack(resetInteractiveState);
     });
 
-    // Make the footer unclickable immediately when there are pending requests
     const isFooterPending = createMemo(() => sendVoteMutation.isPending() || addOptionMutation.isPending() || newOption.attachment?.type === 'pending');
     const isFooterClickable = createMemo(() => canFooterBeClickable() && !isFooterPending());
     const optionTabStop = createMemo(() => {
@@ -337,7 +332,6 @@ export const PollMessageContent =
       onCleanup(() => selection.removeEventListener('toggle', onSelecting));
     }
 
-    // ----- Media viewer payload -----
     const mediaViewerPayload = createMemo(() => {
       let idxSeed = 0;
 
@@ -368,7 +362,6 @@ export const PollMessageContent =
       return {media, indexes};
     });
 
-    // ----- Event handlers -----
     // * by the answer, not its place: the row of a deleted answer stays while it fades out, over the place another took
     const handleToggle = (option: Uint8Array) => {
       const index = findOptionIndex(option);
@@ -426,19 +419,16 @@ export const PollMessageContent =
         appSidebarRight.createTab(AppPollResultsTab).open(getOverridenMessage());
       }
 
-      // * the column shows at once, whatever the tab's own load does
       appSidebarRight.reveal();
     };
 
     const onFooterClick = wrapAsyncClickHandler(async() => {
-      // * by what the footer is now: its look follows only after the fade
       if(!willFooterBeClickable() || isFooterPending()) return;
       if(canShowViewResults()) openViewResults();
       else if(hasSelectedSomething()) await sendVoteMutation.mutateAsync(chosenIndexes());
       else if(hasTypedNewOption()) await wrappedAddOption();
     });
 
-    // ----- Effects & subscriptions -----
     subscribeOn(rootScope)('poll_update', ({poll, results}) => {
       if(poll.id !== props.poll.id) return;
 
@@ -455,7 +445,6 @@ export const PollMessageContent =
       attachSpoilerOverlay(descriptionElement(), props);
     });
 
-    // ----- Imperative controls -----
     props.controls.openMediaViewer = (idx: number) => {
       const getTarget = (idx: number): AppMediaViewerStaticTargetType => ({
         media: mediaViewerPayload().media[idx],

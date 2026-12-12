@@ -15,7 +15,7 @@ async function applyUpdate(stored: LangPackString[], strings: LangPackString[]) 
   const save = vi.spyOn(I18n, 'saveLangPack').mockResolvedValue(pack);
   await handleUpdateLangPack({difference: {_: 'langPackDifference', lang_code: 'de', from_version: 5, version: 6, strings}});
   expect(save).toHaveBeenCalledOnce();
-  // what the app shows: the last entry of a key wins
+  // Preserve the language pack lookup rule that the last entry for a key wins.
   return new Map(pack.strings.map((string) => [string.key, string as any]));
 }
 

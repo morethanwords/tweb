@@ -33,7 +33,6 @@ import EventListenerBase, {EventListenerListeners} from '@helpers/eventListenerB
 import {MOUNT_CLASS_TO} from '@config/debug';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 
-// * the stars that payments which went through held back, by reservation (stores/stars)
 export type FulfilledReservedStars = {[reservationId: string]: number};
 
 export type BroadcastEvents = {
@@ -55,15 +54,14 @@ export type BroadcastEvents = {
 
   'emoji_status_change': void,
 
-  /** `threadId` scopes the change to one forum topic; absent = the whole peer. */
   'peer_pinned_messages': {peerId: PeerId, threadId?: number, mids?: number[], pinned?: boolean, unpinAll?: true},
   'peer_pinned_hidden': {peerId: PeerId, threadId?: number, maxId: number},
   'peer_typings': {peerId: PeerId, threadId?: number, typings: UserTyping[]},
   'peer_block': {peerId: PeerId, blocked?: boolean, blockedMyStoriesFrom?: boolean},
   'peer_title_edit': {peerId: PeerId, threadId?: number},
-  'peer_deleted': PeerId, // left chat, deleted user dialog, left channel
-  'widget_storage_delete': {accountNumber: ActiveAccountNumber, peerId?: PeerId, maxId?: number, mids?: number[]}, // widgets' storage of the account is gone: of messages (of a chat, or by private chats' and basic groups' ids), a chat's with its history (up to a server id), or all of it ("Clear cache")
-  'widget_storage_remap': {accountNumber: ActiveAccountNumber, peerId: PeerId, tempId: number, mid: number}, // a widget message of the account was sent: what its widget kept goes under the server's id
+  'peer_deleted': PeerId,
+  'widget_storage_delete': {accountNumber: ActiveAccountNumber, peerId?: PeerId, maxId?: number, mids?: number[]},
+  'widget_storage_remap': {accountNumber: ActiveAccountNumber, peerId: PeerId, tempId: number, mid: number},
   'peer_full_update': PeerId,
   'peer_settings': {peerId: PeerId, settings: PeerSettings},
   'chat_automation_update': ConnectedBot.connectedBot | undefined,
@@ -84,9 +82,7 @@ export type BroadcastEvents = {
   'dialog_flush': {peerId: PeerId, dialog: Dialog},
   'dialog_drop': AnyDialog,
   'dialog_migrate': {migrateFrom: PeerId, migrateTo: PeerId},
-  // 'dialog_top': Dialog,
   'dialog_notify_settings': Dialog | ForumTopic,
-  // 'dialog_order': {dialog: Dialog, pos: number},
   'dialogs_multiupdate': Map<PeerId, {dialog?: Dialog, topics?: Map<number, ForumTopic>, saved?: Map<PeerId, SavedDialog>}>,
 
 
@@ -94,12 +90,10 @@ export type BroadcastEvents = {
   'history_update': {storageKey: MessagesStorageKey, message: MyMessage, tempId?: number, sequential?: boolean},
   'history_reply_markup': {peerId: PeerId},
   'history_multiappend': MyMessage,
-  // 'history_delete': {peerId: PeerId, msgs: Map<number, {savedPeerId?: PeerId}>},
   'history_delete': {peerId: PeerId, msgs: Set<number>},
   'history_forbidden': PeerId,
   'history_reload': PeerId,
   'history_delete_key': {historyKey: string, mid: number},
-  // 'history_request': void,
 
   'ephemeral_history_append': {storageKey: MessagesStorageKey, message: MyEphemeralMessage},
   'ephemeral_history_edit': {storageKey: MessagesStorageKey, peerId: PeerId, mid: number, message: MyEphemeralMessage},
@@ -155,7 +149,6 @@ export type BroadcastEvents = {
   'stickers_order': {type: StickerSetType, order: Long[]},
   'sticker_updated': {type: 'recent' | 'faved', document: MyDocument, faved: boolean, limitReached?: boolean},
 
-  // * `reverted`: a change of the user's own that the server did not take, put back
   'gifs_updated': {gifs: MyDocument[], reverted?: boolean},
   'gif_updated': {document: MyDocument, saved: boolean, limitReached?: boolean},
 
@@ -165,13 +158,11 @@ export type BroadcastEvents = {
 
   'contacts_update': UserId,
   'avatar_update': {peerId: PeerId, threadId?: number},
-  // * the peer's photos changed while its main one did not (`avatar_update` says when it did): one of them was
-  // * deleted (a chat's with its message), the public one set or removed
+  // the peer's photos changed while its main one did not (`avatar_update` says when it did)
   'peer_photos_update': {peerId: PeerId},
   'poll_update': {poll: Poll, results: PollResults},
   'poll_vote_restriction': {pollId: Poll['id'], state?: import('@appManagers/utils/polls/pollVoteRestriction').PollVoteRestrictionState},
   'invalidate_participants': ChatId,
-  // 'channel_settings': {channelId: number},
   'webpage_updated': {id: WebPage.webPage['id'], msgs: {peerId: PeerId, mid: number, isScheduled: boolean}[]},
 
   'connection_status_change': ConnectionStatusChange,
@@ -195,8 +186,7 @@ export type BroadcastEvents = {
   'notification_cancel': `msg_${ActiveAccountNumber}_${PeerId}_${number}` |
     `story_${ActiveAccountNumber}_${PeerId}_${number}` |
     `storyReaction_${ActiveAccountNumber}_${PeerId}_${number}`,
-  // * `notification_cancel` can only be fired for messages that are in memory, this one covers
-  // * the whole read range (e.g. a read that came from another client after a restart)
+  // `notification_cancel` only reaches messages in memory; this one covers the whole read range (a read from another client after a restart)
   'notification_cancel_up_to': {accountNumber: ActiveAccountNumber, peerId: PeerId, maxId: number},
 
   'notification_count_update': void,
@@ -222,9 +212,7 @@ export type BroadcastEvents = {
 
   'group_call_update': GroupCall,
   'group_call_participant': {groupCallId: GroupCallId, participant: GroupCallParticipant},
-  // * who a call has invited and is not in it yet, all of them, after every change (lib/calls/pendingInvites.ts)
   'group_call_pending_invites': GroupCallPendingInvitesSnapshot,
-  // 'group_call_video_track_added': {instance: GroupCallInstance}
 
   'call_update': PhoneCall,
   'call_signaling': {callId: CallId, data: Uint8Array},
@@ -247,7 +235,6 @@ export type BroadcastEvents = {
 
   'premium_toggle': boolean,
   'premium_toggle_private': {isNew: boolean, isPremium: boolean},
-  // * a Premium account's Do Not Hide Ads, once the server took it
   'sponsored_messages_toggle': boolean,
 
   'saved_tags': {savedPeerId: PeerId, tags: SavedReactionTag[]},
@@ -258,9 +245,7 @@ export type BroadcastEvents = {
   'wallet_status': WalletStatus,
   'wallet_transfer_sent': WalletSentTransfer,
   'wallet_tonconnect_session': TonConnectSession,
-  /** sessions the server wants the wallet to close: the dApp went away */
   'wallet_tonconnect_pending_disconnect': string[],
-  /** a dApp's request in the service chat, new or answered */
   'wallet_tonconnect_request': WalletTonConnectRequestAction,
 
   'file_speed_limited': {increaseTimes: number, isUpload: boolean},
@@ -337,7 +322,7 @@ export class RootScope extends EventListenerBase<BroadcastEventsListeners> {
 
     this.addEventListener('premium_toggle_private', ({isNew, isPremium}) => {
       this.premium = isPremium;
-      if(!isNew) { // * only on change
+      if(!isNew) {
         this.dispatchEventSingle('premium_toggle', isPremium);
       }
     });
@@ -378,10 +363,7 @@ export class RootScope extends EventListenerBase<BroadcastEventsListeners> {
     super.dispatchEvent(name, ...args);
   }
 
-  /**
-   * About what belongs to an account the tab may no longer show (a call's): this tab hears it at once, the
-   * other tabs as that account's - `dispatchEvent` would name the account the tab shows.
-   */
+  /** About what belongs to an account the tab may no longer show: this tab hears it at once, other tabs as that account's (`dispatchEvent` would name the account the tab shows). */
   public dispatchEventOfAccount<T extends keyof BroadcastEventsListeners>(
     accountNumber: ActiveAccountNumber,
     name: T,

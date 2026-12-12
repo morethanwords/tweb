@@ -9,7 +9,6 @@ import pause from '@helpers/schedulers/pause';
 
 const cnPlayer = (className = '') => `rtmp-player${className}`;
 
-// * `managers`: the stream's - the tab may show another account by now
 export const AdminStreamPopup = ({peerId, managers}: {peerId: PeerId, managers: AppManagers}) => {
   const [rtmpUrl, setRtmpUrl] = createSignal('');
   const [rtmpKey, setRtmpKey] = createSignal('');

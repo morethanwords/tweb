@@ -7,11 +7,6 @@ export type AttachMenuChatKind = {
   isBroadcast: boolean
 };
 
-/**
- * Whether a bot of the attachment menu is offered in a chat: the chat belongs to exactly one kind (the bot's own
- * private chat, another bot's, a user's, a group, a channel), and the bot lists the kinds it serves, as tdesktop's
- * PeerMatchesTypes does.
- */
 export default function attachMenuBotMatchesPeer(attachMenuBot: Pick<AttachMenuBot, 'bot_id' | 'peer_types'>, chat: AttachMenuChatKind) {
   const isUser = chat.peerId.isUser();
   const isSameBot = isUser && chat.peerId.toUserId() === attachMenuBot.bot_id;

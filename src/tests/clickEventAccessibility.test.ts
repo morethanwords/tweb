@@ -71,8 +71,6 @@ describe('attachClickEvent accessibility on touch-capable devices', () => {
     expect(callback).not.toHaveBeenCalled();
   });
 
-  // * a touch screen's laptop presses on mousedown, which every mouse button sends: only the primary one presses, as
-  // * only it makes a `click` (a missed call's message calls back on a press, a right click opens the menu)
   it.each([
     ['middle', 1],
     ['right', 2]

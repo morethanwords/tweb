@@ -1,8 +1,3 @@
-/*
- * Who a call has invited and is not in it yet ("invited" / "calling..."), as tdesktop keeps them
- * (data_session.cpp registerInvitedToCallUser, calls_instance.cpp's outgoing conference invitations): apart
- * from the participants, in the account's AppGroupCallsManager, handed to the call's instance in the tab.
- */
 import {describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 
@@ -203,7 +198,6 @@ describe('pending invitations of a conference', () => {
     (edited.action as any).pFlags = {missed: true};
     (messages as any).onUpdateEditMessage({_: 'updateEditMessage', message: edited, pts: 2, pts_count: 1});
 
-    // * the uncached path was taken: no message_edit, and the row is invited still
     expect(fixMentions).toHaveBeenCalled();
     expect(rows(groupCalls)).toEqual([{peerId: ALICE.toPeerId(), calling: false, outgoingMessageIds: [INVITE_MESSAGE_ID]}]);
   });
@@ -240,7 +234,6 @@ describe('pending invitations of a conference', () => {
     expect(calls.declineConferenceCallInvite.mock.calls).toEqual([[INVITE_MESSAGE_ID]]);
     expect(rows(manager)).toEqual([{peerId: ALICE.toPeerId(), calling: false, outgoingMessageIds: [INVITE_MESSAGE_ID]}]);
 
-    // * invited only: nothing to stop
     await manager.stopCallingPendingInvite(CALL_ID, ALICE.toPeerId());
     expect(calls.declineConferenceCallInvite).toHaveBeenCalledTimes(1);
   });
@@ -306,7 +299,6 @@ describe('a call\'s instance in the tab', () => {
       {peerId: BOB.toPeerId(), calling: false, canStopCalling: false, canDiscard: true}
     ]);
 
-    // * an older word of the store changes nothing
     instance.applyPendingInvites({groupCallId: CALL_ID, revision: 4, invites: []});
     expect(instance.getPendingInvites()).toHaveLength(2);
   });
@@ -338,14 +330,12 @@ describe('a call\'s instance in the tab', () => {
     await vi.waitFor(() => expect(appGroupCallsManager.getPendingInvites).toHaveBeenCalledWith(PENDING_ID));
     await Promise.resolve();
 
-    // * the join's answer names the canonical call: the store has not changed since, same revision
     instance.id = CALL_ID;
     await vi.waitFor(() => expect(instance.getPendingInvites()).toEqual([
       {peerId: ALICE.toPeerId(), calling: true, canStopCalling: true, canDiscard: true}
     ]));
     expect(changes).toHaveBeenCalled();
 
-    // * the old id's late word is not this call's any more
     instance.applyPendingInvites({groupCallId: PENDING_ID, revision: 8, invites: []});
     expect(instance.getPendingInvites()).toHaveLength(1);
   });
@@ -412,7 +402,6 @@ describe('a call\'s instance in the tab', () => {
 
 describe('the call\'s account', () => {
   it('takes the pending invitations of a call from its own account only, whichever the tab shows', () => {
-    // * a call of its own: the instances above hold theirs on the account the tab shows
     const hold = holdCall(2);
     hold.setId('9000');
     const args = [{groupCallId: '9000', revision: 1, invites: [] as unknown[]}];

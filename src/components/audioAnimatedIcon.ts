@@ -5,11 +5,6 @@ import playpauseMarkup from '@/assets/audioIcons/playpause.svg?raw';
 import rewindMarkup from '@/assets/audioIcons/rewind.svg?raw';
 
 
-/**
- * The four animated audio glyphs. `playpause` / `pauseplay` are transitions — each one starts on the
- * glyph it is named after and freezes on the other. `forward` / `rewind` rest on their finished
- * frame and simply replay, so they read as a pulse rather than a change of state.
- */
 export type AudioAnimatedIconName = 'playpause' | 'pauseplay' | 'forward' | 'rewind';
 
 const MARKUP: Record<AudioAnimatedIconName, string> = {
@@ -19,26 +14,14 @@ const MARKUP: Record<AudioAnimatedIconName, string> = {
   rewind: rewindMarkup
 };
 
-/**
- * Chrome no longer renders SMIL (since 150): the timeline advances and `beginEvent` fires, but the
- * animated value never reaches the element, so a glyph only ever snaps between its first and last
- * frame — which is what "the animation sometimes doesn't play" turned out to be. So the glyph's own
- * keyframes are replayed through the Web Animations API instead, which every engine has.
- *
- * Only the path morph needs more than that: `d` is animatable as a CSS property in Chrome and
- * Firefox but not yet in Safari, and that is the one case left on SMIL — which Safari does still
- * render. The choice is made per glyph rather than per browser, so the seek pulses, which only move
- * their shapes about, take the Web Animations path everywhere.
- */
+/** Chrome no longer renders SMIL (since 150): the animated value never reaches the element. A glyph's keyframes are replayed through the Web Animations API instead; only the path morph stays on SMIL, since `d` is animatable as CSS in Chrome and Firefox but not Safari. Chosen per glyph, not per browser */
 const CAN_ANIMATE = typeof Element !== 'undefined' && typeof Element.prototype.animate === 'function';
 const CAN_ANIMATE_PATH = CAN_ANIMATE && typeof CSS !== 'undefined' && !!CSS.supports?.('d', 'path("M 0 0")');
 
-/** One SMIL animation is one CSS value, so animations sharing a target become one set of keyframes. */
 type GlyphAnimation = {target: SVGElement, keyframes: Keyframe[], duration: number};
 
 const parseDuration = (value: string) => parseFloat(value) * (value.endsWith('ms') ? 1 : 1000);
 
-/** The SMIL transform types the glyphs use, written as the CSS functions that mean the same. */
 function transformFunction(type: string, value: string) {
   const [first, second, third] = value.trim().split(/[\s,]+/);
   switch(type) {
@@ -47,8 +30,6 @@ function transformFunction(type: string, value: string) {
     case 'scale':
       return `scale(${first}, ${second || first})`;
     case 'rotate':
-      // SMIL takes the centre inline; CSS has to walk to it and back, since transform-origin is
-      // pinned to the user-space origin below
       return third === undefined ?
         `rotate(${first}deg)` :
         `translate(${second}px, ${third}px) rotate(${first}deg) translate(${-parseFloat(second)}px, ${-parseFloat(third)}px)`;
@@ -57,10 +38,7 @@ function transformFunction(type: string, value: string) {
   }
 }
 
-/**
- * Reads a glyph's SMIL declarations as Web Animations keyframes. Exported for the tests — the
- * conversion is the part that has to keep matching the assets.
- */
+/** Reads a glyph's SMIL declarations as Web Animations keyframes. Exported for the tests: the conversion has to keep matching the assets */
 export function readGlyphAnimations(svg: SVGSVGElement): GlyphAnimation[] {
   const byTarget = new Map<SVGElement, SVGAnimationElement[]>();
   (Array.from(svg.querySelectorAll('animate, animateTransform')) as SVGAnimationElement[]).forEach((animation) => {
@@ -72,7 +50,7 @@ export function readGlyphAnimations(svg: SVGSVGElement): GlyphAnimation[] {
 
   const result: GlyphAnimation[] = [];
   byTarget.forEach((animations, target) => {
-    // the whole glyph is authored on one clock, so the first declaration's timing describes the rest
+    // All declarations for a glyph are authored with the same duration, offsets and easing.
     const first = animations[0];
     const duration = parseDuration(first.getAttribute('dur'));
     const offsets = first.getAttribute('keyTimes').split(';').map(Number);
@@ -89,8 +67,6 @@ export function readGlyphAnimations(svg: SVGSVGElement): GlyphAnimation[] {
           return;
         }
 
-        // SMIL composition: an additive declaration stacks onto the ones before it, a plain one
-        // replaces the base transform outright
         const piece = transformFunction(animation.getAttribute('type'), value);
         transform = animation.getAttribute('additive') === 'sum' && transform ? `${transform} ${piece}` : piece;
       });
@@ -117,18 +93,11 @@ export function readGlyphAnimations(svg: SVGSVGElement): GlyphAnimation[] {
 export type AudioAnimatedIcon = {
   element: SVGSVGElement,
   duration: number,
-  /** Replays a glyph that is already on screen — one being mounted starts from its markup. */
   play: () => void,
-  /** How far the glyph has moved, in ms. */
   elapsed: () => number,
-  /** Starts the glyph part-way, so a morph that interrupts another can pick it up where it stands. */
   seek: (ms: number) => void
 };
 
-/**
- * Builds one of the glyphs. It holds its first frame until `play()` runs — nothing moves just
- * because the icon was mounted.
- */
 export default function createAudioAnimatedIcon(name: AudioAnimatedIconName, autoplay?: boolean): AudioAnimatedIcon {
   const element = createElementFromMarkup(MARKUP[name]) as any as SVGSVGElement;
   element.classList.add('audio-animated-icon');
@@ -155,7 +124,6 @@ export default function createAudioAnimatedIcon(name: AudioAnimatedIconName, aut
     };
   }
 
-  // the declarations would only fight the Web Animations ones in a browser that runs both
   element.querySelectorAll('animate, animateTransform').forEach((animation) => animation.remove());
   // SMIL turns about the user-space origin; CSS would turn about the middle of the view box
   parsed.forEach(({target, keyframes}) => {
@@ -192,11 +160,6 @@ export default function createAudioAnimatedIcon(name: AudioAnimatedIconName, aut
   };
 }
 
-/**
- * The play button's glyph. Animating means starting on the glyph already on screen and moving to the
- * new one; the very first call is silent, so a row that mounts mid-playback simply shows the pause
- * glyph rather than performing for nobody.
- */
 export function createPlayPauseIcon(getContainer: () => HTMLElement) {
   let playing: boolean;
   let current: AudioAnimatedIcon;
@@ -216,10 +179,7 @@ export function createPlayPauseIcon(getContainer: () => HTMLElement) {
 
     const icon = createAudioAnimatedIcon(name, shouldAnimate);
 
-    // The two files are the same move in opposite directions, so a morph that interrupts another
-    // starts as far from its own beginning as the one it cut short had left to run: the glyph turns
-    // around where it stands, instead of jumping back to a whole play or pause first. Pressing the
-    // button repeatedly is exactly where that jump was visible.
+    // the two files are the same move in opposite directions: a morph that interrupts another starts as far from its own beginning as the one it cut short had left to run
     if(shouldAnimate && current) {
       const elapsed = Math.min(current.elapsed(), icon.duration);
       if(elapsed) {

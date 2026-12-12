@@ -4,10 +4,6 @@ import {i18n} from '@lib/langPack';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
-/**
- * "Subscribe to Premium to use gifts in your QR code", with the offer to subscribe in the toast. Where the purchase is
- * hidden there is nothing to offer, and the toast only says it.
- */
 export async function showPremiumGiftsToast() {
   const content = document.createElement('span');
   content.append(i18n('QRCode.PremiumGiftsToast'));

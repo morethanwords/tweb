@@ -1,15 +1,10 @@
 // @ts-check
 let emoji = require('./in/emoji_pretty.json');
-//let countries = require('./countries_pretty.json');
 
-// let countries = require('fs').readFileSync('./in/countries.dat').toString();
 let countries = require('./in/countries.mtproto.json');
-//console.log(countries);
-
-//console.log(emoji, countries);
 
 const path = process.argv[2];
-const writePathTo = (/* path ||  */__dirname + '/out/');
+const writePathTo = (__dirname + '/out/');
 console.log('Writing to:', writePathTo);
 
 let formatted = emoji.filter(e => e.has_img_apple);
@@ -49,21 +44,6 @@ function toCodePoints(unicodeSurrogates) {
   return points;
 }
 
-/* formatted = formatted.map(e => {
-  let {unified, name, short_names, category, sheet_x, sheet_y} = e;
-  
-  return {
-    unified,
-    //name,
-    //short_names,
-    category,
-    sheet_x,
-    sheet_y
-  };
-});
-
-require('fs').writeFileSync('./emoji.json', JSON.stringify(formatted)); */
-
 if(false) {
   let obj = {};
   formatted.forEach(e => {
@@ -72,10 +52,7 @@ if(false) {
     let emoji = unified.split('-')
     .reduce((prev, curr) => prev + String.fromCodePoint(parseInt(curr, 16)), '');
     
-    obj[/* unified */emoji] = {
-      //unified,
-      //name,
-      //short_names,
+    obj[emoji] = {
       category,
       sheet_x,
       sheet_y,
@@ -128,17 +105,13 @@ if(false) {
   });
 
   let obj = {};
-  if(false/*  || true */) formatted.forEach(e => {
+  if(false) formatted.forEach(e => {
     let {unified, name, short_names, category, sheet_x, sheet_y, sort_order} = e;
 
-    let emoji = unified/* .replace(/-FE0F/gi, '') */.split('-')
+    let emoji = unified.split('-')
     .reduce((prev, curr) => prev + String.fromCodePoint(parseInt(curr, 16)), '');
 
-    //emoji = emoji.replace(/[\ufe0f\u200d]/g, '');
-    
     let c = categories[category] === undefined ? 9 : categories[category];
-    //obj[emoji] = '' + c + sort_order;
-    //obj[emoji] = +('' + (c * 1000 + sort_order)).replace(/0+/g, '0').replace(/^(\d)0(\d)/g, '$1$2');
     obj[emoji] = e.sort_order !== undefined ? +('' + c + sort_order) : 0;
   });
 
@@ -151,7 +124,6 @@ if(false) {
 
     emoji = encodeEmoji(emoji);
     emoji = emoji.replace(/-?fe0f/g, '');
-    //emoji = emoji.replace(/-?fe0f$/, '');
 
     let _obj = obj;
     if(migrateFromVersion) {
@@ -161,8 +133,6 @@ if(false) {
     }
     
     let c = categories[category] === undefined ? 9 : categories[category];
-    //obj[emoji] = '' + c + sort_order;
-    //obj[emoji] = +('' + (c * 1000 + sort_order)).replace(/0+/g, '0').replace(/^(\d)0(\d)/g, '$1$2');
     _obj[emoji] = e.sort_order !== undefined ? +('' + c + sort_order) : 0;
   });
 
@@ -170,57 +140,6 @@ if(false) {
   
   require('fs').writeFileSync(writePathTo + 'emoji.json', JSON.stringify(obj));
 }
-
-/* {
-  let obj = {};
-  formatted.forEach(e => {
-    let {unified, name, short_names, category, sheet_x, sheet_y} = e;
-    
-    
-    let categories = ["Smileys & People", "Animals & Nature", "Food & Drink", 
-    "Travel & Places", "Activities", "Objects", "Symbols", "Flags", "Skin Tones"];
-    let categoryId = categories.findIndex(c => c == category);
-    if(categoryId === -1) throw new Error(category);
-    
-    obj[unified] = [
-      sheet_x,
-      sheet_y,
-      categoryId
-    ];
-  });
-  
-  require('fs').writeFileSync('./emoji.json', JSON.stringify(obj));
-} */
-
-// old countries format
-// {
-//   let arr = [];
-//   /* countries.forEach(e => {
-//     let {name, code, phoneCode} = e;
-    
-//     arr.push([name, code, phoneCode]);
-//   }); */
-  
-//   const lines = countries.split('\n');
-//   const data2 = [];
-//   lines.forEach(x => {
-//     if(!x.trim()) return;
-//     const split = x.split(';');
-//     const item = {
-//       phoneCode: split[0],
-//       code: split[1],
-//       name: split[2],
-//       pattern: split[3],
-//       //count: Number(split[4]),
-//       emoji: split[5]
-//     };
-
-//     arr.push(item);
-//     //console.log(item);
-//   });
-  
-//   require('fs').writeFileSync(writePathTo + 'countries.json', JSON.stringify(arr));
-// }
 
 {
   const c = countries.filter(country => !country.pFlags.hidden);

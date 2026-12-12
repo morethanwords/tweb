@@ -2,7 +2,6 @@ import {GroupMediaLayout, Layouter, RectPart} from '@components/groupedLayout';
 import {MESSAGES_ALBUM_MAX_SIZE} from '@appManagers/constants';
 import chunk from '@helpers/array/chunk';
 
-// the gap between an album's items, in px — a message's album and a rich message's collage alike
 export const ALBUM_ITEM_SPACING = 1;
 
 export type AlbumOptions = {
@@ -13,12 +12,10 @@ export type AlbumOptions = {
   maxHeight?: number
 };
 
-/** A cell's corners rounded as an outer one of its album, taken off: as a new layout puts it elsewhere, or out of it */
 export function resetAlbumItemCorners(div: HTMLElement) {
   div.style.borderStartStartRadius = div.style.borderEndStartRadius = div.style.borderStartEndRadius = div.style.borderEndEndRadius = '';
 }
 
-/** An album's cells and the box they stand in, as the layout puts them — what `prepareAlbum` then draws */
 export function layoutAlbum({items, maxWidth, minWidth, spacing, maxHeight}: AlbumOptions) {
   const layout = new Layouter(items, maxWidth, minWidth, spacing, maxHeight).layout();
 
@@ -31,10 +28,7 @@ export function layoutAlbum({items, maxWidth, minWidth, spacing, maxHeight}: Alb
   return {layout, width, height, stacked: false};
 }
 
-/**
- * An album's layout has no shape for more items than an album holds: more of them (a rich message's collage) are
- * laid out an album at a time, one under another (tdesktop's SplitGroupedMediaBlock), and rounded as one.
- */
+// layoutAlbum has no layout for more than one Telegram album. Split larger collages before calling it.
 function layoutAlbumItems(options: AlbumOptions) {
   if(options.items.length <= MESSAGES_ALBUM_MAX_SIZE) {
     return layoutAlbum(options);
@@ -47,7 +41,6 @@ function layoutAlbumItems(options: AlbumOptions) {
     for(const {geometry, sides} of part.layout) {
       layout.push({
         geometry: {...geometry, y: geometry.y + top},
-        // * only the first part's top and the last one's bottom are the edges of the whole
         sides: sides & ~(index ? RectPart.Top : 0) & ~(index < parts.length - 1 ? RectPart.Bottom : 0)
       });
     }
@@ -59,7 +52,6 @@ function layoutAlbumItems(options: AlbumOptions) {
     layout,
     width: Math.max(...parts.map((part) => part.width)),
     height: top - options.spacing,
-    // * as tall as its parts, each held to the album's height: not to be held to one album's as a whole
     stacked: true
   };
 }
@@ -90,10 +82,8 @@ export default function prepareAlbum(options: AlbumOptions & {
     div.style.width = (geometry.width / width * 100) + '%';
     div.style.height = (geometry.height / height * 100) + '%';
     div.style.top = (geometry.y / height * 100) + '%';
-    // * the layout's left is the line's start, as the corners below say: an album reads from the right in RTL
     div.style.insetInlineStart = (geometry.x / width * 100) + '%';
 
-    // * a cell reused by a new layout (reorder, resize) drops the corners it had as an outer one
     resetAlbumItemCorners(div);
 
     if(sides & RectPart.Left && sides & RectPart.Top) {
@@ -120,19 +110,9 @@ export default function prepareAlbum(options: AlbumOptions & {
     }
 
     // @ts-ignore
-    // div.style.backgroundColor = '#' + Math.floor(Math.random() * (2 ** 24 - 1)).toString(16).padStart(6, '0');
 
     return div;
   });
-
-  /* if(options.forMedia) {
-    layout.forEach((_, i) => {
-      const mediaDiv = document.createElement('div');
-      mediaDiv.classList.add('album-item-media');
-
-      options.container.children[i].append(mediaDiv);
-    });
-  } */
 
   return {items, width, height, stacked};
 }

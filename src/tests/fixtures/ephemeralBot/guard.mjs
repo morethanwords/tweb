@@ -99,11 +99,6 @@ export function getJoinRequestRejectionReason(joinRequest, config) {
   }
 }
 
-/**
- * With a Mini App configured the query is resolved in two steps, the way a real guard bot works:
- * the app is shown first and the outcome is sent once the user has had a chance to interact with
- * it. The client keeps the query alive in between and swaps the Mini App URL in place.
- */
 export async function processJoinRequest({
   joinRequest,
   config,
@@ -135,6 +130,7 @@ export async function processJoinRequest({
       web_app_url: config.webAppUrl
     });
     onWebAppSent?.(config.webAppUrl);
+    // Keep the query pending after sending the Mini App URL so the user has time to use the app before the decision arrives.
     await wait(config.webAppDelayMs);
   }
 

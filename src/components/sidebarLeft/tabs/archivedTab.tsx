@@ -102,13 +102,9 @@ const ArchivedTab: Component = () => {
   const scrollable = autonomousDialogList.scrollable;
   tab.scrollable.container.replaceWith(scrollable.container);
   scrollable.attachBorderListeners(tab.container);
-  // ! DO NOT UNCOMMENT NEXT LINE - chats will stop loading on scroll after closing the tab
-  // tab.scrollable = scrollable;
+  // tab.scrollable must stay unset: chats stop loading on scroll after closing the tab
 
-  promiseCollector.collect(hotReloadGuard.appDialogsManager.setFilterIdAndChangeTab(filterId).then((/* {cached, renderPromise} */) => {
-    // if(cached) {
-    //   return renderPromise;
-    // }
+  promiseCollector.collect(hotReloadGuard.appDialogsManager.setFilterIdAndChangeTab(filterId).then(() => {
   }));
 
   return null;

@@ -10,7 +10,6 @@ describe('sliceMessageEntities', () => {
       language: 'js'
     }];
 
-    // First part: [0, 100) — entity starts at 90, should be truncated to length 10
     const first = sliceMessageEntities(entities, 0, 100);
     expect(first).toEqual([{
       _: 'messageEntityPre',
@@ -28,7 +27,6 @@ describe('sliceMessageEntities', () => {
       language: 'js'
     }];
 
-    // Second part: [100, 120) — entity continues from 100 to 120, offset becomes 0, length 20
     const second = sliceMessageEntities(entities, 100, 20);
     expect(second).toEqual([{
       _: 'messageEntityPre',
@@ -73,20 +71,17 @@ describe('sliceMessageEntities', () => {
       {_: 'messageEntityItalic', offset: 200, length: 15}
     ];
 
-    // Part 1: [0, 100)
     const p1 = sliceMessageEntities(entities, 0, 100);
     expect(p1).toEqual([
       {_: 'messageEntityBold', offset: 5, length: 10},
       {_: 'messageEntityPre', offset: 80, length: 20, language: 'ts'}
     ]);
 
-    // Part 2: [100, 200)
     const p2 = sliceMessageEntities(entities, 100, 100);
     expect(p2).toEqual([
       {_: 'messageEntityPre', offset: 0, length: 40, language: 'ts'}
     ]);
 
-    // Part 3: [200, 300)
     const p3 = sliceMessageEntities(entities, 200, 100);
     expect(p3).toEqual([
       {_: 'messageEntityItalic', offset: 0, length: 15}
@@ -108,11 +103,9 @@ describe('sliceMessageEntities', () => {
       length: 10
     }];
 
-    // Part [0, 100) — entity starts exactly at boundary, not included
     const first = sliceMessageEntities(entities, 0, 100);
     expect(first).toEqual([]);
 
-    // Part [100, 200) — entity fully in this part
     const second = sliceMessageEntities(entities, 100, 100);
     expect(second).toEqual([{_: 'messageEntityBold', offset: 0, length: 10}]);
   });
@@ -125,7 +118,6 @@ describe('sliceMessageEntities', () => {
       url: 'https://example.com'
     }];
 
-    // Part [0, 50) — first 10 chars of link text
     const first = sliceMessageEntities(entities, 0, 50);
     expect(first).toEqual([{
       _: 'messageEntityTextUrl',
@@ -134,7 +126,6 @@ describe('sliceMessageEntities', () => {
       url: 'https://example.com'
     }]);
 
-    // Part [50, 100) — remaining 20 chars of link text
     const second = sliceMessageEntities(entities, 50, 50);
     expect(second).toEqual([{
       _: 'messageEntityTextUrl',
@@ -151,11 +142,9 @@ describe('sliceMessageEntities', () => {
       length: 10
     }];
 
-    // Part [0, 100) — entity [90, 100) fully inside
     const first = sliceMessageEntities(entities, 0, 100);
     expect(first).toEqual([{_: 'messageEntityBold', offset: 90, length: 10}]);
 
-    // Part [100, 200) — entity ends at 100, entityEnd <= offset
     const second = sliceMessageEntities(entities, 100, 100);
     expect(second).toEqual([]);
   });

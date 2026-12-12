@@ -415,11 +415,9 @@ describe('InstantViewBlocks streaming updates', () => {
       rows: [{_: 'pageTableRow', cells: [{_: 'pageTableCell', pFlags: {}, text: text('cell')}]}]
     });
 
-    // a compact table is the same table with an extra class on its wrapper
     const plain = renderPage(makeBlocksPage([table()]));
     const compact = renderPage(makeBlocksPage([table(true)]));
     await Promise.resolve();
-    // <div .Table><div .wrapper><table>
     const plainWrapper = plain.container.querySelector('table').parentElement.parentElement;
     const compactWrapper = compact.container.querySelector('table').parentElement.parentElement;
     const plainClasses = plainWrapper.className.split(' ');
@@ -429,7 +427,6 @@ describe('InstantViewBlocks streaming updates', () => {
     plain.dispose();
     compact.dispose();
 
-    // a collapsed blockquote opts into the app-wide collapsable quote
     const openQuote = renderPage(makeBlocksPage([
       {_: 'pageBlockBlockquote', pFlags: {}, text: text('quote'), caption: {_: 'textEmpty'}}
     ]));
@@ -441,13 +438,10 @@ describe('InstantViewBlocks streaming updates', () => {
     expect(openQuote.container.querySelector('.quote-like-collapse')).toBeNull();
     const collapsedEl = collapsedQuote.container.querySelector('blockquote');
     expect(collapsedEl.classList.contains('quote-like-collapsable')).toBe(true);
-    // its arrow is a disclosure button: a keyboard presses it, a screen reader hears its state
     const collapseButton = collapsedEl.querySelector<HTMLButtonElement>(':scope > .quote-like-collapse');
     expect(collapseButton.tagName).toBe('BUTTON');
     expect(collapseButton.getAttribute('aria-label')).toBeTruthy();
     expect(collapseButton.getAttribute('aria-expanded')).toBe('false');
-    // the resize observer marks a quote that does not fit; the press bubbles to the host's
-    // click, which unfolds it
     collapsedEl.classList.add('is-truncated');
     expect(onQuoteClick(new MouseEvent('click', {cancelable: true}), collapsedEl)).toBe(true);
     expect(collapsedEl.classList.contains('is-expanded')).toBe(true);
@@ -456,7 +450,6 @@ describe('InstantViewBlocks streaming updates', () => {
     openQuote.dispose();
     collapsedQuote.dispose();
 
-    // a file block resolves its document out of the page
     const withDocument = renderPage(makeBlocksPage(
       [{_: 'pageBlockDocument', document_id: 77, caption}],
       [{_: 'document', id: 77} as any]
@@ -466,13 +459,11 @@ describe('InstantViewBlocks streaming updates', () => {
     ));
     await Promise.resolve();
     expect(withDocument.container.querySelector('[data-document-id]').getAttribute('data-document-id')).toBe('77');
-    // nothing is drawn for a document the page does not carry
     expect(missingDocument.container.querySelector('[data-document-id]')).toBeNull();
     withDocument.dispose();
     missingDocument.dispose();
   });
 
-  /** A page that streams in: drawn from a store's `page` and `revision` as they change. */
   const renderStreamingPage = (state: {page: Page.page, revision: number}) => {
     const container = document.createElement('div');
     const dispose = render(() => (
@@ -529,8 +520,6 @@ describe('InstantViewBlocks streaming updates', () => {
   });
 
   test('gives every table cell its quote id at once, as the table grows too', async() => {
-    // a cell that looked for itself in the whole table made asking every cell for its id (a jump to a quote, a copy)
-    // the square of their number: tens of seconds for a table a message can hold
     const tablePage = (rows: number, columns: number): Page.page => ({
       ...makePage('', ''),
       blocks: [{
@@ -548,14 +537,12 @@ describe('InstantViewBlocks streaming updates', () => {
     await Promise.resolve();
     const ask = () => [...container.querySelectorAll(`[${RICH_QUOTE_SOURCE_ATTRIBUTE}]`)].map(getRichQuoteSource);
 
-    // the first cell's id is asked alone, the last after all the others: within a budget, not by the cells before
     const startedAt = performance.now();
     const ids = ask();
     expect(performance.now() - startedAt).toBeLessThan(1000);
     expect(ids).toEqual(getRichQuoteNodes(state.page.blocks).map((node) => node.id));
     expect(ids).toHaveLength(1 + 200 * 20);
 
-    // a row and a cell more as the table streams in
     batch(() => {
       setState('page', reconcile(tablePage(201, 21)));
       setState('revision', 2);
@@ -740,8 +727,6 @@ describe('InstantViewBlocks streaming updates', () => {
     expect(latex.textContent).toBe(`A${family}`);
     expect(instantViewMocks.loadTemml).not.toHaveBeenCalled();
 
-    // Even a slow stream whose reveal cursor catches up between tokens must
-    // stay raw: typesetting every complete intermediate snapshot is O(n²).
     scheduler.step(4);
     await Promise.resolve();
     await Promise.resolve();
@@ -812,8 +797,7 @@ describe('InstantViewBlocks streaming updates', () => {
     layouts.length = 0;
 
     setSnapshot({source: 'y', revision: 2});
-    // No await: the old cursor must not render the rewritten source before
-    // the coordinator's microtask publishes the zero-grapheme clamp.
+    // Assert before yielding because the coordinator publishes the zero-grapheme clamp in a microtask.
     expect(latex.textContent).toBe('x');
     expect(layouts).toEqual([]);
 
@@ -1214,7 +1198,6 @@ describe('InstantViewBlocks streaming updates', () => {
   });
 
   test('points an embed\'s frame at a web page only, and lets it hold up no tab', async() => {
-    // A script URL in a frame runs as the page holding it — the app, its storage and its keys.
     const canonical = '<link rel="canonical" href="https://embed.example/x">';
     const frameOf = async(url: string, html?: string) => {
       instantViewMocks.webViews.length = 0;
@@ -1235,7 +1218,6 @@ describe('InstantViewBlocks streaming updates', () => {
         url: options.url,
         html: !!options.html,
         sameOrigin: options.sandbox.split(' ').includes('allow-same-origin'),
-        // an alert() of the frame's would hold the whole tab, a loop of them for good
         modals: options.sandbox.split(' ').includes('allow-modals')
       };
     };
@@ -1243,7 +1225,6 @@ describe('InstantViewBlocks streaming updates', () => {
     expect(await frameOf('javascript:parent.document.title="x"')).toBeUndefined();
     expect(await frameOf('data:text/html,<script>alert(1)</script>')).toBeUndefined();
     expect(await frameOf('https://example.com/embed')).toEqual({url: 'https://example.com/embed', html: false, sameOrigin: true, modals: false});
-    // a script URL beside markup: the markup's page, or the markup itself in a frame of no origin
     expect(await frameOf('javascript:alert(1)', canonical)).toEqual({url: 'https://embed.example/x', html: false, sameOrigin: true, modals: false});
     expect(await frameOf('javascript:alert(1)', '<p>embed</p>')).toEqual({url: undefined, html: true, sameOrigin: false, modals: false});
   });
@@ -1294,7 +1275,6 @@ describe('InstantViewBlocks streaming updates', () => {
     dispose();
   });
 
-  /** Opens photo 1 of `page` in the media viewer: the options the viewer was opened with */
   async function openPagePhoto(
     page: Page.page,
     richTextOptions?: Parameters<typeof InstantViewBlocks>[0]['richTextOptions']
@@ -1326,7 +1306,6 @@ describe('InstantViewBlocks streaming updates', () => {
     }
   }
 
-  /** Opens the only photo of a page, under `captionText`, in the media viewer: the message it is shown with */
   async function openCaptionedPhoto(
     captionText: RichText,
     richTextOptions?: Parameters<typeof InstantViewBlocks>[0]['richTextOptions']
@@ -1558,7 +1537,6 @@ describe('InstantViewBlocks streaming updates', () => {
     container.remove();
   });
 
-  // * the viewer's album strip groups the items of one list by their index: the opened one has to carry it too
   test('opens an album item with its place among the page media', async() => {
     const container = document.createElement('div');
     document.body.append(container);
@@ -1589,8 +1567,6 @@ describe('InstantViewBlocks streaming updates', () => {
   });
 
   test('draws lists nested deep at once, each text knowing where it stands', async() => {
-    // Every level of a list used to read its parent's place twice over, so a few hundred bytes of nested
-    // lists took the tab seconds, and a few more levels its memory.
     const DEPTH = 10;
     let block: PageBlock = {_: 'pageBlockParagraph', text: text('deepest')};
     for(let level = DEPTH; level > 0; --level) {
@@ -1638,8 +1614,6 @@ describe('InstantViewBlocks streaming updates', () => {
   };
 
   test('numbers a long ordered list at once, by its start and the values its items carry', async() => {
-    // an item numbered by the list counted the items before it, for every item: thousands of them took seconds,
-    // twenty times the list drawn by the browser's own numbers (measured against it, the machine's load cancels out)
     const list = (withOwnNumbers: boolean): PageBlock => ({_: 'pageBlockOrderedList', pFlags: {}, start: 7, items: Array.from({length: 2000}, (_, index): PageListOrderedItem => ({
       _: 'pageListOrderedItemText',
       pFlags: {},
@@ -1652,6 +1626,7 @@ describe('InstantViewBlocks streaming updates', () => {
     plain.dispose();
     const {container, took, dispose} = renderPage([list(true)]);
     await Promise.resolve();
+    // Compare against the browser's own list numbering in this run to account for machine load.
     expect(took).toBeLessThan(plain.took * 3 + 500);
     const markers = [...container.querySelectorAll(`.${styles.ListItemNumber}`)].map((element) => element.textContent);
     expect([markers[0], markers[1], markers[99], markers[100], markers[101], markers[1999]])
@@ -1660,7 +1635,6 @@ describe('InstantViewBlocks streaming updates', () => {
   });
 
   test('lays a collage of more than an album out an album at a time, one under another, its caption under it', async() => {
-    // an album's layout has no shape for more than an album holds: it threw on the 13th item
     const ids = Array.from({length: 25}, (_, index) => index + 1);
     const page = makeMediaPage(ids, true);
     (page.blocks[0] as PageBlock.pageBlockCollage).caption = {_: 'pageCaption', text: text('the caption'), credit: {_: 'textEmpty'}};
@@ -1669,7 +1643,6 @@ describe('InstantViewBlocks streaming updates', () => {
     await vi.waitFor(() => expect(item(25).style.top).not.toBe(''));
 
     expect(container.querySelectorAll(`.${styles.Collage}`)).toHaveLength(1);
-    // held to the height of its parts, not to one media's
     expect(container.querySelector(`.${styles.Collage}`).classList.contains(styles.CollageStacked)).toBe(true);
     const top = (id: number) => parseFloat(item(id).style.top);
     const bottom = (id: number) => top(id) + parseFloat(item(id).style.height);
@@ -1702,7 +1675,6 @@ describe('InstantViewBlocks streaming updates', () => {
     const collage = () => container.querySelector(`.${styles.Collage}`);
     expect(collage().classList.contains(styles.CollageStacked)).toBe(false);
 
-    // an eleventh item first: the tenth goes to the second album
     batch(() => {
       setState('page', reconcile(makeMediaPage([11, ...ids], true)));
       setState('revision', 2);
@@ -1717,7 +1689,6 @@ describe('InstantViewBlocks streaming updates', () => {
   });
 
   test('draws a chain of covers as the block they cover', async() => {
-    // every cover copied the rest of the chain, and drew it a level deeper: a long chain took seconds, then the stack
     let block: PageBlock = {_: 'pageBlockParagraph', text: text('covered')};
     for(let level = 0; level < 2000; ++level) block = {_: 'pageBlockCover', cover: block};
     const {container, took, dispose} = renderPage([block]);
@@ -1729,7 +1700,6 @@ describe('InstantViewBlocks streaming updates', () => {
   });
 
   test('gives each page anchors of its own', async() => {
-    // with a random number of 0-999 joined to a name, "12" + "3x" was "123" + "x": a link of one message went to another's
     const anchor = (name: string): PageBlock => ({_: 'pageBlockParagraph', text: {_: 'textAnchor', text: text('here'), name}});
     const first = renderPage([anchor('3x')]);
     const second = renderPage([anchor('x')]);

@@ -27,12 +27,10 @@
   }
 
   &.added {
-    /* border-left: 3px solid rgba(40, 167, 69, 0.5); */
     background-color: rgba(40, 167, 69, 0.2);
   }
 
   &.removed {
-    /* border-left: 3px solid rgba(220, 53, 69, 0.5); */
     background-color: rgba(220, 53, 69, 0.2);
   }
 
@@ -46,8 +44,6 @@
     border-bottom-right-radius: 0;
   }
 
-  // * the names say it for LTR: side by side these are the edges where the two blocks meet - the
-  // * first block's inline end and the second one's inline start
   &.unroundedRight {
     border-start-end-radius: 0;
     border-end-end-radius: 0;

@@ -5,16 +5,7 @@ import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
 import makeStarsBalance from '@/tests/helpers/starsBalance';
 import apiError from '@/tests/helpers/apiError';
 
-/**
- * A paid message that can still be undone holds its stars back in the tab, and only the payment going through lets
- * them go (`fulfilledReservedStars`). Every way of sending hands a refusal to `tryRegisterRequest`: one that asks for
- * more stars goes back to the tab to be paid again, and the tab lets go of what it held back itself
- * (`insufficent_stars_for_message`). Any other refusal - the chat closed to the user meanwhile, the message too long,
- * a flood - spent nothing: the stars held back are the user's again. Before, they stayed held back till a reload.
- */
-
 const STARS = 10;
-// * what the tab that confirmed the payment held the stars back under (ConfirmedPaymentResult)
 const RESERVATION = 'reservation';
 
 function harness() {

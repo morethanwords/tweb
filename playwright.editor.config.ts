@@ -5,8 +5,6 @@ import e2ePort from './e2e/ports';
 
 const PORT = e2ePort('editor');
 
-// A quick run is Chromium alone; Firefox and WebKit are the full run: EDITOR_E2E_ALL_ENGINES=1, and
-// always on CI.
 const allEngines = !!(process.env.EDITOR_E2E_ALL_ENGINES || process.env.CI);
 
 export default defineConfig<{freshContext: boolean}, {samePage: boolean}>({
@@ -16,7 +14,6 @@ export default defineConfig<{freshContext: boolean}, {samePage: boolean}>({
   // others, so they run side by side; one worker made this 26 minutes long.
   fullyParallel: true,
   workers: playwrightWorkers(process.env.EDITOR_E2E_WORKERS ? Number(process.env.EDITOR_E2E_WORKERS) : '75%'),
-  // waits for its turn in the machine-wide queue of heavy test runs (scripts/test-queue.sh)
   globalSetup: path.join(__dirname, 'scripts/testQueue.ts'),
   timeout: 30_000,
   reporter: [['list']],
@@ -24,8 +21,6 @@ export default defineConfig<{freshContext: boolean}, {samePage: boolean}>({
     baseURL: `http://127.0.0.1:${PORT}/`,
     headless: true,
     viewport: {width: 800, height: 600},
-    // every test opens the fixture by navigating, so a worker keeps one page for all of them
-    // (e2e/workerContext.ts): the fixture then opens in a fraction of the time a new page takes
     samePage: true
   },
   projects: [

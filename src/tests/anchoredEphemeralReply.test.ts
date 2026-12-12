@@ -9,13 +9,6 @@ import type {Message} from '@layer';
 
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
 
-/**
- * A bot can show one member a text of its own in place of its post (an ephemeral message anchored to it): the post
- * keeps its id, and only this reader sees the other text. A reply to it would answer the post for everyone else while
- * quoting what only this reader saw, so no way of starting a reply starts one on it - the menu, a double click or a
- * swipe, Ctrl+Up - and Ctrl+Up goes on to the message before it.
- */
-
 const GROUP_ID = (50 as ChatId).toPeerId(true);
 const BOT_ID = (7 as UserId).toPeerId(false);
 
@@ -50,7 +43,6 @@ async function menuOffersReply(message: Message.message) {
   return !!await buttons.get('Reply').verify();
 }
 
-// * what a double click or a swipe on the bubble asks before it starts a reply
 function gestureRepliesTo(message: Message.message) {
   const bubble = document.createElement('div');
   bubble.dataset.mid = '' + message.mid;

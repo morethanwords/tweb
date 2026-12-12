@@ -545,8 +545,6 @@ describe('mid-call camera device swap', () => {
 });
 
 describe('P2P camera swap', () => {
-  // * a call with the camera on (its sender and stream, and the black frame that stands in for it), and the camera that
-  // * is to replace it
   function makeP2pCameraInstance() {
     const oldTrack = makeTrack('video');
     const newTrack = makeTrack('video');
@@ -563,7 +561,6 @@ describe('P2P camera swap', () => {
     return {instance, sender, newTrack, state};
   }
 
-  // * the browser ends a capture on its own (the camera unplugged): it is turned off the regular way
   async function expectTurnedOffWhenEnded(instance: CallInstance, track: FakeTrack) {
     const toggleStream = vi.fn(async() => {});
     (instance as any).toggleStream = toggleStream;
@@ -711,7 +708,6 @@ describe('P2P microphone device swap', () => {
     const change = instance.setInputAudioDeviceId('new-mic');
     await vi.waitFor(() => expect(mocks.getStream).toHaveBeenCalledTimes(1));
     await (instance as any).toggleStream('audio', false);
-    // Mute only stops sending: the microphone stays in the sender.
     expect(sender.track).toBe(oldTrack);
     expect(oldTrack.enabled).toBe(false);
 
@@ -742,7 +738,6 @@ describe('P2P microphone device swap', () => {
     expect(newTrack.enabled).toBe(true);
 
     await (instance as any).toggleStream('audio', false);
-    // Fail closed at once: the replacement already in the sender is muted too.
     expect(newTrack.enabled).toBe(false);
     expect(oldTrack.enabled).toBe(false);
 
@@ -786,7 +781,6 @@ describe('P2P microphone device swap', () => {
     fallbackTrack.enabled = false;
     const newTrack = makeTrack();
     const {instance, sender, state} = makeP2pInstance(fallbackTrack);
-    // No microphone yet: the first capture replaces the silent placeholder.
     state.silence = state.streams.ownAudio;
     const replacementError = new Error('audio sender rejected');
     sender.replaceTrack.mockRejectedValue(replacementError);
@@ -954,8 +948,6 @@ describe('P2P transport failure cleanup', () => {
       });
     }
 
-    // Reconnecting, announced once: the controller arms its reconnect
-    // timeout on every CONNECTING it hears.
     expect(instance.connectionState).toBe(CALL_STATE.CONNECTING);
     expect(instance.isClosing).toBe(false);
     expect(states).toEqual([CALL_STATE.CONNECTING]);
@@ -976,7 +968,6 @@ describe('P2P transport failure cleanup', () => {
     expect(connection.close).toHaveBeenCalledTimes(1);
     expect((instance as any).p2p).toBeUndefined();
 
-    // A late engine event cannot reopen the closed call.
     (instance as any).onUpdate({
       '@type': 'updatePhoneCallConnectionState',
       connectionState: 'connected'
@@ -1386,8 +1377,6 @@ describe('P2P exclusive video transactions', () => {
     expect(harness.activeVideoTrack.stop).not.toHaveBeenCalled();
   });
 
-  // * the stream is on, and the other side's answer without its section has stopped its transceiver: the browser
-  // * refuses replaceTrack from then on
   function stopByAnswer(harness: ReturnType<typeof makeHarness>, streamType: 'video' | 'presentation') {
     const isVideo = streamType === 'video';
     const sender = isVideo ? harness.videoSender : harness.presentationSender;
@@ -1438,7 +1427,6 @@ describe('P2P exclusive video transactions', () => {
     const parameters = {encodings: [{active: true}], transactionId: 't1'};
     const setParameters = vi.fn(async() => {});
     Object.assign(harness.presentationSender, {getParameters: vi.fn(() => parameters), setParameters});
-    // The first share negotiates the section; that is not under test here.
     const sendOffer = vi.fn(async() => {});
     (harness.instance as any).sendOffer = sendOffer;
     mocks.getUserStream.mockResolvedValueOnce(makeStream(newPresentationTrack));

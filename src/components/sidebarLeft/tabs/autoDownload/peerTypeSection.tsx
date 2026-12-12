@@ -11,7 +11,6 @@ export function autoDownloadPeerTypeSection(
   type: 'photo' | 'video' | 'file',
   title: LangPackKey,
   middleware: Middleware,
-  /** Rendered after the per-peer-type toggles — the file tab's size limit slider. */
   children?: JSX.Element
 ) {
   const key = joinDeepPath('settings', 'autoDownload', type);

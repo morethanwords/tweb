@@ -1,6 +1,5 @@
 import type * as Runtime from '@lib/widgetSandbox/runtime';
 
-/** What a mocked runtime noted: what each host was made with, and (`frame`) whether it draws in a frame. */
 export type WidgetRuntimeState = {inits: any[], frame?: boolean, hosts?: any[]};
 
 /**

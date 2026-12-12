@@ -10,10 +10,8 @@ import {doubleRaf} from '@helpers/schedulers';
  * above and under the history a chat has.
  */
 export type BubbleDeletionMessage = {
-  // * the messages of one sender in a row are a group; an incoming group has an avatar by its last message
   fromId: number,
   out?: boolean,
-  // * a bubble of this height and nothing else; none: a bubble of a message's parts, its sender's name and its text
   height?: number
 };
 
@@ -25,7 +23,6 @@ export function mountBubbleDeletionHarness(messages: BubbleDeletionMessage[]) {
   document.body.append(wrap);
   const container = wrap.querySelector<HTMLElement>('.bubbles-scrollable');
   const inner = container.querySelector<HTMLElement>('.bubbles-inner');
-  // * what Chat.recomputePaddings hands the list: the spacers above and under it
   inner.style.setProperty('--bubbles-padding-height', '136px');
   const dateContainer = {container: inner.querySelector('.bubbles-date-group'), groupsLength: 0};
   const middleware = getMiddleware();
@@ -81,7 +78,6 @@ export function mountBubbleDeletionHarness(messages: BubbleDeletionMessage[]) {
     return bubble;
   });
   groups.mountUnmountGroups([...groups.groupUngrouped()]);
-  // * the avatar a group of messages coming in has: not drawn, only as big
   for(const group of groups.groups) {
     if(!group.lastItem.bubble.classList.contains('is-in')) continue;
     const avatarContainer = document.createElement('div');
@@ -97,7 +93,6 @@ export function mountBubbleDeletionHarness(messages: BubbleDeletionMessage[]) {
     remover,
     bubbles,
     elements,
-    // * laid out and painted: what is put in, and what changes
     settle: doubleRaf,
     destroy() {
       wrap.remove();

@@ -20,7 +20,6 @@ export function makeWorkerURL(url: string | URL) {
     });
   }
 
-  // exclude useless params
   (url as URL).searchParams.delete('swfix');
 
   return url;

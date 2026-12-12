@@ -2,17 +2,8 @@ import apiError from '@/tests/helpers/apiError';
 import pause from '@helpers/schedulers/pause';
 import {logger} from '@lib/logger';
 
-// A DC other than the account's own answers 401 until the authorization is
-// imported there: auth.exportAuthorization on the home DC, then
-// auth.importAuthorization on that one, and the request goes again. That is
-// done for a wave of 401s at a time - the requests that hit one while an
-// import is on its way wait for it - and anew for the next wave (tdesktop's
-// _authWaiters), so neither an import that failed once nor an authorization
-// the DC has dropped since stays with the session.
-
 const HOME_DC = 2;
 const FILE_DC = 4;
-// * a request asked more times than this is going round in circles
 const MAX_CALLS = 20;
 
 type Server = {
@@ -59,12 +50,10 @@ function makeNetworker(server: Server, dcId: number) {
     dcId,
     isStopped: () => false,
     attachPromise: () => {},
-    // * an answer comes a moment later, as from the network
     wrapApiCall: (method: string) => pause(1).then(() => answer(method))
   };
 }
 
-// * a server whose file DC has no authorization yet, and an account at home on the other one
 async function makeAccount(failingImports = 0) {
   const server: Server = {authorized: false, failingImports, calls: []};
   const {ApiManager} = await import('@appManagers/apiManager');

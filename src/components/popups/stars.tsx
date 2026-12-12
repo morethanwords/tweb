@@ -270,10 +270,6 @@ export async function getStarsTransactionTitleAndMedia({
   return {title, media};
 }
 
-/**
- * Picks who the stars are for, then opens the top-up for them — the row inside
- * this popup and `tg://settings/stars/gift` are the same thing.
- */
 export function showGiftStarsPicker() {
   return showSendGiftPicker({
     titleLangKey: 'TelegramStarsGift',
@@ -400,13 +396,11 @@ export function StarsTransactionsList(props: {
   );
 }
 
-/** So `starsPay` can take away whichever Stars popup is open when it finishes. */
 export const STARS_POPUP_KIND = Symbol('stars-popup');
 
 export type PopupStarsOptions = {
   paymentForm?: PaymentsPaymentForm.paymentsPaymentFormStars,
   itemPrice?: Long,
-  /** `stars`: how many were bought (or gifted) */
   onTopup?: (stars: number) => void,
   onCancel?: () => void,
   purpose?: 'reaction' | 'stargift' | (string & {}),
@@ -418,8 +412,6 @@ export type PopupStarsOptions = {
 };
 
 export default function showStarsPopup(options: PopupStarsOptions = {}) {
-  // * the account session the popup is asked in: it opens only once what it shows is in, and not at all
-  // * once the tab is on another account
   const managers = bindManagersToSession(rootScope.managers);
   const middlewareHelper = getMiddleware();
   const middleware = middlewareHelper.get();
@@ -430,16 +422,12 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
     listenerSetter.removeAll();
     middlewareHelper.destroy();
   };
-  // * hidden before it opened (what it was asked for is gone meanwhile): it is cancelled at once, and nothing of it is
-  // * shown once it has loaded - neither the popup nor the word that Stars cannot be bought (its middleware is gone)
   let opened = false, closed = false;
-  // * a package's checkout goes with the window it was picked in: one not shown yet never shows
   let checkout: PopupPaymentHandle;
   const close = () => {
     closed = true;
     checkout?.cancelIfUnshown();
   };
-  // * one that does not open: what it holds goes, and the caller hears it was cancelled - once
   const cancel = () => {
     if(!middleware()) {
       return;
@@ -448,8 +436,6 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
     dispose();
     options.onCancel?.();
   };
-  // * the window goes, by its caller or from within (a button of its own): what was picked in it goes at once - the
-  // * popup's own close comes frames later, and what loads meanwhile opens nothing
   const hide = () => {
     close();
     setShow(false);
@@ -468,7 +454,6 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
   let toppedUp: boolean;
   let content: JSX.Element | (() => JSX.Element);
   let scrollableRef: ScrollableContextValue;
-  // the transactions list asks for more as the popup scrolls
   let onScrolledBottom: () => void;
   const setLoadMore = (load: () => void) => onScrolledBottom = load;
 
@@ -618,7 +603,6 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
           </Show>
           <For each={topupOptions()}>{(option, idx) => {
             const index = createMemo(() => extended() || option.pFlags.extended ? idx() : alwaysVisible.indexOf(option));
-            // * the second column is toward the inline end — leftward in a right-to-left layout
             const translateX = createMemo(() => (index() % 2) ? 'calc((100% + .5rem) * var(--reflect))' : '0');
             const translateY = createMemo(() => (Math.floor(index() / 2) * 79 + Math.floor(index() / 2) * 8) + 'px');
             const isFullWidth = createMemo(() => {
@@ -669,7 +653,6 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
                   };
                   try {
                     const paymentForm = await managers.appPaymentsManager.getPaymentForm(inputInvoice);
-                    // * closed while the form was on its way: nothing is bought from a window no longer there
                     if(!closed) {
                       const popup = checkout = await createPaymentPopup({
                         inputInvoice,
@@ -678,7 +661,6 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
                       if(closed) popup.cancelIfUnshown();
 
                       popup.addEventListener('finish', (result) => {
-                        // * one package's checkout at a time: another is picked once it has ended, and it is let go
                         if(checkout === popup) checkout = undefined;
                         busy = false;
                         if(result === 'paid') {
@@ -694,7 +676,6 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
                     }
                   } catch(err) {
                     console.error('stars error', err);
-                    // * nothing is said over what came after a window no longer there
                     if(!closed) toastNew({langPackKey: 'Error.AnError'});
                   }
 
@@ -788,8 +769,6 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
       </>
     );
 
-    // Gifting stars is buying them for someone else, so it goes with the top-up
-    // options and is out when buying is blocked or this popup is already a gift.
     const giftSection = !purchaseBlocked && !options.ton && !options.giftPeerId && !options.itemPrice && (
       <Section>
         <Row clickable={showGiftStarsPicker}>
@@ -890,7 +869,6 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
             return stickerDiv;
           });
         }
-        // the gold star is 3D with its own particles; gifting shows the recipient instead
         return options.giftPeerId ? createStarsParticles() : undefined;
       })(),
       options.peerId || options.paymentForm?.bot_id || options.giftPeerId ? wrapPeerTitle({peerId: options.peerId || options.giftPeerId || options.paymentForm.bot_id.toPeerId(false)}) : undefined,
@@ -908,7 +886,6 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
     options$ = topupOptions;
     appConfig$ = appConfig;
 
-    // * stars can be unavailable for purchase at all, then only the balance and the history are left
     purchaseBlocked = !options.ton && !!appConfig.stars_purchase_blocked;
     if(purchaseBlocked && (options.itemPrice || options.giftPeerId)) {
       confirmationPopup({
@@ -920,7 +897,6 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
       return;
     }
 
-    // * topping up for a spend on a bot or a channel can be forbidden, then there's nothing to offer
     if(!options.ton && purposePeerId && appConfig.stars_spend_topup_invoice_disabled) {
       toastNew({langPackKey: 'PaymentInvoiceDisabledStarsText'});
       cancel();
@@ -932,8 +908,6 @@ export default function showStarsPopup(options: PopupStarsOptions = {}) {
     openPopup();
   }
 
-  // * what it shows did not load: it does not open, as if it was closed - and says so while it is still wanted (a payment
-  // * that asked for it ends with it): not once taken back, nor for an account the tab has left
   construct().catch((err) => {
     if(middleware()) toastError(err as ApiError, 'stars popup', managers);
     else console.error('stars popup', err);

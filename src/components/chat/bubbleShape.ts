@@ -1,13 +1,3 @@
-/*
- * A bubble's background that changes its size on the compositor, and the ways its parts go there: what the
- * animation of a sent message (`sendFlights`) and of a message changed in place (`bubbleTransitions`) are
- * made of.
- *
- * The background is made of bands and corners that only move and stretch, so that its corners stay round; its
- * tail is a copy that goes with its corner. Every part moves across in a wrapper and up in itself, each on its
- * own curve, from where it starts to where it ends: two keyframes, handed to the compositor.
- */
-
 import {getAppWindow} from '@helpers/appWindow';
 import {boxHeight, boxWidth, centerX, centerY} from '@helpers/dom/boxGeometry';
 import {getOutgoingMessageGradientColorAt, OutgoingMessageGradientPlace, readOutgoingMessageGradient} from '@helpers/outgoingMessageGradient';
@@ -16,27 +6,18 @@ import styles from '@components/chat/bubbleShape.module.scss';
 export type Box = DOMRectMinified;
 export type Point = {x: number, y: number};
 export type Radii = {topLeft: number, topRight: number, bottomRight: number, bottomLeft: number};
-/** an animation of a part: its keyframes over the whole way, and the curve between them */
-/** a way of an element; `add`: on top of a way it is already going (the list keeping up with a growing message) */
 export type Track = {
   element: HTMLElement,
   keyframes: Keyframe[],
   easing: string,
   composite?: CompositeOperation,
-  // what of the element goes this way: a pseudo-element of it, or itself
   pseudoElement?: '::before' | '::after'
 };
-/** a part that moves across in a wrapper, and up in itself */
 export type Axes = {across: HTMLElement, part: HTMLElement};
-/** how a way goes: its curve across and its curve up, and how long it lasts */
 export type Curves = {x: string, y: string, duration: number};
-/** how a bubble's background is drawn */
 export type BubbleBackground = {color: string, shadow: string, radii: Radii};
-/** where a bubble's tail stands, from the bottom corner of its side */
 export type TailOffset = {end: boolean, x: number, y: number};
-/** the pieces a bubble's background is drawn with */
 export type ShapeParts = {background: HTMLElement, bands: Axes[], corners: Axes[], tail?: Axes};
-/** where the pieces of a background are, from what holds them */
 export type ShapePlaces = {shape: {bands: Box[], corners: Point[]}, tail?: Point};
 
 // the curves a bubble's parts go on: across fast and up slower, iOS's (and up is Android's change of a list item),
@@ -49,7 +30,6 @@ export const EASING_Y = `cubic-bezier(${CURVE_Y.join(', ')})`;
 export const toBox = (rect: DOMRect | Box): Box => ({left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom});
 export {boxWidth, boxHeight, centerX, centerY};
 
-// a box, empty rather than turned inside out
 export const makeBox = (left: number, top: number, right: number, bottom: number): Box => ({
   left,
   top,
@@ -98,10 +78,6 @@ export function layOut(element: HTMLElement, box: Box) {
   element.style.height = `${boxHeight(box)}px`;
 }
 
-/**
- * The ways of parts on one pair of curves: across on its curve, in a part's wrapper, and up on its own, in the part
- * itself. Parts in parts, each on these curves, add up their ways exactly.
- */
 export function createTracks({x, y, duration}: Curves) {
   const across = (element: HTMLElement, from: string, to: string): Track => {
     return {element, keyframes: [{transform: from}, {transform: to}], easing: x};
@@ -114,31 +90,25 @@ export function createTracks({x, y, duration}: Curves) {
   return {
     across,
     up,
-    // an element that cannot be wrapped without changing how it is laid out, going from one offset to another:
-    // across by its own `translate`, up by its `transform`, each on its curve
+    // Split horizontal and vertical easing across CSS properties when a wrapper would change layout.
     shift: (element: HTMLElement, from: Point, to: Point): Track[] => [
       {element, keyframes: [{translate: `${from.x}px 0px`}, {translate: `${to.x}px 0px`}], easing: x},
       up(element, `translateY(${from.y}px)`, `translateY(${to.y}px)`)
     ],
-    // a part going from one point to another, across and up
     move: ({across: wrapper, part}: Axes, from: Point, to: Point): Track[] => [
       across(wrapper, `translateX(${from.x}px)`, `translateX(${to.x}px)`),
       up(part, `translateY(${from.y}px)`, `translateY(${to.y}px)`)
     ],
-    // a part laid out as `base` (from the corner of what it is in) going from one box to another: moved and
-    // stretched from its top left corner
     stretch: ({across: wrapper, part}: Axes, base: Box, from: Box, to: Box): Track[] => {
       const alongX = (box: Box) => `translateX(${box.left - base.left}px) scaleX(${boxWidth(box) / boxWidth(base)})`;
       const alongY = (box: Box) => `translateY(${box.top - base.top}px) scaleY(${boxHeight(box) / boxHeight(base)})`;
       return [across(wrapper, alongX(from), alongX(to)), up(part, alongY(from), alongY(to))];
     },
-    // something coming or going where it stands: from one size to another about its middle
     scale: (element: HTMLElement, from: number, to: number): Track => ({
       element,
       keyframes: [{scale: `${from}`}, {scale: `${to}`}],
       easing: x
     }),
-    // a fade in time: its opacity at moments of the way, straight between them
     fade: (element: HTMLElement, ...stops: [opacity: number, at: number][]): Track => ({
       element,
       keyframes: stops.map(([opacity, at]) => ({opacity, offset: at / duration})),
@@ -213,10 +183,6 @@ export function toDropShadow(boxShadow: string) {
   }).join(' ');
 }
 
-/**
- * How a bubble's content box draws its background: a bubble of a gradient is seen (nearly) all of its colour where it
- * stands, not of its own under it, which it does not paint itself (`message-out-gradient`)
- */
 export function getBubbleBackground(content: Element, style: CSSStyleDeclaration, rect: DOMRect): BubbleBackground {
   const gradient = readOutgoingMessageGradient(content);
   return {
@@ -226,7 +192,6 @@ export function getBubbleBackground(content: Element, style: CSSStyleDeclaration
   };
 }
 
-// the quarter of a circle in each corner, in the order `getShape` has them
 export const CORNERS: {radius: keyof Radii, corner: 'TopLeft' | 'TopRight' | 'BottomRight' | 'BottomLeft'}[] = [
   {radius: 'topLeft', corner: 'TopLeft'},
   {radius: 'topRight', corner: 'TopRight'},
@@ -234,19 +199,13 @@ export const CORNERS: {radius: keyof Radii, corner: 'TopLeft' | 'TopRight' | 'Bo
   {radius: 'bottomLeft', corner: 'BottomLeft'}
 ];
 
-// a band of the background is laid out as this, and stretched to its place
 const PIECE_SIZE = 100;
 const PIECE_BOX: Box = {left: 0, top: 0, right: PIECE_SIZE, bottom: PIECE_SIZE};
 
-/**
- * A rounded box in pieces that only move and stretch, so that it changes its size and its corners do not:
- * the four bands between the corners, from one side to past the middle (each a pixel into the corners it
- * meets, where they are round, so that no seam shows), and where each corner's quarter of a circle stands.
- * What is across of each depends only on the box's sides across, and what is up only on its top and bottom.
- */
 export function getShape(box: Box, radii: Radii): ShapePlaces['shape'] {
   const {left, top, right, bottom} = box;
   const {topLeft, topRight, bottomRight, bottomLeft} = radii;
+  // Overlap bands and rounded corners by one pixel to keep seams out of the animated shape.
   const into = (radius: number) => Math.min(1, radius);
   return {
     bands: [
@@ -264,13 +223,8 @@ export function getShape(box: Box, radii: Radii): ShapePlaces['shape'] {
   };
 }
 
-/**
- * The pieces of a bubble's background, in its colour and with its shadow, and its tail over them, as the
- * bubble's is: drawn in it, after its background
- */
 export function createShapeParts(background: BubbleBackground, tail?: HTMLElement): ShapeParts {
   const root = createPart(styles.part);
-  // the tail's copy is of it too (`copyTail`)
   root.style.color = background.color;
   const shape = createPart(styles.part);
   shape.style.filter = background.shadow;
@@ -279,7 +233,7 @@ export function createShapeParts(background: BubbleBackground, tail?: HTMLElemen
     band.style.width = band.style.height = `${PIECE_SIZE}px`;
     return createAxes(band);
   });
-  // every corner, a square one too (of no size): it may round on the way
+  // Keep a piece even for a square corner because it can become rounded during the animation.
   const corners = CORNERS.map(() => createAxes(createPart(styles.piece)));
   setShapeRadii(corners, background.radii);
   shape.append(...[...bands, ...corners].map(({across}) => across));
@@ -288,15 +242,9 @@ export function createShapeParts(background: BubbleBackground, tail?: HTMLElemen
   return {background: root, bands, corners, tail: tailAxes};
 }
 
-/**
- * The pieces of a bubble's background drawn of the outgoing bubbles' gradient (`message-out-gradient`) rather than of
- * its colour, each of the part of it it stands over where it ends up (`to`, from `origin` on the page as the gradient's
- * frame is): it is stretched with the piece on the way, so the bubble is of the gradient all the way and lands on the
- * colours it is drawn in there
- */
+// Sample the outgoing gradient at each piece's destination so the colors match the real bubble on landing.
 export function paintShapeGradient(parts: ShapeParts, {picture, frame}: OutgoingMessageGradientPlace, to: ShapePlaces, origin: Point) {
   const image = `url("${picture.url}")`;
-  // * the frame from the corner of the piece as it is laid out, of which `scale` stretches it
   const paint = (element: HTMLElement, at: Point, scale: Point = {x: 1, y: 1}) => {
     if(!scale.x || !scale.y) {
       return;
@@ -315,7 +263,6 @@ export function paintShapeGradient(parts: ShapeParts, {picture, frame}: Outgoing
     paint(part, {x: box.left, y: box.top}, {x: boxWidth(box) / PIECE_SIZE, y: boxHeight(box) / PIECE_SIZE});
   });
   parts.corners.forEach(({part}, index) => paint(part, to.shape.corners[index]));
-  // * the tail's copy is drawn by what is in it (`copyTail`)
   if(parts.tail && to.tail) {
     paint(parts.tail.part.firstElementChild as HTMLElement, to.tail);
   }
@@ -329,10 +276,6 @@ export function setShapeRadii(corners: Axes[], radii: Radii) {
   });
 }
 
-/**
- * Where the pieces of a background stand when it is this box on the page, from the corner of what holds them
- * (`origin`, on the page too). The tail on whole pixels, as the bubble's is drawn
- */
 export function getShapePlaces(page: Box, origin: Point, radii: Radii, tailOffset?: TailOffset): ShapePlaces & {box: Box} {
   const box = fromOrigin(page, origin);
   return {
@@ -345,7 +288,6 @@ export function getShapePlaces(page: Box, origin: Point, radii: Radii, tailOffse
   };
 }
 
-/** the ways of a background's pieces from where they stand to where they go */
 export function getShapeTracks(tracks: Tracks, parts: ShapeParts, from: ShapePlaces, to: ShapePlaces): Track[] {
   return [
     ...parts.bands.flatMap((band, index) => tracks.stretch(band, PIECE_BOX, from.shape.bands[index], to.shape.bands[index])),
@@ -368,13 +310,11 @@ function getOffset(tailRect: DOMRect, contentRect: DOMRect): TailOffset {
   };
 }
 
-/** where a bubble's tail stands, if it has one shown */
 export function getTailOffset(content: HTMLElement, contentRect: DOMRect) {
   const tail = getTail(content);
   return tail && getOffset(tail.getBoundingClientRect(), contentRect);
 }
 
-// a bubble's tail goes with its background's corner, reflected as it is
 export function copyTail(content: HTMLElement, contentRect: DOMRect): {offset: TailOffset, element: HTMLElement} {
   const tail = getTail(content);
   if(!tail) {
@@ -385,12 +325,10 @@ export function copyTail(content: HTMLElement, contentRect: DOMRect): {offset: T
   const tailStyle = getComputedStyle(tail);
   const offset = getOffset(tailRect, contentRect);
 
-  // reflected by a transform (an incoming tail) or by its shape alone (an outgoing one), and drawn so
   const matrix = tailStyle.transform !== 'none' && new DOMMatrix(tailStyle.transform);
   if(matrix) {
     matrix.e = matrix.f = 0;
   }
-  // of the background's colour (`createShapeParts`)
   const tailCopy = document.createElement('span');
   tailCopy.style.cssText = `display: block; width: 100%; height: 100%; background-color: currentColor; clip-path: ${tailStyle.clipPath}; transform: ${matrix || 'none'}`;
   const element = createPart(styles.tail);

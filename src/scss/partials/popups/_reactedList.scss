@@ -29,7 +29,6 @@
     --reaction-size: var(--size);
     --additional-height: .75rem;
     --margin: .5rem;
-    // --background-color: var(--secondary-color);
     --background-color: var(--light-filled-primary-color);
     --counter-color: var(--primary-color);
     flex: 1 0 auto;
@@ -38,7 +37,6 @@
 
     &.is-chosen {
       &.forwards {
-        // --counter-color: var(--primary-text-color);
         --counter-color: #fff;
       }
     }
@@ -54,10 +52,6 @@
   .sidebar-left-section-container {
     padding-bottom: 0;
   }
-
-  /* .gradient-delimiter {
-    flex: 0 0 auto;
-  } */
 
   .tabs-container {
     flex: 1 1 auto;

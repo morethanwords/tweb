@@ -1,10 +1,3 @@
-/*
- * The story registry: one entry per popup state worth looking at.
- *
- * A story owns everything the popup needs — the arguments AND the manager answers — so opening it is
- * a single click in the sandbox and a single call (`popupSandbox.open(id)`) from a test.
- */
-
 import type {ManagerHandlers} from './mockManagers';
 import type {PopupStoryContext} from './context';
 
@@ -29,7 +22,6 @@ export type PopupStory = {
    * session's own data when the sandbox runs live. Never reach for a fixture directly here.
    */
   open: (ctx: PopupStoryContext) => MaybePromise<void | (() => void)>,
-  /** No live equivalent exists (a payment form, a gift code): always built from fixtures. */
   fixtureOnly?: boolean
 };
 
@@ -38,7 +30,6 @@ const stories: PopupStory[] = [];
 export function defineStories(group: string, groupStories: Array<Omit<PopupStory, 'group'>>) {
   for(const story of groupStories) {
     const index = stories.findIndex((existing) => existing.id === story.id);
-    // the same story again, from its module running once more on a hot update: the new one takes its place
     if(index !== -1 && stories[index].group === group) {
       stories[index] = {...story, group};
       continue;

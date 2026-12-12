@@ -279,10 +279,8 @@ export const ChatDetailsBody = Node.create({
     ];
   },
 
-  // The details' view opens and closes the content (`updateDisclosure`): those classes and
-  // attributes are no part of the document. Read as a change of it, every one redrew the body, and
-  // the redraw called the details' view to write them anew — in WebKit without end: a details open
-  // and one closed, loaded with the field, froze the page.
+  // `updateDisclosure`'s classes and attributes are no part of the document: read as a change, each one
+  // redraws the body, which writes them anew — endlessly in WebKit.
   addNodeView() {
     return ({node}) => {
       const {dom, contentDOM} = DOMSerializer.renderSpec(document, node.type.spec.toDOM(node));

@@ -91,12 +91,10 @@ export function splitOversizedRichMediaCollage(
   });
 }
 
-/** A named target as the composer holds it: a link to itself, with its name */
 function anchorLinkAttributes(name: string) {
   return {href: anchorHref(name), richAnchorName: name};
 }
 
-/** The name of the named target a mark is, if it is one */
 function markAnchorName(mark: TiptapMark) {
   return mark.type === 'link' ? stringAttribute(mark, 'richAnchorName') : '';
 }
@@ -185,13 +183,7 @@ type MarkedRichText = {
   keys: string[]
 };
 
-/**
- * Inline texts as one rich text: a mark that runs over several of them wraps them once, as an entity
- * spans its range, and the one that runs the farthest goes outermost. Wrapped each on its own they
- * are neighbouring equal wrappers, which the server merges — losing a custom emoji that is the first
- * one's only content: an edited `[textBold(emoji), textBold(" A new look")]` came back as
- * `textBold(" A new look")`.
- */
+/** A mark over several texts wraps them once: neighbouring equal wrappers are merged by the server, losing a custom emoji that is the first one's only content. */
 function wrapMarkRuns(items: MarkedRichText[]): RichText {
   const texts: RichText[] = [];
   for(let index = 0; index < items.length;) {
@@ -235,10 +227,7 @@ function stringAttribute(node: JSONContent, ...names: string[]) {
   return '';
 }
 
-/**
- * A button as the message carries it: its label, what it does and how it looks. A button with no
- * label or nothing to do is left out — the server would refuse the whole message.
- */
+/** A button with no label or nothing to do is left out — the server would refuse the whole message. */
 function richButtonFromAttrs(attrs: Record<string, any>) {
   const button = richButtonFromAttributes(attrs);
   const type = richButtonInlineType(button);
@@ -252,7 +241,6 @@ function richButtonToAttrs(button: {text: RichText, type: PageButton['type'], st
   return value && richButtonAttributes(value, richTextToTiptapInlineContent(button.text));
 }
 
-/** An inline node's own text, without its marks */
 function inlineNodeToRichText(node: JSONContent): RichText {
   if(node.type === RICH_BUTTON_NODE_NAME) {
     const button = richButtonFromAttrs(node.attrs);
@@ -293,12 +281,6 @@ function inlineNodeToRichText(node: JSONContent): RichText {
   return plainRichText(stringAttribute(node, 'label', 'alt', 'source', 'caption'));
 }
 
-/**
- * The marks with a link to `href` among them. A link inside a named target takes the target's place there, keeping its
- * name: the composer holds a target given another address so, and sends it back as the target around the link
- * (`withAnchorLinkMarks`)
- */
-/** The address a link of rich text goes to, as a link mark has it */
 export function richTextLinkHref(text: RichText.textUrl | RichText.textEmail | RichText.textPhone) {
   switch(text._) {
     case 'textUrl':
@@ -316,23 +298,15 @@ function withLinkMark(marks: TiptapMarks, href: string): TiptapMarks {
   return marks.map((mark, index) => index === at ? withHref(mark, href) : mark);
 }
 
-/** a named target as the marker it is sent as, with nothing in it (`textAnchor` around `textEmpty`) */
 function anchorMarker(name: string): JSONContent {
   return {type: 'inlineRichAnchor', attrs: {name}};
 }
 
-/** the link mark `mark` leading to `href` */
 function withHref(mark: TiptapMark, href: string) {
   return {...mark, attrs: {...mark.attrs, href}};
 }
 
-/**
- * A named target's text given another address (the link dialog and the formatting keep its name on the link) is the
- * target and a link there: the target goes around the link (`textAnchor` holding `textUrl`), one target over the rest
- * of its text. Sent as the target alone, the address was dropped without a word. The link inside is its own
- * (`richAnchorLink`): joined with a link of the same address next to the target, it would split the target where
- * other formatting crosses into it
- */
+/** The link inside the target is its own (`richAnchorLink`): joined with a same-address link next to it, it would split the target where other formatting crosses. */
 function withAnchorLinkMarks(marks: TiptapMarks): TiptapMarks {
   for(let at = 0; at < marks.length; ++at) {
     const mark = marks[at], name = markAnchorName(mark);
@@ -1022,23 +996,17 @@ export function determineRichMessageRtl(blocks: PageBlock[]) {
 // * a quote's caption
 const DIRECTIONLESS_EDITOR_NODES = new Set(['table', 'richMedia', 'richMap', 'blockquoteCaption', 'pullquoteCaption']);
 
-/**
- * The direction a draft is sent in, read off the editor's document the way `determineRichMessageRtl`
- * reads it off the blocks: the first block with text decides. Undefined while there is no text.
- */
 export function editorDocumentRtl(doc: ProseMirrorNode): boolean | undefined {
   let rtl: boolean;
   const decide = (text: string) => {
     if(text.trim()) rtl = checkRTL(text);
     return false;
   };
-  // * a block's text as it is sent: the labels of its atoms (a button, a date, a mention) included
   const textOf = (node: ProseMirrorNode) => richTextDirectionText(inlineContentToRichText(node.toJSON().content));
 
   doc.descendants((node) => {
     if(rtl !== undefined || DIRECTIONLESS_EDITOR_NODES.has(node.type.name)) return false;
     if(node.type.name === 'blockquote' && node.attrs.collapsed) {
-      // * a collapsed quote of paragraphs goes as one text, a line per paragraph (`quotePageBlock`)
       const lines: string[] = [];
       let paragraphs = true;
       node.forEach((child) => {
@@ -1366,10 +1334,6 @@ function pullquoteBlockToTiptap(block: PageBlock.pageBlockPullquote): JSONConten
   return {type: 'pullquote', content};
 }
 
-/**
- * The content without its links (a details title is its toggle). A named target there, which the composer holds
- * under a link mark, becomes the marker it is sent as where its text starts, rather than going with the link
- */
 export function withoutLinkMarks(content: JSONContent[]): JSONContent[] {
   let targetName: string;
   return content.flatMap((node) => {

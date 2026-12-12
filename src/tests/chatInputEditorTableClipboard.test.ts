@@ -516,14 +516,11 @@ describe('chat input table clipboard integration', () => {
     return table;
   };
 
-  // a page's span reaches the field as any number (one the page's own browser reads as at most 1000), and the table's
-  // controls work for every column of it: a cell spans no more than 100 columns
   test('a pasted cell spans no more columns than a table gets', () => {
     const {tiptap} = mountEditor();
     const table = pastedTable(tiptap, '<table><tr><th colspan="500">A</th></tr><tr><td rowspan="1000000">B</td></tr></table>');
     expect(table.firstChild.firstChild.attrs).toMatchObject({colspan: 100, rowspan: 1});
     expect(TableMap.get(table).width).toBe(100);
-    // the table cuts a span down the rows at its last one, and fills the row up
     table.lastChild.forEach((cell) => expect(cell.attrs).toMatchObject({colspan: 1, rowspan: 1}));
   });
 

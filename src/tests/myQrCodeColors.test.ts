@@ -6,7 +6,6 @@ import {surfaceGeometry} from '@components/popups/myQrCode/layout';
 
 const WHITE = [255, 255, 255] as [number, number, number];
 
-// [name, center, edge, pattern] of the palette's lightest, darkest and most saturated backdrops (Android's table)
 const BACKDROPS: [string, number, number, number][] = [
   ['Platinum', 0xB2AEA7, 0x88847E, 0x3D382D],
   ['Ivory White', 0xBAB6B1, 0xA19D97, 0x665F52],
@@ -80,7 +79,6 @@ describe('myQrCode colors', () => {
     expect(stops.map((stop) => stop.offset)).toEqual([0, 0.55, 1]);
     const gradient = backdropGradient(colors, surface);
     expect(gradient.kind).toBe('radial');
-    // centred on the card
     expect(gradient).toMatchObject({cx: 188, cy: surface.cardCenterY});
     expect(backdropToCss(gradient)).toMatch(/^radial-gradient\(circle [\d.]+px at 188\.0px [\d.]+px, #7ecb82 0%, #[0-9a-f]{6} 55%, #[0-9a-f]{6} 100%\)$/);
 
@@ -98,7 +96,6 @@ describe('myQrCode colors', () => {
     expect(surfaceGeometry(376, 560, {pill: true}).cardTop).toBeCloseTo(surface.cardTop - 16);
   });
 
-  // the close button ends 49 px down (9 + 40); the bar of buttons starts 60 px up (20 + 40)
   it.each([
     [568, 320, true],
     [568, 320, false],

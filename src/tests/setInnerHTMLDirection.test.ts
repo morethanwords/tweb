@@ -62,7 +62,6 @@ describe('content set into a text of its own direction', () => {
     parent.append(element);
     document.body.append(parent);
 
-    // * the second time the element is dir="auto" itself from the first
     for(let i = 0; i < 2; ++i) {
       const intoAuto = watchInsertionsIntoAuto();
       setInnerHTML(element, emojiFragment());

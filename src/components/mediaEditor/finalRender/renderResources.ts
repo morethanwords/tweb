@@ -6,10 +6,6 @@ import LottieStickerFrameByFrameRenderer from '@components/mediaEditor/finalRend
 import {StickerFrameByFrameRenderer} from '@components/mediaEditor/finalRender/types';
 import VideoStickerFrameByFrameRenderer from '@components/mediaEditor/finalRender/videoStickerFrameByFrameRenderer';
 
-/**
- * What a frame-by-frame render makes - its encoder and a player for each sticker - let go of on every outcome:
- * done, cancelled or failed. Releasing twice is safe, and what is made after the release goes at once
- */
 export default function createRenderResources() {
   const renderers = new Map<number, StickerFrameByFrameRenderer>();
   let encoder: VideoEncoder, released = false;
@@ -24,7 +20,6 @@ export default function createRenderResources() {
     renderers.clear();
   };
 
-  // * an encoder made after the render was let go (a sticker failed or it was cancelled meanwhile) goes at once
   const setEncoder = <T extends {encoder: VideoEncoder}>(created: T) => {
     encoder = created.encoder;
     if(released) release();
@@ -46,7 +41,6 @@ export default function createRenderResources() {
     try {
       await renderer.init(layer.sticker!, STICKER_SIZE * layer.scale * pixelRatio);
     } finally {
-      // * started after the render was let go: a player made meanwhile goes too
       if(released) renderer.destroy();
     }
 

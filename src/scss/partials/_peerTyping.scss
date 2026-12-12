@@ -2,20 +2,12 @@
 @use "../shared" as *;
 
 .peer-typing {
-  //display: flex;
   margin-inline-end: 4px;
   
   &-container {
     --color: var(--primary-color);
     color: var(--color);
-    //display: inline-block;
-    //display: flex;
-    //align-items: center;
   }
-
-  /* &-description {
-    @include text-overflow();
-  } */
 
   &-flex {
     display: flex;
@@ -38,8 +30,6 @@
       display: inline-block;
       vertical-align: middle;
 
-      // * the activity indicators keep going with reduced animations, as a spinner does, and stand
-      // * still with none
       @include animation-level(1) {
         animation-duration: .6s;
         animation-iteration-count: infinite;
@@ -132,12 +122,9 @@
         background-color: currentColor;
         border-radius: 50%;
         position: absolute;
-        // left: 50%;
-        // * drawn art, like a sticker: the glance is the same in either direction, and an
-        // * inline-start static position would put the pupil outside the eye in a right-to-left line
+        // drawn art, like a sticker: an inline-start static position would put the pupil outside the eye in a right-to-left line
         left: 0;
         top: 50%;
-        // transform: translate(-50%, -50%);
         transform: translate(-1px, -50%);
 
         @include animation-level(1) {
@@ -227,7 +214,6 @@ $opacity-min: $opacity-max - ($opacity-step * 2);
   }
 }
 
-// * an indeterminate progress bar: it sweeps along the line
 @keyframes upload {
   0% {
     transform: translateX(calc(-13px * var(--reflect)));

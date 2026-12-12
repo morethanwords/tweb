@@ -31,23 +31,13 @@ const QR_SIZE = 240;
 // * seconds a token has to have left to be drawn: one with less is scanned too late
 const EXPIRY_MARGIN = 2;
 
-/**
- * Card variant of `pageSignQR`. Polls `auth.exportLoginToken` in a loop, painting
- * the QR code into the `auth-image` slot. On `loginTokenSuccess` we go to IM; on
- * `SESSION_PASSWORD_NEEDED` to the password card; on cancel/back to the signIn
- * card. The loop terminates when the card unmounts (cleanup flips `stopped`).
- */
 export default function SignQRCard(_props: {spec: Spec}) {
   const {accountNumber, managers, navigate, toIm} = useAuthFlow();
 
-  // Persistent host for the QR canvas (qr-code-styling injects its canvas
-  // into this div). We hand it to <MediaHeader.Sticker element={...}>.
   let stickerHost: HTMLDivElement;
   let preloader: HTMLElement | undefined;
   let stopped = false;
 
-  // Latest token we've drawn — kept so the theme_changed listener can repaint
-  // synchronously without waiting for the next `iterate` cycle to come around.
   let lastDrawnToken: Uint8Array | number[] | undefined;
   // * the order of the codes painted: by token (`gen`, a new token's code is newer than any repaint of an older one),
   // * then by painting (`seq`, a repaint of the same token is newer) - never by where the canvases stand in the host
@@ -55,8 +45,6 @@ export default function SignQRCard(_props: {spec: Spec}) {
   let lastDrawnGen = 0, tokenGen = 0, paintSeq = 0;
   const paintOrders = new WeakMap<Element, PaintOrder>();
   const isNewer = (a: PaintOrder, b: PaintOrder) => a.gen > b.gen || (a.gen === b.gen && a.seq > b.seq);
-
-  /* ---------- description list ---------- */
 
   const helpKeys: LangPackKey[] = ['Login.QR.Help1', 'Login.QR.Help2', 'Login.QR.Help3'];
   const helpList = (
@@ -70,19 +58,11 @@ export default function SignQRCard(_props: {spec: Spec}) {
     </ol>
   );
 
-  /* ---------- 'user_auth' subscription ---------- */
-
   const onUserAuth = () => {
     stopped = true;
   };
   rootScope.addEventListener('user_auth', onUserAuth, {once: true});
 
-  /* ---------- paint QR ---------- */
-
-  // Builds the QR canvas (and its embedded logo) from the current token using the
-  // theme's CSS variables. Called on token rotation from `iterate` and on theme
-  // change from the `theme_changed` listener so the QR repaints with the new
-  // colors without waiting for the next 3-second polling tick.
   // * called once the library is loaded (`loadQRCodeStyling`, which the painter takes it from). Drawn hidden and shown
   // * once drawn, only if `canShow` still says so then (the logo's fetch and the drawing take a while): whether it was
   async function paintQR(token: Uint8Array | number[], gen: number, canShow?: () => Promise<boolean>) {
@@ -111,9 +91,7 @@ export default function SignQRCard(_props: {spec: Spec}) {
     if(
       stopped ||
       (canShow && !(await canShow())) ||
-      // * taken away meanwhile: it was not shown
       !canvas.isConnected ||
-      // * a newer code is shown already
       canvases().some((element) => (element as HTMLElement).style.visibility !== 'hidden' && isNewer(paintOrders.get(element), order))
     ) {
       canvas.remove();
@@ -123,13 +101,11 @@ export default function SignQRCard(_props: {spec: Spec}) {
     canvas.style.visibility = '';
     // ! costyl, but the library doesn't expose any events
     if(preloader) {
-      // * the code shows the moment it is drawn, over the spinner
       preloader.classList.add(styles.qrPreloaderOut);
       canvas.classList.add(styles.qrCanvasIn);
       preloader = undefined;
     }
 
-    // * the older codes go, shown or not; a newer one, still hidden, stays
     canvases().forEach((element) => isNewer(order, paintOrders.get(element)) && element.remove());
 
     lastDrawnToken = token;
@@ -137,17 +113,12 @@ export default function SignQRCard(_props: {spec: Spec}) {
     return true;
   }
 
-  /* ---------- theme_changed: repaint with new CSS-variable colors ---------- */
-
   const onThemeChanged = () => {
     if(stopped || !lastDrawnToken) return;
     paintQR(lastDrawnToken, lastDrawnGen);
   };
   rootScope.addEventListener('theme_changed', onThemeChanged);
 
-  /* ---------- iterate loop ---------- */
-
-  // * the DC the account behind the QR lives on, once the server has said so
   let migratedDcId: DcId | undefined;
   let prevToken: Uint8Array | number[] | undefined;
 
@@ -213,7 +184,6 @@ export default function SignQRCard(_props: {spec: Spec}) {
         await pause(diff > FETCH_INTERVAL ? 1e3 * FETCH_INTERVAL : 1e3 * diff | 0);
       }
     } catch(err) {
-      // * the card is gone: what was on its way is dropped, not an error of the login
       if(stopped) {
         return true;
       }
@@ -238,14 +208,11 @@ export default function SignQRCard(_props: {spec: Spec}) {
     return false;
   }
 
-  /* ---------- lifecycle ---------- */
-
   onMount(async() => {
     managers.appStateManager.pushToState('authState', {_: 'authStateSignQr'});
 
     preloader = putPreloader(stickerHost, true);
 
-    // * the library loads while the first token is asked for
     const QRCodeStyling = loadQRCodeStyling();
     QRCodeStyling.catch(noop);
 
@@ -260,8 +227,6 @@ export default function SignQRCard(_props: {spec: Spec}) {
     rootScope.removeEventListener('user_auth', onUserAuth);
     rootScope.removeEventListener('theme_changed', onThemeChanged);
   });
-
-  /* ---------- render ---------- */
 
   return (
     <AuthCard

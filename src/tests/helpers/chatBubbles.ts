@@ -55,15 +55,10 @@ vi.mock('@stores/stars', () => ({default: () => () => 0}));
  */
 export const LOAD_CHAT_BUBBLES_TIMEOUT = 60_000;
 
-/** The chat's log, as a hand-built harness of `ChatBubbles` hands it: a call, its levels and its prefixed copies */
 export function makeChatLogMock(): any {
   return Object.assign(vi.fn(), {error: vi.fn(), warn: vi.fn(), bindPrefix: () => makeChatLogMock()});
 }
 
-/**
- * What `ChatBubbles.renderMessage` keeps of the bubbles it has drawn, empty, for a hand-built harness: the test adds
- * its chat and managers
- */
 export function makeRenderState() {
   return {
     contexts: new Map(),
@@ -105,7 +100,6 @@ export async function loadChatBubbles() {
 
 type ChatBubblesClass = typeof import('@components/chat/bubbles').default;
 
-/** Anything at all: every property, call and construction gives another one */
 export function anything(): any {
   return new Proxy(function() {}, {
     get: (target, key) => {
@@ -119,30 +113,19 @@ export function anything(): any {
   });
 }
 
-/** `target` as it is, and `anything()` for what it does not have */
 export function orAnything<T extends object>(target: T): T {
   return new Proxy(target, {get: (target, key, receiver) => key in target ? Reflect.get(target, key, receiver) : anything()});
 }
 
-/**
- * The bubbles made as a chat makes them, of `chat` (what it does not have is `anything()`), with managers whose every
- * method answers later.
- */
 export function constructChatBubbles(ChatBubbles: ChatBubblesClass, chat: Record<string, any>) {
   const managers = new Proxy({}, {get: () => new Proxy({}, {get: () => () => new Promise(() => {})})});
   return new ChatBubbles(orAnything(chat) as any, managers as any);
 }
 
-/** A hand-built harness `renderMessage` draws a message of `chat` into: the state it reads, and `fields` over it */
 export function makeRenderMessageHarness(ChatBubbles: ChatBubblesClass, chat: any, fields: Record<string, any> = {}) {
   return Object.assign(Object.create(ChatBubbles.prototype), {chat, ...makeRenderState(), ...fields});
 }
 
-/**
- * A hand-built harness `refreshHiddenLinks` goes through: the one rendered `message`, drawn in `bubble`, under
- * `peerSettings`; drawing it anew is `safeRenderMessage`, which never settles. `fields` go over it (the returned
- * `safeRenderMessage` included).
- */
 export function makeHiddenLinksRefreshHarness(ChatBubbles: ChatBubblesClass, options: {
   message: any,
   bubble: HTMLElement,

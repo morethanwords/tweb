@@ -1,11 +1,3 @@
-/*
- * A login button (keyboardButtonUrlAuth) the user agrees to log in with opens its link whatever the server answers to
- * the agreement, as tdesktop's UrlAuthBox does (boxes/url_auth_box.cpp): the link the login gave, else the button's
- * own - when the server refuses, or asks the same question again - and nothing for an account left meanwhile.
- * A login that gives no link opens nothing: agreed to, it says the user is logged in (Android's OAuthSheet,
- * tdesktop's toast); taken without asking, it is just done (tdesktop's url_auth_box).
- */
-
 import {toastNew} from '@/tests/mocks/toastSpy';
 import '@/tests/mocks/chatInputIntegrationUi';
 
@@ -36,20 +28,16 @@ const request: UrlAuthResult.urlAuthResultRequest = {
   domain: 'example.com'
 };
 
-// * a login done: the link it gives, and one that gives none; and the server's answer of no login to offer
 const LOGGED_IN_URL = 'https://example.com/logged-in';
 const loggedIn = async(): Promise<UrlAuthResult> => ({_: 'urlAuthResultAccepted', url: LOGGED_IN_URL});
 const loggedInNoLink = async(): Promise<UrlAuthResult> => ({_: 'urlAuthResultAccepted'});
 const noLogin = async(): Promise<UrlAuthResult> => ({_: 'urlAuthResultDefault'});
 
-// * a press of the login button, and the login link of the same address
 const BUTTON = {peerId: PEER_ID, mid: 1, buttonId: 2, url: URL};
 const LINK = {url: URL};
 
 const prototype = AppImManager.prototype as any;
 
-// * the login the button asks for is answered by `requestUrlAuth`, the user's agreement to it - if there is one to
-// * give - by `acceptUrlAuth`
 function makeHost(requestUrlAuth: () => Promise<UrlAuthResult>, acceptUrlAuth?: () => Promise<UrlAuthResult>) {
   return {
     managers: {
@@ -65,7 +53,6 @@ const pressButton = (host: ReturnType<typeof makeHost>, button: object = BUTTON)
   return prototype.handleUrlAuth.call(host, button);
 };
 
-// * the login the user agreed to; asked again, they would cancel it
 async function logIn(acceptUrlAuth: () => Promise<UrlAuthResult>, button = BUTTON) {
   const host = makeHost(async() => request, acceptUrlAuth);
   mocks.confirmationPopup.mockResolvedValueOnce([true, false]).mockRejectedValue(new Error('cancelled'));
@@ -117,12 +104,10 @@ describe('a login button the user agreed to', () => {
     expect(langPackKey).toBe('BotAuthLoggedInSuccess');
     const domain = langPackArguments[0] as HTMLElement;
     expect(domain.textContent).toBe('example.com');
-    // * a host reads left to right in a right-to-left sentence too
     expect(domain.dir).toBe('ltr');
   });
 
   test.each([
-    // * tdesktop's url_auth_box: a login with no link said to have gone through only when the server took it
     ['of no link of its own that the server does not take opens nothing and says nothing of a login', noLogin, {...BUTTON, url: ''}],
     ['that gives no link while the tab switches to another account says nothing over that one', () => {
       startAccountSwitch();
@@ -136,10 +121,6 @@ describe('a login button the user agreed to', () => {
   });
 });
 
-// * a login button the server has no login to offer for - its default answer, or a refusal - is a link whose address the
-// * user has not seen: it opens as a link button does (createUrlButtonAnchor), asked about first unless the server vouches
-// * for its host (tdesktop's HiddenUrlClickHandler::Open, boxes/url_auth_box.cpp). The anchor it is opened by is looked
-// * at, not followed: its question is the app's handler, which the anchor's onclick reaches only in a browser
 describe('a login button with no login to offer', () => {
   const clicked: HTMLAnchorElement[] = [];
   const connected: boolean[] = [];
@@ -147,7 +128,6 @@ describe('a login button with no login to offer', () => {
   beforeEach(() => {
     clicked.length = connected.length = 0;
     click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function(this: HTMLAnchorElement) {
-      // * where it is when clicked: in the document, for its listeners
       clicked.push(this);
       connected.push(this.isConnected);
     });
@@ -156,13 +136,11 @@ describe('a login button with no login to offer', () => {
     click.mockRestore();
   });
 
-  // * a press of the login button (or of its link) the server answers with `requestUrlAuth`, asked nothing
   const press = async(requestUrlAuth: () => Promise<UrlAuthResult>, button: object = BUTTON) => {
     await pressButton(makeHost(requestUrlAuth), button);
     await pause(0);
   };
 
-  // * the one anchor its link was opened by: of the button's address, clicked in the document
   const openedBy = () => {
     expect(clicked).toHaveLength(1);
     expect(clicked[0].href).toBe(URL);
@@ -184,8 +162,6 @@ describe('a login button with no login to offer', () => {
     expect(mocks.safeWindowOpen).not.toHaveBeenCalled();
   });
 
-  // * the question's Open clicks a copy of the link in the document, where links of url_auth domains are taken for a
-  // * login: one whose login has been asked about opens, not asked about again and again
   test('opens, once asked about, without its login asked about again', async() => {
     const {default: apiManagerProxy} = await import('@lib/apiManagerProxy');
     (apiManagerProxy as any).getAppConfig = vi.fn(async() => ({url_auth_domains: ['example.com']}));
@@ -206,7 +182,6 @@ describe('a login button with no login to offer', () => {
     copy.remove();
     expect(host.handleUrlAuth).not.toHaveBeenCalled();
 
-    // * a link of the domain nobody asked about yet still is
     const link = document.createElement('a');
     link.href = URL;
     document.body.append(link);
@@ -215,7 +190,6 @@ describe('a login button with no login to offer', () => {
     expect(host.handleUrlAuth).toHaveBeenCalledWith({url: URL});
   });
 
-  // * a host the server vouches for (`whitelisted_domains`) opens as a link button's does: nothing is asked
   test('opens a link of a host the server vouches for without asking', async() => {
     setAppStateSilent('appConfig', {whitelisted_domains: ['example.com']} as any);
     try {
@@ -236,7 +210,6 @@ describe('a login button with no login to offer', () => {
     expect(mocks.safeWindowOpen).not.toHaveBeenCalled();
   });
 
-  // * a login the server takes without asking: a login link (`{url}`) as a login button
   const PRESSES = [['a login button', BUTTON], ['a login link', LINK]] as const;
 
   test.each(PRESSES)('%s opens the link a login it needs no question for gave, as it is', async(_, button) => {

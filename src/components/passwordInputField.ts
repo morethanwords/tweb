@@ -24,13 +24,6 @@ export class PasswordInputHelpers {
     input.parentElement.prepend(stealthy);
     input.parentElement.insertBefore(stealthy.cloneNode(), input.nextSibling);
 
-    /* if(IS_SAFARI && !IS_MOBILE_SAFARI) {
-      input.setAttribute('readonly', '');
-      input.addEventListener('focus', () => {
-        input.removeAttribute('readonly');
-      }, {once: true});
-    } */
-
     const toggleVisible = this.toggleVisible = Button('toggle-visible', {noRipple: true, ariaLabel: 'AccDescr.ShowPassword', asDiv: !Modes.a11y});
     toggleVisible.setAttribute('aria-pressed', 'false');
     toggleVisible.append(Icon('eye1_filled'));

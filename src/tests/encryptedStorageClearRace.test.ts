@@ -27,13 +27,8 @@ vi.mock('@lib/crypto/cryptoMessagePort', async() => {
 
 beforeAll(setUpFakeIndexedDB);
 
-// * what signing in keeps there
 const AUTH_KEY = {auth_key: 'secret'};
 
-/**
- * Starts `write` on an account's encrypted store, clears the store while what it writes is being encrypted, and lets
- * the encryption finish: what `write` returned, and what the store keeps after it
- */
 async function clearWhileEncrypting(accountNumber: number, write: (layer: EncryptedStorageLayer<any>) => Promise<unknown>) {
   EncryptionKeyStore.save(fakeEncryptionKey(7));
   const db = getDatabaseState(accountNumber as any);
@@ -54,8 +49,6 @@ async function clearWhileEncrypting(accountNumber: number, write: (layer: Encryp
   return {layer, kept: await new IDBStorage(db, 'webapp__encrypted').getAllEntries()};
 }
 
-// * Signing out clears the encrypted stores; a save already encrypting what was there wrote it back after the clear,
-// * and the accounts' auth keys came back
 test('a clear while a save is encrypting keeps the store empty', async() => {
   const {layer, kept} = await clearWhileEncrypting(1, (layer) => layer.save(Object.keys(AUTH_KEY), Object.values(AUTH_KEY)));
 
@@ -63,8 +56,6 @@ test('a clear while a save is encrypting keeps the store empty', async() => {
   expect(await layer.getAllEntries()).toEqual([]);
 });
 
-// * what a store takes in from elsewhere (the leftovers of the unencrypted store, the passcode turned on) is let go of
-// * there once it is written: dropped after a clear, it would be lost from both
 test('a move into the store that a clear overtakes is still written', async() => {
   const {kept} = await clearWhileEncrypting(2, (layer) => layer.mergeDecrypted(AUTH_KEY));
 

@@ -7,9 +7,6 @@
   --folders-sidebar-background-hover: rgba(255, 255, 255, #{$hover-alpha});
   --folders-sidebar-item-ripple-color: rgba(255, 255, 255, #{$hover-alpha});
 
-  // Floats over the page-chats area as an absolute panel (mirrors how the
-  // columns position themselves). The left column is pushed right by an
-  // equivalent margin so an 8px gap separates them — see _leftSidebar.scss.
   position: absolute;
   inset-block: var(--page-chats-padding);
   inset-inline-start: var(--page-chats-padding);
@@ -43,29 +40,23 @@
     border-radius: inherit;
     overflow: hidden;
 
-    // Mirrored gradient canvas — replaces backdrop-filter: blur(40px). The 50×50 source is
-    // CSS-stretched to fill the bar; the natural bilinear upscale gives a soft, blur-like
-    // gradient that follows the main chat background.
+    // Mirrored gradient canvas replacing backdrop-filter: blur(40px): the 50×50 source is CSS-stretched, whose bilinear upscale
+    // gives a soft, blur-like gradient that follows the chat background.
     &-gradient {
       position: absolute;
       inset-inline: 0;
-      // Match the chat-background gradient sizing (`height: 150%; top: -25%`) so the visible
-      // gradient region is similar to what sits behind the bar on the page.
+      // Match the chat wallpaper's 150% gradient and -25% offset so the bar samples the same vertical region.
       top: -25%;
-      // width: 100%;
       height: 150%;
     }
 
-    // Dark tint sitting on top of the gradient — replicates the constant darkening that a
-    // heavy blur of the chat-background pattern would produce, plus the original bar tint.
     &-tint {
       position: absolute;
       inset: 0;
       background-color: var(--folders-sidebar-background);
     }
 
-    // No gradient renderer (image-only wallpaper) — hide the empty canvas and fall back to
-    // the original backdrop-filter so the bar still has translucency.
+    // No gradient renderer (image-only wallpaper): hide the empty canvas and fall back to the backdrop-filter
     &--no-gradient &-gradient {
       display: none;
     }
@@ -74,11 +65,9 @@
       backdrop-filter: blur(40px);
     }
 
-    // Night-style dark pattern (e.g. the `night` theme): the chat darkens its bright gradient with a
-    // black pattern mask, but the bar only mirrors the raw gradient. Without this the sidebar shows
-    // the full-brightness gradient (a bright purple bar) over a dark chat. A much stronger dark tint
-    // approximates the mask's darkening so the bar reads as dark — matching `tinted`. Set on the
-    // modifier element so it cascades to `&-tint` and overrides the `.night` value below.
+    // Night-style dark pattern: the chat darkens its gradient with a black pattern mask but the bar mirrors the raw gradient,
+    // so a much stronger dark tint approximates the mask (matching `tinted`). Set on the modifier so it cascades to `&-tint`
+    // and overrides the `.night` value below.
     &--dark-pattern {
       --folders-sidebar-background: rgba(0, 0, 0, .8);
     }
@@ -128,7 +117,6 @@
       background: var(--folders-sidebar-background-hover);
     }
 
-    // * a folder whose context menu is open keeps the hover plate
     &.menu-open {
       background: var(--folders-sidebar-background-hover);
     }
@@ -164,7 +152,6 @@
       inset-inline-end: 10px;
       font-size: var(--font-size-12);
       line-height: 18px !important;
-      // box-shadow: 0 0 0 1px var(--folders-sidebar-background-hover);
       transition: none !important;
       pointer-events: none;
       background-color: var(--white);
@@ -220,14 +207,13 @@
     left: 50%;
     transform: translateX(-50%) !important;
 
-    // * `:has()` of a child, not of the whole document: that one was searched again each time the
-    // * button was restyled (see .sidebar-left-overlay)
+    // `:has()` of a child, not of the whole document: that one was searched again on each restyle of the button (see
+    // .sidebar-left-overlay)
     @include respond-to(no-floating-left-sidebar) {
       #main-columns:has(> #column-left.is-collapsed) & {
         display: flex;
       }
 
-      // a11y: `.btn-corner` is hidden until it is slid in
       html:where(.a11y) #main-columns:has(> #column-left.is-collapsed) & {
         visibility: visible;
       }
@@ -238,7 +224,6 @@
     position: absolute;
     top: calc(var(--offset) * 1px);
     inset-inline-end: 0;
-    // * a tab sticking out of the bar's inline end into the chat list
     transform: translate(calc(100% * var(--reflect)), -50%);
 
     display: none;

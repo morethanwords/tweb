@@ -18,15 +18,12 @@ function createEmojiManager(answer: (ids: string[]) => any[]) {
   return {manager, invokeApi};
 }
 
-// * an id the server has no document for ('404') asked together with one it has: the first gets nothing, the other its own
 async function expectMissingAndFound(manager: AppEmojiManager) {
   const [missing, found] = await Promise.all([manager.getCustomEmojiDocument('404'), manager.getCustomEmojiDocument('2')]);
   expect(missing).toBeUndefined();
   expect(found.id).toBe('2');
 }
 
-// * the custom emoji asked for at once go to the server together (messages.getCustomEmojiDocuments), and each comes
-// * back to whoever asked for it by its id, as the other clients take them: not by its place in the answer
 describe('custom emoji asked for together', () => {
   it('each gets its own document, whatever order they come back in', async() => {
     const {manager} = createEmojiManager((ids) => ids.slice().reverse().map(doc));
@@ -43,7 +40,6 @@ describe('custom emoji asked for together', () => {
     await expectMissingAndFound(manager);
     await pause(10);
 
-    // * not asked for again and again
     expect(invokeApi).toHaveBeenCalledTimes(1);
   });
 

@@ -27,25 +27,9 @@ import type {Vec2} from '@components/wallet/visual/math';
 import walletStyles from '@components/wallet/wallet.module.scss';
 import styles from '@components/wallet/sendAnimation.module.scss';
 
-/**
- * The send after Continue, as the design plays it: the gem of the amount screen is tossed and falls along a
- * parabola into the new pending row of the history while the window slides back to the main screen. The row
- * rises over the list, sags from the hit and keeps the gem spinning while the transfer goes; when the server
- * has it, stars fly out across the row, the gem hops and shrinks into the icon, and the row sits back down.
- *
- * - the main screen's pending rows carry `WalletPendingRowDecor`: the plate, the sheen, the row's gem. Every
- *   transfer that goes plays (iOS), not only the one a gem flew into: the row rises with its own gem once the
- *   main screen shows it;
- * - a screen calls `runWalletSendFlight` once `submitWalletTransfer` resolved;
- * - the store awaits `waitWalletSendSettled(id)` before it swaps the pending row for the transaction.
- *
- * Frames come only from the wallet's frame loop; in lite mode nothing flies, the screen just goes back.
- */
-
 const ROW_GEM_ICON_POP: Keyframe[] = [{transform: 'scale(0.2)', opacity: 0}, {transform: 'scale(1)', opacity: 1}];
 /** The longest a confirmed transfer waits for its row to finish: frames may not come in a hidden tab. */
 const SETTLE_TIMEOUT = 4000;
-/** A row this young comes out from under the buttons as it starts; an older one was in the list already. */
 const ENTRANCE_WINDOW = 2000;
 const RESTING_WIDTH = 32;
 const RESTING_SPIN = 2 * Math.PI / 26;
@@ -56,13 +40,11 @@ type RowParts = {
   overlay: HTMLCanvasElement,
   gem: HTMLCanvasElement,
   badge: HTMLElement,
-  /** "Sending" and the date under it, cross-fading when the transfer went */
   status?: HTMLElement,
   date?: HTMLElement
 };
 
 type Attached = {
-  /** the flow it plays in; none for a row with no gem */
   state?: FlightState,
   row: TransferRow,
   settled: Promise<void>,
@@ -77,16 +59,10 @@ type FlightState = {
   disposed: boolean
 };
 
-/** The decor of every pending row on screen, by pending id (an operation id: unique) */
 const decors: Map<string, RowParts> = new Map();
 const states: WeakMap<WalletStore, FlightState> = new WeakMap();
-/** Rows that play, by pending id */
 const attached: Map<string, Attached> = new Map();
 
-/**
- * The pieces the flow draws over a pending history row. Render it inside the row (it positions itself
- * absolutely against it); it shows nothing until a flight lands in its row.
- */
 export function WalletPendingRowDecor(props: {pending: WalletPendingTransfer}) {
   const wallet = useWallet();
   let plate: HTMLDivElement, overlay: HTMLCanvasElement, gem: HTMLCanvasElement, badge: HTMLSpanElement;
@@ -110,16 +86,14 @@ export function WalletPendingRowDecor(props: {pending: WalletPendingTransfer}) {
     });
   });
 
-  // * a transfer that failed stops playing at once
   createEffect(on(() => props.pending.failed, (failed) => {
     if(failed) attached.get(props.pending.id)?.release();
   }, {defer: true}));
 
-  // * every transfer that goes plays once the main screen shows it (iOS); a send about to throw its gem into the
-  // * row takes it first — it pops back to this screen and attaches in the same call, before the next frame
   createEffect(() => {
     if(props.pending.failed || !wallet.shown() || wallet.router.current()?.name !== 'main') return;
     const pending = props.pending;
+    // Defer the standalone row animation by a frame so the send can attach its flight first.
     onCleanup(requestWalletFrame(() => startPendingRow(wallet, pending)));
   });
 
@@ -157,7 +131,6 @@ function disposeState(state: FlightState) {
   if(states.get(state.wallet.store) === state) states.delete(state.wallet.store);
 }
 
-/** The flow of a wallet window: created with its first flight, gone once nothing plays. Throws without WebGL2. */
 function getFlightState(wallet: WalletContextValue, parts: RowParts): FlightState {
   const existing = states.get(wallet.store);
   if(existing && !existing.disposed) return existing;
@@ -174,8 +147,6 @@ function getFlightState(wallet: WalletContextValue, parts: RowParts): FlightStat
       flow.frame(now);
       if(!flow.active) disposeState(state);
     },
-    // * a gem in the air crosses the screens and draws all the way; once it landed, the rows draw only while one
-    // * of them is on screen: not under another wallet screen, not scrolled away
     isVisible: () => wallet.shown() && (
       flow.flights.some((flight) => !flight.landed) ||
       flow.rows.some((row) => isWalletElementOnScreen(row.row))
@@ -185,7 +156,6 @@ function getFlightState(wallet: WalletContextValue, parts: RowParts): FlightStat
 
   createRoot((dispose) => {
     state.disposeRoot = dispose;
-    // * the window closed: nothing of the flight may stay behind
     createEffect(on(wallet.shown, (shown) => {
       if(!shown) queueMicrotask(() => disposeState(state));
     }, {defer: true}));
@@ -195,19 +165,13 @@ function getFlightState(wallet: WalletContextValue, parts: RowParts): FlightStat
   return state;
 }
 
-/** A gem at rest to fly from, for a screen that has none of its own. */
 function restingLaunch(from: Vec2): AmountSceneLaunch {
   const gem = new GemView(document.createElement('canvas'), {appearance: Appearance.blue, rotationSpeed: RESTING_SPIN});
   return {gem, from, width: RESTING_WIDTH, spin: RESTING_SPIN};
 }
 
-/**
- * Lifts a pending row for the flow to play: the plate, the sheen's canvas, the clock on the avatar, the amount
- * ready to grow and the gram icon hidden until the gem becomes it. `restore` puts the row back as it was.
- */
 function liftRow(parts: RowParts) {
   const {row, plate, overlay, gem, badge} = parts;
-  // * nothing moves (iOS reduce motion): the clock and "Sending" only, the row stays in the list
   const reduced = !liteMode.isAvailable('motion');
   const amount = row.querySelector<HTMLElement>('.currency-amount');
   const amountText = amount?.querySelector<HTMLElement>('span') || amount;
@@ -228,11 +192,9 @@ function liftRow(parts: RowParts) {
 
   if(amountText) {
     amountText.style.display = 'inline-block';
-    // * it grows from the row's end it stands by
     amountText.style.transformOrigin = 'var(--transform-origin-inline-end) 50%';
   }
 
-  // * the icon next to the amount is what the gem becomes: hidden until it does, when there is a gem
   const hideIcon = () => {
     if(!icon) return;
     icon.style.opacity = '0';
@@ -257,7 +219,6 @@ function liftRow(parts: RowParts) {
   return {amountText, icon, hideIcon, restore, reduced};
 }
 
-/** the icon pops in where the gem shrank into it */
 function revealIcon(icon: HTMLElement) {
   if(!icon) return;
   icon.style.opacity = icon.style.transform = '';
@@ -276,11 +237,6 @@ const rowElements = (parts: RowParts, amountText: HTMLElement) => ({
   date: parts.date
 });
 
-/**
- * A transfer's row plays with no gem flying into it (iOS: every pending transfer animates): it rises with its
- * sheen and clock and — for Grams, with WebGL2 — its own gem, which becomes the icon when the transfer went.
- * Nothing when nothing may move, when it plays already or when its row is gone.
- */
 function startPendingRow(wallet: WalletContextValue, pending: WalletPendingTransfer) {
   const parts = decors.get(pending.id);
   if(!parts?.row.isConnected || attached.has(pending.id) || pending.failed || !liteMode.isAvailable('animations')) {
@@ -293,10 +249,8 @@ function startPendingRow(wallet: WalletContextValue, pending: WalletPendingTrans
   const entrance = Date.now() - pending.date < ENTRANCE_WINDOW;
   let transferRow: TransferRow;
   try {
-    // * a collectible's transfer has no gem (tdesktop)
     transferRow = new TransferRow(elements, clock.now(), callbacks, {gemless: !!pending.nft, noFlight: true, entrance, reduced});
   } catch(err) {
-    // * no WebGL2: the row plays without its gem
     transferRow = new TransferRow(elements, clock.now(), callbacks, {gemless: true, noFlight: true, entrance: false, reduced});
   }
 
@@ -315,7 +269,6 @@ function startPendingRow(wallet: WalletContextValue, pending: WalletPendingTrans
   });
 }
 
-/** back on the main screen, the new row is scrolled into view under the header, not the whole list to the top */
 function revealRow(parts: RowParts) {
   requestWalletFrame(() => {
     const scroller = parts?.row.closest<HTMLElement>('.' + walletStyles.content);
@@ -325,7 +278,6 @@ function revealRow(parts: RowParts) {
   });
 }
 
-/** One playing row: released when it finished, failed, left the screen or the window closed */
 function trackRow(id: string, row: TransferRow, state: FlightState, cleanup: () => void) {
   let resolveSettled: () => void;
   const settled = new Promise<void>((resolve) => resolveSettled = resolve);
@@ -366,18 +318,12 @@ function attachRow(state: FlightState, flight: Flight, id: string, parts: RowPar
     }
 
     restore();
-    // * released while nothing drew it (its screen under another one): the flow goes without waiting for a frame
     queueMicrotask(() => !state.flow.active && disposeState(state));
   });
 }
 
-/**
- * A collectible's transfer, as the desktop client plays it: no gem flies, the new row rises with its sheen and
- * clock while the transfer goes and sits back down once the store found it. Back to the main screen first.
- */
 export function playWalletPendingRow(wallet: WalletContextValue, pending: WalletPendingTransfer) {
   wallet.router.pop('main');
-  // * the row is rendered by the store's change: it plays once the main screen shows it
   requestWalletFrame(() => {
     const parts = decors.get(pending.id);
     if(!parts) return;
@@ -387,22 +333,13 @@ export function playWalletPendingRow(wallet: WalletContextValue, pending: Wallet
 }
 
 export type WalletSendFlightOptions = {
-  /** what `submitWalletTransfer` resolved with */
   pending: WalletPendingTransfer,
-  /** the amount screen's gem; without it a gem at rest flies from `from` */
   launch?: AmountSceneLaunch,
-  /** where that gem starts, client px: the middle of the window by default */
   from?: Vec2,
-  /** the send was started in the recipient's chat: the window closes and the gem flies into the chat instead */
   fromChat?: boolean
 };
 
-/**
- * Back to the main screen with the new row scrolled into view, and — unless nothing may move — the gem's flight
- * into it. Call it once the transfer went through.
- */
 export function runWalletSendFlight(wallet: WalletContextValue, options: WalletSendFlightOptions) {
-  // * a send from the recipient's chat ends in the chat, at its new transfer card (iOS ChatWalletTransferAnimation)
   if(options.fromChat && options.pending.draftRandomId) {
     if(options.launch && liteMode.isAvailable('motion')) flyWalletGemIntoChat(options.launch, options.pending.draftRandomId);
     wallet.close();
@@ -412,7 +349,6 @@ export function runWalletSendFlight(wallet: WalletContextValue, options: WalletS
   wallet.router.pop('main');
   const parts = decors.get(options.pending.id);
   if(parts) revealRow(parts);
-  // * nothing may fly: the row plays as any pending one does
   if(!parts?.row.isConnected || !liteMode.isAvailable('motion') || attached.has(options.pending.id)) {
     return;
   }
@@ -427,7 +363,6 @@ export function runWalletSendFlight(wallet: WalletContextValue, options: WalletS
       launch = restingLaunch(options.from ?? (rect ? [rect.left + rect.width / 2, rect.top + rect.height * 0.6] : [win.innerWidth / 2, win.innerHeight / 2]));
     }
   } catch(err) {
-    // * no WebGL2: the row plays without the flight
     startPendingRow(wallet, options.pending);
     return;
   }
@@ -437,10 +372,6 @@ export function runWalletSendFlight(wallet: WalletContextValue, options: WalletS
   attachRow(state, flight, options.pending.id, parts);
 }
 
-/**
- * The store found the transfer on the chain: the row plays its ending (stars, the gem turning into the icon,
- * the row sitting down) and this resolves when it is done — or at once when the row does not play.
- */
 export function waitWalletSendSettled(pendingId: string): Promise<void> {
   const entry = attached.get(pendingId);
   if(!entry) return Promise.resolve();

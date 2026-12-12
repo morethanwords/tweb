@@ -1,11 +1,6 @@
 import {expect, type Page} from '@playwright/test';
 import {test} from './workerContext';
 
-// What a click on an 18+ media asks for, by what the account may do: the age comes first and stops an
-// account that may not turn the filter off; past it, such an account still opens one media at a time,
-// with no "always show" to remember; one that may turn it off gets the checkbox. The sandbox page is only
-// a host with the app's modules and its state.
-
 type Settings = {canChange: boolean, needAgeVerification: boolean, markedVerified?: boolean};
 
 async function clickSensitiveSpoiler(page: Page, settings: Settings) {
@@ -20,7 +15,6 @@ async function clickSensitiveSpoiler(page: Page, settings: Settings) {
         value: {_: 'account.contentSettings', pFlags: canChange ? {sensitive_can_change: true} : {}},
         timestamp: Date.now()
       },
-      // * what anyone could write into this device's state: it must not count
       ageVerification: markedVerified ? {date: new Date().toISOString(), layer: 0, clientVersion: ''} : undefined
     });
 

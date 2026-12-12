@@ -39,7 +39,6 @@ export default function showChecklistPopup(options: ChecklistPopupOptions): void
 
   type Item = {id: number, existing: boolean, field: InputField, editor: ChatInputEditor};
 
-  // * the task it opens on: a field of a popup not shown yet takes no focus, the popup gives it once it shows
   let openFocusField: HTMLElement;
 
   function Inner() {
@@ -89,7 +88,6 @@ export default function showChecklistPopup(options: ChecklistPopupOptions): void
       });
       _titleInput.input.setAttribute('aria-label', I18n.format('NewChecklist.TitlePlaceholder', true));
 
-      // Title and tasks travel as text plus entities and hold one line each.
       titleInputEditor = attachPlainMessageEditor(_titleInput.input);
 
       const updateConfirmButton = () => {

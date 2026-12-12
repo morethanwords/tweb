@@ -24,7 +24,6 @@ describe('the formula dialog\'s preview', () => {
     vi.spyOn(performance, 'now').mockReturnValue(0);
     await freshFrame();
     const {editor} = mountChatInputEditor();
-    // the composer's allowance of this frame spent: two formulas of ~1k nodes
     for(let i = 0; i < 2; i++) renderLatexInto(document.body.appendChild(document.createElement('div')), thousandNodes, true, undefined, true);
     await Promise.resolve();
 
@@ -33,7 +32,6 @@ describe('the formula dialog\'s preview', () => {
     await vi.waitFor(() => expect(dialog.open).toBeTruthy());
     const preview = (dialog.open.content[1] as HTMLElement).lastElementChild as HTMLElement;
     const shown = [preview.firstElementChild];
-    // typed while the previews wait, then closed
     const input = dialog.open.inputField.input;
     for(const source of ['a^2', 'b^2']) {
       input.textContent = source;

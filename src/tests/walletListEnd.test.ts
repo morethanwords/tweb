@@ -1,9 +1,3 @@
-/*
- * The main screen's lists ask for their next page when their end is near — on a scroll, and also when a page leaves
- * too few rows to scroll at all (a page of mostly hidden dust): after every page the end is looked at again, and the
- * next one comes while it is still in sight. The observer here is a fake the test answers.
- */
-
 import {createRoot, createSignal} from 'solid-js';
 import {afterEach, describe, expect, test, vi} from 'vitest';
 
@@ -24,12 +18,10 @@ afterEach(() => {
   observers.length = 0;
 });
 
-/** the observer says where the end is, as a new one does at once */
 const answer = (observer: FakeAppWindowObserver, near: boolean) => {
   observer.callback([{isIntersecting: near, target: [...observer.observed][0]}]);
 };
 
-/** a list whose loadMore starts a page; `finish` lands it */
 function setup(options: {canLoad?: boolean, withElements?: boolean} = {}) {
   const root = document.createElement('div'), end = document.createElement('div');
   const [loading, setLoading] = createSignal(false);
@@ -71,16 +63,13 @@ describe('wallet list end', () => {
     const {loadMore, finish} = setup();
     answer(live()[0], true);
     expect(loadMore).toHaveBeenCalledTimes(1);
-    // * while the page loads nobody watches
     expect(live()).toHaveLength(0);
 
-    // * the page came: its few rows did not push the end away
     finish();
     expect(live()).toHaveLength(1);
     answer(live()[0], true);
     expect(loadMore).toHaveBeenCalledTimes(2);
 
-    // * this one filled the view
     finish();
     answer(live()[0], false);
     expect(loadMore).toHaveBeenCalledTimes(2);
@@ -97,7 +86,6 @@ describe('wallet list end', () => {
     observers.length = 0;
     const blocked = setup({canLoad: false});
     expect(live()).toHaveLength(0);
-    // * a failed page's Retry let it load again
     blocked.setBlocked(false);
     expect(live()).toHaveLength(1);
     dispose();

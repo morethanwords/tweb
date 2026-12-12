@@ -3,21 +3,10 @@ import {Message, MessageMedia} from '@layer';
 import {hasRichMessageSpoilers} from '@lib/richMessage';
 import countEmojiOnly from '@lib/richTextProcessor/countEmojiOnly';
 
-/**
- * Legacy-shell fields that must remain compatible while a Solid message body is updated in place.
- * Identity, time, text/rich content, translation metadata and read-delivery flags are reconciled
- * separately; everything left here requires a shell render until the complete bubble is Solid.
- * So are the counters that change on their own and have a way of their own into the bubble: the
- * reactions (`messages_reactions`), the views and shares (in the time, made anew with every edit)
- * and the comments' count (`replies_updated`) - as part of the shell, an edit made after any of them
- * changed would render the whole bubble anew. A pin shows in the time too (`peer_pinned_messages`).
- * Whether there are views at all is the shell's still: a post that has them is made as one. An HTML
- * widget's source and state reach its running widget by a way of their own as well (`widgetEdit.ts`).
- */
+/** Legacy-shell fields that must remain compatible while a Solid message body is updated in place: everything left here requires a shell render. Counters with a way of their own into the bubble (reactions, views and shares, the comments' count, a pin, a widget's source and state) are handled elsewhere: as shell fields, an edit after any of them would render the whole bubble anew. Whether there are views at all is the shell's still */
 export function getSolidMessageBodyStructure(message: Message.message) {
   const bigEmoji = getBigEmojiShellSignature(message);
-  // A streamed draft always owns a body host, even before its first grapheme arrives.
-  // Keep that host structurally compatible with the first non-empty/final revision.
+  // Even an empty streamed draft needs a body host that its first visible revision can reuse.
   const hasBodyContent = !!message.pFlags.currentlyTyping || !!message.message || !!message.rich_message;
   const {
     flags: _flags,
@@ -63,8 +52,6 @@ export function getSolidMessageBodyStructure(message: Message.message) {
   });
 }
 
-// a widget without its source (`payload`) and its state (`chat_data`, `public_data`, and the bits of `flags` that say
-// which there are): its size, its flags, a shared widget's id
 function getWidgetShellSignature(media: MessageMedia.messageMediaWidget) {
   const {
     flags: _flags,
@@ -77,7 +64,6 @@ function getWidgetShellSignature(media: MessageMedia.messageMediaWidget) {
   return shell;
 }
 
-// what kind of a thread the message opens, not how much is in it
 function getRepliesShellSignature({pFlags, channel_id}: Message.message['replies']) {
   return {pFlags, channel_id};
 }

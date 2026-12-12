@@ -22,7 +22,6 @@ function time(left: () => number | undefined) {
   return (<span class={styles.time} dir="ltr">{formatCountdown(left() ?? 0)}</span>) as HTMLElement;
 }
 
-/** The time left to a contact link, where the fee pill would stand (no fee): information only, no tap */
 export function ExpiryPill(props: {left: () => number | undefined, top: number, away?: boolean}) {
   return (
     <div class={classNames(styles.place, props.away && styles.away)} style={{top: props.top + 'px'}}>
@@ -46,7 +45,6 @@ function price(stars: () => number) {
   ) as HTMLElement;
 }
 
-/** The pill's menu row: a title, and under it a line saying what it does */
 function menuRow(title: () => ReturnType<typeof i18n>, info: () => ReturnType<typeof i18n>) {
   const element = document.createElement('span');
   createEffect(() => {
@@ -58,7 +56,6 @@ function menuRow(title: () => ReturnType<typeof i18n>, info: () => ReturnType<ty
   return element;
 }
 
-/** What the free pill says: the time left on the timer, or that there is none */
 function freeLabel(fee: FeeCode) {
   return (
     <span class={styles.label}>
@@ -74,15 +71,11 @@ function freeLabel(fee: FeeCode) {
   );
 }
 
-// `QrShareView`: the white fill sweeps in over 340 ms, then burns down with the minute
 const FILL_SWEEP_MS = 340;
-// how far round the pill the sparks fly (`QrStudioCodePillView.particleMargin`)
 const SPARKS_MARGIN_X = 90, SPARKS_MARGIN_Y = 76;
-// a spark is drawn out along its flight by its speed, up to this much (`QrShareView.drawSparks`)
 const SPARK_STRETCH = 1.8, SPARK_STRETCH_SPEED = 220;
 const GLOW_SIZE = 32;
 
-/** A soft round glow in the colour, full at its middle and gone at its rim, that a halo is drawn of at its size */
 function glowSprite(color: string) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = GLOW_SIZE;
@@ -101,15 +94,8 @@ function glowSprite(color: string) {
   return canvas;
 }
 
-/**
- * The pill of a free code: a white fill under the words in the code's ink pours in from the inline start, and on the
- * timer burns back toward it as the minute runs out; what it has left is glass again. With the motion on, as iOS has it
- * (`pillBurn.ts`): the front is a meniscus as it pours and ragged as it burns, glowing, giving off dust and sparks; else
- * one straight front, second by second, as on Android.
- */
 function FreePill(props: {fee: FeeCode, ref: (button: HTMLButtonElement) => void, away: Accessor<boolean>, foreground: Accessor<string>}) {
   const {fee} = props;
-  // the motion switched off on the way (the settings, the system's reduce motion) leaves the straight fill
   const live = createMemo(() => liteMode.isAvailable('motion'));
   const [swept, setSwept] = createSignal(live() || !liteMode.isAvailable('animations'));
   const [burning, setBurning] = createSignal(swept());
@@ -126,7 +112,6 @@ function FreePill(props: {fee: FeeCode, ref: (button: HTMLButtonElement) => void
   const fraction = () => !swept() ? 0 : fee.mode() === 'temporary' ? (fee.left() ?? FREE_SECONDS) / FREE_SECONDS : 1;
 
   let button: HTMLButtonElement, fill: HTMLSpanElement, sparks: HTMLCanvasElement;
-  // the burn is made anew only when the motion comes and goes: what the code does on the way, it follows itself
   onMount(() => createEffect(on(live, (isLive) => {
     if(isLive) burnLive({fee, button, fill, sparks, away: props.away, foreground: props.foreground});
   })));
@@ -146,7 +131,6 @@ function FreePill(props: {fee: FeeCode, ref: (button: HTMLButtonElement) => void
         <span
           ref={fill}
           class={classNames(styles.fill, burning() && styles.fillBurning)}
-          // with the motion on, its shape is the script's, every frame
           style={live() ? {transition: 'none'} : {'--fill': fraction()}}
           aria-hidden="true"
         >
@@ -160,38 +144,28 @@ function FreePill(props: {fee: FeeCode, ref: (button: HTMLButtonElement) => void
   );
 }
 
-/**
- * The fill's shape and the sparks, every frame while the fill pours or burns and the pill is in sight (`pillBurn.ts`);
- * its owner's end puts the straight fill back
- */
 function burnLive({fee, button, fill, sparks, away, foreground}: {
   fee: FeeCode,
   button: HTMLButtonElement,
   fill: HTMLSpanElement,
   sparks: HTMLCanvasElement,
-  /** A panel hides the pill: nothing is drawn till it is back, the minute running on */
   away: Accessor<boolean>,
-  /** The words' colour on the glass, which the sparks take: white over a dark backdrop, which their glow brightens */
   foreground: Accessor<string>
 }) {
   const ctx = sparks.getContext('2d');
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const now = () => performance.now() / 1000;
-  // the minute's end on this clock: the code's, or a whole one from now while it is on its way
   const deadline = (time: number) => {
     if(fee.mode() !== 'temporary') return Infinity;
     const expires = fee.expires();
     return expires === undefined ? time + FREE_SECONDS : time + (expires * 1000 - Date.now()) / 1000;
   };
 
-  // the fill pours in from nothing; but a minute well on its way (the motion back on in its middle, the screen opened
-  // again) has it stand where its time has got to
   const time = now(), end = deadline(time);
   let state: BurnState = fee.expires() !== undefined && end - time < FREE_SECONDS - REFILL ?
     {issuedAt: end - FREE_SECONDS, pourFrom: 0, lifetime: FREE_SECONDS} :
     burnRestart(undefined, time, end);
   let width = 0, height = 0, lastTick = -1;
-  // the next frame's call-off, while one is on its way
   let frame: () => void;
   let glow: {color: string, canvas: HTMLCanvasElement};
 
@@ -211,7 +185,6 @@ function burnLive({fee, button, fill, sparks, away, foreground}: {
     if(!width || away()) return;
     const time = now(), rtl = I18n.getIsRTL();
     const pouring = isPouring(state, time);
-    // the front moves every frame as it pours, and 20 times a second as it burns
     const tick = pouring ? time : Math.floor(time * 20) / 20;
     if(tick !== lastTick) {
       lastTick = tick;
@@ -224,12 +197,9 @@ function burnLive({fee, button, fill, sparks, away, foreground}: {
     ctx.clearRect(0, 0, sparks.width, sparks.height);
     const particles = burnParticles(state, width, height, time);
     if(particles.length) {
-      // in the pill's box, the inline start on the left
       ctx.setTransform(rtl ? -dpr : dpr, 0, 0, dpr, (SPARKS_MARGIN_X + (rtl ? width : 0)) * dpr, SPARKS_MARGIN_Y * dpr);
       const color = foreground();
       if(glow?.color !== color) glow = {color, canvas: glowSprite(color)};
-      // the glow under them: each its own, fading out to its rim, and on a dark backdrop added to what is under it, so
-      // that it gathers where they crowd (one flat shape for them all, as iOS fills it, reads as bubbles here)
       ctx.globalCompositeOperation = color.toLowerCase() === '#ffffff' ? 'lighter' : 'source-over';
       for(const particle of particles) {
         if(!particle.halo) continue;
@@ -237,7 +207,6 @@ function burnLive({fee, button, fill, sparks, away, foreground}: {
         ctx.drawImage(glow.canvas, particle.x - particle.radius, particle.y - particle.radius, 2 * particle.radius, 2 * particle.radius);
       }
 
-      // and the sparks, drawn out a little along their flight, as Android draws them
       ctx.globalCompositeOperation = 'source-over';
       ctx.fillStyle = color;
       for(const particle of particles) {
@@ -252,7 +221,6 @@ function burnLive({fee, button, fill, sparks, away, foreground}: {
       ctx.globalAlpha = 1;
     }
 
-    // the timer's fill runs until the fee is back; one with no timer, until it has poured in
     if(state.lifetime !== Infinity || pouring) frame = nodeFrame(sparks, draw);
   };
 
@@ -260,10 +228,8 @@ function burnLive({fee, button, fill, sparks, away, foreground}: {
     if(!frame) frame = nodeFrame(sparks, draw);
   }
 
-  // the pill back in sight: the fill stands where its minute has got to
   createEffect(on(away, (isAway) => isAway || start(), {defer: true}));
 
-  // a minute begun anew, the code of the asked one come, or the timer off: the fill pours again from where it stands
   createEffect(on(() => [fee.mode(), fee.expires()] as const, ([mode]) => {
     const time = now();
     state = mode === 'temporary' && state.lifetime !== Infinity ? burnAdopt(state, time, deadline(time)) : burnRestart(state, time, deadline(time));
@@ -277,20 +243,13 @@ function burnLive({fee, button, fill, sparks, away, foreground}: {
   });
 }
 
-/**
- * The pill under the card that removes the message fee. While the fee stands it is one tap away from a temporary free
- * code; once there is a code, a tap opens the menu that resets it, changes its timer or brings the fee back.
- */
 export function FeePill(props: {
   fee: FeeCode,
   top: number,
-  /** The words' colour on the glass */
   foreground: Accessor<string>,
-  /** A panel stands where it is */
   away?: boolean
 }) {
   const {fee} = props;
-  // the free pill is a menu toggle; it is made when the pill turns from the fee one
   const attachMenu = (freeButton: HTMLButtonElement) => {
     const timerRow = menuRow(
       () => fee.mode() === 'temporary' ? i18n('QRCode.NoPaid.Menu.DisableTimer') : i18n('QRCode.NoPaid.Menu.EnableTimer'),
@@ -316,7 +275,6 @@ export function FeePill(props: {
     ButtonMenuToggle({
       container: freeButton,
       direction: 'top-left',
-      // over the pill, in its middle
       floatingDirection: 'top-center',
       buttons
     });

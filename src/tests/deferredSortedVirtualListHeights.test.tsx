@@ -3,11 +3,6 @@ import {describe, expect, it} from 'vitest';
 
 import {createDeferredSortedVirtualList} from '@components/deferredSortedVirtualList';
 
-/**
- * A chat with folder tags is a line taller than one without, so a folder's chat list lays its rows
- * out by their own heights - every row below a taller one moves down by what it adds, and back up
- * when it loses its tags.
- */
 describe('deferredSortedVirtualList item heights', () => {
   const settle = () => new Promise((resolve) => setTimeout(resolve, 400));
 
@@ -70,13 +65,10 @@ describe('deferredSortedVirtualList item heights', () => {
     expect(list.list.style.height).toBe(72 * 3 + 'px');
   });
 
-  // * a row that grows or shrinks above the screen would push what is on it down or pull it up: the
-  // * list scrolls by as much instead, keeping the row at the top of the screen where it was
   it('keeps the row at the top of the screen in place when a row above it changes height', async() => {
     const {setTall, scrollable, scrollTo} = setup(['a', 'b', 'c', 'd', 'e', 'f'], []);
     await settle();
 
-    // * `c` is at the top of the screen, a few pixels of it scrolled away
     scrollTo(150);
 
     setTall(new Set(['a']));
@@ -84,24 +76,19 @@ describe('deferredSortedVirtualList item heights', () => {
     expect(scrollable.scrollTop).toBe(160);
     scrollTo(scrollable.scrollTop);
 
-    // * one under it changes nothing above it
     setTall(new Set(['a', 'd']));
     await settle();
     expect(scrollable.scrollTop).toBe(160);
 
-    // * and the row above going back takes the scroll back with it
     setTall(new Set<string>());
     await settle();
     expect(scrollable.scrollTop).toBe(150);
   });
 
-  // * the chat list's host scrolls the stories above the list too
   it('finds the top of the screen in the list under whatever the host shows above it', async() => {
     const {setTall, scrollable, scrollTo} = setup(['a', 'b', 'c', 'd', 'e', 'f'], [], 100);
     await settle();
 
-    // * the screen starts 150 down the list: `c` is at its top, as above - and grows downwards, over
-    // * the rows under it, not up off the screen
     scrollTo(250);
 
     setTall(new Set(['c']));

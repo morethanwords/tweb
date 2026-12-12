@@ -45,17 +45,6 @@ export default class ListLoader<T extends {}, P extends {}> {
     return this.count !== undefined ? this.previous.length : -1;
   }
 
-  /* public filter(callback: (item: T, idx: number, arr: T[]) => boolean) {
-    const filter = (item: T, idx: number, arr: T[]) => {
-      if(!callback(item, idx, arr)) {
-        arr.splice(idx, 1);
-      }
-    };
-
-    forEachReverse(this.previous, filter);
-    forEachReverse(this.next, filter);
-  } */
-
   public reset(loadedAll = false) {
     this.current = undefined;
     this.previous = [];
@@ -111,10 +100,6 @@ export default class ListLoader<T extends {}, P extends {}> {
     const leftLength = length > 0 ? Math.max(0, length - this.next.length) : Math.min(0, length + this.previous.length);
     const item = this.go(length, leftLength ? false : dispatchJump);
 
-    /* if(length > 0 ? this.loadedAllUp : this.loadedAllDown) {
-      this.unsetCurrent(length > 0);
-    } */
-
     return {
       item: !leftLength ? item : undefined,
       leftLength
@@ -138,7 +123,6 @@ export default class ListLoader<T extends {}, P extends {}> {
     return true;
   }
 
-  // нет смысла делать проверку для reverse и loadMediaPromise
   public load(older: boolean) {
     if(older ? this.loadedAllDown : this.loadedAllUp) return Promise.resolve();
 

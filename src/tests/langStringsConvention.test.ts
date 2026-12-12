@@ -24,8 +24,6 @@ describe('lang strings', () => {
     })).toEqual(['wrongExplicit', 'wrongImplicit', 'afterExplicit', 'afterLink', 'placeholderLink']);
   });
 
-  // * a stored pack keeps the server's texts from before a reorder until its update arrives, and an open
-  // * tab of the previous build gets the reordered ones: either way the link is handed a number
   test('render a link handed something other than an element as its label', () => {
     const render = (input: string, args: any[]) => I18n.superFormatter(input, args)
     .map((node) => typeof(node) === 'object' ? (node as Element).outerHTML ?? (node as Node).textContent : String(node))
@@ -38,7 +36,6 @@ describe('lang strings', () => {
     expect(render(now, [10, document.createElement('a')])).toBe('Subscribe to <a>Telegram Premium</a> to increase download speeds 10 times.');
   });
 
-  // * a call bubble's title is rendered without arguments, and its link took the whole message down
   test('render a link given no arguments at all as its label', () => {
     expect(I18n.superFormatter(lang['Chat.Service.ConferenceCall.Incoming']).join('')).toBe('Incoming group call. Join');
   });

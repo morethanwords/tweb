@@ -35,13 +35,9 @@ test.describe(() => {
   });
 });
 
-// A quick run sweeps the stories in one theme: roles, names and keyboard wiring do not depend on
-// it, only the colours do. The other three are for a full run — A11Y_ALL_THEMES=1, and always on
-// CI — or name the ones to sweep: A11Y_THEMES=night,tinted.
 const ALL_THEMES = ['day', 'night', 'light', 'tinted'];
 const THEMES = process.env.A11Y_THEMES?.split(',').filter(Boolean) ||
   (process.env.A11Y_ALL_THEMES || process.env.CI ? ALL_THEMES : ALL_THEMES.slice(0, 1));
-// Each theme's sweep is split into parts that run in parallel (takeStoryPart).
 const PARTS = Number(process.env.A11Y_STORY_PARTS) || 8;
 
 for(const theme of THEMES) for(let part = 0; part < PARTS; ++part) test(`popup stories expose named dialogs and accessible controls (${theme}, increased contrast, part ${part + 1}/${PARTS})`, async({page}, testInfo) => {
@@ -61,27 +57,14 @@ for(const theme of THEMES) for(let part = 0; part < PARTS; ++part) test(`popup s
     if(error) {
       failures.push({story: story.id, error});
     } else {
-      // Not every story is a popup: auth cards and call panels name their own
-      // surface, the same way the popup-sandbox spec resolves it.
       const surface = story.surface || '.popup.active';
       await page.locator(surface).last().waitFor({state: 'visible', timeout: 10_000});
-      // Not a fixed pause: at 300ms a `fade-2` transition is two thirds done,
-      // and axe measures the blended colour of half-faded text. `aiTone/view`
-      // read #333 at 0.63 over white as #7d7d7d and failed contrast against a
-      // surface that is 12.6:1 once it arrives.
       await settleForMeasurement(page, surface);
       const builder = await createAxeBuilder(page, surface);
-      // The call panels sit on the iOS-style swirl gradient, which is painted
-      // into a <canvas> (ChatBackgroundGradientRenderer). Axe only reads CSS
-      // colours, so it measures the white text against the popup's own light
-      // surface and reports 1.09:1 for a surface that is actually dark. Every
-      // other rule still applies here.
+      // Call panels sit on a gradient painted into a <canvas>, which axe cannot read: it measures against the popup's light surface.
       if(story.id.startsWith('call/')) builder.disableRules(['color-contrast']);
       let {violations} = await builder.analyze();
-      // With the suite running in parallel, a popup's content can arrive after the settling above
-      // and still be fading in when axe reads it (`aiTone/view`: `fade-2-enter-active`, text at
-      // 2.64:1 on its way to the real colour). A failed scan is repeated once whatever was moving
-      // has finished; only what fails again is reported.
+      // A popup can still be fading in under parallel load: a failed scan is repeated once, only what fails again is reported.
       if(violations.length) {
         await settleForMeasurement(page, surface);
         ({violations} = await builder.analyze());
@@ -94,10 +77,7 @@ for(const theme of THEMES) for(let part = 0; part < PARTS; ++part) test(`popup s
       }
     }
     await page.evaluate(() => window.popupSandbox.closePopups());
-    // A closed popup tears itself down 250ms later — it leaves the DOM and, in the same tick,
-    // releases the shared overlay and navigation state — and the next story must not be open by
-    // then. So wait for exactly that rather than a pause; one that never leaves is reported, not
-    // waited on. A surface that is not a popup (the auth cards) keeps the pause.
+    // A closed popup leaves the DOM 250ms later, and the next story must not open before that.
     if(story.surface) {
       await page.waitForTimeout(400);
     } else {

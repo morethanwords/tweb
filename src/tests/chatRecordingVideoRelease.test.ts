@@ -21,7 +21,6 @@ vi.mock('@helpers/voiceRecorder/nativeVoiceRecorder', () => ({
   isNativeVoiceRecorderSupported: () => true,
   default: class {}
 }));
-// every method of a panel is a no-op, its fields are what the recording code reads
 function fakePanel(fields: Record<string, any>) {
   return new Proxy(fields, {get: (target, key: string) => key in target ? target[key] : vi.fn()});
 }
@@ -95,7 +94,6 @@ describe('ChatRecording round video', () => {
     const recorder = videoRecorders[0];
     expect(recorder).toBeTruthy();
 
-    // the camera is still being acquired when the previous release comes due
     let cameraReady: () => void;
     recorder.start.mockImplementation(() => new Promise<void>((resolve) => cameraReady = resolve));
 
@@ -117,7 +115,6 @@ describe('ChatRecording round video', () => {
     const recording: any = new ChatRecording(createInput());
     const recorder = videoRecorders[0];
 
-    // * its encoder failed with the camera on: the wrapper still says it records, and start() returns at once
     recorder.state = 'recording';
     recorder.onstop();
     await recording.startVideoRecording();

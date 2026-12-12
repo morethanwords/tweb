@@ -6,7 +6,6 @@
 import {REFERENCE_PITCH} from '@components/wallet/visual/gem/geometry';
 import {mat4, Mat4, Vec3, Vec4} from '@components/wallet/visual/math';
 
-/** Cubic Bezier easing (ax, ay)–(bx, by), solved for x by bisection. */
 export function easing(progress: number, ax: number, ay: number, bx: number, by: number): number {
   const x = Math.min(1, Math.max(0, progress));
   if(x === 0 || x === 1) return x;
@@ -37,7 +36,6 @@ interface TapRotation {
   isFast: boolean
 }
 
-/** The gem's yaw and pitch: springs, finger, inertia, spin-up. */
 export class GemMotion {
   public yaw: number;
   public pitch: number;
@@ -58,7 +56,6 @@ export class GemMotion {
   public lastDragTime: number;
   public timeSinceRelease: number;
   public tapRotation: TapRotation;
-  /** The spin the gem had when the finger came down: a tap keeps its direction (iOS DiamondAnimation). */
   public spinAtPress: number;
 
   constructor() {
@@ -72,7 +69,6 @@ export class GemMotion {
     this.yawSpringVelocity = 0;
     this.pitchSpringVelocity = 0;
     this.yawVelocity = 0;
-    // Pitch drift: two incommensurate sines with random phases.
     this.swayPhase = [Math.random() * 2 * Math.PI, Math.random() * 2 * Math.PI];
     this.swayScale = 1;
     this.tilt = 0;
@@ -92,16 +88,11 @@ export class GemMotion {
     return m;
   }
 
-  /**
-   * A velocity push in rad/s; `decay` — in how many seconds it falls off by
-   * a factor of e. Pushes add up.
-   */
   public spin(velocity: number, decay: number) {
     this.spinVelocity += velocity;
     this.spinDecay = Math.max(decay, 0.05);
   }
 
-  /** The spin set outright, not added: a tap's spin replaces what was going on. */
   public setSpin(velocity: number, decay: number) {
     if(this.isDragging) return;
     this.tapRotation = null;
@@ -114,7 +105,6 @@ export class GemMotion {
     return this.swayScale * (a[0] * Math.sin(w0 * time + this.swayPhase[0]) + a[1] * Math.sin(w1 * time + this.swayPhase[1]));
   }
 
-  /** A throw: a fast spin-up, or with `impulse` (rad/s) a plain push that falls off in .7 s (iOS DiamondMotion). */
   public fling(direction: number, impulse?: number) {
     if(this.isDragging) return;
     const velocity = this.yawSpringVelocity;
@@ -171,9 +161,7 @@ export class GemMotion {
     this.isDragging = false;
     this.timeSinceRelease = 0;
     this.targetPitch = REFERENCE_PITCH;
-    // A released gem nods: the pitch spring gets a push.
     if(!cancelled) this.pitchSpringVelocity -= 2.6;
-    // The finger's velocity turns into a spin with a long decay.
     if(this.releaseDecay > 0 && !cancelled && time - this.lastDragTime <= 0.12) {
       this.spinVelocity += this.yawVelocity;
       this.spinDecay = this.releaseDecay;
@@ -240,8 +228,6 @@ export class GemMotion {
   }
 }
 
-// MARK: Facet light
-
 function lightEasing(x: number): number {
   if(x === 0 || x === 1) return x;
   let low = 0, high = 1;
@@ -281,7 +267,6 @@ const SWEEP_KEYS = [-0.05, 0.84, -0.88, -0.05];
 export interface LightState {
   crown: Vec4,
   pavilion: Vec4,
-  /** Diagonal, studio phase, transmission. */
   sweep: Vec4,
   crownSweep: Vec4,
   rightCrownSweep: Vec4,
@@ -315,8 +300,6 @@ export function lightState(time: number): LightState {
   };
 }
 
-// MARK: Sparkles of the white gem (GramDiamondLight.json)
-
 interface Keyframe {
   frame: number,
   value: number,
@@ -347,7 +330,6 @@ function sampleKeys(keys: Keyframe[], frame: number): number {
 }
 
 export interface SparkleState {
-  /** Main scale, morph, core, star. */
   shape: Vec4,
   haloScale: number
 }
@@ -365,10 +347,6 @@ export interface MainPlacement {
   visibility: number
 }
 
-/**
- * The main sparkle sits on the broad facet that faces the camera, and fades
- * while the gem spins fast.
- */
 export function mainPlacement(model: Mat4, angularSpeed: number): MainPlacement {
   const pitch = REFERENCE_PITCH;
   const front: Vec3 = [0, -Math.sin(pitch), Math.cos(pitch)];

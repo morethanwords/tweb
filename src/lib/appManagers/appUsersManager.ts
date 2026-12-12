@@ -44,18 +44,14 @@ const TOP_PEER_TYPES = ['correspondents', 'bots_inline', 'bots_app', 'bots_guest
 export type TopPeerType = typeof TOP_PEER_TYPES[number];
 export type MyTopPeer = {id: PeerId, rating: number};
 type TopPeerTimes = {[type in TopPeerType]?: number};
-// * a top peer list is served for a day from when it was had, then asked for anew
 const isTopPeerListFresh = (cachedTime: number) => cachedTime + oneDayInSeconds * 1000 > Date.now();
 
-// The recent-peer lists kept in state: the state key holding the list, and the peers-storage key
-// its entries are held under. They are restored, pushed to and pruned the same way.
 const RECENT_SEARCH_LIST = {stateKey: 'recentSearch', storageKey: 'recentSearch'} as const;
 const RECENTLY_CLOSED_LIST = {stateKey: 'recentlyClosedChats', storageKey: 'recentlyClosed'} as const;
 const RECENT_PEER_LISTS = [RECENT_SEARCH_LIST, RECENTLY_CLOSED_LIST];
 
 type RecentPeerList = typeof RECENT_PEER_LISTS[number];
 
-/** How many peers each of those lists keeps — their surfaces only show the first handful. */
 const RECENT_PEERS_LIMIT = 20;
 
 const SEARCH_OPTIONS: ProcessSearchTextOptions = {
@@ -72,7 +68,6 @@ type GetPaidMessagesRevenueArgs = {
 
 export class AppUsersManager extends AppManager {
   private storage: AppStoragesManager['storages']['users'];
-  /** The users kept on disk are in: what is asked of them before then finds none */
   public loaded: Promise<unknown>;
 
   private users: {[userId: UserId]: User};
@@ -81,13 +76,10 @@ export class AppUsersManager extends AppManager {
   private contactsFillPromise: CancellablePromise<AppUsersManager['contactsList']>;
   private contactsList: Set<UserId>;
   private updatedContactsList: boolean;
-  // * the contacts made while the list is on its way from the server (fillContacts): its answer is older than them
   private contactsAddedWhileFilling: Set<UserId>;
-  // * the list is the server's, or the one kept from it - not what a failed request left to go on with
   private contactsKnown: boolean;
 
   private getTopPeersPromises: {[type in TopPeerType]?: Promise<MyTopPeer[]>};
-  // * when the list a kept promise answered with was had: past its day, the next ask asks anew
   private topPeersListTimes: TopPeerTimes;
   // * the asks for a no-paid-messages code in the order they were sent, and the newest whose answer decided what is
   // * kept: an older answer that comes later neither brings back a code a newer one replaced nor keeps a revoked one.
@@ -98,13 +90,9 @@ export class AppUsersManager extends AppManager {
   // * is kept in the mode chosen, as Android writes the mode when it is chosen
   private noPaidTokenPermanent: boolean;
   private noPaidTokenWrites = createSerializedQueue();
-  // * until when the server asked to wait, per list: nothing is asked again before that
   private topPeersFloods: TopPeerTimes;
-  // * moves on every flip of `contacts.toggleTopPeers`: a list asked for before it is of the other setting
   private topPeersVersion = 0;
-  // * moves on every reset of a top correspondent: a list of them asked for before it may still name the peer
   private topPeersResets = 0;
-  // * and the flips reach the server in the order they were made, whichever screen made them
   private topPeersSaves = createSerializedQueue();
 
   private supportUserId: UserId;
@@ -118,7 +106,6 @@ export class AppUsersManager extends AppManager {
   // * a status set for a time is not taken off by the server when it runs out
   private emojiStatusExpiry = new EmojiStatusExpiry<UserId>({
     getServerTimeOffset: () => this.timeManager.getServerTimeOffset(),
-    // * the first difference is asked for once the offset kept on disk is in, and answered by the server's clock
     isClockChecked: () => !this.apiUpdatesManager.isInitialSync(),
     whenClockChecked: () => this.apiUpdatesManager.whenInitialSynced(),
     listen: (event, callback) => this.rootScope.addEventListener(event, callback),
@@ -138,29 +125,6 @@ export class AppUsersManager extends AppManager {
 
     this.apiUpdatesManager.addMultipleEventsListeners({
       updateUserStatus: this.onUpdateUserStatus,
-
-      // updateUserPhoto: (update) => {
-      //   const userId = update.user_id;
-      //   const user = this.users[userId];
-      //   if(user) {
-      //     if((user.photo as UserProfilePhoto.userProfilePhoto)?.photo_id === (update.photo as UserProfilePhoto.userProfilePhoto)?.photo_id) {
-      //       return;
-      //     }
-
-      //     this.forceUserOnline(userId, update.date);
-
-      //     if(update.photo._ === 'userProfilePhotoEmpty') {
-      //       delete user.photo;
-      //     } else {
-      //       user.photo = safeReplaceObject(user.photo, update.photo);
-      //     }
-
-      //     this.setUserToStateIfNeeded(user);
-
-      //     this.rootScope.dispatchEvent('user_update', userId);
-      //     this.rootScope.dispatchEvent('avatar_update', userId.toPeerId());
-      //   } else console.warn('No user by id:', userId);
-      // },
 
       updateUserName: this.onUpdateUserName,
 
@@ -183,7 +147,6 @@ export class AppUsersManager extends AppManager {
         this.getRecentEmojiStatuses();
       },
 
-      // * a user's new number (desktop's mtpc_updateUserPhone)
       updateUserPhone: (update) => {
         const user = this.users[update.user_id];
         if(!user || user.phone === update.phone) {
@@ -196,10 +159,6 @@ export class AppUsersManager extends AppManager {
         }, true);
       }
     });
-
-    /* case 'updateContactLink':
-    this.onContactUpdated(update.user_id, update.my_link._ === 'contactLinkContact');
-    break; */
 
     return this.loaded = Promise.all([
       this.appStateManager.getState(),
@@ -224,18 +183,6 @@ export class AppUsersManager extends AppManager {
           }
         }
       }
-
-      // const contactsList = state.contactsList;
-      // if(Array.isArray(contactsList)) {
-      //   contactsList.forEach((userId) => {
-      //     this.pushContact(userId);
-      //   });
-
-      //   if(contactsList.length) {
-      //     this.contactsFillPromise = deferredPromise();
-      //     this.contactsFillPromise.resolve(this.contactsList);
-      //   }
-      // }
 
       RECENT_PEER_LISTS.forEach(({stateKey, storageKey}) => {
         const list = state[stateKey] || [];
@@ -274,7 +221,6 @@ export class AppUsersManager extends AppManager {
   public clear = (init = false) => {
     if(!init) {
       for(const userId in this.users) {
-        // const userId = +userId;
         if(!userId) continue;
         const peerId = userId.toPeerId();
         if(!this.peersStorage.isPeerNeeded(peerId)) {
@@ -314,15 +260,11 @@ export class AppUsersManager extends AppManager {
   }
 
   private onContactsModified(fromServer?: boolean) {
-    // const contactsList = [...this.contactsList];
-    // this.appStateManager.pushToState('contactsList', contactsList);
-
     if(fromServer) {
       this.appStateManager.pushToState('contactsListCachedTime', tsNow(true));
     }
   }
 
-  /** Moves a peer to the front of one of the recent lists, trimming (and releasing) the overflow. */
   private pushRecentPeer(peerId: PeerId, {stateKey, storageKey}: RecentPeerList) {
     return this.appStateManager.getState().then((state) => {
       const list = state[stateKey] || [];
@@ -343,7 +285,6 @@ export class AppUsersManager extends AppManager {
     });
   }
 
-  /** Drops a peer from one of the recent lists. */
   private removeRecentPeer(peerId: PeerId, {stateKey, storageKey}: RecentPeerList) {
     return this.appStateManager.getState().then((state) => {
       const list = state[stateKey];
@@ -362,10 +303,6 @@ export class AppUsersManager extends AppManager {
     return this.removeRecentPeer(peerId, RECENT_SEARCH_LIST);
   }
 
-  /**
-   * Remembers a chat the user left behind — closed outright, or switched away from. Feeds the
-   * "Recently closed" chip of the tip cards shown while no chat is open.
-   */
   public pushRecentlyClosedChat(peerId: PeerId) {
     return this.pushRecentPeer(peerId, RECENTLY_CLOSED_LIST);
   }
@@ -420,7 +357,6 @@ export class AppUsersManager extends AppManager {
           if(userId === this.userId || added.has(userId)) continue;
           const user = this.users[userId];
           if(user?.pFlags.contact) {
-            // * the user saved without the flag tells the list and the views (onContactUpdated)
             this.saveApiUser({...user, pFlags: {...user.pFlags, contact: undefined, mutual_contact: undefined}});
           } else {
             this.onContactUpdated(userId, false, true);
@@ -437,8 +373,6 @@ export class AppUsersManager extends AppManager {
     }, () => {
       answered();
       this.updatedContactsList = false;
-      // * a custom folder's dialogs wait for it: they go on with the contacts known - the same set the next answer
-      // * fills - and the next call asks again without making them wait once more
       promise.resolve(this.contactsList);
     });
 
@@ -486,21 +420,14 @@ export class AppUsersManager extends AppManager {
     });
   }
 
-  // One-time `t.me/contact/<token>` link to add the current user as a contact —
-  // used by the My QR popup when you have no username (mirrors iOS).
   public exportContactToken() {
     return this.apiManager.invokeApiSingle('contacts.exportContactToken', {}).then((token) => this.withLocalExpiry(token));
   }
 
-  /** A code's end, which the server gives by its own clock, as this device's clock reads it (as a status's) */
   private withLocalExpiry<T extends {expires?: number}>(token: T): T {
     return token.expires ? {...token, expires: token.expires - this.timeManager.getServerTimeOffset()} : token;
   }
 
-  /**
-   * The other end of `exportContactToken`: the user whose `t.me/contact/<token>` link was opened, now
-   * a contact. A token that has expired answers with an error, as tdesktop expects.
-   */
   public importContactToken(token: string) {
     return this.apiManager.invokeApiSingleProcess({
       method: 'contacts.importContactToken',
@@ -533,7 +460,6 @@ export class AppUsersManager extends AppManager {
           const permanent = this.noPaidTokenPermanent ?? !!kept?.permanent;
           await this.appStateManager.pushToState('noPaidMessagesToken', {token: token.token, url: token.url, permanent});
         } else {
-          // * a revoke has killed every code before it, the kept one too
           await this.appStateManager.pushToState('noPaidMessagesToken', null);
         }
       });
@@ -542,13 +468,11 @@ export class AppUsersManager extends AppManager {
     return this.withLocalExpiry(token);
   }
 
-  /** The kept permanent code, and whether permanent was the mode last: only then it comes back as the mode */
   public async getKeptNoPaidMessagesToken(): Promise<State['noPaidMessagesToken']> {
     const state = await this.appStateManager.getState();
     return state.noPaidMessagesToken || null;
   }
 
-  /** Going back to the fee or to a temporary code revokes nothing: the token stays, only the mode is not permanent */
   public setKeptNoPaidMessagesTokenPermanent(permanent: boolean) {
     this.noPaidTokenPermanent = permanent;
     return this.noPaidTokenWrites.enqueue(async() => {
@@ -559,10 +483,6 @@ export class AppUsersManager extends AppManager {
     });
   }
 
-  /**
-   * Uses someone's code. Resolves with whether the user can be messaged for free now (their fee for us is gone);
-   * rejects with the server's error (`USER_*`, `TOKEN_*` …) only: the code is taken once the server has said so.
-   */
   public async importNoPaidMessagesToken(userId: UserId, token: string) {
     await this.apiManager.invokeApiSingleProcess({
       method: 'contacts.importNoPaidMessagesToken',
@@ -576,7 +496,6 @@ export class AppUsersManager extends AppManager {
       }
     });
 
-    // * the fee comes with the full user, asked anew as Android does; one that cannot be had now says nothing of the code
     const fullUser = await Promise.resolve(this.appProfileManager.getProfile(userId, true)).catch((): undefined => undefined);
     return !fullUser?.send_paid_messages_stars;
   }
@@ -593,7 +512,7 @@ export class AppUsersManager extends AppManager {
 
   private popContact(id: UserId) {
     this.contactsList.delete(id);
-    this.contactsIndex.indexObject(id, ''); // delete search index
+    this.contactsIndex.indexObject(id, '');
     this.peersStorage.releasePeer(id.toPeerId(), 'contact');
   }
 
@@ -608,7 +527,6 @@ export class AppUsersManager extends AppManager {
       user.last_name,
       user.phone,
       ...getPeerActiveUsernames(user),
-      // user.pFlags.self ? I18n.format('SavedMessages', true) : '',
       user.pFlags.self ? 'Saved Messages' : ''
     ];
 
@@ -690,10 +608,6 @@ export class AppUsersManager extends AppManager {
     });
   }
 
-  /**
-   * Blocks the one who replied with a message of the Replies chat, deleting the reply, all their
-   * replies and reporting them as asked (desktop's `BlockSenderFromRepliesBox`)
-   */
   public blockFromReplies(peerId: PeerId, mid: number, options: {deleteMessage?: boolean, deleteHistory?: boolean, reportSpam?: boolean}) {
     return this.apiManager.invokeApi('contacts.blockFromReplies', {
       msg_id: getServerMessageId(mid),
@@ -707,7 +621,6 @@ export class AppUsersManager extends AppManager {
   }
 
   private onPeerBlocked(peerId: PeerId, block: boolean, blockMyStoriesFrom?: boolean) {
-    // * the update says both lists a peer is on: the stories' one leaves the other as the profile knew it
     const storiesList = blockMyStoriesFrom !== undefined;
     const known = storiesList && peerId.isUser() && this.appProfileManager.getCachedFullUser(peerId.toUserId())?.pFlags;
     this.apiUpdatesManager.processLocalUpdate({
@@ -779,7 +692,6 @@ export class AppUsersManager extends AppManager {
     for(const peerId of new Set([...added, ...removed])) {
       if(!peerId.isUser()) continue;
       this.appProfileManager.modifyCachedFullUser(peerId.toUserId(), (userFull) => {
-        // Story blocking is independent of blocking messages from this peer.
         userFull.pFlags.blocked_my_stories_from = next.has(peerId) || undefined;
       });
     }
@@ -868,12 +780,6 @@ export class AppUsersManager extends AppManager {
     const oldUser = this.users[userId];
     const previousCommunityId = oldUser?.linked_community_id?.toChatId();
 
-    // ! commented block can affect performance !
-    // if(oldUser && !override) {
-    //   console.log('saveApiUser same');
-    //   return;
-    // }
-
     user.pFlags ??= {};
 
     if(user.pFlags.min && oldUser !== undefined) {
@@ -883,9 +789,6 @@ export class AppUsersManager extends AppManager {
     if(user.linked_community_id) {
       user.linked_community_id = user.linked_community_id.toChatId();
     }
-
-    // * exclude from state
-    // defineNotNumerableProperties(user, ['initials', 'num', 'rFirstName', 'rFullName', 'rPhone', 'sortName', 'sortStatus']);
 
     const changedUsername = this.setUsernameToCache(user, oldUser);
 
@@ -903,12 +806,6 @@ export class AppUsersManager extends AppManager {
     if((user as User).photo?._ === 'userProfilePhotoEmpty') {
       delete (user as User).photo;
     }
-
-    // user.sortStatus = user.pFlags.bot ? -1 : this.getUserStatusForSort(user.status);
-
-    // if(!user.username && user.usernames) {
-    //   user.username = user.usernames.find((username) => username.pFlags.active).username;
-    // }
 
     this.emojiStatusExpiry.sync(userId, user);
 
@@ -944,14 +841,9 @@ export class AppUsersManager extends AppManager {
         oldUser.pFlags.scam !== user.pFlags.scam ||
         oldUser.pFlags.fake !== user.pFlags.fake;
 
-      /* if(user.pFlags.bot && user.bot_info_version !== oldUser.bot_info_version) {
-
-      } */
-
       const wasContact = !!oldUser.pFlags.contact;
       const newContact = !!user.pFlags.contact;
 
-      // * what writing to them costs changed: a full profile kept here holds what it cost for me before
       const changedRequirement = +(oldUser.send_paid_messages_stars || 0) !== +(user.send_paid_messages_stars || 0) ||
         !!oldUser.pFlags.contact_require_premium !== !!user.pFlags.contact_require_premium;
 
@@ -964,7 +856,6 @@ export class AppUsersManager extends AppManager {
       safeReplaceObject(oldUser, user);
       this.mirrorUser(oldUser);
 
-      // * contact search finds a contact by what they are called now (an edited contact, new usernames)
       if((changedTitle || changedPhone) && this.contactsList.has(userId)) {
         this.indexContact(userId);
       }
@@ -1040,10 +931,6 @@ export class AppUsersManager extends AppManager {
     this.onUserChanged(user);
   };
 
-  /**
-   * A user changed in place: the tabs' copy of them (what they read synchronously - the contacts list shows the
-   * status from it), the listeners and the copy kept for the next start follow
-   */
   private onUserChanged(user: User) {
     this.mirrorUser(user);
     this.rootScope.dispatchEvent('user_update', user.id);
@@ -1083,7 +970,6 @@ export class AppUsersManager extends AppManager {
     }
   }
 
-  /** The signed-in user's emoji status changed: the screens told if its emoji did, the gifts if the gift worn as it did */
   private onSelfEmojiStatusChanged(changedEmoji: boolean, fromWornGift: string | undefined, toWornGift: string | undefined) {
     if(changedEmoji) {
       this.rootScope.dispatchEvent('emoji_status_change');
@@ -1231,12 +1117,11 @@ export class AppUsersManager extends AppManager {
 
   public getUserInput(id: UserId): InputUser {
     const user = this.getUser(id);
-    // * our own User is not in the cache until the server has sent it, so go by the id too
     if(!id || user?.pFlags?.self || (!user && id === this.userId)) {
       return {_: 'inputUserSelf'};
     }
 
-    // * a `min` user's access_hash is not accepted by most methods — name them through a message
+    // Most methods reject a min user's access hash, so use the message that introduced them when available.
     const fromMessage = user?.pFlags?.min && this.appPeersManager.getMessageWithPeer(id.toPeerId(false));
     if(fromMessage) {
       return {_: 'inputUserFromMessage', ...fromMessage, user_id: id};
@@ -1251,13 +1136,7 @@ export class AppUsersManager extends AppManager {
 
   public getUserInputPeer(id: UserId): InputPeer.inputPeerSelf | InputPeer.inputPeerUser | InputPeer.inputPeerUserFromMessage {
     const user = this.getUser(id);
-    // ! do not use it, there are places that don't support it. need explicit peer id
-    // if(user.pFlags?.self) {
-    //   return {_: 'inputPeerSelf'};
-    // }
 
-    // * ...our own User, however, is not in the cache until the server has sent it, and naming
-    // * ourselves beats an inputPeerUser with an undefined access_hash
     if(!user && id === this.userId) {
       return {_: 'inputPeerSelf'};
     }
@@ -1378,15 +1257,8 @@ export class AppUsersManager extends AppManager {
     });
   }
 
-  /**
-   * A list asked for once per day: a menu, a story or a search that wants it does not cost a request.
-   * Told to wait, it asks nothing until the wait is over and serves the list it had meanwhile, or none;
-   * every caller asking again on its own only made the wait longer. Not even a short wait is waited out:
-   * the list is a nicety for every caller (menus, sharing, the contacts sort, inline bots), and none of
-   * them may hang on it
-   */
+  /** Told to wait, it asks nothing until the wait is over and serves the list it had meanwhile, or none: no caller may hang on it, not even for a short wait */
   public getTopPeers(type: TopPeerType): Promise<MyTopPeer[]> {
-    // * a tab open for longer than the list's day asks for the next one; one on its way is shared
     const promise = this.getTopPeersPromises[type];
     const listTime = this.topPeersListTimes[type];
     if(promise && (listTime === undefined || isTopPeerListFresh(listTime))) return promise;
@@ -1394,16 +1266,14 @@ export class AppUsersManager extends AppManager {
 
     return this.getTopPeersPromises[type] = this.appStateManager.getState().then((state) => {
       const cached = state.topPeersCache[type];
-      const getCachedPeers = () => cached.peers.filter((topPeer) => this.appPeersManager.getPeer(topPeer.id)); // * fix deleted peer
-      // * an empty list kept before the switch was there may be a disabled one: asked again, not read as on
+      const getCachedPeers = () => cached.peers.filter((topPeer) => this.appPeersManager.getPeer(topPeer.id));
+      // An empty cache entry from before the top-peers switch could mean the feature was disabled. Fetch it again.
       const isKnown = cached?.peers?.length || cached?.disabled !== undefined;
       if(cached?.peers && isKnown && isTopPeerListFresh(cached.cachedTime)) {
         this.topPeersListTimes[type] = cached.cachedTime;
         return getCachedPeers();
       }
 
-      // * the list from before, or none, while a fresh one cannot be had: not kept as the answer, asked
-      // * again later
       const getStalePeers = (): MyTopPeer[] => {
         delete this.getTopPeersPromises[type];
         return cached?.peers ? getCachedPeers() : [];
@@ -1430,7 +1300,6 @@ export class AppUsersManager extends AppManager {
 
         let topPeers: MyTopPeer[] = [];
         if(result._ === 'contacts.topPeers') {
-          // console.log(result);
           this.saveApiUsers(result.users);
           this.appChatsManager.saveApiChats(result.chats);
 
@@ -1457,32 +1326,20 @@ export class AppUsersManager extends AppManager {
         return isSuperseded() ? this.getTopPeers(type) : getStalePeers();
       });
     }).catch((err) => {
-      // * don't keep a failure for the whole session, the next caller asks again
       delete this.getTopPeersPromises[type];
       throw err;
     });
   }
 
-  /**
-   * Whether the server keeps the lists above at all — "Suggest frequent contacts" in Privacy and Security.
-   * Read off the people list, which the search asks for anyway, once every flip on its way has been
-   * answered. `undefined` while it is not known — the list could not be had (refused, FLOOD_WAIT) and none
-   * kept says it: asked again the next time
-   */
   public isTopPeersEnabled(): Promise<boolean | undefined> {
     return this.topPeersSaves.enqueue(() => this.getTopPeers('correspondents'))
     .then(() => this.appStateManager.getState())
     .then((state) => {
       const cached = state.topPeersCache.correspondents;
-      // * a list kept before the switch was there says nothing of it, unless it has peers
       return cached?.disabled !== undefined ? !cached.disabled : (cached?.peers?.length ? true : undefined);
     });
   }
 
-  /**
-   * `contacts.toggleTopPeers` turns every list on or off at once. Off, each is empty until it is on
-   * again; on, each is asked anew the next time it is wanted
-   */
   public toggleTopPeers(enabled: boolean) {
     return this.topPeersSaves.enqueue(() => this.apiManager.invokeApi('contacts.toggleTopPeers', {enabled}).then(() => {
       ++this.topPeersVersion;
@@ -1499,11 +1356,6 @@ export class AppUsersManager extends AppManager {
     }));
   }
 
-  /**
-   * The peers the kept top peer lists name stay on disk while a list names them: a list is served for a day out of the
-   * peers kept (`getTopPeers`), the one from before while a new one cannot be had. Whenever the lists change, the
-   * peers none of them names any more are let go
-   */
   private holdTopPeers(cache: State['topPeersCache']) {
     const peerIds = new Set<PeerId>();
     for(const type in cache) {
@@ -1513,15 +1365,11 @@ export class AppUsersManager extends AppManager {
     this.peersStorage.requestPeersForKey(peerIds, 'topPeer');
   }
 
-  /** The lists changed: written, and the peers they name held for them */
   private saveTopPeersCache(cache: State['topPeersCache']) {
     this.appStateManager.pushToState('topPeersCache', cache);
     this.holdTopPeers(cache);
   }
 
-  /**
-   * Takes a peer out of the top correspondents, on the server and in the cached list
-   */
   public resetTopPeerRating(peerId: PeerId) {
     const type: TopPeerType = 'correspondents';
     return this.apiManager.invokeApi('contacts.resetTopPeerRating', {
@@ -1539,10 +1387,6 @@ export class AppUsersManager extends AppManager {
     });
   }
 
-  /**
-   * `help.getSupport`: the volunteer "Ask a Question" opens a chat with. Asked once a session, as Web A
-   * keeps the support chat it was given, and again once that user has left memory
-   */
   public getSupportUserId(): Promise<UserId> {
     const userId = this.supportUserId;
     if(userId && this.users[userId]) {
@@ -1565,7 +1409,6 @@ export class AppUsersManager extends AppManager {
       const count = contactsBlocked._ === 'contacts.blocked' ? contactsBlocked.blocked.length : contactsBlocked.count;
 
       const peerIds = contactsBlocked.blocked.map((blocked) => this.appPeersManager.getPeerId(blocked.peer_id));
-      // * the stories' list blocks nothing else
       if(!myStoriesFrom) this.appProfileManager.saveBlockedPeers(peerIds);
 
       return {count, peerIds};
@@ -1595,33 +1438,8 @@ export class AppUsersManager extends AppManager {
     });
   }
 
-  /* public searchContacts(query: string, limit = 20) {
-    return Promise.all([
-      this.getContacts(query),
-      apiManager.invokeApi('contacts.search', {
-        q: query,
-        limit
-      })
-    ]).then((results) => {
-      const [myContacts, peers] = results;
-
-      this.saveApiUsers(peers.users);
-      appChatsManager.saveApiChats(peers.chats);
-
-      // * contacts.search returns duplicates in my_results
-      const myResults = new Set(myContacts.concat(peers.my_results.map((p) => appPeersManager.getPeerID(p))));
-
-      const out = {
-        my_results: [...myResults].slice(0, limit),
-        results: peers.results.map((p) => appPeersManager.getPeerID(p))
-      };
-
-      return out;
-    });
-  } */
   // * `filter` asks the server for channels or bots only (both at once are not supported)
   public searchContacts(query: string, limit = 20, filter?: 'broadcasts' | 'bots') {
-    // handle 't.me/username' as 'username'
     const entities = parseEntities(query);
     if(entities.length && entities[0].length === query.trim().length && entities[0]._ === 'messageEntityUrl') {
       try {
@@ -1642,7 +1460,8 @@ export class AppUsersManager extends AppManager {
       this.appChatsManager.saveApiChats(peers.chats);
 
       const out = {
-        my_results: filterUnique(peers.my_results.map((p) => getPeerId(p))), // ! contacts.search returns duplicates in my_results
+        // contacts.search can return the same peer more than once in my_results.
+        my_results: filterUnique(peers.my_results.map((p) => getPeerId(p))),
         results: peers.results.map((p) => getPeerId(p))
       };
 
@@ -1696,7 +1515,6 @@ export class AppUsersManager extends AppManager {
   }
 
   public updateMyOnlineStatus(offline: boolean) {
-    // * an account a tab has just switched to may not have loaded itself yet
     const self = this.getSelf();
     self && this.setUserStatus(self.id, offline);
     return this.apiManager.invokeApiSingle('account.updateStatus', {offline});
@@ -1709,14 +1527,6 @@ export class AppUsersManager extends AppManager {
     phone: string,
     addPhonePrivacyException?: boolean
   ) {
-    /* if(!userId) {
-      return this.importContacts([{
-        first_name,
-        last_name,
-        phones: [phone]
-      }]);
-    } */
-
     return this.apiManager.invokeApi('contacts.addContact', {
       id: this.getUserInput(userId),
       first_name,
@@ -1732,10 +1542,6 @@ export class AppUsersManager extends AppManager {
     });
   }
 
-  /**
-   * Share our phone number with a user who already has us in their contacts — the
-   * `share_contact` peer setting. Mirrors tdesktop's `ContactStatus::setupShareHandler`.
-   */
   public acceptContact(userId: UserId) {
     return this.apiManager.invokeApi('contacts.acceptContact', {
       id: this.getUserInput(userId)
@@ -1763,7 +1569,7 @@ export class AppUsersManager extends AppManager {
   }
 
   public canSendToUser(userId: UserId) {
-    return canSendToUser(this.getUser(userId))/*  && !this.appProfileManager.isCachedUserBlocked(userId) */;
+    return canSendToUser(this.getUser(userId));
   }
 
   public getCommonChats(userId: UserId, limit = 100, maxId?: ChatId) {
@@ -1862,9 +1668,6 @@ export class AppUsersManager extends AppManager {
     });
   }
 
-  /**
-   * The amount of stars necessary to be paid for every message if the target user had enabled it
-   */
   public getStarsAmount(userId: UserId, forceFetch = false, onlyCached = false): MaybePromise<number | undefined> {
     const requirementResult = forceFetch ? this.fetchRequirementToContact(userId) : this.getRequirementToContact(userId, onlyCached);
     return callbackify(requirementResult, (requirement) => {
@@ -1887,7 +1690,6 @@ export class AppUsersManager extends AppManager {
     const settle = (result: RequirementToContact[]) => {
       batch.forEach(([, promise], index) => {
         let requirement = result[index];
-        // * not sure if it's needed, but just in case
         if(!requirement || (requirement._ === 'requirementToContactPremium' && this.rootScope.premium)) {
           requirement = {_: 'requirementToContactEmpty'};
         }

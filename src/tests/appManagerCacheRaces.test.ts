@@ -2138,7 +2138,6 @@ describe('manager cache race guards', () => {
       const second = manager.getChannelFull(channelId);
       expect(requests).toHaveLength(1);
 
-      // A same-value update is still a source barrier: the older full must not lower it.
       ++cutoffGeneration;
       requests[0].transport.resolve({
         _: 'messages.chatFull',
@@ -2396,7 +2395,7 @@ describe('manager cache race guards', () => {
           offset_id_offset: 0, messages: [{...staleMessage, id: 8}], topics: [], chats: [], users: []
         });
         await Promise.resolve();
-        expect(saveApiResult).toHaveBeenCalledTimes(2); // current + the ordinary messageEmpty batch only
+        expect(saveApiResult).toHaveBeenCalledTimes(2);
       } finally {
         vi.useRealTimers();
       }
@@ -2439,7 +2438,6 @@ describe('manager cache race guards', () => {
         expect(gone).toEqual([missing]);
         expect(messages[0]).toMatchObject({_: 'message', id: 5});
 
-        // * a request that fails tells nothing of its messages
         const failed = manager.recheckMessages(channelPeerId, [MESSAGE_ID_OFFSET + 7]);
         await vi.runOnlyPendingTimersAsync();
         transports[1].reject(new Error('NETWORK'));

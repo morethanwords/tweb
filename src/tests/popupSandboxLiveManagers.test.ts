@@ -1,11 +1,6 @@
 import {describe, expect, it, vi} from 'vitest';
 import {createLiveManagers, isReadMethod} from '@components/popupSandbox/liveManagers';
 
-/*
- * The live sandbox hands popups the session's REAL managers, so the guard that keeps a confirm
- * button from deleting real messages is the only thing between a story and an irreversible action.
- */
-
 describe('popup sandbox live managers', () => {
   const makeReal = () => {
     const getChat = vi.fn().mockResolvedValue({id: 1});
@@ -33,7 +28,6 @@ describe('popup sandbox live managers', () => {
     expect(isReadMethod('apiFileManager', 'downloadMediaURL')).toBe(true);
     expect(isReadMethod('apiFileManager', 'downloadMedia')).toBe(true);
     expect(isReadMethod('appStickersManager', 'preloadAnimatedEmojiSticker')).toBe(true);
-    // …and only for the manager they were named with.
     expect(isReadMethod('appMessagesManager', 'downloadMedia')).toBe(false);
   });
 

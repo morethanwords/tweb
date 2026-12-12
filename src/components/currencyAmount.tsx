@@ -8,19 +8,12 @@ import {JSX} from 'solid-js';
 import classNames from '@helpers/string/classNames';
 import {i18n} from '@lib/langPack';
 
-/**
- * An amount with its currency's icon, as receipts and transaction lists write it (Stars, Grams): bold, and
- * coloured by which way it went — green in, red out, grey while it has not settled
- */
 export default function CurrencyAmount(props: {
-  /** the digits, signed the way they should read */
   amount: JSX.Element,
   icon?: JSX.Element,
   color?: 'green' | 'danger' | 'secondary',
-  /** the icon first */
   reverse?: boolean,
   inline?: boolean,
-  /** a chip after the amount, in its colour */
   status?: JSX.Element
 }) {
   return (
@@ -33,12 +26,8 @@ export default function CurrencyAmount(props: {
   );
 }
 
-/**
- * A balance at the far end of a popup's header: "Balance" over the amount
- */
 export function CurrencyBalance(props: {
   icon: JSX.Element,
-  /** the amount as it is read out, with its unit: the icon is a picture */
   label: string,
   children: JSX.Element
 }) {

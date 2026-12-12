@@ -65,10 +65,6 @@ import AppAccountManager from '@appManagers/appAccountManager';
 import {AiTonesManager} from '@lib/appManagers/aiTonesManager';
 import AppWalletManager from '@appManagers/appWalletManager';
 
-/**
- * The managers of an account made and wired to each other, nothing of them run yet: what does not wait for the account's
- * storages or its state from the tab, made while those are read (startManagers runs them)
- */
 export function constructManagers(
   appStoragesManager: AppStoragesManager,
   stateManager: AppStateManager,
@@ -168,7 +164,6 @@ export function constructManagers(
 
 export type Managers = ReturnType<typeof constructManagers>;
 
-/** Every manager's `after()`, once the account's storages are loaded and its state is in: ready when they are all done */
 export function startManagers(managers: Managers, userId: UserId) {
   type T = Managers;
   const promises: Array<Promise<(() => void) | void> | void>[] = [];
@@ -185,15 +180,8 @@ export function startManagers(managers: Managers, userId: UserId) {
   for(const name of names) {
     const manager = managers[name];
     if((manager as any)?.after) {
-      // console.log('injecting after', name);
       const result = (manager as any).after();
       promises.push(result);
-
-      // if(result instanceof Promise) {
-      //   result.then(() => {
-      //     console.log('injected after', name);
-      //   });
-      // }
     }
   }
 

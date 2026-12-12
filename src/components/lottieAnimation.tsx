@@ -6,9 +6,7 @@ import LottiePlayer, {LottieOptions} from '@lib/lottie/lottiePlayer';
 const LottieAnimation: Component<{
   lottieLoader: LottieLoader,
   class?: string,
-  /** A built-in asset to fetch now. Mutually exclusive with `animationData`. */
   name?: LottieAssetName,
-  /** An asset whose fetch started earlier (a tab's `getInitArgs`). */
   animationData?: PreloadedLottieAsset,
   size?: number,
   needRaf?: boolean,

@@ -49,7 +49,6 @@ export default function Topbar(props: {onClose: () => void; onFinish: () => void
     // * Ctrl+Y redoes off a Mac only: there it yanks in the text being typed
     const combos = ['Ctrl+KeyZ', 'Ctrl+Shift+KeyZ', ...(IS_APPLE ? [] : ['Ctrl+KeyY'])];
     const removeListener = addShortcutListener(combos, (combo, event) => {
-      // * typed into a field (a text layer, the sticker search, a colour's hex) they undo the typing there
       if(isTargetAnInput(event.target as HTMLElement)) {
         return;
       }

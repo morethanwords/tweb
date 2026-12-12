@@ -39,11 +39,6 @@ export type MessageTextBodySnapshot = {
   sourceRevision: number,
   source: TextWithEntities,
   phase: MessageTextPhase,
-  /**
-   * Already-selected display data (for example a translation). It is accepted
-   * only for the matching finalized source revision. This component never
-   * calls translation managers.
-   */
   display?: MessageTextDisplaySnapshot
 };
 
@@ -68,16 +63,13 @@ export type SolidInlineTextProps = {
   value: Accessor<TextWithEntities>,
   sourceRevision: Accessor<number>,
   phase?: Accessor<MessageTextPhase>,
-  /** Undefined means that the complete value is visible. */
   visibleGraphemes?: Accessor<number | undefined>,
-  /** Optional body-level reveal budget shared by all rich-text leaves. */
   revealCoordinator?: MessageTextRevealCoordinator,
   richTextOptions?: Accessor<WrapRichTextOptions | undefined>,
   inline?: boolean,
   class?: string,
-  /** Synchronous leaf-specific hydration before the fragment is committed. */
   processFragment?: (fragment: DocumentFragment, middleware: Middleware) => Promise<unknown> | void,
-  /** Chunk-safe processors keep already-committed prefix nodes untouched. */
+  // A chunk processor must leave the already committed prefix nodes untouched.
   processFragmentMode?: 'full' | 'chunk',
   onLayout?: (event: MessageTextLayoutEvent) => void,
   onElement?: (element: HTMLElement) => void
@@ -89,7 +81,6 @@ export type SolidMessageTextBodyProps = {
   reducedMotion?: Accessor<boolean>,
   graphemesPerSecond?: number,
   finalizingGraphemesPerSecond?: number,
-  /** Bounds imperative leaf updates while wrapRichText is being migrated. */
   maxRevealFramesPerSecond?: number,
   frameScheduler?: TextRevealFrameScheduler,
   inline?: boolean,
@@ -102,7 +93,6 @@ export type SolidMessageTextBodyProps = {
 
 export type CreateSolidMessageTextOptions = Omit<SolidMessageTextBodyProps, 'snapshot' | 'richTextOptions'> & {
   richTextOptions?: WrapRichTextOptions,
-  /** Optional owner middleware. Destroying it disposes the Solid root. */
   middleware?: Middleware
 };
 
@@ -143,11 +133,7 @@ export type CreateMessageTextRevealCoordinatorOptions = {
   onFinalized?: (event: MessageTextRevealEvent) => void
 };
 
-/**
- * Default reveal speed for the backlog accepted at a source update. Keeping
- * this value stable between updates makes the target duration linear instead
- * of slowing down as the remaining backlog shrinks.
- */
+/** Reveal speed for the backlog accepted at a source update: stable between updates, so the target duration is linear instead of slowing as the backlog shrinks */
 export function getAdaptiveMessageTextRevealSpeed(phase: MessageTextPhase, backlog: number) {
   const finalizing = phase === 'finalizing';
   const targetSeconds = finalizing ? 1.5 : 5;
@@ -188,12 +174,6 @@ const makeDefaultFrameScheduler = (): TextRevealFrameScheduler => ({
   }
 });
 
-/**
- * One reveal timeline for a rich message whose text is split across multiple
- * stable Instant View leaves. Leaves keep their own Solid owners, while this
- * coordinator sorts them by current DOM order and distributes one grapheme
- * cursor over the complete body.
- */
 export function createMessageTextRevealCoordinator(
   options: CreateMessageTextRevealCoordinatorOptions
 ): MessageTextRevealCoordinator {
@@ -491,7 +471,6 @@ function dropsQuoteClosingBreak(entity: MessageEntity, value: TextWithEntities) 
     (value.entities || []).some((other) => other._ === 'messageEntityLinebreak' && other.offset === end - 1);
 }
 
-/** How much shorter than its source text the drawing of `value` is between `from` and `to` */
 function countDroppedQuoteBreaks(value: TextWithEntities, from: number, to: number) {
   let count = 0;
   for(const entity of value.entities || []) {
@@ -508,7 +487,6 @@ function getCommonTextPrefixLength(left: string, right: string) {
   return index;
 }
 
-/** Earliest grapheme boundary whose text or entity semantics changed. */
 function getIncrementalRenderStart(
   previous: TextWithEntities,
   current: TextWithEntities,
@@ -552,8 +530,7 @@ function getIncrementalRenderStart(
   for(const entity of [...previousEntities, ...currentEntities]) {
     const start = entity.offset || 0;
     const end = start + (entity.length || 0);
-    // A quote also owns the preceding separator's rendering. When the quote
-    // first appears during reveal, replace the previously visible newline.
+    // A quote owns the preceding separator, so revealing the quote may invalidate an already rendered newline.
     const renderStart = entity._ === 'messageEntityBlockquote' &&
       (previous.text[start - 1] === '\n' || current.text[start - 1] === '\n') ? start - 1 : start;
     if(!isSplittableTextEntity(entity) && renderStart < dirtyStart && end > dirtyStart) {
@@ -633,13 +610,7 @@ function haveSameStaticTextShell(left: ChildNode, right: ChildNode): boolean {
   return haveSameStaticTextShell(leftElement.firstChild, rightElement.firstChild);
 }
 
-/**
- * Stable Solid owner for one inline-rich-text leaf. The legacy wrapRichText
- * call is intentionally contained here: revisions replace only this leaf's
- * children, never the bubble or this Solid owner. Async resources mutate the
- * committed leaf in place and are generation-gated; they never add a deferred
- * to the bubble render batch.
- */
+/** Stable Solid owner for one inline-rich-text leaf: revisions replace only this leaf's children, never the bubble or this owner. Async resources are generation-gated and never add a deferred to the bubble render batch */
 export function SolidInlineText(props: SolidInlineTextProps): JSX.Element {
   let element: HTMLElement;
   let latestSourceRevision = -1;
@@ -671,16 +642,12 @@ export function SolidInlineText(props: SolidInlineTextProps): JSX.Element {
     chunk.middlewares.forEach((middleware) => middleware.destroy());
     if(removeNodes) {
       chunk.nodes.forEach((node) => {
-        // a custom emoji the new text took over is in its fragment already
         if(node.parentNode === element) node.remove();
       });
     }
   };
 
-  // The custom emoji of the text being replaced, by document, for the new text to take over
-  // (wrapRichText's reuseCustomEmojis): one that stays drawn where it was instead of a new one
-  // loading and fading in. Whatever is not taken is gone with the old text and is destroyed - it
-  // would stay in its renderer otherwise, measured on every frame for nothing.
+  // The custom emoji of the replaced text, by document, for the new text to take over (wrapRichText's reuseCustomEmojis): what is not taken is destroyed, or it stays in its renderer, measured every frame for nothing
   const collectCustomEmojis = (nodes: ArrayLike<Node>) => {
     const pool = new Map<DocId, CustomEmojiElement[]>();
     const add = (emoji: CustomEmojiElement) => {
@@ -768,9 +735,7 @@ export function SolidInlineText(props: SolidInlineTextProps): JSX.Element {
     return keepLength === offset;
   };
 
-  // A quote drawn with its closing line break loses it in place once text comes after it, as a fresh
-  // drawing would have it: the quote, folded or unfolded by the user, stays. One drawn otherwise than
-  // its source text is left as it is.
+  // Remove the closing break in place so adding text after a quote preserves the user's fold state.
   const dropPassedQuoteBreaks = (previous: TextWithEntities, current: TextWithEntities) => {
     let ordinal = -1;
     for(const entity of current.entities || []) {
@@ -781,7 +746,6 @@ export function SolidInlineText(props: SolidInlineTextProps): JSX.Element {
       if(end < previous.text.length || !dropsQuoteClosingBreak(entity, current)) continue;
       const quote = element.querySelectorAll<HTMLElement>('blockquote.quote-block')[ordinal];
       if(quote?.textContent !== current.text.slice(start, end)) continue;
-      // the break is the last character of the last text the quote holds, however deep in its formatting
       const walker = document.createTreeWalker(quote, NodeFilter.SHOW_TEXT);
       let last: Text;
       for(let node = walker.nextNode(); node; node = walker.nextNode()) if((node as Text).length) last = node as Text;
@@ -904,8 +868,6 @@ export function SolidInlineText(props: SolidInlineTextProps): JSX.Element {
         if(target.lastChild?.nodeType === Node.TEXT_NODE) (target.lastChild as Text).appendData(suffix);
         else target.append(suffix);
       } else {
-        // the drawing is its source but for the closing breaks of the quotes text follows; one that is
-        // not is drawn anew rather than cut at a guess
         const drawnLength = previousEnd - outerStart - countDroppedQuoteBreaks(previous, outerStart, previousEnd);
         if(target.textContent.length !== drawnLength) return;
         const keepLength = renderFrom - outerStart - countDroppedQuoteBreaks(previous, outerStart, renderFrom);
@@ -1260,13 +1222,11 @@ export function MessageTextStreamingTail() {
   );
 }
 
-/** Stable message-text surface with a grapheme-safe streaming reveal model. */
 export function SolidMessageTextBody(props: SolidMessageTextBodyProps): JSX.Element {
   const model = new TextRevealModel();
   const scheduler = props.frameScheduler ?? makeDefaultFrameScheduler();
   const [revealState, setRevealState] = createSignal(model.getState());
-  // * a text final from the start is shown whole: the model, which splits it into graphemes, gets it only once a
-  // * later revision comes and has to be revealed from it - most messages never do
+  // Skip grapheme segmentation for initially final text until a later revision needs a reveal baseline.
   let deferredFinal: TextRevealSnapshot;
   const updateModel = (snapshot: TextRevealSnapshot): TextRevealState => {
     if(snapshot.phase === 'final' && (deferredFinal || model.getState().sourceRevision === -1)) {
@@ -1402,7 +1362,6 @@ export function SolidMessageTextBody(props: SolidMessageTextBodyProps): JSX.Elem
 
   const visibleGraphemes = createMemo<number | undefined>(() => {
     const snapshot = acceptedSnapshot();
-    // * a final text is shown whole (the model reveals it at once), so there is nothing to cut at a grapheme
     if(snapshot.phase === 'final') {
       return undefined;
     }
@@ -1458,10 +1417,6 @@ export function SolidMessageTextBody(props: SolidMessageTextBodyProps): JSX.Elem
   );
 }
 
-/**
- * Imperative adapter for the current non-Solid bubble shell. The mount element
- * and Solid owner stay stable; callers only push immutable snapshots/policy.
- */
 export function createSolidMessageText(
   element: HTMLElement,
   initialSnapshot: MessageTextBodySnapshot,

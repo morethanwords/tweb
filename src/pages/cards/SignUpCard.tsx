@@ -18,31 +18,18 @@ if(import.meta.hot) import.meta.hot.accept();
 
 type Spec = Extract<CardSpec, {name: 'signUp'}>;
 
-/**
- * Card variant of `pageSignUp`. Avatar uploader (canvas + camera-add icon)
- * and two name inputs. The card title doubles as a live preview of the
- * entered full name.
- */
 export default function SignUpCard(props: {spec: Spec}) {
   const {managers, navigate, toIm, isLeaving} = useAuthFlow();
   const isCleaned = useIsCleaned();
 
-  /* ---------- state ---------- */
-
   const [submitting, setSubmitting] = createSignal(false);
   const [signUpKey, setSignUpKey] = createSignal<LangPackKey>('StartMessaging');
 
-  /* ---------- avatar (sticker slot) ---------- */
-
   let uploadAvatar: AvatarEditPayload | undefined;
 
-  // the same picker + media editor every other avatar in the app goes through; the payload is
-  // a pair of thunks, so nothing is uploaded until the account exists - and then by it
   const avatarEdit = new AvatarEdit((payload) => {
     uploadAvatar = payload;
   }, {managers, isAlive: () => !isLeaving()});
-
-  /* ---------- inputs ---------- */
 
   const nameInputField = new InputField({
     label: 'FirstName',
@@ -53,8 +40,6 @@ export default function SignUpCard(props: {spec: Spec}) {
     label: 'LastName',
     maxLength: 64
   });
-
-  /* ---------- live full-name preview (drives MediaHeader.Title) ---------- */
 
   const [titleContent, setTitleContent] = createSignal<JSX.Element>(i18n('YourName'));
 
@@ -69,8 +54,6 @@ export default function SignUpCard(props: {spec: Spec}) {
 
   nameInputField.input.addEventListener('input', handleNameInput);
   lastNameInputField.input.addEventListener('input', handleNameInput);
-
-  /* ---------- submit ---------- */
 
   async function sendAvatar() {
     if(!uploadAvatar) return;
@@ -141,8 +124,6 @@ export default function SignUpCard(props: {spec: Spec}) {
       }
     });
   }
-
-  /* ---------- lifecycle ---------- */
 
   onMount(() => {
     managers.appStateManager.pushToState('authState', {

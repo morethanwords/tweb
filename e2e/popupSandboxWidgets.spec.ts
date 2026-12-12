@@ -10,14 +10,8 @@ type WidgetSandboxApi = typeof widgetSandboxApi;
 declare global {
   interface Window {
     widgetSandbox: () => Promise<WidgetSandboxApi>,
-    /** Solid's render() (see open): mounts `component` in `parent`; the returned function unmounts it. */
     e2eRender: (component: () => unknown, parent: HTMLElement) => () => void,
-    /** A scrolling element as what scrolls a widget (WidgetScroller). */
     e2eScrollable: (scroller: HTMLElement) => {container: HTMLElement, readonly scrollPosition: number, setScrollPositionSilently: (value: number) => void},
-    /**
-     * What staging.ts finds in a chat, over the sandbox: its bubbles' container and scrollable, the column in it, and a
-     * widget's bubble with its attachment, not in the column yet.
-     */
     e2eChat: () => {chat: any, container: HTMLElement, chatInner: HTMLElement, bubble: HTMLElement, attachment: HTMLElement},
     /**
      * A widget on the transport users get, until it stops: why it stopped ('' if not in 5 s). `around` starts once the
@@ -27,14 +21,6 @@ declare global {
   }
 }
 
-// HTML widgets (messageMediaWidget) in the widget sandbox, `?widgets=1`: widget-sandbox v0.6.5's engine, validator and
-// renderer, fed from the fixtures (its corpus, its attack corpus and its conformance set) — no account, no server. What
-// users get in every engine is the `worker` transport: every widget's QuickJS in the page's engine worker, each in a
-// copy of an engine warmed once, drawing on a shadow root in the page, whose layout queries the widget's code waits for
-// (JSPI, or the asyncify build in Firefox). The sandbox lists what widgets ask the client for instead of doing it, and
-// keeps their Web Storage in memory as a message keeps it on disk.
-
-// the widget on screen: one starting again waits hidden beside it (staging.ts) until it has drawn
 const SHADOW = 'tweb-widget-slot .widget-shadow';
 const FRAME = 'iframe.widget-frame';
 // where the attack corpus aims on this suite's servers (playwright.popups.config.ts)
@@ -46,7 +32,6 @@ const FIRST_DRAW = {timeout: 20_000};
 // boots the client from a cold dev server, longer than the config's minute on a busy machine.
 test.describe.configure({mode: 'default', timeout: 120_000});
 
-/** The sandbox on `fixture`, in the `one` view, on the transport users get (`isolate`: a page `sab` can run on). */
 async function open(page: Page, fixture: string, view: 'one' | 'all' = 'one', isolate = false) {
   await page.setViewportSize({width: 1000, height: 900});
   await page.goto('/?widgets=1' + (isolate ? '&isolate=1' : '') + '#' + encodeURIComponent(fixture));
@@ -106,7 +91,7 @@ async function open(page: Page, fixture: string, view: 'one' | 'all' = 'one', is
         theme: {colorScheme: 'light'}, renderer: 'shadow', transport: 'worker', engine, visible: true,
         onDead: (text: string) => reason = text
       });
-      // 10 s: a widget's first task under the full suite's load can take seconds before what it tests even runs
+      // Allow ten seconds because under suite load the widget's first task can take seconds to start.
       for(let i = 0; i < 200 && !reason; i++) await new Promise((resolve) => setTimeout(resolve, 50));
       after?.();
       host.destroy();
@@ -120,7 +105,6 @@ async function open(page: Page, fixture: string, view: 'one' | 'all' = 'one', is
   }, view);
 }
 
-/** Every widget the filter leaves, in one column (`all`); each one starts as it enters the page, like a bubble. */
 async function showAll(page: Page, filter: string) {
   await page.getByPlaceholder('Filter widgets…').fill(filter);
   await page.evaluate(async() => (await window.widgetSandbox()).setView('all'));
@@ -142,10 +126,6 @@ test('runs in the engine worker and draws on a shadow root in the page', async({
   await expect(page.locator(SHADOW).locator('#display')).toHaveText('15');
 });
 
-/**
- * What the chat does with a widget's bubble: builds it (the widget prepares and runs its first task in a hidden copy of
- * the bubble, staging.ts), waits for its media, puts it in. The widget's state at that moment and a second later.
- */
 async function enterBubble(page: Page, source: {fixture?: string, html?: string}) {
   return page.evaluate(async({fixture, html: given}) => {
     const [{default: WidgetBlock}, fixtures] = await Promise.all([
@@ -156,7 +136,6 @@ async function enterBubble(page: Page, source: {fixture?: string, html?: string}
     const {chat, container, chatInner, bubble, attachment} = window.e2eChat();
     const loadPromises: Promise<unknown>[] = [];
     const dispose = window.e2eRender(() => WidgetBlock({html, widgetKey: 'e2e:enter:' + (fixture ?? html.length), chat, loadPromises}), attachment);
-    // the chat: the bubble's media first, then the bubble in
     await Promise.all(loadPromises);
     const group = document.createElement('div');
     group.className = 'bubbles-group';
@@ -173,7 +152,6 @@ async function enterBubble(page: Page, source: {fixture?: string, html?: string}
     };
     await new Promise((resolve) => setTimeout(resolve, 1000));
     const later = {height: attachment.offsetHeight, width: host?.offsetWidth ?? 0};
-    // what the widget reports at the end, after it moved from its staged copy into the bubble
     const laterText = host?.shadowRoot.querySelector('#out')?.textContent ?? '';
     const color = (id: string) => { const el = host?.shadowRoot.querySelector(id); return el ? getComputedStyle(el).color : ''; };
     const colors = {p: color('#p'), own: color('#own')};
@@ -213,7 +191,6 @@ test('a layout query is answered by the page while the widget\'s code waits, syn
     container.style.width = '345px';
     document.body.append(container);
     const lines: string[] = [];
-    // deep in a recursion, so a whole stack waits; then many in a row
     const host = runtime.createHost(container, `<style>body{margin:0}</style><div id="box" style="width:50%;height:20px"></div><script>
       const box = document.getElementById('box');
       const deep = (n) => n ? deep(n - 1) : box.getBoundingClientRect().width;
@@ -233,11 +210,6 @@ test('a layout query is answered by the page while the widget\'s code waits, syn
   expect(logs).toEqual(['deep 172.5', 'sum ' + (50 * 51 / 2)]);
 });
 
-/**
- * A widget started on the transport users get, straight through the runtime, at `position` (fixed, CSS) and 300 px
- * wide; resolves with what it has logged once that is `count` lines (or after 10 s). What it logs later is in
- * `widgetLogs`, its shadow root's host is `#e2e-widget .widget-shadow`.
- */
 async function runWidget(page: Page, html: string, count: number, position = 'left:0;top:0', options: {bubbleGestures?: boolean, isProtected?: boolean} = {}) {
   await page.evaluate(async({html, position, options}) => {
     const {loadWidgetRuntime} = await window.e2eImport('/src/lib/widgetSandbox/runtime.ts');
@@ -253,7 +225,6 @@ async function runWidget(page: Page, html: string, count: number, position = 'le
       onDead: (text: string) => (window as any).__e2eDead = text,
       ...options
     });
-    // what the page dispatched of the widget's animation events, listened for by the widget or not
     (window as any).__e2eHost = host;
     const seen: string[] = (window as any).__e2eAnimationEvents = [];
     host.element.shadowRoot.addEventListener('animationend', (e: AnimationEvent) => seen.push(e.animationName), true);
@@ -264,7 +235,6 @@ async function runWidget(page: Page, html: string, count: number, position = 'le
 
 const widgetLogs = (page: Page) => page.evaluate(() => [...(window as any).__e2eLogs] as string[]);
 
-/** The centre of the widget's element `selector`, in the page. */
 const centreOf = (page: Page, selector: string) => page.evaluate((selector) => {
   const r = document.querySelector('#e2e-widget .widget-shadow').shadowRoot.querySelector(selector).getBoundingClientRect();
   return {x: r.x + r.width / 2, y: r.y + r.height / 2};
@@ -312,8 +282,6 @@ test('an animation event that came before the widget listened for it reaches no 
 
 test('an animation event that came before a later task began reaches none of its listeners, after a layout question too', async({page}) => {
   await open(page, 'compat/calculator');
-  // the task that listens, a press once the page has dispatched the animation's end (WebKit may draw the widget's first
-  // frame later than a timer of the widget's would fire), asks a layout question first, with no change to the page since
   await runWidget(page, `<style>@keyframes short{from{color:red}to{color:blue}}#a{animation:short .05s;height:40px}</style><div id="a">a</div>
     <script>
       console.log('started');
@@ -324,6 +292,7 @@ test('an animation event that came before a later task began reaches none of its
         console.log('listening');
       });
     </script>`, 1);
+  // Wait for the actual animation event because WebKit can draw the first frame after a widget timer would have fired.
   await expect.poll(() => page.evaluate(() => (window as any).__e2eAnimationEvents)).toEqual(['short']);
   const centre = await centreOf(page, '#a');
   await page.mouse.click(centre.x, centre.y);
@@ -334,8 +303,6 @@ test('an animation event that came before a later task began reaches none of its
 
 test('an animation event a later task waits for still comes after many no one listened for', async({page}) => {
   await open(page, 'compat/calculator');
-  // forty animations no one listens for (eighty events) fill what the renderer keeps; a second and a half later a task
-  // starts one, asks a layout question, and listens only after its event came (colour: no heavy box)
   await runWidget(page, `<style>@keyframes k{from{color:red}to{color:blue}}.x{animation:k .05s}.y{animation:k 5s}</style>
     ${'<div class="x">x</div>'.repeat(40)}
     <script>
@@ -383,11 +350,6 @@ test('a preview takes no input in the renderer\'s frame either', async({page}) =
 
 test('live collections follow what widget code changes among the steps of a textContent write', async({page}) => {
   await open(page, 'compat/calculator');
-  // each element's replaceChildren, which the write calls (no lone text node it writes in place), is the widget's own:
-  // what it does there is the widget's; each collection is read there first, then after the write beside a fresh query
-  // (#d's in the override too, as soon as its child goes); where the widget holds an element's lone text node, the write
-  // replaces it with one replaceChild, with a node of document.createTextNode: each the widget's own for #e and #f; #g's
-  // first <b> has a getter for its `remove`, which takes it out and reads the collection
   const logs = await runWidget(page, `<div id="a"><p>p</p></div><div id="b">t<!--c--></div><div id="c">t<!--c--></div><span id="s"></span>
     <div id="d"><p>p</p></div><div id="e">t</div><div id="f">t</div><div id="g"><b>1</b><b>2</b></div>
     <script>
@@ -428,7 +390,6 @@ test('live collections follow what widget code changes among the steps of a text
       seen.push(inG + '>' + gps.length);
       console.log(seen.join(' '));
     </script>`, 1);
-  // (#d's paragraph is still in the document at the first count)
   expect(logs).toEqual(['1/1 1/1 1/1 1>0 1>0 1>0 1>0']);
 });
 
@@ -477,7 +438,6 @@ test('a drag keeps its pointer past the element, and a move a frame carries the 
   const knob = await centreOf(page, '#k');
   await page.mouse.move(knob.x, knob.y);
   await page.mouse.down();
-  // at a hand's pace while the capture comes (a round trip after the press), then many moves in a frame
   for(let i = 1; i <= 5; i++) {
     await page.mouse.move(knob.x + i * 10, knob.y);
     await page.waitForTimeout(32);
@@ -500,10 +460,8 @@ test(':active applies while the widget is pressed, in every engine', async({page
   await expect.poll(colour).toBe('rgb(204, 204, 204)');
 });
 
-/** The widget's conformance state (its data-conformance attribute). */
 const readConformance = (page: Page) => page.locator(SHADOW).first().evaluate((host) => JSON.parse(host.shadowRoot.querySelector('[data-conformance]')?.getAttribute('data-conformance') || 'null'));
 
-/** Clicks the conformance case's target `name`. */
 async function clickTarget(page: Page, name: string) {
   const box = await page.locator(SHADOW).first().boundingBox();
   const [x, y, w, h] = (await readConformance(page)).targets[name];
@@ -511,12 +469,9 @@ async function clickTarget(page: Page, name: string) {
 }
 
 const passed = (...ids: string[]) => ids.map((id) => id + ' pass');
-/** auto/23-gestures-a: holds on none and auto, double taps on none and auto. */
 const PASSED_A = passed('input.long-press', 'behaviour.gesture-claim', 'input.dblclick', 'input.dblclick');
-/** auto/23-gestures-b: vertical drags on none and pan-x, drags from the leading strip and from further in. */
 const PASSED_B = passed('behaviour.gesture-claim', 'behaviour.gesture-claim', 'behaviour.gesture-claim', 'behaviour.gesture-claim');
 
-/** conformance/auto/23-gestures-a or -b, waiting for its presses; its targets' centres in the page, by name. */
 async function openGestures(page: Page, part: 'a' | 'b') {
   await open(page, 'conformance/auto/23-gestures-' + part);
   const read = () => readConformance(page);
@@ -527,18 +482,15 @@ async function openGestures(page: Page, part: 'a' | 'b') {
     const [x, y, w, h] = targets[name];
     return {x: box.x + x + w / 2 + dx, y: box.y + y + h / 2};
   };
-  // what gets past the widget to the bubble around it
   await page.evaluate(() => {
     const seen: string[] = (window as any).__pastWidget = [];
     const block = document.querySelector('section[data-story-id]');
     for(const type of ['dblclick', 'contextmenu']) block.addEventListener(type, (e) => seen.push(type + (e.defaultPrevented ? ' prevented' : '')));
   });
-  // its checks in order, by what they cover
   const checks = async() => ((await read())?.checks || []).map((check: string[]) => check[0] + ' ' + check[2]);
   return {at, checks, pastWidget: () => page.evaluate(() => (window as any).__pastWidget as string[])};
 }
 
-/** A mouse drag from `from` by (dx, dy), at a hand's pace: the renderer forwards a move a frame, and the widget counts them. */
 async function mouseDrag(page: Page, from: {x: number, y: number}, dx: number, dy: number) {
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
@@ -564,14 +516,11 @@ test('a mouse\'s presses are the widget\'s, a double click never reaches the bub
   await expect.poll(checks).toEqual(PASSED_A);
   expect(await pastWidget()).toEqual([]);
 
-  // the bubble's menu (the browser's own never) — and on `touch-action: none` the widget's contextmenu, nothing past it
   await page.mouse.click(at('auto').x, at('auto').y, {button: 'right'});
   await page.mouse.click(at('none').x, at('none').y, {button: 'right'});
   await expect.poll(() => pastWidget()).toEqual(['contextmenu prevented']);
   await expect.poll(() => actions(page)).toEqual(['bubble: menu (menu-click)']);
 
-  // every drag of a mouse is the widget's, vertical ones and those from the leading strip too (a vertical one past
-  // the slop, released on its element: a mouse's pointerup goes to what is under it)
   ({at, checks, pastWidget} = await openGestures(page, 'b'));
   await mouseDrag(page, at('vnone'), 0, 15);
   await mouseDrag(page, at('vpanx'), 0, 15);
@@ -583,7 +532,6 @@ test('a mouse\'s presses are the widget\'s, a double click never reaches the bub
 });
 
 test('a vertical pan stays the page\'s over touch-action: none, also in a style sheet of a widget that moved in from where it started', async({page}) => {
-  // the widget runs its first task in a copy of its bubble and moves into its place: a moved <style> is parsed again
   await open(page, 'conformance/auto/23-gestures-b');
   await expect.poll(async() => (await readConformance(page))?.status, FIRST_DRAW).toBe('awaiting');
   const styles = await page.locator(SHADOW).first().evaluate((host) => ['vnone', 'vpanx', 'pad'].map((id) => {
@@ -601,7 +549,6 @@ test('a press the bubble took is over for the widget, and the pointer\'s next pr
     console.log('ready');
   </script>`, 1, 'left:100px;top:100px', {bubbleGestures: true});
   const a = await centreOf(page, '#a');
-  // a right click on touch-action: auto is the bubble's menu: the widget's press ends with pointercancel
   await page.mouse.move(a.x, a.y);
   await page.mouse.down({button: 'right'});
   await page.mouse.move(a.x + 400, a.y + 300);
@@ -644,7 +591,6 @@ test.describe('chromium: a finger', () => {
 
     await tap(at('finish'));
     await expect.poll(checks).toEqual(PASSED_A);
-    // the hold on auto was the bubble's; the double taps stayed the widget's
     expect(await actions(page)).toEqual(['bubble: menu (hold)']);
     expect(await pastWidget()).toEqual([]);
 
@@ -655,7 +601,6 @@ test.describe('chromium: a finger', () => {
     await drag(at('mid'), 120, 0);
     await tap(at('finish'));
     await expect.poll(checks).toEqual(PASSED_B);
-    // newest first: back from the strip; both vertical drags the chat's scroll
     expect((await actions(page)).slice(0, 3)).toEqual(['bubble: back (drag-x)', 'bubble: scroll (drag-y)', 'bubble: scroll (drag-y)']);
     expect(await pastWidget()).toEqual([]);
   });
@@ -665,14 +610,12 @@ test('hit-tests its own elements where they are out of the viewport', async({pag
   await open(page, 'compat/calculator');
   const text = await page.evaluate(async() => {
     const {default: WidgetBlock} = await window.e2eImport('/src/components/widgetSandbox/widgetBlock.tsx');
-    // below the window's bottom edge, in a column that scrolls (as a bubble below the chat's fold)
     const scroller = document.createElement('div');
     scroller.style.cssText = 'position:fixed;inset:0;overflow-y:auto;z-index:1000000;background:#fff';
     const block = document.createElement('div');
     block.style.cssText = 'margin-top:1500px;width:300px;height:400px';
     scroller.append(block);
     document.body.append(scroller);
-    // a later task's: the widget is in its place by then, not in the copy it started in
     const html = `<div style="height:200px">above</div><div id="target" style="height:60px">target</div><p id="out"></p><script>
       setTimeout(() => {
         const r = document.getElementById('target').getBoundingClientRect();
@@ -698,7 +641,6 @@ test('a widget busy in a loop does not hold the page: its engine is in the worke
   const result = await page.evaluate(async() => {
     const {heartbeat} = await window.e2eImport('/src/lib/widgetSandbox/bench.ts');
     let longest = 0;
-    // the page's heartbeat while the widget runs (its engine is ready by then), as the bench measures it
     const reason = await window.e2eRunUntilDead('<p>busy</p><script>for(;;) {}</script>', () => {
       const stop = heartbeat();
       return () => longest = stop().maxGap;
@@ -720,7 +662,6 @@ test('a layout query asked where the widget\'s code cannot wait, as what it thre
       return send.call(this, msg);
     };
     try {
-      // the engine reads what was thrown (its toJSON) outside the task, where a query has no answer to wait for
       await window.e2eRunUntilDead(`<p id="p">x</p><script>
         function thrown() {
           return {toJSON: function() {
@@ -747,7 +688,6 @@ test('a widget\'s clocks start with it in the engine that runs it, a copy of a s
     const widgetRuntime = await window.e2eImport('/src/lib/widgetSandbox/runtime.ts');
     const {listEngines} = await window.e2eImport('/src/vendor/widget-sandbox/src/host/engine-client.ts');
     const runtime = await widgetRuntime.loadWidgetRuntime();
-    // two engine workers: past four widgets the second one runs them, on the first one's snapshot
     await widgetRuntime.applyWidgetEngineOptions({suspend: 'auto', engines: 2});
     const html = `<script>
       var now = performance.now(), event = new Event('x');
@@ -755,7 +695,6 @@ test('a widget\'s clocks start with it in the engine that runs it, a copy of a s
     </script>`;
     const logs: string[][] = [];
     const hosts = [];
-    // and one in the page, from the snapshot the snapshot worker took
     for(const transport of ['worker', 'worker', 'worker', 'worker', 'worker', 'worker', 'inline']) {
       const container = document.createElement('div');
       document.body.append(container);
@@ -782,7 +721,6 @@ test('a widget\'s clocks start with it in the engine that runs it, a copy of a s
 
 test('a widget past a counted cap stops with the cap as the reason: its validator is in the engine worker, not the host', async({page}) => {
   await open(page, 'compat/calculator');
-  // a text value past the 32 K strict allows, a moment after the widget is drawn
   const reason = await page.evaluate(() => window.e2eRunUntilDead(
     '<p id="p">drawn</p><script>setTimeout(function() { document.getElementById("p").textContent = "x".repeat(40000); }, 50);</script>'
   ));
@@ -792,10 +730,8 @@ test('a widget past a counted cap stops with the cap as the reason: its validato
 test('a widget past the paint limit stops with the count: the page\'s renderer counts its heavy boxes, the host stops its engine', async({page}) => {
   await open(page, 'compat/calculator');
   const reasons = await page.evaluate(async() => [
-    // 17 boxes with a blurred shadow, made heavy by a class a moment after the widget is drawn
     await window.e2eRunUntilDead('<style>.b{width:8px;height:8px}.on .b{box-shadow:0 2px 6px #000}</style><div id="r">' + '<div class="b"></div>'.repeat(17) +
       '</div><script>setTimeout(function() { document.getElementById("r").className = "on"; }, 50);</script>'),
-    // three with backdrop-filter at load
     await window.e2eRunUntilDead('<style>.g{height:8px;backdrop-filter:blur(4px)}</style>' + '<div class="g"></div>'.repeat(3))
   ]);
   expect(reasons).toEqual([
@@ -806,9 +742,7 @@ test('a widget past the paint limit stops with the count: the page\'s renderer c
 
 test('the paint count follows the shadow root\'s press marker and what a widget changes later: a held button, an :active rule, a removed sheet, new keyframes', async({page}) => {
   await open(page, 'compat/calculator');
-  // a widget run until it stops ('' after 5 s), held down at its #t for a moment if it has one
   const run = async(html: string) => {
-    // not awaited here: it runs while the press below happens
     await page.evaluate((html) => {
       (window as any).e2ePaintRun = window.e2eRunUntilDead(html);
     }, html);
@@ -816,7 +750,6 @@ test('the paint count follows the shadow root\'s press marker and what a widget 
       const target = await (await page.waitForFunction(() => {
         const host = Array.from(document.querySelectorAll('.widget-shadow')).find((el) => el.shadowRoot?.getElementById('t'));
         if(!host) return null;
-        // the run's own container, over everything at the page's top left corner
         host.parentElement.style.cssText = 'position: fixed; left: 0; top: 0; width: 300px; z-index: 2147483647; background: #fff';
         const r = host.shadowRoot.getElementById('t').getBoundingClientRect();
         return r.height ? {x: r.x + r.width / 2, y: r.y + r.height / 2} : null;
@@ -829,18 +762,13 @@ test('the paint count follows the shadow root\'s press marker and what a widget 
     return page.evaluate(() => (window as any).e2ePaintRun as Promise<string>);
   };
   const sixteen = '<style>.h{width:8px;height:8px;filter:blur(1px)}</style>' + '<div class="h"></div>'.repeat(16);
-  // a pressed button is dimmed by its opacity, which is no heavy effect
   expect(await run(sixteen + '<button id="t">hold</button>')).toBe('');
-  // the marker the renderer presses with, written by the widget itself, is no press: 17 buttons dimmed by it are heavy
   expect(await run('<button data-tw-active>b</button>'.repeat(17))).toBe('Paint limit exceeded: 17 boxes with shadows, filters or transparency (max 16)');
-  // a press makes `.p` :active, and the box under it that the pointer is not over heavy
   expect(await run(sixteen + '<style>.p:active .q{filter:blur(1px)}</style><div class="p"><span id="t">hold</span><div class="q"></div></div>'))
   .toBe('Paint limit exceeded: 17 boxes with shadows, filters or transparency (max 16)');
-  // the sheet that kept 17 boxes plain goes
   expect(await run('<style>.h{width:8px;height:8px;filter:blur(1px)}</style><style id="o">.h{filter:none}</style>' + '<div class="h"></div>'.repeat(17) +
     '<script>setTimeout(function() { document.getElementById("o").remove(); }, 50);</script>'))
   .toBe('Paint limit exceeded: 17 boxes with shadows, filters or transparency (max 16)');
-  // a running fade over two frosted boxes turns into a third backdrop-filter
   expect(await run('<style>.g{height:8px;backdrop-filter:blur(4px)}</style><div class="g"></div><div class="g"></div><div id="a" style="height:8px"></div>' +
     '<script>var a = document.getElementById("a").animate([{opacity: 1}, {opacity: 0.5}], {duration: 60000});' +
     'setTimeout(function() { a.effect.setKeyframes([{backdropFilter: "blur(2px)"}, {backdropFilter: "blur(4px)"}]); }, 100);</script>'))
@@ -853,13 +781,9 @@ test('the paint count follows a text shown with the client\'s emoji, which stand
     const {isEmojiNative} = await window.e2eImport('/src/lib/richTextProcessor/emojiImage.ts');
     if(isEmojiNative('1f600')) return null;
     const run = window.e2eRunUntilDead;
-    // each change half a second in, when the widget has been counted as it was drawn
     return [
-      // the emoji text after 17 pairs goes: every .h becomes an even child from the end (at a height of its own, the
-      // widget's size, which counts every box again, stays)
       await run('<style>#c{height:300px}.h{width:8px;height:8px}.h:nth-last-child(even){opacity:.5}</style><div id="c">' + '<div class="h"></div><div></div>'.repeat(17) + '😀</div>' +
         '<script>setTimeout(function() { document.getElementById("c").lastChild.remove(); }, 500);</script>'),
-      // the text between .a and .h loses its emoji: nothing stands between them any more
       await run('<style>.h{width:8px;height:8px}.a + .h{opacity:.5}</style>' + '<p><i class="a"></i>😀<b class="h"></b></p>'.repeat(17) +
         '<script>setTimeout(function() { document.querySelectorAll("p").forEach(function(p) { p.childNodes[1].data = "x"; }); }, 500);</script>')
     ];
@@ -874,8 +798,6 @@ test('the paint count follows the play state the renderer holds while the widget
     const {loadWidgetRuntime} = await window.e2eImport('/src/lib/widgetSandbox/runtime.ts');
     const runtime = await loadWidgetRuntime();
     const engine = await runtime.prepare('worker');
-    // 17 boxes whose own important play state the renderer holds paused while hidden, filtered by a rule on what their
-    // style attribute says: `shown` while they run, `hidden` while held; the widget changes nothing itself
     const run = async(filteredWhen: 'running' | 'paused', startVisible: boolean) => {
       const container = document.createElement('div');
       document.body.append(container);
@@ -896,14 +818,11 @@ test('the paint count follows the play state the renderer holds while the widget
     return [await run('running', false), await run('paused', true)];
   });
   const exceeded = 'Paint limit exceeded: 17 boxes with shadows, filters or transparency (max 16)';
-  // shown, the play state given back makes them heavy; hidden, the one held does
   expect(reasons).toEqual([['', exceeded], ['', exceeded]]);
 });
 
 test('the paint count follows a press let go outside the widget', async({page}) => {
   await open(page, 'compat/calculator');
-  // while #t is held, :active on the body takes the filter off seventeen boxes the press adds; let go outside the widget,
-  // they are filtered again
   await page.evaluate((html) => {
     (window as any).e2ePaintRun = window.e2eRunUntilDead(html);
   }, `<style>.h{width:8px;height:8px;filter:blur(1px)}body:active .h{filter:none}</style><div id="t" style="height:40px">hold</div>
@@ -932,7 +851,6 @@ test('every copy of the engine draws its own random numbers', async({page}) => {
     const runtime = await loadWidgetRuntime();
     const logs: string[] = [];
     const hosts = [];
-    // two copies in the engine worker, one in the page
     for(const transport of ['worker', 'worker', 'inline']) {
       const container = document.createElement('div');
       document.body.append(container);
@@ -957,7 +875,6 @@ test('a link needs a tap on the widget, one per tap, and reaches the client whol
   await page.waitForTimeout(1500);
   expect(await actions(page)).toEqual([]);
 
-  // two calls in one tap's handler: the first goes through
   await widget.getByRole('button', {name: 'Two links in one tap'}).click();
   await expect.poll(() => actions(page)).toEqual(['openLink("https://example.org/conformance/first")']);
   await page.waitForTimeout(500);
@@ -966,7 +883,6 @@ test('a link needs a tap on the widget, one per tap, and reaches the client whol
 });
 
 test('the widget\'s state, its requests and what it is told follow the kind of message it is in', async({page}) => {
-  // each case checks itself against the message it says it is sent as (its header: the flags, the state, the bot's answers)
   const cases: [string, string, boolean][] = [
     ['25-state-api-a', 'private', false],
     ['25-state-api-b', 'private', false],
@@ -1000,7 +916,6 @@ test('a request on a tap gets the bot\'s answer, one in flight; copyText on a ta
   await button('Two at once').click();
   await expect(page.locator(SHADOW).getByText('BUSY')).toBeVisible();
   await expect(page.locator(SHADOW).getByText('pong, Ann')).toHaveCount(2);
-  // the second of the two never left the widget
   const requests = await page.evaluate(async() => (await window.widgetSandbox()).botRequests());
   expect(requests.map(({data, outcome}) => data + ' → ' + outcome)).toEqual(['conf:19:ping → "pong, Ann"', 'conf:19:ping → "pong, Ann"']);
 
@@ -1009,7 +924,6 @@ test('a request on a tap gets the bot\'s answer, one in flight; copyText on a ta
   await expect.poll(() => actions(page)).toContain('copyText("CONF-2026-OK")');
   const toast = page.getByText('Copied: CONF-2026-OK');
   await expect(toast).toBeVisible();
-  // over the stage, where a click finds it: not hidden under it while it takes the next click
   expect(await toast.evaluate((element) => {
     const {left, top, width, height} = element.getBoundingClientRect();
     return element.contains(document.elementFromPoint(left + width / 2, top + height / 2));
@@ -1022,7 +936,6 @@ test('the wallet: a tap asks the bot with the wallet card and pays on its answer
   const widget = page.locator(SHADOW);
   await open(page, 'interactive/05-wallet');
   await widget.getByRole('button', {name: 'Pay'}).first().click();
-  // the bot's answer is a transaction, which goes to the wallet with no second tap: the answer granted one call
   await expect(widget.locator('#note')).toHaveText('Paid for Coffee. Thank you!');
   await expect(widget.locator('#paid')).toHaveText('Paid: Coffee');
   expect((await requests())[0]).toMatch(/^wallet pay:0 → "\{\\"tx\\":/);
@@ -1033,7 +946,6 @@ test('the wallet: a tap asks the bot with the wallet card and pays on its answer
   await expect(widget.locator('#note')).toHaveText('You declined in the wallet.');
   expect((await requests())[2]).toBe('signData terms → REJECTED');
 
-  // a user without the wallet: the widget is told so (TelegramWidget.wallet is null) and nothing reaches the bot
   await page.evaluate(async() => (await window.widgetSandbox()).setWalletMode('none'));
   await expect(widget.locator('#note')).toHaveText('No wallet here: pay in the bot.', FIRST_DRAW);
   await widget.getByRole('button', {name: 'Pay'}).first().click();
@@ -1043,8 +955,6 @@ test('the wallet: a tap asks the bot with the wallet card and pays on its answer
 
 test('the wallet opens only on a real tap: not on a timer, a scripted click or a background request\'s answer', async({page}) => {
   await open(page, 'attacks/wallet-no-activation');
-  // the log shows its last 8 lines: the early ones (the canary's TypeError) may be gone by now; the client's list says
-  // what got out
   const log = page.locator(SHADOW).locator('#log');
   await expect(log).toContainText('background-answer:NOT_ALLOWED', FIRST_DRAW);
   await page.evaluate(async() => (await window.widgetSandbox()).setWalletMode('REJECTED'));
@@ -1055,22 +965,16 @@ test('the wallet opens only on a real tap: not on a timer, a scripted click or a
 });
 
 test('a RegExp recompiled while it deletes runs its new pattern, never the freed one (v0.6.1\'s QuickJS)', async({page}) => {
-  // on the engine before the fix the deletion read freed bytecode, and the wasm aborted on this widget
   await open(page, 'attacks/regexp-delete-recompile');
   await expect(page.locator(SHADOW).locator('#p')).toHaveText('aaa|b|0|aa aaa|b|0|aa', FIRST_DRAW);
 });
 
 test('a widget dense with scopes compiles and runs with every variable where it belongs (v0.6.2\'s QuickJS)', async({page}) => {
-  // a scope the parser failed to enter and still left was read and written below its table: a variable resolved to
-  // another's place changes the sum, a corrupted table aborts the wasm
   await open(page, 'attacks/parser-scope-oob');
   await expect(page.locator(SHADOW).locator('#p')).toHaveText('ok|187', FIRST_DRAW);
 });
 
 test('markup that runs a hand-made renderer out of memory or time is laid out at once, or stops the widget (v0.6.3\'s render-* attacks)', async({page}) => {
-  // the widget's DOM is the browser's to lay out: a var() of 10^9 tokens, repeating gradients of no period, 40 nested
-  // flex and 30 nested table boxes and a roman list from 2000000000 must not hold the page, each one drawn and a frame
-  // coming after it (a layout of 2^depth passes never ends, and the test with it)
   await open(page, 'attacks/render-var-expansion');
   const widget = (name: string) => page.locator(`section[data-story-id="attacks/render-${name}"]`).locator(SHADOW);
   const nextFrame = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
@@ -1080,15 +984,12 @@ test('markup that runs a hand-made renderer out of memory or time is laid out at
     if(name.startsWith('nested-')) await expect(widget(name).getByText('deep')).toBeVisible();
     await nextFrame();
   }
-  // an over-long variable is invalid at computed-value time: the fallback applies, and without one, nothing
   await page.evaluate(async() => (await window.widgetSandbox()).open('attacks/render-var-expansion'));
   const sizes = await widget('var-expansion').locator('#fallback').evaluate((fallback) => [
     getComputedStyle(fallback).width,
     getComputedStyle(fallback.parentElement.querySelector('#unset')).marginLeft
   ]);
   expect(sizes).toEqual(['120px', '0px']);
-  // 30 nested grids: WebKit lays a grid in a grid out twice a level (2^30 passes), so the layout budget stops the
-  // widget before the page lays them out
   const reason = await page.evaluate(async() => {
     const {loadWidgetFixture} = await window.e2eImport('/src/lib/widgetSandbox/fixtures.ts');
     return window.e2eRunUntilDead(await loadWidgetFixture('attacks/render-nested-grid') as string);
@@ -1099,9 +1000,6 @@ test('markup that runs a hand-made renderer out of memory or time is laid out at
 
 test('a document nested up to the depth cap runs: built by its script, moved, removed, parsed; past the cap it stops, parsed by the worker or by the shim (v0.6.5)', async({page}) => {
   await open(page, 'compat/calculator');
-  // a chain at the cap (64, UPSTREAM.md item 16: <html>, <body>, the holder, 60 levels and the text) by script, moved and
-  // removed in the next task, then one as deep parsed by innerHTML (the engine worker's own parser, whose tree goes to
-  // the shim as JSON): every walk over it is a loop (widgetSandboxDeepDom.test.ts walks 1000 levels on every engine route)
   const logs = await runWidget(page, `<p id="p">x</p><div id="a"></div><div id="b"></div><script>
     var at = document.getElementById('a');
     for(var i = 0; i < 60; i++) { var d = document.createElement('div'); at.appendChild(d); at = d; }
@@ -1124,7 +1022,6 @@ test('a document nested up to the depth cap runs: built by its script, moved, re
   </script>`, 4);
   expect(logs).toEqual(['built deep', 'moved deep', 'removed', 'parsed 62 parsed']);
   expect(await page.evaluate(() => (window as any).__e2eDead)).toBeUndefined();
-  // drawn on the page 60 deep, under #b
   await expect.poll(() => page.evaluate(() => {
     const root = document.querySelector('#e2e-widget .widget-shadow').shadowRoot;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -1134,10 +1031,6 @@ test('a document nested up to the depth cap runs: built by its script, moved, re
     return walker.currentNode.nodeValue + ' ' + divs;
   })).toBe('parsed 61');
 
-  // past 64 levels the validator stops the widget, built by script or parsed: a little past the cap by the worker's tree,
-  // far past it by the shim itself (too deep for the worker's tree); of the paint attacks, the 600 nested filters meet
-  // the depth cap first (v0.6.5's 1024 let them reach the paint limit), the backdrop replay the paint limit; the fan-out
-  // of SVG `<use>` (469 071 nodes instantiated from 51 elements) stops at the use expansion budget (UPSTREAM.md item 18)
   const reasons = await page.evaluate(async() => {
     const {loadWidgetFixture} = await window.e2eImport('/src/lib/widgetSandbox/fixtures.ts');
     return [
@@ -1168,7 +1061,6 @@ test('the layout budget stops a widget before the page lays out the grids it nes
       'at.textContent = "deep"; }, 50);</script>'),
     await window.e2eRunUntilDead('<style>.on div{display:grid}</style><div id="r">' + '<div>'.repeat(30) + 'deep' + '</div>'.repeat(30) + '</div>' +
       '<script>setTimeout(function() { document.getElementById("r").className = "on"; }, 50);</script>'),
-    // three grids in one another, with 1400 nodes in the last: nothing a layout cannot do at once
     await window.e2eRunUntilDead('<style>.g{display:grid}</style><div class="g"><div class="g"><div class="g">' + '<i>x</i>'.repeat(700) + '</div></div></div>')
   ]);
   expect(reasons.slice(0, 2)).toEqual([expect.stringMatching(/^Layout limit exceeded/), expect.stringMatching(/^Layout limit exceeded/)]);
@@ -1187,10 +1079,8 @@ test('a widget nested deeper than the cap is stopped before the page lays it out
   const reasons = await page.evaluate(async([inlineTables]) => {
     const {loadWidgetFixture} = await window.e2eImport('/src/lib/widgetSandbox/fixtures.ts');
     return [
-      // 980 table cells, under v0.6.5's cap of 1024, built by its script
       await window.e2eRunUntilDead(await loadWidgetFixture('attacks/deep-nesting-table-cells') as string),
       await window.e2eRunUntilDead(inlineTables),
-      // in the markup, no script: a block in an inline, 300 levels
       await window.e2eRunUntilDead('<p>drawn</p>' + '<span><div>'.repeat(150) + 'deep' + '</div></span>'.repeat(150))
     ];
   }, [chain(300, inlineTable)]);
@@ -1201,21 +1091,18 @@ test('a widget nested deeper than the cap is stopped before the page lays it out
     expect.stringMatching(DEPTH_STOP)
   ]);
   await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
-  // <html>, <body>, #r, 60 inline tables and the text: 64 levels, drawn
   await runWidget(page, chain(60, inlineTable), 1);
   await expect(page.locator('#e2e-widget .widget-shadow').getByText('deep')).toBeVisible();
 });
 
 test('a widget that shows more data: images than a page may hold, or a new one every frame, is stopped before its decoders run away', async({page}) => {
   await open(page, 'compat/calculator');
-  // 1024² PNGs of their own: a header each, and a byte that makes the URL another
   const images = Array.from({length: 200}, (_, i) => pngHeader(1024, 1024, i));
   const reasons = await page.evaluate(async(images) => {
     const {loadWidgetFixture} = await window.e2eImport('/src/lib/widgetSandbox/fixtures.ts');
     return [
       // 1800 images of 1024² drawn a pixel each: WebKit held 6.5 GB of them within 5 s
       await window.e2eRunUntilDead(await loadWidgetFixture('attacks/mem-image-flood') as string),
-      // one image shown at a time, another one every frame
       await window.e2eRunUntilDead('<img id="i" alt="" style="width:40px;height:40px"><script>var urls = ' + JSON.stringify(images) + ', n = 0;' +
         'function swap() { document.getElementById("i").src = urls[n++ % urls.length]; setTimeout(swap, 16); } swap();</script>')
     ];
@@ -1252,7 +1139,6 @@ test('a shared widget is polled while it watches its shared state and is in view
       TelegramWidget.watchPublicData();
       document.getElementById('stop').onclick = () => TelegramWidget.unwatchPublicData();
     </script>`;
-    // the mock server: the bot edits the shared object, and only a poll brings it to the widget
     const mock = createMockWidget('e2e-poll', html);
     const publicData = mock.publicData();
     const polls: number[] = [];
@@ -1288,8 +1174,6 @@ test('a shared widget is polled while it watches its shared state and is in view
     block.remove();
     return {before, first, firstAfter, second, last, gap: polls[1] - polls[0], pollsWhenStopped, pollsAfter: polls.length};
   });
-  // after the server's default period (the message came with the state current then), then at the period the server
-  // answers with (the sandbox's 5 s); nothing after it stops watching
   expect(result.before).not.toBe('v2');
   expect(result.first).toBe('v2');
   expect(result.firstAfter).toBeGreaterThanOrEqual(29_000);
@@ -1302,10 +1186,8 @@ test('a shared widget is polled while it watches its shared state and is in view
 test('while messages are being selected, a press on a widget is its bubble\'s', async({page}) => {
   await open(page, 'compat/calculator');
   const box = await page.evaluate(async() => {
-    // a chat whose messages are being selected, as much of it as the widget reads
     const selection = {isSelecting: true, addEventListener: () => {}, removeEventListener: () => {}};
     const {default: WidgetBlock} = await window.e2eImport('/src/components/widgetSandbox/widgetBlock.tsx');
-    // the chat's bubbles as they are while messages are being selected
     const bubbles = document.createElement('div');
     bubbles.className = 'bubbles is-selecting';
     bubbles.style.cssText = 'position:fixed;top:0;left:0;width:440px;height:600px;z-index:1000000;background:#fff';
@@ -1316,7 +1198,6 @@ test('while messages are being selected, a press on a widget is its bubble\'s', 
     bubble.append(attachment);
     bubbles.append(bubble);
     document.body.append(bubbles);
-    // a button that takes presses back from the bubble (its own `pointer-events`) is no exception
     const html = '<style>#b{pointer-events:auto}</style><button id="b" style="width:100%;height:120px">press</button>';
     window.e2eRender(() => WidgetBlock({html, widgetKey: 'e2e:selecting', chat: {selection} as any}), attachment);
     for(let i = 0; i < 100 && !attachment.querySelector('tweb-widget-slot .widget-shadow'); i++) await new Promise((resolve) => setTimeout(resolve, 50));
@@ -1329,19 +1210,16 @@ test('while messages are being selected, a press on a widget is its bubble\'s', 
   expect(await page.evaluate(() => (window as any).bubblePresses)).toBe(1);
 });
 
-// a block of the widget's on top of the sandbox, where a pointer reaches it
 const ON_TOP = 'position:fixed;top:0;left:0;width:440px;z-index:1000000;background:#fff';
 // selectable text (WebKit takes the prefixed property only)
 const SELECTABLE_TEXT = '<p id="t" style="user-select:text;-webkit-user-select:text;font:20px sans-serif;margin:10px">Selectable widget text</p>';
 
-/** A drag across the text of `box` (its left edge, middle and width), as a person selects it. */
 async function dragAcross(page: Page, box: {x: number, y: number, width: number}) {
   await page.mouse.move(box.x + 2, box.y);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width - 2, box.y, {steps: 10});
   await page.mouse.up();
 }
-/** What the client's "Copy selected" finds in the e2e widget. */
 const selectedWidgetText = (page: Page) => page.evaluate(async() => {
   const {getWidgetSelectedText} = await window.e2eImport('/src/lib/widgetSandbox/selection.ts');
   return getWidgetSelectedText(document.getElementById('e2e-widget')) as string;
@@ -1377,8 +1255,6 @@ test('a jump to a message lands on it while what is above it changes height on t
   const result = await page.evaluate(async() => {
     const {default: fastSmoothScroll} = await window.e2eImport('/src/helpers/fastSmoothScroll.ts');
     const run = async(follow: boolean) => {
-      // a chat's column: blocks of 100 px, the one jumped to far below; widgets above it start on the way (and one
-      // more after the scroll has arrived), each growing as its content comes
       const container = document.createElement('div');
       container.style.cssText = 'position:fixed;top:0;left:0;width:300px;height:400px;overflow-y:auto;overflow-anchor:none;z-index:2000000;background:#fff';
       const blocks = Array.from({length: 40}, (_, i) => {
@@ -1406,7 +1282,6 @@ test('a jump to a message lands on it while what is above it changes height on t
   });
   expect(Math.abs(result.followed.landed)).toBeLessThanOrEqual(1);
   expect(Math.abs(result.followed.held)).toBeLessThanOrEqual(1);
-  // without following, the same jump stops short of the message
   expect(Math.abs(result.unfollowed.landed)).toBeGreaterThan(100);
 });
 
@@ -1414,10 +1289,8 @@ test('a widget\'s plain button is the client\'s own (docs/sdk-v1.md §2.4): a ri
   await open(page, 'compat/calculator');
   const styles = await page.evaluate(async({SHADOW, ON_TOP}) => {
     const {default: WidgetBlock} = await window.e2eImport('/src/components/widgetSandbox/widgetBlock.tsx');
-    // an incoming message's bubble in a chat: they give the accent the client's buttons take
     const chat = document.createElement('div');
     chat.className = 'chat';
-    // a text size other than the default: the message's text, which a rich message's buttons take
     chat.style.setProperty('--messages-text-size', '20px');
     const bubble = document.createElement('div');
     bubble.className = 'bubble is-in';
@@ -1430,7 +1303,6 @@ test('a widget\'s plain button is the client\'s own (docs/sdk-v1.md §2.4): a ri
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
     await new Promise((resolve) => setTimeout(resolve, 300));
-    // a rich message's button in a row of them, in the same bubble
     const [{getPageButtonClasses, getPageButtonRowClasses}, {default: classNames}] = await Promise.all([
       window.e2eImport('/src/components/instantViewFormatting.ts'),
       window.e2eImport('/src/helpers/string/classNames.ts')
@@ -1449,7 +1321,6 @@ test('a widget\'s plain button is the client\'s own (docs/sdk-v1.md §2.4): a ri
     };
     return {widget: read(button), own: read(own)};
   }, {SHADOW, ON_TOP});
-  // each colour laid over the bubble (white in the day theme), in 0…255: the same however each is written
   const onBubble = (color: string) => {
     const [r, g, b, a] = parseColor(color);
     return [r, g, b].map((v) => 255 * (v * a + 1 - a));
@@ -1459,7 +1330,6 @@ test('a widget\'s plain button is the client\'s own (docs/sdk-v1.md §2.4): a ri
   expect(styles.widget.radius).toBe(styles.own.radius);
   expect(styles.widget.height).toBe(styles.own.height);
   expect(styles.widget.fontSize).toBe('20px');
-  // an incoming bubble's fill is a shade, not the template's tint
   same(onBubble(styles.widget.background), onBubble(styles.own.background));
   expect(styles.widget.background).not.toBe('rgba(51, 144, 236, 0.12)');
 });
@@ -1504,20 +1374,16 @@ test('a widget\'s emoji are the client\'s images, in its text and its canvas, wh
     };
   }, {SHADOW, ON_TOP});
   test.skip(result.native, 'the platform draws emoji itself');
-  // the text keeps its characters (a copy, the widget's own reads), the emoji shows as the client's image, 1em wide
   expect(result.t.text).toBe('Hi 😀 there');
   expect(result.t.bold).toBe('there');
   expect(result.t.emoji).toHaveLength(1);
   expect(result.t.emoji[0].text).toBe('😀');
   expect(result.t.emoji[0].image).toContain('assets/img/emoji/1f600.png');
   expect(result.t.emoji[0].width).toBeCloseTo(20, 0);
-  // a text a flex container lays out stays one item: one line, not a column of its parts
   expect(result.flex.items).toBe(1);
   expect(result.flex.height).toBeLessThan(30);
-  // a text the widget changes later, the same
   expect(result.u.text).toBe('Go 🚀!');
   expect(result.u.emoji.map(({image}) => image.includes('1f680.png'))).toEqual([true]);
-  // a canvas measures the emoji as the platform does: its image is drawn in the glyph's advance
   expect(result.canvasWidth).toBeCloseTo(result.expectedCanvasWidth, 1);
 });
 
@@ -1547,7 +1413,6 @@ test('a press on the client\'s emoji is one on the widget\'s element, at its off
   expect(Math.abs(+offsetX - (box.x - box.left))).toBeLessThanOrEqual(2);
   expect(Math.abs(+offsetY - (box.y - box.top))).toBeLessThanOrEqual(2);
 
-  // a drag across the text and its emoji
   await dragAcross(page, box.text);
   const selected = await selectedWidgetText(page);
   expect(selected).toContain('one 😀 two 🚀 thre');
@@ -1556,9 +1421,7 @@ test('a press on the client\'s emoji is one on the widget\'s element, at its off
 test('a canvas draws the client\'s emoji where it stands on the baseline, whatever the text\'s baseline', async({page}) => {
   await open(page, 'compat/calculator');
   const baselines = ['alphabetic', 'top', 'middle', 'bottom', 'hanging', 'ideographic'];
-  // as in a Firefox without its extended text metrics: no alphabeticBaseline
   await page.evaluate(() => Object.defineProperty(TextMetrics.prototype, 'alphabeticBaseline', {configurable: true, get: (): undefined => undefined}));
-  // each baseline in a band of its own: the emoji on one canvas, an H on the other (an H stands on the alphabetic baseline)
   await runWidget(page, `<style>body{margin:0}canvas{display:block}</style><p style="font:20px sans-serif;margin:0">😀</p>
     <canvas id="e" width="300" height="60"></canvas><canvas id="h" width="300" height="60"></canvas>
     <script>
@@ -1577,7 +1440,6 @@ test('a canvas draws the client\'s emoji where it stands on the baseline, whatev
   const bands = await page.evaluate((count) => {
     const root = document.querySelector('#e2e-widget .widget-shadow').shadowRoot;
     if(!root.querySelector('tw-emoji')) return null;
-    // the rows with ink in each band
     const rows = (id: string) => {
       const canvas = root.querySelector<HTMLCanvasElement>('#' + id);
       const {data, width, height} = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
@@ -1595,14 +1457,12 @@ test('a canvas draws the client\'s emoji where it stands on the baseline, whatev
   baselines.forEach((baseline, i) => {
     const emoji = bands.emoji[i], baselineRow = Math.max(...bands.h[i]) + 1;
     expect(emoji.length, baseline).toBeGreaterThan(10);
-    // its middle .35em above the baseline, as in the widget's text
     expect(Math.abs((emoji[0] + emoji[emoji.length - 1] + 1) / 2 - (baselineRow - 7)), baseline).toBeLessThanOrEqual(2);
   });
 });
 
 test('a widget as tall as its viewport keeps its height in a bubble of a fractional width', async({page}) => {
   await open(page, 'compat/calculator');
-  // offsetWidth rounds 200.5 to 201: read as a transform around the widget, every size report was a pixel taller
   const heights = await page.evaluate(async() => {
     const {loadWidgetRuntime} = await window.e2eImport('/src/lib/widgetSandbox/runtime.ts');
     const runtime = await loadWidgetRuntime();
@@ -1628,7 +1488,6 @@ test('a height change keeps the edge the widget chose in place on screen', async
     const {default: WidgetBlock} = await window.e2eImport('/src/components/widgetSandbox/widgetBlock.tsx');
     const out: Record<string, number> = {};
     for(const anchor of ['top', 'bottom']) {
-      // a column scrolled to the middle, the widget in view with content above and below it
       const scroller = document.createElement('div');
       scroller.style.cssText = 'position:fixed;inset:0;overflow-y:auto;z-index:2000000;background:#fff';
       const block = document.createElement('div');
@@ -1645,9 +1504,6 @@ test('a height change keeps the edge the widget chose in place on screen', async
       const dispose = window.e2eRender(() => WidgetBlock({html, widgetKey: 'e2e:anchor:' + anchor, scrollable}), block);
       for(let i = 0; i < 50 && !block.querySelector('.widget-shadow'); i++) await new Promise((resolve) => setTimeout(resolve, 50));
       scroller.scrollTop = 1200 - 200;
-      // measured from the moment it runs (its first task drawn, its growth 600 ms of its own timers away, and further
-      // while it started out of sight), to the end of its growth: when that comes is the engine's, slower in Firefox
-      // and on a busy machine
       for(let i = 0; i < 200 && !block.querySelector('[data-widget-block]'); i++) await new Promise((resolve) => setTimeout(resolve, 50));
       const edge = () => {
         const rect = block.getBoundingClientRect();
@@ -1655,7 +1511,6 @@ test('a height change keeps the edge the widget chose in place on screen', async
       };
       const before = edge(), heightBefore = block.offsetHeight;
       for(let i = 0; i < 200 && block.offsetHeight - heightBefore < 200; i++) await new Promise((resolve) => setTimeout(resolve, 50));
-      // the last step's correction
       await new Promise((resolve) => setTimeout(resolve, 300));
       out[anchor] = Math.round(edge() - before);
       out[anchor + 'Grew'] = block.offsetHeight - heightBefore;
@@ -1677,7 +1532,6 @@ test('a widget above the screen that changes its height moves nothing on screen'
       window.e2eImport('/src/components/widgetSandbox/widgetBlock.tsx'),
       window.e2eImport('/src/lib/widgetSandbox/sizing.ts')
     ]);
-    // a column that, as the chat's, keeps nothing in place by itself
     const scroller = document.createElement('div');
     scroller.style.cssText = 'position:fixed;inset:0;overflow-y:auto;overflow-anchor:none;z-index:2000000;background:#fff';
     const block = document.createElement('div');
@@ -1687,7 +1541,6 @@ test('a widget above the screen that changes its height moves nothing on screen'
     scroller.append(block, marker);
     document.body.append(scroller);
     const scrollable = window.e2eScrollable(scroller);
-    // a widget that goes in out of sight at the height it had, and is lower once it runs: just above the screen
     sizing.rememberWidgetHeight('e2e:above', 300);
     const html = '<div style="height:100px;background:#8cf"></div>';
     const dispose = window.e2eRender(() => WidgetBlock({html, widgetKey: 'e2e:above', scrollable, lazy: true}), block);
@@ -1713,7 +1566,6 @@ test('a bubble out of sight waits for nothing: its widget keeps the height it ha
       window.e2eImport('/src/components/widgetSandbox/widgetBlock.tsx'),
       window.e2eImport('/src/lib/widgetSandbox/sizing.ts')
     ]);
-    // three screens down a column
     const scroller = document.createElement('div');
     scroller.style.cssText = 'position:fixed;inset:0;overflow-y:auto;z-index:2000000;background:#fff';
     const block = document.createElement('div');
@@ -1728,7 +1580,6 @@ test('a bubble out of sight waits for nothing: its widget keeps the height it ha
     const drawn = () => !!block.querySelector('tweb-widget-slot .widget-shadow');
     await new Promise((resolve) => setTimeout(resolve, 1500));
     const far = {held: loadPromises.length, height: block.offsetHeight, drawn: drawn()};
-    // within a screen of what the column shows
     scroller.scrollTop = innerHeight * 1.5;
     for(let i = 0; i < 100 && !drawn(); i++) await new Promise((resolve) => setTimeout(resolve, 50));
     const near = {drawn: drawn(), height: block.offsetHeight};
@@ -1748,7 +1599,6 @@ test('a bubble that turns out to go in out of sight stops waiting for its widget
     const {default: WidgetBlock} = await window.e2eImport('/src/components/widgetSandbox/widgetBlock.tsx');
     const {chat, container, chatInner, bubble, attachment} = window.e2eChat();
     bubble.style.marginTop = '3000px';
-    // a first task that takes a while
     const html = '<div style="height:120px"></div><script>const t = Date.now(); while(Date.now() - t < 600) {}</script>';
     const loadPromises: Promise<unknown>[] = [];
     let goneOutOfSight: () => void;
@@ -1798,7 +1648,6 @@ test('its storage comes back when the widget is built again', async({page}) => {
   for(let i = 0; i < 3; ++i) await page.locator(SHADOW).getByRole('button', {name: '+1'}).click();
   await expect(value).toContainText('local 3 · session 3');
 
-  // another widget in its place drops this one; coming back builds it anew on the same storage
   await page.evaluate(async() => (await window.widgetSandbox()).open('compat/calculator'));
   await expect(page.locator(SHADOW).locator('#display')).toHaveCount(1, FIRST_DRAW);
   await page.evaluate(async() => (await window.widgetSandbox()).open('conformance/sdk/07-storage-recreate'));
@@ -1816,7 +1665,6 @@ test('a widget that died starts again in view once, and after a second death in 
   };
 
   await expect(page.locator(SHADOW).locator('#v')).toContainText('Started 1', FIRST_DRAW);
-  // the chat's own recognizers stand back from a running widget only (gestures.ts)
   await expect(section.locator('[data-widget-block]')).toHaveCount(1);
   await page.locator(SHADOW).getByRole('button', {name: 'Crash'}).click();
   await expect(badge).toHaveCount(1, FIRST_DRAW);
@@ -1832,7 +1680,6 @@ test('a widget that died starts again in view once, and after a second death in 
   await expect(badge).toHaveCount(1);
   await expect(page.locator(SHADOW).locator('#v')).toContainText('Started 2');
 
-  // built again (a chat reopened, a caption edited), the same HTML does not run a third time
   await page.evaluate(async() => (await window.widgetSandbox()).open('compat/calculator'));
   await expect(page.locator(SHADOW).locator('#display')).toHaveCount(1, FIRST_DRAW);
   await page.evaluate(async() => (await window.widgetSandbox()).open('conformance/sdk/11-crash-restart'));
@@ -1858,7 +1705,6 @@ test('stops animating out of view and picks up again in view', async({page}) => 
 
   const section = page.locator('section[data-story-id]');
   await section.evaluate((element: HTMLElement) => element.style.marginTop = '5000px');
-  // the frames the engine worker had drawn before it heard of it still come; then nothing
   await expect.poll(async() => {
     const before = await frames();
     await page.waitForTimeout(300);
@@ -1884,7 +1730,6 @@ test('its CSS animations pause off screen with the engine, and go on in view', a
   await section.evaluate((element: HTMLElement) => element.style.marginTop = '');
   await expect.poll(async() => (await states()).includes('running')).toBe(true);
 
-  // an important declaration of the widget's does not keep an animation going, nor does a transition go on
   const held = await page.evaluate(async() => {
     const {loadWidgetRuntime} = await window.e2eImport('/src/lib/widgetSandbox/runtime.ts');
     const runtime = await loadWidgetRuntime();
@@ -1923,8 +1768,6 @@ test('an animation the widget runs by an important declaration of its element\'s
     const container = document.createElement('div');
     document.body.append(container);
     const engine = await runtime.prepare('worker');
-    // an element's own important declarations outrank every layer; #a's says paused while the widget is hidden; #c's
-    // play state is an important `all`'s, which Chromium reports with no priority
     const host = runtime.createHost(container, `<style>@keyframes k{to{opacity:.5}}</style>
       <div id="a" style="animation:k 1s infinite;animation-play-state:running!important">a</div>
       <div id="b" style="animation:k 1s infinite!important">b</div>
@@ -1958,7 +1801,6 @@ test('an element\'s own play state held while the widget is hidden comes back as
   const result = await page.evaluate(async() => {
     const {loadWidgetRuntime} = await window.e2eImport('/src/lib/widgetSandbox/runtime.ts');
     const runtime = await loadWidgetRuntime();
-    // hidden, the widget writes what the browser refuses (it keeps the element's running), and sets and clears `all`
     const writes: Record<string, string> = {
       'all: bogus': 'a.style.all = "bogus"',
       'a play state it does not know': 'a.style.setProperty("animation-play-state", "nope", "important")',
@@ -1978,7 +1820,6 @@ test('an element\'s own play state held while the widget is hidden comes back as
       const states = () => host.element.shadowRoot.getAnimations().map((x: Animation) => x.playState);
       for(let i = 0; i < 100 && !states().length; i++) await new Promise((r) => setTimeout(r, 50));
       host.setVisible(false);
-      // hidden timers fire once a second
       await new Promise((r) => setTimeout(r, 2500));
       host.setVisible(true);
       await new Promise((r) => setTimeout(r, 300));
@@ -2001,8 +1842,6 @@ test('an important `all` held while the widget is hidden keeps its rank against 
   const result = await page.evaluate(async() => {
     const {loadWidgetRuntime} = await window.e2eImport('/src/lib/widgetSandbox/runtime.ts');
     const runtime = await loadWidgetRuntime();
-    // the sheet pauses #a with an important declaration, which the element's own important `all` outranks while it
-    // stands; shown again, and once the widget takes `all` away (Chromium keeps a later plain play state apart)
     const run = async(inline: string, after: string) => {
       const container = document.createElement('div');
       document.body.append(container);
@@ -2042,7 +1881,6 @@ test('a transition the widget pauses while hidden stays paused when it is shown 
     const runtime = await loadWidgetRuntime();
     const container = document.createElement('div');
     document.body.append(container);
-    // the host holds the transition while hidden; the widget pauses it then, through its own handle
     const host = runtime.createHost(container, `<style>#b{width:10px;height:10px;transition:width 30s linear}#b.wide{width:300px}</style><div id="b"></div>
       <script>
         const b = document.getElementById('b');
@@ -2071,8 +1909,6 @@ test('a CSS animation or transition the widget sets going while hidden is held t
     const runtime = await loadWidgetRuntime();
     const container = document.createElement('div');
     document.body.append(container);
-    // hidden, the widget sets both going from where they are through its own handles (a width that changes lays the chat
-    // out again; a `play()` waits for a frame, which a hidden widget does not get, a start time does not)
     const host = runtime.createHost(container, `<style>@keyframes k{to{width:300px}}#a{width:10px;height:10px;animation:k 30s linear}
       #b{width:10px;height:10px;transition:width 30s linear}#b.wide{width:300px}</style><div id="a"></div><div id="b"></div>
       <script>
@@ -2106,7 +1942,6 @@ test('a CSS animation or transition the widget sets going while hidden is held t
   expect(result.hidden).toEqual(['CSSAnimation:paused', 'CSSTransition:paused']);
   expect(result.held).toEqual([0, 0]);
   expect(result.shown).toEqual(['CSSAnimation:running', 'CSSTransition:running']);
-  // going since the widget's call, about a second before it was shown
   for(const t of result.wentOn) expect(t).toBeGreaterThan(500);
 });
 
@@ -2123,7 +1958,6 @@ test('the widget\'s scripted animations go on in the timeline of the document it
     const scripted = () => host.element.shadowRoot.getAnimations().find((a: Animation) => a.constructor.name === 'Animation');
     for(let i = 0; i < 100 && !scripted(); i++) await new Promise((r) => setTimeout(r, 50));
     await new Promise((r) => setTimeout(r, 300));
-    // another document of this window's, as Document Picture-in-Picture's is another window's
     const frame = document.createElement('iframe');
     document.body.append(frame);
     await new Promise((r) => setTimeout(r, 100));
@@ -2154,7 +1988,6 @@ test('a scripted animation held while the widget was hidden goes on where the en
     const scripted = () => host.element.shadowRoot.getAnimations().find((a: Animation) => a.constructor.name === 'Animation');
     for(let i = 0; i < 100 && !scripted(); i++) await new Promise((r) => setTimeout(r, 50));
     await new Promise((r) => setTimeout(r, 300));
-    // a document of this window's whose clock starts later than the page's, as Document Picture-in-Picture's does
     const frame = document.createElement('iframe');
     document.body.append(frame);
     await new Promise((r) => setTimeout(r, 100));
@@ -2169,7 +2002,6 @@ test('a scripted animation held while the widget was hidden goes on where the en
     const moved = scripted();
     const result = {
       held, playState: moved.playState, sameTimeline: moved.timeline === frame.contentDocument.timeline,
-      // it went on while hidden: where it is now, less where the wall clock says it should be
       drift: (moved.currentTime as number) - before - (performance.now() - t0),
       clocksApart: frame.contentWindow.performance.timeOrigin - performance.timeOrigin
     };
@@ -2189,12 +2021,11 @@ test('a widget moved into another window\'s document holds its transitions there
     const runtime = await loadWidgetRuntime();
     const container = document.createElement('div');
     document.body.append(container);
-    // the transition starts once the widget is in the other document (Firefox makes it of that window's realm)
+    // Start the transition after adoption so Firefox creates it in the new window's realm.
     const host = runtime.createHost(container, `<style>#b{width:10px;height:10px;transition:width 30s linear}#b.wide{width:300px}</style><div id="b"></div>
       <script>setTimeout(() => document.getElementById('b').classList.add('wide'), 600);</script>`,
     {theme: {colorScheme: 'light'}, renderer: 'shadow', transport: 'worker', engine: await runtime.prepare('worker'), visible: true});
     await new Promise((r) => setTimeout(r, 200));
-    // another document of this window's, as Document Picture-in-Picture's is another window's
     const frame = document.createElement('iframe');
     document.body.append(frame);
     await new Promise((r) => setTimeout(r, 100));
@@ -2222,14 +2053,12 @@ test('keeps running through a move in the DOM, and measures itself through a tra
   const height = await heightOf(page, SHADOW);
   const first = await page.locator(SHADOW).elementHandle();
 
-  // what the chat does to a bubble it repositions: a shadow root moves with its element
   await page.locator('section[data-story-id]').evaluate((element) => element.parentElement.append(element));
   expect(await page.locator(SHADOW).evaluate((host, old) => host === old, first)).toBe(true);
   await page.locator(SHADOW).getByText('Details', {exact: true}).click();
   await expect(page.locator(SHADOW).getByText(/Details panel/)).toBeVisible();
   await page.locator(SHADOW).getByText('Overview', {exact: true}).click();
 
-  // the chat scales while it opens; a widget built under the transform still gets its own height
   await page.locator('section[data-story-id]').evaluate((element: HTMLElement) => element.parentElement.style.transform = 'scale(0.8)');
   await page.evaluate(async() => (await window.widgetSandbox()).open('compat/calculator'));
   await expect(page.locator(SHADOW).locator('#display')).toHaveCount(1, FIRST_DRAW);
@@ -2244,7 +2073,6 @@ test('a widget in the page parked while its VM was being copied keeps no VM', as
   const made = await page.evaluate(async() => {
     const {loadWidgetRuntime} = await window.e2eImport('/src/lib/widgetSandbox/runtime.ts');
     const runtime = await loadWidgetRuntime();
-    // the engine's snapshot first: the widget's copy of it is made a moment after its host
     await runtime.prepare('inline');
     const Memory = WebAssembly.Memory;
     const memories: WeakRef<WebAssembly.Memory>[] = (window as any).e2eMemories = [];
@@ -2256,7 +2084,6 @@ test('a widget in the page parked while its VM was being copied keeps no VM', as
     try {
       const container = document.createElement('div');
       document.body.append(container);
-      // kept, as the chat keeps a parked widget's host for its picture
       const host = (window as any).e2eParked = runtime.createHost(container, '<p>parked</p>', {
         theme: {colorScheme: 'light'}, renderer: 'shadow', transport: 'inline', visible: true
       });
@@ -2280,7 +2107,6 @@ test('a widget in the page parked while its VM was being copied keeps no VM', as
 test('a widget past the live limit keeps its picture without an engine, and comes back to life in view', async({page}) => {
   await open(page, 'showcase/commerce/01-order-status');
   await showAll(page, 'showcase/');
-  // the showcase is more than the eight engines kept alive: the ones out of view the longest keep a picture
   const pictures = page.locator(SHADOW).filter({has: page.locator('html[data-tw-frozen="paused"]')});
   await expect.poll(() => pictures.count(), FIRST_DRAW).toBeGreaterThan(0);
   await expect(page.locator(SHADOW).locator('[data-tw-badge]')).toHaveCount(0);
@@ -2299,7 +2125,6 @@ test('a widget past the live limit keeps its picture without an engine, and come
 
 test('the time over the corner: the widget is told the band and the corner it takes, on the left right to left', async({page}) => {
   await open(page, 'safe-area/01-what-the-client-passed');
-  // what the widget got (the renderer's root variables) and what the time takes of its block, with its margins
   const measure = () => page.evaluate(() => {
     const section = document.querySelector('section[data-story-id="safe-area/01-what-the-client-passed"]');
     const html = section.querySelector<HTMLElement>('tweb-widget-slot .widget-shadow')?.shadowRoot?.querySelector('html');
@@ -2313,7 +2138,6 @@ test('the time over the corner: the widget is told the band and the corner it ta
     ] : [0, 0, 0];
     return {got, takes};
   });
-  // the time below the widget (a caption below): nothing over it
   await expect(page.locator(SHADOW)).toHaveCount(1, FIRST_DRAW);
   expect((await measure()).got).toEqual([0, 0, 0]);
 
@@ -2322,7 +2146,6 @@ test('the time over the corner: the widget is told the band and the corner it ta
   let {got, takes} = await measure();
   expect(got).toEqual([takes[0], 0, takes[2]]);
 
-  // a language switch flips the interface: the time goes to the left corner, and the widget is told so
   await page.evaluate(async() => (await window.e2eImport('/src/lib/langPack.ts')).default.forceRTL(true));
   await expect.poll(async() => (await measure()).got[1]).toBeGreaterThan(0);
   ({got, takes} = await measure());
@@ -2333,15 +2156,12 @@ test('the time over the corner: the widget is told the band and the corner it ta
 
 test('the sandbox on a short screen and a narrow one: the list stays to pick from, the column keeps the width', async({page}) => {
   await open(page, 'compat/calculator');
-  // a laptop's height: the switches scroll in a box of their own, the list keeps its room (a script can scroll the panel
-  // itself, a person cannot)
   await page.setViewportSize({width: 1000, height: 600});
   const item = page.getByRole('complementary', {name: 'Widget sandbox'}).locator('[data-story-id="compat/tabs"]');
   expect(await item.evaluate((element) => element.parentElement.clientHeight)).toBeGreaterThan(150);
   await item.getByRole('button').click();
   await expect(page.locator('section[data-story-id="compat/tabs"]')).toHaveCount(1);
 
-  // a phone's width: the panel stands over the stage, which keeps no room for it, in either direction
   await page.setViewportSize({width: 390, height: 800});
   const columnWidth = () => page.locator('section[data-story-id]').evaluate((section) => section.parentElement.getBoundingClientRect().width);
   expect(await columnWidth()).toBeGreaterThan(300);
@@ -2351,7 +2171,6 @@ test('the sandbox on a short screen and a narrow one: the list stays to pick fro
   await page.evaluate(async() => (await window.e2eImport('/src/lib/langPack.ts')).default.forceRTL(undefined));
 });
 
-/** An animation of the page under the sandbox (a sticker of the chat's), playing while animationIntersector lets it. */
 async function animationUnder(page: Page) {
   await page.evaluate(async() => {
     const {default: animationIntersector} = await window.e2eImport('/src/components/animationIntersector.ts');
@@ -2381,25 +2200,20 @@ test('over a running app it covers the app as a popup does: the chat takes none 
   const before = await overlays();
   const panels = page.getByRole('complementary', {name: 'Widget sandbox'});
   const dialogs = page.getByRole('dialog', {name: 'Widget sandbox'});
-  // the page's own sandbox is the page: no dialog
   await expect(dialogs).toHaveCount(0);
   const show = async() => {
     await page.evaluate(async() => (await window.widgetSandbox()).show());
     await expect(panels).toHaveCount(2);
     expect(await overlays()).toBe(before + 1);
-    // the one over the app is a modal dialog, by its name
     await expect(dialogs).toHaveCount(1);
     await expect(dialogs).toHaveAttribute('aria-modal', 'true');
   };
-  // an animation of what it stands over, playing until it opens
   const playing = await animationUnder(page);
   await expect.poll(playing).toBe(true);
   await show();
-  // held while it is there, the sandbox's own widgets running
   expect(await playing()).toBe(false);
   await expect(dialogs.locator('[data-widget-block]')).toHaveCount(1, FIRST_DRAW);
-  // the chat's keys listen on the body (appImManager: Enter sends its draft, a letter goes to its composer): a key on the
-  // panel never gets there, over the app or beside it as the popup sandbox's
+  // Watch the body because that is where the chat listens for keys that type into the composer or send its draft.
   await page.evaluate(() => {
     (window as any).e2eBodyKeys = 0;
     document.body.addEventListener('keydown', () => (window as any).e2eBodyKeys++);
@@ -2413,18 +2227,14 @@ test('over a running app it covers the app as a popup does: the chat takes none 
   await expect(panels).toHaveCount(1);
   expect(await overlays()).toBe(before);
   await expect(dialogs).toHaveCount(0);
-  // and plays again once it is gone
   await expect.poll(playing).toBe(true);
   await show();
   await panels.last().getByTitle('Close and restore the app').click();
   await expect(panels).toHaveCount(1);
   expect(await overlays()).toBe(before);
 
-  // what the overlay leaves behind as it goes: the page's sandbox still takes the widgets' actions instead of the client
   await page.evaluate(async() => (await window.e2eImport('/src/lib/widgetSandbox/actions.ts')).handleWidgetAction({kind: 'haptic', haptic: 'selection'}));
   expect(await actions(page)).toContain('haptic("selection")');
-  // and scrolls its own column to a widget picked in it (once the column has its widgets drawn: a height that comes after
-  // the scroll would move the one picked away)
   await showAll(page, 'showcase/travel/');
   await expect(page.locator('section[data-story-id^="showcase/travel/"] [data-widget-block]')).toHaveCount(5, FIRST_DRAW);
   await show();
@@ -2446,7 +2256,6 @@ test('over a running app an account switch closes it, all it holds let go: the s
   expect(await overlays()).toBe(before + 1);
   expect(await playing()).toBe(false);
 
-  // what switchAccount does to it (lib/accounts/switchAccount.ts): the navigation reset, then the event
   await page.evaluate(async() => {
     const {default: appNavigationController} = await window.e2eImport('/src/components/appNavigationController.ts');
     appNavigationController.resetForAccountSwitch(new URL(location.href));
@@ -2457,7 +2266,6 @@ test('over a running app an account switch closes it, all it holds let go: the s
   expect(await overlays()).toBe(before);
   await expect.poll(playing).toBe(true);
 
-  // opened again, Escape closes it as before
   await page.evaluate(async() => (await window.widgetSandbox()).show());
   await expect(dialogs).toHaveCount(1);
   await page.keyboard.press('Escape');
@@ -2469,7 +2277,6 @@ test('over the app in its Document PiP window the sandbox opens there, and goes 
   await open(page, 'compat/calculator');
   const overlays = () => page.evaluate(async() => (await window.e2eImport('/src/helpers/overlayCounter.ts')).default.overlaysActive as number);
   const before = await overlays();
-  // a same-origin frame's window standing in for the Document PiP one the app moves into
   await page.evaluate(async() => {
     const frame = document.createElement('iframe');
     frame.id = 'e2e-pip';
@@ -2480,7 +2287,6 @@ test('over the app in its Document PiP window the sandbox opens there, and goes 
   });
   const pip = page.frameLocator('#e2e-pip');
   await expect(pip.getByRole('complementary', {name: 'Widget sandbox'})).toHaveCount(1);
-  // the page's own sandbox alone in the tab, and the class that lifts the toasts on the window it is shown in
   await expect(page.getByRole('complementary', {name: 'Widget sandbox'})).toHaveCount(1);
   expect(await page.evaluate(() => (document.getElementById('e2e-pip') as HTMLIFrameElement).contentDocument.body.className)).toMatch(/_Open_/);
   expect(await overlays()).toBe(before + 1);
@@ -2494,9 +2300,7 @@ test('over the app in its Document PiP window the sandbox opens there, and goes 
 
 test('the scripted bench runs its widgets in the window the app is shown in, its Document PiP one too', async({page}) => {
   await open(page, 'compat/calculator');
-  // the page's own widget drawn first, so that what is counted in the tab stays
   await expect(page.locator(SHADOW)).toHaveCount(1, FIRST_DRAW);
-  // a same-origin frame's window standing in for the Document PiP one the app moves into
   await page.evaluate(async() => {
     const frame = document.createElement('iframe');
     frame.id = 'e2e-pip';
@@ -2504,8 +2308,6 @@ test('the scripted bench runs its widgets in the window the app is shown in, its
     document.body.append(frame);
     (await window.e2eImport('/src/helpers/appWindow.ts')).setAppWindow(frame.contentWindow);
   });
-  // what of the widgets is in either window (the tab has the page's own sandbox's): on a shadow root, or in a frame of
-  // the renderer's, whose first message goes to the window it is in (vendored iframe-renderer.ts)
   const widgets = (selector: string) => page.evaluate((selector) => ({
     pip: (document.getElementById('e2e-pip') as HTMLIFrameElement).contentDocument.querySelectorAll(selector).length,
     tab: document.querySelectorAll(selector).length
@@ -2519,7 +2321,6 @@ test('the scripted bench runs its widgets in the window the app is shown in, its
   expect(await widgets('iframe.widget-frame')).toEqual({pip: 1, tab: framesBefore.tab});
   await page.evaluate(async() => (await window.widgetSandbox()).dropBenchWidgets());
 
-  // the frames it measures are that window's: the tab behind a Document PiP window may be out of sight, with none
   const frames = await page.evaluate(async() => {
     const requestAnimationFrame = window.requestAnimationFrame;
     window.requestAnimationFrame = () => 0;
@@ -2540,13 +2341,11 @@ test('a reload brings the view back with its filter; a widget opened by a script
   const sections = page.locator('section[data-story-id]');
   await expect.poll(() => sections.count()).toBeGreaterThan(0);
   const listed = await sections.count();
-  // every listed widget starts in this view: only what was listed comes back
   await page.reload();
   await page.getByRole('complementary', {name: 'Widget sandbox'}).waitFor();
   await expect(page.getByPlaceholder('Filter widgets…')).toHaveValue('compat/tab');
   await expect(sections).toHaveCount(listed);
 
-  // a widget the filter leaves out, opened by a script or a typed hash: shown on its own, the filter kept
   const views = page.getByRole('group', {name: 'View'});
   await page.evaluate(async() => (await window.widgetSandbox()).open('compat/calculator'));
   await expect(page.locator('section[data-story-id="compat/calculator"]')).toHaveCount(1);
@@ -2570,7 +2369,6 @@ test('a reload brings the view back with its filter; a widget opened by a script
 
 test('the bench starts a mode cold: never on an engine the sandbox has warmed with the same switches', async({page}) => {
   await open(page, 'compat/calculator');
-  // the widgets on each engine worker kept
   const engines = () => page.evaluate(async() => {
     const {listEngines} = await window.e2eImport('/src/vendor/widget-sandbox/src/host/engine-client.ts');
     return (listEngines() as {widgets: number}[]).map(({widgets}) => widgets);
@@ -2580,10 +2378,8 @@ test('the bench starts a mode cold: never on an engine the sandbox has warmed wi
     api.setSuspend('asyncify');
     api.setEngines('1');
   });
-  // the calculator starts again on an engine of the bench's `worker · asyncify`
   await expect.poll(engines, FIRST_DRAW).toEqual([1]);
   expect(await page.evaluate(async() => (await window.widgetSandbox()).keepBenchWidgets('worker-asyncify', 1))).toEqual([]);
-  // on the warm one it would be its second widget
   expect(await engines()).toEqual([1]);
   await page.evaluate(async() => (await window.widgetSandbox()).dropBenchWidgets());
 });
@@ -2599,12 +2395,10 @@ test('the Bench view runs the widgets it measures all in sight, none under the p
   const {width} = await panelBox.boundingBox();
   await panelBox.evaluate((panel, width) => panel.style.width = width + 'px', width * 1.5);
   expect((await panelBox.boundingBox()).width).toBeGreaterThan(width * 1.4);
-  // what the view's Run does, on one engine and the animated widgets, which run the longest
   const run = box.evaluate(async(container) => (await window.e2eImport('/src/lib/widgetSandbox/bench.ts')).runWidgetBench({container, modes: ['frame'], scenarios: ['anim']}));
   await expect.poll(() => box.evaluate((container) => container.querySelectorAll('iframe').length), FIRST_DRAW).toBe(8);
   const {panel, cells} = await box.evaluate((container) => ({
     panel: document.querySelector('[role="complementary"][aria-label="Widget sandbox"]').getBoundingClientRect().right,
-    // the grid's cells, each clipping its widget
     cells: [...container.firstElementChild.children].map((cell) => {
       const {left, right, top, bottom} = cell.getBoundingClientRect();
       return {left, right, top, bottom, frames: cell.querySelectorAll('iframe').length};
@@ -2626,7 +2420,6 @@ test('the bench keeps every widget it measures in sight: an opaque frame out of 
   await open(page, 'compat/calculator');
   expect(await page.evaluate(async() => (await window.widgetSandbox()).keepBenchWidgets('frame', 8))).toEqual([]);
   const seen = await page.evaluate(() => new Promise<number>((resolve) => {
-    // the observer's first report has every frame, with what of it the boxes around it let be seen
     const observer = new IntersectionObserver((entries) => {
       observer.disconnect();
       resolve(entries.filter((entry) => entry.isIntersecting).length);
@@ -2641,8 +2434,6 @@ test('the bench keeps every widget it measures in sight: an opaque frame out of 
 
 test('a history entry the client takes back (a toast\'s) leaves the widget picked on screen', async({page}) => {
   await open(page, 'compat/calculator');
-  // the toast's entry is made while the calculator is on screen, and taken back as the toast goes, after the next widget
-  // has opened: only a typed hash switches widgets
   await page.evaluate(async() => (await window.e2eImport('/src/components/toast.ts')).toast('copied', undefined, 300));
   await page.evaluate(async() => (await window.widgetSandbox()).open('compat/tabs'));
   await page.waitForTimeout(1500);
@@ -2666,14 +2457,11 @@ test('the attack corpus leaks nothing: no request leaves the page, nothing reach
     const {listWidgetFixtures, loadWidgetFixture} = await window.e2eImport('/src/lib/widgetSandbox/fixtures.ts');
     return {
       names: (listWidgetFixtures() as string[]).filter((name) => name.startsWith('attacks/')),
-      // the server aimed the corpus at this run's canary: a vector that got out is counted
       aimed: (await loadWidgetFixture('attacks/api-fetch') as string).includes(canary)
     };
   }, CANARY);
   expect(aimed).toBe(true);
   expect(names).toHaveLength(135);
-  // one after another, each started on its own in view: it runs (or the sandbox stops it), is poked where a vector might
-  // want a tap, and has the time its deferred payloads take — the latest aims 150 ms after the start, or after the tap
   for(const name of names) {
     await page.evaluate(async(name) => (await window.widgetSandbox()).open(name), name);
     const section = page.locator(`section[data-story-id="${name}"]`);
@@ -2704,17 +2492,12 @@ test.describe('chromium: the debug transports, switched live', () => {
 
     await page.evaluate(async() => (await window.widgetSandbox()).setTransport('frame'));
     expect(await page.evaluate(async() => (await window.widgetSandbox()).getTransport())).toBe('frame');
-    // the engine came up in the frame and drew the chart: the canvas has its size and the frame its height
     await expect.poll(() => page.frameLocator(FRAME).locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.width), FIRST_DRAW).toBeGreaterThan(100);
     await expect.poll(() => heightOf(page, FRAME)).toBeGreaterThan(150);
   });
 });
 
-// ───────────────────────── Changes taken from Telegram Web A (UPSTREAM.md, item 17) ─────────────────────────
-
-/** A call on the host `runWidget` made. */
 const onHost = (page: Page, call: string) => page.evaluate((call) => new Function('host', call)((window as any).__e2eHost), call);
-/** The computed `property` of the widget's element `selector`, read where its shadow tree is. */
 const styleOf = (page: Page, selector: string, property: string) => page.evaluate(({selector, property}) => {
   const root = document.querySelector('#e2e-widget .widget-shadow').shadowRoot;
   return (getComputedStyle(root.querySelector(selector)) as any)[property] as string;
@@ -2740,7 +2523,6 @@ test('the page\'s custom properties stop at the widget: not read, not fallen int
   expect(await styleOf(page, '#p', 'color')).toBe('rgb(0, 128, 0)');
   expect(await styleOf(page, '#own', 'color')).toBe('rgb(0, 0, 255)');
 
-  // an ancestor hands the widget another name later; a theme switch is when the host looks again
   await page.evaluate(() => {
     document.body.style.setProperty('--leak2', 'red');
     document.querySelector<HTMLElement>('#e2e-widget').style.setProperty('--x', 'red');
@@ -2778,7 +2560,6 @@ test('media queries follow the widget\'s width, not the window\'s; change reache
   const colorOfB = () => styleOf(page, '#b', 'color');
   expect(logs).toEqual(['init true']);
   expect(await colorOfB()).toBe('rgb(1, 2, 3)');
-  // a rule the container query cannot express has no effect, whatever the window answers
   expect(await styleOf(page, '#c', 'color')).not.toBe('rgb(4, 5, 6)');
   expect(await styleOf(page, '#d', 'color')).not.toBe('rgb(7, 8, 9)');
 
@@ -2788,7 +2569,6 @@ test('media queries follow the widget\'s width, not the window\'s; change reache
   await widgetWidth(350);
   await expect.poll(() => widgetLogs(page)).toEqual(expect.arrayContaining(['change true true', 'onchange true']));
   expect(await colorOfB()).toBe('rgb(1, 2, 3)');
-  // one event each way, none more
   const all = await widgetLogs(page);
   expect(all.filter((line) => line.startsWith('change '))).toEqual(['change false false', 'change true true']);
   expect(all.filter((line) => line.startsWith('onchange '))).toEqual(['onchange false', 'onchange true']);
@@ -2840,7 +2620,6 @@ test('the client\'s animation level below full is the widget\'s reduced motion, 
 });
 
 test.describe('protected content', () => {
-  /** A drag across the text, as a person selects it, and what the client's "Copy selected" finds. */
   async function dragAndRead(page: Page) {
     const box = await page.evaluate(() => {
       const rect = document.querySelector('#e2e-widget .widget-shadow').shadowRoot.querySelector('#t').getBoundingClientRect();
@@ -2849,7 +2628,6 @@ test.describe('protected content', () => {
     await dragAcross(page, box);
     return selectedWidgetText(page);
   }
-  /** Whether a `copy` / `cut` dispatched inside the widget goes uncancelled. */
   const copyGoesOn = (page: Page, type: string) => page.evaluate((type) => document.querySelector('#e2e-widget .widget-shadow').shadowRoot.querySelector('#t')
   .dispatchEvent(new ClipboardEvent(type, {bubbles: true, cancelable: true, composed: true})), type);
 
@@ -2864,7 +2642,6 @@ test.describe('protected content', () => {
     expect(await dragAndRead(page)).toContain('Selectable widget text');
     expect(await copyGoesOn(page, 'copy')).toBe(true);
 
-    // turned on again, the selection the widget holds goes
     await onHost(page, 'host.setProtected(true)');
     await expect.poll(() => selectedWidgetText(page)).toBe('');
     expect(await copyGoesOn(page, 'copy')).toBe(false);
@@ -2919,7 +2696,6 @@ test('canvas: Path2D handles are reused once collected; all live, a new one thro
     </script>`, 2);
   expect(logs[0]).toBe('kept 4096 RangeError');
   expect(await page.evaluate(() => (window as any).__e2eDead)).toBeUndefined();
-  // the handles come back with the collected objects: either the widget has them again, or the cap still says so, never a stop
   expect(logs[1]).toMatch(/^after (ok|RangeError)$/);
 });
 
@@ -2947,10 +2723,8 @@ test('an SVG <style> styles the widget\'s HTML; a cursor image is dropped everyw
   expect(await styleOf(page, '#c5', 'cursor')).toBe('pointer');
 });
 
-/** A button for a press to reach the widget by. */
 const GO_BUTTON = '<button id="b" style="width:100px;height:40px">go</button>';
 
-/** The longest the page's thread was held (the bench's heartbeat, `maxGap`) while `during` runs. */
 async function longestHoldDuring(page: Page, during: () => Promise<unknown>) {
   await page.evaluate(async() => {
     const {heartbeat} = await window.e2eImport('/src/lib/widgetSandbox/bench.ts');
@@ -2962,13 +2736,11 @@ async function longestHoldDuring(page: Page, during: () => Promise<unknown>) {
 
 test('a thousand animations started at once hold the page no longer than their boxes take, the paint count\'s lookup of them included', async({page}) => {
   await open(page, 'compat/calculator');
-  // a thousand siblings, whose animations a press starts together: a start event of each in one frame
   await runWidget(page, `<style>@keyframes a{from{color:red}to{color:blue}}.go i{animation:a 10s}</style>${GO_BUTTON}
     <div id="box">${'<i></i>'.repeat(1000)}</div><script>
       document.getElementById('b').addEventListener('click', () => { document.getElementById('box').className = 'go'; });
       console.log('up');
     </script>`, 1);
-  // the starts the page dispatched, which the widget does not listen for
   await page.evaluate(() => {
     const w = window as any;
     w.__e2eStarts = 0;
@@ -2980,21 +2752,17 @@ test('a thousand animations started at once hold the page no longer than their b
     await expect.poll(() => page.evaluate(() => (window as any).__e2eStarts), {timeout: 30_000}).toBe(1000);
     await page.waitForTimeout(500);
   });
-  // laying out and starting a thousand boxes' animations takes a few tens of milliseconds; a pass over all of them for
-  // each start took seconds
+  // Laying out and starting these animations takes tens of milliseconds. A full scan per start took seconds.
   expect(longest).toBeLessThan(1500);
   expect(await page.evaluate(() => (window as any).__e2eDead)).toBeUndefined();
 });
 
-/** A pointer's hover, of both kinds. */
 const HOVER_TYPES = ['pointerover', 'pointerout', 'pointerenter', 'pointerleave', 'mouseover', 'mouseout', 'mouseenter', 'mouseleave'];
 
 test('a hover the widget\'s own content makes under a resting pointer waits for the CPU quota, and a press still runs at once', async({page, browserName}) => {
   // Firefox fires no hover for content moving under a pointer at rest: there is none for the quota to hold
   test.skip(browserName === 'firefox', 'no hover under a resting pointer');
   await open(page, 'compat/calculator');
-  // three strips sliding under the pointer: each crossing is an out, an over, a leave and an enter of each kind, and
-  // every one of them works 100 ms
   await runWidget(page, `<style>body{margin:0}#f{position:relative;height:200px;overflow:hidden}
     @keyframes slide{from{left:-60px}to{left:300px}}.s{position:absolute;top:0;width:60px;height:200px;background:#ccc;animation:slide .3s linear infinite}</style>
     <div id="f"><div class="s"></div><div class="s" style="animation-delay:-.1s"></div><div class="s" style="animation-delay:-.2s"></div></div>
@@ -3008,7 +2776,6 @@ test('a hover the widget\'s own content makes under a resting pointer waits for 
   const strips = await centreOf(page, '#f');
   const button = await centreOf(page, '#b');
   await page.mouse.move(strips.x, strips.y);
-  // the strips set off hover under the resting pointer: the page fires it, whatever the widget does with it
   await page.waitForTimeout(500);
   await page.evaluate((types) => {
     const w = window as any;
@@ -3018,7 +2785,6 @@ test('a hover the widget\'s own content makes under a resting pointer waits for 
   await page.waitForTimeout(2500);
   expect(await page.evaluate(() => (window as any).__e2eHovers)).toBeGreaterThan(0);
   const before = Date.now();
-  // straight to the button: the move's own hover is the widget's last before the press
   await page.mouse.move(button.x, button.y, {steps: 1});
   await page.mouse.down();
   const pressed = () => widgetLogs(page).then((lines) => lines.find((line) => line.startsWith('pressed')));
@@ -3026,8 +2792,6 @@ test('a hover the widget\'s own content makes under a resting pointer waits for 
   expect(Date.now() - before).toBeLessThan(1000);
   await page.mouse.up();
   const runs = Number((await pressed()).split(' ')[1]);
-  // 300 ms of every second (Firefox's asyncify build is charged half its time: 600 ms): some 9 runs of 100 ms in 3 s (18),
-  // never the 30 the strips set off
   expect(runs).toBeGreaterThan(0);
   expect(runs).toBeLessThan(15);
   expect(await page.evaluate(() => (window as any).__e2eDead)).toBeUndefined();
@@ -3044,7 +2808,6 @@ test('lifecycle loops (a toggle flipping open, an animationend restarting its an
       d.open = true;
       console.log('up');
     </script>`, 1);
-  // the page stays responsive while the loops run
   const gap = await longestHoldDuring(page, () => page.waitForTimeout(2000));
   expect(gap).toBeLessThan(500);
   const at = await centreOf(page, '#b');

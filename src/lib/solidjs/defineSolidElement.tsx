@@ -24,46 +24,8 @@ type CustomElementComponent<ObservedAttribute extends string, Props, Controls = 
 export type DefinedSolidElement<ObservedAttribute extends string = string, Props extends Object = {}, Controls = {}> = ReturnType<typeof defineSolidElement<Props, ObservedAttribute, Controls>>;
 
 /**
- * Defines an HMR capable custom element with solid-js rendering
- *
- * Don't forget to add `if(import.meta.hot) import.meta.hot.accept();` in the file you're
- * declaring the component to take advantage of Hot Module Replacement
- *
- * Note that it might still need a refresh if you change other parameters except the component logic
- *
- * @example
- * // my-element.tsx
- * const MyElement = defineSolidElement({
- *   name: 'my-element',
- *   observedAttributes: ['size', 'something-else'],
- *   // props and attributes are reactive mutable stores, meaning you can also mutate them directly
- *   component: (props: {fancyProp: Date}, attributes, controls: {someAction: () => void}) => {
- *     // component logic in here
- *
- *     // expose some methods to the element
- *     controls.someAction = () => setInternalSignal('to something');
- *
- *     return <>...</>;
- *   }
- * });
- *
- * // used-in-file.ts
- *
- * // Some imports might break the HMR, so you can provide this hot reload guard to prevent page reload
- * import SolidJSHotReloadGuardProvider from '@lib/solidjs/hotReloadGuardProvider';
- *
- * const el = new MyElement;
- * el.feedProps({fancyProp: new Date});
- * el.HotReloadGuard = SolidJSHotReloadGuardProvider;
- *
- * // Append to DOM after feeding the props, unless it relies solely on attributes, or handles undefined props
- * otherElement.append(el);
- *
- * // Can use attributes if you want
- * el.setAttribute('size', '400');
- *
- * // Use internal methods through the `controls` property
- * el.controls.someAction();
+ * Defines an HMR capable custom element with solid-js rendering. Add `if(import.meta.hot) import.meta.hot.accept();` to the declaring file; a change of anything but the component logic still needs a refresh.
+ * Imports that break HMR are avoided with `el.HotReloadGuard = SolidJSHotReloadGuardProvider`. Feed props before appending to the DOM, unless it relies on attributes only.
  */
 export default function defineSolidElement<Props extends Object, ObservedAttribute extends string, Controls = {}>({
   name,
@@ -71,8 +33,6 @@ export default function defineSolidElement<Props extends Object, ObservedAttribu
   observedAttributes = [],
   shadow = false
 }: Args<ObservedAttribute, Props, Controls>) {
-  //
-  // When the module is hot replaced
   if(customElements.get(name)) {
     const previousElementClass = customElements.get(name) as typeof SolidElement;
     previousElementClass.swapComponentFromHMR(component);
@@ -96,10 +56,6 @@ export default function defineSolidElement<Props extends Object, ObservedAttribu
     private disposeContent?: () => void;
     private disposeStores?: () => void;
 
-    /**
-     * Persist props when the component gets mounted / unmounted and allow initialization before the element
-     * is added to the DOM
-     */
     private savedProps = ((self: typeof this) => ({
       get element() {
         return self;
@@ -110,9 +66,6 @@ export default function defineSolidElement<Props extends Object, ObservedAttribu
 
     public HotReloadGuard?: typeof SolidJSHotReloadGuardProvider;
 
-    /**
-     * For HMR
-     */
     public static Component = component;
 
     public static swapComponentFromHMR(newComponent: CustomElementComponent<ObservedAttribute, Props, Controls>) {
@@ -152,7 +105,7 @@ export default function defineSolidElement<Props extends Object, ObservedAttribu
     }
 
     attributeChangedCallback(name: ObservedAttribute, _oldValue: string, newValue: string) {
-      this.attributesStore[name] = newValue; // Let's hope this will not trigger infinite loops, as the values are compared before updates
+      this.attributesStore[name] = newValue;
     }
 
     public get props() {
@@ -196,7 +149,6 @@ export default function defineSolidElement<Props extends Object, ObservedAttribu
     private mount() {
       let savedAttributes: AttributesRecord<ObservedAttribute>;
 
-      // can happen only on hmr
       if(this.disposeStores) savedAttributes = unwrap(this.attributesStore);
 
       this.unmount();
@@ -217,7 +169,7 @@ export default function defineSolidElement<Props extends Object, ObservedAttribu
 
       this.disposeStores = this.disposeContent = undefined;
 
-      this.mountPoint.replaceChildren(); // Don't leave trash in there
+      this.mountPoint.replaceChildren();
     }
 
     get [Symbol.toStringTag]() {

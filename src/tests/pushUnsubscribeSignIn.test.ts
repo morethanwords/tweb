@@ -1,6 +1,3 @@
-// A tab opened with nobody signed in removes the browser's push subscription in the background. Waiting for the
-// service worker takes a while, and a sign-in that finishes meanwhile registers that very subscription: it must stay.
-
 vi.mock('@lib/apiManagerProxy', () => ({default: {}}));
 vi.mock('@lib/accounts/accountController', () => ({default: {}}));
 vi.mock('@components/appNavigationController', () => ({default: {}}));

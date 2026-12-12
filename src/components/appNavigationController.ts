@@ -19,10 +19,7 @@ export type NavigationItem = {
     'settings-popup' | 'profile-popup' | 'settings-search' | 'monoforum' | 'inline-message-input' | 'browser' |
     'ai-send-style' | 'theme-chooser' | 'drag',
   onPop: (canAnimate: boolean) => boolean | void,
-  /**
-   * Closes it whatever it is doing - before it ever showed, in the middle of a move - settling once it is
-   * gone, for what may not wait for it to accept onPop (an account switch).
-   */
+  /** Closes it whatever it is doing (before it showed, mid-move), settling once it is gone: for what may not wait for it to accept onPop (an account switch) */
   closeOutright?: () => Promise<void>,
   onEscape?: (event: KeyboardEvent) => boolean,
   noHistory?: boolean,
@@ -60,7 +57,6 @@ export class AppNavigationController {
   private modificationBusy: boolean;
   private modificationResolve: () => void;
   public onHashChange: () => void;
-  /** the app leaves the page itself (a reload, another address): it is not for the user to stay */
   public leaving: boolean;
 
   constructor() {
@@ -80,24 +76,16 @@ export class AppNavigationController {
     history.scrollRestoration = 'manual';
 
     if(USE_NAVIGATION_API) {
-      // * push init state
-      // if(USE_NAVIGATION_API) {
-      //   this.debug && this.log('push');
-      //   history.pushState(this.id, '', new URL(location.href));
-      // }
-
       navigation.addEventListener('navigate', this.onNavigate);
     } else {
       window.addEventListener('popstate', this.onPopState);
 
-      // * push init state (KEEPS_BACK)
-      if(!USE_NAVIGATION_API/*  || true */ && KEEPS_BACK) {
+      if(!USE_NAVIGATION_API && KEEPS_BACK) {
         this.pushState();
       }
     }
 
-    // Follow the active app window so Esc / back-navigation keys keep working when the client is
-    // popped into a Document PiP window (its key events fire on the PiP window, not the tab's).
+    // follow the active app window: in a Document PiP window the key events fire there
     bindActiveWindowListener((w) => w, 'keydown', this.onKeyDown, {capture: true, passive: false});
 
     if(IS_MOBILE_SAFARI) {
@@ -109,7 +97,6 @@ export class AppNavigationController {
   private onNavigate = (event: NavigationEvent) => {
     this.modificationResolve?.();
     const log = this.log.bindPrefix('navigate');
-    // debugger;
     log(event, navigation.currentEntry);
 
     const fixHashIfNeeded = () => {
@@ -118,7 +105,7 @@ export class AppNavigationController {
         event.navigationType === 'traverse' &&
         (destinationHash !== this.currentHash || isOtherAccountURL(event.destination.url))
       ) {
-        this.modifyHistoryFromEvent(() => { // * fix hash
+        this.modifyHistoryFromEvent(() => {
           log('will fix hash', destinationHash, this.currentHash);
           return this.replaceState();
         });
@@ -151,7 +138,7 @@ export class AppNavigationController {
         handler: () => {
           log('push-like intercepted');
         },
-        focusReset: 'manual', // * prevent losing focus
+        focusReset: 'manual',
         scroll: 'manual'
       });
       return;
@@ -174,27 +161,14 @@ export class AppNavigationController {
     }
 
     let hash = url.hash;
-    // * don't set old hash if we're going back
     if(event.destination.index < navigation.currentEntry.index) {
       hash = this.currentHash;
       fixHashIfNeeded();
     }
     this._onPopState(hash, 0);
-
-    // ! commented because it will still require a click after every back
-    // this.modifyHistoryFromEvent(() => {
-    //   const entries = navigation.entries().filter((entry) => entry.getState() === this.id);
-    //   const currentEntryIndex = entries.findIndex((entry) => entry.key === navigation.currentEntry.key);
-    //   log('entries', entries, currentEntryIndex);
-    //   if(currentEntryIndex < 1) {
-    //     log('push state because no entry left with this id');
-    //     this.pushState();
-    //   }
-    // });
   };
 
   private onPopState = (e: PopStateEvent) => {
-    // * the step back an item closed otherwise took (onItemDeleted, !KEEPS_BACK)
     if(!KEEPS_BACK && this.ignoreNextNavigations[0] === 'traverse') {
       this.ignoreNextNavigations.shift();
       return;
@@ -217,20 +191,18 @@ export class AppNavigationController {
     this.debug && this.log('popstate', this.isPossibleSwipe, hash, id);
     if(hash !== this.currentHash) {
       this.debug && this.log.warn(`hash changed, new=${hash}, current=${this.currentHash}, overridden=${this.overriddenHash}`);
-      // fix for returning to wrong hash (e.g. chat -> archive -> chat -> 3x back)
       if((USE_NAVIGATION_API || id === this.id) && this.overriddenHash && this.overriddenHash !== hash) {
         this.overrideHash(this.overriddenHash, true);
-      } else if(id/*  === this.id */ && !this.overriddenHash && hash) {
+      } else if(id && !this.overriddenHash && hash) {
         this.overrideHash(undefined, true);
       } else {
         this.currentHash = hash;
         this.onHashChange?.();
-        // this.replaceState();
         return;
       }
     }
 
-    if(!USE_NAVIGATION_API && id !== this.id/*  && !this.navigations.length */ && KEEPS_BACK) {
+    if(!USE_NAVIGATION_API && id !== this.id && KEEPS_BACK) {
       this.pushState();
 
       if(!this.navigations.length) {
@@ -248,7 +220,6 @@ export class AppNavigationController {
     this.popping = true;
     this.handleItem(item, this.navigations.length);
     this.popping = false;
-    // this.pushState(); // * prevent adding forward arrow
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
@@ -273,44 +244,9 @@ export class AppNavigationController {
         }, 100);
       }, {passive: true, once: true});
     }
-
-    /* const detach = () => {
-      window.removeEventListener('touchend', onTouchEnd);
-      window.removeEventListener('touchmove', onTouchMove);
-    };
-
-    let moved = false;
-    const onTouchMove = (e: TouchEvent) => {
-      this.debug && this.log('touchmove');
-      if(e.touches.length > 1) {
-        detach();
-        return;
-      }
-
-      moved = true;
-    };
-
-    const onTouchEnd = (e: TouchEvent) => {
-      this.debug && this.log('touchend');
-      if(e.touches.length > 1 || !moved) {
-        detach();
-        return;
-      }
-
-      isPossibleSwipe = true;
-      doubleRaf().then(() => {
-        isPossibleSwipe = false;
-      });
-
-      detach();
-    };
-
-    window.addEventListener('touchend', onTouchEnd, options);
-    window.addEventListener('touchmove', onTouchMove, options); */
   };
 
   public overrideHash(hash: string = '', forceReplace?: boolean) {
-    // return;
     if(hash && hash[0] !== '#') hash = '#' + hash;
     else if(hash === '#') hash = '';
 
@@ -322,16 +258,15 @@ export class AppNavigationController {
     this.modifyHistoryFromEvent(() => {
       return this.replaceState();
     });
-    // this.pushState();
   }
 
   private handleItem(item: NavigationItem, wasIndex = this.navigations.indexOf(item)) {
     const good = item.onPop(!this.manual ? false : undefined);
     this.debug && this.log('popstate, navigation:', item, this.navigations);
-    if(good === false) { // insert item on the same place, because .push can have different index if new item has appeared
+    if(good === false) {
       this.spliceItems(Math.min(this.navigations.length, wasIndex), 0, item);
     } else if(!item.noBlurOnPop) {
-      blurActiveElement(); // no better place for it
+      blurActiveElement();
     }
 
     if(good !== false) {
@@ -361,11 +296,6 @@ export class AppNavigationController {
         this.ignoreNextNavigations.unshift('traverse');
         if(USE_NAVIGATION_API) {
           return navigation.back();
-          // const entries = navigation.entries().reverse().filter((entry) => entry.getState() === this.id);
-          // const currentEntryIndex = entries.findIndex((entry) => entry.key === navigation.currentEntry.key);
-          // if(currentEntryIndex !== -1) entries.splice(0, currentEntryIndex);
-          // // navigation.traverseTo((entries[1] || entries[0]).key);
-          // navigation.traverseTo(entries[currentEntryIndex === 0 ? 1 : 0].key);
         } else {
           history.back();
         }
@@ -402,11 +332,8 @@ export class AppNavigationController {
     }
 
     this.manual = true;
-    // ! commented because 'popstate' event will be fired with delay
-    // if(index !== (this.navigations.length - 1)) {
     this.spliceItems(index, 1);
     this.handleItem(item, index);
-    // }
   }
 
   private onItemAdded(item: NavigationItem) {
@@ -462,7 +389,7 @@ export class AppNavigationController {
     }
 
     if(USE_NAVIGATION_API) {
-      return navigation.navigate(url/* url.hash || '#' */, {state: this.id, history: 'replace'});
+      return navigation.navigate(url, {state: this.id, history: 'replace'});
     } else {
       history.replaceState(this.id, '', url);
     }
@@ -502,11 +429,7 @@ export class AppNavigationController {
     };
   }
 
-  /**
-   * One change of the history at a time: the next waits for the `navigate` event of the navigation `callback` started.
-   * One that started none, or whose navigation failed before its event, holds nothing up - the reload that locks the
-   * app with its passcode or logs it out waits here too.
-   */
+  /** One change of the history at a time: the next waits for the `navigate` event of the navigation `callback` started. One that started none holds nothing up */
   private modifyHistoryFromEvent(callback?: () => NavigationResult | void) {
     if(!USE_NAVIGATION_API) {
       callback?.();
@@ -526,7 +449,7 @@ export class AppNavigationController {
       }
 
       const resolve = this.modificationResolve = () => {
-        if(this.modificationResolve !== resolve) { // * its event has come already
+        if(this.modificationResolve !== resolve) {
           return;
         }
 
@@ -539,6 +462,7 @@ export class AppNavigationController {
 
       const result = callback();
       if(result) {
+        // A failed navigation can reject before `navigate` fires, so release the queue here too.
         result.committed.catch(resolve);
       } else {
         resolve();
@@ -555,7 +479,6 @@ export class AppNavigationController {
     return index === -1 ? undefined : {index, item: this.navigations[index]};
   }
 
-  /** The first entry its owner put up: the one that tagged its entries with `context` */
   public findItemByContext(context: NavigationItem['context']) {
     return this.findItem((item) => item.context === context);
   }
@@ -568,7 +491,6 @@ export class AppNavigationController {
     try {
       const now = Date.now();
       const reloadedAt = +window.sessionStorage.getItem(key) || 0;
-      // * a time ahead of the clock (set back since) counts as just now
       if(now - reloadedAt < interval) {
         return false;
       }
@@ -580,7 +502,6 @@ export class AppNavigationController {
     }
   }
 
-  /** A turn taken (takeReloadTurn) for a reload that did not happen: the next one does not wait for it */
   public releaseReloadTurn(key: string) {
     try {
       window.sessionStorage.removeItem(key);
@@ -588,7 +509,7 @@ export class AppNavigationController {
   }
 
   public reload(urlOrRemoveHash?: boolean | URL) {
-    this.spliceItems(0, Infinity); // * clear the stack
+    this.spliceItems(0, Infinity);
     if(typeof(urlOrRemoveHash) === 'boolean') {
       urlOrRemoveHash && this.overrideHash();
     } else {
@@ -626,9 +547,6 @@ export class AppNavigationController {
     } catch(e) {}
   }
 
-  /**
-   * Better to call from event
-   */
   public focus() {
     window.focus();
   }

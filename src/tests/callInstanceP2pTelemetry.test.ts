@@ -1,8 +1,3 @@
-/*
- * What a 1-on-1 call reports about itself: signal bars while it runs, the
- * low-battery flag, and the stats log uploaded after it (phone.saveCallDebug,
- * phone.saveCallLog when the server asks for the full log).
- */
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {gunzipSync} from 'fflate';
 
@@ -113,7 +108,6 @@ describe('P2P signal bars', () => {
 
     await vi.advanceTimersByTimeAsync(3000);
 
-    // 48 kbps of estimated bandwidth, audio only: full bars, announced once.
     expect(instance.signalBars).toBe(4);
     expect(onBars).toHaveBeenCalledTimes(1);
     expect(onBars).toHaveBeenCalledWith(4);
@@ -134,8 +128,6 @@ describe('P2P signal bars', () => {
 
     expect(instance.signalBars).toBeUndefined();
 
-    // The stats keep polling while it reconnects; their readings are the
-    // broken path's and must not be what the call shows once it is back.
     await vi.advanceTimersByTimeAsync(3000);
     expect(instance.signalBars).toBeUndefined();
   });

@@ -1,8 +1,3 @@
-/*
- * A gift to a channel is told to the channel's admin in the chat with Telegram. The gift card and its popup take the
- * gift from that notice: it is the channel's gift, sent by the one the notice names (as Telegram Desktop shows it, and
- * as the channel's profile lists the same gift) - never a gift from Telegram, nor the admin's own.
- */
 import '@helpers/peerIdPolyfill';
 import {makeGiftsManager} from '@/tests/helpers/giftsManager';
 import {SERVICE_PEER_ID} from '@appManagers/constants';
@@ -80,7 +75,6 @@ describe('a gift notice', () => {
     }));
 
     expect(wrapped.input).toBeUndefined();
-    // * an open popup of it hears of every gift's change: none of them is its
     let matches: boolean;
     expect(() => matches = inputStarGiftEquals(wrapped, {_: 'inputSavedStarGiftUser', msg_id: 7002})).not.toThrow();
     expect(matches).toBe(false);

@@ -1,16 +1,6 @@
-/**
- * Who a call has invited and is not in it yet - tdesktop's `Data::Session::_invitedToCallUsers`
- * (data_session.cpp:1605) with the outgoing invitation messages `Calls::Instance` keeps beside it
- * (calls_instance.cpp:1052). Kept apart from the call's participants, their count, sources and media: a row
- * here is only "invited" or "calling...", and goes once the person joins.
- *
- * - a legacy video chat registers every user it asks the server to invite, before asking, as invited;
- * - a conference registers a user the server took an invitation for as calling, with the outgoing invitation
- *   message(s) of the answer, before the answer's updates are applied; the 1-on-1's other side, carried into
- *   the conference made from it, as calling with no message;
- * - an edit of an outgoing invitation message (declined, missed, answered) turns calling into invited; its
- *   deletion removes the row. Nothing expires by the clock.
- */
+// tdesktop's `_invitedToCallUsers` plus the outgoing invitation messages, apart from the call's participants: a row is only "invited"
+// or "calling..." and goes once the person joins; nothing expires by the clock. An edit of an outgoing invitation message
+// (declined, missed, answered) turns calling into invited; its deletion removes the row.
 
 import type {GroupCallId} from '@appManagers/appGroupCallsManager';
 import deepEqual from '@helpers/object/deepEqual';
@@ -18,7 +8,6 @@ import deepEqual from '@helpers/object/deepEqual';
 export type GroupCallPendingInviteEntry = {
   peerId: PeerId,
   calling: boolean,
-  /** The outgoing invitation messages of a conference (server ids of the private chat with `peerId`). */
   outgoingMessageIds: number[]
 };
 
@@ -29,13 +18,10 @@ export type GroupCallPendingInvitesSnapshot = {
   invites: GroupCallPendingInviteEntry[]
 };
 
-/** A pending row as the call's screen shows it (GroupCallInstance.getPendingInvites). */
 export type GroupCallPendingInvite = {
   peerId: PeerId,
   calling: boolean,
-  /** "Stop calling": a conference still calling them through an invitation message. */
   canStopCalling: boolean,
-  /** "Discard invite": a conference that sent them an invitation message. */
   canDiscard: boolean
 };
 
@@ -97,7 +83,6 @@ export default class PendingInvitesStore {
     this.changed(call);
   }
 
-  /** Calling becomes invited; an invited row stays as it is. */
   public stopCalling(groupCallId: GroupCallId, peerId: PeerId) {
     const call = this.calls.get('' + groupCallId);
     const entry = call?.entries.get(peerId);
@@ -118,7 +103,6 @@ export default class PendingInvitesStore {
     this.changed(call);
   }
 
-  /** An outgoing invitation message to `peerId` was edited, whatever it says now. */
   public stopCallingByMessage(peerId: PeerId, messageId: number) {
     for(const call of this.calls.values()) {
       const entry = call.entries.get(peerId);
@@ -128,10 +112,7 @@ export default class PendingInvitesStore {
     }
   }
 
-  /**
-   * Messages deleted, by the server ids of private chats and basic groups - which are the account's, so a batch
-   * names no chat: a row goes with any of its invitation messages.
-   */
+  /** Server ids of private chats and basic groups are the account's, so a batch names no chat: a row goes with any of its messages. */
   public removeByMessages(messageIds: number[]) {
     if(!messageIds.length || !this.calls.size) {
       return;
@@ -147,7 +128,6 @@ export default class PendingInvitesStore {
     }
   }
 
-  /** The call is over: its rows go, with no word about it (nothing shows a call that ended). */
   public dropCall(groupCallId: GroupCallId) {
     this.calls.delete('' + groupCallId);
   }
@@ -162,10 +142,7 @@ export default class PendingInvitesStore {
   }
 }
 
-/**
- * A call's copy of the store's rows, in the tab: the latest snapshot of the call wins, and a row put in here
- * at once (the 1-on-1's other side at a hand-off) stands until the store has it, or has refused it.
- */
+/** The latest snapshot of the call wins; a row put in here at once stands until the store has it or has refused it. */
 export class PendingInvitesMirror {
   /** The call the rows are of, and the store's revision they were taken at: a revision orders one call's snapshots only */
   private groupCallId: string;
@@ -192,12 +169,10 @@ export class PendingInvitesMirror {
     this.groupCallId = id;
     this.revision = snapshot.revision;
     this.entries = snapshot.invites;
-    // * a local row the store has now is the store's
     this.local = this.local.filter((entry) => !this.entries.some((existing) => existing.peerId === entry.peerId));
     return !deepEqual(before, this.list());
   }
 
-  /** The store has had its word on a local row: it is the store's from now on. Whether the rows changed. */
   public forgetLocal(peerId: PeerId) {
     const length = this.local.length;
     this.local = this.local.filter((entry) => entry.peerId !== peerId);

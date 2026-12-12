@@ -1,19 +1,3 @@
-/*
- * What the 1-on-1 call panel says about the call's quality, rendered from a call instance the way
- * the panel really reads it (`signalBars` and its event, the other side's MediaState):
- *
- * - four signal bars in front of the duration while the call is connected — tdesktop
- *   `Calls::SignalBars`, Android `VoIPTimerView` — counted in words for a screen reader;
- * - at no bars, iOS's weak-signal state: the "Weak network signal" pill and the warm palette
- *   (`PrivateCallScreen`: `quality <= 0.2`);
- * - "<name>'s battery is low" when the other side says so (tdesktop `createRemoteLowBattery`);
- * - and, closed while the call goes on, nothing of it keeps running: the duration's timer, the icons' animations.
- *
- * The pills never leave the DOM, so they stay hidden from assistive technology and announce
- * themselves through a status region while shown. How any of it looks is the sandbox stories'
- * business (`call/active`, `call/activeWeakSignal`, `call/activeRemoteLowBattery`).
- */
-
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';
@@ -22,7 +6,6 @@ const mocks = vi.hoisted(() => ({
   dispose: undefined as (() => void) | undefined,
   hide: undefined as ReturnType<typeof import('vitest').vi.fn> | undefined,
   groupCallPopupShown: false,
-  // * what the popup runs as it closes
   onClose: undefined as (() => void) | undefined,
   icons: [] as {destroyed: boolean}[]
 }));
@@ -170,7 +153,6 @@ vi.mock('@lib/richTextProcessor/wrapEmojiText', () => ({
   default: (text: string) => document.createTextNode(text)
 }));
 
-// The pills' scale-in is CSS; the class it hangs on is what the panel decides.
 vi.mock('@components/singleTransition', () => ({
   default: ({element, className, forwards}: {element: HTMLElement, className: string, forwards: boolean}) => {
     element.classList.toggle(className, forwards);
@@ -330,7 +312,6 @@ describe('call panel signal bars', () => {
     instance.setSignalBars(4);
     expect(bars().hidden).toBe(false);
 
-    // a dropped transport is "Connecting..." again, with no reception to speak of
     instance.setState(CALL_STATE.CONNECTING);
     expect(bars().hidden).toBe(true);
     instance.setState(CALL_STATE.CONNECTED);
@@ -442,7 +423,6 @@ describe('call panel becoming a conference', () => {
   const ours = {isClosing: false, id: 'ours'};
   const theirs = {isClosing: false, id: 'theirs'};
 
-  // * Add People: ours is shown as the 1-on-1 ends here; then the other side's upgrade wins over it
   function upgradeLosingToTheirs(oursPanelOpen: boolean) {
     open({conferenceSupported: true});
     (callsController as any).dispatchEvent('conferenceMigration', {instance, state: 'started'});
@@ -477,14 +457,12 @@ describe('call panel closing', () => {
     mocks.onClose();
     mocks.dispose();
     mocks.dispose = undefined;
-    // * nothing updates a closed panel's description: its timer would tick for good, one more for every opening
     expect(detach).toHaveBeenCalled();
     expect(mocks.icons.every((icon) => icon.destroyed)).toBe(true);
     detach.mockRestore();
   });
 
   it('leaves no duration ticking when the call changes while the panel fades out', () => {
-    // * the intervals started and not stopped
     const ticking = new Set<number>();
     const {setInterval, clearInterval} = window;
     vi.spyOn(window, 'setInterval').mockImplementation(((...args: Parameters<typeof setInterval>) => {
@@ -499,7 +477,6 @@ describe('call panel closing', () => {
     open();
 
     mocks.onClose();
-    // * the popup takes its content away a moment after it closes; the call goes on meanwhile
     instance.setRemoteMediaState({muted: true});
     mocks.dispose();
     mocks.dispose = undefined;

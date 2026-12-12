@@ -1,9 +1,3 @@
-/*
- * Call tests — shared-key derivation correctness (sender encrypts to N
- * recipients, each recovers the same group_shared_key) plus per-frame
- * encrypt/decrypt round-trip with signature + replay protection.
- */
-
 import {beforeAll, describe, it, expect} from 'vitest';
 import {
   ActiveEpoch,
@@ -30,10 +24,6 @@ import {SharedKey} from '../tlTypes';
 
 beforeAll(() => ensureCryptoReady());
 
-// Build a SharedKey for a fixed set of recipients (Ed25519 pubkeys).
-// Mirrors the sender-side algorithm from Encryption.md "Shared Key Encryption":
-// generate an Ed25519 ephemeral keypair, derive per-recipient shared secrets
-// via the domain-separated `compute_shared_secret` (HMAC-mixed ECDH).
 async function buildSharedKey(
   recipients: {userId: bigint; ed25519PublicKey: Uint8Array}[]
 ): Promise<{rawGroupSharedKey: Uint8Array; sharedKey: SharedKey}> {
@@ -82,13 +72,11 @@ describe('deriveGroupSharedKey', () => {
 
     const blockHash = randomBytes(32);
 
-    // v0: each recipient recovers the raw key directly.
     const aliceRaw = await deriveGroupSharedKey(aliceUserId, alice, sharedKey, blockHash, false);
     const bobRaw = await deriveGroupSharedKey(bobUserId, bob, sharedKey, blockHash, false);
     expect(bytesToHex(aliceRaw)).toBe(bytesToHex(rawGroupSharedKey));
     expect(bytesToHex(bobRaw)).toBe(bytesToHex(rawGroupSharedKey));
 
-    // v1: HMAC-SHA512(raw, blockHash)[0:32]
     const aliceV1 = await deriveGroupSharedKey(aliceUserId, alice, sharedKey, blockHash, true);
     const bobV1 = await deriveGroupSharedKey(bobUserId, bob, sharedKey, blockHash, true);
     expect(bytesToHex(aliceV1)).toBe(bytesToHex(bobV1));
@@ -134,9 +122,7 @@ describe('encryptPacket / decryptPacket', () => {
     ]);
 
     const data = new Uint8Array([
-      // 4-byte unencrypted prefix (pretend it's an RTP header)
       0x80, 0x60, 0x00, 0x01,
-      // payload
       0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80
     ]);
 
@@ -161,10 +147,6 @@ describe('encryptPacket / decryptPacket', () => {
     expect(bytesToHex(decoded.epochHash)).toBe(bytesToHex(epoch.epochHash));
   });
 
-  // Pins the wire format part by part, each recomputed with the plain
-  // primitives (header_b slots with encryptHeader from the raw epoch key, not
-  // the header key encryptPacket caches on the epoch), at sizes on both sides
-  // of the aes-js / Web Crypto split.
   it('lays a frame out as the wire format says — every part recomputable from the spec', async() => {
     const MAGIC_CALL_PACKET = int32LeToBytes(0x40a6bee9);
     const MAGIC_CALL_PACKET_LARGE_MSG_ID = int32LeToBytes(0x1ce56c2d);
@@ -206,7 +188,6 @@ describe('encryptPacket / decryptPacket', () => {
         concatBytes(MAGIC_CALL_PACKET, headerA, prefix)
       );
       expect(bytesToHex(payload)).toBe(bytesToHex(concatBytes(int32LeToBytes(7), int32LeToBytes(seqno), data.subarray(prefixLength))));
-      // Ed25519 is deterministic: the same message signs to the same bytes.
       expect(bytesToHex(signature)).toBe(bytesToHex(key.sign(concatBytes(MAGIC_CALL_PACKET_LARGE_MSG_ID, largeMsgId))));
       for(let i = 0; i < epochs.length; i++) {
         const expected = await encryptHeader(oneTimeSecret, encryptedPacket, epochs[i].groupSharedKey);
@@ -274,7 +255,6 @@ describe('encryptPacket / decryptPacket', () => {
       seqno: 0
     });
 
-    // Signature is the last 64 bytes BEFORE the 4-byte trailer.
     const tampered = new Uint8Array(packet);
     const sigPos = tampered.length - 4 - 64;
     tampered[sigPos] ^= 0x01;
@@ -339,8 +319,6 @@ describe('encryptPacket / decryptPacket', () => {
   });
 });
 
-// tdlib CallEncryption::check_not_seen / mark_as_seen: a 1024-wide window per
-// (sender, channel) that rejects duplicates and anything older than the window.
 describe('ReplayState', () => {
   const pub = (fill: number) => PrivateKey.fromSeed(new Uint8Array(32).fill(fill)).publicKey();
   const windowOf = (replay: ReplayState, sender: PublicKey, channelId: number) =>
@@ -382,7 +360,6 @@ describe('ReplayState', () => {
     const window = windowOf(replay, alice, 0)!;
     expect(window.seen.size).toBe(1024);
     expect(window.max).toBe(3000);
-    // What the window slid past is "too old", never "not yet seen".
     expect(() => replay.checkAndMark(alice, 0, 3000 - 1024)).toThrow(/older than window/);
     expect(() => replay.checkAndMark(alice, 0, 3000 - 1023)).toThrow(/already seen/);
 
@@ -410,13 +387,9 @@ describe('ReplayState', () => {
 describe('utility: ed25519SkToCurve25519', () => {
   it('matches sodium roundtrip', () => {
     const sk = PrivateKey.fromSeed(new Uint8Array(32).fill(99));
-    // ed-sk → curve-sk must agree with using crypto_sign_ed25519_pk_to_curve25519
-    // for the corresponding pub.
     const curveSk = ed25519SkToCurve25519(
-      // Trust the class internals: we don't expose the raw secret, but the
-      // round-trip is the property we care about here.
       (sk as unknown as {secretKey: Uint8Array}).secretKey ||
-        new Uint8Array(64) /* tslint quiet */
+        new Uint8Array(64)
     );
     expect(curveSk.length).toBe(32);
   });

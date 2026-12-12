@@ -13,25 +13,19 @@ import {canonicalTonAddress} from '@lib/wallet/transferMessages';
 /** a chain's clock and this device's may differ: a settled transfer may be dated a little before it was sent */
 const SETTLED_CLOCK_SKEW = 15;
 
-/**
- * The amount is this row's: the very amount it sent, or for the whole balance, one off the quote by no more than
- * the fee the transfer paid (that fee is what took the quote's place)
- */
 function isSettledAmount(transaction: WalletTransaction, pending: WalletPendingTransfer) {
   const amount = bigInt(absNanos(transaction.amount)), sent = bigInt(pending.nanograms);
   if(!pending.sendAll) {
     return amount.equals(sent);
   }
 
+  // A whole-balance quote can differ from what arrived because the chain takes the actual fee.
   return amount.subtract(sent).abs().lesserOrEquals(bigInt(absNanos(transaction.fee || 0)));
 }
 
 /**
- * The transaction a "Sending" row turned into, once the row left. A row whose receipt was matched knows it exactly
- * (`settledId`: the store's match of its message). One settled without a receipt is the one after the send that
- * went the same way to the same address with its amount (`isSettledAmount`) or its collectible — and only when
- * exactly one did: two such transfers to one address stay "Sending" rather than show the other one. A row that
- * failed became nothing: a later transfer of the same kind is another attempt, never its outcome.
+ * The transaction a "Sending" row turned into. Without a receipt it is matched by address and amount (or
+ * collectible) and only when exactly one candidate fits; a failed row becomes nothing, never a later transfer.
  */
 export function findSettledTransfer(transactions: WalletTransaction[], pending: WalletPendingTransfer, settledId?: string) {
   if(settledId) {

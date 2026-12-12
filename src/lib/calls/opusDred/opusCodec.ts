@@ -1,20 +1,9 @@
-/**
- * libopus with DRED (src/vendor/opus-dred) driven from JavaScript: encoders,
- * decoders and DRED decoders over one WebAssembly instance, which keeps the
- * neural weights libopus reads in place for as long as it lives.
- *
- * No imports and nothing a worker scope lacks: the calls' frame transform
- * workers run it, and the unit tests load the same binary in Node.
- */
+// No imports and nothing a worker scope lacks: the frame transform workers run it, and the unit tests load the same binary in Node.
 
 export const OPUS_SAMPLE_RATE = 48000;
-/** The longest packet Opus has: 120 ms. */
 export const OPUS_MAX_PACKET_SAMPLES = 5760;
-// What a packet of 120 ms takes at most (RFC 6716: 1275 bytes a frame, 48 frames
-// of 2.5 ms in one packet are never longer in practice than this).
 const MAX_PACKET_BYTES = 4000;
 
-/** libopus's constants (include/opus_defines.h) the calls use. */
 export const OpusConst = {
   OK: 0,
   APPLICATION_VOIP: 2048,
@@ -64,10 +53,7 @@ export class OpusError extends Error {
   }
 }
 
-/**
- * One instance of the library. Its scratch buffers carry a packet in and the
- * audio out of every call, so what it hands back is a copy.
- */
+/** Its scratch buffers carry a packet in and the audio out of every call, so what it hands back is a copy. */
 export default class OpusLibrary {
   private exports: OpusExports;
   private weightsPointer = 0;
@@ -80,7 +66,6 @@ export default class OpusLibrary {
   private floats: Float32Array;
   private ints: Int32Array;
 
-  /** `weights`: the blob of src/vendor/opus-dred; without it nothing neural runs. */
   constructor(module: WebAssembly.Module, weights?: ArrayBuffer) {
     const exports = new WebAssembly.Instance(module, {}).exports as unknown as OpusExports;
     exports._initialize();
@@ -231,13 +216,11 @@ export class OpusEncoder {
     return value;
   }
 
-  /** Gives the encoder the neural weights: DRED encodes nothing without them. */
   public loadWeights() {
     this.library.loadWeights((data, length) => this.library.api.tg_encoder_set_dnn_blob(this.state, data, length), 'encoder weights');
     return this;
   }
 
-  /** One packet for `pcm` (mono, 48 kHz, a duration Opus has: 2.5 ms … 120 ms). */
   public encode(pcm: Float32Array) {
     const {library} = this;
     const input = library.putPcm(pcm);
@@ -277,13 +260,11 @@ export class OpusDecoder {
     return this;
   }
 
-  /** Gives the decoder the neural weights it rebuilds from DRED with. */
   public loadWeights() {
     this.library.loadWeights((data, length) => this.library.api.tg_decoder_set_dnn_blob(this.state, data, length), 'decoder weights');
     return this;
   }
 
-  /** The audio of a packet (mono, 48 kHz). */
   public decode(packet: Uint8Array) {
     const {library} = this;
     const data = library.putPacket(packet);
@@ -295,7 +276,6 @@ export class OpusDecoder {
     return library.takePcm(samples);
   }
 
-  /** `samples` of concealment for audio that never came. */
   public conceal(samples: number) {
     const {library} = this;
     const decoded = library.api.tg_decode_float(this.state, 0, 0, library.pcmBuffer, samples, 0);
@@ -306,11 +286,7 @@ export class OpusDecoder {
     return library.takePcm(decoded);
   }
 
-  /**
-   * `samples` of audio rebuilt from the DRED a decoder parsed last, `offset`
-   * samples before the start of the packet that carried it. What the DRED does
-   * not reach is concealed.
-   */
+  /** `offset` samples before the start of the packet that carried the DRED; what it does not reach is concealed. */
   public decodeDred(dred: DredDecoder, offset: number, samples: number) {
     const {library} = this;
     const decoded = library.api.tg_decoder_dred_decode_float(this.state, dred.parsed, offset, library.pcmBuffer, samples);
@@ -333,7 +309,6 @@ export class OpusDecoder {
   }
 }
 
-/** Reads the DRED of packets: libopus's OpusDREDDecoder and the OpusDRED it fills. */
 export class DredDecoder {
   private state: number;
   private dred: number;
@@ -356,18 +331,11 @@ export class DredDecoder {
     return this.dred;
   }
 
-  /**
-   * Whether the packet carries DRED (of the format this libopus reads). Only
-   * the start of it is read and nothing neural runs: next to nothing per packet.
-   */
   public probe(packet: Uint8Array) {
     return this.parse(packet, 0, true).reach > 0;
   }
 
-  /**
-   * Reads the packet's DRED for up to `maxSamples` back and makes it ready
-   * for OpusDecoder.decodeDred(). `reach`: how far back it goes (0: no DRED).
-   */
+  /** `reach`: how far back it goes (0: no DRED). */
   public parse(packet: Uint8Array, maxSamples: number, defer = false) {
     const {library} = this;
     const data = library.putPacket(packet);

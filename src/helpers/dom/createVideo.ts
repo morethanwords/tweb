@@ -12,7 +12,6 @@ function updateStreamInUse(url: string, inUse: boolean, accountNumber: ActiveAcc
   }
 }
 
-// const createdVideos: Set<HTMLVideoElement> = new Set();
 export default function createVideo({
   pip,
   middleware
@@ -23,10 +22,8 @@ export default function createVideo({
   const video = document.createElement('video');
   if(!pip) video.disablePictureInPicture = true;
   video.setAttribute('playsinline', 'true');
-  // createdVideos.add(video);
 
   middleware?.onDestroy(async() => {
-    // createdVideos.delete(video);
     await getHeavyAnimationPromise();
     clearMediaElementSource(video);
   });
@@ -59,4 +56,3 @@ export default function createVideo({
   return video;
 }
 
-// (window as any).createdVideos = createdVideos;

@@ -32,7 +32,6 @@ import {isBootSnapshotShown, onChatListFirstPage, onChatListSwitch, onSnapshotGo
 
 
 export const DIALOG_LOAD_COUNT = 20;
-// * how long a list's first page may take before its skeleton is brought in (the app's first page, a list built again)
 export const DIALOGS_PLACEHOLDER_DELAY = 200;
 const NOT_IMPLEMENTED_ERROR = new Error('not implemented');
 const LATE = Symbol('late');
@@ -65,22 +64,14 @@ export function whenLate({loading, isValid, onLate, retrigger}: {
   });
 }
 
-/**
- * Shows the peer's ongoing activity in place of the last message. Applied both
- * from the `peer_typings` event and when a dialog element is (re)built, since a
- * row created while the peer is already typing gets no event of its own.
- *
- * Returns whether the row is left showing an activity that can no longer be
- * rendered, i.e. the caller has to put the last message back.
- */
+/** Returns whether the row is left showing an activity that can no longer be rendered: the caller has to put the last message back */
+// Apply this when building a row too, because a peer already typing will not send it a fresh event.
 export async function setDialogTyping({dom, peerId, threadId, animate}: {
   dom: DialogDom,
   peerId: PeerId,
   threadId?: number,
-  /** crossfade from the last message - not on a row being built */
   animate?: boolean
 }) {
-  // * not the one still fading out after the last activity (`crossfadeContent`)
   const getTypingElement = () => dom.lastMessageSpan.querySelector(':scope > .peer-typing-container') as HTMLElement;
   const oldTypingElement = getTypingElement();
   const newTypingElement = await hotReloadGuard.appImManager.getPeerTyping(peerId, oldTypingElement, threadId);
@@ -94,32 +85,22 @@ export async function setDialogTyping({dom, peerId, threadId, animate}: {
         {duration: STATUS_CROSSFADE_DURATION}
       );
       dom.lastMessageSpan.classList.add('user-typing');
-      // * what keeps the subtitle off the row while the activity lasts
       dom.showsActivity = true;
     }
 
     return false;
   }
 
-  // * the row shows an activity that can no longer be rendered — its last message has to come back
   return !!oldTypingElement;
 }
 
 type DialogKey = any;
 type DeferredItem = DeferredSortedVirtualListItem<SortedDialogListItem>;
-// * applies what an event changed to a row (`noteRowsChange`)
 export type RowsChangeApply = (key: DialogKey, dialogElement: DialogElement) => void;
-// * what a change of rows (`noteRowsChange`) is of
 export type RowsChangeName = 'active' | 'folderTags' | 'folderUnread' | 'mute' | 'user' | 'call' | 'streamed' | 'autoDelete';
 type RowsChange = {seq: number, name: RowsChangeName, key?: DialogKey, apply: RowsChangeApply};
 
-/**
- * Whether painting a row with a dialog (`paintRow`) paints anew what a change of the name shows: the last message and
- * the unread state, with the mute, the folders' tags and the archive's counts (`setUnreadMessages`), and the timer
- * (`paintRowState`) - a change kept from before such a painting is not applied over it. What the dialog does not carry
- * (the open chat, a user's status, a call, a streamed draft) is not painted by it: the change is applied after it all the
- * same, if it is newer than what the row was built from
- */
+/** Changes a painting with a dialog (`paintRow`) paints anew: one kept from before such a painting is not applied over it */
 const REPAINTED_CHANGES: {[name in RowsChangeName]: boolean} = {
   active: false,
   folderTags: true,
@@ -131,7 +112,6 @@ const REPAINTED_CHANGES: {[name in RowsChangeName]: boolean} = {
   autoDelete: true
 };
 
-// * lets go of what was kept for the pages asked for at `since` or before (`pendingEvents`, `pendingChanges`)
 function dropKeptUntil<K>(kept: Map<K, {seq: number}>, since: number) {
   kept && mapDeleteWhere(kept, (key) => kept.get(key).seq <= since);
 }
@@ -152,7 +132,6 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
   public scrollable: Scrollable;
   public loadedDialogsAtLeastOnce: boolean;
   public needPlaceholderAtFirstTime: boolean;
-  // protected offsets: {top: number, bottom: number};
   protected indexKey: ReturnType<typeof getDialogIndexKey>;
   protected sliceTimeout: number;
   protected managers: ReadingManagers;
@@ -164,38 +143,18 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
   protected placeholder: DialogsPlaceholder;
   protected log: ReturnType<typeof logger>;
   protected placeholderOptions: ConstructorParameters<typeof DialogsPlaceholder>[0];
-  // * what keeps the skeleton over the rows while they are not seen (`placeholderUntilShown`)
   private placeholderHold: Promise<void>;
 
-  /**
-   * The order of a page's data and the events' (`commitPage`). Every event that brings a dialog, or takes one away,
-   * is counted (`eventSeq`), and every request of a page too: a page is read at its own count, so of two pages on
-   * their way the later one is newer, and a row shows the data of a count - the page's or the event's that painted it
-   * last (`rowSeqs`). What is newer wins, and nothing else decides it.
-   * Kept lazily - a list is also made without its constructor (the tests)
-   */
+  /** Every event that brings or takes a dialog, and every page request, is counted (`eventSeq`); a row shows the data of the count that painted it last (`rowSeqs`), and the newer wins. Kept lazily - a list is also made without its constructor (the tests) */
   private eventSeq: number;
   private rowSeqs: Map<DialogKey, number>;
-  // * what the events brought while a page was on its way (no dialog: one taken away), by key: its commit reconciles them
   private pendingEvents: Map<DialogKey, {seq: number, dialog?: T}>;
   private pagesInFlight: Set<{since: number}>;
-  // * the count of the event each row being built to go in by itself is for (`addOrDeleteDialogIfNeeded`)
   private rowsBeingAdded: Map<DialogKey, number>;
-  /**
-   * What the events changed of the rows' look with no dialog to bring (`noteRowsChange`) while a page was on its way, in
-   * the order they came: a row the page builds or paints with older data gets them after it - those a painting puts in
-   * itself (`REPAINTED_CHANGES`) only if they are newer than that painting's data, the rest if newer than the row's build
-   */
   private pendingChanges: Map<string, RowsChange>;
-  /**
-   * The count of the latest change of each name (`noteRowsChange`), of every row and of single rows: a change kept for a
-   * row is not applied over a newer one of its name, which may come while the row is being painted
-   */
   private changeSeqs: Map<string, {all?: number, rows: Map<DialogKey, number>}>;
-  // * the kept changes waiting for a row's painting to end (`applyPendingChanges`)
   private changesAwaitingPaint: number;
   private paintedDialogs: WeakMap<object, PossibleDialog>;
-  // * a page of the list has come since it was last cleared: events put rows into it only then (`updateDialog`)
   protected pageFetched: boolean;
 
   protected cursorFetcher = new SequentialCursorFetcher((cursor: number) => this.loadDialogs(cursor));
@@ -205,7 +164,6 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
 
   private refetchTimeout: number;
 
-  // * the list holds every row it has: its length is the list's own, not a page's
   public get isLoadedToTheEnd() {
     return this.hasReachedTheEnd;
   }
@@ -246,19 +204,11 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     this.sortedList.delete(key);
   }
 
-  /**
-   * An event took the dialog away from the list (dropped, a draft that was all it had gone): a page asked for before
-   * it does not bring it back
-   */
   public dropDialog(key: DialogKey) {
     this.noteEvent(key);
     this.deleteDialogByKey(key);
   }
 
-  /**
-   * A draft of the dialog changed: the row shows it, or goes with it when the draft was all the dialog had
-   * (`dialog_draft`'s `drop`)
-   */
   public onDraftChange(dialog: T, drop: boolean) {
     if(drop) {
       this.dropDialog(this.getDialogKey(dialog));
@@ -271,9 +221,6 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     return this.deleteDialogByKey(this.getDialogKey(dialog));
   }
 
-  /**
-   * @returns Returns `true` if a new dialog was just added
-   */
   private addOrDeleteDialogIfNeeded(dialog: T, key: any, seq: number) {
     if(!this.canUpdateDialog(dialog)) {
       this.deleteDialog(dialog);
@@ -306,14 +253,9 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     this.applyDialogUpdate(dialog, seq);
   }
 
-  /**
-   * Puts the dialog an event brought into the list, paints its row with it, or takes it out
-   * @param seq the event's place in the list's count of them (`noteEvent`)
-   */
   protected applyDialogUpdate(dialog: T, seq: number) {
     const key = this.getDialogKey(dialog);
     if(this.addOrDeleteDialogIfNeeded(dialog, key, seq)) {
-      // * built from the worker's copy, which is the event's or newer
       this.getRowSeqs().set(key, seq);
       return;
     }
@@ -327,13 +269,8 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     this.sortedList.update(key);
   }
 
-  /**
-   * Counts an event that brought the dialog of the key (none: took it away), and keeps what it brought while a page is
-   * on its way, for that page's commit to reconcile
-   */
   private noteEvent(key: DialogKey, dialog?: T) {
     const seq = this.nextEventSeq();
-    // * a row an older event is building is let go of: this one decides (`addOrDeleteDialogIfNeeded`)
     this.rowsBeingAdded?.delete(key);
     if(this.pagesInFlight?.size) {
       (this.pendingEvents ??= new Map()).set(key, {seq, dialog});
@@ -342,10 +279,6 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     return seq;
   }
 
-  /**
-   * A row was painted by an event with what the dialog carries not (a streamed draft): a page asked for before does not
-   * put its last message back over it
-   */
   protected markRowUpdated(key: DialogKey) {
     this.getRowSeqs().set(key, this.nextEventSeq());
   }
@@ -358,27 +291,19 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     return this.rowSeqs ??= new Map();
   }
 
-  /**
-   * An event changed what rows show with no dialog of its own to bring (the auto-delete timer, a forum's mute, the
-   * folders' tags, the peer's status): the caller repaints the rows the list holds, and this keeps the change for a row
-   * a page on its way builds or paints with data older than it - `apply` is run on that row after it (`commitPage`)
-   * @param name what the change is of: a later change of the same name and key replaces it
-   * @param key the row's, or none for every row
-   */
+  /** Keeps a change of rows' look for rows a page on its way builds or paints with older data; `apply` runs on them after it (`commitPage`). `name`: a later change of the same name and key replaces it */
   public noteRowsChange(name: RowsChangeName, apply: RowsChangeApply, key?: DialogKey) {
     const seq = this.nextEventSeq();
     const inFlight = !!this.pagesInFlight?.size;
     if(key === undefined) {
       this.getChangeSeqs(name).all = seq;
     } else if(inFlight || this.changesAwaitingPaint || this.sortedList.has(key)) {
-      // * only for a row a kept change may still be applied to
       this.getChangeSeqs(name).rows.set(key, seq);
     }
 
     if(inFlight) {
       const changes = this.pendingChanges ??= new Map();
       const id = key === undefined ? name : `${name}\u0000${key}`;
-      // * kept in the order they came
       changes.delete(id);
       changes.set(id, {seq, name, key, apply});
     }
@@ -393,21 +318,12 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     return seqs;
   }
 
-  /**
-   * Whether nothing newer replaced the change on the row: no change of the same name came for it after this one, and,
-   * for one a painting puts in itself (`REPAINTED_CHANGES`), the row was not painted since with newer data - a later
-   * page's or event's, which carry it
-   */
   private isLatestChange(change: RowsChange, key: DialogKey) {
     const seqs = this.changeSeqs?.get(change.name);
     const paintedSeq = REPAINTED_CHANGES[change.name] ? this.rowSeqs?.get(key) ?? 0 : 0;
     return Math.max(seqs?.all ?? 0, seqs?.rows.get(key) ?? 0, paintedSeq) <= change.seq;
   }
 
-  /**
-   * Applies what an event changed to the row of the key (none: to every row), and keeps it for the rows pages on their
-   * way are building (`noteRowsChange`)
-   */
   public changeRows(name: RowsChangeName, apply: RowsChangeApply, key?: DialogKey) {
     this.noteRowsChange(name, apply, key);
     if(key !== undefined) {
@@ -419,12 +335,7 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     this.sortedList.getAllDialogElementsMap().forEach((dialogElement, key) => apply(key, dialogElement));
   }
 
-  /**
-   * The changes of the events after `seq` - the count of the data the row was just built or painted with
-   * @param painted the painting of the row with that data: the changes go over it once it is done
-   * @param builtSeq the count of the data the row was built from, when it was painted with newer: what the painting
-   * does not paint anew (`REPAINTED_CHANGES`) is applied if it is newer than that
-   */
+  /** The changes of the events after `seq`; `painted`: they go over it once it is done; `builtSeq`: the count of the data the row was built from, when painted with newer */
   private applyPendingChanges(
     key: DialogKey,
     dialogElement: DialogElement,
@@ -462,33 +373,20 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     painted.then(onPainted, onPainted);
   }
 
-  /**
-   * Paints the row's unread state with the dialog `lookup` brings, if it brings one: an event changed what it shows with
-   * no dialog of its own (`changeRows`)
-   */
   public paintUnreadFrom(lookup: Promise<PossibleDialog>, dialogElement: DialogElement) {
     lookup.then((dialog) => {
       if(dialog) this.appDialogsManager.setUnreadMessagesN({dialog, dialogElement});
     }, noop);
   }
 
-  /**
-   * What a row shows of the dialog apart from its last message and unread state (`setLastMessageN`), painted again when
-   * a page or an event brings the dialog newer
-   */
   protected paintRowState(dialogElement: DialogElement, dialog: PossibleDialog) {}
 
-  /** The list's first page since it was last cleared is in: what waited for it to stand over its rows goes in with it */
   protected onFirstPageCommitted() {}
 
-  // * the dialog each row was last painted with, by the page or the event that brought it
   private getPaintedDialogs() {
     return this.paintedDialogs ??= new WeakMap();
   }
 
-  /**
-   * @param builtSeq the count of the data the row was built from, if older (`applyPendingChanges`)
-   */
   private paintRow(key: DialogKey, dialogElement: object, dialog: PossibleDialog, seq: number, builtSeq?: number) {
     this.getRowSeqs().set(key, seq);
     const promise = this.paintRowWith(dialogElement, dialog);
@@ -506,12 +404,7 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     });
   }
 
-  /**
-   * Paints the rows built for a page with what an event brought of their chats after the page was read, and waits for
-   * that to be in before the page is committed: a row never goes into the list showing the preview the event replaced
-   * (its new one may wait for media, or a sender's name). Again for an event that comes while they are painted
-   * @param shownSeqs the count of the data each built row shows, where newer than the page's
-   */
+  /** A row never goes into the list showing the preview the event replaced: paints built rows with what events brought after the page was read, and waits for it */
   private async paintBuiltRows(built: Map<DialogKey, DeferredItem>, shownSeqs: Map<DialogKey, number>, since: number) {
     // * a monoforum's rows are read off the worker's own copies (createItemForKey): an event is applied after the page
     if(this.sortedList.monoforumParentPeerId) {
@@ -543,25 +436,12 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     }
   }
 
-  /**
-   * Whether a dialog an event brought belongs to this list at all, wherever its place - by the rule its pages are read
-   * by, so an event never takes out a row a page brought: a page's row built before the event took it out of the list
-   * is let go of (`commitPage`), a row the list holds is taken out (`canUpdateDialog`)
-   */
+  // Overrides must match the page fetcher's membership rules so a live update cannot discard a valid page row.
   protected isDialogOfList(dialog: T) {
     return true;
   }
 
-  /**
-   * The one place a page's dialogs meet the events' - every page goes in here, the first one, the 500 ms refetch of
-   * it, the server's after the cached one, the next ones. For each dialog of the page the newest data the list knows
-   * is taken: the page's, read at `since`, unless an event brought the dialog (or took it away) after that. A row the
-   * list holds is painted with it only if the row shows older data, a new row is built from it, and the events the
-   * list could not apply when they came (before its first page, a chat under its last row) are applied after the page
-   * @param built the rows built for the page's dialogs the list did not hold when it was being built
-   * @param paintedSeqs the count of the data each built row is painted with, where newer than the page's
-   * (`paintBuiltRows`): an event that came after it, before the commit, is painted here
-   */
+  /** The one place a page's dialogs meet the events': each dialog takes the newest data the list knows - the page's, read at `since`, unless an event brought or took away the dialog after that */
   private commitPage(
     dialogs: PossibleDialog[],
     built: Map<DialogKey, DeferredItem>,
@@ -586,7 +466,6 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
       handledKeys.add(key);
 
       if(this.sortedList.has(key)) {
-        // * an event put the row in meanwhile: what it was built from is newer than the page's copy
         if(item) toDiscard.push(item);
         const dialogElement = this.sortedList.getDialogElement(key);
         if(
@@ -617,7 +496,6 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
       }
 
       if(!dialog || (fresher && !this.isDialogOfList(fresher.dialog))) {
-        // * an event took the dialog out of the list after the page was read
         toDiscard.push(item);
         continue;
       }
@@ -630,7 +508,6 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
           continue;
         }
 
-        // * in its place by the event's dialog - painted with it already (`paintBuiltRows`), or below
         item.index = getDialogIndex(dialog, this.indexKey);
       }
 
@@ -639,14 +516,10 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
       if(item.value.type !== 'dialog') {
         rowSeqs.set(key, seq);
       } else if(seq > (paintedSeqs.get(key) ?? since)) {
-        // * an event came after the built rows were last painted (`paintBuiltRows`): the row is painted with it now,
-        // * and only then counted as showing it
         this.paintRow(key, item.value.value, dialog, seq, since);
       } else {
         rowSeqs.set(key, seq);
         this.getPaintedDialogs().set(item.value.value, dialog);
-        // * what the events changed after the page was read, which the row built from it lacks - what a painting
-        // * replaces, after the data it shows
         this.applyPendingChanges(key, item.value.value, seq, undefined, since);
       }
 
@@ -688,7 +561,6 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     this.pendingChanges?.clear();
   }
 
-  // * a page is done with: the events kept for it alone go
   private endPageFlight(flight: {since: number}) {
     const pagesInFlight = this.pagesInFlight;
     if(!pagesInFlight?.delete(flight)) {
@@ -706,7 +578,6 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     dropKeptUntil(this.pendingChanges, since);
   }
 
-  // * nothing kept is waiting to be applied: the counts of the rows the list does not hold go
   private pruneChangeSeqs() {
     if(this.changesAwaitingPaint) {
       return;
@@ -716,7 +587,6 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
   }
 
   protected canUpdateDialog(dialog: T) {
-    // * no page has come yet: the page brings the dialog in its place (`updateDialog`)
     if(!this.pageFetched || !this.isDialogOfList(dialog)) {
       return false;
     }
@@ -796,9 +666,6 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     throw NOT_IMPLEMENTED_ERROR;
   }
 
-  /**
-   * @param overRows over the rows the list has too: they are not seen (`placeholderUntilShown`)
-   */
   public checkForDialogsPlaceholder(overRows?: boolean) {
     // * nor over the list the last session left, painted at the start (lib/bootSnapshot)
     if(this.placeholder || (this.loadedDialogsAtLeastOnce && !overRows) || isBootSnapshotShown()) return;
@@ -806,24 +673,17 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     this.placeholder = this.createPlaceholder();
   }
 
-  // * the skeleton goes, over the rows come - unless it is held over them while they are not seen (`placeholderUntilShown`)
   protected detachPlaceholder() {
     if(!this.placeholderHold) {
       this.placeholder?.detach(this.sortedList?.itemsLength() || 0);
     }
   }
 
-  /**
-   * The list is held unseen until `shown` settles (`AppDialogsManager.listGate`: the folders' tabs not in yet, or which
-   * folder comes first not known): once that is late, the skeleton is seen in the list's place until then, whether its
-   * page came or not - and again if the snapshot of the list over it went meanwhile. The hold outlives the list's
-   * clearing (`clear`: the start opens its first folder after it is armed), not the list
-   */
+  /** The list is held unseen until `shown` settles: once that is late the skeleton stands in its place (again if the snapshot over it went). The hold outlives `clear`, not the list */
   public placeholderUntilShown(shown: Promise<unknown>, isValid: () => boolean) {
     const hold = this.placeholderHold = shown.then(noop, noop).then(() => {
       if(this.placeholderHold !== hold) return;
       this.placeholderHold = undefined;
-      // * a page on its way lets go of it when it comes
       if(!this.pagesInFlight?.size) this.detachPlaceholder();
     });
 
@@ -840,18 +700,10 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     return Math.max(windowSize.height / 64 * 1.25 | 0, DIALOG_LOAD_COUNT);
   }
 
-  /**
-   * The app's first page is as long as the screen and no longer: every row of it is built before any is shown, and
-   * the rows under the screen come right after it, by the next page the list asks for as it is laid out
-   */
   private guessFirstPageCount() {
     return Math.min(Math.ceil(windowSize.height / this.sortedList.itemSize) + 1, this.guessLoadCount());
   }
 
-  /**
-   * @param managers the account session's the page is asked for in, read before its first wait (`loadPageInFlight`)
-   * @param forceLocal only what the worker keeps, with no round trip to the server - however short it is
-   */
   protected dialogsFetcher(
     managers: ReadingManagers,
     offsetIndex: number,
@@ -894,10 +746,6 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     return loading;
   }
 
-  /**
-   * Brings the skeleton in once `loading` is late (`whenLate`)
-   * @param prepare run right before the skeleton is asked for
-   */
   public placeholderWhenLate({prepare, ...options}: Omit<Parameters<typeof whenLate>[0], 'onLate'> & {
     prepare?: () => void
   }) {
@@ -919,13 +767,7 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     {offsetIndex, removePlaceholder = true, canFinish}: LoadDialogsInnerArgs,
     shouldRefetch: boolean
   ): Promise<SequentialCursorFetcherResult<number>> {
-    /**
-     * The first page is shown from what the worker keeps, with no round trip to the server - a short one too, which
-     * the next page then fills from the server. Only when the worker has none of it yet, and does not know the list to
-     * be empty, is the server waited for
-     */
-    // * the page is read at a place of its own in the events' count: an event, or a page, counted after it is newer
-    // * than its copy
+    /** The first page is shown from what the worker keeps, with no round trip - a short one too; the server is awaited only when the worker has none of it and does not know the list to be empty */
     const flight = {since: this.nextEventSeq()};
     (this.pagesInFlight ??= new Set()).add(flight);
     try {
@@ -940,12 +782,10 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     shouldRefetch: boolean,
     flight: {since: number}
   ): Promise<SequentialCursorFetcherResult<number>> {
-    // * the account the page is asked for in: a switch meanwhile sends nothing more for it and drops what comes back
     const managers = bindManagersToSession(this.managers);
     const limit = shouldRefetch ? this.guessFirstPageCount() : this.guessLoadCount();
     const fetchPage = async(forceLocal?: boolean) => {
       const result = await this.dialogsFetcher(managers, offsetIndex, limit, forceLocal);
-      // * a page called off meanwhile (the list cleared, the account switched) asks for nothing more
       if(!canFinish()) {
         throw new Error();
       }
@@ -975,8 +815,6 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
       return index < prev ? index : prev;
     }, offsetIndex || Infinity);
 
-    // * a row the list holds already is not built again (the refetch of the first page brings them all again): the
-    // * commit paints it in place if the page has it newer
     const built = new Map<DialogKey, DeferredItem>();
     await Promise.all(result.dialogs.map(async(dialog) => {
       const key = this.getDialogKey(dialog as T);
@@ -985,14 +823,12 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
       }
     }));
 
-    // * the count of the data each built row is painted with, where newer than the page's (`commitPage`)
     const paintedSeqs = new Map<DialogKey, number>();
     if(canFinish()) {
       await this.paintBuiltRows(built, paintedSeqs, flight.since);
     }
 
     if(!canFinish()) {
-      // * the page is not wanted any more (the list was cleared or shrank meanwhile): the rows built for it go with it
       this.sortedList.discardItems([...built.values()]);
       throw new Error();
     }
@@ -1001,8 +837,6 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     const endChanged = reachedTheEnd !== this.hasReachedTheEnd;
     this.hasReachedTheEnd = reachedTheEnd;
     this.commitPage(result.dialogs, built, paintedSeqs, flight.since, result.count || 0);
-    // * what is shown under a list known to be short (the contacts) waits for its end, which a page bringing no new row
-    // * tells too
     if(endChanged) {
       this.sortedList.onListLengthChange?.();
     }
@@ -1010,7 +844,6 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     // * of the folder the start shows - a request of another one, called off as that one opens, has none
     if(this.appDialogsManager.xd === (this as AutonomousDialogListBase)) onChatListFirstPage(this.sortedList.itemsLength());
 
-    // * the rest of a page - under the screen, or what the worker did not have of the first one - comes next
     if(shouldRefetch && !result.isEnd) {
       this.cursorFetcher.fetchUntil(this.guessLoadCount());
     }
@@ -1086,7 +919,6 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     this.sortedList.clear();
     this.rowSeqs?.clear();
     this.rowsBeingAdded?.clear();
-    // * a page still on its way is called off (`loadDialogsDeferred`): what was kept for it goes
     this.clearPendingEvents();
     this.changeSeqs?.clear();
     this.pagesInFlight = undefined;
@@ -1100,7 +932,6 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     this.refetchTimeout = undefined;
   }
 
-  /** This list is the one on the screen now: the snapshot painted at the start waits for its page, unless it has one */
   public onScreen() {
     onChatListSwitch(this.pageFetched ? this.sortedList.itemsLength() : undefined);
   }
@@ -1110,10 +941,6 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     this.loadDialogsPromise = undefined;
   }
 
-  /**
-   * Builds the list again, and returns the loading of its first page - asked for at once, so the
-   * one going on when this returns
-   */
   public fullReset() {
     this.reset();
     this.clear();
@@ -1121,11 +948,6 @@ export class AutonomousDialogListBase<T extends PossibleDialog = PossibleDialog>
     return this.loadDialogsDeferred;
   }
 
-  /**
-   * Lets the pinned block of this list be reordered by dragging one of its rows, like every other
-   * client - the list answers for what the reorder needs to know (`attachPinnedDialogsReorder`).
-   * `canReorder` is for a list that can be reordered only while a mode is on.
-   */
   public attachPinnedReorder(canReorder?: () => boolean) {
     return attachPinnedDialogsReorder({
       list: this.sortedList.list,

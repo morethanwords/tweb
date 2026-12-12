@@ -61,8 +61,6 @@
     }
   }
 
-  // a widget result: its title and description over the widget, run as a preview, at the list's width — in a gallery
-  // too, a row of its own (after the list's rows, which it overrides)
   &-results #{$parent}-result.is-widget {
     grid-column: 1 / -1;
     height: auto;
@@ -96,7 +94,6 @@
   &-results.is-gallery {
     max-width: 100%;
     border-radius: var(--border-radius);
-    // padding: 0.4375rem;
     grid-template-columns: repeat(auto-fill, string.unquote("minmax(var(--esg-sticker-size), 1fr)"));
     grid-gap: 1px;
 

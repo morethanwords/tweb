@@ -1,11 +1,6 @@
 import '@helpers/peerIdPolyfill';
 import type {MissingInvitee} from '@layer';
 
-/*
- * The link offered to those the privacy settings kept out is not offered, nor sent, once whoever asked for it
- * is gone (an account switched while the link or the titles loaded); an ask with no such question stays as it was.
- */
-
 const mocks = vi.hoisted(() => ({
   pickers: [] as any[],
   getChatInviteLink: vi.fn(async() => 'https://t.me/+link'),
@@ -79,7 +74,6 @@ describe('handleMissingInvitees', () => {
     expect(mocks.sendText).not.toHaveBeenCalled();
   });
 
-  // * not an admin: the server will not export the link
   it.each([
     {title: 'says so', type: 'CHAT_ADMIN_REQUIRED', live: true, toasts: true},
     {title: 'says nothing of a link lost to an account switch', type: 'MIDDLEWARE', live: true, toasts: false},

@@ -28,7 +28,6 @@ export class RtmpCallInstance extends EventListenerBase<{
   public pip: boolean;
   public admin: boolean;
   public lastKnownTime: string;
-  // * the account the stream is watched on: the tab may show another one meanwhile (see callAccount)
   public accountNumber: ActiveAccountNumber;
   public managers: AppManagers;
   public myId: PeerId;
@@ -70,7 +69,6 @@ export class RtmpCallInstance extends EventListenerBase<{
 
 export class RtmpCallsController extends EventListenerBase<{
   startedJoining: (peerId: PeerId) => void,
-  // * the join of a channel's stream that `startedJoining` told of did not get in
   joinFailed: (peerId: PeerId) => void,
   currentCallChanged: (call: RtmpCallInstance) => void
 }> {
@@ -92,10 +90,7 @@ export class RtmpCallsController extends EventListenerBase<{
     });
 
     if(typeof(window) !== 'undefined') {
-      // Watching a stream is a server-side membership (phone.joinGroupCall).
-      // Leave it when the tab goes away — best effort through the manager,
-      // which the SharedWorker keeps alive while any other tab exists — so the
-      // viewer count does not carry a ghost until the server times it out.
+      // Leave on pagehide (best effort through the manager, which the SharedWorker keeps alive) so the viewer count carries no ghost.
       window.addEventListener('pagehide', () => {
         const {currentCall} = this;
         if(currentCall) {
@@ -132,7 +127,6 @@ export class RtmpCallsController extends EventListenerBase<{
   };
 
   private randomSsrc() {
-    // random signed int32
     return (Math.random() < 0.5 ? -1 : 1) * nextRandomUint(16);
   }
 
@@ -182,7 +176,6 @@ export class RtmpCallsController extends EventListenerBase<{
 
       const [call, admin] = await Promise.all([
         managers.appGroupCallsManager.getGroupCallFull(callId),
-        // * who manages the stream: the owner, or an admin with the right to manage calls (tdesktop canManageGroupCall)
         managers.appChatsManager.hasRights(chatId, 'manage_call')
       ]);
       if(call._ !== 'groupCall') {
@@ -215,7 +208,6 @@ export class RtmpCallsController extends EventListenerBase<{
 
       this.currentCall = instance;
     } catch(err) {
-      // * nothing is joined: what the join hid while it went on (the channel's plate, its profile's action) shows again
       this.dispatchEvent('joinFailed', peerId);
       throw err;
     }
@@ -288,8 +280,7 @@ export class RtmpCallsController extends EventListenerBase<{
     const data = this.getJoinPayload(ssrc);
     const update = await currentCall.managers.appGroupCallsManager.joinGroupCall(currentCall.call.id, data, {
       type: 'main',
-      // Preserve the exact call identity used by this recovery so a late accepted
-      // join can be compensated even after caches/currentCall have moved on.
+      // Use this recovery's captured call reference so a late accepted join can be compensated after the current call or cache changes.
       e2eCallInput: currentCall.inputCall
     });
 
@@ -298,9 +289,7 @@ export class RtmpCallsController extends EventListenerBase<{
       return;
     }
 
-    // Do not publish the replacement source before acceptance. A concurrent
-    // direct leave must still remove the OLD membership; if this response then
-    // arrives late, the generation branch above removes the newly accepted one.
+    // Do not publish the replacement source before acceptance: a concurrent leave must still remove the OLD membership.
     currentCall.ssrc = ssrc;
   }
 
@@ -313,7 +302,6 @@ export class RtmpCallsController extends EventListenerBase<{
   }
 }
 
-// made once: a hot update keeps it and moves it onto the edited class (see @helpers/hotRegistry)
 const rtmpCallsController = new RtmpCallsController();
 DEBUG && (MOUNT_CLASS_TO.rtmpCallsController = rtmpCallsController);
 export default rtmpCallsController;

@@ -19,7 +19,6 @@ function type(max: number, text: string) {
   return {shown: field.value, last: values[values.length - 1]};
 }
 
-// * The price of paid media: what is typed or pasted stays a whole number of stars, no more than the maximum
 describe('the stars field', () => {
   it.each([
     ['takes a pasted number too long for a digit string as the maximum', '1000000000000000000000', '10000', 10000],

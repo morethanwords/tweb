@@ -26,7 +26,6 @@ import I18n from '@lib/langPack';
 export function StarGiftBubble(props: {
   gift: MyStarGift
 
-  // * none: a sender the notice does not name, drawn as a hidden author
   fromId: PeerId
   asUpgrade?: boolean;
   asPrepaidUpgrade?: boolean;

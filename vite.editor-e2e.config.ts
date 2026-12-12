@@ -1,7 +1,5 @@
 import {resolve} from 'path';
 import {defineConfig, type AliasOptions} from 'vite';
-// the e2e server: no hot reload and no watching, so an edit while the suite runs does not reload the
-// page under a test that is half done
 import e2eConfig, {cacheModulesForTheRun, optimizeDepsFor} from './vite.e2e.config';
 
 const fixtureStubs = [
@@ -31,8 +29,7 @@ export default defineConfig({
   plugins: [...base.plugins, cacheModulesForTheRun],
   server: {
     ...base.server,
-    // transformed while the workers launch their browsers, rather than by every worker's first page at
-    // once: the app's stylesheet alone is most of a cold load
+    // transformed while the workers launch their browsers, not by every worker's first page at once: the stylesheet alone is most of a cold load
     warmup: {clientFiles: ['./e2e/fixtures/chatInputEditor.ts']}
   },
   optimizeDeps: {

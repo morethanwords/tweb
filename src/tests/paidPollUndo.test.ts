@@ -3,13 +3,6 @@ import '@helpers/peerIdPolyfill';
 import {AppPollsManager} from '@appManagers/appPollsManager';
 import type {ConfirmedPaymentResult} from '@components/chat/paidMessagesInterceptor';
 
-/**
- * A paid poll the user can still undo is handed to the sending like any paid message with its payment, so that it
- * waits in the paid queue for the undo (`beforeMessageSending` queues what `confirmedPaymentResult.canUndo` says).
- * Without it the poll went out at once: Undo could not stop it, and a refusal (which gives back the stars held back for
- * it) followed by Undo (which gives them back too) left the shown balance above the real one.
- */
-
 function sendPoll(confirmedPaymentResult: ConfirmedPaymentResult) {
   const message = {_: 'message', mid: 1, random_id: '1'};
   const beforeMessageSending = vi.fn();
@@ -22,7 +15,6 @@ function sendPoll(confirmedPaymentResult: ConfirmedPaymentResult) {
       generateOutgoingMessage: () => message,
       beforeMessageSending
     },
-    // * what makes the poll itself does not matter here
     startUploadingAllPollMedia: (): object => ({pollOptions: new Map()}),
     parseAllPollMarkdown: (): object => ({description: {text: '', entities: []}}),
     makePollMedia: (): object => ({messageMedia: {_: 'messageMediaPoll', poll: {id: '1'}}})

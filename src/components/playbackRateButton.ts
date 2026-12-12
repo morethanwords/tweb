@@ -5,7 +5,6 @@ import ButtonMenuToggle, {ButtonMenuDirection} from '@components/buttonMenuToggl
 import Icon from '@components/icon';
 import contextMenuController from '@helpers/contextMenuController';
 
-// * the speeds a voice message, an audio or a story video steps through
 export const PLAYBACK_RATES = [0.5, 1, 1.5, 2];
 const PLAYBACK_RATES_ICONS: Icon[] = ['playback_05', 'playback_1x', 'playback_15', 'playback_2x'];
 
@@ -15,7 +14,6 @@ export const getPlaybackRateIcon = (rate: number) => {
   return PLAYBACK_RATES_ICONS[idx];
 };
 
-// * which item of a menu of PLAYBACK_RATES, in their order, is the speed playing: told to assistive technology
 export const setPlaybackRateMenuState = (menu: HTMLElement, rate: number) => {
   menu.querySelectorAll('.btn-menu-item').forEach((item, index) => {
     item.setAttribute('role', 'menuitemradio');
@@ -23,7 +21,6 @@ export const setPlaybackRateMenuState = (menu: HTMLElement, rate: number) => {
   });
 };
 
-// * a speed as an item of a menu that checks the one playing: `icon: 'check'` on it
 export const getPlaybackRateMenuButton = (rate: number): Omit<ButtonMenuItemOptionsVerifiable, 'onClick'> => ({
   id: rate.toFixed(1),
   emptyIcon: true,
@@ -43,7 +40,6 @@ export const PlaybackRateButton = (options: {
   }));
   const button = ButtonMenuToggle({
     noIcon: true,
-    // * a <button> with the a11y layer or without, as it was before the layer
     buttonOptions: {noRipple: true, asDiv: false, ariaLabel: 'AccDescr.PlaybackSpeed'},
     direction: options.direction,
     buttons,
@@ -85,8 +81,6 @@ export const PlaybackRateButton = (options: {
     return button.classList.contains('menu-open');
   };
 
-  // * the menu lives in the overlay root: it does not go away with whatever hides the button,
-  // * and neither does one still being opened
   const closeMenu = () => {
     openCancelled = true;
     if(isMenuOpen()) contextMenuController.close();

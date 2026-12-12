@@ -40,8 +40,6 @@ describe('app landmarks', () => {
 
   it('stays hidden until it is named, so no empty link sits in the tab order', () => {
     const {link, center} = build();
-    // the auth screen never reaches appImManager.construct, so the link must not
-    // be exposed there at all — axe `link-name` fails on an unnamed link
     expect(link.hidden).toBe(true);
 
     attachSkipToContent(link, center);
@@ -57,7 +55,6 @@ describe('app landmarks', () => {
     link.dispatchEvent(event);
 
     expect(document.activeElement).toBe(center);
-    // the whole point: following the href would run the deep-link router
     expect(event.defaultPrevented).toBe(true);
     expect(location.hash).toBe('');
   });

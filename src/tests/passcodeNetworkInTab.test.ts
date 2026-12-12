@@ -1,12 +1,3 @@
-// With "Network in Background" off (Settings → Experimental, `Modes.noWorker`) the MTProto worker's code runs in the
-// tab, and the tab keeps the encrypted store. The accounts' storage has to tell the side that keeps it by that, not by
-// the realm: taken for a window client, it would not encrypt - turning the passcode on would leave the accounts, auth
-// keys and all, in localStorage in the clear - and would ask "the worker", itself, for the encrypted values forever.
-// And the crypto the tab then calls directly has to hand back the bytes, not the wrapper they travel between threads in,
-// or the wrapper is what is stored.
-//
-// Everything here is fake: the key xors the payload, the account data are made-up strings.
-
 import {decryptForTest, fakeEncryptionKey, setUpFakeIndexedDB, startWithPasscode} from '@/tests/helpers/fakeLocalEncryption';
 import withTimeout from '@helpers/schedulers/withTimeout';
 
@@ -14,7 +5,6 @@ vi.mock('@config/modes', async(importOriginal) => {
   return {default: {...(await importOriginal<typeof import('@config/modes')>()).default, noWorker: true}};
 });
 
-// * there is no worker to ask: whatever asks waits forever
 const askWorker = vi.hoisted(() => vi.fn(() => new Promise<any>(() => {})));
 vi.mock('@lib/mainWorker/mainMessagePort', () => ({
   default: {
@@ -38,7 +28,6 @@ test('turning the passcode on with the network in the tab takes the accounts out
   expect(localStorage.getItem('account1')).toBeNull();
   expect(decryptForTest(await encryptedStore.get('data') as Uint8Array, KEY)).toEqual({account1: ACCOUNT});
 
-  // * and reads them from the store it keeps
   expect(await withTimeout(storage.get('account1'), 2000, 'still waiting')).toEqual(ACCOUNT);
   expect(askWorker).not.toHaveBeenCalled();
 });

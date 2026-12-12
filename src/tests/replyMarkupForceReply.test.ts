@@ -40,7 +40,6 @@ describe('layer 229 force_reply markups', () => {
 
     expect(manager.mergeReplyKeyboard(storage, makeMessage(5, markup))).toBe(true);
     expect(storage.replyMarkup).toBe(markup);
-    // the mid is what the input replies to, the bot is who it answers
     expect(markup.mid).toBe(5);
     expect(markup.fromId).toBe(BOT_ID.toPeerId(false));
   });

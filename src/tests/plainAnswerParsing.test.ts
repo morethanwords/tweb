@@ -1,8 +1,3 @@
-/*
- * An answer of the key exchange is signed by nobody, so reading it is bounded by its own length: nothing in it is
- * unpacked (the server packs none of them), and a vector is not given more items than the bytes left can hold.
- */
-
 import gzipCompress from '@helpers/gzipCompress';
 import gzipUncompress from '@helpers/gzipUncompress';
 import {Authorizer} from '@lib/mtproto/authorizer';
@@ -22,7 +17,6 @@ const resPQ = {
   server_public_key_fingerprints: ['14101943622620965665']
 };
 
-/** What the authorizer makes of `body` sent back as the answer to a plain request. */
 function answerPlain(body: Uint8Array) {
   const packet = new TLSerialization({mtproto: true});
   packet.storeLong('0', 'auth_key_id');

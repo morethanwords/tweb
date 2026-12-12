@@ -1,6 +1,5 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
-// what mounts the provider before the app is up (the media editor of the sign-up screen) has the root fill it first
 describe('the registry of the app\'s top level, filled before the app is up', () => {
   afterEach(() => {
     vi.doUnmock('@lib/appDialogsManager');
@@ -9,7 +8,6 @@ describe('the registry of the app\'s top level, filled before the app is up', ()
     vi.doUnmock('@/pages/deactivatedScreen');
   });
 
-  // * what bootstrapIm imports beside the top level: the start's failure
   const mockFailure = () => {
     vi.doMock('@/pages/deactivatedScreen', () => ({
       onStartImportFailed: (err: unknown) => {
@@ -18,8 +16,6 @@ describe('the registry of the app\'s top level, filled before the app is up', ()
     }));
   };
 
-  // * two graphs imported one after the other fetch the second only once the first has run: a whole round of
-  // * requests more on the way to the chat list, seconds on a slow link
   it('loads the top level through one import, both graphs fetched at once', async() => {
     vi.resetModules();
     const separate: string[] = [];
@@ -46,7 +42,6 @@ describe('the registry of the app\'s top level, filled before the app is up', ()
     const loader = vi.fn(async() => {});
     setHotReloadGuardLoader(loader);
     await hotReloadGuardReady();
-    // a singleton registers itself while the rest is still loading: no sign that the registry is filled
     registerHotReloadGuard({});
     await hotReloadGuardReady();
     expect(loader).toHaveBeenCalledTimes(2);

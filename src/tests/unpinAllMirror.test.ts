@@ -2,10 +2,6 @@ import '@helpers/peerIdPolyfill';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {Message} from '@layer';
 
-// "Unpin all" unpins the chat's messages where the tab reads them too: the server's answer carries no update of
-// them for this session, so the worker's copies changed alone would leave the tab's ones pinned (the context menu
-// offering "Unpin" on them) until a reload.
-
 const peerId = (42 as UserId).toPeerId(false);
 
 function setup() {

@@ -42,13 +42,10 @@ export default function showBuyResaleGiftPopup(options: {
 
   createPopup(() => {
     const [ton, setTon] = createSignal(myGift.resellOnlyTon ?? false);
-    // layer 229 lets a resale purchase carry a message and choose whether the buyer's name is
-    // shown on the gift. Buying for yourself is anonymous by default, as in the other clients.
     const isSelf = recipientId === rootScope.myId;
     const [anonymous, setAnonymous] = createSignal(isSelf);
     const [textWithEntities, setTextWithEntities] = createSignal<TextWithEntities>();
 
-    // the button waits for the purchase's outcome, so a second press cannot start another one
     const onBuy = async(): Promise<false> => {
       try {
         await buy();

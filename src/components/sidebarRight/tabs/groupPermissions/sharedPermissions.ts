@@ -80,7 +80,6 @@ export class ChatPermissions extends CheckboxFields<PermissionsCheckboxFieldsFie
       {flags: ['invite_users'], text: 'UserRestrictionsInviteUsers', exceptionText: 'UserRestrictionsNoInviteUsers'},
       {flags: ['pin_messages'], text: 'UserRestrictionsPinMessages', exceptionText: 'UserRestrictionsNoPinMessages'},
       isForum && {flags: ['manage_topics'], text: 'CreateTopicsPermission', exceptionText: 'UserRestrictionsNoChangeInfo'},
-      // * whether members may set their own tags (desktop puts it right before the group's info)
       {flags: ['edit_rank'], text: options.forChat ? 'UserRestrictionsEditRank' : 'UserRestrictionsEditRankSingle', exceptionText: 'UserRestrictionsNoEditRank'},
       {flags: ['change_info'], text: 'UserRestrictionsChangeInfo', exceptionText: 'UserRestrictionsNoChangeInfo'}
     ];
@@ -92,7 +91,6 @@ export class ChatPermissions extends CheckboxFields<PermissionsCheckboxFieldsFie
     v.forEach((info) => {
       const mainFlag = info.flags[0];
       map[mainFlag] = info;
-      // * a box of several restrictions is off when any of them is on, the strictest (desktop's dependent restrictions)
       info.checked = info.flags.every((flag) => hasRights(chat, flag, rights));
     });
 
@@ -190,7 +188,6 @@ export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsC
     fields?: AdministratorRightsCheckboxFieldsField[],
     canGrant?: (right: ChatRights) => boolean,
     preserveUnhandledRights?: boolean,
-    // a bot sends the welcome messages itself rather than managing them (desktop's wording)
     isBot?: boolean
   }) {
     super({
@@ -229,8 +226,6 @@ export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsC
       flags: [...field.flags]
     })) || [
       {flags: ['change_info'], text: isBroadcast ? 'EditAdminChangeChannelInfo' : 'EditAdminChangeGroupInfo'},
-      // three keys, as the API group asked: a bot in a channel, a bot in a group, any user admin;
-      // second in the list, right under the chat info, as in desktop
       {flags: ['manage_welcome_messages'], text: options.isBot ?
         (isBroadcast ? 'AdminRights.SendWelcomeMessages' : 'AdminRights.GroupSendWelcomeMessages') :
         'AdminRights.ManageWelcomeMessages'},
@@ -242,7 +237,6 @@ export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsC
       !isBroadcast && {flags: ['pin_messages'], text: 'EditAdminPinMessages'},
       isForum && {flags: ['manage_topics'], text: 'ManageTopicsPermission'},
       {flags: ['manage_call'], text: isBroadcast ? 'StartVoipChatPermission' : 'Channel.EditAdmin.ManageCalls'},
-      // * others' tags; a basic group's admin is not given it by default, as its legacy rights lack it (desktop)
       !isBroadcast && {flags: ['manage_ranks'], text: 'EditAdminManageRanks', checked: rights || chat._ !== 'chat' ? undefined : false},
       isBroadcast && {flags: ['invite_users'], text: 'Channel.EditAdmin.PermissionInviteSubscribers'},
       isBroadcast && {flags: ['manage_direct_messages'], text: 'Channel.EditAdmin.ManageDirectMessages'},
@@ -337,7 +331,6 @@ export class ChatAdministratorRights extends CheckboxFields<AdministratorRightsC
       rights.pFlags.manage_linked_peers = true;
     }
 
-    // * fix missing flags
     if(
       this.options.chat?._ === 'chat' &&
       deepEqual(rights, ChatAdministratorRights.CHAT_LEGACY_ADMIN_RIGHTS)
@@ -389,11 +382,6 @@ export const createSolidTabState = <StateStore extends object>({tab, save, alway
   createEffect(() => {
     toggleDisability(saveIcon(), !valid() || saving());
   });
-
-  // createEffect(() => {
-  //   ({...store});
-  //   console.log('{...store} :>> ', {...unwrap(store)});
-  // });
 
   const initiateSaving = async() => {
     setSaving(true);
@@ -453,7 +441,6 @@ export const createSolidTabState = <StateStore extends object>({tab, save, alway
     store,
     set,
     saveIcon,
-    // setSaveIcon,
 
     saving,
 

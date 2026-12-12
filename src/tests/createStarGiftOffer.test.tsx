@@ -6,14 +6,12 @@ import deferred from '@/tests/helpers/deferred';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 
 const mocks = vi.hoisted(() => ({
-  // * a part of the form that draws nothing here
   none: (): any => undefined,
   price: undefined as any,
   tabs: undefined as any,
   createGiftOffer: vi.fn(),
   showStarsPopup: vi.fn(),
   toastError: vi.fn(),
-  // * a localized line: what it says is read from its props
   i18n: vi.fn((): any => undefined)
 }));
 
@@ -69,7 +67,6 @@ async function open(onFinish = vi.fn()) {
   return onFinish;
 }
 
-// * an offer of 100 Stars the balance is short of: what its press gave, and the top-up's retry
 async function failForBalance() {
   const onFinish = await open();
   mocks.price.onValueChange('100');
@@ -78,7 +75,6 @@ async function failForBalance() {
   return {onFinish, pressed, onTopup: mocks.showStarsPopup.mock.calls[0][0].onTopup as () => Promise<void>};
 }
 
-// * the same, with the top-up done and its retry on its way until the test answers it
 async function retryOnItsWay() {
   const {onFinish, onTopup} = await failForBalance();
   const offer = deferred();
@@ -105,7 +101,7 @@ describe('the offer for a gift', () => {
     await open();
     mocks.tabs.onChange('ton');
     mocks.price.onValueChange('2.2239');
-    void popupElement.footerButton.children; // * its label, drawn as the button would draw it
+    void popupElement.footerButton.children;
     const label = mocks.i18n.mock.calls.map(([props]: any[]) => props).filter((props: any) => props.key === 'StarGiftOffer.CreateOfferSubmit').pop();
 
     expect((label.args[0] as HTMLElement).textContent).toContain('2.2239');
@@ -247,7 +243,6 @@ describe('the top-up the offer for a gift asks for', () => {
     expect(hides[0]).toHaveBeenCalled();
   });
 
-  // * the chooser closed while its checkout was on its way, which then was paid: the offer is not sent unasked
   it('sends nothing once it was dismissed, even topped up after', async() => {
     const {onTopup} = await failForBalance();
     mocks.showStarsPopup.mock.calls[0][0].onCancel?.();
@@ -281,7 +276,6 @@ describe('the top-up the offer for a gift asks for', () => {
 });
 
 describe('the offer for a gift, short of Stars', () => {
-  // * the form changed while the offer was on its way: what it shows now was not sent, so nothing is topped up for it
   it('asks for no top-up for an offer the form no longer shows', async() => {
     await open();
     mocks.price.onValueChange('100');

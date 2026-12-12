@@ -3,14 +3,7 @@ import {closeStory, openStory, preparePopupSandbox} from './popupSandbox.helpers
 import {openClientPip, useClientPip} from './clientPip.helpers';
 import {test} from './workerContext';
 
-/*
- * A popup of the client moved into a Document Picture-in-Picture window stands in that window, and shows and goes on its
- * frames. The window stays up over other tabs while the tab that opened it is hidden, and a hidden tab draws no frames:
- * a popup there shows and goes all the same.
- */
-
 /**
- * Holds the tab's frames back, as the browser does while the tab is hidden: what asks the tab for one waits for good.
  * A headless browser keeps the tab shown whatever is put in front of it, so the tab's `requestAnimationFrame` is taken
  * away instead; the Document PiP window has one of its own and draws on.
  */
@@ -21,11 +14,6 @@ async function holdTabFrames(page: Page) {
   });
 }
 
-/**
- * Puts `holdCalls(win, method, release)` on the page: what `win[method]` is given from then on waits — as the timers of a
- * hidden tab do, a second apart and more, or the frames of a window that draws nothing yet — till `window[release]()`
- * puts the method back and hands all of it over
- */
 function defineHoldCalls(page: Page) {
   return page.evaluate(() => {
     (window as any).holdCalls = (win: Window, method: 'setTimeout' | 'requestAnimationFrame', release: string) => {
@@ -40,13 +28,11 @@ function defineHoldCalls(page: Page) {
   });
 }
 
-/** Holds the tab's timers back, here for good, till `releaseTabTimers` runs what was set meanwhile */
 async function holdTabTimers(page: Page) {
   await defineHoldCalls(page);
   await page.evaluate(() => (window as any).holdCalls(window, 'setTimeout', 'releaseTabTimers'));
 }
 
-/** The tab as the browser keeps it while hidden: its frames held back for good, its timers till `releaseTabTimers` */
 async function holdTab(page: Page) {
   await holdTabFrames(page);
   await holdTabTimers(page);
@@ -56,10 +42,6 @@ function releaseTabTimers(page: Page) {
   return page.evaluate(() => (window as any).releaseTabTimers());
 }
 
-/**
- * The popup sandbox (with the keyboard layer, `a11y`) with the client moved into a Document PiP window, and the tab's
- * frames held back after (`holdFrames`); gives the window
- */
 async function openSandboxInPip(page: Page, {a11y = false, holdFrames = false} = {}) {
   await preparePopupSandbox(page, false, {a11y});
   const pip = await openClientPip(page);
@@ -67,13 +49,11 @@ async function openSandboxInPip(page: Page, {a11y = false, holdFrames = false} =
   return pip;
 }
 
-/** Opens the editor of a poll's link, in the window `pip` the client is in, and waits for its field to take the focus */
 async function openPollLinkEditor(page: Page, pip: Page) {
   expect(await openStory(page, 'pollLink/editor')).toBeNull();
   await expect(pip.locator('.popup.active input[name="url"]'), 'the link\'s field, given the focus').toBeFocused();
 }
 
-/** A text field of the window's own, holding the focus: what a popup over it takes the focus from and gives it back to */
 async function focusFieldIn(pip: Page) {
   await pip.evaluate(() => {
     const field = document.createElement('input');
@@ -83,7 +63,6 @@ async function focusFieldIn(pip: Page) {
   });
 }
 
-/** Shows a popup of `showPeerPopup` (its `show` prop says whether it is shown), keeping its handle on the page */
 async function showPeerPopup(page: Page, className: string, options: Record<string, unknown> = {}) {
   await page.evaluate(async({className, options}) => {
     const {default: showPeerPopup} = await window.e2eImport('/src/components/popups/peer.tsx');
@@ -91,7 +70,6 @@ async function showPeerPopup(page: Page, className: string, options: Record<stri
   }, {className, options});
 }
 
-/** Stories of popups that wait for frames themselves before they show */
 const WAITING_FOR_FRAMES = ['birthday', 'emailSetup', 'gift/transferConfirm', 'gift/upgradePrice'];
 
 test.describe('popups in the Document PiP window', () => {
@@ -139,7 +117,6 @@ test.describe('popups in the Document PiP window', () => {
     await preparePopupSandbox(page, false, {a11y: true});
     await holdTabFrames(page);
     await defineHoldCalls(page);
-    // * the window's frames held too, from the moment it opens, so that a field there takes the focus first
     await page.evaluate(() => {
       const pip = window.documentPictureInPicture;
       const requestWindow = pip.requestWindow.bind(pip);
@@ -211,7 +188,6 @@ test.describe('popups in the Document PiP window', () => {
   });
 
   test('one that readies its media once drawn readies it there, while the tab draws no frames', async({page}) => {
-    // * the photo's menu button is the keyboard layer's
     const pip = await openSandboxInPip(page, {a11y: true, holdFrames: true});
 
     expect(await openStory(page, 'newMedia')).toBeNull();
@@ -220,12 +196,8 @@ test.describe('popups in the Document PiP window', () => {
 
   test('a scroll there is measured while the tab draws no frames and holds its timers back', async({page}) => {
     const pip = await openSandboxInPip(page);
-    // * the link's field takes the focus a couple of frames after the popup shows, which scrolls it into view
     await openPollLinkEditor(page, pip);
     const scrollable = pip.locator('.popup.active .popup-scrollable');
-    // * shorter than what it holds, so that it scrolls, and measured once off its start and once back at it, while the
-    // * tab still draws: the popup has settled and its ends are known with its overflow, so that only a measurement of
-    // * the scroll can change them from here
     await scrollable.evaluate((element) => {
       element.style.maxHeight = '24px';
       element.scrollTop = 1;
@@ -246,7 +218,6 @@ test.describe('popups in the Document PiP window', () => {
     await preparePopupSandbox(page, false);
     for(const id of ['webApp/locationAccess', ...WAITING_FOR_FRAMES]) {
       const pip = await openClientPip(page);
-      // * the window draws no frame before it closes: what opens there waits for one of the tab's then
       await pip.evaluate(() => {
         window.requestAnimationFrame = () => 0;
       });

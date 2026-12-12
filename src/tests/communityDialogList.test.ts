@@ -223,8 +223,6 @@ describe('AutonomousCommunityDialogList', () => {
     const observer = new MutationObserver(() => {});
     observer.observe(list, {childList: true, subtree: true});
 
-    // reprojecting the same state must not touch the DOM: reinserting a row
-    // detaches everything rendered inside it
     controller.setItems(items.map((value) => ({...value})));
 
     expect(observer.takeRecords()).toHaveLength(0);

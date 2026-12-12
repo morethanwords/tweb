@@ -13,16 +13,6 @@ if(import.meta.hot) import.meta.hot.accept();
 
 type Spec = Extract<CardSpec, {name: 'emailSetupCode'}>;
 
-/**
- * Confirms the address entered on the previous card, then hands the login back to
- * the phone code.
- *
- * `account.verifyEmail` with `emailVerifyPurposeLoginSetup` answers with
- * `account.emailVerifiedLogin`, and its `sent_code` is the *next* step of the
- * same sign-in (usually the code for the email that was just attached) — so it
- * routes through `sentCodeToCardSpec` exactly like `auth.sendCode` would, and
- * carries a fresh `phone_code_hash` with it.
- */
 export default function EmailSetupCodeCard(props: {spec: Spec}) {
   const {managers, navigate, toIm} = useAuthFlow();
   const {phone_number, phone_code_hash, sentCode} = props.spec.payload;
@@ -56,7 +46,6 @@ export default function EmailSetupCodeCard(props: {spec: Spec}) {
             return;
           }
 
-          // * the code card opens with its sticker drawn (SignInCard)
           await preloadTrackingMonkey();
           await continueLogin(result.sent_code, {
             managers,
@@ -66,7 +55,6 @@ export default function EmailSetupCodeCard(props: {spec: Spec}) {
             phone_code_hash
           });
         }}
-        // back to the address — which is where the way back to the phone lives
         secondaryAction={{text: 'Login.EditEmail', onClick: backToEmail}}
       />
     </AuthCard>

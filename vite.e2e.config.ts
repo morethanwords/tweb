@@ -1,17 +1,11 @@
-/*
- * The server the Playwright suites run against: the dev server, minus hot reload and file
- * watching. A suite runs for minutes, and an edit anywhere in the checkout during that time — the
- * change being tested, or another session's — would full-reload the page under a test that is
- * half done ("Execution context was destroyed, most likely because of a navigation").
- */
+// The Playwright suites' server: the dev server minus hot reload and file watching, so an edit during a run does not full-reload the page under a half-done test.
 import {existsSync, readdirSync, readFileSync, statSync} from 'fs';
 import {resolve} from 'path';
 import {normalizePath, type Plugin, type UserConfig} from 'vite';
 import baseConfig from './vite.config';
 
-// Nothing the server gives out changes during a run (no watcher, no hot reload), so every module can
-// be cached for the run instead of answering `no-cache`: a worker's pages after its first then boot
-// from the browser cache rather than revalidating every module with the server one by one.
+// Nothing the server gives out changes during a run, so every module is cached for it instead of answering `no-cache`:
+// a worker's later pages boot from the browser cache rather than revalidating each module.
 export const cacheModulesForTheRun: Plugin = {
   name: 'e2e-cache-modules-for-the-run',
   configureServer(server) {
@@ -27,18 +21,10 @@ export const cacheModulesForTheRun: Plugin = {
 };
 
 /**
- * `window.e2eImport('/src/…')` in the page: the app's own instance of a module, for a test that reaches into one
- * (`rootScope`, a store, a popup to open) or loads a harness of e2e/fixtures into the app.
- *
- * Served module by module, that is a plain `import()` of the URL, from a script of the page: a module's URL is its
- * identity there, and the URL the app imports it by has no query. (From a module Vite serves, `import(path)` would be
- * rewritten to add `?import`, a URL of its own, and so a second instance.) The popup suites' server serves a bundle
- * (vite.popups-e2e.config.ts), where no module has a URL: there a map of import()s is compiled with the app, so an
- * import from it is the app's own — of a module already run, the live instance, of one not yet, its first.
- *
- * The map holds the modules the specs name, every `'/src/…'` and `'/e2e/fixtures/…'` string in e2e/: a path is
- * written whole where it is imported. Each import() in it is a point the bundle is split at, and a map of every
- * module split it into ~1650 chunks, which a page then loaded one by one.
+ * `window.e2eImport('/src/…')`: the app's own instance of a module. Served module by module it is a plain `import()` of the URL: from a module Vite
+ * serves, `import(path)` would be rewritten to add `?import` and make a second instance. The popup suites' bundle has no module URLs, so a map of
+ * import()s is compiled with the app. The map holds only the paths specs name whole (every `'/src/…'` and `'/e2e/fixtures/…'` string in e2e/):
+ * a map of every module split the bundle into ~1650 chunks.
  */
 const E2E_IMPORT = 'virtual:e2e-import';
 function namedModules() {
@@ -80,10 +66,8 @@ window.e2eImport = (path) => modules[path] ? modules[path]() :
 })();
 
 /**
- * `/__e2e/ready` answers 503 until a bundling server (Vite's Full Bundle Mode) has its first bundle, and 200 once it
- * has, or at once on a server that bundles nothing. Before the bundle a page gets a stand-in that waits for it over
- * the hot-update socket, which these servers do not have: the stand-in would wait for ever. So a suite's
- * `webServer.url` is this.
+ * `/__e2e/ready` answers 503 until a bundling server has its first bundle, else 200: before it a page gets a stand-in that waits over the
+ * hot-update socket these servers lack, for ever. A suite's `webServer.url` is this.
  */
 export const bundleReady: Plugin = {
   name: 'e2e-bundle-ready',
@@ -97,10 +81,8 @@ export const bundleReady: Plugin = {
 };
 
 /**
- * The dependency pre-bundling for a server whose cache lives in `cacheDir`. The forks in src/vendor
- * (Solid) are pre-bundled with the packages, but being outside node_modules an edit to them does not
- * invalidate that cache, which then serves the unpatched fork. So the cache is rebuilt when a fork is
- * newer than it — rather than on every start, which `--force` did at ~3 s a run.
+ * Pre-bundling for a cache in `cacheDir`. The src/vendor forks are pre-bundled but outside node_modules, so an edit does not invalidate the cache:
+ * it is rebuilt when a fork is newer (`--force` on every start cost ~3 s).
  */
 export function optimizeDepsFor(cacheDir: string, optimizeDeps = baseConfig.optimizeDeps): UserConfig['optimizeDeps'] {
   const metadata = resolve(cacheDir, 'deps/_metadata.json');
@@ -116,8 +98,7 @@ const cacheDir = resolve(__dirname, 'tmp/vite-e2e-cache');
 
 const config: UserConfig = {
   ...baseConfig,
-  // Its own dependency cache, so a dev server re-optimising `node_modules/.vite` does not pull
-  // modules out from under a run.
+  // Its own dependency cache, so a dev server re-optimising `node_modules/.vite` does not pull modules out from under a run.
   cacheDir,
   optimizeDeps: optimizeDepsFor(cacheDir),
   plugins: [...baseConfig.plugins, e2eImport, bundleReady],

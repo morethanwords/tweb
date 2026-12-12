@@ -1,7 +1,3 @@
-/*
- * The unique gift's popup waits for the estimate of its value before it opens. An estimate the server
- * refused must not keep the popup from opening: it only goes without the value.
- */
 import {beforeAll, beforeEach, describe, expect, test, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 

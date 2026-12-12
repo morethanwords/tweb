@@ -16,21 +16,11 @@ import TipCard, {openSettingsTab, TipCardButton, useTipReady} from '@components/
 import styles from '@components/chatTips/chatTips.module.scss';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
-/**
- * Appearance tip — macOS' `WidgetAppearanceController`: System / Dark / Light in the button row,
- * live theme thumbnails as the content, and a line pointing at the full Appearance screen.
- *
- * macOS fills the content with its Minimalism/Colorful chat-mode previews; tweb has no
- * non-bubbled mode, so the equivalent "pick how the chat looks, from thumbnails" control here is
- * the cloud-theme strip — the same `<ChatThemesPicker>` General Settings and the My QR popup use.
- */
 export default function AppearanceTipCard() {
   const {appSidebarLeft} = useHotReloadGuard();
   const [appSettings] = useAppSettings();
   const markReady = useTipReady();
 
-  // Live (id, name) of the global theme: `id` stripes the picker's active tile, `name` drives the
-  // brightness its thumbnails render at. Every theme apply dispatches `theme_changed`.
   const readTheme = () => {
     const theme = themeController.getTheme();
     return {id: String(theme.id ?? ''), name: theme.name};
@@ -40,9 +30,6 @@ export default function AppearanceTipCard() {
   });
   subscribeOn(rootScope)('theme_changed', () => setThemeState(readTheme()));
 
-  // Which of the three buttons reads as active. Mirrors macOS: System wins outright, otherwise
-  // it is whatever the applied theme actually resolves to. `settings.theme` is reactive through
-  // the store; the resolved brightness only moves on `theme_changed`.
   const [isNight, setIsNight] = createSignal(themeController.isNight());
   subscribeOn(rootScope)('theme_changed', () => setIsNight(themeController.isNight()));
 

@@ -28,8 +28,6 @@ function setup() {
   return {manager, invokeApiSingle};
 }
 
-// * a topic's composer does not ask for the chat's scheduled messages, and one scheduled there lands in the chat's
-// * storage at once: the chat's list asked for after it is still the server's whole list, not that one message
 test('asks for the scheduled messages a storage holds only some of', async() => {
   const {manager, invokeApiSingle} = setup();
   manager.getScheduledMessagesStorage(PEER_ID).set(5, {_: 'message', id: 5} as any);
@@ -48,7 +46,6 @@ test('does not ask again once the list is loaded', async() => {
   expect(invokeApiSingle).toHaveBeenCalledTimes(1);
 });
 
-// * the list asked for while a scheduled send is on its way can bring the send's own message before its update
 test('finishes a scheduled send whose message the list brought first', async() => {
   const {manager} = setup();
   const dispatchEvent = vi.fn();

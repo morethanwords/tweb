@@ -1,9 +1,3 @@
-/*
- * A 1-on-1 call goes on when a device cannot be opened as it starts: the
- * camera of a video call that is not there, refused or busy, or the
- * microphone, leaves that stream off and the call up (Web A's joinPhoneCall
- * ignores media device failures). The call's own buttons turn it on again.
- */
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -130,7 +124,6 @@ describe('a 1-on-1 call whose device cannot be opened as it starts', () => {
     expect(instance.isMuted).toBe(true);
   });
 
-  // The caller's offer brings the audio section both sides share.
   async function joinWithoutMicrophoneAndBindSharedAudio() {
     mocks.getCallStream.mockRejectedValueOnce(new DOMException('Permission denied', 'NotAllowedError'));
     const {instance} = makeIncomingCall();
@@ -159,7 +152,6 @@ describe('a 1-on-1 call whose device cannot be opened as it starts', () => {
     await vi.waitFor(() => expect(captured).toBeDefined());
     const p2p = (instance as any).p2p;
 
-    // The caller's offer comes while the microphone opens.
     const shared = fakeTransceiver(null);
     shared.mid = (instance as any).getMediaMids().audio;
     p2p.connection.getTransceivers.mockReturnValue([shared]);
@@ -182,7 +174,6 @@ describe('a 1-on-1 call whose device cannot be opened as it starts', () => {
     await vi.waitFor(() => expect(captured).toBeDefined());
     const p2p = (instance as any).p2p;
 
-    // * a sender's replacements run in order; the first one here, the placeholder's, waits until let go
     const shared = fakeTransceiver(null);
     shared.mid = (instance as any).getMediaMids().audio;
     let letGo: () => void;

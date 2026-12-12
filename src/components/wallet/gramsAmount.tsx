@@ -8,14 +8,9 @@ import {IconTsx} from '@components/iconTsx';
 import {formatGrams, formatGramsCut} from '@components/wallet/format';
 import {wrapGramsWithUnit} from '@components/wallet/transferText';
 
-/**
- * An amount of Grams inside a line of text, as the app's receipts write one
- */
 export function WalletTonAmount(props: {
   nanos: string | number,
-  /** cut to this many decimals */
   decimals?: number,
-  /** the amount as it is written, when not by `decimals` */
   text?: string
 }) {
   return (
@@ -26,11 +21,6 @@ export function WalletTonAmount(props: {
   );
 }
 
-/**
- * The same in a line of text that a screen reader reads: the gem and the number (Android) shown, the amount with its
- * unit read out, in the language shown as it changes. An element, for a language string's argument. Light: a
- * profile's Balance pill shows one
- */
 export function walletGramsInline(nanos: string | number, options: {text?: string, class?: string} = {}) {
   return (
     <span class={options.class}>

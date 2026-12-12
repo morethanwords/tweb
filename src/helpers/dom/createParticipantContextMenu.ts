@@ -66,7 +66,6 @@ export default function createParticipantContextMenu(options: {
         hotReloadGuard.appImManager.setInnerPeer({peerId: participantPeerId});
       }
     }, {
-      // * "Add tag" / "Edit tag" on my own row, "Add member tag" / "Edit member tag" on another's
       icon: (participant as ChannelParticipant.channelParticipant)?.rank ? 'edit' : 'tag_add',
       text: participantPeerId === rootScope.myId ?
         ((participant as ChannelParticipant.channelParticipant)?.rank ? 'MemberTag.EditMine' : 'MemberTag.AddMine') :

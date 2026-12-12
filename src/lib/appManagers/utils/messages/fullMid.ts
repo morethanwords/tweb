@@ -1,6 +1,5 @@
 import type {Message} from '@layer';
 
-/** A message's identity across peers: its peer id and its mid in one key. */
 export type FullMid = `${PeerId}_${number}`;
 
 export function makeFullMid(peerId: PeerId | Message.message | Message.messageService, mid?: number): FullMid {

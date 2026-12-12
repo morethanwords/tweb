@@ -1,6 +1,3 @@
-// * the AI editor rewriting what is about to be sent (aiRewriteEffect.ts)
-
-// * round the field, under what it holds
 .halo {
   position: absolute;
   inset: 0;
@@ -12,7 +9,6 @@
     0 0 1.25rem .25rem hsl(from var(--primary-color) h s l / .35);
 }
 
-// * the light through the field's glass, under all it holds
 .glass {
   position: absolute;
   inset: 0;
@@ -35,7 +31,6 @@
   background-color: transparent;
 }
 
-// * a sheen's window, moved along the line; its light is its mask
 .band {
   position: absolute;
   top: 0;
@@ -43,7 +38,6 @@
   height: 100%;
 }
 
-// * what is drawn over the field's text
 .text,
 .layer,
 .letters {
@@ -52,7 +46,6 @@
   pointer-events: none;
 }
 
-// * the letters as the sheens light them, and a new word's glow
 .letters .piece,
 .wordGlow {
   color: var(--primary-color);

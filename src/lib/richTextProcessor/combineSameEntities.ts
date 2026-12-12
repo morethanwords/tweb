@@ -8,7 +8,6 @@ const CAN_COMBINE_ENTITIES: Set<MessageEntity['_']> = new Set([
   'messageEntityPre',
   'messageEntityUnderline',
   'messageEntityStrike',
-  // 'messageEntityBlockquote',
   'messageEntitySpoiler',
   'messageEntityFormattedDate',
   'messageEntityTextUrl'
@@ -25,7 +24,6 @@ const combineMap: {[entityType in MessageEntity['_']]?: (entity1: any, entity2: 
   }
 };
 export default function combineSameEntities(entities: MessageEntity[]) {
-  // entities = entities.slice();
   for(let i = 0; i < entities.length; ++i) {
     const entity = entities[i];
 
@@ -47,5 +45,4 @@ export default function combineSameEntities(entities: MessageEntity[]) {
       }
     } while(nextEntityIdx !== -1);
   }
-  // return entities;
 }

@@ -6,11 +6,6 @@ import getDocumentNameToCopy from '@appManagers/utils/docs/getDocumentNameToCopy
 import {setEnvironment} from '@environment/utils';
 import type {Document, DocumentAttribute} from '@layer';
 
-// A document shown as what it is - a video, a GIF, a round or voice message, a track, a sticker - prints no name of
-// its own, and its sender sets that name apart from what makes it one. So it is saved under a name of its kind: one
-// of another kind gets the extension of its MIME type when that is of its kind, and its kind's own otherwise; it is
-// still shown as what it is. A document shown as a file is saved under its own name.
-
 function save(mime_type: string, file_name: string, ...attributes: DocumentAttribute[]) {
   const references = new ReferencesStorage();
   const docs = new AppDocsManager();

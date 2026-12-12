@@ -108,7 +108,6 @@ describe('Do Not Hide Ads in an open channel', () => {
   });
 
   test('ads turned off and on while the first ones were made register their ids once', async() => {
-    // * every load makes its ads under the same local ids
     const made: ReturnType<typeof deferredPromise<{mid: number}>>[] = [];
     const harness = makeHarness({
       generateSponsoredMessage: (ChatBubbles.prototype as any).generateSponsoredMessage,
@@ -156,7 +155,6 @@ describe('Do Not Hide Ads in an open channel', () => {
     });
     const ad = await harness.generateSponsoredMessage({_: 'sponsoredMessage'}, 0, () => true);
 
-    // * as `performHistoryResult` comes to it once its awaits are over
     harness.processLocalMessageRender(ad);
     expect(harness.safeRenderMessage).toHaveBeenCalledTimes(1);
 

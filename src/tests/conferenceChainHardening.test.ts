@@ -1,17 +1,3 @@
-/*
- * Regression tests for the chain-validation hardening found by the E2EE
- * conference audit:
- *
- *  - participant `flags` survive a decode/encode round trip. The block
- *    signature is verified over a RE-SERIALIZATION of the decoded block, so a
- *    bit dropped on decode is a bit signed differently from the sender — tweb
- *    and every official client would disagree about the same block.
- *  - flags outside AllPermissions are rejected outright (tdlib
- *    Blockchain.cpp:340-343) rather than silently masked.
- *  - hydrateStateFromBlock enforces the same state-proof shape applyBlock does.
- *  - buildBlock validates the state it is about to sign.
- */
-
 import {beforeAll, describe, expect, it} from 'vitest';
 import {
   applyBlock, buildBlock, createInitialState, hydrateStateFromBlock
@@ -56,9 +42,6 @@ function duplicateUserIdState(): GroupState {
   };
 }
 
-// user_id 0 is NULL_PEER_ID in the UI (reads as ourselves), a negative id is a
-// chat — neither can ever be a Telegram user, and neither can be disclosed as
-// one in the roster.
 function zeroUserIdState(): GroupState {
   return {
     participants: [participant(alice(), BigInt(7)), participant(bob(), BigInt(0))],
@@ -90,9 +73,6 @@ function roundTripParticipant(p: GroupParticipant): GroupParticipant {
 
 describe('participant flags', () => {
   it('round-trips a flag bit the booleans cannot express', () => {
-    // SetValue is meaningless to us (no kv trie) but must survive, or we
-    // re-serialize — and therefore verify — a different block than the sender
-    // signed.
     const withSetValue = participant(alice(), BigInt(1), 1 | 2 | PERM_SET_VALUE);
     const back = roundTripParticipant(withSetValue);
 
@@ -122,7 +102,6 @@ describe('participant flags', () => {
   it('refuses to sign a group_state whose participant carries unknown bits', async() => {
     const sk = alice();
     const state: GroupState = {
-      // bit 5 is outside AllPermissions (=7)
       participants: [participant(sk, BigInt(1), 1 | 2 | (1 << 5))],
       externalPermissions: 0
     };
@@ -178,9 +157,6 @@ describe('hydrateStateFromBlock enforces the state-proof shape', () => {
   });
 
   it('rejects a proof that redundantly carries a group_state the changes already set', async() => {
-    // This was the override: the proof silently replaced whatever the changes
-    // produced, so a seed block could show innocuous changes and install a
-    // different access list.
     const sk = alice();
     const other: GroupState = {participants: [participant(bob(), BigInt(99))], externalPermissions: 0};
     const block = seedBlock({stateProof: {kvHash: createInitialState().kvHash, groupState: other}});

@@ -1,7 +1,3 @@
-/*
- * Two-Step Verification: a password turned off, an email saved or skipped that the server refuses says so with the
- * generic error toast, and the skip's spinner is taken off again — the screen no longer looks as if nothing happened.
- */
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 import {JSX} from 'solid-js';

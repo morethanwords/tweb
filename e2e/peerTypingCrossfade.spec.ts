@@ -2,17 +2,9 @@ import {expect, Page, test} from '@playwright/test';
 import {openChatList} from './chatList.helpers';
 
 /*
- * The line under a peer's name - the last message of its chat-list row, the status in the chat's
- * topbar and in its profile - crossfades to what takes its place when that says something else,
- * as the official apps have it (`crossfadeContent`): an activity ("typing…") coming and going, a
- * status in other words ("online" giving way to "last seen just now"). A status that only counts
- * on - the minutes of "last seen 2 minutes ago" - changes in place.
- *
- * The updates are faked locally - handed to the update pipeline the way the server's would be -
- * and nothing is sent anywhere; the status the peer really had is put back after.
- *
- * It needs a signed-in account, so like the other signed-in specs it runs against an authorized
- * preview, and skips rather than reporting a pass it never made:
+ * The updates are faked locally (handed to the update pipeline as the server's would be, nothing is sent) and the
+ * status the peer really had is put back after. Needs a signed-in account; skips without an authorized preview
+ * rather than reporting a pass it never made:
  *
  *   bash scripts/start-preview.sh --detach    # prints the URL, say http://localhost:9001
  *   PLAYWRIGHT_BASE_URL=http://localhost:9001 pnpm exec playwright test e2e/peerTypingCrossfade.spec.ts
@@ -20,25 +12,19 @@ import {openChatList} from './chatList.helpers';
 
 type Place = 'row' | 'topbar' | 'profile';
 type Frame = Record<Place, {
-  /** the activity is among the line's own children - what it shows, or fades to */
   typing: boolean,
-  /** the opacity of what fades out over it, if anything does */
   leaving: number | null,
-  /** what fades out is the activity */
   leavingTyping: boolean,
-  /** what fades out is left out of the accessibility tree */
   leavingHidden: boolean,
   text: string
 }>;
 
-/** what a place went through, each state once - for the message of a failure */
 function states(frames: Frame[], place: Place) {
   return JSON.stringify(frames.map((frame) => frame[place]).filter((state, i, states) => {
     return !i || JSON.stringify(state) !== JSON.stringify(states[i - 1]);
   }));
 }
 
-/** a user's row of the chat list, brought into sight, whose chat is then opened */
 async function openUser(page: Page) {
   return page.evaluate(async() => {
     const w = window as any;
@@ -56,19 +42,16 @@ async function openUser(page: Page) {
   });
 }
 
-/** opens the profile of the open chat in the right column, once the chat is there */
 async function openProfile(page: Page, peerId: number) {
   await page.waitForFunction((peerId) => {
     const w = window as any;
     const chat = w.appImManager.chat;
-    // * the column takes the chat's profile once the chat is switched to (`replaceSharedMediaTab`)
     return chat?.peerId === peerId && chat.topbar?.subtitle?.isConnected && !!w.appSidebarRight.sharedMediaTab;
   }, peerId);
   await page.evaluate(() => (window as any).appSidebarRight.toggleSidebar(true));
   await expect(page.locator('.profile-subtitle-status')).toBeVisible();
 }
 
-/** Hands the update pipeline `update`, and reports the three lines of the peer on every frame after */
 function observe(page: Page, peerId: number, update: Record<string, any>) {
   return page.evaluate(async({peerId, update}) => {
     const w = window as any;
@@ -98,7 +81,6 @@ function observe(page: Page, peerId: number, update: Record<string, any>) {
     snapshot();
     w.rootScope.managers.apiUpdatesManager.processLocalUpdate(update);
 
-    // * past the crossfade, and past the last message rendered back
     const start = performance.now();
     return new Promise<Frame[]>((resolve) => {
       const tick = () => {
@@ -119,7 +101,6 @@ const statusUpdate = (peerId: number, status: Record<string, any>) => {
   return {_: 'updateUserStatus', user_id: peerId, status};
 };
 
-/** what fades out is never there to be read out */
 function expectLeavingHidden(frames: Frame[], places: Place[]) {
   for(const frame of frames) for(const place of places) {
     if(frame[place].leaving !== null) expect(frame[place].leavingHidden, `${place}: what faded out was exposed`).toBe(true);
@@ -143,7 +124,6 @@ test.describe('the line under a peer\'s name', () => {
     peerId = await openUser(page);
     test.skip(!peerId, 'no user in the chat list of this account');
     await openProfile(page, peerId);
-    // * no activity left over from before
     await observe(page, peerId, typingUpdate(peerId, 'sendMessageCancelAction'));
   });
 
@@ -153,7 +133,6 @@ test.describe('the line under a peer\'s name', () => {
     const before = typing[0];
     for(const place of places) {
       expect(before[place].typing, `${place}: typing before it started`).toBe(false);
-      // * the new and the old at once: the frames of a slow machine may well miss the middle of it
       expect(
         typing.some((frame) => frame[place].typing && frame[place].leaving !== null),
         `${place}: the activity did not crossfade in - ${states(typing, place)}`
@@ -172,7 +151,6 @@ test.describe('the line under a peer\'s name', () => {
       expect(last.typing || last.leaving !== null, `${place}: it did not settle on the line`).toBe(false);
     }
 
-    // * the very message it took the place of - a status may have changed meanwhile (typing is online)
     expect(stopped[stopped.length - 1].row.text).toBe(before.row.text);
     expectLeavingHidden([...typing, ...stopped], places);
   });
@@ -185,7 +163,6 @@ test.describe('the line under a peer\'s name', () => {
     try {
       await observe(page, peerId, statusUpdate(peerId, {_: 'userStatusOnline', expires: now() + 300}));
 
-      // * "online" → "last seen just now", and that → "last seen 2 minutes ago": other words
       for(const wasOnline of [now() - 10, now() - 120]) {
         const reworded = await observe(page, peerId, statusUpdate(peerId, {_: 'userStatusOffline', was_online: wasOnline}));
         for(const place of places) {
@@ -199,7 +176,6 @@ test.describe('the line under a peer\'s name', () => {
         expectLeavingHidden(reworded, places);
       }
 
-      // * "last seen 2 minutes ago" → "last seen 3 minutes ago": only the count
       const counted = await observe(page, peerId, statusUpdate(peerId, {_: 'userStatusOffline', was_online: now() - 180}));
       for(const place of places) {
         expect(
@@ -209,7 +185,6 @@ test.describe('the line under a peer\'s name', () => {
         expect(counted[counted.length - 1][place].text, `${place}: the status did not change`).not.toBe(counted[0][place].text);
       }
     } finally {
-      // * whatever the peer really had
       if(status) await observe(page, peerId, statusUpdate(peerId, status)).catch(() => {});
     }
   });

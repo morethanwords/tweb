@@ -21,10 +21,6 @@ import themeController from '@helpers/themeController';
 import {averageColorFromImageSource} from '@helpers/averageColor';
 import {SETTINGS_INIT} from '@config/state';
 
-// A chat opens once its background says it is up (`onReady`), so the background says so whatever the picture is:
-// one far wider than high, one that does not decode, a pattern that cannot be drawn. Its highlighting colour is
-// read from the picture when it can be.
-
 // * a canvas as a browser has it: whole pixels, and nothing to read from one that has none
 function mockCanvas(drawImage: () => void = () => {}) {
   const canvases: HTMLCanvasElement[] = [];

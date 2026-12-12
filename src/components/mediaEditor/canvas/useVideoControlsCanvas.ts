@@ -41,7 +41,6 @@ export default function useVideoControlsCanvas({getCanvas, size}: Args) {
 
     (async() => {
       const video = await createVideoForDrawing(mediaSrc, {currentTime: 0, middleware});
-      // (window as any).myWeakRef = new WeakRef(video); // works
 
       if(cleaned) return;
 

@@ -27,15 +27,12 @@ const icons = files
 .map(file => iconsPath + file);
 
 function moveFiles(outPath) {
-  // const path = './out/';
-
   const stylesOutPath = path.join(__dirname, '../../scss/tgico/_');
 
   let styleText = fs.readFileSync(outPath + 'style.scss').toString();
   styleText = styleText
   .replace(/icomoon/g, 'tgico')
-  // .replace('.tgico {', '.tgico:before {')
-  .replace(/ +color: .+;\n/g, '') // remove color
+  .replace(/ +color: .+;\n/g, '')
   .replace('[class^="tgico-"], [class*=" tgico-"]', `/* [class^="tgico-"]:before,
 [class^="tgico-"]:after, */
 [class^="tgico-"],
@@ -44,7 +41,6 @@ function moveFiles(outPath) {
 [class*=" tgico-"]:before,
 [class*=" tgico-"]:after`);
 
-  // slice css :before
   const p = `-moz-osx-font-smoothing: grayscale;
 }`;
   const idx = styleText.indexOf(p);
@@ -75,12 +71,8 @@ function moveFiles(outPath) {
   });
 }
 
-// moveFiles();
-// process.exit(0);
-
 pipeline({
   icons,
-  // names: ['new1', 'new2'],
   selectionPath: path.join(__dirname, './selection.json'),
   outputDir: path.join(__dirname, './out'),
   forceOverride: true,

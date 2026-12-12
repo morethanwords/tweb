@@ -5,10 +5,6 @@ import {makeChannelIds} from '@/tests/helpers/channelIds';
 import {logger, LogTypes} from '@lib/logger';
 import {Message} from '@layer';
 
-// "You joined this channel" stands in a channel's history where the account joined it: a page of the history loaded
-// from the server that holds that place gets the local service message there, in the worker and in the tab's copy of
-// the history, which the tab is told of after the page itself.
-
 const {channelId, peerId, idsManager, mid} = makeChannelIds();
 const JOINED_AT = 35;
 
@@ -46,7 +42,6 @@ function setup() {
     });
   }) as any);
 
-  // * a page of the channel's posts, newest first, a post every 10 seconds
   const page = (ids: number[]) => {
     const messages = ids.map((id) => {
       const message = {_: 'message', id: mid(id), mid: mid(id), peerId, date: id * 10, message: '', pFlags: {}} as any as Message.message;
@@ -82,7 +77,6 @@ describe('"You joined this channel"', () => {
     expect(manager.getMessageByPeer(peerId, joinedMid)).toMatchObject({action: {_: 'messageActionChannelJoined'}});
     expect([...historyStorage.history.first]).toEqual([mid(5), mid(4), joinedMid, mid(3), mid(2)]);
 
-    // * the tab is told of the page, then of the service message put into it
     const historyCalls = mirror.mock.calls
     .filter(([type, payload]) => type === 'mirror' && payload.name === 'historyStorage')
     .map(([, payload]) => payload.key as string);

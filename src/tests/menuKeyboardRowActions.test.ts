@@ -2,11 +2,6 @@ import {afterEach, describe, expect, test, vi} from 'vitest';
 import '@/tests/helpers/a11yLayer';
 import {getEnabledMenuItems, handleMenuKeyDown} from '@helpers/dom/menuKeyboard';
 
-/*
- * A menu row may hold more than one action, as the in-app browser's "A 100% A" holds a smaller and a bigger: the arrow
- * keys go through each of them, and Enter presses the one it is on, not the row around it.
- */
-
 function makeMenu() {
   const menu = document.createElement('div');
   menu.className = 'btn-menu';

@@ -197,14 +197,11 @@ function UpgradeAnimation(props: {
   const colors = backdrops.map((b) => rgbIntToHex(b.edge_color));
   const lastColor = colors[colors.length - 1];
   const gradientStopsStr = [
-    // initial padding
     `${colors[0]} 0%`, `${colors[0]} ${sectionSize}%`,
     ...colors.flatMap((color, i) => {
       const base = (i + 1) * sectionSize;
-      // 33% transition in, 34% solid, 33% transition out
       return [`${color} ${base + sectionSize * 0.33}%`, `${color} ${base + sectionSize * 0.67}%`];
     }),
-    // final padding
     `${lastColor} ${(totalSections - 1) * sectionSize}%`, `${lastColor} 100%`
   ].join(', ');
 
@@ -245,7 +242,6 @@ function UpgradeAnimation(props: {
 
     const containerWidth = modelsContainer.parentElement!.offsetWidth;
     const totalModelsWidth = MODELS_COUNT * MODEL_WIDTH + (MODELS_COUNT - 1) * MODEL_GAP;
-    // * the strip starts at the inline start and rolls toward it: rightward in a right-to-left layout
     const reflect = I18n.getIsRTL() ? -1 : 1;
     const startGap = (containerWidth - MODEL_WIDTH) / 2;
     const startOffset = startGap * reflect;
@@ -262,7 +258,6 @@ function UpgradeAnimation(props: {
       fill: 'forwards'
     });
 
-    // 3d-ish scrolling animation
     let finishing = false;
     const updateModels = () => {
       const containerRect = modelsContainer.parentElement!.getBoundingClientRect();
@@ -300,7 +295,6 @@ function UpgradeAnimation(props: {
       props.confetti.create({mode: 'poppers'});
     }, MODELS_DURATION - 750);
 
-    // * the colours follow the models: the gradient runs toward the inline end (see its style)
     setTimeout(() => backdropEl.animate([
       {backgroundPosition: `${reflect > 0 ? 0 : 100}% 0%`},
       {backgroundPosition: `${reflect > 0 ? 100 : 0}% 0%`}
@@ -466,7 +460,6 @@ export default function showStarGiftInfoPopup(options: {
     myGift.saved?.prepaid_upgrade_hash !== undefined
   );
 
-  // the popup only opens once its value is known, so the handle has to be able to cancel that
   let cancelled = false;
   const [show, setShow] = createSignal(true);
   const handle = {
@@ -481,8 +474,6 @@ export default function showStarGiftInfoPopup(options: {
   function Inner(props: {
     value: PaymentsUniqueStarGiftValueInfo | null,
     canManageGifts: boolean,
-    // * the gift among its owner's as the server has them now (see the loader below): `undefined` until answered,
-    // * `null` without an answer
     listed: () => Pick<MyStarGift, 'saved' | 'input'> | null | undefined
   }) {
     const context = useContext(PopupContext);
@@ -617,7 +608,7 @@ export default function showStarGiftInfoPopup(options: {
         }
       })
 
-      return false; // the resale flow closes this popup itself once it is paid
+      return false;
     };
 
     const confirmContent = () => {
@@ -945,7 +936,6 @@ export default function showStarGiftInfoPopup(options: {
       });
     }
 
-    // * as tdesktop does it: the chat is picked, the theme set there and the chat opened
     const handleSetAsTheme = async() => {
       let peerId: PeerId;
       try {
@@ -1028,7 +1018,6 @@ export default function showStarGiftInfoPopup(options: {
     let stickerContainer!: HTMLDivElement;
     onMount(() => {
       if(isEditableUniqueGift) {
-        // ! preload options for resale floor price
         context.managers.appGiftsManager.getStarGiftOptions().catch(() => {})
       }
 
@@ -1103,7 +1092,7 @@ export default function showStarGiftInfoPopup(options: {
                   () => isEditableUniqueGift,
                   (pinned) => {
                     if(ownerPeerId === undefined) return;
-                    // * by the address its owner's list has: a notice's may be another
+                    // Prefer the input returned by the owner's gift list. The gift notice can refer to it by a different address.
                     context.managers.appGiftsManager.togglePinnedGift(props.listed()?.input ?? input, ownerPeerId, pinned).then(() => {
                       context.hide();
                     }, (err) => toastError(err as ApiError, 'pin gift error', context.managers));
@@ -1127,7 +1116,6 @@ export default function showStarGiftInfoPopup(options: {
                 {
                   icon: 'image',
                   text: 'GiftThemesSetIn',
-                  // * a gift of this account's, owned or hosted, as Android offers it
                   verify: () => !!gift.pFlags.theme_available &&
                     [gift.owner_id, gift.host_id].some((peer) => peer && getPeerId(peer) === rootScope.myId),
                   onClick: handleSetAsTheme
@@ -1303,13 +1291,10 @@ export default function showStarGiftInfoPopup(options: {
 
   (async() => {
     const managers = bindManagersToSession(rootScope.managers);
-    // the account the popup was asked in, before anything is waited for
     const session = getManagersSession(managers);
     const raw = myGift.raw;
     const canManagePromise = myGift.ownerId !== undefined ? getCanManagePeerGifts(myGift.ownerId) : Promise.resolve(false);
-    // * a collectible that can be pinned says whether it is, as the server has it now: one opened from its notice
-    // * knows nothing of it, and a list's may be from before a pin on another device. Without an answer, what the gift
-    // * itself says. Nothing waits for it: its Pin or Unpin shows once it has come
+    // Read pin state from the owner's list. A gift notice lacks it, and an earlier list entry can be stale after a pin on another device.
     let listed: Pick<MyStarGift, 'saved' | 'input'> | null = null;
     if(raw._ === 'starGiftUnique') {
       listed = undefined;
@@ -1318,11 +1303,9 @@ export default function showStarGiftInfoPopup(options: {
       .then((answer) => listed = answer ?? null);
     }
     const [value, canManageGifts] = await Promise.all([
-      // the estimate is only an addition: without it the popup opens as it does for a gift with none
       raw._ === 'starGiftUnique' ? rootScope.managers.appGiftsManager.getGiftValue(raw.slug).catch((): null => null) : Promise.resolve(null),
       canManagePromise
     ]);
-    // * a value the switch of the account refused is not a failed estimate: the popup is not for this account
     if(cancelled || isSessionLeaving(session)) {
       return;
     }

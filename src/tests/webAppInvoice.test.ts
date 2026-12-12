@@ -13,8 +13,6 @@ beforeAll(async() => {
   WebApp = await importWebApp();
 }, 120_000);
 
-// * a mini app that asks again for a payment form still open gets the same form (the link processor keeps one a slug),
-// * and hears of its end once, as from one form
 test('a mini app asking twice for a form still open is told once of its end', async() => {
   const form = makePaymentForm();
   mocks.processInvoiceLink.mockReturnValue(Promise.resolve(form));

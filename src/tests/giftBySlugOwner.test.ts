@@ -2,11 +2,6 @@ import '@helpers/peerIdPolyfill';
 import {describe, expect, it, vi} from 'vitest';
 import AppGiftsManager from '@appManagers/appGiftsManager';
 
-/**
- * A gift opened by its link, whose owner is hidden: it is the user's own only when the server has it among the
- * user's saved gifts. An answer with no gifts in it says it is not.
- */
-
 const SLUG = 'a-1';
 const MY_ID = (1 as UserId).toPeerId(false);
 

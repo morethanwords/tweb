@@ -12,10 +12,6 @@ beforeAll(async() => {
   ({default: MediaProgressLine} = await import('@components/mediaProgressLine'));
 });
 
-/**
- * A video whose element reports `duration` as given: a stream's is Infinity until its metadata says otherwise, and a
- * video without its metadata NaN
- */
 function createPlayer(videoDuration: number, messageDuration?: number, videoTimestamps?: VideoTimestamp[]) {
   const video = document.createElement('video');
   let duration = videoDuration;
@@ -37,7 +33,6 @@ function createPlayer(videoDuration: number, messageDuration?: number, videoTime
   };
 }
 
-/** A paused media at `time`, as its `timeupdate` tells the bar */
 function setPlayedTime(media: HTMLMediaElement, time: number) {
   Object.defineProperty(media, 'currentTime', {configurable: true, writable: true, value: time});
   media.dispatchEvent(new Event('timeupdate'));
@@ -81,15 +76,12 @@ test('a stream of unknown length moves the bar\'s thumb with its fill, and tells
   const {video, seek, progress, setVideoDuration} = createPlayer(Infinity, 75);
   setPlayedTime(video, 30);
   expect(progress.container.style.getPropertyValue('--progress')).toBe('0.4');
-  // * past the message's (rounded) length the thumb stays at the bar's end, with the fill
   setPlayedTime(video, 80);
   expect(progress.container.style.getPropertyValue('--progress')).toBe('1');
 
-  // * the pointer at a fifth of the bar
   progress.updateTimeAndSegment(20, 100);
   expect(progress.currentTimeElement.textContent).toBe('0:15');
 
-  // * its own length comes in later: the bar goes over it
   setVideoDuration(90);
   video.dispatchEvent(new Event('durationchange'));
   expect(seek.getAttribute('max')).toBe('90');
@@ -102,7 +94,6 @@ test('a paused stream redraws its bar over its own length once that comes in', (
   setPlayedTime(video, 30);
   expect(parseFloat(progress.filled.style.width)).toBeCloseTo(40);
 
-  // * nothing else comes while it is paused
   setVideoDuration(90);
   video.dispatchEvent(new Event('durationchange'));
   expect(parseFloat(progress.filled.style.width)).toBeCloseTo(100 / 3);
@@ -116,7 +107,6 @@ test('a stream of unknown length puts its timestamps on the bar over the message
   progress.setTimestampsClipPath();
   expect(progress.segments.map(({left, right, time}: any) => [left, right, time])).toEqual([[0, 120, 0], [120, 300, 30]]);
 
-  // * a scrub next to the mark snaps to it, one elsewhere stays where it is
   expect(progress.snapScrubValue(30.2)).toBe(30);
   expect(progress.snapScrubValue(50)).toBe(50);
 });
@@ -124,7 +114,6 @@ test('a stream of unknown length puts its timestamps on the bar over the message
 test('a voice message that knows its length keeps its bar over it, as before', () => {
   const audio = document.createElement('audio');
   Object.defineProperty(audio, 'duration', {configurable: true, get: () => 4.6});
-  // * the pinned player's bar: the message's (whole seconds) handed in, no time under the pointer
   const progress = new MediaProgressLine({withTransition: true, useTransform: true}) as any;
   progress.setMedia({media: audio, duration: 5});
   expect(progress.seek.getAttribute('max')).toBe('4.6');
@@ -132,7 +121,6 @@ test('a voice message that knows its length keeps its bar over it, as before', (
   expect(progress.filled.style.transform).toBe('scaleX(0.5)');
   expect(progress.container.style.getPropertyValue('--progress')).toBe('0.5');
 
-  // * a duration change that brings the same length redraws nothing
   progress.filled.style.transform = '';
   audio.dispatchEvent(new Event('durationchange'));
   expect(progress.filled.style.transform).toBe('');

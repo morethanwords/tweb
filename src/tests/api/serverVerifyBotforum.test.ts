@@ -14,7 +14,6 @@ describeOrSkip(`Bug 5 e2e: botforum (@${username}) topic read on account A`, () 
     const seed = loadSeed(seedAPath);
     const client = await createTestClient({seed, accountNumber: 1, testDc: false});
 
-    // Trace outgoing API calls
     const realInvoke = client.apiManager.invokeApi.bind(client.apiManager);
     (client.apiManager as any).invokeApi = (method: string, params: any, opts: any) => {
       if(/read|getForumTopics|getReplies|getPeerDialogs|getHistory/.test(method)) {
@@ -37,7 +36,6 @@ describeOrSkip(`Bug 5 e2e: botforum (@${username}) topic read on account A`, () 
       console.log('[botforum]', {id: userId, bot_forum_view: !!user?.pFlags?.bot_forum_view});
       expect(user?.pFlags?.bot_forum_view).toBe(true);
 
-      // List topics
       const topicsRes: any = await client.apiManager.invokeApi('messages.getForumTopics' as any, {
         peer: inputPeerUser,
         offset_date: 0,
@@ -56,7 +54,6 @@ describeOrSkip(`Bug 5 e2e: botforum (@${username}) topic read on account A`, () 
           unread_mentions_count: t.unread_mentions_count
         })));
 
-      // Find one with unread, otherwise pick the latest
       const target = topics.find((t) => t.unread_count > 0) || topics[0];
       if(!target) {
         throw new Error('A has no topics in botforum either');
@@ -77,12 +74,9 @@ describeOrSkip(`Bug 5 e2e: botforum (@${username}) topic read on account A`, () 
         console.warn('[step 2] target topic already fully read — Bug 5 still exercises early-return path');
       }
 
-      // Apply server response into local state. For messages.forumTopics
-      // applyDialogs needs the forum peerId as the second arg (used by
-      // processTopics → addChannelState).
+      // applyDialogs needs the forum peer for messages.forumTopics because processTopics initializes channel state with it.
       client.managers.dialogsStorage.applyDialogs({...topicsRes, _: 'messages.forumTopics'} as any, peerId);
 
-      // Pull topic history so messages land in storage
       const history: any = await client.apiManager.invokeApi('messages.getReplies' as any, {
         peer: inputPeerUser,
         msg_id: topicServerId,
@@ -96,16 +90,9 @@ describeOrSkip(`Bug 5 e2e: botforum (@${username}) topic read on account A`, () 
       } as any);
       client.managers.appMessagesManager.saveMessages(history.messages || [], {});
 
-      // For botforum (user-peer), generateMessageId(serverId, 0) is identity
       const idsManager: any = client.managers.appMessagesIdsManager;
       const topicLocalId = idsManager.generateMessageId(topicServerId, 0 as any);
       const topMidLocal = idsManager.generateMessageId(topMidServer, 0 as any);
-
-      // The Bug 5 fix should engage here:
-      //  - getReadMaxIdIfUnread now treats botforum like forum (uses topic readMaxId)
-      //  - the force-detection lookup at appMessagesManager.ts:6151 finds the topic dialog
-      //  - messages.readDiscussion fires on the wire
-      // Without `force: true` so we exercise the actual production path.
 
       console.log('[step 3] calling readHistory on topic (no force)');
       await client.managers.appMessagesManager.readHistory({
@@ -116,7 +103,6 @@ describeOrSkip(`Bug 5 e2e: botforum (@${username}) topic read on account A`, () 
 
       await sleep(2500);
 
-      // Re-fetch from server
       const topicsAfter: any = await client.apiManager.invokeApi('messages.getForumTopics' as any, {
         peer: inputPeerUser,
         offset_date: 0,
@@ -143,10 +129,8 @@ describeOrSkip(`Bug 5 e2e: botforum (@${username}) topic read on account A`, () 
       });
 
       if(serverBeforeUnread > 0) {
-        // The actual #380-style bug: server-side topic unread should drop to 0
         expect(sameTopicAfter?.unread_count ?? 0).toBe(0);
       }
-      // Local must not exceed server (would be divergence)
       if(sameTopicAfter && localTopic) {
         expect(localTopic.unread_count).toBeLessThanOrEqual(sameTopicAfter.unread_count);
       }

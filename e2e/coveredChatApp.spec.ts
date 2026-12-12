@@ -2,23 +2,12 @@ import {expect, Page, test} from '@playwright/test';
 import {openChat, openChatList} from './chatList.helpers';
 
 /*
- * A chat another one is opened over (a link, a mention, a profile's "Send Message") stays in the page under
- * it, laid out, for its scroll to be where it was when it is gone back to. Once the chat over it has come
- * in, nothing of it is styled or drawn any more: it was drawn at opacity 0, and its CSS animations (the
- * sparkles of a channel's paid reactions) and its thousands of elements were restyled in every frame the
- * page made — the right column's opening took twice the work over such a chat.
- * - while the chats cross, the one left is drawn still (hidden at once, it left frames with neither);
- * - once the other is in, the one left is `content-visibility: hidden`;
- * - gone back to, it is drawn from the first frame it is shown in, with its scroll where it was.
- *
- * It needs a signed-in account with two chats, so like the other signed-in specs it runs against an
- * authorized preview and skips rather than reporting a pass it never made:
+ * Needs a signed-in account with two chats; skips without an authorized preview rather than reporting a pass it never made:
  *
  *   bash scripts/start-preview.sh --detach    # prints the URL, say http://localhost:9001
  *   PLAYWRIGHT_BASE_URL=http://localhost:9001 npx playwright test e2e/coveredChatApp.spec.ts
  */
 
-// * what a chat of the stack is in a frame: `id` is the order the chats were first seen in
 type ChatFrame = {id: number, active: boolean, opacity: number, hidden: boolean};
 type Frame = {t: number, chats: ChatFrame[]};
 
@@ -35,12 +24,10 @@ test.describe('a chat another one is opened over', () => {
     const [under, over] = peerIds;
 
     await open(page, under);
-    // * somewhere else than where it opened, for its scroll to have something to keep: what is in view then
     await page.evaluate(async() => {
       const {bubbles} = (window as any).appImManager.chat;
       const container = bubbles.scrollable.container as HTMLElement;
       container.scrollTop = Math.max(0, container.scrollTop - 200);
-      // * near its top the chat loads more history, and that moves the scroll
       for(let i = 0; i < 20; ++i) {
         await new Promise((resolve) => setTimeout(resolve, 300));
         if(!bubbles.getHistoryTopPromise) break;
@@ -53,7 +40,6 @@ test.describe('a chat another one is opened over', () => {
     const forward = await record(page, async() => {
       await (window as any).appImManager.setInnerPeer({peerId: (window as any).__over});
     }, over);
-    // * the frames of the crossing: drawn until it has faded away
     expect(hiddenEarly(forward), 'a frame where a chat was hidden before it had faded').toBeUndefined();
     expect(chatIn(forward[forward.length - 1], 0).hidden, 'nothing of the covered chat is styled or drawn').toBe(true);
 
@@ -74,7 +60,7 @@ test.describe('a chat another one is opened over', () => {
     const [under, over] = await findChats(page);
     expect(over, 'two chats with some history in the recent chats of this account').toBeTruthy();
     await open(page, under);
-    // * the crossing slowed down, for the turn back to be in the middle of it whatever the main thread is busy with
+    // The crossing is slowed down, for the turn back to be in the middle of it whatever the main thread is busy with
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Animation.enable');
     await cdp.send('Animation.setPlaybackRate', {playbackRate: 0.25});
@@ -82,7 +68,6 @@ test.describe('a chat another one is opened over', () => {
     const frames = await record(page, async() => {
       const appImManager = (window as any).appImManager;
       appImManager.setInnerPeer({peerId: (window as any).__over});
-      // * the chat over it has started to come in: it is turned back a third of the way into the crossing
       await new Promise<void>((resolve) => {
         const check = () => appImManager.chats[1]?.container.classList.contains('active') ? resolve() : requestAnimationFrame(check);
         check();
@@ -96,7 +81,6 @@ test.describe('a chat another one is opened over', () => {
   });
 });
 
-// * a chat not shown and not drawn while it still could be seen
 function hiddenEarly(frames: Frame[]) {
   return frames.find((frame) => frame.chats.some((chat) => chat.hidden && chat.opacity > 0.05));
 }
@@ -105,7 +89,6 @@ function chatIn(frame: Frame, id: number) {
   return frame.chats.find((chat) => chat.id === id);
 }
 
-// * two chats of the recent ones, not forums (they open on their topics), each with a screenful of history
 async function findChats(page: Page): Promise<number[]> {
   return page.evaluate(async() => {
     const appImManager = (window as any).appImManager;
@@ -129,11 +112,9 @@ async function findChats(page: Page): Promise<number[]> {
 
 async function open(page: Page, peerId: number) {
   await openChat(page, peerId);
-  // * the crossing of the chats, and the list's first settling
   await page.waitForTimeout(1000);
 }
 
-// * the first message of the open chat that is wholly in view (or the one asked for), and where it stands in it
 async function anchor(page: Page, mid?: string) {
   return page.evaluate((mid) => {
     const {bubbles} = (window as any).appImManager.chat;
@@ -147,12 +128,10 @@ async function anchor(page: Page, mid?: string) {
   }, mid);
 }
 
-// * what the chats are in every frame while `action` runs and for a while after it
 async function record(page: Page, action: () => Promise<void>, over?: number): Promise<Frame[]> {
   return page.evaluate(async({action, over}) => {
     const w = window as any;
     w.__over = over;
-    // * ids by the order the chats are first seen in: the first chat of the stack is 0
     const ids: Map<HTMLElement, number> = w.__chatIds ??= new Map(w.appImManager.chats.map((chat: any, i: number) => [chat.container, i]));
     const frames: Frame[] = [];
     const t0 = performance.now();

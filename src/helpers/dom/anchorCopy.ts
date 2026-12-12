@@ -3,10 +3,8 @@ import {attachClickEvent} from '@helpers/dom/clickEvent';
 import {copyTmeLink, copyUsername, T_ME} from '@helpers/copyContact';
 
 export default function anchorCopy(options: Partial<{
-  // href: string,
   mePath: string,
   username: string,
-  /** Takes over the click; `copy` is what it would have done. */
   onClick: (copy: () => void) => void
 }> = {}) {
   const anchor = document.createElement('a');

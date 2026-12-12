@@ -6,7 +6,7 @@ import {createTransactionFixtures} from '../src/components/popupSandbox/transact
 
 const cases = createTransactionFixtures();
 
-// Expectations are intentionally independent of the runtime classifier.
+// Keep the expected titles independent of the runtime classifier so they can catch a classifier regression.
 const titles: Record<string, RegExp> = {
   payment: /^Sandbox invoice$/,
   'payment-photo': /^Sandbox product$/,
@@ -162,11 +162,9 @@ test('purchased media opens in the real media viewer', async({page}) => {
   expect(await openStory(page, 'transaction/stars/media')).toBeNull();
   await page.locator('.popup-stars-pay.active .popup-stars-pay-avatar').click();
   await expect(page.locator('.media-viewer-whole')).toBeVisible({timeout: 15_000});
-  // * the items of the purchase are one album: the strip under the media shows them all
   const thumbs = page.locator('.media-viewer-whole .media-viewer-album-thumbs [data-index]');
   await expect(thumbs).toHaveCount(2);
   await expect(thumbs.first()).toHaveCSS('pointer-events', 'auto');
-  // * zoomed in, the strip fades away - and its thumbs no longer take a press where they were
   await page.evaluate(() => (window as any).appMediaViewer.buttons.zoomin.click());
   await expect(page.locator('.media-viewer-whole')).toHaveClass(/\bis-zooming\b/);
   await expect(thumbs.first()).toHaveCSS('pointer-events', 'none');

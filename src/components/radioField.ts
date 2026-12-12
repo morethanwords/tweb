@@ -5,9 +5,6 @@ import rootScope from '@lib/rootScope';
 import Icon from '@components/icon';
 import {RADIO_FIELD_RIGHT_CLASS} from '@components/rowFieldClasses';
 
-/**
- * The radio control only. Any visible label belongs to the hosting Row.Title.
- */
 export default class RadioField {
   public input: HTMLInputElement;
   public container: HTMLSpanElement;

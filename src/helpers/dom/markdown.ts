@@ -6,14 +6,7 @@ import {getChatInputEditor} from '@components/chat/inputEditor/registry';
 import openCreateLinkPopupForInput from '@components/popups/createLinkForInput';
 import {IS_APPLE} from '@environment/userAgent';
 
-/**
- * Formatting is applied by the editor mounted on the input.
- *
- * Every field that can be formatted mounts one — the chat composer, media
- * captions, forward comments, poll descriptions, fact checks — so there is no
- * second implementation to keep in step. This used to fall back to
- * `document.execCommand` with its own markup bookkeeping.
- */
+/** Formatting is applied by the editor mounted on the input (every formattable field mounts one), so there is no second implementation to keep in step. */
 export function applyMarkdown({input, type, href, dateSuffix}: {
   input: HTMLElement,
   type: MarkdownType,
@@ -62,5 +55,5 @@ export function handleMarkdownShortcut(input: HTMLElement, e: KeyboardEvent) {
     return;
   }
 
-  cancelEvent(e); // cancel the browser's own formatting shortcut
+  cancelEvent(e);
 }

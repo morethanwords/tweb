@@ -1,6 +1,3 @@
-// * the settings are kept for the whole site, and a tab of another MTProto worker may change them while this start
-// * reads them and its worker takes them: what the start writes of them is only what it fills in or moves, each where
-// * it is still as it was read (the first account's `settingsChange`)
 import {AUTH_KEY, SIGNED_IN, storage, states, common, harness, load, resetLoadState} from '@/tests/helpers/loadStateHarness';
 import {getAiSendStyleKey, keepAiSendStyle} from '@components/chat/aiSendStyles';
 import {SETTINGS_INIT} from '@config/state';

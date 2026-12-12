@@ -26,8 +26,6 @@
   font-size: .625rem;
   line-height: 1;
   pointer-events: auto;
-  // Scaled away by `.dialog-avatar-corner-badge` in `_chatlist.scss` whenever
-  // the row paints something else over the avatar.
   @include animation-level-global(2) {
     transition: transform var(--chatlist-badge-transition-in);
   }

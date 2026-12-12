@@ -28,7 +28,6 @@ export type WalletScreenName =
 export type WalletContextValue = {
   store: WalletStore,
   router: WalletRouter<WalletScreenName>,
-  /** the window is open and on screen */
   shown: Accessor<boolean>,
   close: () => void
 };

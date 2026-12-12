@@ -4,13 +4,6 @@ import {REAL_FOLDERS} from '@appManagers/constants';
 import getFolderPinLimitType from '@appManagers/utils/dialogs/getFolderPinLimitType';
 import rootScope from '@lib/rootScope';
 
-/**
- * Tells the user a pin did not happen because the list it was for is full - every kind of list says
- * so in its own way. Any other error is not about the limit and is left alone.
- *
- * `filterId` is the list the pin was for, in `dialogsStorage`'s own filter id space; `isSaved` and
- * `isTopic` say the pinned dialog is a Saved Messages sublist or a forum topic instead of a chat.
- */
 export default function showPinLimitReached(err: ApiError, {filterId, isSaved, isTopic}: {
   filterId?: number,
   isSaved?: boolean,

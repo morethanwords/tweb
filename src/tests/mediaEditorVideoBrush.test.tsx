@@ -1,8 +1,3 @@
-/*
- * The Blur brush is offered for photos only: a video's frames are drawn under the strokes once, so a blur
- * stroke on a video comes out as a patch over every frame. The brush last picked is remembered, and Blur
- * picked on a photo came back in the video editor, where no button shows it.
- */
 import {createMutable} from 'solid-js/store';
 import {expect, test, vi} from 'vitest';
 

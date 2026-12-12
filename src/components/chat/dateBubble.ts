@@ -6,7 +6,6 @@ export default function createDateBubble(
   timestamp: number,
   date: Date = new Date(timestamp * 1000),
   isScheduled = false,
-  // a section whose messages are not a timeline heads them with this instead of a date
   label?: HTMLElement
 ) {
   const today = new Date();

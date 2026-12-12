@@ -1,11 +1,6 @@
-/*
- * An encrypted push is for the account whose key's id it starts with, and the service worker keeps those ids at the
- * places of their accounts: a slot nobody is signed in to has none, and the accounts after it keep their numbers.
- */
 import {describe, expect, test, vi} from 'vitest';
 
 const stored: Record<string, unknown> = {push_keys_ids_base64: ['AAAA', undefined, 'CCCC']};
-// * no tab answers
 const invoke = vi.fn((): Promise<unknown> => Promise.reject(new Error('TIMEOUT')));
 
 vi.mock('@lib/serviceWorker/index.service', async() => ({

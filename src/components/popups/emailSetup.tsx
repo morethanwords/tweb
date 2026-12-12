@@ -25,8 +25,7 @@ export function showEmailSetupPopup(options: {
   const [page, setPage] = createSignal(0);
   const [code, setCode] = createSignal<AccountSentEmailCode.accountSentEmailCode | undefined>(undefined);
   const [codePageTransitionEnded, setCodePageTransitionEnded] = createSignal(false);
-  // * the server may withdraw the requirement while the popup is open — then it goes away without
-  // * counting as a dismissal, even when it cannot be skipped
+  // The server can withdraw the requirement while the popup is open. That closes even a mandatory setup without reporting a user dismissal.
   let closedFromOutside = false;
 
   createPopup(() => {

@@ -1,34 +1,10 @@
 #!/usr/bin/env node
 /**
- * Post-build guard for miscompilations only the production bundle can have. Both
- * of the classes it covers have already shipped and were found by hand.
- *
- * 1. The minifier binds an identifier read from a DEFAULT VALUE — a parameter
- *    default, a destructuring default, a class field initializer — to the wrong
- *    symbol, while the surrounding function body keeps the correct name. The
- *    emitted code then reads a property off an unrelated module-level binding,
- *    usually `undefined`. `getNearestStory(next, loop, offsetIndex = state.index)`
- *    in src/components/stories/store.tsx came out as `(e, t, n = ep.index, ...)`,
- *    where `ep` is clientPip's module-level `state`, and opening a story threw
- *    "Cannot read properties of undefined (reading 'index')".
- *
- *    Detection needs no knowledge of the trigger: for every identifier sitting in
- *    such a default, ask the source map which source variable it came from, then
- *    check how that same variable is spelled in the rest of the function holding
- *    the default. A spelling of its own in the default is the signature. When
- *    nothing else there mentions it, a name bound right next to the default (an
- *    earlier parameter, a sibling in the same destructuring) has to stand for that
- *    variable in the source; otherwise the functions further out decide, and last
- *    the whole chunk. The search stays that close because one name in two
- *    functions is two variables, which the minifier spells independently.
- *
- * 2. A lone surrogate in a folded string constant gets re-encoded as U+FFFD,
- *    which is what silently killed every astral emoji in the worker chunk. A
- *    replacement character in a chunk means some literal lost its content — unless
- *    the source spells one there itself (`\uFFFD` or the character, as CSS
- *    serializers do for NUL), which the minifier prints as the character, or uses
- *    a constant some source defines as one (parse5's REPLACEMENT_CHARACTER), which
- *    the minifier inlines where it is used.
+ * Post-build guard for miscompilations only the production bundle can have:
+ * 1. the minifier binds an identifier read from a default value (parameter, destructuring or field initializer) to the
+ *    wrong symbol, while the function body keeps the right name;
+ * 2. a lone surrogate in a folded string constant is re-encoded as U+FFFD, which silently killed every astral emoji in
+ *    the worker chunk. A replacement character the source spells itself is not a finding.
  *
  * Usage: node scripts/check-bundle-mangling.mjs [dist]
  */
@@ -44,8 +20,6 @@ const escapeRegExp = createRequire(import.meta.url)('../src/helpers/string/escap
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const B64_INDEX = new Map([...B64].map((char, index) => [char, index]));
 
-// * the segments of a source map that point into a source, in emitted order; nameIdx is undefined
-// * for a segment without a name
 function* decodeMappings(mappings) {
   let genLine = 1, srcIdx = 0, srcLine = 0, srcCol = 0, nameIdx = 0;
   for(const lineSegments of mappings.split(';')) {
@@ -82,10 +56,9 @@ function* decodeMappings(mappings) {
 
 const IDENTIFIER_CHAR = /[A-Za-z0-9_$]/;
 
-// * the identifier a reference spells from `offset` of `text` on, if one starts there
 function readIdentifierAt(text, offset) {
   if(!IDENTIFIER_CHAR.test(text[offset] || '')) return;
-  if(offset > 0 && text[offset - 1] === '.') return; // * a property, not a reference
+  if(offset > 0 && text[offset - 1] === '.') return;
   let end = offset;
   while(end < text.length && IDENTIFIER_CHAR.test(text[end])) ++end;
   const token = text.slice(offset, end);
@@ -113,7 +86,6 @@ function forEachChild(node, callback) {
   }
 }
 
-// * every identifier a pattern binds, with the property it was destructured from (`{caption: t}`)
 function forEachBinding(node, callback, key) {
   if(!node) return;
 
@@ -139,7 +111,6 @@ function forEachBinding(node, callback, key) {
   }
 }
 
-// * what a function declares for itself: its name, parameters and variables
 function collectOwnNames(fn) {
   const out = new Set();
   const add = (identifier) => out.add(identifier.name);
@@ -157,7 +128,6 @@ function collectOwnNames(fn) {
   return out;
 }
 
-// * the names a parameter list or a destructuring binds, by name
 function collectSiblings(patterns) {
   const out = new Map();
   patterns.forEach((pattern) => forEachBinding(pattern, (identifier, key) => out.set(identifier.name, {identifier, key})));
@@ -181,8 +151,6 @@ function collectReferences(node, out, own = new Set()) {
       return;
   }
 
-  // * a function written inside the default (`items.map((item) => …)`) reads its own names
-  // * from itself, not from around the default
   if(FUNCTION_TYPES.has(node.type)) {
     own = new Set([...own, ...collectOwnNames(node)]);
   }
@@ -190,22 +158,15 @@ function collectReferences(node, out, own = new Set()) {
   forEachChild(node, (child) => collectReferences(child, out, own));
 }
 
-// * a replacement character as a source may write it: an escape, or itself
 const REPLACEMENT_SOURCE = String.raw`(?:\\u(?:fffd|\{fffd\})|\uFFFD)`;
 const STRING_START = String.raw`(?:['"\`]|\})`;
 const STRING_END = String.raw`(?:['"\`]|\$\{)`;
-// * a constant a source defines as the replacement character, and its name
 const REPLACEMENT_CONSTANT = new RegExp(String.raw`\b([A-Za-z_$][\w$]*)\s*=\s*(['"\`])${REPLACEMENT_SOURCE}\2`, 'gi');
 
-// * every read inside a scope the minifier resolves separately from the surrounding function body —
-// * with the node holding it, the functions around it (innermost first) and the names bound next to
-// * it — and every function in source order, with the function it sits in
 function analyze(ast) {
   const reads = [];
   const functions = [];
   const parents = new Map();
-  // * the strings a replacement character is in: where it stands in the code, the string's value and where the literal
-  // * holding it starts (a template's quasi starts after its backtick); and the regular expressions
   const replacementStrings = [];
   const replacementRegExps = [];
   const stack = [];
@@ -264,15 +225,11 @@ function checkChunk(dir, file) {
   const lineStarts = getLineStarts(code);
   const {reads, functions, parents, replacementStrings, replacementRegExps} = analyze(parseAst(code));
 
-  // * the bindings next to a default, whose source name a mapping without a name may have to tell
   const siblingOffsets = new Set();
   for(const {siblings} of reads) siblings?.forEach(({identifier}) => siblingOffsets.add(identifier.start));
 
-  // * emitted offset -> the source variable a mangled token came from
   const named = new Map();
-  // * emitted offset -> where in the source a binding next to a default came from
   const siblingSegments = new Map();
-  // * source|name -> where it is spelled how: [{offset, token}], in emitted order
   const occurrences = new Map();
   for(const segment of decodeMappings(map.mappings)) {
     const offset = lineStarts[segment.genLine - 1] + segment.genCol;
@@ -281,7 +238,7 @@ function checkChunk(dir, file) {
     const source = map.sources[segment.srcIdx];
     if(!name || source === undefined) continue;
     const token = readIdentifierAt(code, offset);
-    if(!token || token === name) continue; // * not mangled: a property or a preserved name
+    if(!token || token === name) continue;
     named.set(offset, {source, name, line: segment.srcLine + 1});
     const key = source + '|' + name;
     let list = occurrences.get(key);
@@ -289,7 +246,6 @@ function checkChunk(dir, file) {
     list.push({offset, token});
   }
 
-  // * where in its source a segment points: the source's text and the offset in it
   const sourceLineStarts = new Map();
   const sourcePosition = (segment) => {
     const content = segment && map.sourcesContent?.[segment.srcIdx];
@@ -299,15 +255,12 @@ function checkChunk(dir, file) {
     return {content, offset: starts[segment.srcLine] + segment.srcCol};
   };
 
-  // * the source variable an emitted binding stands for: its name in the map, or else the
-  // * identifier at the source position it maps to
   const sourceNameAt = (offset) => {
     if(named.has(offset)) return named.get(offset).name;
     const position = sourcePosition(siblingSegments.get(offset));
     return position && readIdentifierAt(position.content, position.offset);
   };
 
-  // * the innermost function an offset sits in
   const functionAt = (offset) => {
     let low = 0, high = functions.length - 1, found;
     while(low <= high) {
@@ -324,8 +277,6 @@ function checkChunk(dir, file) {
     return found;
   };
 
-  // * a token that a function between it and `scope` binds for itself is that function's own
-  // * variable (`(item) => item.id` under a parameter also called item), not the one in `scope`
   const ownNames = new Map();
   const isShadowed = (offset, token, scope) => {
     for(let fn = functionAt(offset); fn && fn !== scope; fn = parents.get(fn)) {
@@ -337,7 +288,6 @@ function checkChunk(dir, file) {
     return false;
   };
 
-  // * how a variable is spelled within `range` outside the default: spelling -> count
   const spellingsWithin = (key, range, value, exact) => {
     const counts = new Map();
     for(const {offset, token} of occurrences.get(key)) {
@@ -349,32 +299,26 @@ function checkChunk(dir, file) {
     return counts;
   };
 
-  // * the commonest spelling of a variable in the innermost of the scopes that mentions it
   const spellingAround = (key, reference, value, scopes) => {
     for(const scope of scopes) {
       const counts = spellingsWithin(key, scope, value);
       if(!counts.size) continue;
       if(dominant(counts)[0] === reference.name) return dominant(counts);
-      // * before calling it a mismatch, leave out what nested functions bind for themselves
+      // A nested function can bind the same source name independently, so exclude its bindings before reporting a mismatch.
       const exact = spellingsWithin(key, scope, value, true);
       if(exact.size) return dominant(exact);
     }
   };
 
-  // * how a default spells a variable against how the code around it does — undefined when they agree
   const disagreement = ({reference, holder, value, scopes, siblings}, mapped) => {
     const key = mapped.source + '|' + mapped.name;
     const [innermost, ...outer] = scopes;
 
-    // * the rest of the function holding the default
     const inFunction = innermost && spellingAround(key, reference, value, [innermost]);
     if(inFunction) {
       return inFunction[0] !== reference.name ? `'${inFunction[0]}' ${inFunction[1]} time(s) in the same function` : undefined;
     }
 
-    // * a name bound right next to the default must stand for that variable in the source — by the
-    // * map, or else by the property it was destructured from; with neither, it has to be bound
-    // * before the default, as only those are set by the time it runs
     const sibling = siblings?.get(reference.name);
     if(sibling) {
       const bound = sourceNameAt(sibling.identifier.start) ?? sibling.key;
@@ -382,7 +326,6 @@ function checkChunk(dir, file) {
       return bound !== undefined ? `'${reference.name}' is bound next to it as '${bound}'` : `'${reference.name}' is bound only after it`;
     }
 
-    // * the functions further out, then the chunk
     const around = spellingAround(key, reference, value, outer);
     if(around) {
       return around[0] !== reference.name ? `'${around[0]}' ${around[1]} time(s) in an enclosing function` : undefined;
@@ -406,7 +349,6 @@ function checkChunk(dir, file) {
     );
   }
 
-  // * constants the sources define as the replacement character: the minifier inlines them where they are used
   const replacementConstants = new Set();
   for(const content of map.sourcesContent ?? []) {
     for(const match of (content ?? '').matchAll(REPLACEMENT_CONSTANT)) {
@@ -418,7 +360,6 @@ function checkChunk(dir, file) {
     undefined;
 
   const segments = [...decodeMappings(map.mappings)].map((segment) => ({...segment, offset: lineStarts[segment.genLine - 1] + segment.genCol}));
-  // * the mapping an emitted offset is in (the last one at or before it), or (`exact`) only one right at it
   const segmentAt = (offset, exact) => {
     let segment;
     for(const candidate of segments) {
@@ -429,21 +370,19 @@ function checkChunk(dir, file) {
     return !exact || segment?.offset === offset ? segment : undefined;
   };
 
-  // * the lines of the source around where an emitted offset maps to
   const sourceAround = (offset) => {
     const segment = segmentAt(offset);
     const content = segment && map.sourcesContent?.[segment.srcIdx];
     return content ? content.split('\n').slice(Math.max(0, segment.srcLine - 1), segment.srcLine + 2).join('\n') : '';
   };
 
-  // * where a string of the bundle comes from, by its own mapping: the source's literal (from its quote to the quote that
-  // * closes it), or — a constant the minifier inlined, whose mapping is one of the line using it — that line
   const stringSource = (string) => {
     const position = sourcePosition(segmentAt(string.literalStart, true));
     if(!position) return {};
     const {content, offset} = position;
     const quote = content[offset];
     if(!['\'', '"', '`'].includes(quote)) {
+      // An inlined replacement-character constant maps to the line that uses it, so there may be no source literal here.
       const end = content.indexOf('\n', offset);
       return {line: content.slice(content.lastIndexOf('\n', offset) + 1, end === -1 ? undefined : end)};
     }
@@ -456,10 +395,6 @@ function checkChunk(dir, file) {
     return {};
   };
 
-  // * A replacement character the source writes itself: in a string, the source's literal of it has it there too, as an
-  // * escape or as itself, between the same neighbours (three characters each way, or the string's edge) — or the string
-  // * is that one character, a constant the source defines as it inlined from the line using it; in a regular
-  // * expression, the source's is the same; elsewhere (a comment), the source's lines have one
   const authoredInString = (string, index) => {
     const {literal, line} = stringSource(string);
     if(line !== undefined) return string.value === '\uFFFD' && !!usesReplacementConstant?.test(line);
@@ -482,7 +417,7 @@ function checkChunk(dir, file) {
       continue;
     }
 
-    // * the how many-th of the string's it is (the minifier prints the character itself, never an escape of it)
+    // The minifier emits literal U+FFFD characters here, so their order in the emitted span matches the decoded string.
     const index = [...string.value.matchAll(/\uFFFD/g)][[...code.slice(string.start, match.index).matchAll(/\uFFFD/g)].length]?.index;
     if(index === undefined || !authoredInString(string, index)) ++replacementCharacters;
   }

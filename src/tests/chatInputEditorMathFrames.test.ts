@@ -15,7 +15,6 @@ describe('Tiptap chat input editor: formulas take their turns', () => {
     editor.editor.view.dom.querySelectorAll<HTMLElement>('.chat-input-math-content')
   );
   const typeset = (editor: TiptapEditorInternals) => formulas(editor).filter((element) => element.querySelector('math'));
-  /** An editor given six formulas of ~1k nodes at once, as a paste or a draft gives them, once the first had its turn. */
   const mountWithFormulas = async() => {
     // a clock that stands still leaves each formula's nodes to decide its turn
     vi.spyOn(performance, 'now').mockReturnValue(0);
@@ -32,7 +31,6 @@ describe('Tiptap chat input editor: formulas take their turns', () => {
 
   test('a set of formulas put in at once is typeset over frames, not in one task', async() => {
     const editor = await mountWithFormulas();
-    // two of them fill a frame's allowance of 2k nodes
     expect(formulas(editor).length).toBe(6);
     expect(typeset(editor).length).toBe(2);
 
@@ -44,7 +42,6 @@ describe('Tiptap chat input editor: formulas take their turns', () => {
     const waiting = formulas(editor).slice(2);
     expect(waiting.some((element) => element.querySelector('math'))).toBe(false);
 
-    // the field is cleared before their turn
     editor.setDocument({type: 'doc', content: [{type: 'paragraph'}]});
     expect(formulas(editor).length).toBe(0);
     await freshFrame();

@@ -21,11 +21,10 @@ export interface FlacFrameOptions {
 }
 
 export function encodeFlacFrame(params: FlacFrameOptions) {
-  const buf = new Uint8Array(10000); // todo
+  const buf = new Uint8Array(10000);
   const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
 
-  dv.setUint16(0, 0b1111111111111000); // sync + fixed block size
-  // blocksize="get 16 bit (blocksize-1) from end of header" (for simplicity)
+  dv.setUint16(0, 0b1111111111111000);
   // Sample rate=48khz (opus decoder always uses 48khz)
   dv.setUint8(2, 0b01111010);
   const channelAssignment = params.pcms.length - 1;
@@ -40,10 +39,8 @@ export function encodeFlacFrame(params: FlacFrameOptions) {
   const crc = crc8(buf.subarray(0, pos));
   dv.setUint8(pos++, crc);
 
-  // subframes
   for(const channelPcms of params.pcms) {
-    // channelPcms is Int16Array[]
-    dv.setUint8(pos++, 0b00000010); // verbatim subframe + no wasted bits-per-sample
+    dv.setUint8(pos++, 0b00000010);
 
     let currentBuffer = channelPcms[0];
     let currentBufferIdx = 0;
@@ -57,7 +54,6 @@ export function encodeFlacFrame(params: FlacFrameOptions) {
       pos += 2;
     }
 
-    // adjust the pcms array to only be the remaining samples
     if(currentBufferIdx > 0) {
       channelPcms.splice(0, currentBufferIdx);
     }
@@ -66,7 +62,6 @@ export function encodeFlacFrame(params: FlacFrameOptions) {
     }
   }
 
-  // footer
   const crc2 = crc16(buf.subarray(0, pos));
   dv.setUint16(pos, crc2);
   pos += 2;
@@ -88,23 +83,20 @@ export function encodeFlacHeader(params: FlacHeaderOptions) {
 
   dv.setUint8(0, 0b10000000);
   dv.setUint8(1, 0);
-  dv.setUint16(2, 34); // length
+  dv.setUint16(2, 34);
 
-  dv.setUint16(4, params.blockSize); // min == max because we don't support variable block size
+  dv.setUint16(4, params.blockSize);
   dv.setUint16(6, params.blockSize);
 
-  // min & max frame size (24+24 bit)
   dv.setUint16(8, 0);
   dv.setUint16(10, 0);
   dv.setUint16(12, 0);
-  // sample rate = 48khz = 0b00001011 101110000000
-  dv.setUint8(14, 0b00001011); // 0-8 bits of sample rate
-  dv.setUint8(15, 0b10111000); // 9-16 bits of sample rate
-  dv.setUint8(16, (params.channelCount - 1) << 1); // 17-20 bits of sample rate (zeroes) + channel count + bits per sample first bit (0)
-  dv.setUint8(17, 0b11110000); // bits per sample (16 - 1)
-  dv.setUint32(18, 0); // total samples in stream (0 for simplicity)
+  dv.setUint8(14, 0b00001011);
+  dv.setUint8(15, 0b10111000);
+  dv.setUint8(16, (params.channelCount - 1) << 1);
+  dv.setUint8(17, 0b11110000);
+  dv.setUint32(18, 0);
 
-  // md5 (0 for simplicity)
   dv.setUint32(22, 0);
   dv.setUint32(26, 0);
   dv.setUint32(30, 0);

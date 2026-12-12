@@ -1,9 +1,3 @@
-/*
- * The SFU's join answer (updateGroupCallConnection params) is interpolated into
- * the SDP handed to setRemoteDescription. It used to go from JSON.parse straight
- * into the builders, so a line break in the transport's ufrag, or an object
- * where an array was expected, wrote our session description for us.
- */
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const joinMocks = vi.hoisted(() => ({

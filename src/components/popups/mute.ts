@@ -11,7 +11,6 @@ import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 
 const ONE_HOUR = 3600;
 const FOREVER = -1;
-// * tdesktop's "Mute for...": a time of the user's own, picked in the date picker
 const CUSTOM = 0;
 const times: {value: number, langPackKey: LangPackKey, checked?: boolean}[] = [{
   value: ONE_HOUR,
@@ -37,10 +36,6 @@ const times: {value: number, langPackKey: LangPackKey, checked?: boolean}[] = [{
   langPackKey: 'MuteForPopup'
 }];
 
-/**
- * Every "Mute" of a chat, a topic or a Community — the chat list, the top bar, the profile — as tdesktop's mute
- * menu (`menu/menu_mute.cpp`): a duration, one of the user's own, and the chat's sound off or back on
- */
 export default function showMutePopup(
   peerId?: PeerId,
   threadId?: number,
@@ -48,8 +43,6 @@ export default function showMutePopup(
 ) {
   const managers = bindManagersToSession(rootScope.managers);
 
-  // a Community can't go through `peerId`: its avatar is the decorated one, built here
-  // so the popup looks like every other mute popup instead of a bare title
   const communityAvatar = communityId ?
     createCommunityAvatarElement(communityId, 32) :
     undefined;
@@ -79,7 +72,7 @@ export default function showMutePopup(
         withTime: true,
         btnConfirmLangKey: 'ChatList.Context.Mute',
         onPick: (muteUntil) => {
-          // * a time already gone mutes nothing, as iOS's picker closes then: sent, it would end the chat's mute
+          // Sending an elapsed timestamp would end an existing mute. A past time picked here only closes the picker, as on iOS.
           if(muteUntil > tsNow(true)) {
             mute(muteUntil);
           }
@@ -88,7 +81,6 @@ export default function showMutePopup(
     }
   }];
 
-  // * a Community's sound is its chats' own
   const soundTarget = communityId ? undefined : {peerId, threadId};
   let soundOff: boolean;
   const soundLabel = soundTarget && new I18n.IntlElement();
@@ -105,7 +97,6 @@ export default function showMutePopup(
     peerId: communityId ? undefined : peerId,
     avatar: communityAvatar?.element,
     titleLangKey: 'Notifications',
-    // * shown once the sound button knows which way it goes
     deferShow: !!soundTarget,
     buttons,
     content: createComponent(RadioFormTsx<number | string>, {

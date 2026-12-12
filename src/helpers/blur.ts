@@ -80,7 +80,6 @@ export default function blur(dataUri: string, radius: number = RADIUS, iteration
     const img = new Image();
     const cacheCanvas = document.createElement('canvas');
     const promise: CacheValue['promise'] = requireBlurPromise.then(async() => {
-      // return resolve(dataUri);
       try {
         img.src = dataUri;
         await img.decode();

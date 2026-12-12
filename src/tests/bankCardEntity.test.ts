@@ -123,13 +123,11 @@ describe('bank card menu', () => {
     openBankCardMenu(link, new MouseEvent('click'));
     expect(mocks.getBankCardData).toHaveBeenCalledWith(NUMBER);
     expect(mocks.menuOptions.link).toBe(link);
-    // no language pack is loaded here: a line reads as its key
     expect(menuTexts()).toEqual(['CopyCardNumber', 'Loading']);
 
     await flush();
     expect(mocks.menu.querySelector('.is-static')).toBeNull();
     expect(menuTexts().slice(1)).toEqual(['Open A', 'Open B', 'Test Bank']);
-    // the copy, the line under it, and the one before the issuer
     expect(mocks.menu.querySelectorAll('hr')).toHaveLength(2);
 
     const items = mocks.menu.querySelectorAll<HTMLElement>('.btn-menu-item');

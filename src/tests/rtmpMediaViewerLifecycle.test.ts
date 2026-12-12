@@ -104,7 +104,6 @@ function makeCall(id: string, peerId: PeerId) {
     inputCall: {_: 'inputGroupCall', id, access_hash: `${id}-hash`},
     peerId,
     ssrc: 1,
-    // * the stream's account
     managers: {
       appChatsManager: {getChat: vi.fn()},
       appProfileManager: {getChatFull: vi.fn()}
@@ -311,7 +310,6 @@ describe('RTMP stream share link', () => {
     const m = managers({canInvite: true});
     const shareUrl = await AppMediaViewerRtmp.getShareUrl((42).toChatId(), m as any);
     expect(typeof(shareUrl)).toBe('function');
-    // * nothing is made before the click
     expect(m.appProfileManager.getChatInviteLink).not.toHaveBeenCalled();
     await expect((shareUrl as () => Promise<string>)()).resolves.toBe('https://t.me/+made');
     expect(m.appProfileManager.getChatInviteLink).toHaveBeenCalledWith((42).toChatId());

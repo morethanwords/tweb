@@ -2,19 +2,7 @@ import {expect, Page, test} from '@playwright/test';
 import {openChatList} from './chatList.helpers';
 
 /*
- * The "Open" button a chat-list row shows for a bot with a main mini app
- * (`DialogElement.createBotAppButton`), as the official apps have it: it opens the
- * app and not the chat, and gives way to the unread badges - in that very place,
- * so that neither the button nor the badge jumps aside while the one shrinks and
- * the other grows.
- *
- * The unread states are rendered locally only: the row is handed a copy of its
- * dialog with the counters it is meant to show, and nothing is sent anywhere - the
- * app itself is not opened either, `openWebApp` is replaced for the test.
- *
- * It needs a signed-in account with such a bot in its chat list, so like the other
- * signed-in specs it runs against an authorized preview, and skips rather than
- * reporting a pass it never made:
+ * Needs a signed-in account with a bot with a main mini app in its chat list; unread states are rendered locally, nothing is sent; skips without an authorized preview rather than reporting a pass it never made:
  *
  *   bash scripts/start-preview.sh --detach    # prints the URL, say http://localhost:9001
  *   PLAYWRIGHT_BASE_URL=http://localhost:9001 pnpm exec playwright test e2e/dialogBotAppButton.spec.ts
@@ -28,7 +16,6 @@ const READ = {
   unread_poll_votes_count: 0
 };
 
-/** a bot with a main mini app among the rows the main list has rendered */
 function findBotRow(page: Page) {
   return page.evaluate(() => {
     const w = window as any;
@@ -68,7 +55,6 @@ function renderDialog(page: Page, peerId: number, patch: Record<string, any>) {
       dialogElement
     });
 
-    // * a little past the badges' own transition
     return new Promise<typeof frames>((resolve) => {
       const tick = () => {
         snapshot();
@@ -80,7 +66,6 @@ function renderDialog(page: Page, peerId: number, patch: Record<string, any>) {
   }, {peerId, patch});
 }
 
-/** how far one of them moved, start to end, while it was there */
 function drift(frames: {button: number, unread: number}[], key: 'button' | 'unread') {
   const positions = frames.map((frame) => frame[key]).filter((position) => position !== null);
   return positions.length ? Math.max(...positions) - Math.min(...positions) : 0;
@@ -107,7 +92,6 @@ test.describe('the main mini app button of a bot row', () => {
       await renderDialog(page, peerId, READ);
       await expect(row.locator(`${BUTTON}.is-visible`)).toHaveCount(1);
 
-      // * it opens the app, and only the app
       const before = await page.evaluate(() => {
         const w = window as any;
         w.__openedWebApps = [];
@@ -125,20 +109,17 @@ test.describe('the main mini app button of a bot row', () => {
       expect(after.opened).toEqual([{botId: peerId, main: true, peerId}]);
       expect({chat: after.chat, hash: after.hash}, 'the chat was opened too').toEqual(before);
 
-      // * an unread badge takes its place - right where it stands
       const toUnread = await renderDialog(page, peerId, {...READ, unread_count: 3});
       await expect(row.locator(BUTTON)).toHaveCount(0);
       await expect(row.locator('.dialog-subtitle-badge-unread.is-visible')).toHaveText('3');
       expect(drift(toUnread, 'button'), 'the leaving button moved').toBeLessThanOrEqual(1);
       expect(drift(toUnread, 'unread'), 'the coming badge moved').toBeLessThanOrEqual(1);
 
-      // * so does anything else unread with no unread message under it (a mention always has one)
       for(const patch of [{unread_reactions_count: 1}, {unread_poll_votes_count: 1}, {pFlags: {unread_mark: true}}]) {
         await renderDialog(page, peerId, {...READ, ...patch});
         await expect(row.locator(BUTTON), JSON.stringify(patch)).toHaveCount(0);
       }
 
-      // * and back, with the badge leaving from where it stood
       await renderDialog(page, peerId, {...READ, unread_count: 3});
       const toRead = await renderDialog(page, peerId, READ);
       await expect(row.locator(`${BUTTON}.is-visible`)).toHaveCount(1);
@@ -146,13 +127,11 @@ test.describe('the main mini app button of a bot row', () => {
       expect(drift(toRead, 'button'), 'the coming button moved').toBeLessThanOrEqual(1);
       expect(drift(toRead, 'unread'), 'the leaving badge moved').toBeLessThanOrEqual(1);
 
-      // * selecting chats is what a press on a row does then, so the button makes way
       await page.evaluate(() => (window as any).appDialogsManager.selection.toggleSelection(true, true));
       await expect(button).toBeHidden();
       await page.evaluate(() => (window as any).appDialogsManager.selection.cancelSelection());
       await expect(button).toBeVisible();
     } finally {
-      // * whatever the account really has
       await renderDialog(page, peerId, {}).catch(() => {});
     }
   });
@@ -166,8 +145,6 @@ test.describe('the main mini app button of a bot row', () => {
     await page.locator(`#column-left .chatlist-chat[data-peer-id="${peerId}"]`).scrollIntoViewIfNeeded();
 
     try {
-      // * the count and the button take turns twice within a frame - the button comes in out of the
-      // * row and is sent away before it is put in - and the button is called back before it is gone
       const inRow = await page.evaluate(async(peerId) => {
         const w = window as any;
         const dialogElement = w.appDialogsManager.xd.getDialogElement(peerId);
@@ -201,7 +178,6 @@ test.describe('the main mini app button of a bot row', () => {
       }, peerId);
       expect(inRow, 'the button was left out of its row').toBe(true);
     } finally {
-      // * whatever the account really has
       await renderDialog(page, peerId, {}).catch(() => {});
     }
   });
@@ -215,8 +191,6 @@ test.describe('the main mini app button of a bot row', () => {
     await page.locator(`#column-left .chatlist-chat[data-peer-id="${peerId}"]`).scrollIntoViewIfNeeded();
 
     try {
-      // * the button and the count take turns again and again, each time before the one going is gone:
-      // * the count is still held on its way out when it is called back, as the button leaves again
       const positions = await page.evaluate(async(peerId) => {
         const w = window as any;
         const dialogElement = w.appDialogsManager.xd.getDialogElement(peerId);
@@ -247,7 +221,6 @@ test.describe('the main mini app button of a bot row', () => {
         set(true);
         await frames(3);
 
-        // * where the button stands, untransformed, as it leaves - from just before
         const button: HTMLElement = dialogElement.dom.botAppButton;
         const positions = [button.offsetLeft];
         set(false);
@@ -261,7 +234,6 @@ test.describe('the main mini app button of a bot row', () => {
       }, peerId);
       expect(Math.max(...positions) - Math.min(...positions), `the button moved as it left: ${positions.join(', ')}`).toBeLessThanOrEqual(0.5);
     } finally {
-      // * whatever the account really has
       await renderDialog(page, peerId, {}).catch(() => {});
     }
   });
@@ -300,8 +272,6 @@ test.describe('the main mini app button of a bot row', () => {
           }
         };
 
-        // * the count takes the button's place, and the votes of a poll come in a moment after, in
-        // * the same frame: where the button stands, untransformed, as it leaves - from just before
         set({botApp: true});
         await wait(600);
         const button: HTMLElement = dialogElement.dom.botAppButton;
@@ -318,7 +288,6 @@ test.describe('the main mini app button of a bot row', () => {
       }, peerId);
       expect(Math.max(...positions) - Math.min(...positions), `the button moved as it left: ${positions.join(', ')}`).toBeLessThanOrEqual(0.5);
     } finally {
-      // * whatever the account really has
       await renderDialog(page, peerId, {}).catch(() => {});
     }
   });
@@ -336,7 +305,6 @@ test.describe('the main mini app button of a bot row', () => {
 
     const button = row.locator(`${BUTTON}.is-visible`);
     await expect(button).toHaveJSProperty('tagName', 'BUTTON');
-    // * "Open" on every such row: the bot's name is what tells them apart
     const description = await button.evaluate((element) => {
       return document.getElementById(element.getAttribute('aria-describedby'))?.textContent;
     });

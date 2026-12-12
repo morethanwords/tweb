@@ -12,7 +12,6 @@ export default function createContextMenu(options: any) {
 
 export type CapturedMenuButton = {text: string, onClick: () => void, verify?: () => boolean};
 
-/** The menu made last, opened on `target`: its buttons */
 export async function openContextMenu(target: HTMLElement): Promise<CapturedMenuButton[]> {
   menuOptions.findElement({target});
   await menuOptions.onOpen();

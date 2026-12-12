@@ -12,11 +12,8 @@ import retryWithFreshSrp from '@appManagers/utils/account/retryWithFreshSrp';
 export async function passwordPopup<Result>(options: Omit<PopupPeerOptions, 'inputField'> & {
   button?: Omit<PopupPeerOptions['buttons'][0], 'callback'>;
   callback: (inputCheckPassword: InputCheckPasswordSRP) => Promise<Result>;
-  /** a wrong password shakes the field */
   shakeOnWrongPassword?: boolean;
-  /** a failure that is not about the password closes the prompt and rejects with it, for the caller to tell */
   rejectOtherErrors?: boolean;
-  /** the password was removed meanwhile: `callback` is tried once more, with none */
   retryWithoutPassword?: boolean;
 }) {
   let state = await rootScope.managers.passwordManager.getState();

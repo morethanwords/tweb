@@ -1,6 +1,5 @@
 @use "../../scss/mixins/animationLevel" as *;
 
-// * the section stands between others as if it were one of them
 .wrapper {
   display: contents;
 }
@@ -17,7 +16,6 @@
   color: var(--secondary-text-color);
 }
 
-// * eight circles across the row, as Desktop spreads them
 .colors {
   display: flex;
   justify-content: space-between;
@@ -34,7 +32,6 @@
   border-radius: 50%;
   cursor: pointer;
 
-  // * the ring the chosen colour gets, in its own colour (the option wears the colour's class)
   &:before {
     content: "";
     position: absolute;
@@ -49,7 +46,6 @@
     }
   }
 
-  // * the focus ring goes around the ring of the chosen colour, not over it
   :global(:where(.a11y)) &:focus-visible {
     outline-offset: .125rem;
   }

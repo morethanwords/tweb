@@ -1,9 +1,3 @@
-/*
- * A new message of a chat that has no dialog waits for the chat to be asked for. If the answer says the chat has no
- * message (its sender has deleted it meanwhile), the message is gone with it: it is not replayed to wait again, and
- * the chat is asked for once - unless a newer answer for it is yet to come, which decides then.
- */
-
 import '@helpers/peerIdPolyfill';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {createDialogsStorage, makeDialog} from '@/tests/helpers/dialogsStorage';
@@ -77,7 +71,6 @@ function setup(answer: (n: number) => Promise<number>) {
   return {manager, invokeApi, saveUpdate, waitForNewMessage};
 }
 
-// * a server that never answers past the tenth request: what would otherwise go on for ever stops there
 const upToTen = (topMessage: number) => (n: number) => n <= 10 ? Promise.resolve(topMessage) : new Promise<number>(noop);
 
 test('an empty chat is asked for once, and its message that waited is not replayed', async() => {
@@ -85,7 +78,6 @@ test('an empty chat is asked for once, and its message that waited is not replay
 
   waitForNewMessage(makeUpdate(40));
   await vi.waitFor(() => expect(invokeApi).toHaveBeenCalled(), {timeout: 10e3});
-  // * long enough for a few more rounds, were there any
   await pause(100);
 
   expect(invokeApi).toHaveBeenCalledTimes(1);
@@ -93,8 +85,6 @@ test('an empty chat is asked for once, and its message that waited is not replay
   expect(manager.newUpdatesAfterReloadToHandle).toEqual({});
 });
 
-// * the answer was asked for without it: it came while the request was out (its own request for the chat already
-// * out too), or right before the answer (its request only scheduled)
 test.each([
   ['well before the answer', () => pause(10)],
   ['right before the answer', async() => {}]

@@ -32,12 +32,10 @@ html.overlay-scroll {
     scrollbar-color: var(--scrollbar-color) rgba(0, 0, 0, 0);
   }
 
-  // * the hover's colour is for the scrollable's own scrollbar, and goes no further: `scrollbar-color`
-  // * is inherited, and everything inside - a whole chat, its every bubble laid out again - was worked
-  // * out anew each time the pointer came in or left (opening a context menu too). Firefox hides the
-  // * scrollbars inside by that inheritance (`.is-firefox .scrollable-y`), and keeps it. A universal
-  // * child: what a scrollable holds is anyone's markup, and one parent's class is all it checks;
-  // * `:where` leaves a hovered scrollable inside its own colour
+  // the hover colour is for the scrollable's own scrollbar only: `scrollbar-color` is inherited, and everything inside (a whole
+  // chat) was worked out anew each time the pointer came in or left. Firefox hides the scrollbars inside by that inheritance
+  // (`.is-firefox .scrollable-y`) and keeps it. A universal child, since a scrollable holds anyone's markup; `:where` leaves
+  // a hovered scrollable inside its own colour
   &:not(.is-firefox) :where(.scrollable > *) {
     scrollbar-color: auto;
   }
@@ -98,10 +96,8 @@ html.custom-scroll {
   overflow-x: hidden;
   max-height: 100%;
 
-  //@include respond-to(not-handhelds) {
     position: absolute;
     inset: 0;
-  //}
 
   -webkit-overflow-scrolling: touch;
 
@@ -111,7 +107,7 @@ html.custom-scroll {
 
   &.scrollable-x {
     overflow-x: auto;
-    scrollbar-width: none; // Firefox only
+    scrollbar-width: none;
     -ms-overflow-style: none;
     overscroll-behavior-x: contain;
   }
@@ -135,8 +131,6 @@ html.custom-scroll {
       transform: translateZ(0);
     }
 
-    // each side is opted into on its own — a scroll with nothing above it wants no top border,
-    // and one with nothing below it no bottom border. The colour then follows the scroll position.
     &.scrollable-y-bordered {
       @include animation-level(1) {
         transition: border-top-color var(--transition-standard-in), border-bottom-color var(--transition-standard-in);
@@ -158,36 +152,16 @@ html.custom-scroll {
         }
       }
     }
-
-    // html.is-firefox & {
-    //   transition: scrollbar-color .3s ease;
-    // }
-
-    /* html.is-safari & {
-      overflow-y: scroll;
-    } */
   }
-
-  // &-padding {
-  //   min-width: 100%;
-  //   height: 100%;
-  // }
-
-  /* html.is-safari &-padding {
-    margin-right: -6px;
-  } */
 
   &-thumb {
     position: absolute;
     inset-inline-end: 1px;
     width: 5px;
-    //margin-left: 2px;
     background-color: var(--scrollbar-color);
-    //cursor: grab;
     cursor: default;
     opacity: 0;
     border-radius: $border-radius;
-    // z-index: 5;
 
     @include animation-level(1) {
       transition: opacity .1s ease-in-out;

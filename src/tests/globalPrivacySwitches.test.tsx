@@ -7,7 +7,6 @@ import {getMiddleware} from '@helpers/middleware';
 import noop from '@helpers/noop';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 
-// * the worker side of the read time popup: which Premium offer to show, and the name of the user
 vi.mock('@lib/apiManagerProxy', () => ({
   default: {
     isPremiumFeaturesHidden: async() => false,
@@ -15,7 +14,6 @@ vi.mock('@lib/apiManagerProxy', () => ({
     getUser: () => ({_: 'user', id: 777, first_name: 'Bob', pFlags: {}})
   }
 }));
-// * the popup's sticker
 vi.mock('@components/wrappers/localSticker', () => ({
   default: async() => ({container: document.createElement('div'), promise: Promise.resolve()})
 }));
@@ -57,11 +55,8 @@ beforeAll(async() => {
     import('@appManagers/appPrivacyManager')
   ]);
 
-  // * the events stay in this page: there is no worker to forward them to
   rootScope.dispatchEvent = rootScope.dispatchEventSingle;
-  // * English strings: rows and buttons are found by the label the user reads
   await langPack.getCacheLangPackAndApply();
-  // * what the app's root registers, as far as these screens use it
   registerHotReloadGuard({Row, i18n, toastNew});
 }, 120_000);
 
@@ -69,8 +64,6 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-// * an account that charges for messages from people it does not know and refuses some gifts, with "Nobody" in every
-// * other privacy setting (Last Seen & Online offers "Hide Read Time" only then)
 function signIn(pFlags: GlobalPrivacySettings['pFlags'] = {}) {
   const account: GlobalPrivacySettings = {
     _: 'globalPrivacySettings',
@@ -114,7 +107,6 @@ function signIn(pFlags: GlobalPrivacySettings['pFlags'] = {}) {
   const managers = {
     apiManager,
     appPrivacyManager,
-    // * what the other rows of Privacy and Security read
     appUsersManager: {getBlocked: async() => ({count: 0, peerIds: [] as PeerId[]}), isTopPeersEnabled: async() => true},
     passwordManager: {getState: async() => ({_: 'account.password', pFlags: {}})},
     appStateManager: {getState: async() => ({settings: {}})},
@@ -129,7 +121,6 @@ function signIn(pFlags: GlobalPrivacySettings['pFlags'] = {}) {
 
 type Session = ReturnType<typeof signIn>;
 
-// * mounted as a settings tab is
 async function openTab(Screen: Component, payload: any, {managers}: Session) {
   const tab: any = {
     payload,
@@ -152,7 +143,6 @@ async function openTab(Screen: Component, payload: any, {managers}: Session) {
       input.checked = !input.checked;
       input.dispatchEvent(new Event('change', {bubbles: true}));
     },
-    // * a tab saves what was changed as it closes
     back: async() => {
       await Promise.all(tab.eventListener.dispatchResultableEvent('destroy'));
       dispose();
@@ -160,7 +150,6 @@ async function openTab(Screen: Component, payload: any, {managers}: Session) {
   };
 }
 
-// * a switch changes its own flag: the price of a message and the gifts refused go to the server as they were
 const expectTheRestKept = (sent: GlobalPrivacySettings[], pFlags: GlobalPrivacySettings['pFlags']) => {
   expect(sent).toHaveLength(1);
   expect(sent[0]).toMatchObject({

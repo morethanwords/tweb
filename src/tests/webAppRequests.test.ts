@@ -1,12 +1,3 @@
-/*
- * What a mini app asks for is done as the user was shown it, and only where the user agreed to it: the emoji status
- * the popup draws is the one set, for the period it names; a button draws only an emoji an id names; a file to
- * download is shown under the name it is saved under. An emoji id that is not a string of digits names no emoji, and a period that is not a number of
- * seconds from now that the request can carry is refused before anything is shown, as tdesktop refuses them
- * (SUGGESTED_EMOJI_INVALID, DURATION_INVALID); the direction marks of a file name are drawn and saved as `_`, as in
- * tdesktop's download box.
- */
-
 import '@helpers/peerIdPolyfill';
 import {constructWebApp, importWebApp, MINI_APP_BOT_ID as BOT_ID, webAppBridge} from '@/tests/mocks/webAppBridge';
 
@@ -23,7 +14,7 @@ vi.mock('@components/popups/peer', () => ({default: mocks.peerPopup}));
 vi.mock('@lib/appDownloadManager', () => ({default: {downloadToDisc: mocks.downloadToDisc}}));
 vi.mock('@components/wrappers/customEmojiSimple', () => ({wrapAdaptiveCustomEmoji: mocks.buttonEmoji}));
 
-const NOW = 1796083368; // 2026-12-01
+const NOW = 1796083368;
 const EMOJI_ID = '5368324170671202286';
 const EMOJI = {_: 'document', id: EMOJI_ID};
 const HOUR = 3600;
@@ -45,7 +36,6 @@ afterEach(() => {
 
 function openMiniApp(webViewOptions: object = {botId: BOT_ID}) {
   const managers = {
-    // * the documents the client knows, looked up the way the worker does: any value is a key
     appEmojiManager: {getCustomEmojiDocument: vi.fn(async(id: any) => typeof(id) === 'object' ? id : (id === EMOJI_ID ? EMOJI : undefined))},
     appUsersManager: {updateEmojiStatus: vi.fn(async(_status: any) => {})},
     appBotsManager: {checkDownloadFileParams: vi.fn(async(_botId: BotId, _fileName: string, _url: string) => true)},
@@ -55,7 +45,6 @@ function openMiniApp(webViewOptions: object = {botId: BOT_ID}) {
   // * the handler is a field of the instance, so the mini app's window is made whole
   constructWebApp(WebApp, webViewOptions, managers);
 
-  /** what the mini app asks, the popup the user sees (if any), and the status that goes out once they confirm */
   const ask = async(eventData: any) => {
     mocks.emojiStatusPopup.mockClear();
     await webAppBridge.listeners.web_app_set_emoji_status(eventData);
@@ -71,7 +60,6 @@ function openMiniApp(webViewOptions: object = {botId: BOT_ID}) {
     };
   };
 
-  /** the name the download prompt shows, and the one the file is saved under once the user agrees */
   const download = async(eventData: any) => {
     await webAppBridge.listeners.web_app_request_file_download(eventData);
     const [, options] = mocks.peerPopup.mock.calls.find(([type]) => type === 'popup-confirmation') || [];

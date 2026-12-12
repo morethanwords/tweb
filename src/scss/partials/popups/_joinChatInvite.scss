@@ -7,8 +7,7 @@
     padding: .5rem 0 1.25rem;
   }
 
-  // a descendant selector on purpose: the subtitle declares its own margin-top, and at equal
-  // specificity which one wins would depend on CSS-module load order
+  // descendant selector on purpose: at equal specificity the subtitle's own margin-top would win or lose by CSS-module load order
   & &-about {
     margin-block: .5rem -.5rem;
   }

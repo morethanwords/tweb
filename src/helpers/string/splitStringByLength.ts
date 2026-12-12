@@ -1,7 +1,7 @@
 export default function splitStringByLength(str: string, maxLength: number) {
   if(str.length <= maxLength) return [str];
 
-  const delimiter = ' ';// '\n';
+  const delimiter = ' ';
   const out: string[] = [];
   let current = '';
 
@@ -12,7 +12,6 @@ export default function splitStringByLength(str: string, maxLength: number) {
     }
   };
 
-  // each token keeps its trailing delimiter so the original string is reconstructed losslessly
   let lastIndex = 0;
   do {
     let index = str.indexOf(delimiter, lastIndex);
@@ -23,7 +22,6 @@ export default function splitStringByLength(str: string, maxLength: number) {
     let token = str.slice(lastIndex, index);
     lastIndex = index;
 
-    // a single token longer than maxLength must be hard-cut into maxLength-sized pieces
     if(token.length > maxLength) {
       flush();
       while(token.length > maxLength) {

@@ -6,22 +6,8 @@ import styles from '@/pages/authFlow.module.scss';
 
 let seed = 0;
 
-/**
- * The error line under a code field ("Invalid code", "Code expired").
- *
- * It used to hold a line of height at all times so that an arriving error would
- * not push the card around. It costs that line on every card that has never seen
- * an error, though — so instead the line takes no room until there is something
- * to say, and `AutoHeight` animates the card growing by it rather than letting it
- * jump.
- */
 export default function AuthCardError(props: {
   content: JSX.Element,
-  /**
-   * The field this line is about. While there is an error the field is marked
-   * invalid and pointed at this line, so a screen reader reads the reason when
-   * the user returns to the field — not only at the moment it appears.
-   */
   describes?: HTMLElement
 }) {
   const id = 'auth-card-error-' + (++seed);

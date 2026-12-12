@@ -3,18 +3,11 @@ import getInlineArrowKeys from '@helpers/dom/getInlineArrowKeys';
 
 const ANSWER_SELECTOR = '[role="radio"], [role="checkbox"]';
 
-/**
- * The answers of a poll, in their order: radios when it takes one, checkboxes when it takes several. Those on their
- * way out (deleted, fading) are left out: they are inert from the moment they go.
- */
 export function getAnswers(answersElement: Element) {
   return Array.from(answersElement.querySelectorAll<HTMLElement>(ANSWER_SELECTOR)).filter((answer) => !answer.inert);
 }
 
-/**
- * The arrow keys of a poll's radio group (one answer to choose): they move the focus between the
- * answers without choosing one, since a choice there sends the vote. Only with the a11y layer.
- */
+// Arrow keys only move focus because activating a radio answer sends the vote.
 export function moveFocusBetweenAnswers(event: KeyboardEvent) {
   if(!Modes.a11y || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
   const {next, previous} = getInlineArrowKeys();

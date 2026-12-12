@@ -5,13 +5,10 @@ import {makeTimeManager} from '@/tests/helpers/deviceClock';
 import {oneHourInSeconds} from '@lib/constants';
 
 const HOUR = oneHourInSeconds * 1000;
-// * the device's clock in the tests that set it
 const NOW = new Date('2026-01-01T00:00:00Z');
 
-/** What the manager hands `invokeApiSingleProcess` for help.getPromoData */
 type PromoRequest = {processResult: (result: HelpPromoData) => unknown};
 
-/** The manager with its server clock (the account's TimeManager, which it always has): `deps` stand in for the rest */
 function makeManager(deps: Record<string, unknown>, timeOffset = 0) {
   return Object.assign(new AppPromoManager(), {timeManager: makeTimeManager(timeOffset)}, deps) as AppPromoManager;
 }
@@ -130,17 +127,13 @@ describe('AppPromoManager', () => {
     expect(await manager.hasPendingSuggestion(KEY)).toBe(false);
   });
 
-  // * `expires` is the server's time, and the device's clock may be hours off it (a wrong time zone with the hour set to
-  // * match): asked again only when it comes, by the server's clock, and never sooner than in 10 s nor later than in an
-  // * hour, as tdesktop does (topPromotionDelayed). A clock running ahead made the refetch due at once, again and again
   it('asks again when the data expires by the server\'s clock, not at once over and over', async() => {
     vi.useFakeTimers({now: NOW});
 
-    const timeOffset = -2 * oneHourInSeconds; // * the device is two hours ahead of the server
+    const timeOffset = -2 * oneHourInSeconds;
     let expiresIn = oneHourInSeconds;
     let requests = 0;
     const invokeApiSingleProcess = vi.fn((options: PromoRequest) => {
-      // * a server that has had enough says so at last: the loop stops there
       if(++requests > 20) return Promise.reject(new Error('FLOOD_WAIT_60'));
       const serverNow = (manager as any).timeManager.getServerTime();
       return Promise.resolve(options.processResult({_: 'help.promoDataEmpty', expires: serverNow + expiresIn}));
@@ -153,14 +146,12 @@ describe('AppPromoManager', () => {
     await manager.getPromoData();
     await vi.advanceTimersByTimeAsync(HOUR - 1000);
     expect(invokeApiSingleProcess).toHaveBeenCalledTimes(1);
-    // * and still fresh for whoever asks meanwhile
     await manager.getPromoData();
     expect(invokeApiSingleProcess).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(1000);
     expect(invokeApiSingleProcess).toHaveBeenCalledTimes(2);
 
-    // * an expiry passed already is not a request at once
     expiresIn = 0;
     await manager.getPromoData(true);
     expect(invokeApiSingleProcess).toHaveBeenCalledTimes(3);
@@ -169,7 +160,6 @@ describe('AppPromoManager', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(invokeApiSingleProcess).toHaveBeenCalledTimes(4);
 
-    // * nor one far away (past a timer's range) a request at once, or never: an hour at most
     expiresIn = 60 * 24 * oneHourInSeconds;
     await manager.getPromoData(true);
     await vi.advanceTimersByTimeAsync(HOUR - 1000);

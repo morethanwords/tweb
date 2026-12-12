@@ -44,10 +44,6 @@
 }
 
 .digit {
-  // Sized like the other clients: the box keeps its height and gives up width as the
-  // code gets longer (tdesktop draws it 0.8 of its height, Android shrinks it outright
-  // for the types with more digits). A Fragment code is 8 digits and used to run past
-  // the card at a fixed 3rem.
   flex: 1 1 3rem;
   max-width: 3rem;
   // no floor: the schema allows a code of up to 32, and a squeezed row still reads

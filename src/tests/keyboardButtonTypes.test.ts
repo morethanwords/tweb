@@ -16,7 +16,6 @@ registerHotReloadGuard({
 
 
 const mocks = vi.hoisted(() => {
-  // * the bot's answer with nothing to show
   const callbackAnswer = {_: 'messages.botCallbackAnswer', pFlags: {}, cache_time: 0};
   return {
     setInnerPeer: vi.fn(),
@@ -56,7 +55,6 @@ let getRichPageButtonHandler: typeof import('@components/wrappers/keyboardButton
 
 beforeAll(async() => {
   vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
-  // what the wrapper's imports load on their own (language data, emoji) is not this test's business
   vi.stubGlobal('fetch', vi.fn(async() => new Response('', {status: 404})));
   ({getKeyboardButtonHandler, getRichPageButtonHandler} = await import('@components/wrappers/keyboardButton'));
 });
@@ -136,8 +134,6 @@ describe('layer 229 button types that used to fall through to plain text', () =>
   });
 });
 
-// * a search of a hashtag in every chat shows messages of many chats in one: a button under one of them acts on the chat
-// * the message is in, not on the chat the search was opened from
 describe('a button under a message of another chat than the one it is shown in', () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -155,8 +151,6 @@ describe('a button under a message of another chat than the one it is shown in',
   });
 });
 
-// * a basic group's messages from before it became a supergroup stay in the supergroup's history with the group's peer:
-// * an inline switch into the same chat under one of them starts the query in the supergroup, the chat that opens
 describe('an inline switch into the same chat', () => {
   beforeEach(() => vi.clearAllMocks());
 
@@ -233,9 +227,6 @@ describe('a reply keyboard shown in a topic answers in that topic', () => {
   });
 });
 
-// * a message sent through an inline bot keeps its bubble when the server confirms it: only the bubble's mid changes,
-// * and a button under it answers for the sent message - never for the one before it, which its temporary id would reach
-/** a callback button under a message of `messageMid` (of the chat's, or `messagePeerId`), drawn in a bubble of `bubbleMid` */
 function mountCallbackButton(button: KeyboardInlineButton, messageMid: number, bubbleMid = messageMid, messagePeerId?: PeerId) {
   const chat = makeChat();
   const peerId = messagePeerId ?? chat.peerId;
@@ -279,9 +270,6 @@ describe('a callback button under a message sent through an inline bot', () => {
   });
 });
 
-// * a callback button asks its bot one question at a time: a press before the bot has answered the last one sends
-// * nothing (tdesktop's SendBotCallbackData keeps the button's request and drops presses meanwhile); an answer or a
-// * refusal frees it
 describe('a callback button pressed again before its bot answers', () => {
   beforeEach(() => vi.clearAllMocks());
 

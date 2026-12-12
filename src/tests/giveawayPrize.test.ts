@@ -3,11 +3,6 @@ import {IntersectionObserverMock} from '@/tests/mocks/intersectionObserver';
 import showGiftLinkPopup from '@components/popups/giftLink';
 import confirmationPopup from '@components/confirmationPopup';
 
-/**
- * A winner of a giveaway is offered the prize to view only when it is a gift code: a giveaway of Stars has no code
- * to open, and "View prize" would open a gift link of nothing.
- */
-
 const mocks = vi.hoisted(() => ({getGiveawayInfo: vi.fn()}));
 
 vi.mock('@lib/rootScope', () => ({default: {addEventListener: () => {}, managers: {appPaymentsManager: {getGiveawayInfo: mocks.getGiveawayInfo}}}}));
@@ -25,7 +20,6 @@ let onGiveawayClick: typeof import('@components/chat/giveaway').onGiveawayClick;
 
 beforeAll(async() => {
   vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
-  // what the handler's imports load on their own (language data, emoji) is not this test's business
   vi.stubGlobal('fetch', vi.fn(async() => new Response('', {status: 404})));
   ({onGiveawayClick} = await import('@components/chat/giveaway'));
 }, 60_000);

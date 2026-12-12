@@ -21,7 +21,6 @@ const photoMessage = (mid: number) => ({
   action: {_: 'messageActionChannelEditPhoto', photo: {_: 'photo', id: '' + mid}}
 });
 
-// * the chat's history of photo changes, the newest first, as the server pages it
 function getHistory({offsetId, limit}: {offsetId: number, limit: number}) {
   const messages = Array.from({length: PHOTOS}, (_, i) => PHOTOS - i)
   .filter((mid) => mid < offsetId)
@@ -52,14 +51,13 @@ async function openCarousel(currentPhotoMid: number) {
 
   await (PeerProfileAvatars.prototype as any).setPeer.call(self, CHANNEL_ID.toPeerId(true));
   const listLoader = self.listLoader;
-  await listLoader.load(true); // * the first page, which setPeer already asked for
+  await listLoader.load(true);
   await listLoader.load(true);
   return {listLoader, requests: getHistoryMock.mock.calls.map(([options]) => options.offsetId)};
 }
 
 describe('the profile photo carousel of a chat', () => {
   it('does not get the current photo again when it was the oldest of the first page', async() => {
-    // * the first page is mids 120..70 and the current photo is 70: the next one starts below it, not at 71
     const {listLoader, requests} = await openCarousel(70);
     expect(requests[1]).toBe(70);
     const mids = listLoader.next.map((item: any) => item.mid);
@@ -71,7 +69,6 @@ describe('the profile photo carousel of a chat', () => {
     const {listLoader, requests} = await openCarousel(PHOTOS);
     expect(requests.length).toBe(2);
     expect(requests[0]).toBe(Number.MAX_SAFE_INTEGER);
-    // * the first page held 50 photos besides the current one (mids 119..70): the second goes on from the oldest of them
     expect(requests[1]).toBe(70);
     expect(listLoader.next.length).toBe(100);
   }, 120000);

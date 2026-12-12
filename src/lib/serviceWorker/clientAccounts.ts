@@ -1,12 +1,7 @@
 import {getCurrentAccountFromURL} from '@lib/accounts/getCurrentAccountFromURL';
 import {ActiveAccountNumber} from '@lib/accounts/types';
 
-/**
- * The account a tab shows. A tab switches accounts in place and says so (`tabAccount`), while a
- * client's `url` stays the one the tab was opened with - Chromium does not follow `history`.
- * A worker that has just started knows none of them yet: it asks every tab (`hello`) and gives the
- * answer a moment before falling back to the url.
- */
+/** A tab switches accounts in place and says so (`tabAccount`), but its client `url` stays the one it was opened with (Chromium does not follow `history`). A fresh worker asks every tab (`hello`) before falling back to the url. */
 const ANSWER_TIMEOUT = 300;
 
 const accounts: Map<string, ActiveAccountNumber> = new Map();
@@ -32,7 +27,6 @@ export default async function getClientAccount(client: Client): Promise<ActiveAc
       setTimeout(resolve, ANSWER_TIMEOUT);
     });
 
-    // * a tab that does not answer (another build) is not waited for again
     if(!accounts.has(client.id)) {
       accounts.set(client.id, getCurrentAccountFromURL(client.url));
     }

@@ -1,11 +1,6 @@
 import {createCacheStorageThreadedControls} from '@lib/apiManagerProxyUtils/createCacheStorageThreadedControls';
 import CacheStorageController from '@lib/files/cacheStorage';
 
-/**
- * Clearing the cache switches the cache storages off on every thread, clears them and switches them on again.
- * A clear that fails must not leave them off: nothing would be cached or read from the cache until a reload.
- */
-
 vi.mock('@lib/files/cacheStorage', () => ({
   default: {
     temporarilyToggleByNames: vi.fn(),

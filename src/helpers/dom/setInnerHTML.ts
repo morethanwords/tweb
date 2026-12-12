@@ -1,5 +1,3 @@
-// import I18n from '@lib/langPack';
-
 export default function setInnerHTML(elem: Element, html: string | DocumentFragment | Element) {
   // * `auto` once the content is in: for every child put into a `dir="auto"` element, or into one without a `dir` below
   // * such an element, Chromium looks through the whole content for its first letter again, and a text of emoji is
@@ -18,9 +16,7 @@ export default function setInnerHTML(elem: Element, html: string | DocumentFragm
 }
 
 export function setDirection(elem: Element) {
-  // if(!I18n.isRTL) {
   elem.setAttribute('dir', 'auto');
-  // }
 }
 
 export function getDirection(): 'auto' {

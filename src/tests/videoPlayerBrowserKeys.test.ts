@@ -1,8 +1,3 @@
-/*
- * The video player's F (full screen) is its own only pressed alone: held with Ctrl, Cmd or Alt it is the app's search
- * (Ctrl/Cmd/Alt+F) or the system's (the window's full screen on a Mac, Cmd+Ctrl+F) - and with a video open in the
- * media viewer the player took it too, so the video went full screen on top of what the key was for.
- */
 import '@/tests/mocks/chatInputIntegrationUi';
 import {afterEach, expect, test, vi} from 'vitest';
 

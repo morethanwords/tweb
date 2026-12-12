@@ -3,9 +3,6 @@ import '@helpers/peerIdPolyfill';
 import deferredPromise from '@helpers/cancellablePromise';
 import setupDialogList from '@/tests/helpers/dialogList';
 
-// * The app's first page brings a skeleton only once it is late, and none while the snapshot of the list the last
-// * session left is on the screen. A snapshot that goes without the list taking its place (a timeout, an error) while the
-// * page is still on its way leaves the column blank - the skeleton comes then.
 const snapshot = vi.hoisted(() => ({shown: false, onGone: undefined as (reason: string) => void, firstPage: vi.fn(), switched: vi.fn()}));
 vi.mock('@lib/bootSnapshot', () => ({
   isBootSnapshotShown: () => snapshot.shown,
@@ -91,9 +88,6 @@ describe('the chat list\'s first page under the boot snapshot', () => {
   });
 });
 
-// * The snapshot goes once the list the start shows has its rows - which is not always the one whose request was the
-// * app's first: with the folders not kept and the server putting a folder of one's own first, All Chats' first request
-// * is called off as that folder opens, and the folder's own page is the one the snapshot is handed over to.
 describe('the boot snapshot handed over to the list on the screen', () => {
   const page = {dialogs: [{peerId: (1 as UserId).toPeerId(false), index_0: 1}], count: 1, isEnd: true};
   const makeList = async(appDialogsManager: Record<string, any>) => {
@@ -120,8 +114,6 @@ describe('the boot snapshot handed over to the list on the screen', () => {
   test('a folder put before All Chats: its first page hands over, All\'s request called off does not', async() => {
     const appDialogsManager: Record<string, any> = {isFirstDialogsLoad: true};
     const [all, work] = [await makeList(appDialogsManager), await makeList(appDialogsManager)];
-    // * All Chats' list is asked for first, the app's first page - and called off: the server's folders came, one of
-    // * one's own first, and it is the folder's list that is opened
     appDialogsManager.xd = all;
     let allWanted = true;
     const allLoading = all.loadDialogsInner({offsetIndex: 0, canFinish: () => allWanted});
@@ -138,7 +130,6 @@ describe('the boot snapshot handed over to the list on the screen', () => {
   test('a list put on the screen in place of another: the snapshot waits for its page, unless it has had one', async() => {
     const appDialogsManager: Record<string, any> = {isFirstDialogsLoad: true};
     const [all, work] = [await makeList(appDialogsManager), await makeList(appDialogsManager)];
-    // * All Chats' page came while the start held it unseen; the server's first folder opens over it, its page not in
     all.pageFetched = true;
     all.onScreen();
     expect(snapshot.switched).toHaveBeenLastCalledWith(1);

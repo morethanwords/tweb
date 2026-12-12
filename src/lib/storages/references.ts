@@ -47,7 +47,7 @@ export namespace ReferenceContext {
     messageId: number
   };
 
-  /** A scheduled message has ids of its own, which `messages.getMessages` does not know */
+  // Scheduled messages use IDs that messages.getMessages cannot resolve.
   export type referenceContextScheduledMessage = {
     type: 'scheduledMessage',
     peerId: PeerId,
@@ -116,7 +116,6 @@ export namespace ReferenceContext {
     appName: string
   };
 
-  /** A bot's preview media, shown in its profile (`bots.getPreviewMedias`) */
   export type referenceContextBotPreview = {
     type: 'botPreview',
     botId: BotId
@@ -135,7 +134,6 @@ export namespace ReferenceContext {
     type: 'starsTransaction',
     peerId: PeerId,
     mid: number,
-    // * whose balance it is of, and what payments.getStarsTransactionsByID finds it by (tdlib's fileSourceStarTransaction)
     ownerPeerId: PeerId,
     transactionId: string,
     refund?: boolean,
@@ -168,7 +166,6 @@ export namespace ReferenceContext {
     emoticon: string
   };
 
-  /** A page of the server's sticker search for a query (messages.searchStickers) */
   export type referenceContextStickerSearchQuery = {
     type: 'stickerSearchQuery',
     q: string,
@@ -182,7 +179,6 @@ export namespace ReferenceContext {
     docId: DocId
   };
 
-  /** The media of a rich draft: a topic's, or a monoforum thread's, under `threadId` */
   export type referenceContextDraft = {
     type: 'draft',
     peerId: PeerId,
@@ -193,11 +189,8 @@ export namespace ReferenceContext {
 export type ReferenceBytes = Photo.photo['file_reference'];
 export type ReferenceContexts = Set<ReferenceContext>;
 
-// type ReferenceBytes = Uint8Array;
-
 export class ReferencesStorage extends AppManager {
   private contexts: Map<ReferenceBytes, ReferenceContexts> = new Map();
-  // private references: Map<ReferenceBytes, number[]> = new Map();
   private links: {[hex: string]: ReferenceBytes} = {};
   private refreshEmojiesSoundsPromise: Promise<any>;
 
@@ -207,27 +200,9 @@ export class ReferencesStorage extends AppManager {
     this.logIgnoreDebugReset = true;
   }
 
-  // constructor() {
-  //   super();
-
-  // apiManager.addTaskListener('refreshReference', (task: RefreshReferenceTask) => {
-  //   const originalPayload = task.payload;
-
-  //   assumeType<RefreshReferenceTaskResponse>(task);
-  //   task.originalPayload = originalPayload;
-
-  //   this.refreshReference(originalPayload).then((bytes) => {
-  //     task.payload = bytes;
-  //   }, (err) => {
-  //     task.error = err;
-  //   }).then(() => apiManager.postMessage(task));
-  // });
-  // }
-
   public saveContext(reference: ReferenceBytes, context: ReferenceContext, contexts?: ReferenceContexts) {
     [contexts, reference] = this.getContexts(reference);
-    // * nothing to refresh by: kept, it would hold the reference after its last real context is gone. The bytes still
-    // lead to the array the contexts it has keep, as they may have just been renewed in it
+    // nothing to refresh by: kept, it would hold the reference after its last real context is gone; the bytes still lead to the array the contexts keep, as they may have just been renewed in it
     if(!context && !contexts) {
       return;
     }
@@ -289,16 +264,11 @@ export class ReferencesStorage extends AppManager {
 
   private getRefreshPromise(context: ReferenceContext): any {
     switch(context?.type) {
-      // * an avatar comes with its peer's full profile (its photo, the fallback and the personal one)
       case 'profilePhoto':
         return this.appProfileManager.getProfileByPeerId(context.peerId, true);
 
       case 'message': {
-        // const message = copy(this.appMessagesManager.getMessageByPeer(context.peerId, context.messageId));
         return this.appMessagesManager.reloadMessage(context.peerId, context.messageId, true);
-        // .then((_message) => {
-        //   this.log('FILE_REFERENCE_EXPIRED: got message', context, message, _message);
-        // });
       }
 
       case 'scheduledMessage':
@@ -383,7 +353,6 @@ export class ReferencesStorage extends AppManager {
         return this.appReactionsManager.getAvailableEffects(true);
 
       case 'stickerSearch':
-        // * asked anew: the search kept for the emoji is the one that brought the reference
         return this.appStickersManager.getStickersByEmoticon({
           emoticon: context.emoticon,
           includeServerStickers: true,
@@ -395,8 +364,7 @@ export class ReferencesStorage extends AppManager {
         return this.appStickersManager.searchStickersOnServer(context.q, context.offset, true, context.langCodes);
 
       case 'savedMusic':
-        // Ask for the exact document rather than re-reading page 0 — a track that sits deeper in
-        // the playlist would never be covered by the first page.
+        // the exact document, not page 0: a track deeper in the playlist would never be covered by the first page
         return this.appSavedMusicManager.getSavedMusicByIds(context.userId, [context.docId]);
 
       case 'draft':
@@ -412,7 +380,6 @@ export class ReferencesStorage extends AppManager {
   public refreshReference(reference: ReferenceBytes, context?: ReferenceContext): Promise<Uint8Array | number[]> {
     const log = this.log.bindPrefix('refreshReference');
     log('start', reference.slice(), context);
-    // * the bytes the server refused: a copy of them may stand for a reference refreshed since
     let usedHex: string;
     if(!context) {
       usedHex = bytesToHex(reference);
@@ -463,12 +430,4 @@ export class ReferencesStorage extends AppManager {
       return onFinish();
     });
   }
-
-  /* public replaceReference(oldReference: ReferenceBytes, newReference: ReferenceBytes) {
-    const contexts = this.contexts.get(oldReference);
-    if(contexts) {
-      this.contexts.delete(oldReference);
-      this.contexts.set(newReference, contexts);
-    }
-  } */
 }

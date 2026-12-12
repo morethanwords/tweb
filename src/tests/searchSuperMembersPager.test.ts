@@ -9,7 +9,6 @@ stubBrowserGlobals();
 globalThis.fetch = (() => new Promise(() => {})) as any;
 
 const CHAT_ID = 777;
-// * the page size of a tab whose list is built already
 const PAGE = 200;
 
 async function loadTwoPages(options: {renderedRows: number, offsetBefore: number}) {
@@ -30,7 +29,6 @@ async function loadTwoPages(options: {renderedRows: number, offsetBefore: number
       }
     },
     searchContext: {peerId: CHAT_ID.toPeerId(true)},
-    // * alive while the page is answered, gone by the time its rows would be drawn: this test asks only where the next page starts
     middleware: {get: () => {
       let calls = 0;
       return () => ++calls === 1;
@@ -51,7 +49,6 @@ async function loadTwoPages(options: {renderedRows: number, offsetBefore: number
 
 describe('a channel members tab pages by what the server returned', () => {
   it('the next page starts after the participants already received, not after the rows drawn', async() => {
-    // * 50 received before, then a page of 200 of which 198 were drawn (two deleted accounts are skipped)
     const offsets = await loadTwoPages({renderedRows: 198, offsetBefore: 50});
     expect(offsets).toEqual([50, 50 + PAGE]);
   }, 120000);

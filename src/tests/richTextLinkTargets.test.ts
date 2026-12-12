@@ -1,10 +1,3 @@
-/*
- * A link goes where it reads. When some of its text is drawn as something else — a custom emoji or a picture
- * (an image, its text only standing for it) or a spoiler (hidden) — it asks before it opens; a username or a bot
- * command drawn so is no link at all. A rich text's phone or email that is not the one it reads asks first too,
- * and is a text link where those are hidden.
- */
-
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import type {MessageEntity, RichText} from '@layer';
 import {concat, emoji, linkButton, plain} from '@/tests/helpers/richText';
@@ -14,7 +7,6 @@ import replaceNonNumber from '@helpers/string/replaceNonNumber';
 vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
 // what is drawn of a custom emoji needs its sticker; the link around it only needs to know it is there
 vi.mock('@environment/customEmojiSupport', () => ({default: false}));
-// a date is drawn in the language's own words; which words they are does not matter to a link
 vi.mock('@helpers/date/formatFormattedDate', () => ({default: () => 'Monday'}));
 vi.mock('@helpers/date/formatRelativeTime', () => ({default: () => ({key: 'Ago', args: [] as unknown[], updateInterval: 60e3})}));
 
@@ -44,7 +36,6 @@ function draw(richText: RichText) {
   return container;
 }
 
-// the (first) link drawn in a container, of a rich text
 const linkIn = (container: ParentNode) => container.querySelector<HTMLAnchorElement>('a.anchor-url');
 const drawLink = (richText: RichText) => linkIn(draw(richText));
 
@@ -82,7 +73,6 @@ describe('a link whose text is not all drawn as itself', () => {
     expect(asks(drawLink({_: 'textUrl', text: withButton, url, webpage_id: '0'}))).toBe(true);
     expect(asks(drawLink({_: 'textAutoUrl', text: withButton}))).toBe(true);
 
-    // the button's own link is its label: it reads where it goes
     const link = drawLink(linkButton(url));
     expect(link.getAttribute('href')).toBe(url);
     expect(asks(link)).toBe(false);
@@ -141,7 +131,6 @@ describe('a link that reads as its address', () => {
     const autoLink = drawLink(concat(plain('Confirm at \u202e'), {_: 'textAutoUrl', text: plain(ADDRESS)}));
     expect(autoLink.getAttribute('dir')).toBe('ltr');
 
-    // * a text of its own keeps its own direction
     const masked = drawLink({_: 'textUrl', url: ADDRESS, text: plain('שלום'), webpage_id: '0'});
     expect(masked.getAttribute('dir')).toBeNull();
   });
@@ -151,22 +140,21 @@ describe('a link that reads as its address', () => {
     const autoLink = (address: string) => drawLink({_: 'textAutoUrl', text: plain(address)});
 
     for(const address of [
-      'https://\u202e@link.example/=txen?nigol/gro.rehto', // a direction override inside the address
-      'https://link.example/\u2066path\u2069', // an isolate
-      'https://other.example' + '\t'.repeat(100) + '.link.example/signin', // blank space carries the rest out of sight
-      'https://other.example' + '\u2060'.repeat(10) + '.link.example/signin', // a word joiner draws nothing
+      'https://\u202e@link.example/=txen?nigol/gro.rehto',
+      'https://link.example/\u2066path\u2069',
+      'https://other.example' + '\t'.repeat(100) + '.link.example/signin',
+      'https://other.example' + '\u2060'.repeat(10) + '.link.example/signin',
       'https://other.example\n\n\n.link.example/signin',
       'https://other.example⠀.link.example/signin',
-      'https://other.exampleㅤ.link.example/signin', // a filler
+      'https://other.exampleㅤ.link.example/signin',
       'https://link.example/\u200bpath'
     ]) {
       expect(asks(textLink(address))).toBe(true);
       expect(asks(autoLink(address))).toBe(true);
     }
 
-    // * joiners and variation selectors are part of the letters and emoji they join
     for(const address of [
-      'https://link.example/می\u200cخواهم', // a Persian word with a non-joiner
+      'https://link.example/می\u200cخواهم',
       'https://link.example/❤️/👨\u200d💻',
       'https://link.example/path'
     ]) {
@@ -183,7 +171,6 @@ describe('a link that reads as its address', () => {
 
 describe('a phone link', () => {
   test('asks when its digits are drawn in another order than they are dialled', () => {
-    // the digits are the number's, but an override or a right-to-left isolate draws "900" as "009"
     expect(asks(phone(plain('+1 (\u202e900\u202c) 555-0189'), '+1 (900) 555-0189'))).toBe(true);
     expect(asks(phone(plain('+1 (\u2067900\u2069) 555-0189'), '+1 (900) 555-0189'))).toBe(true);
     expect(asks(phone(plain('+1 (900) 555-0189'), '+1 (900) 555-0189'))).toBe(false);
@@ -191,7 +178,6 @@ describe('a phone link', () => {
 
   test('asks when part of its text is a formula', () => {
     const text = concat(plain('Call '), {_: 'textMath', source: '%19005550189'});
-    // whatever digits the formula is carried in until it is drawn, they are not the number it reads
     const digits = replaceNonNumber(wrapTelegramRichText(text).text);
     expect(digits).not.toBe('');
     expect(asks(phone(text, '+' + digits))).toBe(true);
@@ -210,7 +196,6 @@ describe('a formatted date inside a link', () => {
     const textLink = drawLink({_: 'textUrl', url: address, webpage_id: '0', text: concat(plain('https://'), date('link.example/#', {day_of_week: true}), plain('accounts.other.example/signin'))});
     expect(asks(textLink)).toBe(true);
 
-    // * a date without a format is drawn as its text
     const plainDate = drawLink({_: 'textAutoUrl', text: concat(plain('https://'), date('link.example', {}), plain('/path'))});
     expect(asks(plainDate)).toBe(false);
   });
@@ -223,7 +208,6 @@ describe('a formatted date inside a link', () => {
 
 describe('a link that ends inside an emoji', () => {
   test('keeps the text after the emoji out of it', () => {
-    // the link's last digit and the two characters after it are a keycap emoji
     const url = 'https://link.example:8/1';
     const container = draw(concat({_: 'textUrl', url, webpage_id: '0', text: plain(url)}, plain('️⃣\n\nhttps://other.example/login')));
     const link = linkIn(container);
@@ -231,7 +215,6 @@ describe('a link that ends inside an emoji', () => {
     expect(link.textContent).not.toContain('other.example');
     expect(container.textContent.endsWith('\n\nhttps://other.example/login')).toBe(true);
 
-    // * and in a message's text with the entities found in it
     const text = url + '️⃣ words after it';
     const merged = mergeEntities([{_: 'messageEntityTextUrl', offset: 0, length: url.length, url}], parseEntities(text));
     const message = document.createElement('div');
@@ -248,7 +231,6 @@ describe('a relative date', () => {
     const container = document.createElement('div');
     createRoot((dispose) => {
       middleware.onDestroy(dispose);
-      // as a message's text is drawn: by an effect of its own
       createEffect(() => {
         const {text, entities} = wrapTelegramRichText({_: 'textDate', text: plain('soon'), date: 1700000000, pFlags: {relative: true}});
         container.append(wrapRichText(text, {entities, middleware: middleware.get()}));
@@ -264,13 +246,11 @@ describe('a link with a handler of its own', () => {
   const URL = 'https://t.me/sandbox_bot/shop?startapp=Meeting-notes';
   let masked: boolean;
 
-  // a username's link is one the app opens itself, by the handler it names
   beforeAll(async() => {
     const {default: addAnchorListener} = await import('@helpers/addAnchorListener');
     addAnchorListener({name: 'im', callback: (params) => masked = params.masked});
   });
 
-  // what the link's handler is told of it when pressed
   const pressMasked = (link: HTMLAnchorElement) => {
     expect(link.getAttribute('onclick')).toBe('im(this)');
     masked = undefined;
@@ -283,7 +263,6 @@ describe('a link with a handler of its own', () => {
     const spoiled = drawLink({_: 'textUrl', url: URL, webpage_id: '0', text: concat({_: 'textSpoiler', text: plain(prefix)}, plain('Meeting-notes'))});
     expect(pressMasked(spoiled)).toBe(true);
 
-    // a formula drawn as nothing, whose text completes the address
     const withFormula = drawLink({_: 'textUrl', url: URL, webpage_id: '0', text: concat({_: 'textMath', source: '\\vphantom{x}'}, plain('Meeting-notes'))});
     withFormula.textContent = URL;
     expect(pressMasked(withFormula)).toBe(true);

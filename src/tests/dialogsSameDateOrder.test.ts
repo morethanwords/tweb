@@ -1,8 +1,6 @@
 import {FOLDER_ID_ALL} from '@appManagers/constants';
 import {createAllChatsStorage, DIALOG_DATE as DATE} from '@/tests/helpers/dialogsStorage';
 
-// * dialogs of one date stand in the order they took their places in: the chat list must not reorder them when
-// * one is opened, read or refreshed from the server, only when one of them gets a new top message
 describe('dialogs of one date', () => {
   const setup = () => {
     const chats = createAllChatsStorage();
@@ -11,7 +9,7 @@ describe('dialogs of one date', () => {
     };
     const {order} = chats;
 
-    // * a page of the list is saved from its end, so the one above comes last
+    // A server page is saved from the bottom up, so the first row is saved last.
     save(100, 1);
     save(200, 1);
     expect(order()).toEqual([200, 100]);
@@ -33,7 +31,6 @@ describe('dialogs of one date', () => {
     const dialog = save(100, 1, {keepPlace: true});
 
     expect(order()).toEqual([200, 100]);
-    // * and the list holds the dialog as it is now
     expect(storage.getFolderDialogs(FOLDER_ID_ALL, false)[1]).toBe(dialog);
   });
 

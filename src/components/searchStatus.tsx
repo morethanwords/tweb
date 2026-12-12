@@ -3,9 +3,6 @@ import classNames from '@helpers/string/classNames';
 import {PreloaderTsx} from '@components/putPreloader';
 import styles from '@components/searchStatus.module.scss';
 
-/**
- * Spinner shown inside a section while an inline search is in flight.
- */
 export function SearchLoading(props: {
   class?: string,
   'aria-label'?: string
@@ -22,9 +19,6 @@ export function SearchLoading(props: {
   );
 }
 
-/**
- * Centered secondary text shown instead of the results of an inline search.
- */
 export function SearchEmpty(props: {
   children: JSX.Element,
   class?: string

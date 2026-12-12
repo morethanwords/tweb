@@ -2,12 +2,7 @@ import type {Chat, User} from '@layer';
 import getPeerActiveUsernames from '@appManagers/utils/peers/getPeerActiveUsernames';
 import hasRights from './hasRights';
 
-/**
- * Mirrors tdesktop's `Filler::addClearHistory` (`window_peer_menu.cpp`): a private chat
- * always offers it, a channel only while we are still in it and either we may delete its
- * messages or it is a private, non-forum group. Topics, monoforum threads and the saved
- * sublists have no clear-history of their own — the caller rules those out by thread.
- */
+/** Mirrors tdesktop's `Filler::addClearHistory`. Topics, monoforum threads and saved sublists have none of their own: the caller rules those out by thread */
 export default function canClearHistory(peer: Chat | User) {
   if(peer?._ === 'user') {
     return true;

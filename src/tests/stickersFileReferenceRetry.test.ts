@@ -13,10 +13,6 @@ import collectUnhandledRejections from '@/tests/helpers/collectUnhandledRejectio
 import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
 import deferred from '@/tests/helpers/deferred';
 
-// A sticker is faved or kept among the recent ones, and a GIF saved, by its document - file reference and all - and the
-// reference a document loaded hours ago carries goes out of date: the server answers FILE_REFERENCE_EXPIRED. tdesktop
-// refreshes the reference and sends the request once more (ToggleExistingMedia); here the change failed.
-
 const STALE = 1;
 const FRESH = 2;
 
@@ -35,13 +31,9 @@ const READS: {[method: string]: List} = {
 
 const ids = (docs: MyDocument[]) => docs.map(({id}) => id);
 
-// * `load`: the lists loaded here, which the documents are known by: a reference is refreshed through the first of them
 async function setup(load: List[] = LISTS) {
-  // * the server's lists, the same in all three, and the documents as it hands them out: their references fresh, the
-  // first byte saying so and the second the document's own
   const initial = ['1', '2'];
   const server: {[list in List]: string[]} = {faved: initial.slice(), recent: initial.slice(), gifs: initial.slice()};
-  // * the documents whose every reference the server refuses, though it hands out a new one each time
   const refused = new Set<string>();
   let issued = 10;
   const apiDoc = (id: string) => ({
@@ -51,7 +43,6 @@ async function setup(load: List[] = LISTS) {
   });
 
   const sent: {method: string, id: string, reference: number}[] = [];
-  // * the answer to the change sent `index`-th waits for this
   const answers: Promise<void>[] = [];
   const holdAnswer = (index: number) => {
     const answer = deferred();
@@ -73,12 +64,11 @@ async function setup(load: List[] = LISTS) {
       return true;
     }
 
-    // * a request sent again and again with what fails is cut short
     if(sent.length >= 10) {
       throw makeError('FLOOD_WAIT_10' as ErrorType);
     }
 
-    // * the reference as sent: it may be refreshed before the answer comes
+    // Capture the reference before awaiting the answer because a refresh can mutate its bytes in place.
     const {id, file_reference: [reference]} = params.id;
     const index = sent.push({method, id, reference}) - 1;
     await answers[index];
@@ -117,12 +107,10 @@ async function setup(load: List[] = LISTS) {
   for(const manager of [references, docs, stickers, gifs, music]) {
     manager.setManagersAndAccountNumber(managers, 1);
   }
-  // * the stores saveDoc keeps, without the rest of what the managers set up in a worker
   Object.assign(docs, {docs: {}, altDocsByMainMediaDocument: {}});
   stickers.clear(true);
   music.clear(true);
 
-  // * the lists as the app loads them: their documents are known by them
   for(const list of load) {
     await (list === 'faved' ? stickers.getFavedStickersStickers() : list === 'recent' ? stickers.getRecentStickersStickers() : gifs.getGifs());
   }
@@ -138,7 +126,6 @@ async function setup(load: List[] = LISTS) {
     return gifs.saveGif(id, remove);
   };
 
-  // * the reference the document holds goes out of date (or is refreshed elsewhere): the very bytes change
   const setReference = (id: string, byte: number) => (docs.getDoc(id).file_reference as number[])[0] = byte;
   const refreshReference = vi.spyOn(references, 'refreshReference');
   const events = (name: string) => dispatchedEvents(dispatchEvent, name);
@@ -148,7 +135,6 @@ async function setup(load: List[] = LISTS) {
 
 describe('a change of a list with a document whose file reference is out of date', () => {
   test.each(LISTS)('%s: is sent once more with the reference refreshed through the list, which stays as changed here', async(list) => {
-    // * the document known by the list itself: the list is what is read for its fresh reference
     const {server, sent, kept, change, setReference, invokeApi, refreshReference, events} = await setup([list]);
     const before = kept[list]();
     setReference('2', STALE);
@@ -159,7 +145,6 @@ describe('a change of a list with a document whose file reference is out of date
     expect(invokeApi.mock.calls.filter(([method]) => READS[method] === list)).toHaveLength(2);
     expect(sent.map(({reference}) => reference)).toEqual([STALE, FRESH]);
     expect(server[list]).toEqual(['2', '1']);
-    // * the server's list, read before it took the change, did not take the place of the one here
     expect(kept[list]()).toBe(before);
     expect(ids(kept[list]())).toEqual(['2', '1']);
     expect(events('stickers_updated')).toEqual([]);
@@ -205,7 +190,6 @@ describe('a change of a list with a document whose file reference is out of date
 
     const changing = change(list, '2');
     await vi.waitFor(() => expect(sent).toHaveLength(1));
-    // * the document's last context goes (a message with it deleted): its downloads are cancelled
     const contextType = ({faved: 'favedStickers', recent: 'recentStickers', gifs: 'savedGifs'} as const)[list];
     expect(references.deleteContext(docs.getDoc('2').file_reference, {type: contextType})).toBe(true);
     answer();
@@ -236,7 +220,6 @@ describe('a change of a list with a document whose file reference is out of date
     setReference('2', STALE);
     await change('faved', '2');
 
-    // * an older copy of the sticker saved again: the reference it carries is the one refreshed already
     setReference('2', STALE);
     await change('faved', '2', true);
 
@@ -252,7 +235,6 @@ describe('a change of a list with a document whose file reference is out of date
 
     const first = change(list, '2').catch((err) => err);
     await vi.waitFor(() => expect(sent).toHaveLength(1));
-    // * the sticker comes with a fresh reference from elsewhere meanwhile, and is taken out of the list
     setReference('2', FRESH);
     await change(list, '2', true);
     answer();

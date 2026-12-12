@@ -4,26 +4,7 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-/**
- * Text highlighting for arbitrary rendered DOM — search matches in bubbles and chat-list rows,
- * the quoted part of a replied-to message, …
- *
- * The matched text is described by live `Range`s over the container's text nodes, so entities,
- * custom emoji, spoilers, code blocks and translations stay untouched and a match that wraps
- * over several lines is still a single range. Two ways to paint them:
- *
- * - default: the CSS Custom Highlight API — ranges registered under a global `Highlight`
- *   (`CSS.highlights`) and styled by `::highlight(<name>)` rules (see
- *   `helpers/dom/textHighlight.scss`). Nothing is inserted into the text DOM, but browsers paint
- *   only glyph-high boxes, which leaves gaps between wrapped lines;
- * - `lineBoxes`: an absolutely positioned overlay inside the container with one box per line,
- *   stretched to the full line height — a contiguous block like a text selection. Needs a
- *   positioned container that paints its background below its text.
- *
- * A highlight re-finds its text whenever the container mutates (translation swap, re-render …)
- * or is re-laid out, and is dropped automatically once its container has left the document for
- * good, so callers that cannot easily track the lifetime of their element do not have to.
- */
+/** Highlights text in arbitrary rendered DOM through live `Range`s over the container's text nodes, so entities, custom emoji, spoilers and code stay untouched. Default: the CSS Custom Highlight API (glyph-high boxes, gaps between wrapped lines); `lineBoxes`: an overlay in the container with one full-line-height box per line (needs a positioned container that paints its background below its text). A highlight re-finds its text when the container mutates or is re-laid out, and is dropped once the container has left the document for good. */
 
 import IS_TEXT_HIGHLIGHT_SUPPORTED from '@environment/textHighlightSupport';
 import {animateValue} from '@helpers/animateValue';
@@ -35,11 +16,9 @@ import highlightCss from '@helpers/dom/textHighlight.scss?inline';
 import {boxAround} from '@helpers/dom/boxGeometry';
 
 export type TextHighlightMatch = {
-  /** server-search-like: case-insensitive, every query word matched at a word start */
   type: 'search',
   query: string
 } | {
-  /** exact text (a reply quote), the occurrence closest to `offset` wins */
   type: 'quote',
   text: string,
   offset?: number,
@@ -50,9 +29,7 @@ export type TextHighlightMatch = {
 export type TextHighlightOptions = {
   container: HTMLElement,
   match: TextHighlightMatch,
-  /** selector of subtrees to leave alone (message time, reactions, …) */
   skip?: string,
-  /** re-find the text when the container mutates (default: `true`) */
   observe?: boolean,
   /**
    * Paint full line boxes through a DOM overlay prepended to `container` instead of the
@@ -61,15 +38,9 @@ export type TextHighlightOptions = {
    * nearest stacking context) — true for a bubble's `.message`.
    */
   lineBoxes?: boolean,
-  /**
-   * `lineBoxes` only — appear the way iOS does it: the whole text of the container is selected
-   * first, holds a moment, then the selection narrows down to the match. Skipped when
-   * animations are off.
-   */
   animateIn?: boolean
 };
 
-/** a painted line box, relative to the overlay's origin */
 export type TextLineBox = {
   left: number,
   top: number,
@@ -78,9 +49,7 @@ export type TextLineBox = {
 };
 
 export interface TextHighlight {
-  /** whether the last (re)application found anything to paint */
   readonly found: boolean;
-  /** fade the highlight out and dispose it afterwards */
   fadeOut(duration?: number): void;
   dispose(): void;
 }
@@ -91,7 +60,6 @@ export type TextSegment = {
   node: Node,
   start: number,
   end: number,
-  /** an element standing for its text (emoji image, custom emoji): ranges snap around it */
   atomic: boolean
 };
 
@@ -106,23 +74,17 @@ const HIGHLIGHT_PRIORITIES: {[type in TextHighlightMatch['type']]: number} = {
   quote: 2
 };
 
-/** inherited by `::highlight()` / read by the overlay from the container, animated by `fadeOut` */
 const OPACITY_PROPERTY = '--text-highlight-opacity';
 const FADE_DURATION = 400;
 
 const OVERLAY_CLASS = 'text-highlight-overlay';
 const OVERLAY_BOX_CLASS = 'text-highlight-overlay-box';
-/** `animateIn` overlay states: the intro is on / the whole-text selection is still transparent / narrowing */
 const OVERLAY_INTRO_CLASS = 'is-intro';
 const OVERLAY_APPEARING_CLASS = 'is-appearing';
 const OVERLAY_NARROWING_CLASS = 'is-narrowing';
-/** hairline gaps between consecutive line boxes (rounding, mixed inline heights) get closed */
 const LINE_BOX_SNAP = 3;
-/** `animateIn`: the whole-text selection fades in (must match the transition in scss) … */
 const NARROW_APPEAR = 200;
-/** … stays for this long … */
 const NARROW_HOLD = 300;
-/** … then narrows down to the match over this long (must match the transition in scss) */
 const NARROW_DURATION = 400;
 
 /** elements `extractText` reads as their text (`alt` / `data-sticker-emoji`) instead of what they hold */
@@ -134,21 +96,15 @@ const DEFAULT_SKIP = `.tgico, .${OVERLAY_CLASS}`;
 const WORD_CHARACTER = '\\p{L}\\p{N}\\p{M}';
 const WORD_START = `(?<![${WORD_CHARACTER}])`;
 
-/** what `extractText` passes by: icons, and `skip` on top of them */
 export function getTextSkip(skip?: string) {
   return skip ? `${DEFAULT_SKIP}, ${skip}` : DEFAULT_SKIP;
 }
 
-// a formula, drawn as MathML, stands for its source (`Latex`)
 const getMathSource = (element: HTMLElement) => {
   const {dataset} = element;
   return ('inlineMath' in dataset || 'blockMath' in dataset) && dataset.source;
 };
 
-/**
- * collects the visible text of `root` together with the DOM positions it came from; `sourceText`
- * reads an element drawn otherwise than the text it stands for (a date in local time) as that text
- */
 export function extractText(root: HTMLElement, skip = DEFAULT_SKIP, {sourceText}: {sourceText?: boolean} = {}) {
   const segments: TextSegment[] = [];
   let text = '';
@@ -177,8 +133,6 @@ export function extractText(root: HTMLElement, skip = DEFAULT_SKIP, {sourceText}
       return;
     }
 
-    // * emoji images and custom emoji carry their text as `alt` / `data-sticker-emoji`
-    // * (same convention as `getRichElementValue`), a formula its source as `data-source`
     const alt = (sourceText && (element.dataset.originalText || getMathSource(element))) ||
       element.dataset.stickerEmoji ||
       (element as HTMLImageElement).alt;
@@ -200,7 +154,7 @@ function execAll(regExp: RegExp, text: string) {
   const spans: TextSpan[] = [];
   let match: RegExpExecArray;
   while((match = regExp.exec(text)) !== null) {
-    if(!match[0].length) { // * safety against zero-length loops
+    if(!match[0].length) {
       ++regExp.lastIndex;
       continue;
     }
@@ -226,11 +180,7 @@ function mergeSpans(spans: TextSpan[]) {
   return merged;
 }
 
-/**
- * What the server search matched: the whole query as a phrase, otherwise every query word as
- * a word prefix (extended to the end of the word it starts, so "hel" lights up "hello"). Falls
- * back to shorter prefixes of a word — down to half of it — the way tdesktop does.
- */
+// Desktop search falls back to shorter word prefixes down to half the word.
 export function findSearchSpans(text: string, query: string): TextSpan[] {
   query = query.trim();
   if(!query || !text) {
@@ -296,7 +246,6 @@ function findLooseQuoteSpan(text: string, quote: string, offset: number): TextSp
     return;
   }
 
-  // * strip all whitespace and variation selectors, remembering where every kept character came from
   const map: number[] = [];
   let stripped = '';
   let strippedHint = 0;
@@ -328,7 +277,6 @@ export function findSpans(text: string, match: TextHighlightMatch): TextSpan[] {
   return span ? [span] : [];
 }
 
-/** turns text spans into DOM ranges over the container's text */
 export function computeRanges(container: HTMLElement, match: TextHighlightMatch, skip?: string) {
   // * a quote is a slice of the message's text: what is drawn otherwise (a date in local time, a formula) is found as
   // * the text it stands for
@@ -366,29 +314,18 @@ export function computeRanges(container: HTMLElement, match: TextHighlightMatch,
   return ranges;
 }
 
-/**
- * Where the match sits on the screen right now, without painting anything: the rect of its
- * first occurrence (the whole of it, several lines included). For scrolling the text into
- * view before the highlight is applied to it.
- */
 export function findTextRect(container: HTMLElement, match: TextHighlightMatch, skip?: string) {
   const [range] = computeRanges(container, match, skip);
   const rect = range?.getBoundingClientRect();
   return rect?.height ? rect : undefined;
 }
 
-/**
- * Turns the ranges' fragment rects into per-line boxes stretched to the line height (glyph rects
- * are only font-high; the missing half-leading is added on both sides), unioned along a line
- * and expressed relative to `origin`, in its own pixels: `scale` is how much bigger the screen
- * shows them (an ancestor scaled - a bubble zooming in as its chat opens).
- */
 export function computeLineBoxes(ranges: Range[], origin: DOMRect, lineHeight: number, scale = {x: 1, y: 1}): TextLineBox[] {
   type Edges = {left: number, right: number, top: number, bottom: number};
   const fragments: Edges[] = [];
   for(const range of ranges) {
     for(const rect of range.getClientRects()) {
-      if(!rect.width || !rect.height) { // * empty lines and collapsed points
+      if(!rect.width || !rect.height) {
         continue;
       }
 
@@ -405,8 +342,6 @@ export function computeLineBoxes(ranges: Range[], origin: DOMRect, lineHeight: n
 
   fragments.sort((a, b) => (a.top - b.top) || (a.left - b.left));
 
-  // * same line = vertical overlap of at least half of the smaller one; on a line, fragments that
-  // * touch or overlap horizontally merge into one box (separate matches stay separate)
   const boxes: Edges[] = [];
   for(const fragment of fragments) {
     const last = boxes[boxes.length - 1];
@@ -439,7 +374,6 @@ export function computeLineBoxes(ranges: Range[], origin: DOMRect, lineHeight: n
   }));
 }
 
-/** ranges over all the searchable text of the container shown (skipped subtrees excluded at the ends) */
 export function computeFullRanges(container: HTMLElement, skip?: string) {
   const {segments} = extractText(container, getTextSkip(skip));
   // * an inert part is not shown (a collapsed details): its text is clipped where it is laid out, and its line boxes
@@ -475,11 +409,6 @@ export function computeFullRanges(container: HTMLElement, skip?: string) {
   return ranges;
 }
 
-/**
- * Where every "whole text" line box goes when the selection narrows down to the match: onto the
- * first match box of its line, or collapsed onto the nearest edge of the match; match boxes that
- * no line box lands on (`extra`) fade in on their own.
- */
 export function computeNarrowing(full: TextLineBox[], targets: TextLineBox[]) {
   const ends: TextLineBox[] = [];
   const claimed = new Set<TextLineBox>();
@@ -497,7 +426,6 @@ export function computeNarrowing(full: TextLineBox[], targets: TextLineBox[]) {
       continue;
     }
 
-    // * collapse onto the bottom edge of the last match above, or the top edge of the first one
     const above = [...targets].reverse().find((target) => target.top < box.top);
     const anchor = above || first;
     const edge = above ? above.top + above.height : first.top;
@@ -611,18 +539,14 @@ class TextHighlighter implements TextHighlight {
   public detachedAt: number;
   public readonly container: HTMLElement;
 
-  /** `::highlight()` mode: the registry entry the ranges are added to */
   private readonly highlight: Highlight;
-  /** `lineBoxes` mode: the overlay the boxes are painted into */
   private overlay: HTMLElement;
   private ranges: Range[] = [];
   private mutationObserver: MutationObserver;
   private resizeObserver: ResizeObserver;
   private cancelFade: () => void;
-  /** `animateIn`: still to be played by the first paint */
   private introPending: boolean;
   private introTimeout: number;
-  /** `animateIn`: what the intro was measured on has moved since (media coming in), to be measured as it ends */
   private introStale: boolean;
   private disposed = false;
 

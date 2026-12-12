@@ -1,12 +1,10 @@
 /* @refresh reload */
 
-// must run before any other module — under the preview flag the first swaps
-// every DOM timer for worker-driven ones (hidden tabs throttle/freeze timers)
-// and spoofs visibility, the second swaps requestAnimationFrame for a timer so
-// a non-painting tab still boots
+// must run before any other module: under the preview flag they swap DOM timers for worker-driven ones and
+// requestAnimationFrame for a timer, so a hidden or non-painting tab still boots
 import '@helpers/dom/previewUnfreeze';
 import '@helpers/dom/previewRaf';
-// * the MTProto worker starts here, before the rest of the entry is evaluated; apiManagerProxy takes it
+// starts the MTProto worker before the rest of the entry is evaluated; apiManagerProxy takes it
 import '@lib/mainWorker/startMainWorker';
 import App from '@config/app';
 import blurActiveElement from '@helpers/dom/blurActiveElement';
@@ -26,9 +24,9 @@ import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import I18n, {checkLangPackForUpdates} from '@lib/langPack';
 import '@helpers/peerIdPolyfill';
 import '@lib/polyfill';
-import '@lib/debug/mountLogExport'; // main-thread-only: wires window.downloadLogs / collectLogs
-import '@lib/debug/memoryReport'; // main-thread-only: wires window.memoryReport
-import '@lib/debug/memoryWatch'; // main-thread-only: wires window.memoryWatch (crash-proof memory series)
+import '@lib/debug/mountLogExport';
+import '@lib/debug/memoryReport';
+import '@lib/debug/memoryWatch';
 import apiManagerProxy from '@lib/apiManagerProxy';
 import getProxiedManagers from '@lib/getProxiedManagers';
 import themeController from '@helpers/themeController';
@@ -76,17 +74,6 @@ import {preventCrossTabDynamicImportDeadlock} from '@helpers/preventDeadlock';
 import appChatBackground from '@components/chat/bubbles/chatBackground';
 import IS_PDF_TAB_PAGE from '@config/pdfTabPage';
 
-// import commonStateStorage from '@lib/commonStateStorage';
-// import { STATE_INIT } from '@config/state';
-
-// if(DEBUG) {
-//   (async() => {
-//     const {attachDevtoolsOverlay} = await import('@solid-devtools/overlay');
-
-//     attachDevtoolsOverlay();
-//   })();
-// }
-
 
 IMAGE_MIME_TYPES_SUPPORTED_PROMISE.then((mimeTypes) => {
   mimeTypes.forEach((mimeType) => {
@@ -98,8 +85,7 @@ IMAGE_MIME_TYPES_SUPPORTED_PROMISE.then((mimeTypes) => {
   apiManagerProxy.sendEnvironment();
 });
 
-// * Randomly choose a version if user came from a search engine, and keep it. The choice is Web A's key as
-// * well, kept as JSON: a choice made in either version stays
+// The choice is Web A's key as well, kept as JSON: a choice made in either version stays
 function randomlyChooseVersionFromSearch() {
   try {
     if(
@@ -123,12 +109,11 @@ function getPermanentWebVersion() {
   try {
     return JSON.parse(value);
   } catch(err) {
-    // * as an older K wrote it
+    // as an older K wrote it
     return value;
   }
 }
 
-// * the sign-in page's code: loaded ahead as the start knows it goes there, and taken as it mounts
 function importAuthFlow() {
   return import('./pages/mountAuthFlow');
 }
@@ -154,9 +139,8 @@ function setManifest() {
 }
 
 function setViewportHeightListeners() {
-  // We listen to the resize event (https://css-tricks.com/the-trick-to-viewport-units-on-mobile/)
-  const w = window.visualViewport || window; // * handle iOS keyboard
-  let setViewportVH = false/* , hasFocus = false */;
+  const w = window.visualViewport || window;
+  let setViewportVH = false;
   let lastVH: number;
   const setVH = () => {
     const vh = toViewportUnit(setViewportVH && !overlayCounter.isOverlayActive ? (w as VisualViewport).height || (w as Window).innerHeight : getAppWindow().innerHeight);
@@ -168,21 +152,9 @@ function setViewportHeightListeners() {
 
     lastVH = vh;
 
-    // const vh = document.documentElement.scrollHeight * 0.01;
     document.documentElement.style.setProperty('--vh', `${vh}px`);
-
-    // console.log('setVH', vh, setViewportVH ? w : window);
-
-    /* if(setViewportVH && userAgent.isSafari && touchSupport.isTouchSupported && document.activeElement && (document.activeElement as HTMLElement).blur) {
-      const rect = document.activeElement.getBoundingClientRect();
-      if(rect.top < 0 || rect.bottom >= (w as any).height) {
-        fastSmoothScroll(findUpClassName(document.activeElement, 'scrollable-y') || window as any, document.activeElement as HTMLElement, 'center', 4, undefined, FocusDirection.Static);
-      }
-    } */
   };
 
-  // Bind the --vh resize listener to the active app window, re-binding when the client moves into /
-  // out of the Document PiP window so --vh tracks whichever viewport the app is rendered in.
   let vhWindow: Window;
   const bindVH = (win: Window) => {
     vhWindow?.removeEventListener('resize', setVH);
@@ -226,26 +198,11 @@ function setViewportHeightListeners() {
 }
 
 function setSidebarLeftWidth() {
-  // updateColumnWidths owns the loaded preference and the CSS vars; we
-  // mirror the EFFECTIVE collapsed state onto:
-  //   • the SolidJS signal (consumed by pendingSuggestion etc.)
-  //   • the #column-left.is-collapsed class
-  //
-  // "Effective" = persisted preference AND not on handheld. At handheld
-  // the layout is single-column, so the bar must render expanded —
-  // `.is-collapsed .item-main` would otherwise clamp the inner slider to
-  // --default-column-width and leave a gap on the right edge of the
-  // column, and pendingSuggestion would fall back to its icon-only mode.
-  //
-  // 601-925px (floating range) keeps the class on intentionally — the
-  // drawer's SCSS expects it and pendingSuggestion's icon-only variant
-  // fits the 360-wide drawer. The wider `isCollapsed()` getter still
-  // returns false there for its own layout decisions inside sidebarLeft.
-  //
-  // The effects react to viewport changes; the drag handler in
-  // sidebarLeft pushes preference changes into the signal and class
-  // directly (drag only happens off-handheld, so its raw value is
-  // already the effective one).
+  // The SolidJS signal and `#column-left.is-collapsed` mirror the EFFECTIVE collapsed state: the persisted preference
+  // AND not handheld, where the single-column layout must render the bar expanded (else `.is-collapsed .item-main`
+  // clamps the slider and pendingSuggestion falls back to icon-only). 601-925px keeps the class on intentionally (the
+  // drawer's SCSS expects it) while `isCollapsed()` returns false there. The drag handler in sidebarLeft sets signal and
+  // class directly (off handheld its raw value is already the effective one).
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useIsSidebarCollapsed();
   const sizes = useMediaSizes();
   createEffect(() => {
@@ -262,8 +219,7 @@ function setRootClasses() {
 
   if(Modes.a11y) {
     add.push('a11y');
-    // Pinch zoom. Not without the flag: with maximum-scale gone iOS also zooms
-    // into every field whose text is under 16px.
+    // Pinch zoom only with the flag: without maximum-scale iOS also zooms into every field under 16px.
     const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
     if(viewport) viewport.content = viewport.content.replace(/,(maximum-scale=1|user-scalable=no)/g, '');
   }
@@ -287,8 +243,6 @@ function setRootClasses() {
     });
   }
 
-  // root.style.setProperty('--quote-icon', `"${getIconContent('quote_filled')}"`);
-
   if(IS_FIREFOX) {
     add.push('is-firefox', 'no-backdrop');
   }
@@ -302,8 +256,6 @@ function setRootClasses() {
       add.push('is-safari');
     }
 
-    // root.classList.add('emoji-supported');
-
     if(IS_APPLE_MOBILE) {
       add.push('is-ios');
     } else {
@@ -311,44 +263,12 @@ function setRootClasses() {
     }
   } else if(IS_ANDROID) {
     add.push('is-android');
-
-    // force losing focus on input blur
-    // focusin and focusout are not working on mobile
-
-    // const onInResize = () => {
-    //   hasFocus = true;
-    //   window.addEventListener('resize', onOutResize, {once: true});
-    // };
-
-    // const onOutResize = () => {
-    //   hasFocus = false;
-    //   blurActiveElement();
-    // };
-
-    // let hasFocus = false;
-    // document.addEventListener('touchend', (e) => {
-    //   const input = (e.target as HTMLElement).closest('[contenteditable="true"], input');
-    //   if(!input) {
-    //     return;
-    //   }
-
-    //   if(document.activeElement !== input && !hasFocus) {
-    //     console.log('input click', e, document.activeElement, input, input.matches(':focus'));
-    //     window.addEventListener('resize', onInResize, {once: true});
-    //   }
-    // });
   }
 
   if(!IS_TOUCH_SUPPORTED) {
     add.push('no-touch');
   } else {
     add.push('is-touch');
-    /* document.addEventListener('touchmove', (event: any) => {
-      event = event.originalEvent || event;
-      if(event.scale && event.scale !== 1) {
-        event.preventDefault();
-      }
-    }, {capture: true, passive: false}); */
   }
 
   document.documentElement.classList.add(...add);
@@ -399,9 +319,8 @@ function onInstanceDeactivated(reason: InstanceDeactivateReason) {
 const TIME_LABEL = 'Elapsed time since unlocked';
 
 /**
- * The test servers have accounts and chats of their own (Modes.test, `?test=1`), and nothing else on the screen tells
- * them from the real ones: the corner says so for as long as the page runs on them, the sign-in screens too. Here and
- * not in a module of its own, which would be one more module whose edit reloads the page (importGraphBudget).
+ * The test servers' accounts and chats are of their own and nothing else on screen tells them from the real ones.
+ * Lives here, not in a module of its own, which would be one more module whose edit reloads the page (importGraphBudget).
  */
 function mountTestDcBadge() {
   const badge = document.createElement('div');
@@ -416,19 +335,15 @@ function mountTestDcBadge() {
   showIconLibrary();
 };
 
-// The popup sandbox, over a running app (`?popups=1` boots straight into it instead). The bare
-// `import.meta.env.DEV` is deliberate: only a `false` literal at the call site makes rolldown drop
-// the dynamic import before chunking. The authorized preview is a dev server, so it is covered, and
-// the bundle it builds for a remote device (`VITE_PREVIEW`, a literal too) keeps both sandboxes for
-// Settings → Experimental; a production build has neither.
+// The bare `import.meta.env.DEV` is deliberate: only a `false` literal at the call site makes rolldown drop the
+// dynamic import before chunking (`VITE_PREVIEW` is a literal too; a production build has neither sandbox).
 if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
   (window as any)['showPopupSandbox'] = async() => {
     const {showPopupSandbox} = await import('@components/popupSandbox');
     await showPopupSandbox();
   };
 
-  // the bubbles of the open chat, put in any state by click: the module, once loaded, puts its own opener in place of
-  // this one (`@components/bubbleSandbox`)
+  // the module, once loaded, replaces this opener with its own (`@components/bubbleSandbox`)
   const loadBubbleSandbox = async() => {
     await import('@components/bubbleSandbox');
     const show = (window as any)['showBubbleSandbox'];
@@ -436,13 +351,11 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
   };
   (window as any)['showBubbleSandbox'] = loadBubbleSandbox;
 
-  // widgets from fixtures in the open chat, `(await widgetSandbox()).inject()`, and the widget sandbox over the app
-  // (`?widgets=1` boots straight into it instead)
   (window as any)['widgetSandbox'] = async() => (await import('@lib/widgetSandbox/debug')).default;
   (window as any)['showWidgetSandbox'] = async() => (await import('@lib/widgetSandbox/debug')).default.show();
 }
 
-/* false &&  */document.addEventListener('DOMContentLoaded', async() => {
+document.addEventListener('DOMContentLoaded', async() => {
   const perf = performance.now();
   randomlyChooseVersionFromSearch();
   setSidebarLeftWidth();
@@ -450,27 +363,23 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
   replaceChildrenPolyfill();
   setManifest();
   setViewportHeightListeners();
-  setWorkerProxy; // * just to import
+  setWorkerProxy;
   listenForWindowPrint();
   cancelImageEvents();
   listenForLinkPress();
   setRootClasses();
   if(Modes.test) mountTestDcBadge();
 
-  // ?pdf — a PDF in a browser tab of its own: that file alone, taken from the tab that opened it, with no session and no
-  // workers (`@config/pdfTabPage`). Ahead of the sandboxes: its address keeps the flags of the page that opened it
+  // ?pdf goes ahead of the sandboxes: its address keeps the flags of the page that opened it
   if(IS_PDF_TAB_PAGE) {
     const {startPdfTab} = await import('@components/pdfViewer/tab');
     startPdfTab();
     return;
   }
 
-  // ?popups=1 — the popup sandbox: every popup, opened by click with mock data and no session.
-  // It has to take over here, before the session is restored and the auth flow starts.
-  // The literal `import.meta.env.DEV` is not redundant with `IS_POPUP_SANDBOX` (which already
-  // implies it): only a `false` right at the call site makes rolldown drop the dynamic import
-  // before chunking, and with it the whole sandbox chunk. Behind the imported const alone the
-  // branch still folds away, but a ~150 KB orphan chunk is emitted that nothing ever loads.
+  // ?popups=1 must take over before the session is restored. The literal `import.meta.env.DEV` is not redundant with
+  // `IS_POPUP_SANDBOX`: only a `false` at the call site makes rolldown drop the dynamic import before chunking, else a
+  // ~150 KB orphan chunk is emitted.
   if(import.meta.env.DEV && IS_POPUP_SANDBOX) {
     // `bootstrapState` goes first, on its own: see the note at the top of that module.
     await import('@components/popupSandbox/bootstrapState');
@@ -479,8 +388,6 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
     return;
   }
 
-  // ?widgets=1 — the widget sandbox, on the popup sandbox's mock environment; the preview's built bundle
-  // has it too (VITE_PREVIEW is a literal there, as DEV is on the dev server).
   if((import.meta.env.DEV || import.meta.env.VITE_PREVIEW) && IS_WIDGET_SANDBOX) {
     await import('@components/popupSandbox/bootstrapState');
     const {startWidgetSandbox} = await import('@components/widgetSandbox/sandbox');
@@ -488,15 +395,13 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
     return;
   }
 
-  // the media editor the sign-up screen opens for the new account's photo mounts the app's top level, which nothing
-  // has loaded yet then
+  // the media editor of the sign-up screen mounts the app's top level, which nothing has loaded yet then
   setHotReloadGuardLoader(importAppTopLevel);
 
   rootScope.managers = getProxiedManagers();
-  // * with the passcode on, or a change of it under way, no account's chat list is kept in the clear, nor shown: one left
-  // * from before goes with every other, and one on the screen at once (lib/bootSnapshot/common). With the snapshot off
-  // * (Modes.snapshot), what a start with it on left goes. The snapshots are the production servers' alone: a start on the
-  // * test servers, with accounts and a passcode of their own, leaves them be
+  // with the passcode on or changing, no chat list is kept in the clear or shown (lib/bootSnapshot/common); without
+  // Modes.snapshot, what an earlier start left goes. Snapshots are the production servers' alone: the test servers,
+  // with their own accounts and passcode, leave them be
   if(Modes.snapshot) settleBootSnapshotOnStart(readIsUsingPasscode);
   else if(!Modes.test) deleteLeftBootSnapshots();
   await checkLastActiveAccountFromTMe();
@@ -505,8 +410,7 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
     cacheInstallPrompt();
   }
 
-  // Make sure this is before checking if the app is locked.
-  // If this value is cached, and a different tab locks/unlocks, we'll see the wrong state of the app.
+  // Before the app-locked check: a cached value would show the wrong state when another tab locks or unlocks.
   await preventCrossTabDynamicImportDeadlock();
 
   await PasscodeLockScreenController.waitForUnlock(async() => {
@@ -518,32 +422,17 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
     appChatBackground.setBackground({transition: 'instant'});
 
     await I18n.getCacheLangPackAndApply();
-
-    // const settings = await commonStateStorage.get('settings');
-    // const timeFormat =
-    // I18n.setTimeFormat(settings?.timeFormat || STATE_INIT.settings?.timeFormat);
   });
 
   console.time(TIME_LABEL);
 
-  // * (1) load states
-  // * (2) check app version
-  // * (3) send all states if updated
-  // * (4) exit if not updated
-
-  // * (1)
   const allStates = await apiManagerProxy.loadAllStates();
   const stateResult = allStates[getCurrentAccount()];
-  // * the snapshots of slots signed out of, or into by another user, elsewhere: Web A, or a tab of another slot - of the
-  // * production servers' slots, which the test servers' states are not
+  // purges snapshots of slots signed out of, or into by another user, elsewhere (Web A, a tab of another slot); production slots only
   Modes.snapshot && purgeBootSnapshotsOfOthers(allStates);
-
-  // console.log(stateResult);
-  // await pause(10000000);
 
   console.timeLog(TIME_LABEL, 'allStates loaded');
 
-  // * (2)
   singleInstance.addEventListener('deactivated', onInstanceDeactivated);
   await singleInstance.start();
   console.timeLog(TIME_LABEL, 'singleInstance started');
@@ -553,7 +442,6 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
     onInstanceDeactivated(singleInstance.deactivatedReason);
   }
 
-  // * (3)
   await sendAllStatesPromise;
   console.timeLog(TIME_LABEL, 'sent all states (1)');
 
@@ -565,8 +453,7 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
   const onLanguageApply = () => {
     fillLocalizedDates();
     setUnreadMessagesText();
-    // * the start's first apply included: a snapshot painted in the other direction is not left on the screen till the
-    // * real list comes. With the snapshot on alone, as above
+    // the start's first apply included: a snapshot painted in the other direction must not stay till the real list comes
     Modes.snapshot && dropBootSnapshotsOfOtherDirection();
   };
 
@@ -577,28 +464,24 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
   onLanguageApply();
   rootScope.addEventListener('language_apply', onLanguageApply);
 
-  // * (4)
   if(!sendAllStatesPromise) {
     return;
   }
 
-  // * the screen the tab is going to show is known from the state it has read: its code is loaded and run now, while
-  // * the worker makes the managers and the slot is checked, rather than after. The choice below is made as it was, and
-  // * goes the other way now and then (a slot served to another account, a sign-in handed over): that screen's code
-  // * loads then as it did
+  // the start knows which screen it goes to: its code loads now, while the worker makes the managers and the slot is
+  // checked. The choice below can go the other way (a slot served to another account, a sign-in handed over): that
+  // screen's code loads then.
   const startingAuthState = stateResult.state.authState;
   (startingAuthState._ === 'authStateSignedIn' ?
     importAppTopLevel() :
-    // * and the card it opens on, after it as the host loads it: the phone's form or the QR code
+    // and the card it opens on (the phone's form or the QR code)
     importAuthFlow().then(({preloadAuthFlow}) => preloadAuthFlow(startingAuthState))
   ).catch(noop);
 
-  // * the worker has the states since (3): it takes nothing more from them sent again
   apiManagerProxy.onLanguageChange(I18n.getLastRequestedLangCode());
 
-  // * a worker the tab joins may have made the managers of its slot for an account Web A has signed out of the slot
-  // * since, or put another one in its place: they go then, and every tab of the worker starts again - this one at its
-  // * address, a sign-in handed over in it included
+  // the worker the tab joins may have made managers for an account Web A signed out of the slot, or put another in its
+  // place: they go and every tab of the worker starts again (this one at its address, a handed-over sign-in included)
   const slotServedPromise = isSlotServed(getCurrentAccount(), rootScope.managers, {url: new URL(location.href), starting: true});
 
   const [, setHasFoldersSidebar] = useHasFoldersSidebar();
@@ -610,21 +493,18 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
 
   themeController.setThemeListener();
 
-  // * fetch lang pack updates
   if((langPack.localVersion !== I18n.getLocalVersion() || true) && IS_BETA) {
     I18n.getLangPackAndApply(langPack.lang_code);
   } else {
     checkLangPackForUpdates();
   }
 
-  // * handle multi-tab language change (will occur extra time in the original tab though)
+  // multi-tab language change (also fires in the original tab)
   rootScope.addEventListener('language_change', (langCode) => {
     I18n.getLangPackAndApply(langCode);
   });
 
-  /**
-   * won't fire if font is loaded too fast
-   */
+  /** won't fire if font is loaded too fast */
   function fadeInWhenFontsReady(elem: HTMLElement, promise: Promise<any>) {
     elem.style.opacity = '0';
 
@@ -653,7 +533,7 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
   const hash = location.hash;
   const splitted = hash.split('?');
   const params = parseUriParamsLine(splitted[1] ?? splitted[0].slice(1));
-  // * a sign-in handed over with a part missing or malformed is not tried: the token is only taken out of the address
+  // a handed-over sign-in with a missing or malformed part is not tried: the token is only taken out of the address
   const webAuthImport = getWebAuthImport(params);
   if(webAuthImport && authState._ !== 'authStateSignedIn') {
     const data: AuthState.signImport['data'] = {
@@ -676,9 +556,7 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
     rootScope.managers.appStateManager.pushToState('authState', authState = {_: 'authStateSignImport', data});
   }
 
-  // Already signed in, so the import above never ran and the token is left
-  // hanging — a token for the other environment is unreachable from here, the
-  // rest is ours to drop.
+  // The import above never ran, so the token is left hanging; one for the other environment is unreachable from here, the rest is ours to drop.
   if(webAuthImport && authState._ === 'authStateSignedIn' && webAuthImport.isTest === Modes.test) {
     rootScope.managers.appAccountManager.cancelWebTokenAuthorization(webAuthImport.token, webAuthImport.dcId);
   }
@@ -687,7 +565,7 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
     appNavigationController.overrideHash(params.tgaddr ? '#?tgaddr=' + encodeURIComponent(params.tgaddr) : '');
   }
 
-  if(authState._ !== 'authStateSignedIn'/*  || 1 === 1 */) {
+  if(authState._ !== 'authStateSignedIn') {
     console.log('Will mount auth page:', authState._, Date.now() / 1000);
 
     const accountNumbersPromise = AccountController.getAccountNumbers();
@@ -700,8 +578,8 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
       const maxAccountNumber = hasSomeonePremium ? MAX_ACCOUNTS_PREMIUM : MAX_ACCOUNTS_FREE;
 
       const currentAccount = getCurrentAccount();
-      // * the first slot is left empty when Web A signs its account out, with its other accounts still there:
-      // * the tab goes on to them with the link it was opened by, unless that link signs in here
+      // the first slot is empty when Web A signs its account out with others still there: the tab goes on to them with its
+      // link, unless that link signs in here
       const isEmptyFirstSlot = currentAccount === 1 && !!accountNumbers.length && authState._ !== 'authStateSignImport';
       const canSignInHere = currentAccount === freeAccountNumber &&
         accountNumbers.length < maxAccountNumber &&
@@ -713,9 +591,9 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
       }
     })();
 
-    // * the push subscription and what t.me knows of the sign-in are the browser's, shared by every slot and by the
-    // * tabs of the test servers, which do not see the accounts here: they end with the last account, not with a
-    // * tab opened on a slot nobody is signed in to. Beside the sign-in, which waits for none of it
+    // the push subscription and what t.me knows of the sign-in are the browser's, shared by every slot and by the tabs of
+    // the test servers, which do not see the accounts here: they end with the last account, not with a tab on a slot
+    // nobody is signed in to. Beside the sign-in, which waits for none of it
     if(!Modes.test) {
       accountNumbersPromise.then((accountNumbers) => {
         if(accountNumbers.length) return;
@@ -724,13 +602,13 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
     }
 
     const {mountAuthFlow, disposeActiveAuthFlow, onPreloadedCardFailed} = await importAuthFlow().catch(onStartImportFailed);
-    // * the card it opens on, loaded ahead (above): a failed load of it is one of the start's
+    // the card it opens on, loaded ahead (above): a failed load of it is one of the start's
     onPreloadedCardFailed(authState, onStartImportFailed);
     const accountNumber = getCurrentAccount();
     mountAuthFlow(authState, {
       accountNumber,
       managers: rootScope.managers,
-      // * a page opened on a slot of its own to add an account goes back to the account it was added from
+      // a page opened on a slot of its own to add an account goes back to the account it was added from
       back: accountNumber !== 1 ? async(host) => {
         await sessionStorage.set({should_animate_main: 1});
         const previousAccount = getValidatedAccount(await sessionStorage.get('previous_account'));
@@ -772,8 +650,7 @@ if(import.meta.env.DEV || import.meta.env.VITE_PREVIEW) {
     }
   }
 
-  // * the tabs started again for the account being added in this tab: it goes on with it once its chats are up - not
-  // * over a sign-in the tab has come back to
+  // the tabs started again for the account being added here: it goes on once its chats are up, not over a sign-in the tab has come back to
   if(takeAddAccountAfterStart() && authState._ === 'authStateSignedIn') {
     hotReloadGuard.appSidebarLeft.addAccount();
   }

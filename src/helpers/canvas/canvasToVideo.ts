@@ -4,7 +4,6 @@ export default function canvasToVideo({
   canvas,
   timeslice,
   duration,
-  // mimeType = 'video/webm; codecs="vp8"',
   mimeType = 'video/webm; codecs="vp8"',
   audioBitsPerSecond = 0,
   videoBitsPerSecond = 25000000

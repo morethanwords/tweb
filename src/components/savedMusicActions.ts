@@ -34,11 +34,6 @@ export function openSavedMusicTab(slider: SidebarSlider, peerId: PeerId) {
   }
 }
 
-/**
- * The document behind a message when it can go into the profile playlist — a plain song, matching
- * `DocumentData::isMusicForProfile` (tdesktop). Voice notes, round videos and non-audio documents
- * are not eligible, and neither is media the sender protected from saving.
- */
 export function getSavedMusicDocument(message: MyMessage, noForwards?: boolean): MyDocument | undefined {
   if(!message || message._ !== 'message' || !canSaveMessageMedia(message, noForwards)) {
     return;

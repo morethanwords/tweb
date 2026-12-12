@@ -12,12 +12,10 @@ describe('idle controller: the app held out of sight', () => {
     const waiting = idle.getFocusPromise();
     expect(await settled(waiting)).toBe(false);
 
-    // * held twice: one release is not enough, and releasing twice counts once
     releaseFirst();
     releaseFirst();
     expect(await settled(waiting)).toBe(false);
 
-    // * the window blurred meanwhile: back in sight, it still waits for the focus
     idle.isIdle = true;
     releaseSecond();
     expect(await settled(waiting)).toBe(false);

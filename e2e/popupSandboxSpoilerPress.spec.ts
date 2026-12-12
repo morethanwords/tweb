@@ -2,16 +2,7 @@ import {expect, type Page} from '@playwright/test';
 import {test} from './workerContext';
 import {preparePopupSandbox} from './popupSandbox.helpers';
 
-/*
- * A closed spoiler takes every press on what it covers: the press opens the spoiler, and a link under it - an
- * address that has not been on the screen - is not followed, whichever press it is (the primary button, the middle
- * one, Enter on the focused link). The right button keeps its menu. Once open, the link is pressed as any other.
- * Which press ends in which event is the browser's, so a message drawn by the app stands here under the app's own
- * overlay and is pressed for real.
- */
-
 type Press = {type: string, button: number, followed: boolean};
-// a press as the page records it
 type RecordedPress = {e: MouseEvent, followed: boolean};
 
 const COVER = '.can-show-spoiler-text .message-spoiler-overlay__canvas:not(.message-spoiler-overlay__canvas--hidden)';
@@ -37,8 +28,6 @@ test.beforeEach(async({page, browserName}) => {
     ]}));
     document.body.append(host);
 
-    // what became of each press: whether it got past the message to the window, where the browser would follow
-    // the link (it is not let to here)
     const presses: RecordedPress[] = (window as any).spoilerPresses = [];
     for(const type of ['click', 'auxclick'] as const) {
       window.addEventListener(type, (e) => presses.push({e, followed: false}), true);
@@ -52,7 +41,6 @@ test.beforeEach(async({page, browserName}) => {
     message.append(overlay.element);
   });
 
-  // drawn, and the text under it ready to be shown
   await page.locator(COVER).waitFor();
 });
 
@@ -65,7 +53,7 @@ function readPresses(page: Page): Promise<Press[]> {
 async function pressLink(page: Page, press: 'left' | 'middle' | 'right' | 'Enter') {
   const link = page.locator(LINK);
   if(press === 'Enter') {
-    await link.focus(); // where Tab gets to
+    await link.focus();
     await page.keyboard.press('Enter');
   } else {
     const box = await link.boundingBox();
@@ -79,10 +67,8 @@ for(const press of ['left', 'middle', 'Enter'] as const) {
   test(`a closed spoiler takes a press on the link under it: ${press}`, async({page}) => {
     const type = press === 'middle' ? 'auxclick' : 'click', button = press === 'middle' ? 1 : 0;
     expect(await pressLink(page, press)).toEqual([{type, button, followed: false}]);
-    // the press opened the spoiler
     await expect(page.locator(COVER)).toHaveCount(0);
 
-    // and the link of an open one is pressed as any other
     expect(await pressLink(page, press)).toEqual([{type, button, followed: true}]);
   });
 }

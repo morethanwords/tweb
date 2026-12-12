@@ -130,7 +130,6 @@ const QuestionAndDescription = () => {
     }
   });
 
-  // The question travels as text plus entities and holds one line.
   const questionInputEditor = attachPlainMessageEditor(questionInput.input);
   onCleanup(() => questionInputEditor.destroy());
 
@@ -150,8 +149,6 @@ const QuestionAndDescription = () => {
     }
   });
 
-  // The description travels as text plus entities; the composer's engine on
-  // the plain schema gives it the same formatting as the chat input.
   const descriptionInputEditor = attachPlainMessageEditor(descriptionInput.input);
   onCleanup(() => descriptionInputEditor.destroy());
 
@@ -207,7 +204,7 @@ const QuestionAndDescription = () => {
               supportedMediaTypes={[
                 ...(supportsMedia('photo') ? ['photo'] as const : []),
                 ...(supportsMedia('video') ? ['video'] as const : []),
-                ...(supportsMedia('gif') ? ['gif'] as const : []) // GIF is additional to photo
+                ...(supportsMedia('gif') ? ['gif'] as const : [])
               ]}
               imgClass={styles.mediaAttachmentImage}
               attachedMedia={context.store.descriptionAttachment}
@@ -246,7 +243,6 @@ const BodyContent = (props: {
 
       <Section
         name='Settings'
-        /* the note belongs to the explanation field, which only exists in quiz mode */
         caption={context.store.hasCorrectAnswer ? <I18nTsx key='AddAnExplanationInfo' /> : undefined}
       >
         <PollSettingsSectionContent countriesElementRef={props.setCountriesElement} />

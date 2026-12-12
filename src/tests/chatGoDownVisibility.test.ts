@@ -15,7 +15,6 @@ function createHarness(scrolledDown: boolean, bottomLoaded: boolean, searching =
     scrolledDown,
     scrollable: {
       loadedAll: {top: false, bottom: bottomLoaded},
-      // During a heavy animation, the scroll handler can return without updating visibility.
       onScroll: vi.fn()
     },
     log: {bindPrefix: () => vi.fn()},

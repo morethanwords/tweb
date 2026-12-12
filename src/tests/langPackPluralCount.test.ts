@@ -1,8 +1,3 @@
-/*
- * A count handed to a pluralized string as formatted text ("1.5K", "12.50", "1 234") picks the plural form of the
- * number it stands for, not of the digits left once everything else is stripped.
- */
-
 import numberThousandSplitter from '@helpers/number/numberThousandSplitter';
 import I18n from '@lib/langPack';
 import commonStateStorage from '@lib/commonStateStorage';
@@ -51,10 +46,8 @@ describe('plural form of a formatted count', () => {
 
   test('a fraction is not read as a whole number of its digits', () => {
     expect(form('1.50')).toBe('OTHER');
-    // * the digits shown after the point count: "51.00" is not "one"
     expect(form('51.00')).toBe('OTHER');
     expect(form(51)).toBe('ONE');
-    // * a scale does not bring fractions in
     expect(form('8.05T')).toBe('MANY');
   });
 });

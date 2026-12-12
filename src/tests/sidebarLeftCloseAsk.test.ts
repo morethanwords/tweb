@@ -3,8 +3,6 @@ import deferredPromise from '@helpers/cancellablePromise';
 import closeInsideBefore from '@components/sidebarLeft/closeInsideBefore';
 import {setAccountSwitchingTo, setCurrentAccount} from '@lib/accounts/getCurrentAccount';
 
-// * A menu action of the left column (Contacts, Archived Chats, New Group, the chat folders...) closed the tabs open
-// * there by force, and a tab with unsaved changes lost them without the question the back arrow asks
 describe('a menu action of the left column with a tab open', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -13,7 +11,6 @@ describe('a menu action of the left column with a tab open', () => {
   });
   afterEach(() => vi.useRealTimers());
 
-  // * a tab whose close asks first: what it answers is the user's
   function inside(answer: (asked: number) => boolean | Promise<boolean>) {
     const sidebar = {
       asked: 0,

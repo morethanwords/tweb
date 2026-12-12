@@ -4,7 +4,6 @@ import type {SentCode} from '@/pages/sentCode';
 
 export const SENT_CODE_PHONE = '+99966 123456';
 
-/** An `auth.sentCode` of `type` for the fixture number, with what a test sets on top */
 export function makeSentCode(type: AuthSentCodeType, rest?: Partial<SentCode>): SentCode {
   return {
     _: 'auth.sentCode',

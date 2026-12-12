@@ -2,9 +2,6 @@ import {expect} from '@playwright/test';
 import {test} from './workerContext';
 import {openStory, preparePopupSandbox} from './popupSandbox.helpers';
 
-// * a gift transfer the server refuses says so, and its confirmation stays for another try: before, nothing was said and
-// * the button only came back. Refused as too early by the server's clock (the gift said nothing of it): when it can be
-// * is said, as tdesktop does
 for(const [refusal, story, toast] of [
   ['refused', 'gift/transferError', 'An error occurred. Please try again later.'],
   ['refused as too early', 'gift/transferTooEarly', 'You will be able to transfer this gift in 2 hours']

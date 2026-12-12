@@ -1,8 +1,3 @@
-/*
- * A value TL cannot carry is refused before anything of it is written, so the request holding it never goes out:
- * a string or bytes have 24 bits for their length, and a long given as a string is a decimal number.
- */
-
 import {TLDeserialization, TLSerialization} from '@lib/mtproto/tl_utils';
 import {makeNetworker} from '@/tests/networkerHarness';
 

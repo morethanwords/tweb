@@ -1,20 +1,8 @@
-/*
- * Whether anything that can move a custom emoji happened since they were last measured.
- *
- * The emoji tick measures where every emoji is, and a measurement is a read of the layout. When the
- * page changed since its last frame - a node, a class, the clock of a running animation - that read
- * makes the browser work the style and the layout out there and then, and once more for the frame:
- * in a chat with paid reactions their sparkles alone made each read 2-3 ms, sixty times a second, for
- * as long as the chat was open. So the tick measures only after something that can move an emoji: a
- * change of the document, a scroll, a resize, a transition of something that moves or a keyframe
- * animation where an emoji is (for as long as it runs, a second at most: an endless one is decoration), Web Animations
- * that say they move something (`markEmojiLayoutMoving`, for as long as they run), or a change in
- * the renderer's own state (`CustomEmojiRendererElement.stateSignature`) - and it does that at the
- * start of the next frame, where the read is the frame's own work. What moves without any of these
- * (other Web Animations, an image or a font changing the layout) is caught by a measurement once a second.
- * Nothing here reads the page: asking an element for its animations would work its style out too.
- * It watches the document the app is in, which moves into a Document PiP window and back.
- */
+// The emoji tick measures where every emoji is, a read of the layout: when the page changed since its last frame that read forces style and
+// layout there and then (paid reactions' sparkles made each read 2-3 ms, sixty times a second). So the tick measures only after something that
+// can move an emoji, at the start of the next frame where the read is the frame's own work; what moves without any of these (other Web
+// Animations, an image or a font changing the layout) is caught by a measurement once a second. Nothing here reads the page: asking an element
+// for its animations would work its style out too. It watches the document the app is in, which moves into a Document PiP window and back.
 
 import {bindActiveWindowListener, getAppWindow, onAppWindowChange} from '@helpers/appWindow';
 
@@ -26,18 +14,15 @@ const MUTATIONS: MutationObserverInit = {
   attributes: true,
   attributeFilter: ['class', 'style', 'hidden', 'dir', 'src', 'srcset', 'width', 'height', 'open', 'colspan', 'rowspan', 'contenteditable']
 };
-// * what a transition has to change to move something
 const MOVES = /^(transform|translate|scale|rotate|offset|all|width|height|(min|max)-(width|height)|inset|top|left|right|bottom|margin|padding|border(-(top|bottom|left|right|block|inline)(-(start|end))?)?-width|font-size|line-height|letter-spacing|flex|grid|gap|(row|column)-gap|block-size|inline-size)/;
-// * the longest a motion is waited out for
 const MOTION_MAX_MS = 1000;
 
 let changed = true, watching = false;
 let onChange: () => void, isRelevant: (node: Node) => boolean;
-// * what is moving: the element, and until when each of its motions is waited out
 const moving: Map<EventTarget, Map<string, number>> = new Map();
 
 const observer = new MutationObserver(() => {
-  observer.disconnect(); // * one record is enough until the next measurement
+  observer.disconnect();
   markEmojiLayoutChanged();
 });
 
@@ -51,7 +36,6 @@ const onMotionStart = (e: TransitionEvent | AnimationEvent) => {
     return;
   }
 
-  // * a motion away from every emoji (the media viewer opening over the chat) moves none of them
   if(isRelevant && !isRelevant(e.target as Node)) {
     return;
   }
@@ -96,10 +80,6 @@ export function markEmojiLayoutChanged() {
   onChange?.();
 }
 
-/**
- * Starts watching, while there are emoji to draw; `callback` is called when a measurement becomes due,
- * `relevant` says whether something moving there can move an emoji
- */
 export function watchEmojiLayout(callback: () => void, relevant?: (node: Node) => boolean) {
   onChange = callback;
   isRelevant = relevant;
@@ -117,7 +97,7 @@ export function watchEmojiLayout(callback: () => void, relevant?: (node: Node) =
     bindActiveWindowListener(getDocument, 'transitioncancel', onMotionEnd, LISTENER_OPTIONS),
     bindActiveWindowListener(getDocument, 'animationend', onMotionEnd, LISTENER_OPTIONS),
     bindActiveWindowListener(getDocument, 'animationcancel', onMotionEnd, LISTENER_OPTIONS),
-    onAppWindowChange(() => { // * the move itself is a change
+    onAppWindowChange(() => {
       observer.disconnect();
       moving.clear();
       changed = false;
@@ -145,10 +125,7 @@ export function unwatchEmojiLayout() {
   changed = true;
 }
 
-/**
- * Web Animations that move what emoji are drawn over (a bubble shown changing, its reactions moving): measured every
- * frame till `over` settles, and once more then
- */
+/** Measured every frame till `over` settles, and once more then. */
 export function markEmojiLayoutMoving(over: Promise<unknown>) {
   if(!watching) {
     return;
@@ -164,7 +141,6 @@ export function markEmojiLayoutMoving(over: Promise<unknown>) {
   });
 }
 
-/** Whether something that moves is running, waited out for a second at most */
 export function isEmojiLayoutMoving() {
   if(!moving.size) {
     return false;

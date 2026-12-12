@@ -1,10 +1,3 @@
-/*
- * "Share Invite Link" in a video chat's settings, by the call's chat — tdesktop's
- * calls_group_settings.cpp: the call's own links only in a public chat whose current call is the
- * one shown; a public supergroup's t.me link otherwise; a basic group's or private supergroup's
- * invite link, made on the click only for someone with the right to make invite links (an admin's
- * `invite_users`, not a member's); nothing in a private channel or a public channel with another call.
- */
 import {describe, expect, it} from 'vitest';
 import type {Chat, ChatFull} from '@layer';
 import {decideGroupCallShareInvite} from '@components/call/shareInviteAction';
@@ -83,7 +76,6 @@ describe('decideGroupCallShareInvite', () => {
   });
 
   it('shows nothing in a private supergroup without a link to someone who may only add members', () => {
-    // * `invite_users` alone (a member's default right) is not `invite_links`: the caller passes false
     expect(decide(channel('megagroup'), full({callId: CALL_ID}), false)).toBeUndefined();
   });
 
@@ -97,7 +89,6 @@ describe('decideGroupCallShareInvite', () => {
     expect(decide(channel('broadcast', 'news'), undefined, true)).toBeUndefined();
   });
 
-  // * the settings popup asks hasRights for `invite_links` — what that means for each kind of member
   it('lets the creator and an admin who invites make the link, not a member who may add people', () => {
     const group = (extra: object) => ({...channel('megagroup'), ...extra}) as Chat.channel;
     expect(hasRights(group({pFlags: {megagroup: true, creator: true}}), 'invite_links')).toBe(true);

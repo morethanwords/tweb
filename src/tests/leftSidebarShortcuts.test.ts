@@ -20,13 +20,11 @@ beforeEach(() => {
 });
 afterEach(() => remove());
 
-// * a keydown as the browser reports it: whether the app took it (the browser does nothing then)
 const keyDown = ({key, ...init}: KeyboardEventInit, target: EventTarget = document) => pressKey(target, key, init).defaultPrevented;
 const keyUp = (init: KeyboardEventInit) => document.dispatchEvent(new KeyboardEvent('keyup', {...init, bubbles: true}));
 
 const CTRL_F = {key: 'f', code: 'KeyF', ctrlKey: true};
 const CTRL_0 = {key: '0', code: 'Digit0', ctrlKey: true};
-// * a keyboard that reports no physical key (event.code), as a virtual one
 const CTRL_0_NO_CODE = {...CTRL_0, code: ''};
 
 describe('the left column\'s keys', () => {
@@ -45,11 +43,7 @@ describe('the left column\'s keys', () => {
   });
 });
 
-// * a press of the keys is the app's or the browser's from the first of its keydowns that matches, its repeats with it
 describe('a press', () => {
-  // * held, with nothing else or with another key tapped meanwhile: its repeats are kept from the browser, and a new
-  // * press there is the browser's
-  // * a keyboard that reports no physical key (`code`) goes by the character
   const SHIFT = {key: 'Shift', code: 'ShiftLeft', ctrlKey: true, shiftKey: true};
   test.each([
     ['nothing else', undefined, CTRL_0],
@@ -71,8 +65,6 @@ describe('a press', () => {
     expect(handlers.openSavedMessages).toHaveBeenCalledTimes(1);
   });
 
-  // * the chat hands a copy of a press to the composer (to type it there) before the press itself comes here: the copy
-  // * opening Saved Messages would leave the press to find them open, and reset the zoom
   test('Ctrl+0 handed to the composer first is the press\'s to decide', () => {
     const composer = document.createElement('div');
     composer.contentEditable = 'true';
@@ -88,8 +80,6 @@ describe('a press', () => {
     }
   });
 
-  // * over a popup Ctrl+F is left to the browser: it finds in the page. Then F held, the popup closed, and Ctrl: the first
-  // * keydown that matches is a repeat of F, and it decides, not the press before it
   test('a press whose first matching keydown is a repeat is decided by it', () => {
     state.popup = true;
     expect(keyDown(CTRL_F)).toBe(false);
@@ -100,12 +90,9 @@ describe('a press', () => {
     expect(handlers.openSearch).toHaveBeenCalledTimes(1);
   });
 
-  // * its key let go of, or the window losing the keyboard while it is held: a later press, though the first of its
-  // * keydowns here is a repeat (held from elsewhere), is decided anew
   test.each([
     ['its key let go of', () => keyUp(CTRL_0)],
     ['the window losing the keyboard', () => window.dispatchEvent(new Event('blur'))],
-    // * Document PiP closed with the key held: its blur is not heard
     ['the app moving to another window and back', () => {
       const frame = document.createElement('iframe');
       document.body.append(frame);
@@ -122,7 +109,6 @@ describe('a press', () => {
     expect(handlers.openSavedMessages).toHaveBeenCalledTimes(1);
   });
 
-  // * where no key is reported, the character goes either case: Shift let go of while Ctrl+Shift+F is held
   test('a press of no reported key goes on through Shift let go of', () => {
     expect(keyDown({key: 'F', code: '', ctrlKey: true, shiftKey: true})).toBe(true);
     state.popup = true;
@@ -131,7 +117,6 @@ describe('a press', () => {
     expect(handlers.openSearch).toHaveBeenCalledTimes(1);
   });
 
-  // * Firefox on a Mac does not report 0 let go while Cmd is held: a second tap is a press of its own still
   test('a second Cmd+0 with Cmd held in Saved Messages is the browser\'s', () => {
     const CMD_0 = {key: '0', code: 'Digit0', metaKey: true};
     expect(keyDown(CMD_0)).toBe(true);

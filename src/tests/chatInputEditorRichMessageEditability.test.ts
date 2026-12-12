@@ -45,7 +45,6 @@ describe('rich-message editability', () => {
       caption: {_: 'pageCaption', text: empty, credit: empty}
     }]))).toBe(true);
     expect(canSafelyEditRichMessage(richMessage([{_: 'pageBlockDivider'}]))).toBe(true);
-    // a file, as the composer puts one in
     expect(canSafelyEditRichMessage(richMessage([{
       _: 'pageBlockDocument',
       document_id: 2,
@@ -166,8 +165,6 @@ describe('rich-message editability', () => {
       _: 'pageBlockParagraph',
       text: {_: 'textAnchor', name: 'anchor', text: empty}
     }]))).toBe(true);
-    // the server wraps a paragraph holding an anchor in it, code, links and dates included: the
-    // anchor then loads as a marker, the text keeping its formatting
     expect(canSafelyEditRichMessage(richMessage([{
       _: 'pageBlockParagraph',
       text: anchor('section', {_: 'textConcat', texts: [
@@ -179,7 +176,6 @@ describe('rich-message editability', () => {
     }]))).toBe(true);
   });
 
-  // * a details title holds no link (it is the toggle): one there would be its text only
   test.each([
     {name: 'a link', title: textUrl(text('Docs'), 'https://telegram.org')},
     {name: 'an email', title: {_: 'textEmail', email: 'a@telegram.org', text: text('Mail')} as RichText},
@@ -190,7 +186,6 @@ describe('rich-message editability', () => {
     expect(canSafelyEditRichMessage(richMessage([details(bold(text('Docs')))]))).toBe(true);
   });
 
-  // * one around text that cannot hold a link loads as a marker where its text starts, and keeps it
   test.each([
     {name: 'code', title: anchor('part', {_: 'textFixed', text: text('Part')})},
     {name: 'a date', title: anchor('part', {_: 'textDate', date: 1, pFlags: {}, text: text('Today')})},

@@ -133,7 +133,7 @@ describe('code language detector', () => {
     class FakeWorker extends EventTarget {
       postMessage(request: CodeLanguageDetectionRequest) {
         requests.push(request);
-        if(!answer) return; // wedged: no response, no error either
+        if(!answer) return;
         queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', {
           data: {id: request.id, language: 'javascript'}
         })));
@@ -150,7 +150,6 @@ describe('code language detector', () => {
       await vi.advanceTimersByTimeAsync(5000);
       await expect(wedged).resolves.toBeUndefined();
 
-      // The snippet must not stay cached as undetectable.
       answer = true;
       await expect(detectCodeLanguage('const value = 1;')).resolves.toBe('javascript');
       expect(requests).toHaveLength(2);

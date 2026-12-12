@@ -48,7 +48,6 @@ const PasskeyItem = (passkey: Passkey) => {
             });
 
             setDisabled(true);
-            // * the row goes once the server has deleted the passkey: a refused deletion leaves it, and says so
             managers.appAccountManager.deletePasskey(passkey.id).then(() => {
               tab.payload.setPasskeys((passkeys) => {
                 const arr = [...passkeys];

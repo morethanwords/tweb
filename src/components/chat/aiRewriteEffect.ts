@@ -6,39 +6,20 @@ import {CROSS_FADE_KEYFRAMES} from '@helpers/dom/crossfadeContent';
 import styles from '@components/chat/aiRewriteEffect.module.scss';
 import AiRewriteGlow, {type GlowTiming} from '@components/chat/aiRewriteGlow';
 
-/**
- * The composer while the AI editor rewrites what is about to be sent, after Telegram for iOS's: a halo comes up round
- * the field, and sheens of light run through its glass and its letters along the line, from where it starts. When the
- * new text comes, the old one goes out of focus upwards and fades, and the new one comes in word after word, each out
- * of focus and out of place, a stray glyph for each of its letters at first and lit, settling into its own glyphs in
- * the text's color. Then the light goes out, gently, as the message goes.
- *
- * Nothing of it is laid out or drawn again on the way: the text is drawn once over the field's own (which hides while
- * new words come in) and only moved, faded and blurred, and a sheen lights the letters through a window that moves
- * one way while the letters in it move back. At the reduced level the halo only fades and the text crossfades; with
- * animations off the text is just replaced.
- */
-
-// * a sheen, in pixels of the field: its front, the light ahead of it, and the wake it leaves
 const AHEAD = 50;
 const WAKE = 220;
-// * the sheens set off one after another, each crossing the field in `CROSSING` of every `PERIOD`, with a lean
 const PERIOD = 1900;
 const CROSSING = 1300;
 const PASSES = [{delay: 0, strength: 1}, {delay: 950, strength: .6}];
 const LEAN = 10;
-// * the first is on its way already when the light comes up
 const LEAD_IN = 300;
 const TIMING: GlowTiming = {period: PERIOD, crossing: CROSSING, ahead: AHEAD, wake: WAKE, lean: LEAN, sheens: PASSES};
 
 const HALO_IN = 150;
 const STOP_OUT = 200;
 const LIGHT_OUT = 600;
-// * the light goes out after the text has settled, by when the message is on its way
 const LIGHT_TAIL = 200;
 
-// * the new text: all its words within `WORDS_IN`, each settling in `WORD_FOCUS` and drawn over the field's own for
-// * `WORD_HANDOVER` more; how many pieces it is drawn in at most (words, then runs of a line)
 const WORDS_IN = 700;
 const WORD_FOCUS = 140;
 const WORD_HANDOVER = 100;
@@ -72,14 +53,11 @@ type Stage = 'idle' | 'waiting' | 'revealing' | 'done';
 
 const ANIMATION: KeyframeAnimationOptions = {fill: 'both'};
 
-// * how lit a point is `distance` ahead of a front (negative: in its wake)
 function intensity(distance: number) {
   if(distance >= 0) return Math.exp(-distance * distance / (2 * 11 * 11));
   return .6 * Math.exp(distance / 55) + .4 * Math.exp(-distance * distance / (2 * 7 * 7));
 }
 
-// * the sheen's light across its window, as a mask: from deep in its wake to just ahead of its front, which goes along
-// * the line (mirrored right to left)
 function sheenMask(rtl: boolean) {
   const distances = [-220, -160, -110, -75, -50, -30, -15, -7, 0, 5, 11, 18, 26, 35, 50];
   const stops = distances.map((distance) => {
@@ -89,18 +67,15 @@ function sheenMask(rtl: boolean) {
   return `linear-gradient(${rtl ? 270 - LEAN : 90 + LEAN}deg, ${stops.join(', ')})`;
 }
 
-// * mostly at an even speed, a little eased at both ends
 function crossingKeyframes(width: number, offset: number, rtl: boolean, inverse?: boolean): Keyframe[] {
   const from = -AHEAD - 20, to = width + WAKE;
   const crossing = CROSSING / PERIOD;
   const at = (progress: number) => {
     const eased = progress * .55 + progress * progress * (3 - 2 * progress) * .45;
     const front = from + (to - from) * eased;
-    // * the window's left edge, from the field's (`offset` is where what it moves in starts)
     const x = (rtl ? width - front - AHEAD : front - WAKE) - offset;
     return `translateX(${(inverse ? -x : x).toFixed(1)}px)`;
   };
-  // * as finely as the shader that lights the glass on the same clock draws it
   const keyframes: Keyframe[] = Array.from({length: 25}, (_, index) => index / 24).map((progress) => ({transform: at(progress), offset: progress * crossing}));
   keyframes.push({transform: at(0), offset: Math.min(.9999, crossing + .0001)}, {transform: at(0), offset: 1});
   return keyframes;
@@ -118,7 +93,6 @@ const STRAY_SETS = [
   '0123456789'
 ];
 
-// * a letter of the same script in place of each one, the rest as it is
 function strayText(text: string) {
   let stray = '';
   for(const char of text) {
@@ -128,8 +102,6 @@ function strayText(text: string) {
   return stray;
 }
 
-// * the field's text as it is laid out now, in pieces drawn where its glyphs are (in `root`, as it is scrolled): by
-// * word, or by the run of a line, and only what can be seen of it
 function measureText(input: HTMLElement, root: HTMLElement, byWord: boolean) {
   const rootRect = root.getBoundingClientRect();
   const origin = {left: rootRect.left - root.scrollLeft, top: rootRect.top - root.scrollTop};
@@ -147,7 +119,6 @@ function measureText(input: HTMLElement, root: HTMLElement, byWord: boolean) {
       range.setStart(node, index);
       range.setEnd(node, index + word.length);
       const rects = range.getClientRects();
-      // * a word broken over lines: by its letters, each line's
       const parts = rects.length > 1 ? splitByLines(node, index, word.length, range) : [{start: index, end: index + word.length, rect: rects[0]}];
       for(const {start, end, rect} of parts) {
         if(!rect || rect.bottom <= view.top || rect.top >= view.bottom || !rect.width) continue;
@@ -168,7 +139,6 @@ function measureText(input: HTMLElement, root: HTMLElement, byWord: boolean) {
 
   if(byWord && pieces.length <= MAX_WORDS) return pieces;
 
-  // * the words of a line in one piece, as long as they are of one text node
   const runs: typeof pieces = [];
   for(const piece of pieces) {
     const last = runs[runs.length - 1];
@@ -202,7 +172,6 @@ function splitByLines(node: Text, index: number, length: number, range: Range) {
   return parts;
 }
 
-// * a piece drawn in the very glyphs the field has for it, in its color unless the class gives another
 function drawPiece(piece: TextPiece, text: string, className: string, ownColor?: boolean) {
   const element = document.createElement('span');
   element.className = className;
@@ -237,12 +206,6 @@ export default class AiRewriteEffect {
   private textBox: HTMLElement;
   private input: HTMLElement;
 
-  /**
-   * `field` is the composer's capsule, with the halo round it and the light through its glass, under all it holds (a
-   * reply's or a link's plate included); `root` what the text is drawn over in (it clips it as the field does);
-   * `textBox` what the field's text stands in, moved and clipped in it as the field changes height (the new words are
-   * drawn there, to stay on its glyphs as the field grows round them); `input` the field itself
-   */
   constructor(options: {field: HTMLElement, root: HTMLElement, textBox: HTMLElement, input: HTMLElement}) {
     this.field = options.field;
     this.root = options.root;
@@ -250,14 +213,12 @@ export default class AiRewriteEffect {
     this.input = options.input;
   }
 
-  /** the light comes up and runs until the new text comes or it is stopped */
   public start() {
     this.level = liteMode.getAnimationLevel();
     if(!this.level || this.stage !== 'idle') return;
     this.stage = 'waiting';
     this.rtl = getComputedStyle(this.input).direction === 'rtl';
 
-    // * the sheens are decorative motion: only at the full level; the reduced one has the halo alone
     if(this.level < 2) {
       this.showHalo();
       return;
@@ -280,7 +241,6 @@ export default class AiRewriteEffect {
     let clock: Animation;
     const bands = PASSES.map(({delay, strength}) => {
       const timing: KeyframeAnimationOptions = {duration: PERIOD, iterations: Infinity, delay: delay - LEAD_IN};
-      // * the letters, lit through a window that crosses the field while they move back in it
       const letterBand = this.makeBand(mask, strength);
       const letters = document.createElement('div');
       letters.className = styles.letters;
@@ -294,8 +254,6 @@ export default class AiRewriteEffect {
     });
     this.root.append(this.text);
 
-    // * the glass and round it: drawn by the shader on the letters' clock (the first sheen's local time, from where
-    // * the light set off), or else by plain sheens and a halo
     try {
       this.glow = new AiRewriteGlow(this.field, TIMING, () => (clock.currentTime as number ?? 0) + LEAD_IN, this.rtl);
       this.halo = this.glow.exterior;
@@ -323,10 +281,6 @@ export default class AiRewriteEffect {
     this.animate(this.halo, CROSS_FADE_KEYFRAMES, HALO_IN);
   }
 
-  /**
-   * The new text comes: `replace` puts it into the field. Resolves once it has settled there (at once when stopped
-   * meanwhile), with whether `replace` did; the light goes out a moment later by itself.
-   */
   public async reveal(replace: () => boolean) {
     if(this.stage !== 'waiting' || this.level < 1) {
       this.stage = 'done';
@@ -343,7 +297,6 @@ export default class AiRewriteEffect {
 
     let duration: number;
     if(this.level > 1) {
-      // * the old text goes out of focus upwards and fades, lit as it was
       this.old.prepend(...before.map((piece) => drawPiece(piece, piece.text, styles.piece, true)));
       this.animate(this.old, [
         {opacity: 1, transform: 'none', filter: 'blur(0)'},
@@ -352,12 +305,10 @@ export default class AiRewriteEffect {
 
       duration = this.revealWords();
     } else {
-      // * reduced: the new text fades in where it stands
       this.inputFade = this.animate(input, CROSS_FADE_KEYFRAMES, CROSSFADE);
       duration = CROSSFADE;
     }
 
-    // * the light goes out as the message goes, gone a moment after
     const lightOut = Math.min(LIGHT_OUT, duration + LIGHT_TAIL);
     this.later(() => this.fadeLight(lightOut), duration + LIGHT_TAIL - lightOut);
 
@@ -371,7 +322,6 @@ export default class AiRewriteEffect {
     return true;
   }
 
-  /** all goes at once: the text shows as it is, the light goes out quickly */
   public stop() {
     if(this.stage === 'idle' || this.stage === 'done') return;
     const wasRevealing = this.stage === 'revealing';
@@ -392,7 +342,6 @@ export default class AiRewriteEffect {
     return band;
   }
 
-  // * the field hides behind its new words, each coming in after the one before
   private revealWords() {
     const {input, textBox} = this;
     const words = measureText(input, textBox, true);
@@ -416,7 +365,6 @@ export default class AiRewriteEffect {
       layer.append(word);
 
       const delay = index * stagger;
-      // * out of focus and out of place to sharp and settled
       this.animate(word, [{opacity: 0}, {opacity: 1, offset: 100 / length}, {opacity: 1}], {duration: length, delay});
       this.animate(word, [
         {transform: 'translateY(3px) scale(.96)'},
@@ -427,7 +375,6 @@ export default class AiRewriteEffect {
         {filter: 'blur(3px)', offset: .7, easing: 'ease-out'},
         {filter: 'blur(0)'}
       ], {duration: WORD_FOCUS, delay, easing: 'ease-out'});
-      // * stray glyphs, then its own, lit, then in the text's color
       const resolved = WORD_STRAY / length, focus = WORD_FOCUS / length, cool = (WORD_FOCUS - WORD_COOL) / length;
       this.animate(stray, [{opacity: 1}, {opacity: 1, offset: resolved}, {opacity: 0, offset: resolved}, {opacity: 0}], {duration: length, delay});
       this.animate(glow, [{opacity: 0}, {opacity: 0, offset: resolved}, {opacity: 1, offset: resolved}, {opacity: 1, offset: focus}, {opacity: 0, offset: focus}, {opacity: 0}], {duration: length, delay});
@@ -437,7 +384,6 @@ export default class AiRewriteEffect {
     return Math.max(0, words.length - 1) * stagger + length;
   }
 
-  // * the field's own text takes over, drawn on the very pixels its copy was
   private handOver() {
     this.input.style.removeProperty('-webkit-text-fill-color');
     this.inputFade?.cancel();
@@ -448,7 +394,6 @@ export default class AiRewriteEffect {
     this.text = this.old = this.words = undefined;
   }
 
-  // * the halo and the glass go out; so do the lit letters while there is no new text yet, which gives way itself
   private fadeLight(duration: number) {
     const withText = this.stage !== 'revealing';
     const elements = [this.halo, this.glass, withText ? this.text : undefined].filter(Boolean);

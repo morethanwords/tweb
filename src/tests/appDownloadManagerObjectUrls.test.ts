@@ -41,7 +41,6 @@ function makeManager(downloadMediaURL: (options: any) => Promise<string>) {
 }
 
 describe('AppDownloadManager object URL cache', () => {
-  // * the tab's mirror holds no URL for the file
   beforeEach(() => {
     mocks.getCacheContext.mockReturnValue({downloaded: 0, type: '', url: ''});
   });
@@ -87,7 +86,6 @@ describe('AppDownloadManager object URL cache', () => {
     .mockResolvedValueOnce(new Blob(['x']));
     (manager as any).managers.apiFileManager.downloadMedia = downloadMedia;
 
-    // * the file's URL is kept; its bytes asked for beside it (copying it to the clipboard) fail once
     await expect(manager.downloadMediaURL({media})).resolves.toBe('stream/second-kind');
     await expect(manager.downloadMedia({media})).rejects.toMatchObject({type: 'UNKNOWN'});
 
@@ -109,7 +107,6 @@ describe('AppDownloadManager object URL cache', () => {
     });
     await pause(0);
 
-    // * a save on its way is joined by the next ask, not started beside it
     const next = manager.downloadMedia({media}, 'disc');
     expect(manager.downloadMedia({media}, 'disc')).toBe(next);
     expect(downloadMedia).toHaveBeenCalledTimes(2);
@@ -129,7 +126,6 @@ describe('AppDownloadManager object URL cache', () => {
     const next = manager.downloadMediaURL({media});
     expect(next).not.toBe(first);
 
-    // * what the previous account's request brings is dropped, and does not take the new one along
     rejectFirst(makeError('MIDDLEWARE'));
     await expect(first).rejects.toMatchObject({type: 'MIDDLEWARE'});
     await expect(next).resolves.toBe('stream/next');
@@ -138,9 +134,6 @@ describe('AppDownloadManager object URL cache', () => {
   });
 });
 
-// A save to disk first asks the service worker to take the file (a ping, then the request it is to answer): a cancel
-// while that is under way ends the save there, and nothing is downloaded once the service worker answers, or once it
-// does not and the save would fall back to a plain download.
 describe('AppDownloadManager save called off while the service worker is asked', () => {
   function makeSaving() {
     const downloadMedia = vi.fn(() => new Promise<Blob>(noop));

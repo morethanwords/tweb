@@ -11,15 +11,10 @@ vi.mock('@lib/widgetSandbox/runtime', async(importOriginal) => ({
   isWidgetSandboxSupported: () => true
 }));
 
-/**
- * The widget previews of an inline bot's results go with the set they are of: as the helper hides (another helper's
- * suggestions taking its place), or shows the next set.
- */
 describe('the inline helper\'s widget previews', () => {
   let InlineHelper: typeof import('@components/chat/inlineHelper').default;
   let AutocompleteHelper: typeof import('@components/chat/autocompleteHelper').default;
   let AutocompleteHelperController: typeof import('@components/chat/autocompleteHelperController').default;
-  // * the previews alive: each registers its playback with the chat's animations, and takes it back as it goes
   const previews = {mounted: 0, disposed: 0};
 
   beforeAll(async() => {
@@ -65,7 +60,6 @@ describe('the inline helper\'s widget previews', () => {
     return {controller, helper, other};
   };
 
-  // * the previews load their code first
   const settle = async(mounted: number) => {
     for(let i = 0; i < 200 && previews.mounted < mounted; i++) await new Promise((resolve) => setTimeout(resolve, 10));
   };
@@ -83,7 +77,6 @@ describe('the inline helper\'s widget previews', () => {
     expect(previews.mounted).toBe(2);
     expect(previews.disposed).toBe(0);
 
-    // * an emoji's suggestions now: the inline helper hides
     controller.hideOtherHelpers(new Set([other]));
     expect(previews.disposed).toBe(2);
   });

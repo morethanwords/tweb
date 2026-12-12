@@ -5,14 +5,6 @@ import deferred from '@/tests/helpers/deferred';
 import pause from '@helpers/schedulers/pause';
 import '@helpers/peerIdPolyfill';
 
-/**
- * A chat closed (Escape, the back of a phone) puts the default background in its place first, and takes its list,
- * input and side media away once that is up (`publishBackground` for a chat of a background of its own). A chat opened
- * before then sets a background of its own, which finished the one in progress: the closing went on in the middle of
- * the opening - it took the new chat's list load over (`bubbles.setPeer` of no peer), cleaned its parts up and said the
- * peer changed - and the chat opened stayed half open, the same chat clicked again doing nothing.
- */
-
 vi.mock('@hooks/useAutoDownloadSettings', () => ({default: () => ({})}));
 vi.mock('@hooks/usePeerTranslation', () => ({default: (): undefined => undefined}));
 
@@ -33,9 +25,7 @@ function makeHarness() {
     dispatchEvent: vi.fn()
   };
   const harness: any = Object.assign(Object.create(Chat.prototype), {
-    // * a chat of a background of its own is open
     peerId: 10,
-    // * built when it was first opened
     inited: true,
     init: null,
     appImManager,
@@ -43,7 +33,6 @@ function makeHarness() {
     middlewareHelper: getMiddleware(),
     excludeParts: {sharedMedia: true},
     managers: {appMessagesManager: {toggleHistoryKeySubscription: vi.fn()}},
-    // * the default background put in place of it: up once the next background is asked for, or it is drawn
     publishBackground: vi.fn(() => background.promise),
     cleanup: vi.fn(),
     bubbles: {setPeer: vi.fn(() => Promise.resolve({cached: true, promise: Promise.resolve()}))}
@@ -72,7 +61,6 @@ test('a chat opened before the default background is up is not closed by it', as
   expect(harness.bubbles.setPeer).toHaveBeenCalledTimes(1);
   expect(harness.bubbles.setPeer).toHaveBeenLastCalledWith(expect.objectContaining({peerId: 20}));
 
-  // * the new chat's background finishes the default one in progress
   background.resolve();
   await pause(0);
   expect(harness.peerId).toBe(20);

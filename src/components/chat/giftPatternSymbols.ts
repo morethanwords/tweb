@@ -1,7 +1,3 @@
-/**
- * A wallpaper pattern made for a gift theme marks where the gift's symbol goes: a hidden
- * `<g id="GiftPatterns">` holding one `<rect>` per slot, rotated about its centre.
- */
 export type GiftPatternSymbol = {
   // * fractions of the pattern tile
   x: number,

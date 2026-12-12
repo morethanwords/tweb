@@ -1,4 +1,4 @@
-// * Jolly Cobra's useHeavyAnimationCheck.ts, patched
+// Jolly Cobra's useHeavyAnimationCheck.ts, patched
 
 import {AnyToVoidFunction} from '@types';
 import ListenerSetter from '@helpers/listenerSetter';
@@ -41,7 +41,7 @@ export function dispatchHeavyAnimationEvent(promise: Promise<any>, timeout?: num
   const perf = performance.now();
   const _heavyAnimationPromise = heavyAnimationPromise;
   Promise.race(promises).then(() => {
-    if(heavyAnimationPromise !== _heavyAnimationPromise || heavyAnimationPromise.isFulfilled) { // interrupted
+    if(heavyAnimationPromise !== _heavyAnimationPromise || heavyAnimationPromise.isFulfilled) {
       return;
     }
 
@@ -83,7 +83,6 @@ export default function(
   handleAnimationEnd: AnyToVoidFunction,
   listenerSetter?: ListenerSetter
 ) {
-  // useEffect(() => {
   if(isAnimating) {
     handleAnimationStart();
   }
@@ -97,5 +96,4 @@ export default function(
     remove(ANIMATION_END_EVENT, handleAnimationEnd);
     remove(ANIMATION_START_EVENT, handleAnimationStart);
   };
-  // }, [handleAnimationEnd, handleAnimationStart]);
 }

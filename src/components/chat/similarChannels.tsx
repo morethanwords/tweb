@@ -50,10 +50,8 @@ export function SimilarPeer(props: {
       return;
     }
 
-    // const perf = performance.now();
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
     setBadgeBackgroundUrl(computeLockColor(canvas));
-    // console.log('lock color', performance.now() - perf);
   };
 
   const avatar = untrack(() => {

@@ -41,12 +41,6 @@ function isStartButtonNeeded(options: {count: number | null, mids?: number[], ha
   return (Chat.prototype.isStartButtonNeeded as () => Promise<boolean>).call(harness);
 }
 
-/**
- * Runs `settleBotStart` the way `setPeer` does once the history has
- * loaded: the input holds `startParam`, and the START button re-check answers
- * `isStartButtonNeeded`. `startAtOnce` is a link to the bot chat that is
- * already open.
- */
 async function forceStartParam(
   startParam: string,
   isStartButtonNeeded: boolean,
@@ -60,14 +54,12 @@ async function forceStartParam(
       input.startParam = value;
     })
   };
-  // * the block as the bot's profile says it, asked anew when the cache has run out
   const isUserBlocked = vi.fn(() => options.blocked ?? Promise.resolve(!!options.isUserBlocked));
   const harness = Object.assign(Object.create(ChatBubbles.prototype), {
     chat: {
       peerId: botId,
       isBot: options.isBot ?? true,
       input,
-      // * what the chat knew of the block as it opened: nothing, for a profile not in the cache
       isUserBlocked: !!options.isUserBlocked,
       isStartButtonNeeded: () => Promise.resolve(isStartButtonNeeded)
     },
@@ -162,7 +154,6 @@ describe('settling the START button once the history has loaded', () => {
     expect(input.setStartParam).not.toHaveBeenCalled();
   });
 
-  // * the chat has messages and the bot's profile is not in the cache: the chat could not tell it is blocked
   test('leaves a bot its profile shows blocked to the START tap, though the chat did not know it as it opened', async() => {
     const input = await forceStartParam('xyz', false, {blocked: Promise.resolve(true)});
 

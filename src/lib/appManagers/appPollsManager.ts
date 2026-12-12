@@ -34,7 +34,7 @@ type MakePollMediaArgs = {
 };
 
 type InvokeSendPollArgs = Pick<ReturnType<AppPollsManager['makePollMedia']>, 'pollWithoutAnswers'> & {
-  peerId: PeerId; // migrated
+  peerId: PeerId;
   params: Omit<MessageSendingParams, 'peerId'>;
   randomId: string;
   payload: CreatePollPayload;
@@ -98,10 +98,6 @@ export class AppPollsManager extends AppManager {
 
         this.saveAndDispatchPoll(poll, results as any);
 
-        // When the server signals that the poll has unread votes, bump the
-        // dialog's `unread_poll_votes_count` so the badge appears. This is
-        // the poll-vote analogue of the unread-reactions tracking on
-        // `updateMessageReactions` in AppMessagesManager.
         if(!results?.pFlags?.min && results.pFlags?.has_unread_votes && !wasUnread) {
           this.bumpUnreadPollVotes(update, true);
         }
@@ -150,9 +146,6 @@ export class AppPollsManager extends AppManager {
   }
 
   private bumpUnreadPollVotes(update: {poll_id: Poll['id'], peer?: Message.message['peer_id'], msg_id?: number, top_msg_id?: number}, add: boolean) {
-    // Resolve which message(s) the unread vote applies to. The update may
-    // carry the message context directly (peer + msg_id); otherwise we fall
-    // back to the local poll→messages map populated by `updatePollToMessage`.
     const messageRefs: Array<{peerId: PeerId, mid: number}> = [];
     if(update.peer && update.msg_id) {
       const peerId = this.appPeersManager.getPeerId(update.peer);
@@ -170,7 +163,6 @@ export class AppPollsManager extends AppManager {
 
     for(const {peerId, mid} of messageRefs) {
       const message = this.appMessagesManager.getMessageByPeer(peerId, mid) as MyMessage;
-      // `has_unread_votes` is only meaningful on polls we own.
       if(!message || !message.pFlags.out) {
         continue;
       }
@@ -389,8 +381,7 @@ export class AppPollsManager extends AppManager {
 
       const pFlags = {...existingResult?.pFlags, ...minResult.pFlags};
 
-      // A min result can update counts and mark an answer as correct, but it
-      // must not change which answers the current user has chosen.
+      // A `min` result can update totals and correctness, but only the full result can change the current user's vote.
       if(existingResult?.pFlags.chosen) pFlags.chosen = true;
       else delete pFlags.chosen;
 
@@ -768,7 +759,6 @@ export class AppPollsManager extends AppManager {
         results.solution_media
       )
     }).then(() => {
-      // console.log('stopped poll');
     }, (err) => {
       this.log.error('stopPoll error:', err);
     });
@@ -927,7 +917,7 @@ export class AppPollsManager extends AppManager {
             id: getPhotoInput(photo),
             pFlags: {}
           });
-        }).catch((e) => deferred.reject(e)); // * the server refusing the photo fails the poll too, not only its upload
+        }).catch((e) => deferred.reject(e));
 
         return uploadFileDeferred;
       }
@@ -942,8 +932,6 @@ export class AppPollsManager extends AppManager {
   }
 
   private makeStickerPollMedia(media: AttachedSticker): UploadPollMediaResult {
-    // Stickers are referenced by an existing server document, so there's nothing
-    // to upload. We resolve the deferred immediately with an inputMediaDocument.
     const doc = this.appDocsManager.getDoc(media.docId);
 
     const deferred = deferredPromise<InputMedia>();
@@ -1022,7 +1010,6 @@ export class AppPollsManager extends AppManager {
   private parseAllPollMarkdown(payload: CreatePollPayload) {
     const toTextAndEntities = (ret: ReturnType<typeof parseMarkdown>) => ({text: ret[0], entities: ret[1]});
 
-    // Note: question and poll options do not support formatting entities
     const question = toTextAndEntities([payload.question, payload.questionEntities]);
     const description = toTextAndEntities(parseMarkdown(payload.description, structuredClone(payload.descriptionEntities)));
     const explanation = toTextAndEntities(parseMarkdown(payload.explanation, structuredClone(payload.explanationEntities)));
@@ -1219,13 +1206,11 @@ export class AppPollsManager extends AppManager {
       uploadingMedia.explanation?.deferred,
       ...Array.from(uploadingMedia.pollOptions.values()).map(option => option.deferred)
     ]).catch(() => {
-      // Run canceling for others in case one fails
       this.runUploadingCancelCallbacksForPoll(pollId);
     }).finally(() => {
       this.uploadingCancelCallbacks.delete(pollId);
       this.uploadingFileNamesByPollId.delete(pollId);
 
-      // Was needed for canceling the uploads, get rid of it now
       this.tempMessageByPollId.delete(pollId);
     });
 
@@ -1239,7 +1224,6 @@ export class AppPollsManager extends AppManager {
     ].filter(Boolean);
 
     message.send = async() => {
-      // await pause(12_000);
       try {
         await this.invokeSendPoll({
           peerId,

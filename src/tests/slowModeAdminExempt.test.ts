@@ -11,10 +11,6 @@ vi.mock('@components/tooltip', async(importOriginal) => ({
   default: mocks.tooltip
 }));
 
-/**
- * Whether the composer holds a message back in the group `chat`: by default one whose next send date is far off and
- * with a message of one's own on its way
- */
 function setup(chat: Record<string, unknown>, chatFull: object = {slowmode_next_send_date: 1e12}, hasOutgoingMessage = true) {
   const managers = {
     appChatsManager: {getChat: vi.fn(async() => chat), isRestrictionLiftedByBoosts: vi.fn(async() => false)},
@@ -40,11 +36,8 @@ test('slow mode still holds back a member', async() => {
   expect(await setup({pFlags: {slowmode_enabled: true}})).toBe(true);
 });
 
-// * the next send date is the server's: a message is held back until the server's clock reaches it, whatever this
-// * device's clock says
 describe('slow mode by the server\'s clock', () => {
   const SLOWMODE_SECONDS = 30;
-  /** a member's message, none of their own on its way, the next one allowed at `nextSendDate` */
   const holdsBack = (nextSendDate: number) => setup(
     {pFlags: {slowmode_enabled: true}},
     {_: 'channelFull', slowmode_seconds: SLOWMODE_SECONDS, slowmode_next_send_date: nextSendDate},

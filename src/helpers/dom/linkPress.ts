@@ -5,14 +5,7 @@
  */
 
 /**
- * A text link held under the pointer gets a ripple that fills a rounded plate of its own colour on
- * every line of it (`scss/mixins/_linkPlate.scss`, `scss/partials/_linkPress.scss`), and the plate
- * stays, lightly, while a menu opened from the link is open; under the mouse the link is underlined.
- * For every link in the text of the app: messages, captions, bios, Instant View, popups, the names in
- * messages (PeerTitle `link`) — and for what acts as one without being an `<a>`
- * (`TEXT_LINK_ATTRIBUTE`).
- *
- * Only an `<a>` that runs with the text takes it (`display: inline`): a link drawn as a row, a
+ * The press ripple and plate of a text link. Only an `<a>` that runs with the text takes it (`display: inline`): a link drawn as a row, a
  * button or a chip keeps the press look it has (ripple, hover background).
  */
 
@@ -21,26 +14,21 @@ import liteMode from '@helpers/liteMode';
 import {RICH_TEXT_BUTTON_SELECTOR} from '@lib/richTextProcessor/richTextButtons';
 import {startRippleWave} from '@components/ripple';
 
-/** marks an element that is pressed as a link is without being one: "via @bot" starts a draft */
 export const TEXT_LINK_ATTRIBUTE = 'data-text-link';
 
 const LINK_SELECTOR = `a, [${TEXT_LINK_ATTRIBUTE}]`;
-/** a link with its plate in it, which is placed against the link */
 const PLATE_CLASS = 'has-link-plate';
-/** a link under the mouse: underlined, as links are on the web (`scss/partials/_linkPress.scss`) */
 const HOVERED_CLASS = 'is-link-hovered';
-/** the plate lit: a menu opened from the link is open */
 const LIT_CLASS = 'is-lit';
-/** the plate filled for a press no ripple can show (animations off) */
 const PRESSED_CLASS = 'is-pressed';
-/** how long a lit plate takes to fade (`.link-plate:before`), after which it goes */
+// Match the plate's fade in _linkPress.scss so the plate stays mounted until the transition ends.
 const FADE_OUT_DURATION = 150;
 /**
  * A finger that lands on a link to scroll must not light it up: a touch takes the ripple only once
  * it has held still this long (Android's tap timeout), or when it is lifted as a tap.
  */
 const TOUCH_DELAY = 100;
-/** a finger that moves this far before then is passing over the link (Android's touch slop) */
+// Match Android's 8 px touch slop so small finger movements still count as a press.
 const MOVE_SLOP = 8;
 
 /**
@@ -52,16 +40,11 @@ type Plate = {
   link: HTMLElement,
   inline: boolean,
   container: HTMLElement,
-  /** where the container is placed against the link (`left`, `top`) */
   x: number,
   y: number,
-  /** its shape is measured: it shows nothing before */
   laidOut: boolean,
-  /** menus opened from the link that are still open */
   holds: number,
-  /** held with no ripple to show it (animations off) */
   pressed: boolean,
-  /** waves still fading in it */
   waves: number,
   unmountTimeout?: number
 };
@@ -87,10 +70,6 @@ type Press = {
 };
 
 let press: Press;
-/**
- * the text link under the mouse, the link (text or not) the pointer was last seen in, and whether it
- * came into that one with a button down
- */
 let hovered: HTMLElement, hoverTarget: HTMLElement, hoverDragged: boolean;
 const plates: Map<HTMLElement, Plate> = new Map();
 
@@ -108,7 +87,6 @@ function getPressableLink(target: EventTarget, now?: boolean) {
 
   const marked = link.hasAttribute(TEXT_LINK_ATTRIBUTE);
   if(
-    // the composer: a press places the caret there
     link.isContentEditable ||
     (now && ((link as HTMLButtonElement).disabled || link.getAttribute('aria-disabled') === 'true')) ||
     // a link in a button presses the button, which has its own look for it (ripple, .PageButton); a button marked as a
@@ -149,11 +127,6 @@ function isUnderHiddenSpoiler(link: HTMLElement) {
   return !link.closest('.is-spoiler-visible');
 }
 
-/**
- * The link's plate, mounted unless it is there already. A link gets one only while something draws
- * on it, rather than carrying one all the time as a button does its ripple: there are links in
- * every message.
- */
 function mountPlate(link: HTMLElement, inline: boolean) {
   let plate = plates.get(link);
   if(!plate) {
@@ -183,7 +156,6 @@ function unmountPlate(plate: Plate) {
   plate.link.classList.remove(PLATE_CLASS);
 }
 
-/** draws what the plate is for now, and lets it go once it is for nothing */
 function updatePlate(plate: Plate) {
   const {container} = plate;
   const wasLit = container.classList.contains(LIT_CLASS);
@@ -201,17 +173,12 @@ function updatePlate(plate: Plate) {
   }
 }
 
-/** shapes the plate at once: for a press or a menu, once per action */
 function layoutPlate(plate: Plate) {
   const shape = measurePlate(plate);
   applyPlate(plate, shape);
   return !!shape;
 }
 
-/**
- * The plate's shape: a rounded plate a little larger than each line of the link, as far as what
- * clips the link lets it show. Reads only.
- */
 function measurePlate(plate: Plate): PlateShape {
   const {link, inline, container} = plate;
   const lines = Array.from(link.getClientRects()).filter((rect) => rect.width && rect.height);
@@ -262,7 +229,6 @@ function measurePlate(plate: Plate): PlateShape {
   };
 }
 
-/** writes only; a plate with no shape (nothing of the link shows) is cut away whole */
 function applyPlate(plate: Plate, shape: PlateShape) {
   const {style} = plate.container;
   plate.laidOut = true;
@@ -300,7 +266,6 @@ function getClipRect(link: HTMLElement) {
   }
 }
 
-/** an SVG path of a rounded rectangle, for a clip path */
 function roundedRectPath(x: number, y: number, width: number, height: number, radius: number) {
   const r = Math.min(radius, width / 2, height / 2);
   const right = x + width, bottom = y + height;
@@ -309,13 +274,8 @@ function roundedRectPath(x: number, y: number, width: number, height: number, ra
     `V${y + r}A${r},${r} 0 0 1 ${x + r},${y}Z`;
 }
 
-/**
- * The press's ripple, run in the link's plate. Without animations there is none: the plate is
- * simply filled while the link is held.
- */
 function show(current: Press) {
   current.shown = true;
-  // from now on only letting the link go ends the press, wherever the pointer goes meanwhile
   current.link.removeEventListener('pointermove', onPointerMove);
   // shaped anew: the text may have moved under a plate still fading from the last press
   const plate = current.plate = mountPlate(current.link, current.inline);
@@ -336,7 +296,6 @@ function show(current: Press) {
   updatePlate(plate);
 }
 
-/** `tap`: the press ended as a press does, so one that has not lit up yet ripples now */
 function release(tap: boolean) {
   if(!press) {
     return;
@@ -380,7 +339,6 @@ function onPointerDown(e: PointerEvent) {
   }
 }
 
-/** a finger moving on before its ripple has shown: a swipe over the link, not a press */
 function onPointerMove(e: PointerEvent) {
   if(press?.pointerId === e.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) > MOVE_SLOP) {
     release(false);
@@ -398,20 +356,17 @@ function onPointerEnd(e: PointerEvent) {
   }
 }
 
-/** underlines the text link under the mouse, and no other */
 function setHovered(link: HTMLElement) {
   hovered?.classList.remove(HOVERED_CLASS);
   hovered = link;
   link?.classList.add(HOVERED_CLASS);
 }
 
-/** a mouse or a pen over a text link underlines it (a finger hovers over nothing) */
 function onPointerOver(e: PointerEvent) {
   if(e.pointerType === 'touch') {
     return;
   }
 
-  // the link the pointer is in: asked about once, not for every element of it the pointer crosses
   const link = (e.target as Element).closest?.<HTMLElement>(LINK_SELECTOR);
   if(link === hoverTarget) {
     return;
@@ -424,7 +379,6 @@ function onPointerOver(e: PointerEvent) {
   setHovered(link && !e.buttons ? getPressableLink(link)?.link : undefined);
 }
 
-/** the pointer leaving the window, or into a frame */
 function onPointerOut(e: PointerEvent) {
   if(!e.relatedTarget) {
     hoverTarget = undefined;
@@ -433,16 +387,11 @@ function onPointerOut(e: PointerEvent) {
   }
 }
 
-/** the first of the link's own nodes, past the plate a press or a menu may have put in it */
 export function getLinkFirstChild(link: Element) {
   const first = link.firstChild;
   return first && first === plates.get(link as HTMLElement)?.container ? first.nextSibling : first;
 }
 
-/**
- * Keeps the plate of the link `target` is in lit while a menu opened from it stays open, so that the
- * menu shows what it was opened on. Returns what lets it go, or nothing when `target` is in no link.
- */
 export function holdLinkPlate(target: EventTarget) {
   const pressable = getPressableLink(target, true);
   if(!pressable) {

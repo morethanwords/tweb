@@ -2,10 +2,6 @@ import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {AppProfileManager} from '@appManagers/appProfileManager';
 import '@helpers/peerIdPolyfill';
 
-// * a supergroup made from a group says so in its full info (`migrated_from_chat_id`): its history and
-// * shared media go on into the old group from there, as on tdesktop — not only once the service message
-// * at the top of its history happens to be loaded
-
 const channelId = 50 as ChatId;
 const oldChatId = 7 as ChatId;
 const peerId = channelId.toPeerId(true);

@@ -2,11 +2,7 @@ import {FOLDER_ID_ALL} from '@appManagers/constants';
 import makeDialogFilter from '@/tests/helpers/dialogFilter';
 import {createListeningAllChatsStorage, DIALOG_DATE as DATE} from '@/tests/helpers/dialogsStorage';
 
-// * the folders reordered while a page of a list is on its way (the start's sync takes the server's folders, an order
-// * comes from another device, Premium goes): every folder's list is built anew then, and the page is read from the
-// * list as it is when it comes, not from the one there was when it was asked for
 describe('a page of the chat list asked for across a change of the folders', () => {
-  // * the storage with its own listeners of the folders' events, as it is made
   const setup = createListeningAllChatsStorage;
 
   test('has the chats the page brought, and ends where the list does', async() => {
@@ -39,7 +35,6 @@ describe('a page of the chat list asked for across a change of the folders', () 
     (storage as any).appUsersManager.fillContacts = () => ({cached: true});
 
     (storage as any).appMessagesManager.getTopMessages = async() => {
-      // * as the folders' storage removes one: the event, then the folder
       listeners.get('filter_delete')(folder);
       delete folders[2];
       return {isEnd: true, count: 0};

@@ -16,24 +16,4 @@ export default function MyShow<T>(props: {
     setChildren(props.when ? props.children : props.fallback as any);
   });
   return children as unknown as JSX.Element;
-  // const retMemo = createMemo(() => {
-  //   const w = props.when;
-  //   if(w) {
-  //     const child = props.children;
-  //     return child;
-  //     // return typeof(child) === 'function' && child.length > 0 ?
-  //     //   untrack(() => (child as Function)(props.keyed ? w : () => props.when)) :
-  //     //   child;
-  //   }
-  //   return props.fallback;
-  // }) as unknown as JSX.Element;
-  // return (
-  //   <>
-  //     {props.when ? props.children : props.fallback}
-  //   </>
-  // );
-  // const ret = (<Show {...props as any} />);
-  // untrack(() => {
-  //   console.warn('myshow', (ret as any)(), (retMemo as any)());
-  // });
 }

@@ -41,8 +41,6 @@ export class LottieIconItemPart implements LottieIconItemPartOptions {
   }
 }
 
-// export type LottieIconItemPart = LottieIconItemPartOptions;
-
 export class LottieIconItem implements LottieIconItemOptions {
   public name: LottieAssetName;
   public parts: LottieIconItemPart[];
@@ -177,15 +175,6 @@ export default class LottieIcon {
       callback
     });
   }
-
-  /* public playToPart(item: LottieIconItem, index: Parameters<LottieIconItem['getPart']>[0], toEnd: boolean) {
-    if(!item.player) return;
-    const part = item.getPart(index);
-    const toFrame = toEnd ? part.endFrame : part.startFrame;
-    item.player.playToFrame({
-      frame: toFrame
-    });
-  } */
 
   public static generateEqualParts(length: number, frameCount: number): LottieIconItemPartOptions[] {
     return new Array(length).fill(0).map((_, idx) => {

@@ -34,9 +34,8 @@ export default function getMediaViewerDocumentSize(document: MyDocument): MediaS
     return;
   }
 
-  // JPEG metadata can describe the encoded pixel matrix while Telegram's
-  // thumbnail already has the EXIF rotation applied. Only trust that signal
-  // when swapping the document dimensions reproduces the thumbnail ratio.
+  // JPEG metadata may describe the unrotated matrix while Telegram's thumbnail has the EXIF rotation applied: trust it
+  // only when swapping the dimensions reproduces the thumbnail ratio
   const rotatedDocumentRatio = document.h / document.w;
   const thumbnailRatio = thumbnailWidth / thumbnailHeight;
   const ratioDifference = Math.abs(rotatedDocumentRatio - thumbnailRatio) / thumbnailRatio;

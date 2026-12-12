@@ -9,7 +9,7 @@ import makeIcon from '@components/icon';
 
 export type CodeBlockClickTarget = {
   code: HTMLElement,
-  container: HTMLElement | null, // null for a bare `.monospace-text` (no code-header wrapper)
+  container: HTMLElement | null,
   isWrapToggle: boolean
 };
 
@@ -28,9 +28,6 @@ export function createCodeHeaderButton(icon: Icon, className: string) {
   return button;
 }
 
-// Resolve a click/mousedown target to the code block it acts on (the `.code-code` of a fenced block,
-// or a bare `.monospace-text`), or null if it isn't a code-block control. Shared by the chat bubbles
-// handler and the Instant View onClick delegator so the detection lives in one place.
 export function getCodeBlockClickTarget(target: EventTarget): CodeBlockClickTarget | null {
   const container = findUpClassName(target, 'code-header') && findUpClassName(target, 'code');
   const code = container?.querySelector<HTMLElement>('.code-code') || findUpClassName(target, 'monospace-text');
@@ -40,7 +37,6 @@ export function getCodeBlockClickTarget(target: EventTarget): CodeBlockClickTarg
   return {code, container: container || null, isWrapToggle: !!findUpClassName(target, 'code-header-toggle-wrap')};
 }
 
-// Toggle the code block between horizontal-scroll and wrap.
 export function toggleCodeBlockWrap({code, container}: CodeBlockClickTarget) {
   if(!container) {
     return;

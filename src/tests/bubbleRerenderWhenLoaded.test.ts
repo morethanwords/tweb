@@ -2,13 +2,6 @@ import {loadChatBubbles, LOAD_CHAT_BUBBLES_TIMEOUT} from '@/tests/helpers/chatBu
 import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 import '@helpers/peerIdPolyfill';
 
-/**
- * A message whose story is not cached yet is rendered with "Loading" and rendered again once the story comes (the
- * mention of a story, a story reply turning out expired). By then the bubble may be no bubble of the list any more:
- * the message deleted, the bubble sliced away or rendered anew, another chat opened - the render made it anew all the
- * same, and a deleted message came back, or the previous chat's message went into the list of the chat opened.
- */
-
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 
 beforeAll(async() => {

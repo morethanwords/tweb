@@ -9,9 +9,6 @@ import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 export const STORY_QUALITY_ICON: Icon = 'image_original';
 
-// * whether a story's video plays as it was posted or in the lower quality the server keeps beside it:
-// * one's own stories always as posted, other people's with Premium and the setting on (iOS
-// * StoryItemContentComponent, Android MessageMedia.getDocument). Reactive in a tracking scope
 export function isStoryHighQuality(peerId: PeerId, storyItem: StoryItem.storyItem) {
   if(peerId === rootScope.myId || storyItem.pFlags.out) {
     return true;

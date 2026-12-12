@@ -7,14 +7,7 @@ import groupCallsController from '@lib/calls/groupCallsController';
 import {showCallAccount} from '@lib/calls/callAccount';
 import {getAccountSession, getCurrentAccount, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 
-/**
- * A 1-on-1 call's Add People (tdesktop `Panel::chooseSourceAndInvite`, calls_panel.cpp:490): the
- * people to call in are picked first, then the call becomes a conference and only they are called
- * in — the other side of the 1-on-1 follows through the migration on its own. "Invite via Link"
- * makes the conference too, and then shows its link.
- */
 export default async function addPeopleToCall(instance: CallInstance): Promise<void> {
-  // * an established call only: before that there is no one to hand over
   if(instance.connectionState !== CALL_STATE.CONNECTED) {
     toastNew({langPackKey: 'ConferenceCall.Invite.NotConnected'});
     return;
@@ -31,6 +24,7 @@ export default async function addPeopleToCall(instance: CallInstance): Promise<v
   const peerIds = await pickConferenceInvitees({
     managers,
     accountNumber,
+    // The other party follows the call migration automatically, so exclude them from the new invites.
     excludePeerIds: [instance.interlocutorUserId.toPeerId()],
     occupiedSlots: 2,
     onInviteViaLink: () => {
@@ -46,13 +40,10 @@ export default async function addPeopleToCall(instance: CallInstance): Promise<v
   try {
     upgrade = await callsController.upgradeToConference(instance);
   } catch(err) {
-    // * what went wrong has been told already, and the 1-on-1 goes on - or the other side has moved it
-    // * into a conference of its own, which takes over
     console.warn('add people: the call did not become a conference', err);
     return;
   }
 
-  // * the conference made here, while it is the call in progress: nothing goes to one that replaced it
   const {conference, link} = upgrade;
   const isAlive = () => groupCallsController.isCurrentGroupCall(conference);
   if(viaLink) {

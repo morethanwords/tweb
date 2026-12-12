@@ -93,7 +93,6 @@ describeOrSkip('unread counter races', () => {
     const cache = dialogsStorage.getForumTopicsCache(peerId);
     cache.topics.set(topicId, topic);
 
-    // populate topic message storage with mentions
     const messagesStorage = m.getHistoryMessagesStorage(peerId);
     const historyStorage = m.getHistoryStorage(peerId, topicId);
     historyStorage._maxId = topMid;
@@ -165,12 +164,10 @@ describeOrSkip('unread counter races', () => {
     };
     dialogsStorage.dialogs[peerId] = dialog;
 
-    // populate history with messages [topServerMid - 30 .. topServerMid] all unread
     const historyStorage = m.getHistoryStorage(peerId);
     const messagesStorage = m.getHistoryMessagesStorage(peerId);
     historyStorage._maxId = topMid;
     historyStorage.count = 31;
-    // mimic state after at least one prior read confirmed by server
     historyStorage.readMaxId = readInboxMid;
 
     const mids: number[] = [];
@@ -192,7 +189,7 @@ describeOrSkip('unread counter races', () => {
     }
     historyStorage.history.first.length = 0;
     historyStorage.history.first.push(...mids.slice().reverse());
-    historyStorage.history.first.setEnd?.(0); // SliceEnd.None — keep loose
+    historyStorage.history.first.setEnd?.(0);
 
     return {dialog, historyStorage, topMid, readInboxMid};
   }
@@ -207,18 +204,16 @@ describeOrSkip('unread counter races', () => {
     const {dialog, historyStorage} = injectDialog(peerId as any, channelId, {
       unreadCount: 6188,
       topServerMid: 10000,
-      readInboxServerMid: 9969 // first 30 in history are all unread
+      readInboxServerMid: 9969
     });
 
     const baseMid = (sid: number) => idsManager.generateMessageId(sid, channelId);
     pendingServerReads = [];
 
-    // Fire three reads with progressively higher maxIds, all while server stub blocks
     const p1 = m.readHistory({peerId, maxId: baseMid(9980), force: true});
     const p2 = m.readHistory({peerId, maxId: baseMid(9990), force: true});
     const p3 = m.readHistory({peerId, maxId: baseMid(9995), force: true});
 
-    // Right now historyStorage.triedToReadMaxId reflects only the FIRST call's maxId
     const triedAfterRace = historyStorage.triedToReadMaxId;
     const expected = baseMid(9995);
 
@@ -227,23 +222,15 @@ describeOrSkip('unread counter races', () => {
       'highest issued =', expected,
       'unread_count =', dialog.unread_count);
 
-    // Now simulate user trying to mark up to 9985 (e.g. fast scroll caused multiple maxIds)
-    // After server resolves and recovery sets triedToReadMaxId = 9995, a subsequent
-    // call with smaller maxId should still do local apply but currently early-returns.
     pendingServerReads.forEach((r) => r());
     pendingServerReads = [];
     await Promise.all([p1, p2, p3]);
 
-    // historyStorage.triedToReadMaxId is now whatever recovery set
     const triedAfterResolve = historyStorage.triedToReadMaxId;
 
     console.log('[Bug1] after resolve: triedToReadMaxId =', triedAfterResolve,
       'unread_count =', dialog.unread_count);
 
-    // BUG demonstration: user receives a NEW unread message at sid 10001 (mid > triedToReadMaxId)
-    // and immediately reads it — but a stale triedToReadMaxId could block subsequent calls
-    // if its value got bumped above the new message via processing.
-    // For this test we just confirm both invariants visibly:
     expect(triedAfterRace).toBeDefined();
     expect(triedAfterResolve).toBeGreaterThanOrEqual(triedAfterRace);
   }, 30_000);
@@ -264,12 +251,10 @@ describeOrSkip('unread counter races', () => {
     const baseMid = (sid: number) => idsManager.generateMessageId(sid, channelId);
     pendingServerReads = [];
 
-    // Pretend a previous readAllHistory bumped triedToReadMaxId to top
     historyStorage.triedToReadMaxId = baseMid(10000);
 
     const before = dialog.unread_count;
 
-    // User scrolls to sid 9990 — should mark 9970..9990 (21 messages) as read
     await Promise.race([
       m.readHistory({peerId, maxId: baseMid(9990), force: true}),
       new Promise((r) => setTimeout(r, 100))
@@ -293,19 +278,15 @@ describeOrSkip('unread counter races', () => {
     const peerId = -channelId;
     makeChannel(channelId, 'Race Test 3');
 
-    // Dialog already has the new message accounted for (server snapshot)
     const newServerId = 10001;
     const {dialog} = injectDialog(peerId as any, channelId, {
-      unreadCount: 1,                  // server already counted it
-      topServerMid: newServerId,       // top_message already includes it
-      readInboxServerMid: 10000        // user has read up to mid 10000
+      unreadCount: 1,
+      topServerMid: newServerId,
+      readInboxServerMid: 10000
     });
 
     const newMid = idsManager.generateMessageId(newServerId, channelId);
 
-    // Same message replayed via saveUpdate (this is what happens when an update
-    // arrived during reloadConversation and was queued; applyDialogs replays it
-    // through saveUpdate which bypasses the pts dedup in processUpdate).
     const update = {
       _: 'updateNewChannelMessage',
       message: {
@@ -330,12 +311,6 @@ describeOrSkip('unread counter races', () => {
       'newMid =', newMid, 'top_message =', dialog.top_message,
       'read_inbox_max_id =', dialog.read_inbox_max_id);
 
-    // BUG: replay re-increments because the increment guard only checks
-    // message.mid > dialog.top_message, not message.mid > dialog.read_inbox_max_id.
-    // After server snapshot already counted the message AND set top_message=newMid,
-    // saveUpdate of the same message: mid > top_message is FALSE so no increment.
-    // But if reload finished JUST before the message landed in top_message
-    // (top_message=10000, snapshot count=1 includes it), increment fires anyway.
     expect(after).toBe(before);
   }, 30_000);
 
@@ -373,16 +348,15 @@ describeOrSkip('unread counter races', () => {
       'read_inbox_max_id =', readInboxAfterRead,
       'historyReadMaxId =', historyReadAfterRead);
 
-    // Stale reloadConversation snapshot — predates the local read.
     dialogsStorage.applyDialogs({
       _: 'messages.peerDialogs',
       dialogs: [{
         _: 'dialog',
         peer: {_: 'peerChannel', channel_id: channelId},
         top_message: 10000,
-        read_inbox_max_id: 9969,   // <-- BEHIND local
+        read_inbox_max_id: 9969,
         read_outbox_max_id: 10000,
-        unread_count: 10,          // <-- ROLLBACK from 0 to 10
+        unread_count: 10,
         unread_mentions_count: 0,
         unread_reactions_count: 0,
         notify_settings: {_: 'peerNotifySettings'},
@@ -405,9 +379,6 @@ describeOrSkip('unread counter races', () => {
       'read_inbox_max_id =', readInboxAfterReload,
       'historyReadMaxId =', historyReadAfterReload);
 
-    // BUG: applyDialogs overwrites with stale server values, jumping
-    // unread_count back up.
-    // Expected after fix: read cursor never rolls back; unread <= afterRead.
     expect(readInboxAfterReload).toBeGreaterThanOrEqual(baseMid(9979));
     expect(historyReadAfterReload).toBeGreaterThanOrEqual(baseMid(9979));
     expect(afterReload).toBeLessThanOrEqual(afterRead);
@@ -430,7 +401,6 @@ describeOrSkip('unread counter races', () => {
     const baseMid = (sid: number) => idsManager.generateMessageId(sid, channelId);
 
     pendingServerReads = [];
-    // First local read up to mid 9979
     await Promise.race([
       m.readHistory({peerId, maxId: baseMid(9979), force: true}),
       new Promise((r) => setTimeout(r, 100))
@@ -438,7 +408,6 @@ describeOrSkip('unread counter races', () => {
     pendingServerReads.forEach((r) => r());
     pendingServerReads = [];
 
-    // Stale reload snapshot (predates the read)
     dialogsStorage.applyDialogs({
       _: 'messages.peerDialogs',
       dialogs: [{
@@ -481,9 +450,6 @@ describeOrSkip('unread counter races', () => {
       'historyReadMaxId after =', historyStorage.readMaxId,
       'triedToReadMaxId after =', historyStorage.triedToReadMaxId);
 
-    // After fix: stale reload preserves local read state.
-    // Counter never jumps back up; subsequent read decrements at most by the
-    // genuinely new unread (mids 9980..9985 = 6).
     expect(beforeSecondRead).toBeLessThanOrEqual(10);
     expect(afterSecondRead).toBeLessThanOrEqual(beforeSecondRead);
   }, 30_000);
@@ -496,14 +462,12 @@ describeOrSkip('unread counter races', () => {
     const peerId = -channelId;
     makeChannel(channelId, 'Race Test 4');
 
-    // Dialog is fully read; read_inbox_max_id = 10000
     const {dialog} = injectDialog(peerId as any, channelId, {
       unreadCount: 0,
       topServerMid: 10000,
       readInboxServerMid: 10000
     });
 
-    // Server resends an "old" message that the user already read on another device
     const oldServerId = 9999;
     const update = {
       _: 'updateNewChannelMessage',
@@ -529,7 +493,6 @@ describeOrSkip('unread counter races', () => {
       'oldMid =', idsManager.generateMessageId(oldServerId, channelId),
       'read_inbox_max_id =', dialog.read_inbox_max_id);
 
-    // Already-read messages should never increment unread_count
     expect(after).toBe(0);
   }, 30_000);
 
@@ -554,7 +517,6 @@ describeOrSkip('unread counter races', () => {
     const peerId = -channelId;
     makeChannel(channelId, 'Mentions Issue 380');
 
-    // Inject parent dialog with one unread mention (and one unread message overall)
     const apiUpdates: any = client.managers.apiUpdatesManager;
     apiUpdates.channelStates ??= {};
     apiUpdates.channelStates[channelId] ??= {pts: 1, pendingPtsUpdates: [], syncPending: null, syncLoading: null};
@@ -578,8 +540,6 @@ describeOrSkip('unread counter races', () => {
     };
     dialogsStorage.dialogs[peerId] = dialog;
 
-    // The mention message must already be in local storage (the typical case
-    // when the user has scrolled the chat list / loaded the dialog).
     const storage = m.getHistoryMessagesStorage(peerId);
     const mentionMid = topMid;
     storage.set(mentionMid, {
@@ -593,8 +553,6 @@ describeOrSkip('unread counter races', () => {
       pFlags: {unread: true, media_unread: true, mentioned: true}
     });
 
-    // Server (or another device) reports the mention's content as read.
-    // No history read yet — only the content-read.
     updates.processLocalUpdate({
       _: 'updateChannelReadMessagesContents',
       channel_id: channelId,
@@ -605,8 +563,6 @@ describeOrSkip('unread counter races', () => {
     console.log('[Bug6] dialog.unread_mentions_count =', dialog.unread_mentions_count,
       'message.media_unread =', storage.get(mentionMid)?.pFlags?.media_unread);
 
-    // BUG: the handler removes media_unread BEFORE checking isMentionUnread,
-    // so addMention: false is never dispatched and the counter is stuck.
     expect(dialog.unread_mentions_count).toBe(0);
   }, 30_000);
 
@@ -625,8 +581,6 @@ describeOrSkip('unread counter races', () => {
 
     const topMid = idsManager.generateMessageId(500, channelId);
 
-    // Parent forum dialog: a forum channel tracks reaction counts PER TOPIC, not
-    // on the channel dialog — so the parent's own unread_reactions_count is 0.
     const parentDialog: any = {
       _: 'dialog',
       peer: {_: 'peerChannel', channel_id: channelId},
@@ -645,7 +599,6 @@ describeOrSkip('unread counter races', () => {
     };
     dialogsStorage.dialogs[peerId] = parentDialog;
 
-    // Topic carrying one unread reaction (to our own message inside the topic).
     const topicId = idsManager.generateMessageId(topicServerId, channelId);
     const topic: any = {
       _: 'forumTopic',
@@ -669,7 +622,6 @@ describeOrSkip('unread counter races', () => {
     const cache = dialogsStorage.getForumTopicsCache(peerId);
     cache.topics.set(topicId, topic);
 
-    // Our OUT message in the topic, with an unread reaction from someone else.
     const storage = m.getHistoryMessagesStorage(peerId);
     const reactionMid = topMid;
     storage.set(reactionMid, {
@@ -699,7 +651,6 @@ describeOrSkip('unread counter races', () => {
       }
     });
 
-    // Capture the dedicated server-side counter-reset calls.
     const invoked: Array<{method: string, params: any}> = [];
     const prevInvoke = (client.apiManager as any).invokeApi;
     (client.apiManager as any).invokeApi = (method: string, params: any, opts: any) => {
@@ -725,9 +676,7 @@ describeOrSkip('unread counter races', () => {
       '| parent.unread_reactions_count =', parentDialog.unread_reactions_count,
       '| readReactions top_msg_id =', readReactionsCall?.params?.top_msg_id ?? '(NOT CALLED)');
 
-    // The topic's reaction badge must clear locally...
     expect(topic.unread_reactions_count).toBe(0);
-    // ...and the server must be told to reset the TOPIC's reaction counter.
     expect(readReactionsCall).toBeTruthy();
     expect(readReactionsCall!.params.top_msg_id).toBe(topicServerId);
   }, 30_000);
@@ -746,7 +695,6 @@ describeOrSkip('unread counter races', () => {
     apiUpdates.channelStates[channelId] ??= {pts: 1, pendingPtsUpdates: [], syncPending: null, syncLoading: null};
 
     const topMid = idsManager.generateMessageId(800, channelId);
-    // Parent forum dialog tracks poll votes per-topic too -> 0 on the channel.
     dialogsStorage.dialogs[peerId] = {
       _: 'dialog',
       peer: {_: 'peerChannel', channel_id: channelId},
@@ -799,8 +747,6 @@ describeOrSkip('unread counter races', () => {
     };
 
     try {
-      // This is the exact call the "go to next poll vote" button / traversal-end
-      // fire (input.ts passes this.chat.threadId).
       await m.readMentions(peerId, topicId, false, true);
     } finally {
       (client.apiManager as any).invokeApi = prevInvoke;
@@ -820,12 +766,10 @@ describeOrSkip('unread counter races', () => {
     const dialogsStorage: any = client.managers.dialogsStorage;
     const idsManager: any = client.managers.appMessagesIdsManager;
     const userId = 999000010;
-    const peerId = userId; // user peerId == userId (positive)
+    const peerId = userId;
     const topicServerId = 50;
     makeBotforumUser(userId, 'BotForum Bot');
 
-    // Parent user dialog: unread_count = 0 (other topics are caught up),
-    // but this topic has 3 unread mentions inside.
     const dialog: any = {
       _: 'dialog',
       peer: {_: 'peerUser', user_id: userId},
@@ -844,8 +788,7 @@ describeOrSkip('unread counter races', () => {
     };
     dialogsStorage.dialogs[peerId] = dialog;
 
-    // Topic with 3 unread mentions
-    const topicId = topicServerId; // for user-peer botforum, no channel encoding
+    const topicId = topicServerId;
     const topMid = 200;
     const readInboxMid = 197;
 
@@ -875,8 +818,6 @@ describeOrSkip('unread counter races', () => {
     const historyStorage = m.getHistoryStorage(peerId, topicId);
     historyStorage._maxId = topMid;
     historyStorage.count = 3;
-    // intentionally NOT pre-setting historyStorage.readMaxId — this is the
-    // realistic state right after the topic dialog is loaded for the first time.
 
     const mids: number[] = [];
     for(let serverId = readInboxMid + 1; serverId <= topMid; serverId++) {
@@ -902,7 +843,6 @@ describeOrSkip('unread counter races', () => {
     historyStorage.history.first.push(...mids.slice().reverse());
 
     pendingServerReads = [];
-    // No `force: true` — relying on the unread-detection logic to find the topic.
     await Promise.race([
       m.readHistory({peerId, maxId: topMid, threadId: topicId}),
       new Promise((r) => setTimeout(r, 100))
@@ -916,10 +856,6 @@ describeOrSkip('unread counter races', () => {
       'parent.unread_mentions_count =', dialog.unread_mentions_count,
       'parent.unread_count =', dialog.unread_count);
 
-    // BUG before fix: readHistory early-returns because the dialog lookup at line
-    // 6151 only checks `isForum`, not `isBotforum`, so it gets the parent user
-    // dialog (unread=0) instead of the topic, decides "isn't unread", and never
-    // applies the local update. Topic's mentions stay at 3.
     expect(topic.unread_mentions_count).toBe(0);
     expect(topic.unread_count).toBe(0);
     expect(dialog.unread_mentions_count).toBe(0);
@@ -931,10 +867,9 @@ describeOrSkip('unread counter races', () => {
     const idsManager: any = client.managers.appMessagesIdsManager;
     const channelId = 999000007;
     const peerId = -channelId;
-    const topicServerId = 100; // topic root mid
+    const topicServerId = 100;
     makeChannel(channelId, 'Race Test 7 (forum)', {forum: true});
 
-    // Parent forum dialog: tracks aggregate mentions across topics
     const dialog: any = {
       _: 'dialog',
       peer: {_: 'peerChannel', channel_id: channelId},
@@ -943,7 +878,7 @@ describeOrSkip('unread counter races', () => {
       read_inbox_max_id: idsManager.generateMessageId(9969, channelId),
       read_outbox_max_id: idsManager.generateMessageId(10000, channelId),
       unread_count: 10,
-      unread_mentions_count: 3,    // 3 mentions live somewhere in topics
+      unread_mentions_count: 3,
       unread_reactions_count: 0,
       notify_settings: {_: 'peerNotifySettings'},
       pts: 1,
@@ -953,12 +888,11 @@ describeOrSkip('unread counter races', () => {
     };
     dialogsStorage.dialogs[peerId] = dialog;
 
-    // Topic with 3 unread mentions
     const {topic, topicId} = injectForumTopic(peerId as any, channelId, topicServerId, {
       unreadCount: 3,
       unreadMentionsCount: 3,
       topServerMid: 200,
-      readInboxServerMid: 197 // mids 198, 199, 200 are unread mentions
+      readInboxServerMid: 197
     });
 
     pendingServerReads = [];
@@ -975,8 +909,6 @@ describeOrSkip('unread counter races', () => {
       'parent.unread_mentions_count =', dialog.unread_mentions_count,
       'parent.unread_count =', dialog.unread_count);
 
-    // After fix: parent dialog's mentions count must reflect the read mentions.
-    // Started with 3 mentions, all 3 read in the topic → parent should drop to 0.
     expect(topic.unread_mentions_count).toBe(0);
     expect(dialog.unread_mentions_count).toBe(0);
   }, 30_000);
@@ -986,7 +918,6 @@ describeOrSkip('unread counter races', () => {
     const idsManager: any = client.managers.appMessagesIdsManager;
     const dialogsStorage: any = client.managers.dialogsStorage;
 
-    // A private chat: legacy mid namespace (mid === server id)
     const userId = 999000201;
     const peerId = userId;
     (client.managers.appUsersManager as any).saveApiUsers([{
@@ -1038,8 +969,6 @@ describeOrSkip('unread counter races', () => {
     historyStorage.history.first.length = 0;
     historyStorage.history.first.push(...mids.slice().reverse());
 
-    // A mid leaked from a channel chat (MESSAGE_ID_OFFSET + serverId) — the readUnreaded race in
-    // bubbles used to ship exactly this into the private chat's readHistory during a peer switch
     const foreignMid = idsManager.generateMessageId(164796, 999000202);
 
     pendingServerReads = [];
@@ -1049,13 +978,10 @@ describeOrSkip('unread counter races', () => {
       'server reads issued =', pendingServerReads.length,
       'unread_count =', dialog.unread_count);
 
-    // refused: nothing sent to the server, `triedToReadMaxId` not latched, nothing applied locally
     expect(pendingServerReads.length).toBe(0);
     expect(historyStorage.triedToReadMaxId).toBeUndefined();
     expect(dialog.unread_count).toBe(20);
 
-    // a legitimate read right after must still reach the server — before the guard, the poisoned
-    // `triedToReadMaxId` (> any legacy mid) latched `skipServerCall` for the rest of the session
     const legit = m.readHistory({peerId, maxId: 5100, force: true});
     expect(pendingServerReads.length).toBe(1);
     expect(historyStorage.triedToReadMaxId).toBe(5100);
@@ -1068,7 +994,6 @@ describeOrSkip('unread counter races', () => {
       'unread_count =', dialog.unread_count);
     expect(dialog.unread_count).toBe(0);
 
-    // reverse direction: a legacy-namespace maxId must not reach a channel's readHistory either
     const channelId = 999000203;
     const channelPeerId = -channelId;
     makeChannel(channelId, 'Race Test 9 (channel)');

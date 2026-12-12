@@ -56,7 +56,6 @@ export type NotifyOptions = Partial<{
   silent: boolean;
   onclick: () => void;
   noIncrement: boolean;
-  /** the chat's sound is off */
   noSound: boolean;
   /** the message was read while the notification was built: nothing is shown, or what is shown is closed */
   isCancelled: () => boolean;
@@ -69,11 +68,10 @@ const SHOW_NOTIFICATIONS_FOR_OTHER_ACCOUNT = false;
 // * push loc_key prefix of a reaction to our own story ('REACT_STORY', 'REACT_STORY_HIDDEN')
 const STORY_REACTION_LOC_KEY = 'REACT_STORY';
 
-// * cancels are fired per message, so batch them into a single storage write
+// Cancellation arrives per message. Batch it to avoid a storage write for each message.
 const CANCEL_FLUSH_TIMEOUT = 100;
 
 type Account = {managers: AppManagers};
-/** peerId -> the message id everything is read up to */
 type CancelledRanges = Map<PeerId, number>;
 
 function matchesCancelledRange(key: NotificationKey, accountNumber: ActiveAccountNumber, ranges: CancelledRanges) {
@@ -174,12 +172,7 @@ export class UiNotificationsManager {
     return this.modifyPendingNotifications(accountNumber, () => []);
   }
 
-  /**
-   * The count is kept in a storage shared by every tab, while the notifications themselves are only
-   * known to the tab that has shown them. Cancelling has to go through that storage too, otherwise
-   * the badge stays stuck whenever the messages are read anywhere else — another tab, another
-   * client, or this very tab before a reload.
-   */
+  /** The count lives in a storage shared by every tab, so cancelling must go through it too, or the badge sticks when messages are read elsewhere (another tab, client, or this tab before a reload). */
   private queueNotificationCancel(key: NotificationKey) {
     this.cancelledKeys.add(key);
     this.scheduleNotificationCancelFlush();
@@ -261,8 +254,6 @@ export class UiNotificationsManager {
 
     this.appSettings = useAppSettings()[0];
 
-    // * set listeners
-
     rootScope.addEventListener('settings_updated', this.updateLocalSettings);
 
     rootScope.addEventListener('notification_reset', (peerString) => {
@@ -298,29 +289,19 @@ export class UiNotificationsManager {
     });
 
     rootScope.addEventListener('dialogs_multiupdate', () => {
-      // unregisterTopMsgs()
       this.topMessagesDeferred.resolve();
     }, {once: true});
 
     webPushApiManager.addEventListener('push_notification_click', async(notificationData) => {
-      if(notificationData.p) { // * decrypt push notification
+      if(notificationData.p) {
         notificationData = await apiManagerProxy.pushSingleManager.decryptPush(notificationData.p, notificationData.keyIdBase64);
         notificationData = await apiManagerProxy.serviceMessagePort.invoke('fillPushObject', notificationData);
       }
 
       if(notificationData.action === 'push_settings') {
-        /* this.topMessagesDeferred.then(() => {
-          $modal.open({
-            templateUrl: templateUrl('settings_modal'),
-            controller: 'SettingsModalController',
-            windowClass: 'settings_modal_window mobile_modal',
-            backdrop: 'single'
-          })
-        }); */
         return;
       }
 
-      // * undefined when the service worker could not tell whose the push is; one decrypted has it by its key
       if(
         notificationData.accountNumber !== undefined &&
         notificationData.accountNumber !== getCurrentAccount()
@@ -329,8 +310,7 @@ export class UiNotificationsManager {
       }
 
       const {custom} = notificationData;
-      // * a reaction to OUR story ('REACT_STORY' / 'REACT_STORY_HIDDEN'): the story is ours,
-      // * the push peer is whoever reacted — so this must NOT be routed by peer
+      // a reaction to OUR story: the push peer is whoever reacted, so this must NOT be routed by peer
       const isStoryReaction = !!notificationData.loc_key?.startsWith(STORY_REACTION_LOC_KEY);
 
       const peerId = custom && custom.peerId.toPeerId();
@@ -342,7 +322,7 @@ export class UiNotificationsManager {
       const managers = bindManagersToSession(rootScope.managers);
       this.topMessagesDeferred.then(async() => {
         if(isStoryReaction) {
-          // * the server sends the story id as msg_id, our own notification as story_id
+          // Server pushes put the story ID in msg_id. Locally built notifications use story_id.
           const storyId = +(custom?.story_id || custom?.msg_id) || undefined;
           const self = await managers.appUsersManager.getSelf();
           hotReloadGuard.closeAddAccount?.();
@@ -364,7 +344,6 @@ export class UiNotificationsManager {
           return;
         }
 
-        // * what was clicked is shown: the sign-in of an account added over the app gives way to it
         if(custom.story_id) {
           hotReloadGuard.closeAddAccount?.();
           hotReloadGuard.appImManager.openStoriesForPeer(peerId);
@@ -440,23 +419,17 @@ export class UiNotificationsManager {
       if(message._ === 'message' && message.fwd_from && fwdCount > 1) {
         notificationMessage = I18n.format('Notifications.Forwarded', true, [fwdCount]);
       } else {
-        // * the title names the sender: a transfer's text leaves the name out
         notificationMessage = await wrapMessageForReply({message, plain: true, managers: account.managers, compact: 'notification'});
 
         const emoticon = await this.getReactionEmoticon(account.managers, peerReaction?.reaction);
         if(emoticon && message._ === 'messageService' && message.action._ === 'messageActionGramTransfer') {
-          // * "❤ to your 1.5 Grams transfer" (Android)
           notificationMessage = wrapGramTransferReactionText(fixEmoji(emoticon), message.action);
         } else if(emoticon) {
-          const langPackKey: LangPackKey = /* isAnyChat ? 'Notification.Group.Reacted' :  */'Notification.Contact.Reacted';
+          const langPackKey: LangPackKey = 'Notification.Contact.Reacted';
           const args: FormatterArguments = [
-            fixEmoji(emoticon), // can be plain heart
+            fixEmoji(emoticon),
             notificationMessage
           ];
-
-          /* if(isAnyChat) {
-            args.unshift(appPeersManager.getPeerTitle(message.fromId, true));
-          } */
 
           notificationMessage = I18n.format(langPackKey, true, args);
         } else {
@@ -473,7 +446,7 @@ export class UiNotificationsManager {
 
     notification.noSound = noSound;
 
-    const peerTitleOptions/* : Partial<Parameters<typeof getPeerTitle>[0]> */ = {
+    const peerTitleOptions = {
       plainText: true as const,
       managers: account.managers
     };
@@ -509,7 +482,6 @@ export class UiNotificationsManager {
       if(!message || !message.pFlags.unread) return;
     }
 
-    // * a reaction is of a message that may well be read
     const buildingKey = !peerReaction ? notification.key : undefined;
     buildingKey && this.buildingKeys.add(buildingKey);
     let result: boolean;
@@ -557,7 +529,6 @@ export class UiNotificationsManager {
         title: peerTitle,
         message: I18n.format('Story.Notification', true),
         key: `story_${accountNumber}_${peerId}_${storyId}`,
-        // * stories shouldn't play the notification sound nor bump the tab-title counter
         noIncrement: true,
         onclick: () => {
           this.openForAccount(accountNumber, () => hotReloadGuard.appImManager.openStoriesForPeer(peerId));
@@ -607,9 +578,7 @@ export class UiNotificationsManager {
           I18n.format('Story.Notification.ReactedHidden', true) :
           I18n.format('Story.Notification.Reacted', true, [fixEmoji(emoticon)]),
         key: `storyReaction_${accountNumber}_${peerId}_${storyId}`,
-        // * reactions shouldn't play the notification sound nor bump the tab-title counter
         noIncrement: true,
-        // * open our own story that was reacted to, as the mobile clients do
         onclick: () => {
           this.openForAccount(accountNumber, () => hotReloadGuard.appImManager.openStoriesForPeer(selfPeerId, storyId));
         }
@@ -632,11 +601,7 @@ export class UiNotificationsManager {
     });
   }
 
-  /**
-   * What a click on a notification opens. One of another account than the tab shows - decided at the
-   * click, the tab may have switched since the notification was built - brings the tab over to that
-   * account first, as Desktop does; a call goes on through the switch.
-   */
+  /** A click on a notification of another account than the tab shows (decided at the click, the tab may have switched since) brings the tab over to that account first, as Desktop does; a call goes on through the switch. */
   private openForAccount(accountNumber: ActiveAccountNumber, open: () => void) {
     // * what was clicked is shown: the sign-in of an account added over the app gives way to it
     hotReloadGuard.closeAddAccount?.();
@@ -651,8 +616,6 @@ export class UiNotificationsManager {
     });
   }
 
-  // * the peer a notification is attributed to: its title is (part of) the notification
-  // * title, its avatar is the image and its string is the tag notifications collapse by
   private async getNotificationPeer(account: Account, peerId: PeerId) {
     const [peerString, peerTitle] = await Promise.all([
       account.managers.appPeersManager.getPeerString(peerId),
@@ -662,10 +625,6 @@ export class UiNotificationsManager {
     return {peerString, peerTitle};
   }
 
-  /**
-   * Shared tail of every builder: the other-account title suffix, the peer's avatar, the
-   * passcode-lock override and the push payload boilerplate.
-   */
   private async finishNotification({
     notification,
     account,
@@ -689,19 +648,14 @@ export class UiNotificationsManager {
     peerId: PeerId,
     peerString: string,
     peerTitle: string,
-    /** don't reveal who it's from nor what it says: passcode lock, or previews turned off */
     hideContent?: boolean,
-    /** pass it when already resolved, otherwise it's fetched only when the suffix is needed */
     self?: User.user,
     custom: PushNotificationObject['custom'],
-    /** the server's loc_key this notification stands in for, so a click routes the same way */
     locKey?: string,
-    /** the message was read while the notification was built: nothing is shown */
     isCancelled?: () => boolean
   }) {
     const hasMoreThanOneAccount = (await AccountController.getTotalAccounts()) > 1;
     if((hasMoreThanOneAccount && isOtherTabActive) || isDifferentAccount) {
-      // ' ➜ '
       notification.title += ' ➜ ' + wrapUserName(self ?? await account.managers.appUsersManager.getSelf());
     }
 
@@ -725,7 +679,6 @@ export class UiNotificationsManager {
     notification.isCancelled = isCancelled;
     return this.notify(notification, {
       custom,
-      // * only routing matters here: the service-worker fallback reads it back on click
       loc_key: locKey || '',
       description: '',
       loc_args: [],
@@ -795,8 +748,6 @@ export class UiNotificationsManager {
       this.toggleToggler();
     });
 
-    // *
-
     this.start();
     this.log('start');
 
@@ -812,10 +763,6 @@ export class UiNotificationsManager {
     if(!this.notificationsUiSupport) {
       return false;
     }
-
-    // if('Notification' in window && Notification.permission !== 'granted' && Notification.permission !== 'denied') {
-    //   window.addEventListener('click', this.requestPermission);
-    // }
 
     // * not on beforeunload: the page can ask there to be stayed on (a call), and would stay with them cleared
     try {
@@ -855,13 +802,6 @@ export class UiNotificationsManager {
 
     this.titleChanged = true;
     document.title = I18n.format('Notifications.Count', true, [count]);
-    // this.setFavicon('assets/img/favicon_unread.ico');
-
-    // fetch('assets/img/favicon.ico')
-    // .then((res) => res.blob())
-    // .then((blob) => {
-    // const img = document.createElement('img');
-    // img.src = URL.createObjectURL(blob);
 
     const canvas = document.createElement('canvas');
     canvas.width = 32 * window.devicePixelRatio;
@@ -892,11 +832,7 @@ export class UiNotificationsManager {
     ctx.fillStyle = 'white';
     ctx.fillText(str, canvas.width / 2, canvas.height * .5625);
 
-    /* const ctx = canvas.getContext('2d');
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height); */
-
     this.setFavicon(canvas.toDataURL());
-    // });
   };
 
   private resetTitle(isBlink?: boolean) {
@@ -1003,7 +939,6 @@ export class UiNotificationsManager {
         }
       }
 
-      // throw new Error('test');
       notification = new Notification(data.title, notificationOptions);
     } catch(e) {
       try {
@@ -1027,7 +962,6 @@ export class UiNotificationsManager {
       }
     }
 
-    // * the message was read while the notification was shown by the service worker
     if(data.isCancelled?.()) {
       notification.hidden = true;
       this.closeNotification(notification);
@@ -1082,11 +1016,6 @@ export class UiNotificationsManager {
     delete this.soundsPlayed[tag];
   }
 
-  // private requestPermission = () => {
-  //   Notification.requestPermission();
-  //   window.removeEventListener('click', this.requestPermission);
-  // };
-
   public testSound(volume: number) {
     this.audioAssetPlayer.playWithThrottle({name: 'notification', volume}, 1000);
   }
@@ -1127,7 +1056,6 @@ export class UiNotificationsManager {
     webPushApiManager.hidePushNotifications();
   };
 
-  // * this tab shows another account now: what was waiting for it has been seen, as on a return to the tab
   public onAccountSwitch(accountNumber: ActiveAccountNumber) {
     if(!this.stopped) {
       this.clear(accountNumber);
@@ -1151,7 +1079,6 @@ export class UiNotificationsManager {
   }
 }
 
-// made once: a hot update keeps it and moves it onto the edited class (see @helpers/hotRegistry)
 const uiNotificationsManager = new UiNotificationsManager();
 MOUNT_CLASS_TO && (MOUNT_CLASS_TO.uiNotificationsManager = uiNotificationsManager);
 export default uiNotificationsManager;

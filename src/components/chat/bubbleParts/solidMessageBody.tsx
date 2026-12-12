@@ -40,13 +40,11 @@ export type SolidMessageBodyTranslationOptions = {
 
 export type CreateSolidMessageBodyOptions = {
   middleware?: Middleware,
-  // the chat the bubble is in, for a rich message's buttons
   chat?: Chat,
   richTextOptions?: WrapRichTextOptions,
   translation?: SolidMessageBodyTranslationOptions,
   reducedMotion?: Accessor<boolean>,
   scrollToElement?: (element: HTMLElement) => void,
-  // how a rich message meets the bubble: where the time floats, whether it starts with media
   onRichBubbleLayout?: (layout: RichMessageBubbleLayout) => void,
   onLayout?: (event: MessageTextLayoutEvent) => void,
   onReveal?: (event: MessageTextRevealEvent) => void,
@@ -162,8 +160,7 @@ function SolidMessageBody(props: {
     activeRequestKey = undefined;
     const generation = ++requestGeneration;
     setPendingTranslation(undefined);
-    // Returning to the source changes bubble height too. Keep it in the same
-    // scroll-preserving batch as translated results, without tracking display.
+    // Returning to source changes the bubble height too, so batch it with the same scroll preservation as a translation.
     if(untrack(display)) commit(generation, () => setDisplay(undefined));
     setLoading(false);
   };
@@ -179,8 +176,6 @@ function SolidMessageBody(props: {
       snapshot.message.mid,
       snapshot.sourceRevision
     ].join(':') : undefined;
-    // This value also gates the request, so pass the same flattened source to
-    // language detection instead of walking a rich block tree twice.
     const source = canDetect ? sourceText() : undefined;
     if(detectionKey && activeDetectionKey !== detectionKey) {
       activeDetectionKey = detectionKey;
@@ -395,7 +390,6 @@ function SolidMessageBody(props: {
   );
 }
 
-/** Stable Solid owner for the complete mutable message body inside a legacy bubble shell. */
 export function createSolidMessageBody(
   element: HTMLElement,
   initialSnapshot: SolidMessageBodySnapshot,
@@ -407,7 +401,6 @@ export function createSolidMessageBody(
   let disposed = false;
 
   element.classList.add(styles.Host);
-  // a selection in the text copies the message's own text and entities, as its Copy does
   setMessageTextSource(element, () => currentSnapshot.text);
 
   const disposeRender = render(() => (

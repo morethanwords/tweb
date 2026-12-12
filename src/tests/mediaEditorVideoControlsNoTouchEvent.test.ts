@@ -1,11 +1,5 @@
-/*
- * Desktop Safari, and Firefox without a touch screen, have no `TouchEvent`: a check written as
- * `e instanceof TouchEvent` throws there, and the video editor's timeline took no click, drag or hover -
- * no seeking and no cover frame.
- */
 import {afterEach, beforeEach, expect, test, vi} from 'vitest';
 
-// * the timeline's own module, without the editor around it
 vi.mock('@components/tooltip', () => ({default: vi.fn()}));
 vi.mock('@components/mediaEditor/context', () => ({SetVideoTimeFlags: {}, useMediaEditorContext: vi.fn()}));
 vi.mock('@components/mediaEditor/canvas/useVideoControlsCanvas', () => ({default: vi.fn()}));
@@ -25,7 +19,6 @@ afterEach(() => {
 
 function makeCropper() {
   const cropper = document.createElement('div');
-  // * the track between the two trim handles is 200 px wide and starts at 100 + a handle
   cropper.getBoundingClientRect = () => ({left: 100, width: 200 + 2 * HANDLE_WIDTH_PX} as DOMRect);
   return cropper;
 }

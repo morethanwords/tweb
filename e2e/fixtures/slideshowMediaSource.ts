@@ -11,15 +11,13 @@ const PHOTO_IDS = [1, 2, 3];
 const EMPTY_CAPTION: PageBlock.pageBlockPhoto['caption'] = {_: 'pageCaption', text: {_: 'textEmpty'}, credit: {_: 'textEmpty'}};
 
 /**
- * A slideshow of three photos drawn the two ways it is seen - an Instant View page, and a rich message
- * in a bubble, where it gets a frame - in the app's own styles inside a scrolling area, for a spec to
- * ask what the media viewer would close back into: the slide it was paged to may be one the
- * slideshow does not show.
+ * A slideshow of three photos drawn as an Instant View page and as a rich message in a bubble, in a scrolling area,
+ * for a spec to ask what the media viewer would close back into: the slide it was paged to may not be shown.
  */
 export function mountSlideshowMediaSource() {
   const scrollable = document.createElement('div');
   scrollable.className = 'scrollable scrollable-y';
-  // * one under the other: a bubble's row reaches across the whole width, over anything beside it
+  // one under the other: a bubble's row reaches across the whole width, over anything beside it
   scrollable.style.cssText = 'position:absolute;inset:0;z-index:2;display:flex;flex-direction:column;align-items:center;gap:40px;padding:20px;background:white;';
   document.body.append(scrollable);
 
@@ -53,12 +51,10 @@ export function mountSlideshowMediaSource() {
     host.style.cssText = 'width:480px;flex:0 0 480px;';
     let parent = host;
     if(surface === 'message') {
-      // * as a chat draws it: the blocks of a rich message in a bubble
       const bubble = document.createElement('div');
       bubble.className = 'bubble';
       parent = document.createElement('div');
       parent.className = styles.RichMessageWrapper;
-      // * the width a bubble's own layout gives it in a chat
       parent.style.width = '100%';
       bubble.append(parent);
       host.append(bubble);
@@ -79,7 +75,6 @@ export function mountSlideshowMediaSource() {
     }), parent);
   });
 
-  // * the press targets of the photos, in page order: what a click on one hands the viewer
   const media = (surface: SlideshowSurface) => [...hosts[surface].querySelectorAll<HTMLElement>('[role="button"]')];
 
   return {
@@ -87,7 +82,6 @@ export function mountSlideshowMediaSource() {
     /** For each photo, what the media viewer would do on closing with it current: fly into it, or fade. */
     closesInto(surface: SlideshowSurface) {
       return media(surface).map((ref) => {
-        // * the viewer's target and source, as instantView's onMediaClick and setMoverToTarget pick them
         const target = (ref.querySelector(':scope > .media-container-aspecter') || ref.lastElementChild) as HTMLElement;
         return !!getMediaSourceClip(target.parentElement, target.getBoundingClientRect()).canCloseInto;
       });

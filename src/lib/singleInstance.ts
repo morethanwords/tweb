@@ -33,10 +33,7 @@ const CHECK_INSTANCE_INTERVAL = 5000;
 const DEACTIVATE_TIMEOUT = 30000;
 const MULTIPLE_TABS_THRESHOLD = 20000;
 const IS_MULTIPLE_TABS_SUPPORTED = IS_SHARED_WORKER_SUPPORTED;
-// * a running (not deactivated) tab holds a Web Lock, which the browser lets go of once the tab is gone: that is how a
-// * tab with a worker of its own learns whether the tab of the instance it read is still there. Tabs side by side share
-// * a worker, so for it they are one instance and hold one lock between them. Tabs on the test servers keep instances
-// * of their own (the storage's `t_`), so locks of their own too
+// a running tab holds a Web Lock the browser lets go of once the tab is gone: that is how a tab with a worker of its own learns whether the tab of the instance it read is still there. Tabs side by side share a worker, so one lock between them; tabs on the test servers have instances and locks of their own
 const INSTANCE_LOCK = (Modes.test ? 't_' : '') + 'xt_instance_';
 const SHARED_INSTANCE_LOCK = INSTANCE_LOCK + 'shared';
 const getInstanceLock = (id: number) => INSTANCE_LOCK + id;
@@ -119,7 +116,7 @@ export class SingleInstance extends EventListenerBase<{
     this.clearDeactivateTimeout();
     this.deactivated = undefined;
     this.holdLock();
-    this.sendClientInterclient(); // * should work for both cases when 'tabs' or 'otherClient'
+    this.sendClientInterclient();
   }
 
   private holdLock() {
@@ -144,7 +141,6 @@ export class SingleInstance extends EventListenerBase<{
     }
   }
 
-  // * the last active instance names its account (t.me sends the user back to it): this one has another now
   public onAccountSwitch() {
     this.checkInstance();
   }
@@ -196,9 +192,7 @@ export class SingleInstance extends EventListenerBase<{
       return;
     }
 
-    // * whether the tab of an instance is still there its lock says, so a tab writes its instance when what it says
-    // * changes, not on every tick (a disk write every 5 s from every tab). Without Web Locks the time in it says that,
-    // * and it is written on every tick
+    // the lock says whether the tab of an instance is still there, so write only when it changes, not on every tick (a disk write every 5 s from every tab); without Web Locks the time in it says that and is written every tick
     const locks = navigator.locks;
     const isOwn = curInstance?.id === this.instanceId;
     const write = (claim: boolean) => {
@@ -211,8 +205,7 @@ export class SingleInstance extends EventListenerBase<{
     };
 
     if(IS_MULTIPLE_TABS_SUPPORTED) {
-      // * the tab active last names its account (t.me sends the user back to it): one in the background never takes
-      // * the place of another's
+      // the tab active last names its account (t.me sends the user back to it): one in the background never takes the place of another's
       write(!idle);
       return;
     }
@@ -229,7 +222,6 @@ export class SingleInstance extends EventListenerBase<{
       isAnotherAlive = !!curInstance && !isOwn && curInstance.time >= (time - MULTIPLE_TABS_THRESHOLD);
     }
 
-    // this.log('check instance', newInstance, curInstance)
     if(!idle || !isAnotherAlive) {
       write(true);
 

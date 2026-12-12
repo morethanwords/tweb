@@ -169,7 +169,7 @@ function addBlockMetrics(
   metrics: RichMessageMetrics,
   tableColumnsLimit: number
 ) {
-  // Desktop treats a cover as a presentation wrapper around its inner block.
+  // Desktop treats covers as presentation wrappers, so they consume neither a block nor a level of depth.
   if(block._ === 'pageBlockCover') {
     addBlockMetrics(block.cover, depth, metrics, tableColumnsLimit);
     return;
@@ -355,10 +355,6 @@ function hasDateFormat(pFlags: RichText.textDate['pFlags']) {
   return [...DATE_FORMAT_FLAGS].some((name) => pFlags[name as keyof typeof pFlags]);
 }
 
-/**
- * What a user may put on a button in a message of their own — a link, text to copy, someone's
- * profile, or nothing (desktop and WebA offer the same four). The rest act on a bot's message.
- */
 function validateAuthoredButtonType(type: InlineButtonType): RichMessageLimitError | undefined {
   switch(type._) {
     case 'inlineButtonTypeUrl':

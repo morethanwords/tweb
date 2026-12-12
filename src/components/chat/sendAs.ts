@@ -218,7 +218,6 @@ export default class ChatSendAs {
 
     this.buttons = buttons;
 
-    // if already opened
     this.btnMenu?.append(...this.buttons.map((button) => button.element));
   }
 
@@ -311,7 +310,6 @@ export default class ChatSendAs {
     const {container} = this;
     const chatId = peerId.toChatId();
     const result = (await modifyAckedPromise(this.getDefaultSendAs())).result;
-    // const result = Promise.resolve(this.getDefaultSendAs());
 
     const wasSkippingAnimation = skipAnimation;
     if(result instanceof Promise) {
@@ -403,11 +401,6 @@ export default class ChatSendAs {
   }
 
   public setPeerId(peerId?: PeerId) {
-    /* if(this.avatar) {
-      this.avatar.remove();
-      this.avatar = undefined;
-    } */
-
     this.middlewareHelper.clean();
     this.updatingPromise = undefined;
     this.peerId = peerId;

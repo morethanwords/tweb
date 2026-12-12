@@ -52,16 +52,6 @@ export default class ControlsHover extends EventListenerBase<{
 
         this.toggleControls();
       });
-
-      /* listenerSetter.add(player)('touchstart', () => {
-        showControls(false);
-      });
-
-      listenerSetter.add(player)('touchend', () => {
-        if(player.classList.contains('is-playing')) {
-          showControls();
-        }
-      }); */
     } else {
       listenerSetter.add(element)('mousemove', () => {
         this.showControls();

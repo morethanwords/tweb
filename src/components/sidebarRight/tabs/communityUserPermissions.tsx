@@ -130,7 +130,6 @@ const CommunityUserPermissions: Component = () => {
     const section = wrapSolidComponent(() => (
       <Section
         name="EditAdminWhatCanDo"
-        // filled in by attachAdminRightsCaption
         caption={true}
         contentProps={{ref: (element) => sectionContent = element}}
         nameRef={(element) => sectionTitle = element}

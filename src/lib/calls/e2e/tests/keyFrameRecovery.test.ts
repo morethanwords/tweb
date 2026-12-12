@@ -1,15 +1,3 @@
-/*
- * After the receive transform drops a video frame (fail-closed), it asks the
- * sender for a keyframe — at most once a second — and keeps asking on the
- * authenticated delta frames that follow until a keyframe gets through. The
- * dropped frames themselves stay dropped.
- *
- * Drives the worker's real `onrtctransform` with a transformer whose readable
- * this test feeds one frame at a time. A frame without `data` passes through
- * the transform untouched, so one is sent behind every real frame as a probe:
- * when it comes out, the frame before it has been fully handled.
- */
-
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 
 // The worker posts with `self.postMessage(msg)` (one arg); jsdom's needs a
@@ -28,8 +16,8 @@ import {GroupParticipant, PERM_ADD_USERS, PERM_REMOVE_USERS} from '../tlTypes';
 // Imported for its side effects: installs the `message` handler + onrtctransform.
 import '../encrypt.worker';
 
-const ALICE_ID = BigInt(95001); // the worker's user
-const BOB_ID = BigInt(95002); // a remote sender in the call
+const ALICE_ID = BigInt(95001);
+const BOB_ID = BigInt(95002);
 const ALICE_SEED = new Uint8Array(32).fill(0xb1);
 const BOB_SEED = new Uint8Array(32).fill(0xb2);
 const BOB_SSRC = 0x0a0b0c0d;
@@ -51,7 +39,6 @@ function participant(userId: bigint, key: PrivateKey): GroupParticipant {
 }
 
 interface Harness {
-  // Feed one frame and resolve once the transform is done with it.
   push(frame: any): Promise<void>;
   forwarded: any[];
   sendKeyFrameRequest: ReturnType<typeof vi.fn> | undefined;
@@ -94,8 +81,6 @@ function wireFrame(bytes: Uint8Array, extra: Record<string, unknown> = {}): any 
   return {data, getMetadata: () => ({synchronizationSource: BOB_SSRC}), ...extra};
 }
 
-// VP8: the payload header's lowest bit is 0 on a keyframe, 1 on a delta frame;
-// the codec header stays in the clear (10 bytes on a keyframe, 1 on a delta).
 const DELTA = new Uint8Array([0x01, 0x22, 0x33, 0x44, 0x55, 0x66]);
 const KEYFRAME = new Uint8Array([0x00, 0x9d, 0x01, 0x2a, 0x80, 0x02, 0xe0, 0x01, 0x00, 0x11, 0x22, 0x33]);
 
@@ -156,7 +141,6 @@ describe('video receive transform — keyframe requests after a drop', () => {
       if(t.sendKeyFrameRequest.mock.calls.length > before) requestsAt.push(ms);
     }
 
-    // 1 s, then doubling, capped at 10 s.
     expect(requestsAt).toEqual([0, 1000, 3000, 7000, 15000, 25000, 35000]);
   });
 
@@ -186,10 +170,9 @@ describe('video receive transform — keyframe requests after a drop', () => {
     await t.push(garbage());
     expect(t.sendKeyFrameRequest).toHaveBeenCalledTimes(1);
 
-    // Decryptable again, but the decoder has nothing to apply deltas to.
     now = start + 300;
     await t.push(await encryptFromBob(DELTA));
-    expect(t.sendKeyFrameRequest).toHaveBeenCalledTimes(1); // throttled
+    expect(t.sendKeyFrameRequest).toHaveBeenCalledTimes(1);
     now = start + 1300;
     await t.push(await encryptFromBob(DELTA));
     expect(t.sendKeyFrameRequest).toHaveBeenCalledTimes(2);
@@ -211,7 +194,6 @@ describe('video receive transform — keyframe requests after a drop', () => {
     const start = now;
     await t.push(garbage());
     now = start + 2000;
-    // A frame the browser reports as a keyframe ends the recovery.
     await t.push({...(await encryptFromBob(DELTA)), type: 'key'});
     now = start + 4000;
     await t.push(await encryptFromBob(DELTA));

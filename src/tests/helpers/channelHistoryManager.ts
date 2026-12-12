@@ -2,10 +2,6 @@ import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import type {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import {logger, LogTypes} from '@lib/logger';
 
-/**
- * A messages manager over the history of one channel (a supergroup: not a broadcast, not a forum, not restricted) with
- * its ids from `idsManager`: what a history load asks of the peers answered, `peers` over that; nothing else wired
- */
 export default function makeChannelHistoryManager(idsManager: AppMessagesIdsManager, peers: object = {}) {
   const manager = new AppMessagesManager();
   manager.clear(true);

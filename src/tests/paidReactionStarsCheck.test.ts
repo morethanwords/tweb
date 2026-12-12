@@ -25,15 +25,11 @@ function tap(chat: Chat, count = 1, sendAsPeerId?: PeerId) {
   return chat.sendReaction({message, reaction: paid, count, sendAsPeerId});
 }
 
-// * Each star tap holds its stars back until it is sent, and stars() is the balance less what is held back: the taps
-// * not sent yet were counted once more on top of the new one, so with 10 stars the 6th tap took the balance for short,
-// * called off the 5 waiting and opened the purchase popup
 describe('Chat.sendReaction: a star tap', () => {
   let chat: Chat;
   beforeEach(async() => {
     vi.useFakeTimers();
     showStarsPopup.mockClear();
-    // * the account's balance, as the stars store asks it
     rootScope.managers = makeStarsRootScope({stars: '' + BALANCE, ton: '0'}).managers as any;
     const stars = useStars();
     await vi.waitFor(() => expect(+stars()).toBe(BALANCE));
@@ -42,9 +38,7 @@ describe('Chat.sendReaction: a star tap', () => {
       stars,
       getMessageByPeer: () => message,
       managers: {appReactionsManager: {sendReaction: vi.fn(async(options: {onlyReturn?: boolean, reservationId?: string}) => {
-        // * a sent batch is paid for, which lets its reserve go
         if(!options.onlyReturn) releaseReservedStars(options.reservationId);
-        // * what the tap shows at once, before it is sent
         return {_: 'messageReactions', pFlags: {}, results: [{}]};
       })}}
     }) as Chat;
@@ -67,7 +61,6 @@ describe('Chat.sendReaction: a star tap', () => {
     expect(showStarsPopup).toHaveBeenCalledOnce();
   });
 
-  // * the star reaction popup picks whom the stars are sent as; a tap on the post's star then adds to them
   it('added to stars picked to be sent anonymously sends them all anonymously', async() => {
     await tap(chat, 5, SEND_PAID_REACTION_ANONYMOUS_PEER_ID);
     await tap(chat);

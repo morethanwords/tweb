@@ -1,6 +1,3 @@
-// The boot snapshot of an account the tab does not show: a message or a chat gone from it reaches the tab through the
-// shared worker, which leaves the event out of what the tab shows - its snapshot goes all the same, before that, so a
-// reload into that account shows no removed preview. The tab's own account's goes the same way, from the start on.
 import '@helpers/peerIdPolyfill';
 import rootScope from '@lib/rootScope';
 import {seedBootSnapshots, storedBootSnapshots} from '@/tests/helpers/bootSnapshots';
@@ -13,7 +10,6 @@ import {storeBootSnapshot} from '@lib/bootSnapshot/lock';
 vi.mock('@lib/accounts/accountController', () => ({default: {get: async() => ({})}}));
 vi.stubGlobal('fetch', () => new Promise(() => {}));
 
-// * the snapshot is off by default (`?snapshot=1`, or the kept flag): these are of a page that has it on
 beforeEach(() => {
   Modes.snapshot = true;
 });
@@ -28,15 +24,12 @@ test('a message or a chat gone from an account the tab does not show takes that 
     rootScope.addEventListener(event, heard);
     seedBootSnapshots();
     const made = getBootSnapshotEpoch();
-    // * the tab shows the first account
     await sendFromAccount(event, 2, [{}]);
     expect(storedBootSnapshots(), event).toEqual(['{}', null, '{}', '{}']);
     expect(isBootSnapshotEpoch(made), event).toBe(false);
   }
 
   expect(heard).not.toHaveBeenCalled();
-  // * nothing gone from it: kept - a migrated group the worker learns of again on every start included (the row a
-  // * migration takes goes with a `dialog_drop`)
   seedBootSnapshots();
   await sendFromAccount('dialog_unread', 2, [{}]);
   await sendFromAccount('dialog_migrate', 1, [{}]);
@@ -46,13 +39,11 @@ test('a message or a chat gone from an account the tab does not show takes that 
 test('one gone from the tab\'s own account, before its list has a page: its snapshot goes, and the one on the screen', async() => {
   const recheck = vi.fn();
   Object.defineProperty(window, 'tgBootSnapshot', {configurable: true, value: {recheck}});
-  // * what the tab does with them besides (the chats and messages it has cleared too) is not this test's
   const dispatch = vi.spyOn(rootScope, 'dispatchEventSingle').mockImplementation(() => {});
   try {
     for(const event of PREVIEW_REMOVAL_EVENTS) {
       seedBootSnapshots();
       recheck.mockClear();
-      // * as the worker sends it with the account, and without
       for(const accountNumber of [1, undefined]) {
         localStorage.setItem(getBootSnapshotKey(1), '{}');
         await sendFromAccount(event, accountNumber, [{}]);
@@ -79,7 +70,6 @@ test('the worker clearing an account\'s chats and messages (too long a gap to ca
   const dispatch = vi.spyOn(rootScope, 'dispatchEventSingle').mockImplementation(() => {});
   try {
     seedBootSnapshots();
-    // * the tab shows the first account
     await sendFromAccount('state_cleared', 2);
     expect(storedBootSnapshots()).toEqual(['{}', null, '{}', '{}']);
     for(const accountNumber of [1, undefined]) {
@@ -95,7 +85,6 @@ test('the worker clearing an account\'s chats and messages (too long a gap to ca
 test('a sign-out ending or Clear cache takes every snapshot as its event comes, before any list has a page, and the one on the screen', async() => {
   const recheck = vi.fn();
   Object.defineProperty(window, 'tgBootSnapshot', {configurable: true, value: {recheck}});
-  // * what the tab does on a sign-out besides (its storages, a reload) is not this test's
   const dispatch = vi.spyOn(rootScope, 'dispatchEventSingle').mockImplementation(() => {});
   try {
     for(const [name, arg] of [['logging_out', {accountNumber: 3}], ['widget_storage_delete', {accountNumber: 3}]] as const) {
@@ -106,7 +95,6 @@ test('a sign-out ending or Clear cache takes every snapshot as its event comes, 
       expect(recheck, name).toHaveBeenCalled();
     }
 
-    // * what widgets keep of one chat: not the whole cache
     seedBootSnapshots();
     await sendFromAccount('widget_storage_delete', 3, [{accountNumber: 3, peerId: 5}]);
     expect(storedBootSnapshots()).toEqual(['{}', '{}', '{}', '{}']);
@@ -116,8 +104,6 @@ test('a sign-out ending or Clear cache takes every snapshot as its event comes, 
   }
 });
 
-// * a snapshot is written by a tab with it on (`?snapshot=1`), which may have closed since: the tabs left, with it off,
-// * hear what takes it away
 test('with the snapshot off, what takes a snapshot away deletes one a tab with it on left; with none kept nothing is done, no lock taken', async() => {
   const dispatch = vi.spyOn(rootScope, 'dispatchEventSingle').mockImplementation(() => {});
   const request = vi.fn(() => Promise.resolve());
@@ -136,14 +122,12 @@ test('with the snapshot off, what takes a snapshot away deletes one a tab with i
       expect(storedBootSnapshots(), name).toEqual([null, null, null, null]);
     }
 
-    // * none kept: not even a lock
     localStorage.clear();
     request.mockClear();
     for(const name of [...PREVIEW_REMOVAL_EVENTS, 'logging_out', 'widget_storage_delete']) {
       await sendFromAccount(name, 2, [{accountNumber: 2}]);
     }
 
-    // * one kept of another account than the event's: left alone, no lock either
     localStorage.setItem(getBootSnapshotKey(3), '{}');
     await sendFromAccount('dialog_drop', 2, [{}]);
     expect(request).not.toHaveBeenCalled();
@@ -154,8 +138,6 @@ test('with the snapshot off, what takes a snapshot away deletes one a tab with i
   }
 });
 
-// * a tab with it on taking its first snapshot (none kept yet) on a worker of its own: a tab with it off clears the cache
-// * meanwhile - the capture, of the chats as they were, is not written, though there was no snapshot to delete
 test('with the snapshot off, what takes a snapshot away stops a capture another tab has under way, none kept yet', async() => {
   const dispatch = vi.spyOn(rootScope, 'dispatchEventSingle').mockImplementation(() => {});
   installWebLocks();
@@ -170,7 +152,6 @@ test('with the snapshot off, what takes a snapshot away stops a capture another 
       expect(storedBootSnapshots(), name).toEqual([null, null, null, null]);
     }
 
-    // * nothing taken away: written
     expect(await storeBootSnapshot(2, '42', '{}', getBootSnapshotEpoch())).toBe(true);
   } finally {
     removeWebLocks();

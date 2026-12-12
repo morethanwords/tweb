@@ -41,8 +41,7 @@ const FAILURE = {type: 'INTERNAL_SERVER_ERROR', code: 500};
 
 let dispose: () => void;
 
-// * a sign-in of its own for each test (the options are kept by whose managers asked): the same managers for
-// * every button of it
+// Passkey options are cached by manager identity, so use fresh managers for each sign-in.
 beforeEach(() => {
   mocks.managers = {
     apiManager: {getBaseDcId: mocks.getBaseDcId},
@@ -68,7 +67,6 @@ async function mount() {
   dispose?.();
   const container = document.createElement('div');
   document.body.append(container);
-  // * as the phone card has it: disabled while the number is being sent
   dispose = render(() => <PasskeyLoginButton disabled={false}/>, container);
   await flush();
   return container;
@@ -80,7 +78,6 @@ describe('passkey sign-in button', () => {
     mocks.initPasskeyLogin.mockRejectedValueOnce(FAILURE).mockResolvedValue(OPTIONS);
 
     expect((await mount()).querySelector('button')).toBeNull();
-    // * the next card with the button: the phone card after the QR one
     const container = await mount();
 
     expect(mocks.initPasskeyLogin).toHaveBeenCalledTimes(2);

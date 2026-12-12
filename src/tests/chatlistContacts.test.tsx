@@ -54,7 +54,7 @@ vi.mock('@lib/langPack', () => ({
 }));
 
 vi.mock('@helpers/windowSize', () => ({
-  default: {get height() { return 120; }} // → a page of two rows
+  default: {get height() { return 120; }}
 }));
 
 import {createChatlistContacts} from '@components/sidebarLeft/chatlistContacts';
@@ -99,7 +99,6 @@ describe('chat list contacts placeholder', () => {
 
     const inner = container.firstElementChild;
     expect(inner.className).toBe('sidebar-left-section no-delimiter');
-    // the gradient band separates the section from the chat list above it
     expect(inner.firstElementChild.className).toBe('gradient-delimiter');
 
     const content = inner.children[1];
@@ -117,7 +116,6 @@ describe('chat list contacts placeholder', () => {
 
     await flush();
 
-    // the only contact already has a dialog, so nothing is rendered
     expect(entry.added).toEqual([]);
     expect(placeholder.element.classList.contains('hide')).toBe(true);
   });
@@ -135,14 +133,12 @@ describe('chat list contacts placeholder', () => {
     const {placeholder, entry} = create([contactWithoutDialog, thirdContact, (4 as UserId).toPeerId(false)], []);
     await flush();
 
-    // 120px of window height fits two rows
     expect(entry.added).toEqual([contactWithoutDialog, thirdContact]);
 
     placeholder.loadMore();
     await flush();
     expect(entry.added).toHaveLength(3);
 
-    // nothing left to page through
     placeholder.loadMore();
     await flush();
     expect(entry.added).toHaveLength(3);
@@ -154,13 +150,11 @@ describe('chat list contacts placeholder', () => {
     await flush();
     expect(entry.added).toEqual([contactWithoutDialog]);
 
-    // the user wrote to them: the row belongs to the chat list now
     dialogs.push(contactWithoutDialog);
     await placeholder.processContact(contactWithoutDialog);
     expect(entry.deleted).toEqual([contactWithoutDialog]);
     expect(placeholder.element.classList.contains('hide')).toBe(true);
 
-    // ...and back again
     dialogs.length = 0;
     await placeholder.processContact(contactWithoutDialog);
     expect(entry.added).toEqual([contactWithoutDialog, contactWithoutDialog]);

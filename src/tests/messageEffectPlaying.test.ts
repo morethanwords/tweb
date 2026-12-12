@@ -10,7 +10,6 @@ let rootScope: typeof import('@lib/rootScope')['default'];
 
 beforeAll(async() => {
   vi.stubGlobal('IntersectionObserver', IntersectionObserverMock);
-  // * what the imports load on their own is not this test's business
   vi.stubGlobal('fetch', vi.fn(async() => new Response('', {status: 404})));
   ({fireMessageEffect} = await import('@components/chat/messageRender'));
   ({default: rootScope} = await import('@lib/rootScope'));

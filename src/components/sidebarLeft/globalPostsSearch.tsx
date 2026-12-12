@@ -61,37 +61,29 @@ export function GlobalPostsSearch(props: {
   // * here on this device's clock, which a correction of the server's offset meanwhile does not move
   const countedHere = new WeakSet<SearchPostsFlood>()
   const [results, setResults] = createSignal<HTMLElement[]>([])
-  // * the query the results shown are of: another one's come in with a crossfade
   const [resultsQuery, setResultsQuery] = createSignal<string>()
   const [placeholder, setPlaceholder] = createSignal(true)
   const [loading, setLoading] = createSignal(false)
   const [canShowButtonAfterEmpty, setCanShowButtonAfterEmpty] = createSignal(false)
-  // * the day's quota could not be checked: the Search button is offered instead of a spinner that never ends
   const [floodFailed, setFloodFailed] = createSignal(false)
   const middleware = createMiddleware()
   const isPremium = usePremium()
 
-  // * the pages of the query shown, each from where the one before ended, until one says there are no more: no rate
-  // * to go on from (Android), or nothing in it (tdesktop). Another query, or its first page asked for again, starts
-  // * anew, and what was asked for before answers no more - even when the same text has been typed again
   let paging: {lastMessage?: Message.message | Message.messageService, nextRate?: number, ended?: boolean} = {}
   const loadMore = (refetch = false, allowPaid = false) => {
     if(loading() && !refetch) return
     if(!props.query) return
-    // * a scroll only goes on with the pages shown: the first one may spend a free search of the day, so it is the
-    // * user's to ask for, unless the server says the query is free (`loadFlood`)
+    // Starting a search can spend the daily free quota. Scrolling may only page a search that has already started.
     if(refetch) paging = {}
     else if(!paging.lastMessage || paging.ended) return
     setLoading(true)
 
-    // * the first page of a query takes the place of what is shown, which stays until then
     const query = props.query
     const current = paging
     const isCurrent = () => current === paging
     const isFirstPage = !current.lastMessage
     const offsetId = current.lastMessage?.mid || 0
     const offsetPeerId = current.lastMessage?.peerId || NULL_PEER_ID
-    // * no page after all: what the query before found gives way, to what this one offers (a retry for Stars)
     const dropShown = () => {
       if(isFirstPage && isCurrent()) {
         batch(() => {
@@ -112,7 +104,6 @@ export function GlobalPostsSearch(props: {
       query: props.query,
       allowStars: allowPaid ? flood()?.stars_amount : 0
     }).then((res) => {
-      // * a query typed since answers for itself
       if(!isCurrent()) return
 
       if(allowPaid && !res.flood.pFlags.query_is_free) {
@@ -176,8 +167,6 @@ export function GlobalPostsSearch(props: {
 
   const loadFlood = () => {
     const myQuery = props.query
-    // * asked for the paging the query has just started: an answer that comes after the query changed (even when
-    // * the same text has been typed again since) or after its first page was asked for again answers no more
     const current = paging
     rootScope.managers.appMessagesManager.checkSearchPostsFlood(myQuery).then((res) => {
       if(current !== paging) return
@@ -207,7 +196,6 @@ export function GlobalPostsSearch(props: {
       setPlaceholder(true)
     }
     paging = {}
-    // * what the last query was loading answers no more (`loadMore`)
     setLoading(false)
     loadFlood()
   }))
@@ -220,7 +208,6 @@ export function GlobalPostsSearch(props: {
     const flood$ = flood()
     if(!flood$?.wait_till) return null
 
-    // * nothing left once it is over (and a clock set right while it runs out may jump past it); `now` ticks for either
     const serverTime = now()
     const left = flood$.wait_till - (countedHere.has(flood$) ? tsNow(true) : serverTime)
     return left > 0 ? wrapLeftDuration(left) : null

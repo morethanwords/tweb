@@ -68,7 +68,6 @@ export async function applyGiftCode(slug: string, button: HTMLElement, hide: () 
       });
       console.error('giftcode error', err);
     } else if(!isSessionLeaving(getManagersSession(managers))) {
-      // * a refusal that comes once the tab is on its way to another account would stand over that one
       toastError(err as ApiError, 'giftcode error');
     }
 
@@ -108,7 +107,6 @@ export default async function showGiftLinkPopup(
     dotsCanvas = canvas;
   }
 
-  // the table and the share line close the popup to walk somewhere else
   const [show, setShow] = createSignal(true);
   const deferredCloseCallbacks: (() => void)[] = [];
   const hideWithCallback = (callback: () => void) => {
@@ -245,7 +243,7 @@ export default async function showGiftLinkPopup(
           <PopupElement.FooterButton
             ref={(element) => confirmButton = element as HTMLButtonElement}
             callback={() => {
-              if(!canUseLink) { // the popup closes on its own
+              if(!canUseLink) {
                 return;
               }
 

@@ -207,7 +207,7 @@ const PasscodeSetContent: Component<{
     .open({
       onSubmit: (passcode) => {
         onChangeSecondStep(passcode);
-        passcode = ''; // forget
+        passcode = '';
       },
       buttonText: 'PasscodeLock.Next',
       inputLabel: 'PasscodeLock.EnterAPasscode'
@@ -220,7 +220,7 @@ const PasscodeSetContent: Component<{
       onSubmit: async(passcode, otherTab) => {
         if(passcode !== firstPasscode) throw {};
         await changePasscode(passcode);
-        passcode = ''; // forget
+        passcode = '';
         otherTab.slider.sliceTabsUntilTab(AppPasscodeLockTab, otherTab);
         otherTab.close();
 

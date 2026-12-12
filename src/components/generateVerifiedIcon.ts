@@ -4,7 +4,7 @@ export default function generateVerifiedIcon() {
   const span = document.createElement('span');
   span.classList.add('verified-icon');
 
-  const size = 26; // 24
+  const size = 26;
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttributeNS(null, 'viewBox', `0 0 ${size} ${size}`);
   svg.setAttributeNS(null, 'width', `${size}`);
@@ -19,13 +19,9 @@ export default function generateVerifiedIcon() {
   use2.setAttributeNS(null, 'href', '#verified-icon-check');
   use2.classList.add('verified-icon-check');
 
-  // svg.append(use, use2);
   svg.append(use2, use);
 
   span.append(svg);
 
   return span;
-  // const span = document.createElement('span');
-  // span.classList.add('verified-icon', 'tgico-verified_filled');
-  // return span;
 }

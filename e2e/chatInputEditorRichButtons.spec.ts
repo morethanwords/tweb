@@ -37,7 +37,6 @@ test.beforeEach(async({page}) => {
   await openEditor(page);
 });
 
-// layer 229: a button inside the text and a row of them, as a user puts them into a rich message
 test('draws buttons the way they will be sent and sends them as textButton and pageBlockButtonRow', async({page}) => {
   await setDocument(page, [
     {type: 'paragraph', content: [
@@ -54,10 +53,8 @@ test('draws buttons the way they will be sent and sends them as textButton and p
   expect(await page.evaluate(() => window.chatInputEditorHarness.mode())).toBe('rich');
   const inline = page.locator('.chat-input-rich-button:not([data-button-row] *)');
   await expect(inline).toHaveText('the docs');
-  // where a link button leads is shown on hover, as on desktop
   await expect(inline).toHaveAttribute('title', 'https://core.telegram.org');
   const rowButtons = page.locator('[data-button-row] .chat-input-rich-button');
-  // the label, apart from the corner icon a row's button wears for its type, as the message draws it
   await expect(rowButtons.locator('[class*="PageButtonLabel"]')).toHaveText(['Copy', 'Soon']);
   await expect(rowButtons.nth(0).locator('.tgico')).toHaveCount(1);
   await expect(rowButtons.nth(1).locator('.tgico')).toHaveCount(0);
@@ -107,7 +104,6 @@ test('crosses an inline button with one arrow press', async({page}) => {
   expect((await page.evaluate(() => window.chatInputEditorHarness.selection())).from).toBe(position);
 });
 
-// a quote of paragraphs folds in a rich message too, the quote holding a list does not
 test('offers folding only on a rich quote that a pageBlockBlockquote can carry', async({page}) => {
   await setDocument(page, [
     {type: 'heading', attrs: {level: 2}, content: [{type: 'text', text: 'Rich'}]},
@@ -134,8 +130,6 @@ test('offers folding only on a rich quote that a pageBlockBlockquote can carry',
   expect(blocks[2]).toMatchObject({_: 'pageBlockBlockquoteBlocks'});
 });
 
-// a button is a real button: Tab reaches it, Enter and Space press it (its box opens — that needs
-// the popup graph, which this page stubs), and the editor leaves those keys alone
 test('presses a button from the keyboard without the editor taking the key', async({page}) => {
   await setDocument(page, [{type: 'paragraph', content: [
     {type: 'text', text: 'A'},
@@ -147,7 +141,6 @@ test('presses a button from the keyboard without the editor taking the key', asy
   const chip = page.locator('.chat-input-rich-button');
   await chip.evaluate((element) => {
     (window as any).chipPresses = 0;
-    // stands in for the box; the chip's own listener opens it
     element.addEventListener('click', (event) => {
       ++(window as any).chipPresses;
       event.stopImmediatePropagation();

@@ -6,11 +6,6 @@ import ChatContextMenu from '@components/chat/contextMenu';
 import {ChatType} from '@components/chat/chatType';
 import type {Chat as MTChat, Message} from '@layer';
 
-/**
- * A public supergroup opened from a link, where the right to send is there (canSend) but the composer's place holds
- * "Join" while the user is not in it — or, with `joined`, the same group after joining; `threadId` opens a channel
- * post's comments, which take a reply without joining
- */
 function setup({joined = false, threadId}: {joined?: boolean, threadId?: number} = {}) {
   const peerId = (-100).toPeerId();
   const peer = {

@@ -1,9 +1,8 @@
 import I18n from '@lib/langPack';
 import lang from '@/lang';
 
-// the guard-bot strings mix positional arguments with a link slot, which superFormatter fills from a
-// separate argument — a mismatch there would silently swap the chat and the bot in the disclaimer
 describe('guard bot strings', () => {
+  // superFormatter fills the terms link from its own argument alongside the positional chat and bot names.
   const render = (input: string, args: any[]) => {
     return I18n.superFormatter(input, args)
     .map((node) => typeof(node) === 'string' ? node : (node as HTMLElement).outerHTML ?? '')

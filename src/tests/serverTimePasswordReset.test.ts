@@ -1,7 +1,3 @@
-// * A requested reset of the two-step verification password is due on a date of the server's: until the server's
-// * clock reaches it the screen says how long is left, and only then offers the reset, whatever this device's clock
-// * says.
-
 import '@/tests/mocks/langPackKeys';
 import type {AccountPassword} from '@layer';
 import type * as ForgotPassword from '@components/sidebarLeft/tabs/2fa/forgotPasswordLink';

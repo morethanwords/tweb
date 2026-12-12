@@ -22,7 +22,7 @@ const CELL_HEIGHT = 40;
 const MONTH_LABEL_HEIGHT = 40;
 const WEEKDAY_HEIGHT = 40;
 const ROW_GAP = 4;
-const SCROLL_BUFFER_PX = 200; // extra rows rendered above/below viewport for smooth scrolling
+const SCROLL_BUFFER_PX = 200;
 
 const getMaxScheduleDate = (now: number) => {
   const date = new Date(now);
@@ -46,9 +46,6 @@ const dayKeyFromTimestamp = (ts: number) => {
   return dayKey(d);
 };
 
-// Weekend days for the user's locale, mapped to JS Date.getDay() convention
-// (0=Sun ... 6=Sat). Uses the Intl.Locale weekInfo extension when available
-// (Chrome 130+, Safari 17+, Firefox 124+) so locales like he-IL get Fri+Sat.
 let weekendDaysCache: Set<number> | undefined;
 function getWeekendDays(): Set<number> {
   if(weekendDaysCache) return weekendDaysCache;
@@ -60,7 +57,6 @@ function getWeekendDays(): Set<number> {
     };
     const info = typeof locale.getWeekInfo === 'function' ? locale.getWeekInfo() : locale.weekInfo;
     if(info && Array.isArray(info.weekend)) {
-      // Intl spec: 1=Mon ... 7=Sun. Map to JS getDay(): 7→0 (Sunday), others unchanged.
       weekendDaysCache = new Set(info.weekend.map((d) => d % 7));
       return weekendDaysCache;
     }
@@ -83,36 +79,18 @@ export type DatePickerPopupOptions = {
   sendTodayLangKey?: LangPackKey,
   sendDateLangKey?: LangPackKey,
   minSendDateLangKey?: LangPackKey,
-  // suggest-post extra
   minTimeDate?: Date,
-  // the clock the bounds are set and `minTimeDate` is kept by while the popup is open, in ms: the device's unless the
-  // dates are the server's
+  // Supply milliseconds on the same clock as minTimeDate. Server-dated bounds need the server clock while the picker stays open.
   now?: () => number,
-  // Slot for caller-provided extras inside the popup body, rendered AFTER the
-  // calendar scrollable. Used by feature-specific wrappers (e.g. the schedule
-  // sending popup adds a "Repeat" row here). Kept as a thunk so the JSX is
-  // evaluated lazily inside the popup's Solid context.
   bodyAfter?: () => JSX.Element,
-  // Slot for caller-provided controls in the header, rendered BEFORE the
-  // date picker's own navigation controls.
   headerActions?: () => JSX.Element,
-  // Slot for caller-provided extra footer buttons, rendered AFTER the primary
-  // confirm button (e.g. "Send when online" secondary button).
   footerAfter?: () => JSX.Element,
-  // — port: per-day media thumbnails (jump-to-date in chat) —
   peerId?: PeerId,
   threadId?: number,
   mediaFilter?: MessagesFilter['_'],
-  // — port: multi-date (range) selection mode —
-  // `multiSelect` makes the popup OPEN already in range-pick mode.
-  // `canMultiSelect` shows the toggle button in the header (auto-on if onPickRange is set).
   multiSelect?: boolean,
   canMultiSelect?: boolean,
   onPickRange?: (fromTimestamp: number, toTimestamp: number) => void,
-  // Override the primary footer button while multi-select is active. Lets a
-  // caller (e.g. jump-to-date in chat) replace the default "Jump to Date"
-  // primary action with a danger one like "Clear History" without leaking
-  // any of that domain logic into the picker itself.
   multiSelectAction?: {
     langKey: LangPackKey,
     isDanger?: boolean,
@@ -126,13 +104,12 @@ export type DatePickerPopupOptions = {
 
 export const DATE_PICKER_POPUP_KIND = Symbol('date-picker-popup');
 
-// A grid cell is either a real day or an alignment spacer.
 type CellModel =
   | {kind: 'day', date: Date, timestamp: number, disabled: boolean}
   | {kind: 'spacer', key: string};
 
 type MonthSection = {
-  date: Date,             // first day of the month, time stripped
+  date: Date,
   key: string,
   cells: CellModel[],
   rows: number,
@@ -154,8 +131,6 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
   }
 
   if(opts.minTimeDate) {
-    // Seed the inputs no lower than the earliest selectable minute, so the popup
-    // opens with Confirm enabled (the current minute's :00 may already be past).
     const minInit = earliestSelectableMinuteMs(opts.minTimeDate.getTime(), now());
     if(initDate.getTime() < minInit) initDate.setTime(minInit);
   }
@@ -171,9 +146,6 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
     const [selectionStart, setSelectionStart] = createSignal<Date | null>(null);
     const [selectionEnd, setSelectionEnd] = createSignal<Date | null>(null);
 
-    // Runtime multi-select state. `multiSelect` opens the popup already in
-    // range mode. The toggle button is opt-in per-callsite via either
-    // `canMultiSelect: true` or by providing an `onPickRange` callback.
     const [multiSelectActive, setMultiSelectActive] = createSignal(!!opts.multiSelect);
     const showMultiSelectToggle = !!(opts.canMultiSelect || opts.onPickRange || opts.multiSelectAction);
 
@@ -181,20 +153,14 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
       batch(() => {
         const next = !multiSelectActive();
         setMultiSelectActive(next);
-        // Clear any range / pick when toggling so the new mode starts fresh.
         setSelectionStart(null);
         setSelectionEnd(null);
       });
     }
 
-    // Scroll state — fed from PopupElement.Scrollable's onScroll callback
     const [scrollTop, setScrollTop] = createSignal(0);
     const [viewportHeight, setViewportHeight] = createSignal(0);
 
-    // Per-day media cache (filled lazily as months scroll into view).
-    // Stores the most recent media-bearing message of each day; the cell
-    // renderer hands the whole message to wrapReplyMedia so photos, videos,
-    // gifs, stickers and round videos all draw correctly.
     const [mediaByDay, setMediaByDay] = createSignal<Map<string, Message.message>>(new Map());
     const requestedMonths = new Set<string>();
 
@@ -210,7 +176,6 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
     maxMonth.setDate(1);
     maxMonth.setHours(0, 0, 0, 0);
 
-    // Time inputs — the shared HH:MM pair (see @components/timeInputs)
     const timeInputs = opts.withTime ? createTimeInputs({
       listenerSetter,
       hours: initHours,
@@ -218,13 +183,8 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
     }) : undefined;
     const hoursValue = () => timeInputs?.hours() ?? padTime(initHours);
     const minutesValue = () => timeInputs?.minutes() ?? padTime(initMinutes);
-    // * the time picked on the day picked
     const pickedTime = () => timeOnDay(selectedDate(), +hoursValue() || 0, +minutesValue() || 0);
 
-    // ─────────────────────────────────────────────────────────────────────────
-    // Build the chronological list of month sections (oldest → newest).
-    // Heights are pre-computed so we can virtualize without a layout pass.
-    // ─────────────────────────────────────────────────────────────────────────
     const monthSections: MonthSection[] = (() => {
       const list: MonthSection[] = [];
       const cursor = new Date(minMonth);
@@ -233,8 +193,6 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
       while(cursor <= maxMonth) {
         const cells = buildMonthCells(cursor);
         const rows = Math.ceil(cells.length / 7);
-        // row-gap only sits BETWEEN rows in the grid (not above the first row),
-        // so for `rows` rows we add `rows - 1` gaps.
         const height =
           MONTH_LABEL_HEIGHT +
           WEEKDAY_HEIGHT +
@@ -255,15 +213,12 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
       return list;
     })();
 
-    // Each month is a self-contained block: only its own days, with blank
-    // spacer cells filling the gaps before the 1st and after the last day.
     function buildMonthCells(month: Date): CellModel[] {
       const cells: CellModel[] = [];
       const firstDate = new Date(month);
       firstDate.setHours(0, 0, 0, 0);
       const monthKeyStr = monthKey(firstDate);
 
-      // Leading padding (Mon-first week). Sunday=0 ⇒ 6 leading; Mon=1 ⇒ 0; etc.
       let leading = firstDate.getDay() - 1;
       if(leading === -1) leading = 6;
 
@@ -271,7 +226,6 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
         cells.push({kind: 'spacer', key: `${monthKeyStr}-pre-${i}`});
       }
 
-      // Days of the month.
       const dayCursor = new Date(firstDate);
       do {
         cells.push({
@@ -283,7 +237,6 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
         dayCursor.setDate(dayCursor.getDate() + 1);
       } while(dayCursor.getDate() !== 1);
 
-      // Trailing padding to complete the final week row.
       const remainder = cells.length % 7;
       if(remainder) {
         for(let i = remainder; i < 7; ++i) {
@@ -303,7 +256,6 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
       monthSections.findIndex((m) => m.key === monthKey(initDate))
     );
 
-    // Visible window (for virtualization).
     const visibleSections = createMemo(() => {
       const top = scrollTop();
       const bottom = top + Math.max(viewportHeight(), CELL_HEIGHT * 6);
@@ -330,7 +282,6 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
       if(!monthSections.length) return undefined;
       const top = scrollTop();
       const vh = viewportHeight();
-      // Fall back to top-of-viewport while we don't have a measured height yet.
       const probe = vh > 0 ? top + vh / 2 : top + 1;
       for(const m of monthSections) {
         if(m.offset + m.height > probe) return m;
@@ -338,7 +289,6 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
       return monthSections[monthSections.length - 1];
     });
 
-    // ─── visible-month index helpers for the up/down arrows ────────────────
     const isPrevDisabled = createMemo(() => {
       const top = topMostSection();
       return !top || top.key === monthSections[0]?.key;
@@ -350,8 +300,7 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
 
     function scrollToSection(section: MonthSection, smooth = true) {
       if(!scrollableHostRef) return;
-      // Use the host element directly — Scrollable's setScrollPositionSilently
-      // would suppress the scroll event we need to update reactive state.
+      // The month strip follows scroll events. Scrollable's silent setter would move the viewport without updating the visible month.
       scrollableHostRef.scrollTo({
         top: section.offset,
         behavior: smooth ? smoothScrollBehavior() : 'auto'
@@ -378,7 +327,7 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
 
       requestedMonths.add(section.key);
 
-      // Last day of the section's month (server returns messages ≤ offset_date).
+      // The server returns messages at or before offset_date, so the month's request starts at the end of its last day.
       const lastDay = new Date(section.date);
       lastDay.setMonth(lastDay.getMonth() + 1);
       lastDay.setDate(0);
@@ -410,13 +359,10 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
 
         if(added) setMediaByDay(next);
       } catch(err) {
-        // Swallow — the calendar still works without thumbnails.
-        // Re-mark as not-requested so a later visit may retry.
         requestedMonths.delete(section.key);
       }
     }
 
-    // Kick off media fetches for any visible section we haven't requested yet.
     createEffect(() => {
       if(!opts.peerId) return;
       const sections = visibleSections();
@@ -427,7 +373,6 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
       }
     });
 
-    // ─── selected day count (multi-select only) ───────────────────────────
     const selectedDayCount = createMemo<number>(() => {
       const start = selectionStart();
       if(!start) return 0;
@@ -437,7 +382,6 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
       return Math.round(ms / (24 * 60 * 60 * 1000)) + 1;
     });
 
-    // ─── title (month name, or "N days selected" when multi-select active) ─
     const monthTitleEl = createMemo<JSX.Element>(() => {
       if(multiSelectActive() && selectedDayCount() > 0) {
         return i18n('Calendar.SelectedDays', [selectedDayCount()]);
@@ -453,7 +397,6 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
       }).element;
     });
 
-    // ─── weekday names ─────────────────────────────────────────────────────
     // Resolved as plain strings so the same names can be inserted into every
     // month section. (HTMLElement nodes can only live in ONE place in the DOM,
     // so reusing IntlDateElement-created nodes would leave all but the last
@@ -473,9 +416,6 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
       return out;
     })();
 
-    // ─── confirm label / disabled state ────────────────────────────────────
-    // Color of the primary footer button — danger only when a multi-select
-    // action explicitly opts into it (e.g. Clear History in chat).
     const confirmColor = createMemo<'primary' | 'danger'>(() => {
       if(multiSelectActive() && opts.multiSelectAction?.isDanger) return 'danger';
       return 'primary';
@@ -531,7 +471,7 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
       onCleanup(() => clearInterval(interval));
     }
     const effectiveMinTime = createMemo(() => {
-      nowMinute(); // dependency: re-evaluate at each minute boundary
+      nowMinute();
       return opts.minTimeDate ?
         new Date(earliestSelectableMinuteMs(opts.minTimeDate.getTime(), now())) :
         new Date();
@@ -539,10 +479,6 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
 
     const isConfirmDisabled = createMemo(() => {
       if(multiSelectActive()) {
-        // multiSelectAction enables the button as soon as one day is picked
-        // (single-day range = same day for both endpoints). onPickRange wants
-        // an explicit two-endpoint range. With neither, fall back to single
-        // pick — also enabled with one click.
         if(opts.onPickRange) {
           return !selectionStart() || !selectionEnd();
         }
@@ -562,7 +498,6 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
       return sendDate.getDate() === minTime.getDate();
     });
 
-    // ─── cell click handling ───────────────────────────────────────────────
     function onCellClick(cell: CellModel) {
       if(cell.kind !== 'day') return;
       if(cell.disabled) return;
@@ -572,11 +507,9 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
           const start = selectionStart();
           const end = selectionEnd();
           if(!start || (start && end)) {
-            // First click, or third click after a complete pair → start a new range.
             setSelectionStart(cell.date);
             setSelectionEnd(null);
           } else {
-            // Second click → close the range. Swap if user picked an earlier date.
             if(cell.date < start) {
               setSelectionStart(cell.date);
               setSelectionEnd(start);
@@ -597,9 +530,6 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
         const start = selectionStart();
         if(!start) return;
 
-        // multiSelectAction takes priority: lets a caller fully replace the
-        // primary action while in multi-select (Clear History in chat, etc.).
-        // Single-day pick is treated as a 1-day range (to defaults to start).
         if(opts.multiSelectAction) {
           const end = selectionEnd() || start;
           const from = new Date(start);
@@ -624,7 +554,6 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
           return opts.onPickRange(from.getTime() / 1000 | 0, to.getTime() / 1000 | 0);
         }
 
-        // Neither range nor action callback — fall back to single-pick on the start.
         return opts.onPick(start.getTime() / 1000 | 0);
       }
 
@@ -636,19 +565,12 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
       opts.onPick(undefined);
     }
 
-    // Footer (with the primary confirm button) is now ALWAYS rendered — the
-    // popup never auto-confirms on a single cell click, so the user always
-    // needs an explicit "Jump to Date" / "Save" / "N days selected" button to
-    // commit the pick. The two extra side buttons stay opt-in.
-
-    // ─── scroll plumbing ───────────────────────────────────────────────────
     const onScroll = () => {
       if(!scrollableContextRef) return;
       setScrollTop(scrollableContextRef.scrollPosition);
     };
 
     onMount(() => {
-      // Defer to after first layout so the scrollable has its real dimensions.
       queueMicrotask(() => {
         if(scrollableContextRef) {
           setViewportHeight(scrollableContextRef.clientSize);
@@ -667,18 +589,10 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
       listenerSetter.removeAll();
     });
 
-    // ─── per-cell state derivation (only meaningful for kind: 'day' cells) ─
-    // In multi-select mode the visual is built from three classes:
-    //   .in-range          — solid bar background (covers endpoints + middle)
-    //   .range-edge-left   — round the left edge of the bar (row start or range start)
-    //   .range-edge-right  — round the right edge of the bar (row end or range end)
-    // .active is reserved for single-pick mode and the partial (start-only) state.
     function isCellSelected(cell: CellModel & {kind: 'day'}): boolean {
       if(multiSelectActive()) {
         const start = selectionStart();
         if(!start) return false;
-        // Both endpoints visually render as filled primary circles; the .in-range
-        // bar paints only the cells BETWEEN them (via the .range-edge-* clipping).
         if(cell.date.getTime() === start.getTime()) return true;
         const end = selectionEnd();
         if(end && cell.date.getTime() === end.getTime()) return true;
@@ -711,10 +625,6 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
       return !isCellInRange(next);
     }
 
-    // The actual range start/end endpoints — different from edge-left/right,
-    // which also fire for row boundaries. Endpoints clip the bar at the cell
-    // center (where the .active circle sits); row-boundary non-endpoints round
-    // the bar's outer edge.
     function isCellRangeStart(cell: CellModel & {kind: 'day'}): boolean {
       if(!multiSelectActive()) return false;
       const start = selectionStart();
@@ -809,7 +719,7 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
                     const edgeRight = createMemo(() => isCellRangeEdgeRight(cell, index(), section.cells));
                     const rangeStart = createMemo(() => isCellRangeStart(cell));
                     const rangeEnd = createMemo(() => isCellRangeEnd(cell));
-                    const cellWeekend = isWeekend(cell.date); // static per cell
+                    const cellWeekend = isWeekend(cell.date);
 
                     return (
                       <button
@@ -904,13 +814,8 @@ export default function showDatePickerPopup(opts: DatePickerPopupOptions): void 
   ));
 }
 
-// Local helper alias to keep the contextRef typing tidy.
 type ScrollableContextValueOrUndefined = ScrollableContextValue | undefined;
 
-// Renders the media thumbnail for a single day cell using the shared reply-style
-// media renderer (so photos, videos, gifs, stickers and round videos all work).
-// `createMiddleware()` registers its own onCleanup so an unmount mid-fetch
-// cancels the pending wrap.
 function DayMediaThumb(props: {message: Message.message, size: number}) {
   let containerRef: HTMLDivElement;
   const middleware = createMiddleware().get();

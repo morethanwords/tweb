@@ -5,17 +5,6 @@ import pause from '@helpers/schedulers/pause';
 import type {Message} from '@layer';
 import '@helpers/peerIdPolyfill';
 
-/**
- * What a chat's messages seen sends to read them.
- *
- * A message read once it is seen waits for the window's focus first. When the list had no message of the chat's own
- * left by then (the one seen deleted meanwhile), working out how far to read threw, and the read of this chat, latched
- * on the promise that threw, was never sent again until the chat changed. Nothing that throws there keeps it latched.
- *
- * A mention seen reads the message it is in. A service message that mentions the user and takes no reactions threw
- * as it was rendered, looking for the message its reactions live on, and the bubble was lost.
- */
-
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 let idleController: typeof import('@helpers/idleController').default;
 
@@ -48,7 +37,6 @@ function makeHarness({historyMaxId = (): number => 4} = {}) {
     managers: {appMessagesManager: {readHistory, readMessages}},
     log: Object.assign(vi.fn(), {error: vi.fn(), warn: vi.fn()}),
     scrollable: {loadedAll: {bottom: true}},
-    // * no message of the chat's own is in the list
     bubbleGroups: {groups: []},
     observer: {observe: vi.fn(), unobserve: vi.fn()},
     unreaded: new Map(),
@@ -58,7 +46,6 @@ function makeHarness({historyMaxId = (): number => 4} = {}) {
     getMiddleware: () => () => true
   });
 
-  // * a message rendered unread, then seen
   const see = (mid: number) => {
     const bubble = document.createElement('div');
     harness.setUnreadObserver('history', bubble, mid);
@@ -75,7 +62,6 @@ afterEach(() => {
 describe('a message seen reads the chat', () => {
   test('when the list has no message of the chat left by the focus, the chat is read up to it', async() => {
     const {harness, readHistory, see, focus} = makeHarness();
-    // * the only unread message, seen while the window had no focus: deleted before it came back
     see(5);
     focus();
     await pause(0);

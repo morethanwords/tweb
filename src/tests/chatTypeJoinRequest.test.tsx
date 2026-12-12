@@ -4,7 +4,6 @@ import {getMiddleware} from '@helpers/middleware';
 import ListenerSetter from '@helpers/listenerSetter';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 
-// * the copy of the worker's chats the tab reads
 const {mirroredChats, apiManagerProxy} = vi.hoisted(() => {
   const mirroredChats = {} as Record<string, Chat>;
   return {mirroredChats, apiManagerProxy: {getChat: (id: ChatId) => mirroredChats[id]}};
@@ -18,7 +17,6 @@ beforeAll(async() => {
   stubBrowserGlobals();
   ChatType = (await import('@components/sidebarRight/tabs/chatType')).default;
   ({renderSolidJSTab} = await import('@components/solidJsTabs/scaffoldSolidJSTab'));
-  // * what the app's root registers, as far as the tab uses it
   (await import('@lib/solidjs/hotReloadGuardProvider')).registerHotReloadGuard({apiManagerProxy} as any);
 }, 60_000);
 
@@ -84,7 +82,6 @@ async function open(chat: Partial<Chat.channel>) {
   };
 }
 
-// * a group's type screen opens with the group's settings as they are, and has nothing to save until one is changed
 describe('a group\'s type screen', () => {
   test('shows a public group\'s approval of new members on, with nothing to save', async() => {
     const shown = await open({username: 'publicgroup', pFlags: {join_request: true}});

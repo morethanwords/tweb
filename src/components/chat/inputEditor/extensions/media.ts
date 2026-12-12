@@ -922,8 +922,6 @@ export const ChatRichMedia = Node.create({
         item: ChatInputRichMediaUploadItem | undefined,
         row?: boolean
       ) {
-        // a file or an audio shows its upload itself, as a bubble's does: only a failed one gets the
-        // actions here
         if(row && item?.state !== 'error') {
           removeUploadState(container);
           return;
@@ -1164,8 +1162,6 @@ export const ChatRichMedia = Node.create({
         const videoDocument = previewBlock?._ === 'pageBlockVideo' ?
           documents.find((document) => String(document.id) === String(previewBlock.video_id)) :
           undefined;
-        // a file or an audio: the document row, drawn as a bubble draws one; while it uploads, from the
-        // local file its upload was prepared with, the upload shown and cancelled by the row itself
         const rowBlock = isDocumentRowBlock(previewBlock) ? previewBlock : undefined;
         const uploadingFileName = rowBlock && uploadItem?.document ? uploadItem.uploadingFileName : undefined;
         const rowDocument = rowBlock && (uploadingFileName ? uploadItem.document : getRowDocument(rowBlock));
@@ -1269,8 +1265,6 @@ export const ChatRichMedia = Node.create({
           const middleware = middlewareHelper.get();
           const message = getRowMessage(rowDocument, rowBlock._ === 'pageBlockAudio', uploadingFileName);
           void import('@components/wrappers/document').then(async({default: wrapDocument}) => {
-            // the document and its upload come with the message, as a bubble's do: whatever replaces
-            // the message replaces the document the row plays and shows
             const element = await wrapDocument({
               message,
               middleware,
@@ -1280,7 +1274,6 @@ export const ChatRichMedia = Node.create({
             if(middleware()) container.append(element);
           }).catch((): void => {});
         } else if(rowBlock) {
-          // its upload is being prepared again: the row comes with it
         } else {
           const fallback = document.createElement('span');
           fallback.className = 'chat-input-rich-media-fallback';
@@ -1412,7 +1405,6 @@ export const ChatRichMedia = Node.create({
           if(entry.previewUrl) {
             record.releasePreviewUrl = retainRichMediaPreviewUrl(entry.previewUrl);
           }
-          // a file or an audio is a document row, drawn as the page draws one
           const row = isDocumentRowBlock(item);
           itemElement.className = classNames(
             'chat-input-rich-media-item',
@@ -1729,7 +1721,6 @@ export const ChatRichMedia = Node.create({
         first: ChatInputRichMediaUploadItem[],
         second: ChatInputRichMediaUploadItem[]
       ) {
-        // a row prepared again for its upload is drawn anew, from its new local document
         return first.length === second.length && first.every((item, index) => (
           item.id === second[index]?.id &&
           item.type === second[index]?.type &&
@@ -1923,9 +1914,8 @@ export const ChatRichMedia = Node.create({
           renderedItems.some((record) => {
             const index = Number(record.element.dataset.index);
             if(!Number.isInteger(index) || items[index]?._ !== record.itemType) return true;
-            // a row goes on as drawn, as a bubble's does once sent, unless it was never drawn or the
-            // server's document brings a picture the local one had not
             const item = items[index];
+            // Rebuild the document row if the server gives it a thumbnail that the provisional upload row could not show.
             return isDocumentRowBlock(item) && (!getDrawnRow(record) || !!getRowDocument(item)?.thumbs?.length);
           })
         ) return false;
@@ -1949,7 +1939,6 @@ export const ChatRichMedia = Node.create({
           syncRenderedMediaSpoiler(record, items[index]);
           const item = items[index];
           if(isDocumentRowBlock(item)) {
-            // the server's document in place of the local one, as a bubble swaps it in once sent
             const document = getRowDocument(item);
             const row = getDrawnRow(record);
             if(row.classList.contains('audio')) {
@@ -2002,8 +1991,6 @@ export const ChatRichMedia = Node.create({
           syncRenderedMediaMetadata();
           if(uploadStateChanged) updateUploadStateOverlays();
         } else if(reconcileSlideshowUploadTransition(previousNode)) {
-          // The slideshow root and unaffected slides stay mounted while a
-          // provisional upload slide is inserted, replaced, or cancelled.
         } else if(!preserveCompletedUpload(previousNode)) {
           renderMedia();
         }
@@ -2017,7 +2004,6 @@ export const ChatRichMedia = Node.create({
           if(detail.uploadId !== `${node.attrs.uploadId || ''}`) return;
           const previousItems = liveUploadItems;
           liveUploadItems = detail.items;
-          // a row prepared again for its upload is drawn anew, from its new local document
           if(!uploadItemsHaveSameShape(previousItems, detail.items)) renderMedia();
           else updateUploadStateOverlays();
         }

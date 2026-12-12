@@ -2,12 +2,6 @@ import '@helpers/peerIdPolyfill';
 import type {Chat, User, UserFull} from '@layer';
 import pause from '@helpers/schedulers/pause';
 
-/*
- * Members added to a chat are told of every refusal, and a channel's are never bots: a channel takes a bot as
- * an admin only (the server answers USER_BOT), so nothing is sent for one, as in tdesktop - a single bot is
- * offered to be made an admin where admins can be added, more of them are refused with the reason.
- */
-
 const mocks = vi.hoisted(() => ({
   toastNew: vi.fn(),
   confirmationPopup: vi.fn(() => Promise.resolve()),
@@ -26,7 +20,6 @@ vi.mock('@components/popups/addBotToChat', () => ({openBotAdminEditor: mocks.ope
 vi.mock('@components/popups/pickUser', () => ({default: vi.fn()}));
 vi.mock('@components/chat/giveaway', () => ({DelimiterWithText: vi.fn()}));
 vi.mock('@components/wrappers/peerTitle', () => ({default: vi.fn(async() => document.createElement('span'))}));
-// * the confirmation's Add is pressed at once
 vi.mock('@components/popups/peer', () => ({
   default: vi.fn((_className: string, options: {buttons: {callback: (e: MouseEvent, checked: Set<string>) => void}[]}) => {
     options.buttons[0].callback(new MouseEvent('click'), new Set());
@@ -69,7 +62,6 @@ function makeChannel(pFlags: Chat.channel['pFlags'], addAdmins: boolean): Chat.c
   } as Chat.channel;
 }
 
-/** opens the add-members screen of the chat and hands it `userIds`, as its button does */
 async function addMembers(chat: Chat.channel, userIds: UserId[]) {
   mocks.chats.set(CHAT_ID, chat);
   let takeOut: (peerIds: PeerId[]) => any;
@@ -80,7 +72,6 @@ async function addMembers(chat: Chat.channel, userIds: UserId[]) {
   };
   await addChatUsers({peerId: CHAT_ID.toPeerId(true), slider: {createTab: () => tab} as any});
   takeOut(userIds.map((userId) => userId.toPeerId(false)));
-  // * the popups and the request settle
   await pause(0);
   await pause(0);
   return {attachToPromise};

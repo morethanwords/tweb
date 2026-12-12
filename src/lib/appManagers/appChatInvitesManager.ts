@@ -11,11 +11,9 @@ function starsSubscriptionPricing(amount: number): StarsSubscriptionPricing {
   };
 }
 
-/** as many of the latest requesters as the chat's bar of requests shows */
 const RECENT_REQUESTERS_LIMIT = 3;
 
 export default class AppChatInvitesManager extends AppManager {
-  /** how many `updatePendingJoinRequests` came for each chat (`reloadPendingJoinRequests`) */
   private pendingJoinRequestsRevisions = new Map<PeerId, number>();
 
   protected after() {
@@ -118,10 +116,7 @@ export default class AppChatInvitesManager extends AppManager {
     });
   }
 
-  /**
-   * A page of an admin's invite links, active or revoked, with the server's count of them all; the next page goes
-   * on from the last link of the one before - its `date` and `link`, which are sent together or not at all.
-   */
+  /** `offsetDate` and `offsetLink` are sent together or not at all. */
   public getExportedChatInvites({
     chatId,
     revoked,
@@ -179,8 +174,7 @@ export default class AppChatInvitesManager extends AppManager {
     }).then((exportedChatInvite) => {
       this.appUsersManager.saveApiUsers(exportedChatInvite.users);
 
-      // * the chat's link revoked and made anew: what hands out the chat's link (its type screen, its invite
-      // * links, "invite via link") gets the new one rather than the dead one
+      // the revoked link is replaced by the new one for everything that hands out the chat link
       if(exportedChatInvite._ === 'messages.exportedChatInviteReplaced') {
         this.appProfileManager.setCachedChatInvite(chatId, exportedChatInvite.new_invite, link);
       }
@@ -244,10 +238,7 @@ export default class AppChatInvitesManager extends AppManager {
     });
   }
 
-  /**
-   * Shows a chat's queue of join requests as the server has it now, as its `updatePendingJoinRequests` would - for
-   * when one has changed it without saying so. One that comes while the queue is read is the newer word and stays.
-   */
+  /** Shows a chat's join-request queue as the server has it now; one that comes while the queue is read is newer and stays. */
   public async reloadPendingJoinRequests(chatId: ChatId) {
     const peerId = chatId.toPeerId(true);
     const revision = this.pendingJoinRequestsRevisions.get(peerId);

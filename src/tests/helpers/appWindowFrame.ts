@@ -1,17 +1,12 @@
 import {setAppWindow} from '@helpers/appWindow';
 import {drawnByHand} from '@/tests/helpers/animationFrames';
 
-/** An iframe in the tab's document, whose window stands in for another window of the app (a Document PiP window) */
 export function appendFrame() {
   const frame = document.createElement('iframe');
   document.body.append(frame);
   return frame;
 }
 
-/**
- * Runs `callback` with the client in another window, as in a Document PiP window: an iframe's window is the app's while
- * it runs, and the tab's is again after.
- */
 export default function withAppInFrame(callback: (win: Window) => void) {
   const frame = appendFrame();
   try {
@@ -36,13 +31,12 @@ export function tabAndWindow(nodeIn: 'tab' | 'other' = 'tab', byHand = drawnByHa
   return {windows, run, node};
 }
 
-/** The app moved to `win`, as into a Document PiP window or back, with `node` put in its document after it */
+// Document PiP switches the app window before moving its DOM, in the same task.
 export function moveAppWith(node: Node, win: Window) {
   setAppWindow(win);
   win.document.body.append(node);
 }
 
-/** The app back in the tab, and the mocks and the tab's document as they were */
 export function leaveWindows() {
   setAppWindow(window);
   vi.restoreAllMocks();

@@ -34,7 +34,6 @@ type UpdatesState = {
     timeout: number
   },
   syncLoading: Promise<void>,
-  /** when the running difference last showed a sign of life: it started, or a page of it arrived */
   syncProgressTime?: number,
 
   seq?: number,
@@ -56,18 +55,9 @@ type StreamedMessageDraftDifferenceState = {
 
 const SYNC_DELAY = 6;
 
-/**
- * How long a difference may stay SILENT before whatever waits for it gives up. Spent by silence,
- * not by total time: a long catch-up that keeps delivering pages keeps extending the wait, while
- * a request hanging on a dead connection runs the budget out and stops holding anything back.
- */
+/** Spent by silence, not by total time: a long catch-up that keeps delivering pages extends the wait, a request hanging on a dead connection runs it out */
 const SYNC_MAX_SILENCE = 10e3;
 
-/**
- * Seconds before the account's state or difference, refused, is asked for again: doubled each time up to a
- * minute, and back to the first after one comes (tdesktop's failDifferenceStartTimerFor, tdlib's
- * schedule_get_difference)
- */
 const SYNC_RETRY_MIN = 1;
 const SYNC_RETRY_MAX = 64;
 
@@ -81,24 +71,20 @@ class ApiUpdatesManager {
 
   private channelStates: {[channelId: ChatId]: UpdatesState} = {};
   private attached = false;
-  // * the first difference is asked for: the version's message can go in once it is in
   private changelogReady = false;
-  // * the versions whose message this worker has put in the "Telegram" chat, or is putting there
   private changelogVersions: Set<string> = new Set();
-  // * settles with the first difference after the app start (see `whenInitialSynced`)
   private initialSynced = deferredPromise<void>();
   private syncRetryDelay = SYNC_RETRY_MIN;
   private differenceRetry: number;
 
   private subscriptions: {[channelId: ChatId]: {count: number, interval?: number}} = {};
 
-  // * stars held back for paid sends that went through while the balance was not known, by reservation
   private fulfilledReservedStars: FulfilledReservedStars = {};
 
   constructor() {
     this._constructor(false);
     this.name = 'UPDATES';
-    this.logTypes = LogTypes.Error | LogTypes.Warn | LogTypes.Log/*  | LogTypes.Debug */;
+    this.logTypes = LogTypes.Error | LogTypes.Warn | LogTypes.Log;
   }
 
   private setProxy() {
@@ -160,11 +146,10 @@ class ApiUpdatesManager {
       return false;
     }
 
-    // * one the state has passed meanwhile — a local update taken while a difference ran, which brought it, or one a
-    // * counted update of several steps went past — goes as one coming now would (processUpdate; tdesktop's
-    // * PtsWaiter::updated): a counted one has nothing left to fill - taken as a step still to make, it took the state
-    // * back to its own pts, and could take a gap that is still there for filled; one of no count (a read marker) still
-    // * has its effect, and is applied with no step of its own
+    // one the state has passed meanwhile (a local update taken while a difference ran, or one a counted update of several
+    // steps went past) goes as one coming now would (processUpdate; tdesktop's PtsWaiter::updated): a counted one has
+    // nothing left to fill (taken as a step still to make, it took the state back to its own pts), one of no count (a read
+    // marker) is applied with no step of its own
     const passed: typeof curState.pendingPtsUpdates = [];
     curState.pendingPtsUpdates = curState.pendingPtsUpdates.filter((update) => {
       if(update.pts > curState.pts) {
@@ -186,12 +171,10 @@ class ApiUpdatesManager {
     curState.pendingPtsUpdates.sort((a, b) => {
       return a.pts - b.pts;
     });
-    // this.log('pop update', channelId, curState.pendingPtsUpdates)
 
     let curPts = curState.pts;
     let goodPts = 0;
     let goodIndex = 0;
-    // * the counts already taken at the pts the sorted list is at
     let countedPts: number, countedCounts: Set<number>;
     for(let i = 0, length = curState.pendingPtsUpdates.length; i < length; ++i) {
       const update = curState.pendingPtsUpdates[i];
@@ -200,9 +183,8 @@ class ApiUpdatesManager {
         countedCounts = new Set();
       }
 
-      // * an update of a step already counted - its pts and its count - is that step come again (sent twice, or the
-      // * same message as a short and a full update): counted once, or it stood in for an update before it, which then
-      // * never came. Applied all the same, as any update come twice
+      // a step already counted (its pts and count) come again (sent twice, or as a short and a full update) is counted
+      // once, or it stood in for an update before it, which then never came. Applied all the same
       if(!countedCounts.has(update.pts_count)) {
         curPts += update.pts_count;
         countedCounts.add(update.pts_count);
@@ -233,7 +215,6 @@ class ApiUpdatesManager {
     return true;
   }
 
-  /** with no update waiting for a pts gap any more, the gap's difference is not needed, but for a seq gap's */
   private releasePtsAwaiting(state: UpdatesState) {
     if(!state.pendingPtsUpdates.length && state.syncPending) {
       if(!state.syncPending.seqAwaiting) {
@@ -266,7 +247,6 @@ class ApiUpdatesManager {
     local: boolean
   }> = {}) => {
     const log = this.log.bindPrefix('processUpdateMessage');
-    // return forceGetDifference()
     const processOpts = {
       date: updateMessage.date,
       seq: updateMessage.seq,
@@ -334,18 +314,11 @@ class ApiUpdatesManager {
     }
   };
 
-  /**
-   * @param reservationId the stars held back for the payment in the tab that confirmed it (ConfirmedPaymentResult): only
-   * that tab lets them go, the account's other tabs hear of the payment too
-   */
+  /** @param reservationId the stars held back for the payment in the tab that confirmed it: only that tab lets them go */
   public processPaidMessageUpdate(options: {paidStars: number, reservationId: string}) {
     this.settlePaidStars(options.paidStars, options.reservationId, options.paidStars);
   }
 
-  /**
-   * Stars a paid send held back under `reservationId` that it never spent - the server turned it away: they are the
-   * user's again, in the tab that held them back
-   */
   public releaseReservedStars(reservationId: string, stars: number) {
     this.settlePaidStars(0, reservationId, stars);
   }
@@ -365,7 +338,6 @@ class ApiUpdatesManager {
         reservationId ? {[reservationId]: reservedStars} : undefined
       );
     } else if(reservationId) {
-      // * the balance is not known yet: the stars held back for this payment are let go with the one the refresh brings
       this.addFulfilledReservedStars({[reservationId]: reservedStars});
     }
 
@@ -379,7 +351,7 @@ class ApiUpdatesManager {
   }
 
   private debouncedUpdateStarsBalance = debounce(() => {
-    // * taken as the request goes out: its answer already counts these payments
+    // Snapshot reservations before requesting the balance. The response already accounts for these payments.
     const fulfilledReservedStars = this.fulfilledReservedStars;
     this.fulfilledReservedStars = {};
 
@@ -415,14 +387,14 @@ class ApiUpdatesManager {
 
     const promise = this.apiManager.invokeApi('updates.getDifference', {
       pts: updatesState.pts,
-      pts_total_limit: first /* && false  */? /* 50 */1200 : undefined,
+      pts_total_limit: first ? 1200 : undefined,
       date: updatesState.date,
       qts: -1
     }, {
       timeout: 0x7fffffff
     }).catch((err: ApiError): Promise<UpdatesDifference.updatesDifferenceTooLong> => {
-      // * a difference this client cannot read is the same one on every try, and the updates after it wait
-      // * for it for good: go on from where the server is now, as from a difference too long
+      // a difference this client cannot read is the same one on every try, and the updates after it wait
+      // for it for good: go on from where the server is now, as from a difference too long
       if(err.type !== 'NETWORK_RESULT_UNREADABLE') throw err;
       log.error('unreadable difference, skipping to the current state');
       return this.apiManager.invokeApi('updates.getState', {}, {noErrorBox: true})
@@ -439,7 +411,6 @@ class ApiUpdatesManager {
         return;
       }
 
-      // ! SORRY I'M SORRY I'M SORRY
       if(first) {
         this.rootScope.dispatchEvent('state_synchronizing');
       }
@@ -546,7 +517,6 @@ class ApiUpdatesManager {
       pts: channelState.pts,
       limit: 1000
     }, {timeout: 0x7fffffff}).catch((err: ApiError): UpdatesChannelDifference.updatesChannelDifferenceTooLong => {
-      // * as for the account's difference: a channel's this client cannot read reloads the channel
       if(err.type !== 'NETWORK_RESULT_UNREADABLE') throw err;
       log.error('unreadable channel difference, reloading the channel');
       return {_: 'updates.channelDifferenceTooLong', pFlags: {}, dialog: undefined, messages: [], chats: [], users: []};
@@ -646,12 +616,7 @@ class ApiUpdatesManager {
     });
   }
 
-  /**
-   * The account stays behind, and shows it, until a difference comes: a refused one is asked for again rather
-   * than waiting for the next update to find the gap, as it was asked (the first after the start keeps its limit).
-   * The latest refusal decides when: a flood wait or a sign out that came meanwhile replaces the retry already
-   * asked for, and a signed out account asks for nothing
-   */
+  /** A refused difference is asked for again rather than waiting for the next update to find the gap. The latest refusal decides when: a flood wait or sign out that came meanwhile replaces the retry already asked for, and a signed out account asks for nothing */
   private clearDifferenceRetry() {
     clearTimeout(this.differenceRetry);
     this.differenceRetry = undefined;
@@ -674,7 +639,6 @@ class ApiUpdatesManager {
   private nextSyncRetryDelay(error: ApiError) {
     const delay = this.syncRetryDelay;
     this.syncRetryDelay = Math.min(delay * 2, SYNC_RETRY_MAX);
-    // * a flood wait is the server's own word on when to ask again
     const floodWait = getFloodWaitTime(error);
     return Math.max(delay, floodWait.hasWaitTime ? floodWait.waitTime : 0) * 1000;
   }
@@ -700,7 +664,6 @@ class ApiUpdatesManager {
     return this.channelStates[channelId];
   }
 
-  /** the states whose difference this peer's updates arrive in and can be cancelled by */
   private getSyncingStates(peerId?: PeerId) {
     const states: UpdatesState[] = [];
     if(this.updatesState.syncLoading) {
@@ -716,12 +679,7 @@ class ApiUpdatesManager {
     return states;
   }
 
-  /**
-   * How much longer we're willing to wait for these states to catch up, by the quietest of them.
-   * 0 when there is nothing to wait for, and when a difference has gone silent for
-   * {@link SYNC_MAX_SILENCE} — a request hanging on a dead connection must not hold things back
-   * forever, while a difference that keeps delivering pages gets the budget back every time.
-   */
+  /** 0 when there is nothing to wait for, and when a difference has gone silent for SYNC_MAX_SILENCE: a request hanging on a dead connection must not hold things back forever */
   private getSyncPatience(states: UpdatesState[], maxSilence: number) {
     if(!states.length) {
       return 0;
@@ -731,20 +689,12 @@ class ApiUpdatesManager {
     return Math.max(0, maxSilence - (Date.now() - quietest));
   }
 
-  /**
-   * Whether it's worth holding something back for the difference this peer is waiting on — that
-   * difference can still cancel it (a message that turns out to be read, deleted or muted by an
-   * update from a later `updates.differenceSlice`, or from the channel's own difference).
-   */
+  /** Whether the difference this peer waits on can still cancel what is held back (a message read, deleted or muted by a later slice or the channel's own difference) */
   public shouldWaitForSync(peerId?: PeerId, maxSilence = SYNC_MAX_SILENCE) {
     return this.getSyncPatience(this.getSyncingStates(peerId), maxSilence) > 0;
   }
 
-  /**
-   * Resolves once this peer has caught up: waits out the running difference AND any that follows
-   * it, since the app is still behind while they keep coming. Gives up on a difference that went
-   * silent (see {@link getSyncPatience}).
-   */
+  /** Waits out the running difference and any that follows it. Gives up on a difference that went silent (getSyncPatience) */
   public async waitForSync(peerId?: PeerId, maxSilence = SYNC_MAX_SILENCE) {
     for(;;) {
       const states = this.getSyncingStates(peerId);
@@ -761,16 +711,11 @@ class ApiUpdatesManager {
     }
   }
 
-  /** whether the first difference after the app start is still being applied */
   public isInitialSync() {
     return !this.initialSynced.isFulfilled;
   }
 
-  /**
-   * Settles once the first difference after the app start is applied: the server has taken requests sent by this
-   * device's clock, so the offset to the server's is the server's word now (it corrects one that is far off), not just
-   * the one kept on disk
-   */
+  /** The server has taken requests sent by this device's clock, so the offset to the server's is its word now, not just the one kept on disk */
   public whenInitialSynced(): Promise<void> {
     return this.initialSynced;
   }
@@ -790,9 +735,6 @@ class ApiUpdatesManager {
       case 'updateEditChannelMessage':
         channelId = this.appPeersManager.getPeerId(update.message.peer_id).toChatId();
         break;
-      /* case 'updateDeleteChannelMessages':
-        channelId = update.channel_id;
-        break; */
       // a widget's state in a channel's pts sequence, if the server ever sends it there (it edits the post instead)
       case 'updateMessageWidgetData':
         channelId = (update.peer as Peer.peerChannel).channel_id;
@@ -811,9 +753,9 @@ class ApiUpdatesManager {
     }
 
     const {pts, pts_count} = update as Update.updateNewMessage;
-    // * a channel with no state yet (its dialog is not loaded, or the states went with a difference too long)
-    // * starts right before this update, which is applied, as tdesktop's PtsWaiter starts on its first one:
-    // * a state started at the update's own pts took the update for a duplicate of itself
+    // a channel with no state yet (its dialog is not loaded, or the states went with a difference too long)
+    // starts right before this update, which is applied, as tdesktop's PtsWaiter starts on its first one:
+    // a state started at the update's own pts took the update for a duplicate of itself
     const startPts = pts - (pts_count || 0);
     const curState = channelId ? this.getChannelState(channelId, startPts > 0 ? startPts : pts) : this.updatesState;
 
@@ -821,9 +763,9 @@ class ApiUpdatesManager {
     log('process', curState.pts, copy(update));
 
     if(curState.syncLoading && !options.ignoreSyncLoading) {
-      // * a sent message's id has no pts or seq of its own and no difference brings it again, while the
-      // * message may come through its channel's state, which is not syncing: it is kept anyway (tdesktop's
-      // * feedMessageIds). The state is left for the difference to move
+      // a sent message's id has no pts or seq of its own and no difference brings it again, while the
+      // message may come through its channel's state, which is not syncing: it is kept anyway (tdesktop's
+      // feedMessageIds). The state is left for the difference to move
       if(update._ === 'updateMessageID') {
         this.saveUpdate(update);
       }
@@ -850,7 +792,6 @@ class ApiUpdatesManager {
       const message = update.message as Message.message;
       const toPeerId = this.appPeersManager.getPeerId(message.peer_id);
       const fwdHeader: MessageFwdHeader.messageFwdHeader = message.fwd_from || {} as any;
-      // * an author or a forward's origin may be a channel as well as a user (tdesktop's peerLoaded)
       const hasPeer = (peer: Peer, allowMinUser?: boolean) => {
         const peerId = this.appPeersManager.getPeerId(peer);
         return peerId.isUser() ?
@@ -1038,8 +979,8 @@ class ApiUpdatesManager {
     ++subscription.count;
 
     const cb = () => {
-      // * a channel's difference starts from its pts: one not known yet (the dialog or the history is still on its
-      // * way) is polled once it is, and a basic group, which has no channel difference, never
+      // a channel's difference starts from its pts: one not known yet (the dialog or the history is still on its
+      // way) is polled once it is, and a basic group, which has no channel difference, never
       const state = this.channelStates[channelId];
       if(state && !state.syncLoading && (!state.lastDifferenceTime || (Date.now() - state.lastDifferenceTime) > 2500)) {
         this.getChannelDifference(channelId);
@@ -1061,14 +1002,7 @@ class ApiUpdatesManager {
     delete this.subscriptions[channelId];
   }
 
-  /**
-   * The message about the version the app was updated to, put in the account's "Telegram" chat once the first
-   * difference is in, once per version. The version is kept as seen only when the message is there, or when the
-   * version has none (no file for it in any language): a start that stops on the way — a reload, a database an
-   * older version's tab kept closed — leaves the message for the next one. A tab may bring the version after the
-   * account's updates have started (the tabs share this worker, and the first one to start may not have known it),
-   * so this is asked again whenever one does (index.worker's `state`).
-   */
+  /** The version is kept as seen only when the message is there, or when the version has none (no file for it in any language): a start that stops on the way leaves the message for the next one. A tab may bring the version after the updates have started (the tabs share this worker), so this is asked again whenever one does (index.worker's `state`) */
   public deliverChangelog() {
     const newVersion = this.appStateManager.newVersion;
     if(!newVersion || !this.changelogReady || this.changelogVersions.has(newVersion)) {
@@ -1082,7 +1016,6 @@ class ApiUpdatesManager {
         ru: 'обновлён до версии'
       };
 
-      // * true: put in the chat; false: the version has none in this language; a throw: it could not be asked for
       const getChangelog = async(lang: string) => {
         const res = await fetch(`changelogs/${lang}_${newVersion.split(' ')[0]}.md`);
         if(res.status === 404) {
@@ -1094,7 +1027,7 @@ class ApiUpdatesManager {
         }
 
         let text = await res.text();
-        // * a server that answers every address with the app's page (the dev server) has no file for it either
+        // a server that answers every address with the app's page (the dev server) has no file for it either
         if(/^\s*</.test(text)) {
           return false;
         }
@@ -1135,7 +1068,6 @@ class ApiUpdatesManager {
       if(delivered || !failed) {
         this.appStateManager.pushToState('version', newVersion);
       } else {
-        // * asked again by the next tab that brings the version, or by the next start
         this.changelogVersions.delete(newVersion);
       }
     });
@@ -1144,8 +1076,6 @@ class ApiUpdatesManager {
   public attach() {
     if(this.attached) return;
 
-    // return;
-
     this.log('attach');
 
     this.attached = true;
@@ -1153,12 +1083,11 @@ class ApiUpdatesManager {
     this.appStateManager.getState().then(({updates: state}) => {
       this.log('got state', state);
 
-      // rootScope.broadcast('state_synchronizing');
-      if(!state || !state.pts || !state.date/*  || !state.seq */) { // seq can be undefined because of updates.differenceTooLong
+      if(!state || !state.pts || !state.date) { // seq can be undefined because of updates.differenceTooLong
         this.log('will get new state');
 
-        // * no update can be checked without a state, and every one waits for it: a refused one is asked for
-        // * again until it comes (tdlib's on_failed_get_updates_state), but for a signed out account
+        // no update can be checked without a state, and every one waits for it: a refused one is asked for
+        // again until it comes (tdlib's on_failed_get_updates_state), but for a signed out account
         const getState = (): Promise<void> => this.apiManager.invokeApi('updates.getState', {}, {noErrorBox: true}).then((stateResult) => {
           this.syncRetryDelay = SYNC_RETRY_MIN;
           this.updatesState.seq = stateResult.seq;
@@ -1175,39 +1104,23 @@ class ApiUpdatesManager {
           this.updatesState.syncLoading = null;
         });
       } else {
-        // ! for testing
-        /* state.seq = 1;
-        state.pts = state.pts - 15;
-        state.date = 1; */
-        // state.pts -= 100;
-
-        // state.date = 1628623682;
-        // state.pts = 2007500;
-        // state.seq = 503;
-
         Object.assign(this.updatesState, state);
 
         this.log('will get difference', Object.assign({}, state));
 
-        this.getDifference(true)/* .finally(() => {
-          if(this.updatesState.syncLoading) {
-            rootScope.broadcast('state_synchronizing');
-          }
-        }) */;
+        this.getDifference(true);
       }
 
-      // * the first difference replays everything that piled up since the last session,
-      // * which notifications treat differently (see appNotificationsManager.routeNotification);
-      // * a refused one leaves it so for the one asked for again (setDifferencePromise)
+      // the first difference replays everything that piled up since the last session,
+      // which notifications treat differently (see appNotificationsManager.routeNotification);
+      // a refused one leaves it so for the one asked for again (setDifferencePromise)
       Promise.resolve(this.updatesState.syncLoading).then(() => {
         this.setInitialSynced();
       }, noop);
 
       this.apiManager.setUpdatesProcessor(this.processUpdateMessage);
 
-      // this.updatesState.syncLoading.then(() => {
       this.setProxy();
-      // });
 
       this.changelogReady = true;
       this.deliverChangelog();

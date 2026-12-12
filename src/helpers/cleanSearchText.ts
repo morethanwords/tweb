@@ -72,7 +72,6 @@ export default function cleanSearchText(text: string, latinize = true) {
   });
 }
 
-// * what joins the text to itself as typed in the other keyboard layout (`processSearchText`, `latinize`)
 export const OTHER_LAYOUT_SEPARATOR = '\x01';
 
 export type ProcessSearchTextOptions = Partial<{

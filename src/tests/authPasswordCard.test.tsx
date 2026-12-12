@@ -51,7 +51,6 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-/** Mounts the card, types the password and presses its button */
 async function mountAndSubmit(password = 'right password') {
   const container = document.createElement('div');
   document.body.append(container);

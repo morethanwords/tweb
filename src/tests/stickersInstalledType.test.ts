@@ -4,8 +4,6 @@ import makeStickerSet from '@/tests/mocks/stickerSet';
 
 const set = (pFlags: Record<string, true>) => makeStickerSet('1', {pFlags});
 
-// * a set the user adds reaches every list of sets as `stickers_installed`: the stickers panel and the
-// * settings' list of sticker sets take only the sets of stickers, the emoji panel only the packs of emoji
 describe('the list a set belongs to', () => {
   it('a pack of custom emoji is the emoji list\'s, not the stickers\'', () => {
     expect(getStickerSetType(set({emojis: true}))).toBe('emojis');

@@ -2,13 +2,10 @@ import '@helpers/peerIdPolyfill';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {createDialogsStorage} from '@/tests/helpers/dialogsStorage';
 
-// A forum topic edited with no service message to tell of it (updateEditForumTopic, layer 233): what the update gives
-// changes, the rest stays as it is — as an edit's service message does it (messageActionTopicEdit).
 describe('AppMessagesManager and updateEditForumTopic', () => {
   const channelId = 5 as ChatId;
   const peerId = channelId.toPeerId(true);
 
-  // * `dialogsStorage`: a real one instead of the stubs
   function setup(dialogsStorage?: ReturnType<typeof createDialogsStorage>) {
     const manager = new AppMessagesManager() as any;
     const topic: any = {_: 'forumTopic', id: 3, peerId, title: 'Plans', icon_emoji_id: '11', pFlags: {hidden: true}};
@@ -51,14 +48,12 @@ describe('AppMessagesManager and updateEditForumTopic', () => {
     expect(getForumTopicById).not.toHaveBeenCalled();
   });
 
-  // * once every topic is loaded, the forum's search asks only its own index
   test('a renamed topic is found by its new title and no longer by its old one', () => {
     const dialogsStorage = createDialogsStorage();
     const cache = dialogsStorage.getForumTopicsCache(peerId);
     const {topic, update} = setup(dialogsStorage);
     topic.id = 1003;
     cache.topics.set(topic.id, topic);
-    // * as saveDialog leaves a topic it saves
     cache.index.indexObject(topic.id, topic.title);
 
     update({topic_id: 3, title: 'Trips'});

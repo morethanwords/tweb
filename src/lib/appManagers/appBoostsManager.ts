@@ -47,7 +47,6 @@ export default class AppBoostsManager extends AppManager {
     });
   }
 
-  // * the last known: where each slot stood before a boost moves it elsewhere
   private myBoosts: PremiumMyBoosts;
 
   public getMyBoosts() {
@@ -69,22 +68,6 @@ export default class AppBoostsManager extends AppManager {
     });
   }
 
-  // public canApplyBoost(peerId: PeerId) {
-  //   return this.apiManager.invokeApiSingleProcess({
-  //     method: 'stories.canApplyBoost',
-  //     params: {
-  //       peer: this.appPeersManager.getInputPeerById(peerId)
-  //     },
-  //     processResult: (storiesCanApplyBoostResult) => {
-  //       this.appPeersManager.saveApiPeers(storiesCanApplyBoostResult as StoriesCanApplyBoostResult.storiesCanApplyBoostReplace);
-  //       return storiesCanApplyBoostResult;
-  //     },
-  //     options: {
-  //       floodMaxTimeout: 0
-  //     }
-  //   });
-  // }
-
   public applyBoost(peerId: PeerId, slots?: number[]) {
     return this.apiManager.invokeApiSingleProcess({
       method: 'premium.applyBoost',
@@ -94,8 +77,8 @@ export default class AppBoostsManager extends AppManager {
       },
       processResult: (myBoosts) => {
         this.appPeersManager.saveApiPeers(myBoosts);
-        // * the boosts given to a group are on its full chat, and enough of them lift its restrictions: the
-        // * group boosted, and every group the slots were taken from, are asked for it again
+        // the boosts given to a group are on its full chat and enough of them lift its restrictions: the group boosted and
+        // every group the slots were taken from are asked for it again
         const peerIds = new Set<PeerId>([peerId]);
         this.myBoosts?.my_boosts.forEach((myBoost) => {
           if(myBoost.peer && slots?.includes(myBoost.slot)) {

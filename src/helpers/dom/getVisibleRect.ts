@@ -10,7 +10,6 @@ export default function getVisibleRect(
 ) {
   let {top: overflowTop, right: overflowRight, bottom: overflowBottom, left: overflowLeft} = overflowRect;
 
-  // * respect sticky headers
   if(lookForSticky) {
     const sticky = overflowElement.querySelector('.sticky');
     if(sticky) {

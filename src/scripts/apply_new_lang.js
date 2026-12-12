@@ -38,7 +38,6 @@ const onResponse = (response) => {
       data.split('\n').forEach((line) => {
         const match = line.match(/"(.+?)" = "(.+?)";/);
         if(!match) {
-          // console.log('lol', line);
           return;
         }
 

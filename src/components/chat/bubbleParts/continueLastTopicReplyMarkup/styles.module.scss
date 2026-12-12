@@ -1,6 +1,5 @@
 .ArrowIcon {
   opacity: 0.4;
-  // * the down chevron turned to point along the line, to its end
   transform: rotate(calc(-90deg * var(--reflect)));
 }
 

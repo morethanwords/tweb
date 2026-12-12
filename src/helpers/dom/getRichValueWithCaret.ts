@@ -91,15 +91,9 @@ export default function getRichValueWithCaret(
 
   if(entities?.length) {
     // ! cannot do that here because have the same check before the sending in RichTextProcessor.parseMarkdown
-    /* const entity = entities[entities.length - 1];
-    const length = value.length;
-    const trimmedLength = value.trimRight().length;
-    if(length !== trimmedLength) {
-      entity.length -= length - trimmedLength;
-    } */
 
     const singleEntities = entities.filter((entity) => SINGLE_ENTITIES.has(entity._));
-    for(let i = 0; i < entities.length; ++i) { // * filter conflicting entities
+    for(let i = 0; i < entities.length; ++i) {
       const entity = entities[i];
       if(SINGLE_ENTITIES.has(entity._)) {
         continue;

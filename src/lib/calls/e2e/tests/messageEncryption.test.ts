@@ -1,8 +1,3 @@
-/*
- * Vector tests for TdE2E MessageEncryption — cross-validates the TS port
- * against known-answer outputs extracted from tdlib/tde2e/test/.
- */
-
 import {describe, it, expect} from 'vitest';
 import {hexToBytes} from '../crypto';
 import {
@@ -24,7 +19,6 @@ describe('MessageEncryption negative paths', () => {
       secret,
       new Uint8Array(0)
     );
-    // Flip a bit inside the ciphertext (skip msg_id, hit byte 20 = first ct byte).
     const tampered = new Uint8Array(output);
     tampered[20] ^= 0x01;
     await expect(decryptData(tampered, secret, new Uint8Array(0))).rejects.toThrow();

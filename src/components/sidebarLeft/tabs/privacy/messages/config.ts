@@ -16,9 +16,6 @@ export const privacyRulesInputKey = 'inputPrivacyKeyNoPaidMessages' satisfies In
 
 export const defaultPrivacyRules: InputPrivacyRule[] = [
   // This is set by default on the server, there's an error thrown if we try to set it ourselves
-  // {
-  //   _: 'inputPrivacyValueDisallowAll'
-  // },
   {
     _: 'inputPrivacyValueAllowContacts'
   }

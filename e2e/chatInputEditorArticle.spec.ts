@@ -425,7 +425,6 @@ test('pages a slideshow by a drag, and puts a short drag back', async({page}) =>
     await page.mouse.down();
     await page.mouse.move(x + distance / 2, y, {steps: 4});
     await page.mouse.move(x + distance, y, {steps: 4});
-    // a person holding still before letting go: the moves above are a flick's speed
     if(hold) await page.waitForTimeout(250);
     await page.mouse.up();
   };
@@ -579,7 +578,6 @@ test('switches quotes between plain and rich representations without a stale aut
   expect(await page.evaluate(() => window.chatInputEditorHarness.mode())).toBe('rich');
   await expect(page.locator('[data-chat-input-blockquote-mode="rich"]')).toHaveCount(1);
   await expect(page.locator('[data-blockquote-caption-content]')).toBeVisible();
-  // a quote of paragraphs stays collapsed in a rich message: layer 229's pageBlockBlockquote says so
   expect((await page.evaluate(() => window.chatInputEditorHarness.document()))
   .content?.[0].attrs).toMatchObject({collapsed: true, rich: true});
 
@@ -720,7 +718,6 @@ test('fills the active editor through the window test-data helper', async({page}
   expect(tooltipBox!.x + tooltipBox!.width).toBeGreaterThan(formulaBox!.x);
 });
 
-/** A map block of `w` × `h` in the composer's document. */
 const richMap = (w: number, h: number): JSONContent => ({
   type: 'richMap',
   attrs: {
@@ -1610,8 +1607,6 @@ for(const renderer of ['legacy', 'solid'] as const) test(`${renderer} renders a 
   expect(geometry.whiteSpace).toBe('pre-wrap');
   expect(geometry.before).toBeLessThan(geometry.lineHeight);
   expect(geometry.after).toBeLessThan(geometry.lineHeight);
-  // a message keeps the line break before the quote, which pre-wrap hides before a block (the geometry above),
-  // and the quote takes the one after it
   expect(geometry.text).toBe('123123\n123123123123');
 });
 

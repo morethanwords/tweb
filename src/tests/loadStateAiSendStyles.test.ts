@@ -1,5 +1,3 @@
-// * the AI editor's requests kept for chats were among the settings, which a passcode does not encrypt (they are read
-// * before it is entered): loading moves each to the state of the account that kept it, which a passcode does encrypt
 import {AUTH_KEY, SIGNED_IN, storage, states, common, harness, load, resetLoadState} from '@/tests/helpers/loadStateHarness';
 import {getAiSendStyleKey, keepAiSendStyle} from '@components/chat/aiSendStyles';
 
@@ -23,7 +21,6 @@ describe('the AI editor\'s requests kept for chats', () => {
 
     const loaded = await load();
 
-    // * what is moved is written
     expect(loaded[1].state.aiSendStyles).toEqual({[ofFirst]: formal});
     expect(loaded[1].pushedKeys.has('aiSendStyles')).toBe(true);
     expect(loaded[2].state.aiSendStyles).toEqual({[ofSecond]: brief});

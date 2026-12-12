@@ -34,25 +34,17 @@ import pickerStyles from '@components/popups/chatWallPaper.module.scss';
 import serviceStyles from '@components/chat/bubbles/service.module.scss';
 import styles from '@components/popups/chatWallPaperPreview.module.scss';
 
-// * what tdesktop takes for a wallpaper that says nothing of its dimming
 const DEFAULT_DIMMING = 50;
 
 export type ChatWallPaperPreviewOptions = {
   peerId: PeerId,
   wallPaper: WallPaper,
-  // * the message the other side set it in, to take it for this side too
   fromMessageId?: number,
-  // * a picked image, prepared by `appDocsManager.prepareWallPaperUpload` and uploaded once applied
   upload?: boolean,
-  // * the opener's, of the account the wallpaper is for
   managers?: AppManagers,
   onApplied?: () => void
 };
 
-/**
- * Who the wallpaper is for: this side, or both (Premium) — tdesktop's choice, asked in a popup of the app's
- * own: a close button in its header and the two choices as its footer's buttons.
- */
 function ForWhom(props: {
   name: string,
   managers: AppManagers,
@@ -93,7 +85,6 @@ function ForWhom(props: {
 export async function chooseChatWallPaperForWhom(peerId: PeerId, managers: AppManagers) {
   const session = getManagersSession(managers);
   const name = await getPeerTitle({peerId, plainText: true, onlyFirstName: true});
-  // * not over the account the tab has switched to meanwhile: nothing is chosen
   if(isSessionLeaving(session)) {
     return;
   }
@@ -103,7 +94,6 @@ export async function chooseChatWallPaperForWhom(peerId: PeerId, managers: AppMa
   });
 }
 
-/** A picked image that is not applied: its prepared upload goes, and what the background kept of it. */
 export function discardPickedWallPaper(wallPaper: WallPaper, managers: AppManagers) {
   const {slug} = wallPaper as WallPaper.wallPaper;
   // * a no-op once it has been uploaded; refused once the tab is on another account, which is fine
@@ -112,10 +102,6 @@ export function discardPickedWallPaper(wallPaper: WallPaper, managers: AppManage
   ChatBackgroundStore.deleteBackgroundUrlFromCache({slug, blur: true});
 }
 
-/**
- * A wallpaper shown on the chat it would go to, with the chat's theme and fake messages, before it
- * is applied — tdesktop's BackgroundPreviewBox for one chat.
- */
 function WallPaperPreview(options: ChatWallPaperPreviewOptions & {managers: AppManagers}) {
   const {peerId, fromMessageId, upload, managers} = options;
   // * a copy: what comes from the full peer store is a proxy the worker can't take, and changes later
@@ -125,7 +111,6 @@ function WallPaperPreview(options: ChatWallPaperPreviewOptions & {managers: AppM
   const isImage = wallPaper._ === 'wallPaper' && !wallPaper.pFlags.pattern;
 
   const fullPeer = useFullPeer(peerId);
-  // * someone who charges for messages is not told they could apply it: as tdesktop, just the date
   const [starsAmount] = createResource(() => {
     return fromMessageId || peerId === rootScope.myId ?
       0 :
@@ -133,14 +118,11 @@ function WallPaperPreview(options: ChatWallPaperPreviewOptions & {managers: AppM
   });
   const [isNight, setIsNight] = createSignal(themeController.isNight());
   const [blur, setBlur] = createSignal(!!settings.pFlags.blur);
-  // * a picked image is drawn blurred once its blurred copy is made; applied, it is as asked at once
   const [drawnBlur, setDrawnBlur] = createSignal(blur());
   const [dimming, setDimming] = createSignal(settings.intensity ?? DEFAULT_DIMMING);
-  // * the background redrawn at a pace a slider's drag doesn't choke on
   const [drawnDimming, setDrawnDimming] = createSignal(dimming());
   const drawDimming = throttle(setDrawnDimming, 100);
 
-  // * the colours are the chat's: its theme, or the app's own for the side of the day picked here
   const theme = createMemo(() => {
     const current = themeController.getTheme();
     const appTheme = themeController.isNightThemeName(current.name) === isNight() ?
@@ -151,8 +133,6 @@ function WallPaperPreview(options: ChatWallPaperPreviewOptions & {managers: AppM
       return appTheme;
     }
 
-    // * on the app's side of the day the chat's theme goes as the chat applies it (`Chat.applyContainerTheme`), under
-    // * the app's theme - a palette of its own (tinted) included; on the other side, under that side's
     return appTheme === current ? chatTheme : {...chatTheme, name: appTheme.name} as unknown as Theme;
   });
 
@@ -168,7 +148,6 @@ function WallPaperPreview(options: ChatWallPaperPreviewOptions & {managers: AppM
 
   const drawn = createMemo((): WallPaper => ({...wallPaper, settings: getSettings(drawnDimming(), drawnBlur())} as WallPaper));
 
-  // * a picked image has no file on the server yet to blur: blurred here instead
   let blurredUpload: Promise<void>;
   let blurChange = 0;
   const onBlurChange = async(value: boolean) => {
@@ -177,16 +156,13 @@ function WallPaperPreview(options: ChatWallPaperPreviewOptions & {managers: AppM
     if(value && upload) {
       await (blurredUpload ??= Promise.resolve(ChatBackgroundStore.getBackground({slug})).then(async(url) => {
         const blurred = await ChatBackgroundStore.blurWallPaperImage(url);
-        // * not kept for an image the preview has let go of meanwhile
         if(!disposed) ChatBackgroundStore.setBackgroundUrlToCache({slug, url: blurred, blur: true});
       }));
     }
 
-    // * toggled back meanwhile
     if(change === blurChange) setDrawnBlur(value);
   };
 
-  // * closed (and later gone) while applying waited for the user or the upload: nothing is applied then
   let closed = false, disposed = false;
   onCleanup(() => {
     disposed = true;
@@ -196,15 +172,12 @@ function WallPaperPreview(options: ChatWallPaperPreviewOptions & {managers: AppM
   const apply = async() => {
     const paper = {...wallPaper, settings: getSettings(dimming(), blur())} as WallPaper;
     const current = unwrap((fullPeer() as UserFull.userFull)?.wallpaper);
-    // * the one the chat has already, as it has it: as tdesktop, nothing to send
     if(!upload && current && isSameWallPaper(current, paper)) {
       options.onApplied?.();
       return;
     }
 
     let forBoth = false;
-    // * a wallpaper taken from the other side's message, nobody to offer Premium to, or no other side
-    // * at all (Saved Messages): just this side
     if(!fromMessageId && !useAppConfig().premium_purchase_blocked && peerId !== rootScope.myId) {
       const choice = await chooseChatWallPaperForWhom(peerId, managers);
       if(!choice || closed) return false;
@@ -216,7 +189,6 @@ function WallPaperPreview(options: ChatWallPaperPreviewOptions & {managers: AppM
       try {
         uploaded = await managers.appDocsManager.uploadWallPaper(wallPaper.id, {forChat: true, settings: paper.settings});
       } catch(err) {
-        // * the picked image is spent: it has to be picked again
         console.error('chat wallpaper: cannot upload', err);
         if(!closed) toastNew({langPackKey: 'Error.AnError'});
         return;
@@ -246,7 +218,6 @@ function WallPaperPreview(options: ChatWallPaperPreviewOptions & {managers: AppM
   let applyOnClose: () => void;
 
   return (
-    // * sized as the picker it opens from: the body scrolls within the window
     <PopupElement
       class={pickerStyles.popup}
       managers={managers}
@@ -272,8 +243,6 @@ function WallPaperPreview(options: ChatWallPaperPreviewOptions & {managers: AppM
             <Show when={!starsAmount.loading}>
               <div class={classNames(serviceStyles.text, styles.service)}>
                 {fromMessageId || peerId === rootScope.myId || starsAmount() ?
-                  // * the fake messages are today's, as the chat's own date would say — and nobody else is to
-                  // * take it in Saved Messages
                   <I18nTsx key="Date.Today" /> :
                   <I18nTsx key="ChatBackgroundHint" args={<PeerTitleTsx peerId={peerId} onlyFirstName />} />}
               </div>
@@ -320,7 +289,6 @@ function WallPaperPreview(options: ChatWallPaperPreviewOptions & {managers: AppM
 }
 
 export default function showChatWallPaperPreviewPopup(options: ChatWallPaperPreviewOptions) {
-  // * the account it is asked on, or the opener's: it does not open once the tab is on another
   const managers = bindManagersToSession(options.managers || rootScope.managers);
   createPopup(() => <WallPaperPreview {...options} managers={managers} />);
 }

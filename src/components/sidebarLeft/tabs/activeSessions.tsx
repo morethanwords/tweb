@@ -16,9 +16,7 @@ import {useHotReloadGuard} from '@lib/solidjs/hotReloadGuard';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 const TERMINATE_CONNECTED_BOT_KEY = 'ChatAutomation.TerminateConnectedBot';
-/** tdesktop's `kMaxDeviceModelLength`. */
 const MAX_DEVICE_MODEL_LENGTH = 32;
-/** tdesktop's `kShortPollTimeout` — the sessions list has no update to listen to. */
 const REFRESH_INTERVAL = 60e3;
 
 const isSameHash = (a: Authorization.authorization, b: Authorization.authorization) => {
@@ -44,8 +42,7 @@ const ActiveSessions: Component = () => {
   const ttlDaysSignal = createSignal(tab.payload.ttlDays || 0);
   const [ttlDays, setTtlDays] = ttlDaysSignal;
 
-  // A renamed device only reaches the server on the next initConnection, so
-  // show the local name right away — as tdesktop does.
+  // a renamed device reaches the server only on the next initConnection: show the local name right away
   const currentSession = createMemo(() => {
     const authorization = authorizations().find((authorization) => authorization.pFlags.current);
     const customDeviceModel = appSettings.customDeviceModel;
@@ -54,8 +51,6 @@ const ActiveSessions: Component = () => {
     return {...authorization, device_model: customDeviceModel};
   });
 
-  // Sessions that entered the right code but never the password have no access
-  // to the account; tdesktop keeps them in their own section.
   const incompleteSessions = createMemo(() => authorizations().filter((authorization) => {
     return !authorization.pFlags.current && !!authorization.pFlags.password_pending;
   }));
@@ -77,8 +72,7 @@ const ActiveSessions: Component = () => {
     setConnectedBot(bot);
   });
 
-  // A new login neither dispatches a sessions event nor arrives as an update we
-  // could apply, so poll like tdesktop and refresh eagerly on what we do hear.
+  // a new login neither dispatches a sessions event nor arrives as an update: poll, and refresh on what we do hear
   tab.listenerSetter.add(rootScope)('unconfirmed_authorizations_update', () => {
     refresh();
   });
@@ -133,7 +127,6 @@ const ActiveSessions: Component = () => {
       return;
     }
 
-    // The row disappears through `chat_automation_update`.
     tab.managers.appBusinessManager.updateConnectedBot({
       previousBotId: bot.bot_id as UserId
     }).catch(onError);

@@ -19,9 +19,6 @@ const getScopedRule = () => [...document.head.querySelectorAll('style')]
 .map((style) => style.textContent)
 .find((text) => text.includes('--message-out-peer-1-border-background'));
 
-// * The one-colour stripe templates are made of theme variables. A var() is substituted where
-// * the property is declared, so a template set on <html> reaches a chat with its own theme
-// * already resolved to the app theme's colours — they must be declared on the theme scopes.
 describe('peer colour stripe templates', () => {
   const user = makeUser({_: 'peerColor', color: 0});
 

@@ -30,7 +30,6 @@ describe('getChatReactionsSummary', () => {
   test('Some in a group is selected active / active catalog, never All by length', () => {
     expect(getChatReactionsSummary({reactions: some(e('👍'), e('🔥')), isBroadcast: false, activeEmoticons: active}))
     .toEqual({type: 'fraction', selected: 2, total: 3});
-    // three entries, but one is not in the catalog: not all
     expect(getChatReactionsSummary({reactions: some(e('👍'), e('🔥'), e('🗑')), isBroadcast: false, activeEmoticons: active}))
     .toEqual({type: 'fraction', selected: 2, total: 3});
     expect(getChatReactionsSummary({reactions: some(e('👍'), e('🔥'), e('❤')), isBroadcast: false, activeEmoticons: active}))

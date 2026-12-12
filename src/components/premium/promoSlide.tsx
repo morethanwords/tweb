@@ -47,13 +47,8 @@ export function getGiftDetails(data: PremiumPromoData) {
   return {fromPeerId, toPeerId, isOutbound, isUnclaimed, gift};
 }
 
-/**
- * The first slide: the star (or a peer's emoji status), a heading, the subscription
- * options and the list of features, all inside its own scroll container.
- */
 export default function PromoSlide(props: {
   data: PremiumPromoData,
-  /** false while another slide is shown: the 3D star holds still */
   active?: boolean,
   onSelectFeature: (feature: PremiumPromoFeatureType) => void,
   onSelectPeriod: (option: PremiumSubscriptionOption) => void,
@@ -157,7 +152,6 @@ function HeaderImage(props: {data: PremiumPromoData, active?: boolean}) {
   const emojiStatusId = props.data.emojiStatusId;
 
   if(!emojiStatusId) {
-    // Business has no 3D coin yet, so it keeps the picture
     if(props.data.type !== 'business') {
       return (
         <div class="popup-premium-header-image-container is-star">
@@ -196,7 +190,6 @@ function HeaderImage(props: {data: PremiumPromoData, active?: boolean}) {
   );
 }
 
-/** Title + description, which differ for a gift, a peer's status, and the plain promo. */
 function Heading(props: {
   data: PremiumPromoData,
   onClose: (callback?: () => void) => void
@@ -204,7 +197,6 @@ function Heading(props: {
   const [title, setTitle] = createSignal<JSX.Element>();
   const [description, setDescription] = createSignal<JSX.Element>();
   const giftDetails = getGiftDetails(props.data);
-  // a title that carries a peer's name runs long, so it gets the compact scale
   const compact = !!(giftDetails || props.data.peerId);
   const wrapTitleOptions: PeerTitleOptions = {onlyFirstName: true};
 
@@ -311,7 +303,6 @@ function Heading(props: {
   );
 }
 
-/** The server-supplied promo footer, whose links close the popup before navigating. */
 function StatusText(props: {
   data: PremiumPromoData,
   onClose: (callback?: () => void) => void

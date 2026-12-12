@@ -78,7 +78,6 @@ export default async function createChatAdministratorsSource(options: {
             isEnd: true
           };
         } : undefined,
-        // * a member list shows its members, the user among them, by name, as the picker of members alone does
         meAsSaved: false,
         peerId,
         onSelect: async(chosen) => {
@@ -93,7 +92,6 @@ export default async function createChatAdministratorsSource(options: {
               error = err as ApiError;
             }
 
-            // * dismissed while the lookup ran, or left for another account (MIDDLEWARE)
             if(closed || !middleware() || error?.type === 'MIDDLEWARE') {
               return;
             }
@@ -108,14 +106,12 @@ export default async function createChatAdministratorsSource(options: {
               return;
             }
 
-            // * promoting someone outside the chat adds them to it: said, and asked, before the rights (desktop)
             if(missing) {
               // * the popup's graph is loaded as it is shown, not with this source of data
               const [{default: confirmationPopup}, name] = await Promise.all([
                 import('@components/confirmationPopup'),
                 wrapPeerTitle({peerId: userId})
               ]);
-              // * nothing asked over a picker that is gone, or for an account the tab left
               if(closed || !middleware()) {
                 return;
               }

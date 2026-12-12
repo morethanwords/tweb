@@ -3,10 +3,6 @@ import type {LangPackKey} from '@lib/langPack';
 import {toastNew} from '@components/toast';
 import apiManagerProxy from '@lib/apiManagerProxy';
 
-/**
- * Says that the content of `peerId`'s chat cannot be copied (the chat or its message forbids it), by
- * the chat's kind
- */
 export default function toastCopyRestricted(peerId: PeerId) {
   let langPackKey: LangPackKey;
   if(peerId.isUser()) {

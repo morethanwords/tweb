@@ -12,14 +12,6 @@ export async function createPasskey() {
   const registrationOptions = await managers.appAccountManager.initPasskeyRegistration();
   const publicKeyCredentialCreationOptions = PublicKeyCredential.parseCreationOptionsFromJSON(JSON.parse(registrationOptions.options.data).publicKey);
 
-  // if(IS_BETA) {
-  //   console.log(publicKeyCredentialCreationOptions);
-  //   publicKeyCredentialCreationOptions.rp = {
-  //     id: 'localhost',
-  //     name: 'Telegram Messenger'
-  //   };
-  // }
-
   try {
     const credential = await navigator.credentials.create({publicKey: publicKeyCredentialCreationOptions});
     const passkey = await managers.appAccountManager.registerPasskey(getInputPasskeyCredential(credential as PublicKeyCredential));

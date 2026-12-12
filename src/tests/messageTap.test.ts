@@ -96,7 +96,6 @@ describe('mobile message taps', () => {
     expect(onPress).toHaveBeenCalledExactlyOnceWith(bubble);
   });
 
-  // * a touch screen's laptop: its mouse's double click is the chat's (a reply), never a quick reaction
   it('opens the menu at once on a mouse click, and a double click is no double tap', () => {
     pointerdown('mouse');
     tap();
@@ -109,7 +108,6 @@ describe('mobile message taps', () => {
     expect(onTap).toHaveBeenCalledTimes(2);
     expect(onPress).not.toHaveBeenCalled();
 
-    // * and a finger after it waits for its second tap again
     pointerdown('touch');
     tap();
     pointerdown('touch');
@@ -118,7 +116,6 @@ describe('mobile message taps', () => {
     expect(onDoubleTap).toHaveBeenCalledExactlyOnceWith(bubble);
   });
 
-  // * a touch screen's laptop makes a double click of a double tap too: the chat's double click replies
   it('keeps the double click of a double tap from the chat, and leaves a mouse\'s to it', () => {
     const reply = vi.fn();
     element.addEventListener('dblclick', reply);
@@ -268,7 +265,6 @@ describe('mobile message taps', () => {
     expect(onTap).not.toHaveBeenCalled();
     expect(onDoubleTap).not.toHaveBeenCalled();
 
-    // The deselection must not count as the first tap of a quick reaction.
     tap();
     vi.runAllTimers();
     expect(onTap).toHaveBeenCalledOnce();

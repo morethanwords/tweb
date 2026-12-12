@@ -32,8 +32,7 @@
 
     &-multiselect {
       &.is-active {
-        // !important required because the global `.primary { color: !important }`
-        // would otherwise leave the icon coloured the same as the active background.
+        // !important: the global `.primary { color: !important }` would leave the icon the same colour as the active background.
         color: var(--badge-text-color) !important;
         background-color: var(--primary-color) !important;
       }
@@ -45,7 +44,6 @@
       flex: 1 1 auto;
     }
 
-    // Per-month sticky weekday header (rendered inside each month section).
     &-weekdays {
       display: grid;
       grid-template-columns: repeat(7, 1fr);
@@ -56,19 +54,15 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      // font-weight: var(--font-weight-bold);
       font-size: var(--font-size-14);
       color: var(--primary-text-color);
     }
 
     &-scrollable {
       height: var(--date-picker-scroll-height);
-      // Hide horizontal overflow caused by absolutely-positioned month sections.
       overflow-x: hidden;
       position: relative;
-      // No CSS-level smooth scroll — would also animate the initial position
-      // assignment in onMount. Smoothness is opted-in per call via
-      // scrollTo({behavior: 'smooth'}) in scrollToSection().
+      // No CSS smooth scroll: it would also animate the initial position set in onMount; smoothness is opted in per call (`scrollToSection`).
     }
 
     &-months {
@@ -101,19 +95,14 @@
       row-gap: .25rem;
     }
 
-    // Empty alignment cells for days that don't belong to the current month.
     &-spacer {
       width: 100%;
       height: var(--date-picker-cell);
     }
 
-    // ─── Cells ───────────────────────────────────────────────────────────
-    // The button itself spans the FULL grid track (so the range bar via ::after
-    // can stretch across the gap to neighbouring cells without dependence on
-    // the actual track width). The visible "tap target" is a fixed 2.5rem
-    // circle painted by ::before — that's what gets the hover/active fill.
     &-month-date {
       position: relative;
+      // Keep the button as wide as its grid track so the range bar can reach neighboring cells at any track width.
       width: 100%;
       height: var(--date-picker-cell);
       display: flex;
@@ -125,8 +114,6 @@
       background: none !important;
       border-radius: 0;
 
-      // The 2.5rem circle (hover, active fill, photo backdrop) — centered in
-      // the wider track. Day number & photo render on top via z-index.
       .date-picker-cell-photo,
       &::before {
         position: absolute;
@@ -145,7 +132,6 @@
         transition: background-color .12s;
       }
 
-      // Hover — light-grey circle on the 2.5rem element (not on the bar).
       @include hover() {
         &::before {
           background-color: var(--light-secondary-text-color);
@@ -160,9 +146,6 @@
         }
       }
 
-      // Active = single-pick, OR a multi-select range endpoint.
-      // Painted as a primary-coloured filled circle on ::before so it sits
-      // visually on top of the connecting bar (::after).
       &.active {
         color: var(--badge-text-color);
 
@@ -171,9 +154,6 @@
         }
       }
 
-      // Hover on cells INSIDE the multi-select range — match the bar's tone
-      // (light-primary) instead of the default neutral grey, so hovering
-      // anywhere on the bar feels visually contiguous with it.
       &.in-range {
         @include hover() {
           &::before {
@@ -182,9 +162,6 @@
         }
       }
 
-      // ─── Range selection ───────────────────────────────────────────────
-      // The connecting bar is ::after — full track width, full cell height,
-      // light-filled-primary colour, painted BEHIND the ::before circle.
       &.in-range::after {
         content: '';
         position: absolute;
@@ -195,10 +172,7 @@
         z-index: -1;
       }
 
-      // Bar reaches a row edge (col 0 / col 6) without an endpoint there —
-      // round the bar's outer corner so it doesn't clip flat against the
-      // grid boundary. `left` / `right` in the class names are the row's
-      // start / end: the grid runs right to left in RTL.
+      // `left` / `right` in the class names are the row's start / end: the grid runs right to left in RTL.
       &.range-edge-left::after {
         border-start-start-radius: 999px;
         border-end-start-radius: 999px;
@@ -208,11 +182,6 @@
         border-end-end-radius: 999px;
       }
 
-      // For NON-endpoint row-edge cells: also clip the bar to align with the
-      // 2.5rem circle's edge instead of extending all the way to the track
-      // edge. Otherwise a small "lip" of bar pokes past the visible cell area
-      // (no neighbouring cell in this row to absorb the overflow). Endpoints
-      // are handled by .range-start / .range-end below.
       &.range-edge-left:not(.range-start)::after {
         inset-inline-start: calc(50% - var(--date-picker-cell) / 2);
       }
@@ -220,10 +189,7 @@
         inset-inline-end: calc(50% - var(--date-picker-cell) / 2);
       }
 
-      // Range endpoints — the .active circle visually IS the bar's terminus,
-      // so clip the bar at the cell center and drop the rounded outer corner
-      // (it would otherwise stick out past the circle). These rules come
-      // AFTER range-edge-* so they win at equal specificity.
+      // after range-edge-* so they win at equal specificity
       &.range-start::after {
         inset-inline-start: 50%;
         border-start-start-radius: 0;
@@ -235,22 +201,15 @@
         border-end-end-radius: 0;
       }
 
-      // Single-day range (start === end on the same cell): no bar at all.
       &.range-start.range-end::after {
         display: none;
       }
 
-      // Endpoint sitting at a ROW boundary with no in-range neighbour to
-      // connect to in this row — drop the bar so it doesn't poke past the
-      // circle into the empty grid track. Covers e.g. range start at col 6
-      // (next cell is in another row) and range end at col 0.
       &.range-start.range-edge-right::after,
       &.range-end.range-edge-left::after {
         display: none;
       }
 
-      // Cell that has media in the chat — circular thumb sits on top of the
-      // bar (z:1) but behind the day number (z:2).
       &.with-media {
         color: #fff !important;
 
@@ -258,8 +217,6 @@
           overflow: hidden;
           pointer-events: none;
           z-index: 1;
-          // Animate the thumb shrink/grow when the cell enters/leaves the
-          // multi-select range — handed off to the .in-range rule below.
           transform: translate(-50%, -50%) scale(1);
           transition: transform var(--transition-standard-in);
 
@@ -271,7 +228,6 @@
             display: block;
           }
 
-          // Subtle dim so the day number stays legible.
           &::after {
             content: '';
             position: absolute;
@@ -281,8 +237,6 @@
           }
         }
 
-        // Inside a multi-select range — shrink the photo to 80% so the bar
-        // becomes the dominant visual; the day number sits clearly on the bar.
         &.in-range,
         &.active {
           .date-picker-cell-photo {
@@ -297,14 +251,12 @@
       color: inherit;
       pointer-events: none;
       position: relative;
-      z-index: 2; // sit on top of both the range bar and the photo overlay
+      z-index: 2;
     }
 
-    // ─── Time inputs (unchanged) ───────────────────────────────────────────
     &-time {
       display: flex;
       justify-content: center;
-      // * hours : minutes, like a clock - not mirrored in RTL
       direction: ltr;
       margin: 1rem 0;
 

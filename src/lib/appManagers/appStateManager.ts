@@ -31,8 +31,6 @@ export default class AppStateManager {
 
   public readonly resetStoragesPromise: ResetStoragesPromise;
 
-  // * the settings other threads of the site wrote before this one had any, each by its key as written last: taken once
-  // * it has
   private settingsWrittenElsewhere = new Map<string, any>();
 
   constructor(private accountNumber: ActiveAccountNumber) {
@@ -44,10 +42,6 @@ export default class AppStateManager {
     return Promise.resolve(this.state);
   }
 
-  /**
-   * `isWrittenElsewhere`: a setting as another thread of the site has written it, which this one and its tabs take
-   * without writing it again
-   */
   public setByKey(key: string, value: any, isWrittenElsewhere?: boolean) {
     setDeepProperty(this.state, key, value);
 
@@ -59,7 +53,6 @@ export default class AppStateManager {
     return this.setKeyValueToStorage(first, this.state[first], isWrittenElsewhere, {keys: [joinDeepPath(...path)]});
   }
 
-  // * `settingsChange`: what changed in the settings, which alone is written - all of them without
   public pushToState<T extends keyof State>(key: T, value: State[T], direct = true, onlyLocal?: boolean, settingsChange?: SettingsChange) {
     if(direct) {
       this.state[key] = value;
@@ -68,7 +61,6 @@ export default class AppStateManager {
     return this.setKeyValueToStorage(key, value, onlyLocal, settingsChange);
   }
 
-  /** The settings as another thread of the site has written them: this one's copy and its tabs take them */
   public takeSettingsWrittenElsewhere(written: SettingsWritten = []) {
     const pending = this.settingsWrittenElsewhere;
     for(const [key, value] of written) {
@@ -147,14 +139,4 @@ export default class AppStateManager {
       return cached.value;
     });
   }
-
-  /* public resetState() {
-    for(let i in this.state) {
-      // @ts-ignore
-      this.state[i] = false;
-    }
-    sessionStorage.set(this.state).then(() => {
-      location.reload();
-    });
-  } */
 }

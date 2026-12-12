@@ -8,7 +8,6 @@ export type MovVideoInfo = {
   width: number,
   height: number,
   duration: number,
-  /** whether it has a sound track at all */
   hasAudio: boolean
 };
 
@@ -22,7 +21,6 @@ const UPLOAD_PART_SIZE = 512 * 1024;
 
 function getMaxUploadSize() {
   const appConfig = apiManagerProxy.getAppConfig();
-  // * until the app config arrives, the parts every account may upload
   const fallback = LIMIT_DEFAULTS.upload_max_fileparts_default;
   const parts = appConfig instanceof Promise ?
     fallback :
@@ -41,13 +39,6 @@ export function isConvertibleMov(file: File | Blob) {
   return getFileMimeType(file) === 'video/quicktime' && file.size <= getMaxUploadSize();
 }
 
-// * Remuxes (or, when the codec demands it, transcodes) a QuickTime .mov file
-// * into a streamable mp4. H.264+AAC sources — the typical macOS screen
-// * recording or camera clip — are repackaged without re-encoding, so the
-// * conversion is lossless and fast; an HEVC source is transcoded to H.264,
-// * which requires WebCodecs support for both directions. When a track can't
-// * be carried over losslessly the conversion throws instead of silently
-// * dropping it, so the caller can fall back to sending the original file.
 export default async function movToVideo(
   file: Blob,
   onProgress?: (progress: number) => void,
@@ -81,8 +72,6 @@ export default async function movToVideo(
 
   onInfo?.({width, height, duration, hasAudio});
 
-  // the metadata read above is cheap; the conversion below isn't — the caller
-  // can postpone it (e.g. until the popup open animation has finished)
   await waitBeforeConvert;
 
   const output = new Output({

@@ -42,7 +42,7 @@ function makeState(srp_B: Uint8Array): AccountPassword.accountPassword {
     },
     srp_id: '14665952836034598759',
     srp_B,
-    secure_random: new Uint8Array(256), // no longer used by computeSRP
+    secure_random: new Uint8Array(256),
     pFlags: {},
     new_algo: null,
     new_secure_algo: null
@@ -51,9 +51,9 @@ function makeState(srp_B: Uint8Array): AccountPassword.accountPassword {
 
 const password = 'correct horse battery staple';
 
-let x: bigInt.BigInteger; // password hash
-let v: bigInt.BigInteger; // verifier g^x mod p (server-stored)
-let k: bigInt.BigInteger; // sha256(p | g)
+let x: bigInt.BigInteger;
+let v: bigInt.BigInteger;
+let k: bigInt.BigInteger;
 
 beforeAll(async() => {
   x = bigIntFromBytes(await makePasswordHash(password, salt1, salt2));
@@ -61,7 +61,6 @@ beforeAll(async() => {
   k = bigIntFromBytes(await sha256(bufferConcats(pad256(p), pad256(g))));
 }, TIMEOUT);
 
-// Spec-correct (tdlib) server: pick secret b, publish B = (k*v + g^b) mod p.
 function serverPublishB(): {b: bigInt.BigInteger, B: bigInt.BigInteger, srp_B: Uint8Array} {
   for(;;) {
     const b = bigIntFromBytes(randomBytes(256));
@@ -73,11 +72,8 @@ function serverPublishB(): {b: bigInt.BigInteger, B: bigInt.BigInteger, srp_B: U
   }
 }
 
-// Server side of the check: recompute M1 from the canonical 256-byte A/B and
-// compare to what the client sent. This is what Telegram does server-side.
 async function serverAccepts(out: InputCheckPasswordSRP.inputCheckPasswordSRP, b: bigInt.BigInteger, B: bigInt.BigInteger) {
   const A = bigIntFromBytes(out.A);
-  // The server also rejects degenerate A; mirror the essential bound.
   if(!A.greater(bigInt.one) || !A.lesser(p)) return false;
 
   const u = bigIntFromBytes(await sha256(bufferConcats(pad256(A), pad256(B))));
@@ -126,16 +122,13 @@ test('SRP round-trip: the server accepts every freshly computed M1', async() => 
     assumeType<InputCheckPasswordSRP.inputCheckPasswordSRP>(out);
 
     expect(out._).toEqual('inputCheckPasswordSRP');
-    expect(out.A.length).toEqual(256); // always padded to 256 bytes
+    expect(out.A.length).toEqual(256);
     expect(await serverAccepts(out, b, B)).toBe(true);
   }
 }, TIMEOUT);
 
 test('SRP accepts even when g^a mod p has a leading zero byte (padding regression)', async() => {
-  // Find an `a` whose public value A = g^a mod p is < 2^2040, i.e. its minimal
-  // big-endian form is shorter than 256 bytes (a leading zero). This is the
-  // ~1/256 case that, unpadded, made a correct password fail. modPow only, no
-  // PBKDF2, so the search is cheap.
+  // Find a leading-zero public value with modular exponentiation alone so the search avoids repeated PBKDF2 calls.
   let forcedA: ReturnType<typeof randomBytes>;
   for(let i = 0; ; ++i) {
     const candidate = randomBytes(256);
@@ -147,18 +140,17 @@ test('SRP accepts even when g^a mod p has a leading zero byte (padding regressio
     if(i > 5000) throw new Error('could not find a leading-zero A');
   }
 
-  // Sanity: confirm the forced A really is short, so the test exercises the bug.
   const shortA = bigIntToBytes(g.modPow(bigIntFromBytes(forcedA), p));
   expect(shortA.length).toBeLessThan(256);
 
   const {b, B, srp_B} = serverPublishB();
-  vi.mocked(randomBytes).mockReturnValueOnce(forcedA); // computeSRP's only randomBytes call
+  vi.mocked(randomBytes).mockReturnValueOnce(forcedA);
   const out = await computeSRP(password, makeState(srp_B), false);
   assumeType<InputCheckPasswordSRP.inputCheckPasswordSRP>(out);
 
-  expect(out.A.length).toEqual(256);   // padded back up to 256
-  expect(out.A[0]).toEqual(0);         // the leading zero is preserved, not stripped
-  expect(await serverAccepts(out, b, B)).toBe(true); // would be false with the old unpadded A
+  expect(out.A.length).toEqual(256);
+  expect(out.A[0]).toEqual(0);
+  expect(await serverAccepts(out, b, B)).toBe(true);
 }, TIMEOUT);
 
 test('isNew path returns the verifier v padded to 256 bytes', async() => {
@@ -183,7 +175,7 @@ describe('validation (matches tdlib get_input_check_password)', () => {
     const {srp_B} = serverPublishB();
     const state = makeState(srp_B);
     const badP = new Uint8Array(pBytes);
-    badP[badP.length - 1] ^= 1; // make it even => composite, and != known prime
+    badP[badP.length - 1] ^= 1;
     (state.current_algo as any).p = badP;
     await expect(computeSRP(password, state, false)).rejects.toThrow(/\[DH\]/);
   }, TIMEOUT);

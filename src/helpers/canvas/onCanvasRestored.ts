@@ -1,9 +1,4 @@
-/*
- * * Chromium loses what every canvas holds when the GPU goes from under it - a laptop put to sleep, its lid
- * * closed, a driver reset: each 2D context, on the page or not, in a worker too, fires `contextlost`, and
- * * half a second later `contextrestored` - empty, an opaque one black. A bitmap made of a canvas is gone with
- * * it. What is drawn every frame comes back with the next one; what was drawn once has to be drawn again.
- */
+// Chromium empties every canvas when the GPU is lost (sleep, driver reset) and fires `contextrestored`: what was drawn once has to be drawn again.
 
 import ListenerSetter from '@helpers/listenerSetter';
 
@@ -15,7 +10,6 @@ export type RestorableCanvas = HTMLCanvasElement | OffscreenCanvas;
  */
 export const KEPT_IN_MEMORY: CanvasRenderingContext2DSettings = {willReadFrequently: true};
 
-/** Whether the canvas's 2D context is lost and not back yet. */
 export function isCanvasContextLost(canvas: RestorableCanvas) {
   const context = (canvas as HTMLCanvasElement).getContext('2d');
   return !!context?.isContextLost?.();

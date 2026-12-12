@@ -4,10 +4,6 @@ import {getMediaFromMessageOrRich} from '@appManagers/utils/messages/getMediaFro
 import {getMessageWithRichMedia} from '@appManagers/utils/richMessage/getRichMessageMedia';
 import {makeSharedMediaMessages, photo, video} from '@/tests/helpers/richMessages';
 
-// * the server finds a rich message in the shared media by the media inside it; the shared media and
-// * its viewer show it by the photo or video it stands for, as Android does (`MessageObject.getPhoto`,
-// * `getDocument`): the first video, or the first photo when there is none
-
 const {richPhoto, richVideoAfterPhoto, richText, plainPhoto} = makeSharedMediaMessages();
 
 function filter(inputFilter: Parameters<typeof filterMessagesByInputFilter>[0]['inputFilter'], messages: Message.message[]) {

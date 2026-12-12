@@ -41,7 +41,6 @@ describe('continueLogin', () => {
   });
 
   it('lets the caller consume a sent code itself', async() => {
-    // the code card applies a resent code in place instead of re-entering itself
     const onSentCode = vi.fn();
     const {flow} = makeFlow({onSentCode});
 
@@ -68,8 +67,7 @@ describe('continueLogin', () => {
   });
 
   it('sends a codeless login that needs an account to sign-up', async() => {
-    // auth.sentCodeSuccess carries no hash of its own — signing up needs the one
-    // the request was made with
+    // auth.sentCodeSuccess carries no code hash, so sign-up needs the hash from the request that produced it.
     const {flow} = makeFlow({phone_code_hash: 'hash'});
 
     await continueLogin({
@@ -84,8 +82,6 @@ describe('continueLogin', () => {
   });
 
   it('falls back to the phone number when there is no hash to sign up with', async() => {
-    // the very first auth.sendCode has no previous hash, so there is nothing to
-    // continue with — stranding the user on the card would be the alternative
     const {flow} = makeFlow();
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
 

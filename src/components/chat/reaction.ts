@@ -68,10 +68,10 @@ type Layer = {
   refId: string,
   sr: number,
   ks: {
-    o: Transformation, // opacity
-    p: Transformation, // position
-    a: Transformation, // anchor
-    s: Transformation, // scale
+    o: Transformation,
+    p: Transformation,
+    a: Transformation,
+    s: Transformation,
   },
   ao: number,
   w: number,
@@ -165,7 +165,7 @@ class TransformationComputator {
       }
     } else if(this.keyframe) {
       return this.withProgress(point);
-    } else { // ! test
+    } else {
       return this.nextKeyframe.s;
     }
   }
@@ -193,9 +193,6 @@ function computeLayerTransformations(layer: Layer) {
 
       if(anchor) {
         transformations.anchor = anchor.k as Position;
-        // transformations.anchor = translation.map((value, index) => {
-        //   return anchor.k[index] as number + value;
-        // }) as Position;
       }
     } else {
       transformations.translation = prevTransformations.translation;
@@ -239,7 +236,7 @@ function loadReactionGeneric(): Promise<{layersPositions: ComputedFrameTransform
 
   const url = lottieLoader.makeAssetUrl('ReactionGeneric');
   return reactionGenericPromise = forgetFailedRequest(lottieLoader.loadAnimationDataFromURL(url, 'json').then((animationData) => {
-    const placeholderLayers: Layer[] = animationData.layers.filter((layer: any) => layer.nm.startsWith('placeholder_'))/* .slice(0, 1) */;
+    const placeholderLayers: Layer[] = animationData.layers.filter((layer: any) => layer.nm.startsWith('placeholder_'));
     const layersPositions: ComputedFrameTransformations[][] = [];
     for(const layer of placeholderLayers) {
       layersPositions.push(computeLayerTransformations(layer));
@@ -261,8 +258,6 @@ function warmUpDownload(doc: Document.document) {
   warmUpChain = warmUpChain.then(() => appDownloadManager.downloadMediaURL({media: doc})).catch(noop);
 }
 
-// * warm up the activation effect while the user is aiming at the reaction,
-// * so the click fires the native effect instead of the generic fallback
 export function warmUpReactionEffect(availableReaction: AvailableReaction) {
   if(!liteMode.isAvailable('effects_reactions')) {
     return;
@@ -279,19 +274,13 @@ const GENERIC_EFFECT_SIZE = 100;
 const GENERIC_EFFECT_STICKER_SIZE = 26;
 const FLIGHT_SOURCE_SIZE = 100;
 
-// * resolve a document to render the reaction's first frame from. The user
-// * clicked an already-rendered emoji, so SOMETHING is cached - but for a native
-// * reaction the menu/picker rendered the appear/select animation, not the
-// * canonical center_icon, so naively picking center_icon can hit an uncached doc
-// * and the flight gets no source in time. Prefer center_icon (cleanest still),
-// * but fall back to whichever of the reaction's docs is already cached so the
-// * render is instant; a custom emoji's own doc is always the rendered (cached) one
 function getReactionStickerDoc(reaction: Reaction, managers: ReadingManagers) {
   if(reaction._ === 'reactionEmoji') {
     return callbackify(apiManagerProxy.getReaction(reaction.emoticon), (availableReaction) => {
       if(!availableReaction) {
         return;
       }
+      // The picker may have warmed only the select or appear animation, so the center icon alone can miss the flight's start.
 
       const candidates = [
         availableReaction.center_icon,
@@ -370,19 +359,12 @@ function normalizeReactionSource(canvas: HTMLCanvasElement, square = getReaction
   return normalized;
 }
 
-/** A picture of a reaction where it is shown, cut to its ink (`normalizeReactionSource`), and the square it takes there */
 export type ReactionPicture = {
   canvas: HTMLCanvasElement,
-  // where the picture stands in the window, as big as it is drawn there
   box: {left: number, top: number, size: number},
-  // what shows it
   media: HTMLElement
 };
 
-/**
- * Snapshots the pixels of a reaction's emoji as they are drawn now (a sticker's frame, an emoji's picture, a custom
- * emoji's part of its renderer's canvas), with the square it takes on the screen
- */
 export function captureReactionPicture(container: HTMLElement): ReactionPicture {
   if(!container) {
     return;
@@ -405,7 +387,6 @@ export function captureReactionPicture(container: HTMLElement): ReactionPicture 
 
       rect = media.getBoundingClientRect();
     } else {
-      // * a custom emoji is painted on the shared renderer canvas - copy its region
       customEmoji = container instanceof CustomEmojiElement ?
         container :
         container.querySelector<CustomEmojiElement>('custom-emoji-element');
@@ -457,23 +438,10 @@ export function captureReactionPicture(container: HTMLElement): ReactionPicture 
   }
 }
 
-// * snapshot the clicked element's CURRENT pixels synchronously - an INSTANT
-// * flight source so the generic copies fly from frame 0 even before the clean
-// * first-frame render is ready (a cold lottie parse can take ~1s, during which
-// * the flight would otherwise run to its end empty = "no flying emoji"). The
-// * first frame upgrades this as soon as it resolves
 function captureClickedSnapshot(container: HTMLElement): HTMLCanvasElement {
   return captureReactionPicture(container)?.canvas;
 }
 
-// * render the reaction's emoji on its own and freeze it at the FIRST frame - a
-// * clean, deterministic source for the generic flight copies and the
-// * .reaction-sticker placeholder; unlike a live snapshot it never depends on
-// * whatever animation frame the clicked element happened to be on. Rendered
-// * from the cached FULL document (play:false → frame 0), NOT static:true - the
-// * warm-up downloads the full doc (so it's the cached one), while static would
-// * fetch a separate thumb PhotoSize nobody warmed; sampling the player canvas
-// * is also decode-safe, unlike reading an <img> right after its load event
 function renderReactionFirstFrame(reaction: Reaction, managers: ReadingManagers): Promise<HTMLCanvasElement> {
   const middlewareHelper = getMiddleware();
   return Promise.resolve(getReactionStickerDoc(reaction, managers)).then((doc) => {
@@ -487,6 +455,7 @@ function renderReactionFirstFrame(reaction: Reaction, managers: ReadingManagers)
       doc,
       width: FLIGHT_SOURCE_SIZE,
       height: FLIGHT_SOURCE_SIZE,
+      // Use the warmed full sticker for frame zero. Static mode would fetch a separate thumbnail.
       play: false,
       loop: false,
       withThumb: false,
@@ -505,8 +474,6 @@ function renderReactionFirstFrame(reaction: Reaction, managers: ReadingManagers)
         }
       };
 
-      // * a lottie/webm renders into a player canvas (frame 0); a static sticker
-      // * resolves to its loaded [img]
       if(result instanceof LottiePlayer) {
         let settled = false;
         const cleanup = () => {
@@ -551,10 +518,6 @@ function renderReactionFirstFrame(reaction: Reaction, managers: ReadingManagers)
   }).finally(() => middlewareHelper.destroy());
 }
 
-// * the user clicks an already rendered emoji. We keep TWO sources: an INSTANT
-// * synchronous snapshot of the clicked element (so the flight copies fly from
-// * frame 0 right away) and a clean first-frame render that upgrades it once
-// * ready (a cold lottie parse can be ~1s - too late for the flight on its own)
 type StashedFlightSource = {snapshot: HTMLCanvasElement, firstFrame: Promise<HTMLCanvasElement>};
 let stashedFlightSource: StashedFlightSource & {reaction: Reaction, time: number};
 export function stashFlightSource(reaction: Reaction, container?: HTMLElement, managers: ReadingManagers = rootScope.managers) {
@@ -567,6 +530,7 @@ export function stashFlightSource(reaction: Reaction, container?: HTMLElement, m
     return;
   }
 
+  // Snapshot synchronously so the flight has a source at frame zero. A cold Lottie parse can take about a second.
   const snapshot = captureClickedSnapshot(container);
   const firstFrame = renderReactionFirstFrame(reaction, managers);
   firstFrame.catch(noop);
@@ -600,8 +564,6 @@ function peekStashedFlightSource(reaction: Reaction): StashedFlightSource | unde
   return {snapshot: stashed.snapshot, firstFrame: stashed.firstFrame};
 }
 
-// * tab-side cache of the next generic animation to play: keeps the worker
-// * round-trip off the critical path of an effect activation
 let cachedGenericEffect: Document.document;
 function getGenericEffect(managers: ReadingManagers): MaybePromise<Document.document> {
   const cached = cachedGenericEffect;
@@ -618,9 +580,6 @@ type PreparedGenericEffect = {
   flight: LottiePlayer
 };
 
-// * a generic effect prepared in advance: by the time it has to be played its
-// * players are already parsed and have their first frame rendered, so the
-// * activation starts instantly; once taken, the next one gets prepared
 let preparedGenericEffect: PreparedGenericEffect;
 let preparingGenericEffect = false;
 function prepareGenericEffect(managers: ReadingManagers = rootScope.managers) {
@@ -636,7 +595,6 @@ function prepareGenericEffect(managers: ReadingManagers = rootScope.managers) {
 
     const [blob] = await Promise.all([
       appDownloadManager.downloadMedia({media: doc}),
-      // * marks the cache context so the doc is considered loaded everywhere
       appDownloadManager.downloadMediaURL({media: doc}).then(noop, noop)
     ]);
 
@@ -732,7 +690,6 @@ export default class ReactionElement extends HTMLElement {
   public middleware: Middleware;
   private customEmojiElement: CustomEmojiElement;
   public hasAroundAnimation: Promise<void>;
-  // a picture of it flying to it, as it was chosen (`reactionFlight`)
   public flight: ReactionFlight;
   public isUnread: boolean;
   private hasTitle: boolean;
@@ -765,12 +722,6 @@ export default class ReactionElement extends HTMLElement {
     this.middleware = middleware;
 
     if(type === ReactionLayoutType.Tag) {
-      // this.insertAdjacentHTML('beforeend', `
-      //   <svg class="reaction-tag-svg" width="43" height="30" viewBox="0 0 43 30" xmlns="http://www.w3.org/2000/svg">
-      //     <path class="reaction-tag-svg-path" d="M40.8317 12.0432L34.9967 4.08636C33.1129 1.51761 30.1181 0 26.9326 0H7C3.13401 0 0 3.13401 0 7V23C0 26.866 3.13401 30 7 30H26.9326C30.1181 30 33.1129 28.4824 34.9967 25.9136L40.8317 17.9568C42.1223 16.1969 42.1223 13.8031 40.8317 12.0432Z" />
-      //     <circle class="reaction-tag-svg-circle" cx="34" cy="15" r="3" />
-      //   </svg>
-      // `);
       this.insertAdjacentHTML('beforeend', `
         <div class="reaction-tag-background"></div>
         <svg class="reaction-tag-svg" width="43" height="30" viewBox="0 0 43 30" xmlns="http://www.w3.org/2000/svg">
@@ -822,19 +773,9 @@ export default class ReactionElement extends HTMLElement {
 
         const doc = availableReaction.center_icon ?? availableReaction.static_icon;
         this.renderDoc(doc);
-
-        // customEmojiElement.static = true;
-        // customEmojiElement.docId = doc.id;
-        // return customEmojiElement;
       });
     } else if(reaction._ === 'reactionCustomEmoji') {
       this.stickerContainer.classList.add('is-custom');
-      // const wrapped = wrapCustomEmoji({
-      //   docIds: [reaction.document_id],
-      //   customEmojiSize: makeMediaSize(REACTION_BLOCK_SIZE, REACTION_BLOCK_SIZE)
-      // });
-
-      // this.stickerContainer.append(wrapped);
 
       if(!this.customEmojiElement) {
         this.customEmojiElement = CustomEmojiElement.create();
@@ -865,13 +806,9 @@ export default class ReactionElement extends HTMLElement {
   public setPaidReactionCounter(count: number) {
     if(!this.paidReactionCounter) {
       this.paidReactionCounter = new AnimatedCounter({
-        // * a count that grows rolls up, as iOS's does
         reverse: true,
         prefix: '+',
         calculateWidth: true
-        // calculateWidth: (text) => {
-        //   return getTextWidth(text, `400 24 ${customProperties.getProperty('font-rounded')}`) * 1.5;
-        // }
       });
       this.paidReactionCounter.container.classList.add('reaction-paid-counter');
       this.append(this.paidReactionCounter.container);
@@ -950,8 +887,6 @@ export default class ReactionElement extends HTMLElement {
       const cleanup = () => {
         observer.disconnect();
         placeholder.remove();
-        // * restore the inline position we overrode (don't leave .reaction-sticker
-        // * permanently position:relative after the placeholder is gone)
         this.stickerContainer.style.position = prevPosition;
         if(this.stickerPlaceholderCleanup === cleanup) {
           this.stickerPlaceholderCleanup = undefined;
@@ -967,11 +902,8 @@ export default class ReactionElement extends HTMLElement {
       this.wrapStickerPromise?.finally(() => this.maybeRemoveStickerPlaceholder()).catch(noop);
     };
 
-    // * INSTANT: mount the clicked-element snapshot so .reaction-sticker fills now
     mount(stash.snapshot);
 
-    // * UPGRADE: swap in the clean first frame (or mount it if there was no
-    // * snapshot) once rendered, unless the real media has already arrived
     this.stickerPlaceholderPending = !placeholder;
     stash.firstFrame.then((firstFrame) => {
       this.stickerPlaceholderPending = false;
@@ -1022,7 +954,6 @@ export default class ReactionElement extends HTMLElement {
     if(displayOn === undefined && !force && !title && !this.hasTitle) return;
     const reactionCount = this.reactionCount;
 
-    // Empty paid (star) reaction button — show just the star, never a "0" count.
     if(reactionCount.reaction._ === 'reactionPaid' && !reactionCount.count) {
       if(this.counter?.parentElement) {
         this.counter.remove();
@@ -1136,9 +1067,7 @@ export default class ReactionElement extends HTMLElement {
 
   public static fireAroundAnimation(options: {
     waitPromise?: Promise<any>,
-    // when the reaction's own animation takes its place, if later: a picture of it flown to it lands there then
     landingPromise?: Promise<any>,
-    // till when the reaction may move: the effect around it, which is not inside it, keeps to it till then
     followUntil?: Promise<any>,
     cache?: {
       hasAroundAnimation: ReactionElement['hasAroundAnimation'],
@@ -1230,8 +1159,6 @@ export default class ReactionElement extends HTMLElement {
         textColor,
         noOffscreen: true
       });
-      // * the very same media is already rendered inside the reaction element -
-      // * fly it instead of fetching it again
       const liveMediaCandidate = isGenericMasked ? Array.from(
         options.stickerContainer.querySelectorAll<HTMLImageElement | HTMLVideoElement>('img.media-sticker, video.media-sticker')
       )[0] : undefined;
@@ -1285,8 +1212,6 @@ export default class ReactionElement extends HTMLElement {
         const remove = () => {
           removed = true;
           deferred.resolve();
-          // return;
-          // if(!isInDOM(div)) return;
           iconPlayer?.remove();
           flightSourcePlayer?.remove();
           div?.remove();
@@ -1308,10 +1233,6 @@ export default class ReactionElement extends HTMLElement {
           genericResult.animationDiv.append(canvas);
           genericResult.animationDiv.style.transform = 'scaleX(-1)';
 
-          // * the effect is not gated on the masked media: it starts right
-          // * away with the best source available and upgrades on the fly -
-          // * live media > stripped thumb placeholder > nothing, then the
-          // * real render replaces the placeholder once it's loaded
           let maskedMedia: HTMLCanvasElement;
           let maskedMediaRank = 0;
           const setMaskedMedia = (
@@ -1332,8 +1253,6 @@ export default class ReactionElement extends HTMLElement {
           };
 
           setMaskedMedia(liveMaskedMedia, 3);
-          // * the clicked emoji: an INSTANT snapshot (rank 2) so copies fly from
-          // * frame 0, upgraded to the clean first-frame render (rank 3) once ready
           const stash = peekStashedFlightSource(reaction);
           if(stash) {
             stash.snapshot && setMaskedMedia(stash.snapshot, 2);
@@ -1341,14 +1260,12 @@ export default class ReactionElement extends HTMLElement {
           }
 
           if(!liveMaskedMedia && liveMediaCandidate instanceof HTMLImageElement) {
-            // * the element's own media is still loading (its fetch started
-            // * earlier than ours) - let it join the flight when it's ready
             liveMediaCandidate.addEventListener('load', () => {
               setMaskedMedia(liveMediaCandidate, 2);
             }, {once: true});
           }
 
-          if(!maskedMedia) { // * instant placeholder, zero network
+          if(!maskedMedia) {
             const strippedThumb = (sticker.thumbs as PhotoSize[])?.find((thumb) => thumb._ === 'photoStrippedSize') as PhotoSize.photoStrippedSize;
             if(strippedThumb?.bytes?.length) {
               const {image, loadPromise} = getImageFromStrippedThumb(sticker, strippedThumb, true);
@@ -1407,11 +1324,11 @@ export default class ReactionElement extends HTMLElement {
               let scaledWidth = size, scaledHeight = size;
               if(transformations.scale) {
                 const [x, y] = transformations.scale;
-                scaledWidth *= /* Math.abs */(x) * 4 / 100;
-                scaledHeight *= /* Math.abs */(y) * 4 / 100;
+                scaledWidth *= (x) * 4 / 100;
+                scaledHeight *= (y) * 4 / 100;
 
-                flippedX = x < 0/*  && false */;
-                flippedY = y < 0/*  && false */;
+                flippedX = x < 0;
+                flippedY = y < 0;
               }
 
               let [x, y] = transformations.translation;
@@ -1456,7 +1373,6 @@ export default class ReactionElement extends HTMLElement {
         }
 
         const removeOnFrame = () => {
-          // if(!isInDOM(div)) return;
           fastRaf(remove);
         };
 
@@ -1464,7 +1380,7 @@ export default class ReactionElement extends HTMLElement {
 
         !genericEffect && iconPlayer.addEventListener('enterFrame', (frameNo) => {
           if(frameNo === iconPlayer.maxFrame) {
-            if(options.cache.wrapStickerPromise) { // wait for fade in animation
+            if(options.cache.wrapStickerPromise) {
               options.cache.wrapStickerPromise.then(() => {
                 setTimeout(removeOnFrame, 1e3);
               });
@@ -1491,7 +1407,6 @@ export default class ReactionElement extends HTMLElement {
             iconPlayer.play();
           };
 
-          // where the reaction stands as it starts: it may have loaded as the message was still changing
           aroundWrap?.setPosition();
           genericResult?.setPosition();
           // and it may still be changing: followed every frame till it stands, by one read of it for both effects, made
@@ -1514,7 +1429,6 @@ export default class ReactionElement extends HTMLElement {
             follow();
           }
 
-          // the effect around starts as a reaction flown to it comes near, the reaction itself plays as it lands
           if(div && !onlyAround && options.landingPromise) {
             options.landingPromise.then(playIcon);
           } else {
@@ -1546,8 +1460,6 @@ export default class ReactionElement extends HTMLElement {
             return onAvailableReaction({availableReaction, onlyAround});
           }
 
-          // * the reaction effect isn't loaded yet - play a generic animation
-          // * instead, but still load the effect to fire it the next time
           docs.forEach(warmUpDownload);
 
           if(!sticker) {
@@ -1566,7 +1478,7 @@ export default class ReactionElement extends HTMLElement {
         }
 
         return callbackify(getGenericEffect(options.managers), (genericEffect) => {
-          if(!genericEffect) { // * fallback to the late effect
+          if(!genericEffect) {
             return availableReaction && onAvailableReaction({availableReaction, onlyAround});
           }
 

@@ -77,7 +77,7 @@ export function wrapRoundVideoBubble({
     if(!animatedCanvas) return;
 
     if(appMediaPlaybackController.getPlayingMedia() === globalMedia) {
-      ctx.drawImage(currentFrameCanvas, 0, 0, animatedCanvas.width, animatedCanvas.height); // In case the video is playing
+      ctx.drawImage(currentFrameCanvas, 0, 0, animatedCanvas.width, animatedCanvas.height);
     } else {
       ctx.drawImage(currentFrameVideo, 0, 0, animatedCanvas.width, animatedCanvas.height);
     }
@@ -99,7 +99,6 @@ export function wrapRoundVideoBubble({
     const initialThumbSize = initialThumbBcr.width;
 
     const contentStyle = window.getComputedStyle(content);
-    // * what is seen: a bubble of a gradient paints no colour of its own, and its piece goes with `.just-media` below
     const background = getBubbleBackground(content, contentStyle, content.getBoundingClientRect()).color;
 
     const initialRadiuses = [
@@ -278,11 +277,9 @@ export function wrapRoundVideoBubble({
       computedStyle.borderEndEndRadius,
       computedStyle.borderEndStartRadius
     ];
-    // console.log('[video-trans] targetRadius', targetRadius)
     content.style.height = initialHeight + 'px';
     content.style.width = initialWidth + 'px';
     content.style.setProperty('border-radius', initialRadius + 'px');
-    // content.style.borderRadius = 280 + 'px !important';
     mediaContainer.style.display = 'none';
 
     transcribe.style.display = 'none';
@@ -397,7 +394,6 @@ export function wrapRoundVideoBubble({
   }
 
   transcribe.addEventListener('click', (event) => {
-    // * the text shows the video's frames: one still under its spoiler is revealed first
     const mediaSpoiler = mediaContainer.querySelector<HTMLElement>('.' + MEDIA_SPOILER_CLASS);
     if(mediaSpoiler) {
       onMediaSpoilerClick({mediaSpoiler, event});
@@ -426,6 +422,5 @@ export function wrapRoundVideoBubble({
       searchContext
     });
     audioMessageContainer.append(audioElement);
-    // audioContainer.append(transcribedText);
   })();
 }

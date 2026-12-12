@@ -2,11 +2,6 @@ import {afterEach, beforeAll, describe, expect, test, vi} from 'vitest';
 import {fileInMessage, loadWrapDocument} from '@/tests/helpers/wrapDocumentFixture';
 import type {MyDocument} from '@appManagers/appDocsManager';
 
-/*
- * A file in a message is drawn whatever its name: a tab, a line break or a space in what follows its last dot
- * is still a name, and the message is shown with the file in it.
- */
-
 vi.mock('@components/wrappers/photo', () => ({default: async() => ({images: {}})}));
 vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
 

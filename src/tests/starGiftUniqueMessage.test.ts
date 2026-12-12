@@ -7,7 +7,6 @@ import {oneHourInSeconds as HOUR} from '@lib/constants';
 const MY_ID = 1 as PeerId;
 const OWNER_ID = 2 as PeerId;
 
-/** The manager of a worker whose device's clock is `serverTimeOffset` seconds behind the server's (by default its own) */
 const makeManager = (serverTimeOffset?: number) => makeGiftsManager(MY_ID, serverTimeOffset === undefined ? {} : {timeManager: makeTimeManager(serverTimeOffset)});
 
 function makeUnique(originalMessage?: TextWithEntities): StarGift.starGiftUnique {
@@ -75,11 +74,9 @@ describe('layer 229 star gift resale details', () => {
   });
 });
 
-// * a gift received in a message is dated by the server's clock, as the saved gifts' list dates it (the period it may
-// * be converted to Stars in is counted from there), though the message's date is moved into the device's time
 describe('a gift received in a message', () => {
   it('is dated by the server\'s clock', async() => {
-    const serverTimeOffset = -HOUR; // * the device's clock an hour ahead of the server's
+    const serverTimeOffset = -HOUR;
     const message = makeMessage({_: 'messageActionStarGiftUnique', pFlags: {}, gift: makeUnique()});
     message.date = SERVER_NOW - serverTimeOffset;
     const wrapped = await makeManager(serverTimeOffset).wrapGiftFromMessage(message);

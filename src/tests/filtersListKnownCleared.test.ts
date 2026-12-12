@@ -3,9 +3,6 @@ import {FOLDER_ID_ALL} from '@appManagers/constants';
 import makeDialogFilter from '@/tests/helpers/dialogFilter';
 import makeFiltersStorage from '@/tests/helpers/filtersStorage';
 
-// * the chat list's start shows the first folder's list at once only while the kept folders are the server's word
-// * (`isFolderListKnown`): once they are dropped (an update gap clears them), All alone is no such word - a folder that
-// * comes before it is missing until the server's folders come again
 describe('whether the folder list is known, when the folders are dropped', () => {
   const lastFiltersArr = (storage: any) => {
     const calls = storage.appStateManager.pushToState.mock.calls.filter(([key]: [string]) => key === 'filtersArr');

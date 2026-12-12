@@ -22,33 +22,7 @@ export const LOG_LEVELS = [
 
 const IS_WEBKIT = IS_SAFARI || IS_FIREFOX;
 
-// let getCallerFunctionNameFromLine: (line: string) => string;
-// if(IS_WEBKIT) {
-//   getCallerFunctionNameFromLine = (line) => {
-//     const splitted = line.split('@');
-//     return splitted[0];
-//   };
-// } else {
-//   getCallerFunctionNameFromLine = (line: string) => {
-//     const splitted = line.trim().split(' ');
-//     if(splitted.length === 3) {
-//       return splitted[1].slice(splitted[1].lastIndexOf('.') + 1);
-//     }
-//   };
-// }
-
 const STYLES_SUPPORTED = !IS_WEBKIT;
-// const LINE_INDEX = IS_WEBKIT ? 2 : 3;
-
-// function getCallerFunctionName() {
-//   const stack = new Error().stack;
-//   const lines = stack.split('\n');
-//   const line = lines[LINE_INDEX] || lines[lines.length - 1];
-//   // const match = line.match(/\.([^\.]+?)\s/);
-//   // line = match ? match[1] : line.trim();
-//   const caller = getCallerFunctionNameFromLine(line) || '<anonymous>';
-//   return '[' + caller + ']';
-// }
 
 export const LOGGER_STYLES = {
   reset: '\x1b[0m',
@@ -58,7 +32,6 @@ export const LOGGER_STYLES = {
   blink: '\x1b[5m',
   reverse: '\x1b[7m',
   hidden: '\x1b[8m',
-  // Foreground (text) colors
   fg: {
     black: '\x1b[30m',
     red: '\x1b[31m',
@@ -69,7 +42,6 @@ export const LOGGER_STYLES = {
     cyan: '\x1b[36m',
     white: '\x1b[37m'
   },
-  // Background colors
   bg: {
     black: '\x1b[40m',
     red: '\x1b[41m',
@@ -90,7 +62,6 @@ export type Logger = {
   trace(...args: any[]): void;
   debug(...args: any[]): void;
   assert(...args: any[]): void;
-  // log(...args: any[]): void;
   group(...args: any[]): void;
   groupCollapsed(...args: any[]): void;
   groupEnd(...args: any[]): void;
@@ -100,7 +71,7 @@ export type Logger = {
 };
 
 const methods: [
-  'debug' | 'info' | 'warn' | 'error' | 'assert' | 'trace'/*  | 'log' */ | 'group' | 'groupCollapsed' | 'groupEnd',
+  'debug' | 'info' | 'warn' | 'error' | 'assert' | 'trace' | 'group' | 'groupCollapsed' | 'groupEnd',
   LogTypes
 ][] = [
   ['debug', LogTypes.Debug],
@@ -112,7 +83,6 @@ const methods: [
   ['group', LogTypes.Log],
   ['groupCollapsed', LogTypes.Log],
   ['groupEnd', LogTypes.Log]
-  // ["log", LogTypes.Log]
 ];
 
 export function logger(
@@ -122,7 +92,7 @@ export function logger(
   style = ''
 ): Logger {
   let originalPrefix: string;
-  if(!DEBUG && !ignoreDebugReset/*  || true */) {
+  if(!DEBUG && !ignoreDebugReset) {
     type = LogTypes.Error;
   }
 
@@ -137,24 +107,18 @@ export function logger(
   if(style) style = `%s ${style}%s`;
   else style = '%s';
 
-  // level = LogLevels.log | LogLevels.warn | LogLevels.error | LogLevels.debug
-
   const log: Logger = function(...args: any[]) {
     capture(LogTypes.Log, prefix, args);
-    return type & LogTypes.Log && console.log(style, dT(), prefix, /* getCallerFunctionName(), */ ...args);
+    return type & LogTypes.Log && console.log(style, dT(), prefix, ...args);
   } as any;
 
   methods.forEach(([method, logType]) => {
-    // group/groupEnd are console-grouping markers, not data — don't buffer them.
     const isGroup = method === 'group' || method === 'groupCollapsed' || method === 'groupEnd';
     log[method] = function(...args: any[]) {
-      // Buffer capture is decoupled from the console `type` gate on purpose: in
-      // production-with-?debug=1 the worker keeps `type` at Error-only (quiet
-      // console) yet we still want the full timeline recorded. capture() self-
-      // gates on its own DEBUG-backed flag.
+      // capture is decoupled from the console `type` gate: with ?debug=1 in production the worker keeps `type` at Error-only yet the full timeline is recorded
       if(!isGroup) capture(logType, prefix, args);
       const consoleMethod = console[method] as (...data: any[]) => void;
-      return type & logType && consoleMethod(style, dT(), prefix, /* getCallerFunctionName(), */ ...args);
+      return type & logType && consoleMethod(style, dT(), prefix, ...args);
     };
   });
 
@@ -172,14 +136,10 @@ export function logger(
   const prefixCache: {[prefix: string]: Logger} = {};
   log.bindPrefix = function(prefix: string, _type = type) {
     return prefixCache[prefix] ??= logger(
-      // `${originalPrefix}] ${LOGGER_STYLES.fg.magenta}[${prefix}`,
       `${originalPrefix}] ${STYLES_SUPPORTED && originalStyle ? LOGGER_STYLES.reset : ''}[${prefix}`,
-      // `${originalPrefix}] [${prefix}`,
       _type,
       ignoreDebugReset,
-      // originalStyle || LOGGER_STYLES.reset
       originalStyle
-      // LOGGER_STYLES.reset
     );
   };
 

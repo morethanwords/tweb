@@ -11,13 +11,10 @@ export type TranslatePopupOptions = {
   message?: Message.message,
   textWithEntities?: TextWithEntities,
   detectedLanguage: TranslatableLanguageISO,
-  /** the text is of a chat or a message that forbids copying: nothing in the popup copies it, as in tdesktop */
   noForwards?: boolean
 };
 
 function TranslatePopup(props: {options: TranslatePopupOptions}) {
-  // Collected from media-caption clicks (the old `hideWithCallback`); drained
-  // after the close animation via `onCloseAfterTimeout`.
   const deferredCloseCallbacks: (() => void)[] = [];
 
   return (

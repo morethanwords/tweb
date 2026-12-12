@@ -10,17 +10,6 @@ import bigInt from 'big-integer';
 import bytesToHex from '@helpers/bytes/bytesToHex';
 import {parseTonAddress} from '@lib/wallet/tonAddress';
 
-/**
- * A Gram transfer to a Telegram user shows up in that user's chat the moment it goes to the server: a local
- * "sending" service message, which the message the server makes for the transfer then replaces. The pairing is
- * the usual one — the random id `wallet.sendTransfer` was given comes back in `updateMessageID` — but when that
- * answer is lost (a timeout, a 5xx) the served message still arrives, through the difference, and is matched to
- * its draft by what it says instead (tdesktop: wallet/wallet_transfer_messages.cpp).
- *
- * Everything here is pure: the registry keeps no messages, the messages manager asks it what to do.
- */
-
-/** the server adds this suggestion with the first incoming transfer and pushes nothing about it */
 export const WALLET_FIRST_GRAMS_SUGGESTION = 'WALLET_FIRST_INCOMING_TRANSFER';
 
 /**
@@ -31,11 +20,9 @@ export const WALLET_FIRST_GRAMS_SUGGESTION = 'WALLET_FIRST_INCOMING_TRANSFER';
 export const GRAM_TRANSFER_RESOLUTION_TIMEOUT = 360e3;
 
 export type GramTransferDraftContent = {
-  /** positive nanograms */
   amount: string,
-  /** user-friendly, the way the transfer went */
   address: string,
-  /** what the user typed, also when it went out encrypted: the plaintext never leaves this device */
+  // For an encrypted transfer, the draft may hold plaintext for local display only.
   comment?: string,
   commentEncrypted?: boolean
 };
@@ -43,10 +30,7 @@ export type GramTransferDraftContent = {
 export type GramTransferDraft = GramTransferDraftContent & {
   randomId: string,
   peerId: PeerId,
-  /**
-   * The newest server message id the chat held when the draft was made. The message the server makes for this
-   * transfer is always newer, so the floor can only refuse a message that is not this draft's.
-   */
+  // Highest server message ID seen when the draft was made. The server assigns this transfer a strictly newer ID.
   floor: number
 };
 
@@ -57,7 +41,6 @@ export type GramTransferDraft = GramTransferDraftContent & {
  */
 export type GramTransferPairing = 'pair' | 'keep' | 'drop';
 
-/** `workchain:hex` of an address in any form, or '' when the text is no address */
 export function canonicalTonAddress(address: string) {
   const parts = parseTonAddress(address);
   return parts ? parts.workchain + ':' + bytesToHex(parts.hash) : '';
@@ -144,12 +127,7 @@ export function getUnknownTransferVerdict(
 }
 
 export default class GramTransferDrafts {
-  /** oldest first: of several drafts that match a served message by content, the oldest takes it */
   private drafts: GramTransferDraft[] = [];
-  /**
-   * `peerId_mid` of the served messages settled from these drafts. They tell a draft's own message from a twin's,
-   * so they matter exactly while a draft is still sending.
-   */
   private settled: Set<string> = new Set();
 
   public get size() {
@@ -176,7 +154,6 @@ export default class GramTransferDrafts {
     }
   }
 
-  /** the served message `mid` replaced the draft */
   public settle(randomId: Long, mid: number) {
     const draft = this.forget(randomId);
     if(draft) {
@@ -191,11 +168,6 @@ export default class GramTransferDrafts {
     this.settled.clear();
   }
 
-  /**
-   * `updateMessageID` promises the draft the served id `mid`. Nothing at that id yet is the usual case. A message
-   * these drafts settled there means an identical draft took this one's message by content. Anything else there is
-   * this draft's own message, which came by a path that never adopts.
-   */
   public getPairing(randomId: Long, mid: number, occupied: boolean): GramTransferPairing {
     const draft = this.get(randomId);
     if(!draft || !occupied) {
@@ -205,17 +177,12 @@ export default class GramTransferDrafts {
     return this.settled.has(draft.peerId + '_' + mid) ? 'keep' : 'drop';
   }
 
-  /**
-   * The draft a served transfer belongs to when no `updateMessageID` claimed it: the oldest one still sending in
-   * the same chat with the same transfer, made when the chat held only older messages. Drafts no longer sending
-   * (deleted meanwhile) are pruned on the way. The draft stays registered until the caller settles it.
-   */
+  // The caller must settle an adopted draft after replacing its local message. Looking up the match keeps it registered.
   public adopt(options: {
     peerId: PeerId,
     mid: number,
     out: boolean,
     action: MessageAction,
-    /** the chat held this message already: then it is no draft's */
     held: boolean,
     isSending: (draft: GramTransferDraft) => boolean
   }): GramTransferDraft {

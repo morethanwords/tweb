@@ -1,11 +1,9 @@
 @use "../../scss/mixins" as *;
 
-// * a PDF in a browser tab of its own (tab.tsx): its bar over the viewer, the whole window
 .PdfTab {
   position: fixed;
   inset: 0;
-  // * inside the display's safe area, all of it: a page fitted to the width would go under a cutout otherwise (the app's
-  // * own gutters, html's padding in base.scss, keep 16px of it at most)
+  // all of the display's safe area, or a page fitted to the width would go under a cutout (the app's own gutters keep 16px of it at most)
   inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   display: flex;
   flex-direction: column;

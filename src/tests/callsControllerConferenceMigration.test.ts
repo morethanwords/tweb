@@ -15,7 +15,6 @@ const mocks = vi.hoisted(() => {
     public discardReason: unknown;
     public isMuted = true;
     public isSharingVideo = false;
-    // * the screen it shares, none while it shares none
     public screenCaptureStream: MediaStream;
     public isOutgoing: boolean;
     public interlocutorUserId: UserId;
@@ -27,12 +26,10 @@ const mocks = vi.hoisted(() => {
     public stopPhoneCallCalls = 0;
     public confirmCall = vi.fn();
     public getEmojisFingerprint = vi.fn(() => ['unused']);
-    // No access hash known: nothing here is rated (see callsControllerRating.test.ts).
     public getInputPhoneCall = vi.fn((): unknown => undefined);
 
     private listeners = new Map<string, Set<Listener>>();
 
-    // the account the controller bound the call to: its managers and identity are the call's own
     public managers: any;
     public accountNumber: number;
     public myId: PeerId;
@@ -259,7 +256,6 @@ class FakeMediaStream {
   }
 }
 
-/** A screen being shared: the original track the call holds, in its stream. */
 function shareScreen() {
   const track = new FakeScreenTrack();
   return {track, stream: new FakeMediaStream([track]) as unknown as MediaStream};
@@ -426,9 +422,6 @@ describe('CallsController outgoing P2P transaction', () => {
       interlocutorUserId: 123 as UserId
     }) as InstanceType<typeof mocks.FakeCallInstance>;
     instance.setPhoneCall({id: 'closing-call'});
-    // Keep the instance mapped to model an update posted just before the close
-    // state listener removes it, while the public lifecycle already reports a
-    // closing state.
     instance.connectionState = CALL_STATE.CLOSING;
 
     await mocks.rootScope.dispatchEvent('call_update', {
@@ -497,7 +490,6 @@ describe('CallsController P2P to conference migration', () => {
       chatId: 0,
       muted: options.muted,
       joinVideo: options.video,
-      // * the conference goes on on the P2P call's account
       account: {accountNumber: instance.accountNumber, managers: instance.managers, myId: 77},
       onPublished: expect.any(Function)
     });
@@ -642,7 +634,6 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
       groupCall: {_: 'groupCall', id: 'conference-id', invite_link: link, pFlags: {creator: true}},
       hangUp: vi.fn(async() => {}),
       streamManager: {},
-      // * what its microphone's track is set to, the latest last
       trackMuted: [] as boolean[],
       setMuted: vi.fn((muted: boolean) => {
         conference.trackMuted.push(muted);
@@ -658,7 +649,6 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
       participant: undefined as {pFlags: {muted?: true}},
       changeUserMuted: vi.fn(async() => {}),
       startVideoSharing: vi.fn(async() => {}),
-      // * the screen it shares
       screenCaptureStream: undefined as MediaStream,
       startScreenSharing: vi.fn(async(stream: MediaStream) => {
         conference.screenCaptureStream = stream;
@@ -676,17 +666,14 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
       removeEventListener: (name: string, listener: (...args: any[]) => void) => {
         listeners.get(name)?.delete(listener);
       },
-      // * the user presses the conference's own microphone, camera or screen button
       press(kind: 'microphone' | 'camera' | 'screen', target: boolean) {
         listeners.get('userMediaAction')?.forEach((listener) => listener(kind, target));
       },
-      // * the server lists us in it: what is set after the join can be set now
       becomeReady(participantMuted: boolean) {
         conference.isMediaRuntimeReady = true;
         conference.participant = {pFlags: participantMuted ? {muted: true} : {}};
         listeners.get('state')?.forEach((listener) => listener());
       },
-      // * Leave pressed in it
       leave() {
         conference.isClosing = true;
         listeners.get('state')?.forEach((listener) => listener());
@@ -712,13 +699,11 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
       muted: options.muted,
       joinVideo: false,
       account: {accountNumber: instance.accountNumber, managers: instance.managers, myId: 77},
-      // * made in the background: the 1-on-1 is the call shown until the conference takes over
       unpublished: true,
       signal: expect.any(AbortSignal)
     });
     expect(conference.isMuted).toBe(options.muted);
 
-    // * the camera goes over with the call, once the conference can take it
     expect(conference.startVideoSharing).not.toHaveBeenCalled();
     conference.becomeReady(options.muted);
     expect(conference.startVideoSharing).toHaveBeenCalledTimes(options.video ? 1 : 0);
@@ -734,7 +719,6 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
 
     const upgrade = controller.upgradeToConference(instance as any);
     await vi.waitFor(() => expect(mocks.startConference).toHaveBeenCalledTimes(1));
-    // * muted while the conference is being made: it is muted the moment the start returns
     instance.isMuted = true;
     instance.dispatch('muted', true);
     const conference = createConference(null);
@@ -742,24 +726,20 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
     await vi.waitFor(() => expect(conference.setMuted).toHaveBeenCalled());
     expect(conference.isMuted).toBe(true);
 
-    // * opened again: the join announced it open
     instance.isMuted = false;
     instance.dispatch('muted', false);
     expect(conference.isMuted).toBe(false);
-    // * and muted once more, at once
     instance.isMuted = true;
     instance.dispatch('mediaState', {type: 'input'});
     expect(conference.isMuted).toBe(true);
 
     exported.resolve('https://t.me/call/new-slug');
     await upgrade;
-    // * after the commit the conference no longer follows the ended call, and has its last state
     instance.isMuted = false;
     instance.dispatch('muted', false);
     expect(conference.isMuted).toBe(true);
     expect(conference.changeUserMuted).not.toHaveBeenCalled();
     conference.becomeReady(false);
-    // * the server, told "open" by the join, is told "muted" now
     expect(conference.changeUserMuted).toHaveBeenCalledWith(0, true);
   });
 
@@ -776,14 +756,12 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
     started.resolve(conference);
     await upgrade;
 
-    // * never opened before the server is asked to
     expect(conference.trackMuted.every(Boolean)).toBe(true);
     conference.becomeReady(true);
     expect(conference.changeUserMuted).toHaveBeenCalledWith(0, false);
   });
 
   it('lets the user\'s own press in the conference win over the call\'s state carried over after it', async() => {
-    // * the join announced the microphone muted; the call was unmuted and had its camera on at the commit
     const {controller, instance} = createMigrationHarness({connected: true, muted: true, video: true});
     const started = deferred<any>();
     mocks.startConference.mockReturnValue(started.promise);
@@ -795,7 +773,6 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
     started.resolve(conference);
     await upgrade;
 
-    // * the microphone pressed in the conference before it is ready: the camera still goes over
     conference.press('microphone', true);
     conference.becomeReady(true);
     expect(conference.changeUserMuted).not.toHaveBeenCalled();
@@ -840,7 +817,6 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
     await vi.waitFor(() => expect(instance.managers.appGroupCallsManager.exportGroupCallInvite).toHaveBeenCalled());
     await close(instance);
 
-    // * its capture goes with it at once, and the upgrade does not wait for the link
     expect(conference.hangUp).toHaveBeenCalledWith(true);
     await expect(upgrade).rejects.toThrow('CALL_ENDED');
     expect(conference.hangUp).toHaveBeenCalledTimes(1);
@@ -861,7 +837,6 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
     const migrationStates: string[] = [];
     controller.addEventListener('conferenceMigration', ({state}) => {
       migrationStates.push(state);
-      // * the conference is shown as the 1-on-1 is handed over to it, not before
       expect(mocks.publishGroupCall).toHaveBeenCalledTimes(state === 'started' ? 0 : 1);
     });
 
@@ -876,7 +851,6 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
 
     expect(instance.hangUpCalls).toEqual([[{_: MIGRATE, slug: 'new-slug'}]]);
     expect(result).toEqual({conference, link: 'https://t.me/call/new-slug?x=1'});
-    // * a handoff: no end tone, the conference is kept
     expect(mocks.audioAsset.play).not.toHaveBeenCalled();
     expect(conference.hangUp).not.toHaveBeenCalled();
     expect(mocks.publishGroupCall).toHaveBeenCalledWith(conference);
@@ -936,8 +910,6 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
     }
 
     function expectFollowedTheOtherSide(context: Awaited<ReturnType<typeof startUpgrade>>) {
-      // * ours, shown since the 1-on-1 ended here, is left and theirs is joined with the call's microphone,
-      // * as a migration replaces a call: nothing told about it
       expect(context.rpc.publishedAtHangUp).toEqual([[context.conference]]);
       expect(mocks.publishGroupCall).toHaveBeenCalledTimes(1);
       expect(context.conference.hangUp).toHaveBeenCalledWith(true);
@@ -955,14 +927,11 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
 
     it('shows ours, with working controls, before the 1-on-1 ends here and while the discard\'s answer is pending', async() => {
       const context = await startUpgrade(true);
-      // * the 1-on-1 was ended locally with ours already the call on screen
       expect(context.rpc.publishedAtHangUp).toEqual([[context.conference]]);
       expect(context.instance.connectionState).toBe(CALL_STATE.CLOSED);
-      // * the call's camera goes over as soon as ours can take it, not after the answer
       context.conference.becomeReady(false);
       expect(context.conference.startVideoSharing).toHaveBeenCalledTimes(1);
 
-      // * nobody is invited (the upgrade does not settle) until the discard has settled
       let settled = false;
       context.upgrade.then(() => settled = true, () => settled = true);
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -996,7 +965,6 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
 
     it('follows nothing once the user has left ours while the discard\'s answer was pending', async() => {
       const context = await startUpgrade();
-      // * Leave pressed in ours, shown since the 1-on-1 ended here
       context.conference.isClosing = true;
       await discarded('their-slug');
       context.rpc.resolve();
@@ -1011,10 +979,8 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
     });
 
     it('takes the microphone and camera into theirs as the user left them in ours, even before ours could take them', async() => {
-      // * the call had its microphone open and its camera off at the commit
       const context = await startUpgrade();
       expect(context.conference.isMediaRuntimeReady).toBe(false);
-      // * muted, and the camera turned on, in ours before its connection was up
       context.conference.press('microphone', true);
       context.conference.press('camera', true);
       await discarded('their-slug');
@@ -1031,7 +997,6 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
 
     it('takes a second press in ours as the user\'s latest word', async() => {
       const context = await startUpgrade();
-      // * muted, then opened again, before ours could take either
       context.conference.press('microphone', true);
       context.conference.press('microphone', false);
       await discarded('their-slug');
@@ -1043,7 +1008,6 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
 
     it('takes a press repeated before it acted as the one state it asked for, not as a toggle', async() => {
       const context = await startUpgrade();
-      // * "Mute" pressed twice while the label still offers it: both ask for muted
       context.conference.press('microphone', true);
       context.conference.press('microphone', true);
       await discarded('their-slug');
@@ -1056,7 +1020,6 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
     it('keeps ours when the server\'s discard carries our slug', async() => {
       const context = await startUpgrade();
       await discarded('new-slug');
-      // * a later word does not change the first
       await discarded('their-slug');
       context.rpc.resolve();
 
@@ -1107,7 +1070,6 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
         await expect(context.upgrade).rejects.toThrow('CALL_MIGRATED');
         theirs.becomeReady(false);
         expect(theirs.startScreenSharing).toHaveBeenCalledTimes(1);
-        // * taken from ours before it went: a clone of what it shared
         expect(theirs.startScreenSharing.mock.calls[0][0].getVideoTracks()).toEqual(track.clones[0].clones);
       });
 
@@ -1135,7 +1097,6 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
       const conference = createConference();
       conference.isMediaRuntimeReady = ready;
       conference.participant = ready ? {pFlags: {}} : undefined;
-      // * the 1-on-1's state each time the conference was asked to share a screen
       const callStateAtShare: number[] = [];
       conference.startScreenSharing.mockImplementation(async(shared: MediaStream) => {
         callStateAtShare.push(harness.instance.connectionState);
@@ -1154,7 +1115,6 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
 
       expect(conference.startScreenSharing).toHaveBeenCalledTimes(1);
       expect(conference.startScreenSharing.mock.calls[0][0].getVideoTracks()).toEqual(track.clones);
-      // * never while the 1-on-1 was the call
       expect(callStateAtShare).toEqual([CALL_STATE.CLOSED]);
       expect(getDisplayMedia).not.toHaveBeenCalled();
       expect(track.clones[0].stop).not.toHaveBeenCalled();
@@ -1236,7 +1196,6 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
       const {track, stream} = shareScreen();
       instance.screenCaptureStream = stream;
       const theirs = createConference('https://t.me/call/conference-slug');
-      // * the join publishes the conference, then never finishes negotiating
       mocks.joinConference.mockImplementation((opts: any) => {
         opts.onPublished(theirs);
         return new Promise(() => {});
@@ -1279,7 +1238,6 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
 
     const upgrade = controller.upgradeToConference(instance as any);
     await vi.waitFor(() => expect(instance.hangUpCalls).toHaveLength(1));
-    // * a competing migration's discard is still taken from the call's account, not from the one the tab shows
     const discard = [{_: 'phoneCallDiscarded', id: 'p2p-call'}];
     expect(takesCallEvent('call_update', discard, 1)).toBe(true);
     expect(takesCallEvent('call_update', discard, 2)).toBe(false);
@@ -1321,7 +1279,6 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
     expect(mocks.toastNew).toHaveBeenCalledWith({langPackKey: 'Error.AnError'});
     expect(migrationStates).toEqual([]);
 
-    // * and can be asked for again
     mocks.startConference.mockResolvedValue(createConference());
     await controller.upgradeToConference(instance as any);
     expect(mocks.startConference).toHaveBeenCalledTimes(2);
@@ -1372,17 +1329,14 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
     expect(signal.aborted).toBe(false);
     await close(instance);
 
-    // * the start is told to stop its capture there and then, and the upgrade does not wait for it
     expect(signal.aborted).toBe(true);
     await expect(upgrade).rejects.toThrow('CALL_ENDED');
     expect(mocks.toastNew).not.toHaveBeenCalled();
     expect(mocks.publishGroupCall).not.toHaveBeenCalled();
     expect(migrationStates).toEqual([]);
     expect(instance.hangUpCalls.some(([reason]) => (reason as {_: string})?._ === MIGRATE)).toBe(false);
-    // * the next call transition goes ahead while the start is still pending
     await expect(transitions.enqueue(async() => 'next')).resolves.toBe('next');
 
-    // * a conference the start makes all the same goes at once
     const conference = createConference();
     started.resolve(conference);
     await vi.waitFor(() => expect(conference.hangUp).toHaveBeenCalledWith(true));
@@ -1403,7 +1357,6 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
 
     await expect(upgrade).rejects.toThrow('CALL_ENDED');
     expect(conference.hangUp).toHaveBeenCalledWith(true);
-    // * never shown: the 1-on-1 stayed the call on screen throughout
     expect(mocks.publishGroupCall).not.toHaveBeenCalled();
     expect(instance.hangUpCalls).toEqual([['phoneCallDiscardReasonHangup']]);
   });
@@ -1433,7 +1386,6 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
 
   it('gives way to the other side\'s migration seen while the conference was being made', async() => {
     const {controller, instance} = createMigrationHarness({connected: true, muted: false, video: false});
-    // the transitions run one after another, as the coordinator runs them
     const transitions = createSerializedQueue();
     mocks.runTransition.mockImplementation((callback: () => Promise<any>) => transitions.enqueue(callback));
     const started = deferred<any>();
@@ -1445,19 +1397,16 @@ describe('CallsController P2P to conference upgrade (Add People)', () => {
     await vi.waitFor(() => expect(mocks.startConference).toHaveBeenCalledTimes(1));
     const migration = dispatchMigration();
     await Promise.resolve();
-    // * waits behind the upgrade
     expect(mocks.joinConference).not.toHaveBeenCalled();
 
     const conference = createConference();
     started.resolve(conference);
 
-    // * ours is dropped, without a word: the other side's conference takes over
     await expect(upgrade).rejects.toThrow('CALL_MIGRATED');
     await migration;
     expect(conference.hangUp).toHaveBeenCalledWith(true);
     expect(mocks.publishGroupCall).not.toHaveBeenCalled();
     expect(mocks.toastNew).not.toHaveBeenCalled();
-    // * the 1-on-1 is not ended with our slug: only the migration closes it
     expect(instance.hangUpCalls).toEqual([[undefined, true]]);
     expect(mocks.joinConference).toHaveBeenCalledTimes(1);
     expect(mocks.joinConference).toHaveBeenCalledWith(expect.objectContaining({

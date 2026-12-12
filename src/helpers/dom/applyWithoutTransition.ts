@@ -1,7 +1,3 @@
-/**
- * Applies a change with the elements' transitions switched off: they get the new state laid out in one reflow
- * (the one forced layout for the whole batch), and only then their transitions back.
- */
 export default function applyWithoutTransition(elements: HTMLElement[], mutate: () => void) {
   elements.forEach((element) => element.style.transition = 'none');
   mutate();

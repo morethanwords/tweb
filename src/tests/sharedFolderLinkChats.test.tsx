@@ -4,10 +4,6 @@ import '@helpers/peerIdPolyfill';
 import type {DialogFilter, ExportedChatlistInvite} from '@layer';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 
-// A shared folder's link may be given a name of its own (tdesktop names links). Its screen here edits only the chats
-// it shares - and saving them sent the FOLDER's name as the link's, so a link named elsewhere was renamed by it.
-// tdesktop edits a link's chats with f_peers alone (edit_filter_links.cpp, EditLinkChats).
-
 const mocks = vi.hoisted(() => ({tab: undefined as any}));
 
 vi.mock('@components/solidJsTabs/superTabProvider', () => ({useSuperTab: () => [mocks.tab]}));
@@ -43,7 +39,6 @@ vi.mock('@components/sidebarLeft/tabs/inviteLink', () => ({
     public container = document.createElement('div');
   }
 }));
-// * the chats the link shares, chosen as they are when the screen opens
 vi.mock('@components/appSelectPeers', () => ({
   default: class {
     public selected = new Set<PeerId>();

@@ -47,10 +47,6 @@ export class AppInlineBotsManager extends AppManager {
     }, {/* timeout: 1,  */stopTime: -1, noErrorBox: true}).then((botResults) => {
       const queryId = botResults.query_id;
 
-      /* if(botResults.switch_pm) {
-        botResults.switch_pm.rText = wrapRichText(botResults.switch_pm.text, {noLinebreaks: true, noLinks: true});
-      } */
-
       botResults.results.forEach((result) => {
         if(result._ === 'botInlineMediaResult') {
           result.document = this.appDocsManager.saveDoc(result.document);
@@ -85,8 +81,6 @@ export class AppInlineBotsManager extends AppManager {
       insertInDescendSortedArray(topPeers, topPeer, 'rating');
 
       this.appStateManager.setKeyValueToStorage('topPeersCache');
-
-      // rootScope.$broadcast('inline_bots_popular')
     });
   }
 
@@ -94,113 +88,6 @@ export class AppInlineBotsManager extends AppManager {
     this.setHash[botId] = {peerId: fromPeerId, time: Date.now()};
     return this.appMessagesManager.startBot(botId, undefined, startParam);
   }
-
-  /*
-  function resolveInlineMention (username) {
-    return AppPeersManager.resolveUsername(username).then(function (peerId) {
-      if (peerId.isUser()) {
-        var bot = AppUsersManager.getUser(peerId)
-        if (bot.pFlags.bot && bot.bot_inline_placeholder !== undefined) {
-          var resolvedBot = {
-            username: username,
-            id: peerId,
-            placeholder: bot.bot_inline_placeholder
-          }
-          if (bot.pFlags.bot_inline_geo &&
-            GeoLocationManager.isAvailable()) {
-              return checkGeoLocationAccess(peerId).then(function () {
-                return GeoLocationManager.getPosition().then(function (coords) {
-                  resolvedBot.geo = coords
-                  return qSync.when(resolvedBot)
-                })
-              })['catch'](function () {
-                return qSync.when(resolvedBot)
-              })
-            }
-            return qSync.when(resolvedBot)
-          }
-        }
-        return $q.reject()
-      }, function (error) {
-        error.handled = true
-        return $q.reject(error)
-      })
-    }
-
-    function regroupWrappedResults (results, rowW, rowH) {
-      if (!results ||
-        !results[0] ||
-        ['photo', 'gif', 'sticker'].indexOf(results[0].type) === -1) {
-          return
-        }
-        var ratios = []
-        angular.forEach(results, function (result) {
-          var w
-          var h, doc
-          var photo
-          if (result._ === 'botInlineMediaResult') {
-            if (doc = result.document) {
-              w = result.document.w
-              h = result.document.h
-            }
-            else if (photo = result.photo) {
-              var photoSize = (photo.sizes || [])[0]
-              w = photoSize && photoSize.w
-              h = photoSize && photoSize.h
-            }
-          }else {
-            w = result.w
-            h = result.h
-          }
-          if (!w || !h) {
-            w = h = 1
-          }
-          ratios.push(w / h)
-        })
-
-        var rows = []
-        var curCnt = 0
-        var curW = 0
-        angular.forEach(ratios, function (ratio) {
-          var w = ratio * rowH
-          curW += w
-          if (!curCnt || curCnt < 4 && curW < (rowW * 1.1)) {
-            curCnt++
-          } else {
-            rows.push(curCnt)
-            curCnt = 1
-            curW = w
-          }
-        })
-        if (curCnt) {
-          rows.push(curCnt)
-        }
-
-        var i = 0
-        var thumbs = []
-        var lastRowI = rows.length - 1
-        angular.forEach(rows, function (rowCnt, rowI) {
-          var lastRow = rowI === lastRowI
-          var curRatios = ratios.slice(i, i + rowCnt)
-          var sumRatios = 0
-          angular.forEach(curRatios, function (ratio) {
-            sumRatios += ratio
-          })
-          angular.forEach(curRatios, function (ratio, j) {
-            var thumbH = rowH
-            var thumbW = rowW * ratio / sumRatios
-            var realW = thumbH * ratio
-            if (lastRow && thumbW > realW) {
-              thumbW = realW
-            }
-            var result = results[i + j]
-            result.thumbW = Math.floor(thumbW) - 2
-            result.thumbH = Math.floor(thumbH) - 2
-          })
-
-          i += rowCnt
-        })
-      } */
 
   public async checkSwitchReturn(botId: BotId) {
     const bot = this.appUsersManager.getUser(botId);
@@ -224,8 +111,7 @@ export class AppInlineBotsManager extends AppManager {
 
   public callbackButtonClick(peerId: PeerId, mid: number, data?: Uint8Array, game?: boolean) {
     const message = this.appMessagesManager.getMessageByPeer(peerId, mid);
-    // An anchored ephemeral message keeps the anchor's real mid, but the keyboard it shows is the
-    // bot's — its buttons have to answer by ephemeral id, exactly like a standalone one.
+    // an anchored ephemeral message keeps the anchor mid, but its keyboard is the bot's: buttons answer by ephemeral id
     if(
       this.appMessagesManager.isEphemeralMessageId(mid) ||
       this.appMessagesManager.isEphemeralMessage(message) ||
@@ -281,10 +167,7 @@ export class AppInlineBotsManager extends AppManager {
       options.replyMarkup = inlineResult.send_message.reply_markup;
     }
 
-    // picking a gif out of an inline bot's results counts as using it, exactly like sending one
-    // from the panel does — tdesktop and iOS catch both at the sent message, Android at each
-    // send path. A game is left out of it the same way they do: its animation is not a gif the
-    // user picked (tdesktop's MediaGame has no document at all for checkSavedGif to look at)
+    // a game is not counted as a used gif (tdesktop, iOS: its animation is not a gif the user picked)
     const inlineDocument = (inlineResult as BotInlineResult.botInlineMediaResult).document as MyDocument;
     if(inlineResult.type !== 'game' && inlineDocument?.type === 'gif') {
       this.appGifsManager.addRecentGif(inlineDocument.id);
@@ -422,25 +305,6 @@ export class AppInlineBotsManager extends AppManager {
         }
 
         case 'botInlineMessageMediaInvoice': {
-          // const photo = sendMessage.photo;
-          // inputMedia = {
-          //   _: 'inputMediaInvoice',
-          //   description: sendMessage.description,
-          //   title: sendMessage.title,
-          //   photo: photo && {
-          //     _: 'inputWebDocument',
-          //     attributes: photo.attributes,
-          //     mime_type: photo.mime_type,
-          //     size: photo.size,
-          //     url: photo.url
-          //   },
-          //   invoice: undefined,
-          //   payload: undefined,
-          //   provider: undefined,
-          //   provider_data: undefined,
-          //   start_param: undefined
-          // };
-
           messageMedia = {
             _: 'messageMediaInvoice',
             title: sendMessage.title,
@@ -471,26 +335,4 @@ export class AppInlineBotsManager extends AppManager {
 
     return true;
   }
-
-  /* function checkGeoLocationAccess (botID) {
-    var key = 'bot_access_geo' + botID
-    return Storage.get(key).then(function (geoAccess) {
-      if (geoAccess && geoAccess.granted) {
-        return true
-      }
-      return ErrorService.confirm({
-        type: 'BOT_ACCESS_GEO_INLINE'
-      }).then(function () {
-        var setHash = {}
-        setHash[key] = {granted: true, time: tsNow()}
-        Storage.set(setHash)
-        return true
-      }, function () {
-        var setHash = {}
-        setHash[key] = {denied: true, time: tsNow()}
-        Storage.set(setHash)
-        return $q.reject()
-      })
-    })
-  } */
 }

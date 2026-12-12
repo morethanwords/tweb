@@ -23,7 +23,6 @@ type OpenMediaEditorFromMediaArgs = Omit<MediaEditorProps, 'onCanvasReady' | 'on
 type OpenMediaEditorFromMediaNoAnimationArgs = Omit<MediaEditorProps, 'onCanvasReady' | 'onImageRendered'> & Omit<SpawnImageCanvasArgs, 'rect'>;
 type OpenMediaEditorFromMediaRawArgs = Omit<MediaEditorProps, 'onCanvasReady' | 'onImageRendered'>;
 
-// * asked for by an account session that is over, or on its way out: it would open over the next account
 function isAskedTooLate(props: Pick<MediaEditorProps, 'managers' | 'onClose'>) {
   if(!isSessionLeaving(getManagersSession(props.managers))) {
     return false;
@@ -50,7 +49,6 @@ export function openMediaEditorFromMedia({
   openMediaEditor({
     ...rest,
     onClose: (hasGif) => {
-      // * closed before its picture rendered (Escape, an account switch): the picture it flew in on goes too
       spawnedAnimatedImage.imageCanvas.remove();
       rest.onClose(hasGif);
     },
@@ -76,7 +74,6 @@ export function openMediaEditorFromMediaNoAnimation({
   openMediaEditor({
     ...rest,
     onClose: (hasGif) => {
-      // * closed before its picture rendered: the picture it faded in on goes too
       spawnedImageCanvas?.imageCanvas.remove();
       rest.onClose(hasGif);
     },

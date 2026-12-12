@@ -6,12 +6,7 @@ import getPeerId from '@appManagers/utils/peers/getPeerId';
 import noop from '@helpers/noop';
 import {Message, MessageReplyHeader, Peer} from '@layer';
 
-// A reply names the message it answers by its id in the chat it is in: the reply's own chat, or the one
-// `reply_to_peer_id` names (a reply in another chat). A message of a private chat or a basic group is known by its id as
-// it is; a channel's (a supergroup's) by the mid made of its id and that channel - never the replying chat's.
-
 const {channelId, peerId, idsManager, mid} = makeChannelIds(5 as ChatId);
-// * a private chat's: the user's
 const userPeer: Peer = {_: 'peerUser', user_id: 42};
 const userPeerId = getPeerId(userPeer);
 const otherChannelId = 9 as ChatId;
@@ -21,7 +16,6 @@ function setup() {
   vi.spyOn(MTProtoMessagePort, 'getInstance').mockReturnValue({invokeVoid: vi.fn()} as any);
 
   const manager = makeChannelHistoryManager(idsManager);
-  // * a manager nothing here depends on: its methods do nothing
   const inert = <T extends object>(methods: T = {} as T) => new Proxy(methods, {
     get: (target, key) => key in target ? target[key as keyof T] : noop
   });
@@ -83,7 +77,6 @@ describe('a reply in a supergroup', () => {
 
   test('to a message of a basic group deleted here shows it deleted', () => {
     const {manager, reply} = setup();
-    // * as the group's deletion of it came here
     const groupPeerId = basicGroupId.toPeerId(true);
     (manager as any).handleDeletedMessages(groupPeerId, manager.getHistoryMessagesStorage(groupPeerId), [10]);
     expect(reply({_: 'peerChat', chat_id: basicGroupId}).reply_to_msg_deleted).toBe(true);

@@ -1,16 +1,3 @@
-/*
- * Which of the peer's video and audio codecs a 1-on-1 call keeps in the remote
- * description it builds (p2P/utils filterRemoteVideoPayloadTypes,
- * filterRemoteAudioPayloadTypes).
- *
- * Until 2026-10 only VP8 (+ its RTX) survived, so a native peer — which sends
- * H.264 first and encodes it in hardware — was pushed to software VP8, without
- * FEC. Real interop with the Android/iOS apps is not covered here.
- *
- * Audio keeps what the browser can both send and receive, and our own list
- * when no voice codec is left among them: an audio section without one leaves
- * the microphone's sender with no encoder.
- */
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -41,7 +28,6 @@ import {REMOTE_SETUP} from '@/tests/helpers/p2pSdp';
 
 const H264_PARAMS = 'level-asymmetry-allowed=1;packetization-mode=';
 
-// What Chrome reports, both ways (no H.265 encoder).
 const CHROME_CODECS: VideoCodecCapability[] = [
   {mimeType: 'video/VP8'},
   {mimeType: 'video/rtx'},
@@ -60,11 +46,9 @@ const CHROME_CODECS: VideoCodecCapability[] = [
 
 const CHROME: VideoCodecCapabilities = {
   send: CHROME_CODECS,
-  // It can decode H.265 on this machine, but not encode it.
   receive: [...CHROME_CODECS, {mimeType: 'video/H265'}]
 };
 
-// What Chrome reports for audio, both ways.
 const CHROME_AUDIO_CODECS: AudioCodecCapability[] = [
   {mimeType: 'audio/opus', clockRate: 48000, channels: 2},
   {mimeType: 'audio/red', clockRate: 48000, channels: 2},
@@ -85,7 +69,7 @@ const FEEDBACK = [
   {type: 'nack', subtype: 'pli'}
 ];
 
-// Like native's JSON: `parameters` always present, `{}` when there are none.
+// Native signaling always includes parameters, with an empty object for codecs that have none.
 const codec = (id: number, name: string, parameters: P2PPayloadType['parameters'] = {}): P2PPayloadType => ({
   id,
   name,
@@ -100,9 +84,6 @@ const h264 = (id: number, profileLevelId: string, packetizationMode = 1) => code
   'profile-level-id': profileLevelId
 });
 
-// The video payload types of a native (tgcalls v2, iOS) offer: its encoder
-// factory lists H.264 Constrained High and Constrained Baseline, VP8, VP9 and
-// H.265; the webrtc media engine adds an RTX for each, then red and ulpfec.
 const NATIVE_VIDEO: P2PPayloadType[] = [
   h264(96, '640c1f'), rtx(97, 96),
   h264(98, '42e01f'), rtx(99, 98),
@@ -127,8 +108,6 @@ describe('P2P video codec selection', () => {
   it('keeps every codec both ways usable from a native offer, with RTX and FEC', () => {
     const result = filterRemoteVideoPayloadTypes(video(NATIVE_VIDEO), {capabilities: CHROME});
 
-    // H.264 Constrained High has no Chrome counterpart (High is a different
-    // profile); H.265 cannot be sent from this browser.
     expect(ids(result)).toEqual([98, 99, 100, 101, 102, 103, 106, 107, 108]);
     expect(result[0]).toBe(NATIVE_VIDEO[2]);
   });
@@ -193,7 +172,6 @@ describe('P2P video codec selection', () => {
 
   it('reads H.264 profiles the way webrtc does', () => {
     expect(getH264Profile('42e01f')).toBe('constrained-baseline');
-    // webrtc kProfilePatterns: {0x4D, "1xxx0000"} is Constrained Baseline.
     expect(getH264Profile('4d801f')).toBe('constrained-baseline');
     expect(getH264Profile('4d401f')).toBe('main');
     expect(getH264Profile('42001f')).toBe('baseline');
@@ -254,7 +232,6 @@ describe('P2P remote SDP with a native peer\'s video', () => {
     expect(sdp).toContain('a=rtcp-fb:98 nack pli');
     expect(sdp).toContain('a=rtpmap:108 ulpfec/90000');
     expect(sdp).not.toContain('H265');
-    // Native's empty parameter objects leave no empty fmtp lines behind.
     expect(sdp).not.toMatch(/a=fmtp:\d+ ?\r\n/);
   });
 
@@ -312,7 +289,6 @@ describe('P2P remote SDP with a native peer\'s video', () => {
       ''
     ].join('\r\n');
     const instance = makeInstance({type: 'offer', sdp: localOffer});
-    // The native answer: its own order, plus one id we never offered.
     const answerVideo = video([
       h264(102, '42e01f'), rtx(103, 102),
       codec(96, 'VP8'), rtx(97, 96),
@@ -351,7 +327,6 @@ describe('P2P answer to our camera and screen in sections numbered apart', () =>
   ];
 
   it('takes each stream\'s codecs from what our offer had in its own section', () => {
-    // Firefox numbers the camera's section, from the peer's offer, 96/98 and the screen's, its own, 120/121.
     const localOffer = [
       'v=0', 'o=- 1 2 IN IP4 127.0.0.1', 's=-', 't=0 0',
       'a=group:BUNDLE 1 2',
@@ -361,7 +336,6 @@ describe('P2P answer to our camera and screen in sections numbered apart', () =>
     ].join('\r\n');
     const instance = makeInstance({type: 'offer', sdp: localOffer});
     (instance as any).p2p.pendingLocalContentMids = {'2222': '1', '4444': '2'};
-    // The peer takes the screen in VP9 only, and the camera in VP8 only.
     const screen = video([codec(121, 'VP9')], '4444');
     const camera = video([codec(96, 'VP8')], '2222');
 
@@ -381,7 +355,6 @@ describe('P2P answer to our camera and screen in sections numbered apart', () =>
     ].join('\r\n');
     const instance = makeInstance({type: 'offer', sdp: localOffer});
     (instance as any).p2p.pendingLocalContentMids = {'2222': '1', '4444': '2'};
-    // The screen's answer in the camera's numbers: nothing of its own section.
     const screen = video([codec(98, 'VP9')], '4444');
     const camera = video([codec(96, 'VP8')], '2222');
 
@@ -411,7 +384,7 @@ const audioContent = (payloadTypes?: P2PPayloadType[]): P2PMediaContent => ({
 
 describe('P2P audio codec selection', () => {
   it('keeps the codecs the browser can send and receive', () => {
-    // * a mono codec comes with no channel count from native, with 0 from our own SDP parser
+    // Native signaling omits a mono codec's channel count, while the local SDP parser reports it as zero.
     const peer = [OPUS, audioCodec(63, 'red', 48000, 2), audioCodec(9, 'G722', 8000, 0), audioCodec(103, 'ISAC', 16000), DTMF];
 
     expect(ids(filterRemoteAudioPayloadTypes(audioContent(peer), CHROME_AUDIO))).toEqual([111, 63, 9, 126]);
@@ -427,7 +400,6 @@ describe('P2P audio codec selection', () => {
     expect(filterRemoteAudioPayloadTypes(audioContent([DTMF]), CHROME_AUDIO)).toBeUndefined();
     expect(filterRemoteAudioPayloadTypes(audioContent([audioCodec(13, 'CN', 8000), audioCodec(63, 'red', 48000, 2), DTMF]), CHROME_AUDIO))
     .toBeUndefined();
-    // * not the opus the browser has an encoder for
     expect(filterRemoteAudioPayloadTypes(audioContent([audioCodec(111, 'opus', 48000), DTMF]), CHROME_AUDIO)).toBeUndefined();
     expect(filterRemoteAudioPayloadTypes(audioContent([audioCodec(111, 'opus', 16000, 2), DTMF]), CHROME_AUDIO)).toBeUndefined();
     expect(filterRemoteAudioPayloadTypes(audioContent([audioCodec(100, 'foo', 8000), DTMF]), CHROME_AUDIO)).toBeUndefined();

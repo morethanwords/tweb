@@ -2,18 +2,9 @@ import {observeResize} from '@components/resizeObserver';
 import createAppWindowIntersectionObserver from '@helpers/dom/createAppWindowIntersectionObserver';
 import {createProgram, getWebGL2Context, loseContext, uniformLocations, type UniformMap} from '@components/wallet/visual/gl';
 
-/**
- * The light of the AI editor's rewrite on send, drawn by a shader as Telegram for iOS draws it (its dictation glow):
- * through the field's glass, sheens of light with a lighter, cooler front and a wake going into violet, glittering
- * where they are brightest; round the field, a glow that the edge catches as a sheen crosses it. Two canvases in the
- * field, one in its glass under all it holds and one under it round it, on one clock with the sheens lighting the
- * letters.
- */
-
 export type GlowSheen = {delay: number, strength: number};
 export type GlowTiming = {period: number, crossing: number, ahead: number, wake: number, lean: number, sheens: GlowSheen[]};
 
-// * how far round the field its glow reaches, in pixels
 export const GLOW_MARGIN = 24;
 
 const VERTEX = `#version 300 es
@@ -133,11 +124,7 @@ export default class AiRewriteGlow {
   private unobserve: () => void;
   private visibility: ReturnType<typeof createAppWindowIntersectionObserver>;
 
-  /**
-   * `field` is the capsule, `clock` the sheens' time, `rtl` the way the draft runs (the letters' sheen goes that way
-   * too, whatever the interface's direction); it throws when the shader cannot be had, for the light to be drawn the
-   * plain way
-   */
+  /** Throws when the shader cannot be had, for the light to be drawn the plain way; `rtl`: the letters' sheen runs the draft's way, whatever the interface's direction */
   constructor(private field: HTMLElement, private timing: GlowTiming, private clock: () => number, rtl: boolean) {
     const fieldStyle = getComputedStyle(field);
     this.radius = parseFloat(fieldStyle.borderTopLeftRadius) || Infinity;
@@ -147,7 +134,6 @@ export default class AiRewriteGlow {
     const make = (interior: boolean) => {
       const canvas = document.createElement('canvas');
       const margin = interior ? 0 : GLOW_MARGIN;
-      // * as big as what it is in and the glow round it, as that changes: the field grows round a longer text
       Object.assign(canvas.style, {
         position: 'absolute',
         left: -margin + 'px',
@@ -179,7 +165,6 @@ export default class AiRewriteGlow {
       gl.enableVertexAttribArray(position);
       gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
 
-      // * the glass is under what the field holds, painted before it (its rows let it through), the glow under the field
       if(interior) field.prepend(canvas);
       else field.append(canvas);
 
@@ -210,7 +195,6 @@ export default class AiRewriteGlow {
 
     this.layout();
     this.unobserve = observeResize(field, this.onResize);
-    // * drawn while it is seen: a chat another one covers goes on with its send, its light out of sight
     this.visibility = createAppWindowIntersectionObserver((entries) => {
       this.setDrawing(entries[entries.length - 1].isIntersecting);
     });
@@ -218,7 +202,6 @@ export default class AiRewriteGlow {
     this.setDrawing(true);
   }
 
-  // * each canvas at the device's pixels of its size now, and where the field is in it
   private layout() {
     const fieldRect = this.field.getBoundingClientRect();
     const rects = this.surfaces.map(({canvas}) => canvas.getBoundingClientRect());
@@ -239,7 +222,6 @@ export default class AiRewriteGlow {
     });
   }
 
-  // * a canvas given another size is cleared: drawn again before the frame is painted
   private onResize = () => {
     this.layout();
     this.render();
@@ -265,7 +247,6 @@ export default class AiRewriteGlow {
     else cancelAnimationFrame(this.frame);
   }
 
-  /** the canvases go, and their GPU side with them */
   public destroy() {
     this.setDrawing(false);
     this.visibility?.disconnect();

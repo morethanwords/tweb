@@ -38,14 +38,12 @@ function wrapTextUrlEntity(text: string, url: string) {
   return fragment.querySelector('a.anchor-url');
 }
 
-/** The Electron app's bridge, its opener a spy */
 function stubElectronBridge() {
   const openExternal = vi.fn();
   vi.stubGlobal('electronHelpers', {openExternal});
   return openExternal;
 }
 
-/** A click on `element`, which says whether something took it from the browser */
 function click(element: Element) {
   const event = new MouseEvent('click', {bubbles: true, cancelable: true});
   element.dispatchEvent(event);
@@ -59,7 +57,7 @@ afterEach(() => {
 
 describe('wrapRichText external links', () => {
   test('a message cannot forge the Electron bridge by clobbering the global', () => {
-    // Stage 1 of the report: LaTeX `\label{electronHelpers}` renders as an element carrying that
+    // LaTeX `\label{electronHelpers}` renders as an element carrying that
     // id, and a browser exposes every id on `window` — so a bare `typeof electronHelpers` sees an
     // element. jsdom does not implement those named properties, so bind the element by hand.
     vi.stubGlobal('electronHelpers', document.createElement('mtr'));
@@ -76,7 +74,6 @@ describe('wrapRichText external links', () => {
     const anchor = wrapUrlEntity(BREAKOUT_URL);
     expect(anchor.getAttribute('href')).toEqual(BREAKOUT_URL);
     expect(anchor.getAttribute('href').startsWith('javascript:')).toBe(false);
-    // opening happens through the bridge, so the link must not navigate the app window itself
     expect(anchor.getAttribute('target')).toBeNull();
 
     document.body.append(anchor);
@@ -84,9 +81,6 @@ describe('wrapRichText external links', () => {
     expect(openExternal).toHaveBeenCalledWith(BREAKOUT_URL);
   });
 
-  // the client moved into a Document PiP window takes its links there: a link pressed in it, or the one the question
-  // before a masked link clicks in its own document as Open is pressed. A link button's hidden link is clicked in the
-  // tab's document wherever the client is. Each goes to the system browser, once
   test('the real Electron bridge opens a link clicked in the window the client moved into, in the tab meanwhile, and back in the tab', () => {
     const openExternal = stubElectronBridge();
     const url = 'https://example.invalid/pip';
@@ -145,8 +139,6 @@ describe('wrapRichText external links', () => {
   test('a link the URL parser rejects still renders as an external link', () => {
     vi.stubGlobal('im', vi.fn());
 
-    // a port out of range parses nowhere. `wrapRichText` does not catch around `wrapUrl`, so this
-    // used to throw straight out of the render and blank every message quoting such a link
     const url = 'https://t.me:99999/durov';
     let anchor: Element;
     expect(() => anchor = wrapUrlEntity(url)).not.toThrow();

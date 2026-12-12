@@ -12,36 +12,26 @@ import {
 import {WITHOUT_TELEGRAM} from './siteWorkers.helpers';
 
 /*
- * An animated custom emoji of one name and size is played by one player wherever a renderer draws it on its canvas: the
- * renderers take its frames. Whatever is drawn on a player's own canvas, in its own place - the Stars of the reactions
- * picker, a sticker set's preview cell - has a player of its own: a player's canvases stand where it was made, so
- * another place handed the same player is left empty, and a renderer taking its frames stops its canvas. Nor does a
- * player of its own draw the frames a renderer's player kept: the renderer closes the last of them as it lets go.
- *
- * Every place here is a box of its own on a white page; a place shows its emoji when the box has pixels of something
- * else, and plays it when the box changes between two moments.
+ * A player's canvases stand where it was made: another place handed the same player is left empty, and a renderer taking
+ * its frames stops its canvas. So whatever is drawn on a player's own canvas (the Stars of the reactions picker, a
+ * sticker set's preview cell) has a player of its own, and a renderer's player is closed as the renderer lets go.
  */
 
 test.use({viewport: {width: 480, height: 480}, ...WITHOUT_TELEGRAM});
 
 const SIZE = 32;
 const STICKER = lottieAsset('Cake.json');
-// * by when a player has drawn every frame of its animation once
 const ONE_LOOP = 1000 * (STICKER.animation.op - STICKER.animation.ip) / STICKER.animation.fr;
 const PLAYS_TIMEOUT = 10_000;
-// * a renderer lets go of a player a second after its last emoji went, so that a text drawn anew can take it over
+// Allow for the one-second player release delay that lets newly rendered text take over the player.
 const RELEASED_AFTER = 1500;
 const BACKGROUND = {r: 255, g: 255, b: 255};
 const EMOJI = makeAnimatedCustomEmoji('e2e-shared-emoji', {w: 512, h: 512});
 
-// * 'page': a renderer whose emoji stand in the page (the reactions picker's); 'editor': one that draws the emoji of an
-// * editor, which are placeholders in it; 'cell': a sticker set's preview cell
+// 'page': a renderer whose emoji stand in the page (the reactions picker's); 'editor': one that draws the emoji of an editor; 'cell': a sticker set's preview cell
 type PlaceKind = 'page' | 'editor' | 'cell';
 type Drawn = 'stars' | 'emoji';
-// * when a place goes as its player loads: as the player is asked for, its file still on the way, or once it is made
 type LoadMoment = 'asked' | 'made';
-// * when its emoji load: at once; when `loadDeferred` says, as a lazy load queue keeps them till they come near the
-// * screen; or in the renderer's own queue, as the emoji panel leaves them to it
 type LoadTurn = 'now' | 'deferred' | 'renderer';
 type SharedPlayersHarness = {
   place: (id: string, kind: PlaceKind) => void,
@@ -49,13 +39,11 @@ type SharedPlayersHarness = {
   loadDeferred: () => void,
   remove: (id: string) => void,
   removeAsPlayerLoads: (id: string, moment: LoadMoment, held?: boolean) => void,
-  // * the emoji's documents come only at `letDocumentsGo`
   holdDocuments: () => void,
   letDocumentsGo: () => void,
   letHeldPlayerGo: () => void,
   clearDrawn: (id: string) => void,
   putBack: (id: string, turn?: LoadTurn) => Promise<void>,
-  // * an emoji out of sight waits in the renderer's own queue, as those of the emoji panel's other categories do
   waitOutOfSight: () => void,
   countPlayers: () => number,
   countCanvases: (id: string) => number,
@@ -69,7 +57,6 @@ declare global {
   }
 }
 
-/** Whether the place shows something and it moves, in a few moments */
 async function plays(page: Page, id: string) {
   const box = page.locator('#' + id);
   const shots: Buffer[] = [];
@@ -91,7 +78,6 @@ const harness = <T extends keyof SharedPlayersHarness>(page: Page, method: T, ..
   return page.evaluate(({method, args}) => (window.sharedPlayersHarness[method] as (...args: any[]) => any)(...args), {method, args});
 };
 
-/** Draws in the places one after another, each once the one before has had its moment to load */
 async function drawInTurn(page: Page, ids: string[], what: Drawn) {
   for(const id of ids) {
     await harness(page, 'draw', id, what);
@@ -105,7 +91,6 @@ const expectGone = (page: Page, id: string) => {
   return expect.poll(() => page.evaluate((id) => !document.getElementById(id), id), {message: `the place '${id}' is gone`}).toBe(true);
 };
 
-/** The place goes as the player of what it draws loads, at that moment; `held`: the player reaches it only later */
 async function removeWhileItLoads(page: Page, kind: PlaceKind, what: Drawn, moment: LoadMoment, held?: boolean) {
   await harness(page, 'place', 'first', kind);
   await harness(page, 'removeAsPlayerLoads', 'first', moment, held);
@@ -115,7 +100,6 @@ async function removeWhileItLoads(page: Page, kind: PlaceKind, what: Drawn, mome
   await expectGone(page, 'first');
 }
 
-/** Places of these kinds, drawn in this order, each playing */
 async function placeAndPlay(page: Page, places: [id: string, kind: PlaceKind][], what: Drawn) {
   for(const [id, kind] of places) {
     await harness(page, 'place', id, kind);
@@ -146,10 +130,9 @@ async function setUp(page: Page, url: string) {
     const {appendEmoji} = await w.e2eImport('/src/components/emoticonsDropdown/tabs/emoji.ts');
     const {default: appDownloadManager} = await w.e2eImport('/src/lib/appDownloadManager.ts');
 
-    // * a page nobody moved the mouse over is idle, and nothing plays there
+    // The fixture never moves the pointer over the page, so idle detection would keep its animations from playing.
     idleController.isIdle = false;
 
-    // * the emoji's file is the app's own
     appDownloadManager.downloadMedia = () => fetch(stickerUrl).then((response) => response.blob());
     const {default: deferredPromise} = await w.e2eImport('/src/helpers/cancellablePromise.ts');
     let documentsHeld: CancellablePromise<void>;
@@ -194,7 +177,6 @@ async function setUp(page: Page, url: string) {
           const cell = document.createElement('div');
           cell.style.cssText = `width:${size}px;height:${size}px;position:relative;`;
           host.append(cell);
-          // * as the chat draws a preview of a set of emoji
           await wrapSticker({
             doc,
             div: cell,
@@ -212,7 +194,6 @@ async function setUp(page: Page, url: string) {
         const docId = what === 'stars' ? PAID_REACTION_EMOJI_DOCID : doc.id;
         const customEmojis = new Map();
         if(kind === 'editor') {
-          // * as an editor holds its emoji (the reactions field's): placeholders in its text
           host.append(wrapRichText(PAID_PLAIN_EMOJI, {
             entities: [getMessageEntityForEmojiWithDocId({docId, emoji: PAID_PLAIN_EMOJI})],
             wrappingDraft: true,
@@ -222,7 +203,6 @@ async function setUp(page: Page, url: string) {
             placeholder.style.cssText = `width:${size}px;height:${size}px;`;
           });
         } else {
-          // * as the emoji picker shows one
           const span = appendEmoji({docId, emoji: ''});
           host.append(span);
           customEmojis.set(docId, new Set([span.firstElementChild]));
@@ -231,14 +211,13 @@ async function setUp(page: Page, url: string) {
         await renderer.add({addCustomEmojis: customEmojis, lazyLoadQueue: lazyLoadQueues[turn]});
       },
       loadDeferred: () => deferredLoads.splice(0).forEach((load) => load()),
-      // * a place its owner is done with: out of the page, and let go
       remove: (id) => {
         const {host, middlewareHelper} = places.get(id);
         host.remove();
         middlewareHelper.destroy();
         places.delete(id);
       },
-      // * `held`: the player reaches the place's renderer only at `letHeldPlayerGo`, as when its thumbnail is slow to come
+      // `held`: the player reaches the place's renderer only at `letHeldPlayerGo`.
       removeAsPlayerLoads: (id, moment, held) => {
         const {lottieLoader} = w;
         const loadAnimationWorker = lottieLoader.loadAnimationWorker;
@@ -259,12 +238,9 @@ async function setUp(page: Page, url: string) {
         documentsHeld.resolve();
         documentsHeld = undefined;
       },
-      // * the text the emoji stood in is drawn anew without them
       clearDrawn: (id) => {
         places.get(id).host.querySelectorAll<any>('custom-emoji-element').forEach((element) => element.clear());
       },
-      // * as an emoji panel's category coming back into view puts its emoji back: each is let go, keeping what it
-      // * shows, and drawn again
       putBack: async(id, turn = 'now') => {
         const {renderer} = places.get(id);
         const customEmojis = new Map();
@@ -282,11 +258,9 @@ async function setUp(page: Page, url: string) {
       },
       countPlayers: () => Object.keys(w.lottieLoader.players).length,
       countCanvases: (id) => places.get(id).host.querySelectorAll('custom-emoji-element canvas').length,
-      // * an editor's canvas takes its box's size once it knows its pixels (its next layout does that)
       settle: () => {
         places.forEach(({renderer, kind}) => kind === 'editor' && renderer.setDimensionsFromRect());
       },
-      // * what the app does when the window gets the focus back or a popup closes
       sweep: () => animationIntersector.checkAnimations2(false)
     };
     window.sharedPlayersHarness = sharedPlayersHarness;
@@ -300,7 +274,7 @@ const PAIRS: {kind: PlaceKind, what: Drawn, title: string}[] = [
   {kind: 'cell', what: 'emoji', title: 'a sticker set preview of custom emoji'}
 ];
 
-// * Chromium draws on canvases handed over to a worker; Safari and Firefox draw every frame in the page
+// Chromium draws on canvases handed over to a worker; Safari and Firefox draw every frame in the page.
 for(const {mode, url} of [{mode: 'drawn off the page', url: '/'}, {mode: 'drawn in the page', url: '/?noOffscreenCanvas=1'}]) {
   test.describe(mode, () => {
     test.beforeEach(({page}) => setUp(page, url));
@@ -337,7 +311,6 @@ for(const {mode, url} of [{mode: 'drawn off the page', url: '/'}, {mode: 'drawn 
       test(`${title}: an editor that went while their player was on its way leaves it to another that drew them since`, async({page}) => {
         await removeWhileItLoads(page, kind, what, 'made', true);
         await harness(page, 'place', 'second', kind);
-        // * by when the first editor's emoji have let their player go
         await page.waitForTimeout(RELEASED_AFTER);
 
         await drawInTurn(page, ['second'], what);
@@ -395,7 +368,6 @@ for(const {mode, url} of [{mode: 'drawn off the page', url: '/'}, {mode: 'drawn 
         const places: [string, PlaceKind][] = [['cell', 'cell'], ['editor', 'editor']];
         await placeAndPlay(page, cellFirst ? places : places.reverse(), 'emoji');
 
-        // * and goes on playing it through, the frames the editor's player drew among them
         await harness(page, 'remove', 'editor');
         await page.waitForTimeout(RELEASED_AFTER);
         await harness(page, 'sweep');

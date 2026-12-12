@@ -1,7 +1,6 @@
 import '@/tests/mocks/chatInputEditorEngineUi';
 import getRichValueWithCaret from '@helpers/dom/getRichValueWithCaret';
 
-// A date shown as other text ("yesterday") is read back as the text the message has there, whatever that text is.
 function readBack(originalText: string, shownText: string) {
   const date = document.createElement('span');
   date.classList.add('formatted-date');

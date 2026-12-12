@@ -1,9 +1,3 @@
-/*
- * One chat type's notification exceptions — tdesktop's `settings_notifications_type.cpp`: the chats with settings of
- * their own, each with its state, one more added through the chat picker and the mute popup, one or all of them
- * handed back to the type's settings.
- */
-
 import {createMemo, For, Show} from 'solid-js';
 import {AvatarNewTsx} from '@components/avatarNew';
 import Button from '@components/buttonTsx';
@@ -46,7 +40,6 @@ const NotificationExceptions = () => {
       exceptSelf: true,
       excludeMonoforums: true,
       excludePeerIds: new Set(peerIds()),
-      // * the choice made in the mute popup is what makes it an exception, as in tdesktop's mute menu
       onSelect: ([{peerId}]) => showMutePopup(peerId)
     });
   };

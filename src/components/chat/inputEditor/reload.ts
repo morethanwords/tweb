@@ -38,7 +38,6 @@ export function createChatInputEditorReloadScheduler(input: HTMLElement, isCompo
   };
 }
 
-/** what the editors a field had before an editor counted of its document's changes: the count goes on from there */
 const carriedRevisions = new WeakMap<ChatInputEditor, number>();
 
 /**

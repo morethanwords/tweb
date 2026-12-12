@@ -24,7 +24,7 @@ async function setup() {
     rootScope: {myId: (1 as UserId).toPeerId(false), dispatchEvent}
   });
   (manager as unknown as {after(): void}).after();
-  await pause(0); // * the drafts kept from before come back from storage
+  await pause(0);
 
   manager.saveDraft({peerId: USER_ID, draft: draftMessage({message: 'A chat'})});
   manager.saveDraft({peerId: FORUM_ID, threadId: TOPIC_ID, draft: draftMessage({message: 'A topic'})});
@@ -35,8 +35,6 @@ async function setup() {
   return {manager, dispatchEvent, storageSet};
 }
 
-// * the server takes every cloud draft away and tells this session nothing: what it keeps has to go as well,
-// * as Android does (MediaDataController.clearAllDrafts after the answer)
 test('forgets every draft it kept once the server has cleared them all', async() => {
   const {manager, storageSet} = await setup();
 

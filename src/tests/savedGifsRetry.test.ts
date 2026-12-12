@@ -3,8 +3,6 @@ import AppGifsManager from '@appManagers/appGifsManager';
 
 const gif = {_: 'document', id: '1'};
 
-// * a failed request is not the list: one that failed once (offline, a timeout) is asked for again, both by the
-// * panel opened next and by updateSavedGifs, instead of the failure being kept for the whole session
 test('asks for the saved GIFs again after a request that failed', async() => {
   const manager = new AppGifsManager();
   const invokeApi = vi.fn()

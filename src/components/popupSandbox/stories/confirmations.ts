@@ -1,11 +1,3 @@
-/*
- * Confirmation-style popups: a title, a line of copy and one destructive button.
- *
- * Popup modules are imported inside `open()`, never at the top: the popup graph has import cycles
- * (mute → peer → … → mute), and pulling a mid-cycle module in first leaves a base class in its
- * temporal dead zone. Starting the graph at the leaf the story actually opens always resolves.
- */
-
 import noop from '@helpers/noop';
 import rootScope from '@lib/rootScope';
 import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
@@ -251,7 +243,6 @@ defineStories('Confirmations', [
     }
   },
   {
-    // A mini app's bot the user blocked: the question says it will be unblocked too (Android's)
     id: 'requestPhone/blockedBot',
     title: 'Share the phone number with a blocked bot (mini app)',
     managers: {
@@ -263,9 +254,7 @@ defineStories('Confirmations', [
     }
   },
   ...([
-    // The question before a link whose text is not its address (a masked link, a widget's)
     ['openUrl', 'Open a link whose address was not shown', 'https://telegram.org/blog'],
-    // ... and an address made to hide its host: a long login in front of it, a long tail after it
     ['openUrl/longAddress', 'Open a link — an address that hides its host',
       'https://telegram.org:' + 'AUTHENTICATION-'.repeat(50) + '@attacker.example/?' + 'AUTHENTICATION-'.repeat(50)]
   ] as const).map(([id, title, url]) => ({

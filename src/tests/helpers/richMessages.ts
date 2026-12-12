@@ -1,8 +1,5 @@
 import type {Message, PageBlock, PageCaption, RichMessage} from '@layer';
 
-// * messages of the shared media, rich and not: a rich message (page blocks, no media of its own) holds `photo` and
-// * `video`, and stands for the first video in it, else the first photo
-
 export const photo = {_: 'photo', id: 1, sizes: []} as any;
 export const video = {_: 'document', id: 2, type: 'video', thumbs: []} as any;
 const caption: PageCaption = {_: 'pageCaption', text: {_: 'textEmpty'}, credit: {_: 'textEmpty'}};
@@ -17,7 +14,6 @@ function rich(blocks: PageBlock[]): Message.message {
   return message({rich_message: richMessage});
 }
 
-/** a rich photo, a rich video after a photo, a rich text and a plain photo, each made anew */
 export function makeSharedMediaMessages() {
   return {
     richPhoto: rich([{_: 'pageBlockPhoto', pFlags: {}, photo_id: 1, caption}]),

@@ -53,8 +53,6 @@ describe('boosts via gifts type state', () => {
   });
 });
 
-// * A prepaid Stars giveaway was launched with the first option of the catalogue - its stars and its first count of
-// * winners - and not with what had been paid for
 describe('a Stars giveaway\'s prize', () => {
   const option: StarsGiveawayOption = {
     _: 'starsGiveawayOption',

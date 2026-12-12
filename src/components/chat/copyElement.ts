@@ -4,15 +4,8 @@ import shouldSnapshotImage from '@components/mediaViewer/shouldSnapshotImage';
 import lottieLoader from '@lib/lottie/lottieLoader';
 import type LottiePlayer from '@lib/lottie/lottiePlayer';
 
-// which element of a copy is which of its source's
 export type CopyPairs = Map<Element, Element>;
 
-/**
- * A copy of an element that shows what it shows: its canvases have their pixels drawn in, its videos (and its
- * images whose object URL may be gone) are pictures of what they show, and what is not shown in it (hidden by a
- * rule through its ancestors, which the copy, drawn elsewhere, would not get) is left out. A copy is no message,
- * field or button: ids and keys are dropped.
- */
 export default function copyElement<T extends HTMLElement>(source: T, pairs: CopyPairs = new Map()): T {
   const copy = cloneWithPairs(source, pairs);
   const hidden: Element[] = [];
@@ -21,6 +14,7 @@ export default function copyElement<T extends HTMLElement>(source: T, pairs: Cop
       return;
     }
 
+    // A detached copy can lose the ancestor rules that hid its descendants, so check visibility on the original.
     if(
       original instanceof HTMLElement &&
       !original.getClientRects().length &&
@@ -29,7 +23,6 @@ export default function copyElement<T extends HTMLElement>(source: T, pairs: Cop
       hidden.push(element);
       pairs.delete(original);
     } else if(original instanceof HTMLCanvasElement) {
-      // a sticker drawn by a worker (a reply's thumbnail) has its frame asked for
       const player = original.dataset.offscreen ? lottieLoader.getAnimation(original.parentElement) : undefined;
       if(player?.offscreen) {
         paintPlayerFrame(player, element as HTMLCanvasElement, player.curFrame);
@@ -45,7 +38,6 @@ export default function copyElement<T extends HTMLElement>(source: T, pairs: Cop
       const frame = drawMediaToCanvas(original) || document.createElement('canvas');
       frame.className = original.className;
       frame.style.cssText = original.style.cssText;
-      // laid out and cropped as it was, by rules of its tag too (`.reply-media > img`), which a canvas does not get
       keepStyle(original, frame, ['width', 'height', 'object-fit', 'object-position']);
       element.replaceWith(frame);
       pairs.set(original, frame);
@@ -57,12 +49,7 @@ export default function copyElement<T extends HTMLElement>(source: T, pairs: Cop
   return copy;
 }
 
-/**
- * A copy of an element of a kind of the page's own (a custom element) would be one of that kind: made by its class,
- * and run as one once it is put in the page — registered where its original is (a row of reactions, by its message),
- * mounted anew (a Solid one, without its props), measured, observed. A copy is a picture: what stands for it there is an
- * element of no kind, as its original is made and laid out (its tag's own rules are gone, but for how it is displayed)
- */
+// Give registered elements an inert tag so a visual copy cannot mount another component or register as the original.
 function cloneShallow(source: Element) {
   if(!source.localName.includes('-') || !customElements.get(source.localName)) {
     return source.cloneNode(false) as Element;
@@ -87,7 +74,6 @@ export function cloneWithPairs<T extends Element>(source: T, pairs: CopyPairs): 
   return copy;
 }
 
-// a copy is no message, field or button: its ids and keys go
 export function dropIdentity(copy: HTMLElement) {
   for(const element of [copy, ...Array.from(copy.querySelectorAll<HTMLElement>('*'))]) {
     for(const name of ['id', 'data-mid', 'data-peer-id', 'data-doc-id', 'contenteditable', 'tabindex', 'role', 'aria-label']) {
@@ -96,7 +82,6 @@ export function dropIdentity(copy: HTMLElement) {
   }
 }
 
-// puts on an element of a copy how its original's properties came out, which rules it no longer gets gave it
 export function keepStyle(original: Element, copy: HTMLElement, properties: string[]) {
   const style = getComputedStyle(original);
   for(const property of properties) {
@@ -104,10 +89,6 @@ export function keepStyle(original: Element, copy: HTMLElement, properties: stri
   }
 }
 
-/**
- * A copy is drawn out of its original's place: the custom properties the original gets there (set on it by
- * a selector through its ancestors, or inherited from them) and the copy would not, are put on the copy.
- */
 export function keepContext(original: Element, copy: HTMLElement, context: Element) {
   const originalStyle = getComputedStyle(original);
   const contextStyle = getComputedStyle(context);

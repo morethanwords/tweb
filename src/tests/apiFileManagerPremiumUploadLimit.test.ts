@@ -2,11 +2,6 @@ import {describe, expect, it, vi} from 'vitest';
 import {ApiFileManager} from '@appManagers/apiFileManager';
 import EventListenerBase from '@helpers/eventListenerBase';
 
-/**
- * The upload limit is Premium's (4 GB) or the default one (2 GB), in parts of the app config. Premium bought (or gone)
- * in the session changes it at once: before, it changed only with the next app config, which the session may never
- * ask for again, so a file over 2 GB was refused locally (FILE_TOO_BIG) right after buying Premium.
- */
 const APP_CONFIG = {
   upload_max_fileparts_default: 4000,
   upload_max_fileparts_premium: 8000

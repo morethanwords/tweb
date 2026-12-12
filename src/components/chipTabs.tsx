@@ -53,7 +53,6 @@ export function ChipTabs(props: {
   contextMenuButtons?: (itemId: string) => MaybePromise<ButtonMenuItemOptionsVerifiable[]>,
   children: JSX.Element
   ref?: Ref<HTMLDivElement>
-  /** the row the chips are laid out in, which scrolls */
   scrollableRef?: (el: HTMLDivElement) => void
   center?: boolean
   needIntersectionObserver?: boolean
@@ -61,7 +60,6 @@ export function ChipTabs(props: {
   let scrollable!: HTMLDivElement;
   let chosenRef!: HTMLDivElement;
 
-  /** Puts the mark under the chosen chip, and unless `reveal` is off, scrolls the strip to the chip when it is not in view */
   function updateChosen(categoryEl: HTMLElement, categoryRect: DOMRect, reveal = true) {
     // * read with the chip's place, before the mark is written: its new width can change how far the strip scrolls
     const scrollableRect = scrollable.getBoundingClientRect();
@@ -116,8 +114,6 @@ export function ChipTabs(props: {
     }
   }
 
-  // * the mark is measured once a frame, whatever asked for it, in a frame of the window the app is in (Document PiP
-  // * runs it while the tab under it sleeps); the strip scrolls to the chosen chip only if one of them wanted it shown
   const scheduleUpdate = createAppWindowFrameScheduler(updateCurrent);
   onCleanup(scheduleUpdate.cancel);
 
@@ -126,17 +122,13 @@ export function ChipTabs(props: {
     scheduleUpdate(true);
   }));
 
-  // * the chosen chip moved without being chosen anew, and nobody asked to see it: the mark follows it, the strip keeps
-  // * its scroll. The language's direction flipped while the chips stand: the chosen chip is elsewhere now
   const followChosen = () => scheduleUpdate(false);
   createEffect(on(() => I18n.isRTL(), followChosen, {defer: true}));
 
-  // * the chosen chip can also move when chips come before it, or the chips are put in another order (and is shown
-  // * then), or it or a chip before it changes width: renamed, its text in another language, the strip shown again
   onMount(() => {
-    // * the chips only: the mark, which stands among them and animates its own width, would measure itself every frame
     const unobserveChips = new Map<Node, () => void>();
     const observeChip = (node: Node) => {
+      // Observe chips only, since the mark animates its own width and would trigger a measurement every frame.
       if(node instanceof HTMLElement && node.dataset.value !== undefined && !unobserveChips.has(node)) {
         unobserveChips.set(node, observeResize(node, followChosen));
       }
@@ -146,8 +138,6 @@ export function ChipTabs(props: {
       unobserveChips.delete(node);
     };
 
-    // * the chips' values in their order: a chip put in anew where one of its value stood (renamed, a new object of it)
-    // * is no new order - the mark follows it, and the strip keeps its scroll
     const getOrder = () => Array.from(scrollable.children, (node) => (node as HTMLElement).dataset.value ?? '').join('\n');
     let order = getOrder();
 

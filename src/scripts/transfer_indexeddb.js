@@ -1,4 +1,3 @@
-// Функция для экспорта базы данных IndexedDB
 async function exportIndexedDB(dbName) {
   return new Promise((resolve, reject) => {
     let request = indexedDB.open(dbName);
@@ -33,7 +32,6 @@ async function exportIndexedDB(dbName) {
           indexes: []
         };
         
-        // Получаем информацию об индексах
         for(let indexName of objectStore.indexNames) {
           let index = objectStore.index(indexName);
           storeInfo.indexes.push({
@@ -44,7 +42,6 @@ async function exportIndexedDB(dbName) {
           });
         }
         
-        // Считываем все данные из хранилища
         let cursorRequest = objectStore.openCursor();
         
         cursorRequest.onerror = function(event) {
@@ -65,13 +62,11 @@ async function exportIndexedDB(dbName) {
   });
 }
 
-// Функция для импорта базы данных IndexedDB
 async function importIndexedDB(data) {
   return new Promise((resolve, reject) => {
     let dbName = data.dbName;
     let version = data.version;
     
-    // Удаляем существующую базу данных
     let deleteRequest = indexedDB.deleteDatabase(dbName);
     
     deleteRequest.onsuccess = deleteRequest.onerror = deleteRequest.onblocked = function() {
@@ -81,7 +76,6 @@ async function importIndexedDB(data) {
     function proceed() {
       let openRequest = indexedDB.open(dbName, version);
       
-      // Создаем хранилища и индексы
       openRequest.onupgradeneeded = function(event) {
         let db = event.target.result;
         
@@ -121,7 +115,6 @@ async function importIndexedDB(data) {
           resolve();
         };
         
-        // Вставляем данные в хранилища
         for(let storeName in data.objectStores) {
           let storeInfo = data.objectStores[storeName];
           let objectStore = transaction.objectStore(storeName);
@@ -142,12 +135,10 @@ async function importIndexedDB(data) {
 (async function() {
   let data = await exportIndexedDB('tweb');
   let dataString = JSON.stringify(data);
-  // Теперь вы можете сохранить dataString в файл или передать на другой домен
   console.log(dataString);
 })();
 
 (async function() {
-  // Предположим, что dataString получена из предыдущего шага
   let data = JSON.parse(dataString);
   await importIndexedDB(data);
   console.log('Импорт завершен.');

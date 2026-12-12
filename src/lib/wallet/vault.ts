@@ -10,36 +10,14 @@ import subtle from '@lib/crypto/subtle';
 import EncryptionKeyStore from '@lib/passcode/keyStore';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
 
-/**
- * Where the wallet's recovery phrase lives on this device.
- *
- * Every secret is sealed with AES-256-GCM under its own random key K, and K is sealed under the device key D,
- * the way the desktop keyring does it. D never touches the disk in the clear:
- * - `passcode`: D is wrapped by a key derived from the wallet passcode (PBKDF2-SHA256), so reading a secret
- *   needs the passcode; an unwrapped D stays in memory for a while and is dropped on lock;
- * - `device`: D is a non-extractable CryptoKey kept in IndexedDB. Script on this origin can use it but never read
- *   its bytes; the browser still keeps the key material in the profile on disk, so this is no protection against
- *   anyone with the profile or the page — the user is warned when choosing it.
- *
- * Everything is keyed by the Telegram user, so accounts on one device never share a vault.
- *
- * Over that, the client's passcode (Settings → Passcode Lock), which encrypts what Telegram keeps on the device: once it
- * has been on, the records (`custody`, `secrets`) and the engine's journal are sealed under a storage key W, kept beside
- * them under the passcode's key while it is on and in the clear once it is off. Turning it on, off or changing it rewrites
- * that one entry and nothing else, so nothing sealed is ever left without a key that opens it.
- */
-
 export type WalletVaultKind = 'passcode' | 'device';
 
 type VaultHeader = {
   version: 1,
   kind: WalletVaultKind,
-  /** passcode: PBKDF2 salt */
   salt?: Uint8Array,
   iterations?: number,
-  /** passcode: iv || GCM_wrap(D) */
   wrapped?: Uint8Array,
-  /** device: D itself, non-extractable */
   key?: CryptoKey,
   /** which D: it changes only when D is replaced (a passcode added later); a tab that holds another one is locked */
   keyId?: string
@@ -47,46 +25,31 @@ type VaultHeader = {
 
 type SealedSecret = {
   version: 1,
-  /** iv || GCM_D(K) */
   key: Uint8Array,
-  /** iv || GCM_K(secret) */
   data: Uint8Array,
-  /** while D is replaced: iv || GCM_D'(K), the key under the next D (`addPasscode`) */
   keyNext?: Uint8Array
 };
 
 export type WalletCustodyRecord = {
   recordId: string,
-  /** the address the phrase derives, as the server serves it */
   address: string,
-  /** words 1-12: fixes the address */
   anchorKey: string,
-  /** words 13-24 (or the anchor for a 12-word phrase): the key the server knows as current */
   signingKey: string,
   secretRef: string,
   network: 'mainnet' | 'testnet',
   date: number,
-  /** a key update this device sent and the chain has not settled yet */
   pendingRotation?: WalletPendingRotation,
   /** the key was updated and the backup not switched since: a second update waits for that */
   rotatedSinceBackup?: boolean,
-  /** the key an update replaced, while the server still serves it after the chain confirmed the update */
+  // The chain has confirmed the new key, but Telegram may still serve this previous key.
   awaitingServerKey?: string
 };
 
-/**
- * The new phrase of a key update, kept as its own secret beside the record's until the chain settles the update:
- * then it becomes the record's secret, or it is dropped.
- */
 export type WalletPendingRotation = {
-  /** the engine record the new phrase is imported under */
   recordId: string,
   secretRef: string,
-  /** the engine's journal operation the signed update went out as */
   operationId: string,
-  /** the signing key the update installs */
   newSigningKey: string,
-  /** unix seconds: the chain refuses the message after it */
   validUntil: number
 };
 
@@ -98,14 +61,12 @@ export const WALLET_DATABASE: Database<WalletStoreName> = {
   stores: [{name: 'vault'}, {name: 'secrets'}, {name: 'custody'}]
 };
 
-/** the engine's own journal database (`IndexedDbJournalStore`), the same one */
 export const WALLET_JOURNAL_DATABASE: Database<'journal'> = {
   name: 'tweb-wallet-journal',
   version: 1,
   stores: [{name: 'journal'}]
 };
 
-/** W, in the `vault` store beside the headers: `wrappedNext` while the passcode is being changed */
 type StorageKeyEntry = {raw: Uint8Array} | {wrapped: Uint8Array, wrappedNext?: Uint8Array};
 type SealedRecord = {sealed: Uint8Array};
 const STORAGE_KEY_ENTRY = 'storage';
@@ -161,7 +122,6 @@ async function open(key: CryptoKey, sealed: Uint8Array, aad: string) {
   return new Uint8Array(decrypted);
 }
 
-/** opened with `key` from `sealed`, or from `next`, its sealing under the next key while one is being replaced */
 async function openEither(key: CryptoKey, sealed: Uint8Array, next: Uint8Array, aad: string) {
   try {
     return await open(key, sealed, aad);
@@ -173,10 +133,6 @@ async function openEither(key: CryptoKey, sealed: Uint8Array, next: Uint8Array, 
   }
 }
 
-/**
- * A secret's own key, under D: from its sealing, or from the one under the next D when an earlier `addPasscode`
- * switched to that D and stopped before it tidied this secret
- */
 function openSecretKey(deviceKey: CryptoKey, sealed: SealedSecret, aad: string) {
   return openEither(deviceKey, sealed.key, sealed.keyNext, 'key/' + aad);
 }
@@ -234,7 +190,6 @@ async function makeStorageKey(storage: IDBStorage<typeof WALLET_DATABASE>, passc
   return await storage.update<StorageKeyEntry>(STORAGE_KEY_ENTRY, (current) => current ? undefined : made, 'vault') ?? made;
 }
 
-/** W, made the first time something is stored with the passcode on */
 async function getStorageKey(storage: IDBStorage<typeof WALLET_DATABASE>, canMake?: boolean) {
   const passcodeKey = EncryptionKeyStore.getUndeferred();
   let entry = await storage.get<StorageKeyEntry>(STORAGE_KEY_ENTRY, 'vault');
@@ -265,7 +220,6 @@ async function sealRecord<T>(storage: IDBStorage<typeof WALLET_DATABASE>, value:
   return key ? sealWith(key, value, aad) : value;
 }
 
-/** an older one may be in the clear */
 async function openRecord<T>(storage: IDBStorage<typeof WALLET_DATABASE>, value: T | SealedRecord, aad: string): Promise<T> {
   if(!isSealedRecord(value)) {
     return value;
@@ -281,11 +235,6 @@ async function openRecord<T>(storage: IDBStorage<typeof WALLET_DATABASE>, value:
 
 const journalEntryName = ({recordId, slot}: JournalKey) => recordId + '\0' + slot;
 
-/**
- * The engine's journal (`JournalStoreHost`) over its own database and entries, the payload sealed as the records are,
- * the version in the clear beside it: a compare and the exchange it allows are one transaction, as the engine's own
- * store makes them
- */
 export function createWalletJournalStore() {
   const storage = new IDBStorage(WALLET_DATABASE, 'vault');
   const journal = new IDBStorage(WALLET_JOURNAL_DATABASE, 'journal');
@@ -302,6 +251,7 @@ export function createWalletJournalStore() {
       const name = journalEntryName(key);
       const record: JournalRecord = {version: replacement.version, payload: [...replacement.payload]};
       const current = await withStorageLock(async() => {
+        // The version stays outside the sealed payload so the comparison and write can share one IndexedDB transaction.
         const stored = {version: record.version, ...await sealRecord(storage, record, 'journal/' + name)};
         return journal.update<JournalRecord | SealedJournalRecord>(name, (current) => {
           return current?.version === expectedVersion ? stored : undefined;
@@ -315,12 +265,7 @@ export function createWalletJournalStore() {
   };
 }
 
-/**
- * The passcode turned on with `passcodeKey`, or the client unlocked with it: W goes under it (made, if there is none),
- * and whatever is still in the clear - stored before, or while it was being turned on - is sealed. Only while it is on
- * (`isPasscodeOn`, asked once the flows before have finished): an unlock that resumes after another tab turned the
- * passcode off must not put W under a key nothing makes again
- */
+/** Only while the passcode is on: an unlock resuming after another tab turned it off must not put W under a key nothing makes again */
 export function sealWalletStorage(passcodeKey: CryptoKey, isPasscodeOn: () => Promise<boolean>) {
   const storage = new IDBStorage(WALLET_DATABASE, 'vault');
   const journal = new IDBStorage(WALLET_JOURNAL_DATABASE, 'journal');
@@ -420,10 +365,6 @@ function makeKeyId() {
   return Array.from(randomBytes(8), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
-/**
- * Asks the browser to keep the wallet's storage: without it a key that only this device holds may be cleared when
- * the disk runs short. The browser decides; nothing to do when it says no.
- */
 export function requestPersistentStorage() {
   if(typeof(navigator) !== 'undefined' && navigator.storage?.persist) {
     navigator.storage.persist().catch(() => {});
@@ -436,7 +377,6 @@ export class WalletVaultLockedError extends Error {
   }
 }
 
-/** `create` found a vault another tab made meanwhile: it is unlocked, never made again */
 export class WalletVaultExistsError extends Error {
   constructor() {
     super('WALLET_VAULT_EXISTS');
@@ -446,7 +386,6 @@ export class WalletVaultExistsError extends Error {
 export default class WalletVault {
   private storage: IDBStorage<typeof WALLET_DATABASE>;
   private deviceKey: CryptoKey;
-  /** the header's `keyId` of the D held */
   private deviceKeyId: string;
   private retentionTimeout: number;
   /** bumped on every lock: work that started before it must not store what it unwrapped */
@@ -468,7 +407,6 @@ export default class WalletVault {
     return this.userId + ':' + secretRef;
   }
 
-  /** every write of the header, in this tab and across the tabs, one at a time */
   private withHeaderLock<T>(task: () => Promise<T>) {
     return withTabsLock('tweb-wallet-vault:' + this.userId, false, task) as Promise<T>;
   }
@@ -523,9 +461,6 @@ export default class WalletVault {
     requestPersistentStorage();
   }
 
-  /**
-   * `device` vaults open by themselves; a `passcode` vault needs the passcode and answers whether it was right.
-   */
   public async unlock(passcode?: string): Promise<boolean> {
     const header = await this.getHeader();
     if(!header) {
@@ -559,11 +494,6 @@ export default class WalletVault {
     return true;
   }
 
-  /**
-   * Another passcode for a `passcode` vault, or none (`next` left out: the vault becomes a `device` one). Only the
-   * device key's wrapping changes, in one write of the header: the secrets sealed under that key stay as they are.
-   * Answers whether `current` was right.
-   */
   public changePasscode(current: string, next?: string): Promise<boolean> {
     return this.withHeaderLock(() => this.changePasscodeLocked(current, next));
   }
@@ -678,9 +608,6 @@ export default class WalletVault {
     }, () => false);
   }
 
-  /**
-   * Opens a `device` vault without asking. A `passcode` vault stays locked until `unlock`.
-   */
   public async unlockSilently() {
     if(this.deviceKey) {
       return true;
@@ -703,8 +630,6 @@ export default class WalletVault {
     this.deviceKeyId = undefined;
     ++this.epoch;
   }
-
-  // MARK: Secrets
 
   /**
    * Seals a secret under D and checks it reads back as it was before anything relies on it. Under the header's lock:
@@ -760,7 +685,6 @@ export default class WalletVault {
     return open(key, sealed.data, 'secret/' + aad);
   }
 
-  /** sealed once the passcode has been on (see sealWalletStorage) */
   private saveRecord(storeName: 'secrets' | 'custody', name: string, value: SealedSecret | WalletCustodyRecord) {
     return withStorageLock(async() => {
       await this.storage.save(name, await sealRecord(this.storage, value, storeName + '/' + name), storeName);
@@ -784,7 +708,6 @@ export default class WalletVault {
     return this.deviceKey;
   }
 
-  /** the D held, once the header says it is still the vault's; otherwise this tab locks */
   private async requireCurrentKey() {
     const deviceKey = this.requireKey();
     if((await this.getHeader())?.keyId !== this.deviceKeyId) {
@@ -794,8 +717,6 @@ export default class WalletVault {
 
     return deviceKey;
   }
-
-  // MARK: Custody
 
   public async getCustody() {
     return openRecord<WalletCustodyRecord>(this.storage, await this.storage.get<WalletCustodyRecord>(this.vaultKey, 'custody'), 'custody/' + this.vaultKey);
@@ -809,9 +730,6 @@ export default class WalletVault {
     return withStorageLock(() => this.storage.delete(this.vaultKey, 'custody'));
   }
 
-  /**
-   * A key of a wallet this account no longer uses: kept, since its phrase still opens whatever that wallet holds
-   */
   public parkCustody(record: WalletCustodyRecord) {
     return this.saveRecord('custody', this.vaultKey + ':parked:' + record.recordId, record);
   }
@@ -828,10 +746,6 @@ export default class WalletVault {
     }));
   }
 
-  /**
-   * Forgets everything this user's wallet kept on the device
-   */
-  /** every account's keys on this device: the logout of all of them at once (the passcode lock's "forgot") */
   public static wipeAll() {
     const storage = new IDBStorage(WALLET_DATABASE, 'vault');
     return withStorageLock(() => Promise.all([

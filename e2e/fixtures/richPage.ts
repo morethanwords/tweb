@@ -5,14 +5,12 @@ import HotReloadGuard from '@lib/solidjs/hotReloadGuardProvider';
 import {ensureMediaPlayback} from './mediaPlayback';
 import type {Document, Page, PageBlock, Photo} from '@layer';
 
-/** A rich message's page drawn as a bubble draws it, in the app's own styles. */
 export function mountRichPage(
   blocks: PageBlock[],
   documents: Document.document[] = [],
   photos: Photo.photo[] = [],
   {pFlags = {}, richTextOptions}: {
     pFlags?: Page.page['pFlags'],
-    // as the chat hands them: `noNavigation` where it holds the sender's links back
     richTextOptions?: InstantViewRichTextOptions
   } = {}
 ) {

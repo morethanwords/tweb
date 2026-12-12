@@ -3,14 +3,7 @@ import {findMessage, openMessage} from './chatMedia.helpers';
 import {clickVisible, expectNoA11yViolations} from './accessibility.helpers';
 
 /*
- * The media viewer paging through a chat's photos. Its header - who sent the media, and "3 of 15 • the
- * date" under it: the place of the photo opened comes from the server after the date; every other one
- * is counted from it, so paging asks the server nothing and the place never drops out. Neither its
- * coming nor a step may move the title or change the line's height, and every place shown is the
- * server's. And a step pressed before the one before has ended leaves no media behind.
- *
- * It needs a signed-in account with a chat of three photos or more, so like the other signed-in specs
- * it runs against an authorized preview and skips rather than reporting a pass it never made:
+ * Needs a signed-in account with a chat of three photos or more; skips without an authorized preview rather than reporting a pass it never made:
  *
  *   bash scripts/start-preview.sh --detach    # prints the URL, say http://localhost:9001
  *   PLAYWRIGHT_BASE_URL=http://localhost:9001 pnpm test:viewer:app
@@ -48,7 +41,6 @@ test.describe('the media viewer', () => {
     await expect(page.locator(`${VIEWER} .media-viewer-date-extra`)).toBeVisible({timeout: 30_000});
     await page.waitForTimeout(1000);
 
-    // * from here on, the places the viewer asks the server for
     await page.evaluate(() => {
       const loader = window.appMediaViewer.listLoader;
       const managers = loader.managers;
@@ -64,7 +56,6 @@ test.describe('the media viewer', () => {
       });
     });
 
-    // * from the newest photo back through older ones, and forward again
     for(const key of ['ArrowLeft', 'ArrowLeft', 'ArrowRight', 'ArrowRight']) {
       await page.keyboard.press(key);
       await page.waitForTimeout(1000);
@@ -89,7 +80,6 @@ test.describe('the media viewer', () => {
     const without = frames.slice(firstPlace).filter(({place}) => !place).length;
     expect(without, 'frames whose date line lost the place after it had one').toBe(0);
 
-    // * what the server says each one's place is: the result itself, counted from the newest
     const serverPlaces = await page.evaluate(async(mids) => {
       const {searchContext, reverse} = window.appMediaViewer.listLoader;
       const managers = (window as any).appImManager.managers;
@@ -108,8 +98,6 @@ test.describe('the media viewer', () => {
     expect(shown, 'the places shown are the server\'s').toEqual(serverPlaces);
   });
 
-  // * a step pressed while the one before is still moving its media in moves that one aside on its way:
-  // * it has to go like any other, not stay at the edge of the screen
   test('leaves nothing behind when paged on before a step has ended', async({page}) => {
     test.setTimeout(4 * 60_000);
     await page.goto('/?noSharedWorker=1');
@@ -123,8 +111,6 @@ test.describe('the media viewer', () => {
     const opened = await page.evaluate(() => window.appMediaViewer.target.mid);
 
     await page.keyboard.press('ArrowLeft');
-    // * the next step once the viewer takes one and the media of this one is visibly on its way in: that
-    // * transition is the one the step cuts short. Pressed from the page, the moment it is seen
     await page.evaluate(async() => {
       const viewer = window.appMediaViewer;
       let start: number;
@@ -138,9 +124,8 @@ test.describe('the media viewer', () => {
       }
 
       const movedAside = window.movedAside = viewer.content.mover;
-      // * the transition cut short is cancelled, and that cancel can come after the mover is sent
-      // * aside, before its own transition runs - Chrome sends it only at times (it did in a channel
-      // * whose items change the layout): sent here as it sends it, so the test does not hang on it
+      // The cancel of the transition cut short can come after the mover is sent aside, before its own transition runs
+      // (Chrome sends it only at times): sent here as it sends it, so the test does not hang.
       const property = getComputedStyle(movedAside).transitionProperty.split(',')[0].trim();
       const observer = new MutationObserver(() => {
         if(viewer.content.mover === movedAside) return;
@@ -151,7 +136,6 @@ test.describe('the media viewer', () => {
       document.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowLeft', code: 'ArrowLeft', bubbles: true}));
     });
 
-    // * the one moved aside on its way in goes on moving out, rather than vanishing where it was
     await page.waitForTimeout(100);
     expect(await page.evaluate(() => {
       const rect = window.movedAside.getBoundingClientRect();
@@ -163,12 +147,9 @@ test.describe('the media viewer', () => {
       .filter((mover) => getComputedStyle(mover).visibility !== 'hidden')
       .map((mover) => mover.className);
     }, VIEWER), {message: 'the movers on screen once paging has settled', timeout: 5000}).toEqual([expect.stringContaining('center')]);
-    // * both steps taken: the photo opened is the second one ahead
     expect(await page.evaluate(() => window.appMediaViewer.listLoader.next[1]?.mid)).toBe(opened);
   });
 
-  // * right to left the viewer pages in reading order: the step ArrowLeft takes left to right is
-  // * ArrowRight's, and the button back stands on the right, the one forward on the left
   test('pages in reading order right to left', async({page}) => {
     test.setTimeout(4 * 60_000);
     await page.goto('/?noSharedWorker=1&rtl=1');
@@ -195,9 +176,6 @@ test.describe('the media viewer', () => {
     expect(next.x + next.width, 'the button forward stands on the left').toBeLessThanOrEqual(middle);
   });
 
-  // * With the keyboard layer the viewer takes the focus from what opened it - a tile of the shared media
-  // * here - keeps it while open (Tab and Shift+Tab go round its own controls, never on to the page under it,
-  // * nor to the zoom bar it hides) and gives it back when it closes. Every control it stops at has a name.
   test('keeps the keyboard focus while open and gives it back on close', async({page}) => {
     test.setTimeout(4 * 60_000);
     await page.goto('/?noSharedWorker=1&a11y=1');
@@ -210,8 +188,6 @@ test.describe('the media viewer', () => {
     const tab = page.locator('#column-right .menu-horizontal-div-item').filter({hasText: /^Media$/, visible: true}).first();
     await expect(tab, 'the profile has no Media tab').toBeVisible({timeout: 30_000});
     await tab.click();
-    // * a plain photo of the tab: a spoiler's first click only reveals it, and a video brings a player of its own.
-    // * Told by its message, not by the tile: a spoiler is wrapped around the picture only after it is drawn
     const tiles = '#column-right .search-super-container-media.active .grid-item';
     await expect(page.locator(tiles).first(), 'the Media tab shows nothing').toBeAttached({timeout: 30_000});
     const mid = await page.evaluate(async(tiles) => {
@@ -228,7 +204,6 @@ test.describe('the media viewer', () => {
     await page.waitForTimeout(500);
     await expectNoA11yViolations(page, VIEWER);
 
-    // * where the focus is: outside the viewer, in a part it hides (the zoom bar before zooming), and its name
     const stop = () => page.evaluate((viewer) => {
       const active = document.activeElement as HTMLElement;
       const inside = !!active.closest(viewer) && !active.closest('[inert]');
@@ -244,7 +219,6 @@ test.describe('the media viewer', () => {
     expect(stops.filter((stop) => /^(OUT|HIDDEN) /.test(stop)), `the focus went: ${stops.join(', ')}`).toEqual([]);
     expect(stops.every((stop) => stop !== 'BUTTON'), `a control without a name: ${stops.join(', ')}`).toBe(true);
 
-    // * zoomed in from the toggle and out again from the bar, which goes as it does: the focus goes back to the toggle
     const inBar = () => page.evaluate(() => !!document.activeElement.closest('.zoom-container'));
     const tabTo = async(label: RegExp, bar = false) => {
       for(let i = 0; i < 12 && !(label.test(await stop()) && await inBar() === bar); ++i) await page.keyboard.press('Tab');
@@ -259,7 +233,6 @@ test.describe('the media viewer', () => {
     await expect(page.locator(VIEWER)).not.toHaveClass(/\bis-zooming\b/);
     expect(await stop(), 'the focus once the bar went').toBe('Zoom In');
 
-    // * a page hides the message's actions until their rights come: one holding the focus keeps it in the viewer
     const key = await page.evaluate(() => {
       const {listLoader} = window.appMediaViewer;
       return listLoader.previous.length ? 'ArrowLeft' : listLoader.next.length ? 'ArrowRight' : undefined;
@@ -280,7 +253,6 @@ test.describe('the media viewer', () => {
     }).toBe(true);
   });
 
-  // * the player's controls have names too, the play button's coming with the icon it gets after it is made
   test('names the controls of a video', async({page}) => {
     test.setTimeout(4 * 60_000);
     await openInViewer(page, await findSmallVideo(page));
@@ -290,12 +262,9 @@ test.describe('the media viewer', () => {
     expect(await page.locator(`${VIEWER} .ckin__player .left-controls .toggle`).getAttribute('aria-label')).toMatch(/^(Play|Pause)$/);
   });
 
-  // * in full screen the player keeps the keyboard to itself, as the browser keeps it there: Tab goes round its own
-  // * controls, not on to the viewer's left behind it, which take no focus then
   test('in full screen, Tab goes round the player\'s controls', async({page}) => {
     test.setTimeout(4 * 60_000);
     const message = await findSmallVideo(page, '/?noSharedWorker=1&a11y=1');
-    // * opened from a control, as the keyboard opens it: the viewer takes the focus
     await page.locator('a.chatlist-chat').first().focus();
     await openInViewer(page, message);
     await page.waitForSelector(`${VIEWER} .ckin__player`, {timeout: 60_000});
@@ -309,7 +278,6 @@ test.describe('the media viewer', () => {
       stops.add(await page.evaluate(() => {
         const active = document.activeElement as HTMLElement;
         const label = active.getAttribute('aria-label') || active.getAttribute('title') || active.tagName;
-        // * the browser passes through the document itself on its way round
         return document.fullscreenElement.contains(active) || active === document.body ? label : 'OUT ' + label;
       }));
     }
@@ -317,10 +285,8 @@ test.describe('the media viewer', () => {
     expect(stops.size, `the focus went round: ${[...stops].join(', ')}`).toBeGreaterThan(3);
   });
 
-  // * The URL of a picture can be gone by the time the viewer shows it: revoked, or its cache entry
-  // * evicted. Such a picture loads nothing - it must not replace the thumbnail with an empty box, but be
-  // * asked for anew. The worker is made to hand out a dead URL for one photo, every size of it, until
-  // * the viewer drops that photo's cache entry.
+  // A picture's URL can be gone by the time the viewer shows it (revoked, or its cache entry evicted): the worker is
+  // made to hand out a dead URL for one photo until the viewer drops that photo's cache entry.
   test('asks anew for a picture whose URL is gone, rather than showing nothing', async({page}) => {
     test.setTimeout(4 * 60_000);
     await page.goto('/?noSharedWorker=1');
@@ -343,7 +309,6 @@ test.describe('the media viewer', () => {
       const photoId = proxy.getMessageByPeer(target.peerId, target.mid).media.photo.id;
       const dead = URL.createObjectURL(new Blob(['x'], {type: 'image/jpeg'}));
       URL.revokeObjectURL(dead);
-      // * a size gets its real URL back once the viewer drops its cache entry
       const dropped = new Set<string>();
       const served = (window as any).deadServed = [] as string[];
       (window as any).deadDropped = dropped;
@@ -377,8 +342,6 @@ test.describe('the media viewer', () => {
     test.skip(!key, 'neither neighbour of the photo opened is a photo');
 
     await page.keyboard.press(key);
-    // * right after the step the thumbnail copied from the chat is there, and drawn: what counts is what
-    // * is left once the picture has come
     await page.waitForTimeout(5000);
     const state = await page.evaluate((viewer) => {
       (window as any).restoreManagers();
@@ -394,10 +357,8 @@ test.describe('the media viewer', () => {
     expect(state.dropped.length, 'the viewer dropped the cache entry behind it').toBeGreaterThan(0);
   });
 
-  // * A video's box is sized from the document itself, so the size the viewer picks for it is the video
-  // * file. Once that file sits downloaded in a blob (a video that is not streamed), the picture shown
-  // * until the video plays must still be a thumbnail - an <img> of the file is a broken image. Opened
-  // * with nothing in the chat to grow out of, as a video paged to is.
+  // A video's box is sized from the document: with the file downloaded in a blob, the picture shown until it plays must
+  // still be a thumbnail (an <img> of the file is broken).
   test('stands a video\'s thumbnail in for it, not the video file', async({page}) => {
     test.setTimeout(4 * 60_000);
     const message = await findSmallVideo(page);
@@ -407,7 +368,6 @@ test.describe('the media viewer', () => {
       const blob = await managers.apiFileManager.downloadMedia({media: doc});
       const {url} = await managers.thumbsStorage.setCacheContextBlob(doc, '', blob, blob.size);
 
-      // * every picture the slide shows while it opens, looked at from just before it does
       window.viewerPictures = (async() => {
         const seen = new Set<string>();
         for(let i = 0; i < 30; ++i) {
@@ -429,14 +389,12 @@ test.describe('the media viewer', () => {
     expect(opened, 'what the slide shows until the video plays').toEqual(['a picture']);
   });
 
-  // * the player's M is M alone: held with Cmd it minimizes the window on a Mac, which the player took for
-  // * itself and muted the video instead
+  // The player's M is M alone: held with Cmd it minimizes the window on a Mac, which the player took for itself and muted the video.
   test('leaves M held with Ctrl, Cmd or Alt to the browser, and takes it alone', async({page}) => {
     test.setTimeout(4 * 60_000);
     await openInViewer(page, await findSmallVideo(page));
     await page.waitForSelector(`${VIEWER} .ckin__player`, {timeout: 60_000});
 
-    // * whether the page took the key, and whether the sound is off after it
     type Press = {code?: string, key?: string, ctrlKey?: boolean, metaKey?: boolean, altKey?: boolean};
     const press = (init: Press) => page.evaluate((init) => {
       const event = new KeyboardEvent('keydown', {bubbles: true, cancelable: true, ...init});
@@ -454,7 +412,6 @@ test.describe('the media viewer', () => {
   });
 });
 
-/** signed in, a video of the recent chats small enough to download whole here, with a thumbnail to stand in for it */
 async function findSmallVideo(page: Page, url = '/?noSharedWorker=1') {
   await page.goto(url);
   await page.waitForFunction(() => document.querySelectorAll('.chatlist-chat').length > 0, null, {timeout: 180_000});
@@ -476,7 +433,6 @@ async function findSmallVideo(page: Page, url = '/?noSharedWorker=1') {
   return message;
 }
 
-/** the message's video in the viewer, with nothing in the chat to grow out of, as a video paged to is */
 function openInViewer(page: Page, message: any) {
   return page.evaluate(async(message) => {
     const path = '/src/components/mediaViewer/index.ts';
@@ -487,8 +443,6 @@ function openInViewer(page: Page, message: any) {
   }, message);
 }
 
-// * from now on, every frame the header differs from the one before: where the title is, how tall the
-// * date line is, the item and the place it shows - read back from window.headerFrames, which also stops it
 async function recordHeader(page: Page) {
   await page.evaluate((viewer) => {
     const frames: HeaderFrame[] = window.headerFrames = [];

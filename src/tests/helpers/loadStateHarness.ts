@@ -10,18 +10,15 @@ import {ACCOUNT_STORAGE_NAMES} from '@appManagers/utils/storages/createStorages'
 
 export {storage} from '@/tests/helpers/sessionStorageFake';
 
-// * what a sign-in leaves: an account's made-up permanent key, and its state
 export {AUTH_KEY} from '@/tests/fixtures/authKey';
 export const SIGNED_IN = {_: 'authStateSignedIn'};
 
-// * what a load drops of an account kept here (`resetStorages`): nothing, or all of its users, chats and dialogs
 export const resetOf = (loaded: {resetStorages: Map<string, unknown>}) => [...loaded.resetStorages.keys()].sort();
 export const ALL_RESET = [...ACCOUNT_STORAGE_NAMES].sort();
 
 export const states: Record<string, Record<string, any>> = {};
 export const common: Record<string, any> = {};
 export const harness = {readable: true, unreadable: [] as number[], passcode: false, tabPasscode: undefined as boolean, commonReadable: true};
-// * whether the passcode is on as the tab takes it
 export const tabTakesPasscode = () => harness.tabPasscode ?? harness.passcode;
 const isReadable = (accountNumber: number | 'old') => harness.readable && !harness.unreadable.includes(accountNumber as number);
 
@@ -40,20 +37,18 @@ vi.mock('@lib/stateStorage', () => ({
       return isReadable(this.accountNumber) ? states[this.accountNumber]?.[key] : undefined;
     }
 
-    // * a storage that failed to read turns itself off (AppStorage)
     isAvailable() {
       return isReadable(this.accountNumber);
     }
   }
 }));
-// * every account is given the same object, as by the storage's cache
+// Return the same object to every account, as the common storage cache does.
 const readCommon = (key: string): any => harness.commonReadable ? common[key] : undefined;
 vi.mock('@lib/commonStateStorage', () => ({
   default: {
     get: async(key: string) => readCommon(key),
     getFromCache: readCommon,
     set: async() => {},
-    // * a storage that failed to read turns itself off (AppStorage)
     isAvailable: () => harness.commonReadable
   },
   readIsUsingPasscode: async() => harness.passcode

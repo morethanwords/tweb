@@ -3,10 +3,6 @@ import type {AppManagers} from '@lib/managers';
 import {getCurrentAccount, setCurrentAccount} from '@lib/accounts/getCurrentAccount';
 import type {ActiveAccountNumber} from '@lib/accounts/types';
 
-/**
- * Managers whose poll answers at once that the next one goes `delay` ms later (what the account's worker says:
- * appWidgetsManager.pollWidgetPublicData), counting through which message it went.
- */
 function createManagers(delay = 5e3) {
   const polls: number[] = [];
   const managers = {
@@ -53,7 +49,6 @@ describe('polling a shared widget\'s shared state (docs/integration.md)', () => 
   test('the first poll waits the default period: the message came with the shared state current then', async() => {
     const {managers, polls} = createManagers(5e3);
     const carrier = trackWidgetCarrier('w3', {peerId: 1 as PeerId, mid: 10, managers});
-    // tracked a minute before it is seen: the period starts as it is seen
     await vi.advanceTimersByTimeAsync(60e3);
     carrier.setActive(true);
     await vi.advanceTimersByTimeAsync(29e3);
@@ -118,7 +113,6 @@ describe('polling a shared widget\'s shared state (docs/integration.md)', () => 
     const account = getCurrentAccount();
     const other = (account === 1 ? 2 : 1) as ActiveAccountNumber;
     const polls: string[] = [];
-    // * the first account's worker says to wait an hour for one widget (a flood wait), of another the poll never comes back
     const first = {
       appWidgetsManager: {
         pollWidgetPublicData: (peerId: PeerId, mid: number) => {
@@ -133,7 +127,6 @@ describe('polling a shared widget\'s shared state (docs/integration.md)', () => 
     out.setActive(true);
     await vi.advanceTimersByTimeAsync(30e3);
     expect(polls).toEqual(['first 13', 'first 14']);
-    // * the switch closes its chats
     waits.dispose();
     out.dispose();
 

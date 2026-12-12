@@ -10,15 +10,6 @@ if(import.meta.hot) import.meta.hot.accept();
 
 type Spec = Extract<CardSpec, {name: 'emailSetup'}>;
 
-/**
- * `auth.sentCodeTypeSetUpEmailRequired` — the account cannot be signed into until
- * a login email is attached, so the login pauses here and asks for one.
- *
- * The step itself is the very same component the "Add Email" popup and the
- * Settings → Login Email tab render; only the `purpose` differs —
- * `emailVerifyPurposeLoginSetup` carries the pending phone login, so the server
- * ties the address to this sign-in attempt.
- */
 export default function EmailSetupCard(props: {spec: Spec}) {
   const {managers, navigate} = useAuthFlow();
   const {phone_number, phone_code_hash} = props.spec.payload;

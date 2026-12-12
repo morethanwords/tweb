@@ -25,7 +25,6 @@ type HandleErrorArgs = {
   messageCount: number;
   repayCallback: RepayRequestCallback;
   paidStars: number;
-  // * the stars held back for it in the tab that confirmed it, if any (ConfirmedPaymentResult)
   reservationId: string;
 };
 
@@ -98,10 +97,6 @@ export default class RepayRequestHandler {
     this.rootScope.dispatchEvent('fulfill_repaid_message', {requestId});
   }
 
-  /**
-   * Sends the request again, paid as confirmed: once, for the first tab of the account to confirm it. Whether this
-   * confirmation was the one - a tab whose was not lets go of what it held back for it
-   */
   public confirmRepayRequest(requestId: number, confirmedPaymentResult: ConfirmedPaymentResult) {
     const repayCallback = this.repayRequests.get(requestId);
     if(!repayCallback) {

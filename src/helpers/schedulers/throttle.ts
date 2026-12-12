@@ -1,5 +1,3 @@
-// * Jolly Cobra's schedulers
-
 import {AnyToVoidFunction} from '@types';
 
 export default function throttle<F extends AnyToVoidFunction>(

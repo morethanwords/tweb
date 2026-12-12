@@ -5,7 +5,6 @@ import liteMode from '@helpers/liteMode';
 import sequentialDom from '@helpers/sequentialDom';
 import {afterTransition, AnimatedSuper, AnimatedSuperIndex} from '@components/animatedSuper';
 
-/** a character that stays put is not written again, and changes nothing to lay out */
 function writeText(element: HTMLElement, text: string) {
   if(element.textContent !== text) {
     element.textContent = text;
@@ -30,11 +29,8 @@ export class AnimatedCounter {
   }[] = [];
   prefixContainer?: HTMLElement;
   previousNumber = 0;
-  /** the text it last put in, rolled to or at once */
   previousText = '0';
-  /** cancels the removal of the decimals the last roll left behind */
   cancelClear: () => void;
-  /** the roll `prepare` readied, for `commit` to make */
   private prepared: {text: string, flips: (() => void)[]};
 
   prefix?: AnimatedCounterOptions['prefix'];
@@ -100,21 +96,15 @@ export class AnimatedCounter {
     this.previousNumber = number;
   }
 
-  /**
-   * Shows `text`, rolling each character that differs from the one in its place, so it takes
-   * any short text and not only the digits of a number (`1.2K`, `@`). `direction` is the sign of
-   * the change of the value behind it - what decides which way they roll (`putText` puts a text
-   * in at once)
-   */
+  /** Shows `text`, rolling each character that differs from the one in its place; `direction` is the sign of the change of the value behind it (`putText` puts a text in at once) */
   setText(text: string, direction: number, noRaf?: boolean) {
     if(this.prepare(text, direction)) {
-      void this.container.offsetLeft; // * the rows that come in, styled where they come from
+      void this.container.offsetLeft;
     }
 
     this.commit(noRaf);
   }
 
-  /** Puts `text` in at once - and only it: the width follows on `updateWidth` */
   putText(text: string) {
     this.cancelClear?.();
     this.prepared = undefined;
@@ -133,14 +123,8 @@ export class AnimatedCounter {
     this.previousText = text;
   }
 
-  /**
-   * Readies the roll to `text` that `commit` makes: the rows of the characters that come in are
-   * put in their places, still hidden. Returns whether one of them is new - and so has to be
-   * styled before the commit, which `setText` reflows for, and which a caller readying many
-   * counters can wait a frame for, all of them at once (`setRollingText`)
-   */
+  /** Readies the roll to `text` that `commit` makes; returns whether a coming character is new, and so has to be styled before the commit (`setText` reflows for it; a caller readying many counters can wait a frame, `setRollingText`) */
   prepare(text: string, direction: number) {
-    // * the decimals the last roll is taking away may be the ones this one needs
     this.cancelClear?.();
 
     const fromTop = this.reverse ? direction < 0 : direction > 0;
@@ -164,7 +148,6 @@ export class AnimatedCounter {
       ready(animatedSuper, char, previousChars[idx] ?? AnimatedCounter.EMPTY_INDEX);
     });
 
-    // * the decimals the text no longer reaches leave
     this.decimals.slice(chars.length).forEach(({animatedSuper, placeholder}) => {
       animatedSuper.getRow(AnimatedCounter.EMPTY_INDEX, true);
       ready(animatedSuper, AnimatedCounter.EMPTY_INDEX, placeholder.textContent);
@@ -174,7 +157,6 @@ export class AnimatedCounter {
     return hasNewRows;
   }
 
-  /** Makes the roll `prepare` readied */
   commit(noRaf?: boolean) {
     const {text, flips} = this.prepared;
     this.prepared = undefined;
@@ -190,14 +172,13 @@ export class AnimatedCounter {
     this.updateWidth(noRaf);
   }
 
-  /** How wide the text it last put in is - a read of the layout */
   measureWidth() {
     const {calculateWidth} = this;
     if(typeof(calculateWidth) !== 'boolean') {
       return calculateWidth((this.prefix || '') + this.previousText);
     }
 
-    // * fractional: the plain text it gives way to and comes back to is not cut to whole pixels
+    // Keep fractional widths so the animated counter matches the plain text it replaces.
     let width = this.prefixContainer ? getLayoutWidth(this.prefixContainer) : 0;
     for(let i = 0, length = Array.from(this.previousText).length; i < length; ++i) {
       width += getLayoutWidth(this.decimals[i].container);
@@ -210,10 +191,6 @@ export class AnimatedCounter {
     this.container.style.setProperty('--animated-counter-width', width + 'px');
   }
 
-  /**
-   * Makes it as wide as its text - at once, or in the next frame, where the counters read their
-   * widths all before any of them writes one
-   */
   updateWidth(noRaf?: boolean) {
     if(!this.calculateWidth) {
       return;
@@ -239,19 +216,14 @@ export class AnimatedCounter {
 
 type RollingText = {
   counter: AnimatedCounter,
-  /** the text as it reads while the counter, which holds every character twice, is hidden */
   label: HTMLElement,
-  /** what it rolls to */
   text: string,
-  /** of the roll last readied: a frame puts in motion only the last one */
   version: number,
-  /** it still stands as wide as the text it started from, which nothing has measured yet */
   isSeeded: boolean,
   timeout: number
 };
 
 const rollingTexts: WeakMap<HTMLElement, RollingText> = new WeakMap();
-/** the elements whose rolls were readied since the last frame began */
 let readied: Set<HTMLElement> = new Set();
 
 function settle(element: HTMLElement, rolling: RollingText) {
@@ -262,10 +234,6 @@ function settle(element: HTMLElement, rolling: RollingText) {
   element.textContent = rolling.text;
 }
 
-/**
- * Puts in motion the rolls readied before a frame that has rendered them since, in the measure and
- * mutate phases of the next flush (`sequentialDom`): every read of the layout before any write
- */
 function commitRolls(batch: [HTMLElement, RollingText, number][]) {
   const isCurrent = ([element, rolling, version]: typeof batch[0]) => {
     return rollingTexts.get(element) === rolling && rolling.version === version;
@@ -282,13 +250,11 @@ function commitRolls(batch: [HTMLElement, RollingText, number][]) {
 
   sequentialDom.mutate(() => batch.forEach((entry, i) => {
     const [element, rolling] = entry;
-    // * readied anew since it was read: the next batch has it
     if(!isCurrent(entry)) {
       return;
     }
 
     const {inSight, width} = reads[i];
-    // * nobody would see it roll
     if(!inSight) {
       settle(element, rolling);
       return;
@@ -300,25 +266,13 @@ function commitRolls(batch: [HTMLElement, RollingText, number][]) {
     }
 
     rolling.counter.commit();
-    // * the width follows a frame later (`updateWidth`)
     rolling.timeout = window.setTimeout(() => settle(element, rolling), rolling.counter.duration + 100);
   }));
 }
 
-/**
- * Writes `text` into an element that holds nothing but it, such as a counter badge, rolling the
- * characters that change the way `AnimatedCounter` does. The counter is there only for the roll:
- * before it and after it the element holds the plain text, so a list that wears such a badge on
- * every row pays nothing for the rows that stand still, and the text reads as it always did.
- *
- * Nor does a roll read the layout while the caller writes to it: the counter is readied at once,
- * and the rolls of every element readied before a frame are put in motion together by the next
- * one - `commitRolls`
- */
 export function setRollingText({element, text, direction, animate}: {
   element: HTMLElement,
   text: string,
-  /** the sign of the change of the count behind the text: a growing one rolls up */
   direction: number,
   animate: boolean
 }) {
@@ -339,12 +293,10 @@ export function setRollingText({element, text, direction, animate}: {
   }
 
   if(rolling) {
-    // * not to settle on the text it is leaving
     clearTimeout(rolling.timeout);
   } else {
     const counter = new AnimatedCounter({reverse: true, calculateWidth: true});
     counter.container.setAttribute('aria-hidden', 'true');
-    // * it starts from the text it replaces, and is as wide as that until it is measured
     counter.putText(element.textContent);
     const label = document.createElement('span');
     label.className = 'sr-only';
@@ -364,8 +316,6 @@ export function setRollingText({element, text, direction, animate}: {
   }
 
   fastRaf(() => {
-    // * what was readied before this frame is styled where it comes from once it renders,
-    // * and the next frame puts it in motion
     const batch: [HTMLElement, RollingText, number][] = [];
     readied.forEach((element) => {
       const rolling = rollingTexts.get(element);

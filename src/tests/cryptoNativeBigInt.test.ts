@@ -3,8 +3,6 @@ import bytesModPow from '@helpers/bytes/bytesModPow';
 import {randomBytes} from '@helpers/random';
 import {bigIntFromBytes, bigIntToBytes as toBytes} from '@helpers/bigInt/bigIntConversion';
 
-// * the handshake's arithmetic on the engine's BigInt gives what big-integer gave
-
 function randomPrime(bytes: number) {
   for(;;) {
     const candidate = randomBytes(bytes);

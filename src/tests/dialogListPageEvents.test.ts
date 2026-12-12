@@ -5,12 +5,6 @@ import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import type {Mock} from 'vitest';
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 
-// A chat list's pages and the dialogs' events meet in one place, by one rule: every event is counted, a page is read at
-// the count it was asked for at, a row shows the data of a count, and the newest data wins. A page's copy of a chat
-// that an event brought after the page was asked for is older than the event - whether the row is on screen, being built
-// for the page, or not in the list yet; one an event took away does not come back with the page; and a page newer than
-// what a row shows paints it in place, the 500 ms refetch of the first page included.
-
 type Dialog = {
   _?: string,
   id?: number,
@@ -38,21 +32,17 @@ const cached = (): Dialog[] => peerIds.map((peerId) => dialogOf(peerId));
 type Page = {dialogs: Dialog[], isEnd?: boolean, fetched: CancellablePromise<void>};
 
 type ListOptions = {
-  // * the list to set up, made by its own class: its listeners are on
   create?: (appDialogsManager: any) => any,
   getDialogKey?: (dialog: Dialog) => any,
   isMainList?: boolean
 };
 
 async function setup({create, getDialogKey = (dialog) => dialog.peerId, isMainList}: ListOptions = {}) {
-  // * what the worker holds now: a row an event puts in is built from it
   const workerDialogs = new Map<PeerId, Dialog>();
-  // * a row of the page whose building waits (its avatar loading, say)
   const buildGates = new Map<PeerId, CancellablePromise<void>>();
   const items = new Map<PeerId, Item>();
   const rows: Row[] = [];
   const pages: Page[] = [];
-  // * each painting a spy of its own, so their calls are told apart
   const paint = async({dialog, dialogElement}: {dialog: Dialog, dialogElement: Row}) => {
     dialogElement.painted = dialog;
   };
@@ -105,7 +95,6 @@ async function setup({create, getDialogKey = (dialog) => dialog.peerId, isMainLi
     Object.defineProperty(sortedList, 'isMainList', {value: true});
   }
 
-  // * asks for a page; `fetch()` hands it the dialogs as they were read when it was asked for
   const askPage = (dialogs: Dialog[], isEnd?: boolean) => {
     const fetched = deferredPromise<void>();
     pages.push({dialogs, isEnd, fetched});
@@ -124,7 +113,6 @@ async function setup({create, getDialogKey = (dialog) => dialog.peerId, isMainLi
   return {list, sortedList, items, rows, row, workerDialogs, buildGates, pages, askPage, loadPage, setLastMessageN, setUnreadMessagesN, appDialogsManager};
 }
 
-// * a page that is not the list's end, fetched while the building of the row of `key` is held
 function askHeldPage(context: Awaited<ReturnType<typeof setup>>, dialogs: Dialog[], key: any) {
   const gate = deferredPromise<void>();
   context.buildGates.set(key, gate);
@@ -161,7 +149,6 @@ describe('chat lists: an event while a page is on its way', () => {
     list.hasReachedTheEnd = false;
     const add = vi.spyOn(sortedList, 'add');
 
-    // * the first start: the page waits for the server, and a chat's update comes meanwhile
     const page = cached();
     const fresh = dialogOf(peerIds[2], {unread_count: 0, top_message: 11, index_0: 300});
     await loadPage(page, () => list.updateDialog(fresh));
@@ -182,7 +169,6 @@ describe('chat lists: an event while a page is on its way', () => {
     const [p4, p5] = [peer(4), peer(5)];
     const page = askHeldPage(context, [dialogOf(p4, {index_0: 0.4}), dialogOf(p5, {index_0: 0.5})], p4);
 
-    // * the chat is read while its row is built: under the list's last row, the event puts nothing in by itself
     const fresh = dialogOf(p4, {index_0: 0.4, unread_count: 0, top_message: 11});
     list.updateDialog(fresh);
     expect(items.has(p4)).toBe(false);
@@ -200,7 +186,6 @@ describe('chat lists: an event while a page is on its way', () => {
     const [p4, p5] = [peer(4), peer(5)];
     const page = askHeldPage(context, [dialogOf(p4, {index_0: 0.4}), dialogOf(p5, {index_0: 0.5})], p4);
 
-    // * the event's preview waits (its media, its sender's name): the row keeps the page's until it is in
     const painted = deferredPromise<void>();
     setLastMessageN.mockImplementationOnce(async({dialog, dialogElement}) => {
       await painted;
@@ -237,7 +222,6 @@ describe('chat lists: an event while a page is on its way', () => {
 
     const loading = page.release();
     for(let i = 0; i < 10; ++i) await Promise.resolve();
-    // * a newer one comes while the first is being painted
     const latest = dialogOf(p4, {index_0: 0.4, unread_count: 2, top_message: 12});
     list.updateDialog(latest);
     expect(items.has(p4)).toBe(false);
@@ -254,7 +238,6 @@ describe('chat lists: an event while a page is on its way', () => {
 
     const p4 = peer(4);
     const fresh = dialogOf(p4, {index_0: 0.4, unread_count: 0, top_message: 11});
-    // * the event comes after the last look for events to paint the built rows with, before the page is committed
     const paintBuiltRows = list.paintBuiltRows;
     list.paintBuiltRows = async function(...args: any[]) {
       await paintBuiltRows.apply(this, args);
@@ -271,12 +254,10 @@ describe('chat lists: an event while a page is on its way', () => {
     const {list, items, rows, row, workerDialogs} = context;
     list.hasReachedTheEnd = false;
 
-    // * the refetch brings the rows the list holds (not built again) and two more under them, one still being built
     const [p4, p5] = [peer(4), peer(5)];
     const page = askHeldPage(context, [...cached(), dialogOf(p4, {index_0: 0.4}), dialogOf(p5, {index_0: 0.5})], p4);
     await vi.waitFor(() => expect(rows.some((row) => row.peerId === p5)).toBe(true));
 
-    // * meanwhile the chat goes under the list's last row: out of the list for now, but within what the page loads
     const moved = dialogOf(peerIds[2], {index_0: 0.45, top_message: 11});
     workerDialogs.set(peerIds[2], moved);
     list.updateDialog(moved);
@@ -331,7 +312,6 @@ describe('chat lists: an event while a page is on its way', () => {
     await loadPage(cached(), () => list.updateDialog(fresh));
     expect(items.size).toBe(3);
 
-    // * the row the replayed event builds is not in yet when the chat is dropped
     list.dropDialog(p4);
     gate.resolve();
     await vi.waitFor(() => expect(rows.find((row) => row.peerId === p4)?.destroy).toHaveBeenCalledTimes(1));
@@ -346,10 +326,8 @@ describe('chat lists: an event while a page is on its way', () => {
     const p4 = peer(4);
     const createItemForKey = vi.spyOn(context.sortedList, 'createItemForKey');
     const page = askHeldPage(context, [...cached(), dialogOf(p4, {index_0: 400})], p4);
-    // * the page's row of the chat is being built, held
     await vi.waitFor(() => expect(createItemForKey.mock.calls.some(([key]) => key === p4)).toBe(true));
 
-    // * the event's row is built apart from the page's, and takes longer
     const eventGate = deferredPromise<void>();
     buildGates.set(p4, eventGate);
     const fresh = dialogOf(p4, {index_0: 400, top_message: 12});
@@ -414,7 +392,6 @@ describe('chat lists: a page newer than a row', () => {
     const {items, row, askPage} = await setupLoaded();
     const held = row(peerIds[0]);
 
-    // * two pages on their way with no event between them: the first read the chat before it was read
     const olderDialogs = cached();
     olderDialogs[0] = dialogOf(peerIds[0], {unread_count: 6, top_message: 11, index_0: 100});
     const older = askPage(olderDialogs);
@@ -449,7 +426,6 @@ describe('chat lists: the refetch of the first page', () => {
     expect(rows).toHaveLength(3);
     setLastMessageN.mockClear();
 
-    // * 500 ms later the first page is asked for again
     const refetched = deferredPromise<void>();
     const refetch = cached();
     refetch[0] = dialogOf(peerIds[0], {unread_count: 6, top_message: 11});
@@ -471,8 +447,6 @@ describe('chat lists: the refetch of the first page', () => {
   });
 });
 
-// * An event that changes what a row shows reaches a row a page on its way builds from an older copy too - whether it
-// * brings the dialog (a topic read elsewhere) or only the change (the auto-delete timer, a forum's mute)
 describe('chat lists: what an event changes of a row being built', () => {
   const forumPeerId = (1001 as ChatId).toPeerId(true);
   const topicOf = (id: number, rest?: Partial<Dialog>): Dialog => ({
@@ -485,7 +459,6 @@ describe('chat lists: what an event changes of a row being built', () => {
     ...rest
   });
 
-  // * a forum's list with its first page loaded; one that is not its end, unless that page is given
   const setupTopics = async(page?: Dialog[]) => {
     const [{default: rootScope}, {AutonomousForumTopicList}] = await Promise.all([
       import('@lib/rootScope'),
@@ -520,10 +493,8 @@ describe('chat lists: what an event changes of a row being built', () => {
     const p4 = peer(4);
     const page = askHeldPage(context, [dialogOf(p4, {index_0: 0.4})], p4);
 
-    // * as the chat list does when a chat is opened: the rows it holds are marked by it, one being built after it
     const active = new Set<Row>();
     list.noteRowsChange('active', (key: PeerId, dialogElement: Row) => active.add(dialogElement));
-    // * the row is painted with the read dialog, which says nothing of which chat is open
     const read = dialogOf(p4, {index_0: 0.4, unread_count: 0});
     list.updateDialog(read);
     await page.release();
@@ -547,8 +518,6 @@ describe('chat lists: what an event changes of a row being built', () => {
     list.listenerSetter.removeAll();
   });
 
-  // * a forum's page has its hidden topics (General) while topics cannot be hidden (`CAN_HIDE_TOPIC`): an event about
-  // * one keeps its row, as it keeps any other the page brought
   test('a hidden topic the page brings: its unread and its mute changing keep its row', async() => {
     const general = topicOf(1, {index_0: 10, pFlags: {hidden: true}});
     const {rootScope, row, list} = await setupTopics([general, topicOf(3), topicOf(2)]);
@@ -574,7 +543,6 @@ describe('chat lists: what an event changes of a row being built', () => {
     const context = await setupLoaded({
       create: (appDialogsManager) => {
         const list = new AutonomousDialogList({filterId: FOLDER_ID_ARCHIVE, appDialogsManager} as any);
-        // * the pages alone, without what the chat list does around them (the communities, the archive's row)
         (list as any).loadDialogsInner = AutonomousDialogListBase.prototype['loadDialogsInner'];
         return list;
       },
@@ -598,8 +566,6 @@ describe('chat lists: what an event changes of a row being built', () => {
     list.listenerSetter.removeAll();
   });
 
-  // * the timer is set while a page is on its way: the row the page paints gets it once its painting ends, which is held
-  // * (`painting`)
   const paintWithTimerKept = async() => {
     const context = await setupChats();
     const {rootScope, askPage, setLastMessageN} = context;
@@ -620,7 +586,6 @@ describe('chat lists: what an event changes of a row being built', () => {
   test('the auto-delete timer cleared while a row is painted: the change kept from before does not put it back', async() => {
     const {rootScope, row, list, page, painting} = await paintWithTimerKept();
 
-    // * the timer, kept for the row being painted, is cleared while the row is being painted
     rootScope.dispatchEventSingle('auto_delete_period_update', {peerId: peerIds[0], period: 0});
     const {setAutoDeletePeriod} = row(peerIds[0]).dom.avatarEl;
     expect(setAutoDeletePeriod.mock.lastCall).toEqual([undefined]);
@@ -635,7 +600,6 @@ describe('chat lists: what an event changes of a row being built', () => {
   test('the auto-delete timer kept for a row being painted: a newer page painting the row meanwhile wins', async() => {
     const {row, list, loadPage, painting} = await paintWithTimerKept();
 
-    // * a page asked for after the change paints the row with the timer of its dialog before that painting ends
     const newer: Dialog[] = cached().map((dialog) => ({...dialog, _: 'dialog'}));
     newer[0] = dialogOf(peerIds[0], {_: 'dialog', top_message: 13, ttl_period: 7200});
     await loadPage(newer);
@@ -649,8 +613,6 @@ describe('chat lists: what an event changes of a row being built', () => {
     list.listenerSetter.removeAll();
   });
 
-  // * the row's painting ends after the list let go of it, or after the tab left its account: the kept change is not
-  // * replayed on a row that is no longer the list's
   test.each([
     ['the list cleared (another folder, an account switch)', (context: Awaited<ReturnType<typeof paintWithTimerKept>>) => {
       context.sortedList.virtualList.clear = () => context.items.clear();
@@ -707,10 +669,6 @@ type HeldContext = Awaited<ReturnType<typeof setup>> & {
   delay: number
 };
 
-/**
- * Makes the chat list of the archive (All's but for the archive's row over it), without what the chat list does around
- * its pages (the archive's row, the communities), which has nothing to do here
- */
 async function archiveListMaker() {
   const [{AutonomousDialogList}, {FOLDER_ID_ARCHIVE}] = await Promise.all([
     import('@components/autonomousDialogList/dialogs'),
@@ -723,7 +681,6 @@ async function archiveListMaker() {
   });
 }
 
-// * the list held unseen with its skeleton spied on: the hold itself, before whatever the start does to the list after it
 const holdUnseen = (context: Awaited<ReturnType<typeof setup>>) => {
   const placeholder = {detach: vi.fn(), remove: vi.fn()};
   const createPlaceholder = context.list.createPlaceholder = vi.fn(() => placeholder);
@@ -732,7 +689,6 @@ const holdUnseen = (context: Awaited<ReturnType<typeof setup>>) => {
   return {placeholder, createPlaceholder, shown};
 };
 
-// * the two ways a held list's page and its skeleton meet, whichever way the list was held and cleared
 const heldSkeletonTests = (setupList: () => Promise<HeldContext>) => {
   test('its page came first: the skeleton comes once it is late, and goes when the list is shown', async() => {
     const {loadPage, list, placeholder, createPlaceholder, shown, delay} = await setupList();
@@ -766,8 +722,6 @@ const heldSkeletonTests = (setupList: () => Promise<HeldContext>) => {
   });
 };
 
-// * The folders not known yet (the first start), the list is held unseen until the first folder's is open: once that is
-// * late, the skeleton is seen in the list's place - whether its page came before or not - until the list is shown
 describe('chat lists: a list held unseen', () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -791,9 +745,6 @@ describe('chat lists: a list held unseen', () => {
   });
 });
 
-// * The start holds the chat list unseen (the folders' tabs not in yet) and then opens its first folder, which clears the
-// * list before its page is asked for: the hold outlives that clearing, and the chat list's own page lets go of the
-// * skeleton only once the list is shown - whether the page came before the skeleton or after it
 describe('chat lists: the start\'s list held unseen', () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -808,11 +759,9 @@ describe('chat lists: the start\'s list held unseen', () => {
 
     const context = await setup({create, isMainList: true});
     Object.assign(context.sortedList, {clear: () => context.items.clear(), blockAnimation: () => noop});
-    // * as the start does: the hold first, then the first folder opened, which clears its list
     const held = holdUnseen(context);
     context.list.clear();
     context.list.loadedDialogsAtLeastOnce = false;
-    // * the app's first page: no skeleton before it is late
     context.appDialogsManager.isFirstDialogsLoad = true;
     return {...context, ...held, delay: DIALOGS_PLACEHOLDER_DELAY};
   };
@@ -822,12 +771,8 @@ describe('chat lists: the start\'s list held unseen', () => {
   heldSkeletonTests(setupStart);
 });
 
-// * A row showing a streamed answer (a draft's text, no message) is left out of the next start's snapshot of the list
-// * (lib/bootSnapshot) until the subtitle the stream's end asks for is in - and the end of a stream never lets in a row a
-// * newer stream shows
 describe('chat lists: a row showing a streamed answer', () => {
   const setupStreamed = async() => {
-    // * before the list's modules are read: they make what needs them as they load
     stubBrowserGlobals();
     const [create, {SNAPSHOT_SKIP_CLASS}, {default: rootScope}, {setPromiseMiddleware}] = await Promise.all([
       archiveListMaker(),
@@ -845,7 +790,6 @@ describe('chat lists: a row showing a streamed answer', () => {
     held.container = document.createElement('a');
     list.managers = {appMessagesManager: {getDialogOnly: async() => dialogOf(peerId)}};
 
-    // * each subtitle render is cut short by the next one, and is in once resolved
     const renders: CancellablePromise<void>[] = [];
     appDialogsManager.setLastMessageN = ({dialogElement: {dom}}: {dialogElement: any}) => {
       const {deferred} = setPromiseMiddleware(dom, 'setLastMessagePromise');
@@ -888,7 +832,6 @@ describe('chat lists: a row showing a streamed answer', () => {
     await piece();
     const {render: ended} = await end();
 
-    // * a new answer starts streaming before the old end's subtitle is in: that render is cut short by it
     await piece();
     expect(ended.isRejected).toBe(true);
     renders[renders.length - 1].resolve();
@@ -902,11 +845,8 @@ describe('chat lists: a row showing a streamed answer', () => {
   });
 });
 
-// * The archive's row is loaded beside the list's first page, but goes over the list only with that page: alone over the
-// * empty list it would stand there before the chats under it
 describe('chat lists: the archive\'s row', () => {
   const setupArchive = async() => {
-    // * before the list's modules are read: they make what needs them as they load
     stubBrowserGlobals();
     const [{AutonomousDialogList}, {FOLDER_ID_ARCHIVE}, {CustomPinnedDialog}] = await Promise.all([
       import('@components/autonomousDialogList/dialogs'),
@@ -918,7 +858,6 @@ describe('chat lists: the archive\'s row', () => {
     const context = await setup({
       create: (appDialogsManager) => Object.assign(new AutonomousDialogList({filterId: FOLDER_ID_ARCHIVE, appDialogsManager} as any), {
         scheduleCommunityProjection: async() => {},
-        // * All's: the archive's row over it, its chats known already
         customPinnedDialog: new CustomPinnedDialog({render: () => document.createElement('div')}),
         archiveDialogState: {hasArchiveDialog: () => true, state: {ensureHydrated: (): undefined => undefined, isReady: () => true}}
       })
@@ -933,7 +872,6 @@ describe('chat lists: the archive\'s row', () => {
     });
     sortedList.virtualList.addItems = (added: Item[]) => (order.push('page'), addItems(added));
     list.createPlaceholder = () => ({detach: () => {}, remove: () => {}});
-    // * as the start does: the folder opened clears its list
     list.clear();
     list.loadedDialogsAtLeastOnce = false;
     return {...context, order};
@@ -943,7 +881,6 @@ describe('chat lists: the archive\'s row', () => {
     const {askPage, sortedList, order, list} = await setupArchive();
     const page = askPage(cached());
     for(let i = 0; i < 10; ++i) await Promise.resolve();
-    // * the archive known meanwhile, by its own state too
     await list.onHasArchiveDialogChanged(true);
     expect(sortedList.ensurePinned, 'not over the empty list').not.toHaveBeenCalled();
 

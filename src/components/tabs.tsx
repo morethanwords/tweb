@@ -12,8 +12,6 @@ const TabsContext = createContext<{
 }>();
 
 const Tabs = (props: {
-  // tab: Accessor<number>,
-  // onChange: (index: number) => void,
   children: JSX.Element
 }) => {
   return (
@@ -28,7 +26,6 @@ Tabs.Menu = (props: {
   id?: string,
   ref?: Ref<HTMLDivElement>,
   onClick?: (e: MouseEvent) => void,
-  /** a row the panel fills in later (the emoticons categories) starts out empty */
   children?: JSX.Element
 }) => {
   let menu!: HTMLDivElement;
@@ -64,7 +61,6 @@ Tabs.MenuTab = (props: {
   return (
     <div
       ref={(el) => {
-        // prepends, so it lands before the stripe and the label, as the hand-rolled rows had it
         if(props.ripple) ripple(el);
         (props.ref as (el: HTMLDivElement) => void)?.(el);
       }}
@@ -82,16 +78,10 @@ Tabs.MenuTab = (props: {
   );
 };
 
-/**
- * The rounded plate the row sits on. A row that cannot overflow (a fixed set of tabs, or a
- * decorative one) takes the plate alone; anything longer than the popup takes
- * `Tabs.MenuScrollable`, which is this plus the horizontal scroller.
- */
 Tabs.MenuShell = (props: {
   ref?: Ref<HTMLDivElement>,
   class?: string,
   classList?: JSX.HTMLAttributes<HTMLDivElement>['classList'],
-  /** the plate sits among sections, so it leaves the gap under itself that one would */
   betweenSections?: boolean,
   children: JSX.Element
 }) => {
@@ -110,19 +100,11 @@ Tabs.MenuShell = (props: {
   );
 };
 
-/**
- * The emoticons panel's flavour of a tab: an icon button borrowing the row's item styles.
- * Those rows are `no-stripe` — nothing slides behind the active tab, and the icon is the whole
- * tab, so there is neither a background element nor a label wrapper.
- */
 Tabs.MenuIconTab = (props: {
   icon?: Icon,
   class?: string,
-  /** `data-tab`, for a row whose tabs are not addressed by their position */
   tab?: number,
-  /** the accessible name — these tabs are icon-only, so nothing else supplies one */
   label?: string,
-  /** asking for it adds the square a set's preview is rendered into */
   paddingRef?: (el: HTMLElement) => void
 }) => {
   // ButtonIcon reads the first word of its argument as the icon, so the classes go on after
@@ -148,11 +130,7 @@ Tabs.MenuIconTab = (props: {
   return button;
 };
 
-/**
- * A scroller nested inside a row, holding tabs of its own: the emoji panel's recent strip,
- * which is a narrow pill until its tab goes active and then widens in place. Takes the
- * caller's scroller, since that one keeps appending tabs to it and destroys it.
- */
+/** Takes the caller's scroller: the caller keeps appending tabs to it and destroys it. */
 Tabs.MenuInner = (props: {scroll: HTMLElement}) => {
   props.scroll.classList.add('menu-horizontal-inner-scroll');
 
@@ -242,11 +220,6 @@ Tabs.Simple = (props: {
   menu: JSX.Element[],
   content: JSX.Element[],
   class: string,
-  /**
-   * Wraps the content alone — a `Section`, usually. The row then stands outside it on a plate
-   * of its own, the way the forward popup sets out its folder tabs. Without it the row and the
-   * content are siblings, for the caller to wrap together or not at all.
-   */
   contentWrapper?: (content: JSX.Element) => JSX.Element
 }) => {
   const className = untrack(() => props.class);

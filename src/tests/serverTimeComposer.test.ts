@@ -1,7 +1,3 @@
-// * The composer goes by the server's clock where the server's dates are (slow mode's next send date: slowModeAdminExempt):
-// * the next send date kept after one's own message is the server's, as the one the full chat brings; a suggested post's
-// * publishing time is offered again when changes are suggested for as long as the server's clock has not reached it.
-
 import '@/tests/mocks/chatInputIntegrationUi';
 import '@helpers/peerIdPolyfill';
 import ChatInput from '@components/chat/input';
@@ -23,7 +19,7 @@ afterEach(restoreDeviceClock);
 
 describe('the next send date kept after one\'s own message', () => {
   test('is the server\'s, as the full chat has it', () => {
-    const offset = -HOUR; // * the device's clock an hour ahead of the server's
+    const offset = -HOUR;
     const chatFull = {_: 'channelFull', slowmode_seconds: SLOWMODE_SECONDS} as ChatFull.channelFull;
     const manager = Object.assign(Object.create(AppMessagesManager.prototype), {
       timeManager: makeTimeManager(offset),
@@ -36,7 +32,6 @@ describe('the next send date kept after one\'s own message', () => {
       }
     }) as AppMessagesManager;
 
-    // * sent now by the server's clock, kept in the device's time, as every message is
     const message = {_: 'message', peerId: CHAT_ID.toPeerId(true), pFlags: {out: true}, date: SERVER_NOW - offset};
     (manager as any).updateSlowModeOnNewMessage(message);
     expect(chatFull.slowmode_next_send_date).toBe(SERVER_NOW + SLOWMODE_SECONDS);

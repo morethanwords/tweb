@@ -324,7 +324,7 @@ export const StorageQuota = (props: Props) => {
 
     await Promise.all([
       apiManagerProxy.clearCacheStoragesByNames(watchedCachedStorageNames),
-      // what widgets keep for their messages goes with the cache (docs/sdk-v1.md §5.4)
+      // Widget storage is part of Clear cache under the widget SDK's storage contract.
       managers.appWidgetsManager.clearWidgetStorage()
     ]);
 

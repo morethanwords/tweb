@@ -51,7 +51,6 @@ export type WorkerTaskVoidTemplate = Omit<WorkerTaskTemplate, 'id'>;
 
 export type Modify<T, R> = Omit<T, keyof R> & R;
 
-// export type Parameters<T> = T extends (... args: infer T) => any ? T : never;
 
 export type ArgumentTypes<F extends Function> = F extends (...args: infer A) => any ? A : never;
 export type SuperReturnType<F extends Function> = F extends (...args: any) => any ? ReturnType<F> : never;
@@ -63,9 +62,7 @@ export type AnyFunction = (...args: any) => any;
 export type AnyToVoidFunction = (...args: any) => void;
 export type NoneToVoidFunction = () => void;
 
-// export type Awaited<T> = T extends PromiseLike<infer U> ? Awaited<U> : T;
 
-// https://stackoverflow.com/a/60762482/6758968
 type Shift<A extends Array<any>> = ((...args: A) => void) extends ((...args: [A[0], ...infer R]) => void) ? R : never;
 
 type GrowExpRev<A extends Array<any>, N extends number, P extends Array<Array<any>>> = A['length'] extends N ? A : {
@@ -80,17 +77,10 @@ type GrowExp<A extends Array<any>, N extends number, P extends Array<Array<any>>
 
 export type FixedSizeArray<T, N extends number> = N extends 0 ? [] : N extends 1 ? [T] : GrowExp<[T, T], N, [[T]]>;
 
-// taken somewhere from stackoverflow
-// First, define a type that, when passed a union of keys, creates an object which
-// cannot have those properties. I couldn't find a way to use this type directly,
-// but it can be used with the below type.
 type Impossible<K extends keyof any> = {
   [P in K]: never;
 };
 
-// The secret sauce! Provide it the type that contains only the properties you want,
-// and then a type that extends that type, based on what the caller provided
-// using generics.
 type NoExtraProperties<T, U extends T = T> = U & Impossible<Exclude<keyof U, keyof T>>;
 
 export type ModifyFunctionToAsync<T> = T extends (...args: infer A) => infer R ? (R extends PromiseLike<infer O> ? T : (...args: A) => Promise<Awaited<R>>) : T;
@@ -148,14 +138,12 @@ export namespace AuthState {
     sentCode: AuthSentCode.authSentCode
   };
 
-  /** `auth.sentCodeTypeSetUpEmailRequired` — a login email has to be added before signing in. */
   export type emailSetup = {
     _: 'authStateEmailSetup',
     phone_number: string,
     phone_code_hash: string
   };
 
-  /** The code `account.sendVerifyEmailCode` mailed to the address entered in `emailSetup`. */
   export type emailSetupCode = {
     _: 'authStateEmailSetupCode',
     phone_number: string,
@@ -198,23 +186,20 @@ export type SendMessageEmojiInteractionData = {
 
 export type TelegramWebViewTheme = {
   bg_color: string,
-  secondary_bg_color: string,         // 143
+  secondary_bg_color: string,
   text_color: string,
   hint_color: string,
   link_color: string,
   button_color: string,
-  button_text_color: string,          // 166
-  header_bg_color: string,            // 166
-  accent_text_color: string,          // 166
-  section_bg_color: string            // 166
-  section_header_text_color: string,  // 166
-  subtitle_text_color: string,        // 166
-  destructive_text_color: string      // 166
+  button_text_color: string,
+  header_bg_color: string,
+  accent_text_color: string,
+  section_bg_color: string
+  section_header_text_color: string,
+  subtitle_text_color: string,
+  destructive_text_color: string
 };
 
-/**
- * @link https://core.telegram.org/api/web-events#postmessage-api
- */
 export type TelegramWebViewEventMap = {
   iframe_ready: {
     reload_supported?: boolean
@@ -251,7 +236,7 @@ export type TelegramWebViewEventMap = {
   },
   web_app_set_header_color: {
     color_key?: 'bg_color' | 'secondary_bg_color',
-    color?: string // 163, #RRGGBB
+    color?: string // #RRGGBB
   },
   web_app_data_send: {
     data: string
@@ -307,10 +292,10 @@ export type TelegramWebViewEventMap = {
   },
   web_app_setup_settings_button: {
     is_visible: boolean
-  },  // 166
-  web_app_request_write_access: void, // 162
-  web_app_request_phone: void,        // 162
-  web_app_invoke_custom_method: {     // 162
+  },
+  web_app_request_write_access: void,
+  web_app_request_phone: void,
+  web_app_invoke_custom_method: {
     req_id: string,
     method: string,
     params: any
@@ -405,7 +390,6 @@ export type TelegramWebViewEvent = TelegramWebViewSerializedEvents[keyof Telegra
 export type TelegramWebViewEventCallback = (event: TelegramWebViewEvent) => void;
 
 export type TelegramWebViewSendEventMap = {
-  // https://core.telegram.org/api/bots/webapps
   main_button_pressed: void,
   secondary_button_pressed: void,
   settings_button_pressed: void,
@@ -432,18 +416,18 @@ export type TelegramWebViewSendEventMap = {
     req_id: string,
     data?: string
   },
-  write_access_requested: { // 162
+  write_access_requested: {
     status: 'allowed' | 'cancelled'
   },
-  phone_requested: {        // 162
+  phone_requested: {
     status: 'sent' | 'cancelled'
   },
-  custom_method_invoked: {  // 162
+  custom_method_invoked: {
     req_id: string,
     result: any,
     error?: string
   },
-  reload_iframe: void,      // 166
+  reload_iframe: void,
   biometry_info_received: {
     available: boolean
     type?: 'finger' | 'face' | 'unknown'
@@ -538,14 +522,3 @@ export type TelegramWebViewSendEventMap = {
 export type LocalTextWithEntities = Pick<TextWithEntities, 'text' | 'entities'>;
 export type LocalTextWithOptionalEntities = Pick<TextWithEntities, 'text'> & Partial<Pick<TextWithEntities, 'entities'>>;
 
-// export type TelegramWebViewSendSerializedEvent<T extends keyof TelegramWebViewSendEventMap> = {
-//   eventType: T,
-//   eventData: TelegramWebViewSendEventMap[T]
-// };
-
-// export type TelegramWebViewSendSerializedEvents = {
-//   [type in keyof TelegramWebViewSendEventMap]: TelegramWebViewSendSerializedEvent<type>
-// };
-
-// export type TelegramWebViewSendEvent = TelegramWebViewSerializedEvents[keyof TelegramWebViewSendEventMap];
-// export type TelegramWebViewSendEventCallback = (event: TelegramWebViewSendEvent) => void;

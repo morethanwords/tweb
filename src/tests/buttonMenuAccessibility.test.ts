@@ -57,7 +57,6 @@ describe('ButtonMenu separators', () => {
   const tags = (menu: HTMLElement) => [...menu.children].map((child) => child.tagName);
 
   it('draws none ahead of the first item or past the last, only between items', () => {
-    // what is left of a menu once the items before a separated one failed their verify
     expect(tags(ButtonMenuSync({buttons: [
       {regularText: 'Remove', separator: true, onClick: vi.fn()}
     ]}))).toEqual(['DIV']);

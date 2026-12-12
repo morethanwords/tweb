@@ -4,9 +4,6 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-// * the wallet engine's warm-up (warmWalletEngine): after the delay, once the page is idle and seen; called off by
-// * what asked for it closing first, unless something else still wants it
-
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import {resetDocumentVisibility, setDocumentVisibility} from '@/tests/helpers/documentVisibility';
 import createTimerWindow from '@/tests/helpers/timerWindow';
@@ -22,7 +19,6 @@ type AppWindowModule = typeof import('@helpers/appWindow');
 const setVisibility = (state: DocumentVisibilityState) => setDocumentVisibility(state);
 
 describe('warmWalletEngine', () => {
-  // * each case of a cold page: the engine not loaded yet, the module's warm-up state fresh
   let warmWalletEngine: WalletSessionModule['warmWalletEngine'], appWindow: AppWindowModule;
   beforeEach(async() => {
     vi.resetModules();
@@ -93,7 +89,6 @@ describe('warmWalletEngine', () => {
 
   test('a move from a hidden window to another hidden one leaves the move and the wait as they were', () => {
     setVisibility('hidden');
-    // * as a browser without requestIdleCallback (Safari): the look again is made within the move
     const idle = globalThis.requestIdleCallback;
     delete (globalThis as any).requestIdleCallback;
     try {
@@ -115,7 +110,6 @@ describe('warmWalletEngine', () => {
   test('seen again and moved to another window before the page is idle, one load is waited for and called off', () => {
     setVisibility('hidden');
     const idle = globalThis.requestIdleCallback, cancelIdle = globalThis.cancelIdleCallback;
-    // * idle callbacks that come only when the test says so
     const pending: Map<number, () => void> = new Map();
     let id = 0;
     globalThis.requestIdleCallback = ((callback: () => void) => (pending.set(++id, callback), id)) as any;
@@ -130,7 +124,6 @@ describe('warmWalletEngine', () => {
 
       setVisibility('visible');
       document.dispatchEvent(new Event('visibilitychange'));
-      // * a window of its own idle callbacks (Document PiP): what waited on the one before is called off there
       appWindow.setAppWindow({
         document: {visibilityState: 'visible'},
         requestIdleCallback: globalThis.requestIdleCallback,
@@ -151,7 +144,6 @@ describe('warmWalletEngine', () => {
     appWindow.setAppWindow(win);
     const load = vi.fn(() => Promise.resolve());
     warmWalletEngine(load);
-    // * the tab's own timers run, and nothing comes of them
     vi.advanceTimersByTime(DELAY * 10);
     expect(load).not.toHaveBeenCalled();
 

@@ -1,8 +1,5 @@
 @use "../shared" as *;
 
-// What the Stars popups and the wallet share: an amount with its currency's icon, the balance in a popup's
-// header, a row of a transactions list.
-
 .currency-amount {
   font-weight: var(--font-weight-bold);
   display: inline-flex;
@@ -17,9 +14,6 @@
   }
 
   &-status {
-    // the chip takes the amount's own colour, the way tdesktop paints it (the amount's pen at
-    // 15% alpha for the pill, full strength for the label) — a refund on a negative amount used
-    // to end up as red text inside a green pill
     background-color: color-mix(in srgb, currentColor 10%, transparent);
     border-radius: $border-radius;
     padding: 0 .375rem;
@@ -29,7 +23,6 @@
 .currency-balance {
   text-align: end;
 
-  // the balance sits at the far end of the header, whether or not there is a title next to it
   .popup-header > & {
     margin-inline-start: auto;
     margin-top: .25rem;

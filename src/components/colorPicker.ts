@@ -40,9 +40,7 @@ export default class ColorPicker {
   public container: HTMLElement;
 
   private boxRect: DOMRect;
-  // private boxDraggerRect: DOMRect;
   private hueRect: DOMRect;
-  // private hueDraggerRect: DOMRect;
 
   private hue = 0;
   private saturation = 100;
@@ -70,7 +68,6 @@ export default class ColorPicker {
     sliderWidth = defaultSliderWidth,
     thickSlider = false
   }: ConstructorArgs = {}) {
-    // Multiple instances of color pickers will need different id's for SVG markup
     const id = ColorPicker.idSeed++;
 
     const pickerBox: SVGSVGElement = createElementFromMarkup(`
@@ -143,7 +140,7 @@ export default class ColorPicker {
       let value = this.hexInputField.value.replace(/#/g, '').slice(0, 6);
 
       const match = value.match(/([a-fA-F\d]+)/);
-      const valid = match && match[0].length === value.length && [/* 3, 4,  */6].includes(value.length);
+      const valid = match && match[0].length === value.length && [6].includes(value.length);
       this.hexInputField.setState(valid ? InputState.Neutral : InputState.Error);
 
       value = '#' + value;
@@ -154,7 +151,6 @@ export default class ColorPicker {
       }
     });
 
-    // patched https://stackoverflow.com/a/34029238/6758968
     const rgbRegExp = /^(?:rgb)?\(?([01]?\d\d?|2[0-4]\d|25[0-5])(?:\W+)([01]?\d\d?|2[0-4]\d|25[0-5])\W+(?:([01]?\d\d?|2[0-4]\d|25[0-5])\)?)$/;
     this.rgbInputField.input.addEventListener('input', () => {
       const match = this.rgbInputField.value.match(rgbRegExp);
@@ -224,7 +220,6 @@ export default class ColorPicker {
     attachGrabListeners(this.elements.box as any, () => {
       this.onGrabStart();
       this.boxRect = this.elements.box.getBoundingClientRect();
-      // this.boxDraggerRect = this.elements.boxDragger.getBoundingClientRect();
     }, (pos) => {
       this.saturationHandler(pos.x, pos.y);
     }, () => {
@@ -236,7 +231,6 @@ export default class ColorPicker {
     attachGrabListeners(this.elements.hue as any, () => {
       this.onGrabStart();
       this.hueRect = this.elements.hue.getBoundingClientRect();
-      // this.hueDraggerRect = this.elements.hueDragger.getBoundingClientRect();
     }, (pos) => {
       this.hueHandler(pos.x);
     }, () => {
@@ -245,7 +239,7 @@ export default class ColorPicker {
   }
 
   public setColor(color: ColorHsla | string, updateHexInput = true, updateRgbInput = true) {
-    if(color === undefined) { // * set to red
+    if(color === undefined) {
       color = {
         h: 0,
         s: 100,
@@ -261,7 +255,6 @@ export default class ColorPicker {
       }
     }
 
-    // Set box
     this.boxRect = this.elements.box.getBoundingClientRect();
 
     const boxX = this.boxRect.width / 100 * color.s;
@@ -270,10 +263,8 @@ export default class ColorPicker {
 
     this.saturationHandler(this.boxRect.left + boxX, this.boxRect.top + boxY, false);
 
-    // Set hue
     this.setHuePercents(color.h / 360, false);
 
-    // Set values
     this.hue = color.h;
     this.saturation = color.s;
     this.lightness = color.l;
@@ -321,7 +312,6 @@ export default class ColorPicker {
     const eventX = clamp(pageX - this.hueRect.left, 0, this.hueRect.width);
 
     const percents = eventX / this.hueRect.width;
-    // * the hue runs from the inline start: in RTL the strip is drawn mirrored (`_colorPicker.scss`)
     this.setHuePercents(I18n.getIsRTL() ? 1 - percents : percents, update);
   }
 

@@ -1,9 +1,3 @@
-/*
- * TON Connect on the wire: links (iOS TonConnectLink, tdesktop ParseTonConnectLink), connect requests, a dApp's
- * requests read against the wallet (wallet-engine `decode_transaction_request`, `SignDataPayload`), the proof
- * domain guard (tdesktop TonConnectProofDomainAllowed) and the packets the wallet answers with.
- */
-
 import {describe, expect, it} from 'vitest';
 import {
   buildConnectErrorEvent,
@@ -32,7 +26,6 @@ const REQUEST = JSON.stringify({
   items: [{name: 'ton_addr'}, {name: 'ton_proof', payload: 'challenge-1'}]
 });
 
-/** how the TON Connect SDK squeezes a query into a start parameter (tdesktop TonConnectStartParam) */
 function startParam(query: {[key: string]: string}) {
   const encode = (value: string) => encodeURIComponent(value).replace(/[-._~!'()*]/g, (char) => '%' + char.charCodeAt(0).toString(16).toUpperCase());
   const joined = Object.entries(query).map(([key, value]) => key + '=' + encode(value)).join('-');
@@ -187,7 +180,6 @@ describe('TON Connect requests', () => {
     const message = {address: destination, amount: '1'};
     const cases: [object, TonConnectErrorCode][] = [
       [{valid_until: 1_799_999_999, messages: [message]}, TonConnectErrorCode.BAD_REQUEST],
-      // * the SDK's spelling of the deadline, never sent on the wire: refused rather than dropped
       [{validUntil: 1_799_999_999, messages: [message]}, TonConnectErrorCode.BAD_REQUEST],
       [{network: '-3', messages: [message]}, TonConnectErrorCode.BAD_REQUEST],
       [{from: toRawTonAddress(destination), messages: [message]}, TonConnectErrorCode.BAD_REQUEST],
@@ -237,7 +229,6 @@ describe('TON Connect requests', () => {
   });
 
   it('refuses a signData text longer than the sheet lays out at once: it is signed only whole, read to its end', () => {
-    // * 16 384 characters at most, of any script: one in the other direction between each two makes layout the slowest
     const text = (length: number) => 'אa'.repeat(length / 2);
     const longest = parseAppRequest(request('signData', [JSON.stringify({type: 'text', text: text(16 * 1024)})]), context);
     expect(longest.kind === 'signData' && (longest.payload as {text: string}).text.length).toBe(16 * 1024);
@@ -283,7 +274,6 @@ describe('TON Connect packets', () => {
         }
       }
     });
-    // * a 64-bit event id keeps its digits
     expect(buildDisconnectEvent('18446744073709551615')).toBe('{"event":"disconnect","id":18446744073709551615,"payload":{}}');
     expect(() => buildDisconnectEvent('-1')).toThrow();
   });

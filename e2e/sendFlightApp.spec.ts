@@ -4,32 +4,12 @@ import {writeFile} from 'node:fs/promises';
 import {openChatList} from './chatList.helpers';
 import {countDifferingPixels} from './focusPixels.helpers';
 
-/*
- * What is sent from the composer flies into its message (`components/chat/sendFlights`): a copy of the
- * bubble grows out of the composer over the chat while the message itself stands where it goes, unseen;
- * the copy lands on it, goes, and the message shows where the copy was, drawn on the same pixels - nothing
- * of it stays hidden. The compositor moves the copy: it is laid out once, and no script writes on it while
- * it flies. The older messages make room for it as smoothly. A sticker from the panel is not copied: the
- * message's own flies. At the reduced animation level nothing flies, the message just comes.
- *
- * It sends a few messages to the account's Saved Messages and deletes them at the end. Like the other
- * signed-in specs it runs against an authorized preview, and skips rather than reporting a pass it
- * never made:
- *
- *   bash scripts/start-preview.sh --detach    # prints the URL, say http://localhost:9001
- *   PLAYWRIGHT_BASE_URL=http://localhost:9001 pnpm test:send:app
- */
-
 type Rect = {left: number, top: number, width: number, height: number};
 type Frame = {
-  // the copy's background, while it flies
   copy: Rect | null,
-  // the message's bubble, and whether it can be seen
   bubble: Rect | null,
   bubbleOpacity: number,
-  // the top of the message before it, as the list makes room
   previous: number,
-  // what script has written on the copy's elements
   written: string
 };
 
@@ -66,7 +46,6 @@ test.describe('a message sent from the composer', () => {
     test.skip(draft, 'Saved Messages has a draft, which a test would send and delete with its own message');
   }
 
-  /** Types `text` in the composer, and more lines under it if given; returns the composer's box */
   async function type(page: Page, text: string, lines: string[] = []): Promise<Rect> {
     await page.locator('#column-center .input-message-input[contenteditable="true"]').click();
     await page.keyboard.type(text);
@@ -81,10 +60,6 @@ test.describe('a message sent from the composer', () => {
     });
   }
 
-  /**
-   * Sends `text` from the composer, and more lines under it if given, and returns every frame from the press
-   * until it is all over
-   */
   async function send(page: Page, text: string, lines: string[] = []) {
     const field = await type(page, text, lines);
     await page.evaluate((text) => {
@@ -95,7 +70,6 @@ test.describe('a message sent from the composer', () => {
         const rect = element.getBoundingClientRect();
         return {left: rect.left, top: rect.top, width: rect.width, height: rect.height};
       };
-      // * the copy's background is made of pieces: its box is theirs together
       const union = (elements: Element[]): Rect => {
         const rects = elements.map((element) => element.getBoundingClientRect()).filter((rect) => rect.width && rect.height);
         if(!rects.length) return null;
@@ -107,7 +81,6 @@ test.describe('a message sent from the composer', () => {
       const previous = Array.from(document.querySelectorAll('#column-center .bubbles-inner .bubble')).pop();
       const record = () => {
         const overlay = document.querySelector('#column-center [class*="_overlay_"]');
-        // * the message itself, not its copy over the chat
         const bubble = Array.from(document.querySelectorAll<HTMLElement>('#column-center .bubble'))
         .find((bubble) => !overlay?.contains(bubble) && bubble.textContent.includes(text));
         frames.push({
@@ -115,7 +88,6 @@ test.describe('a message sent from the composer', () => {
           bubble: toRect(bubble?.querySelector('.bubble-content')),
           bubbleOpacity: bubble ? +getComputedStyle(bubble.querySelector('.bubble-content-wrapper')).opacity : 1,
           previous: previous?.getBoundingClientRect().top,
-          // * but its ticks, which change as the message's do when it is sent
           written: Array.from(overlay?.querySelectorAll('[style]') || [])
           .filter((element) => !element.closest('.time-sending-status'))
           .map((element) => element.getAttribute('style')).join('|')
@@ -131,7 +103,6 @@ test.describe('a message sent from the composer', () => {
       const {appImManager} = window as any;
       return {
         frames: (window as any).__sendFlightFrames as Frame[],
-        // * the overlay stays in the chat, empty
         copies: appImManager.chat.container.querySelectorAll('[class*="_overlay_"] > *').length,
         hidden: document.querySelectorAll('[class*="_hidden_"]').length
       };
@@ -157,10 +128,6 @@ test.describe('a message sent from the composer', () => {
     }, text, {timeout: 10_000}).then((handle) => handle.jsonValue());
   }
 
-  /**
-   * The next copy is held where it lands, until `window.__land()`: what it draws there is compared with its message.
-   * The flight is `window.__flight`
-   */
   async function holdLanding(page: Page) {
     await page.evaluate(() => {
       const w = window as any;
@@ -177,11 +144,6 @@ test.describe('a message sent from the composer', () => {
     });
   }
 
-  /**
-   * What is drawn where an element of the test's message (its held flight's) is, and as far around it as given: a
-   * bubble's tail at its side, its shadow under it. Not further up, where the message before it may be playing;
-   * and, given `above`, only above where that element of the message starts
-   */
   async function shootNewest(page: Page, selector: string, around = {side: 0, top: 0, bottom: 0}, above?: string) {
     const rect = await page.evaluate(([selector, above]) => {
       const bubble: Element = (window as any).__flight?.bubble || Array.from(document.querySelectorAll('#column-center .bubbles-inner .bubble')).pop();
@@ -200,10 +162,8 @@ test.describe('a message sent from the composer', () => {
   }
 
   /**
-   * The copy where it landed and its message after it are drawn alike: both pictures go with a failure. A video
-   * is scaled by the compositor, which samples a big one a little differently in the flight's layer than in the
-   * bubble: its sharp edges may be a few shades off, which is not seen, while a picture drawn anew (another frame,
-   * a thumbnail) is far off
+   * A video is scaled by the compositor, which samples a big one a little differently in the flight's layer than in the
+   * bubble: its sharp edges may be a few shades off, which is not seen, while a picture drawn anew is far off
    */
   async function expectDrawnAlike(held: PNG, landed: PNG, message: string, video?: boolean) {
     const count = video ? countDifferingPixels(held, landed, 48, Infinity, true) : countDifferingPixels(held, landed, 24);
@@ -223,7 +183,6 @@ test.describe('a message sent from the composer', () => {
       Math.abs(a.width - b.width) <= tolerance && Math.abs(a.height - b.height) <= tolerance;
   };
 
-  /** the copy flew, and landed on the bubble, which then shows where it was; nothing is left behind */
   function expectLanding({frames, copies, hidden}: Awaited<ReturnType<typeof send>>) {
     const flying = frames.map((frame, index) => ({...frame, index})).filter((frame) => frame.copy);
     expect(flying.length, 'a copy flew').toBeGreaterThan(5);
@@ -238,10 +197,6 @@ test.describe('a message sent from the composer', () => {
     return flying;
   }
 
-  /**
-   * The copy rises to where its bubble ends up and no further: the composer shrinking under it moves that place down
-   * on the way, and the way bends to it rather than going to the old place first and sinking to the new one after
-   */
   function expectNoOvershoot(flying: ReturnType<typeof expectLanding>) {
     const landed = flying[flying.length - 1].bubble;
     const highest = Math.min(...flying.map((frame) => frame.copy.top));
@@ -255,18 +210,15 @@ test.describe('a message sent from the composer', () => {
     expect(mid, 'the message was sent').toBeTruthy();
 
     const flying = expectLanding(result);
-    // * it starts as the composer's capsule: across it moves fast from the first frame, up slowly
     const first = flying[0].copy;
     const final = flying[flying.length - 1].copy;
     expect(Math.abs(first.top - field.top), `starts at the composer: ${JSON.stringify(first)} vs ${JSON.stringify(field)}`).toBeLessThanOrEqual(2);
     expect(Math.abs(first.height - field.height)).toBeLessThanOrEqual(2);
     expect(first.width).toBeGreaterThan(final.width);
-    // * the message is not seen while its copy flies
     for(const frame of flying) {
       if(frame.bubble) expect(frame.bubbleOpacity, `frame ${frame.index}`).toBe(0);
     }
 
-    // * the compositor moves the copy: it is laid out once, and nothing of it is written frame by frame
     const moved = new Set(flying.map((frame) => `${frame.copy.left},${frame.copy.top}`));
     expect(moved.size, 'the copy moves').toBeGreaterThan(5);
     expect(new Set(flying.map((frame) => frame.written)).size, 'the copy is not restyled while it flies').toBe(1);
@@ -351,11 +303,9 @@ test.describe('a message sent from the composer', () => {
       'and a third'
     ]);
     expect(result.mid, 'the message was sent').toBeTruthy();
-    // * the composer had grown for the lines: as it shrinks, the list's end moves down under the copy
     expect(result.field.height, 'the composer grew').toBeGreaterThan(70);
     expectNoOvershoot(expectLanding(result));
 
-    // * the older messages make room for it as it flies, on their way up all along: not at once, nor back
     const tops = result.frames.slice(result.frames.findIndex((frame) => frame.bubble)).map((frame) => frame.previous);
     const steps = tops.slice(1).map((top, index) => tops[index] - top);
     const moved = tops[0] - tops[tops.length - 1];
@@ -390,11 +340,9 @@ test.describe('a message sent from the composer', () => {
     await type(page, `pixels ${Date.now()}`);
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => !!(window as any).__land, null, {timeout: 10_000});
-    // * its ticks as they stay: the message sent, and their change played
     sent.push(await sentMid(page));
     await page.waitForTimeout(600);
 
-    // * its background's edges and corners, its tail and its shadow, its text and its ticks
     const around = {side: 12, top: 1, bottom: 4};
     const held = await shootNewest(page, '.bubble-content', around);
     await page.evaluate(() => (window as any).__land());
@@ -408,7 +356,6 @@ test.describe('a message sent from the composer', () => {
     await holdLanding(page);
     const text = `emoji ${Date.now()} `;
     await type(page, text);
-    // * two of the custom emoji every account has, after the text
     const inserted = await page.evaluate(async() => {
       const {appImManager, rootScope} = window as any;
       const set = await rootScope.managers.appStickersManager.getStickerSet({_: 'inputStickerSetEmojiDefaultStatuses'}).catch((): any => undefined);
@@ -420,8 +367,6 @@ test.describe('a message sent from the composer', () => {
       return Math.min(docs.length, 2);
     });
     test.skip(!inserted, 'the account gets no custom emoji');
-    // * drawn in the field, on its canvas next to it: each one where it stands, faded in and well past what the
-    // * pictures taken of them are asked to have (an emoji fading in, or on an all but empty frame, is not yet)
     await page.waitForFunction((inserted) => {
       const input = document.querySelector<HTMLElement>('#column-center .input-message-input');
       const placeholders = Array.from(input.querySelectorAll('.custom-emoji-placeholder'));
@@ -456,14 +401,11 @@ test.describe('a message sent from the composer', () => {
         emoji: Array.from(bubble.querySelectorAll('custom-emoji-element')).map((element) => element.getBoundingClientRect().toJSON() as Rect),
         field: pictures('[class*="_fieldText_"]'),
         bubble: pictures('[class*="_bubble_"]'),
-        // * the field's text, laid out as the bubble's, flies all the way: the bubble's is not drawn over it a second time
         fieldTextLands: overlay.querySelector<HTMLElement>('[class*="_bubble_"] [data-message-text-source]')?.style.visibility === 'hidden'
       };
     });
     sent.push(await sentMid(page));
 
-    // * the field's copy has them, and so has the bubble's - unless the field's text lands, and the bubble's is not drawn
-    // * a second time: each one drawn over where its emoji is, by the copy that lands
     expect(flown.emoji.length, 'the message has its custom emoji').toBe(inserted);
     expect(flown.field.length, 'the field\'s copy has them').toBe(inserted);
     expect(flown.bubble.length, flown.fieldTextLands ? 'the bubble\'s copy does not draw them again' : 'the bubble\'s copy has them')
@@ -483,10 +425,6 @@ test.describe('a message sent from the composer', () => {
 
   type Moment = {frame?: number, time?: number};
 
-  /**
-   * Opens the panel on a tab and says where its first item shown over the chat is, once it shows itself: a GIF's
-   * video with a frame (until then its thumbnail is all there is to fly)
-   */
   async function findInPanel(page: Page, tab: 'stickers' | 'gifs') {
     await page.evaluate(() => (window as any).appImManager.chat.input.emoticonsDropdown.toggle(true));
     await page.locator(`.emoji-dropdown .emoji-tabs-${tab}`).click();
@@ -506,7 +444,6 @@ test.describe('a message sent from the composer', () => {
     }, tab, {timeout: 20_000}).then((handle) => handle.jsonValue(), (): {x: number, y: number} => undefined);
   }
 
-  /** stops what plays in the panel's item there, and says where it stopped: a sticker's frame, a video's time */
   async function stopInPanel(page: Page, at: {x: number, y: number}): Promise<Moment> {
     await page.mouse.move(at.x, at.y);
     await page.waitForTimeout(400);
@@ -519,7 +456,6 @@ test.describe('a message sent from the composer', () => {
       w.__panelPlayer?.pause();
       w.__panelVideo?.pause();
     }, at);
-    // * a sticker drawn by a worker settles on the frame the worker stopped at
     await page.waitForTimeout(300);
     return page.evaluate(() => {
       const w = window as any;
@@ -527,10 +463,6 @@ test.describe('a message sent from the composer', () => {
     });
   }
 
-  /**
-   * Holds the next flight where it lands, and sees what flies on every frame till then: the message's own
-   * picture (rather than a copy), and the moment it shows (a sticker's frame, a video's time)
-   */
   async function watchOwnFlight(page: Page) {
     await holdLanding(page);
     await page.evaluate(() => {
@@ -559,10 +491,6 @@ test.describe('a message sent from the composer', () => {
     });
   }
 
-  /**
-   * The message's own picture flew, held still on the moment its source was at; it lands where it is drawn after,
-   * as it flew, seen at once, and nothing stands in for it any more
-   */
   async function expectOwnLanding(page: Page, moment: Moment = {}) {
     await page.waitForFunction(() => !!(window as any).__land, null, {timeout: 10_000});
     sent.push(await sentMid(page));
@@ -572,7 +500,6 @@ test.describe('a message sent from the composer', () => {
     if(moment.frame !== undefined) {
       const shown = frames.map((frame) => frame.frame).filter((frame) => frame !== undefined);
       expect(new Set(shown), 'its sticker is on the frame it was chosen at, all the way').toEqual(new Set([moment.frame]));
-      // * and draws it, not only says so: the frame on its canvas
       const drawn = await page.evaluate(() => (window as any).__flownPlayer.exportFrame().then(({frame, frameNo}: {frame: ImageBitmap, frameNo: number}) => {
         frame.close();
         return frameNo;
@@ -581,14 +508,11 @@ test.describe('a message sent from the composer', () => {
     }
 
     if(moment.time !== undefined) {
-      // * once its video is there and has been put on that time
       const times = frames.map((frame) => frame.time).filter((time) => time !== undefined);
       expect(times.length, 'its video came').toBeGreaterThan(0);
       expect(Math.abs(times[times.length - 1] - moment.time), `its video is at the time it was chosen at: ${times}`).toBeLessThan(.05);
     }
 
-    // * kept still where it lands (it plays on once there), it is shot there, above its time: the time comes once
-    // * it is there, over it
     const video = await page.evaluate(() => {
       const w = window as any;
       if(w.__flownPlayer) {
@@ -600,7 +524,6 @@ test.describe('a message sent from the composer', () => {
       return videos.length > 0;
     });
     const held = await shootNewest(page, '.attachment', undefined, '.time-inner');
-    // * it is seen as it lands: nothing it goes back into fades in over it
     const shown = await page.evaluate(async() => {
       (window as any).__land();
       await new Promise((resolve) => requestAnimationFrame(resolve));
@@ -650,8 +573,6 @@ test.describe('a message sent from the composer', () => {
     await expectOwnLanding(page);
   });
 
-  // * a link whose preview the server has already comes back with it in the answer to the send, and no edit
-  // * follows: the bubble drawn before the answer takes the preview from the answer itself
   test('shows the preview of a link the server knows as soon as it is sent', async({page}) => {
     await openSavedMessages(page);
     const url = 'https://telegram.org/blog/instant-view';
@@ -663,14 +584,13 @@ test.describe('a message sent from the composer', () => {
         resolve(message.mid);
       };
       rootScope.addEventListener('message_sent', onSent);
-      // * from the manager, as a send before the composer has the preview: the message goes without one
       appImManager.managers.appMessagesManager.sendText({peerId: rootScope.myId, text: url});
     }), url);
     const hasPreview = (mid: number) => page.waitForFunction((mid) => (
       !!document.querySelector(`#column-center .bubble[data-mid="${mid}"] .webpage`)
     ), mid, {timeout: 10_000});
 
-    // * the first send has the server fetch the preview, if it has not yet
+    // Warm the server's preview cache so the second send returns the preview itself without a later edit.
     const first = await sendLink();
     sent.push(first);
     await hasPreview(first);
@@ -681,7 +601,6 @@ test.describe('a message sent from the composer', () => {
   });
 
   test('just comes at the reduced animation level', async({page}) => {
-    // * the system's reduce motion under the accessibility layer is the reduced level
     await page.emulateMedia({reducedMotion: 'reduce'});
     await openSavedMessages(page, '?a11y=1');
     const {frames, mid, copies, hidden} = await send(page, `no flight ${Date.now()}`);

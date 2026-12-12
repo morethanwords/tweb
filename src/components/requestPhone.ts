@@ -4,10 +4,6 @@ import confirmationPopup from '@components/confirmationPopup';
 import rootScope from '@lib/rootScope';
 import {i18n} from '@lib/langPack';
 
-/**
- * Where the phone number is asked for and goes, as the contact: the chat, its thread, and the message whose keyboard
- * asked - the contact answers it
- */
 export type RequestPhoneOptions = Pick<SendContactArgs, 'peerId' | 'threadId' | 'replyToMsgId'>;
 
 /**
@@ -22,7 +18,6 @@ export default async function requestPhone({managers, unblockBot, ...options}: R
   managers: AppManagers,
   unblockBot?: boolean
 }) {
-  // * the user of the account that asked, even if the tab shows another one by the time they answer
   const contactPeerId = rootScope.myId;
   const isBlocked = unblockBot && await managers.appProfileManager.isUserBlocked(options.peerId.toUserId());
 
@@ -41,7 +36,6 @@ export default async function requestPhone({managers, unblockBot, ...options}: R
     description
   });
 
-  // * only the bot the question said would be unblocked is
   if(isBlocked) {
     await managers.appMessagesManager.unblockBot(options.peerId.toUserId());
   }

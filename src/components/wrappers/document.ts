@@ -48,8 +48,6 @@ import {hotListen} from '@helpers/hotModule';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import cancelClickOrNextIfNotClick from '@helpers/dom/cancelClickOrNextIfNotClick';
 
-// * a file shown in more than one place (another message, shared media, another tab) shows a download of it started
-// * in one of them everywhere: the other rows join it and never start one
 const attachToDownloadOfRow: WeakMap<HTMLElement, () => void> = new WeakMap();
 
 hotListen(import.meta.hot, rootScope, 'document_downloading', (docId) => {
@@ -57,14 +55,10 @@ hotListen(import.meta.hot, rootScope, 'document_downloading', (docId) => {
   elements.forEach((element) => attachToDownloadOfRow.get(element)?.());
 });
 
-// * a larger PDF is downloaded to the disk, as a file the app does not open is
 const MAX_PDF_READ_SIZE = 40 * 1024 * 1024;
-// * the types a PDF is sent with: its own, and the alias some apps still give it
 const PDF_MIME_TYPES = new Set([EXTENSION_MIME_TYPE_MAP.pdf, 'application/x-pdf']);
 
-// * a press on a file the app opens itself is the file's, all of it: nothing of the message around it acts on it (the
-// * media viewer of an album of files), nor on the click a touch screen's press (a `mousedown`) is followed by (a link
-// * around the file, a web page's preview). Never window.event's when no press is given
+// A handled mousedown must also swallow its follow-up click, which could activate the surrounding message or link.
 function takePress(e?: Event) {
   if(!e) return;
   cancelEvent(e);
@@ -77,7 +71,7 @@ function takePress(e?: Event) {
 function makePdfSave(doc: MyDocument, pdfFile: ReturnType<typeof readPdfFile>, ipRevealing: boolean) {
   return () => {
     if(pdfFile.isGone()) {
-      return; // * (its messages gone: from a menu opened before)
+      return;
     }
 
     const blob = pdfFile.kept();
@@ -87,15 +81,10 @@ function makePdfSave(doc: MyDocument, pdfFile: ReturnType<typeof readPdfFile>, i
   };
 }
 
-// * a press of a file that asks for a tab of its own, as one of a link does: with the platform's modifier held (Cmd on a
-// * Mac, Ctrl elsewhere), or by the middle button
 function asksForNewTab(e?: Event) {
   return !!e && 'button' in e && ((e as MouseEvent).button === 1 || isModKeyPressed(e as MouseEvent));
 }
 
-// * the PDF read in the app, opened in a browser tab of its own (newTab.ts), from its page's menu or by a press that asks
-// * for one: the tab asks for the bytes kept for it, in the account session it was pressed in, and closes with its page's
-// * reasons. Made out here for the same reason as its Download
 function makePdfNewTab(
   title: string,
   doc: MyDocument,
@@ -160,32 +149,14 @@ export default async function wrapDocument({
   getSize?: () => number,
   canTranscribeVoice?: boolean,
   isOut?: boolean,
-  /** Keep the duration out of the subtitle until the row plays. See `AudioElementOptions`. */
-  /** Give an audio row the hover of a clickable Row. See `AudioElementOptions`. */
   clickable?: boolean,
   uploadingFileName?: string,
   customAudioToTextButton?: HTMLElement,
   shouldWrapAsVoice?: boolean,
   globalMedia?: HTMLMediaElement,
-  /**
-   * Optional pre-extracted document. When provided, it overrides the
-   * default extraction from `message.media` (or its webpage). Useful when
-   * the document lives in a sibling field of the message (e.g. poll
-   * `solution_media` / `attached_media`).
-   */
   doc?: MyDocument,
-  /**
-   * Optional storage-key disambiguator forwarded to the underlying
-   * AudioElement / `appMediaPlaybackController.addMedia`. See
-   * `AddMediaArgs.slot`.
-   */
   slot?: number,
-  /**
-   * A file of a draft, as the composer shows one: the user's own, not sent yet. Its upload shows and
-   * cancels as an outgoing message's does; nothing else opens or downloads it.
-   */
   draft?: boolean,
-  /** A track's cover before it is sent (an object URL). See `AudioElementOptions`. */
   cover?: string
 }): Promise<HTMLElement> {
   fontWeight ??= 500;
@@ -228,7 +199,6 @@ export default async function wrapDocument({
   const extSplitted = doc.file_name ? doc.file_name.split('.') : '';
   let ext = '';
   ext = extSplitted.length > 1 && Array.isArray(extSplitted) ?
-    // * up to the first white space of any kind: a class name holds none, a tab or a line break included
     clearBadCharsAndTrim(extSplitted.pop().split(/\s/, 1)[0].toLowerCase()) :
     'file';
 
@@ -238,13 +208,8 @@ export default async function wrapDocument({
   (docDiv as any).doc = doc;
   (docDiv as any).message = message;
 
-  // return docDiv;
-
   const canActivate = !(!uploadingFileName && message.pFlags.is_outgoing && !message.mid);
   const canOpen = canActivate && !draft;
-  // * what a click does with the file (`load` takes the same turns): a Markdown one opens in Instant View, a PDF
-  // * of up to 40 MB in the in-app browser, a medium the viewer plays is kept for the bubble to open it there, and
-  // * any other is downloaded to the disk
   const canSaveToCache = doc.size <= MAX_FILE_SAVE_SIZE;
   // * a PDF by its type, or by its name when its type says nothing (none, or any bytes at all); the viewer holds the whole
   // * file in memory and draws in the app's own process: a heavy one would take the app down too
@@ -255,13 +220,10 @@ export default async function wrapDocument({
     const mimeType = mimeTypeOf(doc);
     return isTypedPdf(doc) || (ext === 'pdf' && (!mimeType || mimeType === 'application/octet-stream'));
   };
-  // * (a PDF by its type is no text, whatever its name: read or downloaded as a PDF)
   const isMarkdown = (doc: MyDocument) => !isTypedPdf(doc) &&
     (ext === 'md' || ext === 'markdown' || /^text\/(x-)?markdown\b/i.test(doc.mime_type || ''));
   const isReadable = (doc: MyDocument) => IS_PDF_VIEWER_SUPPORTED && isPdf(doc) && doc.size <= MAX_PDF_READ_SIZE;
   const isViewable = (doc: MyDocument) => MEDIA_MIME_TYPES_SUPPORTED.has(doc.mime_type) && !!doc.thumbs?.length && canSaveToCache;
-  // * the row's PDF can open in a tab of its own (one still being sent has no file to read: the row, kept for the message
-  // * once sent, has it then), and a press of it asks for that
   const canOpenNewTab = () => canOpen && !(docDiv as any).message?.pending && isReadable((docDiv as any).doc);
   const opensNewTab = (e: Event) => canOpenNewTab() && asksForNewTab(e);
   const icoDiv = canOpen && Modes.a11y ? Button('', {noRipple: true}) : document.createElement('div');
@@ -279,7 +241,7 @@ export default async function wrapDocument({
 
   cacheContext = getCacheContext();
   let hasThumb = false;
-  if((doc.thumbs?.length || (message.pFlags.is_outgoing && cacheContext.url && doc.type === 'photo'))/*  && doc.mime_type !== 'image/gif' */) {
+  if((doc.thumbs?.length || (message.pFlags.is_outgoing && cacheContext.url && doc.type === 'photo'))) {
     docDiv.classList.add('document-with-thumb');
     hasThumb = true;
 
@@ -305,7 +267,6 @@ export default async function wrapDocument({
         size: choosePhotoSize(doc, 54, 54, true),
         managers
       });
-      // console.log('was wrapping photo', performance.now() - perf);
       icoDiv.style.width = icoDiv.style.height = '';
       if(wrapped.images.thumb) imgs.push(wrapped.images.thumb);
       if(wrapped.images.full) imgs.push(wrapped.images.full);
@@ -319,7 +280,6 @@ export default async function wrapDocument({
     icoDiv.append(icoTextEl);
   }
 
-  // let fileName = stringMiddleOverflow(doc.file_name || 'Unknown.file', 26);
   const fileName = doc.file_name ? wrapPlainText(doc.file_name) : 'Unknown.file';
   const descriptionEl = document.createElement('div');
   descriptionEl.classList.add('document-description');
@@ -337,8 +297,6 @@ export default async function wrapDocument({
     descriptionParts.push(await wrapSenderToPeer(message));
   }
 
-  // the room the download's progress takes ("1 MB / 2 MB") kept when nothing follows the size: after
-  // the parts rather than one of them, or their separator stood before an empty place
   let progressRoom: HTMLElement;
   if(!withTime && !showSender) {
     progressRoom = document.createElement('span');
@@ -359,9 +317,7 @@ export default async function wrapDocument({
   middleEllipsisEl.dataset.sizeType = sizeType;
   (middleEllipsisEl as any).getSize = getSize;
   middleEllipsisEl.textContent = fileName;
-  // setInnerHTML(middleEllipsisEl, fileName);
 
-  // * new media popup
   if(!message.mid) {
     docDiv.classList.add('downloaded');
   }
@@ -387,7 +343,7 @@ export default async function wrapDocument({
   const onLoad = () => {
     docDiv.classList.remove('downloading');
 
-    if(/* !hasThumb ||  */(doc.size > MAX_FILE_SAVE_SIZE && !uploadingFileName)) {
+    if((doc.size > MAX_FILE_SAVE_SIZE && !uploadingFileName)) {
       preloader.setManual();
       preloader.attach(downloadDiv);
       preloader.preloader.classList.add('manual');
@@ -422,21 +378,14 @@ export default async function wrapDocument({
     const _bytesContainer = formatBytes(doc.size);
     sizeContainer.style.position = 'absolute';
     sizeContainer.style.insetInlineStart = '0';
-    // a transfer that failed or was cancelled leaves the row as it was, as a failed download does; one
-    // that is done shows the file once its progress has come round to the end
     promise.then(() => preloader?.whenCaughtUp()).then(onLoad, () => docDiv.classList.remove('downloading')).finally(() => {
-      // sizeContainer.replaceWith(bytesContainer);
       bytesContainer.style.visibility = '';
       sizeContainer.remove();
-      // b && b.classList.remove('hide');
     });
-
-    // b && b.classList.add('hide');
 
     const format = (bytes: number) => formatBytes(bytes);
     let d = format(0);
     bytesContainer.style.visibility = 'hidden';
-    // bytesContainer.replaceWith(sizeContainer);
     sizeContainer.append(d, bytesJoiner, _bytesContainer);
     bytesContainer.parentElement.append(sizeContainer);
     promise.addNotifyListener((progress: Progress) => {
@@ -447,17 +396,12 @@ export default async function wrapDocument({
   };
 
   // ! DO NOT USE ASYNC/AWAIT HERE ! SAFARI WON'T LET DOWNLOAD THE FILE BECAUSE OF ASYNC
-  // * (`newTab`: the press asked for a tab of its own, whatever its event says - a touch-capable device's mousedown held
-  // * back for one, whose click comes with the modifier let go of)
   const load = (e?: Event, onlyAttach?: boolean, newTab = opensNewTab(e)) => {
     const save = !e || e.isTrusted;
     const doc = (docDiv as any).doc;
-    // * (the message the row stands for now: the sent one, once a row of one being sent is kept for it)
     const rowMessage: Message.message = (docDiv as any).message;
-    // const doc = await managers.appDocsManager.getDoc(docDiv.dataset.docId);
     let download: CancellablePromise<any>;
     const queueId = hotReloadGuard.appImManager.chat?.bubbles?.lazyLoadQueue.queueId;
-    // * (whatever its type says it is)
     const ipRevealing = isIpRevealingMimeType(doc.mime_type) || isIpRevealingExtension(ext);
     const warnOfSaved = () => {
       if(ipRevealing) warnOfSavedIpRevealing();
@@ -465,15 +409,13 @@ export default async function wrapDocument({
 
     const pdfCacheKey = `pdf-${doc.id}`;
     const pdfTitle = doc.file_name || 'PDF';
-    // * pressed from the keyboard: the keyboard follows it into the document, and comes back here after
-    // * (or by an assistive technology, whose click no pointer made: `detail` 0, whatever input came last)
     const pdfOpener = Modes.a11y && (!isLastInputPointer() || (e?.type === 'click' && (e as MouseEvent).detail === 0)) ? icoDiv : undefined;
     if(onlyAttach) {
       download = appDownloadManager.attachToDownloadToDisc(doc);
     } else if(!save) {
       download = appDownloadManager.downloadToDisc({media: doc, queueId}, true);
     } else if(isMarkdown(doc)) {
-      takePress(e); // * opened here: nothing else of the message (the media viewer of its album) takes the press too
+      takePress(e);
       download = appDownloadManager.downloadMedia({media: doc, queueId});
       download.then(readBlobAsText).then((raw) => {
         openMarkdownInstantView({
@@ -483,22 +425,19 @@ export default async function wrapDocument({
       }).catch(noop);
     } else if(isReadable(doc) && !newTab && hotReloadGuard.showOpenPdfInAppBrowser(pdfCacheKey, pdfOpener)) {
       takePress(e);
-      addPdfFileMessage(doc, rowMessage); // * (it stays open while this message has it too)
-      return; // * open already: brought forward, not downloaded again
+      addPdfFileMessage(doc, rowMessage);
+      return;
     } else if(isReadable(doc)) {
       takePress(e);
       // never through a URL of this origin (a blob or the service worker): whatever the browser
       // renders there is a document of the app's own — the viewer reads the bytes in a sandbox, in a
       // tab of its own too (the app's page, which takes the bytes from this one)
-      // * the account it is opened in, as it is pressed: a switch while it downloads opens nothing on the other one
       const session = getManagersSession(managers);
-      // * (pressed in an account on its way out: nothing of it is opened, nor followed into the next one)
       if(isSessionLeaving(session)) {
         return;
       }
 
       const pressedAt = performance.now();
-      // * (kept from its last reading, if it was not long ago, and let go of once nothing shows it, or its message goes)
       const pdfFile = readPdfFile(doc, rowMessage);
       const openInNewTab = makePdfNewTab(pdfTitle, doc, pdfFile, ipRevealing, session);
       download = pdfFile.load(queueId);
@@ -509,16 +448,13 @@ export default async function wrapDocument({
         fileName: pdfTitle,
         cacheKey: pdfCacheKey,
         onDownload: makePdfSave(doc, pdfFile, ipRevealing),
-        openInNewTab, // * (made at the module's level: a function made here would keep the row and its download)
+        openInNewTab,
         session,
         opener: pdfOpener,
         returnFocusTo: Modes.a11y ? icoDiv : undefined,
         pressedAt
       })).catch(noop);
-      // * a tab of its own asked for: opened at once, within the press (a browser opens one for a press only), waiting
-      // * for the file the row downloads - its download cancelled, the tab shows nothing
-      // * (not of a message still being sent, nor where the browser blocks the tab or the tab does not come up: in the app
-      // * then, as a plain press)
+      // Open the PDF tab during the user gesture, before awaiting the download, so the browser allows window.open.
       const inNewTab = newTab && openInNewTab(download, openInApp);
       if(!inNewTab) openInApp();
     } else if(isViewable(doc)) {
@@ -528,8 +464,6 @@ export default async function wrapDocument({
       warnOfSaved();
     }
 
-    // * (a press for a tab of its own over a transfer the row shows already - a read, a save - leaves it as it is: the tab
-    // * shows its own loading)
     const rowBusy = !!downloadDiv && preloader.isBusy();
     if(!rowBusy) download.catch(() => {
       docDiv.classList.remove('downloading');
@@ -541,11 +475,9 @@ export default async function wrapDocument({
     }
   };
 
-  // * the file on its way when the row is drawn: saved to the disk (streamed), or downloaded whole (read in the app)
   const downloadFileNames = ['1', undefined].map((downloadId) => getDownloadMediaDetails({media: doc, downloadId}).fileName);
   if(await managers.apiFileManager.isDownloading(downloadFileNames)) {
     downloadDiv = docDiv.querySelector('.document-download') || icoDiv;
-    // * the save may be over by the time this reaches it: then the file waits for a click
     const promise = appDownloadManager.attachToDownloadToDisc(doc);
 
     preloader = new ProgressivePreloader();
@@ -579,7 +511,7 @@ export default async function wrapDocument({
     if(findUpClassName(e.target, 'time')) { // prevent downloading by clicking on time
       return;
     } else if(docDiv.closest('.is-selecting')) {
-      return; // * a list selecting its messages takes the press (one from the keyboard too): it selects, nothing opens
+      return;
     }
 
     if(preloader) {
@@ -599,18 +531,14 @@ export default async function wrapDocument({
   const takesNewTabPress = (e: MouseEvent, asked = opensNewTab(e)) => {
     const moved = heldDownOn && e.type === 'click' ? e.target !== heldDownOn : hasMouseMovedSinceDown(e);
     return asked &&
-      !moved && // * (a drag over the row, as for any press of it)
+      !moved &&
       !findUpClassName(e.target, 'time') &&
       !docDiv.closest('.is-selecting');
   };
   if(canOpen && isReadable(doc)) {
-    // * (the primary button's by its click, the middle one's by auxclick: not for a drag. On a touch-capable device a
-    // * press of the row is its mousedown, which is held back from the row then - the spinner's would cancel a download)
     docDiv.addEventListener('click', (e: MouseEvent) => {
-      // * (a click of the keyboard's is its own press: one of the pointer's held back before, never followed by its own
-      // * click here - released off the row - is no more)
+      // A pointer released off the row may leave heldDownOn set. A keyboard click must ignore that earlier press.
       if(isKeyboardClick(e)) heldDownOn = undefined;
-      // * (the modifier may have been let go of before the button: the mousedown held back asked for it)
       const asked = heldDownOn ? canOpenNewTab() : opensNewTab(e);
       if(!e.button && takesNewTabPress(e, asked)) load(e, false, true);
       heldDownOn = undefined;

@@ -1,9 +1,6 @@
 import {afterEach, describe, expect, it} from 'vitest';
 import {DETAILS_CONTENT_CLASS, expandDetailsAncestors, expandTextMatchDetails, registerDetails} from '@components/instantView/details';
 
-// * a rich message's text with details blocks in it, as the renderer draws them: a title, and a collapsible part
-// * registered with its open state (the text is found as the blocks' texts run together); a jump that lights a match up opens the collapsed ones holding it, and only those
-
 type FakeDetails = {
   element: HTMLElement,
   content: HTMLElement,

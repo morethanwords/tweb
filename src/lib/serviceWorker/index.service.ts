@@ -25,28 +25,23 @@ import {watchMtprotoOnDev} from '@lib/serviceWorker/watchMtprotoOnDev';
 import {watchCacheStoragesLifetime} from './clearOldCache';
 
 // #if MTPROTO_SW
-// import '../mtproto/mtproto.worker';
 // #endif
 
 export const log = logger('SW', LogTypes.Error | LogTypes.Debug | LogTypes.Log | LogTypes.Warn, true);
 const ctx = self as any as ServiceWorkerGlobalScope;
 
 // #if !MTPROTO_SW
-// * The site may run more than one MTProto worker - a SharedWorker is one per URL, and a tab's query string goes into its
-// * worker's - and this port leads to one of them: the worker of the tab it went through, which holds a lock for it.
-// * It is let go of once that worker goes, or once the tab goes before any worker took it, and the next tab to answer
-// * gets a new one: a tab of another worker may be left
+// The site may run several MTProto workers (a SharedWorker is one per URL, the tab's query string included): this port leads to the worker of the tab it went through, which holds a lock for it.
+// It is let go of once that worker goes, or once its tab goes before any worker took it; the next tab to answer gets a new one.
 let _mtprotoMessagePort: MessagePort;
 let mtprotoPortWindowId: string;
 export const getMtprotoMessagePort = () => _mtprotoMessagePort;
-// * the tabs whose workers did not answer through the ports they were handed, in the order they last did not: another
-// * tab that answers in this while gets the next one
+// the tabs whose workers did not answer through the ports they were handed, in the order they last did not
 const unansweredWindowIds: Set<string> = new Set();
 let waitingWindows: Map<string, WindowClient>;
 const UNANSWERED_WINDOW_WAIT = 1e3;
 
-// * the crypto port goes to the crypto worker of the tab it went through, and is there as long as that tab is: not with
-// * the MTProto worker, whose port may move to another tab's - one with no crypto worker, which hands it on to nobody
+// goes to the crypto worker of the tab it went through and lives as long as that tab: not with the MTProto worker's port, which may move to a tab with no crypto worker
 let _cryptoMessagePort: MessagePort;
 let cryptoPortWindowId: string;
 
@@ -61,28 +56,6 @@ export const invokeVoidAll: ServiceMessagePort['invokeVoid'] = (...args) => {
 
 log('init');
 
-// setTimeout(async() => {
-//   const salt = new Uint8Array([1, 2, 3]);
-//   const passcode = 'ab';
-//   log('hello from sw started encryption');
-
-//   const wrappedPasscode = await crypto.subtle.importKey(
-//     'raw', new TextEncoder().encode(passcode), {name: 'PBKDF2'}, false, ['deriveKey']
-//   );
-
-//   const key = await crypto.subtle.deriveKey(
-//     {name: 'PBKDF2', salt, iterations: 1000, hash: 'SHA-256'},
-//     wrappedPasscode, {name: 'AES-GCM', length: 256}, true, ['encrypt', 'decrypt']
-//   );
-
-//   const enc = await cryptoMessagePort.invokeCryptoNew({
-//     method: 'aes-local-encrypt',
-//     args: [{data: new Uint8Array([1, 2, 3]), key}]
-//   });
-
-//   log('hello from sw data:>>', enc);
-// }, 1000);
-
 const sendMessagePort = (source: WindowClient) => {
   const channel = new MessageChannel();
   const port = channel.port1;
@@ -91,10 +64,7 @@ const sendMessagePort = (source: WindowClient) => {
   serviceMessagePort.invokeVoid('port', undefined, source, [channel.port2]);
   !_cryptoMessagePort && sendCryptoPort(source);
 
-  // * the tab answered hello, not its worker: one whose worker has gone (or does not answer) answers all the same, and
-  // * may stay. Another tab that answers gets a new port then. As long as a tab gives its own worker as it starts: the
-  // * port may be one of its first messages. (Not the crypto port: a tab with no crypto worker, which runs it in its own
-  // * thread, never hands it on)
+  // the tab answered hello, not its worker: one whose worker has gone answers all the same and may stay. Not the crypto port: a tab with no crypto worker never hands it on
   serviceMessagePort.whenAnswers(port, WORKER_ANSWER_TIMEOUT).then((answered) => {
     unansweredWindowIds.delete(source.id);
     if(!answered && port === _mtprotoMessagePort) {
@@ -113,14 +83,12 @@ const sendCryptoPort = (source: WindowClient) => {
 
 const sendMessagePortIfNeeded = (source: WindowClient) => {
   if(_mtprotoMessagePort) {
-    // * the tab the crypto port went through has gone
     !_cryptoMessagePort && sendCryptoPort(source);
     return;
   }
 
   if(unansweredWindowIds.has(source.id)) {
-    // * however often they answer in the while; after it, should no other tab have answered, the one of them that did
-    // * not the longest ago gets it - its worker may only have been slow - and should none be left, every tab is asked
+    // Give a different tab first chance at the port. Retry the oldest failed tab after the wait because its worker may only be slow.
     if(!waitingWindows) {
       waitingWindows = new Map();
       setTimeout(() => {
@@ -143,8 +111,7 @@ const sendMessagePortIfNeeded = (source: WindowClient) => {
   sendMessagePort(source);
 };
 
-// * what waits on it fails on both sides - the saves to disk coming through the port too - and is asked again of the
-// * next ones. The other sides let go of them as well (the crypto worker keeps every port it is given)
+// what waits on it fails on both sides (saves to disk too) and is asked again of the next ones; the crypto worker keeps every port it is given, so the other sides let go as well
 const letGoOfCryptoPort = () => {
   const cryptoPort = _cryptoMessagePort;
   _cryptoMessagePort = cryptoPortWindowId = undefined;
@@ -162,7 +129,6 @@ const letGoOfMessagePorts = () => {
   !connectedWindows.has(cryptoPortWindowId) && letGoOfCryptoPort();
 };
 
-// * the worker the ports lead to has gone, or never took them: the next tab to answer gets new ones
 const replaceMessagePorts = (reason: string) => {
   log.warn(reason);
   letGoOfMessagePorts();
@@ -180,7 +146,6 @@ const onWindowConnected = (source: WindowClient, from: string) => {
 
   if(connectedWindows.has(source.id)) {
     _log('already connected', source.id);
-    // * the port it may have handed on is gone with its worker
     sendMessagePortIfNeeded(source);
     return;
   }
@@ -275,9 +240,7 @@ const {
 const helloAwaiting: Set<string> = new Set();
 let checkingWindows: Promise<void>;
 
-// * service worker can be killed, so won't get 'hello' event
-// * a window is connected once it answers: only the app's tabs do, never a window with no app in it (the
-// * Document PiP window the app moves into), which would take the MTProto port with nobody to read it
+// a window is connected once it answers: only the app's tabs do, never one with no app in it (the Document PiP window), which would take the MTProto port with nobody to read it
 async function helloWindows(from: string) {
   const windowClients = await getWindowClients();
   const length = windowClients.length;
@@ -294,8 +257,7 @@ async function helloWindows(from: string) {
 
     log('checking window', windowClient.id);
     helloAwaiting.add(windowClient.id);
-    // * a busy or frozen tab answers long after it is asked, and is no less alive for it:
-    // * dropping a late answer left the worker with no MTProto port
+    // a busy or frozen tab answers long after it is asked: dropping a late answer left the worker with no MTProto port
     serviceMessagePort.invoke('hello', undefined, undefined, windowClient).then(() => {
       onWindowConnected(windowClient, from);
     }, (err) => {
@@ -316,7 +278,6 @@ const connectedWindows: Map<string, WindowClient> = new Map();
 listenMessagePort(serviceMessagePort, undefined, (source) => {
   log('something has disconnected', source);
   if(!(source instanceof WindowClient)) {
-    // * the MTProto worker the port leads to has let go of it: it has gone (`holdLock`)
     if(source && source === _mtprotoMessagePort) {
       replaceMessagePorts('mtproto worker gone');
     }
@@ -348,12 +309,10 @@ listenMessagePort(serviceMessagePort, undefined, (source) => {
     onDownloadClosedWindows();
   } else {
     if(source.id === mtprotoPortWindowId && !serviceMessagePort.isLockTold(_mtprotoMessagePort)) {
-      // * the port went through this tab, and no worker has taken it: the tab's had gone, or the tab went first
       replaceMessagePorts('mtproto port not taken');
     }
 
     if(source.id === cryptoPortWindowId) {
-      // * its crypto worker has gone with it
       letGoOfCryptoPort();
       checkWindows('crypto port gone');
     }
@@ -376,7 +335,7 @@ watchCacheStoragesLifetime({
 watchMtprotoOnDev({connectedWindows, onWindowConnected});
 
 const onFetch = (event: FetchEvent): void => {
-  // Web manifests must reach the network so installed PWA metadata can update.
+  // Leave web manifests out of the asset cache so installed PWA metadata can update.
   if(
     import.meta.env.PROD &&
     !IS_SAFARI &&
@@ -390,19 +349,14 @@ const onFetch = (event: FetchEvent): void => {
     return;
   }
 
-  // * a tab the worker does not count as connected - its startup answer was lost, or it was taken for gone -
-  // * still asks for files, and with no MTProto port they hang until the worker restarts. The request may come
-  // * from the PiP window rather than the tab its app runs in, so every window is asked again
+  // a tab the worker does not count as connected (its startup answer was lost) still asks for files, which hang with no MTProto port; the request may come from the PiP window, so every window is asked again
   if(!_mtprotoMessagePort) {
     checkWindows('fetch');
   }
 
   try {
-    // const [, url, scope, params] = /http[:s]+\/\/.*?(\/(.*?)(?:$|\/(.*)$))/.exec(event.request.url) || [];
     const [scope, _params] = event.request.url.split('/').slice(-2);
     const [params, search] = _params.split('?');
-
-    // log.debug('[fetch]', event, event.request.url);
 
     switch(scope) {
       case 'stream': {
@@ -445,11 +399,6 @@ const onFetch = (event: FetchEvent): void => {
         onHlsStreamFetch(event, params, search);
         break;
       }
-
-      // default: {
-      //   event.respondWith(fetch(event.request));
-      //   break;
-      // }
     }
   } catch(err) {
     log.error('fetch error', err);
@@ -463,7 +412,7 @@ const onChangeState = () => {
 
 ctx.addEventListener('install', (event) => {
   log('installing');
-  event.waitUntil(ctx.skipWaiting().then(() => log('skipped waiting'))); // Activate worker immediately
+  event.waitUntil(ctx.skipWaiting().then(() => log('skipped waiting')));
 });
 
 ctx.addEventListener('activate', (event) => {
@@ -471,14 +420,6 @@ ctx.addEventListener('activate', (event) => {
   event.waitUntil(ctx.caches.delete(CACHE_ASSETS_NAME).then(() => log('cleared assets cache')));
   event.waitUntil(ctx.clients.claim().then(() => log('claimed clients')));
 });
-
-// ctx.onerror = (error) => {
-//   log.error('error:', error);
-// };
-
-// ctx.onunhandledrejection = (error) => {
-//   log.error('onunhandledrejection:', error);
-// };
 
 ctx.onoffline = ctx.ononline = onChangeState;
 

@@ -11,12 +11,6 @@ vi.mock('@helpers/appWindow', async(importOriginal) => ({
   }
 }));
 
-/**
- * Files dropped on a row of the chat list go to the chat a click on that row opens: a row of a channel's direct
- * messages is the channel's conversation with that subscriber (not the subscriber's private chat), a topic's row is
- * that topic (not the forum's General).
- */
-
 const FILE = new File(['%PDF'], 'invoice.pdf', {type: 'application/pdf'});
 
 beforeAll(() => {
@@ -42,7 +36,6 @@ async function dropOnRow(dataset: Record<string, string>) {
   const host = {
     log: {bindPrefix: () => () => {}},
     chat: {},
-    // * no chat is open: only the row takes the files
     canDrag: async() => false,
     setPeer,
     onDocumentPaste
@@ -50,7 +43,6 @@ async function dropOnRow(dataset: Record<string, string>) {
   listeners.clear();
   (AppImManager.prototype as unknown as {attachDragAndDropListeners(): void}).attachDragAndDropListeners.call(host);
 
-  // * the row as the chat list draws it, the pointer over something inside it
   const row = document.createElement('a');
   row.classList.add('chatlist-chat');
   Object.assign(row.dataset, dataset);

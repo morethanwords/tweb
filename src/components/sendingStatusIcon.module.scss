@@ -8,9 +8,6 @@
   -webkit-text-fill-color: transparent;
 }
 
-// The icon's layers: its drawing (one per layer, built in sendingStatusIcon.ts) masks the text colour,
-// in the glyph's 1em box with the 19×14 drawing centred in it. They turn and scale about the clock's
-// centre, (10, 7) of the drawing - the check's and the disk's too.
 .host::before,
 .host::after {
   position: absolute;
@@ -32,14 +29,11 @@
   content: "";
 }
 
-// while a change lasts the span's own layers wait out of sight
 .moving::before,
 .moving::after {
   visibility: hidden;
 }
 
-// the old icon and the new one while a change lasts, over the span's box: their layers fall in the
-// same places
 .layer {
   position: absolute;
   left: 0;
@@ -50,7 +44,6 @@
   transform-origin: 52.632% 50%;
 }
 
-// the second check comes and goes about its own middle, (13.5, 7) of the drawing
 .second {
   transform-origin: 71.053% 50%;
 }
@@ -61,8 +54,7 @@
   }
 }
 
-// Held for a moment to read the colour an icon had before its place switched it, to or from an error
-// (getColourBefore in sendingStatusIcon.ts).
+// Delay the colour switch so getColourBefore can read the original colour during a transition into or out of an error.
 .hold {
   transition: color 0s linear 1s;
 }

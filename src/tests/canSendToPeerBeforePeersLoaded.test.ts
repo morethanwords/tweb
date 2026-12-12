@@ -4,12 +4,6 @@ import pause from '@helpers/schedulers/pause';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import canSendToUser from '@appManagers/utils/users/canSendToUser';
 
-/*
- * As the app starts, a chat can be opened (a link in the address, a quick click) before the peers kept on disk are
- * in. Asked then, a user who was not there yet answered that nothing could be sent - and the composer, set up from
- * that answer once, stayed locked for good. The answer waits for the peers to be in.
- */
-
 const USER_ID = 42 as UserId;
 
 function makeManager() {
@@ -32,7 +26,6 @@ function makeManager() {
 test('a user asked about before the users kept on disk are in is answered once they are', async() => {
   const {manager, users, usersLoaded} = makeManager();
   const answer = manager.canSendToPeer(USER_ID.toPeerId(false));
-  // * the disk's users come in a moment later
   await pause(0);
   users[USER_ID] = {_: 'user', id: USER_ID, pFlags: {}};
   usersLoaded.resolve();

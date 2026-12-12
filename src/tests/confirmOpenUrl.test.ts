@@ -4,7 +4,6 @@ import confirmOpenUrl from '@components/popups/confirmOpenUrl';
 const mocks = vi.hoisted(() => ({showPeerPopup: vi.fn()}));
 vi.mock('@components/popups/peer', () => ({default: mocks.showPeerPopup}));
 
-/** What the question before a link shows for `href`, and the press of its Open. */
 function ask(href: string) {
   const anchor = document.createElement('a');
   anchor.href = href;
@@ -21,7 +20,6 @@ function ask(href: string) {
   };
 }
 
-// * the characters that reorder or hide text around them
 const BIDI_OR_INVISIBLE = /[\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff\p{Cc}]/u;
 
 describe('the question before a link opens', () => {
@@ -47,7 +45,6 @@ describe('the question before a link opens', () => {
 
   test('shows the host the link goes to, however much a login in front of it says', () => {
     const {text, host} = ask('https://telegram.org:' + 'AUTHENTICATION-'.repeat(50) + '@attacker.example/?to=https://telegram.org/');
-    // * within the first lines of the question, where it is in sight as the question comes up
     expect(text.indexOf('attacker.example')).toBeGreaterThanOrEqual(0);
     expect(text.indexOf('attacker.example')).toBeLessThan(100);
     expect(host).toBe('attacker.example');
@@ -60,7 +57,6 @@ describe('the question before a link opens', () => {
     expect(host).toBe('attacker.example');
   });
 
-  // * `href` keeps a bare `?` or `#` at its end, which `search` and `hash` leave out
   test.each(['?', '#', '?#'])('shows the host of a long address that ends in a bare %s', (end) => {
     const {text, host} = ask('https://telegram.org:' + 'A'.repeat(1100) + '@attacker.example/' + end);
     expect(text.indexOf('attacker.example')).toBeGreaterThanOrEqual(0);
@@ -70,7 +66,6 @@ describe('the question before a link opens', () => {
   });
 
   test('cuts an address too long to read, the host kept', () => {
-    // * one unbroken word: laying out hundreds of thousands of characters of it blocks the tab for tens of seconds
     const {text, host} = ask('https://stickers@free-stickers.example/' + 'AV'.repeat(200000));
     expect(text.length).toBeLessThanOrEqual(1500);
     expect(host).toBe('free-stickers.example');

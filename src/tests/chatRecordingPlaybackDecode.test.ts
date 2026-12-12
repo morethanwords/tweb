@@ -22,7 +22,6 @@ vi.mock('@helpers/voiceRecorder/nativeVoiceRecorder', () => ({
     getSnapshot = () => new Uint8Array([1, 2, 3]);
   }
 }));
-// every method of a panel is a no-op, its fields are what the recording code reads
 function fakePanel(fields: Record<string, any>) {
   return new Proxy(fields, {get: (target, key: string) => key in target ? target[key] : vi.fn()});
 }
@@ -92,7 +91,6 @@ describe('ChatRecording voice preview playback', () => {
   const audios: any[] = [];
   const revoked: string[] = [];
   let urlCounter = 0;
-  // what the next play() calls do, one entry each
   let playBehavior: Array<() => Promise<void>> = [];
 
   beforeEach(() => {
@@ -150,7 +148,6 @@ describe('ChatRecording voice preview playback', () => {
     expect(audios.length).toBe(1);
     expect(recording.playbackAudio).toBe(audios[0]);
     expect(recording.playbackObjectUrl).toBe(audios[0].src);
-    // the older one's URL is let go, the playing one's is not
     expect(revoked).toEqual(['blob:1']);
     expect(audios[0].src).toBe('blob:2');
   });
@@ -163,7 +160,6 @@ describe('ChatRecording voice preview playback', () => {
     decodes[0].resolve({blob: new Blob()});
     await first;
     recording.startPlaybackFromSnapshot();
-    // the old audio is torn down for the new preview, which makes its play() fail
     expect(recording.playbackAudio).toBeUndefined();
     decodes[1].resolve({blob: new Blob()});
     await vi.waitFor(() => expect(audios.length).toBe(2));

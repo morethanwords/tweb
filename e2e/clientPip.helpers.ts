@@ -27,7 +27,6 @@ export async function openClientPip(page: Page) {
     button.className = 'pip-open';
     button.textContent = 'Picture-in-Picture';
     button.style.cssText = 'position:fixed;bottom:0;inset-inline-start:0;z-index:1';
-    // * gone with its press: the client takes the tab's body along into the window and back
     button.addEventListener('click', () => {
       button.remove();
       clientPip.default();

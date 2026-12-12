@@ -53,8 +53,6 @@ function open({defaults = [], member}: {
 
 const flagsOf = (rights: ChatBannedRights) => Object.keys(rights.pFlags).filter((flag) => (rights.pFlags as any)[flag]).sort();
 
-// * the permissions screen shows a box for most restrictions but not for all of them: a save keeps those it has no
-// * box for as they were, and changes only what the boxes show
 describe('a group\'s permissions, saved', () => {
   test('keep the group\'s restrictions that have no box', () => {
     const {permissions} = open({defaults: ['send_games', 'send_inline', 'send_reactions', 'send_polls']});
@@ -74,7 +72,6 @@ describe('a group\'s permissions, saved', () => {
     const {permissions, appendTo} = open({defaults: ['send_reactions', 'send_polls']});
     const box = (checked: boolean) => Array.from(appendTo.querySelectorAll<HTMLInputElement>('input[type=checkbox]'))
     .find((input) => input.checked === checked);
-    // * the first box allowed: plain messages, forbidden now
     const plain = box(true);
     plain.checked = false;
     plain.dispatchEvent(new Event('change'));
@@ -82,8 +79,6 @@ describe('a group\'s permissions, saved', () => {
     expect(flagsOf(permissions.takeOut())).toEqual(expect.arrayContaining(['send_reactions', 'send_plain']));
   });
 
-  // * one box stands for both stickers and GIFs: with one of them forbidden it shows them forbidden, the strictest,
-  // * rather than giving the other back on a save
   test('keep GIFs forbidden when only they were', () => {
     const {permissions} = open({defaults: ['send_gifs']});
     expect(flagsOf(permissions.takeOut())).toEqual(expect.arrayContaining(['send_gifs']));

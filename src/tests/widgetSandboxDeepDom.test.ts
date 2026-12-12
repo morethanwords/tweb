@@ -13,24 +13,12 @@ import {skeletonValidator} from '@/tests/helpers/widgetSandboxDepth';
 import {createPreparedEngines} from '@/tests/helpers/widgetSandboxEngines';
 import {limitMessages, renderWidget, type Posted} from '@/tests/helpers/widgetSandboxRenderer';
 
-// Deep documents (widget-sandbox v0.6.5): every walk over a widget's tree is a loop, so a widget nested ~1000 deep meets
-// the validator's nesting-depth limit (strict: 64, v0.6.5's 1024 lowered by UPSTREAM.md item 16), never an engine's
-// stack, and `compat`, which has no depth cap, runs it whole to the renderer.
-// Upstream's deep-dom.test.ts, the depth cases of strict-limits.test.ts and the deep case of renderer-paint.test.ts, run
-// here through tweb's own routes: the real sandbox bundle in the glue as the page (`inline`) and the engine worker
-// (`worker`, JSPI and asyncify) run it, with the host's HTML parsers (html-tree.ts in a window, html-tree-parse5.ts in
-// the worker) whose trees the shim builds, and QuickJS held to 128 KiB of stack, where a recursion per level ran out
-// near 350 levels.
-
 const ROOT = path.resolve(__dirname, '../..');
 const STACK = 128 * 1024;
-/** Nested elements well above what 128 KiB held by recursion (and past strict's nesting-depth cap: run in `compat`). */
 const DEPTH = 1000;
-/** Strict's nesting-depth cap (UPSTREAM.md item 16). */
 const CAP = 64;
 const LIMIT = /^Nesting depth limit exceeded: \d+ levels \(max 64\)$/;
 
-/** Logs the levels from the element `#deepest` up to <html>. */
 const DEPTH_LOG = `<script>(function(){var n=document.querySelector('#deepest'),d=0;for(;n&&n.nodeType===1;n=n.parentNode)d++;console.log('depth '+d);})()</script>`;
 
 const built = (depth: number) => `<div id="r"></div><script>
@@ -41,29 +29,21 @@ const built = (depth: number) => `<div id="r"></div><script>
 </script>${DEPTH_LOG}`;
 
 type Route = 'inline' | 'jspi' | 'asyncify';
-/** Who parses the widget's HTML: the page's DOMParser, parse5 in the engine worker, or the shim's own parse5. */
 type Parser = 'page' | 'parse5' | 'shim';
 const PARSERS: Record<Parser, ((arg: string) => string) | undefined> = {page: parseHtmlTree, parse5: parseHtmlTreeParse5, shim: undefined};
-/** Each engine route with the parser it has in the client. */
 const ROUTES: [Route, Parser][] = [['inline', 'page'], ['jspi', 'parse5'], ['asyncify', 'parse5']];
 
 let bundle: string;
 const engine = createPreparedEngines(() => bundle);
 
-/**
- * The widget on `route` until `logs` of its console lines came or it stopped (5 s at most): its lines, why it stopped,
- * the ops the validator let through, and the errors it logged.
- */
 async function run(html: string, route: Route, parser: Parser, logs = 1, policy: 'strict' | 'compat' = 'strict') {
   const {module, snapshot} = await engine(route === 'asyncify' ? 'asyncify' : 'plain');
-  // the CPU limit raised: the shim's parse5 is quadratic in the depth, and markup past the host tree's depth (the cap and
-  // 16) is parsed there, ~1 s at 1000 levels on a busy machine; what is tested here is the stack, not the time
+  // Allow extra CPU time for the deep parse5 fallback so this test isolates stack limits.
   const config = {...LIMIT_DEFAULTS, cpuLimitMs: 5000, visible: true, viewport: {innerWidth: 300, innerHeight: 300, dpr: 1}, theme: 'light' as const};
   const lines: string[] = [], errors: string[] = [], rendered: any[] = [];
   let dead = '';
   const validator = new Validator(() => {}, {colorScheme: 'light', scope: 'shadow'});
   validator.setPolicy(policy);
-  // what the engine worker does with the glue's messages (engine-worker.ts start)
   const post = (msg: any) => {
     if(msg.type === 'ops') {
       const ops = validator.processOps(msg.ops);
@@ -92,7 +72,7 @@ async function run(html: string, route: Route, parser: Parser, logs = 1, policy:
 }
 
 beforeAll(() => {
-  // built by the plugin the workers' build uses, in a Node of its own: esbuild refuses jsdom's TextEncoder
+  // Run the bundle plugin in a separate Node process because esbuild rejects jsdom's TextEncoder.
   const script = `import('./scripts/widget-sandbox-plugin.mjs').then(async({widgetSandboxBundlesPlugin}) => {
     const out = await widgetSandboxBundlesPlugin(process.cwd()).load.call({addWatchFile() {}}, '\\0virtual:sandbox-bundle');
     process.stdout.write(out);
@@ -107,7 +87,6 @@ describe('deep documents: no recursion per level, on every engine route', () => 
       const r = await run(built(DEPTH), route, parser, 1, 'compat');
       expect(r.errors).toEqual([]);
       expect(r.dead).toBe('');
-      // div#r, the nested divs, <body> and <html>
       expect(r.lines).toEqual([`depth ${DEPTH + 3}`]);
       expect(r.rendered.filter((o) => o.op === 'el' && o.tag === 'div')).toHaveLength(DEPTH + 1);
     }, 60_000);
@@ -117,8 +96,6 @@ describe('deep documents: no recursion per level, on every engine route', () => 
       const inner = (n: number) => `<div id="r"></div><script>
         document.getElementById('r').innerHTML = '${'<b>'.repeat(n - 1)}<b id="deepest">x</b>${'</b>'.repeat(n - 1)}';
       </script>${DEPTH_LOG}`;
-      // past the host tree's depth the shim parses it (as the markup below, 'the shim's own parser'); <html>, <body>, the
-      // elements and the text: CAP levels in strict
       for(const [html, depth, policy] of [
         [inner(DEPTH), DEPTH + 3, 'compat'],
         [markup(CAP - 3), CAP - 1, 'strict'],
@@ -187,7 +164,6 @@ describe('the host\'s HTML trees of a deep document', () => {
         for(let node = tree[0]; Array.isArray(node); node = node[3][0]) d++;
         return d;
       };
-      // the host tree's depth: the cap and 16 levels over it
       const TREE = CAP + 16;
       const doc = JSON.parse(parse(JSON.stringify({html: nested(TREE)})));
       expect(depthOf(doc[4])).toBe(TREE);
@@ -195,7 +171,6 @@ describe('the host\'s HTML trees of a deep document', () => {
       expect(parse(JSON.stringify({html: nested(TREE + 1)}))).toBe('');
       expect(parse(JSON.stringify({html: nested(TREE + 1), context: 'div'}))).toBe('');
       expect(parse(JSON.stringify({html: nested(1100)}))).toBe('');
-      // a <template>'s content counts as its children
       expect(parse(JSON.stringify({html: '<template>' + nested(TREE + 1) + '</template>'}))).toBe('');
     });
   }
@@ -203,7 +178,6 @@ describe('the host\'s HTML trees of a deep document', () => {
 
 describe('the validator\'s nesting-depth cap', () => {
   const validator = skeletonValidator;
-  // a chain of n divs: the first under <body> (depth 2), so the deepest is n + 2 deep
   const chain = (n: number, from: number): object[] => Array.from({length: n}, (_, i) => [
     {op: 'el', id: from + i, tag: 'div'},
     {op: 'ins', parent: i === 0 ? 3 : from + i - 1, id: from + i, before: null as null}
@@ -235,7 +209,6 @@ describe('the validator\'s nesting-depth cap', () => {
   it('counts a text or a comment as a level of its own, below its element', () => {
     for(const [op, extra] of [['text', {data: 't'}], ['comment', {data: 'c'}]] as const) {
       const v = validator();
-      // the deepest element is 64 deep: a node under it is 65
       v.processOps(chain(62, 100));
       expect(v.stopped).toBe(null);
       v.processOps([{op, id: 5000, ...extra}, {op: 'ins', parent: 161, id: 5000, before: null}]);
@@ -250,11 +223,9 @@ describe('the renderer core on a deep document', () => {
     document.body.textContent = '';
   });
 
-  // Chromium crashes between 1,650 and 1,700 levels of its own, so the depth here is 1500, as upstream's
   const N = 1500;
   const nested = (heavy: (i: number) => boolean) => {
     const ops: object[] = [
-      // the root the counts start from (renderWidget adopts only the body)
       {op: 'el', id: 6, tag: 'html', attrs: [], adopt: 'html'},
       {op: 'el', id: 4, tag: 'style', attrs: []}, {op: 'ins', parent: 2, id: 4, before: null},
       {op: 'text', id: 5, data: '.f{filter:brightness(1.01)}'}, {op: 'ins', parent: 4, id: 5, before: null}
@@ -276,8 +247,7 @@ describe('the renderer core on a deep document', () => {
     expect(reported).toHaveLength(1);
     expect(reported[0].code).toBe('paint-limit');
     expect(reported[0].count).toBeGreaterThan(16);
-    // the stopped frame's walk reached the deepest: its own filter is taken off (the sheet that takes the class's off
-    // is a cascade layer, which jsdom does not resolve)
+    // Check the inline filter because jsdom does not apply the cascade layer that clears the stylesheet filter.
     expect((root.querySelector(`[data-k="n${N - 1}"]`) as HTMLElement).style.getPropertyValue('filter')).toBe('');
   });
 

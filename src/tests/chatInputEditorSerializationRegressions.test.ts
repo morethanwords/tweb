@@ -105,8 +105,6 @@ test.each([
   expect(formatOrderedListMarker(value, type)).toBe(expected);
 });
 
-// the field's links act nowhere in it: one drawn outside its editable text (a credit) would open at a click, without
-// the question a message asks about a link that hides its address
 test.each(['photo', 'map'])('a link in a %s credit is drawn as a link that goes nowhere, and is kept', (kind) => {
   mounted = mountChatInputEditor();
   const {editor, input} = mounted;

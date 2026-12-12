@@ -1,5 +1,3 @@
-// * Web A signs accounts in and out of the slots K keeps its accounts in, and knows nothing of what K keeps of
-// * them in IndexedDB: what is loaded for a slot must be of the user signed in to it now
 import {AUTH_KEY, storage, states, common, harness, load, resetLoadState, resetOf, ALL_RESET} from '@/tests/helpers/loadStateHarness';
 import {SETTINGS_INIT, STATE_INIT} from '@config/state';
 import {OTHER_AUTH_KEY, slotRecord} from '@/tests/fixtures/authKey';
@@ -34,7 +32,6 @@ describe('loading the accounts after Web A', () => {
   test('a slot Web A signed out of is signed out here too', async() => {
     storage.values.account1 = {dcId: 2, dc2_auth_key: AUTH_KEY, userId: '1'};
     states[1] = {userId: 1, authState: {_: 'authStateSignedIn'}};
-    // * one that knew its user, and one from before that was kept
     states[2] = {userId: 10, authState: {_: 'authStateSignedIn'}, updates: {pts: 200}};
     states[3] = {authState: {_: 'authStateSignedIn'}, updates: {pts: 300}};
 
@@ -71,7 +68,6 @@ describe('loading the accounts after Web A', () => {
   });
 
   test('Web A\'s first account with no key of the base DC is taken as it is', async() => {
-    // * signed in by a link from another app: Web A started at the account's own DC
     const account = {dcId: 4, dc4_auth_key: AUTH_KEY, userId: '1'};
     storage.values.account1 = {...account};
     storage.values.user_auth = {dcID: 4, id: '1', test: undefined};
@@ -88,22 +84,18 @@ describe('loading the accounts after Web A', () => {
 
   test('a slot nobody is signed in to has no DC, which would make it a session to Web A', async() => {
     storage.values.account1 = {dcId: 2, dc2_auth_key: AUTH_KEY, userId: '1'};
-    // * what an older version kept of the sign-in screen of an empty slot
     storage.values.account3 = {dcId: 2, dc2_auth_key: AUTH_KEY};
 
-    // * Web A's test-server session, before Web A has written whose it is
     storage.values.account4 = {dcId: 2, dc2_auth_key: AUTH_KEY, isTest: true};
 
     await load();
 
     expect(storage.values.account1.dcId).toBe(2);
-    // * where a sign-in not finished yet keeps its DC now
     expect(storage.values.account3).toEqual({dc2_auth_key: AUTH_KEY, auth_key_fingerprint: AUTH_KEY.slice(0, 8), sign_in_dc_id: 2});
     expect(storage.values.account4).toEqual({dcId: 2, dc2_auth_key: AUTH_KEY, isTest: true});
   });
 
   test('signed out of everything: what is kept of the first account is dropped, the rest is brought over', async() => {
-    // * an older version's state, with settings and a sign-in begun
     states.old = {authState: {_: 'authStateSignIn'}, updates: {pts: 100}};
 
     const loaded = await load();
@@ -128,10 +120,8 @@ describe('loading the accounts after Web A', () => {
   });
 
   test('the first slot left empty: the settings kept for all accounts are not an older version\'s', async() => {
-    // * the first account was logged out and nobody moved into its slot: Web A had signed the second out before
     storage.values.account2 = {dcId: 2, dc2_auth_key: AUTH_KEY, userId: '20'};
     states[2] = {userId: 20, authState: {_: 'authStateSignedIn'}, updates: {pts: 200}};
-    // * whether there is a passcode is kept there: read as the defaults, it would be written back turned off
     common.settings = {
       ...SETTINGS_INIT,
       passcode: {...SETTINGS_INIT.passcode, enabled: true, autoLockTimeoutMins: 1},
@@ -149,7 +139,6 @@ describe('loading the accounts after Web A', () => {
   });
 
   test('an account kept only the old way keeps its DC', async() => {
-    // * an older Web A: nothing but the legacy keys
     storage.values.user_auth = {dcID: 4, id: '77'};
     storage.values.dc = 4;
     storage.values.dc4_auth_key = AUTH_KEY;
@@ -164,7 +153,6 @@ describe('loading the accounts after Web A', () => {
     storage.values.user_auth = {dcID: 2, id: '1'};
     storage.values.dc2_auth_key = AUTH_KEY;
     const WEB_A_ACCOUNT = slotRecord(30, {dc2_auth_key: OTHER_AUTH_KEY});
-    // * Web A signs in to the slot once this tab has found it empty
     const get = storage.get.getMockImplementation();
     storage.get.mockImplementation(async(key) => {
       if(key === 'user_auth') storage.values.account1 ??= WEB_A_ACCOUNT;
@@ -189,8 +177,6 @@ describe('loading the accounts after Web A', () => {
       authState: {_: 'authStateSignedIn'},
       settings: {...SETTINGS_INIT, notifications: {...SETTINGS_INIT.notifications, sound: true}}
     };
-    // * another tab of the site moves the same account into the slot once this one has found it empty, and has not handed
-    // * its worker the state yet: the slot's store has nothing of it
     const get = storage.get.getMockImplementation();
     storage.get.mockImplementation(async(key) => {
       if(key === 'user_auth') storage.values.account1 ??= {dcId: 2, dc2_auth_key: AUTH_KEY, userId: '1'};
@@ -209,9 +195,6 @@ describe('loading the accounts after Web A', () => {
   });
 });
 
-// * Turning the passcode on removes the plain copy of the first account's keys kept for Web A beside its slot, once the
-// * worker has the accounts encrypted. Stopped before that, it left the copy in localStorage for good: with the passcode
-// * on, nothing touched it. (Here the slots stand for what the encrypted store keeps, the rest for localStorage.)
 describe('the copy of the first account\'s keys kept for Web A, with the passcode on', () => {
   const COPY = {dc2_auth_key: AUTH_KEY, dc2_server_salt: 'fake-salt', user_auth: {dcID: 2, id: '1'}, dc: 2};
 
@@ -256,7 +239,6 @@ describe('the copy of the first account\'s keys kept for Web A, with the passcod
 
   test('without the passcode it is what Web A reads, and stays', async() => {
     harness.passcode = false;
-    // * with nothing to fill in, the slot is not written: a write would make the copy anew from it
     storage.values.account1 = {dcId: 2, dc2_auth_key: AUTH_KEY, userId: '1', auth_key_fingerprint: AUTH_KEY.slice(0, 8), push_key: 'fake-push-key'};
     Object.assign(storage.values, COPY);
 
@@ -266,14 +248,10 @@ describe('the copy of the first account\'s keys kept for Web A, with the passcod
   });
 });
 
-// * An update from a version before accounts had slots does not bring the old database's users, chats and dialogs to
-// * the first account's (they were cleared before they could be), but it brought the state that counts the chat list
-// * as loaded: the list stayed empty
 describe('an update from before the accounts\' slots', () => {
   test('loads the chat list anew, and keeps the rest of the state', async() => {
     storage.values.user_auth = {dcID: 2, id: '1'};
     storage.values.dc2_auth_key = AUTH_KEY;
-    // * the key the state was kept with: nothing is reset for another user
     storage.values.auth_key_fingerprint = getAuthKeyFingerprint(AUTH_KEY);
     states.old = {
       authState: {_: 'authStateSignedIn'},

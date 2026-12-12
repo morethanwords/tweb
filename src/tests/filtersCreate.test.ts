@@ -11,7 +11,6 @@ const makeStorage = async(folders: MyDialogFilter[], premium = false) => {
   const storage = makeFiltersStorage();
   storage.rootScope.premium = premium;
 
-  // * the folders' edits wait for the test to answer them, the rest is taken at once
   const edits = createDeferredCalls();
   storage.apiManager = {
     invokeApi: vi.fn((method: string, params: any) => {
@@ -19,7 +18,6 @@ const makeStorage = async(folders: MyDialogFilter[], premium = false) => {
     })
   };
 
-  // * taken as the server's: All chats, the archive, then the folders
   await storage.getDialogFilters(true, {_: 'messages.dialogFilters', pFlags: {}, filters: [{_: 'dialogFilterDefault'}, ...folders]});
 
   return {

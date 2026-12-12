@@ -1,12 +1,3 @@
-/*
- * The call rating popup. Its rules come from the official clients, not from this code: five
- * stars; below four (Android `VoIPHelper.showRateAlert`, iOS `CallRatingController`, macOS
- * `CallRatingModalViewController`) it asks what went wrong — the video problems only for a video
- * call — and those problems reach the server as hashtags in the comment, under what the user typed
- * (iOS `CallFeedbackController`). A rating of four or five goes without a comment. Only Send rates;
- * every other way out sends nothing.
- */
-
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {render} from 'solid-js/web';
 
@@ -84,7 +75,6 @@ vi.mock('@components/popups/indexTsx', () => {
   PopupElement.Scrollable = (props: any) => <div>{props.children}</div>;
   PopupElement.Body = (props: any) => <div>{props.children}</div>;
   PopupElement.Buttons = (props: any) => <div>{props.children}</div>;
-  // like the real one: a callback that does not return false closes the popup
   PopupElement.Button = (props: any) => (
     <button
       data-lang-key={props.langKey}
@@ -191,7 +181,6 @@ describe('call rating popup', () => {
     expect(stars().map((star) => star.getAttribute('aria-label'))).toEqual([1, 2, 3, 4, 5].map((value) => `AccDescr.CallRatingStars:${value}`));
     expect(new Set(stars().map((star) => star.name)).size).toBe(1);
     expect(stars().some((star) => star.checked)).toBe(false);
-    // the popup opens on the stars
     expect(mocks.popupProps.initialFocus()).toBe(stars()[0]);
 
     expect(button('Send').disabled).toBe(true);
@@ -235,7 +224,6 @@ describe('call rating popup', () => {
     open({isVideo: true, rating: 2});
 
     expect(stars().map((star) => star.checked)).toEqual([false, true, false, false, false]);
-    // opened on the chosen star, as Tab into the group would land
     expect(mocks.popupProps.initialFocus()).toBe(stars()[1]);
     expect(problems().map((row) => row.textContent).slice(0, 2)).toEqual(['RateCallVideoDistorted', 'RateCallVideoPixelated']);
     expect(problems()).toHaveLength(9);

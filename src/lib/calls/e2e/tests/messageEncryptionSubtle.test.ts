@@ -1,9 +1,4 @@
-/*
- * The tdlib known-answer vectors again, with every AES-CBC call taking the
- * Web Crypto path. Every vector is under AES_CBC_SUBTLE_MIN_BYTES, so as the
- * code ships they only ever reach aes-js; media frames above it go through
- * Web Crypto, and this is that path against the reference outputs.
- */
+// Every vector is under AES_CBC_SUBTLE_MIN_BYTES, so shipped code runs them on aes-js; this forces them onto Web Crypto.
 
 import {expect, it, vi} from 'vitest';
 import {aesCbcDecrypt, aesCbcDecryptSubtle, aesCbcEncrypt, aesCbcEncryptSubtle} from '../crypto';

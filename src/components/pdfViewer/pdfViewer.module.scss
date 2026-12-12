@@ -11,7 +11,7 @@
 .Search {
   flex: 0 0 auto;
   display: flex;
-  flex-wrap: wrap; // * a narrow panel: the count and the arrows go onto a line of their own, not the field's room
+  flex-wrap: wrap;
   align-items: center;
   gap: .25rem;
   padding-block: .5rem;
@@ -63,7 +63,6 @@
   }
 }
 
-// both fade, the frame in once its first page is drawn, the counter in and out as the pages scroll
 .Frame,
 .Counter {
   @include animation-level-global(1) {
@@ -71,7 +70,6 @@
   }
 }
 
-// iOS shows "3 of 15" over the top of the page while it scrolls
 .Counter {
   position: absolute;
   top: .5rem;

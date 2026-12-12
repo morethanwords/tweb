@@ -6,7 +6,6 @@ export default function setBadgeContent(badge: HTMLElement, content: Parameters<
   badge.classList.toggle('is-badge-empty', !content);
 }
 
-/** the count each badge was last given - which way a new one rolls, and whether it was shown */
 const badgeCounts: WeakMap<HTMLElement, number> = new WeakMap();
 
 /**
@@ -29,7 +28,6 @@ export function rollBadgeCount(badge: HTMLElement, count: number, text?: string,
   });
 }
 
-/** `rollBadgeCount`, hiding the badge without a count */
 export function setBadgeCount(badge: HTMLElement, count: number, text?: string, animate?: boolean) {
   rollBadgeCount(badge, count, text, animate);
   badge.classList.toggle('is-badge-empty', !count);

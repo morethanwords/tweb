@@ -1,5 +1,4 @@
 // @vitest-environment node
-// * the MTProto worker has no `document`: what it imports must not touch the DOM as it is evaluated
 import {describe, expect, it} from 'vitest';
 
 // * the shared test setup stubs a document; a worker has none

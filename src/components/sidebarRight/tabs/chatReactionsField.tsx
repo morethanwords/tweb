@@ -12,15 +12,12 @@ import {PAID_REACTION_EMOJI_DOCID} from '@lib/customEmoji/constants';
 import {PickedEmoji, ChatReactionsCatalogItem, reactionToDocId, PAID_PLAIN_EMOJI} from '@components/sidebarRight/tabs/chatReactionsState';
 import styles from '@components/sidebarRight/tabs/chatReactionsField.module.scss';
 
-// * what a custom emoji is written as in the text until its own emoji is known, and Stars always
 const CUSTOM_EMOJI_ALT = '🙂';
 // * the size of the old chips; the emoji are drawn at it (a bigger box than the renderer's would blur them)
 const EMOJI_SIZE = 24;
 
 export type ChatReactionsFieldApi = {
-  /** Where a reaction picked goes, among the field's reactions (Stars included): the selection's end */
   getCaret: () => number,
-  /** Where the caret stands once the field shows the list it is given next */
   setNextCaret: (index: number) => void
 };
 
@@ -30,25 +27,13 @@ function getCustomEmojiEntities(entities: MessageEntity[]) {
   return entities.filter((entity): entity is MessageEntity.messageEntityCustomEmoji => entity._ === 'messageEntityCustomEmoji');
 }
 
-/**
- * The ordered reactions of a channel as a line of emoji (as tdesktop's field): a field on the composer's
- * engine, so the caret, the selection, the clipboard, a drop and undo are an input's own. Whatever an
- * edit leaves in it is handed to `onEdit`, which says what of it is reactions; the field then shows
- * that list. Every reaction is a custom emoji in it: a standard one its select animation (with its emoji
- * as the text), custom ones their own, Stars a sentinel; a standard one without an animation is its emoji.
- */
 export default function ChatReactionsField(props: {
   managers: ReadingManagers,
-  // in the field's order: Stars first, when on
   reactions: Reaction[],
-  // a standard reaction is drawn as its select animation, found here
   catalog: ChatReactionsCatalogItem[],
   pickerOpen: boolean,
-  // a save in flight: nothing changes it meanwhile
   disabled?: boolean,
-  // the text after an edit, as tokens, and the token the caret stands before; answers the caret's place in the list it makes
   onEdit: (tokens: PickedEmoji[], caret: number) => number,
-  // whether typed text would become a reaction; anything else is refused before it replaces the selection
   canType: (data: string) => boolean,
   onOpenPicker: () => void,
   ref?: (api: ChatReactionsFieldApi) => void,
@@ -61,12 +46,10 @@ export default function ChatReactionsField(props: {
   input.dataset.customEmojiSize = '' + EMOJI_SIZE;
   input.style.setProperty('--messages-custom-emoji-size', EMOJI_SIZE + 'px');
   input.dataset.animationGroup = 'GENERAL-SETTINGS';
-  // * named as its section, the hint is its description
   input.removeAttribute('aria-labelledby');
   input.setAttribute('aria-label', I18n.format('AvailableReactions', true));
   if(inputField.placeholder) input.setAttribute('aria-describedby', inputField.placeholder.id);
 
-  // * the emoji a custom one is written as, as its document or a paste says
   const alts = new Map<DocId, string>();
   const [altsVersion, setAltsVersion] = createSignal(0);
 
@@ -85,14 +68,12 @@ export default function ChatReactionsField(props: {
         (reaction._ === 'reactionEmoji' ? reaction.emoticon : alts.get(docId) || CUSTOM_EMOJI_ALT);
       value.entities.push({...getMessageEntityForEmojiWithDocId({docId, emoji: alt}), offset: value.text.length} as MessageEntity.messageEntityCustomEmoji);
       value.text += alt;
-      // * an atom in the document
       value.sizes.push(1);
     }
 
     return value;
   };
 
-  /** The document as tokens: an emoji, a custom emoji, or a run of anything else; and where each starts */
   const readTokens = () => {
     const tokens: PickedEmoji[] = [];
     const starts: number[] = [];
@@ -107,7 +88,6 @@ export default function ChatReactionsField(props: {
       for(const node of block.content || []) {
         if(node.type === 'customEmoji') {
           const docId = '' + node.attrs.documentId as DocId;
-          // * a standard reaction's animation is that reaction, as its emoji is
           const standard = props.catalog.find((item) => item.docId === docId);
           push(standard ? {emoji: standard.emoticon} : {docId, emoji: node.attrs.emoji}, position++);
         } else if(node.type === 'text') {
@@ -141,7 +121,6 @@ export default function ChatReactionsField(props: {
 
   const getCaret = () => getTokenIndex(readTokens().starts, editor.captureSelection().to);
 
-  /** Whether the document is `value` */
   const isShowing = (value: FieldValue) => {
     const current = editor.getRichValue(true, false);
     const entities = getCustomEmojiEntities(current.entities);
@@ -150,14 +129,13 @@ export default function ChatReactionsField(props: {
       entities.every((entity, i) => entity.offset === value.entities[i].offset && entity.document_id === value.entities[i].document_id);
   };
 
-  /** Shows `props.reactions`, if the field does not already, with the caret before the `caret`-th */
   const render = (caret: number, keepSelection?: boolean) => {
     const value = buildValue(props.reactions);
     if(isShowing(value)) {
       return;
     }
 
-    // * the selection in reactions, not positions: the alts' lengths may differ in the new document
+    // Keep the selection by reaction index. A replacement emoji's alt text can occupy a different number of editor positions.
     let kept: {from: number, to: number, backward?: true};
     if(keepSelection) {
       const selection = editor.captureSelection();
@@ -230,7 +208,6 @@ export default function ChatReactionsField(props: {
   }, true);
   input.addEventListener('compositionend', () => queueMicrotask(onStateChange));
 
-  // * a list changed from outside (the picker, the paid switch): the caret where asked, or where it stood
   createEffect(on(() => [props.reactions, props.catalog, altsVersion()], () => {
     if(editing) {
       return;
@@ -242,7 +219,6 @@ export default function ChatReactionsField(props: {
     render(caret, keepSelection);
   }));
 
-  // * the custom emoji's own emoji, for the text a copy takes and for a screen reader
   createEffect(() => {
     const missing = props.reactions
     .filter((reaction): reaction is Reaction.reactionCustomEmoji => reaction._ === 'reactionCustomEmoji' && !alts.has(reaction.document_id))
@@ -294,17 +270,14 @@ export default function ChatReactionsField(props: {
   const onCopy = (e: ClipboardEvent) => writePlain(e.clipboardData);
   const onDragStart = (e: DragEvent) => writePlain(e.dataTransfer);
 
-  // * a field's keys stay in it, as an input's do — the chat's composer takes what is typed anywhere else
-  // * (and Enter there sends). Tab and Escape go on. The picker's button too, which keeps the focus after a
-  // * click: Enter there opens the picker, not the composer's send
+  // Keep these keys from reaching the chat composer, including Enter on the picker button. Tab and Escape still belong to navigation.
   const onKeyDown = (e: KeyboardEvent) => {
     if(e.key === 'Tab' || e.key === 'Escape') {
       return;
     }
 
     e.stopPropagation();
-    // * the field is one line however it wraps: Home and End go to its ends (the browser stops at each
-    // * emoji's image there, as at the edge of a line)
+    // Handle Home and End across the whole field. The browser can stop at an emoji image as if it were the line edge.
     if(e.target === input && (e.key === 'Home' || e.key === 'End') && !e.altKey && !e.metaKey) {
       e.preventDefault();
       const selection = editor.captureSelection();
@@ -316,7 +289,6 @@ export default function ChatReactionsField(props: {
       return;
     }
 
-    // * the picker opens by its button; from the field with the keyboard layer
     if(e.target === input && e.key === 'Enter' && !e.isComposing && !editor.isComposing && Modes.a11y && !props.disabled) {
       e.preventDefault();
       props.onOpenPicker();

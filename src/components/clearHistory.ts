@@ -9,10 +9,6 @@ import apiManagerProxy from '@lib/apiManagerProxy';
 import {toastNew} from '@components/toast';
 import rootScope from '@lib/rootScope';
 
-/**
- * Whether clearing a private chat's history can be for the other side too (tdesktop's `canRevokeFullHistory` for a
- * user): not Saved Messages, a bot (but a support account) or a deleted account
- */
 function canRevokeUserHistory(peerId: PeerId) {
   const peer = apiManagerProxy.getPeer(peerId);
   return peer?._ === 'user' &&
@@ -21,13 +17,6 @@ function canRevokeUserHistory(peerId: PeerId) {
     !peer.pFlags.deleted;
 }
 
-/**
- * The clear-history confirmation, shaped like tdesktop's `DeleteMessagesBox` in its
- * `justClear` mode. The checkbox is the `PeerData::canRevokeFullHistory` half: a plain
- * private chat (never a bot, never ourselves) and a group we created. A broadcast has no
- * checkbox at all — clearing it is always for everyone, which is why only someone who may
- * delete its messages is offered the item in the first place.
- */
 export default async function clearHistoryWithConfirmation(options: {
   peerId: PeerId,
   managers: AppManagers
@@ -38,7 +27,6 @@ export default async function clearHistoryWithConfirmation(options: {
     return false;
   }
 
-  // `canClearHistory` has already ruled out everything else this peer could be
   const chat = peer._ === 'chat' || peer._ === 'channel' ? peer : undefined;
   const isBroadcast = chat?._ === 'channel' && !chat.pFlags.megagroup;
 
@@ -101,10 +89,6 @@ export default async function clearHistoryWithConfirmation(options: {
   }
 }
 
-/**
- * Clearing a range of days of a private chat (the date picker's), asking, as clearing the whole chat does, whether the
- * days go for the other side too (desktop's `DeleteMessagesBox` for dates). A cancel rejects
- */
 export async function clearHistoryDaysWithConfirmation({peerId, managers, minDate, maxDate}: {
   peerId: PeerId,
   managers: AppManagers,

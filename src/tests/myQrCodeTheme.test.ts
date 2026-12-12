@@ -78,7 +78,6 @@ describe('myQrCode theme', () => {
     const appearance = shareThemeToAppearance(theme, BACKDROPS);
     expect(appearance.kind).toBe('gift');
     expect(appearance.backdrop).toEqual({center_color: 1, edge_color: 2, pattern_color: 3, text_color: 4});
-    // a gift never gets the palette's tuned look, which goes by name
     expect(appearance.backdrop.name).toBeUndefined();
     expect(appearance.giftArt).toEqual({model: {id: '1'}, pattern: {id: '2'}});
   });
@@ -145,8 +144,6 @@ describe('myQrCode field', () => {
 
   it('leaves no node of the lattice empty', () => {
     const placed = place();
-    // away from the edges (past the 90 px where they are pressed), every node (86 x 70, odd rows a half cell along,
-    // from the middle) has its copy within its orbit (10 px) and bob (3 px)
     let nodes = 0;
     for(let row = -3; row <= 3; ++row) {
       for(let col = -2; col <= 2; ++col) {
@@ -219,11 +216,9 @@ describe('the free pill burning down (iOS\'s QrStudioBurn)', async() => {
 
   it('pours in, then burns back with the minute', () => {
     expect(burnLevel(state, 100)).toBe(0);
-    // the minute runs from the start of the pour
     expect(burnLevel(state, 100 + REFILL)).toBeCloseTo(1 - REFILL / 60, 5);
     expect(burnLevel(state, 130)).toBeCloseTo(0.5, 5);
     expect(burnLevel(state, 160)).toBe(0);
-    // a fill with no timer pours in and stays
     const kept = burnRestart(state, 130, Infinity);
     expect(burnLevel(kept, 130)).toBeCloseTo(0.5, 5);
     expect(burnLevel(kept, 200)).toBe(1);
@@ -244,7 +239,6 @@ describe('the free pill burning down (iOS\'s QrStudioBurn)', async() => {
     const particles = burnParticles(state, 160, 36, 130);
     expect(particles.length).toBeGreaterThan(20);
     expect(particles).toEqual(burnParticles(state, 160, 36, 130));
-    // born at the front (half way, ~85 px) and drifting on and up from it
     const front = burnFront(state, 160, 130);
     expect(particles.every((particle) => particle.x > front - 10 && particle.y < 36 + 10)).toBe(true);
   });
@@ -260,7 +254,6 @@ describe('the free pill burning down (iOS\'s QrStudioBurn)', async() => {
     expect(mean(near)).toBeGreaterThan(mean(far) * 1.5);
     expect(sparks.reduce((sum, particle) => sum + particle.vx, 0)).toBeGreaterThan(0);
     expect(sparks.reduce((sum, particle) => sum + particle.vy, 0)).toBeLessThan(0);
-    // the glow of a flying spark (the spots on the front stand still) is for one in a few
     const glows = particles.filter((particle) => particle.halo && (particle.vx || particle.vy));
     expect(glows.length).toBeLessThan(sparks.length / 4);
   });

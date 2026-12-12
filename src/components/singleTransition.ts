@@ -21,19 +21,12 @@ const SetTransition = (options: SetTransitionOptions) => {
     clearTimeout(+timeout);
   }
 
-  // useRafs = undefined;
-  // duration = 0;
-
   if(raf !== undefined) {
     window.cancelAnimationFrame(+raf);
     if(!useRafs) {
       delete (element as any)[$TRANSITION_RAF];
     }
   }
-
-  // if(forwards && className && element.classList.contains(className) && !element.classList.contains('animating')) {
-  //   return;
-  // }
 
   if(useRafs && liteMode.isAvailable('animations') && duration) {
     (element as any)[$TRANSITION_RAF] = '' + window.requestAnimationFrame(() => {

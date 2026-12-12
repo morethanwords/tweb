@@ -74,7 +74,6 @@ describe('ChatBackgroundStore object URL ownership', () => {
 
     await expect(promise).resolves.toBe(url);
     expect(mocks.releaseSharedObjectURL).not.toHaveBeenCalled();
-    // * the resolved URL was re-cached despite the concurrent delete
     expect(ChatBackgroundStore.getBackground({slug})).toBe(url);
 
     ChatBackgroundStore.deleteBackgroundUrlFromCache({slug});
@@ -125,8 +124,6 @@ describe('ChatBackgroundStore object URL ownership', () => {
     });
   });
 
-  // * the cache of the themes' wallpapers is not encrypted with the passcode on, for the lock screen to draw one:
-  // * a chat's wallpaper, which may be a photo the other side set, is kept apart from them
   describe('the cache the passcode does not cover', () => {
     const usedCaches = (mock: typeof mocks.getFile) => (mock.mock.contexts as {dbName: string}[]).map((storage) => storage.dbName);
 
@@ -163,7 +160,6 @@ describe('ChatBackgroundStore object URL ownership', () => {
       expect(usedCaches(mocks.getFile)).toEqual(['cachedChatBackgrounds', 'cachedBackgrounds', 'cachedBackgrounds']);
       expect(usedCaches(mocks.save)).toEqual(['cachedChatBackgrounds', 'cachedBackgrounds', 'cachedBackgrounds']);
 
-      // * picked for the theme in the settings: saved before the settings hold it
       await ChatBackgroundStore.saveWallPaperToCache('just-picked', 'blob:background/picked');
       expect(usedCaches(mocks.save).pop()).toBe('cachedBackgrounds');
 
@@ -218,9 +214,8 @@ describe('ChatBackgroundStore object URL ownership', () => {
   });
 });
 
-// * a wallpaper's pattern is unpacked into its picture only when the download says it is a wallpaper's, and the file
-// * is kept by its document: every way a wallpaper is downloaded says so, or the first one keeps the raw file for all
 describe('ChatBackgroundStore wallpaper downloads', () => {
+  // The download cache keys by document, so every wallpaper caller must request unpacking before a raw pattern can be cached.
   const document = {_: 'document', id: '7', mime_type: 'application/x-tgwallpattern'};
   const wallPaper = {_: 'wallPaper', id: '1', slug: 'pattern-slug', document, pFlags: {pattern: true}};
 

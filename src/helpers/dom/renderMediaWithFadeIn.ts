@@ -53,7 +53,5 @@ export default function renderMediaWithFadeIn({
     });
   });
 
-  // recordPromise(promise, 'renderImageWithFadeIn');
-
   return promise;
 }

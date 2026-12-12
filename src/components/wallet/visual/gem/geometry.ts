@@ -11,7 +11,6 @@ const OUTLINE_BOW = 0.106987;
 
 export const REFERENCE_PITCH = -0.104458;
 
-// The gem's camera: far away, almost orthographic.
 export const CAMERA_DISTANCE = 6;
 export const CAMERA_SCALE = 0.948985;
 
@@ -36,12 +35,10 @@ export function cameraRay(x: number, y: number): Ray {
   };
 }
 
-/** Rotation: around the gem's own vertical axis, then the whole gem is tilted. */
 export function rotation(pitch: number, yaw: number): Mat4 {
   return mat4.mul(mat4.rotationX(pitch), mat4.rotationY(yaw));
 }
 
-/** The gem's projection, column-major as on iOS (depth in [0, 1] fits GL too). */
 export function projection(aspect: number, zoom: number): Mat4 {
   const halfHeight = 1.52 / zoom * Math.max(1, 1 / Math.max(aspect, 0.01));
   const halfWidth = halfHeight * aspect;
@@ -55,7 +52,6 @@ export function projection(aspect: number, zoom: number): Mat4 {
   ]);
 }
 
-/** Projection of the stars around the gem — no perspective, the field keeps the screen layout. */
 export function starProjection(aspect: number, zoom: number): Mat4 {
   const halfHeight = 1.52 / zoom * Math.max(1, 1 / Math.max(aspect, 0.01));
   const halfWidth = halfHeight * aspect;
@@ -71,7 +67,6 @@ export function starProjection(aspect: number, zoom: number): Mat4 {
 // and the crown on the roundings, z — facet kind, w — sector.
 export const VERTEX_FLOATS = 10;
 
-/** A mesh vertex while building: VERTEX_FLOATS numbers. */
 type MeshVertex = number[];
 
 interface Sample {
@@ -104,7 +99,6 @@ function opticalPlanes(): Vec4[] {
     let n = v3.normalize(v3.cross(v3.sub(p[1], p[0]), v3.sub(p[2], p[0])));
     const center = v3.scale(p.reduce((a, b) => v3.add(a, b), [0, 0, 0]), 1 / p.length);
     if(v3.dot(n, v3.sub(center, [0, -0.12, 0])) < 0) n = v3.scale(n, -1);
-    // Large facets make the optical hull; the micro-bevels are only rasterized.
     if(kind !== 3) planes.push([f(n[0]), f(n[1]), f(n[2]), f(-v3.dot(n, p[0]))]);
   }
   face(rings[0], 0);
@@ -118,10 +112,6 @@ function opticalPlanes(): Vec4[] {
   return planes;
 }
 
-/**
- * Roundings of varying width with spherical ends: broad crown shoulders, a
- * narrow tip. Returns a flat array of triangle vertices.
- */
 function roundedMesh(planes: Vec4[], radius: number, segments = 12): Float32Array {
   const normals = planes.map((p): Vec3 => [p[0], p[1], p[2]]);
   const materials = planes.map((_, i): Vec3 => i === 0 ? [1, 0, 0] : (i <= 8 ? [0, 1, 0] : [0, 0, 1]));
@@ -275,7 +265,6 @@ function roundedMesh(planes: Vec4[], radius: number, segments = 12): Float32Arra
       for(let i = 0; i < segments; i++) quad(rows[row][i], rows[row + 1][i], rows[row + 1][i + 1], rows[row][i + 1]);
   }
 
-  // Flat facets: the rim follows the varying width of the rounding.
   for(let face = 0; face < P; face++) {
     const cyc = faces[face];
     if(cyc.length < 3) continue;
@@ -296,7 +285,6 @@ function roundedMesh(planes: Vec4[], radius: number, segments = 12): Float32Arra
     for(let i = 0; i < rim.length; i++) triangle(middle, rim[i], rim[(i + 1) % rim.length]);
   }
 
-  // Spherical caps where the edges meet.
   const radialSteps = 5;
   for(let corner = 0; corner < points.length; corner++) {
     const incident = incidentFaces[corner];
@@ -318,7 +306,6 @@ function roundedMesh(planes: Vec4[], radius: number, segments = 12): Float32Arra
     }
   }
 
-  // A slight bow of the broad X/Z profiles; normals via the inverse Jacobian.
   const bow = OUTLINE_BOW;
   const data = new Float32Array(out.length * VERTEX_FLOATS);
   for(let i = 0; i < out.length; i++) {
@@ -337,7 +324,6 @@ export interface Anchor {
   normal: Vec3
 }
 
-// Ray-mesh intersection — for the sparkle anchors.
 function intersect(vertices: Float32Array, origin: Vec3, direction: Vec3): Anchor {
   let nearest = Infinity, result: Anchor = null;
   const F = VERTEX_FLOATS;
@@ -365,10 +351,6 @@ function intersect(vertices: Float32Array, origin: Vec3, direction: Vec3): Ancho
   return result;
 }
 
-/**
- * Eight sparkle anchors on the rounded mesh: the main one follows the drawn
- * Lottie frame, the rest are rays out of the gem's axis.
- */
 function sparkleAnchors(vertices: Float32Array): Anchor[] {
   const reference = rotation(REFERENCE_PITCH, 0);
   let halfWidth = 0, top = -Infinity;
@@ -395,14 +377,12 @@ function sparkleAnchors(vertices: Float32Array): Anchor[] {
   return anchors;
 }
 
-/** A closed Bezier outline: vertices with incoming and outgoing tangents. */
 interface Outline {
   vertices: Vec2[],
   incoming: Vec2[],
   outgoing: Vec2[]
 }
 
-// Sparkle outlines from GramDiamond.json (Tools/extract_sparkle.py).
 const O = (vertices: Vec2[], incoming: Vec2[], outgoing: Vec2[]): Outline => ({vertices, incoming, outgoing});
 const coreWide = O(
   [[1.3, -80.9], [17.6, -39.5], [38.9, -20.7], [80.3, -3.1], [38.9, 15.7], [17.6, 37], [0, 80.9], [-17.6, 37], [-38.9, 15.7], [-80.3, -3.1], [-38.9, -20.7], [-16.3, -40.8]],
@@ -471,7 +451,6 @@ function sparkleContours(): SparkleContours {
   return {main: new Float32Array(main), small: new Float32Array(small)};
 }
 
-/** Thinned-out vertices — for the gem's silhouette (the lens under it). */
 function thinned(vertices: Float32Array): Vec3[] {
   const seen = new Set<string>();
   const out: Vec3[] = [];
@@ -495,7 +474,6 @@ export interface GemAssets {
 
 let cached: GemAssets = null;
 
-/** Everything the gem computes on the CPU — once per page. */
 export function gemAssets(): GemAssets {
   if(cached) return cached;
   const planes = opticalPlanes();
@@ -506,7 +484,6 @@ export function gemAssets(): GemAssets {
   return cached;
 }
 
-/** The gem's convex hull on screen, in points from the canvas centre. */
 export function gemHull(outline: Vec3[], yaw: number, pitch: number, scale: number): Vec2[] {
   const model = rotation(pitch, yaw);
   const pts = outline.map((v): Vec2 => {

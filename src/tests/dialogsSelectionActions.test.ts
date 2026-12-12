@@ -33,7 +33,6 @@ describe('getDialogsSelectionActions', () => {
     const actions = getDialogsSelectionActions([dialog({self: true}), dialog()]);
     expect(actions.mute).toBeUndefined();
     expect(actions.archive).toBeUndefined();
-    // it can still be pinned and deleted with the rest
     expect(actions).toMatchObject({pin: true, delete: true});
   });
 
@@ -42,10 +41,8 @@ describe('getDialogsSelectionActions', () => {
   });
 
   it('marks unread only what can be marked', () => {
-    // a forum has no unread mark to put back, so a read selection with one in it offers nothing
     expect(getDialogsSelectionActions([dialog(), dialog()])).toMatchObject({read: false});
     expect(getDialogsSelectionActions([dialog(), dialog({forum: true})]).read).toBeUndefined();
-    // ... but it can still be read while it has something unread
     expect(getDialogsSelectionActions([dialog({unread: true}), dialog({forum: true})])).toMatchObject({read: true});
   });
 });

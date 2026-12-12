@@ -5,20 +5,6 @@ import {ChatType} from '@components/chat/chatType';
 import {makeFullMid} from '@appManagers/utils/messages/fullMid';
 import '@helpers/peerIdPolyfill';
 
-/**
- * A chat's history reloaded (a channel's history reset by the server, every store cleared after a gap too long to
- * fetch) asks the server again for the messages the list shows, by their ids, and puts what comes back into their
- * bubbles - deleting a bubble whose message is gone. Those are the history's ids only: the scheduled messages, the
- * welcome messages, the admin log's entries and a static preview have ids of their own store, the same numbers as
- * other messages of the history (or none of it at all). Asked for as the history's, a scheduled message came back as
- * the history's message of the same number and was drawn in its bubble, or as none and its bubble was deleted.
- *
- * In a chat of the history the reload goes to its end: the bubbles of the messages gone are deleted and both ends of
- * the list may load again, so that what came while the client was away is fetched. A chat that is as much like a
- * group as before has no peer change to finish, and calling that "nothing" threw (`false?.()`), so a reload stopped
- * after putting in the messages that came back: the ones gone stayed, and nothing missed was loaded.
- */
-
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 
 beforeAll(async() => {
@@ -33,7 +19,6 @@ function makeHarness(type: ChatType) {
     [makeFullMid(PEER_ID, 4)]: document.createElement('div')
   };
 
-  // * the server's answer for the history's ids 3 and 4: a message of the history numbered 3, and none numbered 4
   const historyMessage = {_: 'message', peerId: PEER_ID, mid: 3, pFlags: {}};
   const reloadMessages = vi.fn(async(_peerId: PeerId, _mids: number[]) => [historyMessage, undefined]);
 

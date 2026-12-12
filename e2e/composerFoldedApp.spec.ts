@@ -1,12 +1,8 @@
 import {expect, Page, test} from '@playwright/test';
 
 /*
- * Without Premium a rich message would not go out as it is, and the folded composer is a plain one: a typed
- * `1. ` stays text. A folded field that holds a rich message (a draft) keeps it, and turns plain again once
- * that is gone — the next chat's field too, which used to stay rich after a chat with a rich draft.
- *
- * It needs a signed-in account WITHOUT Premium where rich messages need it, so like the other signed-in
- * specs it runs against an authorized preview and skips rather than reporting a pass it never made:
+ * Needs a signed-in account WITHOUT Premium where rich messages need it; skips without an authorized preview
+ * rather than reporting a pass it never made:
  *
  *   bash scripts/start-preview.sh --detach    # prints the URL, say http://localhost:9001
  *   PLAYWRIGHT_BASE_URL=http://localhost:9001 npx playwright test e2e/composerFoldedApp.spec.ts
@@ -40,14 +36,13 @@ test.describe('the folded composer without Premium', () => {
   });
 
   test('types `1. ` as text, and is plain in the next chat after one with a rich draft', async({page}) => {
-    // * two chats with a person (or Saved Messages) and no draft: the drafts this test leaves, it takes
-    // * back, and a chat holding one of the account's own is not touched
     const [first, second] = await page.evaluate(async() => {
       const {managers} = (window as any).appImManager;
       const path = '/src/lib/rootScope.ts';
       const myId = (await import(/* @vite-ignore */ path)).default.myId;
       const {dialogs} = await managers.dialogsStorage.getDialogs({filterId: 0, limit: 30});
       const peerIds: number[] = [];
+      // Use chats with empty drafts because the test clears those drafts when it finishes.
       for(const peerId of [myId, ...dialogs.map((dialog: {peerId: number}) => dialog.peerId)]) {
         if(
           peerIds.length < 2 &&
@@ -70,7 +65,6 @@ test.describe('the folded composer without Premium', () => {
     expect(await field(page)).toEqual({text: '1. one', lists: 0});
     await clear(page);
 
-    // * a rich draft is shown as one
     await page.evaluate((richMessage) => {
       (window as any).appImManager.chat.input.setInputValue('', true, false, undefined, richMessage);
     }, RICH_DRAFT);
@@ -80,21 +74,18 @@ test.describe('the folded composer without Premium', () => {
     await type(page, '1. two');
     expect(await field(page)).toEqual({text: '1. two', lists: 0});
 
-    // * the drafts this left go
     await clear(page);
     await open(page, first);
     await clear(page);
   });
 });
 
-// * as a click in the chat list opens it: in the chat already open, whose field goes on to the next chat
 async function open(page: Page, peerId: number) {
   await page.evaluate((peerId) => (window as any).appImManager.setPeer({peerId}), peerId);
   await page.waitForFunction((peerId) => {
     const chat = (window as any).appImManager.chat;
     return chat.peerId === peerId && !chat.setPeerPromise;
   }, peerId, {timeout: 30_000});
-  // * the field has settled on the schema it is to have, and on the chat's draft
   await page.evaluate(() => (window as any).appImManager.chat.input.richMessageInput?.richReady);
   await page.waitForTimeout(500);
 }
@@ -109,7 +100,6 @@ async function clear(page: Page) {
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('Backspace');
   await expect.poll(() => field(page)).toEqual({text: '', lists: 0});
-  // * the draft is saved a moment after the field changes: gone, not left for the next run to find
   await expect.poll(() => page.evaluate(async() => {
     const {chat, managers} = (window as any).appImManager;
     const draft = await managers.appDraftsManager.getDraft(chat.peerId);

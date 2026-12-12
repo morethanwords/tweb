@@ -1,9 +1,6 @@
 import type {ChannelParticipant} from '@layer';
 import {bannedRights} from '@/tests/helpers/bannedRights';
 
-/**
- * One removed from a supergroup or a community: banned from reading it, and no longer in it
- */
 export function makeBannedParticipant(peerId: PeerId): ChannelParticipant.channelParticipantBanned {
   return {
     _: 'channelParticipantBanned',

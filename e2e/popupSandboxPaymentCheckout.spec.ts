@@ -12,13 +12,6 @@ declare global {
   }
 }
 
-/*
- * The invoice checkout: what it shows from saved information, what it says when the payment is
- * refused, that a shipping option the bot no longer offers (or no longer at that price) is not paid
- * for, that it pays with the card chosen last, and what it takes from the provider's own page: a card
- * with a name to show it by, and not the press the user meant for that page.
- */
-
 /** longer than the moment Pay holds presses once a provider's page has gone (`PRESS_HOLD_DURATION`) */
 const PRESS_HOLD_SETTLED = 700;
 
@@ -29,11 +22,9 @@ type FormPatch = {
   savedInfo?: PaymentRequestedInfo | 'fixture',
   nativeParams?: object,
   savedCredentials?: PaymentsPaymentForm.paymentsPaymentForm['saved_credentials'],
-  /** the provider takes the card on a page of its own, at this address, and offers no saving of it */
   url?: string
 };
 
-/** Opens the checkout on the sandbox's invoice, changed by `patch`, and records how it finishes. */
 async function openCheckout(page: Page, patch: FormPatch = {}) {
   await page.evaluate(async(patch) => {
     const popupPath = '/src/components/popups/payment.tsx';
@@ -59,7 +50,6 @@ async function openCheckout(page: Page, patch: FormPatch = {}) {
   return checkout;
 }
 
-/** Serves the provider's own card page at `url`, with `body` in it; its `postSubmit(eventData)` hands a card over. */
 async function routeProviderPage(page: Page, url: string, body: string) {
   await page.route(url, (route) => route.fulfill({
     contentType: 'text/html; charset=utf-8',
@@ -71,7 +61,6 @@ async function routeProviderPage(page: Page, url: string, body: string) {
   }));
 }
 
-/** Counts the messages that reach the page: once it counts one, the checkout has handled it too. */
 async function countPageMessages(page: Page) {
   await page.evaluate(() => {
     window.pageMessages = 0;
@@ -79,11 +68,9 @@ async function countPageMessages(page: Page) {
   });
 }
 
-/** A 2-Step Verification password the saved card asks for; `held` keeps its check waiting until released. */
 async function overridePassword(page: Page, held?: boolean) {
   await page.evaluate(async(held) => {
     const {getMockManagers} = await window.e2eImport('/src/components/popupSandbox/environment.ts');
-    // valid for a minute, as the server gives it
     const tmpPassword = () => ({_: 'account.tmpPassword', tmp_password: new Uint8Array([1]), valid_until: Math.floor(Date.now() / 1000) + 60});
     getMockManagers().override({passwordManager: {
       getState: () => ({_: 'account.password', pFlags: {has_password: true}, hint: ''}),
@@ -98,14 +85,12 @@ const SAVED_CARD: FormPatch['savedCredentials'] = [{_: 'paymentSavedCredentialsC
 const payments = (page: Page) => page.evaluate(() => window.popupSandbox.calls()
 .filter(({manager, method}) => manager === 'appPaymentsManager' && method === 'sendPaymentForm'));
 
-/** Fills in the card form the checkout opened, and waits for it to hand the provider's token over. */
 async function fillCardForm(page: Page) {
   await page.route('https://api.stripe.com/**', (route) => route.fulfill({json: {id: 'tok_sandbox', type: 'card'}}));
   const card = await submitCard(page);
   await expect(card).toHaveCount(0);
 }
 
-/** Types a card into the card form the checkout opened, and presses its button; gives the form back. */
 async function submitCard(page: Page) {
   const card = page.locator('.popup-payment-card.active');
   await expect(card).toBeVisible();
@@ -172,7 +157,6 @@ test('a payment the server refuses says so, and finishes as failed', async({page
   await overrideManagers(page, 'refusePayment');
   const checkout = await openCheckout(page, {invoiceFlags: {}, nativeParams: {publishable_key: 'pk_test_sandbox'}});
 
-  // no card yet: Pay asks for one first
   await checkout.locator('.popup-footer-button').click();
   await fillCardForm(page);
   await expect(checkout.locator('.payment-item-method-row')).toContainText('4242');
@@ -187,7 +171,6 @@ test('a payment the server refuses says so, and finishes as failed', async({page
 
 test('a card chosen after the saved one was declined is the one paid with', async({page}) => {
   await overrideManagers(page, 'refusePayment');
-  // the password stays valid for a minute: it outlives the declined payment
   await overridePassword(page);
   const checkout = await openCheckout(page, {
     invoiceFlags: {},
@@ -197,7 +180,6 @@ test('a card chosen after the saved one was declined is the one paid with', asyn
   const methodRow = checkout.locator('.payment-item-method-row');
   await expect(methodRow).toContainText('1111');
 
-  // the saved card asks for the password, and its bank declines it
   await checkout.locator('.popup-footer-button').click();
   const confirmation = page.locator('.popup-payment-card-confirmation.active');
   await expect(confirmation).toBeVisible();
@@ -206,9 +188,8 @@ test('a card chosen after the saved one was declined is the one paid with', asyn
   const toast = page.locator('.toast');
   await expect(toast).toContainText('Sorry, the payment was declined.');
   await expect(confirmation).toHaveCount(0);
-  await expect(toast).toHaveCount(0); // a click while it is up only closes it
+  await expect(toast).toHaveCount(0);
 
-  // another card is chosen, and paid with
   await methodRow.click();
   await fillCardForm(page);
   await expect(methodRow).toContainText('4242');
@@ -224,7 +205,6 @@ test('a shipping option the bot no longer offers for a new address is not kept',
   const checkout = await openCheckout(page, {savedInfo: 'fixture'});
   const prices = checkout.locator('.payment-item-prices');
 
-  // the first press validates the saved address and asks for a shipping option
   await checkout.locator('.popup-footer-button').click();
   const methods = page.locator('.popup-payment-shipping-methods.active');
   await expect(methods).toBeVisible();
@@ -233,7 +213,6 @@ test('a shipping option the bot no longer offers for a new address is not kept',
   await expect(checkout.locator('.payment-item-row', {hasText: 'Standard delivery'})).toBeVisible();
   await expect(prices).toContainText('Standard');
 
-  // the bot answers the same address again, without that option
   await overrideManagers(page, 'dropStandardShipping');
   await checkout.locator('.payment-item-row', {hasText: 'Sandboxville'}).click();
   const shipping = page.locator('.popup-payment-shipping.active');
@@ -246,7 +225,6 @@ test('a shipping option the bot no longer offers for a new address is not kept',
 });
 
 test('the bot\'s answer to an address form the user has closed is not what the payment goes by', async({page}) => {
-  // the bot holds its answer to the first shipping query, and asks a hundred times more in it
   await page.evaluate(async() => {
     const {getMockManagers} = await window.e2eImport('/src/components/popupSandbox/environment.ts');
     const {validatedRequestedInfo, shippingOptions} = await window.e2eImport('/src/components/popupSandbox/fixtures.ts');
@@ -269,19 +247,16 @@ test('the bot\'s answer to an address form the user has closed is not what the p
   const prices = checkout.locator('.payment-item-prices');
   const pay = checkout.locator('.popup-footer-button');
 
-  // Done in the address form does not finish, so the user closes the form
   await checkout.locator('.payment-item-row', {hasText: 'Sandboxville'}).click();
   const shipping = page.locator('.popup-payment-shipping.active');
   await shipping.locator('.popup-footer-button').click();
   await shipping.locator('.popup-close').click();
   await expect(shipping).toHaveCount(0);
 
-  // Pay validates the saved address itself, and asks for a shipping option
   await pay.click();
   const methods = page.locator('.popup-payment-shipping-methods.active');
   await expect(methods).toBeVisible();
 
-  // the held answer comes while the list is open
   await page.evaluate(() => window.answerHeldShippingQuery());
   await methods.locator('.popup-footer-button').click();
   await expect(methods).toHaveCount(0);
@@ -291,7 +266,6 @@ test('the bot\'s answer to an address form the user has closed is not what the p
   await pay.click();
   await fillCardForm(page);
 
-  // the payment names the validation whose price the checkout shows
   await pay.click();
   await expect.poll(() => page.evaluate(() => window.popupSandbox.calls()
   .find(({method}) => method === 'sendPaymentForm')?.args.slice(2, 4))).toEqual(['sandbox-info', 'standard']);
@@ -317,13 +291,11 @@ test('what the provider\'s page hands over without a title to show it by is not 
   await card.frameLocator('iframe').locator('button').click();
   await expect.poll(() => page.evaluate(() => window.pageMessages)).toBe(5);
 
-  // none of them closed the page or changed the method
   await expect(card).toBeVisible();
   await card.locator('.popup-close').click();
   await expect(card).toHaveCount(0);
   await expect(methodRow).toContainText('Visa *1111');
 
-  // so Pay is still the saved card's, and asks for its password
   await checkout.locator('.popup-footer-button').click();
   await expect(page.locator('.popup-payment-card-confirmation.active')).toBeVisible();
   expect(await payments(page)).toEqual([]);
@@ -331,7 +303,6 @@ test('what the provider\'s page hands over without a title to show it by is not 
 
 test('the payment method\'s name from the provider\'s page is no longer than a method\'s name', async({page}) => {
   const url = 'https://provider.example/pay';
-  // a name of a hundred thousand letters changing direction at every one of them
   await routeProviderPage(page, url, `<button onclick="postSubmit({
     credentials: {type: 'card', token: 'tok_page'},
     title: 'Visa ' + 'אa'.repeat(50000)
@@ -343,7 +314,6 @@ test('the payment method\'s name from the provider\'s page is no longer than a m
   await page.locator('.popup-payment-card.active').frameLocator('iframe').locator('button').click();
   await expect(page.locator('.popup-payment-card')).toHaveCount(0);
   await expect(methodRow).toContainText('Visa אa');
-  // what the row lays out is bounded: a method's name and an ellipsis
   expect((await methodRow.textContent()).length).toBeLessThanOrEqual(100);
 });
 
@@ -362,14 +332,12 @@ test('a card the user takes back by closing its form while it is checked is not 
   await card.locator('.popup-close').click();
   await expect(card).toHaveCount(0);
 
-  // the provider answers once the form is gone
   const answered = page.waitForResponse('https://api.stripe.com/**');
   answerStripe();
   await answered;
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
   await expect(methodRow).not.toContainText('4242');
 
-  // and Pay asks for a card again
   await checkout.locator('.popup-footer-button').click();
   await expect(page.locator('.popup-payment-card.active')).toBeVisible();
   expect(await payments(page)).toEqual([]);
@@ -390,11 +358,9 @@ test('a password prompt closed while the password is checked does not pay when t
   await confirmation.locator('.popup-footer-button').click();
   await expect.poll(() => page.evaluate(() => !!window.answerHeldPasswordCheck)).toBe(true);
 
-  // the user changes their mind
   await confirmation.locator('.popup-close').click();
   await expect(confirmation).toHaveCount(0);
 
-  // the answer comes to the closed prompt: nothing is paid, and the next Pay asks for the password again
   await page.evaluate(() => window.answerHeldPasswordCheck());
   await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
   expect(await payments(page)).toEqual([]);
@@ -415,7 +381,6 @@ test('Pay hands over only the saved information the invoice asks for', async({pa
 });
 
 test('a press meant for the provider\'s page does not press Pay', async({page}) => {
-  // the page takes the card on a click of its button, and its popup goes from over the checkout
   const url = 'https://provider.example/pay';
   await routeProviderPage(page, url, `<button style="position: fixed; inset: 0" onclick="postSubmit({
     credentials: {type: 'card', token: 'tok_page'},
@@ -430,8 +395,6 @@ test('a press meant for the provider\'s page does not press Pay', async({page}) 
   const card = page.locator('.popup-payment-card');
   await card.locator('iframe').contentFrame().locator('button').waitFor();
 
-  // the user keeps clicking where the page's button is, which is where Pay is under it, until the page has gone,
-  // and an Enter meant for the page then reaches the checkout's shortcut for Pay
   do {
     await page.mouse.click(x + width / 2, y + height / 2);
     await page.waitForTimeout(50);
@@ -440,7 +403,6 @@ test('a press meant for the provider\'s page does not press Pay', async({page}) 
   await expect(checkout.locator('.payment-item-method-row')).toContainText('4242');
   expect(await payments(page)).toEqual([]);
 
-  // a press of their own, once they have left the checkout alone for a moment, pays as ever
   await page.waitForTimeout(PRESS_HOLD_SETTLED);
   await pay.click();
   await expect(page.locator('.toast')).toContainText('Sorry, the payment was declined.');

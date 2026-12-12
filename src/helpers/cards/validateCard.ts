@@ -16,7 +16,6 @@ function makeValidationError(code?: string) {
   } : null;
 }
 
-// Luhn algorithm
 function validateCompleteCardNumber(card: string) {
   const t = '0'.charCodeAt(0);
   const n = card.length % 2;

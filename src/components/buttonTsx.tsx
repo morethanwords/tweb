@@ -130,8 +130,6 @@ Button.Icon = (props: {icon: Icon} & Partial<{
   );
 };
 
-// * an icon over a short label, one of a row of equal buttons: the actions in a profile's header or
-// * a gift's, as iOS has them. The row gives them their colours
 Button.Tile = (props: {icon: Icon, text: LangPackKey} & Partial<{
   ref: Ref<HTMLElement>,
   onClick: (e: MouseEvent) => any,

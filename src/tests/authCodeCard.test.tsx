@@ -20,7 +20,6 @@ const mocks = vi.hoisted(() => ({
   monkeys: 0,
   // * the links the card writes into its lines, by when they were made: the language pack is not loaded here
   anchors: [] as (() => void)[],
-  // * what filling the code boxes calls
   onFill: undefined as (code: string) => void
 }));
 
@@ -76,7 +75,6 @@ vi.mock('@/pages/authFlow', () => ({
         cancelCode: mocks.cancelCode
       },
       appStateManager: {pushToState: mocks.pushToState},
-      // * the server's clock, as the tab knows it, is this device's
       apiManager: {getServerTimeOffset: async() => 0}
     },
     navigate: mocks.navigate,
@@ -92,7 +90,6 @@ beforeAll(async() => {
   AuthCodeCard = (await import('@/pages/cards/AuthCodeCard')).default;
 }, 60_000);
 
-// * the next way of sending is offered at once
 const sentCode = (type: SentCode['type'], hash = 'hash-1') => makeSentCode(type, {
   phone_code_hash: hash,
   next_type: {_: 'auth.codeTypeSms'},
@@ -127,7 +124,6 @@ async function mount(code: SentCode) {
   await flush();
 }
 
-/** The card leaves the screen, as it does when the number is edited (the card unmounts) */
 async function leave() {
   dispose();
   dispose = undefined;
@@ -135,13 +131,11 @@ async function leave() {
   mocks.pushToState.mockClear();
 }
 
-/** "Send again" pressed on the card of an SMS code, and the card left before the answer: answer it with that */
 async function resendAndLeave() {
   const answer = deferred<SentCode>();
   mocks.resendCode.mockReturnValue(answer.promise);
 
   await mount(sentCode(SMS));
-  // * the resend line's link is the last one written
   mocks.anchors[mocks.anchors.length - 1]();
   expect(mocks.resendCode).toHaveBeenCalled();
 
@@ -176,13 +170,11 @@ describe('code card: an answer after it has gone', () => {
     .mockResolvedValue(undefined);
 
     await mount(sentCode(EMAIL));
-    // * "Trouble with the email?" asks first, then resets
     mocks.anchors[0]();
     await flush();
     expect(mocks.resetLoginEmail).toHaveBeenCalled();
 
     await leave();
-    // * the reset is pending for an hour
     answer.resolve(sentCode({...EMAIL, reset_pending_date: tsNow(true) + 3600} as SentCode['type'], 'hash-2'));
     await flush();
 
@@ -218,7 +210,6 @@ describe('code card: an answer after it has gone', () => {
 });
 
 describe('code card: the email reset once its date has passed', () => {
-  // * a server whose clock is behind this device's still answers the reset pending, its date past by this clock
   const pending = () => sentCode({...EMAIL, reset_pending_date: tsNow(true) - 60} as SentCode['type']);
 
   it('asks the server again a moment later, not as fast as it answers', async() => {
@@ -227,7 +218,6 @@ describe('code card: the email reset once its date has passed', () => {
     await mount(pending());
     await pause(100);
 
-    // * iOS asks 2 s after the date, Android 1 s
     expect(mocks.resetLoginEmail.mock.calls.length).toBeLessThanOrEqual(1);
   });
 

@@ -12,11 +12,9 @@ const selfPeerId = (1 as UserId).toPeerId(false);
 const userPeerId = (100 as UserId).toPeerId(false);
 const deletedPeerId = (101 as UserId).toPeerId(false);
 const groupPeerId = (200 as ChatId).toPeerId(true);
-// * a chat with comment threads, no forum
 const discussionPeerId = (201 as ChatId).toPeerId(true);
 
 const inputNotifyPeer = (peerId: PeerId) => ({_: 'inputNotifyPeer', peer: {_: 'inputPeerMock', peerId}}) as any;
-// * every answer already given handed over
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 function createManager(options: {invokeApi?: (method: string, params: any) => any} = {}) {
@@ -27,9 +25,7 @@ function createManager(options: {invokeApi?: (method: string, params: any) => an
   Object.assign(manager as any, {
     rootScope: {dispatchEvent},
     apiManager: {
-      // * the method and its params, as they were passed: the options are the dedup's own
       invokeApi: (...args: any[]) => Promise.resolve((invokeApi as any)(...args.slice(0, 2))),
-      // * the real one: a request asked for again while it is on its way joins it
       apiPromisesSingleProcess: {},
       invokeApiSingleProcess: ApiManagerMethods.prototype.invokeApiSingleProcess
     },
@@ -101,8 +97,6 @@ describe('notification exceptions', () => {
       {peerId: userPeerId, muted: true},
       {peerId: (102 as UserId).toPeerId(false), muted: false}
     ]);
-    // * the chats' settings are kept, as the mute state of the chat list reads them, and as updates: their dialogs
-    // * take them too
     expect(manager.isPeerLocalMuted({peerId: userPeerId, respectType: false})).toBe(true);
     expect(saveUpdate).toHaveBeenCalledWith(notifyUpdate(userPeerId, {mute_until: later}));
   });
@@ -112,7 +106,6 @@ describe('notification exceptions', () => {
       invokeApi: () => ({_: 'updates', users: [], chats: [], updates: [notifyUpdate(userPeerId, {mute_until: MUTE_UNTIL})]})
     });
 
-    // * nothing is followed before the list is asked for
     saveUpdate(notifyUpdate((104 as UserId).toPeerId(false), {mute_until: MUTE_UNTIL}));
     expect(exceptionsEvents(dispatchEvent)).toEqual([]);
 
@@ -120,7 +113,6 @@ describe('notification exceptions', () => {
 
     const newPeerId = (105 as UserId).toPeerId(false);
     saveUpdate(notifyUpdate(newPeerId, {mute_until: 0}));
-    // * another type's chat leaves this list alone
     saveUpdate(notifyUpdate(groupPeerId, {mute_until: MUTE_UNTIL}));
     saveUpdate(notifyUpdate(userPeerId, {mute_until: 0}));
     saveUpdate(notifyUpdate(newPeerId, {}));
@@ -167,10 +159,6 @@ const reactionsFromAll: ReactionsNotifySettings = {
   show_previews: true
 };
 
-/**
- * The server: until a reset goes through, muted chats with no sound, an exception, no contact sign-ups and reactions
- * from everyone; the defaults after it. What reaches it before is answered in its own time: as the test releases it
- */
 const withServer = () => {
   let reset = false;
   const answer = (method: string, params: any): any => {
@@ -247,7 +235,6 @@ describe('reset all notifications', () => {
 
     expect(invokeApi).toHaveBeenCalledWith('account.resetNotifySettings');
     const updates = saveUpdate.mock.calls.map(([update]) => update);
-    // * only what had settings of its own is told it has none now
     expect(updates.slice(0, 3)).toEqual([
       notifyUpdate(userPeerId, {}),
       {_: 'updateNotifySettings', peer: {_: 'notifyForumTopic', peer: outputPeer(groupPeerId), top_msg_id: 7}, notify_settings: {_: 'peerNotifySettings'}},
@@ -256,12 +243,10 @@ describe('reset all notifications', () => {
     expect(updates.slice(3).map(({peer}) => peer._).sort()).toEqual(['notifyBroadcasts', 'notifyChats', 'notifyUsers']);
     expect(updates.find(({peer}) => peer._ === 'notifyUsers').notify_settings).toBe(usersDefaults);
 
-    // * a chat still on its way is asked for again
     expect((manager as any).peerSettings.notifyPeer[(106 as UserId).toPeerId(false)]).toBeUndefined();
     expect((manager as any).notifyContactsSignUp).toBeUndefined();
     expect((manager as any).reactionsNotifySettings).toBeUndefined();
 
-    // * the list empties in one go, and the screen hears of the reset last
     expect(exceptionsEvents(dispatchEvent)).toEqual([{key: 'notifyUsers', exceptions: []}]);
     expect(dispatchEvent.mock.calls[dispatchEvent.mock.calls.length - 1]).toEqual(['notify_settings_reset']);
     expect(manager.isPeerLocalMuted({peerId: userPeerId, respectType: false})).toBe(false);
@@ -276,7 +261,6 @@ describe('reset all notifications', () => {
     const muted = manager.updateNotifySettings(inputNotifyPeer(groupPeerId), {_: 'inputPeerNotifySettings', mute_until: MUTE_UNTIL});
     const reactionsSet = manager.setReactionsNotifySettings(reactionsFromAll);
 
-    // * the reset's answer comes first
     const resetting = manager.resetNotifySettings();
     release('account.resetNotifySettings');
     await resetting;
@@ -307,8 +291,6 @@ describe('reset all notifications', () => {
     await tick();
     expect(invokeApi.mock.calls.map(([method]) => method)).toEqual(['account.getNotifySettings', 'account.resetNotifySettings']);
 
-    // * what went out before is answered while the reset is still out: kept until the reset clears it, not asked
-    // * again there and then, where the server may still answer as before the reset
     release('account.getNotifySettings');
     await early;
     expect(invokeApi).toHaveBeenCalledTimes(2);
@@ -324,7 +306,6 @@ describe('reset all notifications', () => {
 
     expect(manager.isPeerLocalMuted({peerId: groupPeerId, respectType: false})).toBe(false);
     expect(manager.isPeerLocalMuted({peerId: userPeerId, respectType: false})).toBe(false);
-    // * sent after the reset, it stands
     expect(manager.isPeerLocalMuted({peerId: discussionPeerId, respectType: false})).toBe(true);
   });
 
@@ -350,7 +331,6 @@ describe('reset all notifications', () => {
     release('account.getNotifySettings');
     await cached;
 
-    // * one edit reads the chat's settings as the reset goes out, the other reads them from here while it is out
     const readOut = manager.editNotifySettings(inputNotifyPeer(groupPeerId), {mute_until: 0});
     const resetting = manager.resetNotifySettings();
     const readHere = manager.editNotifySettings(inputNotifyPeer(userPeerId), {mute_until: 0});
@@ -363,7 +343,6 @@ describe('reset all notifications', () => {
     const writes = invokeApi.mock.calls.filter(([method]) => method === 'account.updateNotifySettings');
     expect(methods.indexOf('account.updateNotifySettings')).toBeGreaterThan(methods.indexOf('account.resetNotifySettings'));
     expect(writes.map(([, {peer}]) => peer.peer.peerId).sort()).toEqual([groupPeerId, userPeerId].sort());
-    // * neither the mute nor the silence the reset cleared travels along
     for(const [, {settings}] of writes) {
       expect(settings).toEqual({_: 'inputPeerNotifySettings', mute_until: 0});
     }
@@ -377,17 +356,14 @@ describe('reset all notifications', () => {
         true
     });
     const peerSettings = (manager as any).peerSettings;
-    // * the types as kept from before the reset
     for(const key of ['notifyUsers', 'notifyChats', 'notifyBroadcasts'] as const) {
       manager.savePeerSettings({key, settings: {_: 'peerNotifySettings', mute_until: MUTE_UNTIL}});
     }
 
     const resetting = manager.resetNotifySettings();
     await tick();
-    // * nothing of the old ones is kept while the new ones are asked for
     expect([peerSettings.notifyUsers, peerSettings.notifyChats, peerSettings.notifyBroadcasts]).toEqual([undefined, undefined, undefined]);
 
-    // * the users' change, pushed after they were asked for, is newer than their answer
     const pushed = {_: 'peerNotifySettings', mute_until: MUTE_UNTIL, show_previews: false} as const;
     saveUpdate({_: 'updateNotifySettings', peer: {_: 'notifyUsers'}, notify_settings: pushed});
     held.get('inputNotifyUsers').resolve({_: 'peerNotifySettings', show_previews: true});
@@ -399,7 +375,6 @@ describe('reset all notifications', () => {
     expect(peerSettings.notifyUsers).toBe(pushed);
     expect(peerSettings.notifyChats).toEqual({_: 'peerNotifySettings'});
     expect(peerSettings.notifyBroadcasts).toBeUndefined();
-    // * the reset is through all the same, and the channels' are asked for at the next read
     expect(dispatchEvent).toHaveBeenLastCalledWith('notify_settings_reset');
     manager.getNotifySettings({_: 'inputNotifyBroadcasts'});
     expect(held.has('inputNotifyBroadcasts')).toBe(true);
@@ -410,7 +385,6 @@ describe('reset all notifications', () => {
     const exceptions = manager.getNotifyExceptions('inputNotifyUsers');
     const resetting = manager.resetNotifySettings();
 
-    // * both answers come at once, the list's first: it is kept, and the reset goes through right after
     release('account.getNotifyExceptions');
     release('account.resetNotifySettings');
     await resetting;
@@ -426,7 +400,6 @@ describe('an answer older than a change made here', () => {
     const {manager, release, saveUpdate} = withServer();
     const exceptions = manager.getNotifyExceptions('inputNotifyUsers');
 
-    // * while the list is out, the muted chat is unmuted here and another one muted elsewhere
     const unmuted = manager.updateNotifySettings(inputNotifyPeer(userPeerId), {_: 'inputPeerNotifySettings', mute_until: 0});
     release('account.updateNotifySettings');
     await unmuted;
@@ -455,7 +428,6 @@ describe('an answer older than a change made here', () => {
 
   test('of a full profile keeps what a reset cleared and what changed since, and is kept otherwise', async() => {
     const {manager, release, saveUpdate} = withServer();
-    // * a profile's own server: every chat muted for good, as before the reset
     const held: (() => void)[] = [];
     const profileManager = new AppProfileManager();
     Object.assign(profileManager as any, {
@@ -485,7 +457,6 @@ describe('an answer older than a change made here', () => {
     const answerProfiles = () => held.splice(0).forEach((release) => release());
     const isMuted = (peerId: PeerId) => manager.isPeerLocalMuted({peerId, respectType: false});
 
-    // * asked before a reset, answered after it
     const beforeReset = getProfile(userPeerId);
     const resetting = manager.resetNotifySettings();
     release('account.resetNotifySettings');
@@ -494,7 +465,6 @@ describe('an answer older than a change made here', () => {
     await beforeReset;
     expect(isMuted(userPeerId)).toBe(false);
 
-    // * asked before the chat's settings changed, answered after; and one with nothing changed since
     const beforeChange = getProfile(userPeerId);
     const unchanged = getProfile(otherPeerId);
     saveUpdate(notifyUpdate(userPeerId, {mute_until: 0}));
@@ -513,7 +483,6 @@ describe('an answer older than a change made here', () => {
       notify_settings: {_: 'peerNotifySettings', mute_until: MUTE_UNTIL}
     });
 
-    // * a page of the list asked for before a reset, answered after it
     const askedAt = manager.getSettingsClock();
     const resetting = manager.resetNotifySettings();
     release('account.resetNotifySettings');
@@ -568,7 +537,6 @@ describe('chat sound', () => {
     expect(manager.isPeerLocalSoundOff({peerId: groupPeerId})).toBe(false);
     expect(manager.isPeerLocalSoundOff({peerId: groupPeerId, threadId: 7})).toBe(true);
     expect(manager.isPeerLocalSoundOff({peerId: groupPeerId, threadId: 8})).toBe(false);
-    // * one's own chat is never notified about
     expect(manager.isPeerLocalSoundOff({peerId: selfPeerId})).toBe(false);
 
     setSettings(manager, {notifyChats: {_: 'peerNotifySettings', other_sound: {_: 'notificationSoundNone'}}});
@@ -600,7 +568,6 @@ describe('chat sound', () => {
     expect(await manager.isPeerSoundOff(thread)).toBe(false);
     await manager.setPeerSoundOff(thread, true);
 
-    // * the thread passed in is left as it was
     expect(thread.threadId).toBe(9);
     const peers = invokeApi.mock.calls.map(([, params]) => params.peer._);
     expect(peers).not.toContain('inputNotifyForumTopic');
@@ -613,7 +580,6 @@ describe('chat sound', () => {
 });
 
 describe('a failed request of the settings', () => {
-  // * the first ask of each method fails, the next ones are answered
   const failFirst = (answers: Record<string, any>) => {
     const failed = new Set<string>();
     return (method: string) => {

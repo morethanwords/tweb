@@ -465,11 +465,9 @@ describe('createSolidMessageBody', () => {
       else setTranslationEnabled(false);
       await Promise.resolve();
 
-      // The chat must still measure the translated layout when it saves its anchor.
       expect(host.textContent).toBe('translated content');
       expect(commits).toHaveLength(1);
       flush();
-      // Solid must finish the DOM change inside the batch, before scroll restoration.
       expect(host.textContent).toBe('original content');
     }
   );

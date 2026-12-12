@@ -28,7 +28,6 @@ export function parseUriParamsLine(line: string) {
   return params;
 }
 
-/** `decodeURIComponent`, or the string as it came when an escape in it is malformed (`%zz`) */
 export function tryDecodeURIComponent(str: string) {
   try {
     return decodeURIComponent(str);

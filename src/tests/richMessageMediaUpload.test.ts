@@ -139,8 +139,6 @@ describe('rich-message media upload', () => {
     expect(type === 'photo' ? savePhoto : saveDoc).toHaveBeenCalledOnce();
   });
 
-  // the composer decided it is a file block (an audio/wav is no music block): it is sent as a file,
-  // not taken back for an audio by its mime type
   test('keeps a file block a file, an audio/wav too', () => {
     const manager = makeDocumentMakingManager({
       mediaTempId: 1,
@@ -159,8 +157,6 @@ describe('rich-message media upload', () => {
     }));
   });
 
-  // the upload's ring stays until messages.uploadMedia answers; a cancel in that time finds no transfer
-  // to stop, and the media must not complete as if nobody had asked
   test('a cancel once the bytes are up gives the media up instead of completing it', async() => {
     const manager = makeDocumentMakingManager();
     const uploadMedia = deferredPromise<MessageMedia>();
@@ -176,7 +172,6 @@ describe('rich-message media upload', () => {
       mediaTempId: 1,
       uploadFilePromises: {},
       apiManager: {invokeApi},
-      // what the ring calls: the real cancel, with no transfer left to stop
       apiFileManager: {cancelDownload: (fileName: string) => ApiFileManager.prototype.cancelDownload.call(fileTransfers, fileName)},
       appPeersManager: {getInputPeerById: () => inputPeer},
       appDocsManager: {saveDoc: (document: Document.document) => document, getDoc: () => ({type: 'audio'})},

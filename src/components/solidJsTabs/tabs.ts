@@ -33,13 +33,7 @@ import type {NotifyException} from '@appManagers/appNotificationsManager';
 import type {AppChatFull} from '@appManagers/appProfileManager';
 
 
-/**
- * The passcode's screen turns the passcode off and sets a new one without asking for it again, so
- * every way there — the Privacy and Security row, the settings search, a `tg://settings/privacy/passcode`
- * link — goes through here, and is asked for the current passcode first while one is set. Resolves with
- * the passcode's screen once it is open, so a search result or a link can point at its control there, or
- * with nothing when the check is given up.
- */
+// Route every passcode settings entry through this check. The settings screen can change or disable the passcode without asking again.
 async function openPasscodeLockTabChecked(slider: SidebarSlider): Promise<SliderSuperTab> {
   if(!appSettings.passcode?.enabled) {
     const tab = slider.createTab(AppPasscodeLockTab);
@@ -57,8 +51,6 @@ async function openPasscodeLockTabChecked(slider: SidebarSlider): Promise<Slider
       const isCorrect = await isMyPasscode(passcode);
       passcode = '';
       if(!isCorrect) throw {};
-      // the check was left while the passcode was being verified (Back, an account switch): it opens
-      // nothing after all
       if(!slider.getHistory().includes(checkTab)) return;
 
       const tab = slider.createTab(AppPasscodeLockTab);
@@ -74,8 +66,6 @@ export const AppPasscodeLockTab = Object.assign(
     title: 'PasscodeLock.Title',
     getComponentModule: () => import('../sidebarLeft/tabs/passcodeLock/mainTab'),
     onOpenAfterTimeout: async function() {
-      // the check that let us in is no step to go back to: Back lands where the passcode was opened
-      // from — Privacy and Security, or the settings search
       const history = this.slider.getHistory();
       const below = history[history.indexOf(this) - 1];
       if(below instanceof AppPasscodeEnterPasswordTab) {
@@ -132,7 +122,6 @@ export const AppNotificationsTab =
 
 export type AppNotificationExceptionsTabPayload = {
   inputKey: 'inputNotifyUsers' | 'inputNotifyChats' | 'inputNotifyBroadcasts',
-  /** the type's exceptions, kept up to date by the Notifications tab under this one */
   exceptions: () => NotifyException[] | undefined
 };
 
@@ -181,15 +170,11 @@ export const AppBusinessHoursTab = Object.assign(
 
 
 type AppBusinessHoursDayTabPayload = {
-  /** Already-formatted weekday name — the header text, not a lang key. */
   dayName: string,
   periods: BusinessPeriod[],
-  /** Earliest minute this day may open at, given how far the previous day runs. */
   min: number,
-  /** Latest minute this day may close at, given when the next day opens. */
   max: number,
   maxPeriodsCount: number,
-  /** Called once, with the day as saved; an unsaved tab reports nothing. */
   onSave: (periods: BusinessPeriod[]) => void
 };
 
@@ -264,7 +249,6 @@ type BusinessEditorTab =
   | typeof AppBusinessChatLinksTab
   | typeof AppBusinessIntroTab;
 
-/** The Business promo feature a free account is shown instead of each editor. */
 function getBusinessEditorFeature(Tab: BusinessEditorTab): PremiumPromoFeatureType {
   if(Tab === AppBusinessHoursTab) return 'business_hours';
   if(Tab === AppBusinessLocationTab) return 'business_location';
@@ -272,11 +256,6 @@ function getBusinessEditorFeature(Tab: BusinessEditorTab): PremiumPromoFeatureTy
   return 'business_intro';
 }
 
-/**
- * Opens one of the Business editors. They save through `account.*Business*`, which a free
- * account is refused, so one gets the Business promo instead of a form that could only fail
- * on save — the way Android gates them.
- */
 export async function openBusinessEditorTab(
   slider: SidebarSlider,
   Tab: BusinessEditorTab
@@ -287,7 +266,6 @@ export async function openBusinessEditorTab(
     return;
   }
 
-  // * the editors differ in their payload alone, which each one's own `getInitArgs` makes
   const tab = slider.createTab(Tab as typeof AppBusinessHoursTab);
   await tab.open(Tab.getInitArgs() as BusinessHoursTabPayload);
   return tab;
@@ -398,8 +376,6 @@ export function getExperimentalInitArgs(): ExperimentalTabPayload {
   };
 }
 
-// * opened by the version under Settings, the way the other clients keep their debug menus out of the way;
-// * eventable, so Settings hears when it closes
 export const AppExperimentalTab = Object.assign(
   scaffoldSolidJSTabEventable<ExperimentalTabPayload>({
     title: 'Experimental.Title',
@@ -427,7 +403,6 @@ export const AppArchivedStickersTab =
   scaffoldSolidJSTab({
     title: 'ArchivedStickers',
     getComponentModule: () => import('../sidebarLeft/tabs/archivedStickers'),
-    // * a first page that does not fill the tab asks for the next one
     onOpenAfterTimeout: function() {
       this.scrollable.onScroll();
     }
@@ -435,11 +410,9 @@ export const AppArchivedStickersTab =
 
 
 export type AppContactsTabOptions = {
-  /** the control the tab points at once it is open - `tg://contacts/sort` names the sort button */
   highlight?: 'sort'
 };
 
-// the tab is mostly opened with nothing to point at
 type AppContactsTabPayload = AppContactsTabOptions | void;
 
 export const AppContactsTab =
@@ -524,8 +497,6 @@ export const AppNewGroupTab =
 (AppNewGroupTab as any).noSame = true;
 
 
-// ─── Privacy sub-tabs (eventable: PrivacySection saves on the tab's destroy event) ───
-
 export const AppPrivacyAboutTab =
   scaffoldSolidJSTabEventable({
     title: 'UserBio',
@@ -600,7 +571,6 @@ export const AppPrivacyGiftsTab =
 type AppActiveSessionsTabPayload = {
   authorizations: Authorization.authorization[];
   connectedBot?: ConnectedBot.connectedBot;
-  /** `account.authorizations.authorization_ttl_days` — 0 while unknown. */
   ttlDays?: number;
 };
 
@@ -612,12 +582,7 @@ export const AppActiveSessionsTab =
 
 type AppSessionTabPayload = {
   authorization: Authorization.authorization;
-  /**
-   * Confirms + terminates the session; resolves to whether it was terminated.
-   * Absent for the current session, which cannot terminate itself.
-   */
   onTerminate?: () => Promise<boolean>;
-  /** Reports a flag flipped through account.changeAuthorizationSettings back to the list. */
   onSettingsChanged?: (authorization: Authorization.authorization) => void;
 };
 
@@ -644,8 +609,6 @@ export const AppActiveWebSessionsTab =
   });
 
 
-// ─── Data and storage + its auto-download sub-tabs (all eventable) ───
-
 export const AppAutoDownloadPhotoTab =
   scaffoldSolidJSTabEventable({
     title: 'AutoDownloadPhotos',
@@ -670,8 +633,6 @@ export const AppDataAndStorageTab =
     getComponentModule: () => import('../sidebarLeft/tabs/dataAndStorage')
   });
 
-
-// ─── Right sidebar ───
 
 type AppRemovedUsersTabPayload =
   | {chatId: ChatId}
@@ -800,7 +761,6 @@ export const AppUserPermissionsTab =
     getComponentModule: () => import('../sidebarRight/tabs/userPermissions')
   });
 
-// Replaces the legacy AppUserPermissionsTab.openTab static.
 export function openUserPermissionsTab(
   slider: SidebarSlider,
   chatId: ChatId,
@@ -890,8 +850,6 @@ export const AppPrivacyAndSecurityTab =
     getComponentModule: () => import('../sidebarLeft/tabs/privacyAndSecurity')
   });
 
-// Preload (appConfig / globalPrivacy / webAuthorizations) read off the constructor
-// by settings.tsx's makeSubTabConfig, matching the old static getInitArgs.
 (AppPrivacyAndSecurityTab as any).getInitArgs = getPrivacyAndSecurityInitArgs;
 
 
@@ -930,8 +888,6 @@ type AppChatInviteLinksTabPayload = {
   p?: ReturnType<typeof getChatInviteLinksInitArgs>
 };
 
-// getInitArgs is read directly (typed) by editChat's navigationTab, so expose it
-// on the constructor via Object.assign rather than an untyped property poke.
 export const AppChatInviteLinksTab = Object.assign(
   scaffoldSolidJSTabEventable<AppChatInviteLinksTabPayload>({
     title: 'InviteLinks',
@@ -1038,8 +994,6 @@ function getChatFoldersInitArgs() {
 
 type AppChatFoldersTabPayload = ReturnType<typeof getChatFoldersInitArgs>;
 
-// getInitArgs is read both via makeSubTabConfig (any-cast) and directly (typed)
-// by foldersSidebarContent, so expose it on the constructor via Object.assign.
 export const AppChatFoldersTab = Object.assign(
   scaffoldSolidJSTab<AppChatFoldersTabPayload>({
     title: 'ChatList.Filter.List.Title',
@@ -1056,8 +1010,6 @@ type AppEditFolderTabPayload = ReturnType<typeof getEditFolderInitArgs> & {
   initFilter?: MyDialogFilter
 };
 
-// getInitArgs (preload) + deleteFolder (called from createFolderContextMenu and
-// chatFolders via the hot-reload guard) are exposed on the constructor.
 export const AppEditFolderTab = Object.assign(
   scaffoldSolidJSTab<AppEditFolderTabPayload>({
     title: 'FilterHeaderEdit',
@@ -1093,7 +1045,6 @@ export const AppMyStoriesTab = Object.assign(
   {getInitArgs: getMyStoriesInitArgs}
 );
 
-// * public stories with a hashtag, or from a place: the title of a place says which of the two it is
 export const AppStoriesSearchTab = scaffoldSolidJSTab<{search: StoriesSearch}>({
   title: ({search}) => search.area ?
     ((search.area as MediaArea.mediaAreaVenue).title ? 'SharedPlace' : 'ChatLocation') :
@@ -1118,8 +1069,6 @@ export const AppArchivedTab =
   });
 
 
-// ── 2FA wizard ──────────────────────────────────────────────────────────────
-
 type AppTwoStepVerificationSetTabPayload = {
   messageFor: 'password' | 'email'
 };
@@ -1136,19 +1085,11 @@ type AppTwoStepVerificationTabPayload = {
   plainPassword?: string
 };
 
-/**
- * Two-Step Verification's screen works with the cloud password it was handed, so while one is set it is
- * entered first, and an unconfirmed recovery email is confirmed first — the same from the Privacy and
- * Security row, the settings search and a `tg://settings/privacy/2sv` link. Resolves with the screen once
- * the password is accepted, so a result or a link can point at its control there, or with nothing when
- * the password step is given up; with the email's confirmation when that comes first.
- */
 async function openTwoStepVerificationTabChecked(slider: SidebarSlider, state: AccountPassword): Promise<SliderSuperTab> {
   if(state.pFlags.has_password) {
     const opened = deferredPromise<SliderSuperTab>();
     let passed = false;
     const checkTab = slider.createTab(AppTwoStepVerificationEnterPasswordTab);
-    // the step goes away once passed too, while the screen is still loading: only giving it up opens nothing
     checkTab.middlewareHelper.onDestroy(() => {
       if(!passed) opened.resolve(undefined);
     });
@@ -1165,7 +1106,6 @@ async function openTwoStepVerificationTabChecked(slider: SidebarSlider, state: A
   if(state.email_unconfirmed_pattern) {
     const tab = slider.createTab(AppTwoStepVerificationEmailConfirmationTab);
     tab.managers.passwordManager.resendPasswordEmail();
-    // the email screen's own module, and its weight, only for the one case that needs it
     const {wrapEmailPattern} = await import('@components/emailVerification');
     await tab.open({
       state,
@@ -1194,7 +1134,6 @@ type AppTwoStepVerificationEnterPasswordTabPayload = {
   state: AccountPassword,
   plainPassword?: string,
   isFirst?: boolean,
-  /** The current password was accepted: Two-Step Verification's screen is opening, and this resolves with it once open. */
   onPassed?: (screen: Promise<InstanceOf<typeof AppTwoStepVerificationTab>>) => void
 };
 

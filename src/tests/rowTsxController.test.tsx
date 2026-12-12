@@ -275,8 +275,6 @@ describe('rowTsxController', () => {
     const middleware = getMiddleware();
     mountController({title: 'Deferred', listenerSetter, middleware: middleware.get()});
 
-    // an owner can stop listening long before it is done rendering (a popup drops its
-    // listeners the moment it starts closing, 250ms before it leaves the DOM)
     listenerSetter.removeAll();
     expect(rippleCleanup).not.toHaveBeenCalled();
 

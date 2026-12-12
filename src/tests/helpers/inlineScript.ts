@@ -12,13 +12,11 @@ const runPlugin = (call: string, input = '') => {
   return execFileSync(process.execPath, ['--no-warnings', '-e', run], {cwd: ROOT, encoding: 'utf8', input});
 };
 
-/** A script index.html inlines (scripts/inline-scripts-plugin.ts), as the page gets it - of a build for the test servers with `testDc` */
 export default function compileInlineScriptForTest(file: string, devVersion = '', testDc = false) {
   const options = JSON.stringify({devVersion, testDc});
   return runPlugin(`plugin.compileInlineScript(${JSON.stringify(file)}, {rootDir: process.cwd(), ...${options}})`);
 }
 
-/** `html` with its inline scripts' placeholders filled in, as the page is served */
 export function inlineScriptsForTest(html: string) {
   return runPlugin('plugin.inlineScripts(input, {rootDir: process.cwd()})', html);
 }

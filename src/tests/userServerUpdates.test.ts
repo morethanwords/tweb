@@ -9,12 +9,6 @@ import pause from '@helpers/schedulers/pause';
 import EventListenerBase from '@helpers/eventListenerBase';
 import startManager from '@/tests/helpers/startManager';
 
-// Two updates about a user the client did not listen for at all:
-// - updateUser ("what the full profile holds changed, ask for it again"): an open profile kept what it had until the
-//   full user ran out on its own; the client's own updateUser after a new profile photo went nowhere either.
-//   Telegram Desktop asks again for a user it loaded fully (api_updates.cpp, mtpc_updateUser -> updateFullForced).
-// - updateUserPhone: a user's new number was never applied (desktop: mtpc_updateUserPhone -> setPhone).
-
 const USER_ID = 10 as UserId;
 
 describe('a user\'s new number', () => {
@@ -58,19 +52,15 @@ describe('a user whose full profile changed', () => {
     const anew = manager.getProfile(USER_ID, true);
     expect(invokeApi).toHaveBeenCalledTimes(2);
 
-    // * the newer answer comes first and is done before the older one comes
     calls[1].deferred.resolve({full_user: {about: 'new'}});
     await expect(anew).resolves.toEqual({about: 'new'});
     calls[0].deferred.resolve({full_user: {about: 'old'}});
 
-    // * whoever asked before gets the newer answer too, and the older one is never saved over it
     await expect(before).resolves.toEqual({about: 'new'});
     expect(saveFullPeerResult).toHaveBeenCalledTimes(1);
   });
 });
 
-// * a profile manager started as the worker starts it, whose requests wait for the test to answer them, a full user's
-// * answer saved as its `full_user`, and the root scope's events heard as the worker hears them
 function makeProfileManager(stubs: {[key: string]: any} = {}) {
   const {calls, invokeApi} = createDeferredCalls();
   const saveFullPeerResult = vi.fn((_peerId: PeerId, result: {full_user: object}) => result.full_user);
@@ -98,12 +88,8 @@ function makeProfileManager(stubs: {[key: string]: any} = {}) {
   return {manager, rootScope, calls, invokeApi, saveFullPeerResult, fullUserCalls};
 }
 
-// A full user asked for before a change of the user made here, and answered after it, held what the change replaced:
-// saved, it put back a deleted photo, the old name, the old block state (the profile asked anew on updateUser is such a
-// request when the change comes while it is on its way)
 describe('a full user asked for before a change of the user made here', () => {
   const note = {_: 'textWithEntities', text: 'note', entities: []} as TextWithEntities;
-  // * each change, and the answer of its own request if it makes one
   const changes: [string, (manager: AppProfileManager) => unknown, unknown][] = [
     ['the photos were deleted', (manager) => manager.deletePhotos(['1']), [1]],
     ['the name changed', (manager) => manager.updateProfile('New'), {_: 'user', id: USER_ID, first_name: 'New', pFlags: {}}],
@@ -114,7 +100,6 @@ describe('a full user asked for before a change of the user made here', () => {
       peer_id: {_: 'peerUser', user_id: USER_ID},
       pFlags: {blocked: true}
     }), undefined],
-    // * what the users manager tells of a user it saved changed: a new number, name, emoji status
     ['the user changed (a new number)', (manager) => (manager as any).rootScope.dispatchEvent('user_update', USER_ID), undefined]
   ];
 

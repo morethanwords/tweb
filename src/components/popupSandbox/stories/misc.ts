@@ -1,9 +1,3 @@
-/*
- * The rest: composer popups, invites, mini apps, verification.
- *
- * Popup modules are imported inside `open()` — see the note in `confirmations.ts`.
- */
-
 import noop from '@helpers/noop';
 import {MESSAGES_ALBUM_MAX_SIZE} from '@appManagers/constants';
 import browserStyles from '@components/browser.module.scss';
@@ -27,7 +21,6 @@ import {
   userFullWithRating
 } from '../fixtures';
 
-// * the AI editor on a draft, as the composer's button opens it; with `savedSendStyle`, the request the chat keeps
 async function openAiEditorStory(ctx: PopupStoryContext, savedSendStyle?: AiSendStyle) {
   const [{openAiEditorPopup}, {default: HotReloadGuard}] = await Promise.all([
     import('@components/popups/aiEditorPopup'),
@@ -44,7 +37,6 @@ async function openAiEditorStory(ctx: PopupStoryContext, savedSendStyle?: AiSend
   }, HotReloadGuard);
 }
 
-/** a PNG of two colours running from its top left corner to `end` */
 async function makeGradientPng(width: number, height: number, [x1, y1]: [number, number], [from, to]: [string, string]) {
   const [{default: canvasToBlob}, {paintBackdrop}] = await Promise.all([
     import('@helpers/canvas/canvasToBlob'),
@@ -64,11 +56,6 @@ async function makeGradientPng(width: number, height: number, [x1, y1]: [number,
   return canvasToBlob(canvas, 'image/png');
 }
 
-/**
- * Photos of `count` shapes and colours, an album's worth or more, named `<name>-<n>.png`: which is which shows at a
- * glance, and each is told from the others by its size
- */
-/** a picture `width` × `height`, as a PNG file named `name` (tests add them to the popups they open) */
 export async function makeSandboxPicture(width: number, height: number, name: string) {
   return new File([await makeGradientPng(width, height, [width, height], ['#2ea6ff', '#5b2ee5'])], name, {type: 'image/png'});
 }
@@ -78,19 +65,16 @@ export async function makeSandboxPhotos(name: string, count: number) {
   const colors: [string, string][] = [['#ff5f6d', '#ffc371'], ['#11998e', '#38ef7d'], ['#2ea6ff', '#5b2ee5'], ['#f7971e', '#ffd200']];
   return Promise.all(Array.from({length: count}, async(_, idx) => {
     const [width, height] = shapes[idx % shapes.length];
-    // * past the shapes, each a few pixels apart: still told from the others by its size
     const extra = Math.floor(idx / shapes.length) * 10;
     const blob = await makeGradientPng(width + extra, height + extra, [width, height], colors[idx % colors.length]);
     return new File([blob], `${name}-${idx + 1}.png`, {type: 'image/png'});
   }));
 }
 
-/** an image more than 20 times as wide as it is tall: no photo to the server */
 export async function makePanorama() {
   return new File([await makeGradientPng(3000, 100, [3000, 0], ['#2ea6ff', '#5b2ee5'])], 'sandbox-panorama.png', {type: 'image/png'});
 }
 
-// * the share popup of a message a mini app prepared
 async function openPreparedMessage(
   ctx: PopupStoryContext,
   result: Partial<Pick<BotInlineResult.botInlineResult, 'title' | 'description'>> &
@@ -103,10 +87,6 @@ async function openPreparedMessage(
   });
 }
 
-/**
- * The chat of `peerId` (the given chat's own by default) whose Send sends, into the mock managers: what the send path
- * asks of its input, answered as an ordinary chat's would
- */
 export function makeSendingChat(chat: any, peerId: PeerId = chat.peerId) {
   return {
     ...chat,
@@ -122,26 +102,22 @@ export function makeSendingChat(chat: any, peerId: PeerId = chat.peerId) {
   };
 }
 
-// * a file of the sandbox's own, as picked under `name`
 async function loadSandboxFile(url: string, name: string, type: string) {
   const response = await fetch(url);
   if(!response.ok) throw new Error('Sandbox media fixture could not be loaded');
   return new File([await response.blob()], name, {type});
 }
 
-/** The attach popup over a chat whose Send sends (makeSendingChat), with `files` to go as `type` */
 async function openSendingAttach(ctx: PopupStoryContext, files: File[], type: 'media' | 'document') {
   const {default: showNewMediaPopup} = await import('@components/popups/newMedia');
   showNewMediaPopup(makeSendingChat(ctx.chat()), files, type);
 }
 
-// * a real photo: a real preview size also exercises the edit/spoiler/delete controls
 async function loadSandboxPhoto(name: string) {
   const {CHAT_INPUT_EDITOR_TEST_MEDIA_URL} = await import('@components/chat/inputEditor/testData');
   return loadSandboxFile(CHAT_INPUT_EDITOR_TEST_MEDIA_URL, name, 'image/jpeg');
 }
 
-// * an animated WebP: two frames of a browser's encoder
 async function loadSandboxAnimation() {
   const {WEBP_PICTURE_URLS} = await import('@/tests/fixtures/webpPictures');
   return loadSandboxFile(WEBP_PICTURE_URLS.animation, 'sandbox-animation.webp', 'image/webp');
@@ -195,7 +171,6 @@ defineStories('Composer & bots', [
     }
   },
   {
-    // an empty file is left out of what is sent, named in a toast (tdesktop's FileIsEmpty)
     id: 'newMedia/empty',
     fixtureOnly: true,
     title: 'Attach media with an empty file',
@@ -205,22 +180,18 @@ defineStories('Composer & bots', [
     }
   },
   {
-    // an album's photos, in the order the user puts them in: one is dragged onto another's place
     id: 'newMedia/album',
     fixtureOnly: true,
     title: 'Attach several photos',
     open: async(ctx) => openSendingAttach(ctx, await makeSandboxPhotos('sandbox-photo', 4), 'media')
   },
   {
-    // more photos than an album holds: an album and a photo of its own after it, a photo going from one to the other
     id: 'newMedia/albums',
     fixtureOnly: true,
     title: 'Attach more photos than an album holds',
     open: async(ctx) => openSendingAttach(ctx, await makeSandboxPhotos('sandbox-photo', MESSAGES_ALBUM_MAX_SIZE + 1), 'media')
   },
   {
-    // files, in the order the user puts them in: one is dragged to another place among them. The last one's name is
-    // too long for its row, cut in the middle
     id: 'newMedia/files',
     fixtureOnly: true,
     title: 'Attach several files',
@@ -231,15 +202,12 @@ defineStories('Composer & bots', [
     ].map((name) => new File([name], name, {type: 'text/plain'})), 'document')
   },
   {
-    // an image more than 20 times as wide as it is tall is no photo to the server: it is shown and sent as a file
     id: 'newMedia/panorama',
     fixtureOnly: true,
     title: 'Attach a photo and a panorama too wide for a photo',
     open: async(ctx) => openSendingAttach(ctx, [await loadSandboxPhoto('sandbox-photo.jpg'), await makePanorama()], 'media')
   },
   {
-    // a photo is one still picture: an animated WebP is shown and sent as a file, keeping its animation, while a still
-    // WebP stays a photo
     id: 'newMedia/animatedWebp',
     fixtureOnly: true,
     title: 'Attach a still WebP and an animated one',
@@ -255,22 +223,17 @@ defineStories('Composer & bots', [
     }
   },
   {
-    // an album holds pictures only: an animated WebP put in place of one of its pictures stays a picture there, of its
-    // first frame
     id: 'newMedia/animatedWebpInAlbum',
     fixtureOnly: true,
     title: 'Replace a picture of an album with an animated WebP',
     open: async(ctx) => {
       const {default: showNewMediaPopup} = await import('@components/popups/newMedia');
       const chat = makeSendingChat(ctx.chat());
-      // * the message being edited as one of a made-up album
       chat.input = {...chat.input, editMessage: {...ctx.message(), grouped_id: 'sandbox-album'}};
       showNewMediaPopup(chat, [await loadSandboxAnimation()], 'media');
     }
   },
   {
-    // a photo for a channel's post, which may be put behind a price: an image too wide for a photo added to it takes
-    // the price off, since a file cannot be paid for
     id: 'newMedia/paidPhoto',
     fixtureOnly: true,
     title: 'Attach a photo to a channel post that can be paid for',
@@ -281,7 +244,6 @@ defineStories('Composer & bots', [
     }
   },
   {
-    // a track is named, and shows its cover, by its own tags
     id: 'newMedia/music',
     fixtureOnly: true,
     title: 'Attach a tagged track',
@@ -290,7 +252,6 @@ defineStories('Composer & bots', [
       const {makeMp3, id3TextFrame, id3PictureFrame} = await import('@/tests/fixtures/taggedMp3');
       const cover = await makeGradientPng(64, 64, [64, 64], ['#ff8a00', '#5b2ee5']);
       const mp3 = makeMp3([
-        // long enough to be cut short before the row's delete button
         id3TextFrame('TIT2', 'Sandbox Song With a Name Too Long for One Row', 1),
         id3TextFrame('TPE1', 'Sandbox Artist', 0),
         id3PictureFrame('image/png', new Uint8Array(await cover.arrayBuffer()))
@@ -308,8 +269,6 @@ defineStories('Composer & bots', [
       showNewMediaPopup(ctx.chat(), [await loadSandboxFile(url, 'sandbox-video.mp4', 'video/mp4')], 'media');
     }
   },
-  // the ⋮ menu offers Archive for an added set; an archived one is offered to be added back. A title is its author's
-  // plain text, but for an @mention: an address in it is no link
   ...(['new', 'added', 'archived', 'addressInTitle'] as const).map((state): Omit<PopupStory, 'group'> => ({
     id: state === 'new' ? 'stickers' : `stickers/${state}`,
     fixtureOnly: true,
@@ -331,7 +290,6 @@ defineStories('Composer & bots', [
             short_name: 'sandbox_stickers',
             count: 1,
             hash: 0,
-            // an archived set keeps its installed_date
             installed_date: state === 'added' || state === 'archived' ? 1700000000 : undefined
           },
           documents: [stickerDocument],
@@ -344,7 +302,6 @@ defineStories('Composer & bots', [
       showStickersPopup({_: 'inputStickerSetShortName', short_name: 'sandbox_stickers'});
     }
   })),
-  // a chat that forbids copying shows the text with nothing to copy it by
   ...[false, true].map((noForwards): Omit<PopupStory, 'group'> => ({
     id: noForwards ? 'translate/noForwards' : 'translate',
     title: noForwards ? 'Translate a message that cannot be copied' : 'Translate a message',
@@ -368,11 +325,8 @@ defineStories('Composer & bots', [
     }
   })),
   {
-    // layer 229 in a page: rows of buttons, buttons inside the text, a folded quote, a compact
-    // table. Read outside a message, only links, copying and profiles act; a callback is inert.
     id: 'instantView/layer229',
     title: 'Instant View — buttons and folded quotes',
-    // a page opens in the in-app browser, not in a popup; the page itself is made up
     surface: `.${browserStyles.Browser}`,
     fixtureOnly: true,
     open: async() => {
@@ -451,7 +405,6 @@ defineStories('Composer & bots', [
     open: (ctx) => openAiEditorStory(ctx)
   },
   {
-    // * opened with a request kept for the chat: on its tab, made on the draft, with "Always use in this chat" on
     id: 'aiEditor/applyOnSend',
     title: 'AI editor — applied on send',
     managers: {
@@ -464,7 +417,6 @@ defineStories('Composer & bots', [
     open: (ctx) => openAiEditorStory(ctx, {proofRead: true})
   },
   {
-    // A local document tests the iframe chrome without booting another Telegram client.
     id: 'webApp/miniApp',
     fixtureOnly: true,
     title: 'Mini app',
@@ -511,7 +463,6 @@ defineStories('Composer & bots', [
     })
   },
   {
-    // * a Mini App's own words, titled with the client's name: the head is the bot's, the title opens the text
     id: 'webApp/alert',
     title: 'Mini app shows a message of its own',
     open: async(ctx) => {
@@ -634,8 +585,6 @@ defineStories('Stars & payments (more)', [
     }
   },
   {
-    // `createPaymentPopup` is the real entry: it resolves the form, then picks the card popup or
-    // the Stars one from its type. Both stories go through it so that choice is exercised too.
     id: 'payment/invoice',
     fixtureOnly: true,
     title: 'Invoice checkout',
@@ -652,8 +601,6 @@ defineStories('Stars & payments (more)', [
     }
   },
   {
-    // Saved shipping information on the account: the rows come filled, and validating them — which
-    // is what hands them to the bot — waits for the user to press Pay.
     id: 'payment/invoiceSavedInfo',
     fixtureOnly: true,
     title: 'Invoice checkout with saved information',
@@ -705,8 +652,6 @@ defineStories('Stars & payments (more)', [
   }
 ]);
 
-// fixture-only: the purchase is made up, and there is no telling which username or number of a
-// live session's peers was bought on Fragment
 defineStories('Profile', (['username', 'phone'] as const).map((type) => ({
   id: `collectibleInfo/${type}`,
   fixtureOnly: true,
@@ -731,10 +676,6 @@ defineStories('Profile', (['username', 'phone'] as const).map((type) => ({
   }
 })));
 
-// the profile a click on a sender's avatar shows: its full peer, and the stories it looks up for the
-// photo (none); the rest of it is the default manager answers
-// * the profile is the sidebar's tab, shared media included: nothing in it, no stories, no channels
-// * like this one
 const peerProfileManagers = (getProfileByPeerId: (peerId: PeerId) => object) => ({
   appProfileManager: {
     getProfileByPeerId,
@@ -797,6 +738,4 @@ defineStories('Profile', [
   }
 ]);
 
-// The sandbox reloads on an edit anyway (watchForEdits). Accepting here keeps an edit of a popup this story imports
-// from climbing through the story to the app's root once the sandbox has been opened on the dev server.
 if(import.meta.hot) import.meta.hot.accept();

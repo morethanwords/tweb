@@ -70,8 +70,7 @@ export default class SuperStickerRenderer {
 
     element.middlewareHelper ??= middleware ? middleware.create() : getMiddleware();
 
-    // * This will wrap only a thumb
-    /* !doc.animated &&  */ wrapSticker({
+     wrapSticker({
       doc,
       div: element,
       lazyLoadQueue: this.regularLazyLoadQueue,
@@ -113,7 +112,6 @@ export default class SuperStickerRenderer {
   }
 
   private checkAnimationContainer = (element: HTMLElement, visible: boolean) => {
-    // console.error('checkAnimationContainer', div, visible);
     const players = animationIntersector.getAnimations(element);
     players.forEach((player) => {
       if(!visible) {
@@ -134,7 +132,6 @@ export default class SuperStickerRenderer {
     element.middlewareHelper ??= getMiddleware();
     element.middlewareHelper.clean();
 
-    // console.log('processVisibleDiv:', element);
     const promise = wrapSticker({
       doc,
       div: element,
@@ -151,7 +148,6 @@ export default class SuperStickerRenderer {
     }).then(({render}) => render);
 
     promise.then(() => {
-      // clearTimeout(timeout);
       this.checkAnimationContainer(element, this.lazyLoadQueue.intersector.isVisible(element));
     }, noop);
 
@@ -161,9 +157,6 @@ export default class SuperStickerRenderer {
       });
     }
 
-    /* let timeout = window.setTimeout(() => {
-      console.error('processVisibleDiv timeout', div, doc);
-    }, 1e3); */
     return promise;
   };
 
@@ -171,24 +164,16 @@ export default class SuperStickerRenderer {
     const docId = element.dataset.docId;
     const doc = await this.managers.appDocsManager.getDoc(docId);
 
-    // the await above is a real worker round-trip - the cell may be back on
-    // screen; demolishing it now would yank a live canvas (visible blink).
-    // Bail and leave the old player alive - the visible flip that brought the
-    // cell back already queued processVisible, which cleans and re-wraps. The
-    // dropdown 'closed' sweep clears visibility synchronously before these
-    // continuations run, so it still demolishes hidden cells.
+    // the await was a real worker round-trip and the cell may be back on screen: bail and leave the old player alive,
+    // the visible flip that brought it back already queued processVisible; the dropdown 'closed' sweep clears visibility first, so hidden cells are still demolished
     if(this.lazyLoadQueue.intersector.isVisible(element)) {
       return;
     }
 
-    // console.log('STICKER INvisible:', /* div,  */docId);
     this.checkAnimationContainer(element, false);
 
     element.middlewareHelper?.clean();
-    // no replaceChildren - the thumb re-wrap adopts the dead canvas (pixels
-    // retained) as its bottom layer and retires it only under the decoded
-    // preview img (replacePreviousMedia), so a mis-timed demolition can never
-    // produce an empty/silhouette frame
+    // no replaceChildren: the thumb re-wrap adopts the dead canvas (pixels retained) as its bottom layer, so a mis-timed demolition cannot produce an empty frame
     this.renderSticker(doc, element as HTMLDivElement);
   };
 }

@@ -5,14 +5,9 @@ import {makeFileSendingManager, makeUpdates, peerId} from '@/tests/helpers/messa
 import makePhoto from '@/tests/mocks/photo';
 import type {InputFile, InputMedia, Photo} from '@layer';
 
-// A video sent for Stars goes as paid media: inputMediaPaidMedia around the uploaded document. The thumbnail and the
-// cover chosen for it belong to that document, as they do in a paid album - the paid media around it has no such
-// fields, and what is put there never reaches the server.
-
 const COVER = makePhoto(9);
 
 function setup() {
-  // * every upload, the video's and its thumbnail's, is done at once
   const uploaded: InputFile.inputFile[] = [];
   const upload = vi.fn(({file}: {file: Blob}) => {
     const inputFile: InputFile.inputFile = {_: 'inputFile', id: uploaded.length, parts: 1, name: file.type, md5_checksum: ''};

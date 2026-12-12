@@ -1,9 +1,3 @@
-/*
- * A canvas over a box taller than a band is cut into bands of 1920 css px, and a band has its pixels only while it is
- * near what its scrollable shows: within one more of what it shows above and below. The observer here is a fake the
- * test answers.
- */
-
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 
 import fakeAppWindowObservers, {FakeAppWindowObserver} from '@/tests/helpers/fakeAppWindowObservers';
@@ -35,10 +29,8 @@ afterEach(() => {
   observers.length = 0;
 });
 
-/** the elements the observer watches, top to bottom */
 const watched = (observer: FakeAppWindowObserver) => [...observer.observed] as HTMLElement[];
 
-/** the observer says which bands are in sight */
 const answer = (observer: FakeAppWindowObserver, near: Record<number, boolean>) => {
   const elements = watched(observer);
   observer.callback(Object.entries(near).map(([index, isIntersecting]) => ({target: elements[+index], isIntersecting})));

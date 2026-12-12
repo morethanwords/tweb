@@ -17,35 +17,15 @@
     overflow: hidden;
     box-shadow: var(--section-box-shadow);
 
-    // * the AI button stands over Send from the third line, where the field alone is too short for the two
     &.has-ai-editor-button {
       min-height: 5.75rem;
     }
-
-    // &:before {
-    //   content: " ";
-    //   position: absolute;
-    //   height: 1px;
-    //   top: 0;
-    //   left: 0;
-    //   right: 0;
-    //   background-color: var(--border-color);
-    //   opacity: 0;
-
-    //   @include animation-level(2) {
-    //     transition: opacity var(--transition-standard-in);
-    //   }
-    // }
-
-    // &.has-border-top:before {
-    //   opacity: 1;
-    // }
   }
 
   &-inputs {
     --imc-padding-inline-start: .125rem;
     --imc-padding-inline-end: .125rem;
-    // * not the container's: grown for the AI button, it would keep the field tall enough to keep it
+    // not the container's: grown for the AI button, it would keep the field tall enough to keep it
     min-height: var(--height);
     max-height: inherit;
   }
@@ -54,7 +34,6 @@
     max-height: inherit !important;
   }
 
-  // * a signed count, `(-8)`: it reads left to right in any layout
   &-limit {
     direction: ltr;
     unicode-bidi: isolate;
@@ -75,7 +54,6 @@
     }
   }
 
-  // * round, as the chat's Send; a price widens it into a pill
   &-confirm {
     --size: 2.5rem;
     flex: 0 0 auto;
@@ -103,7 +81,6 @@
       }
     }
 
-    // * the chat's Send plane: its size and the nudge that centres it by eye
     &-icon {
       font-size: 1.375rem;
       margin-inline-start: -3px;
@@ -126,7 +103,6 @@
     margin-inline-start: .25rem;
   }
 
-  // * in the corner, over Send
   &-ai-button {
     top: .25rem;
     inset-inline-end: .25rem;

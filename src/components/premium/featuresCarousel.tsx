@@ -27,12 +27,10 @@ export type FeaturesCarouselProps = {
   premiumPromo: HelpPremiumPromo,
   managers: AppManagers,
   middleware: Middleware,
-  /** The feature whose slide is on screen. */
   selected: PremiumPromoFeatureType,
   onSelect: (feature: PremiumPromoFeatureType) => void
 };
 
-/** A slide is "framed" (phone mockup / sticker stack) rather than a plain content sheet. */
 export const isFramedFeature = (feature: PremiumPromoFeature) => (
   !!feature.videoPosition || feature.type === 'premium-stickers'
 );
@@ -72,9 +70,6 @@ export default function FeaturesCarousel(props: FeaturesCarouselProps) {
     props.onSelect(feature.feature);
   };
 
-  // Clicking the left/right half of the stage steps through the features, the way
-  // tapping the edges of a story does: the half toward the inline end goes forward,
-  // the left one in a right-to-left layout.
   const onStageClick = (e: MouseEvent) => {
     const rect = containerEl.getBoundingClientRect();
     const toEnd = ((rect.left + rect.width / 2) < e.clientX) !== isElementRTL(containerEl);
@@ -112,15 +107,11 @@ function Slide(props: {
   premiumPromo: HelpPremiumPromo,
   managers: AppManagers,
   middleware: Middleware,
-  /** On screen or next to it — see {@link DeviceFrame}. */
   near: boolean
 }) {
-  // The feature a slide renders never changes, so its content is built once.
   const feature = props.feature;
   const framed = isFramedFeature(feature);
   const scrolls = feature.type === 'limits' || feature.type === 'upgraded-stories';
-  // Neither a mockup nor one of the built-in content types: the promo carries no
-  // video for it, so the slide is just its title and subtitle.
   const bare = !framed && !feature.type;
 
   const [scrollTop, setScrollTop] = createSignal(0);
@@ -191,16 +182,9 @@ function Slide(props: {
   );
 }
 
-/** Thumbnail size asked for: the screen area of the mockup, roughly. */
 const POSTER_BOX_WIDTH = 300;
 const POSTER_BOX_HEIGHT = 450;
 
-/**
- * The Android phone mockup with the promo video playing inside it. The video's
- * blurred thumbnail fills the screen from the first frame. The sharper thumbnail
- * and the video itself load once the slide is on screen or next to it, so a swipe
- * finds them ready — Android's pager keeps its neighbours built the same way.
- */
 function DeviceFrame(props: {
   feature: PremiumPromoFeature,
   middleware: Middleware,
@@ -270,7 +254,6 @@ function DeviceFrame(props: {
   );
 }
 
-/** The rotating stack of premium stickers — kept imperative, it animates itself. */
 function StickersStage(props: {managers: AppManagers}) {
   let stage!: HTMLDivElement;
 
@@ -282,19 +265,11 @@ function StickersStage(props: {managers: AppManagers}) {
   return <div ref={stage} />;
 }
 
-/** How many dots the row shows at most; the rest scroll in as the active one moves. */
 const DOTS_VISIBLE = 7;
 
-/**
- * The row of dots under the stage. With more features than fit, it is a window of
- * {@link DOTS_VISIBLE} that keeps the active dot in its middle (stopping at either
- * end of the list), and a window edge with more dots beyond it tapers off — so the
- * active dot is never one of the shrunk ones.
- */
 function Dots(props: {
   features: PremiumPromoFeature[],
   index: number,
-  /** The slides, which the dots are the tabs of. */
   panels: HTMLElement,
   onSelect: (featureIndex: number) => void
 }) {

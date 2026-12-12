@@ -1,11 +1,7 @@
-// A start handed the passcode's key over a reload - a switch of accounts, a sign-out, the slots moved by another worker
-// of the site - takes it instead of asking for the passcode, only while the key still opens what the passcode keeps:
-// another tab may have changed the passcode since it was handed over.
 import {IDBFactory} from 'fake-indexeddb';
 import {encryptForTest, fakeEncryptionKey, setUpFakeIndexedDB} from '@/tests/helpers/fakeLocalEncryption';
 
 const tab = vi.hoisted(() => ({
-  // * what the tab asks its worker
   asked: [] as string[],
   saved: [] as CryptoKey[]
 }));
@@ -19,7 +15,6 @@ vi.mock('@lib/apiManagerProxy', () => ({
     }
   }
 }));
-// * a key's bytes are its id
 vi.mock('@lib/passcode/keyStore', async() => {
   const {fakeEncryptionKey} = await import('@/tests/helpers/fakeLocalEncryption');
   return {
@@ -37,10 +32,6 @@ const OLD_KEY = 7;
 const NEW_KEY = 9;
 const handOver = (keyId: number) => btoa(String.fromCharCode(...new Uint8Array(32).fill(keyId)));
 
-/**
- * The tab's page starts, handed the key `handedOver`, with the encrypted store keeping what it keeps under `keptUnder`
- * (none: nothing kept): whether it asks for the passcode, and the keys it takes
- */
 async function start(handedOver: number, keptUnder?: number) {
   vi.resetModules();
   setUpFakeIndexedDB();
@@ -57,7 +48,6 @@ async function start(handedOver: number, keptUnder?: number) {
     await new IDBStorage(getCommonDatabaseState(), 'localStorage__encrypted').save('data', kept);
   }
 
-  // * the page before this one hands the key over, this one takes it out of the tab's storage as it starts
   (await import('@lib/passcode/keyHandoff')).writeEncryptionKeyHandoff(handOver(handedOver));
   vi.resetModules();
   const {default: PasscodeLockScreenController} = await import('@components/passcodeLock/passcodeLockScreenController');

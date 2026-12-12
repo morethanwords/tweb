@@ -32,7 +32,6 @@
   --wrapper-padding: -4px;
   background-color: var(--surface-color);
   position: relative;
-  //height: 100%;
   border-radius: $border-radius-big;
   width: 100%;
   max-width: 100%;
@@ -68,12 +67,6 @@
         animation: drop-outline-move .5s linear infinite;
         stroke: var(--primary-color);
       }
-
-      /* .drop.is-dragover.backwards & {
-        //animation: drop-outline-backwards-move .5s linear forwards;
-        animation-direction: reverse;
-        animation-fill-mode: forwards;
-      } */
     }
   }
 

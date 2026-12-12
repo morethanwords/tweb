@@ -2,10 +2,8 @@ import {vi} from 'vitest';
 import GroupCallConnectionInstance from '@lib/calls/groupCallConnectionInstance';
 import makeSpyLogger from '@/tests/helpers/spyLogger';
 
-/** The microphone's source the join announces (what processMediaSection makes of our audio section) */
 export const JOIN_AUDIO_SOURCE = 777;
 
-/** What processMediaSection gives for our microphone's section of the offer the join is read from */
 export function mainAudioChannel() {
   return {
     entry: {type: 'audio'},
@@ -16,7 +14,6 @@ export function mainAudioChannel() {
   };
 }
 
-/** fixLocalOffer leaving the offer as it is: our microphone's section alone */
 export function localOfferWithAudio({offer}: {offer: RTCSessionDescriptionInit}) {
   return {
     offer,

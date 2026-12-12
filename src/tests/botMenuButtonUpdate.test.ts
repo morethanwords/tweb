@@ -2,7 +2,6 @@ import '@helpers/peerIdPolyfill';
 import type {BotMenuButton, Update} from '@layer';
 import {BOT_ID, makeBotFullWithMenuButton, makeProfileManager, webAppMenuButton} from '@/tests/helpers/profileManager';
 
-/** The profile manager as it starts, with a bot's full profile cached or not */
 async function setup(withProfile: boolean) {
   const {manager, dispatchEvent, updateListeners} = await makeProfileManager(BOT_ID.toPeerId(false));
   const userFull = makeBotFullWithMenuButton({_: 'botMenuButtonCommands'});
@@ -12,7 +11,6 @@ async function setup(withProfile: boolean) {
   return {
     userFull,
     dispatchEvent,
-    // * as the server sends it when the bot changes its menu button
     updateMenuButton: (button: BotMenuButton) => updateListeners.updateBotMenuButton?.({_: 'updateBotMenuButton', bot_id: BOT_ID, button} as Update)
   };
 }

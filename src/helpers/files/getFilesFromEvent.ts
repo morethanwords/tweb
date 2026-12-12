@@ -26,10 +26,6 @@ export default async function getFilesFromEvent(e: ClipboardEvent | DragEvent, o
               await new Promise((resolve, reject) => entry.file(resolve, (err: any) => resolve(itemFile)))
           );
 
-        /* if(!onlyTypes) {
-          console.log('getFilesFromEvent: got file', item, file);
-        } */
-
         if(!file) return;
         out.push(file);
       }
@@ -62,10 +58,6 @@ export default async function getFilesFromEvent(e: ClipboardEvent | DragEvent, o
     // * not push(...slot): a big folder is more arguments than a call takes
     return slots.flat();
   }
-
-  /* if(!onlyTypes) {
-    console.log('getFilesFromEvent: got files:', e, files);
-  } */
 
   return files;
 }

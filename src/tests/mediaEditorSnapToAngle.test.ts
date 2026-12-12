@@ -23,7 +23,6 @@ describe('snapToAngle', () => {
   });
 
   it('projects onto the snapped ray instead of keeping the drag length', () => {
-    // the perpendicular part of the drag must not make the line longer — [304, 100] if it did
     expect(round(snapToAngle(from, [300, 140]))).toEqual([300, 100]);
   });
 

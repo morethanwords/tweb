@@ -124,7 +124,6 @@ async function pipeline(options = {}) {
       visible = false
     } = options;
     const outputDir = path.resolve(options.outputDir ? getAbsolutePath(options.outputDir) : DEFAULT_OPTIONS.outputDir);
-    // prepare stage
     logger('Preparing...');
     if(!icons || !icons.length) {
       if(whenFinished) {
@@ -136,11 +135,6 @@ async function pipeline(options = {}) {
       throw new Error('Please config a valid selection file path.');
     }
     const absoluteSelectionPath = getAbsolutePath(selectionPath);
-    // checkDuplicateName({
-    //   selectionPath: absoluteSelectionPath,
-    //   icons,
-    //   names,
-    // }, forceOverride);
     fs.rmSync(outputDir, {recursive: true, force: true});
     fs.mkdirSync(outputDir, {recursive: true});
 
@@ -150,7 +144,6 @@ async function pipeline(options = {}) {
     await page.goto('https://icomoon.io/app/#/select');
     await page.waitForSelector(PAGE.IMPORT_CONFIG_BUTTON, {state: 'attached'});
     logger('Dashboard is visible, going to upload config file');
-    // remove init set
     await page.click(PAGE.MENU_BUTTON);
     await page.click(PAGE.REMOVE_SET_BUTTON);
 
@@ -170,12 +163,6 @@ async function pipeline(options = {}) {
     }
 
     const selection = readJSON(selectionPath);
-    /* if (selection.icons.length === 0) {
-      logger('Selection icons is empty, going to create an empty set');
-      await page.click(PAGE.MAIN_MENU_BUTTON);
-      await page.waitForSelector(PAGE.NEW_SET_BUTTON, { visible: true });
-      await page.click(PAGE.NEW_SET_BUTTON);
-    } */
 
     await page.click(PAGE.MENU_BUTTON);
     const iconInput = await page.waitForSelector(PAGE.ICON_INPUT, {state: 'attached'});
@@ -266,45 +253,8 @@ async function pipeline(options = {}) {
     await fillInput(PAGE.BASELINE_HEIGHT_INPUT, selection.preferences.fontPref.metrics.baseline);
     await fillInput(PAGE.WHITESPACE_WIDTH_INPUT, selection.preferences.fontPref.metrics.whitespace);
 
-    // await sleep(100000);
     await page.click(PAGE.CLOSE_OVERLAY);
-    // (await page.waitForSelector(PAGE.FONT_NAME_INPUT)).;
 
-    // if(names.length) {
-    //   logger('Changed names of icons');
-    //   // sleep to ensure indexedDB is ready
-    //   await sleep(1000);
-    //   await page.evaluate(names => {
-    //     const request = indexedDB.open('IDBWrapper-storage', 1);
-    //     request.onsuccess = function() {
-    //       const db = request.result;
-    //       const tx = db.transaction('storage', 'readwrite');
-    //       const store = tx.objectStore('storage');
-    //       const keys = store.getAllKeys();
-    //       keys.onsuccess = function() {
-    //         let timestamp;
-    //         keys.result.forEach(function(key) {
-    //           if (typeof key === 'number') {
-    //             timestamp = key;
-    //           }
-    //         });
-    //         const main = store.get(timestamp);
-    //         main.onsuccess = function() {
-    //           const data = main.result;
-    //           for (let i = 0; i < names.length; i++) {
-    //             data.obj.iconSets[0].selection[i].name = names[i];
-    //           }
-    //           store.put(data);
-    //         };
-    //       };
-    //     };
-    //   }, names);
-    // }
-
-    // // sleep to ensure the code was executed
-    // await sleep(1000);
-    // // reload the page let icomoon read latest indexedDB data
-    // await page.reload();
     await sleep(2000);
 
     await page.waitForSelector(PAGE.DOWNLOAD_BUTTON, {state: 'attached'});
@@ -318,7 +268,6 @@ async function pipeline(options = {}) {
     logger('Successfully downloaded, going to unzip it.');
     await page.close();
     await browser.close();
-    // unzip stage
     unzip(zipPath, outputDir);
     fs.rmSync(zipPath);
     logger(`Finished. The output directory is ${outputDir}.`);

@@ -4,7 +4,6 @@ import type {StorySettings} from '@components/popups/storySettings';
 import rootScope from '@lib/rootScope';
 import {storyItem as fixtureStory} from '@components/popupSandbox/fixtures';
 
-// Keep a local draft so reopening the story demonstrates saving and cancelling.
 let saved: Partial<StorySettings>;
 let published: StorySettings;
 
@@ -54,6 +53,4 @@ defineStories('Stories', [
   }
 ]);
 
-// The sandbox reloads on an edit anyway (watchForEdits). Accepting here keeps an edit of a popup this story imports
-// from climbing through the story to the app's root once the sandbox has been opened on the dev server.
 if(import.meta.hot) import.meta.hot.accept();

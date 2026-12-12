@@ -63,7 +63,6 @@ export default class ChatSearch {
 
     this.inputSearch = new InputSearch({placeholder: 'Search'});
 
-    // Results
     this.results = document.createElement('div');
     this.results.classList.add('chat-search-results', 'chatlist-container');
 
@@ -96,10 +95,8 @@ export default class ChatSearch {
     );
     this.appSearch.beginSearch(this.chat.peerId, this.chat.threadId);
 
-    // appImManager.topbar.parentElement.insertBefore(this.results, appImManager.bubblesContainer);
     this.chat.bubbles.container.append(this.results);
 
-    // Footer
     this.footer = document.createElement('div');
     this.footer.classList.add('chat-search-footer');
 
@@ -130,7 +127,6 @@ export default class ChatSearch {
 
     this.topbar.container.parentElement.insertBefore(this.footer, chat.input.chatInput);
 
-    // Append container
     this.element.append(this.backBtn, this.inputSearch.container);
 
     this.topbar.container.classList.add('hide-pinned');

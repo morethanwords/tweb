@@ -23,7 +23,7 @@ describe('passcode key as bytes', () => {
     const key = await deriveEncryptionKey('2580', salt);
     const other = await deriveEncryptionKey('1470', salt);
     const bytes = await toLocalDataKeyBytes(key);
-    expect(await toLocalDataKeyBytes(key)).toBe(bytes); // * exported once per key
+    expect(await toLocalDataKeyBytes(key)).toBe(bytes);
 
     const encrypted = (await encryptLocalData({key: bytes, data: plain.slice()})).value as Uint8Array;
     const decrypted = (await decryptLocalData({key, encryptedData: encrypted.slice()})).value;

@@ -30,11 +30,6 @@ export default async function computeSRP(password: string, state: AccountPasswor
   const p = bigIntFromBytes(algo.p);
   const g = bigInt(algo.g);
 
-  // * Validate the server-supplied {p, g} exactly like tdlib's
-  // * DhHandshake::check_config — PasswordManager runs it in BOTH
-  // * get_input_check_password (checking a password) and calc_password_srp_hash
-  // * (setting a new one). p must be the known 2048-bit safe prime and g a valid
-  // * generator for it; otherwise a malicious server could weaken the exchange.
   verifyDhPrimeAndGenerator(algo.p, algo.g);
 
   const pw_hash = await makePasswordHash(password, algo.salt1, algo.salt2);
@@ -50,15 +45,11 @@ export default async function computeSRP(password: string, state: AccountPasswor
 
   const v = g.modPow(x, p);
 
-  // * https://core.telegram.org/api/srp#setting-a-new-2fa-password
   if(isNew) {
     const bytes = bigIntToBytes(v);
     return padArray(bytes, 256);
   }
 
-  // * Validate srp_B exactly like tdlib get_input_check_password: 0 < B < p and
-  // * 248 <= len(B) <= 256. A degenerate B (0, p, or wildly sized) from a
-  // * compromised server would otherwise be used blindly.
   if(state.srp_B.length < 248 || state.srp_B.length > 256) {
     throw new Error('[SRP] invalid srp_B length: ' + state.srp_B.length);
   }
@@ -77,27 +68,17 @@ export default async function computeSRP(password: string, state: AccountPasswor
 
   const k_v = k.multiply(v).mod(p);
 
-  // * Generate the ephemeral secret a from fresh LOCAL CSPRNG bytes (256 bytes =
-  // * 2048 bits), exactly like tdlib's Random::secure_bytes(2048 / 8). The old
-  // * code derived a from the SERVER-provided state.secure_random, which both
-  // * leaked our secret exponent to the server and was constant across the
-  // * (now-removed) retry loop, so the loop could never pick a different a.
+  // From fresh local CSPRNG bytes, never the server's state.secure_random: that leaked the exponent to the server.
   const a = bigIntFromBytes(randomBytes(256));
   const A = g.modPow(a, p);
 
-  // * A must be zero-padded to 256 bytes (big-endian), exactly like tdlib's
-  // * `A_bn.to_binary(256)`. The server normalizes A to 256 bytes before hashing
-  // * u and M1, so an unpadded A (whenever g^a mod p happens to have a leading
-  // * zero byte, ~1/256 of the time) made the M1 we send mismatch the server's —
-  // * a correct password was then rejected at random.
+  // A is zero-padded to 256 bytes: the server hashes it normalized, so an unpadded A (leading zero byte, ~1/256) made M1 mismatch.
   const a_for_hash = padArray(bigIntToBytes(A), 256);
 
   const s = await cryptoWorker.invokeCrypto('sha256', bufferConcats(a_for_hash, b_for_hash));
   const u = bigIntFromBytes(s);
 
-  // * g_b = (B - k*v) mod p, kept non-negative by adding p first when B <= k*v.
-  // * big-integer's .mod() can return a negative remainder, so this explicit
-  // * pre-add is load-bearing — it mirrors tdlib's `if (t < 0) t += p`.
+  // big-integer's .mod() can return a negative remainder: the pre-add of p is load-bearing (tdlib `if (t < 0) t += p`).
   let g_b: bigInt.BigInteger;
   if(!B.greater(k_v)) {
     g_b = B.add(p);

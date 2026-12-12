@@ -5,9 +5,6 @@ import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import PeersStorage from '@lib/storages/peers';
 import noop from '@helpers/noop';
 
-/**
- * A users manager as the contacts see it: its own state, the server behind `invokeApi`, peers kept by a stub
- */
 export function makeContactsManager() {
   const manager = new AppUsersManager();
   const invokeApi = vi.fn();
@@ -22,10 +19,6 @@ export function makeContactsManager() {
   return {manager, invokeApi};
 }
 
-/**
- * What saving a peer reaches outside its manager (users' or chats'), stubbed: the worker's message port, the storage
- * and peer retention (none is kept); the events the manager dispatches are caught in the `dispatchEvent` returned
- */
 export function stubPeerSaving(manager: object) {
   vi.spyOn(MTProtoMessagePort, 'getInstance').mockReturnValue({invokeVoid: vi.fn()} as any);
   const dispatchEvent = vi.fn();
@@ -36,9 +29,6 @@ export function stubPeerSaving(manager: object) {
   return dispatchEvent;
 }
 
-/**
- * A contacts manager that can save users (`stubPeerSaving`)
- */
 export function makeUserSavingManager() {
   const {manager, invokeApi} = makeContactsManager();
   const dispatchEvent = stubPeerSaving(manager);
@@ -46,10 +36,6 @@ export function makeUserSavingManager() {
   return {manager, invokeApi, dispatchEvent};
 }
 
-/**
- * The users manager started as the app starts it (`after`): the users kept on disk (`stored`) saved, with the `state`
- * given; the updates and events it listens to are the caller's to stub
- */
 export function startWithStoredUsers(manager: object, stored: User.user[], state: object = {}): Promise<void> {
   const started = manager as any;
   Object.assign(started, {
@@ -60,10 +46,6 @@ export function startWithStoredUsers(manager: object, stored: User.user[], state
   return started.after();
 }
 
-/**
- * A users manager as its top peer lists see it: the state keeping `topPeersCache`, the server behind `invokeApi` (each
- * test gives its answers), the peers the lists name kept by a real peers storage
- */
 export function makeTopPeersManager(topPeersCache: any = {}) {
   const state = {topPeersCache};
   const pushToState = vi.fn();
@@ -79,7 +61,6 @@ export function makeTopPeersManager(topPeersCache: any = {}) {
   return {manager, state, invokeApi, pushToState};
 }
 
-/** A user, by their id and first name */
 export function makeUser(id: UserId, first_name: string): User.user {
   return {
     _: 'user',
@@ -90,12 +71,10 @@ export function makeUser(id: UserId, first_name: string): User.user {
   };
 }
 
-/** A user who is a contact, by their id and first name */
 export function makeContactUser(id: UserId, first_name: string): User.user {
   return {...makeUser(id, first_name), phone: '15550001', pFlags: {contact: true}};
 }
 
-/** The server's list of contacts (contacts.getContacts): the ids it names, with the users it hands along */
 export function makeContactsAnswer(contacts: UserId[], users: User.user[] = []): ContactsContacts.contactsContacts {
   return {
     _: 'contacts.contacts',
@@ -105,7 +84,6 @@ export function makeContactsAnswer(contacts: UserId[], users: User.user[] = []):
   };
 }
 
-/** The server's list of top correspondents (contacts.getTopPeers): the users it names, each rated 1, with the users it hands along */
 export function makeTopPeersAnswer(userIds: UserId[], users: User.user[] = []): ContactsTopPeers.contactsTopPeers {
   return {
     _: 'contacts.topPeers',

@@ -17,7 +17,6 @@ import StaticUtilityClass from '@lib/staticUtilityClass';
 export default class PasscodeLockScreenController extends StaticUtilityClass {
   private static mountedElement: HTMLDivElement;
   private static dispose?: () => void;
-  // * a lock waiting for the screen's code: another one asked in that time has nothing left to do
   private static isLocking?: boolean;
 
   private static appStartupDeferred = deferredPromise<void>();
@@ -33,12 +32,11 @@ export default class PasscodeLockScreenController extends StaticUtilityClass {
     const storedBase64Key = takeEncryptionKeyHandoff();
 
     if(storedBase64Key) {
-      const isValid = typeof storedBase64Key === 'string'; // storedEncryptionHash instanceof Array && storedEncryptionHash.every((num) => typeof num === 'number');
+      const isValid = typeof storedBase64Key === 'string';
       if(!isValid) return false;
 
       const keyAsBuffer = new Uint8Array(atob(storedBase64Key).split('').map(c => c.charCodeAt(0)));
       const importedKey = await importEncryptionKey(keyAsBuffer);
-      // * another tab may have changed the passcode since it was handed over: the passcode is asked for then
       if(!await sessionStorage.isEncryptedWith(importedKey)) return false;
 
       await apiManagerProxy.invoke('saveEncryptionKey', keyAsBuffer);
@@ -92,8 +90,6 @@ export default class PasscodeLockScreenController extends StaticUtilityClass {
 
     const shouldAnimateIn = !!fromLockIcon;
 
-    // * with the provider: what it hands down (the inputs, the monkey) is most of the screen's code, which a start that
-    // * is not locked does not load
     const lockScreenImport = Promise.all([
       import('./passcodeLockScreen'),
       import('@lib/solidjs/lockScreenHotReloadGuardProvider')
@@ -158,7 +154,6 @@ export default class PasscodeLockScreenController extends StaticUtilityClass {
 
     this.isLocked = false;
     if(this.savedHash) {
-      // window.location.hash = this.savedHash;
       appNavigationController.overrideHash(this.savedHash, true);
     }
 

@@ -11,7 +11,6 @@ describe('getFloodWaitTime', () => {
     expect(getFloodWaitTime({type: 'FLOOD_WAIT_0'} as ApiError)).toEqual({hasWaitTime: false});
   });
 
-  // a sign-in card parses whatever its request rejected with, and must still reach its cleanup after
   it('has no wait for a failure without a type, instead of throwing', () => {
     expect(getFloodWaitTime(new Error('network') as any as ApiError)).toEqual({hasWaitTime: false});
     expect(getFloodWaitTime(undefined)).toEqual({hasWaitTime: false});

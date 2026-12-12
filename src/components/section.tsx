@@ -14,7 +14,6 @@ export type SectionOptions = {
   captionTop?: boolean,
   captionRef?: Ref<HTMLDivElement>,
   noDelimiter?: boolean,
-  /** A gradient band above the section instead of the hairline — what separates it from a list above it. */
   fakeGradientDelimiter?: boolean,
   noShadow?: boolean,
   noMarginBottom?: boolean,
@@ -27,10 +26,6 @@ export type SectionOptions = {
 
 const className = 'sidebar-left-section';
 
-/**
- * The pieces of a rendered `<Section>` that imperative code still reaches for. Collect them with
- * `ref` / `contentProps.ref` / `nameRef` / `captionRef` and hand this around instead of an element.
- */
 export type SectionParts = {
   container: HTMLElement,
   content: HTMLElement,
@@ -53,14 +48,9 @@ const SectionContent: ParentComponent<JSX.HTMLAttributes<HTMLDivElement>> = (pro
     </div>
   );
 };
-/**
- * The title of a section - and, on its own, of a stretch of a list that is divided by them (the
- * letters of the contacts sorted by name)
- */
 export const SectionName: ParentComponent<{
   ref?: Ref<HTMLDivElement>,
   class?: string,
-  /** what goes at the far end of the title */
   right?: JSX.Element
 }> = (props) => {
   return (
@@ -114,12 +104,6 @@ const Section: ParentComponent<SectionProps> = (props) => {
   );
 }
 
-/**
- * A `<Section>` renders one content element. Some panels stack several inside the same
- * section (a button, then a list that is reordered by index), which needs its own element —
- * this appends one next to the existing content, like the old SettingSection's
- * `generateContentElement()` did.
- */
 export function appendSectionContent(section: HTMLElement) {
   // `<Section/>` is a COMPONENT, and a component's result is not always the node
   // it renders: the dev server wraps every component in a memo for hot reload,

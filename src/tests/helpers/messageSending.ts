@@ -7,9 +7,6 @@ import {Document, InputPeer, Message, Updates} from '@layer';
 import {logger, LogTypes} from '@lib/logger';
 import type {ApiFileManager} from '@appManagers/apiFileManager';
 
-// An AppMessagesManager that only makes the document of a file to send (makeDocumentAndMetaForSendingFile): no
-// image or video type is known, so no file is a photo or a video, and saveDoc keeps a document as given.
-// `managers` stands in for whatever else the case reaches.
 export function makeDocumentMakingManager(managers: Record<string, unknown> = {}) {
   setEnvironment({
     IMAGE_MIME_TYPES_SUPPORTED: new Set(),
@@ -22,10 +19,6 @@ export function makeDocumentMakingManager(managers: Record<string, unknown> = {}
   });
   return manager;
 }
-
-// An AppMessagesManager whose sending goes nowhere: what a send asks the server is in invokeApi and
-// invokeApiAfter (both answer with empty updates), each message it makes is sent at once and kept in
-// optimisticMessages, and the text limit is 4 characters, so that splitting is easy to reach.
 
 export const peerId = (42 as UserId).toPeerId(false);
 export const inputPeer: InputPeer.inputPeerUser = {
@@ -98,9 +91,6 @@ export function makeMessagesManager() {
   return {invokeApi, invokeApiAfter, manager, optimisticMessages};
 }
 
-// A makeMessagesManager that sends files: `upload` stands for the file manager's, a file's upload starts at once
-// (nothing waits its turn), no send is ephemeral, typing is let through, and `pendingByRandomId` holds the sends on
-// their way.
 export function makeFileSendingManager(
   upload: (options: Parameters<ApiFileManager['upload']>[0]) => unknown,
   pendingByRandomId: {[randomId: string]: any} = {}

@@ -39,7 +39,6 @@ export function useFlagFilters({channelId, isBroadcast}: UseFlagFiltersArgs) {
   const [selectedAdminIds, setSelectedAdminIds] = createSetSignal<PeerId>();
 
   const adminIds = createMemo(() =>
-    // [...Array.from({length: 20}).flatMap(() => [...adminsResource()?.participants || []])]
     adminsResource()?.participants
     ?.filter(item => 'user_id' in item)
     .map(item => item.user_id) || []

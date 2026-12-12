@@ -19,7 +19,6 @@ export default async function wrapLocalSticker({
 }: {
   container?: HTMLElement,
   doc?: MyDocument,
-  // url?: string,
   emoji?: string,
   assetName?: LottieAssetName,
   width: number,

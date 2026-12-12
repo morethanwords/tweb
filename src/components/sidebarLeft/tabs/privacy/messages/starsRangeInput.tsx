@@ -103,28 +103,3 @@ const StarRangeInput: Component<{
 }
 
 export default StarRangeInput;
-
-
-/*
-// Snippet to adjust stars per unit
-
-let a = [
-  [10, 1],
-  [10, 2],
-  [14, 5],
-  [10, 10],
-  [12, 25],
-  [10, 50],
-  [15, 100],
-  [20, 250],
-  [5, 500]
-]
-
-let c = 0;
-let tu = 0;
-for (const [u, s] of a) {
-  c += u * s;
-  tu += u;
-  console.log('tu, s, c', tu, s, c);
-}
-*/

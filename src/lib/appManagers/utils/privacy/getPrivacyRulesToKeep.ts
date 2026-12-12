@@ -11,10 +11,7 @@ const KEEP_NEXT_TO: {[rule in PrivacyRule['_']]?: (type: PrivacyType) => boolean
   privacyValueDisallowContacts: (type) => type !== PrivacyType.Nobody && type !== PrivacyType.Contacts
 };
 
-/**
- * The account's rules a privacy screen sends back as they are when it saves: it saves what it shows, and the rest -
- * mini apps where it has no such exception, kinds no screen here shows - would be lost. `edited` are the kinds it shows
- */
+// A privacy save replaces the server's rules, so send back compatible rules for exceptions the screen does not edit.
 export default function getPrivacyRulesToKeep(rules: PrivacyRule[], type: PrivacyType, edited: PrivacyRule['_'][] = []) {
   return rules
   .filter((rule) => !edited.includes(rule._) && KEEP_NEXT_TO[rule._]?.(type))

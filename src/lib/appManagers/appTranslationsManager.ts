@@ -558,9 +558,7 @@ export default class AppTranslationsManager extends AppManager {
       peer: this.appPeersManager.getInputPeerById(peerId),
       id: getServerMessageId(mid),
       to_lang: lang
-    })/* .then(() => {
-      throw makeError('SUMMARY_FLOOD_PREMIUM');
-    }) */;
+    });
 
     promise.then(
       (textWithEntities) => {

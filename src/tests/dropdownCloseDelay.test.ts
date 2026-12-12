@@ -36,7 +36,6 @@ it('keeps the panel laid out until its closing slide ends', async() => {
   expect(closed).toHaveBeenCalledOnce();
 });
 
-// * the touch button toggles without saying which way: the panel still laid out is closed all the same
 it.each([true, undefined])('opens a panel pressed again during its closing slide (toggle(%s))', async(enable) => {
   const {element, dropdown} = await openThenClose();
   vi.advanceTimersByTime(100);

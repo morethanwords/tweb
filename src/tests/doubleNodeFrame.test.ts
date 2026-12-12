@@ -1,9 +1,3 @@
-/*
- * Two frames of the window a node is in. The tab gives none while it is hidden, and a Document PiP window over it goes
- * on drawing: what waits there for frames waits for that window's. In the tab they are the tab's batched frames, as
- * they were; and when the app moves to another window meanwhile (into a PiP window, out of a closing one that draws no
- * more), what waited waits for the frames of the window it went to.
- */
 import {afterEach, describe, expect, test} from 'vitest';
 import {doubleNodeFrame, setAppWindow} from '@helpers/appWindow';
 import {doubleRaf, fastRaf} from '@helpers/schedulers';
@@ -42,7 +36,6 @@ describe('doubleNodeFrame', () => {
 
     const frames = doubleNodeFrame(() => node);
     drawOther();
-    // * as the client goes back: the window first, then its DOM, in one task; the window it left draws no more
     moveAppWith(node, window);
     await Promise.resolve();
 
@@ -58,14 +51,12 @@ describe('doubleNodeFrame', () => {
 
     const frames = doubleNodeFrame(() => node);
     drawTab();
-    // * as the client goes into a Document PiP window, and the tab behind it is hidden before its next frame
     moveAppWith(node, other);
     await Promise.resolve();
 
     drawOther();
     drawOther();
     expect(await settled(frames), 'done after the window\'s two frames').toBe(true);
-    // * the tab's frame, when it comes, ends the wait it was asked for and nothing else
     drawTab();
     expect(drawOther.asked(), 'frames asked of the window once done').toBe(0);
   });
@@ -75,7 +66,6 @@ describe('doubleNodeFrame', () => {
 
     const frames = doubleNodeFrame(() => node);
     drawTab();
-    // * in the frame that would end the wait, after it in the tab's batch
     fastRaf(() => {
       moveAppWith(node, other);
     });

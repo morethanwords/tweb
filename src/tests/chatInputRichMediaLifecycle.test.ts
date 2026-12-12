@@ -85,7 +85,6 @@ test.each(['none', 'peer', 'thread', 'edit', 'destroy'] as const)('rich media pe
     uploads.destroy();
     middleware.destroy();
   }
-  // what was prepared for the upload is let go with the field
   expect(cancelRichMessageMedia).toHaveBeenCalledTimes(interruption === 'none' ? 1 : 0);
 });
 
@@ -139,7 +138,6 @@ test.each(['none', 'normal-close', 'peer', 'thread', 'edit', 'new-editor', 'dest
     });
     expect(mediaEditor.open).toHaveBeenCalledOnce();
     const options = mediaEditor.open.mock.calls[0][0];
-    // * the editor's contract: what it made flies over the page as a picture of its own, unless the caller asked for none
     const animatedPreview = options.dontCreatePreview ? undefined : document.body.appendChild(document.createElement('img'));
     const task = options.onEditFinish({getResult: () => pending, animatedPreview});
     if(interruption === 'normal-close') options.onClose();
@@ -154,7 +152,6 @@ test.each(['none', 'normal-close', 'peer', 'thread', 'edit', 'new-editor', 'dest
       expect(host.insertMedia).toHaveBeenCalledTimes(
         interruption === 'none' || interruption === 'normal-close' ? 1 : 0
       );
-      // * nothing of the editor stays over the composer once it is done
       expect(animatedPreview?.isConnected ?? false).toBe(false);
     } finally {
       animatedPreview?.remove();
@@ -219,7 +216,6 @@ for(const stage of ['download', 'source'] as const) test.each([
   }
 });
 
-// a composer whose attach picker opens no dialog: the test plays the dialog's part, with the files it picks
 function mountAttachmentPicker({expanded, permission}: {expanded: boolean, permission: Promise<boolean>}) {
   const middleware = getMiddleware();
   const input = document.createElement('input');
@@ -271,9 +267,6 @@ for(const stage of ['permission', 'picker'] as const) test.each([
   middleware.destroy();
 });
 
-// * the window gets its focus back while the dialog is still open (an app embedding the page refocuses it), or before
-// * the files come: the fallback for a dialog without `cancel` settles the selection's promise, and the files picked
-// * after it still go in
 test.each(['change', 'cancel'] as const)('the window refocused while the picker is open, then %s', async(outcome) => {
   vi.useFakeTimers();
   const wasIdle = idleController.isIdle;
@@ -298,8 +291,6 @@ test.each(['change', 'cancel'] as const)('the window refocused while the picker 
   }
 });
 
-// * a jump within the chat (a pinned message, a reply's quote, a search result not loaded) and a search in it reload
-// * the bubbles and let go of what holds on to them; the field stays as it is, and so do the uploads in it
 test('a jump within the chat keeps the uploads of the field going', () => {
   const chat = getMiddleware();
   const bubbles = getMiddleware();
@@ -313,7 +304,6 @@ test('a jump within the chat keeps the uploads of the field going', () => {
   try {
     bubbles.clean();
     expect(session.isCurrent()).toBe(true);
-    // * another chat does let go of them
     chat.clean();
     expect(session.isCurrent()).toBe(false);
   } finally {

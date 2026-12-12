@@ -1,38 +1,25 @@
 /*
- * The watched preview bundle (start-preview.sh --watch, and the one the dev server builds for remote
- * requests, vite.preview.config.ts) is served from the very dir it is rebuilt into, and a page may load
- * at any moment of a rebuild, or keep running an older build and import its chunks lazily.
- *
- * rolldown writes every file of a build in place — unchanged chunks too, truncated and written again —
- * so a request at that moment got an empty or cut file: a worker that never started, a white page, sent
- * as a 200 that a browser may keep (hashed names are served immutable). So a build is written into a
- * staging dir and moved into the served one file by file (publishBuild), and the files of the builds it
- * supersedes stay as long as a page may still ask for them (pruneBuilds).
+ * The watched preview bundle is served from the dir it is rebuilt into, and rolldown writes every file in place, so a
+ * request mid-build got an empty or cut file (sent as a 200 a browser may keep). A build is written into a staging dir
+ * and moved in file by file (publishBuild); files of superseded builds stay while a page may still load them (pruneBuilds).
  */
 import {lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, utimesSync, writeFileSync} from 'fs';
 import {dirname, join} from 'path';
 import filterUnique from '../src/helpers/array/filterUnique';
 
-// a name with its content's hash in it: served immutable (vite.preview.config.ts)
 export const HASHED_ASSET = /-[A-Za-z0-9_-]{8}\.(?:js|css|woff2?|wasm|svg|png|json|map)$/;
 
-// how long the files of a superseded build stay for a page that may still be loading it
 export const PRUNE_GRACE_MS = 10 * 60 * 1000;
 // how long a page's word that it runs a build holds: an open page asks every 25 s while it is shown, a
 // tab kept on its build (?autoreload=0) hidden too — but a phone may suspend it for hours
 export const IN_USE_MS = {open: 2 * 60 * 1000, kept: 24 * 60 * 60 * 1000};
 
-// The builds published, by their times: each one's list of files (its mtime: when it came out), and
-// beside it when a page last said it runs that build (`<time>.open`, `<time>.kept`).
 const BUILDS_DIR = '.builds';
 const buildPath = (dir: string, time: number) => join(dir, BUILDS_DIR, String(time));
 const stat = (path: string) => lstatSync(path, {throwIfNoEntry: false});
 
-// Publishing (in the builder's process) and pruning (in the server's) take turns on a dir, by a lock made
-// with mkdir, its holder's pid in it: a chunk a build takes over must not go while it does. Publishing
-// waits for the lock, a minute at most; pruning skips its sweep, which a later page load runs again. A
-// lock whose holder is dead (or that has no holder a minute on: it died before it wrote its pid) is
-// broken under a second lock, its holder read again there — two breaking it at once, the slower would
+// Publishing (the builder's process) and pruning (the server's) take turns on a dir by a mkdir lock holding its holder's pid.
+// A dead holder's lock is broken under a second lock, its holder read again there: two breaking it at once would
 // remove the lock the faster took (start-preview.sh's registry lock does the same).
 const LOCK_WAIT_MS = 60 * 1000;
 
@@ -63,7 +50,6 @@ function lockDir(dir: string, wait: boolean): (() => void) | undefined {
       writeFileSync(join(path, 'pid'), String(process.pid));
       return () => rmSync(path, {recursive: true, force: true});
     } catch(e) {
-      // taken, but its holder could not be written (a full disk): not left behind
       if(taken) rmSync(path, {recursive: true, force: true});
       if(taken || (e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
     }
@@ -74,14 +60,13 @@ function lockDir(dir: string, wait: boolean): (() => void) | undefined {
       try {
         mkdirSync(path + '.break');
         try {
-          // the same lock still: the same holder, and not one taken since (its pid not written yet)
+          // Compare the directory mtime too because a new lock may exist before its holder writes the PID.
           if(holder() === pid && stat(path)?.mtimeMs === held.mtimeMs) rmSync(path, {recursive: true, force: true});
         } finally {
           rmSync(path + '.break', {recursive: true, force: true});
         }
         continue;
       } catch{
-        // another one is breaking it
       }
     }
 
@@ -108,16 +93,10 @@ export function publishOrder(from: string) {
   return [...files, ...pages];
 }
 
-// Moves the build in `from` into `to`, a rename per file (publishOrder): a reader finds each file whole or
-// not at all. Every file is stamped with the build's time: in the served dir a file's mtime is the time of
-// the last build it belongs to. A file already out under a hashed name at the same size is those very
-// bytes, and stays as it is (only stamped): swapping it under a reader for nothing could give it one
-// file's length and the other's bytes. At another size it is other bytes — a file of a bundle from before
-// builds were published whole, cut short, or a build with source maps switched the other way (their
-// comment comes and goes, the name does not change) — and is replaced.
-// Then the list of the build's files: the build is out once that is there, not before. It is written
-// before the pages move, so that a build whose list could not be written stays unpublished, and put in
-// place, stamped, after them.
+// A rename per file: a reader finds each file whole or not at all. A file already out under a hashed name at the same size
+// is those very bytes and is only stamped (swapping it under a reader could mix one file's length with the other's bytes);
+// at another size it is replaced. The build's file list is written before the pages move but put in place after them:
+// the build is out once it is there.
 export function publishBuild(from: string, to: string, time: number) {
   const stamp = new Date(time);
   const paths = publishOrder(from);
@@ -134,6 +113,7 @@ export function publishBuild(from: string, to: string, time: number) {
         continue;
       }
 
+      // A source map comment can change the size of an existing chunk without changing its hashed name.
       mkdirSync(dirname(join(to, path)), {recursive: true});
       utimesSync(join(from, path), stamp, stamp);
       renameSync(join(from, path), join(to, path));
@@ -147,8 +127,6 @@ export function publishBuild(from: string, to: string, time: number) {
   }
 }
 
-// A page that runs the build of `time` is open — and, `kept`, stays on it: its files stay (pruneBuilds).
-// A mark that cannot be written (a full disk) is not made: it is no reason to fail the page's request.
 export function markBuildInUse(dir: string, time: number, kept: boolean) {
   try {
     if(stat(buildPath(dir, time))) writeFileSync(buildPath(dir, time) + (kept ? '.kept' : '.open'), '');
@@ -157,10 +135,6 @@ export function markBuildInUse(dir: string, time: number, kept: boolean) {
   }
 }
 
-// Deletes the files that only superseded builds hold, once no page may want them: `graceMs` after the
-// first build published after the last one a file belongs to (its mtime), unless it belongs to a build a
-// page has said lately it runs. The builds' lists are the history; a bundle built before them has none,
-// and its files' mtimes stand in. Returns how many files went.
 export function pruneBuilds(dir: string, {graceMs = PRUNE_GRACE_MS, now = Date.now()}: {graceMs?: number, now?: number} = {}) {
   const index = stat(join(dir, 'index.html'));
   const unlock = index && lockDir(dir, false);
@@ -188,13 +162,10 @@ function prune(dir: string, current: number, graceMs: number, now: number) {
 
   const files: {name: string, time: number}[] = [];
   for(const name of readdirSync(dir)) {
-    // what start-preview.sh links in from public/ (`assets`, `embed.html`) is no build's, nor a dir,
-    // nor a dotfile: a build makes none
     const file = stat(join(dir, name));
     if(file?.isFile() && !name.startsWith('.')) files.push({name, time: Math.round(file.mtimeMs)});
   }
 
-  // when the build after a file's last one came out
   const times = filterUnique(files.map((file) => file.time)).sort((a, b) => a - b);
   const history = builds.length ? builds : times;
   const supersededAt = new Map<number, number>();
@@ -205,8 +176,7 @@ function prune(dir: string, current: number, graceMs: number, now: number) {
 
   let removed = 0;
   for(const {name, time} of files) {
-    // the build being served: one written in place (before publishBuild) spread its files over a
-    // second or so before its index.html
+    // Keep the preceding second for older in-place builds, which wrote their assets shortly before index.html.
     if(time >= current - 1000 || kept.has(name)) continue;
     const superseded = supersededAt.get(time);
     if(superseded === undefined || now - superseded < graceMs) continue;
@@ -214,7 +184,6 @@ function prune(dir: string, current: number, graceMs: number, now: number) {
     removed++;
   }
 
-  // what pages said long ago, and the lists of the builds that went with their files
   marks.filter((mark) => !mark.fresh).forEach((mark) => unlinkSync(join(dir, BUILDS_DIR, mark.name)));
   builds.forEach((time, i) => {
     const next = publishedAt.get(builds[i + 1]);

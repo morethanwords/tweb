@@ -22,12 +22,6 @@ import {makeMessageBubble} from '@/tests/helpers/messageBubble';
 import ChatSelection from '@components/chat/selection';
 import {ChatType} from '@components/chat/chatType';
 
-/**
- * A hashtag looked up in "My Messages" or "Public Posts" lists other chats' messages in the chat it was opened from.
- * Selected and deleted there, a message is deleted in its own chat - in the open one its number is another message, or
- * none - and found messages of several chats, having no chat in common, are not deleted together.
- */
-
 const OPEN_CHANNEL_ID = (10 as ChatId).toPeerId(true);
 const GROUP_ID = (20 as ChatId).toPeerId(true);
 const OTHER_GROUP_ID = (30 as ChatId).toPeerId(true);

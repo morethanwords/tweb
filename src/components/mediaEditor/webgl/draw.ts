@@ -10,14 +10,12 @@ type DrawingParameters = {
   translation: NumberPair;
   imageSize: NumberPair;
   flip: NumberPair;
-  // * the picture put on white, as it is sent (`isDrawnOnWhite`)
   onWhite?: boolean;
 } & Record<AdjustmentKey, number>;
 
 export function draw(gl: WebGLRenderingContext, payload: RenderingPayload, parameters: DrawingParameters) {
   gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
 
-  // * nothing where the picture does not reach (a pixel's rounding at its edge): what is under it shows there
   gl.clearColor(0.0, 0.0, 0.0, 0.0);
   gl.clear(gl.COLOR_BUFFER_BIT);
 

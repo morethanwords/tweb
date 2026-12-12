@@ -14,10 +14,6 @@ describe('stringMiddleOverflow', () => {
     expect(result.endsWith('9')).toBe(true);
   });
 
-  // The bug: a middle-truncation helper must never produce a result that
-  // exceeds maxLength — yet the original implementation added the 3-char
-  // ellipsis ON TOP of two ~maxLength/2 halves, so the output was always
-  // ~maxLength + 3 characters long.
   test('never exceeds maxLength for any overflowing input', () => {
     const inputs = [
       'abcdefgh',
@@ -37,9 +33,6 @@ describe('stringMiddleOverflow', () => {
     }
   });
 
-  // The production call site shortens a search query to 18 chars; before the
-  // fix, a 19–21 char query produced a "shortened" label LONGER than the raw
-  // query, defeating the purpose entirely.
   test('shortened result is never longer than the original (maxLength 18, the production value)', () => {
     for(let len = 19; len <= 40; ++len) {
       const input = 'q'.repeat(len);

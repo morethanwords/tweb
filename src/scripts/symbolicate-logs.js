@@ -1,15 +1,6 @@
 // @ts-check
 /*
- * Offline symbolication for logs exported by the in-app log buffer
- * (@lib/debug/exportLogs -> window.downloadLogs()).
- *
- * Takes the NDJSON dump + the dist/ folder of the EXACT build that produced it
- * (match `version`/`versionFull` from the meta line against the deploy), and
- * rewrites every captured stack frame from minified `file.js:line:col` to the
- * original `src/…:line:col` using the .map files Vite emits (build.sourcemap is
- * on). Dependency-free: a small VLQ source-map decoder is inlined below.
- *
- * Usage:
+ * Usage (needs the dist/ of the exact build that produced the logs):
  *   node src/scripts/symbolicate-logs.js <logs.ndjson> [distDir=dist]
  *   node src/scripts/symbolicate-logs.js logs.ndjson dist > logs.symbolicated.txt
  */
@@ -26,8 +17,6 @@ const distDir = distDirArg || 'dist';
 
 const LEVELS = {1: 'ERROR', 2: 'WARN', 4: 'LOG', 8: 'DEBUG'};
 const levelName = (l) => LEVELS[l] || String(l);
-
-// ---- VLQ base64 source-map decoder -----------------------------------------
 
 const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
 const CHAR_TO_INT = {};
@@ -57,8 +46,6 @@ function decodeVLQs(segment) {
   return result;
 }
 
-// Parse a raw source map into per-generated-line mapping arrays (sorted by
-// generated column, which the delta encoding already guarantees).
 function parseSourceMap(raw) {
   const map = JSON.parse(raw);
   const sources = (map.sources || []).map((s) => {
@@ -103,7 +90,6 @@ function parseSourceMap(raw) {
   return {sources, names, lines};
 }
 
-// Greatest generated column <= target on the given generated line.
 function originalPositionFor(parsed, genLine /* 1-based */, genCol /* 1-based */) {
   const segments = parsed.lines[genLine - 1];
   if(!segments || !segments.length) return null;
@@ -131,8 +117,6 @@ function originalPositionFor(parsed, genLine /* 1-based */, genCol /* 1-based */
   };
 }
 
-// ---- map discovery (basename -> parsed map, cached) -------------------------
-
 const mapPathByBasename = new Map();
 (function indexMaps(dir) {
   let entries;
@@ -144,7 +128,7 @@ const mapPathByBasename = new Map();
   for(const e of entries) {
     const full = path.join(dir, e.name);
     if(e.isDirectory()) indexMaps(full);
-    else if(e.name.endsWith('.js.map')) mapPathByBasename.set(e.name.slice(0, -4), full); // key: foo.js
+    else if(e.name.endsWith('.js.map')) mapPathByBasename.set(e.name.slice(0, -4), full);
   }
 })(distDir);
 
@@ -164,7 +148,6 @@ function getMap(jsBasename) {
   return parsed;
 }
 
-// Rewrite the last file:line:col occurrence in a stack line.
 const FRAME_RE = /([^\s()@/\\]+\.m?js):(\d+):(\d+)/g;
 function symbolicateLine(line) {
   let last = null;
@@ -187,8 +170,6 @@ function symbolicateLine(line) {
 function symbolicateStack(stack) {
   return stack.split('\n').map(symbolicateLine).join('\n');
 }
-
-// ---- run --------------------------------------------------------------------
 
 const raw = fs.readFileSync(logsPath, 'utf8');
 const out = [];

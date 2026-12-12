@@ -63,8 +63,6 @@ export default async function createStarGiftUpgradePopup(props: {
   };
   randomize();
 
-  // * a payment form the server would not give (a gift its recipient has already turned into Stars keeps its upgrade
-  // * link) is said, and the button is free again - it waited for good
   const onPaymentFormError = (err: ApiError) => {
     toastError(err, 'star gift upgrade form error');
     return false;
@@ -281,7 +279,6 @@ export default async function createStarGiftUpgradePopup(props: {
           {hasFuturePrices() && !canPrepay && (
             <div
               class="popup-star-gift-upgrade-price-decrease-link"
-              // * pressed and hovered as a link in text is (linkPress)
               data-text-link
               onClick={() => createStarGiftUpgradePricePopup({preview})}
             >

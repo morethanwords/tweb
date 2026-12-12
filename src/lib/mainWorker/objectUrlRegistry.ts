@@ -13,8 +13,7 @@ type ObjectUrlEntry = {
   size: number
 };
 
-// * A URL that lost its last owner and pin is revoked only after a grace
-// * period: a tab may still hold the string (mid-delivery or mid-render).
+// A URL that lost its last owner and pin is revoked only after a grace period: a tab may still hold the string (mid-delivery or mid-render)
 export const OBJECT_URL_GRACE_TTL = 30e3;
 const OBJECT_URL_GRACE_BYTES_LIMIT = 128 * 1024 * 1024;
 const OBJECT_URL_GRACE_LIMIT = 256;
@@ -77,8 +76,6 @@ export class ObjectUrlRegistry {
     return this.entries.get(url)?.size;
   }
 
-  // * Blob bytes live in this process until the browser pulls them, so a registry holding
-  // * thousands of URLs is a first-class suspect in a tab's footprint - see memoryStats.
   public getStats() {
     let bytes = 0, pinned = 0, pinnedBytes = 0, inGrace = 0, ownerless = 0;
     for(const entry of this.entries.values()) {
@@ -213,8 +210,6 @@ export class ObjectUrlRegistry {
   }
 
   private scheduleGraceIfUnused(url: string, entry: ObjectUrlEntry) {
-    // * the kill switch stops here: no grace timer means nothing is ever
-    // * revoked, neither by TTL nor by grace-budget overflow
     if(Modes.noObjectUrlRevoke) {
       return;
     }

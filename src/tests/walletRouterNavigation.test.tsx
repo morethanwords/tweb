@@ -1,10 +1,3 @@
-/*
- * The wallet window's screens and the app's back steps: a screen's step goes above the window's own one, even when
- * the window opens straight on that screen; nothing the router was still loading or waiting for registers a step
- * once the window closed; and a screen's late work can ask whether it is still the one on top. With the keyboard
- * layer, a screen that comes in takes the focus — unless it took it itself meanwhile.
- */
-
 import {createSignal, JSX} from 'solid-js';
 import {render} from 'solid-js/web';
 import {afterEach, describe, expect, it, vi} from 'vitest';
@@ -23,7 +16,6 @@ vi.mock('@components/appNavigationController', () => ({
     }
   }
 }));
-// * no slides unless a test asks for them: a screen goes at once
 vi.mock('@helpers/liteMode', () => ({default: {isAvailable: (key: string) => key === 'animations' && lite.animations}}));
 
 import {createWalletRouter, WalletRouter} from '@components/wallet/router';
@@ -32,7 +24,6 @@ type Name = 'main' | 'keys' | 'amount';
 
 let dispose: () => void;
 
-/** a wallet window: `show` does what the popup does — says it shows, then pushes its own step */
 function mount(options: {
   above?: {name: Name, params?: any},
   prepare?: (name: Name) => Promise<unknown> | void,
@@ -62,6 +53,7 @@ function mount(options: {
     router,
     windowItem,
     show: () => {
+      // The popup sets shown before pushing its navigation item, so preserve that order here.
       setShown(true);
       navigation.items.push(windowItem);
     },
@@ -96,7 +88,6 @@ describe('wallet screens and the back steps', () => {
     expect(navigation.items[0]).toBe(windowItem);
     expect(navigation.items).toHaveLength(2);
 
-    // * Escape takes the top step: back to the first screen, the window stays
     const item = navigation.items.pop();
     item.onPop(true);
     expect(router.current().name).toBe('main');
@@ -168,7 +159,6 @@ describe('wallet screens and the back steps', () => {
   it('focus a screen that comes in, unless it took the focus itself while it slid in', async() => {
     Modes.a11y = true;
     lite.animations = true;
-    // * the cross-fade of reduced animations, without a renderer: it ends by the router's clock
     const animate = vi.fn(() => ({cancel: () => {}}));
     (HTMLElement.prototype as any).animate = animate;
     const {router, show} = mount({
@@ -211,7 +201,6 @@ describe('wallet screens and the back steps', () => {
     expect(keys()).toBe(false);
     expect(watched.main()).toBe(true);
 
-    // * the same screen opened again is another one
     await router.push('keys');
     expect(keys()).toBe(false);
     expect(watched.keys()).toBe(true);
@@ -230,17 +219,14 @@ describe('wallet screens and the back steps', () => {
     await router.push('amount');
     expect(navigation.items).toHaveLength(3);
 
-    // * its own back step goes with it, and the one of the screen it opened
     leaves.keys();
     expect(router.stack().map((entry) => entry.name)).toEqual(['main']);
     expect(navigation.items).toEqual([windowItem]);
 
-    // * on top, it goes as a step back does
     await router.push('keys');
     leaves.keys();
     expect(router.current().name).toBe('main');
 
-    // * one that has gone already moves nothing, nor does the first screen
     const gone = leaves.keys;
     await router.push('amount');
     gone();

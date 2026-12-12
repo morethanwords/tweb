@@ -58,7 +58,6 @@ const makeScheduleRepeatPeriod = (period: number) => {
   return span;
 };
 
-// * a word beside the message's time: "edited", "updated", "imported"
 const makeTimeBadge = (className: string, key: LangPackKey) => {
   const badge = document.createElement('i');
   badge.classList.add(className, 'time-part');
@@ -68,17 +67,10 @@ const makeTimeBadge = (className: string, key: LangPackKey) => {
 
 const makeEdited = () => makeTimeBadge('time-edited', 'EditedMessage');
 
-// * a message of an imported history says so: its author and date are whatever the uploaded file says (tdesktop's
-// * `lng_imported` beside the time, Android's `ImportedMessage`)
 const makeImported = () => makeTimeBadge('time-imported', 'ImportedMessage');
 
-// layer 229: an ordinary message an ephemeral one is standing in for says "updated" where an
-// edited one would say "edited" (tdesktop's `Data::Flag::Updated`).
 const makeUpdated = () => makeTimeBadge('time-edited', 'Ephemeral.Updated');
 
-// * when the `message_primary_edited_date` app config flag is on, the edited badge is
-// * replaced by the actual edit time ("edited at HH:MM" / "edited on <date> at HH:MM")
-// * shown in place of the sent time — matches tdesktop's EditedPrimary behaviour.
 const isSameDay = (a: Date, b: Date) => {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 };
@@ -138,7 +130,6 @@ const makeEffect = (props: {
         deferred.resolve();
       }
 
-      // * preload effect
       const {doc, thumb} = await getDocForEffect(availableEffect);
       appDownloadManager.downloadMedia({
         media: doc,
@@ -183,7 +174,6 @@ export const fireMessageEffect = ({e, isOut, element, middleware, scrollable, ef
       return;
     }
 
-    // * the effect flies from the message's side of the chat toward the middle; RTL swaps the sides
     const isOnRight = !!isOut !== I18n.getIsRTL();
     const {animationDiv, stickerPromise} = wrapStickerAnimation({
       doc,
@@ -230,15 +220,12 @@ export const fireMessageEffectByBubble = ({timeEffect, bubble, e, scrollable}: {
   });
 };
 
-// const makeSponsored = () => i18n('SponsoredMessage');
-
 // * the refreshes of a bubble's reply quote asked for: the one put in is the one asked for last, whichever comes first
 const replyRefreshes: WeakMap<HTMLElement, number> = new WeakMap();
 
 // * how long a quote made anew waits to show all of itself before it is put in: the one shown stays till then
 const REPLY_SWAP_TIMEOUT = 3000;
 
-/** what a reply quote is made from: the reply's header and the message it replies to, as the mirror has them */
 type ReplySource = {
   replyTo: MessageReplyHeader,
   original: ReturnType<typeof apiManagerProxy.getMessageByPeer>,
@@ -246,7 +233,6 @@ type ReplySource = {
   // * (`wrapMessageForReply`)
   caption?: Message.message
 };
-// * what each quote put in was made from (`setReply`)
 const replySources: WeakMap<HTMLElement, ReplySource> = new WeakMap();
 // * what a quote does not show, and a download of the same message renews anyway: the references of its files
 const REPLY_SOURCE_RENEWED_KEYS = new Set<string>(['file_reference']);
@@ -275,22 +261,18 @@ function getReplySourceKey(source: ReplySource) {
   } catch(err) {}
 }
 
-/** the quote shown is made from what a refresh would make it from: the mirror's message is a new copy at every save */
 function isSameReplySource(shown: ReplySource, source: ReplySource) {
   if(!shown) return false;
   if(shown.replyTo === source.replyTo && shown.original === source.original && shown.caption === source.caption) {
     return true;
   }
 
+  // The mirror creates a fresh message object on save, so compare reply content when references differ.
   const key = getReplySourceKey(source);
   return key !== undefined && key === getReplySourceKey(shown);
 }
 
 export namespace MessageRender {
-  /* export const setText = () => {
-
-  }; */
-
   export const setTime = (options: {
     chat: Chat,
     chatType: ChatType,
@@ -302,8 +284,8 @@ export namespace MessageRender {
     loadPromises?: Promise<any>[]
   }) => {
     const {chatType, message, groupedMessagesCount} = options;
-    const isMessage = !('action' in message)/*  && !isSponsored */;
-    const includeDate = message.peerId === rootScope.myId && (!options.isOut/*  || !!options.chat.threadId */);
+    const isMessage = !('action' in message);
+    const includeDate = message.peerId === rootScope.myId && (!options.isOut);
     const args: (HTMLElement | string)[] = [];
 
     let timestamp = message.date;
@@ -316,18 +298,9 @@ export namespace MessageRender {
     let editedSpan: HTMLElement,
       importedSpan: HTMLElement,
       effectSpan: HTMLElement;
-    // sponsoredSpan: HTMLElement;
-    // reactionsElement: ReactionsElement,
-    // reactionsMessage: Message.message;
-
-    // const isSponsored = !!(message as Message.message).pFlags.sponsored;
-    // let hasReactions: boolean;
 
     const fwdFrom = isMessage && message.fwd_from;
 
-    // * when enabled by app config, an edited message shows its actual edit time in place of the
-    // * sent time (and drops the separate "edited" badge) — but not when the footer is already
-    // * showing a forwarded/saved date (matches tdesktop's EditedPrimary && !ForwardedDate).
     const editDate = isMessage && (message as Message.message).edit_date;
     const editedPrimary = isMessage &&
       !!useAppConfig().message_primary_edited_date &&
@@ -336,15 +309,14 @@ export namespace MessageRender {
       !(message as Message.message).pFlags.edit_hide &&
       !(includeDate && !!fwdFrom);
 
-    const time: HTMLElement = /* isSponsored ? undefined :  */editedPrimary ?
+    const time: HTMLElement = editedPrimary ?
       makeEditedTime(date, new Date(editDate * 1000)) :
       makeTime(date, includeDate);
 
-    let title = /* isSponsored ? undefined :  */getFullDate(new Date(message.date * 1000));
+    let title = getFullDate(new Date(message.date * 1000));
     if(isMessage) {
       title += (message.edit_date && !message.pFlags.edit_hide ? `\nEdited: ${getFullDate(new Date(message.edit_date * 1000))}` : '') +
         (fwdFrom ? `\nOriginal: ${getFullDate(new Date(fwdFrom.saved_date || fwdFrom.date * 1000))}` : '');
-      // * the import comes first, as in tdesktop's tooltip: the dates below are the file's
       if(fwdFrom?.pFlags?.imported) {
         title = I18n.format('ImportedInfo', true) + '\n\n' + title;
       }
@@ -441,19 +413,7 @@ export namespace MessageRender {
         );
         args.push(inlineStars)
       }
-
-      // if(USER_REACTIONS_INLINE && message.peer_id._ === 'peerUser'/*  && message.reactions?.results?.length */) {
-      //   hasReactions = true;
-
-      //   reactionsMessage = options.reactionsMessage;
-      //   reactionsElement = new ReactionsElement();
-      //   reactionsElement.init(reactionsMessage, 'inline', true);
-      //   reactionsElement.render();
-      //   args.unshift(reactionsElement);
-      // }
-    }/*  else if(isSponsored) {
-      args.push(sponsoredSpan = makeSponsored());
-    } */
+    }
 
     let repeatSpan: HTMLElement;
     if(isMessage && message.schedule_repeat_period) {
@@ -467,7 +427,6 @@ export namespace MessageRender {
 
     const timeSpan = document.createElement('span');
     timeSpan.classList.add('time');
-    // if(title) timeSpan.title = title;
     timeSpan.append(...args);
 
     const inner = document.createElement('div');
@@ -483,14 +442,6 @@ export namespace MessageRender {
     if(importedSpan) {
       clonedArgs[clonedArgs.indexOf(importedSpan)] = makeImported();
     }
-    // if(sponsoredSpan) {
-    //   clonedArgs[clonedArgs.indexOf(sponsoredSpan)] = makeSponsored();
-    // }
-    // if(reactionsElement) {
-    //   const _reactionsElement = clonedArgs[clonedArgs.indexOf(reactionsElement)] = new ReactionsElement();
-    //   _reactionsElement.init(reactionsMessage, 'inline');
-    //   _reactionsElement.render();
-    // }
     if(repeatSpan) {
       clonedArgs[clonedArgs.indexOf(repeatSpan)] = makeScheduleRepeatPeriod((message as Message.message).schedule_repeat_period);
     }
@@ -510,7 +461,7 @@ export namespace MessageRender {
           a;
     });
     if(time) {
-      clonedArgs[clonedArgs.length - 1] = editedPrimary ? // clone time
+      clonedArgs[clonedArgs.length - 1] = editedPrimary ?
         makeEditedTime(date, new Date(editDate * 1000)) :
         makeTime(date, includeDate);
     }
@@ -558,9 +509,7 @@ export namespace MessageRender {
     isStandaloneMedia: boolean,
     isOut: boolean,
     fromUpdate?: boolean,
-    /** the bubble's render's loads: a quote put in with the bubble is laid out with its names already in it */
     loadPromises?: Promise<any>[],
-    /** puts the quote made in place of the one shown: at once, or as a change of the bubble the caller shows */
     swap?: (callback: () => void) => void
   }) => {
     const managers = bindManagersToSession(rootScope.managers);
@@ -628,7 +577,6 @@ export namespace MessageRender {
     if(isStoryReply) {
       if(!originalStory.cached) {
         managers.appMessagesManager.fetchMessageReplyTo(message);
-        // needUpdate.push(forUpdate = {replyToPeerId, replyStoryId: replyTo.story_id, mid: message.mid, peerId: message.peerId});
         originalPeerTitle = i18n('Loading');
       } else {
         titlePeerId = replyToPeerId;
@@ -640,7 +588,6 @@ export namespace MessageRender {
         }, titleLoadPromises);
       }
     } else if(!originalMessage) {
-      // from different peer
       if(replyTo.reply_from) {
         isReplyFromAnotherPeer = true;
         titlePeerId = getPeerId(replyTo.reply_from?.from_id || replyTo.reply_to_peer_id);
@@ -654,7 +601,6 @@ export namespace MessageRender {
       } else if(replyTo.reply_to_msg_deleted) {
         originalPeerTitle = i18n('DeletedMessage');
       } else {
-        // needUpdate.push(forUpdate = {replyToPeerId, replyMid: message.reply_to_mid, mid: message.mid, peerId: message.peerId});
         managers.appMessagesManager.fetchMessageReplyTo(message);
 
         originalPeerTitle = i18n('Loading');
@@ -753,7 +699,6 @@ export namespace MessageRender {
       });
     } else {
       appendCallback(container);
-      // bubbleContainer.insertBefore(, nameContainer);
       bubble.classList.add('is-reply');
     }
 

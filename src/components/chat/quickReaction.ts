@@ -4,7 +4,6 @@ import isEphemeralMessage from '@appManagers/utils/messages/isEphemeralMessage';
 import isLocalMessage from '@appManagers/utils/messages/isLocalMessage';
 
 export type QuickReaction = {
-  // * the message the reaction goes on: an album's first
   message: Message.message | Message.messageService,
   reaction: Reaction
 };
@@ -23,10 +22,6 @@ export function canReactToMessage(message: Message): message is Message.message 
     !(message as Message.message).pFlags.welcome_template;
 }
 
-/**
- * The reaction a single press puts on a message (the hover button, a double tap): the one chosen in the settings
- * where the chat has it, else the first the chat has, never a paid one
- */
 export async function getQuickReaction(
   managers: ReadingManagers,
   message: Message.message | Message.messageService

@@ -24,7 +24,6 @@ vi.mock('@lib/apiManagerProxy', () => ({default: {isLoggingOut: () => false}}));
 const {JSDOM} = createRequire(import.meta.url)('jsdom');
 const READER_FILE = 'src/lib/bootSnapshot/reader.inline.ts';
 const READER = compileInlineScriptForTest(READER_FILE);
-// * as the dev server inlines it: its start tells its pages by
 const DEV_READER = compileInlineScriptForTest(READER_FILE, 'dev-1');
 const VERSION = './index-AAAA.js|./index-BBBB.css';
 const HEAD = '<script type="module" src="./index-AAAA.js"></script><link rel="stylesheet" href="./index-BBBB.css">';
@@ -42,13 +41,10 @@ type PageOptions = {
   dark?: boolean,
   head?: string,
   reader?: string,
-  /** the origin's Web Locks as the page finds them (its own, free, by default; `null`: none) */
   locks?: LockManager | null,
-  /** the snapshot is off by default: on as Settings → Experimental keeps it for the site (here, by default), or not */
   kept?: boolean
 };
 
-/** A page as it loads: what localStorage holds before, the reader run where index.html has it */
 function openPage({
   url = 'http://localhost/',
   storage = {},
@@ -84,7 +80,6 @@ function openPage({
   return {window, api: window.tgBootSnapshot, host: () => window.document.querySelector('.boot-snapshot')};
 }
 
-/** The real column of `markup` in the page, its page of chats shown */
 function mountLiveColumn(page: Page, markup: string) {
   const document = page.window.document;
   const column = document.createElement('div');
@@ -203,7 +198,6 @@ describe('boot snapshot: the allowlist', () => {
     .toBe('<style>.boot-snapshot #folders-container .folders-scrollable {--chatlist-overlay-height: 129px}</style>');
     expect(sanitize('<style>.a::before, .b {content: ""; mask-image: url("data:image/svg+xml,%3Csvg%3E%3C%2Fsvg%3E")}</style>'))
     .toBe('<style>.boot-snapshot .a::before, .boot-snapshot .b {content: ""; mask-image: url("data:image/svg+xml,%3Csvg%3E%3C%2Fsvg%3E")}</style>');
-    // * sanitized again on the way in: the same
     const once = sanitize('<style>.a {color: red}</style>');
     expect(sanitize(once)).toBe(once);
     for(const css of ['@import url(https://evil/x.css);', '.a {background: url(https://evil/x.png)}', '@font-face {src: url(x)}',
@@ -218,7 +212,6 @@ describe('boot snapshot: the allowlist', () => {
       '<path fill="url(https://evil)"></path><foreignObject><div>x</div></foreignObject><script>x()</script></svg>'))
     .toBe('<svg viewBox="0 0 24 24" class="verified-icon"><use href="#verified-icon-check"></use><use></use>' +
       '<path d="M0 0" fill="url(#paint0)"></path><path></path></svg>');
-    // * no html inside a drawing, no drawing's parts outside one
     expect(sanitize('<path d="M0"></path>')).toBe('');
   });
 });
@@ -240,16 +233,13 @@ describe('boot snapshot: when the reader shows it', () => {
     expect(api.check(record(), env({userId: ''}))).toBe('account');
     expect(api.check(record(), env({width: 1280}))).toBe('layout');
     expect(api.check(record(), env({dpr: 2}))).toBe('layout');
-    // * a taller window than it was taken in shows more of the list than it has; a lower one, less of the same
     expect(api.check(record(), env({height: 1000}))).toBe('layout');
     expect(api.check(record(), env({height: 800}))).toBe('');
     expect(api.check(record({height: undefined}), env())).toBe('layout');
-    // * the column resized, or collapsed, since
     expect(api.check(record(), env({sidebar: '420'}))).toBe('layout');
     expect(api.check(record({sidebar: '420'}), env({sidebar: '0'}))).toBe('layout');
     expect(api.check(record({sidebar: '420'}), env({sidebar: '420'}))).toBe('');
     expect(api.check(record(), env({forcedRtl: true}))).toBe('direction');
-    // * the theme the page starts with is another: its scheme, or another theme of the same scheme
     expect(api.check(record(), env({scheme: 'light'}))).toBe('theme');
     expect(api.check(record(), env({background: '#0e1621'}))).toBe('theme');
     expect(api.check(record(), env({scheme: undefined, background: undefined}))).toBe('theme');
@@ -270,7 +260,6 @@ describe('boot snapshot: when the reader shows it', () => {
     expect(root.style.getPropertyValue('--surface-color')).toBe('#212121');
     expect(host.shadowRoot.querySelector('body').className).toBe('animation-level-2 is-left-column-shown');
     expect(host.shadowRoot.querySelector('.chatlist-chat .user-title').textContent).toBe('Telegram');
-    // * in a shadow tree: none of the ids it keeps is the document's a second time
     const document = page.window.document;
     expect(document.querySelectorAll('[id="page-chats"]').length).toBe(1);
     expect(document.getElementById('column-left')).toBeNull();
@@ -302,10 +291,8 @@ describe('boot snapshot: when the reader shows it', () => {
     const cases: Record<string, string>[] = [
       stored({version: 'old'}),
       stored({format: 0}),
-      // * signed out, or a passcode on: the slot's record is not in the clear
       stored({}, {}),
       stored({}, {account1: JSON.stringify({userId: '43'})}),
-      // * Web A put a test servers' account of the same id in the slot meanwhile: not this client's (`isForeign`)
       stored({}, {account1: JSON.stringify({userId: '42', dcId: 2, isTest: true})})
     ];
     for(const storage of cases) {
@@ -320,21 +307,16 @@ describe('boot snapshot: when the reader shows it', () => {
       {storage: stored(), width: 390},
       {storage: {...stored(), [SIDEBAR_LEFT_WIDTH_KEY]: '0'}},
       {storage: stored(), url: 'http://localhost/?rtl=1'},
-      // * a theme that follows the system's, which is light now; another theme of the scheme chosen since
       {storage: {...stored(), [BOOT_THEME_KEY]: JSON.stringify({system: true, light: {background: '#ffffff'}, dark: {background: '#181818'}})}},
       {storage: {...stored(), [BOOT_THEME_KEY]: JSON.stringify({scheme: 'dark', dark: {background: '#0e1621'}})}},
-      // * a start that goes on as another slot's: opened from t.me (the slot last used there), or come back as its
-      // * account, which another slot has now
       {storage: stored(), url: 'https://web.telegram.org/k/', referrer: 'https://t.me/durov'},
       {storage: stored(), session: {[EXPECTED_ACCOUNT_KEY]: '1:43'}},
       {storage: stored({mobile: true}), url: 'http://localhost/#@durov'},
-      // * off: by default, the URL's `?snapshot=1` and the kept flag both absent
       {storage: stored(), kept: false},
       {storage: stored(), kept: false, url: 'http://localhost/?snapshot=0'},
       {storage: stored(), url: 'http://localhost/?test=1'},
       {storage: stored(), url: 'http://localhost/?popups=1'},
       {storage: stored(), url: 'http://localhost/?widgets=1'},
-      // * a page with neither a build's entry files nor a dev server's start to tell its snapshot by
       {storage: stored(), head: ''}
     ];
     for(const options of cases) {
@@ -348,7 +330,6 @@ describe('boot snapshot: when the reader shows it', () => {
     expect(openPage({storage: stored(), kept: false}).host()).toBeNull();
     expect(openPage({storage: stored(), kept: false, url: 'http://localhost/?snapshot=1'}).host()).toBeTruthy();
     expect(openPage({storage: stored()}).host()).toBeTruthy();
-    // * another kept flag is not it
     expect(openPage({storage: {...stored(), [KEPT_FLAGS_KEY]: JSON.stringify(['debug'])}, kept: false}).host()).toBeNull();
   });
 
@@ -359,14 +340,12 @@ describe('boot snapshot: when the reader shows it', () => {
 
   test('the start this tab was to make as its account, which is still in its slot', () => {
     expect(openPage({storage: stored(), session: {[EXPECTED_ACCOUNT_KEY]: '1:42'}}).host()).toBeTruthy();
-    // * t.me sends only to the main domains
     expect(openPage({storage: stored(), referrer: 'https://t.me/durov'}).host()).toBeTruthy();
   });
 
   test('the dev server: told by its start', () => {
     const storage = stored({version: 'dev-1'});
     expect(openPage({storage, head: '', reader: DEV_READER}).host()).toBeTruthy();
-    // * another start of it: gone
     const page = openPage({storage: stored({version: 'dev-0'}), head: '', reader: DEV_READER});
     expect(page.host()).toBeNull();
     expect(page.window.localStorage.getItem(KEY)).toBeNull();
@@ -379,7 +358,6 @@ describe('boot snapshot: when the reader shows it', () => {
     page.api.remove('timeout');
     page.api.remove('handoff');
     expect(gone.mock.calls).toEqual([['timeout']]);
-    // * none shown: nothing to say
     const empty = openPage();
     const never = vi.fn();
     empty.api.onRemove(never);
@@ -397,7 +375,6 @@ describe('boot snapshot: when the reader shows it', () => {
     page.api.onRemove(gone);
     page.api.committed(0);
     await frames(page, 3);
-    // * the page of chats is still hidden
     expect(page.host()).toBeTruthy();
     page.window.document.getElementById('page-chats').style.display = '';
     await frames(page, 2);
@@ -443,7 +420,6 @@ describe('boot snapshot: when the reader shows it', () => {
     const column = liveColumn(page, true);
     page.api.committed(1);
     await frames(page, 3);
-    // * All Chats' tab is there, its strip hidden till the server's folders are in
     expect(page.host()).toBeTruthy();
     column.querySelector('.hide').classList.remove('hide');
     await frames(page, 2);
@@ -465,7 +441,6 @@ describe('boot snapshot: when the reader shows it', () => {
     liveColumn(page, true);
     page.api.committed(1);
     await frames(page, 3);
-    // * the folders still coming: it may yet be shown
     expect(page.host()).toBeTruthy();
     page.api.foldersSettled();
     await frames(page, 2);
@@ -475,7 +450,6 @@ describe('boot snapshot: when the reader shows it', () => {
   test('the start opens another folder than the one whose page came: its page is waited for, not the other\'s', async() => {
     const page = openPage({storage: stored()});
     hiddenUnderHide(page.window);
-    // * All Chats' page came, empty, while its folder was held unseen; the server's first folder opens over it
     const column = mountLiveColumn(page, '<div class="shown"></div>');
     page.api.committed(0);
     page.api.committed(undefined);
@@ -495,7 +469,6 @@ describe('boot snapshot: when the reader shows it', () => {
     page.api.committed(1);
     await frames(page, 3);
     expect(page.host()).toBeTruthy();
-    // * under the archive's row, which has no name of its own
     column.querySelector('.shown').insertAdjacentHTML('beforeend', '<a class="chatlist-chat" data-peer-id="2"><span class="user-title">Work</span></a>');
     await frames(page, 2);
     expect(page.host()).toBeNull();
@@ -544,7 +517,6 @@ describe('boot snapshot: when the reader shows it', () => {
   test('the list\'s skeleton gives way to it only once it is revealed; its going is told of while it waits unseen too', async() => {
     const page = openPage({storage: stored()});
     expect(page.host().style.opacity).toBe('0');
-    // * transparent: the column would be blank without the skeleton
     expect(page.api.isShown()).toBe(false);
     await revealed(page);
     expect(page.api.isShown()).toBe(true);
@@ -588,7 +560,6 @@ describe('boot snapshot: when the reader shows it', () => {
     expect(marked('#777')).toBe(true);
     expect(marked('#/im?p=777')).toBe(true);
     expect(marked('#777?message=5')).toBe(true);
-    // * another chat, one it cannot tell (a username), or another thing of the same (a post, a thread, its stories)
     expect(marked('#778')).toBe(false);
     expect(marked('#@telegram')).toBe(false);
     expect(marked('#777?thread=5')).toBe(false);
@@ -624,7 +595,6 @@ const goneFrom = (page: Page) => vi.waitFor(() => expect(page.host()).toBeNull()
 
 describe('boot snapshot: never shown while a passcode is set or being set', () => {
   afterEach(async() => {
-    // * a deletion's second pass, waiting for its turn, is not left to run in the next test
     await navigator.locks?.request(BOOT_SNAPSHOT_LOCK, () => {});
     removeWebLocks();
     localStorage.clear();
@@ -642,7 +612,6 @@ describe('boot snapshot: never shown while a passcode is set or being set', () =
   });
 
   test('a reload while the passcode goes on - the slot\'s record still in the clear: never revealed, and taken away', async() => {
-    // * the tab turning it on, the worker encrypting the accounts, and a worker waiting for the readers to let go
     const cases: ((locks: LockManager, done: Promise<void>) => Promise<unknown>)[] = [
       (locks, done) => locks.request(BOOT_SNAPSHOT_LOCK, () => done),
       (locks, done) => locks.request(PASSCODE_CHANGE_LOCK, () => done),
@@ -673,21 +642,18 @@ describe('boot snapshot: never shown while a passcode is set or being set', () =
 
   test('what changes while it waits for its styles is asked again as it is revealed: never revealed then', async() => {
     const changes: [string, (page: Page, locks: LockManager) => unknown][] = [
-      // * the slot taken by another account, or signed out of, in another tab
       ['another account', (page) => page.window.localStorage.setItem('account1', JSON.stringify({userId: '43'}))],
       ['signed out', (page) => page.window.localStorage.removeItem('account1')],
-      // * the snapshot deleted (a removed row), or written anew over it
       ['deleted', (page) => page.window.localStorage.removeItem(KEY)],
       ['replaced', (page) => page.window.localStorage.setItem(KEY, JSON.stringify(record({html: '<div id="column-left"></div>'})))],
       ['marked', (page) => page.window.localStorage.setItem(PASSCODE_MARK, '1')],
-      // * a tab starts turning the passcode on after the page has asked nothing yet of the locks
       ['locked', (page, locks) => locks.request(BOOT_SNAPSHOT_LOCK, () => new Promise(() => {}))]
     ];
     for(const [name, change] of changes) {
       const locks = createWebLocks();
       const page = openPage({storage: stored(), locks});
       expect(page.host().style.opacity, name).toBe('0');
-      // * in the same tab, so no storage event tells it: only the check before revealing does
+      // A same-tab storage change fires no storage event, so only the check before reveal can catch it.
       change(page, locks);
       const shown = vi.fn();
       new page.window.MutationObserver(() => page.host()?.style.opacity === '' && shown()).observe(page.host(), {attributes: true});
@@ -707,7 +673,6 @@ describe('boot snapshot: never shown while a passcode is set or being set', () =
     for(const change of [{key: PASSCODE_MARK, newValue: '1'}, {key: KEY, newValue: null as string}, {key: null as string}]) {
       const page = openPage({storage: stored()});
       await revealed(page);
-      // * the storage as the event finds it, changed
       if(change.key === PASSCODE_MARK) page.window.localStorage.setItem(PASSCODE_MARK, '1');
       if(change.key === KEY) page.window.localStorage.removeItem(KEY);
       page.window.dispatchEvent(new page.window.StorageEvent('storage', change));
@@ -718,7 +683,6 @@ describe('boot snapshot: never shown while a passcode is set or being set', () =
   test('another tab deletes the snapshot and writes a fresh one before this tab hears of it: gone, the deletion is what counts', async() => {
     const page = openPage({storage: stored()});
     await revealed(page);
-    // * the storage as the event finds it: written anew since
     page.window.localStorage.setItem(KEY, JSON.stringify(record({html: '<div id="column-left"></div>'})));
     page.window.dispatchEvent(new page.window.StorageEvent('storage', {key: KEY, newValue: null}));
     expect(page.host()).toBeNull();
@@ -741,7 +705,6 @@ describe('boot snapshot: never shown while a passcode is set or being set', () =
     expect(page.host()).toBeTruthy();
     focusIn(page, true);
     expect(page.host()).toBeNull();
-    // * without the layer, nothing is changed
     page = openPage({storage: stored()});
     focusIn(page, true);
     expect(page.host()).toBeTruthy();
@@ -750,10 +713,8 @@ describe('boot snapshot: never shown while a passcode is set or being set', () =
   test('a start that finds a change under way, or the passcode on, takes one on the screen away at once', async() => {
     const locks = installWebLocks();
     const read = vi.fn(async() => false);
-    // * as the app's start does (src/index.ts)
     const start = (page: Page) => settleBootSnapshotOnStart(read, page.api);
 
-    // * nothing under way, the passcode off: it stays, and a mark left over goes
     let page = openPage({storage: stored(), locks});
     await revealed(page);
     localStorage.setItem(PASSCODE_MARK, '1');
@@ -761,8 +722,6 @@ describe('boot snapshot: never shown while a passcode is set or being set', () =
     expect(isPasscodeMarked()).toBe(false);
     expect(page.host()).toBeTruthy();
 
-    // * the worker's change begins once it is up: taken away, without waiting for the change; the setting is read once
-    // * the change is done - here turned off: no mark, and the snapshot kept for the next start
     localStorage.setItem(KEY, '{}');
     const done = deferred<void>();
     const changing = locks.request(PASSCODE_CHANGE_LOCK, () => done.promise);
@@ -778,7 +737,6 @@ describe('boot snapshot: never shown while a passcode is set or being set', () =
     expect(isPasscodeMarked()).toBe(false);
     expect(localStorage.getItem(KEY)).toBe('{}');
 
-    // * a change that leaves the passcode on: marked once it is read, and every snapshot goes
     const again = deferred<void>();
     const changingAgain = locks.request(PASSCODE_CHANGE_LOCK, () => again.promise);
     read.mockResolvedValue(true);
@@ -792,7 +750,6 @@ describe('boot snapshot: never shown while a passcode is set or being set', () =
     expect(localStorage.getItem(KEY)).toBeNull();
     localStorage.removeItem(PASSCODE_MARK);
 
-    // * the change is done and the passcode on
     page = openPage({storage: stored(), locks});
     await revealed(page);
     await start(page);
@@ -805,7 +762,6 @@ describe('boot snapshot: never shown while a passcode is set or being set', () =
     const read = vi.fn(async() => false);
     const other = getBootSnapshotKey(2);
     localStorage.setItem(other, '{}');
-    // * another tab's deletion of slot 3's, its second pass holding the lock alone
     const deleted = deferred<void>();
     const deleting = locks.request(BOOT_SNAPSHOT_LOCK, () => deleted.promise);
     const page = openPage({storage: stored(), locks});
@@ -818,12 +774,10 @@ describe('boot snapshot: never shown while a passcode is set or being set', () =
     expect(read).toHaveBeenCalledTimes(1);
     expect(isPasscodeMarked()).toBe(false);
     expect(localStorage.getItem(other)).toBe('{}');
-    // * a later start writes again: nothing holds the tabs off
     expect(await whileNoPasscodeChange(() => true)).toBe(true);
   });
 });
 
-/** The left column, `#column-left`, of `markup` in the document */
 function mountColumn(markup: string) {
   const column = document.createElement('div');
   column.id = 'column-left';
@@ -832,7 +786,6 @@ function mountColumn(markup: string) {
   return column;
 }
 
-/** What `use` makes of the left column of `markup`, in the document only meanwhile */
 function withColumn<T>(markup: string, use: (column: HTMLElement) => T) {
   const column = mountColumn(markup);
   try {
@@ -842,7 +795,6 @@ function withColumn<T>(markup: string, use: (column: HTMLElement) => T) {
   }
 }
 
-/** The column of `markup` as the writer takes it, `maxRows` rows at most */
 function serializeFixture(markup: string, maxRows = 10) {
   return withColumn(markup, (column) => serializeColumn(column, {bottom: 1000, maxRows, picture: () => 'data:image/png;base64,AAAA'}));
 }
@@ -932,13 +884,11 @@ describe('boot snapshot: what the writer takes of the column', () => {
     const {startBootSnapshotWriter} = await import('@lib/bootSnapshot/writer');
     startBootSnapshotWriter({version: VERSION} as BootSnapshotApi);
     await vi.advanceTimersByTimeAsync(3000);
-    // * the first slice: the capture starts and waits for its second
     idle.shift()();
     await vi.advanceTimersByTimeAsync(0);
     expect(captures).toHaveBeenCalledTimes(1);
     expect(idle).toHaveLength(1);
 
-    // * the column changes meanwhile: no second capture beside it
     column.querySelector('.user-title').textContent = 'Saved Messages';
     await vi.advanceTimersByTimeAsync(3000);
     expect(idle).toHaveLength(1);
@@ -946,17 +896,14 @@ describe('boot snapshot: what the writer takes of the column', () => {
     expect(captures).toHaveBeenCalledTimes(1);
     expect(writes).toHaveBeenCalledTimes(1);
 
-    // * the change is taken up once it is written, not before the interval since
     await vi.advanceTimersByTimeAsync(3000);
     await runIdle();
     expect(captures).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(10000);
     await runIdle();
     expect(captures).toHaveBeenCalledTimes(2);
-    // * the first had taken the change already as it serialized: the same is not written again
     expect(writes).toHaveBeenCalledTimes(1);
 
-    // * a capture that wrote nothing counts as one too: the next waits the interval since that one began
     column.querySelector('.user-title').textContent = 'Saved';
     await vi.advanceTimersByTimeAsync(3000);
     await runIdle();
@@ -980,14 +927,12 @@ describe('boot snapshot: nothing the list conceals', () => {
   });
 
   test('a row whose last message was deleted: left out till another preview is painted in it, or it goes', async() => {
-    // * kept for the writer only, which runs with the snapshot on: a page started with it on
     localStorage.setItem(KEPT_FLAGS_KEY, JSON.stringify(['snapshot']));
     vi.resetModules();
     onTestFinished(() => localStorage.removeItem(KEPT_FLAGS_KEY));
     const {isDeletedPreviewShown} = await import('@lib/bootSnapshot/writer');
     const {default: rootScope} = await import('@lib/rootScope');
     const {registerHotReloadGuard} = await import('@lib/solidjs/hotReloadGuardProvider');
-    // * the list on the screen and what its rows last finished painting (appDialogsManager's `lastMessageRenderKey`)
     const doms = new Map<number, {listEl: HTMLElement, lastMessageRenderKey?: string}>();
     const renderKey = (peerId: number, mid: number) => [peerId, false, '', '', '', false, false, '', '', '', '', 'message', peerId, mid, 1700000000].join('\x01');
     registerHotReloadGuard({appDialogsManager: {xd: {
@@ -1014,7 +959,6 @@ describe('boot snapshot: nothing the list conceals', () => {
 
     doms.set(7, {listEl: undefined, lastMessageRenderKey: renderKey(7, 70)});
     doms.set(8, {listEl: undefined, lastMessageRenderKey: renderKey(8, 80)});
-    // * chat 7's last message goes, and its row waits for the one before it from the server; one of 8's earlier ones goes
     rootScope.dispatchEventSingle('history_delete', {peerId: 7 as PeerId, msgs: new Set([70])});
     rootScope.dispatchEventSingle('history_delete', {peerId: 8 as PeerId, msgs: new Set([79])});
     let {html, rows} = serialize();
@@ -1022,11 +966,9 @@ describe('boot snapshot: nothing the list conceals', () => {
     expect(html).not.toContain('deleted one');
     expect(html).toContain('data-snapshot-peer="8"');
 
-    // * its subtitle being painted again, of the deleted one still or not: left out till it is done
     doms.get(7).lastMessageRenderKey = undefined;
     expect(serialize().rows).toBe(1);
 
-    // * the one before it is in: taken again, and the chat let go of
     doms.get(7).lastMessageRenderKey = renderKey(7, 69);
     ({html, rows} = serialize());
     expect(rows).toBe(2);
@@ -1075,7 +1017,6 @@ describe('boot snapshot: nothing the list conceals', () => {
     expect(html).not.toContain('secret');
     expect(html).toContain('Hi ');
     expect(html).toContain(' bye');
-    // * as many letters, in the same place
     expect(html.match(/<span class="bluff-spoiler-letter">([^<]*)<\/span>/)[1]).toHaveLength(secret.length);
   });
 });
@@ -1093,8 +1034,6 @@ describe('boot snapshot: none written back once deleted', () => {
   test('a write another tab had checked before the deletion lands before it, not after: nothing is written back', async() => {
     const locks = installWebLocks();
     try {
-      // * another tab's write, its checks passed against storage that had not seen this tab's deletion yet: its
-      // * `setItem` lands after this tab's own
       const landed = deferred<void>();
       const writing = locks.request(BOOT_SNAPSHOT_LOCK, {mode: 'shared'}, async() => {
         await landed.promise;
@@ -1122,7 +1061,6 @@ describe('boot snapshot: none written back once deleted', () => {
   });
 });
 
-// * a tab of the site of its own: the same storage and Web Locks, its own modules
 async function openTab() {
   vi.resetModules();
   return import('@lib/bootSnapshot/lock');
@@ -1137,13 +1075,11 @@ describe('boot snapshot: none kept in the clear with a passcode, whichever tab w
     installWebLocks();
   });
   afterEach(async() => {
-    // * a deletion's second pass, waiting for its turn, is not left to run in the next test
     await navigator.locks?.request(BOOT_SNAPSHOT_LOCK, () => {});
     localStorage.clear();
     removeWebLocks();
   });
 
-  /** The passcode going on in a tab of its own, held until `asked` is resolved; what it deletes is gone once it holds */
   async function turnPasscodeOn() {
     const tab = await openTab();
     const asked = deferred<void>();
@@ -1156,7 +1092,6 @@ describe('boot snapshot: none kept in the clear with a passcode, whichever tab w
     return {asked, turning};
   }
 
-  /** The MTProto worker that makes the change, holding its lock as it does (`announcePasscodeChange`) until `encrypted` */
   async function changeInWorker() {
     const {announcePasscodeChange} = await import('@config/broadcastChannel');
     const encrypted = deferred<void>();
@@ -1174,11 +1109,9 @@ describe('boot snapshot: none kept in the clear with a passcode, whichever tab w
     const {asked, turning} = await turnPasscodeOn();
     expect(storedBootSnapshots()).toEqual([null, null, null, null]);
 
-    // * it reads the passcode off (not on yet), captures and writes
     const starting = await openTab();
     expect(await starting.storeBootSnapshot(1, '42', value(), getBootSnapshotEpoch())).toBe(false);
 
-    // * the change ends: the slot's record is encrypted
     localStorage.removeItem('account1');
     asked.resolve();
     await turning;
@@ -1189,7 +1122,6 @@ describe('boot snapshot: none kept in the clear with a passcode, whichever tab w
   test('the tab that asked closes while the worker still encrypts: nothing is written till the worker is done', async() => {
     const {asked, turning} = await turnPasscodeOn();
     const {encrypted, changing} = await changeInWorker();
-    // * the tab is gone: the browser lets go of its lock
     asked.resolve();
     await turning;
 
@@ -1208,13 +1140,11 @@ describe('boot snapshot: none kept in the clear with a passcode, whichever tab w
     const enabling = await openTab();
     const asked = deferred<void>();
 
-    // * asked for first: it is written, then the change deletes it
     const first = tab.storeBootSnapshot(1, '42', value(), getBootSnapshotEpoch());
     const turning = enabling.whileTurningPasscodeOn(async() => {
       expect(storedBootSnapshots()).toEqual([null, null, null, null]);
       await asked.promise;
     });
-    // * asked for once the change waits for its turn: not written
     const second = tab.storeBootSnapshot(1, '42', value(), getBootSnapshotEpoch());
     expect(await first).toBe(true);
     expect(await second).toBe(false);
@@ -1227,7 +1157,6 @@ describe('boot snapshot: none kept in the clear with a passcode, whichever tab w
   test('a deletion that finds none kept while another tab, past its checks, is about to write: what it writes does not stay', async() => {
     const tab = await openTab();
     const {deleteLeftBootSnapshots} = await import('@lib/bootSnapshot/common');
-    // * the other tab's deletion lands between this one's last checks and its write: nothing kept yet, so it takes no lock
     const setItem = Storage.prototype.setItem;
     const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function(this: Storage, key: string, value: string) {
       if(key === KEY) {
@@ -1250,11 +1179,9 @@ describe('boot snapshot: none kept in the clear with a passcode, whichever tab w
     const tab = await openTab();
     expect(await tab.storeBootSnapshot(1, '42', value(), getBootSnapshotEpoch())).toBe(true);
     expect(JSON.parse(localStorage.getItem(KEY)).userId).toBe('42');
-    // * a snapshot made before a deletion
     const made = getBootSnapshotEpoch();
     deleteBootSnapshots();
     expect(await tab.storeBootSnapshot(1, '42', value(), made)).toBe(false);
-    // * a tab has marked the passcode on
     localStorage.setItem(PASSCODE_MARK, '1');
     expect(await tab.storeBootSnapshot(1, '42', value(), getBootSnapshotEpoch())).toBe(false);
     localStorage.removeItem(PASSCODE_MARK);
@@ -1314,12 +1241,10 @@ describe('boot snapshot: what the app does with it', () => {
     const listeners = addEventListener.mock.calls.length;
     onChatListFirstPage(5);
     expect(api.committed.mock.calls).toEqual([[0], [5]]);
-    // * what the app does from the first page on is done once
     expect(addEventListener.mock.calls.length).toBe(listeners);
     addEventListener.mockRestore();
   });
 
-  // * the page as it starts: Modes, and the module with it, made of what is kept for the site now
   const loadWithFlag = async(on: boolean) => {
     if(on) localStorage.setItem(KEPT_FLAGS_KEY, JSON.stringify(['snapshot']));
     else localStorage.removeItem(KEPT_FLAGS_KEY);
@@ -1369,7 +1294,6 @@ describe('boot snapshot: what the app does with it', () => {
       deleteLeftBootSnapshots();
       expect(storedBootSnapshots()).toEqual([null, null, null, null]);
       expect(request).toHaveBeenCalledTimes(1);
-      // * and the one on the screen, were it shown
       expect(api.recheck).toHaveBeenCalledTimes(1);
     } finally {
       restoreLocks();
@@ -1382,7 +1306,6 @@ describe('boot snapshot: what the app does with it', () => {
   });
 
   test('a language of the other direction takes every snapshot, the start\'s first apply included: the next start is laid out in it, and the one on the screen goes', async() => {
-    // * src/index.ts calls it on every apply, from the first, which comes before the app's own modules are loaded
     const {dropBootSnapshotsOfOtherDirection} = await import('@lib/bootSnapshot/common');
     localStorage.setItem(getBootSnapshotKey(2), JSON.stringify(record({dir: 'ltr'})));
     document.documentElement.dir = 'ltr';

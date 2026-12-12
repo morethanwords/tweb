@@ -17,8 +17,6 @@ beforeAll(() => {
   EncryptionKeyStore.save(KEY);
 });
 
-// * with the passcode on, a store is written whole, encrypted, after each change: one write the browser refused (the
-// * disk full, the connection closed) must not leave every later change in memory only, lost with the next reload
 test('an encrypted store goes on saving after a write that failed', async() => {
   const db = getDatabaseState(1);
   const layer = EncryptedStorageLayer.getInstance(db, 'session__encrypted');

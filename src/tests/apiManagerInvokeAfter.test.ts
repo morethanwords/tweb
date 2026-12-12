@@ -4,12 +4,6 @@ import deferred from './helpers/deferred';
 import {logger} from '@lib/logger';
 import type {InvokeApiOptions} from '@types';
 
-// Sends to a chat go one after another (invokeApiAfter: invokeAfterMsg of the one on its way). When the one before
-// fails, the server answers the next with MSG_WAIT_FAILED; when it takes too long, with MSG_WAIT_TIMEOUT. The next
-// one is then sent on its own once the one before is over, whichever way it went, as tdesktop resends it
-// (mtp_instance.cpp, MSG_WAIT_*): it was failed with the error of the one before instead - a text sent right after a
-// sticker the chat does not allow came out as not sent, with the sticker's error.
-
 type Call = {method: string, params: any, afterMessageId?: string};
 
 function makeAccount(answer: (call: Call, index: number) => Promise<any>) {
@@ -44,13 +38,11 @@ async function makeApiManager(answer: Parameters<typeof makeAccount>[0]) {
   return {apiManager, calls};
 }
 
-// * how the server answers a text: refused for the one before it when sent after one that failed, else taken
 function answerText(call: Call) {
   if(call.afterMessageId) throw apiError('MSG_WAIT_FAILED');
   return {_: 'updates', sent: call.params.message};
 }
 
-// * `first` sent - a text, or a request of its own - and the text `second` right after it, while it is on its way
 function sendOneAfterAnother(
   apiManager: Awaited<ReturnType<typeof makeApiManager>>['apiManager'],
   first: string | {method: 'messages.sendMedia', params: object, options: InvokeApiOptions},
@@ -79,7 +71,6 @@ describe('a send after another', () => {
 
     await expect(sticker).rejects.toMatchObject({type: 'CHAT_SEND_STICKERS_FORBIDDEN'});
     expect(await text).toEqual({_: 'updates', sent: 'text'});
-    // * first after the sticker, then on its own
     expect(calls.map(({params, afterMessageId}) => [params.message, !!afterMessageId])).toEqual([
       ['sticker', false],
       ['text', true],
@@ -103,7 +94,6 @@ describe('a send after another', () => {
 
     await vi.waitFor(() => expect(calls.length).toBe(2));
     await pause(10);
-    // * not sent again before the one it waited for is through
     expect(calls.length).toBe(2);
 
     released.resolve();
@@ -113,10 +103,7 @@ describe('a send after another', () => {
   });
 });
 
-// * A file reference the server refuses is renewed and the request sent once more within the same call
-// (renewFileReference, as tdesktop's SendExistingMedia): a send after it keeps waiting for it, and comes after it
 describe('a send whose file reference is refused', () => {
-  // * a track whose reference [1] has expired, the fresh one [2], and a text sent right after it
   async function sendTrackThenText(renew: (params: {reference: number[]}) => Promise<boolean>) {
     const {apiManager, calls} = await makeApiManager(async(call) => {
       if(call.params.message === 'track') {
@@ -145,7 +132,6 @@ describe('a send whose file reference is refused', () => {
 
     await vi.waitFor(() => expect(renewFileReference).toHaveBeenCalledOnce());
     await pause(10);
-    // * the text, refused for the track's failure, is not sent again while the track is being renewed
     expect(sentInOrder()).toEqual([['track', false], ['text', true]]);
 
     renewed.resolve();
@@ -160,7 +146,6 @@ describe('a send whose file reference is refused', () => {
     expect(await refused.text).toEqual({_: 'updates', sent: 'text'});
     expect(refused.sentInOrder()).toEqual([['track', false], ['text', true], ['text', false]]);
 
-    // * renewed, and refused again: the server's last word
     const again = await sendTrackThenText(async() => true);
     await expect(again.track).rejects.toMatchObject({type: 'FILE_REFERENCE_EXPIRED'});
     expect(again.renewFileReference).toHaveBeenCalledOnce();

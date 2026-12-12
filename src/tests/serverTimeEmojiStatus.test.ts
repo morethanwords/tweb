@@ -1,6 +1,3 @@
-// * An emoji status set for a time ends on a date of the server's (the server takes it off then, and so does the
-// * client): an hour from now by the server's clock, whatever this device's says.
-
 import '@helpers/peerIdPolyfill';
 import type * as StickersContextMenu from '@helpers/dom/createStickersContextMenu';
 import {SERVER_NOW, restoreDeviceClock, skewDeviceClock} from '@/tests/helpers/serverClock';
@@ -12,7 +9,6 @@ import {openContextMenu} from '@/tests/helpers/contextMenuCapture';
 vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
 vi.mock('@helpers/dom/createContextMenu', () => import('@/tests/helpers/contextMenuCapture'));
 vi.mock('@components/toast', () => ({toastNew: vi.fn()}));
-// * what the menu's other items open, not needed here
 vi.mock('@components/popups/stickers', () => ({default: vi.fn()}));
 vi.mock('@components/popups/newMedia', () => ({default: vi.fn()}));
 vi.mock('@components/chat/input', () => ({default: class {}}));

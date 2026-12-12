@@ -1,11 +1,5 @@
 import createUpdatesManager, {newChannelMessageUpdate, push} from '@/tests/helpers/updatesManager';
 
-// A channel's updates are checked against the pts the client keeps for it. A channel it keeps none for
-// yet — a group whose dialog is not loaded in the chat list, or any channel after a difference too long
-// dropped the states — starts on its first update, and that update is applied (tdesktop's PtsWaiter::check
-// inits on it and applies it). Taken for a duplicate of itself, a group's message was lost: the chat did
-// not come up in the list and nothing was notified.
-
 const channelId = 50 as ChatId;
 
 function setup() {
@@ -70,7 +64,6 @@ describe('a channel the client keeps no pts for yet', () => {
 
     expect(saved).toEqual([]);
     expect(getChannelDifference).toHaveBeenCalledWith(channelId);
-    // * the difference starts from before the update, so it brings it
     expect(manager.getChannelState(channelId).pts).toBe(100);
   });
 });

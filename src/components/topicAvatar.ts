@@ -55,7 +55,6 @@ export default function topicAvatar(color: number, content: string) {
 
   const clone = span.cloneNode(true) as typeof span;
   (clone.firstElementChild as HTMLElement).style.fill = `url(#${gradientId})`;
-  // (clone.firstElementChild as HTMLElement).style.stroke = `var(--peer-avatar-${color}-filled)`;
   (clone.firstElementChild as HTMLElement).style.stroke = strokeColor;
   clone.lastElementChild.append(wrapAbbreviation(content, true));
   return clone;

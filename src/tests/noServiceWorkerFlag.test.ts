@@ -1,7 +1,3 @@
-// * Running without a service worker: the switch Settings → Experimental keeps for the site takes this client's
-// * registration away, and nothing else. The registrations are the origin's - every tab's, and the other client's
-// * (/a/) among them - while ?noServiceWorker=1 is what any link can carry: a tab started by one registers none and
-// * leaves the rest as it is.
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import pause from '@helpers/schedulers/pause';
 import {setKeptFlags} from '@config/modes';
@@ -15,7 +11,6 @@ async function start(url: string) {
   const own = makeRegistration('/k/');
   const other = makeRegistration('/a/');
   const register = vi.fn((_url: string | URL, _options?: RegistrationOptions) => new Promise<ServiceWorkerRegistration>(() => {}));
-  // * jsdom has none
   Object.defineProperty(navigator, 'serviceWorker', {
     configurable: true,
     value: {register, getRegistrations: async() => [other, own], addEventListener() {}}
@@ -34,7 +29,6 @@ describe('the noServiceWorker flag', {timeout: 60e3}, () => {
 
   beforeEach(() => {
     stubBrowserGlobals();
-    // * the threaded workers' sources: nothing here answers
     vi.stubGlobal('fetch', () => new Promise(() => {}));
   });
 

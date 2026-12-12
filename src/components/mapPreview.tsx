@@ -12,7 +12,6 @@ const MAP_WIDTH = 320;
 const MAP_HEIGHT = 160;
 const MAP_ZOOM = 15;
 
-/** the map of a point, across a section: a press asks before leaving for Google Maps, as a profile's location does */
 export default function MapPreview(props: {geo: GeoPoint.geoPoint}) {
   return (
     <A11yButton

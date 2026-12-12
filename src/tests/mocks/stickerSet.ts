@@ -1,4 +1,3 @@
-/** A set of stickers as the server describes one, the fields a test cares about given as overrides */
 export default function makeStickerSet(id: string, fields: Record<string, any> = {}): any {
   return {
     _: 'stickerSet',

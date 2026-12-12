@@ -4,15 +4,10 @@ import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {Update} from '@layer';
 import {makeMonoforumDialog, makeMonoforumDialogsStorage} from '@/tests/helpers/monoforumDialogs';
 
-// A thread of a channel's direct messages is marked unread (or no longer) by an update that names the channel and the
-// thread. The thread keeps the mark itself: it is set whether or not the channel's own dialog is loaded - the threads
-// are listed when the channel's direct messages are opened from the channel, wherever it is in the chat list.
-
 const channelId = 1000 as ChatId;
 const parentPeerId = channelId.toPeerId(true);
 const threadPeerId = (1 as UserId).toPeerId(false);
 
-// * `threadsLoaded`: the channel's direct messages were opened, their threads are here
 function setup(parentDialogLoaded: boolean, threadsLoaded = true) {
   const dispatchEvent = vi.fn();
   const invokeApiSingleProcess = vi.fn(() => new Promise<never>(() => {}));
@@ -57,7 +52,6 @@ describe('monoforum: a thread marked unread', () => {
     markThread(true);
     expect(thread().pFlags.unread_mark).toBe(true);
     expect(dispatchEvent).toHaveBeenLastCalledWith('monoforum_dialogs_update', {dialogs: [thread()]});
-    // * the channel's own dialog is not the thread
     expect(parentDialog.pFlags.unread_mark).toBeUndefined();
 
     markThread(false);

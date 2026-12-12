@@ -10,23 +10,14 @@ export function setCallButtonLabel(button: HTMLButtonElement, key: LangPackKey) 
   button.title = label;
 }
 
-/**
- * A round control of a call panel with its name under it — the row at the bottom of a private
- * call and of a video chat (tdesktop's `CallButton`, macOS's `CallControl`). `class` is the
- * panel's prefix: 'call' gives `.call-button`, 'group-call' `.group-call-button`, and `color` its
- * `-red` / `-green` fill. The name under the button is its accessible name as well.
- */
 export default function CallButton(props: {
   class: string,
   label: LangPackKey,
   icon?: Icon,
   color?: 'red' | 'green',
-  // filled white, the way a private call shows what is on
   active?: boolean,
-  // `aria-pressed`, for a toggle whose name stays the same
   pressed?: boolean,
   disabled?: boolean,
-  // an action of the button's is still running: it cannot be pressed again meanwhile
   busy?: boolean,
   noRipple?: boolean,
   buttonClass?: string,

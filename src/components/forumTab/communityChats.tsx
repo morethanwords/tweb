@@ -97,8 +97,6 @@ function CommunityPeerSection(props: {
           items={props.items}
           middleware={props.tab.middlewareHelper.get()}
           getPeerId={(item) => item.peerId}
-          // these rows are chats of the Community too, so they get the same menu — it is
-          // the item verifies that whittle it down to what a chat we're not in can do
           withDialogContextMenu
           getDataset={(item) => ({
             communityId: '' + props.tab.peerId.toChatId(),

@@ -1,12 +1,3 @@
-/*
- * Regression tests for indexed conference-chain delivery.
- *
- * Push and poll responses carry `next_offset`, so each block's index is
- * `next_offset - blocks.length + i`. Arrival order is not chain order: a push
- * for N+1 can beat the in-flight poll for N. Only a continuous successfully
- * applied prefix may advance the poll cursor.
- */
-
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import GroupCallInstance from '@lib/calls/groupCallInstance';
@@ -15,8 +6,6 @@ const CALL_ID = 'delivery-test' as any;
 
 function makeInstance() {
   const applied: number[] = [];
-  // Each applyBlock resolves on a later turn, which is what let two deliveries
-  // interleave: delivery A awaits while delivery B posts.
   const applyBlock = vi.fn(async({serverBlock}: {serverBlock: Uint8Array}) => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     applied.push(serverBlock[0]);
@@ -106,12 +95,10 @@ describe('deliverE2eChainBlocks', () => {
   it('buffers a future push until the missing poll response arrives', async() => {
     const {instance, applied} = makeInstance();
 
-    // Push carries indexes 2..3 and wins the race. Neither may reach the worker.
     await deliver(instance, 0, [3, 4], 4);
     expect(applied).toEqual([]);
     expect(offset(instance, 0)).toBe(0);
 
-    // Poll fills indexes 0..1; draining continues through the buffered push.
     await deliver(instance, 0, [1, 2], 2);
     expect(applied).toEqual([1, 2, 3, 4]);
     expect(offset(instance, 0)).toBe(4);
@@ -121,7 +108,6 @@ describe('deliverE2eChainBlocks', () => {
     const {instance, applied} = makeInstance();
 
     await deliver(instance, 0, [1, 2], 2);
-    // Index 1 overlaps; indexes 2..3 are new.
     await deliver(instance, 0, [2, 3, 4], 4);
 
     expect(applied).toEqual([1, 2, 3, 4]);
@@ -132,7 +118,6 @@ describe('deliverE2eChainBlocks', () => {
     const {instance, applied} = makeInstance();
     (instance as any).e2eChainOffsets[0] = 191;
 
-    // The server retained indexes 190..192 while this request asked for 191.
     await expect(deliver(instance, 0, [90, 91, 92], 193, 191)).resolves.toBe(true);
 
     expect(applied).toEqual([91, 92]);
@@ -143,10 +128,7 @@ describe('deliverE2eChainBlocks', () => {
     const {instance, applied} = makeInstance();
     (instance as any).e2eChainOffsets[0] = 191;
 
-    // The request captured 191, then a push supplied indexes 191..192.
     await deliver(instance, 0, [91, 92], 193);
-    // The retained response starts after the requested cursor, but still
-    // covers the now-live cursor 193. Only indexes 193..194 are unseen.
     await expect(deliver(instance, 0, [92, 93, 94], 195, 191)).resolves.toBe(true);
 
     expect(applied).toEqual([91, 92, 93, 94]);
@@ -174,8 +156,6 @@ describe('deliverE2eChainBlocks', () => {
 
     await deliver(instance, 0, ids, 300);
 
-    // The nearest continuous prefix is retained/applied; the tail is fetched
-    // again from the still-contiguous cursor instead of remaining in memory.
     expect(applied).toHaveLength(256);
     expect(offset(instance, 0)).toBe(256);
     expect((instance as any).e2eChainPending[0].size).toBe(0);
@@ -191,7 +171,6 @@ describe('deliverE2eChainBlocks', () => {
     expect(applied).toEqual([]);
     expect(offset(instance, 0)).toBe(0);
 
-    // Any later delivery re-runs the queued continuous prefix.
     await deliver(instance, 0, [2], 2);
     expect(applied).toEqual([1, 2]);
     expect(offset(instance, 0)).toBe(2);
@@ -202,9 +181,6 @@ describe('deliverE2eChainBlocks', () => {
     const report = vi.spyOn(instance as any, 'reportConferenceBug').mockImplementation(() => {});
     receiveInbound.mockResolvedValueOnce({disposition: 'dropped', status: {height: 3}} as any);
 
-    // The dropped item is consumed like any other: the cursor moves on and the
-    // buffered suffix is delivered in the same pass. Parking on it re-delivered
-    // the same item on every poll and stalled every later verification round.
     await deliver(instance, 1, [1, 2], 2);
     expect(receiveInbound.mock.calls.map(([{serverMessage}]) => serverMessage[0])).toEqual([1, 2]);
     expect(offset(instance, 1)).toBe(2);
@@ -231,8 +207,6 @@ describe('deliverE2eChainBlocks', () => {
     (instance as any).e2eActive = false;
     vi.spyOn(instance as any, 'startE2eChainPolling').mockImplementation(() => {});
 
-    // The ordinary Updates pipeline sees the canonical join response first and
-    // buffers its retained indexes 191..192 while the cursor is still zero.
     await deliver(instance, 1, [7, 8], 193);
     expect(offset(instance, 1)).toBe(0);
 
@@ -262,8 +236,6 @@ describe('deliverE2eChainBlocks', () => {
     const {instance, receiveInbound} = makeInstance();
     const stale = Array.from({length: 256}, (_, index) => index + 1);
 
-    // Fill the bounded pending map with future indexes 1..256 while index 0 is
-    // absent, as can happen when pushes beat the first retained-tail poll.
     await deliver(instance, 1, stale, 257);
     expect(offset(instance, 1)).toBe(0);
     expect((instance as any).e2eChainPending[1].size).toBe(256);
@@ -348,7 +320,6 @@ describe('deliverE2eChainBlocks', () => {
     await instance.activateE2e();
     await vi.waitFor(() => expect(sendConferenceCallBroadcast).toHaveBeenCalled());
 
-    // The height-1 round was replaced while the activation gate was closed.
     expect(sendConferenceCallBroadcast.mock.calls.map(([, bytes]) => bytes[0])).toEqual([2]);
     instance.cleanup();
   });
@@ -366,8 +337,6 @@ describe('deliverE2eChainBlocks', () => {
 
     expect(offset(instance, 0)).toBe(0);
     expect(startPolling).not.toHaveBeenCalled();
-    // The caller's accepted-join transaction performs rollback. Activation
-    // must not start an independent leave while rejecting into that caller.
     expect(hangUp).not.toHaveBeenCalled();
   });
 
@@ -412,8 +381,7 @@ describe('deliverE2eChainBlocks', () => {
 
   it('seeds an official-client cursor before attach/polling', () => {
     const {instance} = makeInstance();
-    // Test setup installs e2e directly; seed API intentionally refuses changes
-    // after attach, so use a fresh instance without that shortcut.
+    // makeInstance pre-attaches the worker. Clear it here because seeding only works before attachment.
     (instance as any).e2e = undefined;
 
     instance.seedE2eChainOffsets({0: 27, 1: 9});
@@ -527,8 +495,7 @@ describe('pollE2eChain', () => {
     expect(stopPolling).toHaveBeenCalledTimes(1);
     expect(getBlocks).toHaveBeenCalledTimes(2);
 
-    // Clearing the interval cannot cancel a tick that was already queued. The
-    // terminal authorization state must also gate the poll body itself.
+    // Clearing the polling interval can leave a tick already queued, so the poll body needs its own terminal-state check.
     await (instance as any).pollE2eChain();
     expect(getBlocks).toHaveBeenCalledTimes(2);
     expect(recoveryRequired).toHaveBeenCalledTimes(1);
@@ -583,10 +550,6 @@ describe('pollE2eChain', () => {
   });
 
   it('treats a bare answer with no chain update as a healthy poll', async() => {
-    // tdlib and tdesktop derive no stall signal from the echo's shape — an
-    // empty subchain mailbox answered without an updateGroupCallChainBlocks is
-    // a healthy answer. Deriving a stall from it kept the watchdog running a
-    // redundant recovery every few seconds for the whole call.
     const getBlocks = vi.fn(async() => ({
       _: 'updates',
       updates: [],

@@ -1,4 +1,3 @@
-//Default styles
 
 html {
   box-sizing: border-box;
@@ -24,7 +23,6 @@ ul {
 a {
   text-decoration: none;
   
-  // Gets rid of tap active state
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -48,12 +46,10 @@ video {
   dynamic-range-limit: standard;
 }
 
-// Z-levels
 .z-depth-0 {
   box-shadow: none !important;
 }
 
-/* 2dp elevation modified*/
 .z-depth-1 {
   box-shadow: 0 2px 2px 0 rgba(0,0,0,0.14),
   0 3px 1px -2px rgba(0,0,0,0.12),
@@ -63,37 +59,29 @@ video {
   box-shadow: 0 3px 3px 0 rgba(0, 0, 0, 0.14), 0 1px 7px 0 rgba(0, 0, 0, 0.12), 0 3px 1px -1px rgba(0, 0, 0, 0.2);
 }
 
-/* 6dp elevation modified*/
 .z-depth-2 {
   box-shadow: 0 4px 5px 0 rgba(0,0,0,0.14),
   0 1px 10px 0 rgba(0,0,0,0.12),
   0 2px 4px -1px rgba(0,0,0,0.3);
 }
 
-/* 12dp elevation modified*/
 .z-depth-3 {
   box-shadow: 0 8px 17px 2px rgba(0,0,0,0.14),
   0 3px 14px 2px rgba(0,0,0,0.12),
   0 5px 5px -3px rgba(0, 0, 0, 0.2);
 }
 
-/* 16dp elevation */
 .z-depth-4 {
   box-shadow: 0 16px 24px 2px rgba(0,0,0,0.14),
   0 6px 30px 5px rgba(0,0,0,0.12),
   0 8px 10px -7px rgba(0,0,0,0.2);
 }
 
-/* 24dp elevation */
 .z-depth-5 {
   box-shadow: 0 24px 38px 3px rgba(0,0,0,0.14),
   0 9px 46px 8px rgba(0,0,0,0.12),
   0 11px 15px -7px rgba(0,0,0,0.2);
 }
-
-/*******************
-Utility Classes
-*******************/
 
 .hide {
   display: none !important;
@@ -109,10 +97,6 @@ Utility Classes
   &:after {
     transition: none !important;
   }
-
-  /* &-all, &-all * {
-    transition: none !important;
-  } */
 }
 
 .inline {
@@ -123,10 +107,6 @@ Utility Classes
 .text-center {
   text-align: center;
 }
-
-/* .reset-align {
-  text-align: unset;
-} */
 
 .justify-start {
   justify-content: flex-start!important;
@@ -164,7 +144,6 @@ Utility Classes
   text-transform: capitalize;
 }
 
-// * fix text fractional width
 .text-super {
   display: inline-table;
 }
@@ -201,8 +180,7 @@ Utility Classes
   border-radius: 0 !important;
 }
 
-.disable-hover/* ,
-.disable-hover * */ {
+.disable-hover {
   pointer-events: none !important;
 }
 
@@ -210,31 +188,21 @@ Utility Classes
   transform: scaleX(-1);
 }
 
-// * text that came from elsewhere (a name, a message) orders its characters by its own direction
 [dir="auto"] {
   unicode-bidi: plaintext;
 }
 
-// * while the box keeps the layout's direction: `dir="auto"` often sits on a container (a row's
-// * title with its badges and time), whose children must still flow right to left. `plaintext`
-// * ignores `direction` when ordering the text, so this costs the text nothing - but an element
-// * that overrides `unicode-bidi` with `isolate` loses its content direction to this; use
-// * `plaintext` there (on an inline box it isolates just the same)
+// `dir="auto"` often sits on a container whose children must still flow with the layout; `plaintext` ignores
+// `direction` when ordering text. An element overriding `unicode-bidi` with `isolate` loses its content direction
+// to this: use `plaintext` there.
 .is-rtl [dir="auto"] {
   direction: inherit;
 }
 
-// * ...but `plaintext` also aligns `start` by each paragraph's own direction, so in a right-to-left
-// * layout a Latin name or username would hug the left edge of a row whose label sits on the right.
-// * A label keeps the layout's side: `match-parent` resolves `start` against the parent's
-// * direction, and is inheritance otherwise (an inherited `center` stays centred). Below any
-// * alignment a component sets itself: in a cascade layer of their own, under every rule outside
-// * one - as a `:where()` had it, but with plain selectors, which the browser files under the `dir`
-// * attribute and tries on elements that have one; a `:where()` was tried on every element of
-// * every restyle.
+// `plaintext` also aligns `start` by each paragraph, so `match-parent` keeps a label on the layout's side. In a layer
+// of its own, below any alignment a component sets; plain selectors, since a `:where()` was tried on every element
+// of every restyle.
 $rtl-label: '.is-rtl [dir="auto"]';
-// * what is read or typed as running text - a message, a caption, an input - aligns by its own
-// * content: a paragraph's direction is its first strong letter's (Unicode's bidi rule)
 $rtl-running-text: '.is-rtl :is(.message, .input-message-input, input, textarea, [contenteditable])[dir="auto"], .is-rtl :is(.message, .input-message-input, [contenteditable]) [dir="auto"]';
 
 @mixin rtl-text-align($label, $running-text) {
@@ -252,16 +220,7 @@ $rtl-running-text: '.is-rtl :is(.message, .input-message-input, input, textarea,
   @include rtl-text-align($rtl-label, $rtl-running-text);
 }
 
-// * a browser without cascade layers (Safari before 15.4, Firefox before 97) drops the block above:
-// * the same rules in a `:where()`, as low. Every browser with `:has()` has the layers
+// Without cascade layers (Safari < 15.4, Firefox < 97) the block above is dropped: same rules in a `:where()`.
 @supports not selector(:has(a)) {
   @include rtl-text-align(':where(#{$rtl-label})', ':where(#{$rtl-running-text})');
 }
-
-/* .flex-grow {
-  flex-grow: 1;
-}
-
-.flex-shrink {
-  flex-shrink: 1;
-} */

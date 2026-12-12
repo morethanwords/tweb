@@ -9,16 +9,13 @@ const app = express();
 const PORT = 8080;
 const SNAPSHOT_DIR = path.join(__dirname, 'snapshots');
 
-// Ensure snapshot folder exists
 if(!fs.existsSync(SNAPSHOT_DIR)) {
   fs.mkdirSync(SNAPSHOT_DIR);
 }
 
-// app.use(bodyParser.json({limit: '100mb'})); // Accept large JSON payloads
 app.use(express.static(path.join(__dirname, 'public')));
 app.use(express.text({type: 'text/plain', limit: '100mb'}));
 
-// List all snapshots
 app.get('/api/snapshots', async(req, res) => {
   const jsonFiles = fs.readdirSync(SNAPSHOT_DIR)
   .filter(f => f.endsWith('.json'));
@@ -35,7 +32,6 @@ app.get('/api/snapshots', async(req, res) => {
   res.json(sorted);
 });
 
-// Save a new snapshot
 app.post('/api/snapshots', (req, res) => {
   const data = req.body;
   const filename = `snapshot-${getFormattedDate()}.json`;
@@ -53,7 +49,6 @@ app.post('/api/snapshots', (req, res) => {
 
 // The filename arrives URL-decoded off the route, so `..%2f..%2f` would otherwise walk
 // straight out of the snapshots folder and into fs.readFileSync / fs.unlinkSync.
-// Reduce it to a bare basename and verify the result is still inside SNAPSHOT_DIR.
 function resolveSnapshotPath(name) {
   const filename = path.basename(name || '');
   if(!filename || filename === '.' || filename === '..') {
@@ -68,7 +63,6 @@ function resolveSnapshotPath(name) {
   return filepath;
 }
 
-// Load a snapshot by filename
 app.get('/api/snapshots/:filename', (req, res) => {
   const filepath = resolveSnapshotPath(req.params.filename);
 
@@ -80,7 +74,6 @@ app.get('/api/snapshots/:filename', (req, res) => {
   res.json(JSON.parse(data));
 });
 
-// Delete a snapshot by filename
 app.delete('/api/snapshots/:filename', (req, res) => {
   const filepath = resolveSnapshotPath(req.params.filename);
 
@@ -92,7 +85,6 @@ app.delete('/api/snapshots/:filename', (req, res) => {
   res.json({success: true});
 });
 
-// Start server with optional port argument
 const portArg = process.argv.find(arg => arg.startsWith('--port='));
 const portToUse = portArg ? parseInt(portArg.split('=')[1], 10) : PORT;
 
@@ -110,12 +102,12 @@ function getFormattedDate() {
 }
 
 const getComment = (f) => new Promise((_resolve) => {
-  const timeout = setTimeout(() => {resolve('')}, 500); // Don't let it stall
+  const timeout = setTimeout(() => {resolve('')}, 500);
 
   const resolve = (value) => {
     _resolve(value);
     clearTimeout(timeout);
-    pipeline.destroy(); // Stop once we get the value
+    pipeline.destroy();
   };
 
   // the parser inside the streamer's own stream, so a broken file reaches the 'error' handler below

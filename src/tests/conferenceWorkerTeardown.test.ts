@@ -1,14 +1,3 @@
-/*
- * Regression tests for teardown and wire-safety fixes found in round two.
- *
- *  - EncryptWorkerHost.terminate() set `destroyed` BEFORE invoking the destroy
- *    RPC, and `invoke` rejects outright once that flag is set — so the message
- *    was never posted and the key wipe the method documents never ran. The
- *    thread dies either way; the explicit zeroing is the point of the RPC.
- *  - ConferenceEntry.setSource accepted a source group with no sources,
- *    installing `undefined` as the entry's source and as a Map key.
- */
-
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {ConferenceEntry} from '@lib/calls/localConferenceDescription';
 
@@ -24,7 +13,6 @@ class FakeWorker {
     if(this.postError) throw this.postError;
     this.posted.push(msg);
     if(!this.answerRpc) return;
-    // Answer every RPC so terminate()'s await resolves.
     queueMicrotask(() => {
       this.listeners.message?.forEach((l) => l({data: {kind: 'ok', id: msg.id, result: undefined}}));
     });
@@ -141,7 +129,7 @@ describe('EncryptWorkerHost.terminate', () => {
     fake.emitError('duplicate browser error');
 
     await pendingResult;
-    expect((host as any).pending.size).toBe(1); // only the bounded destroy RPC remains
+    expect((host as any).pending.size).toBe(1);
     await vi.advanceTimersByTimeAsync(500);
     expect(fake.terminated).toBe(true);
     expect((host as any).pending.size).toBe(0);
@@ -218,8 +206,6 @@ describe('EncryptWorkerHost.createKey', () => {
   });
 });
 
-// Load a fresh encrypt.worker module against mocked keys / call / crypto modules
-// and capture the message handler it installs. `restore` undoes everything.
 async function loadWorker(modules: {keys: unknown, call: unknown, crypto?: Record<string, unknown>}) {
   vi.resetModules();
   vi.doMock('@lib/calls/e2e/keys', () => modules.keys);
@@ -485,7 +471,6 @@ describe('encrypt.worker key ownership', () => {
       expect(randomBytes).toHaveBeenCalledWith(32);
       expect(fromSeed).toHaveBeenCalledTimes(1);
       const key = fromSeed.mock.results[0].value;
-      // The seed lived exactly as long as the derivation.
       expect([...fromSeed.mock.calls[0][0]]).toEqual(new Array(32).fill(0));
       expect(postMessage).toHaveBeenCalledWith({kind: 'ok', id: 1, result: new Uint8Array(32).fill(0x5a)});
 
@@ -511,7 +496,6 @@ describe('encrypt.worker key ownership', () => {
       expect(fromSeed).toHaveBeenCalledTimes(1);
       expect(key.destroy).not.toHaveBeenCalled();
 
-      // destroy wipes the call's epoch keys, not just the signing key.
       await dispatch({kind: 'destroy', id: 5});
       expect(liveCall.destroy).toHaveBeenCalledTimes(1);
       expect(key.destroy).toHaveBeenCalledTimes(1);
@@ -563,15 +547,9 @@ describe('encrypt.worker key ownership', () => {
 describe('ConferenceEntry.setSource', () => {
   it('refuses a source group carrying no sources', () => {
     const entry = new ConferenceEntry('0', 'audio');
-    // The server picks these arrays. An empty one used to yield
-    // `entry.source === undefined`, which then became a Map key in
-    // entriesBySource — one bucket every such entry overwrites.
     const groups = [{_: 'groupCallParticipantVideoSourceGroup', semantics: 'FID', sources: []} as any];
     entry.setSource(groups);
     expect(entry.source).toBeUndefined();
-    // `source` is undefined either way — what distinguishes the fix is that the
-    // entry is left UNCONFIGURED rather than half-configured with a source group
-    // it has no source for.
     expect(entry.sourceGroups).toBeUndefined();
   });
 

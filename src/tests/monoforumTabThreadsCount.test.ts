@@ -6,9 +6,6 @@ import I18n from '@lib/langPack';
 // * the tab's base is not what is tested, and it pulls the whole sidebar in
 vi.mock('@components/forumTab/forumTab', () => import('@/tests/mocks/forumTab'));
 
-// The header of a channel's direct messages says how many chats (threads) there are, and it follows every change of
-// that count - a thread that comes, one that goes - not only the first.
-
 const parentPeerId = (1000 as ChatId).toPeerId(true);
 
 describe('monoforum tab: the count of chats in the header', () => {

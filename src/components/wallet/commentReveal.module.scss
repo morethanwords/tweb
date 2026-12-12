@@ -1,4 +1,3 @@
-// * a comment and its cover in one cell (WALLET_COMMENT_CELL_CLASS)
 .cell {
   display: grid;
   justify-items: center;
@@ -8,8 +7,6 @@
   }
 }
 
-// * a cover over the text that came, till it is blown away: the room is the text's, and so are the pointer's presses
-// * (a selection of the text)
 .over {
   height: 0;
   pointer-events: none;
@@ -20,8 +17,6 @@
   display: block;
 }
 
-// * the text shows inside a circle growing from the press, its edge soft, and the cover's dust goes out of it
-// * (commentReveal.tsx: each is given the circle in its own box)
 .isWaving .text {
   mask-image: radial-gradient(
     circle at var(--reveal-x) var(--reveal-y),

@@ -5,18 +5,13 @@ import getPeerId from '@appManagers/utils/peers/getPeerId';
 import makeDialogFilter from '@/tests/helpers/dialogFilter';
 import {createListeningAllChatsStorage, DIALOG_DATE as DATE} from '@/tests/helpers/dialogsStorage';
 
-// * the chat list's first page is read from what the worker keeps (`forceLocal`), with no round trip - but only of a
-// * list a page of which came from the server once. On the first start the worker may keep a chat or two saved by
-// * themselves, out of their place: shown as the list's top, they would be pushed down by the real one a moment later
 describe('the chat list\'s first page from what the worker keeps', () => {
-  // * no page of All's own, nor of the global list, came - a page of the archive does not tell All's top either
   test.each([
     ['is the server\'s for a list no page of which was received', undefined],
     ['of All is not told by a page of the archive', {[FOLDER_ID_ARCHIVE]: {date: DATE}}]
   ])('%s', async(_, paginationOffsets) => {
     const {storage, save} = await createListeningAllChatsStorage();
     save(100, 1, DATE);
-    // * as a dialog saved by itself leaves it: All is paged by the global list then
     (storage as any).dialogsOffsetDate[FOLDER_ID_ALL] = DATE;
     if(paginationOffsets) (storage as any).dialogsPaginationOffsets = paginationOffsets;
     const getTopMessages = vi.fn(async() => {
@@ -33,7 +28,6 @@ describe('the chat list\'s first page from what the worker keeps', () => {
   test('is the kept one, however short, for a list paged before', async() => {
     const {storage, save} = await createListeningAllChatsStorage();
     save(100, 1, DATE);
-    // * the page ended a second below it (its own second is not known to be whole)
     (storage as any).dialogsPaginationOffsets = {[FOLDER_ID_ALL]: {date: DATE - 1}};
     const getTopMessages = vi.fn();
     (storage as any).appMessagesManager.getTopMessages = getTopMessages;
@@ -44,8 +38,6 @@ describe('the chat list\'s first page from what the worker keeps', () => {
     expect(page.isEnd).toBeFalsy();
   });
 
-  // * a chat fetched by itself, older than where the last page reached, may have newer ones of the list missing above
-  // * it: shown on the first page, it would be its last row, and the next page would be asked for from below them
   test.each([
     ['All', FOLDER_ID_ALL],
     ['the archive', FOLDER_ID_ARCHIVE]
@@ -69,13 +61,9 @@ describe('the chat list\'s first page from what the worker keeps', () => {
     expect(page.isEnd).toBeFalsy();
   });
 
-  // * the server pages by the whole cursor (date, message, chat), the kept list orders a second's chats as they were
-  // * saved: a chat fetched by itself in the second of the last page's cursor may belong past it, with chats not received
-  // * yet above it. The cursor's second is no part of the known top
   test('of All leaves out the second the last page ended in', async() => {
     const {storage, save} = await createListeningAllChatsStorage();
     save(100, 1, DATE);
-    // * the last row of the page received - the cursor - and a chat of the same second fetched by itself after it
     save(60, 1, DATE - 5);
     save(70, 1, DATE - 5);
     (storage as any).dialogsOffsetDate[FOLDER_ID_ALL] = DATE - 5;
@@ -88,8 +76,6 @@ describe('the chat list\'s first page from what the worker keeps', () => {
     expect(page.dialogs.map((dialog) => +dialog.peerId)).toEqual([100]);
   });
 
-  // * once All is paged it is paged by the global list, whose end waits for the archive's too: All's own end tells
-  // * whether what is kept of it is all of it (the contacts under a short list wait for that end)
   test('is its end once All was loaded to its end, the archive not', async() => {
     const {storage, save} = await createListeningAllChatsStorage();
     save(100, 1, DATE);
@@ -117,7 +103,6 @@ describe('the chat list\'s first page from what the worker keeps', () => {
     });
     (storage as any).appMessagesManager.getTopMessages = getTopMessages;
 
-    // * a short screen's page, which the kept chats fill
     const page = await storage.getDialogs({filterId: FOLDER_ID_ALL, limit: 3, forceLocal: true});
     expect(getTopMessages).toHaveBeenCalledTimes(1);
     expect(page.dialogs.map((dialog) => +dialog.peerId)).toEqual([200, 100, 101]);
@@ -127,7 +112,6 @@ describe('the chat list\'s first page from what the worker keeps', () => {
 describe('a chat folder\'s first page from what the worker keeps', () => {
   const FILTER_ID = 2;
 
-  // * `filterFields`: the rest of the folder, its chats named; `filtersStorage`: what the folders' storage answers
   const setup = async(
     filterFlags: {exclude_archived?: true} = {exclude_archived: true},
     filterFields: Record<string, any> = {},
@@ -171,10 +155,7 @@ describe('a chat folder\'s first page from what the worker keeps', () => {
     expect(getTopMessages).toHaveBeenCalledTimes(1);
   });
 
-  // * a folder that takes archived chats too: its top is known only once All and the archive were both paged - a screen
-  // * of kept rows with the archive never paged may lack newer archived chats that belong above them
   describe('of a folder with archived chats, a screen of them kept', () => {
-    // * `archived`: of the kept rows, those of the archive, by peer
     const keepScreen = async(
       paginationOffsets: Record<number, {date: number}>,
       rows: [number, number][] = [[100, DATE], [101, DATE - 1]],
@@ -185,7 +166,6 @@ describe('a chat folder\'s first page from what the worker keeps', () => {
       const {storage, save} = context;
       const kept = rows.map(([peerId, date]) => {
         const dialog = storage.getDialogOnly(+getPeerId(save(peerId, 1, date, {fields: archived.includes(peerId) ? {folder_id: FOLDER_ID_ARCHIVE} : {}}).peer));
-        // * the folder's own index, as its list gives it
         (dialog as any).index_0 = storage.generateIndexForDialog(dialog, true);
         return dialog;
       });
@@ -199,13 +179,11 @@ describe('a chat folder\'s first page from what the worker keeps', () => {
 
       let settled = false;
       const loading = Promise.resolve(storage.getDialogs({filterId: FILTER_ID, limit: 2, forceLocal: true})).then(() => settled = true);
-      // * the page goes as any other, the folder prepared first
       await vi.waitFor(() => expect(fillContacts).toHaveBeenCalled());
       await Promise.resolve();
       expect(settled).toBe(false);
       contacts.resolve();
       await loading;
-      // * and then the server: the kept screen of rows is still no top of the folder
       expect(getTopMessages).toHaveBeenCalledTimes(1);
     });
 
@@ -221,7 +199,6 @@ describe('a chat folder\'s first page from what the worker keeps', () => {
       expect(getTopMessages).not.toHaveBeenCalled();
     });
 
-    // * both paged, but All's page ends above an old archived chat: newer chats of All past its page may belong between
     test('is shown down to where both pages reach', async() => {
       const {storage, getTopMessages} = await keepScreen({
         [FOLDER_ID_ALL]: {date: DATE},
@@ -233,11 +210,8 @@ describe('a chat folder\'s first page from what the worker keeps', () => {
       expect(getTopMessages).not.toHaveBeenCalled();
     });
 
-    // * a pinned chat stands at the folder's top whatever its date: one not kept, and not reloaded yet, may belong
-    // * above the kept rows
     test('with a pinned chat not kept: is shown once the pinned chats are reloaded', async() => {
       let reloaded = false;
-      // * as the folders' storage does: nothing to wait for once reloaded
       const reloadMissingPeerIds = vi.fn(() => reloaded ? undefined : Promise.resolve().then(() => {
         reloaded = true;
       }));
@@ -257,7 +231,6 @@ describe('a chat folder\'s first page from what the worker keeps', () => {
       expect(getTopMessages).not.toHaveBeenCalled();
     });
 
-    // * every chat's list loaded to its end says nothing of a pinned chat not kept: it is reloaded before the page is shown
     test('with a pinned chat not kept, every chat loaded: is shown once the pinned chats are reloaded', async() => {
       let reloaded = false;
       const reloadMissingPeerIds = vi.fn(() => reloaded ? undefined : Promise.resolve().then(() => {
@@ -278,8 +251,6 @@ describe('a chat folder\'s first page from what the worker keeps', () => {
       expect(getTopMessages).not.toHaveBeenCalled();
     });
 
-    // * a chat named among the folder's is its own archived or not: the archive's chats count, even where it leaves the
-    // * archived ones out
     test('leaving the archived chats out but naming chats of its own: is not shown as its top while the archive was never paged', async() => {
       const {storage, contacts, getTopMessages} = await keepScreen({
         [FOLDER_ID_ALL]: {date: DATE - 1}

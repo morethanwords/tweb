@@ -21,7 +21,6 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]:not([tabindex^="-"])'
 ].join(',');
 
-// Visible, enabled, focusable descendants of `container`, in DOM order.
 export function getFocusableElements(container: HTMLElement) {
   return (Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)) as HTMLElement[])
   .filter((element) => {
@@ -57,7 +56,6 @@ export function getFocusableElements(container: HTMLElement) {
  */
 export const FOCUS_TRAP_ATTACHED_ATTRIBUTE = 'data-focus-trap-attached';
 
-/** Whether the focus is in `element` or nowhere at all: nothing else has taken it. */
 export function isFocusWithinOrLost(element: HTMLElement, doc: Document = element.ownerDocument) {
   const focused = doc?.activeElement;
   return !focused || focused === doc.body || element.contains(focused);
@@ -125,15 +123,9 @@ export type FocusTrap = ReturnType<typeof createFocusTrap>;
 type FocusScope = {element: HTMLElement, restoreTo?: HTMLElement};
 const documentTraps = new WeakMap<Document, FocusScope[]>();
 
-/**
- * Keeps keyboard focus inside `element` while active — Tab / Shift+Tab wrap
- * around its focusable children. `isActive` lets callers (e.g. stacked popups)
- * keep only the topmost trap live. `deactivate` restores the prior focus.
- */
 export default function createFocusTrap(element: HTMLElement, isActive: () => boolean = () => true) {
   let activeDocument: Document;
   let stopFollowingWindow: () => void;
-  // opened with a pointer: the focus goes back without a ring, however it is closed
   let restoreOptions: FocusOptions;
   const token: FocusScope = {element};
   const isTopmost = () => {
@@ -207,7 +199,6 @@ export default function createFocusTrap(element: HTMLElement, isActive: () => bo
 
   const trap = {
     activate(restoreTo?: HTMLElement, initialFocus?: HTMLElement) {
-      // without the a11y layer nothing is trapped, focused or restored
       if(!Modes.a11y) return;
       if(activeDocument) trap.deactivate(false);
       const doc = element.ownerDocument || document;

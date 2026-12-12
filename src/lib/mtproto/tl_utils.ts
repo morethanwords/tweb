@@ -23,30 +23,29 @@ const vector = +Schema.API.constructors.find((c) => c.predicate === 'vector').id
 export const gzipPacked = +Schema.MTProto.constructors.find((c) => c.predicate === 'gzip_packed').id;
 
 // * using slice to have a new buffer, otherwise the buffer will be copied to main thread
-const sliceMethod: 'slice' | 'subarray' = 'slice'; // subarray
+const sliceMethod: 'slice' | 'subarray' = 'slice';
 
 // * the length of a string or bytes has 24 bits
 const MAX_STRING_LENGTH = 0xFFFFFF;
 // * a long given as a string is a decimal one, signed or unsigned; an empty one is zero
 const LONG_STRING_REG_EXP = /^(-?\d{1,20})?$/;
 
-// * a value TL cannot carry is refused before anything of it is written: the request never goes out
 function makeUnencodableError(message: string) {
   return makeError('NETWORK_BAD_REQUEST', message);
 }
 
 class TLSerialization {
-  private maxLength = 2048; // 2Kb
-  private offset = 0; // in bytes
+  private maxLength = 2048;
+  private offset = 0;
   private mtproto = false;
-  private debug = false;// Modes.debug;
+  private debug = false;
 
   private buffer: ArrayBuffer;
   private intView: Int32Array;
   private byteView: Uint8Array;
 
   constructor(options: Partial<{startMaxLength: number, mtproto: true}> = {}) {
-    this.maxLength = options.startMaxLength || 2048; // 2Kb
+    this.maxLength = options.startMaxLength || 2048;
     this.mtproto = options.mtproto || false;
     this.createBuffer();
   }
@@ -60,19 +59,8 @@ class TLSerialization {
   public getArray() {
     const resultBuffer = new ArrayBuffer(this.offset);
 
-    // let perf = performance.now();
-    /* const resultUint8: any = new Uint8Array(resultBuffer);
-    resultUint8.set(this.byteView.subarray(0, this.offset)); */
-    // console.log('perf uint8', performance.now() - perf);
-
-    // perf = performance.now();
     const resultInt32 = new Int32Array(resultBuffer);
     resultInt32.set(this.intView.subarray(0, this.offset / 4));
-    // console.log('perf int32', performance.now() - perf);
-
-    /* if(resultUint8.buffer.byteLength !== resultInt32.buffer.byteLength) {
-      console.error(resultUint8, resultInt32);
-    } */
 
     return resultInt32;
   }
@@ -109,17 +97,13 @@ class TLSerialization {
       return;
     }
 
-    // console.log('Increase buffer start', this.offset, needBytes, this.maxLength, this.byteView.slice(0, 32));
     this.maxLength = Math.ceil(Math.max(this.maxLength * 2, this.offset + needBytes + 16) / 4) * 4;
     const previousBuffer = this.buffer;
-    // const previousByteView = this.byteView;
     const previousArray = new Int32Array(previousBuffer);
 
     this.createBuffer();
 
     new Int32Array(this.buffer).set(previousArray);
-    /* console.log('Increase buffer end', this.offset, needBytes, this.maxLength, this.byteView.slice(0, 32),
-      bytesCmp(previousByteView, this.byteView.slice(0, previousByteView.length))); */
   }
 
   public writeInt(i: number, field: string) {
@@ -187,11 +171,7 @@ class TLSerialization {
     this.writeInt(intView[1], (field || '') + ':double[high]');
   }
 
-  /**
-   * The length of a string or bytes, with room made for them and their padding.
-   * A longer one would go out whole behind the low 24 bits of its length,
-   * and the rest of it would be read as the fields that follow
-   */
+  /** The length of a string or bytes, with room made for them and their padding. A longer one would go out whole behind the low 24 bits of its length and the rest would be read as the fields that follow */
   private storeLength(len: number) {
     if(len > MAX_STRING_LENGTH) {
       throw makeUnencodableError('Too long string or bytes: ' + len);
@@ -222,7 +202,6 @@ class TLSerialization {
       this.byteView[this.offset++] = sUTF8.charCodeAt(i);
     }
 
-    // Padding
     while(this.offset % 4) {
       this.byteView[this.offset++] = 0;
     }
@@ -237,13 +216,11 @@ class TLSerialization {
 
     this.debug && console.log('>>>', bytesToHex(bytes as number[]), (field || '') + ':bytes');
 
-    // if uint8array was json.stringified, then will be: {'0': 123, '1': 123}
     const len = (bytes as Uint8Array).length;
     this.storeLength(len);
     this.byteView.set(bytes as Uint8Array, this.offset);
     this.offset += len;
 
-    // Padding
     while(this.offset % 4) {
       this.byteView[this.offset++] = 0;
     }
@@ -335,7 +312,7 @@ class TLSerialization {
         throw new Error('Invalid vector type ' + type);
       }
 
-      const itemType = type.substr(7, type.length - 8); // for "Vector<itemType>"
+      const itemType = type.substr(7, type.length - 8);
       this.writeInt(obj.length, field + '[count]');
       for(let i = 0; i < obj.length; ++i) {
         this.storeObject(obj[i], itemType, field + '[' + i + ']');
@@ -377,7 +354,7 @@ class TLSerialization {
   }
 
   private storeBody(obj: any, constructorData: MTProtoConstructor | MTProtoMethod, field: string) {
-    const pFlags = obj.pFlags || obj; // * support pFlags, though am not expecting it to be there
+    const pFlags = obj.pFlags || obj;
     let flagsHandler: {[paramName: string]: {flags: number, offset?: number}};
     for(const param of constructorData.params) {
       let type = param.type;
@@ -387,14 +364,11 @@ class TLSerialization {
         const condType = type.split('?');
         const fieldBit = condType[0].split('.');
 
-        // * commented to avoid using 'flags' property
-        // if(!(obj[fieldBit[0]] & (1 << +fieldBit[1]))) {
         if(condType[1] === 'true' ? pFlags?.[param.name] : obj[param.name] !== undefined) {
           flagsHandler[fieldBit[0]].flags |= 1 << +fieldBit[1];
         } else {
           continue;
         }
-        // }
 
         type = condType[1];
       }
@@ -404,7 +378,6 @@ class TLSerialization {
         (flagsHandler ??= {})[param.name] = {flags: 0};
       } else if(!isOptional && obj[param.name] === undefined) {
         console.error('Param ' + param.name + ' is undefined', constructorData, obj);
-        // throw new Error('Param ' + param.name + ' is undefined');
       }
 
       const result = this.storeObject(
@@ -426,21 +399,19 @@ class TLSerialization {
 }
 
 class TLDeserialization<FetchLongAs extends Long> {
-  private offset = 0; // in bytes
+  private offset = 0;
   private override: {[key: string]: (result: any, field: string) => void};
 
   private buffer: ArrayBuffer;
   private intView: Int32Array;
   private byteView: Uint8Array;
 
-  // this.debug =
   private mtproto: boolean = false;
   // * an answer of the key exchange, which nobody has signed: nothing in it is packed
   private plain: boolean;
   private debug: boolean;
 
   constructor(buffer: ArrayBuffer | Uint8Array, options: Partial<{override: any, mtproto: true, plain: true, debug: true}> = {}) {
-    // buffer = addPadding(buffer, 4, true); // fix 21.01.2020 for wss
     if(buffer instanceof ArrayBuffer) {
       this.buffer = buffer;
       this.intView = new Int32Array(buffer);
@@ -454,24 +425,18 @@ class TLDeserialization<FetchLongAs extends Long> {
     this.override = options.override || {};
     this.mtproto = !!options.mtproto;
     this.plain = !!options.plain;
-    this.debug = options.debug !== undefined ? options.debug : /* Modes.debug */false;
+    this.debug = options.debug !== undefined ? options.debug : false;
   }
 
-  /* public setMtproto(mtproto: boolean) {
-    this.mtproto = mtproto;
-  } */
-
   private readInt(field: string) {
-    // if(this.offset >= this.intView.length * 4) {
     if((this.byteView.length - this.offset) < 4) {
       console.error(this.byteView, this.offset);
       throw new Error('Nothing to fetch: ' + field);
     }
 
     const i = this.intView[this.offset / 4];
-    // const i = new Uint32Array(this.byteView.buffer.slice(this.offset, this.offset + 4))[0];
 
-    this.debug &&/*  || field.includes('[dialog][read_outbox_max_id]') */
+    this.debug &&
       console.log('<<<', i.toString(16), i, field,
         this.byteView.slice(this.offset - 16, this.offset + 16),
         bytesToHex(this.byteView.slice(this.offset - 16, this.offset + 16)));
@@ -505,7 +470,7 @@ class TLDeserialization<FetchLongAs extends Long> {
     const iHigh = this.readInt((field || '') + ':long[high]');
 
     let ulong = ulongFromInts(iHigh, iLow);
-    if(/* !unsigned &&  */!this.mtproto) { // make it signed
+    if(!this.mtproto) {
       ulong = bigIntToSigned(ulong);
     }
 
@@ -538,7 +503,6 @@ class TLDeserialization<FetchLongAs extends Long> {
       sUTF8 += String.fromCharCode(this.byteView[this.offset++]);
     }
 
-    // Padding
     while(this.offset % 4) {
       ++this.offset;
     }
@@ -579,7 +543,6 @@ class TLDeserialization<FetchLongAs extends Long> {
     const bytes = this.byteView[sliceMethod](this.offset, this.offset + len);
     this.offset += len;
 
-    // Padding
     while(this.offset % 4) {
       ++this.offset;
     }
@@ -645,14 +608,14 @@ class TLDeserialization<FetchLongAs extends Long> {
 
   private fetchVector(type: string, field?: string) {
     const len = this.readInt(field + '[count]');
-    // * every item takes 4 bytes at least: a longer count is not made room for
+    // This bound assumes at least four bytes per vector item. Keep allocation limited by the remaining input.
     if(len < 0 || len > ((this.byteView.byteLength - this.offset) >> 2)) {
       throw new Error('Invalid vector length: ' + len + ' ' + field);
     }
 
     const result: any[] = new Array(len);
     if(len > 0) {
-      const itemType = type.substr(7, type.length - 8); // for "Vector<itemType>"
+      const itemType = type.substr(7, type.length - 8);
       for(let i = 0; i < len; ++i) {
         result[i] = this.fetchObject(itemType, field + '[' + i + ']');
       }
@@ -702,22 +665,17 @@ class TLDeserialization<FetchLongAs extends Long> {
       if(!constructorData) {
         throw new Error('Constructor not found for type: ' + type);
       }
-    }/*  else if(type.charAt(0) >= 97 && type.charAt(0) <= 122) {
-      constructorData = schema.constructors.find((c) => c.predicate === type);
-      if(!constructorData) {
-        throw new Error('Constructor not found for predicate: ' + type);
-      }
-    } */ else {
+    } else {
       const constructorCmp = this.readInt(field + '[id]');
 
-      if(constructorCmp === gzipPacked) { // Gzip packed
+      if(constructorCmp === gzipPacked) {
         if(this.plain) {
           throw new Error('Packed object in a plain answer: ' + field);
         }
 
         const compressed = this.fetchBytes(field + '[packed_string]');
         const uncompressed = gzipUncompress(compressed as unknown as ArrayBuffer) as Uint8Array;
-        const newDeserializer = new TLDeserialization(uncompressed); // rpc_result is packed here
+        const newDeserializer = new TLDeserialization(uncompressed);
 
         return newDeserializer.fetchObject(type, field);
       }
@@ -777,7 +735,6 @@ class TLDeserialization<FetchLongAs extends Long> {
       if(this.override[overrideKey]) {
         this.override[overrideKey](result, field + '[' + predicate + ']');
       } else {
-        // * will use local flags storage to avoid passing 'flags' property anywhere
         let flagsHandler: {[name: string]: number} = {};
         for(let i = 0, len = constructorData.params.length; i < len; ++i) {
           const param = constructorData.params[i];
@@ -849,14 +806,6 @@ class TLDeserialization<FetchLongAs extends Long> {
   public setOffset(offset: number) {
     this.offset = offset;
   }
-
-  /* public fetchEnd() {
-    if(this.offset !== this.byteView.length) {
-      throw new Error('Fetch end with non-empty buffer');
-    }
-
-    return true;
-  } */
 }
 
 MOUNT_CLASS_TO.TLDeserialization = TLDeserialization;

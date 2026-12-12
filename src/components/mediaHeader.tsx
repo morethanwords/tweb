@@ -11,62 +11,18 @@ import lottieLoader, {LottieAssetName, PreloadedLottieAsset} from '@lib/lottie/l
 import styles from '@components/mediaHeader.module.scss';
 
 /**
- * Compound header used by auth cards, intro popups, and other "icon → title →
- * subtitle" surfaces. Each piece is a sub-component with its own props, so a
- * caller picks only what they need:
- *
- * ```tsx
- * <MediaHeader>
- *   <MediaHeader.Sticker name="key" size={120} />
- *   <MediaHeader.Title>{i18n('Login.Title')}</MediaHeader.Title>
- *   <MediaHeader.Subtitle>{i18n('Login.StartText')}</MediaHeader.Subtitle>
- * </MediaHeader>
- * ```
- *
- * `MediaHeader.Sticker` accepts either a built-in lottie asset (`name`) or a
- * custom JSX element (`element`) — useful for SVG logos, avatars, canvases,
- * monkey components, etc. Cards that need an imperative ref to the slot can
- * pass a stable container element via `element`. It is a square, centred box;
- * media that is not square (a wide illustration) goes straight into
- * `<MediaHeader>` as a child instead, with its own sizing. A tab passes its
- * asset as `animationData` instead of `name`, fetched from its `getInitArgs`,
- * and does not slide in before the sticker has drawn its first frame.
- *
- * The type scale is deliberately narrow — a 24px or a 20px title (`size`), body
- * copy or a smaller grey / danger variant (`color`). Reach for a prop rather
- * than restyling a copy of it. A subtitle honours the line breaks its language
- * string carries, so translated copy never needs markup to break a line.
- *
- * A header can also sit on a painted backdrop, which is how collectible gifts
- * are presented — the copy turns white and stacks above it:
- *
- * ```tsx
- * <MediaHeader onBackdrop>
- *   <MediaHeader.Backdrop><StarGiftBackdrop … /></MediaHeader.Backdrop>
- *   <MediaHeader.Sticker size={120} ref={stickerContainer} />
- *   <MediaHeader.Title>{gift.title}</MediaHeader.Title>
- * </MediaHeader>
- * ```
- *
- * Spacing: the block owns the rhythm between its own pieces (a single `gap`),
- * and the pieces themselves declare no vertical margins — so a caller is free
- * to set any margin on any of them without racing this module's declarations
- * through CSS-module load order. Distance around the whole block comes from
- * `marginTop` / `marginBottom`; a block that wants a different internal rhythm
- * overrides `gap` on its own class. A `Title`/`Subtitle` pair rendered loose,
- * without a `<MediaHeader>` around it, gets no gap at all — wrap the pair.
+ * Compound header (icon → title → subtitle). `MediaHeader.Sticker` takes a lottie asset (`name`, or `animationData`
+ * fetched from a tab's `getInitArgs`) or custom JSX (`element`) in a square box; media that is not square goes
+ * straight into `<MediaHeader>` as a child. Distance around the block comes from `marginTop` / `marginBottom`; a
+ * `Title`/`Subtitle` pair rendered loose, without a `<MediaHeader>` around it, gets no gap.
  */
 function MediaHeader(props: {
   class?: string,
   children?: JSX.Element,
   marginTop?: boolean,
   marginBottom?: boolean,
-  /**
-   * The block sits on a coloured `MediaHeader.Backdrop` — the copy turns white and
-   * stacks above it. Collectible gifts paint their own backdrop this way.
-   */
+  /** The block sits on a `MediaHeader.Backdrop`: the copy turns white and stacks above it */
   onBackdrop?: boolean,
-  /** Align the copy to the text start instead of centring it — a confirm box reads as a paragraph. */
   align?: 'start'
 }): JSX.Element {
   return (
@@ -85,14 +41,7 @@ function MediaHeader(props: {
   );
 }
 
-/* ------------------------------------------------------------------ */
-/* Backdrop                                                           */
-/* ------------------------------------------------------------------ */
-
-/**
- * Fills the header behind everything else — pass the painted element (a gift's
- * `StarGiftBackdrop`, say) as the child. Needs `onBackdrop` on the header.
- */
+/** Fills the header behind everything else; needs `onBackdrop` on the header */
 MediaHeader.Backdrop = function MediaHeaderBackdrop(props: {
   class?: string,
   children?: JSX.Element
@@ -100,30 +49,17 @@ MediaHeader.Backdrop = function MediaHeaderBackdrop(props: {
   return <div class={classNames(styles.backdrop, props.class)}>{props.children}</div>;
 };
 
-/* ------------------------------------------------------------------ */
-/* Sticker                                                            */
-/* ------------------------------------------------------------------ */
-
 export type MediaHeaderStickerProps = {
   /** Built-in lottie asset name. Mutually exclusive with `animationData` and `element`. */
   name?: LottieAssetName,
-  /**
-   * A built-in asset whose fetch a tab started in `getInitArgs`. The tab holds its
-   * slide-in until the sticker's first frame, so it never opens on an empty box.
-   */
+  /** A built-in asset whose fetch a tab started in `getInitArgs`; the tab holds its slide-in until the first frame */
   animationData?: PreloadedLottieAsset,
   /** Custom JSX (SVG, canvas, monkey container, …). Mutually exclusive with `name`. */
   element?: JSX.Element | (() => JSX.Element),
-  /** Sticker size in px (drives `--sticker-size` and the lottie's render dimensions). Default 130. */
   size?: number,
-  /** Extra class on the sticker wrapper. */
   class?: string,
-  /** Replay the animation when the sticker is clicked. Defaults to true. */
   restartOnClick?: boolean,
-  /**
-   * Fires once the sticker is ready to display — with the lottie player for `name`,
-   * with nothing for `element` (which is ready the moment it is handed over).
-   */
+  /** Fires once the sticker can display: with the lottie player for `name`, with nothing for `element` */
   onReady?: (animation?: LottiePlayer) => void,
   ref?: Ref<HTMLDivElement>
 };
@@ -166,15 +102,9 @@ MediaHeader.Sticker = function MediaHeaderSticker(props: MediaHeaderStickerProps
   );
 };
 
-/* ------------------------------------------------------------------ */
-/* Title                                                              */
-/* ------------------------------------------------------------------ */
-
 export type MediaHeaderTitleProps = {
   class?: string,
-  /** Semantic element for surfaces where this is the page or dialog heading. */
   tag?: 'div' | 'h1' | 'h2',
-  /** Font size in px: 24 is the hero scale (default), 20 the compact one narrow popups use. */
   size?: 20 | 24,
   children?: JSX.Element
 };
@@ -195,16 +125,8 @@ MediaHeader.Title = function MediaHeaderTitle(props: MediaHeaderTitleProps): JSX
   );
 };
 
-/* ------------------------------------------------------------------ */
-/* Subtitle                                                           */
-/* ------------------------------------------------------------------ */
-
 export type MediaHeaderSubtitleProps = {
   class?: string,
-  /**
-   * `secondary` is the smaller grey variant intro popups use for a hint;
-   * `danger` reports that the thing is gone or failed. Default is body copy.
-   */
   color?: 'secondary' | 'danger',
   children?: JSX.Element
 };

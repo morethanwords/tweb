@@ -27,7 +27,6 @@ function createManager(invokeApi: (method: string, params?: any) => Promise<any>
   return {
     manager,
     invokeApi: apiManager.invokeApi,
-    // * as a change made on another device comes
     updatePrivacy: (rules: PrivacyRule[]) => onUpdatePrivacy({_: 'updatePrivacy', key: {_: 'privacyKeyChatInvite'}, rules})
   };
 }
@@ -37,8 +36,6 @@ const privacyRules = (rules: PrivacyRule[]) => ({_: 'account.privacyRules', rule
 const OLDER_RULES: PrivacyRule[] = [{_: 'privacyValueAllowContacts'}];
 const NEWER_RULES: PrivacyRule[] = [{_: 'privacyValueAllowAll'}];
 
-// * A save cached the rules it sent, renamed: their users were input users, and a privacy screen opened next took them
-// * for user ids and failed. The cache takes the rules the server answers, as tdesktop's `UserPrivacy::save` applies them
 describe('AppPrivacyManager.setPrivacy', () => {
   it('caches the rules the server keeps', async() => {
     const serverRules: PrivacyRule[] = [{_: 'privacyValueAllowContacts'}, {_: 'privacyValueAllowUsers', users: [1]}];
@@ -52,8 +49,6 @@ describe('AppPrivacyManager.setPrivacy', () => {
   });
 });
 
-// * A server that answers the saves sent so far in the reverse order, the last one first, and whatever is sent after
-// * them once they are answered: what reaches the cache is the answer that comes last
 async function answerLastFirst(sent: DeferredCall[], answer: (params: any) => any) {
   let answered = 0;
   while(answered < sent.length) {
@@ -69,11 +64,7 @@ function createSavingManager() {
   return {...createManager(invokeApi), sent: calls};
 }
 
-// * Two saves of one key whose answers came out of order left the earlier save's rules in the cache, and the privacy
-// * screens showed them until a reload. The later save wins, as in tdesktop (`Api::UserPrivacy::save` calls the
-// * earlier one off)
 describe('AppPrivacyManager: two saves of one key', () => {
-  // * what the server keeps of the rules it is given: the input ones, renamed
   const keptRules = (params: any) => privacyRules(params.rules.map((rule: any) => ({_: convertInputKeyToKey(rule._)})));
 
   it('caches the rules of the later save, whichever is answered first', async() => {
@@ -116,8 +107,6 @@ describe('AppPrivacyManager: two saves of one key', () => {
   });
 });
 
-// * The answer to a request on its way overwrote the rules an update brought meanwhile, and the privacy screens read
-// * the older rules until a reload
 describe('AppPrivacyManager.getPrivacy', () => {
   it('keeps the rules of an update that comes while they are asked for, and gives them to the caller', async() => {
     const answer = deferredPromise<ReturnType<typeof privacyRules>>();
@@ -160,8 +149,6 @@ describe('AppPrivacyManager.getPrivacy', () => {
   });
 });
 
-// * The same for the global settings: the answer to the request made as the session starts overwrote a switch saved
-// * meanwhile
 describe('AppPrivacyManager.getGlobalPrivacySettings', () => {
   const older: GlobalPrivacySettings = {_: 'globalPrivacySettings', pFlags: {}};
   const newer: GlobalPrivacySettings = {_: 'globalPrivacySettings', pFlags: {hide_read_marks: true}};
@@ -180,7 +167,6 @@ describe('AppPrivacyManager.getGlobalPrivacySettings', () => {
     expect(manager.getGlobalPrivacySettings()).toBe(newer);
   });
 
-  // * several screens save them: the later save wins, as in tdesktop (`Api::GlobalPrivacy::update`)
   it('caches the settings of the later of two saves, whichever is answered first', async() => {
     const {manager, sent} = createSavingManager();
 

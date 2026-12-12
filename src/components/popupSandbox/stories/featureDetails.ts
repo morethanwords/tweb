@@ -1,10 +1,3 @@
-/*
- * Popups built on `showFeatureDetailsPopup`: a lottie header, a list of rows and one or two buttons.
- * They only reveal themselves once the sticker reports ready, so they need the lottie worker pool.
- *
- * Popup modules are imported inside `open()` — see the note in `confirmations.ts`.
- */
-
 import noop from '@helpers/noop';
 import {defineStories} from '../registry';
 
@@ -95,6 +88,4 @@ defineStories('Feature details', [
   }
 ]);
 
-// The sandbox reloads on an edit anyway (watchForEdits). Accepting here keeps an edit of a popup this story imports
-// from climbing through the story to the app's root once the sandbox has been opened on the dev server.
 if(import.meta.hot) import.meta.hot.accept();

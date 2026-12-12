@@ -1,9 +1,3 @@
-/*
- * A popup asked for by an account session that is over, or on its way out (a switch from it is under way),
- * is not shown over the next account: it goes before it ever showed. One that never showed held no overlay,
- * so it gives none back - the count of open overlays (what keeps the chat's shortcuts away from a modal)
- * stays right for the popups after it.
- */
 import {afterEach, describe, expect, test, vi} from 'vitest';
 import {closePopups, settlePopups} from '@/tests/mocks/popupTimers';
 import {getAccountSession, setAccountSwitchingTo, setCurrentAccount} from '@lib/accounts/getCurrentAccount';
@@ -34,7 +28,6 @@ describe('a popup and the account session it was asked in', () => {
     expect(PopupElement.POPUPS).toHaveLength(0);
     expect(overlayCounter.overlaysActive).toBe(overlays);
 
-    // * the next account's popup is shown, and counted
     setCurrentAccount(2);
     expect(getAccountSession().accountNumber).toBe(2);
     openPopup();

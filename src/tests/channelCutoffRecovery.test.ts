@@ -41,11 +41,6 @@ function makeMessagesManager(appProfileManager: unknown): any {
   return manager;
 }
 
-/**
- * The wipe and the restore are one contract, so they are asserted together here. Asserting only
- * the wipe — as `appManagerCacheRaces` used to, in passing — reads like the whole feature and is
- * how the missing half went unnoticed.
- */
 describe('channel available_min_id cutoff recovery', () => {
   test('a difference-too-long clear forgets the cutoff', () => {
     const manager = makeMessagesManager({
@@ -61,9 +56,6 @@ describe('channel available_min_id cutoff recovery', () => {
   });
 
   test('a cached channelFull restores the forgotten cutoff', () => {
-    // appProfileManager has no clear(), so `chatsFull` outlives the wipe above and stays the
-    // only record of the cutoff. Reading it back has to re-arm the guard, otherwise every
-    // cutoff check answers "available" until the cached entry expires.
     const profileManager = new AppProfileManager() as any;
     const fullChat = {_: 'channelFull', id: channelId, available_min_id: 100} as unknown as ChatFull.channelFull;
     const manager = makeMessagesManager(profileManager);

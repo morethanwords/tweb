@@ -1,8 +1,6 @@
 import '@helpers/peerIdPolyfill';
 import {importWebApp, MINI_APP_BOT_ID as BOT_ID, resetWebAppBridge, webAppBridge} from '@/tests/mocks/webAppBridge';
 
-// A mini app asks for the safe areas when it starts and is answered with them, as in tdesktop.
-
 let WebApp: typeof import('@components/webApp')['default'];
 
 beforeAll(async() => {
@@ -44,7 +42,6 @@ describe('a mini app asking for the safe areas', () => {
 
   test('is told the full screen takes the top of the page', () => {
     const webApp = openMiniApp();
-    // * jsdom has no full screen
     Object.defineProperty(document, 'fullscreenElement', {configurable: true, get: () => webApp.body});
 
     webAppBridge.listeners.web_app_request_content_safe_area?.(undefined);

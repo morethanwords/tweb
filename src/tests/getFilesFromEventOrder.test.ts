@@ -8,7 +8,6 @@ class FakeDragEvent {
 }
 class FakeDataTransferItem {}
 
-// * a file entry whose read ends after `delay` ms
 function fileItem(name: string, delay: number) {
   const file = new File(['x'], name);
   const entry = {

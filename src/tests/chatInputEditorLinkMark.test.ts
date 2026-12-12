@@ -2,9 +2,6 @@ import {Editor} from '@tiptap/core';
 import '@/tests/mocks/chatInputEditorNodes';
 import {CHAT_INPUT_EXTENSIONS, TIPTAP_BASE_EXTENSIONS} from '@components/chat/inputEditor/extensions';
 
-// The href whitelist itself is covered exhaustively by
-// `chatInputEditorUpstreamContracts`; this file pins what the local mark had to
-// reproduce by hand when `@tiptap/extension-link` was dropped.
 describe('chat input editor link mark', () => {
   const editors: Editor[] = [];
 

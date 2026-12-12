@@ -105,7 +105,6 @@ export default function showPaymentShippingPopup(options: {
         street_line2: address2InputField.value,
         city: cityInputField.value,
         state: stateInputField.value,
-        // country: countryInputField.value,
         country_iso2: selectedCountry?.iso2,
         post_code: postcodeInputField.value
       },
@@ -153,7 +152,6 @@ export default function showPaymentShippingPopup(options: {
 
 
   if(savedInfo) {
-    // the saved information may carry an address this invoice does not ask for
     const shippingAddress = savedInfo.shipping_address;
     if(shippingAddress && addressFields) {
       address1InputField.value = shippingAddress.street_line1;

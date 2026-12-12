@@ -18,11 +18,6 @@ export type ChatLivePlate = TopbarPlateController & {
   setPeerId: (peerId: PeerId) => void
 };
 
-/**
- * Top-level component so solid-refresh can swap it on HMR. Reads its
- * inputs (peerId signal, setHidden) through props so factory-owned state
- * — captured in `createChatLivePlate`'s closure — survives module reloads.
- */
 function LivePlateBody(props: {
   peerId: Accessor<PeerId>,
   setHidden: (hidden: boolean) => void

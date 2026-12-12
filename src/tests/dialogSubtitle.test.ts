@@ -78,6 +78,7 @@ describe('renderDialogSubtitleParts', () => {
       message: 'body'
     } as any;
 
+    // A subtitle discarded before insertion never leaves the document, so its custom emoji renderer needs the caller's lifetime.
     await renderDialogSubtitleParts({
       peerId: message.peerId,
       isSaved: false,
@@ -87,8 +88,6 @@ describe('renderDialogSubtitleParts', () => {
       textColor: 'secondary-text-color'
     });
 
-    // * its custom emoji renderer is destroyed with that lifetime: without one it is released only by
-    // * leaving the document, which a subtitle that never got in does not do
     expect(mocks.wrapMessageForReply).toHaveBeenCalledWith(
       expect.objectContaining({message, middleware: wrapMiddleware})
     );
@@ -149,8 +148,6 @@ describe('renderDialogSubtitleParts', () => {
       peerId: (-2) as PeerId,
       dialog: true
     });
-    // * the chat name is pointed at the message with an arrow, not a colon, and
-    // * the arrow is a part of its own, between the name and what follows
     expect(parts[1].querySelector<HTMLElement>('[data-icon]')?.dataset.icon)
     .toBe('next');
     expect(parts.map((part) => part.textContent).join(''))
@@ -184,8 +181,6 @@ describe('renderDialogSubtitleParts', () => {
       textColor: 'secondary-text-color'
     });
 
-    // * sender, arrow, chat name, forward icon, message — the arrow between the
-    // * two names, the colon handing the line over to the message
     expect(parts.map((part) => part.textContent))
     .toEqual(['Sender', '', 'Child chat: ', '', 'body']);
     expect(parts[1].querySelector<HTMLElement>('[data-icon]')?.dataset.icon)

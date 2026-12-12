@@ -1,9 +1,5 @@
 @use "../../scss/partials/chatVariables" as *;
 
-// An HTML widget: the sandbox's renderer (a shadow host, or an iframe on the debug transports) in `.Frame`, in
-// `.Slot`. A widget has drawn by the time its bubble enters the chat; only a start that took longer, or an engine that
-// boots on its own (or cannot), shows a placeholder over it, keeping its place (a spinner while it starts, a message
-// if it cannot).
 .Widget {
   position: relative;
   width: 100%;
@@ -12,13 +8,10 @@
   font-size: var(--font-size-16);
   line-height: var(--line-height);
   cursor: auto;
-  // text is selectable only where the widget says `user-select: text` (docs/sdk-v1.md §5.10), not the placeholder's
   user-select: none;
-  // the inset of a message's text in its bubble: the widget's body margin (its text tokens, theme.ts)
   --widget-text-padding: #{$message-padding-top} #{$message-padding-horizontal} #{$message-padding-bottom};
 }
 
-// the height the widget had when it ran, or a default one before it ever ran
 .IsWaiting {
   min-height: var(--widget-height, 10rem);
 }
@@ -46,7 +39,6 @@
     pointer-events: inherit;
   }
 
-  // the bot's height wins over the content's, which is clipped (no inner scrolling, docs/sdk-v1.md §5.6)
   .IsFixedHeight & {
     height: 100%;
 
@@ -71,7 +63,6 @@
   background-color: color-mix(in srgb, var(--primary-color) 8%, transparent);
 }
 
-// a start that takes long enough to notice (a cold engine, a big library) shows it
 .Preloader {
   width: 2.5rem;
   height: 2.5rem;
@@ -98,7 +89,6 @@
   min-width: 7.5rem;
 }
 
-// where the frame sits (WidgetSlotElement); a frame starting again waits hidden over it (staging.ts)
 .Slot {
   display: block;
 

@@ -67,7 +67,6 @@ describe('AppMessagesManager: rating a transcription', () => {
     });
     expect(manager.canRateTranscription(PEER_ID, 10)).toBe(false);
 
-    // * the same transcription, got again, stays rated
     transcribed({text: 'Hello', transcription_id: 7});
     expect(manager.canRateTranscription(PEER_ID, 10)).toBe(false);
     expect(await manager.rateTranscribedAudio(PEER_ID, 10, true)).toBe(false);

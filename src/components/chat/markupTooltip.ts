@@ -51,7 +51,6 @@ export default class MarkupTooltip {
   private wrapper: HTMLElement;
   private scrollContainer: HTMLDivElement;
   private row: HTMLElement;
-  // * the stylesheet's, which the row is cut near (`getWidth`)
   private width: number;
   private buttons: {[type in MarkupTooltipTypes]: HTMLElement} = {} as any;
   private buttonIcons: Partial<{[type in MarkupTooltipTypes]: {inactive: Icon, active: Icon}}> = {};
@@ -68,7 +67,6 @@ export default class MarkupTooltip {
   private savedEditorSelection: ChatInputEditorSelection;
   private mouseUpCounter: number = 0;
   private input: HTMLElement;
-  // private log: ReturnType<typeof logger>;
 
   private onMenuToggle = (open: boolean) => {
     if(open) tooltipController.closeAll();
@@ -88,7 +86,6 @@ export default class MarkupTooltip {
   public static showDatePickerPopup: typeof showDatePickerPopup;
 
   constructor() {
-    // this.log = logger('MARKUP');
   }
 
   public static getInstance() {
@@ -202,10 +199,6 @@ export default class MarkupTooltip {
           if(e.button !== 0) return;
           cancelEvent(e);
           apply();
-
-          /* this.mouseUpCounter = 0;
-          this.setMouseUpEvent(); */
-          // this.hide();
         });
         button.addEventListener('click', (event) => {
           if(event.detail !== 0) return;
@@ -309,10 +302,6 @@ export default class MarkupTooltip {
           if(!input.isConnected || !contentIsCurrent(getChatInputEditor(input))) return;
           if(!this.resetSelection(input, editorSelection)) return;
 
-          // if(!timestamp) {
-          //   ENTITY_ELEMENT_MAP.delete(element);
-          // }
-
           applyMarkdown({
             input,
             type: 'date',
@@ -349,13 +338,10 @@ export default class MarkupTooltip {
   }
 
   public hide() {
-    // return;
-
     this.input = undefined;
     this.savedEditorSelection = undefined;
     if(this.init) return;
     this.container.classList.remove('is-visible');
-    // document.removeEventListener('mouseup', this.onMouseUp);
     document.removeEventListener('mouseup', this.onMouseUpSingle);
     this.waitingForMouseUp = false;
 
@@ -371,20 +357,6 @@ export default class MarkupTooltip {
 
   public getActiveMarkupButton() {
     const currentMarkups: Set<HTMLElement> = new Set();
-
-    // const nodes = getSelectedNodes();
-    // const parents = [...new Set(nodes.map((node) => node.parentNode))];
-    // // if(parents.length > 1 && parents) return [];
-
-    // (parents as HTMLElement[]).forEach((node) => {
-    //   for(const type in markdownTags) {
-    //     const tag = markdownTags[type as TooltipTypes];
-    //     const closest = node.closest(tag.match + ', [contenteditable="true"]');
-    //     if(closest !== this.appImManager.chat.input.messageInput) {
-    //       currentMarkups.add(this.buttons[type as TooltipTypes]);
-    //     }
-    //   }
-    // });
 
     const types = Object.keys(this.buttons) as MarkupTooltipTypes[];
     const editor = this.input && getChatInputEditor(this.input);
@@ -405,8 +377,6 @@ export default class MarkupTooltip {
     for(const i in this.buttons) {
       const type = i as MarkupTooltipTypes;
       const button = this.buttons[type];
-      // what the selection's blocks cannot carry — marks in a code block, a
-      // quote in a table cell — stays visible but dimmed
       toggleDisability(button, !!editor && !editor.canApplyMarkup(type));
       const isActive = activeButtons.includes(button);
       const wasActive = button.classList.contains('active');
@@ -419,8 +389,6 @@ export default class MarkupTooltip {
       }
     }
 
-    // a collapsed field quotes as a message does; the expanded one, a pullquote and a quote with an
-    // author quote as a block
     const quoteIcon: Icon = editor && (editor.isExpanded() || editor.isRichQuoteSelected()) ?
       'blockquote' :
       'quote';
@@ -461,11 +429,11 @@ export default class MarkupTooltip {
 
     const {newHeight = 0, oldHeight = newHeight} = this.input as any;
 
-    if(!visibleRect) { // can be when modifying quote that's not in visible area
+    if(!visibleRect) {
       return;
     }
 
-    const selectionTop = (visibleRect ? visibleRect.rect.top : inputRect.top) /* selectionRect.top */ + (bodyRect.top * -1);
+    const selectionTop = (visibleRect ? visibleRect.rect.top : inputRect.top) + (bodyRect.top * -1);
 
     const top = selectionTop - sizesRect.height - 8 + (true ? oldHeight - newHeight : 0);
 
@@ -541,8 +509,6 @@ export default class MarkupTooltip {
     const hiddenTypes = new Set<MarkupTooltipTypes>();
     const editor = getChatInputEditor(this.input);
     (Object.keys(this.buttons) as MarkupTooltipTypes[]).forEach((type) => {
-      // What the mounted schema cannot apply must not be offered: a plain field
-      // carries no highlight or script marks.
       const hidden = formatting !== 'all' && !formatting.has(type) || !editor?.supportsMarkup(type);
       this.buttons[type].classList.toggle('hide', hidden);
       if(hidden) hiddenTypes.add(type);
@@ -588,7 +554,7 @@ export default class MarkupTooltip {
     this.setTooltipPosition();
 
     if(isFirstShow) {
-      void this.container.offsetLeft; // reflow
+      void this.container.offsetLeft;
       this.container.classList.remove('no-transition');
     }
 
@@ -602,20 +568,9 @@ export default class MarkupTooltip {
         }
       });
     }
-
-    // this.log('selection', selectionRect, activeButton);
   }
 
-  /* private onMouseUp = (e: Event) => {
-    this.log('onMouseUp');
-    if(findUpClassName(e.target, 'markup-tooltip')) return;
-
-    this.hide();
-    //document.removeEventListener('mouseup', this.onMouseUp);
-  }; */
-
   private onMouseUpSingle = (e?: Event) => {
-    // this.log('onMouseUpSingle');
     this.waitingForMouseUp = false;
 
     if(IS_TOUCH_SUPPORTED) {
@@ -629,17 +584,13 @@ export default class MarkupTooltip {
     }
 
     this.show();
-
-    /* !isTouchSupported && document.addEventListener('mouseup', this.onMouseUp); */
   };
 
   public setMouseUpEvent() {
     if(this.waitingForMouseUp) return;
     this.waitingForMouseUp = true;
 
-    // this.log('setMouseUpEvent');
-
-    // Active window's document so text-selection formatting still works in a Document PiP window.
+    // Listen in the active document because a mouseup in Document PiP never reaches the main document.
     getAppWindow().document.addEventListener('mouseup', this.onMouseUpSingle, {once: true});
   }
 
@@ -695,7 +646,7 @@ export default class MarkupTooltip {
       if(IS_TOUCH_SUPPORTED) {
         if(IS_APPLE) {
           this.show();
-          this.setTooltipPosition(); // * because can skip this in .show();
+          this.setTooltipPosition();
         } else {
           if(this.mouseUpCounter === 2) {
             this.mouseUpCounter = 0;
@@ -703,11 +654,6 @@ export default class MarkupTooltip {
           }
 
           this.setMouseUpEvent();
-          /* document.addEventListener('touchend', (e) => {
-            cancelEvent(e);
-            this.resetSelection(range);
-            this.show();
-          }, {once: true, passive: false}); */
         }
       } else if(this.container && this.container.classList.contains('is-visible')) {
         this.setActiveMarkupButton();

@@ -13,32 +13,18 @@ import A11yButton from '@components/a11yButton';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import changeBubble from '@components/chat/changeBubble';
 
-
-/**
- * Where a voice row stands in the transcription flow. It starts `idle`; asking for a transcription
- * moves it to `loading`, and the first answer from the server — partial or final — moves it to
- * `transcribed` for good.
- */
 export type TranscriptionStatus = 'idle' | 'loading' | 'transcribed';
 
 export type TranscriptionState = {
   status: TranscriptionStatus,
   text: string,
-  /** The server is still working on it: keep the dots and the button's outline running. */
   pending: boolean,
-  /** The server gave up — the error message stands in for the text. */
   error: boolean,
-  /** Only meaningful once `transcribed`: whether the text is showing. */
   expanded: boolean
 };
 
-/** All the transcription needs of the row it belongs to: a DOM anchor carrying a live message. */
 type TranscribableRow = HTMLElement & {message: Message.message};
 
-/**
- * Folds a `message_transcribed` update into the row's state. A transcription can arrive in pieces,
- * so this runs once per update rather than once per request.
- */
 export function reduceTranscribed(
   prev: TranscriptionState,
   update: {text: string, pending?: boolean}
@@ -47,9 +33,8 @@ export function reduceTranscribed(
     status: 'transcribed',
     text: update.text,
     pending: !!update.pending,
-    // no text and nothing more coming is how a failure reads on the wire
+    // The server signals failure with empty text and no pending flag.
     error: !update.text && !update.pending,
-    // the first answer opens the transcription; after that the reader's own choice stands
     expanded: prev.status === 'transcribed' ? prev.expanded : true
   };
 }
@@ -108,14 +93,11 @@ function TranscribeButton(props: {
   row: () => TranscribableRow,
   onClick: () => void
 }) {
-  // The transcribed text cannot live inside the row — that box is a single fixed-height flex line —
-  // so it is built under this owner (which keeps it reactive and disposes it with the row) and
-  // mounted beside the row the first time there is anything to show. `children` is what turns the
-  // component into a node to mount: a component on its own hands back a lazily-evaluated value.
+  // The text cannot live inside the row (a fixed-height flex line): it is mounted beside it.
   const hasText = createMemo(() => props.state.status === 'transcribed');
   const textId = createUniqueId();
-  // This is readable content, not a live status: streamed updates must not
-  // repeatedly announce the entire transcript (including cached results).
+  // Readable content, not a live status: streamed updates must not re-announce the transcript.
+  // Resolve Solid's lazy component with `children` so the effect can move its actual DOM node.
   const text = children(() => hasText() ? <TranscribedText id={textId} state={props.state} /> : undefined);
 
   let mounted: HTMLElement;
@@ -127,7 +109,6 @@ function TranscribeButton(props: {
 
     mounted = element;
     const row = props.row();
-    // a bubble hangs the row off a `.document-wrapper`; a reply quote nests it inside `.quote-text`
     if(findUpClassName(row, 'document-wrapper')) row.after(element);
     else findUpClassName(row, 'quote-text')?.append(element);
   });
@@ -150,11 +131,6 @@ function TranscribeButton(props: {
   );
 }
 
-/**
- * Wires a voice row's transcribe button to `messages.transcribeAudio`. The row owns the state and
- * listens for its own `message_transcribed` updates, so a transcription started anywhere — this
- * button, another client, a cached result — lands on every rendering of that message.
- */
 export default function createAudioTranscription(options: {
   listenerSetter: ListenerSetter,
   getRow: () => TranscribableRow
@@ -173,7 +149,6 @@ export default function createAudioTranscription(options: {
       return;
     }
 
-    // the text comes, grows or goes as its bubble makes room for it
     changeBubble(options.getRow(), () => setState((prev) => reduceTranscribed(prev, {text, pending})));
   });
 
@@ -183,7 +158,7 @@ export default function createAudioTranscription(options: {
       return;
     }
 
-    if(state.status === 'loading') { // already asked — the answer is on its way
+    if(state.status === 'loading') {
       return;
     }
 
@@ -209,7 +184,6 @@ export default function createAudioTranscription(options: {
 
   return {
     state,
-    /** Evaluated inside the row's `Row`, and owns the transcribed text mounted next to it. */
     button: (): JSX.Element => (
       <TranscribeButton state={state} row={options.getRow} onClick={onClick} />
     )

@@ -217,9 +217,6 @@ export default function BrushCanvas() {
 
     let builtUpDistance = 0;
 
-    // Holding Shift keeps the stroke straight, like in other graphic editors: the points from
-    // `straightAnchorIndex` (where Shift went down) onwards collapse into a single segment that snaps
-    // to a multiple of 45° — measured on screen, so the snapped angle is the one the user sees
     let isShiftPressed = false;
     let straightAnchorIndex: number;
 
@@ -263,9 +260,7 @@ export default function BrushCanvas() {
       }
     }
 
-    // * pointer events, one for a mouse, a finger or a pen alike: a tap is followed by the mouse events it stands
-    // * for, so with both touch and mouse listeners a tap put two dots. Only the first finger draws, as the
-    // * swipe that moves the stroke follows it alone
+    // pointer events, one for a mouse, a finger or a pen: a tap is followed by the mouse events it stands for, so touch plus mouse listeners put two dots
     canvas.addEventListener('pointerdown', (e) => {
       if(e.isPrimary) startSwipe(e.clientX, e.clientY);
     });
@@ -277,8 +272,6 @@ export default function BrushCanvas() {
     const swipeHandler = new SwipeHandler({
       element: canvas,
       cursor: '',
-      // * a stroke is begun by the first finger's press on the canvas: a second one, with the first held elsewhere,
-      // * moves nothing
       verifyTouchTarget: () => !!initialPosition,
       onSwipe: (xDiff, yDiff, _e) => {
         const position: NumberPair = [initialPosition[0] + xDiff, initialPosition[1] + yDiff];
@@ -292,6 +285,7 @@ export default function BrushCanvas() {
         if(isShiftPressed) {
           straightAnchorIndex ??= Math.max(points.length - 1, 0);
           const anchor = points[straightAnchorIndex];
+          // Snap in screen coordinates so the displayed stroke keeps its 45-degree steps after the canvas transform.
           const point = normalizePoint(snapToAngle(processScreenPoint(anchor), position));
 
           points.length = straightAnchorIndex + 1;

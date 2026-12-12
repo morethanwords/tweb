@@ -145,7 +145,6 @@ const InputFieldMessage = (props: InputFieldMessageProps) => {
   );
   inputField.label?.classList.add(additionalClass + '-limit');
 
-  // A caption or a forward comment travels as text plus entities.
   const editor = attachPlainMessageEditor(inputField.input, {leaveSendShortcut: props.sendOnShortcut});
 
   if(props.listenerSetter) {
@@ -174,7 +173,6 @@ const InputFieldMessage = (props: InputFieldMessageProps) => {
     customParentElement: getOverlayRoot,
     onEmoticonsDropdown: (dropdown) => {
       emoticonsDropdown = dropdown;
-      // * the bottom corner on the emoji button's side
       emoticonsDropdown.getElement().style.transformOrigin = 'var(--transform-origin-inline-start) 100%';
     },
     getOpenPosition: () => {

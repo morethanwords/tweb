@@ -21,9 +21,7 @@ beforeAll(async() => {
   (globalThis as any).IDBKeyRange = IDBKeyRange;
   // * fake-indexeddb returns typed arrays from node's realm, which jsdom's own `Uint8Array` disowns
   (globalThis as any).Uint8Array = new TextEncoder().encode('').constructor;
-  // * as the app runs: typed arrays with its toJSON
   await import('@lib/polyfill');
-  // * as two tabs of one origin share them
   installWebLocks();
 });
 
@@ -43,7 +41,6 @@ describe('WalletVault', () => {
     expect((results[1] as PromiseRejectedResult).reason).toBeInstanceOf(WalletVaultExistsError);
 
     await first.storeSecret('secret', new Uint8Array([1, 2, 3]));
-    // * the second tab unlocks the vault the first made, with the first's passcode
     expect(await second.unlock('2222')).toBe(false);
     expect(await second.unlock('1111')).toBe(true);
     expect(Array.from(await second.readSecret('secret'))).toEqual([1, 2, 3]);
@@ -57,7 +54,6 @@ describe('WalletVault', () => {
     await vault.storeSecret('b', new Uint8Array([3, 4, 5]));
 
     expect(await vault.addPasscode('4321')).toBe(true);
-    // * this tab keeps the vault open, under the new key
     expect(Array.from(await vault.readSecret('a'))).toEqual([1, 2]);
 
     const other = new WalletVault(userId);
@@ -66,7 +62,6 @@ describe('WalletVault', () => {
     expect(await other.unlock('0000')).toBe(false);
     expect(await other.unlock('4321')).toBe(true);
     expect(Array.from(await other.readSecret('b'))).toEqual([3, 4, 5]);
-    // * a vault with a passcode already changes it the other way
     expect(await other.addPasscode('1111')).toBe(false);
   }, 30e3);
 
@@ -92,7 +87,6 @@ describe('WalletVault', () => {
     await vault.storeSecret('a', new Uint8Array([1]));
     await vault.storeSecret('b', new Uint8Array([2]));
 
-    // * the tab goes away after the header switched, before every secret was tidied
     const storage = (vault as any).storage;
     const save = storage.save.bind(storage);
     let switched = false;
@@ -106,7 +100,6 @@ describe('WalletVault', () => {
 
     expect(await vault.changePasscode('1111')).toBe(true);
 
-    // * the next try stops before its header write: every secret still opens under the key the vault has
     storage.save = (key: any, value: any, store: string) => store === 'vault' ? Promise.reject(new Error('gone')) : save(key, value, store);
     await expect(vault.addPasscode('3333')).rejects.toThrow('gone');
     storage.save = save;
@@ -146,12 +139,9 @@ describe('WalletVault', () => {
   }, 30e3);
 });
 
-// * The client's passcode (Settings → Passcode Lock) encrypts what Telegram keeps on the device: the wallet's records and
-// * its journal are sealed while it is on, and turning it off or changing it never leaves one that nothing opens
 describe('WalletVault under the client\'s passcode', () => {
   const ADDRESS = 'UQ-the-wallet-address-of-the-user';
   const RECIPIENT = 'UQ-the-recipient-of-the-last-transfer';
-  // * the databases as someone with the browser's profile reads them, knowing no passcode
   const wallet = new IDBStorage(WALLET_DATABASE, 'custody');
   const journal = new IDBStorage(WALLET_JOURNAL_DATABASE, 'journal');
   const readable = async() => {
@@ -185,7 +175,6 @@ describe('WalletVault under the client\'s passcode', () => {
     key: {recordId, slot: 'send'},
     replacement: {version: 1, payload: payload()}
   });
-  // * as the engine's own journal store kept it, by its record and slot
   const transferKeptByEngine = (recordId: string) => journal.save(recordId + '\0send', {version: 1, payload: payload()});
 
   afterEach(async() => {
@@ -258,7 +247,6 @@ describe('WalletVault under the client\'s passcode', () => {
       setPasscode(null);
       isPasscodeOn = false;
     });
-    // * the unlock's sealing, with the key of the passcode being turned off
     const sealing = sealWalletStorage(passcodeKey, async() => isPasscodeOn);
     await Promise.all([turningOff, sealing]);
 
@@ -273,7 +261,6 @@ describe('WalletVault under the client\'s passcode', () => {
     await vault.saveCustody(record(777104, 'r4'));
 
     await rewrapWalletStorageKey(async() => currentKey, nextKey, async() => {
-      // * stopped here, the change opens with either
       for(const key of [currentKey, nextKey]) {
         setPasscode(key);
         expect((await new WalletVault(777104).getCustody()).address).toBe(ADDRESS + 777104);
@@ -303,8 +290,6 @@ describe('WalletVault under the client\'s passcode', () => {
     }
   }, 30e3);
 
-  // * what another tab sets out to do in the moment between the sealing's read of an entry and its write: `done` settles
-  // * once it is done
   const meanwhile = (method: 'get' | 'getAllEntries', action: () => Promise<unknown>) => {
     const original = IDBStorage.prototype[method] as (...args: any[]) => Promise<any>;
     let done: Promise<unknown>;
@@ -333,7 +318,6 @@ describe('WalletVault under the client\'s passcode', () => {
     const passcodeKey = await makePasscodeKey();
     setPasscode(passcodeKey);
     const store = createWalletJournalStore();
-    // * the records' stores are read first, then the journal's
     vi.spyOn(IDBStorage.prototype, 'getAllEntries').mockImplementationOnce(async() => []).mockImplementationOnce(async() => []);
     const other = meanwhile('getAllEntries', async() => {
       const exchanged = await store.compareExchange({key: {recordId: 'r10', slot: 'send'}, expectedVersion: 1, replacement: {version: 2, payload: [2]}});
@@ -352,7 +336,6 @@ describe('WalletVault under the client\'s passcode', () => {
     await vault.storeSecret('phrase', new Uint8Array([1]));
     const passcodeKey = await makePasscodeKey();
     setPasscode(passcodeKey);
-    // * custody first, then the secrets
     vi.spyOn(IDBStorage.prototype, 'getAllEntries').mockImplementationOnce(async() => []);
     const other = meanwhile('getAllEntries', () => vault.deleteSecret('phrase'));
     await sealWalletStorage(passcodeKey, isOn);
@@ -382,7 +365,6 @@ describe('WalletVault under the client\'s passcode', () => {
     setPasscode(current);
     await new WalletVault(777115).saveCustody(record(777115, 'r15'));
 
-    // * each tab changes it from the key it has once its change may start, to its own
     const change = (next: CryptoKey) => rewrapWalletStorageKey(async() => current, next, async() => {
       await new Promise((resolve) => setTimeout(resolve, 10));
       current = next;
@@ -397,7 +379,6 @@ describe('WalletVault under the client\'s passcode', () => {
     const [currentKey, nextKey] = [await makePasscodeKey(), await makePasscodeKey()];
     setPasscode(currentKey);
     await rewrapWalletStorageKey(async() => currentKey, nextKey, async() => {
-      // * a wallet made meanwhile - it waits for the change, under the same lock
       void new WalletVault(777116).saveCustody(record(777116, 'r16'));
     });
 

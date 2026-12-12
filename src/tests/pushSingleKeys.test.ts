@@ -1,7 +1,3 @@
-/*
- * The keys the push worker tells apart pushes of the signed-in accounts by are read once and kept. A read that
- * failed must not be kept: every ping and every registration asks for the keys again.
- */
 import {describe, expect, test, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import noop from '@helpers/noop';

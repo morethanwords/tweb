@@ -466,7 +466,6 @@ describe('chat input editor rich engine coverage', () => {
     expect(paragraph?.content?.find((node) => node.text === 'date')?.marks).toContainEqual(
       expect.objectContaining({type: 'formattedDate'})
     );
-    // sent the way the composer sends any anchor: a marker where its text starts
     expect(editor.getRichMessage().output.blocks).toEqual([{
       _: 'pageBlockParagraph',
       text: {_: 'textConcat', texts: [
@@ -477,8 +476,6 @@ describe('chat input editor rich engine coverage', () => {
     }]);
   });
 
-  // the editability check lets these through: the loader has to decide the same, inside the marks
-  // around the anchor, or the link mark it would add conflicts with them and the document is invalid
   test.each([
     ['code', (anchor: RichText): RichText => ({_: 'textFixed', text: anchor})],
     ['a link', (anchor: RichText) => textUrl(anchor, 'https://example.com')],
@@ -561,7 +558,6 @@ describe('chat input editor rich engine coverage', () => {
       from: captionTextPosition,
       to: captionTextPosition + 'Edited source'.length
     }, false);
-    // italic: an author is drawn bold, so Bold is not offered there
     expect(editor.applyMarkup({type: 'italic'})).toBe(true);
     expect((editor.getRichMessage().output.blocks[0] as PageBlock.pageBlockBlockquote).caption).toEqual({
       _: 'textItalic',

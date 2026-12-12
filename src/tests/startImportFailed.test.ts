@@ -2,12 +2,9 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const RELOADED_AT_KEY = 'tweb_start_reloaded_at';
 
-// * what the page is left with when a part of the app does not load at start: a reload, or the screen that asks for one
 describe('a start whose import fails', () => {
   const reload = vi.fn();
-  // * the props of every popup opened, which the screen is
   let popups: any[];
-  // * the keys of the language pack applied
   let strings: Map<string, unknown>;
 
   const load = async() => {
@@ -48,7 +45,6 @@ describe('a start whose import fails', () => {
 
     expect(() => onStartImportFailed(err)).toThrow(err);
 
-    // * as the address is: a link the page was opened by is followed after the reload
     expect(reload).toHaveBeenCalledTimes(1);
     expect(reload).toHaveBeenCalledWith(false);
     expect(popups).toEqual([]);

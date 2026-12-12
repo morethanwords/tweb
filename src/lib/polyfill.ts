@@ -4,13 +4,8 @@ Uint8Array.prototype.concat = function(...args: Array<Uint8Array | ArrayBuffer |
   return bufferConcats(this, ...args);
 };
 
-/* Uint8Array.prototype.toString = function() {
-  return String.fromCharCode.apply(null, [...this]);
-}; */
-
 Uint8Array.prototype.toJSON = function() {
   return [...this];
-  // return {type: 'bytes', value: [...this]};
 };
 
 Promise.prototype.finally = Promise.prototype.finally || function<T>(this: Promise<T>, fn: () => any) {
@@ -24,8 +19,6 @@ Promise.prototype.finally = Promise.prototype.finally || function<T>(this: Promi
 declare global {
   interface Uint8Array {
     concat: (...args: Array<Uint8Array | ArrayBuffer | number[]>) => Uint8Array,
-    // toString: () => string,
     toJSON: () => number[] | {type: string, data: number[]},
-    // toJSON: () => {type: 'bytes', value: number[]},
   }
 }

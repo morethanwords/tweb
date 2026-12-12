@@ -47,7 +47,6 @@ describe('a jump of the media viewer', () => {
       getMessage: () => answer,
       open: () => closingAtOpen.push(closing)
     });
-    // * queued right behind the jump's own continuation: a yield before the open would let it come first
     void answer.then(() => closing = true);
     await promise;
     expect(closingAtOpen).toEqual([false]);

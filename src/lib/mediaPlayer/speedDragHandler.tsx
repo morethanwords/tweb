@@ -112,9 +112,7 @@ export function SpeedDragHandler(props: InternalSpeedDragHandlerProps) {
       }, SHOW_TIP_TIMEOUT);
     });
 
-    // The drag (speed change) and release (revert) track on the WINDOW — follow whichever window the
-    // app is in (the tab, or the Document PiP window), else in the PiP the pointermove/pointerup fire
-    // on the PiP window, never arrive, and the speed neither changes on drag nor reverts on release.
+    // drag and release track on the WINDOW the app is in (the tab, or the Document PiP window): in PiP the pointer events fire on the PiP window and would never arrive otherwise
     const disposePointerMove = bindActiveWindowListener((w) => w, 'pointermove', (e) => {
       if(!initialMousePosition || IS_MOBILE) return;
 
@@ -131,7 +129,6 @@ export function SpeedDragHandler(props: InternalSpeedDragHandlerProps) {
         newSpeed = startSpeed +
           borrowedUnits * SPEED_MULTIPLIER_WHEN_BELOW_ONE +
           Math.max(0, changedSpeed - borrowedUnits);
-        //
       } else if(startSpeed + changedSpeed < 1) {
         newSpeed = 1 - (1 - startSpeed - changedSpeed) * SPEED_MULTIPLIER_WHEN_BELOW_ONE;
       } else {
@@ -257,7 +254,6 @@ export function SpeedDragHandler(props: InternalSpeedDragHandlerProps) {
 
 export function createSpeedDragHandler(props: SpeedDragHandlerProps) {
   const element = document.createElement('div');
-  // * a drag to the right plays faster in an RTL layout too, and the arrows say so: playback is not mirrored
   keepLeftToRight(element);
   let controls: SpeedDragHandlerControls;
 

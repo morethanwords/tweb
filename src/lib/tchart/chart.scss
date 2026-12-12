@@ -44,12 +44,10 @@
   &#{&}__master {
     .tchart--switcher {
       opacity: 0;
-      // transform: scale(0.8);
     }
 
     .tchart--switcher.tchart--switcher__visible {
       opacity: 1;
-      // transform: none;
       z-index: 15;
     }
   }
@@ -60,12 +58,10 @@
 
     .tchart--switcher {
       opacity: 0;
-      // transform: scale(0.8);
     }
 
     .tchart--switcher.tchart--switcher__visible {
       opacity: 1;
-      // transform: none;
       z-index: 15;
     }
 
@@ -74,7 +70,6 @@
     }
   }
 
-  //block subchart handle drag
   &#{&}__no-subchart &--graph:after {
     content: "";
     position: absolute;
@@ -335,10 +330,6 @@
     &#{&}__scroll {
       width: 183px;
     }
-
-    // &#{&}__scroll &-scroller {
-    //   padding-right: 6px;
-    // }
 
     &#{&}__has_less &-scroller-wrapper {
       &:before {
@@ -651,7 +642,7 @@
     inset-inline-end: 0;
     top: 0;
     height: 100%;
-    margin: 0 !important; //override __no-subchart shift
+    margin: 0 !important;
     padding: 0 16px;
     width: 200px; //js takes it into account
     display: inline-flex;

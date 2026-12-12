@@ -18,29 +18,20 @@ import {i18n, LangPackKey} from '@lib/langPack';
 import rootScope from '@lib/rootScope';
 import styles from '@components/wallet/tonConnect/tonConnect.module.scss';
 
-/** loading the manifest, asking, a dead end with its reason, or a device without the key */
 export type TonConnectConnectPhase = 'loading' | 'confirm' | 'notice' | 'restore';
 
 export type TonConnectConnectPopupOptions = {
   phase: Accessor<TonConnectConnectPhase>,
   info: Accessor<TonConnectManifestInfo | undefined>,
-  /** the app asks for a proof of the wallet */
   proof: boolean,
   notice?: Accessor<LangPackKey | undefined>,
-  /** a failure the next press tries again */
   error?: Accessor<LangPackKey | undefined>,
   status: WalletStatus,
-  /** settles once connected; a rejection keeps the sheet */
   onConnect: () => Promise<void>,
   onRestore?: () => void,
-  /** the sheet closed, whichever way */
   onClose?: () => void
 };
 
-/**
- * "Connect to {app}" (iOS WalletConnectScreen, tdesktop's connect box): the app's icon, name and domain, what it will
- * see, the wallet's card, and that it cannot move funds by itself. Connect stays busy until the manifest is there.
- */
 export default function showTonConnectConnectPopup(options: TonConnectConnectPopupOptions) {
   const [show, setShow] = createSignal(false);
   let close: () => void;
@@ -55,7 +46,6 @@ export default function showTonConnectConnectPopup(options: TonConnectConnectPop
     const balance = () => String(state?.balance ?? 0);
     const fiatPerGram = () => rates()?.rates[currency] || 0;
     const appName = () => options.info()?.name;
-    // * the app's name and its domain in a sentence: each reads in its own direction, apart from the words around it
     const appNameText = () => <span dir="auto">{appName()}</span> as HTMLElement;
 
     return (

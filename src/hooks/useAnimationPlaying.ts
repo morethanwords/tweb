@@ -3,11 +3,7 @@ import animationIntersector, {AnimationItemNested} from '@components/animationIn
 
 type ObserveOptions = Omit<Parameters<typeof animationIntersector.addAnimation>[0], 'animation'>;
 
-/**
- * Whether the animation intersector lets something play: in sight, the window in use, not under a popup or a peek
- * over its own. `observe` registers the element with it (the renderer's own play and pause stay with the caller) and
- * unregisters with the current owner.
- */
+/** `observe` registers the element with the intersector (play and pause stay with the caller), unregistering with the current owner. */
 export default function useAnimationPlaying() {
   const [playing, setPlaying] = createSignal(false);
 

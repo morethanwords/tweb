@@ -1,5 +1,3 @@
-// The weather widget is a pill of its own inside the media area: the area gives it its height and
-// its centre, the pill's width comes from the temperature it renders.
 .Pill {
   position: absolute;
   top: 0;
@@ -30,7 +28,6 @@
   flex: 0 0 auto;
   width: calc(var(--weather-size) * .71);
   height: calc(var(--weather-size) * .71);
-  // the gap iOS leaves between the emoji and the temperature
   margin-right: calc(var(--weather-size) * .06);
   display: flex;
   align-items: center;

@@ -1,11 +1,3 @@
-/*
- * A video chat's "Invite Members" picker (tdesktop's PrepareInviteBox, calls_group_invite_controller.cpp:894):
- * the chat's members first, then - for whoever may add members to the chat - the contacts, or the
- * search's results while searching. Picking anyone who is not a member asks to add them to the chat
- * first; only those the chat took are invited then (iOS's VideoChatScreenInviteMembers - tdesktop
- * invites the ones it failed to add too).
- */
-
 import showPickUserPopup from '@components/popups/pickUser';
 import confirmationPopup from '@components/confirmationPopup';
 import {getAddMembersErrorLangKey, handleMissingInvitees} from '@components/addChatUsers';
@@ -18,7 +10,6 @@ import type {FormatterArguments, LangPackKey} from '@lib/langPack';
 import type {MissingInvitee} from '@layer';
 import {getAccountSession, getCurrentAccount, isSessionLeaving} from '@lib/accounts/getCurrentAccount';
 
-/** What asks to add the non-members picked: one is named, some among members or all of them are not */
 export function getAddToGroupConfirmation(
   pickedCount: number,
   nonMemberCount: number
@@ -31,7 +22,6 @@ export function getAddToGroupConfirmation(
   };
 }
 
-/** The titles over the picker's sections: the members, then the contacts or the search's results */
 export const getVideoChatInviteStageHeader: SelectStageHeader = (stage, query) => {
   switch(stage) {
     case 'channelParticipants': return 'VoiceChat.Invite.Members';
@@ -40,18 +30,12 @@ export const getVideoChatInviteStageHeader: SelectStageHeader = (stage, query) =
 };
 
 export type AddNonMembersResult = {
-  /** the chat took them */
   added: PeerId[],
-  /** the server would not add them: their privacy settings (handleMissingInvitees offers the link) */
   missingInvitees: MissingInvitee[],
-  /** the requests that failed */
   errors: ApiError[]
 };
 
-/**
- * Add each one on their own, so that one refusal does not take the others with it. A basic group
- * shows them its last hundred messages, as tdesktop does.
- */
+/** Added one by one, so that one refusal does not take the others with it. */
 export async function addNonMembersToChat(
   managers: AppManagers,
   chatId: ChatId,
@@ -79,7 +63,6 @@ export async function addNonMembersToChat(
   return result;
 }
 
-/** Who to invite of those picked: the members, and the others only if the chat took them */
 export function getVideoChatInvitees(
   pickedPeerIds: PeerId[],
   isMember: (peerId: PeerId) => boolean,
@@ -90,23 +73,17 @@ export function getVideoChatInvitees(
 }
 
 function showAddErrors(errors: ApiError[]) {
-  // * one toast for them all: what a switch of the account dropped is no refusal
   const refusals = errors.filter((err) => err?.type !== 'MIDDLEWARE');
   if(refusals.length) {
     toastNew({langPackKey: getAddMembersErrorLangKey(refusals[0], false)});
   }
 }
 
-/**
- * Ask whether to add the non-members picked to the chat, over the picker (tdesktop's ConfirmBox with
- * "Add"); `onAdd` runs while the question is up, its button busy. Whether it was answered with Add -
- * or, when `isLive` says the session or the call is gone, `'gone'`: nothing is asked or added then.
- */
+/** `'gone'` when `isLive` says the session or the call is gone: nothing is asked or added then. */
 export async function confirmAddingNonMembers(options: {
   chatId: ChatId,
   pickedCount: number,
   nonMembers: PeerId[],
-  /** whether the session and the call they were picked in are still there */
   isLive: () => boolean,
   onAdd: () => Promise<void>
 }): Promise<boolean | 'gone'> {
@@ -118,7 +95,6 @@ export async function confirmAddingNonMembers(options: {
     const descriptionLangArgs: FormatterArguments = confirmation.namesUser ?
       [await wrapPeerTitle({peerId: options.nonMembers[0], onlyFirstName: true}), groupTitle] :
       [groupTitle];
-    // * a switch of the account or the call's end while the titles loaded: no question on what is left
     if(!options.isLive()) return 'gone';
     await confirmationPopup({
       descriptionLangKey: confirmation.langKey,
@@ -126,7 +102,6 @@ export async function confirmAddingNonMembers(options: {
       button: {
         langKey: 'Add',
         callback: () => {
-          // * gone while the question was up: add nobody, close it
           if(!options.isLive()) {
             gone = true;
             return;
@@ -138,25 +113,17 @@ export async function confirmAddingNonMembers(options: {
     });
     return gone ? 'gone' : true;
   } catch(err) {
-    // * the question's cancel, or the titles not loading: back to the picker either way
     if(err) console.error('group call invite confirmation failed', err);
     return false;
   }
 }
 
-/**
- * Open the picker; the people to invite are handed to `invite` once it is confirmed (and whoever had
- * to be added was). The caller switches the tab to the call's account first; the picker does not open
- * on another. Resolves once the picker is closed.
- */
+/** The caller switches the tab to the call's account first; the picker does not open on another. */
 export default async function pickVideoChatInvitees(options: {
-  /** bound to the call's account */
   managers: AppManagers,
   accountNumber: ActiveAccountNumber,
   chatId: ChatId,
-  /** the call's participants, its chain-only members and everyone invited already */
   excludePeerIds: PeerId[],
-  /** whether the call is still the one they were picked for */
   isAlive: () => boolean,
   invite: (peerIds: PeerId[]) => void
 }): Promise<void> {
@@ -166,13 +133,10 @@ export default async function pickVideoChatInvitees(options: {
     return;
   }
 
-  // * set once the picker is closed: no question opens and nothing is added after that
   let closed = false;
-  // * what outlives the picker (the link offer for whoever privacy kept out): the session and the call only
   const isCallLive = () => !isSessionLeaving(session) && options.isAlive();
   const isLive = () => !closed && isCallLive();
 
-  // * the contacts and the search only for whoever may add them to the chat; a channel's call has no picker
   const [canAddMembers, isBroadcast] = await Promise.all([
     managers.appChatsManager.hasRights(chatId, 'invite_users'),
     managers.appChatsManager.isBroadcast(chatId)
@@ -182,7 +146,6 @@ export default async function pickVideoChatInvitees(options: {
   }
 
   const chatPeerId = chatId.toPeerId(true);
-  // * the non-members confirmed and added
   const added = new Set<PeerId>();
   let confirming = false;
 
@@ -194,7 +157,6 @@ export default async function pickVideoChatInvitees(options: {
       const picked = popup.selector.getSelected() as PeerId[];
       const nonMembers = picked.filter((peerId) => !isMember(peerId));
       confirming = true;
-      // * the picker stays under the question: a cancel goes back to it
       const confirmed = await confirmAddingNonMembers({
         chatId,
         pickedCount: picked.length,
@@ -215,7 +177,6 @@ export default async function pickVideoChatInvitees(options: {
         confirming = false;
       });
 
-      // * the picker was closed meanwhile: its selector is gone, there is nothing to finish
       if(closed) return;
       if(confirmed === 'gone') popup.hide();
       else if(confirmed) void popup.finalize();
@@ -232,7 +193,6 @@ export default async function pickVideoChatInvitees(options: {
         langKey: 'VoiceChat.Invite.Button',
         callback: () => {
           void onConfirm();
-          // * the picker stays up under the question; only a finished invite closes it
           return false;
         }
       },

@@ -1,22 +1,6 @@
 import {createDualClients, loadSeed} from './dualHarness';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
 
-// Regression guard for forum new-topic propagation to a cached/open list
-// (reported as: "a new topic created by another account doesn't appear in the
-// already-open topic list").
-//
-// Scenario: B is a member of the forum and has its topic list loaded (cached +
-// `count` set). A creates a new topic. The server pushes the topic-create
-// service message (updateNewChannelMessage w/ messageActionTopicCreate) to B —
-// the same way `getChannelDifference` re-applies new channel messages.
-// B's apiUpdatesManager.onUpdateNewMessage must insert the new topic into
-// dialogsStorage and dispatch `dialogs_multiupdate` so the open ForumTab list
-// renders it.
-//
-// This test feeds B that update directly (the deterministic equivalent of B
-// receiving the live push) and asserts B's storage + event reflect the topic.
-// It confirms the manager-level data path is correct end-to-end.
-
 const ENABLED = process.env.TG_API_E2E === '1';
 const seedAPath = process.env.TG_API_SEED || './tmp/seed.json';
 const seedBPath = process.env.TG_API_SEED_B || './tmp/seed-b.json';
@@ -39,7 +23,6 @@ describeOrSkip('server-verified forum new-topic propagation to a cached list', (
     const aInputPeer = () => ({_: 'inputPeerChannel' as const, channel_id: channelId!, access_hash: channelAccessHash!});
 
     try {
-      // 0. self users (saveMessages reads getSelf().id)
       const [aMe, bMe]: any[] = await Promise.all([
         dual.A.apiManager.invokeApi('users.getUsers', {id: [{_: 'inputUserSelf'}]}).then((u: any) => u[0]),
         dual.B.apiManager.invokeApi('users.getUsers', {id: [{_: 'inputUserSelf'}]}).then((u: any) => u[0])
@@ -52,7 +35,6 @@ describeOrSkip('server-verified forum new-topic propagation to a cached list', (
       const bResolved = resolvedB.users.find((u: any) => u.id === bMe.id);
       const bInputUser = {_: 'inputUser' as const, user_id: bResolved.id, access_hash: bResolved.access_hash};
 
-      // 1. A creates a FORUM supergroup.
       const title = 'tweb-forum-newtopic-' + Date.now();
       const created: any = await dual.A.apiManager.invokeApi('channels.createChannel', {
         megagroup: true,
@@ -68,7 +50,6 @@ describeOrSkip('server-verified forum new-topic propagation to a cached list', (
       const channelPeerId = (-channelId) as PeerId;
       console.log('[1] A created forum -> id', channelId, 'forum:', newChannel?.pFlags?.forum);
 
-      // 2. A creates an existing topic (so the list is non-empty).
       const topic1Id = await dual.A.managers.appMessagesManager.createForumTopic({
         peerId: channelPeerId,
         title: 'First topic',
@@ -77,7 +58,6 @@ describeOrSkip('server-verified forum new-topic propagation to a cached list', (
       });
       console.log('[2] A created first topic, encoded id', topic1Id);
 
-      // 3. A invites B; B discovers its own access_hash for the channel.
       await dual.A.apiManager.invokeApi('channels.inviteToChannel', {
         channel: aInputChannel(),
         users: [bInputUser]
@@ -92,7 +72,6 @@ describeOrSkip('server-verified forum new-topic propagation to a cached list', (
         limit: 50,
         hash: '0'
       } as any);
-      // saving the dialog list into B's storage (so B has the forum's MAIN dialog)
       dual.B.managers.appPeersManager.saveApiPeers(bDialogs);
       dual.B.managers.dialogsStorage.applyDialogs(bDialogs as any);
       const bChannelAccessHash: string | number = (bDialogs.chats || []).find((c: any) => c.id === channelId)?.access_hash;
@@ -100,14 +79,12 @@ describeOrSkip('server-verified forum new-topic propagation to a cached list', (
       console.log('[3] B obtained channel access_hash; B has main dialog:',
         !!dual.B.managers.dialogsStorage.getDialogOnly(channelPeerId));
 
-      // 4. B loads the forum topic list -> "cached and open". Sets folder.count.
       await dual.B.managers.dialogsStorage.getForumTopicById(channelPeerId, topic1Id).catch(() => {});
       await sleep(500);
       const bTopicsCacheBefore = (dual.B.managers.dialogsStorage as any).getForumTopicsCache(channelPeerId);
       console.log('[4] B cached topics count:', bTopicsCacheBefore?.topics?.size,
         '| topic1 present:', !!dual.B.managers.dialogsStorage.getForumTopic(channelPeerId, topic1Id));
 
-      // 5. Spy on B's dialogs_multiupdate.
       const multiupdateTopicIds: number[] = [];
       dual.B.managers.rootScope.addEventListener('dialogs_multiupdate', (map: any) => {
         for(const [pid, {topics}] of map) {
@@ -116,7 +93,6 @@ describeOrSkip('server-verified forum new-topic propagation to a cached list', (
         }
       });
 
-      // 6. A creates a NEW topic; capture the updateNewChannelMessage.
       const topic2Title = 'NEW topic ' + Date.now();
       const created2: any = await dual.A.apiManager.invokeApi('messages.createForumTopic', {
         peer: aInputPeer(),
@@ -131,16 +107,14 @@ describeOrSkip('server-verified forum new-topic propagation to a cached list', (
 
       const topic2EncodedId = dual.B.managers.appMessagesIdsManager.generateMessageId(topic2ServerId, channelId);
 
-      // 7. Feed B the same update the server would push to it (deterministic).
-      //    Save only the USERS (for from_id) — saving the chats would clobber B's
-      //    per-user channel access_hash with A's and break B's topic fetch.
       if((created2 as any).users?.length) {
+        // only the users: saving the chats would clobber B's per-user channel access_hash with A's
         dual.B.managers.appUsersManager.saveApiUsers((created2 as any).users);
       }
       const updateForB = JSON.parse(JSON.stringify(
         (created2.updates || []).find((u: any) => u._ === 'updateNewChannelMessage')
       ));
-      // the server marks the message `out` only for A; for B it isn't outgoing.
+      // The server marks the update outgoing for A, the sender. Clear both outgoing flags when replaying it for B.
       if(updateForB?.message?.pFlags) {
         delete updateForB.message.pFlags.out;
         delete updateForB.message.pFlags.is_outgoing;
@@ -149,10 +123,8 @@ describeOrSkip('server-verified forum new-topic propagation to a cached list', (
         dual.B.managers.appChatsManager.isForum(channelId as ChatId));
       dual.B.managers.apiUpdatesManager.saveUpdate(updateForB);
 
-      // 8. Let handleNewDialogs (pause 0) + the getForumTopicsByID fetch settle.
       await sleep(3000);
 
-      // 9. Assert: B's storage has the new topic, and the event fired for it.
       const bTopic2 = dual.B.managers.dialogsStorage.getForumTopic(channelPeerId, topic2EncodedId);
       const bCacheAfter = (dual.B.managers.dialogsStorage as any).getForumTopicsCache(channelPeerId);
       console.log('[9] B topic2 in storage:', !!bTopic2, '| title:', bTopic2?.title,

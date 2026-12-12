@@ -3,10 +3,6 @@ import compareValue from '@helpers/compareValue';
 import indexOfAndSplice from '@helpers/array/indexOfAndSplice';
 import findAndSplice from '@helpers/array/findAndSplice';
 
-/**
- * Descend sorted storage
- */
-
 type ItemType = number | string;
 
 export enum SliceEnd {
@@ -17,7 +13,6 @@ export enum SliceEnd {
 };
 
 export interface Slice<T extends ItemType> extends Array<T> {
-  // slicedArray: SlicedArray;
   end: SliceEnd;
 
   isEnd: (side: SliceEnd) => boolean;
@@ -30,7 +25,6 @@ export interface Slice<T extends ItemType> extends Array<T> {
 }
 
 export interface SliceConstructor<T extends ItemType> {
-  // new(...items: T[]): Slice<T>;
   new(length: number): Slice<T>;
 }
 
@@ -48,7 +42,7 @@ export type SlicedArraySerialized<T extends ItemType> = {
 };
 
 export default class SlicedArray<T extends ItemType> {
-  public slices: Slice<T>[]/*  = [[7,6,5],[4,3,2],[1,0,-1]] */;
+  public slices: Slice<T>[];
   private sliceConstructor: SliceConstructor<T>;
   public compareValue: (a: T, b: T) => number;
 
@@ -58,34 +52,25 @@ export default class SlicedArray<T extends ItemType> {
     this.compareValue ??= compareValue;
 
     const first = this.constructSlice();
-    // first.setEnd(SliceEnd.Bottom);
     this.slices = [first];
   }
 
   private static getSliceConstructor(slicedArray: SlicedArray<ItemType>) {
     return class Slice<T> extends Array<ItemType> implements Slice<T> {
-      // slicedArray: SlicedArray;
       end: SliceEnd = SliceEnd.None;
-
-      /* constructor(...items: ItemType[]) {
-        super(...items);
-        //this.slicedArray = slicedArray;
-      } */
 
       isEnd(side: SliceEnd): boolean {
         if((this.end & side) === side) {
           return true;
-        }/*  else if(!this.slicedArray) {
-          return false;
-        } */
+        }
 
         let isEnd = false;
         if(side === SliceEnd.Top) {
           const slice = slicedArray.last;
-          isEnd = slice.end & side ? this.includes(slice[slice.length - 1])/*  || !slice.length */ : false;
+          isEnd = slice.end & side ? this.includes(slice[slice.length - 1]) : false;
         } else if(side === SliceEnd.Bottom) {
           const slice = slicedArray.first;
-          isEnd = slice.end & side ? this.includes(slice[0])/*  || !slice.length */ : false;
+          isEnd = slice.end & side ? this.includes(slice[0]) : false;
         } else if(side === SliceEnd.Both) {
           return this.isEnd(SliceEnd.Top) && this.isEnd(SliceEnd.Bottom);
         }
@@ -120,9 +105,9 @@ export default class SlicedArray<T extends ItemType> {
           const slices = slicedArray.slices as ItemType[][];
           const idx = slices.indexOf(this);
           if(idx !== -1) {
-            if(slices.length === 1) { // left empty slice without ends
+            if(slices.length === 1) {
               this.unsetEnd(SliceEnd.Both);
-            } else { // delete this slice
+            } else {
               slices.splice(idx, 1);
             }
           }
@@ -134,58 +119,12 @@ export default class SlicedArray<T extends ItemType> {
   }
 
   public constructSlice(...items: T[]) {
-    // const slice = new Slice(this, ...items);
-    // can't pass items directly to constructor because first argument is length
+    // can't pass items directly to constructor because first argument is length; a Proxy around the slice slows execution 15 times
     const slice = new this.sliceConstructor(items.length);
     for(let i = 0, length = items.length; i < length; ++i) {
       slice[i] = items[i];
     }
     return slice;
-
-    // ! code below will slow execution in 15 times
-    /* const self = this;
-    const p: Slice = new Proxy(slice, {
-      get: function(target, name: any) {
-        if(name === 'constructor') {
-          const p = new Proxy(Slice, {
-            construct: (target, args) => {
-              return self.constructSlice(...args);
-            }
-          });
-
-          return p;
-        }
-
-        return target[name];
-      }
-    });
-
-    return p; */
-
-    /*
-    var p = slicedArray.constructSlice();
-    p.length = 100000;
-    p.fill(255);
-
-    var a = new Array(100000);
-    a.fill(255);
-
-    var b = 0;
-    var perf = performance.now();
-    for(var i = 0; i < p.length; ++i) {
-        b += p[i];
-    }
-
-    console.log('perf 1', performance.now() - perf);
-
-    b = 0;
-    perf = performance.now();
-    for(var i = 0; i < a.length; ++i) {
-        b += a[i];
-    }
-
-    console.log('perf 2', performance.now() - perf);
-    */
   }
 
   public insertSlice(slice: T[], flatten = true) {
@@ -219,19 +158,19 @@ export default class SlicedArray<T extends ItemType> {
     // * message between two server ones) or miss one it has, and a count would drop or repeat values at the seam
     if(upperIndex !== -1 && -1 !== lowerIndex) {
 
-    } else if(upperIndex !== -1) {  // ([1, 2, 3] | [1, 2, 3, 4, 5]) -> [1, 2, 3, 4, 5]
+    } else if(upperIndex !== -1) {
       const last = foundSlice[foundSlice.length - 1];
       const from = slice.findIndex((value) => this.compareValue(value, last) < 0);
       if(from !== -1) {
         foundSlice.push(...slice.slice(from));
       }
-    } else if(lowerIndex !== -1) {  // ([1, 2, 3] | [-1, 0, 1]) -> [-1, 0, 1, 2, 3]
+    } else if(lowerIndex !== -1) {
       const first = foundSlice[0];
       const to = slice.findIndex((value) => this.compareValue(value, first) <= 0);
       foundSlice.unshift(...slice.slice(0, to === -1 ? slice.length : to));
     } else {
       let insertIndex = 0;
-      for(const length = this.slices.length; insertIndex < length; ++insertIndex) { // * maybe should iterate from the end, could be faster ?
+      for(const length = this.slices.length; insertIndex < length; ++insertIndex) {
         const s = this.slices[insertIndex];
         if(this.compareValue(slice[0], s[0]) === 1) {
           break;
@@ -262,8 +201,8 @@ export default class SlicedArray<T extends ItemType> {
             --foundSliceIndex;
           }
 
-          --length; // respect array bounds
-          --i;      // repeat from the same place
+          --length;
+          --i;
 
           this.insertSlice(nextSlice, false);
         }
@@ -272,8 +211,6 @@ export default class SlicedArray<T extends ItemType> {
 
     return this.slices[foundSliceIndex];
   }
-
-  // *
 
   get first() {
     return this.slices[0];
@@ -307,10 +244,6 @@ export default class SlicedArray<T extends ItemType> {
   public findOffsetInSlice(offsetId: T, slice: Slice<T>) {
     for(let offset = 0; offset < slice.length; ++offset) {
       if(this.compareValue(offsetId, slice[offset]) >= 0) {
-        /* if(!offset) { // because can't find 3 in [[5,4], [2,1]]
-          return undefined;
-        } */
-
         return {
           slice,
           offset: offsetId === slice[offset] ? offset + 1 : offset
@@ -342,7 +275,6 @@ export default class SlicedArray<T extends ItemType> {
     }
   }
 
-  // * https://core.telegram.org/api/offsets
   public sliceMe(offsetId: T, addOffset: number, limit: number) {
     let slice = this.slice;
     let offset = 0;
@@ -356,22 +288,12 @@ export default class SlicedArray<T extends ItemType> {
 
       slice = pos.slice;
       offset = sliceOffset = pos.offset;
-
-      // if(slice.includes(offsetId)) {
-      //   sliceOffset += 1;
-      // }
-
-      /* if(slice.includes(offsetId) && add_offset < 0) {
-        add_offset += 1;
-      } */
     } else if(!slice.isEnd(SliceEnd.Bottom)) {
       return;
     }
 
     const sliceStart = Math.max(sliceOffset + addOffset, 0);
     const sliceEnd = sliceOffset + addOffset + limit;
-    // const fixHalfBackLimit = add_offset && !(limit / add_offset % 2) && (sliceEnd % 2) ? 1 : 0;
-    // sliceEnd += fixHalfBackLimit;
 
     const sliced = slice.slice(sliceStart, sliceEnd) as Slice<T>;
 
@@ -382,9 +304,6 @@ export default class SlicedArray<T extends ItemType> {
     // useful when there is only 1 message in chat on its reopening
     const topFulfilled = (slice.length - sliceOffset) >= topWasMeantToLoad || (slice.isEnd(SliceEnd.Top) ? (sliced.setEnd(SliceEnd.Top), true) : false);
     const bottomFulfilled = (sliceOffset - bottomWasMeantToLoad) >= 0 || (slice.isEnd(SliceEnd.Bottom) ? (sliced.setEnd(SliceEnd.Bottom), true) : false);
-
-    // if(topFulfilled) sliced.isEnd(SliceEnd.Top);
-    // if(bottomFulfilled) sliced.isEnd(SliceEnd.Bottom);
 
     return {
       slice: sliced,

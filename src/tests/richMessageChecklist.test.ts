@@ -73,7 +73,6 @@ describe('a checklist to tick', () => {
     expect(hasRichMessageChecklist(plainList)).toBe(false);
   });
 
-  // * one's own checklist stays as written while the chat's translation is on: a translated one cannot be ticked
   test('keeps one\'s own message from translation; one without stays translated', () => {
     const message = (richMessage?: RichMessage.richMessage): Message.message => ({
       _: 'message',

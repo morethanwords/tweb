@@ -7,10 +7,6 @@ import {stubModifyMessage} from '@/tests/helpers/modifyMessageStub';
 import makePhoto from '@/tests/mocks/photo';
 import type {Message} from '@layer';
 
-// A message whose media is being replaced waits for the server's edit to hand its new file the picture already
-// uploaded. A channel's message ids are its own: post 7 of another channel has the mid of post 7 of this one, and an
-// edit of that post is not the end of this edit - it must not take this edit's picture.
-
 const OTHER_CHANNEL = (200 as ChatId).toPeerId(true);
 
 const photo = makePhoto(9);
@@ -42,7 +38,6 @@ function setup() {
     getThreadKey: (): undefined => undefined
   });
   stubModifyMessage(manager);
-  // * this channel's post 7 is having its media replaced, its new picture uploaded under temporary id 5
   manager.pendingEditingMessages.set(makeFullMid(channel, mid), {originalMessage: editedPost, mediaTempId: 5});
 
   const editOf = (peerId: PeerId): any => ({

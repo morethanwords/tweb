@@ -1,9 +1,3 @@
-/*
- * t.me/GetPremium is the universal link to the Premium offer: whatever its case or tail, it opens
- * what tg://premium_offer does instead of resolving @GetPremium, and its `ref` becomes
- * `tme_getpremium` / `tme_getpremium_<ref>`.
- */
-
 import {afterEach, beforeEach, describe, expect, test, vi} from 'vitest';
 import wrapUrl from '@lib/richTextProcessor/wrapUrl';
 import getPremiumLinkRef from '@helpers/getPremiumLinkRef';
@@ -34,7 +28,6 @@ describe('wrapUrl t.me/GetPremium', () => {
     'https://telegram.me/GetPremium',
     'https://web.t.me/GetPremium',
     't.me/GetPremium',
-    // `getpremium.t.me` spells `t.me/getpremium`
     'https://getpremium.t.me/',
     'https://GetPremium.t.me/123'
   ])('opens the Premium offer for %s', (url) => {
@@ -78,7 +71,6 @@ describe('getPremiumLinkRef', () => {
     'two words',
     'twitter.com',
     'твиттер',
-    // KELVIN SIGN lower-cases to an ASCII `k`, and is still not one
     'K',
     'ref\n'
   ])('drops the invalid ref %j', (ref) => {

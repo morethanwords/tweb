@@ -5,9 +5,6 @@ const ENABLED = process.env.TG_API_TEST === '1';
 const seedPath = process.env.TG_API_SEED;
 const describeOrSkip = ENABLED && seedPath ? describe : describe.skip;
 
-// Investigate: a CHANNEL set to MUTED from another client ends up / lingers in
-// an exclude_read folder until opened. Mute alone must not change exclude_read
-// membership; read-from-another-client must remove it.
 describeOrSkip('channel mute + exclude_read folder', () => {
   let client: Awaited<ReturnType<typeof createTestClient>>;
 
@@ -95,7 +92,7 @@ describeOrSkip('channel mute + exclude_read folder', () => {
       peer: {_: 'notifyPeer', peer: {_: 'peerChannel', channel_id: channelId}},
       notify_settings: {
         _: 'peerNotifySettings',
-        mute_until: 2147483647, // muted forever
+        mute_until: 2147483647,
         show_previews: true,
         silent: true
       }
@@ -114,12 +111,10 @@ describeOrSkip('channel mute + exclude_read folder', () => {
     console.log('[unread, not muted] in folder:', inFolder(peerId));
     expect(inFolder(peerId)).toBe(true);
 
-    // mute from another client
     updates.saveUpdate(muteUpdate(channelId));
     console.log('[after mute] in folder (still unread -> should stay):', inFolder(peerId), 'unread_count:', dialog.unread_count, 'isDialogUnread:', client.managers.appMessagesManager.isDialogUnread(dialog));
     expect(inFolder(peerId)).toBe(true);
 
-    // read from another client (updateReadChannelInbox with still_unread_count 0)
     updates.saveUpdate({
       _: 'updateReadChannelInbox',
       channel_id: channelId,
@@ -146,7 +141,6 @@ describeOrSkip('channel mute + exclude_read folder', () => {
     const topServerMid = 102;
     const {peerId, dialog} = injectChannelDialog(channelId, {unreadCount: unreadServerIds.length, topServerMid, readInboxServerMid});
 
-    // inject the unread messages into history storage so handleDeletedMessages counts them
     const messagesStorage = m.getHistoryMessagesStorage(peerId);
     for(const serverId of unreadServerIds) {
       const mid = idsManager.generateMessageId(serverId, channelId);
@@ -166,7 +160,6 @@ describeOrSkip('channel mute + exclude_read folder', () => {
     console.log('[unread channel] in folder:', inFolder(peerId));
     expect(inFolder(peerId)).toBe(true);
 
-    // delete the unread posts (e.g. channel admin removes them / deleted from another client)
     updates.saveUpdate({
       _: 'updateDeleteChannelMessages',
       channel_id: channelId,

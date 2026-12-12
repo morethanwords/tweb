@@ -31,7 +31,6 @@ export default async function showSellStarGiftPopup(options: {
   ]);
 
   const [show, setShow] = createSignal(true);
-  // closing without listing answers "cancel", but the button answers for itself
   let finished = false;
 
   createPopup(() => {
@@ -96,7 +95,6 @@ export default async function showSellStarGiftPopup(options: {
     });
 
     const percentage = () => (ton() ? appConfig.ton_stargift_resale_commission_permille : appConfig.stars_stargift_resale_commission_permille) / 10;
-    // with nothing entered the button unlists, where that is on the table at all
     const isUnlisting = () => !sellAmount() && allowUnlist;
 
     let inputRef: HTMLElement;

@@ -2,14 +2,12 @@ import '@helpers/peerIdPolyfill';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {Message, MessageAction, StarGift, StarsAmount} from '@layer';
 
-// no server to name the peer, no workers to start
 vi.mock('@components/wrappers/getPeerTitle', () => ({default: async() => 'Alice'}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {}}));
 
 const PEER_ID = 2 as PeerId;
 
 const TON: StarsAmount = {_: 'starsTonAmount', amount: '5000000000'};
-// * \u00a0 separates the thousands of Stars
 const STARS: StarsAmount = {_: 'starsAmount', amount: 5000, nanos: 0};
 
 const gift = {
@@ -54,7 +52,6 @@ describe('a TON price in service message texts', () => {
         wrapMessageActionTextNew({message: makeMessage(action, out), plain: true})
       ]);
 
-      // the notification reads what the bubble reads
       expect(plain).toBe(element.textContent);
       return plain;
     };

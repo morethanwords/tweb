@@ -3,14 +3,6 @@ import {ColorRgb, ColorRgba, hexToRgb, mixColors, rgbaToHexa, rgbaToRgb} from '@
 import classNames from '@helpers/string/classNames';
 import {getPageButtonClasses, getPageButtonRowClasses} from '@components/instantViewFormatting';
 
-/**
- * The chat's palette for a widget (docs/sdk-v1.md §2.3, §2.4): the colours of the bubble it sits in, as the bubble
- * resolves them — incoming or outgoing, the chat's own theme, night mode — so read from an element inside it. Every
- * key is `#rrggbb`; a translucent colour is laid over the bubble. Its text tokens are a message's text: the chat's
- * text size, its line height and its inset in the bubble.
- */
-
-/** Each key from the first custom property the element resolves; a bubble remaps the generic ones to its own. */
 const SOURCES: [WidgetThemeKey, string[]][] = [
   ['bg_color', ['--message-background-color', '--surface-color']],
   ['text_color', ['--primary-text-color']],
@@ -24,7 +16,6 @@ const SOURCES: [WidgetThemeKey, string[]][] = [
   ['section_separator_color', ['--border-color']]
 ];
 
-/** The bubble's second surface (a quote, an inline button): its accent this strong over its background. */
 const SECONDARY_SURFACE_WEIGHT = .1;
 
 let context: CanvasRenderingContext2D;
@@ -58,7 +49,6 @@ export function watchChatTheme(element: HTMLElement, onChange: () => void): (() 
   };
 }
 
-/** Any CSS colour as RGBA, by letting a canvas parse it; undefined for what is not a colour. */
 function parseColor(value: string): ColorRgba {
   if(!value) return;
   context ??= document.createElement('canvas').getContext('2d');
@@ -82,7 +72,6 @@ function parseColor(value: string): ColorRgba {
   ];
 }
 
-/** The buttons read off a probe (getButtonTokens), by what they depend on: few kinds per chat, many widgets. */
 const buttonTokens = new Map<string, WidgetButtonTokens>();
 const MAX_BUTTON_TOKENS = 32;
 
@@ -91,12 +80,6 @@ const px = (value: string) => {
   return Number.isFinite(number) ? +number.toFixed(2) + 'px' : undefined;
 };
 
-/**
- * The client's own button where the widget is (docs/sdk-v1.md §2.4): the one a rich message has in its rows of buttons
- * (`.PageButton`, its default look), read off one put in the widget's place — the bubble decides its colours (a tint of
- * the accent in an outgoing one, a shade in an incoming one) — with its height, rounding, padding and font (that of the
- * message's text, in the generic family the widget's grammar takes). `key` is what the colours and sizes depend on.
- */
 function getButtonTokens(element: HTMLElement, key: string, toHex: (color: ColorRgba) => string) {
   let tokens = buttonTokens.get(key);
   if(tokens) return tokens;
@@ -172,8 +155,6 @@ export function getWidgetTheme(element: HTMLElement, colorScheme: WidgetTheme['c
   return {
     colorScheme,
     params,
-    // an incoming bubble and an outgoing one have buttons of their own looks, a night theme its colours, a text size its
-    // font
     button: getButtonTokens(element, [
       !!element.closest('.bubble.is-in'),
       params.bg_color,

@@ -1,15 +1,9 @@
-/*
- * A result the client cannot read — nested deeper than the parser's stack goes, say — reads the same way every
- * time it comes. Its request fails with that, instead of waiting for good and being sent again on every reconnect.
- */
-
 import '../lib/crypto/crypto.worker';
 import {TLSerialization} from '@lib/mtproto/tl_utils';
 import {makeAuthorizedNetworker} from '@/tests/networkerHarness';
 
 const RPC_RESULT = 0xf35c6d01;
 
-/** The answer to `reqMsgId` with `result` as it comes. */
 function rpcResult(reqMsgId: string, result: Uint8Array) {
   const serializer = new TLSerialization({mtproto: true});
   serializer.storeInt(RPC_RESULT, 'rpc_result');
@@ -18,7 +12,6 @@ function rpcResult(reqMsgId: string, result: Uint8Array) {
   return serializer.getBytes(true);
 }
 
-/** `textBold` nested `depth` times around `textEmpty`, as the server would send it. */
 function deepRichTextBytes(depth: number) {
   const one = new TLSerialization();
   one.storeObject({_: 'textBold', text: {_: 'textEmpty'}}, 'RichText');
@@ -65,7 +58,6 @@ test('an answer that cannot be read does not take the answers after it in the sa
   const unreadableMsgId = call('unreadable', 'RichText');
   const readableMsgId = call('readable', 'Bool');
 
-  // * a constructor one level inside the answer that the schema does not have
   const one = new TLSerialization();
   one.storeObject({_: 'textBold', text: {_: 'textEmpty'}}, 'RichText');
   const unreadable = new Uint8Array(8);

@@ -7,12 +7,6 @@ import flushTimers from '@/tests/helpers/flushTimers';
 import messagePage from '@/tests/helpers/messagePage';
 import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
-// * The search for public posts (left column, Posts tab), as the official clients page it: the first page of a
-// * query that is not free waits for the user's button (it may spend one of the day's free searches - Android
-// * PostsSearchContainer.loadFlood, tdesktop PostsSearch::requestState), a scroll only goes on with the pages shown
-// * (tdesktop PostsSearch::requestMore), and the pages end with one that has no next rate (Android: the flag of
-// * next_rate) or nothing in it (tdesktop) - after that a scroll asks for nothing.
-
 const mocks = vi.hoisted(() => ({
   getHistory: vi.fn(),
   checkSearchPostsFlood: vi.fn()
@@ -76,7 +70,6 @@ const flood = (queryIsFree: boolean) => ({
   stars_amount: 10
 });
 
-// * posts of one channel, newest first, from `fromMid` down
 const page = (fromMid: number, length: number) => messagePage(-1000 as PeerId, fromMid, length);
 const mids = (messages: {mid: number}[]) => messages.map(({mid}) => mid);
 
@@ -84,19 +77,16 @@ const mids = (messages: {mid: number}[]) => messages.map(({mid}) => mid);
 const open = async(query: string) => {
   const search = wrapGlobalPostsSearch({middleware: middlewareHelper.get(), query});
   document.body.append(search.dom);
-  // * the tab's own load right after the search is made (appSearchSuper.loadPosts)
   search.loadMore();
   await flushTimers();
   return search;
 };
 
-// * `nextRate` left out is a page without next_rate
 const answer = async(request: DeferredCall, messages: any[], nextRate?: number) => {
   request.deferred.resolve({count: 100, history: [], isEnd: {}, messages, nextRate, flood: flood(true)});
   await flushTimers();
 };
 
-// * a free query with its first page (of 30, up to mid 71) shown and the second one asked for by a scroll
 const openSecondPage = async(firstNextRate = 5) => {
   mocks.checkSearchPostsFlood.mockResolvedValue(flood(true));
   const search = await open('cats');
@@ -111,7 +101,6 @@ const shownMids = (search: {dom: HTMLElement}) => [...search.dom.querySelectorAl
 test('a query that is not free is searched only when the user asks', async() => {
   mocks.checkSearchPostsFlood.mockResolvedValue(flood(false));
   const search = await open('cats');
-  // * a scroll over the placeholder
   search.loadMore();
   await flushTimers();
 
@@ -194,7 +183,6 @@ test.each([
   await flushTimers();
   await answer(requests[1], page(70, 10), 8);
 
-  // * the check of the first 'cats' answers only now
   firstCheck.resolve(flood(queryIsFree));
   await flushTimers();
 
@@ -202,7 +190,6 @@ test.each([
   expect(shownMids(search)).toEqual(mids([...page(100, 30), ...page(70, 10)]));
 });
 
-// * the quota could not be checked (the request refused): the search is the user's to ask for, as for a query that is not free
 test('a quota check that failed offers the Search button instead of a spinner', async() => {
   mocks.checkSearchPostsFlood.mockRejectedValue({type: 'INTERNAL'});
   const search = await open('cats');

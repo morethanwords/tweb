@@ -1,17 +1,6 @@
-/*
- * The dev server `start-preview.sh --share` runs for a person outside, at an address with no sign-in
- * in front of it. Nothing is put into the page — whoever opens it signs in to Telegram with their
- * own account — and nothing is built: the plain dev server with hot reload, locally and remotely.
- *
- * Such an address answers anyone who has it, so the server serves only what the app loads: its
- * page, its service worker, its sources, its packages, public/ and its own deps cache. The rest of
- * the checkout — notes kept on the machine, the worktrees under .claude/, the auth seeds in tmp/,
- * test results with screenshots of a signed-in account — answers 403, by URL and by /@fs/.
- *
- * The checkout shared is TWEB_SHARE_CHECKOUT (`--share --checkout <dir>`), this one by default, and
- * its own vite.config.ts is the base: a worktree whose branch predates --share is shared as it is —
- * and may predate the base config's guards too, which is why none of them is relied on here.
- */
+// The dev server `start-preview.sh --share` runs for a person outside, at an address with no sign-in: it answers anyone who has it, so only what the app
+// loads is served (page, service worker, sources, packages, public/, its deps cache); the rest of the checkout (tmp/ auth seeds, .claude/ worktrees, test results)
+// answers 403, by URL and by /@fs/. The base is the shared checkout's own vite.config.ts (TWEB_SHARE_CHECKOUT), which may predate the guards: none is relied on here.
 import {defineConfig, loadConfigFromFile, mergeConfig} from 'vite';
 import {existsSync, realpathSync} from 'fs';
 import {resolve} from 'path';
@@ -54,10 +43,8 @@ export default defineConfig(async(env) => {
     }]
   });
 
-  // Served from: exactly these, by name — not the base config's list, which mergeConfig would only
-  // add to. That one is the workspace Vite finds, and for a worktree with no pnpm-workspace.yaml of
-  // its own it is the whole main checkout, tmp/ and its auth seeds included. node_modules both as
-  // the checkout names it and where it really is: a worktree's is a link into the main checkout's.
+  // Served from exactly these by name: mergeConfig would only add to the base list, which for a worktree with no pnpm-workspace.yaml is the whole main checkout,
+  // tmp/ and its auth seeds included. node_modules both as the checkout names it and where it really is (a worktree's is a link into the main checkout's).
   const modules = resolve(checkout, 'node_modules');
   config.server.fs.allow = [
     ...SERVED.map((name) => resolve(checkout, name)),

@@ -76,10 +76,6 @@ export function drawClippingCircle(
   ctx.restore();
 }
 
-/**
- * The WebGL particles simulation, decoupled from the DOM — works both on the main
- * thread (HTMLCanvasElement) and inside a worker (OffscreenCanvas)
- */
 export default class DotRendererCore {
   private static shaderTexts: {[url: string]: string | Promise<string>} = {};
 
@@ -112,9 +108,7 @@ export default class DotRendererCore {
   private time: number;
   private bufferIndex: number;
   private initPromise: MaybePromise<boolean>;
-  // * told when the simulation is made again after a lost GPU, on a canvas of its own (`canvas`)
   public onRestored: () => void;
-  // * shaders that came while the context was lost: made once it is back (the init settled without particles)
   private initOnRestore: boolean;
   private destroyed: boolean;
   private canvasListeners: ListenerSetter;
@@ -127,9 +121,7 @@ export default class DotRendererCore {
 
   private setCanvas(canvas: RestorableCanvas) {
     this.canvas = canvas;
-    this.context = canvas.getContext('webgl2'/* , {preserveDrawingBuffer: true} */) as WebGL2RenderingContext;
-    // * a lost GPU (a laptop put to sleep) takes the context with everything made in it, and the spoilers' particles
-    // * would never show again: it is asked back only to learn when the GPU is there again
+    this.context = canvas.getContext('webgl2') as WebGL2RenderingContext;
     this.canvasListeners.add(canvas)('webglcontextlost', this.onContextLost);
     this.canvasListeners.add(canvas)('webglcontextrestored', this.onContextRestored);
   }
@@ -138,9 +130,7 @@ export default class DotRendererCore {
     event.preventDefault();
   };
 
-  // * a context given back draws, but a 2D canvas drawing from it gets nothing (Chromium): everything is made again on a
-  // * new canvas, which the owner draws from from now on. One still starting makes its program in the context there is
-  // * once its shaders are here (compileShaders)
+  // a context given back draws, but a 2D canvas drawing from it gets nothing (Chromium): everything is made again on a new canvas
   private onContextRestored = () => {
     const {canvas, context, initOnRestore} = this;
     this.initOnRestore = false;
@@ -157,8 +147,6 @@ export default class DotRendererCore {
 
     this.setCanvas(fresh);
     if(!this.inited && !initOnRestore) {
-      // * one still loading its shaders makes its program in the new context (compileShaders): the owner is told then;
-      // * a load that fails is the init's to answer
       if(this.initPromise instanceof Promise) {
         this.initPromise.then((inited) => inited && this.onRestored?.(), () => {});
       }
@@ -199,12 +187,7 @@ export default class DotRendererCore {
   }
 
   private getShaderText(url: string) {
-    // * the memoization below is keyed by url and never overwritten once set (`??=`), so a fetch
-    // * that hangs or fails would be handed to every later attempt forever. Nothing downstream
-    // * tolerates that: the spoiler worker only answers `*-inited` after `init()` resolves, and
-    // * `wrapMediaSpoiler` awaits that answer — a single stalled request used to make every chat
-    // * containing a spoiler impossible to open for the rest of the session. Bound the request and
-    // * drop the entry on failure so the next spoiler retries instead of inheriting a dead promise.
+    // memoized by url and never overwritten: bound the request and drop the entry on failure, or a stalled fetch is handed to every later attempt
     return DotRendererCore.shaderTexts[url] ??=
       fetch(url, {signal: AbortSignal.timeout(SHADER_FETCH_TIMEOUT)})
       .then((response) => response.text())
@@ -223,22 +206,19 @@ export default class DotRendererCore {
     const shader = gl.createShader(type);
     gl.shaderSource(shader, shaderText);
     gl.compileShader(shader);
-    // * one lost meanwhile compiles nothing, and everything is made again once the GPU is back
     if(!gl.getShaderParameter(shader, gl.COMPILE_STATUS) && !gl.isContextLost()) {
       throw 'compile shader error:\n' + gl.getShaderInfoLog(shader);
     }
     return shader;
   }
 
-  // * in the context there is once the texts are here: a lost GPU may have replaced it while they loaded, with none at
-  // * all (`undefined`) when WebGL was turned off for its resets; one lost then (`'lost'`) makes nothing till it is back
   private compileShaders() {
     return callbackifyAll([
       this.getShaderText(this.shaderURLs.vertex),
       this.getShaderText(this.shaderURLs.fragment)
     ], ([vertex, fragment]) => {
+      // Read the current context after fetching shader sources because restoration can replace it during the fetch.
       const gl = this.context;
-      // * none, or let go while the shaders loaded
       if(!gl || this.destroyed) return;
       if(gl.isContextLost()) return 'lost' as const;
       return [
@@ -368,9 +348,6 @@ export default class DotRendererCore {
       return this.initPromise;
     }
 
-    // No WebGL 2 at all (a GPU on the blocklist, WebGL turned off): there are no particles to
-    // simulate, and nothing to wait for. A spoiler keeps covering its media with the blurred
-    // thumbnail under an empty dots canvas, and still reveals, just without particles.
     if(!this.context) {
       return this.initPromise = false;
     }
@@ -380,7 +357,6 @@ export default class DotRendererCore {
         return false;
       }
 
-      // * no particles until the context is back (a browser may never give it), and then made there (onContextRestored)
       if(shaders === 'lost') {
         this.initOnRestore = true;
         return false;
@@ -390,8 +366,7 @@ export default class DotRendererCore {
       return true;
     });
 
-    // a failed init must not be memoized either — otherwise the sim can never come up again and
-    // every spoiler awaiting it stays unrendered for the rest of the session
+    // a failed init must not be memoized
     if(result instanceof Promise) {
       forgetFailedRequest(result, () => this.initPromise, () => this.initPromise = undefined);
     }
@@ -400,12 +375,9 @@ export default class DotRendererCore {
   }
 
   public destroy() {
-    // * a draw asked for before (a lost GPU's redraw a frame away) finds nothing to draw with, nor an init still loading
-    // * its shaders anything to make
     this.inited = this.initOnRestore = false;
     this.destroyed = true;
     this.canvasListeners.removeAll();
-    // * none at all, as a GPU given back with WebGL turned off for its resets leaves it
     if(this.buffer) {
       this.context?.deleteBuffer(this.buffer[0]);
       this.context?.deleteBuffer(this.buffer[1]);

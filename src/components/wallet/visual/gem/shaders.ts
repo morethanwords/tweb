@@ -626,8 +626,6 @@ void main() {
   fragColor = vec4(color * alpha, alpha);
 }`;
 
-// The amount through the grown gem: the same glyphs, through the faceted lens,
-// only inside the gem's silhouette and at half strength. A port of gemLens from Lens.metal.
 export const LENS_VERTEX = /* glsl */`#version 300 es
 precision highp float;
 const vec2 corners[4] = vec2[4](vec2(-1, -1), vec2(1, -1), vec2(-1, 1), vec2(1, 1));

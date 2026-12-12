@@ -306,8 +306,6 @@ export const ChatInputPlaceholders = Extension.create({
   name: 'chatInputPlaceholders',
 
   addProseMirrorPlugins() {
-    // ProseMirror nodes are immutable. Keep relative placeholder candidates for
-    // each top-level subtree, so edits only traverse newly created subtrees.
     const candidates = new WeakMap<ProseMirrorNode, PlaceholderCandidate[]>();
     let lastDocument: ProseMirrorNode;
     let lastDecorations: DecorationSet;

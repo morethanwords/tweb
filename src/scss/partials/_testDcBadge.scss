@@ -1,6 +1,5 @@
-// "Test DC" (src/index.ts, while Modes.test): the preview badge's look (scripts/preview-switcher.js), in the opposite
-// corner, where it does not cover that one; a corner of the screen, so a physical one, in either direction. Nothing to
-// press: clicks go through to the app
+// The preview badge's look (scripts/preview-switcher.js), in the opposite corner so it does not cover that one: a physical
+// corner in either direction. Clicks go through to the app.
 .test-dc-badge {
   position: fixed;
   z-index: 2147483000;

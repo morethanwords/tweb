@@ -1,39 +1,5 @@
 @use "../shared" as *;
 
-// [contenteditable=true] {
-  // [style*="markup"] {
-  //   font-family: inherit !important;
-  // }
-
-  // [style*="bold"] {
-  //   font-weight: bold;
-  // }
-
-  // [style*="italic"] {
-  //   font-style: italic;
-  // }
-
-  // [style*="underline"] {
-  //   text-decoration-line: underline;
-  // }
-
-  // [style*="strikethrough"] {
-  //   text-decoration-line: line-through;
-  // }
-
-  // [style*="underline"][style*="strikethrough"] {
-  //   text-decoration-line: underline line-through;
-  // }
-
-  // [style*="monospace"] {
-  //   font-family: var(--font-monospace) !important;
-  // }
-
-  // [style*="spoiler"] {
-  //   background-color: var(--spoiler-draft-background-color);
-  // }
-// }
-
 .is-markup {
   font-family: inherit !important;
 }
@@ -70,13 +36,8 @@
 [data-markup*="monospace"] {
   font-family: var(--font-monospace) !important;
   color: var(--primary-color);
-
-  // &[data-language] {
-  //   color: var(--primary-color);
-  // }
 }
 
-// * the spoiler in the composer: dust in the colour of its text, which drifts where the animations are in full
 [data-markup*="spoiler"] {
   $dust: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='32'%3E%3Cfilter id='d'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='1' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 14 0 0 0 -8.6'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23d)'/%3E%3C/svg%3E");
   background-color: currentColor;

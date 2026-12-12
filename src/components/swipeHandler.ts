@@ -45,10 +45,7 @@ function getTouchCenter(a: Touch, b: Touch) {
   };
 }
 
-// The swipe move/end track on the swiped element's OWN document (`this.element.ownerDocument`) rather
-// than a fixed main-`document` ref: while the client is popped into a Document PiP window the element
-// (stories viewer, media-viewer pan, reorder, …) lives there, so a main-document listener never sees
-// the gesture and the swipe sticks. Equals `document` when not popped out, so behaviour is unchanged.
+// Move/end listeners go on the element's own `ownerDocument`, not `document`: it may live in a Document PiP window.
 let RESET_GLOBAL = false;
 hotListen(import.meta.hot, contextMenuController, 'toggle', (visible) => {
   RESET_GLOBAL = visible;
@@ -67,11 +64,9 @@ export type SwipeHandlerOptions = {
   cursor?: SwipeHandler['cursor'],
   cancelEvent?: SwipeHandler['cancelEvent'],
   listenerOptions?: SwipeHandler['listenerOptions'],
-  /** what wears the cursor of the gesture: a function is asked at its start, for what can move to another window */
   setCursorTo?: HTMLElement | (() => HTMLElement),
   middleware?: Middleware,
   withDelay?: boolean,
-  // a two-finger trackpad swipe (wheel events) drags as a mouse drag does
   wheelSwipe?: boolean,
   minZoom?: number,
   maxZoom?: number
@@ -107,7 +102,6 @@ export default class SwipeHandler {
   private cancelEvent: boolean;
   private listenerOptions: ListenerOptions;
   private setCursorTo: HTMLElement | (() => HTMLElement);
-  /** the one the gesture under way set its cursor on */
   private cursorTarget: HTMLElement;
 
   private isMouseDown: boolean;
@@ -141,7 +135,6 @@ export default class SwipeHandler {
     this.log = logger('SWIPE-HANDLER');
     this.cursor ??= 'grabbing';
     this.cancelEvent ??= true;
-    // this.listenerOptions ??= false as any;
     this.listenerOptions ??= TOUCH_MOVE_OPTIONS;
 
     this.setCursorTo ??= this.element;
@@ -164,8 +157,6 @@ export default class SwipeHandler {
     if(!IS_TOUCH_SUPPORTED) {
       // @ts-ignore
       this.listenerSetter.add(this.element)('mousedown', this.handleStart, this.listenerOptions);
-      // The gesture-end listener (`mouseup`/`touchend`) is bound lazily in `handleStart` — see the
-      // note there — not here, so its target document is resolved while the element is live.
 
       if(this.onZoom || this.onDoubleClick || this.wheelSwipe) {
         this.listenerSetter.add(this.element)('wheel', this.handleWheel, WHEEL_OPTIONS);
@@ -181,7 +172,6 @@ export default class SwipeHandler {
           },
           listenerSetter: this.listenerSetter,
           listenerOptions: this.listenerOptions,
-          // * a hold that starts a gesture is no menu: the keys for one stay the focused control's
           keyboard: false
         });
       } else {
@@ -194,8 +184,6 @@ export default class SwipeHandler {
           this.onDoubleClick({centerX: e.pageX, centerY: e.pageY});
         });
       }
-
-      // `touchend` is bound lazily in `handleStart` (see the note there), not here.
     }
   }
 
@@ -251,9 +239,6 @@ export default class SwipeHandler {
 
   public reset = (e?: Event) => {
     this.log('reset');
-    /* if(e) {
-      cancelEvent(e);
-    } */
 
     if(IS_TOUCH_SUPPORTED) {
       this.listenerSetter.removeManual(this.element.ownerDocument, 'touchmove', this.handleMove, TOUCH_MOVE_OPTIONS);
@@ -275,7 +260,6 @@ export default class SwipeHandler {
     this.releaseWheelZoom?.clearTimeout();
 
     this.resetValues();
-    // * the next gesture asks for its own
     this.cursorTarget = undefined;
   };
 
@@ -323,13 +307,8 @@ export default class SwipeHandler {
 
     const tempId = ++this.tempId;
 
-    // Bind the gesture-end listener to the element's CURRENT document now — while the element is live
-    // in the DOM — rather than at construction. A JSX element cloned from a <template> is initially
-    // owned by the inert template-contents document (about:blank); binding `mouseup`/`touchend` to
-    // that document at construction means the real release event (which fires on the main — or
-    // Document-PiP — document the element actually lives in) is never seen, so the gesture would pause
-    // on press but never resume on release. Resolving `ownerDocument` here keeps PiP support intact.
-    // Done before the (possibly async) verify so a release during verification still cancels cleanly.
+    // Bind release before verification starts so a release during async verification cancels the gesture.
+    // Bind the release listener to the element's CURRENT document, not at construction: a JSX element cloned from a <template> starts in the inert template document and would never see the release.
     if(this.endListener) {
       this.listenerSetter.remove(this.endListener);
     }
@@ -343,7 +322,6 @@ export default class SwipeHandler {
     if(verifyResult !== undefined) {
       let result: any;
       if(verifyResult instanceof Promise) {
-        // const tempId = this.tempId;
         result = await verifyResult;
 
         if(this.tempId !== tempId) {
@@ -360,7 +338,6 @@ export default class SwipeHandler {
 
     this.isMouseDown = true;
 
-    // * the move that ends the wait is a move of the gesture too: a quick one may have no other before its release
     let firstMove: MouseEvent;
     if(this.withDelay && !IS_TOUCH_SUPPORTED) {
       const options = {...MOUSE_MOVE_OPTIONS, once: true};
@@ -399,7 +376,6 @@ export default class SwipeHandler {
     if(this.onStart) {
       this.onStart();
 
-      // have to initiate move instantly
       this.hadMove = true;
       this.handleMove(e);
     }
@@ -485,7 +461,6 @@ export default class SwipeHandler {
 
     const metaKeyPressed = e.metaKey || e.ctrlKey || e.shiftKey;
     if(metaKeyPressed) {
-      // * fix zooming while dragging is in inertia
       if(this.releaseWheelDrag?.isDebounced()) {
         this.reset();
       }
@@ -500,7 +475,7 @@ export default class SwipeHandler {
     this.log('wheel drag');
 
     this.onWheelCapture(e);
-    // Ignore wheel inertia if drag is canceled in this direction
+    // After a drag is canceled on an axis, ignore its remaining wheel inertia in that direction.
     if(!this.isDragCanceled.x || Math.sign(this.initialDragOffset.x) === Math.sign(e.deltaX)) {
       this.initialDragOffset.x -= e.deltaX;
     }

@@ -4,12 +4,6 @@ import type {RequirementToContact} from '@layer';
 import {AppUsersManager} from '@appManagers/appUsersManager';
 import pause from '@helpers/schedulers/pause';
 
-// Whether writing to a user needs Premium or costs stars is asked of the server for many users at once
-// (users.getRequirementsToContact). When the server refused a batch, nobody waiting on it got an answer - the price
-// in the composer, the locks of a picker's rows, the check before a send all hung - and the same batch went out again
-// at once, again and again, for as long as the tab lived. Telegram Desktop (Api::Premium, finish({}) on fail) takes
-// a refusal, and a list shorter than the batch, for no requirement, and does not ask again.
-
 const PAID: RequirementToContact = {_: 'requirementToContactPaidMessages', stars_amount: 10};
 
 function setup(invokeApi: ReturnType<typeof vi.fn>, knownUserIds: UserId[] = [7, 8]) {
@@ -46,7 +40,6 @@ describe('what writing to a user requires', () => {
   });
 
   it('is still asked after a batch that could not be sent', async() => {
-    // * user 9 is not known: there is nothing to name them by
     const invokeApi = vi.fn().mockResolvedValue([PAID]);
     const {manager} = setup(invokeApi, [7]);
     await expect(manager.getStarsAmount(9, true)).resolves.toBeUndefined();

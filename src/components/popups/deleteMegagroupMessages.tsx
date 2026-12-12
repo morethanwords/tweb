@@ -368,7 +368,6 @@ function updateReactionTitle() {
       }
     });
 
-    // let lastRowRef: HTMLElement;
     return (
       <>
         {!!createdFields.length &&
@@ -406,7 +405,6 @@ function updateReactionTitle() {
           >
             <Row
               ref={(e) => {
-                // lastRowRef = e;
                 e.classList.add('primary');
               }}
               clickable={() => {

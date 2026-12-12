@@ -2,12 +2,6 @@ import {createRoot, createSignal} from 'solid-js';
 import {render} from 'solid-js/web';
 import '@helpers/peerIdPolyfill';
 
-/*
- * The bar of a chat's video chat reads the call's preview (the call and the faces on it) from the server. One
- * request that failed used to leave the bar broken for good: the error came back at every read of the preview,
- * through the bar's own computations, and the next update of the call could not bring it back.
- */
-
 const CHAT_ID = 5 as ChatId;
 const PEER_ID = CHAT_ID.toPeerId(true);
 

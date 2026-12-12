@@ -7,10 +7,6 @@ import {LIST_HELD_CLASS} from '@lib/bootSnapshot/pageMarks';
 import makeDialogFilter from '@/tests/helpers/dialogFilter';
 import pause from '@helpers/schedulers/pause';
 
-// * The folders not known at the start (the first start), the chat list is held unseen until the first folder the server
-// * gives is open. Its tab's pick, once the folders came, is the start's own: the first folder is always within the
-// * folder limit, so no limit is looked up for it (the app's config, a request that may hang or fail) - and a pick that
-// * fails for all that is a folder not opened, which shows the list held unseen (`AppDialogsManager.liftFolderGate`)
 describe('opening a chat folder', () => {
   const setup = () => ({
     isFilterIdAvailable: vi.fn<() => Promise<boolean>>(() => new Promise(() => {})),
@@ -43,8 +39,6 @@ describe('opening a chat folder', () => {
   });
 });
 
-// * The start's pick declined - the state cleared while a tab of the sidebar with unsaved edits refuses to close, the
-// * folders not known yet: the list is not left held unseen, and the folder open before stays the open one
 describe('the start\'s pick of the first folder, declined', () => {
   let AppDialogsManager: any;
 
@@ -63,7 +57,6 @@ describe('the start\'s pick of the first folder, declined', () => {
       filterIdBeforeStart: FOLDER_ID_ALL,
       xds: {[FOLDER_ID_ALL]: {}},
       filtersRendered: {},
-      // * the folders not known: the gate waits for no folder yet
       listGate: {shown},
       folders: {container},
       stateMiddlewareHelper,
@@ -88,7 +81,6 @@ describe('the start\'s pick of the first folder, declined', () => {
     const canOpen = deferredPromise<boolean>();
     manager.canOpenFolder.mockReturnValue(canOpen);
     const picked = manager.pickFolder(0);
-    // * the next start (`onStateLoaded`) cleans what the previous one held
     manager.stateMiddlewareHelper.clean();
     canOpen.resolve(false);
     await picked;
@@ -98,9 +90,6 @@ describe('the start\'s pick of the first folder, declined', () => {
   });
 });
 
-// * The start's pick waited (a tab of the sidebar with unsaved edits asked about them) while the folders, not known at
-// * the start, came with one of the user's put before All: what is opened, once the pick is let through, is that folder -
-// * the one the start's gate waits for - not All, whose id the pick was given before the folders came
 describe('the start\'s pick of the first folder, let through after the folders came', () => {
   let AppDialogsManager: any;
   let rootScope: any;
@@ -155,7 +144,6 @@ describe('the start\'s pick of the first folder, let through after the folders c
     });
 
     const picked = manager.pickFolder(0);
-    // * the folders come, the user's first (`onStateLoaded` sets the gate's folder from them)
     await useFolders().hydrateFilters([
       makeDialogFilter(FOLDER_ID_ALL, 1),
       makeDialogFilter(CUSTOM_FOLDER_ID, 0)
@@ -173,10 +161,6 @@ describe('the start\'s pick of the first folder, let through after the folders c
   });
 });
 
-// * The start's pick waits for the left sidebar to close (a tab with unsaved edits asks) and is let through - but the
-// * start it was of is no longer the one under way: the state was cleared again, or the tab began to move to another
-// * account. The pick changes nothing: the gate, the open folder and its tab are the newer start's (`startAttempt`). And a
-// * start whose first folder the server removed while its pick waited opens All, not the folder gone
 describe('the start\'s pick of the first folder, let through late', () => {
   let AppDialogsManager: any;
   let accounts: typeof import('@lib/accounts/getCurrentAccount');
@@ -200,7 +184,6 @@ describe('the start\'s pick of the first folder, let through late', () => {
     const manager = Object.assign(Object.create(AppDialogsManager.prototype), {
       filterId: -1,
       filterIdBeforeStart: FOLDER_ID_ALL,
-      // * the folders kept: the first is the user's, its list is opened before the tabs come
       startFolderId: CUSTOM_FOLDER_ID,
       xds: {[FOLDER_ID_ALL]: xd(), [CUSTOM_FOLDER_ID]: xd()},
       filtersRendered: {[FOLDER_ID_ALL]: {}, [CUSTOM_FOLDER_ID]: {}},
@@ -219,7 +202,6 @@ describe('the start\'s pick of the first folder, let through late', () => {
 
   test.each([
     ['the state was cleared again: the next start took its place', (manager: any) => {
-      // * as `onStateLoaded` does
       manager.stateMiddlewareHelper.clean();
       manager.startAttempt = {middleware: manager.stateMiddlewareHelper.get(), managers: {}};
     }],
@@ -227,7 +209,6 @@ describe('the start\'s pick of the first folder, let through late', () => {
       accounts.setAccountSwitchingTo(accounts.getCurrentAccount() === 1 ? 2 : 1);
     }],
     ['the account\'s list was closed for a switch', (manager: any) => {
-      // * as `closeForAccountSwitch` does
       manager.stateMiddlewareHelper.clean();
       manager.startAttempt = undefined;
     }]
@@ -248,7 +229,6 @@ describe('the start\'s pick of the first folder, let through late', () => {
   test('the first folder removed meanwhile: All is opened', async() => {
     const {manager, canOpen} = setup();
     const picked = manager.pickFolder(0);
-    // * the folder's list goes with it (`destroyFilter`)
     delete manager.xds[CUSTOM_FOLDER_ID];
     delete manager.filtersRendered[CUSTOM_FOLDER_ID];
     canOpen.resolve(true);
@@ -260,8 +240,6 @@ describe('the start\'s pick of the first folder, let through late', () => {
   });
 });
 
-// * The folders not kept (the first start) are asked of the worker; the state is cleared before they come, and the next
-// * start asks again. The folders the first start read are not added, nor their tabs hydrated: they are the next one's
 describe('a start replaced while its folders were read', () => {
   let AppDialogsManager: any;
   let useFolders: typeof import('@stores/folders').default;
@@ -294,7 +272,6 @@ describe('a start replaced while its folders were read', () => {
       folders: {container: document.createElement('div')},
       stateMiddlewareHelper: getMiddleware(),
       initedListeners: true,
-      // * the pick of the first folder is another test's
       pickFolder: vi.fn(),
       renderStories: vi.fn(),
       addFilter: vi.fn(),
@@ -304,7 +281,6 @@ describe('a start replaced while its folders were read', () => {
     const hydrateFilters = vi.spyOn(useFolders(), 'hydrateFilters').mockImplementation(async() => {});
     useFolders().setOnClick(() => manager.pickFolder);
 
-    // * no folders of the user's kept, and the list of them not known
     const state = {filtersArr: [makeDialogFilter(FOLDER_ID_ALL, 0)]};
     const first = manager.onStateLoaded(state);
     const next = manager.onStateLoaded(state);
@@ -323,10 +299,6 @@ describe('a start replaced while its folders were read', () => {
   });
 });
 
-// * The folders kept, the user's first: its list is opened at the start, before the tabs come. The server removes that
-// * folder before its tab is hydrated - the store has no tab to fall back from, and the list goes with the folder. The
-// * start opens All once the tabs are there, rather than leave the column with no list (and, for the only folder of the
-// * user's, no tab to click)
 describe('the start\'s first folder removed before its tab came', () => {
   let AppDialogsManager: any;
   let rootScope: any;
@@ -376,19 +348,15 @@ describe('the start\'s first folder removed before its tab came', () => {
       suggestionContainer: {},
       authorizationContainer: {}
     });
-    // * a tab's pick: the start's first one opens the first folder's list before its tab is there
     const tabClick = vi.fn((index: number) => {
       const id = useFolders().folderItems[index]?.filter.id ?? (manager.filterId === -1 ? manager.startFolderId : FOLDER_ID_ALL);
       manager.filterId = id;
     });
     useFolders().setOnClick(() => tabClick);
 
-    // * the folder's event comes while the tabs are read: the store drops it from what it hydrates (`deleteFolder`),
-    // * and its list goes with it (`destroyFilter`)
     const folders = useFolders();
     const hydrate = folders.hydrateFilters;
     const hydrateFilters = vi.spyOn(folders, 'hydrateFilters').mockImplementation(async(filters) => {
-      // * after the start has opened the folder's list
       await Promise.resolve();
       delete manager.xds[CUSTOM_FOLDER_ID];
       delete manager.filtersRendered[CUSTOM_FOLDER_ID];
@@ -412,8 +380,6 @@ describe('the start\'s first folder removed before its tab came', () => {
   });
 });
 
-// * The start again (the state cleared) with All open, its tab marked already and first: the start only marks it. The
-// * list on screen stays the one the folders' slider knows of, so the next pick puts it away - one list is seen, not two
 describe('the start again, with the first folder\'s tab marked already', () => {
   let AppDialogsManager: any;
   let rootScope: any;
@@ -461,7 +427,6 @@ describe('the start again, with the first folder\'s tab marked already', () => {
       xds: {[FOLDER_ID_ALL]: xd(), [CUSTOM_FOLDER_ID]: xd()},
       filtersRendered: {[FOLDER_ID_ALL]: {container: allList}, [CUSTOM_FOLDER_ID]: {container: customList}},
       folders: {container: content, menu: tabs},
-      // * a pick past the first tab goes back to it on the way back (`appNavigationController`): there already
       filtersNavigationItem: {},
       stateMiddlewareHelper: getMiddleware(),
       initedListeners: true,
@@ -482,7 +447,6 @@ describe('the start again, with the first folder\'s tab marked already', () => {
       makeDialogFilter(CUSTOM_FOLDER_ID, 1)
     ];
     await useFolders().hydrateFilters(filtersArr);
-    // * All open, as the start before left it
     allTab.classList.add('active');
     slider.showInstantly(allList);
 
@@ -501,9 +465,6 @@ describe('the start again, with the first folder\'s tab marked already', () => {
   });
 });
 
-// * The folders not known at the start: All's list is opened, and the server puts a folder of the user's before it. The
-// * start picks that one once the tabs come - a pick that waits too (a tab of the sidebar asked about its unsaved edits).
-// * Let through after another start took its place, or as the tab began to move to another account, it changes nothing
 describe('the start\'s pick of the folder the server put before All, let through late', () => {
   let AppDialogsManager: any;
   let rootScope: any;
@@ -538,7 +499,6 @@ describe('the start\'s pick of the folder the server put before All, let through
 
   test.each([
     ['the state was cleared again: the next start took its place', (manager: any) => {
-      // * as `onStateLoaded` does
       manager.stateMiddlewareHelper.clean();
       manager.startAttempt = {middleware: manager.stateMiddlewareHelper.get(), managers: {}};
     }],
@@ -546,7 +506,6 @@ describe('the start\'s pick of the folder the server put before All, let through
       accounts.setAccountSwitchingTo(accounts.getCurrentAccount() === 1 ? 2 : 1);
     }],
     ['the account\'s list was closed for a switch', (manager: any) => {
-      // * as `closeForAccountSwitch` does
       manager.stateMiddlewareHelper.clean();
       manager.startAttempt = undefined;
     }]
@@ -575,7 +534,6 @@ describe('the start\'s pick of the folder the server put before All, let through
         manager.xds[filter.id] ??= xd();
         manager.filtersRendered[filter.id] ??= {};
       }),
-      // * the start's own pick of All is let through at once, the next one waits
       canOpenFolder: vi.fn(async() => true),
       setFilterIdAndChangeTab: vi.fn(async(id: number) => {
         manager.filterId = id;
@@ -588,7 +546,6 @@ describe('the start\'s pick of the folder the server put before All, let through
       picks.push(manager.pickFolder(index));
     });
 
-    // * no folders of the user's kept, and the list of them not known
     const started = manager.onStateLoaded({filtersArr: [makeDialogFilter(FOLDER_ID_ALL, 0)]});
     manager.canOpenFolder.mockReturnValue(canOpen);
     await started;

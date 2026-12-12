@@ -11,10 +11,6 @@ import makeReferenceRequestFileManager from '@/tests/helpers/referenceRequestFil
 import makeError from '@helpers/makeError';
 import referencePhoto from '@/tests/helpers/referencePhoto';
 
-// A request whose file reference the server refuses (FILE_REFERENCE_EXPIRED) asks the references storage for a fresh
-// one, by what the media was loaded with: the reference is refreshed in place, in the array the photo or the document
-// keeps, and a context that does not renew it is taken for one that no longer has the media.
-
 const PEER_ID = (42 as UserId).toPeerId(false);
 const MESSAGE: ReferenceContext = {type: 'message', peerId: PEER_ID, messageId: 7};
 
@@ -32,7 +28,6 @@ async function refreshed(promise: Promise<ReferenceBytes>) {
 }
 
 function setup() {
-  // * the reactions as the server hands them out: each time with a new reference
   let issued = 0;
   const invokeApi = vi.fn(async(method: string): Promise<any> => {
     if(method !== 'messages.getAvailableReactions') throw new Error('unexpected ' + method);
@@ -52,11 +47,9 @@ function setup() {
   const photos = new AppPhotosManager();
   const docs = new AppDocsManager();
   const reactions = new AppReactionsManager();
-  // * what users.getFullUser brings: the avatar, its reference renewed
   const getProfileByPeerId = vi.fn(async(peerId: PeerId, override?: boolean) => {
     photos.savePhoto(photo([4, 5, 6]), {type: 'profilePhoto', peerId});
   });
-  // * what messages.getMessages brings: the message's photo, the same fresh reference while it lasts
   const reloadMessage = vi.fn(async() => {
     photos.savePhoto(photo([4, 5, 6]), MESSAGE);
   });
@@ -84,12 +77,9 @@ describe('stale bytes of a reference refreshed since', () => {
   test('are answered with the fresh ones, the context kept for the next', async() => {
     const {references, photos} = setup();
     const stored = photos.savePhoto(photo([1, 2, 3]), MESSAGE);
-    // * a download of the photo went back for a fresh reference
     await references.refreshReference([1, 2, 3]);
     expect([...stored.file_reference]).toEqual([4, 5, 6]);
 
-    // * a request that went with a copy of the old bytes (a rich message's media from the composer) comes back later:
-    // the server gives the same fresh reference again
     const renewed = await refreshed(references.refreshReference([1, 2, 3]));
 
     expect(renewed).toBe(stored.file_reference);
@@ -101,7 +91,6 @@ describe('stale bytes of a reference refreshed since', () => {
     const {references, photos, reloadMessage} = setup();
     const stored = photos.savePhoto(photo([1, 2, 3]), MESSAGE);
     await references.refreshReference([1, 2, 3]);
-    // * an older copy of the photo saved again
     photos.savePhoto(photo([1, 2, 3]), MESSAGE);
     reloadMessage.mockImplementationOnce(async() => {
       photos.savePhoto(photo([7, 8, 9]), MESSAGE);
@@ -119,12 +108,10 @@ describe('a request that carries a copy of the reference', () => {
     const {references, photos, reloadMessage} = setup();
     const stored = photos.savePhoto(photo([1, 2, 3]), MESSAGE);
     const apiFileManager = makeReferenceRequestFileManager((reference) => references.refreshReference(reference));
-    // * the location as a copy of the photo brought it: its own array of the bytes
     const location = {_: 'inputPhotoFileLocation', id: '1', access_hash: '1', file_reference: [1, 2, 3], thumb_size: 'x'};
     const sent: number[][] = [];
     const getFile = vi.fn(async() => {
       sent.push([...location.file_reference]);
-      // * a request sent again and again with what fails is cut short
       if(sent.length > 5) throw makeError('FLOOD_WAIT_10' as ErrorType);
       if(location.file_reference.join() !== '4,5,6') throw makeError('FILE_REFERENCE_EXPIRED');
       return 'part';
@@ -141,21 +128,17 @@ describe('media saved without a context', () => {
   test('still lead a copy of their new bytes to the context they had', () => {
     const {references, photos} = setup();
     const stored = photos.savePhoto(photo([1, 2, 3]), MESSAGE);
-    // * the same photo again, its reference renewed, from where no context comes with it (an inline bot's results)
     photos.savePhoto(photo([4, 5, 6]));
     expect([...stored.file_reference]).toEqual([4, 5, 6]);
 
-    // * a copy of the new bytes (a rich message's media from the composer) finds what to refresh them by
     expect(references.getContext([4, 5, 6])).toEqual([MESSAGE, stored.file_reference]);
   });
 
   test('let their reference go with the last context it had', () => {
     const {references, photos, cancelDownloadByReference} = setup();
-    // * an outgoing message's photo, and then the message as the server has it
     photos.savePhoto(photo([1, 2, 3]));
     const stored = photos.savePhoto(photo([1, 2, 3]), MESSAGE);
 
-    // * the message deleted
     expect(references.deleteContext(stored.file_reference, MESSAGE)).toBe(true);
 
     expect(references.getContext(stored.file_reference)).toBeUndefined();
@@ -168,12 +151,10 @@ describe('a file reference refreshed by what its media was loaded with', () => {
     const {references, photos, getProfileByPeerId} = setup();
     const stored = photos.savePhoto(photo([1, 2, 3]), {type: 'profilePhoto', peerId: PEER_ID});
 
-    // * the bytes a download sent
     const renewed = await refreshed(references.refreshReference([1, 2, 3]));
 
     expect(getProfileByPeerId).toHaveBeenCalledWith(PEER_ID, true);
     expect([...renewed]).toEqual([4, 5, 6]);
-    // * the very array a download reads its parts by
     expect(photos.getPhoto('1')).toBe(stored);
     expect([...stored.file_reference]).toEqual([4, 5, 6]);
   });
@@ -190,7 +171,6 @@ describe('a file reference refreshed by what its media was loaded with', () => {
     expect([...renewed]).toEqual([2, 12]);
     expect(docs.getDoc('12')).toBe(stored);
     expect([...stored.file_reference]).toEqual([2, 12]);
-    // * and the list kept is the one asked for again
     expect((await reactions.getAvailableReactions())[0].select_animation).toBe(stored);
   });
 });

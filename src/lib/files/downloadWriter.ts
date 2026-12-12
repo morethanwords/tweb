@@ -7,14 +7,12 @@ export default class DownloadWriter implements StreamWriter {
   constructor(
     private serviceMessagePort: ServiceMessagePort<true>,
     private downloadId: string,
-    // * the service worker the download is with: its chunks go there, and fail with it
     private serviceWorkerPort?: MessagePort
   ) {
     this.serviceMessagePort = appManagersManager.getServiceMessagePort();
   }
 
-  // * the service worker the download is with has gone (an update put another in its place): a call to its port now
-  // * would wait for good, as only the calls on their way as it went fail with it
+  // the service worker the download is with has gone: a call to its port would wait for good, as only the calls on their way as it went fail with it
   private isServiceWorkerGone() {
     return !!this.serviceWorkerPort && appManagersManager.getServiceWorkerPort() !== this.serviceWorkerPort;
   }

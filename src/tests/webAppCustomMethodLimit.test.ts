@@ -1,9 +1,3 @@
-/*
- * A Mini App calls its bot's methods (web_app_invoke_custom_method) through the worker every tab and account
- * shares. At most 128 of its calls are unanswered at once; the rest wait in the tab and go, in the order they
- * came, as answers come. Those that are still waiting when the app is closed or reloads are not made.
- */
-
 import '@helpers/peerIdPolyfill';
 import {importWebApp, MINI_APP_BOT_ID as BOT_ID, openWebApp, webAppBridge} from '@/tests/mocks/webAppBridge';
 import deferred from '@/tests/helpers/deferred';
@@ -50,7 +44,6 @@ test('no more than 128 calls are unanswered at once, the rest go in order as ans
   expect(invokeWebViewCustomMethod).toHaveBeenCalledTimes(LIMIT + 1);
   expect(invokeWebViewCustomMethod.mock.calls[LIMIT][2]).toEqual({n: LIMIT});
 
-  // * a refused call frees its place as well
   answers[1].reject({type: 'METHOD_INVALID'});
   await pause(0);
   expect(invokeWebViewCustomMethod).toHaveBeenCalledTimes(LIMIT + 2);

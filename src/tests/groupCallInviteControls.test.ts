@@ -1,11 +1,3 @@
-/*
- * Who may grow a group call, and how far.
- *
- * Expected values come from tdesktop's rules (Members::setupAddMember, calls_group_members.cpp:1836,
- * and its click, calls_group_panel.cpp:1070; ConfInviteController::createRow and the conference size
- * limit, calls_group_invite_controller.cpp), not from tweb's implementation.
- */
-
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 
@@ -104,7 +96,6 @@ describe('video chat Invite Members row', () => {
     await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(3));
     expect(getVideoChatInviteAction(onChange.mock.lastCall[0], true)).toBeUndefined();
 
-    // another chat's change asks nothing
     rootScope.dispatchEventSingle('peer_full_update', (501).toChatId().toPeerId(true));
     rootScope.dispatchEventSingle('chat_update', (501).toChatId());
     await Promise.resolve();
@@ -122,13 +113,11 @@ describe('conference invitees', () => {
       participantPeerIds: [self, (2).toPeerId()],
       memberWithAccessPeerIds: [(3).toPeerId(), (2).toPeerId()]
     })).toBe(3);
-    // self not listed yet
     expect(countConferenceOccupiedSlots({
       selfPeerId: self,
       participantPeerIds: [(2).toPeerId()],
       memberWithAccessPeerIds: []
     })).toBe(2);
-    // the server knows of more than are loaded
     expect(countConferenceOccupiedSlots({
       selfPeerId: self,
       participantPeerIds: [self],
@@ -182,8 +171,6 @@ describe('conference invite picker', () => {
 
     await vi.waitFor(() => expect(mocks.showPickUserPopup).toHaveBeenCalledTimes(1));
     expect(mocks.setLimit).toHaveBeenCalledWith(2, expect.any(Function));
-    // people only: no bots, deleted or support accounts, and none of the service accounts -
-    // Telegram's notifications, the login codes bot, the hidden author
     expect(new Set(popupOptions.excludePeerIds)).toEqual(new Set([
       (2).toPeerId(),
       (777000).toPeerId(),

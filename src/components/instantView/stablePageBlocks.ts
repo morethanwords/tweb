@@ -77,27 +77,13 @@ class IndexedEntryPool {
 
 const NESTED_PAGE_BLOCK_KEYS = new Set(['blocks', 'items', 'rows', 'articles', 'cover', 'channel']);
 
-/**
- * Gives a fresh PageBlock snapshot stable view keys without treating the mutable text as identity.
- *
- * The protocol doesn't provide block ids. We therefore match in three passes:
- * 1. render-signature-equivalent blocks (preserves moved/inserted unchanged blocks),
- * 2. blocks with protocol-backed identities such as photo/document/anchor ids,
- * 3. the nearest remaining block of the same kind (preserves state while a text/details block streams).
- *
- * Stateful media/embed blocks never use the last heuristic: changing their protocol identity must
- * remount the corresponding player/webview instead of leaking the previous resource's state.
- */
+/** Stateful media/embed blocks never use the nearest-block pass: changing their protocol identity must remount the player/webview instead of leaking the previous resource's state. */
 export function reconcileStablePageBlockEntries(
   previous: readonly StablePageBlockEntry[],
   blocks: readonly PageBlock[],
   createKey: () => string
 ): StablePageBlockEntry[] {
-  // Streaming snapshots normally keep the block structure and only update the
-  // contents of one block. In that overwhelmingly common case, matching by
-  // position avoids serializing every growing RichText tree on every token.
-  // Protocol-backed blocks still have to keep the same identity: reusing a
-  // photo/embed owner for another resource would retain the wrong player state.
+  // streaming keeps the block structure: matching by position avoids serializing every growing RichText tree per token, but protocol-backed blocks must keep the same identity
   if(
     previous.length === blocks.length &&
     blocks.every((block, index) => canReuseAtSamePosition(previous[index].block, block))
@@ -256,19 +242,14 @@ function pageBlockIdentity(block: PageBlock): string | undefined {
 }
 
 function pageBlockFingerprint(block: PageBlock) {
-  // Nested PageBlock collections reconcile independently. Excluding them here avoids repeatedly
-  // hashing an entire subtree at every ancestor on every streaming revision. Stateful channel data
-  // contributes only its protocol id below, rather than its full mutable chat snapshot.
+  // nested collections reconcile independently: excluding them avoids hashing a whole subtree at every ancestor on every revision; stateful channel data contributes only its protocol id
   const shallow: Record<string, unknown> = {};
   Object.keys(block).forEach((key) => {
     if(!NESTED_PAGE_BLOCK_KEYS.has(key)) {
       shallow[key] = (block as unknown as Record<string, unknown>)[key];
     }
   });
-  // `channel` is deliberately excluded from the shallow value above, but its id (and every other
-  // protocol-backed identity) must still participate in the exact pass. Otherwise two channels
-  // with identical shallow fingerprints keep the keys at their old positions when reordered,
-  // before the identity pass gets a chance to match them correctly.
+  // `channel` is excluded from the shallow value, but its id (and every protocol-backed identity) must take part in the exact pass, or reordered channels keep their old keys
   return valueFingerprint([pageBlockIdentity(block), shallow]);
 }
 

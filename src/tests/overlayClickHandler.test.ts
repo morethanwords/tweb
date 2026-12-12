@@ -1,12 +1,9 @@
 import OverlayClickHandler from '@helpers/overlayClickHandler';
 import '@/tests/helpers/a11yLayer';
 
-// a desktop pointer: overlays close on `click` (a touch device listens to `mousedown`)
 vi.mock('@environment/touchSupport', () => ({default: false}));
 
 describe('OverlayClickHandler', () => {
-  // a toast hides on the next click anywhere; a keyboard press is aimed at the focused control
-  // and must still reach it, or a keyboard user loses the press that follows every toast
   test('an overlay that only informs closes on a keyboard press and lets it through', () => {
     const toast = document.createElement('div');
     const button = document.createElement('button');
@@ -21,7 +18,6 @@ describe('OverlayClickHandler', () => {
     expect(keyboardPress.defaultPrevented).toBe(false);
     expect(toggles).toEqual([true, false]);
 
-    // a pointer click is still the one that only closes it
     handler.open(toast);
     const pointerClick = new MouseEvent('click', {bubbles: true, cancelable: true, detail: 1});
     button.dispatchEvent(pointerClick);

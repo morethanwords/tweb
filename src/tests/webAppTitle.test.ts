@@ -7,19 +7,12 @@ const BOT_NAME = 'Shop Bot';
 const APP_NAME = 'Daily Quiz';
 const MENU_NAME = 'Shop';
 
-// * the bot's name, as its chat is titled: as text, and as an element in a direction of its own
-// * the colours of a frame made in a test are none of its business
 vi.mock('@helpers/themeController', () => ({default: {isNight: () => false, getThemeParamsForWebView: () => ({})}}));
 vi.mock('@components/wrappers/getPeerTitle', () => ({default: async() => BOT_NAME}));
 vi.mock('@components/wrappers/peerTitle', async() => {
   const {textSpan} = await import('@/tests/helpers/domMocks');
   return {default: async() => Object.assign(textSpan(BOT_NAME), {dir: 'auto'})};
 });
-
-/**
- * A mini app's tab (and the header of its window) is titled with the bot's name, or with the attachment menu's name for
- * the bot - and a named app (t.me/bot/app) with its own name, as tdesktop titles it
- */
 
 let WebApp: typeof import('@components/webApp')['default'];
 
@@ -50,8 +43,6 @@ test('a named app\'s title in its header is in a direction of its own, as a bot\
   expect(title.getAttribute('dir')).toBe('auto');
 });
 
-// * the frame is named for a screen reader by the title as text: the one its opener (the tab of the app's page) has
-// * already, else its own
 describe('the frame of a mini app', () => {
   const initWith = async(plainTitle?: string) => {
     const webApp = openWebApp(WebApp, BOT_ID, {appAttachMenuBotsManager: {getAttachMenuBot: async(): Promise<void> => {}}}, {

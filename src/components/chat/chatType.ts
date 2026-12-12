@@ -13,7 +13,6 @@ export enum ChatType {
   Search = 'search',
   Static = 'static',
   Logs = 'logs',
-  // layer 229: the welcome messages a chat sends each new member (desktop's WelcomeMessages section)
   Welcome = 'welcome'
 }
 
@@ -27,12 +26,10 @@ export function isHistoryMessage(type: ChatType, message: Message.message) {
   return !getNonHistoryStore(type, message);
 }
 
-/** Whether a chat of this type shows only what is not of the chat's history: every id it holds is its own store's */
 export function isNonHistoryChatType(type: ChatType) {
   return type === ChatType.Scheduled || type === ChatType.Logs || type === ChatType.Static || type === ChatType.Welcome;
 }
 
-/** What a message that is not of the chat's history (isHistoryMessage) is of instead: its ids are that store's own */
 export function getNonHistoryStore(type: ChatType, message: Message.message) {
   if(type === ChatType.Scheduled || message.pFlags.is_scheduled) return ChatType.Scheduled;
   if(isNonHistoryChatType(type)) return type;
@@ -52,7 +49,6 @@ export function translatesOwnMessage(type: ChatType, message: Message.message) {
     !(message.rich_message && hasRichMessageChecklist(message.rich_message));
 }
 
-/** Whether a message a chat of this type quotes, pins or acts on is shown translated, as its bubble is */
 export function translatesMessage(type: ChatType, message: Message.message) {
   return !message.pFlags.out || translatesOwnMessage(type, message);
 }

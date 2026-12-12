@@ -20,8 +20,6 @@ const choose = (filter: MyDialogFilter, side: FolderChatsSide, peerIds: number[]
   });
 };
 
-// * a folder as its edit screen hands it to the picker: the chats it cannot show (a channel left: 7) are gone from
-// * the ids, and stay in the input peers that go to the server
 const asEditScreenLeavesIt = (fields: Partial<Record<'include' | 'exclude', number[]>>, hidden: number[]) => {
   const list = (peerIds: number[] = []) => ({
     peerIds: peerIds.filter((peerId) => !hidden.includes(peerId)) as PeerId[],

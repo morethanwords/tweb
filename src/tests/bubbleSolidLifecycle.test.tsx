@@ -38,7 +38,6 @@ afterEach(() => {
 });
 
 const peerId = 10 as PeerId;
-// * a sender the chat still offers to report: the links of its messages are held back
 const REPORT_SPAM_SETTINGS = {_: 'peerSettings', pFlags: {report_spam: true}} as PeerSettings;
 
 function message(): Message.message {
@@ -301,7 +300,6 @@ test.each(['resolved', 'rejected'] as const)(
     expect(oldText.isConnected).toBe(true);
     expect(harness.bubblesToReplace.has(firstCandidate)).toBe(false);
 
-    // A stale earlier batch must not commit the source on behalf of the newer candidate.
     harness.commitBubbleReplacements(new Set([firstCandidate]), undefined, batchGroups);
     expect(oldBubble.isConnected).toBe(true);
     expect(oldDisposed).not.toHaveBeenCalled();
@@ -520,9 +518,6 @@ test.each([
     expect(bubbles[tempFullMid]).toBe(candidate);
   }
 
-  // This is the synchronous ownership transfer performed by the real message_sent listener while
-  // the replacement still awaits render work: cancel staging first, then rekey the returned live
-  // source and its Solid controller.
   const replacement = harness.cancelPendingBubbleReplacement(
     renderFinalIdentity ? bubbles[tempFullMid] : candidate
   );
@@ -649,8 +644,6 @@ test('fully regroups the live source when message_sent cancels a structural cand
 });
 
 test('the sending of an album leaves its caption to the message that has it', () => {
-  // * an album forwarded from a channel: the caption is the second message's, and every message's
-  // * message_sent gives the bubble's bodies their server identity, in the album's order
   const albumMessage = (mid: number, text = ''): Message.message => ({...message(), id: mid, mid, grouped_id: '1', message: text});
   const tempIds = [99.0001, 99.0002, 99.0003];
   const sent = [100, 101, 102].map((mid, i) => albumMessage(mid, i === 1 ? 'caption' : ''));
@@ -669,7 +662,6 @@ test('the sending of an album leaves its caption to the message that has it', ()
   expect(update).toHaveBeenCalledOnce();
   expect(update.mock.calls[0][0].text.text).toBe('caption');
 
-  // * the only body of a bubble of one message is its own, whatever it is known by
   const single = {...message(), mid: 103};
   const singleEntry = {...entry, message: {...message(), mid: 98}};
   harness.solidMessageBodies.set(bubble, new Map([[98, singleEntry]]));
@@ -1020,9 +1012,6 @@ test('commits final group identity before a structural replacement is mounted', 
   expect(bubblesToReplace.get(newBubble).regroupMessage).toBe(finalMessage);
   expect(newBubble.isConnected).toBe(false);
 
-  // The real batch ejects the visible temp DOM first, then applies the pending regroup in the same
-  // turn. The regroup contributes its destination group to the existing batch and does not mount
-  // independently; processBatch mounts it exactly once below.
   const batchGroups: typeof finalGroup[] = [];
   harness.commitBubbleReplacements(new Set([newBubble]), undefined, batchGroups);
   expect(repositionMessageBubble).toHaveBeenCalledOnce();
@@ -1039,7 +1028,6 @@ test('commits final group identity before a structural replacement is mounted', 
   expect(batchGroups).toEqual([finalGroup]);
   expect(bubblesToReplace.size).toBe(0);
 
-  // Mirrors the single mount at the end of processBatch.
   bubbleGroups.mountUnmountGroups(batchGroups);
   expect(bubbleGroups.mountUnmountGroups).toHaveBeenCalledOnce();
   expect(item.mounted).toBe(true);
@@ -1325,7 +1313,6 @@ test('waits for physical chat generation detach instead of a superseded transiti
 
   chatInner.remove();
   await new Promise((resolve) => setTimeout(resolve, 0));
-  // * torn down after the frame, not in the task that puts the next generation in
   expect(destroyed).toBe(false);
   await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
   expect(destroyed).toBe(true);
@@ -1820,9 +1807,6 @@ test('tracks rekeyed streamed bubbles and rejects stale translation or summary c
 });
 
 test('a throwing bubble modification never wedges later Solid body updates', () => {
-  // The batch handle is what gates scheduling the next flush. Before this was made fail-soft a
-  // single throwing callback left it set, and every later `modifyBubble` in the chat just
-  // queued behind a flush that would never run again.
   const scrollSaver = {save: vi.fn(), restore: vi.fn()};
   const error = vi.fn();
   const harness = Object.assign(Object.create(ChatBubbles.prototype), {
@@ -1839,7 +1823,6 @@ test('a throwing bubble modification never wedges later Solid body updates', () 
   ];
   harness.flushBubbleModifications();
 
-  // The rest of the frame still runs, the failure is reported, and the batch is released.
   expect(survivor).toHaveBeenCalledTimes(1);
   expect(error).toHaveBeenCalledTimes(1);
   expect(scrollSaver.restore).toHaveBeenCalledTimes(1);

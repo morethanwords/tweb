@@ -51,7 +51,6 @@ describeOrSkip('PFS against the server', () => {
     const seed = JSON.parse(readFileSync(seedPath, 'utf8')) as AccountSeed;
     const client = await createPfsClient(seed, 1);
 
-    // * an unbound temporary key would be an unauthorized one: 401 here
     const expectSelf = async() => {
       const users: any[] = await client.apiManager.invokeApi('users.getUsers', {id: [{_: 'inputUserSelf'}]});
       expect(String(users[0].id)).toBe(String(seed.userId));
@@ -63,7 +62,6 @@ describeOrSkip('PFS against the server', () => {
     expect(tempAuthKeys).toBeDefined();
     expectTemporaryAuthKey(client, networker);
 
-    // * the server forgets the key: -404, a new key, the request goes again
     networker.wrapMtpCall('destroy_auth_key', {}, {notContentRelated: true, canCleanup: true});
     await pause(1500);
     await expectSelf();
@@ -71,12 +69,10 @@ describeOrSkip('PFS against the server', () => {
     expect(secondKey).not.toBe(firstKey);
     expect(firstKey.invalid).toBe(true);
 
-    // * an expired key is left for a new one
     secondKey.expiresAt = client.managers.timeManager.getServerTime() - 1;
     await expectSelf();
     expect(networker.authKey).not.toBe(secondKey);
 
-    // * file connections go to the media cluster, which has keys of its own
     const nearestDc: any = await client.apiManager.invokeApi('help.getNearestDc', {}, {dcId: seed.dcId, fileDownload: true});
     expect(nearestDc._).toBe('nearestDc');
     const media = getState(client, seed.dcId, true);

@@ -205,8 +205,7 @@ describe('native rich-message manager plumbing', () => {
       },
       referencesStorage
     });
-    // * what ApiManager.invokeApi does with a refused reference (apiManagerInvokeAfter.test): renews it, then the same
-    // * request goes once more - within the same call, which the sends after it in the chat wait for
+    // A file-reference retry stays inside the same API call, so later sends in the chat wait for it.
     invokeApiAfter.mockImplementation(async(_method, params, options) => {
       const sent = () => sentReferences.push([
         params.rich_message.documents[0].file_reference[0],
@@ -892,7 +891,6 @@ describe('native rich-message manager plumbing', () => {
       });
       expect(manager.getDraft(peerId)).toBe(localDraft);
 
-      // * older than the save however late it comes; one dated after the save is newer
       vi.advanceTimersByTime(60e3);
       updateDraftMessage!({
         peer: inputPeer,

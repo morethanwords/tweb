@@ -22,7 +22,6 @@ const NoResults = () => new EmptySearchPlaceholder() as unknown as JSX.Element;
 
 const ResultRow = (props: {
   item: SettingsSearchItem,
-  /** Results of one category run share an icon, drawn on the first of them. */
   startsCategory: boolean,
   onSelect: (item: SettingsSearchItem) => void
 }) => {
@@ -62,10 +61,6 @@ const ResultRow = (props: {
   );
 };
 
-/**
- * The list shown while the Settings header is in search mode: matches for the
- * current query, or the last picked results when nothing is typed yet.
- */
 const SettingsSearchResults = (props: {
   query: string,
   onSelect: (item: SettingsSearchItem) => void
@@ -82,7 +77,7 @@ const SettingsSearchResults = (props: {
   }, []);
 
   const items = createMemo(() => {
-    settingsSearchVersion(); // re-run when the index is rebuilt (hot reload, language change)
+    settingsSearchVersion();
     return query() ? searchSettings(query()) : getSettingsSearchSuggestions(recentIds());
   });
 

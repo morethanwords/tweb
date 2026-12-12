@@ -1,18 +1,12 @@
 import noop from '@helpers/noop';
 import {createMemo, createSignal} from 'solid-js';
 
-// ─── Types ────────────────────────────────────────────────────────────────────
-
 export type MutationStatus = 'idle' | 'pending' | 'success' | 'error';
 
 export interface MutationOptions<TData, TError, TVariables> {
-  /** Called before the mutation function fires. Useful for optimistic updates. */
   onMutate?: (variables: TVariables) => void | Promise<void>;
-  /** Called when the mutation resolves successfully. */
   onSuccess?: (data: TData, variables: TVariables) => void | Promise<void>;
-  /** Called when the mutation throws. */
   onError?: (error: TError, variables: TVariables) => void | Promise<void>;
-  /** Always called after success or error. */
   onSettled?: (
     data: TData | undefined,
     error: TError | undefined,
@@ -21,14 +15,10 @@ export interface MutationOptions<TData, TError, TVariables> {
 }
 
 export interface MutationResult<TData, TError, TVariables> {
-  /** Fire-and-forget — errors are captured in state, not thrown. */
   mutate: (variables: TVariables) => void;
-  /** Returns a promise — errors are both captured in state AND re-thrown. */
   mutateAsync: (variables: TVariables) => Promise<TData>;
-  /** Resets all state back to idle. */
   reset: () => void;
 
-  // — Reactive accessors —
   data: () => TData | undefined;
   error: () => TError | undefined;
   status: () => MutationStatus;
@@ -38,7 +28,6 @@ export interface MutationResult<TData, TError, TVariables> {
   isIdle: () => boolean;
 }
 
-// ─── Hook ─────────────────────────────────────────────────────────────────────
 
 export function createMutation<TData, TError = Error, TVariables = void>(
   mutationFn: (variables: TVariables) => Promise<TData>,
@@ -50,7 +39,6 @@ export function createMutation<TData, TError = Error, TVariables = void>(
   const [data, setData] = createSignal<TData | undefined>(undefined);
   const [error, setError] = createSignal<TError | undefined>(undefined);
 
-  // Derived memos — reactive without extra function calls at the call site.
   const isPending = createMemo(() => status() === 'pending');
   const isSuccess = createMemo(() => status() === 'success');
   const isError = createMemo(() => status() === 'error');
@@ -88,7 +76,7 @@ export function createMutation<TData, TError = Error, TVariables = void>(
       await options.onError?.(typedError, variables);
       await options.onSettled?.(undefined, typedError, variables);
 
-      throw err; // re-throw so `mutateAsync` callers can handle it too
+      throw err;
     }
   };
 

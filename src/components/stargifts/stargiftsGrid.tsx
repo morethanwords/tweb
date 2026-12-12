@@ -258,10 +258,6 @@ function StarGiftGridItem(props: {
 
       {props.view === 'list' && props.item.raw._ === 'starGift' && (
         <div class={/* @once */ styles.itemPrice}>
-          {/* todo: huge performance hit */}
-          {/* {props.view === 'list' && (
-            <Sparkles mode='button' isDiv />
-          )} */}
           <StarsStar />
           <span dir="ltr">{
             props.item.isResale && props.item.raw.resell_min_stars ?

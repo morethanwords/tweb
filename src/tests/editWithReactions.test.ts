@@ -1,9 +1,3 @@
-/*
- * An edit that brings new reactions is drawn as an edit unless the reactions are all it changed: then only they are
- * updated. An edit date hidden from view moves with reactions; a rich message that came in part is drawn anew all
- * the same, since the rest of it may have changed without the part.
- */
-
 import '@helpers/peerIdPolyfill';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
@@ -86,7 +80,6 @@ function setup(stored: Message.message) {
 
   const drawnAsEdit = () => dispatchedEvents(dispatchEvent, 'message_edit').length;
   const reactionsUpdated = () => processLocalUpdate.mock.calls.filter(([update]) => update._ === 'updateMessageReactions').map(([update]) => update.reactions);
-  // * the reactions the post shows once the update of them is taken in
   const reactionsShown = () => {
     Object.assign(manager as any, {appReactionsManager: new AppReactionsManager(), getMonoforumThreadId: noop, pushBatchUpdate: noop});
     (manager as any).appPeersManager.getPeerId = getPeerId;
@@ -140,10 +133,6 @@ test('new text with the same reactions is drawn', () => {
   expect(reactionsUpdated()).toEqual([]);
 });
 
-// * an edit of a post brings its reactions as they are for everyone (`min`): with no word of which are the user's own.
-// * Taken as they came, the user's 👍 stood unchosen on the post - and a tap on it put another one on instead of taking it
-// * off - until the reactions were asked for again; tdesktop keeps the user's own while they are still on the message
-// * (MessageReactions::change: `nowMy = min ? i->my : chosen`)
 test('reactions sent the same to everyone keep the user\'s own chosen', () => {
   const like = emoji('👍');
   const {edit, drawnAsEdit, reactionsShown} = setup(post({

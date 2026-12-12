@@ -30,7 +30,6 @@ const className = 'popup-boost';
 export default async function showBoostPopup(peerId: PeerId, {reason, managers: openerManagers, onClose}: {
   reason?: BoostReason,
   managers?: AppManagers | TabManagers,
-  // * once it has closed, or when it does not open after all
   onClose?: () => void
 } = {}) {
   const managers = bindManagersToSession(openerManagers || rootScope.managers);
@@ -44,7 +43,6 @@ export default async function showBoostPopup(peerId: PeerId, {reason, managers: 
     managers.appPeersManager.isBroadcast(peerId)
   ]);
 
-  // * asked for on an account the tab has left meanwhile: nothing opens on the one it shows now
   if(isSessionLeaving(getManagersSession(managers))) {
     middlewareHelper.destroy();
     onClose?.();
@@ -89,7 +87,6 @@ export default async function showBoostPopup(peerId: PeerId, {reason, managers: 
   };
 
   createPopup(() => {
-    // everything the copy and the buttons read; a boost applied in place updates them all
     const [status, setStatus] = createSignal(boostsStatus, {equals: false});
     const [boosts, setBoosts] = createSignal(myBoosts, {equals: false});
     const [updated, setUpdated] = createSignal(false);
@@ -100,8 +97,6 @@ export default async function showBoostPopup(peerId: PeerId, {reason, managers: 
     const hasMyBoost = () => !!status().pFlags.my_boost;
     const givenBoosts = () => boosts().my_boosts.filter((myBoost) => getPeerId(myBoost.peer) === peerId);
 
-    // the reason only holds until the level is actually raised — after that the live
-    // "you boosted it" / "reached level N" copy is the correct one again
     const showReason = () => !!reason && !isMaxLevel() && !updated();
 
     const title = (): JSX.Element => {

@@ -18,8 +18,6 @@ import showPeerPopup from '@components/popups/peer';
 import MediaHeader from '@components/mediaHeader';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
-// const FAKE_CHAT_ID = Number.MAX_SAFE_INTEGER - 0x1000;
-
 const getJoinLangKey = (chatInvite: ChatInvite.chatInvite | ChatInvite.chatInvitePeek): LangPackKey => {
   if(chatInvite._ === 'chatInvitePeek') {
     const chat = (chatInvite as ChatInvite.chatInvitePeek).chat as Chat.channel | Chat.chat;
@@ -111,8 +109,6 @@ export function openChatFromInvite(chatId: ChatId) {
 }
 
 export function importChatInvite(hash: string, chatTitle?: string) {
-  // * a full list of channels offers to leave some, then joins again; closing that popup leaves the join undone
-  // * managers of this account: a retry after the limit popup must not join under the account the tab switched to
   const managers = bindManagersToSession(rootScope.managers);
   handleChannelsTooMuch(() => managers.appChatInvitesManager.importChatInvite(hash))
   .then((result) => {
@@ -141,7 +137,6 @@ export function importChatInvite(hash: string, chatTitle?: string) {
 
 export async function openChatInvite(hash: string, chatInvite: ChatInvite) {
   if(chatInvite._ === 'chatInviteAlready') {
-    // load missing chat
     await rootScope.managers.appChatInvitesManager.checkChatInvite(hash);
     openChatFromInvite(chatInvite.chat.id);
   } else if(chatInvite._ === 'chatInvitePeek') {

@@ -114,7 +114,6 @@ export default async function wrapStickerSetThumb({set, lazyLoadQueue, container
   }
 
   const attribute = doc.attributes.find((a) => a._ === 'documentAttributeCustomEmoji') as DocumentAttribute.documentAttributeCustomEmoji
-  // as thumb will be used first sticker
   wrapSticker({
     doc,
     div: container,
@@ -125,5 +124,5 @@ export default async function wrapStickerSetThumb({set, lazyLoadQueue, container
     height,
     middleware,
     textColor: attribute?.pFlags?.text_color ? textColor || EMOJI_TEXT_COLOR : undefined
-  }); // kostil
+  });
 }

@@ -15,8 +15,6 @@ export default function RangeSettingSelector(props: {
 }) {
   const [value, setValue] = createSignal(props.value);
 
-  // The name above the track is the slider's only visible label; tie them
-  // together so it is not an anonymous "slider" to assistive technology.
   let nameRef!: HTMLDivElement;
 
   createEffect(() => {

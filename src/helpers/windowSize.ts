@@ -6,7 +6,6 @@ import {getAppWindow, onAppWindowChange} from '@helpers/appWindow';
 export class WindowSize {
   private _width: ReturnType<typeof createUnifiedSignal<number>>;
   private _height: ReturnType<typeof createUnifiedSignal<number>>;
-  // private rAF: number;
   private viewport: VisualViewport | Window;
   private set: () => void;
 
@@ -20,16 +19,13 @@ export class WindowSize {
 
     this.set = () => this.setDimensions();
 
-    // Bind to the active app window (the tab, or the Document PiP window while the client is popped
-    // out). Re-bind when it flips so resize events and dimensions come from whichever window the app
-    // currently lives in.
     this.bindViewport(getAppWindow());
     onAppWindowChange((win) => this.bindViewport(win));
   }
 
   private bindViewport(win: Window) {
     this.viewport?.removeEventListener('resize', this.set);
-    this.viewport = /* 'visualViewport' in win ? win.visualViewport :  */win;
+    this.viewport = win;
     this.viewport.addEventListener('resize', this.set);
     this.set();
   }

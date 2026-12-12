@@ -1,13 +1,6 @@
 import type {ShareThemeBackdropOption} from '@layer';
 import {DEFAULT_BACKDROP, DEFAULT_BACKDROP_NAME} from '@components/popups/myQrCode/colors';
 
-/**
- * The colours the screen offers before the server's list has come, or when it is of no use: Android's built-in table
- * (`Backdrops.java`), in its sketch order. They have no server ids: each gets a local one below zero, which names it on
- * this screen and is never sent - a theme in one of them is saved once the server's list has come (`themeSaver`).
- */
-
-// name, centre, edge, pattern, text
 const TABLE: [string, number, number, number, number][] = [
   ['Rosewood', 0xB77A77, 0x814C52, 0x551C22, 0xEDCACD],
   ['Carmine', 0xE0574A, 0xA8383B, 0x4F0100, 0xFFB7AD],
@@ -80,7 +73,6 @@ const TABLE: [string, number, number, number, number][] = [
   ['Mexican Pink', 0xE36692, 0xC9497C, 0x750230, 0xFFD6E6],
   ['Burgundy', 0xA35E66, 0x6D414A, 0x340307, 0xE7BCC0],
   ['Raspberry', 0xE07B85, 0xB65980, 0x890638, 0xFFD6E6],
-  // the backdrop of a theme without one
   [DEFAULT_BACKDROP_NAME, DEFAULT_BACKDROP.center_color, DEFAULT_BACKDROP.edge_color, DEFAULT_BACKDROP.pattern_color, DEFAULT_BACKDROP.text_color],
   ['Onyx Black', 0x464A4D, 0x282C2E, 0x000000, 0x9EA1A2],
   ['Rifle Green', 0x64695C, 0x4B5241, 0x0F120B, 0xC3C7BD],
@@ -92,7 +84,6 @@ const TABLE: [string, number, number, number, number][] = [
   ['Ivory White', 0xBAB6B1, 0xA19D97, 0x665F52, 0xF5F4F2]
 ];
 
-// the order the table is shown in (`Backdrops.SKETCH_ORDER`); a served list keeps its own
 const SKETCH_ORDER = [
   'Black', 'Onyx Black', 'Gunmetal', 'Midnight Blue', 'Steel Grey', 'Roman Silver', 'Raspberry', 'Carmine', 'Fire Engine',
   'Burnt Sienna', 'Tomato', 'Copper', 'Persimmon', 'Orange', 'Caramel', 'Mustard', 'Old Gold', 'Satin Gold', 'Amber',
@@ -109,6 +100,7 @@ const SKETCH_ORDER = [
 export const BUILT_IN_BACKDROPS: ShareThemeBackdropOption[] = TABLE
 .map(([name, center_color, edge_color, pattern_color, text_color], index): ShareThemeBackdropOption => ({
   _: 'shareThemeBackdropOption',
+  // Negative backdrop IDs are local placeholders. Resolve the colour by name against the server's list before saving it.
   backdrop_id: -(index + 1),
   name,
   center_color,
@@ -118,13 +110,8 @@ export const BUILT_IN_BACKDROPS: ShareThemeBackdropOption[] = TABLE
 }))
 .sort((a, b) => SKETCH_ORDER.indexOf(a.name) - SKETCH_ORDER.indexOf(b.name));
 
-/** A local id of the built-in table: what it names cannot be sent */
 export const isBuiltInBackdropId = (id: number | undefined) => id !== undefined && id < 0;
 
-/**
- * The colours to offer: the served list, unless it has not come or lacks the default one (`Backdrops.apply` turns such
- * a list down), when the built-in table stands in.
- */
 export function usableBackdrops(served: ShareThemeBackdropOption[] | undefined) {
   return served?.some((option) => option.name === DEFAULT_BACKDROP_NAME) ? served : BUILT_IN_BACKDROPS;
 }

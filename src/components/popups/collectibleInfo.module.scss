@@ -16,7 +16,6 @@
   --size: 4.5rem;
 }
 
-// the username or number in the title: copies itself, so it reads as a link
 .entity {
   padding: 0;
   border: 0;
@@ -31,7 +30,6 @@
   align-self: center;
   max-width: 100%;
   margin: 0;
-  // nothing to do on it: no hover tint, no remove cross
   pointer-events: none;
   cursor: default;
 }

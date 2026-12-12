@@ -20,7 +20,6 @@ describe('suggest frequent contacts', () => {
     await expect(manager.getTopPeers('correspondents')).resolves.toEqual([]);
     await expect(manager.isTopPeersEnabled()).resolves.toBe(false);
     expect(state.topPeersCache.correspondents).toMatchObject({peers: [], disabled: true});
-    // * the answer is kept for the day like any list, the switch costs no request of its own
     expect(invokeApi).toHaveBeenCalledOnce();
   });
 
@@ -77,7 +76,6 @@ describe('suggest frequent contacts', () => {
     await manager.toggleTopPeers(false);
     answer(topPeers);
 
-    // * nor handed to the one who asked: the lists are off by now
     await expect(pending).resolves.toEqual([]);
     expect(state.topPeersCache.correspondents).toMatchObject({peers: [], disabled: true});
     await expect(manager.getTopPeers('correspondents')).resolves.toEqual([]);
@@ -129,7 +127,6 @@ describe('suggest frequent contacts', () => {
   });
 
   it('asks the server about an empty list kept before the switch was there', async() => {
-    // * how a disabled answer used to be kept: nothing says it was one
     const {manager, state, invokeApi} = makeTopPeersManager({
       correspondents: {peers: [], cachedTime: Date.now()}
     });
@@ -166,7 +163,6 @@ describe('suggest frequent contacts', () => {
     invokeApi.mockRejectedValue({code: 420, type: 'FLOOD_WAIT_60'});
 
     await expect(manager.isTopPeersEnabled()).resolves.toBeUndefined();
-    // * nothing asked before the wait is over
     await expect(manager.isTopPeersEnabled()).resolves.toBeUndefined();
     expect(invokeApi).toHaveBeenCalledOnce();
   });
@@ -206,8 +202,6 @@ describe('suggest frequent contacts', () => {
   });
 });
 
-// * a list of frequent peers is served for its day; a tab open longer asks for the next one, and a correspondent taken
-// * out stays out of a list that was on its way then
 describe('a list of frequent peers kept for the day', () => {
   const HOUR = oneHourInSeconds * 1000;
   const ALICE = (10 as UserId).toPeerId(false);
@@ -257,7 +251,6 @@ describe('a list of frequent peers kept for the day', () => {
     let lists = 0;
     invokeApi.mockImplementation((method: string) => {
       if(method !== 'contacts.getTopPeers') return Promise.resolve(true);
-      // * the first, from before the resets, is held back until they are done; the next is the server's after them
       return ++lists === 1 ? onItsWay.promise : Promise.resolve(makeTopPeersAnswer(after));
     });
 
@@ -334,7 +327,6 @@ describe('account self-destruct', () => {
     .mockResolvedValue(true);
     Object.assign(manager as any, {apiManager: {invokeApi}});
 
-    // * 30 and 180 picked on a screen closed since, 90 on the one opened again
     const saves = [30, 180, 90].map((days) => manager[method](days));
     await Promise.resolve();
     expect(invokeApi).toHaveBeenCalledOnce();
@@ -381,7 +373,6 @@ describe('account self-destruct', () => {
     Object.assign(manager as any, {apiManager: {invokeApi}});
     (manager as any).setUnconfirmedAuthorizations = vi.fn();
 
-    // * a list on its way from before the period was set
     const stale = manager.getAuthorizations();
     const set = manager.setAuthorizationTTL(30);
     const ttl = manager.getAuthorizationTTL();

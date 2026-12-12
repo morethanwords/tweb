@@ -31,7 +31,6 @@ describe('getTopicsSelectionActions', () => {
   it('offers pinning for one topic at a time', () => {
     expect(getTopicsSelectionActions([topic()])).toMatchObject({pin: true});
     expect(getTopicsSelectionActions([topic({pinned: true})])).toMatchObject({pin: false});
-    // two of a kind have nowhere to go: a pin is a move to the top of the list
     expect(getTopicsSelectionActions([topic(), topic()]).pin).toBeUndefined();
     expect(getTopicsSelectionActions([topic({pinned: true}), topic()]).pin).toBeUndefined();
   });
@@ -57,7 +56,6 @@ describe('getTopicsSelectionActions', () => {
   });
 
   it('leaves a hidden topic out of the order it is not in', () => {
-    // hidden means out of the list: it is neither pinned nor closed until it is shown again
     const actions = getTopicsSelectionActions([topic({general: true, hidden: true})]);
     expect(actions.pin).toBeUndefined();
     expect(actions.close).toBeUndefined();
@@ -65,7 +63,6 @@ describe('getTopicsSelectionActions', () => {
 
   it('deletes only when every one of them can be', () => {
     expect(getTopicsSelectionActions([topic(), topic()])).toMatchObject({delete: true});
-    // the General topic is a part of the forum itself
     expect(getTopicsSelectionActions([topic({general: true, canDelete: false}), topic()]).delete).toBeUndefined();
   });
 });

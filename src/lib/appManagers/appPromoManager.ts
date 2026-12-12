@@ -49,7 +49,7 @@ export default class AppPromoManager extends AppManager {
   private contactBirthdaysState: ContactBirthdaysState;
 
   protected after() {
-    // * the server signals changed suggestions (a required login email, for one) through updateConfig
+    // The server announces changes to pending suggestions through `updateConfig`.
     this.apiUpdatesManager.addMultipleEventsListeners({
       updateConfig: () => {
         if(this.promoDataLoaded) {
@@ -151,17 +151,13 @@ export default class AppPromoManager extends AppManager {
     return (await this.getPromoData()).pendingSuggestions.includes(suggestion);
   }
 
-  /**
-   * Asks the server again when a suggestion may have appeared that it adds without pushing anything (the
-   * first incoming Gram transfer adds WALLET_FIRST_INCOMING_TRANSFER). One already pending or dismissed cannot.
-   */
+  // Some suggestions appear without a pushed update, including `WALLET_FIRST_INCOMING_TRANSFER`.
   public invalidateSuggestion(suggestion: string) {
     const {pendingSuggestions, dismissedSuggestions} = this.myPromoData;
     if(pendingSuggestions.includes(suggestion) || dismissedSuggestions.includes(suggestion)) {
       return;
     }
 
-    // * a burst of such messages is one request: the call is deduplicated while it runs
     void this.getPromoData(true).catch(() => {});
   }
 

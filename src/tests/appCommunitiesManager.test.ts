@@ -457,7 +457,6 @@ function createHarness(options: {
       })
     },
     appNotificationsManager: {
-      // the real predicate — the Community row's mute state is derived from it
       isMuted: AppNotificationsManager.prototype.isMuted,
       isPeerLocalMuted: vi.fn(() => false),
       getSettingsClock: () => 0
@@ -1846,7 +1845,6 @@ describe('AppCommunitiesManager permissions', () => {
   });
 
   test('does not expose Edit Community to a plain member', () => {
-    // editing a Community is granted, not left over from its default rights
     const {manager} = createHarness({communities: [makeCommunity()]});
 
     expect(manager.canEditCommunity(COMMUNITY_ID)).toBe(false);

@@ -1036,5 +1036,3 @@ export function highlightCodeAuto(code: string): Promise<AutoCodeHighlight | und
     });
   });
 }
-
-// console.log(Object.keys(LanguageMap).map((key) => LanguageMap[key][0]));

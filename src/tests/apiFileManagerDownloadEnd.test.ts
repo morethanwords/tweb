@@ -4,7 +4,6 @@ import readBlobAsUint8Array from '@helpers/blob/readBlobAsUint8Array';
 import {MyUploadFile} from '@appManagers/apiFileManager';
 import makeDownloadingFileManager from '@/tests/helpers/downloadingFileManager';
 
-// the part size the downloads below ask for (the manager's own for any file below 512 MB)
 const PART = 64 * 1024;
 
 type PartRequest = {offset: number, limit: number, deferred: CancellablePromise<MyUploadFile>};
@@ -18,7 +17,6 @@ function fileBytes(size: number) {
   return bytes;
 }
 
-// a download of a file of `actual` bytes that the client was told has `reported` bytes
 async function startDownload(actual: number, reported = actual) {
   const file = fileBytes(actual);
   const requests: PartRequest[] = [];
@@ -45,7 +43,6 @@ async function startDownload(actual: number, reported = actual) {
   });
   await pause(0);
 
-  // what the server answers: the bytes of [offset, offset + limit) that the file has - none past its end
   const answer = async(request: PartRequest) => {
     request.deferred.resolve({
       _: 'upload.file',
@@ -79,7 +76,7 @@ describe('ApiFileManager.download: the end of a file', () => {
     expect(requests.map(({offset}) => offset)).toEqual([0, PART, 2 * PART, 3 * PART]);
 
     await answer(requests[0]);
-    await answer(requests[3]); // empty: past the end
+    await answer(requests[3]);
     await answer(requests[2]);
     await answer(requests[1]);
 
@@ -89,7 +86,6 @@ describe('ApiFileManager.download: the end of a file', () => {
   it('gives the whole file whatever order the parts of a whole number of parts come back in', async() => {
     const {file, requests, answer, result} = await startDownload(4 * PART);
 
-    // the first part comes back first, the rest last to first, whatever more is asked for in between
     await answer(requests[0]);
     const pending = () => requests.filter(({deferred}) => !deferred.isFulfilled);
     while(pending().length) {

@@ -21,7 +21,6 @@ describe('parseVcard', () => {
     ].join('\r\n');
 
     const items = parseVcard(vcard);
-    // * a second phone of a kind is kept: iOS and Android show it, tdesktop loses it
     expect(items).toEqual([
       {type: 'name', value: 'Doe John'},
       {type: 'organization', value: 'Example Inc.'},
@@ -36,7 +35,6 @@ describe('parseVcard', () => {
     ]);
     expect(parseVcard('TEL:+1 555 0100\nTEL:+1 555 0100')).toEqual([{type: 'phone', value: '+1 555 0100'}]);
 
-    // * the phones keep the card's order whatever they are marked, as the bubble lists them
     expect(sortVcardItems(parseVcard('EMAIL:a@b.c\nTEL;TYPE=WORK:+1 555 0101\nTEL;TYPE=CELL;TYPE=pref:+1 555 0100')).map((item) => item.value)).toEqual([
       '+1 555 0101', '+1 555 0100', 'a@b.c'
     ]);
@@ -85,7 +83,6 @@ describe('parseVcard', () => {
     expect(parseVcard('N;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:=D0=98=D0=B2=D0=B0=D0=BD;;;;')).toEqual([
       {type: 'name', value: 'Иван'}
     ]);
-    // * vCard 2.1's soft line break: a quoted-printable value ending with '=' goes on below
     expect(parseVcard('ADR;CHARSET=UTF-8;ENCODING=QUOTED-PRINTABLE:;;=D1=83=D0=BB=D0=B8=D1=86=D0=B0 =D0=9B=D0=B5=D0=BD=D0=B8=\r\n=D0=BD=D0=B0 1;=D0=9C=D0=BE=D1=81=D0=BA=D0=B2=D0=B0;;;\r\nTEL:+7 900 000-00-00')).toEqual([
       {type: 'address', value: 'улица Ленина 1, Москва'},
       {type: 'phone', value: '+7 900 000-00-00'}
@@ -108,7 +105,6 @@ describe('parseVcard', () => {
 });
 
 describe('getFakeUserIdForJustName', () => {
-  // * the values tdesktop's Data::FakePeerIdForJustName gives: crc32 of the UTF-16 name over 0xFE << 32
   test('matches tdesktop', () => {
     expect(getFakeUserIdForJustName('John Doe')).toBe(1091378823410);
     expect(getFakeUserIdForJustName('Иван Петров')).toBe(1092162380746);
@@ -117,7 +113,7 @@ describe('getFakeUserIdForJustName', () => {
 });
 
 describe('makeContactPhoneFormatter', () => {
-  // * formatPhoneNumber builds its prefix map once, from I18n.countriesList
+  // Seed I18n.countriesList before the first formatPhoneNumber call, which caches the prefix map.
   beforeAll(() => {
     const country = (iso2: string, country_code: string, patterns: string[]): HelpCountry => ({
       _: 'help.country',

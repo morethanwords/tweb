@@ -1,7 +1,3 @@
-/*
- * WebK-1 regression tests: the 1-on-1 call DH-parameter validation that a
- * malicious server's weak prime / degenerate peer value must not pass.
- */
 import {describe, it, expect} from 'vitest';
 import bigInt from 'big-integer';
 import {verifyDhPrimeAndGenerator, verifyDhPublicValue} from '@lib/crypto/dhValidation';
@@ -29,7 +25,6 @@ describe('dhValidation — verifyDhPrimeAndGenerator (WebK-1)', () => {
   });
 
   it('rejects a generator that does not satisfy the prime congruence', () => {
-    // g=2 needs p mod 8 == 7; the known prime does not satisfy it.
     expect(() => verifyDhPrimeAndGenerator(pBytes, 2)).toThrow();
   });
 
@@ -64,7 +59,6 @@ describe('dhValidation — verifyDhPublicValue (WebK-1 degenerate/range guard)',
   });
 
   it('accepts a normal in-range public value', () => {
-    // 2^2047 sits comfortably inside [2^1984, p - 2^1984].
     expect(() => verifyDhPublicValue(bigIntToBytes(bigInt(2).pow(2047)), pBytes)).not.toThrow();
   });
 });

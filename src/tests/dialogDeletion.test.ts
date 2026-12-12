@@ -1,11 +1,6 @@
 import {createDialogsStorage} from '@/tests/helpers/dialogsStorage';
 import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
 
-// A chat is gone - and leaves the recent search and the recently closed chats (appUsersManager, on 'peer_deleted') and
-// takes its widgets' storage with it - only when its dialog is. A forum's topic deleted, or a chat of Saved Messages
-// emptied, leaves the forum and Saved Messages where they are, and their widgets go with their messages
-// (deleteWidgetStorageOf). Nothing of them needs to be cached.
-
 const forumPeerId = (5 as ChatId).toPeerId(true);
 const myId = (100 as UserId).toPeerId(false);
 

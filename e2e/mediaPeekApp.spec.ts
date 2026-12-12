@@ -2,13 +2,7 @@ import {expect, Page, test} from '@playwright/test';
 import {findMessage, MESSAGE_MEDIA, openMessage, PAGE_MEDIA, Point} from './chatMedia.helpers';
 
 /*
- * Holding the mouse button on a photo or video peeks at it (`components/mediaPeek`): in a chat, in a
- * rich message's page and in the shared media of a profile it opens big over a dimmed page, dragging
- * onto another one switches to it, releasing closes it without opening the media viewer, and an
- * ordinary click still opens the viewer.
- *
- * It needs a signed-in account with photos in its recent chats, so like the other signed-in specs it
- * runs against an authorized preview and skips rather than reporting a pass it never made:
+ * Needs a signed-in account with photos in its recent chats; skips without an authorized preview rather than reporting a pass it never made:
  *
  *   bash scripts/start-preview.sh --detach    # prints the URL, say http://localhost:9001
  *   PLAYWRIGHT_BASE_URL=http://localhost:9001 pnpm test:peek:app
@@ -17,16 +11,14 @@ import {findMessage, MESSAGE_MEDIA, openMessage, PAGE_MEDIA, Point} from './chat
 const PEEK = 'div[aria-hidden="true"][class*="_MediaPeek_"]';
 const PEEK_ITEM = '[class*="_MediaPeekItem_"]';
 const VIEWER = '.media-viewer-whole.active';
-// * what a bubble floats over its media: the message's time, a video's duration, its play button
 const FLOATINGS = '.video-time, .time.is-floating, .video-play';
 
 test.describe('the media peek', () => {
   test.skip(!process.env.PLAYWRIGHT_BASE_URL, 'needs an authorized preview (PLAYWRIGHT_BASE_URL)');
 
-  // * a desktop-sized window: the right column floats beside the chat only there
+  // A desktop-sized window: the right column floats beside the chat only there.
   test.use({viewport: {width: 1280, height: 800}});
 
-  // * looked up once: `null` when the account has no photo to peek at
   let found: {peerId: number, mid: number} | null;
 
   test.beforeEach(async({page}) => {
@@ -39,7 +31,6 @@ test.describe('the media peek', () => {
 
   test('opens on a held photo in a chat, and a click still opens the viewer', async({page}) => {
     const photo = await openMessage(page, found);
-    // * the chat draws the photo itself, not its blurred thumbnail yet, before anything is held on it
     await page.waitForFunction(({x, y}) => {
       const image = document.elementFromPoint(x, y)?.closest('.attachment, .album-item')?.querySelector<HTMLImageElement>('img.media-photo');
       return !!image?.complete && image.naturalWidth > 0;
@@ -49,7 +40,6 @@ test.describe('the media peek', () => {
       return {width: rect.width, height: rect.height};
     }, photo);
 
-    // * leaving it before the peek opens is a drag, not a peek
     await page.mouse.move(photo.x, photo.y);
     await page.mouse.down();
     await page.mouse.move(photo.x + 600, photo.y, {steps: 4});
@@ -57,8 +47,7 @@ test.describe('the media peek', () => {
     await expect(page.locator(PEEK)).toHaveCount(0);
     await page.mouse.up();
 
-    // * the cache letting the downloaded sizes go (the chat still draws them) leaves the peek its
-    // * stripped thumbnail; it starts from what the chat shows instead
+    // The cache letting the downloaded sizes go (the chat still draws them) leaves the peek its stripped thumbnail.
     await page.evaluate(() => (window as any).apiManagerProxy.mirrors.thumbs = {});
     await page.mouse.move(photo.x, photo.y);
     await page.mouse.down();
@@ -68,7 +57,6 @@ test.describe('the media peek', () => {
       const first = item.querySelector('[class*="_MediaPeekMedia_"] > img, [class*="_MediaPeekMedia_"] > canvas') as HTMLImageElement | HTMLCanvasElement;
       return {
         width: first instanceof HTMLImageElement ? first.naturalWidth : first?.width,
-        // * what it was, should it be the wrong one
         element: first && `${first.tagName}.${first.className} ${(first as HTMLImageElement).src || ''}`
       };
     });
@@ -84,22 +72,16 @@ test.describe('the media peek', () => {
     await page.mouse.click(photo.x, photo.y);
     await expect(page.locator(VIEWER)).toHaveCount(1);
     await expect(page.locator(PEEK)).toHaveCount(0);
-    // * the viewer takes Escape once it has finished opening
     await page.waitForTimeout(800);
     await page.keyboard.press('Escape');
     await expect(page.locator(VIEWER)).toHaveCount(0);
   });
 
-  // * the media viewer takes those overlays away for as long as the media is out of the bubble; a
-  // * peek does the same, and they fade back once it has flown home
   test('takes the time the bubble floats over its media away, and fades it back', async({page}) => {
     await openMessage(page, found);
     const target = await page.evaluate(({mediaSelector, floatings}) => {
-      // * the chat's own answer to what a peek shows: not a round video, a self-destructing or an
-      // * unbought one, all of which look the same here
       const bubbles = (window as any).appImManager.chat.bubbles;
       const bubble = Array.from(document.querySelectorAll<HTMLElement>('#column-center .bubble'))
-      // * one item only: an album's siblings keep their own overlays, which is a case of its own
       .find((bubble) => {
         const media = bubble.querySelector<HTMLElement>(mediaSelector);
         return media && bubble.querySelector(floatings) && bubble.querySelectorAll('.album-item').length < 2 &&
@@ -129,8 +111,6 @@ test.describe('the media peek', () => {
     expect(await opacities(), 'they stay lit over the dimmed bubble while the peek has the media')
     .toEqual(lit.map(() => '0'));
 
-    // * the fade itself, caught as it runs rather than by the clock - with every animation off they
-    // * are simply back
     const fades = await page.evaluate(() => (window as any).liteMode.isAvailable('animations'));
     await page.evaluate(({mid, floatings}) => {
       const el = document.querySelector(`#column-center .bubble[data-mid="${mid}"]`).querySelector(floatings);
@@ -144,13 +124,12 @@ test.describe('the media peek', () => {
     }
   });
 
-  // * a GIF is mostly smaller than the peek's box: at its own size it came out no bigger than in the chat
+  // A GIF is mostly smaller than the peek's box: at its own size it came out no bigger than in the chat.
   test('grows a small GIF to fill its box', async({page}) => {
     const gif = await findMessage(page, 'gif');
     test.skip(!gif, 'no small GIF in the recent chats of this account');
 
     const media = await openMessage(page, gif);
-    // * the GIF itself: one narrower than its caption is fitted into a box as wide as the text
     const inChat = await page.evaluate(({x, y}) => {
       const attachment = document.elementFromPoint(x, y).closest('.attachment');
       const picture = attachment.querySelector(':scope > .media-container-aspecter') || attachment;
@@ -196,7 +175,6 @@ test.describe('the media peek', () => {
       const searchSuper = (window as any).appSidebarRight.sharedMediaTab.searchSuper;
       searchSuper.selectTab(searchSuper.mediaTabs.findIndex((tab: any) => tab.type === 'media'));
     });
-    // * the media tab's own tiles: a profile's stories are grid items too
     await expect.poll(() => getMediaTiles(page), {timeout: 60_000}).not.toHaveLength(0);
     await page.waitForTimeout(2000);
     const tiles = await getMediaTiles(page);
@@ -220,7 +198,6 @@ test.describe('the media peek', () => {
   });
 });
 
-// * the first two tiles of the media tab of the open profile, not behind a spoiler
 async function getMediaTiles(page: Page): Promise<Point[]> {
   return page.evaluate(() => {
     const itemsTab: HTMLElement = (window as any).appSidebarRight.sharedMediaTab.searchSuper.mediaTabsMap.get('media').itemsTab;
@@ -234,7 +211,6 @@ async function getMediaTiles(page: Page): Promise<Point[]> {
   });
 }
 
-// * what the item on screen shows: the image or video it is drawing
 async function shownMedia(page: Page) {
   return page.evaluate((itemSelector) => {
     const items = Array.from(document.querySelectorAll(itemSelector)).filter((item) => !/_(entering|leaving)_/.test(item.className));

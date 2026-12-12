@@ -28,14 +28,12 @@ const makeDocument = () => ({_: 'document', id: 'pdf-files-' + ++lastId}) as unk
 const message = {peerId: 1 as PeerId, mid: 10};
 const bytes = new Blob(['%PDF-1.7']);
 
-// * the download the next ask of the file gets
 function nextDownload() {
   const download = deferredPromise<Blob>();
   mocks.downloadMedia.mockReturnValueOnce(download);
   return download;
 }
 
-// * a file pressed, downloaded and open in a page, in sight
 async function openFile() {
   const doc = makeDocument();
   const download = nextDownload();
@@ -72,7 +70,6 @@ describe('PDF files read in the app', () => {
     file.setPage('shown', vi.fn());
     await vi.advanceTimersByTimeAsync(PDF_KEPT_FOR * 2);
     expect(file.kept()).toBe(bytes);
-    // * loaded again (a move into a PiP window): nothing is downloaded
     await expect(file.load()).resolves.toBe(bytes);
     expect(mocks.downloadMedia).toHaveBeenCalledTimes(1);
   });
@@ -81,7 +78,7 @@ describe('PDF files read in the app', () => {
     const {doc, file} = await openFile();
     file.setPage('hidden', vi.fn());
     await vi.advanceTimersByTimeAsync(PDF_KEPT_FOR - 1000);
-    file.setPage('shown', vi.fn()); // * back in time: kept
+    file.setPage('shown', vi.fn());
     await vi.advanceTimersByTimeAsync(PDF_KEPT_FOR);
     expect(file.kept()).toBe(bytes);
 
@@ -104,15 +101,12 @@ describe('PDF files read in the app', () => {
     await vi.advanceTimersByTimeAsync(PDF_KEPT_FOR / 2);
     expect(file.kept()).toBe(bytes);
 
-    // * pressed again: the bytes kept open it, nothing is downloaded
     const pressed = readPdfFile(doc, message);
     await expect(pressed.load()).resolves.toBe(bytes);
     expect(mocks.downloadMedia).toHaveBeenCalledTimes(1);
-    // * (and not opened after all — asked for before the reader moved on: still let go of in a while)
     await vi.advanceTimersByTimeAsync(PDF_KEPT_FOR);
     expect(pressed.kept()).toBeUndefined();
 
-    // * pressed after that: downloaded again
     const again = nextDownload();
     expect(readPdfFile(doc, message).load()).toBe(again);
   });
@@ -128,9 +122,9 @@ describe('PDF files read in the app', () => {
       file.setPage('shown', vi.fn());
       return file;
     };
-    const share = PDF_KEPT_BYTES / 2 + 1; // * (two of them: past the budget)
+    const share = PDF_KEPT_BYTES / 2 + 1;
     const first = await open(large(share));
-    const shown = await open(large(PDF_KEPT_BYTES)); // * (in sight: not counted)
+    const shown = await open(large(PDF_KEPT_BYTES));
     const second = await open(large(share));
     first.setPage('hidden', vi.fn());
     await vi.advanceTimersByTimeAsync(1000);
@@ -139,7 +133,6 @@ describe('PDF files read in the app', () => {
     expect(second.kept()).toBeDefined();
     expect(shown.kept()).toBeDefined();
 
-    // * one put away past the budget on its own stays, for its while
     shown.setPage('closed', vi.fn());
     expect(shown.kept()).toBeDefined();
     expect(second.kept()).toBeUndefined();
@@ -183,7 +176,6 @@ describe('PDF files read in the app', () => {
     expect(close).toHaveBeenCalledTimes(1);
     expect(file.kept()).toBeUndefined();
     expect(file.isGone()).toBe(true);
-    // * the page closing after that keeps nothing for later
     file.setPage('closed', close);
     await vi.advanceTimersByTimeAsync(PDF_KEPT_FOR);
     expect(vi.getTimerCount()).toBe(0);
@@ -204,7 +196,7 @@ describe('PDF files read in the app', () => {
   it('stays while another message it was opened from is there', async() => {
     const {doc, file, close} = await openFile();
     const other = {peerId: 2 as PeerId, mid: 20};
-    addPdfFileMessage(doc, other); // * brought forward from another message
+    addPdfFileMessage(doc, other);
     rootScope.dispatchEventSingle('history_delete', {peerId: message.peerId, msgs: new Set([message.mid])});
     expect(close).not.toHaveBeenCalled();
     expect(file.kept()).toBe(bytes);
@@ -250,11 +242,10 @@ describe('PDF files read in the app', () => {
     const asMessage = (mid: number, document: MyDocument) => ({_: 'message', mid, media: {_: 'messageMediaDocument', document}});
     mocks.recheckMessages.mockResolvedValueOnce({
       messages: [asMessage(1, stays.doc), {_: 'messageEmpty', mid: 2}, asMessage(3, makeDocument()), {_: 'messageEmpty', mid: 4}],
-      gone: [2] // * (4's request failed)
+      gone: [2]
     });
     rootScope.dispatchEventSingle('history_reload', channel.peerId);
     expect(mocks.recheckMessages).toHaveBeenCalledWith(channel.peerId, [1, 2, 3, 4]);
-    // * a file opened from one of them while the answer is on its way (another one in its place) is not judged by it
     const reopened = opened({...channel, mid: 3});
     await vi.advanceTimersByTimeAsync(0);
     expect(goes.close).toHaveBeenCalled();
@@ -271,7 +262,6 @@ describe('PDF files read in the app', () => {
     const edited = (media: unknown) => ({_: 'message', mid: message.mid, peerId: message.peerId, pFlags: {}, media}) as any;
     const editEvent = (media: unknown) => ({storageKey: `${message.peerId}_history` as any, peerId: message.peerId, mid: message.mid, message: edited(media)});
     rootScope.dispatchEventSingle('message_edit', editEvent({_: 'messageMediaDocument', document: doc}));
-    // * (in a web page of its own now)
     rootScope.dispatchEventSingle('message_edit', editEvent({_: 'messageMediaWebPage', webpage: {_: 'webPage', document: doc}}));
     expect(close).not.toHaveBeenCalled();
 
@@ -279,7 +269,6 @@ describe('PDF files read in the app', () => {
     expect(close).toHaveBeenCalled();
     expect(file.kept()).toBeUndefined();
 
-    // * an ephemeral message's edit the same way
     const ephemeral = await openFile();
     rootScope.dispatchEventSingle('ephemeral_history_edit', editEvent({_: 'messageMediaDocument', document: makeDocument()}));
     expect(ephemeral.close).toHaveBeenCalled();
@@ -310,7 +299,7 @@ describe('PDF files read in the app', () => {
   });
 
   it('goes with the account a press made while the switch went on was of, once the next one is in', async() => {
-    forgetPdfFilesOfAccount(); // * (the switch has begun)
+    forgetPdfFilesOfAccount();
     const {file, close} = await openFile();
     const tab = vi.fn();
     file.keepTab(tab);
@@ -329,7 +318,6 @@ describe('PDF files read in the app', () => {
     expect(close).toHaveBeenCalledTimes(1);
     expect(tab).toHaveBeenCalledTimes(1);
     expect(other).toHaveBeenCalledTimes(1);
-    // * one asked for after that is closed at once
     const late = vi.fn();
     file.keepTab(late);
     expect(late).toHaveBeenCalledTimes(1);
@@ -345,7 +333,6 @@ describe('PDF files read in the app', () => {
     forgetPdfFilesOfAccount();
     expect(tab).toHaveBeenCalledTimes(1);
 
-    // * a tab closed by the reader: the file is followed no more
     const again = readPdfFile(doc, message);
     const closedTab = vi.fn();
     again.keepTab(closedTab)();
@@ -358,8 +345,8 @@ describe('PDF files read in the app', () => {
     const doc = makeDocument();
     const download = nextDownload();
     const file = readPdfFile(doc, message);
-    file.load(1); // * (pressed: its page opens once this is over)
-    file.keepTab(vi.fn())(); // * a tab of its own, opened and closed meanwhile
+    file.load(1);
+    file.keepTab(vi.fn())();
     rootScope.dispatchEventSingle('history_delete', {peerId: message.peerId, msgs: new Set([message.mid])});
     expect(file.isGone()).toBe(true);
     download.resolve(bytes);
@@ -374,7 +361,6 @@ describe('PDF files read in the app', () => {
     expect(cleared.file.kept()).toBeUndefined();
 
     const left = await openFile();
-    // * a dialog dropped is not the chat gone (one that came back with no messages, a group moved to a supergroup)
     rootScope.dispatchEventSingle('dialog_drop', {_: 'dialog', peerId: message.peerId} as unknown as AnyDialog);
     expect(left.close).not.toHaveBeenCalled();
     rootScope.dispatchEventSingle('peer_deleted', message.peerId);

@@ -11,7 +11,6 @@ $row-border-radius: $border-radius-medium;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  // align-items: flex-start;
 
   &.no-subtitle,
   &.row-small {
@@ -43,9 +42,6 @@ $row-border-radius: $border-radius-medium;
     pointer-events: all;
   }
 
-  // A toggle in the right column is a control of its own beside what the row's click does
-  // (a weekday's switch on a row that opens the day) — unlike the row's own toggle, which
-  // the whole row flips through its label.
   &-right > .checkbox-field-toggle {
     pointer-events: auto;
   }
@@ -115,8 +111,6 @@ $row-border-radius: $border-radius-medium;
       min-width: 0;
     }
 
-    // the row's OWN checkbox, which the grid gives a column of its own — a toggle nested in
-    // `.row-right` or in the title row must keep its natural width
     > .row-checkbox-field {
       --offset-left: 0 !important;
       grid-area: left;
@@ -125,13 +119,6 @@ $row-border-radius: $border-radius-medium;
       margin: 0 !important;
       padding: 0 !important;
     }
-
-    // .row-media {
-    //   grid-area: left;
-    //   margin-inline-start: -1rem !important;
-    //   // position: relative !important;
-    //   // inset-inline-start: auto !important;
-    // }
 
     .row-right {
       margin-inline-start: 1rem;
@@ -169,12 +156,6 @@ $row-border-radius: $border-radius-medium;
   & > &-subtitle {
     order: 1;
   }
-
-  // &-title,
-  // &-title-row,
-  // &-subtitle {
-  //   pointer-events: none;
-  // }
 
   &-title {
     color: var(--primary-text-color);
@@ -238,7 +219,6 @@ $row-border-radius: $border-radius-medium;
       padding-inline-start: 4rem;
     }
 
-    /* .row-title */
     .row-icon {
       position: absolute;
       inset-inline-start: .75rem;
@@ -254,7 +234,6 @@ $row-border-radius: $border-radius-medium;
       pointer-events: none;
       z-index: 1;
 
-      // margin-top: -.125rem;
       top: 50%;
       transform: translateY(-50%);
 
@@ -289,10 +268,6 @@ $row-border-radius: $border-radius-medium;
     &:not(.row-with-icon) .row-icon {
       display: none;
     }
-
-    // .row-subtitle:not(:empty):not(.hide) + .row-title.tgico:before {
-    //   margin-top: .25rem;
-    // }
   }
 
   &-clickable {
@@ -341,17 +316,6 @@ $row-border-radius: $border-radius-medium;
     &.is-dragging {
       background-color: var(--surface-color) !important;
       z-index: 1;
-      // box-shadow: 0 0 3px 2px rgba(0, 0, 0, $hover-alpha);
-      // &:after {
-      //   content: " ";
-      //   position: absolute;
-      //   top: 0;
-      //   right: 0;
-      //   bottom: 0;
-      //   left: 0;
-      //   background-color: var(--surface-color);
-      //   z-index: -1;
-      // }
 
       @include hover() {
         background-color: var(--light-filled-secondary-text-color) !important;
@@ -423,10 +387,6 @@ $row-border-radius: $border-radius-medium;
     font-size: var(--font-size-14) !important;
     line-height: var(--line-height-14);
     margin-top: .1875rem;
-
-    // &:empty {
-    //   display: none;
-    // }
   }
 
   &-media {
@@ -471,7 +431,6 @@ $row-border-radius: $border-radius-medium;
     }
   }
 
-  // A leading selection control followed by media, shared with AppSelectPeers.
   $selection-width: 3rem;
 
   &-with-checkbox-and-media {
@@ -487,8 +446,7 @@ $row-border-radius: $border-radius-medium;
   &-selection-checkbox {
     inset-inline-start: 1.25rem !important;
 
-    // a checkbox registered through `Row` is positioned against the row's text; this one leads
-    // the row instead, so that offset has to go
+    // a checkbox registered through `Row` is positioned against the row's text; this one leads the row, so that offset has to go
     &.row-checkbox-field {
       padding-inline-start: 0 !important;
       margin-inline-start: 0 !important;

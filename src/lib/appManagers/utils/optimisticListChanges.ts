@@ -2,9 +2,7 @@ import findAndSplice from '@helpers/array/findAndSplice';
 
 type ListItem = {id: unknown};
 
-// * a change of the list: the item put first in it, or taken out of it
 export type OptimisticListChange<T extends ListItem> = {
-  // * the list it was made on, and that list as it was before it
   list: T[],
   before: T[],
   item: T,
@@ -14,16 +12,10 @@ export type OptimisticListChange<T extends ListItem> = {
   answered?: boolean
 };
 
-/**
- * A list of the user's that changes here at once, before the server has answered the change (the faved stickers, the
- * saved GIFs), and its changes in order, from the first the server has yet to answer. tdesktop changes such a list only
- * once the server has taken a change (Api::ToggleFavedSticker, Api::ToggleSavedGif), so one it does not take leaves the
- * list as it was: here it is taken out as if it had not been made.
- */
+/** Changes the list at once, before the server answers (tdesktop changes it only once a change is taken): one the server does not take is taken out as if it had not been made */
 export default class OptimisticListChanges<T extends ListItem> {
   private changes: OptimisticListChange<T>[] = [];
 
-  /** Puts the item first in the list, or takes it out, the list kept at the limit: says whether that pushed one out */
   public make(list: T[], item: T, remove: boolean, limit: number) {
     const change: OptimisticListChange<T> = {list, before: list.slice(), item, remove, limit};
     this.changes.push(change);
@@ -35,11 +27,6 @@ export default class OptimisticListChanges<T extends ListItem> {
     this.forgetAnswered();
   }
 
-  /**
-   * Takes out a change the server did not take: the list it was made on, with the changes made on it since made again,
-   * put back in place - and returned, to be shown. A list no longer `current` is left as it is: one put in its place
-   * since is the server's, right as it is.
-   */
   public revert(change: OptimisticListChange<T>, current: unknown) {
     const changes = this.changes;
     const index = changes.indexOf(change);

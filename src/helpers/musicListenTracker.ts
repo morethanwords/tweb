@@ -8,14 +8,8 @@ import ListenerSetter from './listenerSetter';
  * `messages.reportMusicListen`. The listened duration is the total of the UNIQUE track positions
  * the user covered (re-listening the same segment isn't counted twice, and seek jumps are excluded)
  * — matching the Android client.
- *
- * Driven by {@link AppMediaPlaybackController}: call {@link onPlay} on each `play` event (passing the
- * controller's playing details) and {@link finish} on `stop`. A session begins when a music track
- * starts and is finalized — and reported, when long enough — on track switch, stop, or a pause
- * longer than {@link MUSIC_LISTEN_PAUSE_LIMIT}.
  */
 
-// A pause longer than this ends the current listen; resuming afterwards counts as a new one.
 const MUSIC_LISTEN_PAUSE_LIMIT = 60e3;
 // The server ignores reports shorter than this many seconds, so we don't bother sending them.
 const MUSIC_LISTEN_MIN_DURATION = 3;
@@ -35,16 +29,12 @@ type PlayDetails = {
 };
 
 export default class MusicListenTracker {
-  // `ranges` holds the merged covered intervals (seconds), `rangeStart` is the open interval's start
-  // (-1 when none), `lastPosition` is the last observed playback position (used to close ranges
-  // across seeks/stop).
   private session: MusicListenSession;
   private pauseTimeout: number;
 
   constructor(private onReport: (inputDoc: InputDocument.inputDocument, listenedDuration: number) => void) {}
 
   public onPlay(details: PlayDetails) {
-    // Only music is tracked — switching away from music to a voice/round/video finalizes any session.
     if(details?.doc?.type !== 'audio') {
       this.finish();
       return;
@@ -53,18 +43,13 @@ export default class MusicListenTracker {
     const inputDoc = getDocumentInput(details.doc) as InputDocument.inputDocument;
     const session = this.session;
     if(session && session.inputDoc.id === inputDoc.id && session.media === details.media) {
-      // Same track still playing (e.g. resume) — the media-level listeners handle it.
       return;
     }
 
-    // A different track started — finalize the previous listen and begin a fresh one.
     this.finish();
     this.startSession(inputDoc, details.media);
   }
 
-  // Settles the current listen and reports it (when long enough), then clears it. Called when a
-  // track ends, the user switches tracks, the player is closed, or a pause lasts longer than
-  // MUSIC_LISTEN_PAUSE_LIMIT.
   public finish() {
     this.clearPauseTimeout();
 
@@ -104,8 +89,6 @@ export default class MusicListenTracker {
       lastPosition: media.currentTime
     };
 
-    // The media is already playing when the controller's `play` event reaches us, so open the
-    // first interval right away; later play/pause/seek transitions adjust it.
     if(!media.paused) {
       this.openRange(media.currentTime);
     }
@@ -131,7 +114,6 @@ export default class MusicListenTracker {
     });
 
     listeners.add(media)('seeking', () => {
-      // Close the interval at the pre-seek position, then reopen at the new one if still playing.
       this.closeRange(session, session.lastPosition);
       this.clearPauseTimeout();
       if(!media.paused) {
@@ -141,7 +123,6 @@ export default class MusicListenTracker {
     });
   }
 
-  // Opens a covered interval at the given position (no-op if one is already open).
   private openRange(position: number) {
     const session = this.session;
     if(session && session.rangeStart < 0) {
@@ -149,7 +130,6 @@ export default class MusicListenTracker {
     }
   }
 
-  // Closes the open interval at the given position and merges it into the covered ranges.
   private closeRange(session: MusicListenSession, position: number) {
     if(session.rangeStart < 0) {
       return;
@@ -161,7 +141,6 @@ export default class MusicListenTracker {
       return;
     }
 
-    // Insert sorted by `from`, then merge any overlapping/touching neighbours.
     const ranges = session.ranges;
     let idx = 0;
     while(idx < ranges.length && ranges[idx].from <= from) idx++;

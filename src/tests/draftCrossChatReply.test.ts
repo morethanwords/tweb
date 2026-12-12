@@ -3,9 +3,6 @@ import {AppDraftsManager} from '@appManagers/appDraftsManager';
 import {AppMessagesIdsManager} from '@appManagers/appMessagesIdsManager';
 import type {DraftMessage, InputReplyTo} from '@layer';
 
-// A draft that replies to a message of another chat names it by its id in the chat it is in (`reply_to_peer_id`);
-// the draft's own chat gives only the id of the thread (`top_msg_id`) it is written in.
-
 const CHANNEL_ID = 5 as ChatId;
 const CHANNEL_PEER_ID = CHANNEL_ID.toPeerId(true);
 const USER_ID = 42 as UserId;

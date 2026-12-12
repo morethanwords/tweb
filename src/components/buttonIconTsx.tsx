@@ -7,7 +7,6 @@ import Modes from '@config/modes';
 
 export const ButtonIconTsx = (inProps: {icon?: Icon, noRipple?: boolean} & JSX.ButtonHTMLAttributes<HTMLButtonElement>) => {
   const [props, restProps] = splitProps(inProps, ['icon', 'class', 'children', 'noRipple', 'tabIndex']);
-  // * given once, as the ripple is
   const hasRipple = !props.noRipple;
 
   const btn = (

@@ -65,7 +65,6 @@ function saveMessage(value: Message.message) {
   return value;
 }
 
-/** `count` messages of the peer from `firstMid` on, each as `make` shapes it, saved and counted in one after another */
 async function processMessages(
   peerId: PeerId,
   firstMid: number,
@@ -197,8 +196,6 @@ describe('peer message language accounting', () => {
     expect(mocks.detectLanguage).not.toHaveBeenCalled();
   });
 
-  // * one's own messages are translated as the others' are, yet a chat where they answer in French in one's own English
-  // * is a French chat to be offered translation, whoever writes more
   test('one\'s own messages do not tell the chat\'s language; a channel\'s posts, whoever wrote them, do', async() => {
     mocks.detectLanguage.mockImplementation(async(text) => text.startsWith('fr') ? 'fr' : 'en');
     const peerId = 711 as PeerId;
@@ -214,7 +211,6 @@ describe('peer message language accounting', () => {
     expect(accessor()).toBe('fr');
     dispose();
 
-    // * Saved Messages: one's notes are from oneself with nothing outgoing, what one saved from others is theirs
     const savedId = mocks.myId;
     setPeerLanguageLoaded(savedId);
     const saved = languageAccessor(savedId, true);
@@ -468,8 +464,6 @@ describe('peer message language accounting', () => {
   });
 });
 
-// * The browser's language is not to be translated only as part of the list the user sees and can change: an English
-// * browser with a Russian interface hid the translation of English channels for good, with no way to get it back
 describe('do not translate: the browser language', () => {
   const navigatorLanguage = vi.spyOn(navigator, 'language', 'get');
   const setDoNotTranslate = (languages: TranslatableLanguageISO[]) => {
@@ -514,7 +508,7 @@ describe('do not translate: the browser language', () => {
     mocks.detectLanguage.mockResolvedValue('en');
     await processMessages(peerId, 1, 8, (mid) => message(peerId, mid, `english ${mid}`));
 
-    expect(accessor()).toBeUndefined(); // * English is on the list by default
+    expect(accessor()).toBeUndefined();
 
     setDoNotTranslate(['ru']);
     expect(accessor()).toBe('en');

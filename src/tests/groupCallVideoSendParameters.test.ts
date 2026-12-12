@@ -1,12 +1,3 @@
-/*
- * Outgoing group-call video follows tgcalls (GroupInstanceCustomImpl.cpp):
- * three simulcast layers for a camera, two for a screencast, one in an E2E
- * conference; per-layer bitrate caps; and the SFU's SenderVideoConstraints
- * switch the camera's layers on and off — downgrades after 2 s, upgrades at
- * once. Before, every sender munged three layers unconditionally and the SFU's
- * requests were only logged, so all layers were always encoded at browser
- * default bitrates.
- */
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 import {addSimulcast, parseSdp} from '@lib/calls/sdp/utils';
@@ -69,7 +60,6 @@ describe('simulcast layer count', () => {
     expect(sources[0]).toBe('1111');
     const fids = parseSdp(munged).media[0].attributes.get('ssrc-group').get('FID').lines;
     expect(fids).toHaveLength(layers);
-    // Re-munging an offer that already carries the group is a no-op.
     expect(addSimulcast(parseSdp(munged), layers)).toBe(false);
   });
 
@@ -103,11 +93,9 @@ describe('per-layer encodings', () => {
     expect(configureVideoSendEncodings(list, 'camera', 180)).toBe(true);
     expect(list.map((encoding) => encoding.active)).toEqual([true, false, false]);
 
-    // Nobody watches: nothing is encoded.
     expect(configureVideoSendEncodings(list, 'camera', 0)).toBe(true);
     expect(list.map((encoding) => encoding.active)).toEqual([false, false, false]);
 
-    // Unchanged parameters are reported as such (no setParameters).
     expect(configureVideoSendEncodings(list, 'camera', 0)).toBe(false);
   });
 
@@ -216,7 +204,6 @@ describe('GroupCallConnectionInstance sender video', () => {
     (instance as any).onDataChannelMessage({colibriClass: 'SenderVideoConstraints', videoConstraints: {idealHeight: 720}});
     await vi.waitFor(() => expect(getParameters().encodings.map((encoding) => encoding.active)).toEqual([true, true, true]));
 
-    // Other colibri messages and garbage are ignored.
     sender.setParameters.mockClear();
     (instance as any).onDataChannelMessage({colibriClass: 'DominantSpeakerEndpointChangeEvent'});
     (instance as any).onDataChannelMessage({colibriClass: 'SenderVideoConstraints', videoConstraints: {idealHeight: 'x'}});

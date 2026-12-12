@@ -11,9 +11,7 @@ import type {DialogFilterSuggested} from '@layer';
 
 const mocks = vi.hoisted(() => ({
   listeners: new Map<string, (...args: any[]) => any>(),
-  // * holds the titles back while set: a folder's row is drawn only once its title is
   titleGate: undefined as Promise<void> | undefined,
-  // * a title that fails to be drawn
   failingTitle: undefined as string | undefined,
   tab: undefined as any,
   sortable: undefined as {onSort: VoidFunction}
@@ -80,7 +78,6 @@ const folder = (id: number, localId: number, title: string) => makeDialogFilter(
   pFlags: {contacts: true}
 });
 
-// * All chats, the archive (which the list leaves out) and four folders, in the storage's order
 const FILTERS = [
   {_: 'dialogFilterDefault', id: 0, localId: 2},
   folder(1, 3, 'Archive'),
@@ -124,7 +121,6 @@ test('a folder added first stands first, though its row is drawn after the order
   const titles = deferred();
   mocks.titleGate = titles.promise;
 
-  // * as a recommended folder is added: the folder, then the order that puts it first
   emit('filter_update', folder(6, 4, 'New'));
   emit('filter_order', [0, 1, 6, 2, 3, 4, 5]);
   titles.resolve();
@@ -146,14 +142,13 @@ test('a folder made with the id of one deleted goes last, not where the deleted 
   emit('filter_delete', folder(5, 2, 'D'));
   expect(rowTitles()).toEqual(['FilterAllChats', 'A', 'B', 'C']);
 
-  // * the storage gives a new folder the highest id + 1, the deleted one's, and puts it last: no order follows
+  // Deleting the highest folder ID lets the next folder reuse it without a separate filter_order event.
   emit('filter_update', folder(5, 7, 'E'));
   await vi.waitFor(() => expect(rowTitles()).toHaveLength(5));
   expect(rowTitles()).toEqual(['FilterAllChats', 'A', 'B', 'C', 'E']);
 });
 
 test('a row drawn while a drag is being saved leaves the dragged rows where they are', async() => {
-  // * D dragged before A, as Sortable leaves the list, and the order on its way to the server
   const rows = [...document.querySelectorAll('.row-sortable')];
   rows[1].before(rows[4]);
   mocks.sortable.onSort();
@@ -164,9 +159,6 @@ test('a row drawn while a drag is being saved leaves the dragged rows where they
   expect(rowTitles()).toEqual(['FilterAllChats', 'D', 'A', 'B', 'C', 'New']);
 });
 
-// Settings -> Folders asks the server for the recommended folders on every change of a folder, and draws an answer one
-// row at a time (each row waits for its title). The section lists one answer whole: one that comes while another is
-// being drawn is not drawn beside it, and the rows shown stay until the answer to the newest ask is drawn.
 describe('the recommended folders', () => {
   const suggested = (id: number): DialogFilterSuggested => ({
     _: 'dialogFilterSuggested',
@@ -174,7 +166,6 @@ describe('the recommended folders', () => {
     description: 'Recommended ' + id
   });
   const shown = () => document.body.textContent.match(/Recommended \d+/g) ?? [];
-  // * a change of the archive folder, which has no row to draw: asked again at once
   const askAgain = () => emit('filter_update', makeDialogFilter(FOLDER_ID_ARCHIVE, 3));
 
   let answers: DeferredCall[];
@@ -212,7 +203,6 @@ describe('the recommended folders', () => {
     askAgain();
     answers[1].deferred.resolve([suggested(12), suggested(13)]);
     await pause(0);
-    // * asked again while that answer waits for its first title; this answer is late
     askAgain();
     titles.resolve();
     await pause(0);

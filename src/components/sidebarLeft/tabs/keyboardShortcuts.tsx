@@ -25,7 +25,6 @@ const KEY_LABELS: {[k: string]: {mac: string, pc: string}} = {
   minus: {mac: '−', pc: '−'}
 };
 
-// * keys along the line: the arrow toward its end goes on, the left one in a right-to-left layout
 const INLINE_KEYS: {[k: string]: () => string} = {
   next: () => I18n.isRTL() ? 'left' : 'right',
   previous: () => I18n.isRTL() ? 'right' : 'left'

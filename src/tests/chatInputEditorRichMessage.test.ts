@@ -95,8 +95,6 @@ describe('Tiptap rich-message conversion', () => {
   });
 
   test('wraps a mark that runs over several inline nodes once', () => {
-    // the server merges neighbouring equal wrappers, and an emoji alone in the first of them was
-    // lost: an edited [textBold(emoji), textBold(" A new look")] came back as textBold(" A new look")
     const emoji = {type: 'customEmoji', attrs: {documentId: '5431456208487716895', emoji: '🎨'}};
     const link = (href: string) => ({type: 'link', attrs: {href}});
     const document: JSONContent = {
@@ -133,7 +131,6 @@ describe('Tiptap rich-message conversion', () => {
     });
 
     const [spoiler, links] = blocks.filter((block) => block._ === 'pageBlockParagraph');
-    // the mark that runs the farthest goes outermost
     expect((spoiler as PageBlock.pageBlockParagraph).text).toEqual({
       _: 'textConcat',
       texts: [{
@@ -144,7 +141,6 @@ describe('Tiptap rich-message conversion', () => {
         }
       }, {_: 'textPlain', text: ' plain'}]
     });
-    // marks of the same type with other attributes stay apart
     expect((links as PageBlock.pageBlockParagraph).text).toEqual({
       _: 'textConcat',
       texts: [{
@@ -601,7 +597,6 @@ describe('Tiptap rich-message conversion', () => {
       _: 'textPlain',
       text: 'hidden'
     });
-    // layer 229: the quote says it is collapsed itself
     expect((output.blocks[4] as PageBlock.pageBlockBlockquote).pFlags.collapsed).toBeUndefined();
     expect((output.blocks[5] as PageBlock.pageBlockBlockquote).pFlags.collapsed).toBe(true);
 

@@ -3,9 +3,6 @@
 @use "../scss/variables.scss" as *;
 @use "../scss/partials/chatVariables" as *;
 
-// A rich message with nothing over it in its bubble: no reply and no name — none, or a sender's name a group shows
-// on its first message only, there but hidden on the rest (`.name` in `_chatBubble`). An ephemeral message's badge
-// prepended to the bubble (`.has-top-badge`, when it has no name to sit in) is a header too, though the name is hidden
 @mixin rich-bubble-no-header {
   :global(.bubble.hide-name:not(.is-reply):not(.has-top-badge)) &,
   :global(.bubble:not(.is-reply):not(.forwarded):not(.must-have-name):not(.is-group-first):not(.has-top-badge)) & {
@@ -20,31 +17,23 @@
   --margin-horizontal: calc(var(--padding-horizontal) * -1);
   --paddings: 1;
   --iv-font-size: calc(var(--font-size-16) * var(--iv-scale));
-  // between the buttons of a row, and above and below the row (two rows share it)
   --page-button-row-spacing: calc(.5rem * var(--iv-scale));
   font-family: var(--font-regular);
   user-select: text;
   white-space: pre-wrap;
   @include rounded-font-size(var(--iv-font-size));
-  // a custom emoji is as large as the text it stands in (a quote's, a heading's, a button's), not
-  // as the message's own text
   --custom-emoji-size: calc(1em + 4px);
-  // the custom emoji are drawn on one canvas over the whole text (its first child): it has to lie
-  // over the blocks after it that paint a fill of their own (a header cell, a button), and stay
-  // under what the message lays over the text (the spoiler overlay)
+  // the canvas of custom emoji lies over the whole text: over blocks that paint a fill of their own, under the spoiler overlay
   isolation: isolate;
 
   > :global(.custom-emoji-renderer) {
     z-index: 1;
   }
 
-  // a bubble keeps its text closer to the edges than a page or the composer does
   :global(.bubble) & {
     --padding-horizontal: .5rem;
   }
 
-  // a link button is a link too, but it paints itself (.PageButton), and so do a related article
-  // and the footer's "Wrong layout?"
   a:not(:global(.rich-button-link)):not(.RelatedArticle):not(.WrongLayout) {
     color: var(--primary-color);
   }
@@ -118,10 +107,8 @@
 
 .RichMessageWrapper {
   white-space: normal;
-  margin: -4px -8px 0; // * the opposite to `_chatBubble .message`'s top and sides
+  margin: -4px -8px 0;
 
-  // the bubble's corners by their sides, for its media to take whatever the page's own direction
-  // (`.RichMessage[dir]` below)
   --rich-corner-top-left: var(--border-start-start-radius);
   --rich-corner-top-right: var(--border-start-end-radius);
   --rich-corner-bottom-left: var(--border-end-start-radius);
@@ -134,15 +121,10 @@
     --rich-corner-bottom-right: var(--border-end-start-radius);
   }
 
-  // its text starts where a message's own does: under the message's top margin, right under a name
-  // (`.next-is-message`), its first block giving up the space a page keeps above it (`.FirstText`)
   &TextFirst {
     margin-top: 0;
   }
 
-  // media under a header (a name, a forward, a reply) stands under it as a message's photo does: the
-  // header is laid out as over a photo (`bubbles.ts`) and the message's top margin is the gap; with no
-  // header it reaches the bubble's top
   &MediaFirst {
     margin-top: 0;
 
@@ -150,22 +132,18 @@
       margin-top: -4px;
     }
 
-    // right under the badge, as an ordinary photo is (the badge has no margin below it)
     :global(.bubble.has-top-badge:not(.is-reply)) & {
       margin-top: -4px;
     }
   }
 
-  // media it ends with reaches the bubble's bottom, the time drawn over it (`timeOverMedia`), as a photo with no
-  // caption does: the message's bottom margin is given up
   &MediaLast {
     :global(.message.is-rich-bubble-end) & {
       margin-bottom: -$message-padding-bottom;
     }
   }
 
-  // a message as wide as a message gets (isRichMessageFullWidth): this asks for more width than there
-  // is, and the bubble stops at its own limit
+  // asks for more width than there is: the bubble stops at its own limit
   &Full::before {
     content: '';
     display: block;
@@ -176,7 +154,6 @@
 }
 
 @include respond-to(handhelds) {
-  // * the bubble of a message as wide as a message gets (`RichMessageBubbleLayout.fullWidth`)
   :global(.bubbles-inner .bubble.is-rich-full-width:not(.is-sponsored)) {
     width: 100%;
 
@@ -185,20 +162,16 @@
     }
 
     > :global(.bubble-content-wrapper) {
-      // Let flex sizing subtract any avatar margin from the available width.
       flex: 1 1 0;
       min-width: 0;
     }
 
-    // * the selection's checkbox moves an incoming message aside (`_chat.scss`, `.is-selecting.forwards`): it gives up
-    // * as much of its width meanwhile rather than going past the screen's edge
     :global(.bubbles.is-selecting.forwards) &:global(.is-in:not(.selection-group-incompatible)) > :global(.bubble-content-wrapper) {
       margin-inline-end: 2.5rem;
     }
   }
 }
 
-// * "Read more" of a part: a link on the next line of its text (`RichMessageBubble`)
 .RichMessageMore {
   border: 0;
   background: transparent;
@@ -221,16 +194,11 @@
   padding-inline: var(--padding-horizontal);
 }
 
-// Marks a block that hosts child page-blocks (.List, .Post content, blockquotes). It
-// neutralises the per-block .Padding gutter of the blocks nested inside, so the container's own
-// gutter isn't doubled.
 .BlockContainer {
   .Padding {
     padding-inline: 0;
   }
 
-  // a nested .BlockGutter (list / embed-post inside this container) is already indented by the
-  // container, so it uses a tighter start floor than a top-level one.
   .BlockGutter {
     --block-gutter-regular-padding-inline-start:
       calc(max(calc(.5rem * var(--iv-scale)), var(--padding-horizontal)) * 2);
@@ -238,9 +206,6 @@
   }
 }
 
-// Shared horizontal gutter for a block whose start edge carries a marker / accent bar (list
-// bullets, the embed-post border): a doubled start inset — floored so it survives the compact
-// rich-message `--padding-horizontal` — plus a single-gutter end. Used by .List and .Post.
 .BlockGutter {
   --block-gutter-padding-inline-end: var(--padding-horizontal);
   --block-gutter-regular-padding-inline-start:
@@ -259,10 +224,6 @@
   border-radius: .1666em;
 }
 
-// .Section {
-//   margin: 0 var(--margin-horizontal);
-// }
-
 .SectionName {
   padding: calc(.375rem * var(--iv-scale)) var(--padding-horizontal);
   background-color: var(--light-secondary-text-color);
@@ -280,8 +241,6 @@
   margin-inline: 0;
 }
 
-// Shared H1-H6 presentation for Instant View, rich-message bubbles and the editor. The
-// root's `--iv-scale` scales the fixed block rhythm without maintaining separate layouts.
 .Title,
 .Subtitle,
 .Header,
@@ -335,14 +294,10 @@
   padding-block: calc(.375rem * var(--iv-scale));
 }
 
-// the first block of a rich message (`RichMessageWrapperTextFirst`)
 .Blocks > .FirstText {
   padding-top: 0;
 }
 
-// The last paragraph of a rich message, which the message's time floats at the end of, as it does at the end
-// of a message's own text (`.time` + `.clearfix` in `_chatBubble`): the paragraph ends where the message does,
-// and the time's visible copy, put at the end of what holds it, at the end of the paragraph's text
 .Blocks > .TimeHost {
   padding-bottom: 0;
 }
@@ -350,7 +305,6 @@
 .TimeSlot {
   display: contents;
 
-  // the time runs the way the UI does, as in a message's own text, not the way the page does (its `dir`)
   :global(.is-rtl) .Paragraph > & > :global(.time) {
     direction: rtl;
   }
@@ -360,9 +314,6 @@
   }
 }
 
-// In a message — a bubble or the composer — a paragraph is a line of its text, as every app draws
-// one: two in a row sit as lines do, an empty one is an empty line, and the spacing around the other
-// blocks stays. A page keeps its paragraphs apart.
 .RichMessage > .Blocks,
 .RichMessage.Blocks {
   > .Paragraph:not(.Thinking) + .Paragraph:not(.Thinking) {
@@ -371,7 +322,6 @@
   }
 }
 
-// wraps the app-standard `.code` block (see pageBlockPreformatted) in the IV horizontal gutter
 .PreformattedWrapper {
   margin-block: calc(.6666rem * var(--iv-scale));
 
@@ -390,9 +340,6 @@
   }
 }
 
-// Math (Temml → MathML). Block formulas (`$$…$$`) display-centered in a horizontal scroller for
-// wide equations; inline formulas (`$x$`) flow with the surrounding text. A formula reads left to
-// right in any language; the scroller with it, so a wide one opens at its beginning.
 .MathBlockWrapper {
   margin-block: calc(.6666rem * var(--iv-scale));
   overflow-x: auto;
@@ -581,7 +528,6 @@
   @include rounded-font-size(.875em);
   max-width: 100%;
   margin: 0;
-  // padding for the .quote-like accent bar (start) and the quote glyph (end), mirroring chat quotes
   padding-block: calc(.1875rem * var(--iv-scale));
   padding-inline:
     calc(.5625rem * var(--iv-scale))
@@ -700,7 +646,6 @@
 
 .Media {
   position: relative;
-  // the media's own box: a frame (.MediaFrame) goes around it rather than eating into it
   aspect-ratio: auto var(--aspect-ratio);
   width: 100% !important;
   height: auto !important;
@@ -714,30 +659,21 @@
 
 }
 
-// a photo or a video opens in the media viewer
 .MediaViewable {
   cursor: pointer;
 }
 
-// A media box of its own (not an album's or a slideshow's item). In a bubble it sits in a frame of
-// the bubble's color, as a message's photo or video does (.bubble.photo .attachment).
 .MediaFrame {
   :global(.bubble) & {
     --media-frame-width: 1px;
     border: var(--media-frame-width) solid var(--message-background-color);
   }
 
-  // two in a row share the line between them, as an album's items do
   :global(.bubble) & + & {
     margin-top: -1px;
   }
 }
 
-// Media at the bubble's edge is cut by the bubble's own corners there, as a message's photo is
-// (`.attachment`: the corners its place in a group and the direction give), and square under a header or
-// over what the message draws below it (a caption leaves no media at the edge: `getRichMessageBubbleEdges`).
-// A slideshow and a map are cut as a whole, and a collage gives its outer items the corners (`prepareAlbum`).
-// The page lays its media out in its own direction, so the corners are handed over by their sides
 .RichMessageWrapper > .RichMessage[dir='ltr'] {
   --border-start-start-radius: var(--rich-corner-top-left);
   --border-start-end-radius: var(--rich-corner-top-right);
@@ -760,7 +696,6 @@
   }
 }
 
-// (comments under it as its footer: square, as over a photo's — `.with-replies .attachment`)
 :global(.bubble:not(.with-replies) .message.is-rich-bubble-end) .LastMedia.MediaFrame {
   --border-end-start-radius: inherit;
   --border-end-end-radius: inherit;
@@ -785,7 +720,6 @@
 
 .Post {
   position: relative;
-  // horizontal gutter comes from the shared .BlockGutter class (same logic as .List)
 
   &Border {
     position: absolute;
@@ -821,12 +755,9 @@
   position: relative;
 
   &.WithPhoto {
-    // Reserve the fixed 100px thumbnail plus the same scale-aware text gap as the
-    // regular horizontal gutter.
     padding-inline-end:
       calc(var(--padding-horizontal) + 6.25rem + 1rem * var(--iv-scale));
-    // the thumbnail is out of the flow: a short article stays as tall as it, or it runs into the
-    // next one
+    // the thumbnail is out of the flow: a short article stays as tall as it
     min-height: calc(6.25rem + 1.5rem * var(--iv-scale));
   }
 
@@ -880,29 +811,19 @@
   border-radius: var(--table-border-radius);
   padding-block: calc(.5rem * var(--iv-scale));
 
-  // Every column gets an equal share of the width, declared on its cells, so the columns stay put
-  // whatever is typed into them. A word, a number or a link longer than its cell breaks inside it
-  // (`anywhere`: the table sizes its columns by it, while `break-word` would still widen one). The
-  // layout is still the browser's own (`auto`): a column grows only for what cannot break at all —
-  // a formula (MathML does not wrap) — and the others share what is left. `--table-columns` comes
-  // from the renderer (GenericTable, the composer's TableView); without it the declaration is
-  // dropped and the columns size by content.
+  // equal column shares declared on the cells keep the columns put whatever is typed; `anywhere` (not `break-word`) lets a long word break inside its cell.
+  // `auto` layout: a column grows only for what cannot break (a formula); without `--table-columns` the columns size by content
   td,
   th {
     width: calc(100% / var(--table-columns));
     overflow-wrap: anywhere;
 
-    // monospace text (`textFixed`) too: the global `pre, code` rule's `break-word` let a long
-    // identifier widen its column and the message scroll sideways, where the composer, whose
-    // monospace is a span, wraps it
+    // monospace text too: the global `pre, code` `break-word` let a long identifier widen its column
     code {
       overflow-wrap: inherit;
     }
   }
 
-  // pageBlockTable.compact (layer 229) — half the cells' padding (tdesktop halves the vertical
-  // one; its horizontal one is already half of ours), and no minimum width or height to eat
-  // that up
   &Compact {
     --table-cell-min-height: auto;
     --table-cell-min-width: 0;
@@ -915,8 +836,6 @@
     }
   }
 
-  // a table that cannot fit — a long formula, more columns than their minimum width leaves room
-  // for — scrolls sideways
   &Wrapper {
     --table-border-radius: 10px;
     --table-cell-min-height: calc(36em / 14);
@@ -954,11 +873,7 @@
   }
 }
 
-// layer 229's buttons: rows of them (pageBlockButtonRow) and single ones inside the text
-// (textButton). A stretched row shares its width evenly; an aligned one keeps each button to its
-// label.
 .PageButtonRow {
-  // the buttons' rounding, which the composer's outline around a selected row follows
   --page-button-border-radius: 1000px;
   display: flex;
   gap: var(--page-button-row-spacing);
@@ -985,10 +900,8 @@
 
 .PageButton {
   --page-button-color: var(--primary-color);
-  // the tint lets the page show through; a host on another background names what to mix it over
   --page-button-background: color-mix(in srgb, var(--page-button-color) 12%, var(--page-button-backdrop, transparent));
   --page-button-hover-background: color-mix(in srgb, var(--page-button-color) 20%, var(--page-button-backdrop, transparent));
-  // a press ripples in the button's own colour, its text's: a filled button ripples white
   --ripple-color: color-mix(in srgb, var(--page-button-color) 20%, transparent);
 
   position: relative;
@@ -1017,8 +930,7 @@
     background-color: var(--page-button-hover-background);
   }
 
-  // what the button shows takes no press of its own: a label or an emoji laid over the ripple
-  // would catch it, and the ripple would not run
+  // what the button shows takes no press of its own: it would catch it and the ripple would not run
   > :not(:global(.c-ripple)) {
     pointer-events: none;
   }
@@ -1031,14 +943,11 @@
     white-space: nowrap;
   }
 
-  // the label's own custom emoji canvas, in the button's colour, over the button's fill: in the
-  // label of a row's button, in the button itself inside the text
   > :global(.custom-emoji-renderer),
   &Label > :global(.custom-emoji-renderer) {
     z-index: 1;
   }
 
-  // in the corner, inside the pill's rounding
   &Icon {
     position: absolute;
     top: .375rem;
@@ -1046,7 +955,6 @@
     font-size: .875rem;
   }
 
-  // the corner icon takes room on both sides, so the label stays centered and clear of it
   &WithIcon {
     padding-inline: calc(1.5rem * var(--iv-scale));
   }
@@ -1055,8 +963,6 @@
     transform: rotate(-45deg);
   }
 
-  // primary fills the button; success and danger are the plain look (the colour over a tint of
-  // it) in their own colour
   &-primary {
     --page-button-solid: var(--primary-color);
     --page-button-color: #fff;
@@ -1071,8 +977,6 @@
     }
   }
 
-  // in an incoming message (and the composer, drawn as one) a plain button is shaded the way a
-  // table's header cell is, rather than tinted: the text's own colour, the neutral ripple
   &-default {
     :global(.bubble.is-in) &,
     .RichMessage.Blocks & {
@@ -1091,8 +995,6 @@
     --page-button-color: var(--danger-color);
   }
 
-  // the link an inline link button carries: pointed at as a link is (its menu's Copy Link, a middle
-  // click, the address on hover) - the ripple gives way to it, as to any link in a button
   :global(.rich-button-link) {
     color: inherit;
   }
@@ -1101,17 +1003,14 @@
     pointer-events: auto;
   }
 
-  // a date in the label is part of it: the button's colour (the date's own link colour vanishes on
-  // a filled button), and pressing it presses the button rather than opening the date's menu
+  // a date in the label takes the button's colour and presses the button, not the date's menu
   :global(.formatted-date) {
     color: inherit;
     text-decoration: none;
     cursor: inherit;
   }
 
-  // an inline button sits in the line of the text as one piece. Its label's pieces (each styled part, an emoji, an
-  // empty anchor) go on to the next line where the line ends, as the words of a text do: kept on one, they run out of
-  // the message, where it cuts them off, or squeeze each into a column of letters
+  // the label's pieces go on to the next line as words do: kept on one, they run out of the message or squeeze into a column of letters
   &Inline {
     display: inline-flex;
     flex-wrap: wrap;
@@ -1130,7 +1029,6 @@
   }
 }
 
-// a button with no text keeps its place and what it does, but paints no fill and no ripple
 .PageButton.PageButtonEmpty {
   background-color: transparent;
 
@@ -1143,7 +1041,6 @@
   }
 }
 
-// a block that draws its custom emoji on a canvas of its own (BlockEmojiCanvas), laid over it
 .EmojiCanvasHost {
   position: relative;
 
@@ -1181,7 +1078,6 @@
   }
 }
 
-// * the light runs along the line, from the inline start
 @keyframes thinking-gradient {
   0% {
     background-position: calc(100% * var(--reflect)) 0;
@@ -1201,7 +1097,6 @@
   }
 }
 
-// * with no animations it stands, as with the system's reduce motion
 :global(body:not(.animation-level-1)) .Thinking {
   background: none;
   -webkit-text-fill-color: currentColor;
@@ -1227,17 +1122,8 @@
   --details-icon-gap: calc(.5rem * var(--iv-scale));
   --details-summary-padding-horizontal: calc(1rem * var(--iv-scale));
 
-  // margin: 0 var(--margin-horizontal);
-  // overflow: hidden;
-
   & & {
     --margin-horizontal: 0;
-    // --padding-horizontal: 0;
-
-    // .DetailsSummary,
-    // .DetailsContentInner {
-    //   padding-inline: 0;
-    // }
   }
 
   &[data-editor-open='false'] &Content {
@@ -1298,13 +1184,11 @@
 }
 
 .Map {
-  display: block; // anchor tag
-  // margin: 1em 0;
+  display: block;
   position: relative;
 
   .Media {
-    // the height its block gives the map, and no more than any other media's: a sender's `h` alone made a bubble as
-    // tall as the browser lays out, and the messages after it out of reach. The map's frame is its link, not this box
+    // bounded like any other media: a sender's `h` alone made a bubble as tall as the browser lays out. The map's frame is its link, not this box
     max-height: min(var(--max-height, 400px), var(--iv-media-max-height));
   }
 
@@ -1337,7 +1221,6 @@
 }
 
 .Collage {
-  // prepareAlbum rounds the outer corners by these; in a bubble they would be the bubble's own
   --border-start-start-radius: 0px;
   --border-start-end-radius: 0px;
   --border-end-start-radius: 0px;
@@ -1345,8 +1228,6 @@
   position: relative;
   overflow: hidden;
 
-  // * more items than an album holds, laid out an album at a time under one another (prepareAlbum): each part is
-  // * held to a media's height, the whole is as tall as they are
   &Stacked {
     max-height: none;
   }
@@ -1377,8 +1258,7 @@
     width: 100%;
   }
 
-  // the media's own shape (the frame's --aspect-ratio), as large as the box allows: the media
-  // viewer opens from this rect, so it has to be the picture and not the whole box
+  // the viewer opens from this rect, so it has to be the picture and not the whole box
   > :global(.media-container-aspecter) {
     aspect-ratio: var(--aspect-ratio);
     height: auto !important;

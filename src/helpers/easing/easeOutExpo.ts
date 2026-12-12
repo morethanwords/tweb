@@ -1,4 +1,3 @@
-// https://spicyyoghurt.com/tools/easing-functions
 export default function easeOutExpo(t: number, b: number, c: number, d: number) {
   return t >= d ? b + c : easeOutExpoApply(t / d, c) + b;
 }

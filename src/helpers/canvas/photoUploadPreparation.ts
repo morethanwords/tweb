@@ -20,7 +20,6 @@ export function isValidPhotoDimensions(width: number, height: number) {
   return width > 0 && height > 0 && width <= 20 * height && height <= 20 * width;
 }
 
-/** Preserve small photos; resize oversized ones and compress heavy lossless uploads. */
 export default function photoUploadPreparation(
   width: number,
   height: number,
@@ -41,7 +40,6 @@ export default function photoUploadPreparation(
   };
 }
 
-/** A photo drawn as `photoUploadPreparation` says; a result still over the size budget is encoded once more, compressed. */
 export async function encodePreparedPhoto(
   media: CanvasImageSource,
   preparation: NonNullable<ReturnType<typeof photoUploadPreparation>>,

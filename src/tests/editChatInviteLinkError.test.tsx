@@ -32,7 +32,6 @@ vi.mock('@lib/rootScope', () => ({default: {
   addEventListener: vi.fn((name: string, listener: (...args: any[]) => void) => mocks.listeners[name] = listener),
   removeEventListener: vi.fn()
 }}));
-// * a date shown as the timestamp it is of
 vi.mock('@helpers/date', async(importOriginal) => {
   const {textSpan} = await import('@/tests/helpers/domMocks');
   return {
@@ -49,7 +48,6 @@ vi.mock('@lib/langPack', async() => ({
 let EditChatInviteLink: typeof import('@components/sidebarRight/tabs/editChatInviteLink')['default'];
 // * the tab's graph wants the browser APIs jsdom lacks on import
 beforeAll(async() => {
-  // * the device's clock an hour ahead of the server's, as the worker found out
   mocks.serverTimeOffset = -HOUR;
   stubBrowserGlobals();
   EditChatInviteLink = (await import('@components/sidebarRight/tabs/editChatInviteLink')).default;
@@ -68,7 +66,6 @@ const unmount = () => {
   document.body.replaceChildren();
 };
 
-// * the screen of a new link of a group, or of the link given (`invite`) of a group or a channel
 const mount = async({invite, isBroadcast = false}: {invite?: any, isBroadcast?: boolean} = {}) => {
   unmount();
   exportChatInvite = vi.fn();
@@ -103,7 +100,6 @@ afterEach(() => {
 
 const confirmButton = () => mocks.tab.content.querySelector('.btn-corner') as HTMLButtonElement;
 
-// * a link the server refused left the save button spinning for good, with no word of what happened
 test('a link the server refuses brings the button back and says so', async() => {
   await mount();
   exportChatInvite.mockRejectedValue({type: 'USAGE_LIMIT_INVALID'});
@@ -128,7 +124,6 @@ test('a link the server takes closes the screen with it', async() => {
   expect(mocks.toastNew).not.toHaveBeenCalled();
 });
 
-// * an account switch drops the answer of the session it left: nothing to say about it over the next account
 test('a save its session left is not shown as an error', async() => {
   await mount();
   exportChatInvite.mockRejectedValue({type: 'MIDDLEWARE'});
@@ -139,8 +134,6 @@ test('a save its session left is not shown as an error', async() => {
   expect(mocks.tab.close).not.toHaveBeenCalled();
 });
 
-// * the switch for admin approval is drawn for a channel's links only, but a group's link can have approval from another
-// * app: an edit of anything else about it must not open the group to everyone holding it
 describe('an edit of a link that asks an admin to approve each join', () => {
   const invite = {
     _: 'chatInviteExported',
@@ -171,9 +164,7 @@ describe('an edit of a link that asks an admin to approve each join', () => {
   });
 });
 
-// * the screen showed what was left of the limit (10 - 7) and saved that as the whole limit
 test('saving an invite link that was not touched keeps its whole usage limit', async() => {
-  // * the number field measures its text
   vi.mocked(HTMLCanvasElement.prototype.getContext).mockReturnValue({font: '', measureText: () => ({width: 10})} as any);
   const invite = {_: 'chatInviteExported', link: 'https://t.me/+x', usage_limit: 10, usage: 7};
   await mount({invite});
@@ -184,15 +175,8 @@ test('saving an invite link that was not touched keeps its whole usage limit', a
   expect(editExportedChatInvite.mock.calls[0][0]).toMatchObject({link: invite.link, usageLimit: invite.usage_limit});
 });
 
-/*
- * Every date of the screen is the server's - the expiry it is opened with, the one it saves and the one it shows: an
- * edited link keeps the expiry the server's clock has not reached, and "in an hour" is an hour by the server's clock,
- * shown as the date that is saved, whatever this device's clock says (an hour ahead of the server's here).
- */
 describe('the expiry, by the server\'s clock', () => {
-  // * the expiry slider is the first range of the screen: 1 hour, 1 day, 1 week, never
   const expiry = () => mocks.tab.content.querySelector('input[type="range"]') as HTMLInputElement;
-  /** the row of the expiry's date, which opens the date picker */
   const expiryRow = () => {
     const range = expiry().closest('.range-steps-selector');
     return Array.from((mocks.tab.content as HTMLElement).querySelectorAll<HTMLElement>('.row'))
@@ -200,7 +184,6 @@ describe('the expiry, by the server\'s clock', () => {
   };
   const expiryTitle = () => expiryRow().querySelector('.row-title-right').textContent;
 
-  // * the screen of a new link, unless a test opens another
   beforeEach(() => mount());
 
   test('an edited link keeps the one the server\'s clock has not reached', async() => {
@@ -210,12 +193,10 @@ describe('the expiry, by the server\'s clock', () => {
     expect(editExportedChatInvite.mock.calls[0][0].expireDate).toBe(SERVER_NOW + HOUR / 2);
   });
 
-  /** "in an hour", the first step */
   const chooseAnHour = () => {
     expiry().value = '0';
     expiry().dispatchEvent(new Event('input'));
   };
-  /** the expiry the new link was saved with */
   const save = async() => {
     exportChatInvite.mockResolvedValue({_: 'chatInviteExported'});
     simulateClickEvent(confirmButton());
@@ -229,7 +210,6 @@ describe('the expiry, by the server\'s clock', () => {
     expect(await save()).toBe(SERVER_NOW + HOUR);
   });
 
-  /** "in an hour", chosen two hours ago */
   const chooseAnHourLongAgo = () => {
     chooseAnHour();
     setDeviceClock(SERVER_NOW - mocks.serverTimeOffset + 2 * HOUR);
@@ -240,7 +220,6 @@ describe('the expiry, by the server\'s clock', () => {
     expect(await save()).toBe(SERVER_NOW + 3 * HOUR);
   });
 
-  // * and shown so: the screen stays for another try
   test('a period chosen so long ago that it is over is shown from now again when the server refuses the link', async() => {
     chooseAnHourLongAgo();
     exportChatInvite.mockRejectedValue({type: 'USAGE_LIMIT_INVALID'});
@@ -249,7 +228,6 @@ describe('the expiry, by the server\'s clock', () => {
     expect(expiryTitle()).toBe('' + (SERVER_NOW + 3 * HOUR));
   });
 
-  // * the picker opens on the expiry shown, and one confirmed as it is would be saved as a date of its own
   test('a period chosen so long ago that it is over is from now again in the date picker too, and shown so', async() => {
     chooseAnHourLongAgo();
     expiryRow().click();
@@ -257,7 +235,6 @@ describe('the expiry, by the server\'s clock', () => {
     expect(expiryTitle()).toBe('' + (SERVER_NOW + 3 * HOUR));
   });
 
-  // * the picker gives back the minute: confirmed as it opened, the expiry is not cut back to a moment already over
   test('a period in its last minute, confirmed unchanged in the date picker, keeps its second', async() => {
     setDeviceClock(SERVER_NOW + 45 - mocks.serverTimeOffset);
     chooseAnHour();
@@ -271,7 +248,6 @@ describe('the expiry, by the server\'s clock', () => {
   test('the one shown is saved though the clock is set right in between', async() => {
     chooseAnHour();
     const shown = expiryTitle();
-    // * (a client with no copy of the clock offset hears nothing of it)
     mocks.listeners['server_time_offset']?.(mocks.serverTimeOffset + 600);
     expect('' + await save()).toBe(shown);
     mocks.listeners['server_time_offset']?.(mocks.serverTimeOffset);

@@ -4,10 +4,6 @@ import {makeMessageContextMenuButtons} from '@/tests/helpers/messageContextMenu'
 import {ChatType} from '@components/chat/chatType';
 import type {Message} from '@layer';
 
-/**
- * The menu of a message of my own with text, in a section of the given type whose composer exists (the pinned list
- * keeps the composer's element, only hidden under its "Unpin all" bar), where I can send and may edit the message
- */
 async function verifiedButtons(type: ChatType) {
   const message = {
     _: 'message',

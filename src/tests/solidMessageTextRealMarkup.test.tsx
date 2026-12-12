@@ -5,19 +5,6 @@ import {batch, createSignal} from 'solid-js';
 import {render} from 'solid-js/web';
 import wrapMessageEntities from '@lib/richTextProcessor/wrapMessageEntities';
 
-/**
- * The incremental renderer in `solidMessageText` reaches into the DOM that
- * `wrapRichText` produced — `pre` / `.spoiler` / `blockquote.quote-block`, looked up by
- * selector and by ordinal, then written through `code` / `.spoiler-text`. Every other suite
- * around that code replaces `wrapRichText` with a simplified stand-in, so those assumptions
- * are only ever checked against a second implementation of them.
- *
- * This suite deliberately runs the real renderer: it pins the markup contract the
- * incremental paths depend on, and streams each structural entity through them so a
- * change on either side of the seam fails here instead of silently degrading playback
- * into full re-renders (or, worse, writing into the wrong node).
- */
-
 let SolidInlineText: typeof SolidInlineTextType;
 
 beforeAll(async() => {
@@ -116,7 +103,6 @@ describe('solid message text against the real wrapRichText markup', () => {
     ]);
     const harness = mount(source, 16);
 
-    // `tryExtendStableStructuralEntity` writes the streamed suffix into these nodes.
     const pre = harness.root.querySelector('pre');
     expect(pre).not.toBeNull();
     expect(pre.querySelector('code')).not.toBeNull();
@@ -131,8 +117,7 @@ describe('solid message text against the real wrapRichText markup', () => {
     expect(quote).not.toBeNull();
     expect(quote.textContent).toContain('cited');
 
-    // The ordinal lookup counts entities of one kind and indexes the same-kind DOM query,
-    // so the renderer must emit exactly one wrapper per structural entity.
+    // The incremental renderer indexes wrappers by entity ordinal, so wrapRichText must emit exactly one wrapper per structural entity.
     expect(harness.root.querySelectorAll('pre')).toHaveLength(1);
     expect(harness.root.querySelectorAll('.spoiler')).toHaveLength(1);
     expect(harness.root.querySelectorAll('blockquote.quote-block')).toHaveLength(1);
@@ -231,10 +216,6 @@ describe('solid message text against the real wrapRichText markup', () => {
   });
 
   test('never splits a structural entity across a chunk boundary', () => {
-    // The ordinal lookup only holds while one entity owns exactly one wrapper. Two guards
-    // keep that true when a rewrite lands mid-entity — the non-splittable rule pulls the
-    // dirty start back to the entity, and `tryTruncateChunk` refuses to cut a wrapper it
-    // cannot address — so this pins the outcome rather than either mechanism.
     const harness = mount(textWithEntities('lead hidden', [
       {_: 'messageEntitySpoiler', offset: 5, length: 6}
     ]), 11);
@@ -288,7 +269,6 @@ test.each([false, true])('keeps the separator before the supplied middle quote (
   harness.dispose();
 });
 
-// wrapRichText draws a quote's closing line break only while no text follows the quote
 describe('a streamed quote that closes with a line break draws as a fresh one', () => {
   const message = (text: string, entities: TextWithEntities['entities']) =>
     textWithEntities(text, wrapMessageEntities(text, entities).totalEntities);
@@ -322,7 +302,6 @@ describe('a streamed quote that closes with a line break draws as a fresh one', 
       {_: 'messageEntityBold', offset: 4, length: 4},
       {_: 'messageEntityItalic', offset: 5, length: 1}
     ])],
-    // the entities the API sent alone, no line break among them: wrapRichText keeps the break
     ['without line break entities', textWithEntities('quote\nz', [quote(0, 6)])]
   ])('%s', (_name, source) => {
     expect(draw(source, true)).toEqual(draw(source, false));
@@ -347,8 +326,6 @@ describe('a streamed quote that closes with a line break draws as a fresh one', 
   });
 });
 
-// A quote, a spoiler or a code block that grows is drawn on in place; a link drawn around it goes where a freshly drawn
-// copy of the same text does, asking first as that one would
 describe('a streamed link around a growing entity', () => {
   const links = (root: Element) => Array.from(root.querySelectorAll('a')).map((a) => [a.getAttribute('href'), a.getAttribute('onclick')]);
 
@@ -374,7 +351,7 @@ describe('a streamed link around a growing entity', () => {
 
   test.each<[MessageEntity['_'], number]>([
     ['messageEntityBlockquote', 0],
-    ['messageEntityBlockquote', 4], // a link over the quote, starting where it does
+    ['messageEntityBlockquote', 4],
     ['messageEntitySpoiler', 0],
     ['messageEntityPre', 0]
   ])('around a growing %s (from %i)', (inner, linkOffset) => {

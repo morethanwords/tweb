@@ -26,15 +26,8 @@ import type {MockBotMode, MockWalletMode} from '@lib/widgetSandbox/mockBot';
 import type {WidgetMessageKind} from 'widget-sandbox/shared/sdk-policy';
 import toArray from '@helpers/array/toArray';
 
-/**
- * Dev-only console helpers for widgets (`await widgetSandbox()` on a dev server or the authorized
- * preview): fixture widgets are shown in real bubbles of the open chat, as messages nobody sent.
- */
-
 type InjectOptions = {
-  /** As your messages instead of the peer's. */
   out?: boolean,
-  /** The size the widget is sent with, in pixels: without one it fills the bubble and takes its content's height. */
   width?: number,
   height?: number
 };
@@ -43,7 +36,6 @@ type FakeBubble = HTMLElement & {middlewareHelper: MiddlewareHelper};
 
 let fakeMid = -1e9;
 
-/** Every fixture for nothing, a whole group for its name (`compat`, `showcase`, `attacks`), else the names. */
 function resolveFixtures(names?: string | string[]) {
   const all = listWidgetFixtures();
   if(names === undefined) return all;
@@ -53,11 +45,6 @@ function resolveFixtures(names?: string | string[]) {
   });
 }
 
-/**
- * A bubble the chat draws the way it draws any message, with the fixture's widget over a caption naming it.
- * Nothing is stored or sent, and its middleware is the chat's (`middleware`): re-rendering or leaving the chat
- * drops the bubble and stops the widget.
- */
 async function renderWidgetBubble(chat: Chat, middleware: Middleware, name: string, title: string, options: InjectOptions) {
   const message = {
     _: 'message',
@@ -76,10 +63,6 @@ async function renderWidgetBubble(chat: Chat, middleware: Middleware, name: stri
   return bubble as FakeBubble;
 }
 
-/**
- * Previous / next under a lone widget, where a bot's inline buttons sit under its message; the arrows mirror with the
- * row right to left (iconsReverse), and the fixtures' names stay left to right.
- */
 function addFlipButtons(bubble: FakeBubble, names: string[], index: number, flip: (index: number) => void) {
   const contentWrapper = bubble.querySelector('.bubble-content-wrapper');
   if(!contentWrapper) return;
@@ -106,11 +89,6 @@ function addFlipButtons(bubble: FakeBubble, names: string[], index: number, flip
   contentWrapper.append(markup);
 }
 
-/**
- * Renders messages with the fixture widgets into the open chat, as the peer's (or, with `out`, as yours):
- * every fixture when called with nothing, a group by its name, or the named ones. A lone widget gets
- * previous / next buttons that flip its bubble through all the fixtures.
- */
 export async function inject(names?: string | string[], options: InjectOptions = {}) {
   const chat = hotReloadGuard.appImManager.chat;
   if(!chat?.peerId) throw new Error('open a chat first');
@@ -171,11 +149,6 @@ export async function inject(names?: string | string[], options: InjectOptions =
 const loadSandbox = () => import('@components/widgetSandbox/sandbox');
 const loadBench = () => import('@lib/widgetSandbox/bench');
 
-/**
- * Where the bench's widgets run when a script drives it: over the lower half of the window the app is shown in (its
- * Document PiP one when it is there: a tab out of sight would throttle the frames measured), in the grid the bench
- * lays them out in.
- */
 function benchBox() {
   const container = appendToOverlayRoot();
   container.style.cssText = 'position:fixed;inset:50vh 0 0;z-index:2000000;pointer-events:none';
@@ -194,10 +167,6 @@ async function bench(options: Omit<BenchOptions, 'container'> = {}) {
 
 let keptWidgets: {modeId: string, add: (count: number) => Promise<string[]>, stop: () => Promise<void>, container: HTMLElement};
 
-/**
- * `count` more widgets of the bench kept running on `modeId` until `dropBenchWidgets` (memory measured from outside);
- * resolves with the ones that died.
- */
 async function keepBenchWidgets(modeId: string, count: number) {
   if(keptWidgets?.modeId !== modeId) {
     await dropBenchWidgets();
@@ -218,40 +187,26 @@ async function dropBenchWidgets() {
 export default {
   listFixtures: listWidgetFixtures,
   inject,
-  /** The widget sandbox over the running app (`?widgets=1` opens it on its own); `hide` closes it. */
   show: async() => (await loadSandbox()).showWidgetSandbox(),
   hide: async() => (await loadSandbox()).hideWidgetSandbox(),
-  /** In the sandbox: shows a widget by fixture name, or scrolls to it in the `all` view. */
   open: async(name: string) => (await loadSandbox()).openWidget(name),
   setView: async(view: 'one' | 'all') => (await loadSandbox()).setWidgetSandboxView(view),
-  /** What widgets asked the client for (links, haptics) while the sandbox was open, newest first. */
   actions: async() => (await loadSandbox()).actions(),
-  /** The same as the widgets gave them since the last call, oldest first. */
   takeActionLog: async() => (await loadSandbox()).takeActionLog(),
-  /** Lays the sandbox's widgets out at `width` CSS px (none: a message's width). */
   setWidth: async(width?: number) => (await loadSandbox()).setWidgetSandboxWidth(width),
   setTheme: async(scheme: 'light' | 'dark') => (await loadSandbox()).setWidgetSandboxTheme(scheme),
-  /** `corner`: the time over the widgets' bottom corner, which they are told of (the content safe area); `none`. */
   setTime: async(where: 'none' | 'corner') => (await loadSandbox()).setWidgetSandboxTime(where),
-  /** The kind of message the sandbox's widgets are in (their flags: `private`, `copy`, `preview`, …); they start again. */
   setMessageKind: async(kind: WidgetMessageKind) => (await import('@lib/widgetSandbox/mockBot')).setMockMessageKind(kind),
-  /** How the mock bot answers: `bot`, or a client's failure (`TIMEOUT`, `RATE_LIMITED`, `FAILED`). */
   setBotMode: async(mode: MockBotMode) => (await import('@lib/widgetSandbox/mockBot')).setMockBotMode(mode),
-  /** The user's Gram Wallet: `none` (the widgets start again without it), or how its window ends: `confirm`, `REJECTED`, `BAD_REQUEST`. */
   setWalletMode: async(mode: MockWalletMode) => (await import('@lib/widgetSandbox/mockBot')).setMockWalletMode(mode),
-  /** The requests the sandbox's widgets sent the mock bot, newest first, and what came back. */
   botRequests: async() => (await import('@lib/widgetSandbox/mockBot')).mockBotRequests(),
   setRenderer: (kind: WidgetRendererKind) => setWidgetRendererKind(kind),
   getRenderer: () => widgetRendererKind(),
-  /** `auto` (what users get), `sab` or `frame`; `getTransport` says which one a widget started now gets. */
   setTransport: (transport: WidgetTransportChoice) => setWidgetTransport(transport),
   getTransport: () => resolveWidgetTransport(),
-  /** `worker`: `auto`, `jspi` or `asyncify`; `getSuspend` says which one an engine started now gets. */
   setSuspend: (choice: WidgetSuspendChoice) => setWidgetSuspend(choice),
   getSuspend: () => resolveWidgetSuspend(),
-  /** `worker`: how many engine workers at most, `auto`, `1` or `2`. */
   setEngines: (choice: WidgetEngineCountChoice) => setWidgetEngineCount(choice),
-  /** The engines this page can run, measured against each other (lib/widgetSandbox/bench.ts; the sandbox's Bench view). */
   bench,
   listBenchModes: async() => (await loadBench()).listBenchModes(),
   keepBenchWidgets,

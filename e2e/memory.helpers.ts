@@ -2,21 +2,9 @@ import {Browser, CDPSession, Page} from '@playwright/test';
 import pause from '@helpers/schedulers/pause';
 
 /*
- * What a tab costs, measured from outside it.
- *
- * Inside the page only the main isolate's heap is readable (`performance.memory` is window-only),
- * while Chrome charges the tab for every SharedWorker it hosts in the same renderer - the MTProto
- * worker, the crypto and lottie pools - and for what no JavaScript heap shows at all: Blink's DOM
- * (Oilpan), ArrayBuffers and wasm memories (PartitionAlloc), shared memory. The browser's DevTools
- * protocol sees all of it:
- * - every isolate's JS heap: attach to each page / worker target and ask `Runtime.getHeapUsage`;
- * - the renderer's memory by allocator: a memory-infra dump, the same one chrome://tracing records;
- * - the DOM's own counters: `Memory.getDOMCounters`.
- * Plus the app's own counts (`memoryReport()`), which say which of its structures hold the memory.
- *
- * Below the probe, the page that session is played in (BarePage, which no DevTools client watches the network
- * of), and the session memorySoakApp.spec.ts plays: conversations scrolled through, the emoji and sticker panels,
- * the profile sidebar - each round ending where it started.
+ * What a tab costs, measured from outside it: `performance.memory` sees the main isolate only, while Chrome charges the
+ * tab for every SharedWorker in its renderer and for memory no JS heap shows. The DevTools protocol sees all of it:
+ * each isolate's heap (`Runtime.getHeapUsage`), the renderer by allocator (a memory-infra dump) and the DOM's counters.
  */
 
 export type IsolateHeap = {kind: string, url: string, used: number, total: number, backing: number};
@@ -24,9 +12,7 @@ export type IsolateHeap = {kind: string, url: string, used: number, total: numbe
 export type ProcessMemory = {
   pid: number,
   footprint: number,
-  // * top-level allocators of the memory-infra dump: v8, blink_gc, partition_alloc, malloc, ...
   allocators: Record<string, number>,
-  // * the records a DevTools client watching the network keeps of the requests made in this renderer (see BarePage)
   inspectorRecords: number
 };
 
@@ -34,7 +20,6 @@ export type MemoryCheckpoint = {
   label: string,
   at: number,
   isolates: IsolateHeap[],
-  // * JS heap per kind of isolate, summed over a pool's members
   heaps: Record<string, number>,
   dom: {documents: number, nodes: number, jsEventListeners: number},
   process?: ProcessMemory,
@@ -42,15 +27,12 @@ export type MemoryCheckpoint = {
 };
 
 const MB = 1024 * 1024;
-// * the inspector's record of one request, an Oilpan object: named in a detailed dump with its GCInfo index
 const INSPECTOR_RECORD = /\/types\/blink::NetworkResourcesData::ResourceData \(0x[0-9a-f]+\)$/;
 const ALLOCATORS = ['v8', 'blink_gc', 'partition_alloc', 'malloc', 'shared_memory', 'cc', 'gpu', 'canvas', 'skia', 'web_cache', 'font_caches', 'discardable'];
 
-// * which of the app's threads a target is, by the script it runs
 const kindOf = (type: string, url: string) => {
   if(type === 'page') return 'page';
   if(type === 'service_worker') return 'sw';
-  // * `index.worker.ts?worker_file` in dev, `index.worker-<hash>.js` built - the part before the dot
   const name = (url.split('?')[0].split('/').pop() || '').split('.')[0];
   if(name === 'index') return 'mtproto';
   if(name === 'tlottie') return 'lottie';
@@ -59,14 +41,12 @@ const kindOf = (type: string, url: string) => {
 
 export const formatMB = (bytes: number) => (bytes / MB).toFixed(1);
 
-// * the failure of a target that is not there any more: no retry brings it back
 class TargetGoneError extends Error {}
 
-// * Targets reached through a CDP session of the browser's: Playwright's own API has no handle on a SharedWorker at
-// * all, nor on a page of a browser context it did not make. Not flattened, so the messages go through
-// * `sendMessageToTarget`. A command waits for its answer a limited time, and no longer than its target is there
+// Targets reached through a CDP session of the browser's: Playwright's own API has no handle on a SharedWorker, nor on
+// a page of a browser context it did not make. Not flattened, so the messages go through `sendMessageToTarget`.
 class TargetLink {
-  private sessions = new Map<string, string>(); // targetId -> sessionId
+  private sessions = new Map<string, string>();
   private replies = new Map<number, {sessionId: string, settle: (message: any) => void}>();
   private lastId = 0;
 
@@ -97,7 +77,6 @@ class TargetLink {
     return new TargetLink(await browser.newBrowserCDPSession());
   }
 
-  // * one deadline for all of a command: attaching to the target, handing the message over, the answer
   public async send<T = any>(targetId: string, method: string, params: object = {}, timeout = 15000): Promise<T> {
     const id = ++this.lastId;
     let timer: ReturnType<typeof setTimeout>;
@@ -105,7 +84,6 @@ class TargetLink {
       timer = setTimeout(() => reject(new Error(`${method} on ${targetId}: no answer in ${timeout} ms`)), timeout);
     });
     const exchange = this.exchange<T>(id, targetId, method, params, Date.now() + timeout);
-    // * what fails after the deadline fails unheard
     exchange.catch(() => {});
     try {
       return await Promise.race([exchange, expired]);
@@ -127,7 +105,6 @@ class TargetLink {
       this.sessions.set(targetId, sessionId);
     }
 
-    // * the command was given up while attaching: it is not sent at all
     if(Date.now() >= deadline) {
       throw new Error(`${method} on ${targetId}: expired`);
     }
@@ -138,12 +115,11 @@ class TargetLink {
         reject(new (message.gone ? TargetGoneError : Error)(`${method} on ${targetId}: ${message.error.message}`)) :
         resolve(message.result)
     }));
-    // * the target may go away before the message is even taken, failing the answer before anything waits for it
+    // A detached target can reject the reply before the CDP send returns and anyone awaits the reply.
     reply.catch(() => {});
     try {
       await this.cdp.send('Target.sendMessageToTarget', {sessionId, message: JSON.stringify({id, method, params})});
     } catch(err) {
-      // * not taken: there is no session to the target any more, and nothing will answer it
       this.replies.delete(id);
       throw new TargetGoneError(`${method} on ${targetId}: ${(err as Error).message}`);
     }
@@ -152,7 +128,6 @@ class TargetLink {
   }
 }
 
-// * what a probe needs of the page it measures: a Playwright page or a BarePage
 type ProbedPage = {
   title(): Promise<string>,
   evaluate<R>(pageFunction: () => R | Promise<R>): Promise<R>
@@ -160,9 +135,8 @@ type ProbedPage = {
 
 export class MemoryProbe {
   private link: TargetLink;
-  // * the page's own target, which its DOM counters are read from
   private pageTargetId: string;
-  private blobKinds = new Map<string, string>(); // targetId -> kind
+  private blobKinds = new Map<string, string>();
 
   private constructor(private page: ProbedPage) {}
 
@@ -180,12 +154,10 @@ export class MemoryProbe {
     return probe;
   }
 
-  // * The app's own targets only: the page and the workers of its origin - by URL, or by a blob of it:
-  // * every member of the crypto and lottie pools but the first runs from a blob the MTProto worker
-  // * minted (registerThreadedWorker)
+  // The app's own targets only: the page and the workers of its origin, by URL or by a blob (every member of the
+  // crypto and lottie pools but the first runs from a blob the MTProto worker minted).
   private async targets() {
     const {targetInfos} = await this.link.cdp.send('Target.getTargets');
-    // * where the page is now, as its own target says: not where it was sent, if a redirect moved it
     const origin = new URL(targetInfos.find(({targetId}) => targetId === this.pageTargetId).url).origin;
     return targetInfos.filter((target) => {
       return ['page', 'shared_worker', 'worker', 'service_worker'].includes(target.type) &&
@@ -193,7 +165,6 @@ export class MemoryProbe {
     });
   }
 
-  // * A blob says nothing of what it runs, so the worker is asked: each pool mounts its message port
   private async kindOfTarget(target: {targetId: string, type: string, url: string}) {
     if(!target.url.startsWith('blob:')) {
       return kindOf(target.type, target.url);
@@ -211,9 +182,8 @@ export class MemoryProbe {
     return kind;
   }
 
-  // * Workers come and go (a spoiler worker leaves with its last spoiler): one that vanished between
-  // * listing and asking is skipped. One still there that did not answer fails the measurement - a
-  // * missing reading would pass for memory that did not grow
+  // Workers come and go: one that vanished between listing and asking is skipped, but one still there that did not
+  // answer fails the measurement: a missing reading would pass for memory that did not grow.
   private async forEachTarget<T>(callback: (target: {targetId: string, type: string, url: string}) => Promise<T>) {
     const results: T[] = [];
     for(const target of await this.targets()) {
@@ -232,8 +202,8 @@ export class MemoryProbe {
     return results;
   }
 
-  // * Twice: the first pass can leave finalizers whose work frees more on the second
   public async collectGarbage() {
+    // The first GC pass can leave finalizers that make more memory collectible on the second pass.
     for(let i = 0; i < 2; ++i) {
       await this.forEachTarget((target) => this.link.send(target.targetId, 'HeapProfiler.collectGarbage'));
     }
@@ -252,7 +222,6 @@ export class MemoryProbe {
     });
   }
 
-  // * One memory-infra dump of every process; the page's renderer is the one labelled with its title
   public async processMemory(): Promise<ProcessMemory> {
     const events: any[] = [];
     const onData = ({value}: {value: any[]}) => events.push(...value);
@@ -279,7 +248,7 @@ export class MemoryProbe {
     const dumps = new Map<number, {totals?: any, allocators?: any}>();
     for(const event of events) {
       if(event.ph === 'M' && event.name === 'process_labels') labels.set(event.pid, String(event.args?.labels || ''));
-      // * totals and allocators can arrive in separate events for one process - keep the last of each
+      // CDP can send totals and allocator records in separate events for the same process, so retain the latest of each.
       const dump = event.ph === 'v' && event.args?.dumps;
       if(dump) {
         const entry = dumps.get(event.pid) || {};
@@ -331,7 +300,6 @@ export class MemoryProbe {
   }
 }
 
-// * One line per checkpoint: what a person reads to see where it went
 export function describeCheckpoint(checkpoint: MemoryCheckpoint) {
   const heaps = Object.entries(checkpoint.heaps)
   .sort(([, a], [, b]) => b - a)
@@ -350,14 +318,11 @@ export function describeCheckpoint(checkpoint: MemoryCheckpoint) {
 }
 
 /*
- * A page Playwright does not drive. Playwright turns the DevTools Network domain on for every page it drives, and
- * the inspector then keeps a record of each request the page makes for as long as the document lives - and, when
- * an image the page loaded is collected, a copy of its bytes in that record (base64, in the renderer's
- * `partition_alloc`). An app that shows a few hundred images a round grows by tens of MB a round that way, which
- * a tab nobody inspects never does. So the page measured is opened in a browser context of its own over the
- * browser's CDP session - Playwright lets go of the targets of a context it did not make - and driven by hand:
- * scripts by `Runtime.evaluate`, clicks and keys by `Input`. What it offers is the part of Playwright's page the
- * session below uses, with the same meaning.
+ * A page Playwright does not drive: Playwright turns the DevTools Network domain on for every page it drives, and the
+ * inspector then keeps a copy of the bytes of every image the page loaded (in the renderer's `partition_alloc`),
+ * growing an image-heavy app by tens of MB a round. So the page measured is opened in a browser context of its own
+ * over the browser's CDP session and driven by hand (`Runtime.evaluate`, `Input`); it offers the part of Playwright's
+ * page the session uses, with the same meaning.
  */
 export class BarePage {
   private link: TargetLink;
@@ -375,14 +340,12 @@ export class BarePage {
     page.link = await TargetLink.open(browser);
     ({browserContextId: page.contextId} = await page.link.cdp.send('Target.createBrowserContext', {}));
     ({targetId: page.targetId} = await page.link.cdp.send('Target.createTarget', {url: 'about:blank', browserContextId: page.contextId}));
-    // * as Playwright sets up the pages it drives: the size, a focused window, the browser it says it is
     await page.send('Emulation.setDeviceMetricsOverride', {...viewport, deviceScaleFactor: 1, mobile: false});
     await page.send('Emulation.setFocusEmulationEnabled', {enabled: true});
     if(userAgent) await page.send('Emulation.setUserAgentOverride', {userAgent});
     return page;
   }
 
-  // * a page that stops answering - crashed, or gone - fails the call rather than the whole test's time
   private send<T = any>(method: string, params: object = {}, timeout = 60_000): Promise<T> {
     return this.link.send<T>(this.targetId, method, params, timeout);
   }
@@ -404,7 +367,7 @@ export class BarePage {
     return this.evaluate(() => document.title);
   }
 
-  // * the function runs in the page from its source, as Playwright's does: it can use nothing but its argument
+  // Pass captured values through `arg` because the function runs from serialized source in the page.
   public evaluate<R, A = undefined>(pageFunction: (arg: A) => R | Promise<R>, arg?: A): Promise<R> {
     return this.evaluateWithin(pageFunction, arg);
   }
@@ -423,8 +386,7 @@ export class BarePage {
     return result.value;
   }
 
-  // * What `read` gives once it gives anything, asked every 100 ms, each time for no longer than the time left. A read
-  // * that fails counts as not yet - the document may be changing under it - unless the page itself is gone
+  // What `read` gives once it gives anything, asked every 100 ms; a read that fails counts as not yet unless the page itself is gone.
   private async poll<T>(read: (timeout: number) => Promise<T>, timeout: number, what: string) {
     const end = Date.now() + timeout;
     for(;;) {
@@ -452,7 +414,6 @@ export class BarePage {
     return pause(ms);
   }
 
-  // * where a click on the first match lands, and whether the match is what takes it there - not a plate over it
   private aim(selector: string, timeout?: number) {
     return this.evaluateWithin((selector) => {
       const element = document.querySelector(selector);
@@ -471,7 +432,6 @@ export class BarePage {
     const locator = {
       first: () => locator,
       isVisible: async() => !!(await this.aim(selector)),
-      // * a real click, as a person's: a trial only tells whether it would land
       click: async({trial = false, timeout = 30_000}: {trial?: boolean, timeout?: number} = {}) => {
         const aim = await this.poll(async(within) => {
           const aim = await this.aim(selector, within);
@@ -506,7 +466,6 @@ export class BarePage {
   };
 }
 
-// * The conversations a session goes through: the first rows of the chat list
 export async function pickPeers(page: BarePage, count: number) {
   return page.evaluate((count) => {
     const ids = [...document.querySelectorAll<HTMLElement>('#column-left .chatlist-chat[data-peer-id]')]
@@ -516,18 +475,15 @@ export async function pickPeers(page: BarePage, count: number) {
   }, count);
 }
 
-// * One round of an ordinary session, ending where it started: the chat list, no conversation open
 export async function playRound(page: BarePage, peers: string[]) {
   for(const peerId of peers) {
     await page.evaluate((peerId) => (window as any).appImManager.setPeer({peerId: +peerId}), peerId);
     await page.waitForFunction((peerId) => String((window as any).appImManager.chat?.peerId) === peerId,
       peerId, {timeout: 30_000});
-    // * an empty conversation has no bubbles to wait for - a moment is enough then
     await page.waitForFunction(() => document.querySelectorAll('#column-center .bubble').length > 0,
       null, {timeout: 10_000}).catch(() => {});
     await page.waitForTimeout(1500);
 
-    // * up through the history and back, which loads it, renders it and lets it go off screen
     for(let i = 0; i < 4; ++i) {
       await page.evaluate(() => {
         const container = (window as any).appImManager.chat?.bubbles?.scrollable?.container as HTMLElement;
@@ -550,12 +506,9 @@ export async function playRound(page: BarePage, peers: string[]) {
   await page.waitForTimeout(2000);
 }
 
-// * The emoji and sticker panels of the conversation that is open, scrolled through; skipped where
-// * there is no composer to open them from (a channel one cannot post to). Such a channel keeps the button laid out
-// * and visible under its plate (Mute, Join), which takes the press: a trial click tells it, where a plain click
-// * would wait for it till the test's timeout
 async function browsePanels(page: BarePage) {
   const toggle = page.locator('#column-center .toggle-emoticons').first();
+  // A read-only channel can leave the toggle visible under its Join or Mute plate, which takes the click.
   if(!await toggle.click({trial: true, timeout: 2000}).then(() => true, () => false)) {
     return;
   }
@@ -568,11 +521,10 @@ async function browsePanels(page: BarePage) {
       continue;
     }
 
-    // * a real click: the tabs listen through attachClickEvent, which ignores el.click()
     await button.click();
     await page.waitForTimeout(1000);
-    // * From the top every round, to the same depths: the panel keeps where it was scrolled, and a
-    // * round that went on from there would load new content and grow for no fault of the code
+    // From the top every round, to the same depths: the panel keeps where it was scrolled, and a round that went on
+    // from there would load new content and grow for no fault of the code.
     for(let i = 0; i <= 6; ++i) {
       await page.evaluate((top) => {
         const scrollables = [...document.querySelectorAll<HTMLElement>('.emoji-dropdown .scrollable')]

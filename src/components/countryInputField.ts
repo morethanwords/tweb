@@ -55,7 +55,7 @@ export function filterCountries(value: string, excludeVirtual?: boolean) {
       }
     });
 
-    const good = !!names.filter(Boolean).find((str) => str.toLowerCase().indexOf(value) !== -1)/*  === 0 */;// i.test(c.name);
+    const good = !!names.filter(Boolean).find((str) => str.toLowerCase().indexOf(value) !== -1);
     return good;
   });
 
@@ -160,13 +160,12 @@ export default class CountryInputField extends InputField {
       });
 
       selectList.addEventListener('mousedown', (e) => {
-        if(e.button !== 0) { // other buttons but left shall not pass
+        if(e.button !== 0) {
           return;
         }
 
         const target = findUpTag(e.target, 'LI')
         this.selectCountryByTarget(target);
-        // console.log('clicked', e, countryName, phoneCode);
       });
 
       this.container.appendChild(selectWrapper);
@@ -190,7 +189,7 @@ export default class CountryInputField extends InputField {
 
       selectWrapper.classList.remove('hide');
       selectWrapper.inert = false;
-      void selectWrapper.offsetWidth; // reflow
+      void selectWrapper.offsetWidth;
       selectWrapper.classList.add('active');
       this.input.setAttribute('aria-expanded', 'true');
 
@@ -212,7 +211,6 @@ export default class CountryInputField extends InputField {
       this.select();
 
       fastSmoothScroll({
-        // container: page.pageEl.parentElement.parentElement,
         container: findUpClassName(this.container, 'scrollable-y'),
         element: this.input,
         position: 'start',
@@ -241,32 +239,16 @@ export default class CountryInputField extends InputField {
       mouseDownHandlerAttached = false;
     };
 
-    /* false && this.input.addEventListener('blur', function(this: typeof this.input, e) {
-      hidePicker();
-
-      e.cancelBubble = true;
-    }, {capture: true}); */
-
     const onKeyPress = (e: KeyboardEvent) => {
       const key = e.key;
       if(e.ctrlKey || key === 'Control') return false;
 
-      // let i = new RegExp('^' + this.value, 'i');
       const filtered = new Set(filterCountries(this.value).map((c) => c.iso2));
       this.liMap.forEach((arr, iso2) => {
         arr.forEach((li) => li.style.display = filtered.has(iso2) ? '' : 'none');
       });
 
-      // Код ниже автоматически выберет страну если она осталась одна при поиске
-      /* if(matches.length === 1 && matches[0].li.length === 1) {
-        if(matches[0].name === lastCountrySelected) return false;
-        //console.log('clicking', matches[0]);
-
-        var clickEvent = document.createEvent('MouseEvents');
-        clickEvent.initEvent('mousedown', true, true);
-        matches[0].li[0].dispatchEvent(clickEvent);
-        return false;
-      } else  */if(!filtered.size) {
+      if(!filtered.size) {
         countries.forEach((c) => {
           const arr = this.liMap.get(c.iso2);
           if(!arr) {
@@ -292,11 +274,6 @@ export default class CountryInputField extends InputField {
         return;
       }
 
-      // The list is drawn over the rest of the form. Tab moves on to a control
-      // underneath it, whose focus ring would then be hidden behind the open
-      // list, so leaving the field closes it. Escape is not handled here at all
-      // — the navigation item pushed when the list opens takes it, because the
-      // dialogs read that stack before a listener of ours would ever run.
       if(e.key === 'Tab') {
         this.hidePicker();
       }

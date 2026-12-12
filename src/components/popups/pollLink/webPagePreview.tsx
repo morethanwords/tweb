@@ -67,7 +67,6 @@ export default function PollLinkWebPagePreview(props: {
       box = renderedBox;
       makeWebPagePreviewMediaResponsive(box);
       box.addEventListener('click', handleClick);
-      // * with the button that reveals a spoiler over its media from the keyboard, which stands beside the link
       container.replaceChildren(...[box, getLinkSpoilerRevealButton(box)].filter(Boolean));
       setRendered(true);
     }).catch((): undefined => undefined);

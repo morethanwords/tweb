@@ -10,8 +10,6 @@ const MODULES_PORT = e2ePort('popupsModules');
 // for 127.0.0.1:9999; the app's servers aim it at this port instead (scripts/widget-sandbox-plugin.mjs)
 const CANARY_PORT = e2ePort('widgetCanary');
 
-// The app's server for the sandbox suites (vite.popups-e2e.config.ts): a bundle, ready once it is built, which
-// /__e2e/ready says — or, `bundled` false, the modules as they are
 export const appServer = (port = PORT, bundled = true) => ({
   command: `node_modules/.bin/vite --config vite.popups-e2e.config.ts --host 127.0.0.1 --port ${port} --strictPort`,
   url: `http://127.0.0.1:${port}/__e2e/ready`,
@@ -37,7 +35,6 @@ export default defineConfig<{freshContext: boolean, modulesURL: string}>({
   // side; one worker made this 13 minutes long.
   fullyParallel: true,
   workers: playwrightWorkers(process.env.POPUPS_WORKERS ? Number(process.env.POPUPS_WORKERS) : '75%'),
-  // waits for its turn in the machine-wide queue of heavy test runs (scripts/test-queue.sh)
   globalSetup: path.join(__dirname, 'scripts/testQueue.ts'),
   timeout: 60_000,
   reporter: [['list']],

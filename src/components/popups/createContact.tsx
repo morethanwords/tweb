@@ -9,7 +9,6 @@ import {toastNew} from '@components/toast';
 import {i18n} from '@lib/langPack';
 import ListenerSetter from '@helpers/listenerSetter';
 
-// * `prefill`: a contact someone shared, the way tdesktop opens its AddContactBox from the message
 export default function showCreateContactPopup(prefill?: {
   firstName?: string,
   lastName?: string,

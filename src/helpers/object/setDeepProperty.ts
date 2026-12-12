@@ -16,21 +16,14 @@ export default function setDeepProperty(
 ) {
   const splitted = key.split(DEEP_PATH_JOINER);
   const length = splitted.length;
-  let lastObject = object/* , fractalPart: string */; // fix fractal number key
+  let lastObject = object;
   for(let i = 0; i < length - 1; ++i) {
     const part = splitted[i];
-    // if(fractalPart) {
-    //   part = fractalPart + '.' + part;
-    //   fractalPart = undefined;
-    // } else if(!Number.isNaN(+part)) {
-    //   fractalPart = part;
-    //   continue;
-    // }
     lastObject = lastObject[part] ??= {};
   }
 
-  const lastKey = /* (fractalPart ? fractalPart + '.' : '') +  */splitted[length - 1];
-  if(value === undefined && deleteIfUndefined/*  && arguments.length === 2 */) {
+  const lastKey = splitted[length - 1];
+  if(value === undefined && deleteIfUndefined) {
     delete lastObject[lastKey];
   } else {
     lastObject[lastKey] = value;

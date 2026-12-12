@@ -1,10 +1,3 @@
-/*
- * `playIfDifferent` after a `stop`.
- *
- * The player remembered the last asset forever, so a sound stopped and then
- * asked for again through `playIfDifferent` never came back: a call that lost
- * its transport twice played the reconnect tone only the first time.
- */
 import {describe, expect, it, vi} from 'vitest';
 
 import AudioAssetPlayer from '@helpers/audioAssetPlayer';

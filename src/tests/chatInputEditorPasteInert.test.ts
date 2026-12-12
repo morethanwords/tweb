@@ -81,7 +81,6 @@ describe('pasted HTML is read where it cannot run', () => {
     dispatchPaste(input, html, text);
 
     expect(reached).toEqual([]);
-    // * and the paste went through the field's own reading of it
     expect(editor.getRichValue().value).toBe(value);
   });
 });

@@ -71,7 +71,6 @@ describe('layer 229 forwarding of ephemeral messages', () => {
 
     await manager.forwardMessages({...base, mids: [ephemeral[0], regular[0], ephemeral[1], regular[1]]});
 
-    // the two id spaces cannot share one request
     expect(innerCalls).toHaveLength(2);
     const ephemeralCall = innerCalls.find((c) => c.fromEphemeral);
     const regularCall = innerCalls.find((c) => !c.fromEphemeral);

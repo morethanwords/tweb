@@ -3,15 +3,6 @@ import {stubComponentGlobals} from '@/tests/helpers/browserGlobals';
 import deferred from '@/tests/helpers/deferred';
 import pause from '@helpers/schedulers/pause';
 
-/*
- * Every payment form ends, and its opener hears it - a mini app for its invoice, the link for its slug, which keep it
- * until then; a Stars window, which lets another package be picked once its checkout has ended - even one that shows
- * nothing: a Stars form whose content cannot be made (failed), a card form that threw as it was drawn (which ends before
- * its opener has listened), and one its opener takes back before it shows (a Stars package's checkout whose window
- * closed), at whatever stage of opening it was - a Stars form whose content is still loading, a card form drawn but not
- * shown yet (cancelled). One already on screen is the payer's
- */
-
 const mocks = vi.hoisted(() => ({
   drawPopups: true,
   content: undefined as Promise<{title: HTMLElement, media: HTMLElement}>
@@ -102,7 +93,6 @@ test('a Stars form taken back while its content loads never opens, and ends canc
   const finish = vi.fn();
   hidden.addEventListener('finish', finish);
   hidden.cancelIfUnshown?.();
-  // * one asked for after it and left alone: once it is there, the hidden one has had its turn to open
   showStarsPayPopup({paymentForm: starsForm, inputInvoice});
 
   content.resolve({title: document.createElement('span'), media: document.createElement('div')});
@@ -113,7 +103,6 @@ test('a Stars form taken back while its content loads never opens, and ends canc
 });
 
 test('a card form taken back before it shows never shows, and ends cancelled; one on screen stays', async() => {
-  // * left alone, the same form shows
   const shown = cardForm();
   await vi.waitFor(() => expect(document.querySelector('.popup-payment.active')).not.toBeNull());
   shown.cancelIfUnshown?.();
@@ -124,7 +113,7 @@ test('a card form taken back before it shows never shows, and ends cancelled; on
   const form = cardForm();
   const finish = vi.fn();
   form.addEventListener('finish', finish);
-  expect(document.querySelector('.popup-payment')).not.toBeNull(); // * drawn, not shown yet
+  expect(document.querySelector('.popup-payment')).not.toBeNull();
   form.cancelIfUnshown?.();
 
   await vi.waitFor(() => expect(finish).toHaveBeenCalledWith('cancelled'));

@@ -25,7 +25,6 @@ export default function createLayerStack<T extends HTMLElement = HTMLElement>(
       return;
     }
 
-    // a layer revealed by an animation of its own covers the old one only once it has ended
     if(coveredBy) {
       coveredBy.finished.finally(() => layer.remove());
       return;
@@ -44,10 +43,6 @@ export default function createLayerStack<T extends HTMLElement = HTMLElement>(
       return current;
     },
 
-    /**
-     * Puts the layer on top; `undefined` leaves the stack empty. `instant` shows it without the fade; `reveal` shows it
-     * by an animation of its own (the colour's wave), the old one staying under it till that has ended.
-     */
     set(layer: T | undefined, how: {instant?: boolean, reveal?: (layer: T) => Animation | undefined} = {}) {
       const previous = current;
       current = layer;

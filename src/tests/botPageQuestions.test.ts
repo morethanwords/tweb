@@ -1,15 +1,3 @@
-/*
- * A bot's page asks what it has to ask before it loads.
- *
- * A game learns who opens it: the first game of a bot asks whether the bot may pass the user's name and id to its
- * pages, as tdesktop (BotGameUrlClickHandler) and Android (showOpenGameAlert) ask - once per bot, never for a verified
- * one, and nothing of the page loads before the user agrees.
- *
- * A bot of the side menu that asks for the terms of mini apps (side_menu_disclaimer_needed) has them agreed to before
- * its app opens, whether or not it is in the menu already, as Android's side menu has it; the server is told as the
- * bot is added.
- */
-
 import '@/tests/mocks/chatInputIntegrationUi';
 
 const mocks = vi.hoisted(() => ({
@@ -17,7 +5,6 @@ const mocks = vi.hoisted(() => ({
   openGameInAppBrowser: vi.fn(),
   openInBrowser: vi.fn(),
   openInPopup: vi.fn(),
-  // * the keys of the launches the browser has on their way or open: one of them asked for again is not launched
   openKeys: new Set<string>()
 }));
 
@@ -222,9 +209,6 @@ describe('a bot of the side menu that asks for the terms of mini apps', () => {
     expect(host.managers.appAttachMenuBotsManager.requestWebView).toHaveBeenCalled();
   });
 
-  // * its main app open, or opening, from elsewhere (the bot's menu button, its profile) is the same app, but not the same
-  // * question: the side menu asks its terms all the same, as tdesktop's instance of the side menu does - and then it is
-  // * that app's launch: no link of its own, no second page
   test('asks them though its app is open or opening from the bot\'s own menu, and then is that app', async() => {
     const {getWebAppCacheKey} = await import('@components/webApp');
     mocks.openKeys.add(getWebAppCacheKey({botId: BOT_ID, fromBotMenu: true}));
@@ -264,9 +248,6 @@ describe('a bot of the side menu that asks for the terms of mini apps', () => {
   });
 });
 
-// * a named app (t.me/bot/app) whose question - a hidden link's - the user answered allowing the bot to write to them: its
-// * launch tells the server so (write_allowed); open or on its way already, it is not launched again, and the bot is
-// * allowed all the same (bots.allowSendMessage), as before it was launched again for it
 describe('a named mini app asked for with the bot allowed to write', () => {
   const APP = {_: 'botApp', id: 5, short_name: 'app', title: 'App'} as any;
   const openApp = (host: ReturnType<typeof makeSideMenuHost>, writeAllowed: boolean) => prototype.openWebApp.call(host, {
@@ -290,7 +271,6 @@ describe('a named mini app asked for with the bot allowed to write', () => {
     await openApp(host, true);
 
     const {requestWebView} = host.managers.appAttachMenuBotsManager;
-    // * its launch tells the server, or the bot is allowed: never both, never neither
     expect(requestWebView.mock.calls.map(([options]) => options.writeAllowed)).toEqual(isOpen ? [] : [true]);
     expect(host.managers.appBotsManager.allowSendMessage.mock.calls).toEqual(isOpen ? [[BOT_ID]] : []);
   });
@@ -306,8 +286,6 @@ describe('a named mini app asked for with the bot allowed to write', () => {
   });
 });
 
-// * a mini app in a popup of its own is its caller's, which waits to be told it closed: the age check opens the age bot's
-// * app so, and is answered once it closes
 describe('a mini app opened in a popup of its own', () => {
   const openAgeCheck = (host: ReturnType<typeof makeSideMenuHost>, onClose: () => void) => prototype.openWebApp.call(host, {
     botId: BOT_ID,

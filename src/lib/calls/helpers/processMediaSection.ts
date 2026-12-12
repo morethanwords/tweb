@@ -14,21 +14,8 @@ export default function processMediaSection(sdp: SDP, media: SDP['media'][0]) {
     type: mediaType
   };
 
-  // DTLS role advertised to the SFU in the phone.joinGroupCall params: we are
-  // `passive` (the DTLS *server*), so the Telegram SFU is the DTLS *client*
-  // (active) and sends the ClientHello. The server echoes this by answering
-  // with setup:active, which makes Chrome (offering actpass) take the passive
-  // role. This matches tdesktop/libtgcalls and Telegram Web A, and holds for
-  // BOTH legacy voice chats and e2e conferences.
-  //
-  // This used to be `active` for legacy calls (client drives DTLS). That
-  // worked on older Chrome, but a Chrome DTLS-stack change (~M124) broke the
-  // "Chrome is the DTLS client against this SFU" direction: ICE still reaches
-  // `connected` and a candidate pair is nominated, but the DTLS handshake then
-  // hangs at `connecting` forever — no SRTP keys are derived, so not a single
-  // RTP packet flows and audio + video are both silently dead. Letting the SFU
-  // drive the handshake (it is `active`) makes DTLS complete again. Verified
-  // live: dtlsState connecting→connected, inbound-rtp packets start arriving.
+  // We are the DTLS server (`passive`) and the SFU the client: Chrome as DTLS client against this SFU hangs the handshake at
+  // `connecting` since ~M124 (no SRTP keys, no media). Same as tdesktop/libtgcalls, for voice chats and conferences.
   sectionInfo.fingerprint.setup = 'passive';
   const payload: JoinGroupCallJsonPayload = {
     'fingerprints': [sectionInfo.fingerprint],

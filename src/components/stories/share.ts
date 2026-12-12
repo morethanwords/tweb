@@ -7,7 +7,6 @@ import {copyPendingTextToClipboard} from '@helpers/clipboard';
 import {toastNew} from '@components/toast';
 import {appState} from '@stores/appState';
 
-/** Whether a story has a link to copy (`canCopyStoryLink`), by what the tab knows of its peer and the app config */
 export function hasStoryLink(story: StoryItem, peerId: PeerId) {
   return canCopyStoryLink(story, apiManagerProxy.getPeer(peerId), appState.appConfig);
 }
@@ -26,7 +25,6 @@ export async function copyStoryLink(managers: ReadingManagers, peerId: PeerId, s
   try {
     await copyPendingTextToClipboard(link);
   } catch(err) {
-    // * an account left meanwhile says nothing
     if(linkError?.type !== 'MIDDLEWARE') {
       toastNew({langPackKey: 'Error.AnError'});
     }
@@ -38,15 +36,10 @@ export async function copyStoryLink(managers: ReadingManagers, peerId: PeerId, s
   return true;
 }
 
-/**
- * A story shared the way messages are forwarded, as iOS and Android share one: to as many chats as
- * are picked, after a comment if one is written, with its link to copy while nobody is picked.
- */
 export function handleShareStory(options: {
   story: StoryItem,
   peerId: PeerId,
   onClose?: () => void,
-  /** says where the story went, in place of the toast */
   onSent?: (text: HTMLElement) => void
 }) {
   const {story, peerId} = options;

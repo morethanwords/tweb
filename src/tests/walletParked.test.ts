@@ -1,9 +1,3 @@
-/*
- * The old wallet on this device (tdesktop's conflict), the collectible send's error texts, the onramp's provider
- * and the card's balance runs: against a made-up engine, an in-memory vault and stubbed managers.
- * Nothing here talks to a chain or a server.
- */
-
 import type {WalletCustodyRecord} from '@lib/wallet/vault';
 import type {WalletStatus} from '@appManagers/appWalletManager';
 
@@ -69,7 +63,6 @@ const fake = vi.hoisted(() => {
 
   const module = {
     initializeWalletEngine: async() => {},
-    // * the made-up addresses are already canonical: two strings are one wallet only when equal
     convertTonAddress: vi.fn(async(address: string) => address),
     BrowserPlatformHost,
     WalletLifecycle: {
@@ -98,7 +91,6 @@ const fake = vi.hoisted(() => {
 
 vi.mock('@ton/wallet-engine', () => fake.module);
 vi.mock('@lib/wallet/vault', async() => ({default: fake.WalletVault, WalletVaultLockedError: class extends Error {}, createWalletJournalStore: () => ({}),
-  // * the tabs' lock as it is
   withTabsLock: (await vi.importActual<typeof import('@lib/wallet/vault')>('@lib/wallet/vault')).withTabsLock
 }));
 vi.mock('@lib/rootScope', () => ({default: {
@@ -165,7 +157,6 @@ beforeEach(() => {
   fake.managers.appWalletManager.getAddressFunds.mockReset();
   fake.managers.appWalletManager.getAddressSigningKey.mockReset();
   fake.managers.timeManager.getServerTime.mockResolvedValue(1000);
-  // * a session per test: it keeps what the chain said about each address
   session = WalletSession.get(++userId as UserId);
 });
 
@@ -174,7 +165,6 @@ describe('old wallets on this device', () => {
     fake.disk.custody = record('device', 'UQ-device-old');
     park(record('parked', 'UQ-parked-old'));
     park(record('older-key', fake.SERVED));
-    // * a record whose secret is gone has no phrase left to save
     const orphan = park(record('orphan', 'UQ-orphan'));
     fake.disk.secrets.delete(orphan.secretRef);
     fake.managers.appWalletManager.getAddressFunds.mockImplementation(async(address: string) => {
@@ -204,7 +194,6 @@ describe('old wallets on this device', () => {
 
   it('drops the key of an empty wallet that was never used, quietly', async() => {
     const empty = park(record('empty', 'UQ-empty'));
-    // * empty but used once: its phrase may still matter (tdesktop keeps it too)
     park(record('spent', 'UQ-spent'));
     fake.managers.appWalletManager.getAddressFunds.mockImplementation(async(address: string) => {
       return address === 'UQ-empty' ? funds('0', true) : funds('0');
@@ -265,7 +254,6 @@ describe('an old wallet with a key update on its way', () => {
     await expect(session.revealParked(parked)).rejects.toMatchObject({type: 'ROTATION_PENDING'});
     await expect(session.dropParked(parked)).rejects.toMatchObject({type: 'ROTATION_PENDING'});
 
-    // * the old key still signs, but the update may still land
     fake.managers.appWalletManager.getAddressSigningKey.mockResolvedValue(OLD_KEY);
     await expect(session.revealParked(parked)).rejects.toMatchObject({type: 'ROTATION_PENDING'});
     expect(fake.disk.secrets.has('secret:rotating')).toBe(true);
@@ -308,7 +296,6 @@ describe('an old wallet with a key update on its way', () => {
   it('reads the key a wallet contract holds from the getter\'s answer', () => {
     const answer = (stack: any, exitCode = 0) => JSON.stringify({ok: true, result: {exit_code: exitCode, stack}});
     expect(parseWalletSigningKey(answer([['num', '0x' + 'ab'.repeat(32)]]))).toBe('ab'.repeat(32));
-    // * a key with leading zero bytes is written short
     expect(parseWalletSigningKey(answer([['num', '0x1f']]))).toBe('1f'.padStart(64, '0'));
     expect(parseWalletSigningKey(answer([['num', '0x1f']], -13))).toBeUndefined();
     expect(parseWalletSigningKey(answer([]))).toBeUndefined();
@@ -325,7 +312,6 @@ describe('what an address holds', () => {
     expect(parseWalletAddressFunds(answer({balance: '1500000000', last_transaction_id: {lt: '4100000000001'}}))).toEqual(funds('1500000000'));
     expect(parseWalletAddressFunds(answer({balance: 0, last_transaction_id: {lt: '0'}}))).toEqual(funds('0', true));
     expect(parseWalletAddressFunds(answer({balance: '007', last_transaction_id: {lt: 0}}))).toEqual(funds('7', true));
-    // * no transaction id says nothing: such a wallet is not taken for an unused one
     expect(parseWalletAddressFunds(answer({balance: '0'}))).toEqual(funds('0'));
   });
 
@@ -390,10 +376,8 @@ describe('the card\'s balance', () => {
     expect(splitGrams('1720580000000')).toEqual({whole: '1,720', fraction: '.58'});
     expect(splitGrams('0')).toEqual({whole: '0', fraction: '.00'});
     expect(splitGrams('12345678900000000')).toEqual({whole: '12,345,678', fraction: '.90'});
-    // * never more than the wallet holds: tdesktop cuts the cents too
     expect(splitGrams('2999000000')).toEqual({whole: '2', fraction: '.99'});
     expect(splitGrams('999999999')).toEqual({whole: '0', fraction: '.99'});
-    // * past what nanos fit into a double, still exact to the cent
     expect(splitGrams('98765432109879999999')).toEqual({whole: '98,765,432,109', fraction: '.87'});
   });
 });

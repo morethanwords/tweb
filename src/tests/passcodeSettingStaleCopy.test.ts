@@ -1,7 +1,3 @@
-// Whether the passcode is on says where the accounts are kept (`whilePasscodeStays`), and only a change of the passcode
-// turns it, under its lock (`announcePasscodeChange`). Each thread of the site keeps a copy of the settings - a tab
-// hands its worker its own too - and one read before the passcode was turned on or off must not turn it back, whatever
-// it writes of them: all of them (as it starts with nothing on the disk), the passcode's, any other.
 import {flush, onDisk, startSettingsThread as startThread, useSettingsDisk} from '@/tests/helpers/settingsThreads';
 
 useSettingsDisk();
@@ -12,7 +8,6 @@ describe.each([
 ])('turned %s', (_, wasOn) => {
   const before = {theme: 'day', passcode: {enabled: wasOn, autoLockTimeoutMins: 5}};
   const turned = {...before, passcode: {...before.passcode, enabled: !wasOn}};
-  // * the settings of before with the theme changed in them
   const changedBefore = {...before, theme: 'night'};
 
   beforeEach(() => onDisk().save('settings', before));

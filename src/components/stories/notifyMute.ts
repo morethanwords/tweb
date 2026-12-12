@@ -3,7 +3,6 @@ import {ButtonMenuItemOptionsVerifiable} from '@components/buttonMenu';
 import {toastNew} from '@components/toast';
 import wrapPeerTitle from '@components/wrappers/peerTitle';
 
-// * turns the notifications about a peer's new stories off or on, and says so
 export async function toggleStoriesNotifyMute(peerId: PeerId, mute: boolean) {
   rootScope.managers.appNotificationsManager.toggleStoriesMute(peerId, mute);
 
@@ -13,8 +12,6 @@ export async function toggleStoriesNotifyMute(peerId: PeerId, mute: boolean) {
   });
 }
 
-// * the two items that do it, one shown at a time, in the feed's menu and the viewer's: `getPeerId` is
-// * read when the menu opens, `canToggle` says whether the peer is one to have them at all
 export function createStoriesNotifyMuteButtons(
   getPeerId: () => PeerId,
   canToggle: () => boolean

@@ -4,12 +4,6 @@ import type {Message} from '@layer';
 import {paid} from '@/tests/helpers/reactions';
 import '@helpers/peerIdPolyfill';
 
-/**
- * A paid reaction is held for a few seconds, and the stars of later calls for the same post are added to it: they
- * leave as one request. The popup says whom they are sent as (anonymously, as a channel, by name), a tap on the star
- * under the post says nothing - and asks for no change: the last choice made stands, as in Telegram Desktop.
- */
-
 vi.mock('@components/chat/undoablePaidTooltip', () => ({default: vi.fn(), paidReactionLangKeys: {}}));
 
 let Chat: typeof import('@components/chat/chat').default;
@@ -41,7 +35,6 @@ function makeHarness(mid: number) {
     getMessageByPeer: () => message
   });
 
-  // * what goes out once the delay is over, without the calls that only ask how the post will look meanwhile
   const sent = () => sendReaction.mock.calls
   .map(([options]: any[]) => options)
   .filter((options) => !options.onlyReturn)
@@ -61,7 +54,6 @@ test('a tap on the star while the popup\'s stars wait keeps the sender chosen in
   await sendFromPopup(50, SEND_PAID_REACTION_ANONYMOUS_PEER_ID);
   vi.advanceTimersByTime(SEND_PAID_WITH_STARS_DELAY / 2);
   await tapStar();
-  // * the post as it looks meanwhile is drawn with the same choice
   expect(sendReaction).toHaveBeenLastCalledWith(expect.objectContaining({
     onlyReturn: true,
     sendAsPeerId: SEND_PAID_REACTION_ANONYMOUS_PEER_ID

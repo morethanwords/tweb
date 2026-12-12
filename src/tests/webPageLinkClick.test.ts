@@ -3,15 +3,6 @@ import {logger, LogTypes} from '@lib/logger';
 import {ChatType} from '@components/chat/chatType';
 import '@helpers/peerIdPolyfill';
 
-/**
- * A link preview that asks before it opens ("Open Link") is a link the browser follows by itself, and the chat's
- * delegated listener, which asks, does not get every click: not one whose target is not where the press began (Enter
- * on the focused preview, a press let go beside its site name), nor, on a touch screen, the click after a press that
- * something in the preview took. Here the delegated listener gets no click at all, and what is checked is that such a
- * click asks all the same, and is not followed.
- */
-
-// * the chat's delegated listener, which these clicks do not reach
 vi.mock('@helpers/dom/clickEvent', async(importOriginal) => ({
   ...await importOriginal<typeof import('@helpers/dom/clickEvent')>(),
   attachClickEvent: vi.fn()
@@ -35,8 +26,6 @@ beforeAll(async() => {
 describe('a click on a link preview that the chat\'s own listener did not get', () => {
   let showMaskedAlert: ReturnType<typeof vi.fn>;
 
-  // * the preview as the chat draws it: the box is a link, and so is the site name inside it; a file's row is in its
-  // * media part
   const makeWebPage = (masked: boolean) => {
     const box = document.createElement('a');
     box.classList.add('webpage');
@@ -66,7 +55,6 @@ describe('a click on a link preview that the chat\'s own listener did not get', 
   };
 
   beforeEach(() => {
-    // * the question cancels the click it answers, as the real one does
     showMaskedAlert = vi.fn((_element: HTMLAnchorElement, e: Event) => e.preventDefault());
     (window as any).showMaskedAlert = showMaskedAlert;
   });

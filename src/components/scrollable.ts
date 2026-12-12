@@ -9,63 +9,12 @@ import {IS_OVERLAY_SCROLL_SUPPORTED} from '@environment/overlayScrollSupport';
 import {IS_MOBILE_SAFARI, IS_SAFARI} from '@environment/userAgent';
 import WeakRefSet from '@helpers/weakRefSet';
 import createScrollMeasurement from '@helpers/dom/createScrollMeasurement';
-/*
-var el = $0;
-var height = 0;
-var checkUp = false;
 
-do {
-  height += el.scrollHeight;
-} while(el = (checkUp ? el.previousElementSibling : el.nextElementSibling));
-console.log(height);
-*/
-
-/*
-Array.from($0.querySelectorAll('.bubble-content')).forEach((_el) => {
-  //_el.style.display = '';
-  //return;
-
-  let el = _el.parentElement;
-  let height = el.scrollHeight;
-  let width = el.scrollWidth;
-  el.style.width = width + 'px';
-  el.style.height = height + 'px';
-  _el.style.display = 'none';
-});
-*/
-
-/* const scrollables: Map<HTMLElement, Scrollable> = new Map();
-const scrollsIntersector = new IntersectionObserver((entries) => {
-  for(let entry of entries) {
-    const scrollable = scrollables.get(entry.target as HTMLElement);
-
-    if(entry.isIntersecting) {
-      scrollable.isVisible = true;
-    } else {
-      scrollable.isVisible = false;
-
-      if(!isInDOM(entry.target)) {
-        scrollsIntersector.unobserve(scrollable.container);
-        scrollables.delete(scrollable.container);
-      }
-    }
-  }
-}); */
-
-// * ONE subscription for every scrollable, instead of one per instance. A scrollable used to hold
-// * two things that outlive it - a window `resize` listener and the module-level heavy-animation
-// * handlers - and each of those closures captures `this`, so an instance whose owner never called
-// * destroy() stayed reachable from `window` and kept `container` with every node under it. In a
-// * day-old production tab all 227 instances were still subscribed and 200 of them had a DETACHED
-// * container; cutting exactly these two subscriptions in the heap graph made 1 009 609 nodes
-// * unreachable. Nothing in the app calls destroy() reliably, so the registry is what has to let go:
-// * it holds WeakRefs, and liveness follows the ELEMENT - the container's own scroll listener keeps
-// * the instance alive for as long as the element is. Same shape as the fix in lazyLoadQueue.ts.
+// One shared subscription held through WeakRefs: per-instance window listeners kept abandoned scrollables (and their
+// detached containers) reachable, since nothing calls destroy() reliably.
 const listeningScrollables = new WeakRefSet<ScrollableBase>();
 let subscribedToWindow = false;
 
-// * Exposed for diagnosis: memoryReport counts it, and a set that keeps growing while the tab is
-// * idle means scrollables are being created and abandoned faster than they are collected
 MOUNT_CLASS_TO && (MOUNT_CLASS_TO.listeningScrollables = listeningScrollables);
 
 const subscribeToWindow = () => {
@@ -129,8 +78,6 @@ export class ScrollableBase {
 
       el.append(this.container);
     }
-
-    // this.onScroll();
   }
 
   public addScrollListener() {
@@ -139,6 +86,7 @@ export class ScrollableBase {
     }
 
     this.addedScrollListener = true;
+    // The container's listener keeps the instance alive while the element is reachable. The shared registry holds only a weak reference.
     this.container.addEventListener('scroll', this.onScroll, {passive: true, capture: true});
   }
 
@@ -211,7 +159,7 @@ export class ScrollableBase {
 
   public prepend(...elements: (string | Node)[]) {
     const prependTo = this.splitUp || this.padding || this.container;
-    this.thumb && /* prependTo === this.container &&  */elements.unshift(this.thumbContainer);
+    this.thumb && elements.unshift(this.thumbContainer);
     prependTo.prepend(...elements);
     this.onSizeChange();
   }
@@ -222,40 +170,28 @@ export class ScrollableBase {
   }
 
   public scrollIntoViewNew(options: Omit<ScrollOptions, 'container'>) {
-    // return Promise.resolve();
-    // this.removeListeners();
     return fastSmoothScroll({
       ...options,
       container: this.container
-    });/* .finally(() => {
-      this.setListeners();
-    }); */
+    });
   }
 
   public onScroll = () => {
-    // if(this.debug) {
-    // this.log('onScroll call', this.onScrollMeasure);
-    // }
-
-    // return;
-
     if(this.isHeavyAnimationInProgress) {
       this.cancelMeasure();
       this.needCheckAfterAnimation = true;
       return;
     }
 
-    // if(this.onScrollMeasure || ((this.scrollLocked || (!this.onScrolledTop && !this.onScrolledBottom)) && !this.splitUp && !this.onAdditionalScroll)) return;
     if((!this.onScrolledTop && !this.onScrolledBottom) && !this.splitUp && !this.onAdditionalScroll) return;
     this.scrollMeasurement.schedule(() => {
       const scrollPosition = this.scrollPosition;
-      this.lastScrollDirection = this.lastScrollPosition === scrollPosition ? 0 : (this.lastScrollPosition < scrollPosition ? 1 : -1); // * 1 - bottom, -1 - top
+      this.lastScrollDirection = this.lastScrollPosition === scrollPosition ? 0 : (this.lastScrollPosition < scrollPosition ? 1 : -1);
       this.lastScrollPosition = scrollPosition;
 
       this.updateThumb(scrollPosition);
 
-      // lastScrollDirection check is useless here, every callback should decide on its own
-      if(this.onAdditionalScroll/*  && this.lastScrollDirection !== 0 */) {
+      if(this.onAdditionalScroll) {
         this.onAdditionalScroll();
       }
 
@@ -275,12 +211,10 @@ export class ScrollableBase {
     const divider = scrollSize / clientSize / 0.75;
     const thumbSize = Math.max(20, clientSize / divider);
     const value = scrollPosition / (scrollSize - clientSize) * clientSize;
-    // const b = (scrollPosition + clientSize) / scrollSize;
     const b = scrollPosition / (scrollSize - clientSize);
     const maxValue = clientSize - thumbSize;
     if(clientSize < scrollSize) {
       this.thumb.style.height = thumbSize + 'px';
-      // this.thumb.style.top = `${Math.min(maxValue, value - thumbSize * b)}px`;
       this.thumb.style.transform = `translateY(${Math.min(maxValue, value - thumbSize * b)}px)`;
     } else {
       this.thumb.style.height = '0px';
@@ -401,14 +335,6 @@ export default class Scrollable extends ScrollableBase {
   ) {
     super(el, logPrefix, container);
 
-    // withPaddingContainer = true;
-    // if(withPaddingContainer) {
-    //   this.padding = document.createElement('div');
-    //   this.padding.classList.add('scrollable-padding');
-    //   this.padding.append(...Array.from(this.container.children));
-    //   this.container.append(this.padding);
-    // }
-
     this.scrollPositionProperty = 'scrollTop';
     this.scrollSizeProperty = 'scrollHeight';
     this.clientSizeProperty = 'clientHeight';
@@ -458,19 +384,17 @@ export default class Scrollable extends ScrollableBase {
     }
 
     const {scrollSize, scrollPosition, clientSize} = this;
-    if(!scrollSize) { // незачем вызывать триггеры если блок пустой или не виден
+    if(!scrollSize) {
       return;
     }
 
     const maxScrollPosition = scrollSize - clientSize;
 
-    // this.log('checkForTriggers:', scrollTop, maxScrollTop);
-
-    if(this.onScrolledTop && scrollPosition <= this.onScrollOffset && this.lastScrollDirection <= 0/* && direction === -1 */) {
+    if(this.onScrolledTop && scrollPosition <= this.onScrollOffset && this.lastScrollDirection <= 0) {
       this.onScrolledTop();
     }
 
-    if(this.onScrolledBottom && (maxScrollPosition - scrollPosition) <= this.onScrollOffset && this.lastScrollDirection >= 0/* && direction === 1 */) {
+    if(this.onScrolledBottom && (maxScrollPosition - scrollPosition) <= this.onScrollOffset && this.lastScrollDirection >= 0) {
       this.onScrolledBottom();
     }
   };
@@ -486,7 +410,6 @@ export class ScrollableX extends ScrollableBase {
       const scrollHorizontally = (e: WheelEvent) => {
         e.stopPropagation();
         if(!e.deltaX && this.container.scrollWidth > this.container.clientWidth) {
-          // * scrolling down moves along the line, to the left in RTL
           this.container.scrollLeft += e.deltaY / 4 * (isDocumentRTL() ? -1 : 1);
           cancelEvent(e);
         }

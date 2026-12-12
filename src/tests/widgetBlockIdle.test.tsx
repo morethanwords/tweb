@@ -5,8 +5,6 @@ const runtime = vi.hoisted(() => ({inits: [] as {visible?: boolean}[], frame: fa
 vi.mock('@lib/apiManagerProxy', () => ({default: new Proxy({}, {get: () => (): undefined => undefined})}));
 vi.mock('@lib/widgetSandbox/theme', () => ({getWidgetTheme: () => ({}), watchChatTheme: (): undefined => undefined}));
 vi.mock('@helpers/themeController', () => ({default: {isNight: () => false}}));
-// * a widget that starts in its place (`inline`), on a host that only notes what it was made with: drawn on a shadow
-// * root, or (`frame`) in a frame
 vi.mock('@lib/widgetSandbox/runtime', async(importOriginal) => (await import('@/tests/helpers/widgetRuntimeMock')).mockWidgetRuntime(await importOriginal(), runtime));
 
 describe('a widget mounted', () => {
@@ -65,10 +63,8 @@ describe('a widget mounted', () => {
     const init = runtime.inits[0] as any;
     init.onBubbleGesture({action: 'select', gesture: 'hold', x: 0, y: 0, edge: false});
     expect(selection.holdOn).toHaveBeenCalledWith(attachment);
-    // * the bubble goes with the finger still down: no release will come from the widget
     dispose();
     expect(release).toHaveBeenCalledTimes(1);
-    // * and once only
     init.onRelease();
     expect(release).toHaveBeenCalledTimes(1);
   });
@@ -85,10 +81,8 @@ describe('a widget mounted', () => {
 
   it('drawn on a shadow root leaves a finger\'s hold to the page, whose touchend comes after the press\'s release', async() => {
     const {release, init, dispose} = await holdIt();
-    // * the renderer's release, on the finger's pointerup: the hold still has the touchend to cancel
     init.onRelease();
     expect(release).not.toHaveBeenCalled();
-    // * gone with the finger still down, it ends the hold
     dispose();
     expect(release).toHaveBeenCalledTimes(1);
   });
@@ -114,7 +108,6 @@ describe('a widget mounted', () => {
     };
     press();
     expect(reached).toEqual([]);
-    // * it dies: what is left is its picture
     init.onDead('crashed');
     press();
     expect(reached).toEqual(['mousedown', 'click', 'dblclick']);

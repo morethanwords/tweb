@@ -421,7 +421,7 @@ function ResaleOptionsPage(props: {
   async function loadMore() {
     const _tempId = tempId;
     if(lastRequestedOffset === offset) return;
-    if(offset === undefined) return; // no more items
+    if(offset === undefined) return;
     lastRequestedOffset = offset;
 
     const filters: StarGiftAttributeId[] = [];
@@ -795,7 +795,6 @@ function StarGiftLimitedProgress(props: {
       <div class={styles.limitedProgressBar}>
         <div class={styles.limitedProgressProgress} style={{width: `${100 * props.gift.availability_remains / props.gift.availability_total}%`}} />
         <div class={styles.limitedProgressText} style={{
-          // * the fill grows from the inline start, and the text over it turns white with it
           'background-image': `linear-gradient(calc(90deg * var(--reflect)), #fff ${progress}%, var(--secondary-text-color) ${progress}%)`
         }}>
           {left}
@@ -963,7 +962,6 @@ function ChosenGiftPage(props: {
               placeholder='StarGiftMessagePlaceholder'
               instanceRef={(input) => {
                 input.input.setAttribute('aria-label', I18n.format('StarGiftMessagePlaceholder', true))
-                // The message travels as text plus entities and holds one line.
                 const editor = attachPlainMessageEditor(input.input);
                 onCleanup(() => editor.destroy());
                 input.input.addEventListener('input', () => {
@@ -1103,7 +1101,6 @@ function ChosenGiftPage(props: {
 export default async function showSendGiftPopup(options: {
   peerId: PeerId;
   birthday?: boolean;
-  /** The tab it opens on: the QR screen's "Browse Gifts" opens the store for oneself on the collectibles */
   category?: GiftCategory;
   resaleParams?: {
     giftId: Long;

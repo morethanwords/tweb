@@ -4,8 +4,6 @@ import {preparePopupSandbox} from './popupSandbox.helpers';
 import {openLocalStories, pauseStory, seedLocalStories} from './storiesViewer.helpers';
 import makeStickerSet from '../src/tests/mocks/stickerSet';
 
-// * the packs of a story's stickers open over the viewer, and the chat behind the viewer is hidden by it: a sticker
-// * picked there goes as an answer to the story or nowhere, never to that chat
 test('a sticker picked from the packs of a story with no reply field goes to no chat', async({page}) => {
   await preparePopupSandbox(page, true, {a11y: true});
   await seedLocalStories(page, {
@@ -25,11 +23,9 @@ test('a sticker picked from the packs of a story with no reply field goes to no 
         getAttachedStickers: () => [set],
         getStickerSet: () => ({_: 'messages.stickerSet', set, documents: [stickerDocument], packs: [] as any[]})
       },
-      // * the story has no custom emoji
       appEmojiManager: {getCachedCustomEmojiDocuments: (): any[] => []}
     });
 
-    // * a chat one can write to, open behind the viewer: what it is sent is kept here
     const sent: unknown[] = (window as any).sentToChatBehind = [];
     const input: any = {
       chat: {peerId: 12345},
@@ -48,11 +44,9 @@ test('a sticker picked from the packs of a story with no reply field goes to no 
   await sticker.click();
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => (window as any).sentToChatBehind.length)).toBe(0);
-  // * nothing was sent, so the pack stays open to look at
   await expect(sticker).toBeVisible();
 });
 
-// * a repost of a story that is gone (deleted, the client knows) shows itself, with its own caption, as any story does
 test('a repost of a deleted story takes its place in the viewer, with its own caption', async({page}) => {
   // * without the keyboard layer: with it the arrows stay with the focused Pause
   await preparePopupSandbox(page, true);
@@ -60,7 +54,6 @@ test('a repost of a deleted story takes its place in the viewer, with its own ca
     peer: 'channel',
     stories: [
       {id: 1, caption: 'The first story'},
-      // * story 99 of the channel is known to no one: a deleted source
       {id: 2, caption: 'The repost', fwd_from: {_: 'storyFwdHeader', pFlags: {}, from_name: 'Somebody', story_id: 99}}
     ],
     photoId: '9001006'

@@ -16,21 +16,16 @@ export function readUint(data: Uint8Array, offset: number, length: number) {
   return value;
 }
 
-/** Whether the bytes start as a WebP file does: RIFF, the size of the rest, WEBP; its first chunk follows them */
 export function isWebpHeader(data: Uint8Array) {
   return isFourCC(data, 0, 'RIFF') && isFourCC(data, 8, 'WEBP');
 }
 
-/** How far a chunk whose data is of `size` reaches from its start: its name, its size, its data and its padding */
 export function getWebpChunkLength(size: number) {
   return 8 + size + (size & 1);
 }
 
-// * the extended format's header: its flags come first, and one of them says the file is an animation
 const VP8X_FLAGS_OFFSET = 20;
 const VP8X_ANIMATION_FLAG = 0x02;
-// * a second frame comes after the header, a colour profile, the animation's own chunk and the first frame - room is
-// * left for a few chunks of other kinds between them
 const MAX_CHUNKS_BEFORE_SECOND_FRAME = 16;
 
 async function readIsAnimatedWebp(file: Blob) {
@@ -47,7 +42,6 @@ async function readIsAnimatedWebp(file: Blob) {
     return false;
   }
 
-  // * the file ends where its RIFF header says, unless its bytes end before
   const end = Math.min(file.size, 8 + readUint(header, 4, 4));
   let hasAnimation = false, frames = 0;
   for(let offset = 12, chunks = 0; offset + 8 <= end; ++chunks) {
@@ -62,11 +56,11 @@ async function readIsAnimatedWebp(file: Blob) {
     if(isFourCC(chunk, 0, 'ANIM')) {
       hasAnimation = true;
     } else if(isFourCC(chunk, 0, 'ANMF')) {
-      // * a frame before the animation's own chunk, or one cut short by the end of the file, is none
       if(!hasAnimation || offset + 8 + size > end) {
         return false;
       }
 
+      // Require two complete frames after ANIM to match libwebp and the other clients' still-image classification.
       if(++frames > 1) {
         return true;
       }
@@ -78,12 +72,6 @@ async function readIsAnimatedWebp(file: Blob) {
   return false;
 }
 
-/**
- * Whether a WebP file is an animation: its header says so and it holds more than one frame, after the animation's
- * own chunk - as libwebp counts its frames, and so as the other clients tell an animated picture from a still one.
- * Only the headers are read, a few bytes each, never a picture's data; a file that cannot be read is no animation here,
- * and what reads it next tells of that
- */
 export async function isAnimatedWebp(file: Blob) {
   try {
     return await readIsAnimatedWebp(file);

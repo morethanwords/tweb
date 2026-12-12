@@ -1,8 +1,3 @@
-/*
- * A tap with a brush puts one dot. The canvas took both a touch and a mouse press, and a browser follows
- * a tap with the mouse events it stands for: a tap drew two dots on one spot (a darker one with the
- * marker and the neon) and took two steps to undo.
- */
 import {createMutable} from 'solid-js/store';
 import {expect, test, vi} from 'vitest';
 
@@ -54,7 +49,6 @@ const touchAt = (type: string, touches = type === 'touchend' ? [] : [at]) => Obj
 test('a tap puts one dot and one step to undo', () => {
   const {canvas, mediaState} = mount();
 
-  // * what a browser sends for one tap on a touch screen
   canvas.dispatchEvent(pointer('pointerdown'));
   canvas.dispatchEvent(touchAt('touchstart'));
   canvas.dispatchEvent(pointer('pointerup'));
@@ -71,7 +65,6 @@ test('a tap puts one dot and one step to undo', () => {
 test('a click puts one dot', () => {
   const {canvas, mediaState} = mount();
 
-  // * what a browser sends for one click of a mouse
   canvas.dispatchEvent(pointer('pointerdown', at, true, 'mouse'));
   canvas.dispatchEvent(new MouseEvent('mousedown', at));
   canvas.dispatchEvent(pointer('pointerup', at, true, 'mouse'));
@@ -85,7 +78,6 @@ test('a click puts one dot', () => {
 test('a second finger on the canvas leaves the dot of the first where it is', () => {
   const {canvas, mediaState} = mount();
 
-  // * two fingers down and up without moving: a touch screen sends no mouse events for that
   canvas.dispatchEvent(pointer('pointerdown'));
   canvas.dispatchEvent(touchAt('touchstart'));
   canvas.dispatchEvent(pointer('pointerdown', secondAt, false));
@@ -96,7 +88,6 @@ test('a second finger on the canvas leaves the dot of the first where it is', ()
   canvas.dispatchEvent(touchAt('touchend'));
 
   expect(mediaState.brushDrawnLines).toHaveLength(1);
-  // * the canvas is 100 px square with nothing moved or scaled: a point is told from its centre
   expect(mediaState.brushDrawnLines[0].points).toEqual([[at.clientX - 50, at.clientY - 50]]);
   expect(mediaState.history).toHaveLength(1);
 });
@@ -107,7 +98,6 @@ test('a finger on the canvas while the first is held elsewhere draws nothing', (
   const onError = (e: ErrorEvent) => errors.push(e.error);
   window.addEventListener('error', onError);
 
-  // * the first finger is down outside the canvas (on the toolbar), the second one lands on the canvas and both move
   const outside = {clientX: 300, clientY: 300, bubbles: true, cancelable: true};
   canvas.dispatchEvent(pointer('pointerdown', secondAt, false));
   canvas.dispatchEvent(touchAt('touchstart', [outside, secondAt]));

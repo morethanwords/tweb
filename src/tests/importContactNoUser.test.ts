@@ -1,10 +1,6 @@
 import {AppUsersManager} from '@appManagers/appUsersManager';
 import '@helpers/peerIdPolyfill';
 
-// Adding a contact whose number is not on Telegram: contacts.importContacts imports nobody, and the
-// popup says so by the error's `type`. The manager runs in a worker, so the error reaches the popup
-// through postMessage - a structured clone, which keeps an Error's name and message and drops the rest.
-
 describe('importContact of a number not on Telegram', () => {
   test('fails with NO_USER that survives the trip from the worker', async() => {
     const manager = new AppUsersManager();
@@ -17,6 +13,7 @@ describe('importContact of a number not on Telegram', () => {
       (err: unknown) => err
     );
 
+    // The worker's structured clone drops custom properties on Error objects, including the type the popup reads.
     expect((structuredClone(error) as ApiError)?.type).toBe('NO_USER');
   });
 });

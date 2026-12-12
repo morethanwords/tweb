@@ -4,10 +4,6 @@ import {makeChannelIds} from '@/tests/helpers/channelIds';
 import SlicedArray, {SliceEnd} from '@helpers/slicedArray';
 import {logger, LogTypes} from '@lib/logger';
 
-// A mention, a reaction or a vote changed elsewhere in a message not loaded here: the counts it was in are asked of the
-// server again. A forum's topic has counts of its own, and its forum's sum them up: both are asked for. A thread of
-// comments has none of its own - its chat's hold it.
-
 const {channelId, peerId, idsManager, mid} = makeChannelIds(5 as ChatId);
 const topicId = mid(100);
 

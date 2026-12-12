@@ -1,10 +1,3 @@
-/*
- * updatePhoneCall routing between tabs. A ringing request goes to exactly one
- * tab (one popup, one ringtone); every later state of the call has to reach
- * ALL tabs of the account, because the CallInstance lives in whichever tab the
- * call started in. Routing those by idle time as well lost phoneCallDiscarded
- * and phoneCall the moment the user focused another tab mid-call.
- */
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -92,7 +85,6 @@ describe('AppCallsManager call_update routing', () => {
 
     manager.saveCall(requested());
 
-    // * the least idle tab: posted to no tab in particular, it came up in every one
     expect(mocks.invokeVoid).toHaveBeenCalledTimes(1);
     expect(mocks.invokeVoid).toHaveBeenCalledWith('callNotification', expect.objectContaining({
       callId: CALL_ID,

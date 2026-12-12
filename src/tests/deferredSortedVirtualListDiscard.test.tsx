@@ -2,15 +2,6 @@ import {describe, expect, it, vi} from 'vitest';
 
 import {createDeferredSortedVirtualList} from '@components/deferredSortedVirtualList';
 
-/**
- * The list is the only owner of the values it holds (the chat list stores its DialogElements here and
- * nowhere else), so every path that drops a value has to hand it back - otherwise whatever the value
- * owns downstream (a middlewareHelper, its custom emoji renderers, their OffscreenCanvases in the
- * compositor worker) is never released and accumulates for the lifetime of the tab.
- *
- * onItemUnmount is deliberately NOT that signal: it fires when a row merely leaves the rendered
- * window and is kept for re-mounting on scroll back.
- */
 describe('deferredSortedVirtualList item discard', () => {
   const setup = () => {
     const onItemDiscard = vi.fn();
@@ -55,8 +46,6 @@ describe('deferredSortedVirtualList item discard', () => {
     list.addPinnedItems([item('p', 0)]);
     list.addItems([item('a', 0)]);
 
-    // * Each side answers for itself - removeItem used to answer from the merged map and claim a
-    // * pinned id was removed while leaving it in place
     expect(list.removeItem('p')).toBe(false);
     expect(list.removePinnedItem('a')).toBe(false);
     expect(list.removeItem('a')).toBe(true);

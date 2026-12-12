@@ -6,8 +6,6 @@ import type {Photo} from '@layer';
 
 const base = vi.hoisted(() => ({thumbnail: undefined as Promise<void>}));
 
-// * the viewer's base as far as a move goes: one under way takes no other; a move shows the slide it is made for, and
-// * holds the viewer with its own promise only once it has waited for the slide's thumbnail
 vi.mock('@components/mediaViewer/base', () => ({
   default: class AppMediaViewerBase {
     public setMoverPromise: Promise<void>;
@@ -43,7 +41,6 @@ function setup() {
     peerId: (1 as UserId).toPeerId(),
     buttons: {delete: document.createElement('button')},
     canDeletePromise: Promise.resolve(true),
-    // * the base's, as it is till its menu is made
     updateMoreMenu: noop,
     managers: {appPhotosManager: {getPhoto}}
   });
@@ -57,9 +54,6 @@ function setup() {
   return {viewer, getPhoto, resolvePhoto, showThumbnail: () => thumbnail.resolve()};
 }
 
-// * Two steps through the profile photos in a row: the second was let through while the first got its photo or its
-// * thumbnail, as no move was under way yet - the list was paged to it, and once it had its photo the base refused it
-// * (one move at a time), but the viewer took it for the photo shown: Delete and Set as Main acted on a photo nobody saw
 test.each([
   ['a step moves to the photo it got', undefined],
   ['a step asked while another one gets its photo is refused before the list is paged', 'photo'],
@@ -70,7 +64,6 @@ test.each([
   viewer.openMedia({photoId: 'a', fromRight: 1});
   if(secondStepWhile === 'thumbnail') await resolvePhoto('a');
   if(secondStepWhile) {
-    // * what the arrows wait for before they page the list
     expect(viewer.setMoverPromise).toBeTruthy();
     viewer.openMedia({photoId: 'b', fromRight: 1});
   }

@@ -5,12 +5,6 @@ import {getChannelMembersListChange, getChatMembersListChange} from '@components
 import {makeBannedParticipant} from '@/tests/helpers/participants';
 import {bannedRights} from '@/tests/helpers/bannedRights';
 
-// The profile's list of a group's members follows the group's changes while it is open.
-// - Removing a member from it (its menu's "Remove from group", or the member's permissions) hands it the member as a
-//   banned participant who has left: the row went and was drawn again at once, so the removed member stayed listed.
-// - A basic group's full chat names every member; each of its updates (a member added, an admin named) drew every
-//   member again and counted each one as a new one, so the header's "N members" grew by the whole group every time.
-
 const CHAT_ID = 5;
 const USER_ID = 7;
 const PEER_ID = USER_ID.toPeerId(false);
@@ -44,7 +38,6 @@ const drawn = (...peerIds: PeerId[]) => (peerId: PeerId) => peerIds.includes(pee
 
 describe('a supergroup\'s list of members', () => {
   it('lets a member removed from it go for good', () => {
-    // * the members list's menu names the member by id only
     expect(getChannelMembersListChange(update(PEER_ID, removed), drawn(PEER_ID))).toEqual({peerId: PEER_ID, remove: true, draw: undefined});
     expect(getChannelMembersListChange(update(member, removed), drawn(PEER_ID))).toEqual({peerId: PEER_ID, remove: true, draw: undefined});
   });

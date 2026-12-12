@@ -1,9 +1,3 @@
-/*
- * One wallet window at a time: a way in while one is open closes it first — and a screen that guards its leaving
- * (the phrase being written down, its quiz) asks, as closing does. A no keeps the open window and nothing else
- * opens; a yes closes it without a second question, then the new one opens. Nothing here talks to a server.
- */
-
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import type {NavigationItem} from '@components/appNavigationController';
 
@@ -11,16 +5,12 @@ type FakePopup = {props: any, destroyed: boolean, hide: () => void};
 
 const fake = vi.hoisted(() => ({
   popups: [] as FakePopup[],
-  /** what the main screen's guard asks, if anything */
   ask: undefined as () => Promise<unknown> | void,
   disposers: [] as Array<() => void>,
-  /** the window's status request and a send request's recipient */
   refreshStatus: (): Promise<any> => Promise.resolve({presence: 'ready'}),
-  /** the window's status as the server said it, once it did */
   status: {presence: 'ready'} as {presence: string},
   confirmed: Promise.resolve(),
   router: undefined as {push: (name: string) => Promise<void>, stack: () => {name: string}[]},
-  /** the key asked for: whether the window had shown by then */
   prepareKey: (): void => {},
   shown: undefined as () => boolean,
   resolveSendRequest: (..._: any[]): Promise<any> => Promise.resolve({recipient: {address: 'UQ'}})
@@ -29,7 +19,6 @@ const fake = vi.hoisted(() => ({
 vi.mock('@components/appNavigationController', () => ({default: {pushItem: (_: NavigationItem) => {}, removeItem: () => {}}}));
 vi.mock('@helpers/liteMode', () => ({default: {isAvailable: () => false}}));
 vi.mock('@lib/apiManagerProxy', () => ({default: {getAppConfig: async() => ({})}}));
-// * the wallet's own window, as it works once released
 vi.mock('@lib/wallet/release', () => ({isWalletAvailable: () => true, isWalletReleased: () => true}));
 vi.mock('@lib/rootScope', () => ({default: {managers: {}}}));
 vi.mock('@components/toast', () => ({toastNew: () => {}}));
@@ -56,14 +45,12 @@ vi.mock('@components/wallet/screens/main', async() => {
     return <span>main</span>;
   }};
 });
-// * like the real one: closing asks `isConfirmationNeededOnClose` first and goes once its promise resolves
 vi.mock('@components/popups/indexTsx', async() => {
   const {createContext, createEffect, createSignal, useContext} = await import('solid-js');
   const {render} = await import('solid-js/web');
   const PopupContext = createContext<any>();
   const PopupElement = (props: any) => {
     const [destroyed, setDestroyed] = createSignal(false);
-    // * like the real one: a window asked to show shows a couple of frames later, a signal of its own
     const [shown, setShown] = createSignal(false);
     createEffect(() => {
       if(props.show) setTimeout(() => !destroyed() && setShown(true), 20);
@@ -119,7 +106,6 @@ describe('a wallet window opened while one is open', () => {
     await showWalletPopup();
     expect(fake.popups).toHaveLength(1);
 
-    // * a no: the open window stays, no second one
     const first = deferredPromise<void>();
     fake.ask = () => first;
     const declined = showWalletPopup();
@@ -131,7 +117,6 @@ describe('a wallet window opened while one is open', () => {
     expect(fake.popups).toHaveLength(1);
     expect(fake.popups[0].destroyed).toBe(false);
 
-    // * a yes: the open window goes, asked once, and the new one opens
     const second = deferredPromise<void>();
     const ask = vi.fn(() => second);
     fake.ask = ask;
@@ -153,7 +138,6 @@ describe('a wallet window opened while one is open', () => {
 
 describe('a send request', () => {
   it('asks for a Telegram user\'s wallet beside the status, for a name only once the status is known', async() => {
-    // * from the user's chat: their wallet does not wait for the status
     let status = deferredPromise<any>();
     const resolve = vi.fn(() => Promise.resolve({recipient: {address: 'UQ'}}));
     fake.refreshStatus = () => status;
@@ -164,7 +148,6 @@ describe('a send request', () => {
     status.resolve({presence: 'ready'});
     await toUser;
 
-    // * a .ton name is resolved by the wallet's own client, which needs the status
     status = deferredPromise<any>();
     resolve.mockClear();
     const toName = showWalletPopup({send: {to: 'wallet.ton'}});
@@ -183,7 +166,6 @@ describe('a screen asked for before the server said what the wallet is', () => {
     fake.status = {presence: 'unknown'};
     try {
       await showWalletPopup();
-      // * Add Funds pressed on the wallet drawn from disk: the account has none any more
       const push = fake.router.push('receive');
       await settle();
       expect(fake.router.stack().map((entry) => entry.name)).toEqual(['main']);
@@ -192,7 +174,6 @@ describe('a screen asked for before the server said what the wallet is', () => {
       await push;
       expect(fake.router.stack().map((entry) => entry.name)).toEqual(['main']);
 
-      // * a wallet there: the screen comes
       fake.status = {presence: 'ready'};
       await fake.router.push('receive');
       expect(fake.router.stack().map((entry) => entry.name)).toEqual(['main', 'receive']);

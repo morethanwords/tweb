@@ -4,10 +4,8 @@ import {resolve} from 'path';
 import {PNG} from 'pngjs';
 import {countDifferingPixels} from './focusPixels.helpers';
 
-// * a box a spec screenshots stands above everything the app draws
 export const SCREENSHOT_HOST_Z_INDEX = 2147483647;
 
-// * the app's own animations: on disk, and where the page gets them
 export const LOTTIE_ASSETS_DIR = resolve(__dirname, '..', 'public', 'assets', 'tgs');
 export const lottieAssetUrl = (fileName: string) => '/assets/tgs/' + fileName;
 

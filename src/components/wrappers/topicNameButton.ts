@@ -19,15 +19,7 @@ export default async function wrapTopicNameButton(
   }
 
   element.classList.add('topic-name', 'topic-name-button');
-  // if(threadId) {
-  //   const topic = await rootScope.managers.dialogsStorage.getForumTopic(peerId, threadId);
-  //   if(!topic) {
-  //     element.append(i18n('Loading'));
-  //     loadPromise = rootScope.managers.dialogsStorage.getForumTopicById(peerId, threadId)
-  //   }
-  // } else {
   element.append(await wrapPeerTitle(options));
-  // }
 
   return {
     cached: true,

@@ -20,7 +20,6 @@ export type TimezoneTabPayload = {
   onSelect: (id: string) => void
 };
 
-/** Android matches a query at a word start, `/` counting as a separator. */
 const matchesQuery = (timezone: Timezone, query: string) => {
   const name = `${timezone.name} ${timezone.id}`.toLowerCase().replace(/[/_]/g, ' ');
   return name.startsWith(query) || name.includes(' ' + query);
@@ -114,7 +113,6 @@ const TimezoneTab = () => {
   );
 };
 
-/** Paints the matched part of a row title, the way the settings search does. */
 function useHighlight(container: HTMLElement, query: () => string) {
   createEffect(on(query, (value) => {
     const trimmed = value.trim();

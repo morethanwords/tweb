@@ -10,11 +10,6 @@ declare global {
 
 const MINI_APP = 'https://mini-app.example/';
 
-/**
- * Opens a bot's Mini App in the in-app browser, as the Open button of a bot does, on the sandbox's mock managers: the
- * app's page is answered here. The app's frame posts to the client with `post(eventType, eventData)` and keeps what the
- * client tells it in `events`. The links the client is asked to open are kept in `window.openedLinks` instead.
- */
 async function openMiniApp(page: Page, {forcePopup = false}: {forcePopup?: boolean} = {}): Promise<Frame> {
   await page.route(MINI_APP + '**', (route) => route.fulfill({contentType: 'text/html', body: `<!doctype html>
 <html><body>
@@ -66,7 +61,6 @@ const post = (frame: Frame, eventType: string, eventData?: object) => frame.eval
   (window as any).post(eventType, eventData);
 }, [eventType, eventData] as const);
 
-// * a popup of the app's own, untitled
 const openAppPopup = (frame: Frame) => post(frame, 'web_app_open_popup', {
   message: 'Words of the app',
   buttons: [{type: 'ok', id: 'ok'}, {type: 'cancel', id: 'cancel'}]
@@ -86,7 +80,6 @@ test('a Mini App on screen gives way to the link it opens, one out of sight open
   await expect.poll(() => openedLinks(page)).toEqual(['https://t.me/contact?text=hello']);
   expect(await isBrowserShown(page)).toBe(false);
 
-  // * minimized, it is out of sight: it neither takes the client elsewhere nor goes full screen
   await post(frame, 'web_app_open_tg_link', {path_full: '/contact?text=again'});
   await post(frame, 'web_app_request_fullscreen');
   await expect.poll(() => answers(frame, 'fullscreen_failed')).toEqual([{error: 'UNSUPPORTED'}]);
@@ -102,7 +95,6 @@ test('a message a Mini App asks to share shows the link its card will be made fr
   const card = message.locator('.webpage');
   await expect(card).toBeVisible();
   await expect(card).toContainText('https://cards.example/your-card');
-  // * above the text, as the message will have it (invert_media)
   const text = await message.textContent();
   expect(text.indexOf('cards.example')).toBeLessThan(text.indexOf('Happy birthday!'));
 });
@@ -113,7 +105,6 @@ test('a Mini App\'s popup is headed by its bot, whatever title the app gives it'
   const popup = page.locator('.popup-peer.active');
   const header = popup.locator('.popup-header');
 
-  // * untitled: not the client's own name
   await openAppPopup(frame);
   await expect(popup).toContainText('Words of the app');
   await expect(header).toContainText('Sandbox Bot');
@@ -122,7 +113,6 @@ test('a Mini App\'s popup is headed by its bot, whatever title the app gives it'
   await popup.getByRole('button', {name: 'Cancel'}).click();
   await expect.poll(() => answers(frame, 'popup_closed')).toEqual([{button_id: 'cancel'}]);
 
-  // * titled with the client's name: the title opens the text, the head stays the bot's
   await post(frame, 'web_app_open_popup', {
     title: 'Telegram',
     message: 'More words of the app',
@@ -132,11 +122,9 @@ test('a Mini App\'s popup is headed by its bot, whatever title the app gives it'
   await expect(header).toContainText('Sandbox Bot');
   await expect(header).not.toContainText('Telegram');
   await expect(popup.locator('.popup-description b')).toHaveText('Telegram');
-  // * the title takes its own direction, not the text's
   await expect(popup.locator('.popup-description b')).toHaveAttribute('dir', 'auto');
 });
 
-// * on screen, into the chat it was opened in (its bot's here), which is opened for it - not the chat open now
 test('a Mini App out of sight writes its inline query into no chat', async({page}) => {
   await preparePopupSandbox(page, false);
   const frame = await openMiniApp(page);
@@ -155,7 +143,6 @@ test('a Mini App out of sight writes its inline query into no chat', async({page
         }
       }
     });
-    // * the chat on screen
     appImManager.chats.push({peerId: 4242, threadId: undefined} as any);
     appImManager.setInnerPeer = async({peerId}: {peerId: PeerId}) => {
       (window as any).openedChats.push(peerId);
@@ -177,7 +164,6 @@ test('a Mini App out of sight writes its inline query into no chat', async({page
   expect(await page.evaluate(() => (window as any).openedChats)).toEqual([botPeerId]);
 });
 
-// * a field of the client the user types into, and what the Mini App's page reads of the keys
 async function addClientField(page: Page, frame: Frame, into?: string) {
   await page.evaluate((into) => {
     const input = document.createElement('input');
@@ -191,7 +177,6 @@ async function addClientField(page: Page, frame: Frame, into?: string) {
   });
 }
 
-// * a question of the client's own, over everything
 async function openQuestion(page: Page) {
   await page.evaluate(async() => {
     const {default: confirmationPopup} = await window.e2eImport('/src/components/confirmationPopup.ts');
@@ -246,7 +231,6 @@ test('a Mini App on screen keeps the focus it takes', async({page}) => {
 test('a Mini App under a popup that takes the focus does not hand it to a field the popup covers', async({page}) => {
   await preparePopupSandbox(page, false);
   const frame = await openMiniApp(page);
-  // * a field of the client the user typed into before the popup came
   await addClientField(page, frame);
   await openQuestion(page);
 
@@ -268,7 +252,6 @@ test('Tab does not walk into a minimized Mini App', async({page}) => {
   await page.keyboard.press('Tab');
   await page.waitForTimeout(300);
   expect(await focusedId(page)).not.toBe('IFRAME');
-  // * nor bounces back off it
   expect(await restore.evaluate((button) => button.ownerDocument.activeElement === button)).toBe(false);
 });
 
@@ -281,7 +264,6 @@ test('a Mini App put away while its inline query waits writes into no chat', asy
     const {default: appImManager} = await window.e2eImport('/src/lib/appImManager.ts');
     (window as any).inlineQueries = [];
     getMockManagers().override({
-      // * the bot is looked up a while
       appUsersManager: {getUser: () => new Promise((resolve) => setTimeout(() => resolve({...botUser, bot_inline_placeholder: 'Search'}), 1000))},
       appInlineBotsManager: {
         switchInlineQuery: (peerId: PeerId, _threadId: number, _botId: BotId, query: string) => {
@@ -313,7 +295,6 @@ test('a Mini App under a popup takes the client nowhere', async({page}) => {
 test('a Mini App whose tab is put in the background is told it is not seen', async({page}) => {
   await preparePopupSandbox(page, false);
   const frame = await openMiniApp(page);
-  // * (what it was told before its page loaded is not its to hear)
   const lastVisibility = async() => (await answers(frame, 'visibility_changed')).pop() ?? null;
   expect(await lastVisibility()).not.toEqual({is_visible: false});
 
@@ -332,12 +313,10 @@ const appGoesFullScreen = async(page: Page, frame: Frame) => {
 const appLeavesFullScreen = async(page: Page, frame: Frame) => {
   await post(frame, 'web_app_exit_fullscreen');
   await expect.poll(() => fullScreenClass(page)).toBeNull();
-  // * and its popups have left its page (an engine may say it is out of full screen before it tells the page so)
+  // The browser can report that fullscreen ended before the page handles the change and moves its popups back.
   await expect.poll(() => page.evaluate(() => !document.querySelector('.web-app-body .popup'))).toBe(true);
 };
-// * whether the Mini App's page is out of reach: nothing in it takes a press, Tab or the focus
 const isMiniAppInert = (page: Page) => page.evaluate(() => !!document.querySelector('.web-app-body').closest('[inert]'));
-// * the element holding the focus, marked to be told later
 const markFocused = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement).dataset.hadFocus = '1');
 const isFocusMarked = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement)?.dataset.hadFocus === '1');
 const isFocusIn = (locator: Locator) => locator.evaluate((element) => element.contains(element.ownerDocument.activeElement));
@@ -354,7 +333,6 @@ for(const {a11y, noFocusVisible} of [{a11y: false}, {a11y: true}, {a11y: true, n
     await openAppPopup(frame);
     const popup = page.locator('.popup-peer.active');
     await popup.waitFor();
-    // * put into the app's page, which stays within reach then
     expect(await isMiniAppInert(page)).toBe(false);
     if(a11y) {
       await expect.poll(() => isFocusIn(popup)).toBe(true);
@@ -369,9 +347,7 @@ for(const {a11y, noFocusVisible} of [{a11y: false}, {a11y: true}, {a11y: true, n
       } as typeof matches;
     });
     await appLeavesFullScreen(page, frame);
-    // * over the app now, under the popup's overlay: out of reach
     await expect.poll(() => isMiniAppInert(page)).toBe(true);
-    // * and the control of the popup that had the focus keeps it
     if(a11y) {
       expect(await isFocusMarked(page)).toBe(true);
     }
@@ -384,7 +360,6 @@ test('a frame of the in-app browser going full screen under a popup leaves it an
   await openAppPopup(frame);
   await page.locator('.popup-peer.active').waitFor();
   await expect.poll(() => isMiniAppInert(page)).toBe(true);
-  // * every value the browser's pages take from here on, and what goes full screen
   await page.evaluate(() => {
     const holder = document.querySelector('.web-app-body').closest('[inert]') as HTMLElement;
     const record = (window as any).inertRecord = [] as boolean[];
@@ -393,7 +368,6 @@ test('a frame of the in-app browser going full screen under a popup leaves it an
     document.addEventListener('fullscreenchange', () => entries.push(document.fullscreenElement?.tagName ?? 'none'));
     const appFrame = document.querySelector('.web-app-body iframe');
     window.addEventListener('keydown', (e) => e.key === 'f' && appFrame.requestFullscreen(), true);
-    // * the key is the page's, not the app's
     (document.activeElement as HTMLElement)?.blur();
   });
 
@@ -431,7 +405,6 @@ for(const fullScreen of [false, true]) {
       await appGoesFullScreen(page, frame);
     }
 
-    // * as the app does when its button is pressed
     await button.focus();
     await expect(button).toBeFocused();
     await openAppPopup(frame);
@@ -455,7 +428,6 @@ test('a Mini App leaving full screen as its popup closes keeps the focus on its 
   const button = page.locator('.web-app-button.is-visible');
   await button.waitFor();
   await appGoesFullScreen(page, frame);
-  // * the app leaves full screen as soon as its question is answered, while the popup still fades
   await frame.evaluate(() => addEventListener('message', (e) => {
     if(JSON.parse(e.data).eventType === 'popup_closed') (window as any).post('web_app_exit_fullscreen');
   }));
@@ -469,12 +441,10 @@ test('a Mini App leaving full screen as its popup closes keeps the focus on its 
   await page.keyboard.press('Escape');
   await expect.poll(() => fullScreenClass(page)).toBeNull();
   await expect(popup).toHaveCount(0);
-  // * once the popup's overlay has gone too
   await expect.poll(() => isMiniAppInert(page)).toBe(false);
   await expect(button).toBeFocused();
 });
 
-// * with animations off a closed popup is hidden at once, and the focus it held falls to nothing
 for(const animations of [true, false]) test(`the next popup a Mini App opens as its popup closes gives the focus back to the button the first was opened from${animations ? '' : ', animations off'} (keyboard layer)`, async({page}) => {
   await preparePopupSandbox(page, false, {a11y: true});
   if(!animations) await turnAnimationsOff(page);
@@ -482,7 +452,6 @@ for(const animations of [true, false]) test(`the next popup a Mini App opens as 
   await post(frame, 'web_app_setup_main_button', {is_visible: true, is_active: true, text: 'Go'});
   const button = page.locator('.web-app-button.is-visible');
   await button.waitFor();
-  // * the app asks its next question as soon as the first one is answered
   await frame.evaluate(() => addEventListener('message', (e) => {
     if(JSON.parse(e.data).eventType === 'popup_closed' && !(window as any).askedAgain) {
       (window as any).askedAgain = true;
@@ -500,7 +469,6 @@ for(const animations of [true, false]) test(`the next popup a Mini App opens as 
 
   await expect(popup).toContainText('One more');
   await expect.poll(() => isFocusIn(popup)).toBe(true);
-  // * answered after a while
   await page.waitForTimeout(1500);
   await page.keyboard.press('Escape');
   await expect(popup).toHaveCount(0);
@@ -511,10 +479,8 @@ test('a dialog gives the focus back to its opener once nothing keeps the opener 
   await preparePopupSandbox(page, false, {a11y: true});
   const focusedInOtherWindow = await page.evaluate(async() => {
     const {default: createFocusTrap} = await window.e2eImport('/src/helpers/dom/focusTrap.ts');
-    // * another window of the same page, as Document PiP is
     const otherWindow = document.createElement('iframe');
     document.body.append(otherWindow);
-    // * what holds the opener, out of reach while the dialog is open (the in-app browser's page under its overlay)
     const holder = document.createElement('div');
     const opener = document.createElement('button');
     opener.textContent = 'Opener';
@@ -529,7 +495,6 @@ test('a dialog gives the focus back to its opener once nothing keeps the opener 
     holder.inert = true;
     trap.deactivate();
     dialog.remove();
-    // * the page goes to the other window, and is let go once the dialog's fade is over
     otherWindow.contentDocument.body.append(holder);
     await new Promise((resolve) => setTimeout(resolve, 250));
     holder.inert = false;

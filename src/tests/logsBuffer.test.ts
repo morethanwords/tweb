@@ -30,7 +30,6 @@ describe('log buffer', () => {
       autologin_token: 'hidden'
     })).toEqual({_: 'config', this_dc: 2, me_url_prefix: 'https://t.me/', autologin_token: '[secret]'});
 
-    // * a link keeps where it goes, not what it carries
     expect(exported(NETWORKER, 'rpc result', {
       _: 'webViewResultUrl',
       query_id: '7',
@@ -41,7 +40,6 @@ describe('log buffer', () => {
       url: 'https://shop.example/login?id=555001&hash=hidden#hidden'
     })).toEqual({_: 'urlAuthResultAccepted', url: 'https://shop.example/login?…'});
 
-    // * the session may be in the path, and the stream key has a name like any other
     expect(exported(NETWORKER, 'rpc result', {
       _: 'payments.paymentVerificationNeeded',
       url: 'https://3ds.example/confirm/hidden'
@@ -52,7 +50,6 @@ describe('log buffer', () => {
       key: 'hidden'
     })).toEqual({_: 'phone.groupCallStreamRtmpUrl', '…': '[secret]'});
 
-    // * bytes were never copied, and a flag or an error's number is no secret
     expect(exported(NETWORKER, 'rpc result', {
       _: 'auth.loginToken',
       token: new Uint8Array(32),

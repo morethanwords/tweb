@@ -11,7 +11,6 @@ export default function addPadding<T extends number[] | ArrayBuffer | Uint8Array
   const len = (bytes as ArrayBuffer).byteLength || (bytes as Uint8Array).length;
   const needPadding = blockSizeAsTotalLength ? blockSize - len : blockSize - (len % blockSize);
   if(needPadding > 0 && needPadding < blockSize) {
-    // //console.log('addPadding()', len, blockSize, needPadding);
     const padding = new Uint8Array(needPadding);
     if(zeroes) {
       for(let i = 0; i < needPadding; ++i) {

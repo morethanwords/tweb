@@ -1,7 +1,3 @@
-/*
- * A popup that confirms on Enter does not take the Enter that confirms an IME's candidate: WebKit reports it with
- * isComposing already false and the key code 229. Nor does it lay the page out for a key that does not confirm it.
- */
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, Mock, test, vi} from 'vitest';
 import {closePopups, settlePopups} from '@/tests/mocks/popupTimers';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
@@ -52,8 +48,8 @@ describe('a popup that confirms on Enter', () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
-  // * whether it is drawn takes laying the page out: a field of the popup would pay for it on every key typed into it
   test('asks whether it is drawn only of the key that confirms it', () => {
+    // Checking visibility can force layout, so ordinary keystrokes in a popup must skip it.
     const checkVisibility = vi.spyOn(Element.prototype, 'checkVisibility');
     try {
       pressKey(document.body, 'a', {keyCode: 65});

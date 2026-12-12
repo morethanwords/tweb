@@ -7,11 +7,6 @@ import '@helpers/peerIdPolyfill';
 import {makeContactUser, makeContactsAnswer, makeContactsManager, makeUserSavingManager, startWithStoredUsers} from '@/tests/helpers/contactsManager';
 import dispatchedEvents from '@/tests/helpers/dispatchedEvents';
 
-// The dialogs of a custom folder wait for the contacts (dialogsStorage.prepareFolderForFilter, before getDialogs
-// reads them and calls itself again), and so does the contacts list. When contacts.getContacts failed (a flood wait,
-// a server error), the promise they waited on never settled - the folder stayed empty until a reload - and the next
-// call handed out the same promise again.
-
 const HUNG = 'hung';
 const settled = <T>(promise: Promise<T>) => withTimeout(promise, 50, HUNG);
 const flood = () => makeError('FLOOD_WAIT_30' as ErrorType);
@@ -35,7 +30,6 @@ describe('the contacts, when their request fails', () => {
     expect(first.cached).toBeFalsy();
     await settled(first.promise);
 
-    // * as getDialogs does once the folder is prepared: a wait for each refusal would ask the server in a loop
     const again = manager.fillContacts();
 
     expect(again.cached).toBe(true);
@@ -52,7 +46,6 @@ describe('the contacts, when their request fails', () => {
 
     expect(invokeApi).toHaveBeenCalledTimes(2);
     await vi.waitFor(async() => expect([...await settled(manager.fillContacts().promise) as Set<UserId>]).toEqual([10]));
-    // * the set handed out with the refusal is the one the answer fills
     expect([...await known]).toEqual([10]);
     expect(invokeApi).toHaveBeenCalledTimes(2);
   });
@@ -67,7 +60,6 @@ describe('the close friends', () => {
     });
 
     await expect(manager.updateCloseFriends([(30 as UserId).toPeerId(false)], [])).rejects.toThrow();
-    // * the list sent would have been the new one alone: the close friends there are would have been dropped
     expect(invokeApi).not.toHaveBeenCalledWith('contacts.editCloseFriends', expect.anything());
   });
 
@@ -88,8 +80,6 @@ describe('the close friends', () => {
   });
 });
 
-// * a session's list starts from the users kept on disk with their contact flags (the manager's `after`), then the
-// * server's list comes: the server's is the truth, but no older than what was done meanwhile
 describe('the contacts kept from the last time', () => {
   const user = (id: number) => makeContactUser(id, 'User ' + id);
 
@@ -123,7 +113,6 @@ describe('the contacts kept from the last time', () => {
 
     expect([...await manager.getContacts()]).toEqual([10]);
     expect(manager.getUser(20).pFlags.contact).toBeFalsy();
-    // * the views that show the list hear of it once, and the user is not kept for the list any more
     expect(contactsUpdates(20)).toHaveLength(1);
     expect(releasePeer).toHaveBeenCalledWith((20).toPeerId(), 'contact');
   });
@@ -134,7 +123,6 @@ describe('the contacts kept from the last time', () => {
     invokeApi.mockReturnValue(pending);
     manager.fillContacts();
 
-    // * added on this device (or another) meanwhile: the user comes as a contact
     manager.saveApiUsers([user(30)]);
     pending.resolve(makeContactsAnswer([10], [user(10)]));
     await vi.waitFor(() => expect(manager.isContact(20)).toBe(false));

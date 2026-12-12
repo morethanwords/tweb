@@ -22,7 +22,6 @@ vi.hoisted(() => {
   Object.defineProperty(globalThis, 'CSS', {configurable: true, value: {supports: () => true}});
 });
 
-// Same route as the composer's paste handler: foreign HTML → DOMParser → body.
 function parsePastedHtml(html: string) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   return getRichValueWithCaret(doc.body, true, false);

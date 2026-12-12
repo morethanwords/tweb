@@ -17,7 +17,7 @@
   }
 
   &-header {
-    background: #5983c0; // todo
+    background: #5983c0;
     padding: 1.5rem 1rem 1.375rem;
     width: 100%;
   }
@@ -27,7 +27,6 @@
   }
 
   &-body {
-    // the rows keep their own distance from each other; this is the distance to what is around
     padding: .75rem 1rem 1.5rem;
     display: flex;
     flex-direction: column;

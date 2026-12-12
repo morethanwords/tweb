@@ -1,7 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import reorderIndexes from '@helpers/array/reorderIndexes';
 
-// a chat list sorted by descending index: the topmost row holds the greatest one
 const ITEMS = [
   {id: 'a', index: 30},
   {id: 'b', index: 20},
@@ -11,12 +10,10 @@ const ITEMS = [
 
 describe('reorderIndexes', () => {
   it('redeals the indexes the items hold, topmost first', () => {
-    // b dragged above a
     expect(reorderIndexes(ITEMS, ['b', 'a', 'c'], true)).toEqual([30, 20, 10]);
   });
 
   it('leaves everything else where it was', () => {
-    // only the three rows that took part are dealt their own indexes - d keeps 5
     const indexes = reorderIndexes(ITEMS, ['c', 'a', 'b'], true);
     expect(indexes).toEqual([30, 20, 10]);
     expect(ITEMS.map(({index}) => index)).toEqual([30, 20, 10, 5]);

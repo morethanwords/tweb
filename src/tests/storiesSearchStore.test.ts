@@ -38,7 +38,6 @@ describe('stories found by a search', () => {
     await actions.load();
     expect(searchStories.mock.calls[1][0]).toMatchObject({offset: 'a'});
     expect(listed(store)).toEqual(['1_5', '2_7', '1_3', '3_1']);
-    // * the last page says how many there are, whatever the count before
     expect(state.foundCount).toBe(4);
     expect(state.loaded).toBe(true);
 
@@ -66,7 +65,6 @@ describe('stories found by a search', () => {
     expect((state.peers[2].stories[0] as any).caption).toBe('edited');
     expect((state.peers[0].stories[0] as any).caption).toBe('');
 
-    // * neither the feed's order, nor its new stories, nor a story's 24 hours touch what was found
     rootScope.dispatchEvent('stories_position', {peerId: 1 as PeerId, position: undefined});
     rootScope.dispatchEvent('story_new', {peerId: 4 as PeerId, story: story(9), cacheType: undefined, maxReadId: 0});
     rootScope.dispatchEvent('story_expired', {peerId: 1 as PeerId, id: 5});

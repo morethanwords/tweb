@@ -1,10 +1,3 @@
-/*
- * The service worker streams a video, its HLS qualities and a live stream from the ids in its URLs, and a URL can be
- * named by more than the app: a page, or a playlist someone sent as a video, which the browser plays and follows.
- * So what such a URL names is only a key: the worker answers for a document or a call the app has, by its id, and
- * what goes to Telegram is made from the app's own - never from an object the URL put in its place. Of a document
- * the service worker reads whole, only a video's quality file, which is small, is read.
- */
 import '@helpers/peerIdPolyfill';
 import {AppDocsManager} from '@appManagers/appDocsManager';
 import {AppGroupCallsManager} from '@appManagers/appGroupCallsManager';
@@ -18,7 +11,6 @@ const QUALITY_FILE: MyDocument = {...VIDEO, id: '101', size: 3000, mime_type: 'a
 const LARGE: MyDocument = {...VIDEO, id: '102', size: 2000 * 1024 * 1024, mime_type: 'application/zip' as MTMimeType};
 const LARGE_PLAYLIST: MyDocument = {...LARGE, id: '103', mime_type: 'application/x-mpegurl' as MTMimeType};
 
-// * what a URL put where an id goes: a document of its own making
 const FORGED = {_: 'document', id: '987654321', access_hash: '123456789', dc_id: 4, file_reference: {length: 3}};
 
 function makeDocs() {
@@ -71,7 +63,6 @@ describe('a document named in a service worker URL', () => {
 describe('a live stream named in a service worker URL', () => {
   const CALL = {_: 'groupCall', pFlags: {rtmp_stream: true}, id: '42', access_hash: '7', participants_count: 1, unmuted_video_limit: 0, version: 1, stream_dc_id: 2};
   const KNOWN = {_: 'inputGroupCall', id: '42', access_hash: '7'};
-  // * the call as a URL can have it: the id of a call the app has, with more besides
   const FORGED_CALL = {_: 'codeSettings', id: '42', access_hash: '7', logout_tokens: [{length: 0.5}]} as any;
 
   function makeCalls() {

@@ -27,15 +27,7 @@ export function useCommunityDialogs() {
   return communityDialogs;
 }
 
-/**
- * Builds the projection key by looking up only the handful of known Community ids.
- *
- * It must never enumerate `peers`: that is a store proxy holding every peer the client
- * knows, so `Object.values(peers)` hits the `get` trap for every key, allocates a signal
- * per peer and per touched property, and subscribes the caller to ALL of them. On a large
- * account that measured ~1s of main thread, re-run on any peer update whatsoever — an
- * unrelated user coming online was enough.
- */
+/** Never enumerate `peers` (a store proxy): it allocates signals per peer and subscribes to all of them — measured ~1s of main thread on a large account */
 export function collectCollapsedCommunityDialogsKey(
   peers: ReturnType<typeof usePeers>,
   dialogs: CommunityDialogsState,

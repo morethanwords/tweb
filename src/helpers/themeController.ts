@@ -50,7 +50,6 @@ type AppColor = {
 };
 
 const appColorMap: {[name in AppColorName]: AppColor} = {
-  // 'background-color': {},
   'primary-color': {
     rgb: true,
     light: true,
@@ -59,7 +58,6 @@ const appColorMap: {[name in AppColorName]: AppColor} = {
     darkRgb: true
   },
   'message-out-primary-color': {
-    // * the tint, over a gradient of the bubbles (`--message-out-gradient-light-primary-color`)
     light: true,
     lightFilled: true,
     rgb: true
@@ -109,13 +107,11 @@ const appColorMap: {[name in AppColorName]: AppColor} = {
   'secondary-color': {},
   'link-color': {},
   'input-search-background-color': {},
-  // * a paid reaction on the wallpaper (iOS's freeform `reactionStars*` colours)
   'reaction-paid-outside-background-color': {},
   'reaction-paid-outside-color': {},
   'reaction-paid-outside-chosen-background-color': {}
 };
 
-// * a paid reaction on the wallpaper in the day themes (iOS's freeform day colours)
 const PAID_REACTION_OUTSIDE_DAY_COLORS: {[name in AppColorName]?: string} = {
   'reaction-paid-outside-background-color': '#FEF1D4',
   'reaction-paid-outside-color': '#D3720A',
@@ -137,7 +133,6 @@ const colorMap: {
     'secondary-text-color': '#707579',
     'saved-color': '#359AD4',
     'green-color': '#70b768',
-    // SCSS-side defaults migrated from base.scss :root
     'background-color': '#f4f4f5',
     'body-background-color': '#ffffff',
     'border-color': '#dfe1e5',
@@ -155,7 +150,6 @@ const colorMap: {
     'secondary-text-color': '#aaaaaa',
     'saved-color': '#8774E1',
     'green-color': '#5CC85E',
-    // SCSS-side defaults migrated from base.scss .night
     'background-color': '#181818',
     'body-background-color': '#181818',
     'border-color': '#0f0f0f',
@@ -166,11 +160,6 @@ const colorMap: {
     'reaction-paid-outside-chosen-background-color': '#D3720A'
   },
   tinted: {
-    // base colors ported from Telegram-Android darkblue.attheme (Dark Blue / Tinted)
-    // mapping: surface ← windowBackgroundWhite, message-bg ← chat_inBubble, primary-text ← windowBackgroundWhiteBlackText,
-    // secondary-text ← windowBackgroundWhiteGrayText, green ← windowBackgroundWhiteGreenText2.
-    // Accent #3685FA — Theme.java::loadDefaultThemes(): Dark Blue's "home" ThemeAccent ID 0
-    // (sortAccents puts isHome first, isHome for Dark Blue = id 0; that accent is at array index 8 of Dark Blue's accentColor[]).
     'primary-color': '#3685FA',
     'message-out-primary-color': '#3685FA',
     'message-background-color': '#232E3B',
@@ -180,8 +169,6 @@ const colorMap: {
     'secondary-text-color': '#7D8B99',
     'saved-color': '#3685FA',
     'green-color': '#61D36B',
-    // background / body-bg ← windowBackgroundGray, border ← divider (alpha-stripped),
-    // input-search-bg ← chat_messagePanelBackground
     'background-color': '#151E27',
     'body-background-color': '#151E27',
     'border-color': '#0F151B',
@@ -192,18 +179,15 @@ const colorMap: {
     'reaction-paid-outside-chosen-background-color': '#D3720A'
   },
   light: {
-    // base colors ported from Telegram-Android day.attheme (Android's "Day" / baseThemeDay)
-    // Distinct from tweb's existing `day` theme (which maps to baseThemeClassic with green outgoing bubbles)
-    // primary ← chat_outBubble (#2D7ED5 — signature Day blue, replaces day's green out-message).
     'primary-color': '#2D7ED5',
     'message-out-primary-color': '#2D7ED5',
-    'message-background-color': '#F0F0F0', // chat_inBubble — light gray (vs day's pure white)
+    'message-background-color': '#F0F0F0',
     'surface-color': '#FFFFFF',
     'danger-color': '#DF3F40',
-    'primary-text-color': '#333333', // windowBackgroundWhiteBlackText
-    'secondary-text-color': '#8C8E91', // windowBackgroundWhiteGrayText
+    'primary-text-color': '#333333',
+    'secondary-text-color': '#8C8E91',
     'saved-color': '#2D7ED5',
-    'green-color': '#04AC35', // windowBackgroundWhiteGreenText2
+    'green-color': '#04AC35',
     'background-color': '#F4F4F5',
     'body-background-color': '#FFFFFF',
     'border-color': '#DFE1E5',
@@ -234,8 +218,6 @@ export class ThemeController {
   // the wallpaper re-render inside the theme-switch view transition so it's captured in sync.
   public appChatBackground: AppChatBackground;
   private applied: boolean;
-  // * the page shows the app's theme, which the app's next start paints first (saveBootTheme) and its worker hands its
-  // * mini apps (setWorkerThemeParams): not a PDF's tab of its own, whose reader may pick one for that tab alone
   public isAppTheme = true;
 
   constructor() {
@@ -247,11 +229,6 @@ export class ThemeController {
       this.setWorkerThemeParams();
     });
 
-    // Track the last variant the user explicitly picked on each "side" (dark vs light) so the
-    // burger-menu Dark-Mode toggle can restore the user's last choice instead of always flipping
-    // to the legacy night/day pair. Stored in `settings.lastThemeNames` for persistence; updated
-    // here whenever `settings.theme` changes (radio in General Settings, switchTheme calls).
-    // A theme another thread of the site picked comes with the variant it remembered, written there.
     const themeKey = joinDeepPath('settings', 'theme');
     rootScope.addEventListener('settings_updated', ({key, value, writtenElsewhere}) => {
       if(key === joinDeepPath('settings', 'increaseContrast')) {
@@ -265,14 +242,11 @@ export class ThemeController {
       } else if(value === 'day' || value === 'light') {
         setAppSettings('lastThemeNames', 'light', value);
       }
-      // 'system' — don't update either side; burger-menu toggle still falls back to the
-      // most recently picked dark/light variant from before.
     });
   }
 
   private setWorkerThemeParams() {
-    // * (the app's theme only: a page of its own - a PDF's tab - has no worker to tell, and what is sent to none waits for
-    // * good)
+    // A standalone PDF tab has no MTProto worker, so posting theme parameters from it would wait forever.
     if(!this.isAppTheme) return;
     rootScope.managers.apiManager.setThemeParams({
       _: 'dataJSON',
@@ -304,9 +278,7 @@ export class ThemeController {
     try {
       const darkModeMediaQuery = window.matchMedia(SYSTEM_DARK_QUERY);
       const checkDarkMode = () => {
-        // const theme = this.getTheme();
         this.systemTheme = darkModeMediaQuery.matches ? 'night' : 'day';
-        // const newTheme = this.getTheme();
 
         if(rootScope.myId) {
           rootScope.dispatchEvent('theme_change');
@@ -379,8 +351,6 @@ export class ThemeController {
     }
 
     const e = document.createElement('div');
-    // Mirror the active theme into .night when current is already dark (night/tinted) so menus
-    // that opt into `.night` match the active palette instead of the static 'night' base.
     this.applyTheme(isNight ? theme : this.getTheme('night'), e, true);
     style.textContent = `.night {${e.style.cssText}}`;
 
@@ -389,11 +359,6 @@ export class ThemeController {
     _log('end');
   }
 
-  /**
-   * What the page paints before the app is loaded (the script in index.html's head), so a dark theme opens without a
-   * white frame: the background of the scheme the theme has, and whether it follows the system's - then the script
-   * takes the scheme the system has as the page loads, of those the app has painted in
-   */
   private saveBootTheme(isNight: boolean) {
     const scheme = isNight ? 'dark' : 'light';
     const kept = readStoredJSON<Record<string, unknown>>(BOOT_THEME_KEY);
@@ -411,7 +376,6 @@ export class ThemeController {
 
   public setTheme(coordinates?: {x: number, y: number}) {
     const _log = log.bindPrefix('setTheme');
-    // off: the theme changes at once; reduced: it crossfades instead of spreading from the click
     const animationLevel = liteMode.getAnimationLevel();
     const fast = !('startViewTransition' in document) || !this.applied || !animationLevel;
     _log(`start, fast=${fast}, coordinates=${JSON.stringify(coordinates)}, animationLevel=${animationLevel}`);
@@ -437,7 +401,7 @@ export class ThemeController {
     if(coordinates) {
       document.documentElement.classList.add('no-view-transition');
       document.documentElement.classList.toggle('reverse', reverse);
-      void document.documentElement.offsetLeft; // reflow
+      void document.documentElement.offsetLeft;
     }
 
     const transition = document.startViewTransition(async() => {
@@ -493,7 +457,6 @@ export class ThemeController {
       const width = parseFloat(box.width);
       const height = parseFloat(box.height);
       const measured = width > 0 && height > 0;
-      // Get the distance to the furthest corner
       const endRadius = Math.hypot(
         Math.max(x, (measured ? width : windowSize.width) - x),
         Math.max(y, (measured ? height : windowSize.height) - y)
@@ -526,11 +489,6 @@ export class ThemeController {
     });
   }
 
-  /**
-   * What the Dark-Mode toggle switches to: the user's last explicitly-picked variant on the opposite side, so e.g.
-   * tinted → classic instead of tinted → day, and back tinted again instead of falling to night. Defensive:
-   * appSettings.lastThemeNames can be missing during early bootstrap; the legacy night/day pair then.
-   */
   public getSwitchedThemeName(): AppTheme['name'] {
     const last = useAppSettings()[0].lastThemeNames;
     return this.isNight() ?
@@ -543,7 +501,7 @@ export class ThemeController {
     coordinates?: {x: number, y: number}
   ) {
     const [, setAppSettings] = useAppSettings();
-    name ??= this.getSwitchedThemeName(); // * (the burger menu's Dark-Mode toggle)
+    name ??= this.getSwitchedThemeName();
     await setAppSettings('theme', name);
     rootScope.dispatchEvent('theme_change', coordinates);
   }
@@ -579,7 +537,6 @@ export class ThemeController {
       (this.isNightThemeName(name) ? 'baseThemeNight' : 'baseThemeClassic');
   }
 
-  // theme applier
   private bindColorApplier(
     options: Pick<Parameters<ThemeController['applyAppColor']>[0], 'element' | 'isNight' | 'themeName' | 'saveToCache'>,
     // Effective surface for this theme apply pass. When themeName === 'tinted', `applyTheme`
@@ -649,7 +606,6 @@ export class ThemeController {
         const limitingSurface = isNight ?
           (surfaceLuminance > backgroundLuminance ? mixColor : background) :
           (surfaceLuminance < backgroundLuminance ? mixColor : background);
-        // Text also appears on the lightly lifted cards and hover surfaces.
         hex = ensureTextContrast(hex, isNight ? mixColors([255, 255, 255], limitingSurface, .05) : limitingSurface);
       }
     }
@@ -674,7 +630,6 @@ export class ThemeController {
       appColor.light && ['light-' + name, `rgba(${rgb[0]}, ${rgb[1]}, ${rgb[2]}, ${lightenAlpha})`],
       appColor.lightFilled && ['light-filled-' + name, rgbaToHexa(lightenedRgb)],
       appColor.dark && ['dark-' + name, `hsl(${darkenedHsla.h}, ${darkenedHsla.s}%, ${darkenedHsla.l}%)`]
-      // appColor.darkFilled && ['dark-' + name, `hsl(${darkenedHsla.h}, ${darkenedHsla.s}%, ${darkenedHsla.l}%)`]
     ];
 
     saveToCache ??= element === document.documentElement;
@@ -687,15 +642,9 @@ export class ThemeController {
     });
   }
 
-  // Apply one of the iOS-style accent presets (see src/config/themePresets.ts).
-  // Builds a synthetic Theme that wraps the preset for the current base, then routes
-  // through applyNewTheme so the multi-base settings array, tinted blending, and
-  // background-document download all reuse the cloud-theme codepath.
   public applyAccentPreset(preset: AccentPreset) {
     const currentTheme = this.getTheme();
     const baseTheme = this.getBaseThemeForName(currentTheme.name);
-    // iOS dayColorPresets have `wallpaper: nil` — those presets only swap accent + bubbles
-    // and keep the current wallpaper, which applyNewTheme does for any theme without one.
     const settings = presetToThemeSettings(preset, baseTheme);
     const synthetic: Theme = {
       _: 'theme',
@@ -709,9 +658,6 @@ export class ThemeController {
     return this.applyNewTheme(synthetic);
   }
 
-  // Reset the active AppTheme to its factory defaults (the entry from SETTINGS_INIT).
-  // Used as the "no preset" choice in the accent picker — gets the user back to the
-  // bundled day/night/light/tinted look without nuking unrelated state.
   public resetActiveTheme() {
     const currentTheme = this.getTheme();
     const defaultTheme = SETTINGS_INIT.themes.find((t) => t.name === currentTheme.name);
@@ -728,31 +674,17 @@ export class ThemeController {
     const themes = appSettings.themes.slice();
     const themeSettings = theme.settings.find((s) => s.base_theme._ === baseTheme) ??
       theme.settings.find((s) => s.base_theme._ === (isNight ? 'baseThemeNight' : 'baseThemeClassic'));
-    // Wallpaper handling on tinted (Dark Blue):
-    // - Curated sources (factory reset DEFAULT_THEME, accent-color picker presets) ship pre-dark
-    //   gradients designed for the tinted palette — pass through verbatim.
-    // - Any other source (cloud themes picked from the carousel, in particular) is blended with
-    //   the default tinted gradient + accent hint so the chat reads as Dark Blue regardless of the
-    //   cloud theme's wallpaper colors. Even cloud themes that ship a baseThemeTinted entry get
-    //   blended — Telegram's official tinted entries are still designed for native pattern
-    //   rendering, which tweb's overlay-render branch doesn't dim aggressively enough.
-    //   Strictly not iOS data behavior (iOS uses `forcedWallpaper` verbatim and relies on
-    //   MotionBackgroundDrawable to darken), but matches the perceived iOS visual on tweb.
     // Curated sources are recognised by their synthetic id: empty (factory reset) or 'preset:*'
     // (accent preset). Server cloud themes carry numeric/hash ids.
     const themeId = String(theme.id ?? '');
     const isCurated = themeId === '' || themeId.startsWith('preset:');
     let effectiveWallpaper = getCloudThemeWallpaper(theme, themeSettings);
+    // Cloud Tinted wallpapers designed for native pattern rendering still need blending because Web K's overlay leaves them too bright.
     if(themeName === 'tinted' && !isCurated && effectiveWallpaper) {
       effectiveWallpaper = blendWallpaperForTinted(effectiveWallpaper, themeSettings.accent_color);
     }
-    // setBackgroundDocument requires a WallPaper; the current one is already of this base
     effectiveWallpaper ??= this.getThemeWallpaper(currentTheme);
 
-    // Preserve every base entry from the cloud theme (mirrors iOS' `[TelegramThemeSettings]`).
-    // Only the entry matching the current base gets the (optionally tinted-blended) wallpaper.
-    // The matching entry is the same object that setBackgroundDocument will mutate to fill in
-    // `highlightingColor` once the wallpaper's average color is computed.
     const newSettings: AppTheme['settings'] = theme.settings.map((s) => ({
       ...s,
       wallpaper: s.base_theme._ === themeSettings.base_theme._ ? effectiveWallpaper : s.wallpaper,
@@ -766,6 +698,7 @@ export class ThemeController {
       settings: newSettings
     };
 
+    // Pass the settings object from newAppTheme so setBackgroundDocument writes its computed highlighting colour into the theme we save.
     await this.AppBackgroundTab.setBackgroundDocument(effectiveWallpaper, targetSettings);
     let idx = themes.indexOf(currentTheme);
     if(idx < 0) idx = themes.findIndex((t) => t.name === themeName);
@@ -776,12 +709,8 @@ export class ThemeController {
     }
     const [, setAppSettings] = useAppSettings();
     await setAppSettings('themes', themes);
-    // Don't dispatch 'theme_change' here. setBackgroundDocument's onReady chain already invokes
-    // appImManager.applyCurrentTheme(), which calls themeController.setTheme() — the very thing
-    // the 'theme_change' listener would re-trigger. Re-dispatching ran setTheme() (and therefore
-    // a full view-transition snapshot) twice per accent-preset / cloud-theme apply, which on tweb
-    // surfaced as a multi-second hang on click. The post-event 'theme_changed' is fired inside
-    // _setTheme() so all subscribers (worker theme params, tab pickers, etc.) still get notified.
+    // Don't dispatch 'theme_change' here: setBackgroundDocument's onReady chain already calls
+    // appImManager.applyCurrentTheme() → setTheme(), and a second one runs the view-transition snapshot twice.
   }
 
   private isNightTheme(theme: Theme | AppTheme) {
@@ -793,8 +722,7 @@ export class ThemeController {
   public getThemeSettings(theme: Theme | AppTheme, isNight?: boolean): ThemeSettings | AppThemeSettings;
   public getThemeSettings(theme: Theme | AppTheme, isNight?: boolean): ThemeSettings | AppThemeSettings {
     if(!theme?.settings) return undefined;
-    // Legacy state may have stored a single ThemeSettings object instead of an array;
-    // pass it through unchanged so reads keep working until the next save migrates it.
+    // Older state can contain a single ThemeSettings object instead of an array.
     if(!Array.isArray(theme.settings)) return theme.settings as any;
     const themeName = this.getThemeName(theme);
     const baseTheme = this.getBaseThemeForName(themeName);
@@ -807,20 +735,14 @@ export class ThemeController {
   // one was saved as the current theme.
   public getThemeWallpaper(theme: Theme | AppTheme): WallPaper {
     const settings = this.getThemeSettings(theme);
-    // * an AppTheme keeps what was picked; a theme of a chat comes as the server gave it
     const own = settings && ((theme as AppTheme).name ? settings.wallpaper : getCloudThemeWallpaper(theme as Theme, settings as ThemeSettings));
     return own ??
       this.getThemeSettings(this.getTheme())?.wallpaper ??
       this.getThemeSettings(SETTINGS_INIT.themes.find((t) => t.name === this.getResolvedThemeName())).wallpaper;
   }
 
-  // Persist a wallpaper pick (Chat Wallpaper tab grid click / upload) onto the *current*
-  // AppTheme's matching base-theme settings entry. Must go through the appSettings store
-  // setter: the object returned by getThemeSettings() is a readonly Solid store node, so a
-  // direct `themeSettings.wallpaper = ...` assignment is silently dropped ("Cannot mutate a
-  // Store directly") — which is why tab picks weren't applying. Mirrors applyNewTheme's
-  // persistence (slice themes, rebuild the entry as plain objects, setAppSettings('themes')).
-  // Updates the store synchronously, so a getThemeSettings() read right after sees the pick.
+  // Must go through the appSettings store setter: getThemeSettings() returns a readonly store node, so a direct
+  // assignment is silently dropped. The store updates synchronously.
   public setWallpaperForCurrentTheme(wallpaper: AppThemeSettings['wallpaper'], highlightingColor: string) {
     const theme = this.getTheme();
     const [appSettings, setAppSettings] = useAppSettings();
@@ -839,8 +761,6 @@ export class ThemeController {
       if(sIdx < 0) sIdx = 0;
       settings = t.settings.map((s, i) => i === sIdx ? {...s, wallpaper, highlightingColor} : s);
     } else {
-      // Legacy single-object settings: keep the single-object shape (getThemeSettings reads it
-      // directly via `as any` — line ~656 — and would mismatch if migrated to an array).
       settings = {...(t.settings as any), wallpaper, highlightingColor} as any;
     }
     themes[idx] = {...t, settings};
@@ -853,16 +773,9 @@ export class ThemeController {
     const themeSettings = this.getThemeSettings(theme, isNight);
     const baseColors = colorMap[themeName] || colorMap[isNight ? 'night' : 'day'];
 
-    let hsvTemp1 = rgbToHsv(...hexToRgb(baseColors['primary-color'])); // primary base
-    let hsvTemp2 = rgbToHsv(...getRgbColorFromTelegramColor(themeSettings.accent_color)); // new primary
+    let hsvTemp1 = rgbToHsv(...hexToRgb(baseColors['primary-color']));
+    let hsvTemp2 = rgbToHsv(...getRgbColorFromTelegramColor(themeSettings.accent_color));
 
-    // For 'tinted' (Dark Blue / iOS nightAccent) the surface palette is *fully* derived from the
-    // accent via iOS `UIColor.withMultiplied(hue:, saturation:, brightness:)` — see
-    // submodules/TelegramPresentationData/Sources/DefaultDarkTintedPresentationTheme.swift, lines
-    // 94–114 (customizeDefaultDarkTintedPresentationTheme). Each multiplier is reproduced verbatim.
-    // Computed up front because the resulting surface is also used as the `defaultMixColor` for
-    // every light-filled-* mix below (so e.g. --light-filled-secondary-text-color blends against
-    // the iOS-derived navy, not the static colorMap entry).
     let tintedSurfaceRgb: ColorRgb | undefined;
     let tintedAccentRgb: ColorRgb | undefined;
     let mainBackgroundColor: string | undefined;
@@ -872,13 +785,7 @@ export class ThemeController {
     let mainSecondaryColor: string | undefined;
     let mainSecondaryTextColor: string | undefined;
     if(themeName === 'tinted') {
-      // iOS reassigns the accent before deriving surfaces (line 94-96):
-      //   let hsb = initialAccentColor.hsb
-      //   accentColor = UIColor(hue: hsb.0, saturation: hsb.1, brightness: max(hsb.2, 0.18))
-      // i.e. the *raw* user-picked accent with its brightness clamped to ≥0.18 so very dark
-      // accents don't collapse the whole palette to black. We don't pipe through tweb's
-      // `changeColorAccent` here — that's a tweb-only adapter for the global --primary-color and
-      // would leave surfaces drifting away from the iOS-derived values.
+      // Use the raw iOS-style accent with a brightness floor of 0.18 so very dark picks do not collapse Tinted's derived surfaces to black.
       const rawAccentRgb = getRgbColorFromTelegramColor(themeSettings.accent_color);
       const accHsv = rgbToHsv(...rawAccentRgb);
       const clampedV = Math.max(accHsv[2], 0.18);
@@ -897,9 +804,6 @@ export class ThemeController {
       tintedSurfaceRgb          = hexToRgb(mainBackgroundColor);
     }
 
-    // For tinted use the iOS-style accent (raw, brightness-clamped) for --primary-color directly —
-    // bypasses tweb's `changeColorAccent` HSV adapter, which would shift e.g. cyan #00c2ed into
-    // #00b2da. iOS `customizePresentationTheme` for nightAccent uses the clamped accent verbatim.
     const newAccentRgb = tintedAccentRgb ?? changeColorAccent(
       hsvTemp1,
       hsvTemp2,
@@ -908,8 +812,6 @@ export class ThemeController {
     );
     const newAccentHex = rgbaToHexa(newAccentRgb);
 
-    // Default mixColor for every light-filled-* in this pass. For tinted use the iOS-derived
-    // surface so panels, secondary text, primary buttons all share a consistent fill.
     const defaultMixColor = tintedSurfaceRgb;
     const {applyAppColor, finalize} = this.bindColorApplier({element, isNight, themeName, saveToCache}, defaultMixColor);
 
@@ -919,7 +821,6 @@ export class ThemeController {
       darkenAlpha: 0.04
     });
 
-    // links are in the accent colour, whichever it is
     applyAppColor({
       name: 'link-color',
       hex: newAccentHex
@@ -933,10 +834,6 @@ export class ThemeController {
     });
 
     if(themeName === 'tinted') {
-      // iOS → tweb CSS var mapping. mainBackgroundColor is the chat-list/settings panel surface;
-      // additionalBackgroundColor is the page/list backdrop; inputBackgroundColor is the search
-      // input chrome. mainBackgroundColor doubles for the incoming-bubble fill (matches iOS
-      // chat.message.incoming.bubble.fill which uses the same derived background color).
       applyAppColor({name: 'surface-color', hex: mainBackgroundColor!});
       applyAppColor({name: 'background-color', hex: additionalBackgroundColor!});
       applyAppColor({name: 'body-background-color', hex: additionalBackgroundColor!});
@@ -947,14 +844,11 @@ export class ThemeController {
       applyAppColor({name: 'secondary-text-color', hex: mainSecondaryTextColor!});
     }
 
-    // * a theme that leaves the bubbles alone (a gift's, say) gets the app's own for this base —
-    // * not whatever the theme applied before it left on the element
     const bubbleSettings = themeSettings.message_colors?.length ?
       themeSettings :
       untrack(() => this.getThemeSettings(this.getTheme(themeName)));
     const messageColors = bubbleSettings?.message_colors;
 
-    // * increased contrast keeps the bubbles of the one colour it adjusts for the text
     const outgoingTextColor = hexToRgb(baseColors['primary-text-color']);
     const outgoingGradient = this.isHighContrast() ? undefined : getOutgoingMessageGradient(messageColors, !!bubbleSettings?.pFlags?.message_colors_animated, outgoingTextColor);
     applyOutgoingMessageGradient(element, outgoingGradient);
@@ -966,8 +860,6 @@ export class ThemeController {
     const messageLightenAlpha = isNight ? 1 : 0.12;
     const baseMessageColor = hexToRgb(baseColors['message-out-primary-color']);
     hsvTemp1 = rgbToHsv(...baseMessageColor);
-    // Use the iOS-derived surface for tinted so message-out-background-color and downstream
-    // computations sit on the same surface as the chat panels.
     const surfaceForMessage = tintedSurfaceRgb ?? hexToRgb(baseColors['surface-color']);
     const baseMessageOutBackgroundColor = mixColors(baseMessageColor, surfaceForMessage, messageLightenAlpha);
 
@@ -975,33 +867,21 @@ export class ThemeController {
 
     let myMessagesAccent = firstColor;
     if(messageColors.length > 1) {
-      // const w = getAccentColor(hsvTemp1, baseMessageOutBackgroundColor, myMessagesAccent);
-
       messageColors.slice(1).forEach((nextColor) => {
         myMessagesAccent = getAverageColor(myMessagesAccent, getRgbColorFromTelegramColor(nextColor));
       });
 
       myMessagesAccent = getAccentColor(hsvTemp1, baseMessageOutBackgroundColor, myMessagesAccent);
-
-      // console.log('www', rgbaToHexa(w), rgbaToHexa(myMessagesAccent));
     }
 
     const o = myMessagesAccent;
     hsvTemp2 = rgbToHsv(...o);
 
-    // const c = changeColorAccent(
-    //   hsvTemp1,
-    //   hsvTemp2,
-    //   baseMessageOutBackgroundColor
-    // );
-
-    // console.log(o, c, rgbaToHexa(o), rgbaToHexa(c));
-
     const accentColor2 = themeSettings.outbox_accent_color !== undefined && rgbToHsv(...getRgbColorFromTelegramColor(themeSettings.outbox_accent_color));
 
     let newMessageOutBackgroundColor = mixColors(myMessagesAccent, surfaceForMessage, messageLightenAlpha);
 
-    if(!isNight/*  || true */) {
+    if(!isNight) {
       const messageOutBackgroundColorHsl = rgbaToHsla(...newMessageOutBackgroundColor);
       messageOutBackgroundColorHsl.s = Math.min(messageOutBackgroundColorHsl.s + (isNight ? 8 : 63), 100);
       newMessageOutBackgroundColor = hslaToRgba(messageOutBackgroundColorHsl.h, messageOutBackgroundColorHsl.s, messageOutBackgroundColorHsl.l, messageOutBackgroundColorHsl.a).slice(0, 3) as ColorRgb;
@@ -1016,16 +896,10 @@ export class ThemeController {
     const outgoingAccent = rgbaToHexa(accentColor2 ? hsvToRgb(...accentColor2) : myMessagesAccent);
     applyAppColor({
       name: 'message-out-primary-color',
-      // * the time, the ticks and the links of a bubble of a gradient are read on all of it
       hex: isNight ? '#ffffff' : outgoingGradient ? keepReadableOnOutgoingMessageGradient(outgoingAccent, outgoingGradient) : outgoingAccent,
       mixColor: newMessageOutBackgroundColor,
-      // * a reaction's tint, which the colour is read on over a gradient
       lightenAlpha: MESSAGE_OUT_TINT
     });
-
-    // if(accentColor2) {
-    //   console.log(rgbaToHexa(myMessagesAccent), rgbaToHexa(hsvToRgb(...accentColor2)));
-    // }
 
     finalize();
   }

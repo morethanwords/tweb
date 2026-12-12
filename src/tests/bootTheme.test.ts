@@ -6,10 +6,8 @@ import {setAppSettingsSilent} from '@stores/appSettings';
 import {inlineScriptsForTest} from '@/tests/helpers/inlineScript';
 import {stubSystemDark} from '@/tests/helpers/systemColorScheme';
 
-// * index.html as served: its inline scripts are all a page runs before the app is loaded - those written in its text,
-// * and those built into it from their sources (scripts/inline-scripts-plugin.ts), as the page gets them; but the boot
-// * snapshot's reader (the one with an id), which paints nothing of the theme
 const html = inlineScriptsForTest(readFileSync(resolve(__dirname, '../../index.html'), 'utf8'));
+// The inline snapshot reader has its own script ID and paints no theme, so only bare script tags run here.
 const inlineScripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]);
 const META_NAMES = ['theme-color', 'color-scheme'] as const;
 const servedMeta = (name: typeof META_NAMES[number]) => html.match(new RegExp(`<meta name="${name}" content="([^"]*)">`))[1];
@@ -21,7 +19,6 @@ const whatIsPainted = () => ({
   themeColor: getMeta('theme-color').getAttribute('content')
 });
 
-/** The app paints a theme — or one that follows the system's, which is `system` now */
 function paint(theme: 'day' | 'night' | 'system', system?: 'day' | 'night') {
   setAppSettingsSilent({themes: SETTINGS_INIT.themes, theme});
   (themeController as any).systemTheme = system;
@@ -29,7 +26,6 @@ function paint(theme: 'day' | 'night' | 'system', system?: 'day' | 'night') {
   return whatIsPainted();
 }
 
-/** The tab is opened again: what the page paints before the app is loaded */
 function openPage() {
   document.documentElement.removeAttribute('style');
   META_NAMES.forEach((name) => getMeta(name).setAttribute('content', servedMeta(name)));

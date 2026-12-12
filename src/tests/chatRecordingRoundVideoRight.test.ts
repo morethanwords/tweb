@@ -5,7 +5,6 @@ import ChatRecording from '@components/chat/recording/chatRecording';
 const mocks = vi.hoisted(() => ({toast: vi.fn()}));
 vi.mock('@components/toast', () => ({toast: mocks.toast, toastNew: mocks.toast}));
 
-// A video message (round video) is its own right of a group's members, apart from voice messages.
 async function start(rights: Partial<Record<string, boolean>>) {
   const canSend = vi.fn(async(action: string) => rights[action] ?? true);
   const showSlowModeTooltipIfNeeded = vi.fn(async() => true);

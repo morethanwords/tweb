@@ -75,10 +75,6 @@ export async function saveCurrentCommunityAvatar<TFile>(options: {
   }
 }
 
-/**
- * A group's or a channel's avatar as picked, on the screens that create or edit one: a video avatar whole - its
- * picture, its clip and its cover's moment. The screen keeps its pick
- */
 export function saveChatAvatar(managers: Pick<AppManagers, 'appChatsManager'>, chatId: ChatId, payload: AvatarEditPayload) {
   return saveCurrentCommunityAvatar({
     getPayload: () => payload,

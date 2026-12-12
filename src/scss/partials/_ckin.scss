@@ -43,7 +43,6 @@
 
   &__button {
     color: #fff;
-    // padding: .375rem;
 
     &--big {
       background: none;
@@ -60,10 +59,9 @@
       transform: translate3d(-50%, -50%, 0) scale(1);
       font-size: 4rem;
 
-      // pointer-events:none lets the click fall through to the <video> (which toggles play). Gate on
-      // touch CAPABILITY, not viewport WIDTH: the Document PiP window is a narrow (handheld-width)
-      // viewport but still mouse-driven, so `respond-to(not-handhelds)` left the big button capturing
-      // the click there (with no handler of its own) and swallowing the play toggle.
+      // pointer-events:none lets the click fall through to the <video> (which toggles play). Gate on touch CAPABILITY, not
+      // viewport WIDTH: the Document PiP window is handheld-wide but mouse-driven, and `respond-to(not-handhelds)` left the big
+      // button swallowing the play toggle there.
       html:not(.is-touch) & {
         pointer-events: none;
       }
@@ -117,15 +115,11 @@
   &__gradient-bottom {
     height: 49px;
     padding-top: 49px;
-    // padding-top: 93px;
     bottom: 0;
     z-index: 2;
     width: 100%;
     position: absolute;
     background: linear-gradient(transparent, rgba(0, 0, 0, 0.7));
-    // background-position: bottom;
-    // background-repeat: repeat-x;
-    // background-image: url(data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAADGCAYAAAAT+OqFAAAAdklEQVQoz42QQQ7AIAgEF/T/D+kbq/RWAlnQyyazA4aoAB4FsBSA/bFjuF1EOL7VbrIrBuusmrt4ZZORfb6ehbWdnRHEIiITaEUKa5EJqUakRSaEYBJSCY2dEstQY7AuxahwXFrvZmWl2rh4JZ07z9dLtesfNj5q0FU3A5ObbwAAAABJRU5ErkJggg==);
     pointer-events: none;
     border-bottom-left-radius: inherit;
     border-bottom-right-radius: inherit;
@@ -190,7 +184,6 @@
     --selector-thumb-size: .75rem;
     --hide-width: var(--icon-size);
     --show-width: calc(var(--icon-size) + var(--icon-margin-right) + var(--selector-size) + var(--selector-thumb-size) * .75);
-    // margin: 0 .125rem;
     display: flex;
     align-items: center;
     width: var(--hide-width);
@@ -201,7 +194,6 @@
     }
 
     html.is-touch & {
-      // margin-left: .125rem;
       display: none;
     }
 
@@ -235,7 +227,6 @@
       width: var(--selector-size);
       min-width: var(--selector-size);
 
-      // https://stackoverflow.com/a/4816050
       html.is-ios & {
         display: none;
       }
@@ -302,14 +293,6 @@ video::-webkit-media-controls-enclosure {
 
     &:focus {
       outline: none;
-
-      /* &::-webkit-slider-runnable-track {
-        background: transparent;
-      }
-
-      &::-moz-range-track {
-        outline: none;
-      } */
     }
 
     &::-webkit-slider-thumb {
@@ -329,23 +312,10 @@ video::-webkit-media-controls-enclosure {
     &::-webkit-slider-runnable-track {
       display: none;
     }
-
-    /* &::-webkit-slider-thumb,
-    &::-moz-range-thumb,
-    &::-moz-range-track,
-    &::-webkit-slider-runnable-track {
-      -webkit-appearance: none;
-      background: transparent; 
-      border-color: transparent;
-      color: transparent;
-      width: 0;
-      height: 0;
-    } */
   }
 
   &__filled {
     pointer-events: none;
-    // padding-right: 1px; // * need because there is border-radius
     max-width: 100%;
 
     &:not(.progress-line__loaded) {
@@ -451,7 +421,6 @@ input[type=range] {
   background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.5) 50%, transparent 100%);
   animation: rtmp-loading-animation 1.5s infinite cubic-bezier(0.4, 0, 0.2, 1);
 
-  // * sweeps along the line, from the inline start
   @keyframes rtmp-loading-animation {
     0%, 10% {
       transform: translateX(calc(-100% * var(--reflect)));
@@ -490,7 +459,6 @@ input[type=range] {
 }
 
 .default-live {
-  // video { display: none; }
   border-radius: $border-radius-medium;
 
   @include respond-to(handhelds) {

@@ -2,12 +2,6 @@ import {expect, type Page} from '@playwright/test';
 import {test} from './workerContext';
 import {preparePopupSandbox} from './popupSandbox.helpers';
 
-/*
- * A link in a folded quote opens at a press, unless the fold cuts it: then the rest of its address is out of sight,
- * and the press unfolds the quote as a press on its text does; the next press, on the whole link, opens it. A link the
- * fold leaves whole opens at once. Where the fold cuts is the layout's, so a message drawn by the app is pressed for real.
- */
-
 const QUOTE = 'blockquote.quote-like-collapsable';
 
 async function mount(page: Page, dir: 'ltr' | 'rtl') {
@@ -38,13 +32,11 @@ async function mount(page: Page, dir: 'ltr' | 'rtl') {
     }));
     document.body.append(host);
 
-    // as the chat does with a press in its bubbles: through the same delegate, which tells a key's click from a pointer's
     attachClickEvent(message, (e: MouseEvent) => {
       const quote = (e.target as Element).closest<HTMLElement>('.quote-like-collapsable');
       if(quote) onQuoteClick(e, quote);
     });
 
-    // whether a press got past the message to the window, where the browser would follow the link (it is not let to here)
     const presses: {e: MouseEvent, followed: boolean}[] = (window as any).quotePresses = [];
     window.addEventListener('click', (e) => presses.push({e, followed: false}), true);
     window.addEventListener('click', (e) => {
@@ -56,7 +48,6 @@ async function mount(page: Page, dir: 'ltr' | 'rtl') {
   await page.locator(QUOTE + '.is-truncated').waitFor();
 }
 
-// whether a line of the link is below the folded quote's box
 function isCut(page: Page, url: string) {
   return page.locator(`a[href="${url}"]`).evaluate((a) => {
     const quote = a.closest('blockquote').getBoundingClientRect();
@@ -67,10 +58,9 @@ function isCut(page: Page, url: string) {
 async function press(page: Page, url: string, by: 'mouse' | 'Enter') {
   const link = page.locator(`a[href="${url}"]`);
   if(by === 'Enter') {
-    await link.focus(); // where Tab gets to
+    await link.focus();
     await page.keyboard.press('Enter');
   } else {
-    // the link's first line, the one on the screen
     const box = await link.evaluate((a) => {
       const rect = a.getClientRects()[0];
       return {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2};
@@ -84,7 +74,6 @@ async function press(page: Page, url: string, by: 'mouse' | 'Enter') {
 for(const [dir, by] of [['ltr', 'mouse'], ['rtl', 'mouse'], ['ltr', 'Enter']] as const) test(`a press on a link the fold cuts unfolds the quote, the next one opens it (${dir}, ${by})`, async({page}) => {
   await mount(page, dir);
   const url = await page.locator('a.anchor-url').nth(1).getAttribute('href');
-  // the fold does cut it - focused too, when the quote scrolls to the link (a link longer than the fold)
   expect(await isCut(page, url)).toBe(true);
   if(by === 'Enter') {
     await page.locator(`a[href="${url}"]`).focus();
@@ -93,7 +82,7 @@ for(const [dir, by] of [['ltr', 'mouse'], ['rtl', 'mouse'], ['ltr', 'Enter']] as
 
   expect(await press(page, url, by)).toEqual([false]);
   await expect(page.locator(QUOTE)).toHaveClass(/is-expanded/);
-  await page.waitForTimeout(500); // the quote unfolds
+  await page.waitForTimeout(500);
 
   expect(await press(page, url, by)).toEqual([true]);
 });

@@ -1,12 +1,3 @@
-/*
- * Browser fixture for e2e/callOpusDred.spec.ts: Opus DRED (lib/calls/opusDred)
- * on a call between two peer connections of the page. The microphone loops
- * generated syllables; the sender is the call's own (OpusDredCall, a group
- * call's settings: 60 ms packets from a 64 kbit/s source, re-encoded with
- * DRED at 40 kbit/s), the receiver loses packets in bursts before DRED's
- * receive stage sees the rest (callOpusDredLoss.worker.ts). Remote audio
- * plays, so the browser's jitter buffer runs as in a call.
- */
 import OpusDredCall, {DRED_SOURCE_BITRATE, GROUP_DRED_PACKET_MS} from '@lib/calls/opusDred/opusDredCall';
 import {loadOpusDredAssets} from '@lib/calls/opusDred/opusDredAssets';
 import type {OpusDredReport} from '@lib/calls/opusDred/opusDredStages';
@@ -25,7 +16,6 @@ let receiver: RTCPeerConnection;
 let opusDred: OpusDredCall;
 let lossWorker: Worker;
 
-// What the group call's answer sets for our microphone (sdpBuilder's outgoingAudio).
 function shapeOutgoingAudio(sdp: string) {
   const opus = /a=rtpmap:(\d+) opus\/48000\/2\r\n/.exec(sdp);
   return sdp

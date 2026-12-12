@@ -59,7 +59,6 @@ import '@/tests/helpers/a11yLayer';
 
 const DAY = 24 * 60;
 
-// Monday to Friday, open all day
 const workHours: BusinessWorkHours.businessWorkHours = {
   _: 'businessWorkHours',
   pFlags: {},
@@ -130,7 +129,7 @@ describe('Business Hours tab', () => {
 
   it('asks before leaving with a day changed', async() => {
     await mount();
-    mocks.confirmationPopup.mockRejectedValue('canceled'); // "Discard"
+    mocks.confirmationPopup.mockRejectedValue('canceled');
 
     expect(await mocks.tab.isConfirmationNeededOnClose()).toBeUndefined();
     expect(mocks.confirmationPopup).not.toHaveBeenCalled();

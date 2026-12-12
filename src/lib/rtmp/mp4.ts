@@ -52,10 +52,9 @@ export function parseMp4Samples(trak: any) {
     totalSize += sample.size;
     samples.push(sample);
 
-    // computing chunk-based properties (offset, sample description index)
     if(i === 0) {
-      chunkIdx = 1; // chunks are 1-indexed
-      chunkRunIdx = 0; // the first chunk is the first entry in the first_chunk table
+      chunkIdx = 1;
+      chunkRunIdx = 0;
       lastSampleInChunk = stsc.entries[chunkRunIdx].samples_per_chunk;
       offsetInChunk = 0;
 
@@ -63,32 +62,23 @@ export function parseMp4Samples(trak: any) {
       sample.chunkRunIdx = chunkRunIdx;
 
       if(chunkRunIdx + 1 < stsc.entry_count) {
-        /* The last chunk in the run is the chunk before the next first chunk */
         lastChunkInRun = stsc.entries[chunkRunIdx + 1].first_chunk - 1;
       } else {
-        /* There is only one entry in the table, it is valid for all future chunks*/
         lastChunkInRun = Infinity;
       }
     } else if(i < lastSampleInChunk) {
-      /* the sample is still in the current chunk */
       sample.chunkIdx = chunkIdx;
       sample.chunkRunIdx = chunkRunIdx;
     } else {
-      /* the sample is in the next chunk */
       chunkIdx++;
       sample.chunkIdx = chunkIdx;
       offsetInChunk = 0;
       if(chunkIdx <= lastChunkInRun) {
-        /* stay in the same entry of the first_chunk table */
-        /* chunk_run_index unmodified */
       } else {
         chunkRunIdx++;
-        /* Is there another entry in the first_chunk table ? */
         if(chunkRunIdx + 1 < stsc.entry_count) {
-          /* The last chunk in the run is the chunk before the next first chunk */
           lastChunkInRun = stsc.entries[chunkRunIdx + 1].first_chunk - 1;
         } else {
-          /* There is only one entry in the table, it is valid for all future chunks*/
           lastChunkInRun = Infinity;
         }
       }
@@ -101,7 +91,6 @@ export function parseMp4Samples(trak: any) {
     sample.offset = stco.chunk_offsets[sample.chunkIdx - 1] + offsetInChunk;
     offsetInChunk += sample.size;
 
-    /* setting dts, cts, duration and rap flags */
     if(i > lastSampleInSttsRun) {
       sttsRunIdx += 1;
       if(lastSampleInSttsRun < 0) {

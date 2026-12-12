@@ -7,7 +7,6 @@ import {getWidgetSelectedText} from '@lib/widgetSandbox/selection';
 
 const TEXT = 'Selectable widget text';
 
-/** The document's selection as an engine reports it: its range, its text, and (`composed`) its composed ranges. */
 const makeSelection = (range: AbstractRange, composed?: (root: ShadowRoot) => StaticRange[]) => ({
   rangeCount: 1,
   toString: () => TEXT,
@@ -87,7 +86,6 @@ describe('the text selected in a widget', () => {
       const into = new StaticRange({startContainer: above.firstChild, startOffset: 2, endContainer: text, endOffset: 5});
       selected.selection = makeSelection(collapsedAt(above.firstChild, 2), () => [into]);
       expect(getWidgetSelectedText(bubble)).toBe(TEXT);
-      // * the caption above alone is not
       const caption = new StaticRange({startContainer: above.firstChild, startOffset: 0, endContainer: above.firstChild, endOffset: 5});
       selected.selection = makeSelection(collapsedAt(above.firstChild, 0), () => [caption]);
       expect(getWidgetSelectedText(bubble)).toBe('');
@@ -121,7 +119,6 @@ describe('the text selected in a widget', () => {
     range.selectNodeContents(caption);
     selected.selection = makeSelection(range);
     expect(getWidgetSelectedText(bubble)).toBe('');
-    // * a caret in the caption
     selected.selection = makeSelection(collapsedAt(caption.firstChild, 2));
     expect(getWidgetSelectedText(bubble)).toBe('');
   });

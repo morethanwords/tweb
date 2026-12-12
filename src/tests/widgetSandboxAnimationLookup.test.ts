@@ -4,12 +4,8 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import {animationLookup} from 'widget-sandbox/renderer/core';
 import {ID, renderWidget, resetRendererTest} from '@/tests/helpers/widgetSandboxRenderer';
 
-// The paint count's lookup of a starting animation (renderer/core.ts animationLookup, UPSTREAM.md item 20): in Chromium
-// the first two starts of a frame ask their elements, the frame's other starts look themselves up in one reading of all
-// of the widget's animations, and nothing is kept from one frame to the next; elsewhere every start asks.
 const K = 2;
 
-/** A widget of `elements` elements with an animation each, and the lookup of its starts. */
 function widget(elements: number) {
   let frame: number | null = 0;
   const els = Array.from({length: elements}, () => document.createElement('i'));
@@ -28,7 +24,6 @@ function widget(elements: number) {
     },
     K
   );
-  /** The calls finding the animations of `starts`, all in a frame of their own, made. */
   const frameOf = (starts: Element[]) => {
     frame++;
     const before = {...calls};
@@ -64,7 +59,6 @@ describe('the paint count\'s lookup of a starting animation (renderer/core.ts an
     w.setFrame(9);
     for(const el of w.els.slice(0, K + 2)) w.lookup.find(el, false);
     expect(w.calls).toEqual({ask: K, read: 1});
-    // the widget's ops take an element's animation off between two starts of the frame
     w.of.set(w.els[K + 2], []);
     w.lookup.forget();
     expect(w.lookup.find(w.els[K + 2], false)).toEqual([]);
@@ -76,7 +70,6 @@ describe('the paint count\'s lookup of a starting animation (renderer/core.ts an
     w.setFrame(7);
     for(const el of w.els) w.lookup.find(el, false);
     expect(w.calls.read).toBe(1);
-    // an animation added in a later task of the same frame's time
     await new Promise((resolve) => setTimeout(resolve));
     const added = w.animation(w.els[K + 1]);
     w.of.get(w.els[K + 1]).push(added);
@@ -96,7 +89,6 @@ describe('the paint count\'s lookup of a starting animation (renderer/core.ts an
 describe('the renderer\'s lookup of a starting animation (renderer/core.ts)', () => {
   afterEach(resetRendererTest);
 
-  /** A widget of `count` elements in Chromium, or not, a start of an animation on one, and the getAnimations() calls so far. */
   const startsOf = (count: number, chromium = true) => {
     if(chromium) {
       vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36');

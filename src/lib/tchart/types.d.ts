@@ -87,8 +87,8 @@ export type TChartSettings = {
     normal: string
   },
   COLORS: {
-    primary?: string,   // used in css
-    secondary?: string, // used in css
+    primary?: string,
+    secondary?: string,
     background: string,
     backgroundRgb: [number, number, number],
     text: string,
@@ -249,7 +249,7 @@ export type TChartConstructorOptions = {
 
 export type TChatOriginalData = {
   colors: Record<string, string>,
-  columns: number[][], // in reality it will be ['x0', ...number]
+  columns: number[][],
   hidden: string[],
   names: Record<string, string>,
   strokeWidth?: number,

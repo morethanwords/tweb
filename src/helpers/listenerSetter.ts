@@ -6,7 +6,7 @@ export type Listener = {
   callback: ListenerCallback,
   options?: ListenerOptions,
 
-  onceFired?: true, // will be set only when options.once is set
+  onceFired?: true,
   onceCallback?: () => void,
 };
 
@@ -15,27 +15,13 @@ export type ListenerEvent = string;
 export type ListenerCallback = Function;
 export type ListenerOptions = AddEventListenerOptions;
 
-/* const originalAddEventListener = HTMLElement.prototype.addEventListener;
-HTMLElement.prototype.addEventListener = function(this, name: string, callback: EventListenerOrEventListenerObject, options: AddEventListenerOptions) {
-  console.log('nu zdarova', name);
-  originalAddEventListener.call(this, name, callback, options);
-
-  if(options?.ls) {
-    return options.ls.addFromElement(this, name, callback as any, options);
-  }
-}; */
-
 // * by its shape: a node of another window (Document Picture-in-Picture) is no instance of this one's Node
 const isNode = (element: ListenerElement): element is Node => typeof((element as Node).nodeType) === 'number';
 
-// * the dead refs a setter may keep before it drops them
 const NODES_SWEEP_MIN = 64;
 
 export default class ListenerSetter {
-  // * listeners on what is not a DOM node - emitters, windows: kept until removed
   private listeners: Set<Listener> = new Set();
-  // * a DOM node's only for as long as the node lives: one that left the DOM with its listeners still
-  // * here - an item of a list or a menu that outlives it - kept itself and all they hold
   private nodeListeners: WeakMap<Node, {ref: WeakRef<Node>, listeners: Set<Listener>}> = new WeakMap();
   private nodes: Set<WeakRef<Node>> = new Set();
   private nodesSweepAt = NODES_SWEEP_MIN;
@@ -49,17 +35,11 @@ export default class ListenerSetter {
     }) as any;
   }
 
-  /* public addFromElement<T extends ListenerElement>(element: T, event: ListenerEvent, callback: ListenerCallback, options: ListenerOptions) {
-    const listener: Listener = {element, event, callback, options};
-    this.addManual(listener);
-    return listener;
-  } */
-
   public addManual(listener: Listener) {
     // @ts-ignore
     listener.element.addEventListener(listener.event, listener.callback, listener.options);
 
-    if(listener.options?.once) { // remove listener when its called
+    if(listener.options?.once) {
       listener.onceCallback = () => {
         this.remove(listener);
         listener.onceFired = true;
@@ -114,8 +94,6 @@ export default class ListenerSetter {
       return;
     }
 
-    // * a node left with no listener goes from both: one listened on again gets a new entry, and its old
-    // * reference kept here would look alive to every sweep
     const entry = this.nodeListeners.get(element);
     if(entry?.listeners.delete(listener) && !entry.listeners.size) {
       this.nodeListeners.delete(element);

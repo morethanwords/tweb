@@ -28,12 +28,6 @@ import Button from '@components/buttonTsx';
 
 if(import.meta.hot) import.meta.hot.accept();
 
-/* ------------------------------------------------------------------ */
-/* Lazy card slots — same chunk-splitting as the legacy dynamic imports */
-/* ------------------------------------------------------------------ */
-
-// * the one registry of the cards: the code of each, which the host renders for a card's name and preloads for it
-// * (`preloadCard`)
 type CardComponent<K extends CardName> = (props: {spec: Extract<CardSpec, {name: K}>}) => JSX.Element;
 const CARD_IMPORTS: {[K in CardName]: () => Promise<{default: CardComponent<K>}>} = {
   signIn: () => import('@/pages/cards/SignInCard'),
@@ -71,38 +65,15 @@ const CARDS: {[K in CardName]: CardComponent<K>} = {
   signImport: lazyCard('signImport')
 };
 
-// * a card's code, loaded before the host shows it
 export function preloadCard(name: CardName): Promise<unknown> {
   return importCard(name);
 }
 
-/* ------------------------------------------------------------------ */
-/* Host                                                               */
-/* ------------------------------------------------------------------ */
-
-/**
- * Top-level component for the auth flow. Renders the host shell, the back
- * button, the scrollable container (`<Scrollable>` from `scrollable2.tsx`),
- * and the current card.
- *
- * Responsibilities lifted from the legacy `src/index.ts` bootstrap:
- * - host enter animation when opened from the app of another account
- * - scrollable opacity fade-in once fonts are ready
- * - top/bottom flex spacers around the cards
- *
- * What the back button and a sign-in lead to is the mounter's (`AuthFlowOptions`).
- *
- * Cards mount/unmount on every navigation — `<Transition mode="outin">` waits
- * for the leaving card's exit animation before the new card enters. There's
- * no keep-alive: every card runs `onMount` / `onCleanup` on each visit.
- */
 export default function AuthCardsHost(props: AuthFlowOptions & {ref: (host: AuthFlowHost) => void}): JSX.Element {
   let hostEl!: HTMLElement;
   let scrollableEl!: HTMLDivElement;
   // * back or signed in: whichever came first is where the host goes
   let leaving = false;
-
-  /* ---------- context ---------- */
 
   const ctx: AuthFlowContextValue = {
     accountNumber: props.accountNumber,
@@ -118,16 +89,12 @@ export default function AuthCardsHost(props: AuthFlowOptions & {ref: (host: Auth
   const host: AuthFlowHost = {leave, back};
   props.ref(host);
 
-  /* ---------- back button (returns to previous account) ---------- */
-
   async function back(): Promise<void> {
     if(!props.back || leaving) return;
     leaving = true;
     hostEl.classList.add(styles.leaving);
     await props.back(host);
   }
-
-  /* ---------- transition into the IM page ---------- */
 
   async function toIm(): Promise<void> {
     if(leaving) return;
@@ -153,8 +120,6 @@ export default function AuthCardsHost(props: AuthFlowOptions & {ref: (host: Auth
     await pause(200);
   }
 
-  /* ---------- theme toggle (mirrors sidebarLeft "Dark mode" menu item) ---------- */
-
   function toggleTheme(e: MouseEvent) {
     const target = e.currentTarget as HTMLElement;
     const icon = target.querySelector('.tgico') ?? target;
@@ -164,8 +129,6 @@ export default function AuthCardsHost(props: AuthFlowOptions & {ref: (host: Auth
       y: rect.top + rect.height / 2
     });
   }
-
-  /* ---------- enter animation (was in src/index.ts) ---------- */
 
   async function runEnterSequence() {
     const fontsPromise = loadFonts();
@@ -187,8 +150,6 @@ export default function AuthCardsHost(props: AuthFlowOptions & {ref: (host: Auth
     hostEl.classList.remove(styles.hostEnter, styles.hostEntering);
   }
 
-  /* ---------- onMount ---------- */
-
   onMount(() => {
     if(!currentCard()) {
       console.warn(
@@ -204,8 +165,6 @@ export default function AuthCardsHost(props: AuthFlowOptions & {ref: (host: Auth
       hostEl.focus({preventScroll: true});
     }
   });
-
-  /* ---------- render ---------- */
 
   return (
     <AuthFlowContext.Provider value={ctx}>

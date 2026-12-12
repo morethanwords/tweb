@@ -1,8 +1,7 @@
 /**
- * The corners `element` is drawn with on screen (tl, tr, br, bl), in viewport px: its own radii,
- * and those of each clipping ancestor (overflow != visible) up to `clippingBoundary` - but only at a
- * corner `element` shares with that ancestor, so interior items of a rounded container (an album, the
- * shared media grid) don't pick up the outer rounding while a corner item does.
+ * The corners `element` is drawn with on screen (tl, tr, br, bl), in viewport px: its own radii and those of each
+ * clipping ancestor up to `clippingBoundary`, but only at a corner `element` shares with that ancestor, so interior
+ * items of a rounded container (an album) don't pick up the outer rounding.
  */
 export default function getEffectiveCornerRadii(
   element: HTMLElement,

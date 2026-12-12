@@ -35,7 +35,7 @@ import {dataPollViewerIdx, DataPollViewerIdxDirectivePayload, PollOptionResult, 
 keepMe(ripple);
 keepMe(dataPollViewerIdx);
 
-const progressTransitionTimeBase = 600; // ms
+const progressTransitionTimeBase = 600;
 const boxSize = 32;
 
 export const PollOption = (props: {
@@ -47,7 +47,6 @@ export const PollOption = (props: {
   webPage?: GetWebPageMediaResult;
   text: LocalTextWithEntities;
   checked: boolean;
-  /** The option Tab stops at: every one of a checkbox group, one of a radio group. */
   tabStop: boolean;
   onToggle: () => void;
   onFocus: () => void;
@@ -83,15 +82,12 @@ export const PollOption = (props: {
 
   const [canAnimate, setCanAnimate] = createSignal(false);
 
-  // On initial render with existing result, the percentage will be shown immediately
-  // Otherwise, it will be hidden until the path animation ends
   const [canShowPercentage, setCanShowPercentage] = createSignal(isShowingResult());
 
   const percentage = createMemo(() => clamp(props.result?.percent ?? 0, 0, 100));
 
   const canShowPercentageCheckbox = createMemo(() => (
     isShowingResult() && canShowPercentage() &&
-    // Show a checkbox when the option is chosen in poll mode, or always when in quiz mode with check and cross marks
     (props.result.chosen || props.hasCorrectAnswer)
   ));
 
@@ -110,7 +106,6 @@ export const PollOption = (props: {
 
   createEffect(() => {
     if(isShowingResult()) {
-      // Reset after we don't show the result anymore
       onCleanup(() => {
         setCanShowPercentage(false);
       });
@@ -148,7 +143,7 @@ export const PollOption = (props: {
         aria-labelledby={labelId}
         aria-describedby={showResultStats() ? resultId : undefined}
         aria-disabled={!canActivate() || props.votePending}
-        // * a voted option keeps -1, so the focus stays on it when the results come
+        // Keep voted answers at tabindex -1 to preserve existing focus as the results appear.
         tabindex={Modes.a11y ? (canActivate() && props.tabStop ? 0 : -1) : undefined}
         use:ripple
         onClick={activate}
@@ -335,7 +330,7 @@ export const PollOption = (props: {
 };
 
 const PollProgressLine = (inProps: JSX.HTMLAttributes<HTMLDivElement> & {
-  progress: number; // 0-1
+  progress: number;
   canAnimate: boolean;
   hasCorrectAnswer?: boolean;
   correct?: boolean;
@@ -371,7 +366,7 @@ const PollProgressLine = (inProps: JSX.HTMLAttributes<HTMLDivElement> & {
 
 // Needs to be separate so it doesn't animate when results are not shown. Also it makes sure it resets when the vote is retracted.
 const AnimatedPercentage = (props: {
-  percentage: number; // 0-100
+  percentage: number;
   canAnimate: boolean;
 }) => {
   const animatedPercentage = useAnimatedValueFromZero(
@@ -383,9 +378,6 @@ const AnimatedPercentage = (props: {
   return <>{animatedPercentage() | 0}%</>;
 };
 
-/**
- * Animates initially from zero, then from the previous value to the new value when it changes.
- */
 const useAnimatedValueFromZero = (value: Accessor<number>, canAnimate: Accessor<boolean>, getDurationFromValue: (value: number, prevValue: number) => number) => {
   let prevValue = 0;
   const [current, setCurrent] = createSignal(canAnimate() ? 0 : value());

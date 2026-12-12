@@ -7,14 +7,8 @@ type Props = {
   class?: string;
   progress: number;
   stroke: string;
-  /**
-   * From 0 to 1
-   */
   strokeThickness: number;
   withText?: boolean;
-  /**
-   * Font size in SVG units (the viewBox is 120x120). Defaults to 30.
-   */
   textSize?: number;
   animate?: boolean;
 };

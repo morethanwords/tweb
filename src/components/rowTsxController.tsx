@@ -57,7 +57,6 @@ export type RowTsxOptions<T extends SliderSuperTabEventableConstructable = any> 
   checkboxKeys: [LangPackKey, LangPackKey]
 }>;
 
-/** The grip a sortable row is dragged by */
 export function createRowSortableIcon() {
   return Icon('menu', 'row-sortable-icon');
 }
@@ -93,7 +92,6 @@ const resolveRowContent = (content: RowContent) => {
   return typeof(content) === 'string' ? htmlToDocumentFragment(content) : content;
 };
 
-/** Mounts the Solid Row used by the remaining imperative dialog-row controller. */
 const mountRowController = <T extends SliderSuperTabEventableConstructable = any>(
   initialOptions: RowTsxOptions<T> = {}
 ): RowTsxController => {

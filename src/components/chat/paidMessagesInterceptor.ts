@@ -26,9 +26,6 @@ type PassedDownArgs = {
 };
 
 enum UserConfirmationResult {
-  /**
-   * In case 'Don't show again' was checked previously
-   */
   Skipped,
 
   Confirmed,
@@ -54,19 +51,10 @@ export const PAYMENT_REJECTED: typeof PAYMENT_REJECTED_SYMBOL = PAYMENT_REJECTED
 export default class PaidMessagesInterceptor {
   private pendingUndoableMessage = createPendingUndoableMessage();
 
-  /**
-   * Mininum required params to make the message(s) undoable
-   *
-   * (Editable through global class attached to the window)
-   */
   private static MIN_UNDO_SENDING_PARAMS = {
     starsAmount: 100,
     messageCount: 3
   };
-  // private static MIN_UNDO_SENDING_PARAMS = {
-  //   starsAmount: 2,
-  //   messageCount: 3
-  // };
 
   public static PaymentRejectedSymbol: typeof PAYMENT_REJECTED = PAYMENT_REJECTED;
 
@@ -121,24 +109,17 @@ export default class PaidMessagesInterceptor {
     return {starsAmount, canUndo, reservationId};
   }
 
-  /**
-   * Repay requests (`RepayRequest`) confirmed with the payment prepared for them. The worker sends each once, for the
-   * tab of the account that confirmed it first: what was held back here for one another tab sent is let go
-   */
   public async confirmRepayRequests(requests: RepayRequest[], preparedPaymentResult: ConfirmedPaymentResult) {
     const managers = bindManagersToSession(this.managers);
     const confirmed = await Promise.all(requests.map(({id}) => {
       return managers.appMessagesManager.confirmRepayRequest(id, preparedPaymentResult);
     }));
 
+    // The worker accepts only the first confirmation across tabs. Release this tab's reservation for any request it lost.
     const unsent = accumulate(requests.map(({messageCount}, i) => confirmed[i] ? 0 : messageCount), 0);
     this.takeBackPayment(preparedPaymentResult, unsent);
   }
 
-  /**
-   * A payment prepared for `messageCount` messages that this tab is not sending after all: what was held back here for
-   * them is let go, and the batch to undo no longer counts them
-   */
   public takeBackPayment(preparedPaymentResult: ConfirmedPaymentResult | undefined, messageCount: number) {
     const reservationId = preparedPaymentResult?.reservationId;
     if(messageCount && reservationId) {
@@ -158,8 +139,6 @@ export default class PaidMessagesInterceptor {
   }
 
   /**
-   * Static method - to be used outside a chat instance
-   *
    * The starsAmount better be provided by this interceptor and then passed manually to the send method
    * to make sure we don't accidentally send stars in a case that might have not been handled
    */

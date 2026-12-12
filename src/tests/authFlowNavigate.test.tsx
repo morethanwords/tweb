@@ -21,7 +21,6 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-/** A card of the flow, mounted: what `useAuthFlow` gave it */
 function mountCard() {
   let flow: AuthFlowContextValue;
   function Card() {

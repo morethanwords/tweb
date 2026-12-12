@@ -7,8 +7,7 @@ import getDeepProperty from '@helpers/object/getDeepProperty';
 
 const [appState, _setAppState] = createRoot(() => createStore<State>({} as any));
 
-// * what is set goes to the worker by its own path, not with the whole key: that would carry this tab's copy of the rest
-// * of it, which another tab may have changed meanwhile (a map by chat), over what is kept
+// what is set goes to the worker by its own path, not the whole key: that would carry this tab's stale copy of the rest
 const setAppState: SetStoreFunction<State, Promise<void>> = (...args: any[]) => {
   const keys = args.slice(0, -1);
   // @ts-ignore
@@ -25,7 +24,6 @@ const setAppStateSilent = (key: any, value?: any) => {
   _setAppState(key, reconcile(value));
 };
 
-// * the whole state of another account, when the tab switches to it
 const replaceAppStateSilent = (state: State) => {
   _setAppState(reconcile(state));
 };

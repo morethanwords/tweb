@@ -7,12 +7,7 @@ import {registerHotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 import {makeQuietSidebarSlider} from '@/tests/helpers/sidebarSlider';
 
-// A forum opened as a tab of the left column (from the archive) closes itself when it stops being one (topics turned
-// off, the chat gone): once. One more such update while it is going, or after Back took it, leaves the tab under it be;
-// one that comes while it is still opening closes it once it is open.
-
 const mocks = vi.hoisted(() => {
-  // * what a forum tab lists, and how its rows are picked: not the test's
   class FakeList {
     public sortedList: unknown;
     public requestItemForIdx = () => {};
@@ -38,7 +33,6 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-// * the chat and the user as the update leaves them
 vi.mock('@lib/apiManagerProxy', () => ({default: {getChat: mocks.getChat, getUser: mocks.getUser}}));
 vi.mock('@components/autonomousDialogList/forumTopics', () => ({AutonomousForumTopicList: mocks.FakeList}));
 vi.mock('@components/autonomousDialogList/botforumTopics', () => ({AutonomousBotforumTopicList: mocks.FakeList}));
@@ -58,7 +52,6 @@ async function setup(getTabClass: () => Promise<ForumTabClass> = async() => (awa
   const slider = makeQuietSidebarSlider({historyTabIds: [below], addTab: noop, onCloseTab});
   const tab = new TabClass(slider);
   const requestClose = () => (tab as any)._close();
-  // * the forum closed, once, and the tab under it stays
   const expectClosedOnce = () => {
     expect(onCloseTab.mock.calls.map(([closed]) => closed)).toEqual([tab]);
     expect(slider.getHistory()).toEqual([below]);

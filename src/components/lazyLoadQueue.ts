@@ -5,13 +5,7 @@ import LazyLoadQueueIntersector, {LazyLoadElement} from '@components/lazyLoadQue
 import useHeavyAnimationCheck, {getHeavyAnimationPromise} from '@hooks/useHeavyAnimationCheck';
 import WeakRefSet from '@helpers/weakRefSet';
 
-// * ONE subscription for every queue, instead of one per queue. Each queue used to register its own
-// * pair of handlers on the module-level heavy-animation listener and drop the unsubscribe function
-// * on the floor, so those closures captured its `this` for the tab's lifetime - and through the
-// * queue, every element it still had queued. Queues are made per popup, per tab, per sticker grid,
-// * so this grew without bound: a heap snapshot of a day-old tab charged 12 915 detached nodes to
-// * this module, whole peer lists among them. The registry is weak, so an abandoned queue is
-// * collectable and a heavy animation only locks the ones still alive.
+// ONE subscription for every queue: per-queue handlers captured `this`, and through it every queued element, for the tab's lifetime. The registry is weak, so an abandoned queue is collectable
 const heavyAnimationQueues = new WeakRefSet<LazyLoadQueue>();
 let subscribedToHeavyAnimation = false;
 
@@ -37,8 +31,7 @@ export default class LazyLoadQueue extends LazyLoadQueueIntersector {
       heavyAnimationQueues.track(this);
       subscribeToHeavyAnimation();
 
-      // * useHeavyAnimationCheck used to fire handleAnimationStart right away for a queue born
-      // * mid-animation; the shared subscription cannot, so lock here instead
+      // the shared subscription cannot fire handleAnimationStart for a queue born mid-animation: lock here
       if(!getHeavyAnimationPromise().isFulfilled) {
         this.lock();
       }
@@ -46,11 +39,6 @@ export default class LazyLoadQueue extends LazyLoadQueueIntersector {
   }
 
   private onVisibilityChange = ({target, visible}: OnVisibilityChangeItem) => {
-    // if(DEBUG) {
-    //   this.log('isIntersecting', target, visible);
-    // }
-
-    // if visible - will move to the end of visible arary
     findAndSpliceAll(this.queue, (i) => i.div === target).forEach((item) => {
       if(visible) {
         item.wasSeen = true;
@@ -79,9 +67,6 @@ export default class LazyLoadQueue extends LazyLoadQueueIntersector {
     if(!inserted) return false;
 
     this.observe(el);
-    /* if(el.wasSeen) {
-      this.processQueue(el);
-    } else  */
     el.wasSeen ??= false;
 
     return true;

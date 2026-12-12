@@ -55,7 +55,6 @@ const LockButton = () => {
         apiManagerProxy.lock();
         clearTooltipVisible();
       });
-      // PasscodeLockScreenController.lockOtherTabs();
     }}
     onMouseEnter={() => {
       tooltipShowTimeout = window.setTimeout(() => {

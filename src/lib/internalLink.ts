@@ -1,7 +1,5 @@
 import type {ChatSetPeerOptions} from '@lib/appImManager';
 
-// * https://core.telegram.org/api/links
-
 export enum INTERNAL_LINK_TYPE {
   MESSAGE,
   PRIVATE_POST,
@@ -81,12 +79,12 @@ export namespace InternalLink {
     startchannel?: string,
     admin?: string,
     option?: string,
-    t?: string, // media timestamp
+    t?: string,
     single?: string, // present (empty) when the link is to this one item of an album, not to the whole album
     text?: string,
-    game?: string, // a bot's game, by its short name, to share to a chat
+    game?: string,
     free?: string, // a code that removes the owner's message fee for the one who follows the link
-    stack?: ChatSetPeerOptions['stack'] // local
+    stack?: ChatSetPeerOptions['stack']
   }
 
   export interface InternalLinkPrivatePost {
@@ -96,9 +94,9 @@ export namespace InternalLink {
     thread?: string,
     comment?: string,
     option?: string,
-    t?: string // media timestamp
-    single?: string, // see InternalLinkMessage
-    stack?: ChatSetPeerOptions['stack'] // local
+    t?: string
+    single?: string,
+    stack?: ChatSetPeerOptions['stack']
   }
 
   export interface InternalLinkStickerSet {
@@ -126,7 +124,7 @@ export namespace InternalLink {
     _: INTERNAL_LINK_TYPE.USER_PHONE_NUMBER,
     phone: string,
     text?: string,
-    free?: string // a code that removes the owner's message fee for the one who follows the link
+    free?: string
   }
 
   export interface InternalLinkInvoice {
@@ -182,7 +180,7 @@ export namespace InternalLink {
   export interface InternalLinkGiftCode {
     _: INTERNAL_LINK_TYPE.GIFT_CODE,
     slug: string,
-    stack?: ChatSetPeerOptions['stack'] // local
+    stack?: ChatSetPeerOptions['stack']
   }
 
   export interface InternalLinkBusinessChat {
@@ -190,25 +188,16 @@ export namespace InternalLink {
     slug: string
   }
 
-  /**
-   * `t.me/sendgrams?to=@user|address&amount=…&text=…` or `ton://transfer/<address>?amount=&text=&exp=`
-   */
   export interface InternalLinkWalletSend {
     _: INTERNAL_LINK_TYPE.WALLET_SEND,
     to?: string,
-    /** Grams as a decimal */
     amount?: string,
     text?: string,
     /** the comment goes encrypted: `1` / `true` */
     encrypted?: string,
-    /** the whole `ton://transfer` link, parsed by the wallet engine */
     tonLink?: string
   }
 
-  /**
-   * A TON Connect link (`tc://`, `tg://ton-connect`, `t.me/sendgrams?startapp=tonconnect-…`): a dApp connecting to the
-   * wallet, or waking it up for a request it sent
-   */
   export interface InternalLinkTonConnect {
     _: INTERNAL_LINK_TYPE.TON_CONNECT,
     url: string
@@ -268,10 +257,6 @@ export namespace InternalLink {
     type?: 'search' | 'emoji-status'
   }
 
-  // t.me/call/<slug> and tg://call?slug=<slug> — invite link for a
-  // TdE2E-encrypted conference call. The slug resolves to an
-  // `inputGroupCallSlug` that we feed straight into
-  // `groupCallsController.joinConference`.
   export interface InternalLinkConferenceCall {
     _: INTERNAL_LINK_TYPE.CONFERENCE_CALL,
     slug: string
@@ -282,12 +267,10 @@ export namespace InternalLink {
     slug: string
   }
 
-  // t.me/contact/<token> and tg://contact?token=<token> — the one-time link "My QR code" shows
-  // (`contacts.exportContactToken`): whoever opens it gets its owner as a contact
   export interface InternalLinkContactToken {
     _: INTERNAL_LINK_TYPE.CONTACT_TOKEN,
     token: string,
-    free?: string // a code that removes the owner's message fee for the one who follows the link
+    free?: string
   }
 }
 

@@ -3,8 +3,6 @@ import {AppProfileManager} from '@appManagers/appProfileManager';
 import type {BotCommand, BotInfo, BotMenuButton, Update, UserFull} from '@layer';
 import type {State} from '@config/state';
 
-// * a bot's profile as the server gives it, and the profile manager as it starts with its update listeners kept
-
 export function makeBotInfo(userId: UserId, commands: Array<[string, string]>): BotInfo.botInfo {
   return {
     _: 'botInfo',
@@ -55,15 +53,12 @@ export async function makeProfileManager(peerId: PeerId, botCommands: State['bot
   return {dispatchEvent, manager, pushToState, updateListeners};
 }
 
-/** The bot of the menu button tests */
 export const BOT_ID = 777 as BotId;
 
 export const webAppMenuButton: BotMenuButton.botMenuButton = {_: 'botMenuButton', text: 'Open shop', url: 'https://shop.example/'};
 
-/** The command most bots have */
 export const startCommand: Array<[string, string]> = [['start', 'Start']];
 
-/** The test bot's full profile: no commands, with a menu button */
 export function makeBotFullWithMenuButton(button: BotMenuButton) {
   return makeUserFull(BOT_ID, {...makeBotInfo(BOT_ID, []), menu_button: button});
 }

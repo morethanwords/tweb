@@ -1,45 +1,23 @@
-/*
- * The call log — the message-level model behind the Calls list.
- *
- * Every client builds that list out of the same thing: a peerless
- * `messages.search` for `inputMessagesFilterPhoneCalls`, whose service
- * messages are then collapsed into rows. The collapsing rules here are
- * tdesktop's `Calls::BoxController::Row::canAddItem`
- * (calls_box_controller.cpp:279) — same direction, same peer, same calendar
- * day — applied to the id-descending stream the server returns, which is also
- * how Android merges them (CallLogActivity.java:1410).
- */
-
 import {Message, MessageAction} from '@layer';
 import getServerMessageId from '@appManagers/utils/messageId/getServerMessageId';
 
-/** Service action of a call message — 1-on-1 and conference alike. */
 export type CallLogAction =
   | MessageAction.messageActionPhoneCall
   | MessageAction.messageActionConferenceCall;
 
 export type CallLogMessage = Message.messageService & {action: CallLogAction};
 
-/** tdesktop's `Row::Type` (calls_box_controller.cpp:461) — what the arrow shows. */
 export type CallLogDirection = 'in' | 'out' | 'missed';
 
 export type CallLogGroup = {
-  /**
-   * Names the newest call of the row, which paging in an older page can never
-   * change — so rows already on screen keep their identity across a reconcile.
-   */
+  /** Names the newest call, so rows keep their identity when an older page is paged in. */
   id: string,
   peerId: PeerId,
   direction: CallLogDirection,
   video: boolean,
-  /**
-   * Server id of the newest invite message when that call was a conference —
-   * the id `phone.getGroupCall`/`joinConference` speaks in.
-   */
+  /** Server id of the newest invite message when that call was a conference. */
   conferenceMsgId?: number,
-  /** Local mids of the collapsed calls, newest first. */
   mids: number[],
-  /** Date (sec) of the newest call in the group. */
   date: number
 };
 
@@ -49,8 +27,7 @@ export function isCallLogMessage(message: Message): message is CallLogMessage {
 }
 
 export function getCallLogDirection(message: CallLogMessage): CallLogDirection {
-  // An outgoing call is `Out` whatever became of it — tdesktop checks `out()`
-  // before it looks at the discard reason.
+  // tdesktop checks `out()` before the discard reason.
   if(message.pFlags.out) {
     return 'out';
   }
@@ -60,24 +37,19 @@ export function getCallLogDirection(message: CallLogMessage): CallLogDirection {
     return action.pFlags.missed ? 'missed' : 'in';
   }
 
-  // A duration means it connected; without one, "busy" counts as missed too.
   return action.duration === undefined && (
     action.reason._ === 'phoneCallDiscardReasonMissed' ||
     action.reason._ === 'phoneCallDiscardReasonBusy'
   ) ? 'missed' : 'in';
 }
 
-/** Local calendar day, the granularity calls are grouped by. */
 function getDayKey(dateSec: number) {
   const date = new Date(dateSec * 1000);
   return `${date.getFullYear()}_${date.getMonth()}_${date.getDate()}`;
 }
 
-/**
- * Collapses a newest-first run of call messages into rows. Non-adjacent calls
- * never merge, so an A → B → A sequence stays three rows, exactly as it does in
- * tdesktop (where the row is found by an id range) and Android.
- */
+// Pass messages in the server's descending order so each group starts with its newest call.
+/** Non-adjacent calls never merge: A → B → A stays three rows, as in tdesktop and Android. */
 export function groupCallLogMessages(messages: CallLogMessage[]): CallLogGroup[] {
   const groups: CallLogGroup[] = [];
   let group: CallLogGroup;
@@ -98,8 +70,7 @@ export function groupCallLogMessages(messages: CallLogMessage[]): CallLogGroup[]
         id: `${message.peerId}_${message.mid}`,
         peerId: message.peerId,
         direction,
-        // The row takes its media kind from the call that opened it, i.e. the
-        // newest one — same as tdesktop's `_st`.
+        // Like tdesktop, take a mixed audio/video row's media kind from its newest call.
         video: !!action.pFlags.video,
         conferenceMsgId: action._ === 'messageActionConferenceCall' ?
           getServerMessageId(message.mid) :

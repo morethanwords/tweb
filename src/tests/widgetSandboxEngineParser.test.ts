@@ -3,8 +3,6 @@ import {newQuickJSWASMModuleFromVariant, newVariant} from 'quickjs-emscripten-co
 import baseVariant from '@telegram/widget-sandbox-quickjs';
 import {compileQuickJS} from '@/tests/helpers/widgetSandboxEngines';
 
-// The QuickJS fork at fbc91d8 refuses `new super()` in the parser (UPSTREAM.md): an older engine parsed it, and the
-// bytecode it made could corrupt memory. The script is only compiled, never run, so a failure is the parser's own.
 const script = (extra: string) => `class A {}
 class B extends A { constructor() { ${extra} super(); } }`;
 const TIMEOUT = 30_000;

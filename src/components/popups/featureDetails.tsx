@@ -25,7 +25,6 @@ type FeatureDetailsPopupProps = {
   },
   buttons: FeatureDetailsButton[],
   onClose?: () => void,
-  /** the opener's account's: not opened once that account is left */
   managers?: AppManagers
 };
 

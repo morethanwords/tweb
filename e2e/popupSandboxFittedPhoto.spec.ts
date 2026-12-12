@@ -1,12 +1,6 @@
 import {expect} from '@playwright/test';
 import {test} from './workerContext';
 
-// A photo narrower than the text under it is fitted into a box as wide as the text, its blurred self
-// filling the sides, and a photo's box has a frame (its border) around what it shows. The media viewer
-// and the peek open from the picture and close back into it by the picture's box, so that box has to be
-// what the frame shows: one that ran on under the frame made the picture jump past it as they started
-// and as they landed. Where the frame cuts is the browser's to lay out, so it is asked here.
-
 type Box = {top: number, right: number, bottom: number, left: number};
 
 test('a photo fitted into its box stays inside the box\'s frame', async({page}) => {
@@ -19,7 +13,6 @@ test('a photo fitted into its box stays inside the box\'s frame', async({page}) 
     const photoPath = '/src/components/wrappers/photo.ts';
     const {default: wrapPhoto} = await window.e2eImport(photoPath);
 
-    // * as a chat draws a photo with a caption
     const bubble = document.createElement('div');
     bubble.className = 'bubble photo';
     bubble.style.cssText = 'position:absolute;top:20px;left:20px;z-index:2;';
@@ -28,7 +21,6 @@ test('a photo fitted into its box stays inside the box\'s frame', async({page}) 
     bubble.append(attachment);
     document.body.append(bubble);
     await wrapPhoto({
-      // * far taller than wide: fitted by its height, with room left beside it
       photo: {
         _: 'photo',
         pFlags: {},
@@ -41,12 +33,10 @@ test('a photo fitted into its box stays inside the box\'s frame', async({page}) 
       },
       message: {_: 'message', pFlags: {}, id: 1, mid: 1, date: 0, peer_id: {_: 'peerUser', user_id: 0}, message: 'A caption'},
       container: attachment,
-      // * the boxes are laid out before anything is downloaded, and nothing is
       lazyLoadQueue: {push: () => {}}
     });
 
     const rect = attachment.getBoundingClientRect();
-    // * inside the border
     const frame: Box = {
       top: rect.top + attachment.clientTop,
       right: rect.left + attachment.clientLeft + attachment.clientWidth,
@@ -58,7 +48,6 @@ test('a photo fitted into its box stays inside the box\'s frame', async({page}) 
     return {picture: {top, right, bottom, left} as Box, frame};
   });
 
-  // * fitted: narrower than its box, and as tall as the frame shows
   expect(picture.right - picture.left).toBeLessThan(frame.right - frame.left);
   expect(picture.left).toBeGreaterThanOrEqual(frame.left);
   expect(picture.right).toBeLessThanOrEqual(frame.right);

@@ -46,7 +46,6 @@ export default class DashedCircle {
     this.radius = options.radius * this.dpr - 0.5;
     this.gapLength = options.gap * this.dpr;
     this.totalLength = Math.PI * this.radius * 2;
-    // this.startAngle = -1.5 + this.gapLength * 0 / this.totalLength;
     this.startAngle = -1.5;
   }
 

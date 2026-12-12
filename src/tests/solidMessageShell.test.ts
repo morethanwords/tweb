@@ -67,7 +67,6 @@ describe('Solid message legacy-shell compatibility', () => {
     });
 
     expect(getSolidMessageBodyStructure(after)).toEqual(getSolidMessageBodyStructure(before));
-    // * but whether it has them at all: a post with views, a message that opens a thread, is made otherwise
     expect(getSolidMessageBodyStructure(message({replies: {_: 'messageReplies', pFlags: {}, replies: 0, replies_pts: 0}})))
     .not.toEqual(getSolidMessageBodyStructure(message()));
     expect(getSolidMessageBodyStructure(message({views: 1}))).not.toEqual(getSolidMessageBodyStructure(message({views: 0})));

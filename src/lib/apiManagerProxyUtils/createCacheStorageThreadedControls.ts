@@ -49,7 +49,7 @@ export function createCacheStorageThreadedControls({apiManagerProxy}: CreateCach
 
       await resetCacheStoragesOnAllThreads(names);
     } finally {
-      // * a clear that failed must not leave the storages off
+      // a clear that failed must not leave the storages off
       await enableCacheStoragesOnAllThreads(names);
     }
 

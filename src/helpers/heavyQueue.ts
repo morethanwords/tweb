@@ -70,13 +70,11 @@ function timedChunk<T extends HeavyQueue<T>>(queue: HeavyQueue<T>) {
 
       if(todo.length > 0) {
         fastRaf(f);
-        // setTimeout(f, 25);
       } else {
         resolve(results);
       }
     };
 
     fastRaf(f);
-    // setTimeout(f, 25);
   }).then(queue.promise.resolve.bind(queue.promise), queue.promise.reject.bind(queue.promise));
 }

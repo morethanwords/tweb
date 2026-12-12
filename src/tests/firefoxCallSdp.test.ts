@@ -1,9 +1,3 @@
-/*
- * What Firefox's SDP differs in, and what the calls do about it, as seen in live calls between Firefox and
- * Chrome: one DTLS role and fingerprint per transport, a section's codecs under the numbers that section
- * gives them, and the server's video codecs at a 90 kHz clock.
- */
-
 import {describe, expect, it} from 'vitest';
 import {parseInitialSetup, toSectionPayloadTypes} from '@lib/calls/p2P/utils';
 import {parseSdpSections} from '@lib/calls/p2P/sdpCommon';
@@ -32,8 +26,6 @@ describe('a Firefox answer to a re-offer', () => {
   ];
   const addedVideo = (mid: string) => section(mid, 'active', 'm=video 9 UDP/TLS/RTP/SAVPF 120', 'a=rtpmap:120 VP8/90000', 'recvonly');
 
-  // The fingerprint stands once, at the session level; the section the transport runs on keeps its role,
-  // while the sections the offer added say `active`.
   const answer = sdp(
     ...SESSION,
     'a=fingerprint:sha-256 AA:BB:CC',
@@ -75,7 +67,6 @@ describe('a section\'s codecs', () => {
     ...lines
   )).find((section) => section.kind !== 'session');
 
-  // A section Firefox took from the peer's offer: the peer's numbers (VP8 96).
   const section = sectionOf(
     'm=video 9 UDP/TLS/RTP/SAVPF 96 97 98',
     'c=IN IP4 0.0.0.0',
@@ -87,7 +78,6 @@ describe('a section\'s codecs', () => {
   );
 
   it('are written under the numbers the section gives them, a codec it lacks left out', () => {
-    // The list in the numbers Firefox gives the sections it adds (VP8 120).
     const list: PayloadType[] = [
       {id: 120, name: 'VP8', clockrate: 90000},
       {id: 124, name: 'rtx', clockrate: 90000, parameters: {apt: 120}},
@@ -112,7 +102,6 @@ describe('a section\'s codecs', () => {
   });
 
   it('never put two of one format on one number', () => {
-    // Two H.264 of one profile in the list; the section has the second's number only.
     const h264 = {'profile-level-id': '42e01f', 'packetization-mode': '1'};
     const list: PayloadType[] = [
       {id: 102, name: 'H264', clockrate: 90000, parameters: h264, 'rtcp-fbs': [{type: 'nack'}]},
@@ -198,7 +187,6 @@ describe('a section\'s codecs', () => {
 
 describe('a peer\'s stream kept by an answer', () => {
   it('goes on in the codecs it was negotiated in, not in those the peer took for ours', () => {
-    // Our offer sends our camera on mid 1 and keeps receiving the peer's on mid 4, which comes in H.264.
     const localOffer = parseSdpSections(sdp(
       ...SESSION,
       'a=group:BUNDLE 1 4',
@@ -222,7 +210,6 @@ describe('a peer\'s stream kept by an answer', () => {
       ...setupOnlyP2pSdpOptions(REMOTE_SETUP),
       isAnswer: true,
       entries: [{isVideo: true, isPresentation: false, isMain: true, userId: '1', endpoint: '1', mid: '1', sourceGroups: []}],
-      // The peer takes our camera in VP8.
       videoPayloadTypes: [{id: 96, name: 'VP8', clockrate: 90000}],
       sectionOrder: localOffer,
       bundleMids: ['1', '4'],
@@ -241,7 +228,6 @@ describe('a peer\'s stream kept by an answer', () => {
 });
 
 describe('a peer\'s stream in an offer', () => {
-  // The peer's camera, received on mid 1 under the numbers its section had (VP8 96).
   const established = (direction: string, ...sources: string[]) => parseSdpSections(sdp(
     ...SESSION,
     'a=group:BUNDLE 1',
@@ -252,7 +238,6 @@ describe('a peer\'s stream in an offer', () => {
     'a=rtpmap:96 VP8/90000',
     ...sources
   )).filter((section) => section.kind !== 'session');
-  // What the peer now offers there, its list in the numbers of its own section (VP8 120).
   const offeredVideo = (source: number, sectionOrder = established('sendonly', 'a=ssrc:111 cname:camera')) => parseSdp(SDPBuilder.fromP2p({
     ...setupOnlyP2pSdpOptions(REMOTE_SETUP),
     entries: [{
@@ -273,7 +258,6 @@ describe('a peer\'s stream in an offer', () => {
   });
 
   it('comes in its own numbers into a section no stream is in any more', () => {
-    // The camera was turned off; a screen shared now takes its section.
     expect(offeredVideo(222, established('inactive'))).toEqual(['120']);
   });
 });

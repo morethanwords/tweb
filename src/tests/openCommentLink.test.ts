@@ -1,10 +1,3 @@
-/*
- * A link to a comment (`t.me/<channel>/<post>?comment=<id>`) opens the post's comments in its discussion group at that
- * comment, as tdesktop's SessionNavigation::showRepliesForMessage does: the root is the first message the server
- * returns for the post, whether or not it carries its replies, and a post whose comments cannot be opened says why.
- * A comment wins over a thread named in the same link.
- */
-
 import {toastNew} from '@/tests/mocks/toastSpy';
 import '@/tests/mocks/chatInputIntegrationUi';
 

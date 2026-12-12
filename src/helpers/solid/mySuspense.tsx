@@ -9,20 +9,13 @@ export default function MySuspense(props: ParentProps<{
     </Suspense>
   ));
 
-  // const [ready, setReady] = createSignal(false);
   const childrenMemo = createMemo<JSX.Element>((prev) => {
     const children = resolvedChildren() || prev;
-    // console.log('children', children);
     if(children && !prev) {
-      // setReady(true);
       props.onReady?.();
     }
     return children;
   });
-
-  // createReaction(ready)(() => {
-  //   props.onReady?.();
-  // });
 
   return (
     <>

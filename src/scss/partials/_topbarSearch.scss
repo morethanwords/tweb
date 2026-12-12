@@ -6,7 +6,6 @@
     position: absolute;
     align-items: center;
     inset-block: 0;
-    // inset-inline-start: 7.3125rem;
     inset-inline-start: calc(var(--topbar-close-active-size) + var(--topbar-avatar-active-size) + var(--topbar-avatar-close-gap) + 1rem);
     inset-inline-end: .25rem;
     gap: .5rem;
@@ -28,20 +27,13 @@
       margin-top: 4px;
       position: relative;
       max-width: 100%;
-      width: 1px; // fix max-width
-      // max-height: 313px;
-      // height: var(--height);
-
-      // @include animation-level(2) {
-      //   transition: height var(--transition-standard-in);
-      // }
+      width: 1px;
     }
 
     &-background {
       position: absolute;
       inset: 0;
       box-shadow: 0px 0px 10px 0px #00000000;
-      // opacity: 0;
       border-radius: var(--border-radius);
       background-color: var(--old-input-background-color);
 
@@ -57,25 +49,6 @@
       @include respond-to(handhelds) {
         display: none;
       }
-
-      // @include respond-to(medium-screens) {
-      //   transform-origin: var(--transform-origin-left-center);
-      //   transform: scaleX(var(--topbar-floating-scaleX));
-      //   transition: box-shadow var(--transition-standard-in), background-color var(--transition-standard-in), transform var(--transition-standard-out), border-radius var(--transition-standard-out);
-    
-      //   body.is-right-column-shown & {
-      //     border-radius: calc(var(--border-radius) * (2 - var(--topbar-floating-scaleX)));
-      //     transition: box-shadow var(--transition-standard-in), background-color var(--transition-standard-in), transform var(--transition-standard-in), border-radius var(--transition-standard-in);
-      //   }
-    
-      //   body.animation-level-0 & {
-      //     transition: none;
-      //   }
-      // }
-
-      // @include animation-level(2) {
-      //   transition: opacity var(--transition-standard-in);
-      // }
     }
 
     &-delimiter {
@@ -134,7 +107,6 @@
       border-radius: $border-radius-medium;
     }
 
-    // * the authors of the stories found, in place of a chat's avatar
     &-stories .stacked-avatars {
       --margin-right: -1rem;
     }
@@ -142,11 +114,9 @@
     &-reactions {
       --margin-vertical: 0px;
       --margin-horizontal: .5625rem;
-      // padding: .5rem 0 1rem;
       margin-top: calc(var(--margin-vertical) * -1);
       flex-wrap: nowrap;
       flex: 0 0 auto;
-      // height: 70px;
 
       &-padding {
         width: 1rem;
@@ -207,7 +177,6 @@
       height: 2.5rem;
       opacity: 1;
       position: relative;
-      // margin-inline-end: .5rem;
 
       @include animation-level-transition(width var(--transition-standard-in), opacity var(--transition-standard-in));
 
@@ -291,7 +260,6 @@
       position: absolute;
       inset-inline-start: calc(var(--padding-horizontal) + var(--padding-placeholder));
       margin: 0;
-      // margin-inline-start: .25rem;
       pointer-events: all;
       z-index: 1;
     }

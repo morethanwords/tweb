@@ -26,9 +26,7 @@ export default async function showSharedFolderInvitePopup(options: Partial<{
   filter: DialogFilter.dialogFilterChatlist,
   deleting: boolean,
   updating: boolean,
-  /** The folder is being left (its chats chosen with it): the request, whether the popup stays to see it or not */
   onLeave: (leaving: Promise<void>) => void,
-  /** The popup is closed, left or not */
   onClose: () => void
 }>) {
   const {chatlistInvite, slug, deleting, updating} = options;
@@ -38,7 +36,6 @@ export default async function showSharedFolderInvitePopup(options: Partial<{
   const listenerSetter = new ListenerSetter();
   const givenFilter = options.filter;
 
-  // the picker owns the popup's scrolling area, so it IS the body
   const bodyEl = document.createElement('div');
   bodyEl.classList.add('popup-body');
 
@@ -61,7 +58,6 @@ export default async function showSharedFolderInvitePopup(options: Partial<{
     middleware
   );
 
-  // the row never scrolls and takes no clicks here — it only shows where the folder lands
   const n = (
     <Tabs.MenuShell>
       <Tabs.Menu>
@@ -154,8 +150,6 @@ export default async function showSharedFolderInvitePopup(options: Partial<{
   let selectAllI18n: I18n.IntlElement;
   if(!isAlready || isJoining) {
     selectAllI18n = new I18n.IntlElement();
-    // * pressed and hovered as a link in text is (linkPress); its label, set anew by the click (Select All, Deselect
-    // * All), in a box of its own, so that the press's plate stays
     const selectAll = document.createElement('span');
     selectAll.classList.add('sidebar-left-section-name-right');
     selectAll.setAttribute(TEXT_LINK_ATTRIBUTE, '');
@@ -207,7 +201,6 @@ export default async function showSharedFolderInvitePopup(options: Partial<{
   const addFolderText = addFolderI18n.element;
   addFolderText.classList.add(`${CLASS_NAME}-button-text`);
 
-  // resolving closes the popup; throwing leaves it open with the button live again
   const onConfirm = async() => {
     if(isAlready && !isJoining) {
       return;
@@ -241,9 +234,6 @@ export default async function showSharedFolderInvitePopup(options: Partial<{
   if(!initial.length) {
     onSelectionChange(0);
   }
-  // if(isAlready && !isJoining) {
-  //   selector.list.classList.add('disable-hover');
-  // }
 
   createPopup(() => {
     onCleanup(() => {

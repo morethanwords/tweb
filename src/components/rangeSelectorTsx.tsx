@@ -15,15 +15,12 @@ export interface RangeSelectorProps {
   vertical?: boolean;
   useProperty?: boolean;
   offsetAxisValue?: number;
-  /** A media playback bar: runs left to right in any language, as it follows the tape */
   keepLTR?: boolean;
   value?: number;
-  /** Takes no input, pointer or keys, while set */
   disabled?: boolean;
   onMouseDown?: (event: GrabEvent) => void;
   onMouseUp?: (event: GrabEvent) => void;
   onScrub?: (value: number) => void;
-  /** The slider is an unlabelled <input type=range>; hand it out so callers can name it. */
   inputRef?: (el: HTMLInputElement) => void;
   children?: JSX.Element;
 }
@@ -67,7 +64,7 @@ export default function RangeSelector(props: RangeSelectorProps) {
 
   const setProgress = (val: number) => {
     seekRef.value = '' + val;
-    setFilled(+seekRef.value); // clamp
+    setFilled(+seekRef.value);
     setValue(+seekRef.value);
   };
 
@@ -79,12 +76,10 @@ export default function RangeSelector(props: RangeSelectorProps) {
   };
 
   const onMouseMove = (event: GrabEvent) => {
-    // * a grab held while the slider was disabled moves nothing more
     if(!mousedown() || props.disabled) return;
     scrub(event);
   };
 
-  // * whether the grab in progress runs right to left: the slider's own direction, an island's included
   let rtl = false;
   const onMouseDown = (event: GrabEvent) => {
     if(props.disabled) return;
@@ -142,7 +137,6 @@ export default function RangeSelector(props: RangeSelectorProps) {
   };
 
   onMount(() => {
-    // Set initial value
     if(props.value) {
       setProgress(props.value);
     }
@@ -154,7 +148,6 @@ export default function RangeSelector(props: RangeSelectorProps) {
     removeListeners?.();
   });
 
-  // Update value when props change
   createEffect(() => {
     if(props.value !== undefined) {
       setProgress(props.value);

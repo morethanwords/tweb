@@ -44,7 +44,6 @@ const makeResult = () => ({isVideo: false, getResult: () => ({}), editingMediaSt
 const press = (selector: string) => document.querySelector<HTMLElement>(selector).click();
 const pressDone = () => press('.media-editor__finish-button');
 const pressClose = () => press('.test-close');
-// * lets the promises settle, well within the editor's 200 ms fade
 const settle = () => pause(0);
 const waitForClose = () => pause(300);
 
@@ -62,7 +61,6 @@ test('a second press of Done while the editor fades out does not hand the result
   await settle();
   expect(onEditFinish).toHaveBeenCalledTimes(1);
 
-  // * the overlay only fades out (200 ms) and still takes clicks: a double click lands here
   pressDone();
   await settle();
   await waitForClose();
@@ -91,7 +89,6 @@ test('Discard confirmed after the editor finished meanwhile does not close it ag
   mocks.createFinalResult.mockImplementation(() => finalResult.promise);
   const {onEditFinish, onClose} = open(true);
 
-  // * Done is making the result while Close asks whether to discard it
   pressDone();
   pressClose();
   finalResult.resolve(makeResult());
@@ -112,7 +109,6 @@ test('Discard confirmed while Done is making the result does not hand it over', 
   document.body.append(animatedPreview);
   const cancel = vi.fn();
 
-  // * Done is making the result, Close asks whether to discard, the user discards, then the result comes
   pressDone();
   pressClose();
   confirmation.resolve();

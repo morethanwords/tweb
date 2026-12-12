@@ -8,8 +8,6 @@ type UpdateResult<T> = {
   value: T
 };
 
-// * what a checklist's path goes through, for ticking an item and for finding one alike
-
 function isList(block: PageBlock): block is List {
   return block._ === 'pageBlockList' || block._ === 'pageBlockOrderedList';
 }
@@ -18,10 +16,6 @@ function hasItemBlocks(item: ListItem): item is PageListItem.pageListItemBlocks 
   return item._ === 'pageListItemBlocks' || item._ === 'pageListOrderedItemBlocks';
 }
 
-/**
- * The blocks a path goes on into inside a block that is no list, and the block made again around them: a block of
- * blocks takes an index of the path, a cover passes the path on to the one block it covers
- */
 function getInnerBlocks(block: PageBlock): {
   blocks: PageBlock[],
   transparent?: true,
@@ -147,19 +141,11 @@ function blocksHaveCheckbox(blocks: PageBlock[]): boolean {
   });
 }
 
-/** Whether the message has an item to tick: one with a checkbox, inside what a checklist's path goes through */
 export function hasRichMessageChecklist(richMessage: RichMessage.richMessage) {
   return blocksHaveCheckbox(richMessage.blocks);
 }
 
-/**
- * Applies the checklist path format used by official clients:
- * root block index, then child block/list-item indices. A cover is transparent
- * and therefore does not consume an extra path component.
- *
- * Returns `undefined` for a stale/invalid path. For an idempotent update the
- * original RichMessage instance is returned.
- */
+/** Applies the checklist path: root block index, then child block/list-item indices; a cover is transparent. `undefined` for a stale/invalid path; an idempotent update returns the original instance */
 export default function toggleRichMessageChecklist(
   richMessage: RichMessage.richMessage,
   path: number[],

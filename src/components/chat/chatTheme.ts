@@ -6,10 +6,6 @@ import copy from '@helpers/object/copy';
 import deepEqual from '@helpers/object/deepEqual';
 import {cleanEmoji} from '@lib/richTextProcessor/fixEmoji';
 
-/**
- * A chat theme made of a collectible gift, in the shape of a cloud theme so the chat background and
- * colours take it like any other. It keeps the gift for the background to draw its symbols.
- */
 export type GiftTheme = Theme.theme & {giftTheme: ChatTheme.chatThemeUniqueGift};
 
 // * the background tells themes apart by reference — one object per gift keeps it from redrawing
@@ -51,7 +47,6 @@ export function getThemeFromChatTheme(chatTheme: ChatTheme | undefined): Theme |
 
   let theme = giftThemes.get(slug);
   if(!theme) {
-    // * nothing to draw with: left to the chat's own background, and asked again next time
     if(!(chatTheme as ChatTheme.chatThemeUniqueGift).theme_settings?.length) {
       return;
     }
@@ -87,7 +82,6 @@ const wallPaperSnapshots: Map<string, WallPaper> = new Map();
  * differently by day and by night, so with `isNight` it is a new one for each side of the day.
  */
 function getWallPaperSnapshot(wallPaper: WallPaper, isNight?: boolean) {
-  // * read through the store, so whoever asks follows changes of the settings too
   const settings = JSON.stringify(wallPaper.settings ?? null);
   const isDimmedImage = wallPaper._ === 'wallPaper' && !wallPaper.pFlags?.pattern && !!wallPaper.settings?.intensity;
   const key = wallPaper.id + settings + (isDimmedImage && isNight !== undefined ? (isNight ? ':night' : ':day') : '');
@@ -101,18 +95,12 @@ function getWallPaperSnapshot(wallPaper: WallPaper, isNight?: boolean) {
 
 const NO_SETTINGS: WallPaperSettings = {_: 'wallPaperSettings', pFlags: {}};
 
-/** The same wallpaper set up the same way, as tdesktop's `WallPaper::equals` tells them apart. */
 export function isSameWallPaper(a: WallPaper, b: WallPaper) {
   return a._ === b._ &&
     String(a.id) === String(b.id) &&
     deepEqual(a.settings ?? NO_SETTINGS, b.settings ?? NO_SETTINGS, ['flags']);
 }
 
-/**
- * The background a chat shows for its full peer, as tdesktop draws it: a theme (by emoticon or a
- * gift) gives the colours and its own wallpaper, and a wallpaper set for the chat stands in for
- * that wallpaper. A wallpaper that only names a theme by its emoticon is that theme.
- */
 export function getChatBackgroundFromFullPeer(
   fullPeer: UserFull | ChatFull | undefined,
   isNight?: boolean

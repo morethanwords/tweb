@@ -51,7 +51,6 @@ describe('Deleting a participant\'s history', () => {
       expect(params.participant).toEqual({_: 'inputPeer', peerId: participantPeerId});
     }
 
-    // the loaded messages go once the server is done: the participant's only
     expect(manager.processLocalDeleteMessages).toHaveBeenCalledTimes(1);
     expect(manager.processLocalDeleteMessages).toHaveBeenCalledWith(channelPeerId, [1]);
   });

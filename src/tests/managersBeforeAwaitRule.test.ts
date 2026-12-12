@@ -1,8 +1,3 @@
-/*
- * tweb/managers-before-await: a function that waits reads its managers once, before the wait, bound to the
- * account session (bindManagersToSession) - after it, the tab's own managers would be those of whichever
- * account it shows by then. Runs the rule through oxlint over code that marks every line it must report.
- */
 import {execFileSync} from 'node:child_process';
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';

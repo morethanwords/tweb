@@ -28,7 +28,6 @@ export default class VolumeSelector extends RangeSelector {
     media?: HTMLMediaElement,
     maxVolume?: number,
     onVolumeChange?: VolumeSelector['onVolumeChange'],
-    /** Inside a player's controls, which run left to right in any language */
     keepLTR?: boolean
   }) {
     super({
@@ -56,10 +55,6 @@ export default class VolumeSelector extends RangeSelector {
 
         this.setVolume({volume: value, muted: false, eventType: 'click'});
       }
-
-      /* onMouseUp: (e) => {
-        cancelEvent(e.event);
-      } */
     });
 
     const btn = this.btn = document.createElement('div');
@@ -124,21 +119,11 @@ export default class VolumeSelector extends RangeSelector {
     });
   }
 
-  /**
-   * Read the global volume this selector tracks. A selector bound to a concrete media
-   * element (the video player) always follows the shared master `volume`. The global-only
-   * selector (pinned audio plate) follows the playing media: for voice that's `volume +
-   * boost` (its 0–200% range), so the boost shows on the slider without leaking elsewhere.
-   */
+  // Media-bound sliders use the shared master. The pinned audio slider also reflects the voice-only boost.
   protected readGlobalVolume() {
     return this.media ? appMediaPlaybackController.volume : appMediaPlaybackController.getGlobalSliderVolume();
   }
 
-  /**
-   * Write a slider value back to the controller. With a local media element it sets the
-   * shared master directly; the global-only selector routes through the controller, which
-   * splits a voice value into shared master (0–100%) + voice-only boost (100–200%).
-   */
   protected writeGlobalVolume(value: number) {
     if(this.media) {
       appMediaPlaybackController.volume = value;
@@ -163,8 +148,7 @@ export default class VolumeSelector extends RangeSelector {
     newIcon.classList.add(className + '__icon');
 
     if(this.media) {
-      // HTMLMediaElement only accepts [0, 1]; the master volume is already clamped, but a
-      // boosted voice value (or a stale persisted >1) must never reach the element directly.
+      // HTMLMediaElement only accepts [0, 1]; a boosted voice value (or a stale persisted >1) must never reach it.
       this.media.volume = Math.min(volume, 1);
       this.media.muted = muted;
     }

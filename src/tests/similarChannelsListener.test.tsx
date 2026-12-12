@@ -1,14 +1,7 @@
 import {render} from 'solid-js/web';
 import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 
-/**
- * The channels like the one joined, shown under the service message of the join (`SimilarChannels`), follow the
- * user's Premium. The listener of it was added to `rootScope`, which lives as long as the page, and never removed: every
- * such message rendered - each time its bubble came into the list again - kept its list, with its avatars, for good.
- */
-
 const mocks = vi.hoisted(() => {
-  // * an answer of the worker that never comes: the list stays as it is
   const pending = () => ({cached: false, result: new Promise<never>(() => {})});
   return {
     rootScope: {
@@ -36,7 +29,6 @@ beforeAll(async() => {
 }, 60_000);
 
 test('the Premium listener goes with the list', () => {
-  // * the ones the modules imported added are none of the list's
   mocks.rootScope.addEventListener.mockClear();
   mocks.rootScope.removeEventListener.mockClear();
   const listeners = (calls: unknown[][]) => calls.filter(([event]) => event === 'premium_toggle').map(([, listener]) => listener);

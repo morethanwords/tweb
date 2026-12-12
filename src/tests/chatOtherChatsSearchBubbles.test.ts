@@ -6,12 +6,6 @@ import {NULL_PEER_ID} from '@appManagers/constants';
 import '@helpers/peerIdPolyfill';
 import type {Message} from '@layer';
 
-/**
- * A hashtag looked up in "My Messages" or "Public Posts" lists other chats' messages in the chat it was opened from,
- * and channels number their posts alike: post 7 of another channel and post 7 of the open one share an id. What is
- * done to a found message is done to it in its own chat - never to the open chat's message of its number.
- */
-
 let ChatBubbles: typeof import('@components/chat/bubbles').default;
 const openMedia = vi.fn();
 const setSearchContext = vi.fn();
@@ -46,7 +40,6 @@ function photoPost(peerId: PeerId, mid: number) {
 }
 
 function createHarness(isOtherChatsSearch: boolean) {
-  // * the open channel's post, then another channel's post of the same number as one of the open channel's
   const messages = [photoPost(OPEN_CHANNEL_ID, 310), photoPost(OTHER_CHANNEL_ID, 7)];
   const bubbles = new Map(messages.map((message) => {
     const bubble = makeMessageBubble(message.peerId, message.mid);
@@ -84,7 +77,6 @@ test('the media viewer pages from a found post to the next one in that one\'s ow
   expect(nextTargets.map(({peerId, mid}: {peerId: PeerId, mid: number}) => ({peerId, mid}))).toEqual([
     {peerId: OTHER_CHANNEL_ID, mid: otherPost.mid}
   ]);
-  // * a list of no one chat: nothing the open chat gets meanwhile joins it
   expect(setSearchContext).toHaveBeenCalledWith(expect.objectContaining({useSearch: false, peerId: NULL_PEER_ID}));
 });
 

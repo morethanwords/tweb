@@ -1,13 +1,11 @@
 /**
- * A menu of the media viewer belongs to the slide it was opened on (`slide()`: the viewer's slide generation and
- * target). An open the slide outlives — paging while the menu filters its items or waits for frames — is dropped
- * (`canOpen`), and what an action only a menu has acts on is the slide the shown menu was built for, while that one
- * is still shown (`target`): a menu shown again as it closes keeps the items of the slide it was built on.
+ * A menu belongs to the slide it was opened on (`slide()`). An open the slide outlives (paging while the menu filters
+ * or waits for frames) is dropped (`canOpen`); an action only a menu has acts on the slide the shown menu was built for
+ * (`target`), even if the menu is shown again as it closes.
  */
 export default function createSlideMenu<T>(slide: () => {id: number, target: T}) {
   let builtFor: T;
   return {
-    /** For a `ButtonMenuToggle` of the viewer */
     toggle() {
       let opening: {id: number, target: T};
       return {

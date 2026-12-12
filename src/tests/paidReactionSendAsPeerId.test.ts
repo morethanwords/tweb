@@ -1,7 +1,3 @@
-/*
- * Whom a paid reaction is sent as when nothing else is said: as the user's own reaction on the post is, else by
- * the choice the account remembers - the user's own account included, which the server names as inputPeerSelf.
- */
 import '@helpers/peerIdPolyfill';
 import getPaidReactionSendAsPeerId from '@appManagers/utils/reactions/getPaidReactionSendAsPeerId';
 import {SEND_PAID_REACTION_ANONYMOUS_PEER_ID} from '@appManagers/constants';

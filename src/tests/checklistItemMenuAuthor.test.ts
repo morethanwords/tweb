@@ -5,9 +5,6 @@ import Chat from '@components/chat/chat';
 import rootScope from '@lib/rootScope';
 import type {Message, MessageMedia} from '@layer';
 
-// The menu of one item of a checklist offers to tick it to whoever may: anyone when the checklist lets others
-// complete its items, otherwise the one who made it - found by comparing the message's author with the account's id.
-
 const ME = (1).toPeerId(false);
 
 async function menuTexts(othersCanComplete: boolean, fromId: PeerId, extra: Partial<Message.message> = {}, isMegagroup = false) {
@@ -60,7 +57,6 @@ test('anyone ticks the items of a checklist that lets others', async() => {
   expect(await menuTexts(true, (3).toPeerId(false))).toContain('ChecklistCheck');
 });
 
-// * whether or not others may complete the checklist
 test.each([false, true])('a forward of a checklist is read-only for the one who forwarded it (others can: %s)', async(othersCanComplete) => {
   expect(await menuTexts(othersCanComplete, ME, {fwd_from: {_: 'messageFwdHeader', pFlags: {}, date: 0}})).not.toContain('ChecklistCheck');
 });

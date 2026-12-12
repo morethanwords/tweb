@@ -33,7 +33,6 @@ afterEach(() => {
 
 function openMiniApp({isBotBlocked = true, webViewOptions = {}}: {
   isBotBlocked?: boolean,
-  // * how it was opened
   webViewOptions?: Partial<RequestWebViewOptions>
 } = {}) {
   const calls: string[] = [];
@@ -111,7 +110,6 @@ describe('a mini app asking for the phone number', () => {
     expect(managers.appProfileManager.isUserBlocked).toHaveBeenCalledWith(BOT_ID);
     const [{description, descriptionLangKey}] = mocks.confirmationPopup.mock.calls[0];
     expect(descriptionLangKey).toBeUndefined();
-    // * no language pack is loaded here: a string renders as its key
     expect(description.textContent).toBe('AreYouSureShareMyContactInfoBot\n\nAreYouSureShareMyContactInfoBotUnblock');
   });
 
@@ -137,8 +135,6 @@ describe('a mini app asking for the phone number', () => {
   });
 });
 
-// * what a mini app sends back (Telegram.WebApp.sendData) reaches its bot as a press of the keyboard button that opened
-// * it in the bot's chat, and once: tdesktop's WebViewInstance::botSendData (inline_bots/bot_attach_web_view.cpp)
 describe('a mini app sending data to its bot', () => {
   const BOT_PEER_ID = BOT_ID.toPeerId(false);
 
@@ -155,12 +151,10 @@ describe('a mini app sending data to its bot', () => {
     expect(webApp.forceHide).toHaveBeenCalledTimes(1);
   });
 
-  // * opened again the same way it is the same app (its page is shown), opened another way another one
   const button = {botId: BOT_ID, url: 'https://bot.example/', isSimpleWebView: true, buttonText: 'Order', peerId: BOT_PEER_ID};
   const namedApp = (id: string) => ({botId: BOT_ID, startParam: 'go', app: {_: 'botApp', id} as BotApp.botApp});
   test.each([
     ['opened by a keyboard button, is another app than the one an inline result\'s switch opens: only it sends', button, {...button, buttonText: 'Open', fromSwitchWebView: true}],
-    // * two named apps of one bot (t.me/bot/app) asked for with the same start: the second is opened, not the first one's page shown
     ['a named app is another app than another named app of its bot', namedApp('1'), namedApp('2')]
   ])('%s', async(_, launch, another) => {
     const {getWebAppCacheKey} = await import('@components/webApp');

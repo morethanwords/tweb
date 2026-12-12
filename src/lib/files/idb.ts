@@ -16,14 +16,10 @@ import pause from '@helpers/schedulers/pause';
 import noop from '@helpers/noop';
 import forgetFailedRequest from '@helpers/forgetFailedRequest';
 
-/** The name `db` has in IndexedDB: the test servers' (`?test=1`) are apart from the others' */
 export function getIDBDatabaseName(db: Database<any>) {
   return Modes.test ? db.name + '_test' : db.name;
 }
 
-/**
- * https://developer.mozilla.org/en-US/docs/Web/API/IDBObjectStore/createIndex
- */
 export type IDBIndex = {
   indexName: string,
   keyPath: string,
@@ -44,16 +40,11 @@ export type IDBOptions = {
 };
 
 const DEBUG = false;
-// * how long an open waits for an upgrade the connections of an older version's tab or worker hold back (they do not
-// * close on versionchange): it goes on once those tabs have reloaded, which askOlderVersionsToReload asks for
+// how long an open waits for an upgrade that connections of an older version's tab or worker hold back (they do not close on versionchange)
 const BLOCKED_OPEN_TIMEOUT = 20e3;
 
 let askedOlderVersionsToReload = false;
-/**
- * The tabs of older builds are asked to reload, once, on the channel every version reloads on
- * (apiManagerProxy; a tab of this build or a newer one does not, by `olderThan`). Sent from wherever the upgrade is
- * found held back — the worker opens the account's databases before the page does
- */
+/** Asks the tabs of older builds to reload, once; sent from wherever the upgrade is found held back (the worker opens the account's databases before the page) */
 function askOlderVersionsToReload() {
   if(askedOlderVersionsToReload) {
     return;
@@ -61,27 +52,19 @@ function askOlderVersionsToReload() {
 
   askedOlderVersionsToReload = true;
   try {
+    // Send reload on the unversioned channel so the older tabs holding the upgrade open can hear it.
     emitOnMainChannel('reload', {dropFlags: [], olderThan: App.build});
   } catch(err) {}
 }
 
 export class IDB {
   private static INSTANCES: IDB[] = [];
-  /**
-   * An upgrade of a database is held back by connections at its older version: the tabs of older versions are asked
-   * to reload, which closes them
-   */
   public static onUpgradeBlocked: (name: string) => void = askOlderVersionsToReload;
   private openDbPromise: MaybePromise<IDBDatabase>;
   private db: IDBDatabase;
-  /**
-   * The connection was lost - the browser closed it, or a transaction aborted - and a new one is not open yet: an open
-   * that fails meanwhile is not kept, the next call opens again
-   */
+  /** The connection was lost and a new one is not open yet: an open that fails meanwhile is not kept */
   private reopening: boolean;
-  /**
-   * Closed by the app (logout, a database deleted): a connection asked for before and opened after is not used either
-   */
+  /** Closed by the app (logout, a database deleted): a connection asked for before and opened after is not used */
   private closedByApp: boolean;
   private storageIsAvailable: boolean;
   private log: ReturnType<typeof logger>;
@@ -146,10 +129,7 @@ export class IDB {
       return Promise.reject(error);
     }
 
-    // * an upgrade older connections hold back is waited for longer: given up after 3 s, the account's state was read
-    // * as empty, and the start went on as a new one (no update message). The request that asked for the upgrade
-    // * hears `blocked`; one queued behind it (the page's, behind the worker's) hears nothing, and the version the
-    // * database is at tells it
+    // an upgrade older connections hold back is waited for longer: given up after 3 s, the account's state was read as empty and the start went on as a new one. The request that asked for it hears `blocked`; one queued behind it hears nothing, and the version the database is at tells it
     let finished = false, waiting = false, gaveUp = false;
     const startedAt = Date.now();
     const waitForUpgrade = () => {
@@ -161,9 +141,9 @@ export class IDB {
       this.log.warn('the upgrade waits for the connections of an older version to close');
       IDB.onUpgradeBlocked?.(this.name);
     };
-    // * bounded: a storage that does not answer an open may not answer this either, and the open still gives up
     const isUpgradePending = async() => {
       try {
+        // The same stalled IndexedDB backend can hang databases(), so bound this probe too.
         const databases = await Promise.race([indexedDB.databases?.(), pause(1000)]);
         const found = databases ? databases.find((database) => database.name === this.name) : undefined;
         return !!found && found.version < this.version;
@@ -199,8 +179,7 @@ export class IDB {
       request.onsuccess = (event) => {
         finished = true;
         const db = request.result;
-        // * answered after it was given up: nothing uses it, and a later open may hold the database by now (a reopen
-        // * that failed is not kept) - left open, it would hold back the database's deletion and upgrades
+        // answered after it was given up: left open, it would hold back the database's deletion and upgrades
         if(gaveUp) {
           db.close();
           return;
@@ -221,16 +200,15 @@ export class IDB {
           return this.openDatabase(calledNew = true);
         };
 
-        // * closed by the browser (the site's data cleared, the store failed): a new connection, or every later
-        // * transaction throws until the page reloads. `openDatabase()` alone would hand back this closed one. With a
-        // * transaction in flight its abort comes first, and has opened one already
+        // closed by the browser (site data cleared, the store failed): every later transaction throws until a new connection; `openDatabase()` alone would hand back this closed one
         db.onclose = (e) => {
           this.log.error('closed:', e);
+          // An in-flight transaction aborts before the browser fires close and has already started the reopen.
           if(calledNew) {
             return;
           }
 
-          Promise.resolve(reopen()).catch(noop); // * a failed one is opened again by the next call
+          Promise.resolve(reopen()).catch(noop);
         };
 
         db.onabort = (e) => {
@@ -250,7 +228,7 @@ export class IDB {
           this.log.error('onversionchange, lol?');
         };
 
-        if(this.closedByApp) { // * asked for before the app closed the database, opened after it
+        if(this.closedByApp) {
           db.close();
         }
 
@@ -271,12 +249,6 @@ export class IDB {
         const target = event.target as IDBOpenDBRequest;
         const db = target.result;
         this.stores.forEach((store) => {
-          /* if(db.objectStoreNames.contains(store.name)) {
-            //if(event.oldVersion === 1) {
-              db.deleteObjectStore(store.name);
-            //}
-          } */
-
           if(!db.objectStoreNames.contains(store.name)) {
             createObjectStore(db, store);
           } else {
@@ -295,8 +267,7 @@ export class IDB {
       return this.openDbPromise = db;
     });
 
-    // * while the browser still clears the site's data, an open fails too (Chrome: AbortError, "The connection was
-    // * closed", for some tens of ms): kept, it would fail every later transaction just the same
+    // while the browser clears the site's data an open fails too (Chrome: AbortError for some tens of ms): kept, it would fail every later transaction
     return this.openDbPromise = forgetFailedRequest(promise, () => this.openDbPromise, () => {
       if(this.reopening) this.openDbPromise = undefined;
     });
@@ -308,7 +279,7 @@ export class IDB {
       return;
     }
 
-    // * overwrite handler to prevent reopening. A reopen still on its way is closed once open, and kept if it fails
+    // overwrite handler to prevent reopening; a reopen on its way is closed once open
     this.db.onclose = () => {};
     this.closedByApp = true;
     this.reopening = false;
@@ -328,30 +299,6 @@ export class IDB {
       storage.closeDatabase();
     });
   }
-
-  /**
-   * ! WARNING ! function requires at least one opened connection
-   */
-  /* public static clearObjectStores() {
-    const storage = this.STORAGES[0];
-    this.closeDatabases(storage);
-
-    const names = Array.from(storage.db.objectStoreNames);
-    const promises = names.map((name) => storage.clear(name));
-    return Promise.all(promises);
-  } */
-
-  /* public static deleteDatabase() {
-    this.closeDatabases();
-
-    const storages = this.STORAGES;
-    const dbNames = Array.from(new Set(storages.map((storage) => storage.name)));
-    const promises = dbNames.map((dbName) => {
-      this.deleteDatabaseByName(dbName);
-    });
-
-    return Promise.all(promises);
-  } */
 
   /**
    * Promise will be resolved only when all connections are closed \
@@ -392,7 +339,6 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
   }
 
   public delete(entryName: string | string[], storeName?: StoreName): Promise<void> {
-    // return Promise.resolve();
     const isArray = Array.isArray(entryName);
     if(!isArray) {
       entryName = [].concat(entryName);
@@ -409,17 +355,6 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
   }
 
   public save(entryName: string | string[], value: any | any[], storeName?: StoreName) {
-    // const handleError = (error: Error) => {
-    //   this.log.error('save: transaction error:', entryName, value, db, error, error && error.name);
-    //   if((!error || error.name === 'InvalidStateError')/*  && false */) {
-    //     setTimeout(() => {
-    //       this.save(entryName, value);
-    //     }, 2e3);
-    //   } else {
-    //     //console.error('IndexedDB saveFile transaction error:', error, error && error.name);
-    //   }
-    // };
-
     const isArray = Array.isArray(entryName);
     if(!isArray) {
       entryName = [entryName] as string[];
@@ -432,19 +367,12 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
     }, DEBUG ? 'save: ' + (entryName as string[]).join(', ') : '', storeName);
   }
 
-  /**
-   * Reads the entry and writes what `update` makes of it in the same transaction, so that nothing is written between
-   * the two: `undefined` leaves it as it is. Resolves with the value read
-   */
+  // Reads and writes in one transaction. Returns the previous value. An undefined update leaves the entry unchanged.
   public update<T>(entryName: string, update: (current: T) => T | undefined, storeName?: StoreName): Promise<T> {
     return this.readThenWrite<T>(entryName, update, DEBUG ? 'update: ' + entryName : '', storeName);
   }
 
-  /**
-   * Makes the store `owner`'s, whose it is being kept under `entryName`, in one transaction - unless whose it is now
-   * `keeps` it: one that was another's is emptied first, one that was nobody's is only marked. With no `owner` one that
-   * was another's is only emptied. Resolves with whose it was, and whose it is then
-   */
+  /** Makes the store `owner`'s, in one transaction, unless it is `keeps`'s: one that was another's is emptied first, nobody's only marked. Resolves with whose it was, and whose it is then */
   public claim<T extends IDBValidKey>(entryName: string, owner: T | undefined, keeps: (current: T) => boolean, storeName?: StoreName) {
     let claimed: T;
     return this.readThenWrite<T>(entryName, (current, objectStore) => {
@@ -461,10 +389,6 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
     }, DEBUG ? 'claim: ' + entryName : '', storeName).then((was) => ({was, is: claimed}));
   }
 
-  /**
-   * Puts `value` under `entryName` - removes what is there, for none - only while what is there `isAsRead` takes for what
-   * was read before, in one transaction with that check. Whether it did
-   */
   public replaceIf<T>(entryName: string, isAsRead: (current: T) => boolean, value: T | undefined, storeName?: StoreName) {
     let replaced = false;
     return this.readThenWrite<T>(entryName, (current, objectStore) => {
@@ -481,7 +405,6 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
     }, DEBUG ? 'replaceIf: ' + entryName : '', storeName).then(() => replaced);
   }
 
-  /** Everything the store keeps goes but what is under `entryName`, in one transaction */
   public clearAllBut(entryName: string, storeName?: StoreName) {
     return this.readThenWrite(entryName, (current, objectStore) => {
       objectStore.clear();
@@ -489,7 +412,6 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
     }, DEBUG ? 'clearAllBut: ' + entryName : '', storeName);
   }
 
-  /** What is under `entryName`, then what `write` gives back put under it, when anything: in one transaction */
   private readThenWrite<T>(
     entryName: string,
     write: (current: T, objectStore: IDBObjectStore) => T | undefined,
@@ -511,84 +433,9 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
     }, log, storeName).then(() => current);
   }
 
-  // public saveFile(fileName: string, blob: Blob | Uint8Array) {
-  //   //return Promise.resolve(blobConstruct([blob]));
-  //   if(!(blob instanceof Blob)) {
-  //     blob = blobConstruct(blob);
-  //   }
-
-  //   return this.save(fileName, blob);
-  // }
-
-  /* public saveFileBase64(db: IDBDatabase, fileName: string, blob: Blob | any): Promise<Blob> {
-    if(this.getBlobSize(blob) > 10 * 1024 * 1024) {
-      return Promise.reject();
-    }
-
-    if(!(blob instanceof Blob)) {
-      var safeMimeType = blobSafeMimeType(blob.type || 'image/jpeg');
-      var address = 'data:' + safeMimeType + ';base64,' + bytesToBase64(blob);
-      return this.storagePutB64String(db, fileName, address).then(() => {
-        return blob;
-      });
-    }
-
-    try {
-      var reader = new FileReader();
-    } catch (e) {
-      this.storageIsAvailable = false;
-      return Promise.reject();
-    }
-
-    let promise = new Promise<Blob>((resolve, reject) => {
-      reader.onloadend = () => {
-        this.storagePutB64String(db, fileName, reader.result as string).then(() => {
-          resolve(blob);
-        }, reject);
-      }
-
-      reader.onerror = reject;
-    });
-
-
-    try {
-      reader.readAsDataURL(blob);
-    } catch (e) {
-      this.storageIsAvailable = false;
-      return Promise.reject();
-    }
-
-    return promise;
-  }
-
-  public storagePutB64String(db: IDBDatabase, fileName: string, b64string: string) {
-    try {
-      var objectStore = db.transaction([this.storeName], 'readwrite')
-        .objectStore(this.storeName);
-      var request = objectStore.put(b64string, fileName);
-    } catch(error) {
-      this.storageIsAvailable = false;
-      return Promise.reject(error);
-    }
-
-    return new Promise((resolve, reject) => {
-      request.onsuccess = function(event) {
-        resolve();
-      };
-
-      request.onerror = reject;
-    });
-  }
-
-  public getBlobSize(blob: any) {
-    return blob.size || blob.byteLength || blob.length;
-  } */
-
   public get<T>(entryName: string[], storeName?: StoreName): Promise<T[]>;
   public get<T>(entryName: string, storeName?: StoreName): Promise<T>;
   public get<T>(entryName: string | string[], storeName?: StoreName): Promise<T> | Promise<T[]> {
-    // return Promise.reject();
-
     const isArray = Array.isArray(entryName);
     if(!isArray) {
       if(!entryName) {
@@ -628,11 +475,7 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
     // * https://developer.chrome.com/blog/indexeddb-durability-mode-now-defaults-to-relaxed
     const transaction = db.transaction([storeName], mode, {durability: 'relaxed'});
 
-    // the watchdog starts only once there is a transaction to watch: it used to
-    // be armed before the database was even awaited, and its callback reads
-    // `transaction` — so whenever opening the database was itself what hung (a
-    // blocked upgrade, say), the timeout fired against the temporal dead zone
-    // and the ReferenceError killed the worker instead of logging the stall
+    // the watchdog starts only once there is a transaction: armed before the database was awaited, a hung open (a blocked upgrade) fired it against the temporal dead zone and the ReferenceError killed the worker
     const timeout = setTimeout(() => {
       this.log.error('transaction not finished', transaction, log);
     }, 10000);
@@ -659,7 +502,6 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
 
     transaction.onerror = onError;
 
-    // * have to wait while clearing or setting something
     const waitForTransactionComplete = mode === 'readwrite';
     if(waitForTransactionComplete) {
       transaction.oncomplete = () => onComplete(/* 'transaction' */);
@@ -723,54 +565,6 @@ class IDBStorage<T extends Database<any>, StoreName extends string = T['stores']
       }, DEBUG ? 'getAllEntries' : '', storeName).catch(reject);
     });
   }
-
-  /* public getAllKeys(): Promise<Array<string>> {
-    console.time('getAllEntries');
-    return this.openDatabase().then((db) => {
-      var objectStore = db.transaction([this.storeName], 'readonly')
-        .objectStore(this.storeName);
-      var request = objectStore.getAllKeys();
-
-      return new Promise((resolve, reject) => {
-        request.onsuccess = function(event) {
-          // @ts-ignore
-          var result = event.target.result;
-          resolve(result);
-          console.timeEnd('getAllEntries');
-        }
-
-        request.onerror = reject;
-      });
-    });
-  } */
-
-  /* public isFileExists(fileName: string): Promise<boolean> {
-    console.time('isFileExists');
-    return this.openDatabase().then((db) => {
-      var objectStore = db.transaction([this.storeName], 'readonly')
-        .objectStore(this.storeName);
-      var request = objectStore.openCursor(fileName);
-
-      return new Promise((resolve, reject) => {
-        request.onsuccess = function(event) {
-          // @ts-ignore
-          var cursor = event.target.result;
-          resolve(!!cursor);
-          console.timeEnd('isFileExists');
-        }
-
-        request.onerror = reject;
-      });
-    });
-  } */
-
-  /* public getFileWriter(fileName: string, mimeType: string) {
-    var fakeWriter = FileManager.getFakeFileWriter(mimeType, (blob) => {
-      return this.saveFile(fileName, blob);
-    });
-
-    return Promise.resolve(fakeWriter);
-  } */
 }
 
 export default IDBStorage;

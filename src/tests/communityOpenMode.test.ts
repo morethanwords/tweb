@@ -52,8 +52,6 @@ describe('Community open mode', () => {
     })).toBe(true);
   });
 
-  // A forum channel is a plain Chat.channel — classifying it as a Community
-  // sent every ordinary forum into a navigation tab instead of the floating one.
   it('keeps a forum channel floating', () => {
     const forum: Chat.channel = {
       _: 'channel',

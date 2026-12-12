@@ -1,11 +1,3 @@
-/*
- * The click a call preview offers. It exists so surfaces without a rendered
- * message around them — the pinned bar's "Join call" button — can dispatch the
- * same internal link a bubble's preview does. That is exactly why the sender
- * has to travel on the anchor: there is no bubble to climb to from a button,
- * and the join confirmation names whoever invited you.
- */
-
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 

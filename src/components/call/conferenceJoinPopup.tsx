@@ -12,28 +12,14 @@ import {bindManagersToSession} from '@lib/accounts/bindManagersToAccount';
 const MAX_NAMED_PARTICIPANTS = 3;
 
 export type ConferenceJoinPopupOptions = {
-  /** Who sent the invite, when the join started from one. */
   inviterPeerId?: PeerId,
-  /** Peers the server listed as being in the call already. */
   participantPeerIds: PeerId[],
-  /** Everyone in the call, including those the server didn't list. */
   participantsCount?: number
 };
 
-/**
- * "You are invited to join a Telegram Call" — the box tdesktop shows before a
- * conference join (`ConferenceCallJoinConfirm`, calls_group_common.cpp:136).
- * It answers the two questions a link alone doesn't: who is inviting you, and
- * who is already in there.
- *
- * Resolves when the call is joined, rejects when the popup is dismissed — the
- * same contract `confirmationPopup` has, so callers can keep awaiting it.
- */
 export default async function showConferenceJoinPopup(options: ConferenceJoinPopupOptions): Promise<void> {
   const managers = bindManagersToSession(rootScope.managers);
   const {participantPeerIds} = options;
-  // Being invited by yourself is not information — tdesktop drops the inviter
-  // in that case too (window_session_controller.cpp:1034).
   const inviterPeerId = options.inviterPeerId === rootScope.myId ? undefined : options.inviterPeerId;
 
   const invitation = inviterPeerId ?
@@ -94,12 +80,6 @@ export default async function showConferenceJoinPopup(options: ConferenceJoinPop
   });
 }
 
-/**
- * "A already joined this call." / "A and B …" / "A, B and C …" / "A, B and N
- * others …" — tdesktop names up to three people and counts the rest, where the
- * rest is measured against the call's full count rather than the page the
- * server happened to return.
- */
 async function composeAlreadyJoined(peerIds: PeerId[], participantsCount = 0) {
   const known = peerIds.length;
   if(!known) {

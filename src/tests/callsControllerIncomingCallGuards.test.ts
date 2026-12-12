@@ -1,13 +1,3 @@
-/*
- * The 1-on-1 update handler takes each phone-call state only from the party
- * and at the point of the exchange it belongs to — tdesktop
- * `checkCallCommonFields` / "Unexpected phoneCallAccepted for an incoming
- * call", tdlib's per-state `do_update_call`. Before these gates a misrouted or
- * forged update crashed on `dh.a` / `dh.g_a_hash` and the crash handler hung
- * the call up as if the user had. An incoming request is also checked for
- * being addressed to this account, recent and speakable before it rings, and
- * a `#?call=` link only re-rings a request that is still pending.
- */
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 import '@helpers/peerIdPolyfill';
 
@@ -38,7 +28,6 @@ const mocks = vi.hoisted(() => {
     public clearHangUpTimeout = vi.fn();
     private listeners = new Map<string, Set<Listener>>();
 
-    // the account the controller bound the call to: its managers and identity are the call's own
     public managers: any;
     public accountNumber: number;
     public myId: PeerId;
@@ -159,7 +148,6 @@ function accepted(over: Record<string, unknown> = {}) {
   };
 }
 
-// * what the caller holds of its key exchange: its exponent, g_a and the commitment to it
 function callerDh() {
   return {a: new Uint8Array([2]), g_a: new Uint8Array([3]), g_a_hash: new Uint8Array(32), p: new Uint8Array([11])};
 }
@@ -238,7 +226,6 @@ describe('CallsController update gating', () => {
     await vi.waitFor(() => expect(managers.appCallsManager.requestCall).toHaveBeenCalledTimes(1));
     const instance = mocks.createdInstances[0];
 
-    // * an update that names the call by its placeholder id before the request is answered: no exchange starts
     await dispatch(accepted({id: instance.id}));
     expect(instance.confirmCall).not.toHaveBeenCalled();
 
@@ -352,7 +339,6 @@ describe('CallsController incoming request', () => {
     expect(managers.appCallsManager.receivedCall).not.toHaveBeenCalled();
     expect(managers.appCallsManager.discardCall).toHaveBeenCalledWith(CALL_ID, 0, {_: 'phoneCallDiscardReasonBusy'}, true);
 
-    // * once nothing else rings, a call rings again
     invitationRings = false;
     await dispatch(requested({id: 'call-2'}));
     expect(mocks.createdInstances).toHaveLength(1);

@@ -150,7 +150,4 @@ describe('rich-message streaming actions', () => {
 
     expect(handleStreamedMessageTypingUpdate).toHaveBeenCalledWith(update);
   });
-
-  // Incoming revision, scope, adoption and TTL coverage now lives in
-  // streamedMessageManager.test.ts and streamedMessageDrafts.test.ts.
 });

@@ -1,18 +1,11 @@
 /**
- * The dev server's side of hot updates (src/helpers/hotRegistry.ts, src/helpers/hotModule.ts):
+ * The dev server's side of hot updates (src/helpers/hotRegistry.ts, src/helpers/hotModule.ts): every app module it
+ * serves goes through scripts/hot-module-transform.mjs. Runs last (`enforce: 'post'`); never in a build, nor under vitest.
  *
- * - every app module it serves goes through scripts/hot-module-transform.mjs, which makes a hot update — a module run
- *   again — keep what live code holds of the previous evaluation: its state, its classes (patched in place), and for
- *   a module that accepts its own updates, its exports;
- * - the page reload a hot update asks for when the live page cannot take it (`tweb:reload`).
- *   `import.meta.hot.invalidate()` would not do: Vite answers it by running the module's importers again, which then
- *   make new instances beside the live ones. So the page sends `tweb:reload`, and the server reloads it the way it
- *   does after an edit no boundary accepts — "page reload" in its log, every page it serves reloaded;
- * - a hot context for a module whose edit took out its last effect (hotListen / hotEffect) together with its last
- *   mention of `import.meta.hot`: Vite gives such a module's next evaluation no context, and a new context is what
- *   tells @helpers/hotModule that the module ran again, so that the previous evaluation's effects are undone.
- *
- * Runs last (`enforce: 'post'`), on the code the other plugins made; never in a build, nor under vitest.
+ * A page that cannot take an update sends `tweb:reload` and the server reloads every page it serves:
+ * `import.meta.hot.invalidate()` would run the module's importers again and make new instances beside the live ones.
+ * A module whose edit took out its last `import.meta.hot` mention still gets a hot context here: its being new is what
+ * tells @helpers/hotModule to undo the previous evaluation's effects.
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,16 +15,10 @@ import {transformForHotWithMap} from './hot-module-transform.mjs';
 
 const LANG = {'.ts': 'ts', '.tsx': 'tsx', '.js': 'js', '.jsx': 'jsx'};
 
-// an app module: not a dependency, a worker's entry (it comes with a query), the vendored libraries, the tests, nor
-// the registry itself
 const isAppModule = (id) => !id.includes('?') && !id.includes('\0') && !id.includes('/node_modules/') &&
   /\/src\/.+\.[jt]sx?$/.test(id) && !id.endsWith('.d.ts') && !/\/src\/(vendor|tests)\//.test(id) &&
   !/\/src\/helpers\/hot(Module|Registry)\.ts$/.test(id);
 
-/**
- * The transform parses each module twice, ~4 ms a module: a few seconds of a cold start. Its result depends on nothing
- * but the module's source, the code it gets and the transform's own code, so a restarted server reads it back.
- */
 function transformCache(root) {
   const dir = path.join(root, 'tmp', 'hot-transform-cache');
   const scripts = path.dirname(fileURLToPath(import.meta.url));
@@ -39,7 +26,6 @@ function transformCache(root) {
   for(const own of ['hot-module-transform.mjs', 'hot-reload-plugin.mjs']) version.update(fs.readFileSync(path.join(scripts, own)));
   const versionHash = version.digest('hex');
   try {
-    // a cache that grew past any use (every edit adds an entry) starts over
     if(fs.readdirSync(dir).length > 30000) fs.rmSync(dir, {recursive: true, force: true});
   } catch{}
   fs.mkdirSync(dir, {recursive: true});
@@ -47,7 +33,6 @@ function transformCache(root) {
     const key = createHash('sha1').update(versionHash).update('\0' + id + '\0').update(source).update('\0').update(code).digest('hex');
     const file = path.join(dir, key);
     try {
-      // `{code, map}`, or null: nothing to add
       return JSON.parse(fs.readFileSync(file, 'utf8')) ?? undefined;
     } catch{}
     const out = make();
@@ -57,12 +42,9 @@ function transformCache(root) {
 }
 
 export default function hotReloadPlugin() {
-  // the modules whose code has set up a hot effect since the server started
   const hadEffects = new Set();
   let cached;
-  // the maps of the edits, for a debugger to step through the module's own code: a server without hot updates (the
-  // e2e suites') is spared them - laying a map over the code's own is a cost it pays for every module, at its first
-  // page load
+  // laying a map over the code's own costs every module at first page load: the e2e servers skip it
   let maps = true;
 
   return {
@@ -90,7 +72,6 @@ export default function hotReloadPlugin() {
           const source = fs.readFileSync(id, 'utf8');
           const input = out;
           const kept = cached(id, source, input, () => transformForHotWithMap(source, input, {lang: LANG[id.slice(id.lastIndexOf('.'))], id}));
-          // where the edits move code along its lines, their map, which the dev server lays over the code's own
           if(kept) return maps ? kept : {code: kept.code, map: null};
         } catch(err) {
           this.warn(`left as it is, hot updates of it keep nothing: ${err.message}`);

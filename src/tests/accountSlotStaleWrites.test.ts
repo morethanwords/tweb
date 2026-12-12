@@ -1,15 +1,3 @@
-/*
- * Two workers of this client may serve the device's accounts at once - one of another build, or of a tab without a
- * SharedWorker - and either signs an account out, moving the slots after it down by one. The other goes on writing the
- * records of its own accounts meanwhile (their keys, their salts, the temporary keys bound to them). Such a write is
- * made into the record as it is stored by then, and only while the slot holds that worker's session: the slots another
- * worker has moved stay as it left them. An account signed out does not come back, and the record of another account is
- * not written over - not by a write read before the slots moved, not by one that comes after with the number the slot
- * had before, and, with the passcode on, not by the worker's copy of the encrypted store, read before they moved. Writes
- * of two workers at once both land. The stores of the slots a sign-out moves go from where they are on the disk.
- *
- * Everything here is fake: the keys xor the payload, the records are made-up strings.
- */
 import type {LocalStorage} from '@lib/localStorage';
 import type IDBStorage from '@lib/files/idb';
 import type {StoredTempAuthKey} from '@lib/mtproto/tempAuthKeys';
@@ -23,17 +11,13 @@ import deferredPromise from '@helpers/cancellablePromise';
 import pause from '@helpers/schedulers/pause';
 import {MTAuthKey} from '@lib/mtproto/authKey';
 
-// * the tabs of the site, every one of which a worker asks
 const tab = {
   storages: [] as LocalStorage<any>[],
-  // * what happens before a write a worker asks of its tabs
   beforeWrite: undefined as (worker: number) => Promise<void> | void
 };
 
 vi.mock('@helpers/context', async(importOriginal) => ({...(await importOriginal<object>()), IS_WORKER: true}));
 
-// * a worker's port to the tabs, through which it reads and writes localStorage: for the modules imported next. Each tab
-// * does what is asked, and the worker hears the last of them first
 function connectToTab(worker: number) {
   vi.doMock('@lib/mainWorker/mainMessagePort', () => ({
     default: {
@@ -52,7 +36,6 @@ function connectToTab(worker: number) {
 }
 
 vi.mock('@lib/crypto/cryptoMessagePort', async() => (await import('@/tests/helpers/fakeLocalEncryption')).fakeCryptoMessagePort);
-// * the settings, none kept: whether the passcode is on is the test's (`startWorker`)
 vi.mock('@lib/commonStateStorage', () => ({
   default: {
     get: async(): Promise<any> => undefined,
@@ -72,7 +55,6 @@ const CAROL = 3000;
 const BOB_KEY = authKeyOf(0xb1);
 const CAROL_KEY = authKeyOf(0xc1);
 
-/** An account's record in its slot, whole: nothing the client would add to it */
 function record(userId: number, dcId: number, keys: Record<number, string>) {
   return {
     ...accountRecord(userId, dcId, keys),
@@ -85,7 +67,6 @@ const ALICE_RECORD = record(ALICE, 2, {2: authKeyOf(0xa1)});
 const BOB_RECORD = record(BOB, 4, {4: BOB_KEY, 2: authKeyOf(0xb2)});
 const CAROL_RECORD = record(CAROL, 2, {2: CAROL_KEY});
 
-// * a salt the server gives a session over the key
 const SALT = '22'.repeat(8);
 
 const tempAuthKey = (permAuthKey: string): StoredTempAuthKey => ({
@@ -95,13 +76,11 @@ const tempAuthKey = (permAuthKey: string): StoredTempAuthKey => ({
   permKeyId: permAuthKey.slice(0, 16)
 });
 
-// * the session a worker acts for: its user, its DC, the key it talks over there, and the slot it took it from
 type Session = {slot: ActiveAccountNumber, userId: number, dcId: number, permAuthKey: string};
 const BOBS: Session = {slot: 2, userId: BOB, dcId: 4, permAuthKey: BOB_KEY};
 const CAROLS: Session = {slot: 3, userId: CAROL, dcId: 2, permAuthKey: CAROL_KEY};
 
 let passcode: boolean;
-// * the store the encrypted values of localStorage are kept in, on the device's disk
 let encryptedStore: IDBStorage<any>;
 
 beforeAll(setUpFakeIndexedDB);
@@ -110,7 +89,6 @@ afterEach(() => {
   tab.beforeWrite = undefined;
 });
 
-// * the device, with `records` in the slots: in localStorage, or with the passcode on, encrypted
 async function startDeviceWith(withPasscode: boolean, records: Record<string, any>[]) {
   connectToTab(0);
   passcode = withPasscode;
@@ -123,7 +101,6 @@ async function startDeviceWith(withPasscode: boolean, records: Record<string, an
   }
 }
 
-// * the slots' records on the device's disk; with the passcode on, as `key` opens them
 async function slots(key = KEY) {
   let stored: Record<string, any>;
   if(passcode) {
@@ -136,10 +113,6 @@ async function slots(key = KEY) {
   return ACCOUNT_NUMBERS.map((n) => stored[`account${n}`]);
 }
 
-/**
- * A worker started on the device, with the passcode entered if it is on: the slots read as it starts (with the passcode,
- * that reads its copy of the encrypted store), and the managers of `session`, connected
- */
 async function startWorker(n: number, session?: Session) {
   vi.resetModules();
   connectToTab(n);
@@ -165,7 +138,6 @@ async function startWorker(n: number, session?: Session) {
 
   const {apiManager, timeManager}: {apiManager?: any, timeManager?: any} = session ?
     await makeAccountApiManager(session.slot, {
-      // * the user signed in through the managers is theirs at once (a sign-in)
       rootScope: {myId: session.userId, dispatchEvent(name: string, {id}: any) { if(name === 'user_auth') this.myId = +id; }},
       appAccountManager: {saveSessionUser: () => {}},
       baseDcId: session.dcId
@@ -184,15 +156,12 @@ async function startWorker(n: number, session?: Session) {
     AccountController,
     EncryptedStorageLayer,
     EncryptionKeyStore,
-    // * the store the worker keeps the encrypted part of localStorage in, as the last sign-out clears it
     encryptedStorage: () => EncryptedStorageLayer.getInstance(getCommonDatabaseState(), 'localStorage__encrypted'),
-    // * a temporary key of the session's DC bound, kept in its slot's record; settles once it is on the disk
     keepTempAuthKey: async() => {
       apiManager.storeTempAuthKey(`${session.dcId}`, tempAuthKey(session.permAuthKey));
       await AccountController.whenUpdated(session.slot);
       await sessionStorage.whenSaved();
     },
-    // * the server gives the session's connection to its DC, over its permanent key, a salt; settles once it is kept
     keepServerSalt: async() => {
       const permAuthKey = new MTAuthKey(bytesFromHex(session.permAuthKey), new Uint8Array(8));
       const networker = networkerFactory.getNetworker({
@@ -206,8 +175,6 @@ async function startWorker(n: number, session?: Session) {
       await AccountController.whenUpdated(session.slot);
       await sessionStorage.whenSaved();
     },
-    // * the session connects to `dcId` with no key of it to talk over in the record, and the server makes one, `made`;
-    // * settles once it is on the disk. The permanent key talks: no temporary ones
     keepMadeAuthKey: async(dcId: number, made: string) => {
       Modes.pfs = false;
       Object.assign(apiManager, {
@@ -221,7 +188,6 @@ async function startWorker(n: number, session?: Session) {
   };
 }
 
-// * a connection to a DC, sending nothing
 const connection = {
   isFileNetworker: false,
   activeRequests: 0,
@@ -234,21 +200,18 @@ const connection = {
 
 type Worker = Awaited<ReturnType<typeof startWorker>>;
 
-// * Alice signs out of the first slot in `worker`, and the slots after it move down by one
 async function signOutAlice(worker: Worker) {
   expect(await worker.AccountController.removeIf(1, (data) => data.userId === ALICE)).toBe(true);
   await worker.AccountController.shiftAccounts(1);
   await worker.sessionStorage.whenSaved();
 }
 
-// * Alice's worker and Bob's, on a device with Alice, Bob and Carol in the slots
 async function startAlicesAndBobs(withPasscode: boolean) {
   await startDeviceWith(withPasscode, [ALICE_RECORD, BOB_RECORD, CAROL_RECORD]);
   const alices = await startWorker(1);
   return {alices, bobs: await startWorker(2, BOBS)};
 }
 
-// * the worker's next encryption waits for `meanwhile` first: what it is to write is read by then
 function whileWorkerEncrypts(worker: Worker, meanwhile: () => Promise<unknown> | void) {
   const encrypt = worker.EncryptedStorageLayer.encrypt;
   let done = false;
@@ -261,8 +224,6 @@ function whileWorkerEncrypts(worker: Worker, meanwhile: () => Promise<unknown> |
   return () => done;
 }
 
-// * the worker's last started: what the widgets of an account keep, in its slot's database, and the sign-out's move of
-// * the slots' stores
 async function storesOf() {
   const [{default: AppStorage}, {default: IDBStorage}, {getDatabaseState}, {AppStoragesManager}] = await Promise.all([
     import('@lib/storage'),
@@ -274,7 +235,6 @@ async function storesOf() {
   return {AppStoragesManager, IDBStorage, widgets};
 }
 
-// * what the widgets of the slot's account keep on the device's disk, encrypted
 async function onTheDisk(slot: number) {
   const {default: IDBStorage} = await import('@lib/files/idb');
   const {getDatabaseState} = await import('@config/databases/state');
@@ -301,7 +261,6 @@ describe('a worker writes the record of its account', () => {
   test('not over the record another worker moved into its slot after it was read', async() => {
     const {alices, bobs} = await startAlicesAndBobs(false);
 
-    // * Bob's worker has read his record, and is about to write it: Alice's moves the slots first
     let moved = false;
     tab.beforeWrite = async(worker) => {
       if(worker !== 2) return;
@@ -317,7 +276,6 @@ describe('a worker writes the record of its account', () => {
 
   test('into its own slot, as it is stored', async() => {
     const {bobs} = await startAlicesAndBobs(false);
-    // * Web A writes Bob's salt meanwhile
     const bobAsWebAWroteIt = {...BOB_RECORD, dc4_server_salt: '11'.repeat(8)};
     localStorage.setItem('account2', JSON.stringify(bobAsWebAWroteIt));
 
@@ -348,7 +306,6 @@ describe('a worker writes the record of its account', () => {
     const MADE_KEY = authKeyOf(0xd2);
     await startDeviceWith(false, [ALICE_RECORD]);
     const signingIn = await startWorker(1, {slot: 2, dcId: 2} as Session);
-    // * the slot's writes wait their turn behind one under way
     const ahead = deferredPromise<void>();
     (signingIn.AccountController as any).queue(2, () => ahead);
 
@@ -369,8 +326,6 @@ describe('a worker writes the record of its account', () => {
     expect(await worker.sessionStorage.setIfEqual('account2', CAROL_RECORD, undefined)).toBe(false);
     expect(await slots()).toEqual([ALICE_RECORD, BOB_RECORD, CAROL_RECORD, undefined]);
 
-    // * every tab writes the record, then it changes again: what a tab answers from its own writes is the record as it
-    // * is now
     await worker.sessionStorage.set({account3: CAROL_RECORD});
     const carolAnew = {...CAROL_RECORD, dc2_server_salt: SALT};
     expect(await worker.sessionStorage.setIfEqual('account3', carolAnew, CAROL_RECORD)).toBe(true);
@@ -395,7 +350,6 @@ describe('a worker writes the record of its account', () => {
       const carols = await startWorker(1, CAROLS);
       const bobs = await startWorker(2, BOBS);
 
-      // * Carol's worker writes her record while Bob's encrypts what it is about to write
       const between = whileWorkerEncrypts(bobs, () => carols.keepTempAuthKey());
       await bobs.keepTempAuthKey();
 
@@ -411,7 +365,6 @@ describe('a worker writes the record of its account', () => {
     test('not once the store is cleared (the last account signed out), though it was asked for before', async() => {
       const {bobs} = await startAlicesAndBobs(true);
 
-      // * a record written into a free slot, as the store is cleared
       const cleared = whileWorkerEncrypts(bobs, () => bobs.encryptedStorage().clear());
       await bobs.sessionStorage.set({account4: CAROL_RECORD});
 
@@ -434,9 +387,6 @@ describe('a worker writes the record of its account', () => {
       const {bobs} = await startAlicesAndBobs(true);
       const NEW_KEY = fakeEncryptionKey(0x3c);
 
-      // * as the worker changes it: the store read with the old key, the new one saved a moment later (the passcode's
-      // * own data is written first), the store written whole with it. The store is next read for Bob's worker's write,
-      // * if it is under way by then, once the new key is saved
       const saved = deferredPromise<void>();
       let writing: Promise<void>;
       await bobs.sessionStorage.whileKeyChanges(async() => {
@@ -460,13 +410,11 @@ describe('a worker writes the record of its account', () => {
     test('nor the first key of a sign-in into a free slot, read before the store is cleared: not after', async() => {
       await startDeviceWith(true, [ALICE_RECORD]);
       const signingIn = await startWorker(1, {slot: 2, dcId: 2} as Session);
-      // * the slot's writes wait their turn behind one under way
       const ahead = deferredPromise<void>();
       (signingIn.AccountController as any).queue(2, () => ahead);
       const making = signingIn.keepMadeAuthKey(2, authKeyOf(0xd4));
       await vi.waitFor(() => expect(signingIn.apiManager.permAuthKeysInUse.get(2)).toBe(authKeyOf(0xd4)));
 
-      // * the key's turn: the store is cleared as the slot is read for it
       const read = signingIn.sessionStorage.get;
       let cleared = false;
       vi.spyOn(signingIn.sessionStorage, 'get').mockImplementation(async(...args: Parameters<typeof read>) => {
@@ -496,7 +444,6 @@ describe('a worker writes the record of its account', () => {
         await widgets.whenSaved();
       }
 
-      // * Bob's worker reads them, then Alice signs out in hers, and Bob in his - from the first slot, his by then
       expect(await bobs.widgets(2).get('kept')).toBe('Bob\'s');
       expect(await bobs.widgets(3).get('kept')).toBe('Carol\'s');
       await alices.AppStoragesManager.shiftStorages(1);
@@ -513,7 +460,6 @@ describe('a worker writes the record of its account', () => {
       await widgets.set({kept: 'Bob\'s'});
       await widgets.whenSaved();
 
-      // * the next read of what Bob's widgets keep fails, as IndexedDB's can, as Alice signs out
       let failed = false;
       const read = stores.IDBStorage.prototype.get;
       vi.spyOn(stores.IDBStorage.prototype, 'get').mockImplementation(function(this: any, ...args: [string]) {
@@ -534,7 +480,6 @@ describe('a worker writes the record of its account', () => {
     test('kept as the passcode is turned off, though it was on its way to the store then', async() => {
       const {bobs} = await startAlicesAndBobs(true);
 
-      // * turned off as Bob's worker encrypts what it is about to write: what the store keeps moves out to localStorage
       let turnedOff: Promise<void>;
       whileWorkerEncrypts(bobs, () => void(turnedOff = bobs.sessionStorage.decryptEncryptable()));
       await bobs.keepTempAuthKey();

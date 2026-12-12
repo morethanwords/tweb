@@ -1,8 +1,5 @@
 import noop from '@helpers/noop';
 
-/**
- * The audio of the part of `blob` between `startTime` and `endTime` (seconds), decoded
- */
 export default async function extractAudioFragment(blob: Blob, startTime: number, endTime: number) {
   const audioContext: AudioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
   try {

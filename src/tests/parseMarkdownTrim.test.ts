@@ -1,11 +1,6 @@
 import parseMarkdown from '@lib/richTextProcessor/parseMarkdown';
 import {MessageEntity} from '@layer';
 
-// A message goes without the whitespace on its sides (parseMarkdown, on every send). The formatting the composer
-// gives keeps the part of the text still there - formatting that was over nothing but that whitespace goes with it.
-// It moved instead: off a leading space onto the letter after it, and a trailing one ended at the text's end with
-// no length or less than none, which the server refuses the message for.
-
 const bold = (offset: number, length: number): MessageEntity => ({_: 'messageEntityBold', offset, length});
 const italic = (offset: number, length: number): MessageEntity => ({_: 'messageEntityItalic', offset, length});
 

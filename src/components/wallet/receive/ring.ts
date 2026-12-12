@@ -4,18 +4,12 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-// The address running around the Add Funds card, as on iOS (WalletReceiveAddressRingComponent): two copies of
-// "· ABCD EFGH … " fill a rounded loop 14 px outside the card, every glyph centred on the loop and turned to it
-// with its top outward, and the whole text runs clockwise at 18 px a second. Decorative: the card says the
-// address itself.
-
 const SPEED = 18;
 const COLOR = 'rgba(0, 82, 179, .48)';
 const FONT_FAMILY = '"Roboto Mono", monospace';
 
 type Sample = {x: number, y: number, angle: number};
 
-/** The loop: a rounded rectangle walked clockwise from the middle of its top edge */
 class Perimeter {
   public length: number;
   private horizontal: number;
@@ -61,14 +55,11 @@ class Perimeter {
 }
 
 export type WalletAddressRingLayout = {
-  /** the ring's box, CSS px */
   width: number,
   height: number,
-  /** the card it runs around, centred in the box */
   cardWidth: number,
   cardHeight: number,
   cardRadius: number,
-  /** how far outside the card the loop goes */
   offset: number
 };
 
@@ -85,7 +76,6 @@ export class WalletAddressRing {
 
   constructor(private canvas: HTMLCanvasElement) {}
 
-  /** The text and the loop; draws the ring where it stands */
   public setup(address: string, layout: WalletAddressRingLayout, pixelRatio: number) {
     this.pixelRatio = pixelRatio;
     const {width, height} = layout;
@@ -105,10 +95,8 @@ export class WalletAddressRing {
     const metrics = ctx.measureText('A');
     const ascent = metrics.fontBoundingBoxAscent ?? fontSize * 0.93;
     const descent = metrics.fontBoundingBoxDescent ?? fontSize * 0.24;
-    // * the glyph's middle on the loop, as iOS centres it between ascent and descent
     this.baseline = (ascent - descent) / 2;
 
-    // * the loop keeps half a line inside the box, so no glyph is cut
     const inset = Math.ceil((ascent + descent) / 2);
     const cardX = (width - layout.cardWidth) / 2, cardY = (height - layout.cardHeight) / 2;
     const left = Math.max(cardX - layout.offset, Math.min(inset, (width - 1) / 2));
@@ -131,7 +119,6 @@ export class WalletAddressRing {
       x += advance;
     }
 
-    // * two copies, each half the loop: a longer text shrinks to fit, a shorter one spreads its glyphs evenly
     const half = this.perimeter.length / 2;
     this.scale = x > half ? half / x * 0.99 : 1;
     this.tracking = Math.max(0, (half - x * this.scale) / this.glyphs.length);
@@ -167,7 +154,6 @@ export class WalletAddressRing {
     }
   }
 
-  /** One step of the run: the text moves on by the time since the last frame */
   public frame(now: number) {
     const dt = this.last === null ? 0 : Math.min(Math.max(0, now - this.last), 0.05);
     this.last = now;
@@ -179,7 +165,6 @@ export class WalletAddressRing {
     this.draw();
   }
 
-  /** The page was hidden: no jump on return */
   public resetClock() {
     this.last = null;
   }

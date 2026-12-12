@@ -1,9 +1,6 @@
 import isWebAssemblyFeatureSupported from '@environment/webAssemblyFeatureSupport';
 
-// A minimal module using every post-MVP feature the vendored tlottie builds need:
-// bulk-memory (memory.copy), non-trapping float-to-int (i32.trunc_sat_f32_s) and
-// sign-extension (i32.extend8_s). Both the SIMD and the no-SIMD build need exactly
-// these, so a browser failing here cannot run either one.
+// Both tlottie builds need bulk memory, saturating float-to-int conversion and sign extension, even the build without SIMD.
 const BASELINE_TEST_MODULE = new Uint8Array([
   0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
   0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7f,

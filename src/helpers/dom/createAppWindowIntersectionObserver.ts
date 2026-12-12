@@ -2,12 +2,7 @@ import {getAppWindow, onAppWindowChange} from '@helpers/appWindow';
 
 export type AppWindowIntersectionObserver = ReturnType<typeof createAppWindowIntersectionObserver>;
 
-/**
- * An IntersectionObserver of the viewport that follows the app: the viewport an observer looks at is
- * the one of the realm that made it, and the whole app moves into a Document PiP window and back
- * (`@helpers/appWindow`), so on every move it is made anew there and given everything observed.
- * Made at the first `observe`; where there is no IntersectionObserver (jsdom) nothing is observed.
- */
+/** An IntersectionObserver that follows the app across Document PiP moves (an observer's viewport is its realm's): re-made there on every move and given everything observed. Made at the first `observe`; with no IntersectionObserver (jsdom) nothing is observed. */
 export default function createAppWindowIntersectionObserver(
   callback: IntersectionObserverCallback,
   options?: IntersectionObserverInit

@@ -17,7 +17,6 @@ export function useSettingsDisk() {
 
 export const onDisk = () => new IDBStorage(getCommonDatabaseState(), 'session');
 
-// * long enough for a write to be on the disk, and for what a thread is told of it to reach it
 export const flush = () => pause(50);
 
 export async function startSettingsThread() {
@@ -29,7 +28,6 @@ export async function startSettingsThread() {
   ]);
 
   const {default: commonStateStorage} = commonStateStorageModule;
-  // * the thread turns the passcode on or off (`isOn`), under its lock, and does what else it does then (`meanwhile`)
   const turnPasscode = (settings: object, isOn: boolean, meanwhile?: () => Promise<unknown>) => {
     return announcePasscodeChange({emit: () => {}} as any, async() => {
       await commonStateStorage.turnPasscode(isOn, () => commonStateStorage.set({settings} as any));

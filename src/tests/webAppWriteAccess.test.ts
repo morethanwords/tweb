@@ -30,7 +30,7 @@ function openMiniApp(canSendMessage: () => Promise<boolean>) {
   openWebApp(WebApp, BOT_ID, managers);
 
   const requestWriteAccess = async() => {
-    // * the bridge never awaits the handler: one that rejects leaves nobody to hear it
+    // The real bridge ignores the handler's promise, so a rejection here would go unhandled.
     const rejection = await webAppBridge.listeners.web_app_request_write_access(undefined).then((): unknown => undefined, (err: unknown): unknown => err);
     expect(rejection).toBeUndefined();
     return webAppBridge.dispatched.filter(({type}) => type === 'write_access_requested').map(({data}) => data);

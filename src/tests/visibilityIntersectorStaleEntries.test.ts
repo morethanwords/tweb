@@ -20,7 +20,6 @@ describe('VisibilityIntersector', () => {
     intersector.observe(target);
     intersector.unobserve(target);
 
-    // * the observer had queued the entry before unobserve() ran
     deliver([{target, isIntersecting: true}]);
 
     expect(onChange).not.toHaveBeenCalled();

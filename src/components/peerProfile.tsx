@@ -98,7 +98,6 @@ import {formatGramsBalance} from '@components/wallet/format';
 import {walletGramsInline} from '@components/wallet/gramsAmount';
 import type {WalletProfileCardOptions} from '@components/wallet/profileCardPopup';
 
-/** What the profile is called in the header above it: the sidebar's and the profile popup's. */
 export function getPeerProfileTitleKey(peer: {
   isTopic?: boolean,
   isBot: boolean,
@@ -146,10 +145,6 @@ type PeerProfileContextValue = {
 
 const PeerProfileContext = createContext<PeerProfileContextValue>();
 
-/**
- * A click on a username copies it, or — for one bought on Fragment — tells who owns it, as tdesktop
- * does. `copy` is the plain click, and the fallback when the server knows of no such collectible.
- */
 function onUsernameClick(peerId: PeerId, peer: User.user | Chat.channel, username: string, copy: () => void) {
   if(isCollectibleUsername(peer, username)) {
     showCollectibleInfoPopup({peerId, username, onFail: copy});
@@ -186,7 +181,6 @@ function getStatusHiddenShow(peerId: PeerId) {
   );
 }
 
-/** A pill at the header's foot (the saved music, the balance): its label, and an arrow to where it leads */
 function ProfilePill(props: {class?: string, onClick: (e: Event) => void, children: JSX.Element}) {
   return (
     <A11yButton
@@ -214,9 +208,7 @@ const PeerProfile = (props: {
   searchSuperContainer?: HTMLElement,
   onPinnedGiftsChange?: (gifts: MyStarGift[]) => void,
   onAvatarReady?: (promise: Promise<void>) => void,
-  /** Where the profile opens its tabs: the one it stands in; the right sidebar without it */
   slider?: SidebarSlider,
-  /** What the chat opened by the profile's Message button goes back to */
   openChatStack?: ChatSetPeerOptions['stack']
 }) => {
   const {rootScope, appSidebarRight} = useHotReloadGuard();
@@ -234,7 +226,6 @@ const PeerProfile = (props: {
       return props.slider ?? appSidebarRight;
     },
     openChatStack: props.openChatStack,
-    // * the buttons under the name, for anyone but me
     hasActions: props.peerId !== rootScope.myId,
     get needWhite() { return needWhite() },
     setNeedWhite,
@@ -253,8 +244,7 @@ const PeerProfile = (props: {
     get hasSavedMusic() {
       return !!(value.fullPeer as UserFull)?.saved_music;
     },
-    // * the balance the profile makes public, one's own included (Android, iOS): shown whether or not the viewer may
-    // * use a wallet here, which only changes what the card offers (`canSend`)
+    // A public balance is visible even when the viewer cannot use the wallet. Wallet availability controls what the opened card offers.
     get walletCard() {
       if(props.threadId || !props.peerId.isUser() || !isWalletReleased()) return;
       return (value.fullPeer as UserFull)?.wallet_card;
@@ -291,7 +281,6 @@ const PeerProfile = (props: {
       rootScope.managers.appUsersManager.getApiUsers([value.peerId.toUserId()]);
     };
 
-    // * refresh user online status
     subscribeOn(rootScope)('premium_toggle', refreshCurrentUser);
     subscribeOn(rootScope)('privacy_update', (updatePrivacy) => {
       if(updatePrivacy.key._ === 'privacyKeyStatusTimestamp') {
@@ -341,14 +330,8 @@ PeerProfile.Avatar = () => {
   );
   avatars.onNeedWhiteChanged = context.setNeedWhite;
 
-  // Expose the readiness promise so the host (e.g. settings tab's
-  // promiseCollector) can wait for the avatar before showing the tab —
-  // otherwise the gradient header renders empty for the duration of the
-  // setPeer pipeline (peer photo IPC + appearance + thumb load) and the
-  // avatar pops in mid-transition. NOTE: optional-call short-circuits arg
-  // evaluation, so we MUST call setPeer first and pass the result through.
-  // Topics render through the same carousel header (as a single topic-icon
-  // avatar) — just like a chat with no avatar photo — so pass the topic id.
+  // the host (e.g. a settings tab's promiseCollector) waits for the avatar before showing the tab, or the gradient header renders empty during the setPeer pipeline.
+  // Optional-call short-circuits arg evaluation, so setPeer MUST be called first and its result passed through. A topic renders through the same carousel as a topic-icon avatar: pass the topic id
   const setPeerPromise = avatars.setPeer(context.peerId, context.isTopic ? context.threadId : undefined);
   context.onAvatarReady?.(setPeerPromise);
   avatars.info.append(name, subtitle);
@@ -381,7 +364,6 @@ PeerProfile.AutoAvatar = () => {
     }
   };
   subscribeOn(rootScope)('avatar_update', rebuild);
-  // * the photos the header pages through changed besides the main one
   subscribeOn(rootScope)('peer_photos_update', rebuild);
 
   return (
@@ -476,8 +458,6 @@ PeerProfile.SubtitleStatus = () => {
           }
         }).then(({element}) => {
           attachClickEvent(element, () => {
-            // the subtitle under a topic's title is its forum — open the topics
-            // tab, like the anchor this button replaced used to
             appDialogsManager.toggleForumTabByPeerId(peerId, true, true);
           }, {listenerSetter});
           return element;
@@ -502,7 +482,6 @@ PeerProfile.SubtitleStatus = () => {
         useWhitespace: true,
         middleware,
         ignoreSelf: !isDialog,
-        // * the rating badge stands beside it
         resize: true
       }).then((callback) => (callback?.(), true));
     });
@@ -726,11 +705,9 @@ PeerProfile.PinnedMusic = () => {
     const source = e.currentTarget as HTMLElement;
     const card = context.walletCard;
     const peerId = context.peerId;
-    // * a press that opens it may not have focused it (a touch screen's): the card gives the focus back to the pill
     if(Modes.a11y) source.focus({preventScroll: true});
     const {default: showWalletProfileCard} = await import('@components/wallet/profileCardPopup');
     if(card && source?.isConnected) {
-      // * a refresh may take the card away while it waits for its fonts: the pill keeps it only on its way out
       showWalletProfileCard({
         source,
         peerId,
@@ -747,8 +724,6 @@ PeerProfile.PinnedMusic = () => {
     openSavedMusicTab(context.slider, context.peerId);
   };
 
-  // * the pills slide up from under the header's edge as one row once there is one, and down once there is none
-  // * (`.has-music`, set as they come): on its way down the row keeps what it showed
   const pills = createMemo<{music?: MyDocument, wallet?: PeerProfileContextValue['walletCard']}>((prev) => {
     const music = context.hasSavedMusic ? (context.fullPeer as UserFull).saved_music as MyDocument : undefined;
     const wallet = context.walletCard;
@@ -819,7 +794,6 @@ PeerProfile.Phone = () => {
 
   const copyPhone = () => copyPhoneNumber(phoneDetails().formatted);
 
-  // an anonymous number tells who bought it, as tdesktop does
   const onClick = () => {
     const {phone, isAnonymous} = phoneDetails();
     if(isAnonymous) showCollectibleInfoPopup({peerId: context.peerId, phone, onFail: copyPhone});
@@ -1224,11 +1198,8 @@ PeerProfile.Link = () => {
   const copyLink = () => {
     const url = 'https://' + toFill().url;
     copyTextToClipboard(url);
-    // Promise.resolve(appProfileManager.getChatFull(this.peerId.toChatId())).then((chatFull) => {
-    // copyTextToClipboard(chatFull.exported_invite.link);
     const isPrivate = url.includes('/c/');
     toast(I18n.format(isPrivate ? 'LinkCopiedPrivateInfo' : 'LinkCopied', true));
-    // });
   };
 
   const onClick = () => {
@@ -1320,10 +1291,6 @@ PeerProfile.BotReport = () => {
   );
 };
 
-/**
- * The rows every client gives someone who is not a contact, iOS's way: add them, block them. A
- * blocked user's row unblocks, whoever it is; a contact is blocked from the buttons' menu instead.
- */
 PeerProfile.ContactActions = () => {
   const context = useContext(PeerProfileContext);
   const {i18n, rootScope} = useHotReloadGuard();
@@ -1467,8 +1434,7 @@ function PeerProfileAction(props: {
       icon={props.icon}
       text={props.text}
       ref={(element: HTMLElement) => {
-        // * the header under it opens the photo on a click, and its listener runs before a
-        // * delegated `onClick` could stop it
+        // the header under it opens the photo on a click, and its listener runs before a delegated `onClick` could stop it
         if(props.onClick) attachClickEventRef((e) => {
           cancelEvent(e);
           props.onClick();
@@ -1482,22 +1448,14 @@ function PeerProfileAction(props: {
 type PeerProfileActionItem = {
   icon: () => Icon,
   text: () => LangPackKey,
-  // * the wording the menu has room for, where the button's is a short one
   menuText?: () => LangPackKey,
   danger?: boolean,
   shown: () => boolean,
   onClick: () => void
 };
 
-// * how many buttons the row holds, "more" included
 const PEER_PROFILE_ACTIONS_MAX = 4;
 
-/**
- * The buttons under the name, as the other clients have them, in the order they come first: the
- * chat (unless it is the one open), joining it, a call, the notifications, its video chat, its
- * discussion, leaving it. What does not fit goes into "more", ahead of what only it holds. They
- * stand over the header's colour, and over the photo once it opens.
- */
 PeerProfile.Actions = () => {
   const context = useContext(PeerProfileContext);
   const {rootScope, appImManager, showSendGiftPopup, toastNew} = useHotReloadGuard();
@@ -1508,15 +1466,13 @@ PeerProfile.Actions = () => {
   const chat = () => isUser ? undefined : context.peer as Chat.channel | Chat.chat;
   const isBroadcast = () => !!(chat() as Chat.channel)?.pFlags.broadcast;
   const canOpenChat = peerId !== appImManager.chat?.peerId;
-  // * joining and leaving are the chat's, not a topic's; a basic group is not joined from outside
   const membership = createMemo(() => {
     const action = context.isTopic ? undefined : getChatMembershipAction(chat());
     return action === 'leave' || chat()?._ === 'channel' ? action : undefined;
   });
   const linkedChatId = () => isBroadcast() ? (context.fullPeer as ChatFull.channelFull)?.linked_chat_id : undefined;
 
-  // * the peer's own settings come with its full peer, and an update changes them whether or not
-  // * there is a dialog with it (`dialog_notify_settings` needs one)
+  // the peer's own settings come with its full peer; an update changes them with or without a dialog (`dialog_notify_settings` needs one)
   const [muted, {refetch}] = createResource(() => ({fullPeer: context.fullPeer}), () => {
     return rootScope.managers.appNotificationsManager.isPeerLocalMuted({
       peerId,
@@ -1543,8 +1499,6 @@ PeerProfile.Actions = () => {
     return IS_CALL_SUPPORTED && !!userFull()?.pFlags[type === 'voice' ? 'phone_calls_available' : 'video_calls_available'];
   };
 
-  // * a stream sent over RTMP is watched in its own viewer, a video chat is joined: the chat's
-  // * call says which it is, as it does for the bars over the chat
   const isRtmpCall = async(call: InputGroupCall) => {
     const groupCall = await rootScope.managers.appGroupCallsManager.getGroupCallFull((call as InputGroupCall.inputGroupCall).id);
     return !!(groupCall as GroupCall.groupCall)?.pFlags?.rtmp_stream;
@@ -1585,7 +1539,6 @@ PeerProfile.Actions = () => {
     onClick: () => appImManager.setInnerPeer({peerId, stack: context.openChatStack})
   }, {
     icon: () => 'addmember_filled',
-    // * the words of the chat's own join button, in a shorter form for a request
     text: () => membership() === 'request' ? 'ForumTopic.Context.ApplyToJoin' : isBroadcast() ? 'Chat.Subscribe' : 'ChannelJoin',
     shown: () => membership() === 'join' || membership() === 'request',
     onClick: () => {
@@ -1612,8 +1565,8 @@ PeerProfile.Actions = () => {
     text: () => isRtmp() || isBroadcast() ? 'PeerInfo.Action.LiveStream' : 'PeerInfo.Action.VoiceChat',
     shown: canVideoChat,
     onClick: async() => {
-      // * asked again: the tile can be pressed before the call's kind has come
       const call = (context.fullPeer as ChatFull.channelFull)?.call;
+      // The tile can be pressed before its call-type lookup finishes. Resolve the type on click so a stream opens in the right viewer.
       const join = call && await isRtmpCall(call) ?
         appImManager.joinLiveStream(peerId) :
         appImManager.joinGroupCall(peerId);
@@ -1634,7 +1587,6 @@ PeerProfile.Actions = () => {
     onClick: () => showDeleteDialogPopup(peerId)
   }];
 
-  // * what only the menu holds
   const menuButtons: ButtonMenuItemOptionsVerifiable[] = [{
     icon: 'videocamera',
     text: 'VideoCall',
@@ -1653,7 +1605,6 @@ PeerProfile.Actions = () => {
     onClick: () => shareContact(peerId),
     verify: () => canShareContact(peerId)
   }, {
-    // * someone not in my contacts is blocked and anyone unblocked from the rows below
     icon: 'lock',
     text: 'BlockUser',
     onClick: () => blockUserWithConfirmation({peerId}),
@@ -1982,10 +1933,6 @@ PeerProfile.StoryPreviews = (props: {
   );
 };
 
-// "Open App" main mini-app button + ToS caption, like the other clients
-// (tdesktop info_profile_actions makeMainApp / Android ProfileBotOpenApp /
-// iOS PeerInfo_OpenAppButton). Shown when the bot has a main mini app; the
-// caption is iOS PeerInfo_AppFooter(Admin).
 PeerProfile.BotMainApp = () => {
   const context = useContext(PeerProfileContext);
   const {appImManager} = useHotReloadGuard();
@@ -2134,7 +2081,6 @@ PeerProfile.LinkedCommunity = () => {
 PeerProfile.MainSection = () => {
   const context = useContext(PeerProfileContext);
 
-  // * no card for a profile with none of these rows (a group of no link and no description)
   const rows = children(() => (
     <Show when={!(context.isBotforum && context.threadId)}>
       <PeerProfile.Phone />

@@ -1,6 +1,5 @@
 import getShownVideo from '@components/mediaViewer/shownVideo';
 
-// * a mover as the viewer builds one: the media sits in an aspecter inside it
 function makeMover() {
   const mover = document.createElement('div');
   const aspecter = document.createElement('div');
@@ -25,10 +24,8 @@ describe('the video the media viewer shows', () => {
     previous.aspecter.append(previousVideo);
     const next = makeMover();
 
-    // * paging: the next mover is installed, the outgoing player not cleaned up yet
     expect(getShownVideo(next.mover, previousVideo)).toBeUndefined();
 
-    // * the next slide's video is put in: it is the one, the player being still the previous one's
     const nextVideo = document.createElement('video');
     next.aspecter.append(nextVideo);
     expect(getShownVideo(next.mover, previousVideo)).toBe(nextVideo);

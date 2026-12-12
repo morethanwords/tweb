@@ -7,7 +7,6 @@ import {SourceMap} from 'node:module';
 import {transformForHot, transformForHotWithMap} from '../../scripts/hot-module-transform.mjs';
 import {beginEvaluation, endStatements, fingerprint, keepClasses, keepExports, keepFunctions, keepImports, keepNamespaces, keepStatement, keepValue, latestImport, setReloadHandler} from '@helpers/hotRegistry';
 
-// what the dev server serves of a TypeScript module, standing in for its compile
 const compile = (source: string) => transformSync(source, {loader: 'ts', format: 'esm', target: 'esnext', charset: 'utf8'}).code;
 const transform = (source: string, served = compile(source)): string => transformForHot(source, served, {lang: 'ts'}) ?? served;
 
@@ -20,17 +19,12 @@ beforeEach(() => {
 afterEach(() => setReloadHandler(undefined));
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-/**
- * Runs the served code of a module as the page would, under the registry, its exports through `globalThis.__out`: the
- * same URL each time, as a module run again by a hot update. (No imports in these sources.)
- */
 function evaluator() {
   const url = `/src/transform-test-${++modules}.ts`;
   return (source: string, served?: string) => {
     const out = transform(source, served ?? compile(source))
     .replace(/^import \{[^}]*\} from "\/src\/helpers\/hotRegistry\.ts";const __hotUrl = import\.meta\.url;/, '')
     .replace(/^export /gm, '')
-    // the transform has read the accept off the source; here it would be a module's own
     .replace(/import\.meta\.hot/g, 'undefined');
     expect(out).not.toMatch(/^\s*import /m);
     new Function('__hotKeep', '__hotClasses', '__hotExports', '__hotFunctions', '__hotNamespaces', '__hotStatement', '__hotStatements', '__hotBegin', '__hotImports', '__hotImport', '__hotUrl', out)(keepValue, keepClasses, keepExports, keepFunctions, keepNamespaces, keepStatement, endStatements, beginEvaluation, keepImports, latestImport, url);
@@ -50,10 +44,8 @@ function sortIt() { ORDER.sort(); }
 export const store = createStore();
 declare function createStore(): object;
 `);
-    // (a compiler's /* @__PURE__ */ before the initializer stays where it was: nothing shakes the dev server's code)
     expect(out).toMatch(/const cache = (\/\* @__PURE__ \*\/ )?__hotKeep\(__hotUrl, "cache", \(\) => \(new Map\(\)\), /);
     expect(out).toContain('const SIZES = { inline: 14, block: 20 };');
-    // an empty container is filled later, a table the module sorts is changed: state
     expect(out).toContain('const PENDING = __hotKeep(__hotUrl, "PENDING", () => ([])');
     expect(out).toContain('const ORDER = __hotKeep(__hotUrl, "ORDER"');
     expect(out).toContain('const format = (x) => x * 2;');
@@ -79,13 +71,9 @@ if (import.meta.hot) {
 }
 `;
     const out = transform(source, served);
-    // the context is kept, its registration runs every evaluation: solid-refresh invalidates for a missing one
     expect(out).toContain('const Ctx = _$$context(_REGISTRY, "Ctx", __hotKeep(__hotUrl, "Ctx", () => (createContext(1))');
     expect(out).toContain('const Button = _$$component(');
-    // what the compiler declared is none of the author's
     expect(out).toContain('const _REGISTRY = _$$registry();');
-    // solid-refresh made it accept its own updates: the importers hold its exports. A component is a proxy that renders
-    // the latest version - no code of it to compare, in the function that renders it either
     expect(out).toContain('__hotExports(__hotUrl, () => ({Ctx, Button, showButton}));');
     expect(out).toMatch(/__hotFunctions\(__hotUrl, \(\) => \(\{showButton\}\), \{"showButton":\["[^"]+",\[\]\]\}\);/);
   });
@@ -108,7 +96,6 @@ export class A { run() { return cache; } }
 `;
     const served = compile(source);
     const out = transform(source, served);
-    // the calls at the end are the only new line
     expect(out.split('\n').length).toBe(served.split('\n').length + 1);
     expect(out.split('\n')[0]).toContain('const label = "Привет 👋";');
     expect(out.split('\n')[1]).toMatch(/const cache = .*__hotKeep\(__hotUrl, "cache", \(\) => \(new Map\(\)\)/);
@@ -119,7 +106,6 @@ export class A { run() { return cache; } }
     expect(out).not.toContain('__hotKeep(');
   });
 
-  // an edit may remove the last statement acting on kept state together with that state
   it('counts the statements of a module that keeps nothing', () => {
     expect(transform('export const LIMIT = 1;')).toContain('__hotStatements(__hotUrl, 0);');
   });
@@ -144,7 +130,6 @@ export function read() { return [STORY_ITEMS, Emoji]; }
     expect(out).toContain('(0, __hotLet$callback.v)()');
     expect(out).toContain('(0, __hotLet$callback.v)?.()');
     expect(out).toContain('(0, __hotLet$callback.v)`x`');
-    // a module is strict: a bare call's `this` is undefined, and stays so
     const body = '"use strict";' + out.replace(/^import .*?;const __hotUrl = import\.meta\.url;/, '').replace(/^export /gm, '') + '\nreturn run();';
     expect(new Function('__hotKeep', '__hotClasses', '__hotExports', '__hotFunctions', '__hotNamespaces', '__hotStatement', '__hotStatements', '__hotBegin', '__hotUrl', body)(keepValue, keepClasses, keepExports, keepFunctions, keepNamespaces, keepStatement, endStatements, beginEvaluation, '/src/cell-callee.ts')[0]).toBeUndefined();
   });
@@ -167,12 +152,9 @@ export function bump() { exported++; }
     expect(out).toContain('({ count: __hotLet$count.v, pair: __hotLet$pair.v } = o)');
     expect(out).toContain('[__hotLet$count.v] = [o.count]');
     expect(out).toContain('let __hotLet$pair = __hotKeep(__hotUrl, "let pair", () => ({v: undefined})');
-    // a parameter of the same name is another variable (served as written: esbuild would rename it)
     const shadowed = 'let count = 0;\nexport function inc() { return ++count; }\nexport function shadow(count) { return count; }\n';
     expect(transform(shadowed, shadowed)).toContain('export function shadow(count) { return count; }');
-    // only top-level code uses it: nothing to share
     expect(out).toContain('let local = 1;');
-    // an exported let would export the cell
     expect(out).toContain('let exported = 1;');
   });
 
@@ -181,7 +163,6 @@ export function bump() { exported++; }
     expect(destructured).not.toContain('__hotLet$x');
     const defaulted = transform('let count = 0;\nexport function reset(v: {count?: number}) { ({count = 3} = v); }\n');
     expect(defaulted).toContain('({ count: __hotLet$count.v = 3 } = v)');
-    // and what comes out is code
     expect(() => new Function(defaulted.replace(/^import .*?;const __hotUrl = import\.meta\.url;/, '').replace(/^export /gm, ''))).not.toThrow();
   });
 
@@ -194,7 +175,6 @@ export type {Something} from './types';
 export const local = () => 1;
 if(import.meta.hot) import.meta.hot.accept();
 `);
-    // compiled as esbuild does: a named re-export becomes an import the module exports, `export *` stays
     const check = out.match(/__hotExports\(__hotUrl, \(\) => \(\{(.*)\}\)\);/)[1];
     expect(check).toContain('"Gift": default2');
     expect(check).toContain('getGiftAssetName');
@@ -202,7 +182,6 @@ if(import.meta.hot) import.meta.hot.accept();
     expect(check).toContain('"*./stars": __hotReexport$0');
     expect(out).toContain('import * as __hotReexport$0 from "./stars";');
     expect(out).not.toContain('"./types"');
-    // served as written: the re-exports keep their source
     const written = 'export {getGiftAssetName} from "./gift";\nexport * as ton from "./ton";\nif(import.meta.hot) import.meta.hot.accept();\n';
     const kept = transform(written, written);
     expect(kept).toContain('import * as __hotReexport$0 from "./gift";');
@@ -252,15 +231,13 @@ export class Store {
     const out = transform(source);
     expect(out).toMatch(/static storage = (\/\* @__PURE__ \*\/ )?__hotKeep\(__hotUrl, "Store\.storage", \(\) => \(new Map\(\)\)/);
     expect(out).toContain('static flag = false;');
-    // a compiler without define semantics puts it in a static block
+    // The compiler lowers a static field to an assignment in a static block when define semantics are off.
     const blocks = 'export class Store {\n  static {\n    this.storage = new Map();\n  }\n  static {\n    this.flag = false;\n  }\n}\n';
     const fromBlocks = transform(source, blocks);
     expect(fromBlocks).toMatch(/this\.storage = __hotKeep\(__hotUrl, "Store\.storage", \(\) => \(new Map\(\)\)/);
     expect(fromBlocks).toContain('this.flag = false;');
   });
 
-  // a dynamic import loads by the URL its run named, stamped by Vite before any later edit: code that run made would load
-  // the module as it was then
   it('has every dynamic import load what the latest run names', async() => {
     const out = transform(`
 export const Tab = scaffold({title: 'Privacy', getComponentModule: () => import('./privacy')});
@@ -272,7 +249,6 @@ declare function scaffold(options: object): object;
     expect(out).toContain('onFilters = () => __hotImport(__hotUrl, "./filters").then(');
     expect(out).toContain('return __hotImport(__hotUrl, "./privacy");');
 
-    // a closure of the first run, after a second run registered its imports
     const module = `/src/transform-test-${++modules}.ts`;
     const loads: string[] = [];
     const open = () => latestImport(`${module}?t=1`, './privacy');
@@ -283,7 +259,6 @@ declare function scaffold(options: object): object;
     expect(loads).toEqual(['1', '2']);
   });
 
-  // run again, defineSolidElement swaps the component into the element class it registered first
   it('runs a factory that takes the update itself again', () => {
     const out = transform(`
 import defineSolidElement from '@lib/solidjs/defineSolidElement';
@@ -313,14 +288,10 @@ export class A {
 export const format = () => 1;
 if(import.meta.hot) import.meta.hot.accept();
 `);
-    // the functions the classes hold, each by its own hash
     const hashOf = (out: string) => JSON.parse(out.match(/__hotClasses\(__hotUrl, \{A\}, (\{[^}]*\})/)[1]);
     const base = version('1', '1');
     expect(base).toContain('__hotExports(__hotUrl, () => ({A, format}));');
-    // a method is patched in place: no change to what the class holds
     expect(hashOf(version('1', '2'))).toEqual(hashOf(base));
-    // the helper its field calls is held, and the factory a method stores the product of; a function a method only
-    // calls is not
     expect(Object.keys(hashOf(base))).toEqual(['createAudio', 'helper']);
     expect(hashOf(version('2', '1')).helper).not.toBe(hashOf(base).helper);
   });
@@ -342,7 +313,6 @@ globalThis.__out = {cache, inc, read: () => count};
     const second = run(source);
     expect(second.cache).toBe(first.cache);
     expect(second.inc()).toBe(3);
-    // the old closure and the new one count together
     expect(first.inc()).toBe(4);
     expect(second.read()).toBe(4);
     await settled();
@@ -395,8 +365,6 @@ if(import.meta.hot) import.meta.hot.accept();
   });
 
   it('follows a held function into the module it imports from', async() => {
-    // the module a held function lives in and the one it calls into, two evaluations each, as a hot update of the
-    // second makes them: the first runs again with its code unchanged
     const inner = (value: number) => {
       const read = function read() {
         return value;
@@ -445,7 +413,6 @@ if(import.meta.hot) import.meta.hot.accept();
   });
 
   it('compares functions that call each other the same whichever is walked first, and kept state by identity', async() => {
-    // two evaluations of one module whose exported functions call each other and read a kept registry
     const evaluation = () => {
       const registry = keepValue('/src/cycle.ts', 'registry', () => ({entries: [] as number[]}), 'code');
       const a: Function = function a() {
@@ -462,7 +429,6 @@ if(import.meta.hot) import.meta.hot.accept();
     const holder = '/src/cycle-holder.ts';
     keepValue(holder, 'store', () => ({}), 'code', () => ({b: first.b, a: first.a}));
     const second = evaluation();
-    // the registry the functions read changed at runtime, and it is the same object
     second.registry.entries.push(2);
     keepValue(holder, 'store', () => ({}), 'code', () => ({b: second.b, a: second.a}));
     await settled();
@@ -543,13 +509,11 @@ globalThis.__out = {pending: read()};
 `;
     const first = run(source());
     expect(first.pending.resolved).toBe(1);
-    // run again: the kept state is not acted on twice
     const second = run(source());
     expect(second.pending).toBe(first.pending);
     expect(first.pending.resolved).toBe(1);
     await settled();
     expect(reloaded).toEqual([]);
-    // a statement the module did not have: the state was made without it
     run(source('pending.resolve();'));
     expect(reloaded).toEqual(['statement 1: a statement acting on kept state is new, and the state was made without it']);
   });
@@ -575,13 +539,11 @@ globalThis.__out = {read};
 
     const again = evaluator();
     again(source('true'));
-    // the last statement taken out: its effect is still in the kept state
     again(source('true', ''));
     expect(reloaded[1]).toBe('a statement acting on kept state was removed, and its effect is in the state');
   });
 
   it('registers a default export with no name of its own, by what it reaches', () => {
-    // served as the dev server's compiler leaves it (esbuild would name it itself)
     const written = 'const LIMIT = 3;\nexport default function() { return LIMIT; }\n';
     const out = transform(written, written);
     expect(out).toContain('export default function __hotDefault(');
@@ -619,7 +581,6 @@ globalThis.__out = {read};
     const [languages] = run(source).read();
     expect(languages.JavaScript).toEqual(['javascript', 'js']);
     const [again] = run(source).read();
-    // the table the loop changed is the one the new code reads
     expect(again).toBe(languages);
     await settled();
     expect(reloaded).toEqual([]);
@@ -685,11 +646,9 @@ globalThis.__out = {player, sub};
     expect(reloaded).toEqual([]);
     run(source(2, 2));
     await settled();
-    // (the first reload is the page's: the classes after it are left to it)
     expect(reloaded[0]).toBe('Cache changed, and the live instances hold or were built with the previous one (its static methods)');
   });
 
-  // the classes past one that cannot be patched are left to the reload: their compare is no reason of its own
   it('asks for one reload a run', async() => {
     const run = evaluator();
     const source = `
@@ -721,7 +680,6 @@ globalThis.__out = {parser};
       run(source(edited));
       await settled();
       expect(reloaded).toEqual(['statement 0: a statement acting on kept state changed']);
-      // the state keeps what the first run did (an edit the page did not reload for would show here)
       expect(state).toEqual(snapshot);
     }
   });
@@ -742,14 +700,13 @@ globalThis.__out = {reaction, render};
     expect(reloaded[0]).toBe('Emoji changed, and the live instances hold or were built with the previous one (its static methods)');
   });
 
-  // Solid hoists a JSX expression's markup out of the code that makes it: an edit of the markup alone leaves the
-  // constructor's code as it was
   it('reloads for the markup the live instances were built with, or that a method they hold makes', async() => {
     const source = `
 class Section { form = ''; onRow = null; constructor() { this.form = ''; this.onRow = this.row.bind(this); } row() { return ''; } footer() { return ''; } }
 const section = new Section();
 globalThis.__out = {section};
 `;
+    // Solid hoists JSX markup, so changing only the markup can leave the constructor's emitted code identical.
     const served = (form: string, row: string, footer: string) => `var _tmpl$ = template(\`<form class=${form}>\`), _tmpl$2 = template(\`<div class=${row}>\`), _tmpl$3 = template(\`<p class=${footer}>\`);
 function template(html) { return () => html; }
 class Section { form = ''; onRow = null; constructor() { this.form = _tmpl$(); this.onRow = this.row.bind(this); } row() { return _tmpl$2(); } footer() { return _tmpl$3(); } }
@@ -769,7 +726,6 @@ globalThis.__out = {section};
       const {section} = run(source, served(form, row, footer));
       await settled();
       expect(reloaded[0]).toBe(expected);
-      // a method no instance holds takes the new markup from its next call
       if(!expected) expect(section.footer()).toBe('<p class=b>');
     }
   });
@@ -783,7 +739,6 @@ globalThis.__out = {section};
 });
 
 describe('the hot transform\'s source map', () => {
-  // a cell's `.v` and a kept value's wrapper move what follows them along the line
   it('maps what it moved along a line back to where it was', () => {
     const source = 'let count = 0;\nexport function next(callback: () => number) { return count + callback(); }\n';
     const served = compile(source);
@@ -799,8 +754,6 @@ describe('the hot transform\'s source map', () => {
     expect([entry.originalLine, entry.originalColumn]).toEqual(at(served));
   });
 
-  // most modules: the prelude after the first import and the calls after the last line move nothing, and the code's own
-  // map stays right as it is
   it('lays no map over a module whose own code it moves nowhere', () => {
     const source = 'import {read} from \'./read\';\nexport function next() { return read(); }\n';
     const served = compile(source);
@@ -825,7 +778,6 @@ describe('the hot transform\'s source map', () => {
 describe('the hot registry', () => {
   it('imports nothing and never names import.meta.hot: worker code imports it, and Vite\'s client cannot run there', () => {
     const code = readFileSync('src/helpers/hotRegistry.ts', 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
-    // a dynamic import of anything but a literal makes Vite import its client to rewrite it
     expect(code).not.toMatch(/^\s*import\s|\bimport\(|import\.meta\.hot/m);
   });
 });

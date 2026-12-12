@@ -27,7 +27,6 @@ function createStickersManager() {
   Object.assign(manager as any, {
     apiManager: {invokeApi, invokeApiSingleProcess, invokeApiHashable},
     appDocsManager: {saveDoc: (doc: any) => doc},
-    // * the account's store of sticker sets, which after() takes
     appStoragesManager: {getStickerSetsStore: () => storage},
     storage
   });
@@ -35,7 +34,6 @@ function createStickersManager() {
   return {manager, invokeApi, invokeApiSingleProcess, answers};
 }
 
-/** Gives the manager a cache of sets, as it keeps them now (which a copy the interface holds may be behind of) */
 function keepStickerSets(manager: AppStickersManager) {
   const cache: {[key: string]: any} = {};
   const dispatchEvent = vi.fn();
@@ -115,7 +113,6 @@ describe('trending sets: older pages and read marks', () => {
     expect(invokeApi).toHaveBeenCalledOnce();
     expect(invokeApi).toHaveBeenCalledWith('messages.readFeaturedStickers', {id: ['1', '10']});
 
-    // * read once, never again; a set that was never unread is not sent
     manager.readFeaturedStickerSets(['1', '10', '3']);
     await vi.advanceTimersByTimeAsync(1000);
     expect(invokeApi).toHaveBeenCalledOnce();
@@ -157,15 +154,12 @@ describe('trending sets: older pages and read marks', () => {
 
     await manager.getFeaturedStickers();
     await manager.getOldFeaturedStickers(0);
-    // * seen here, not sent yet
     manager.readFeaturedStickerSets(['3']);
 
-    // * another device read the first set: which one, the update does not say
     unread = ['2', '3'];
     listeners.updateReadFeaturedStickers();
     await vi.advanceTimersByTimeAsync(0);
 
-    // * the sets still unread are marked read when seen; the one read elsewhere and the one sent are not
     manager.readFeaturedStickerSets(['1', '2', '10']);
     await vi.advanceTimersByTimeAsync(1000);
     expect(invokeApi).toHaveBeenCalledOnce();
@@ -212,7 +206,6 @@ describe('archived sets', () => {
     const {manager, invokeApi, answers} = createStickersManager();
     const {keep, dispatchEvent} = keepStickerSets(manager);
 
-    // * installed when this device last looked, with its stickers
     const installed = {...set('5'), installed_date: 100};
     const documents = [{_: 'document', id: 'd1'}];
     const cached = keep(installed, documents);
@@ -238,8 +231,6 @@ describe('archived sets', () => {
   });
 });
 
-// * the footer of a popup of several packs (a message's custom emoji, a photo's stickers) adds the packs the user does
-// * not have - "Add 2 emoji packs" - or, when all of them are added, takes them out; Android's EmojiPacksAlert does the same
 describe('the popup of several packs: one button for all of them', () => {
   const pack = (id: string, added?: boolean) => ({...set(id), pFlags: {emojis: true}, ...(added ? {installed_date: 100} : {})});
   const sent = (invokeApi: ReturnType<typeof vi.fn>) => invokeApi.mock.calls.map(([method, params]) => [method, params.stickerset.id]);
@@ -276,7 +267,6 @@ describe('the popup of several packs: one button for all of them', () => {
   it('goes by the packs as they are now, not as the popup got them', async() => {
     const {manager, invokeApi} = createStickersManager();
     const {keep} = keepStickerSets(manager);
-    // * the popup's copies say neither is added; the first was added since (by its own button, by another device)
     keep(pack('1', true));
     keep(pack('2'));
 
@@ -340,8 +330,6 @@ describe('AppReactionsManager.clearRecentReactions', () => {
   });
 });
 
-// * the composer's suggestions for an emoji (and the panel's search of the user's own stickers) read the sets the user
-// * has: a set added or taken out since an emoji was searched changes what that emoji suggests
 describe('stickers by emoji from the user\'s own sets', () => {
   function createSearch() {
     const {manager, answers} = createStickersManager();

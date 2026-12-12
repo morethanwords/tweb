@@ -48,7 +48,6 @@ test('link popup validates, moves focus with Enter, submits and cancels through 
 test('media caption keyboard formatting preserves text and does not submit the popup', async({page}) => {
   const errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
-  // the toolbar's buttons pressed from the keyboard: the keyboard layer
   await page.goto('/?popups=1&a11y=1#newMedia');
   await page.waitForFunction(() => !!window.popupSandbox, null, {timeout: 30_000});
   await page.evaluate(() => window.popupSandbox.ready());
@@ -56,8 +55,6 @@ test('media caption keyboard formatting preserves text and does not submit the p
   const input = popup.locator('.input-message-input');
   await expect(input).toBeVisible();
   await expect(popup.locator('img').first()).toBeVisible();
-  // The caption runs the composer's engine on the plain schema: same formatting,
-  // no way to author a block a caption cannot carry.
   await expect(input).toHaveAttribute('data-chat-input-editor', 'tiptap');
   await expect(input).toHaveAttribute('data-chat-input-editor-mode', 'plain');
   const type = async(text: string) => {
@@ -94,9 +91,6 @@ test('media caption keyboard formatting preserves text and does not submit the p
   expect(errors).toEqual([]);
 });
 
-// Paste is the only way arbitrary rich HTML reaches a caption, and the plain
-// schema is what keeps it sendable: marks survive, blocks degrade to their text,
-// and the mode never flips to rich.
 const CAPTION_PASTE_CASES = [
   {
     name: 'inline marks',
@@ -147,8 +141,6 @@ test('an empty or explicitly disabled first selection does not poison the next f
   await page.goto('/?popups=1');
   await page.waitForFunction(() => !!window.popupSandbox);
   await page.evaluate(() => window.popupSandbox.ready());
-  // Formattable means the composer is mounted, so these stand-ins get it the way
-  // a caption or a poll description does.
   await page.evaluate(async() => {
     const plainFieldPath = '/src/components/chat/inputEditor/plainField.ts';
     const {default: attachPlainMessageEditor} = await window.e2eImport(plainFieldPath);
@@ -191,7 +183,6 @@ test('an empty or explicitly disabled first selection does not poison the next f
   await expect(page.locator('.markup-tooltip')).toBeVisible();
 });
 
-// The tooltip is placed against the field it formats, so this is the complete field (RichMessageInput).
 test('the selection tooltip stands over the text of a Select All, not over the blocks it spans', async({page}) => {
   await page.goto('/?popups=1');
   await page.waitForFunction(() => !!window.popupSandbox);
@@ -208,7 +199,6 @@ test('the selection tooltip stands over the text of a Select All, not over the b
   const tooltip = page.locator('.markup-tooltip');
   await expect(tooltip).toBeVisible();
 
-  // the text's own box, short at the start of a wide field
   const text = await page.locator('.input-message-container').evaluate((field) => {
     const rects = [...field.querySelectorAll('[data-chat-input-paragraph]')]
     .filter((paragraph) => paragraph.firstChild?.nodeType === Node.TEXT_NODE)
@@ -226,7 +216,6 @@ test('the selection tooltip stands over the text of a Select All, not over the b
   const center = (text.left + text.right) / 2;
   await expect.poll(async() => {
     const box = (await tooltip.boundingBox())!;
-    // placed (it is kept within the field), then over the text
     return box.x >= text.field - 1 && box.x <= center && center <= box.x + box.width;
   }).toBe(true);
 });
@@ -246,9 +235,6 @@ const mountFoldedComposer = async(page: Page, sendsRich: boolean) => {
   return page.locator('.input-message-input');
 };
 
-// The tooltip's row scrolls along. Where it does not fit whole, the tooltip ends in the middle of a button, so the
-// half that shows says there is more: an end between two buttons reads as the end of the row. In a wide field and a
-// narrow one, with the folded field's shorter row, and laid out right to left.
 for(const {name, rtl, width, sendsRich} of [
   {name: 'a wide field', rtl: false, width: 1280, sendsRich: true},
   {name: 'a narrow field', rtl: false, width: 400, sendsRich: true},
@@ -268,7 +254,6 @@ for(const {name, rtl, width, sendsRich} of [
     const cut = () => tooltip.evaluate((tooltip) => {
       const box = tooltip.getBoundingClientRect();
       const rtl = getComputedStyle(tooltip).direction === 'rtl';
-      // how far along the row each button runs, from the tooltip's inline start
       const buttons = [...tooltip.querySelectorAll('.markup-tooltip-row > .btn-icon')].map((button) => {
         const rect = button.getBoundingClientRect();
         return {start: rtl ? box.right - rect.right : rect.left - box.left, width: rect.width};
@@ -277,7 +262,6 @@ for(const {name, rtl, width, sendsRich} of [
       const button = buttons[index];
       return {
         rtl,
-        // the first that does not fit whole, and how much of it shows
         index,
         shown: button && box.width - button.start,
         half: button && button.width / 2
@@ -290,9 +274,6 @@ for(const {name, rtl, width, sendsRich} of [
   });
 }
 
-// Without Premium a rich message would not go out as it is, and the folded field is a plain one: what is
-// typed there is the message as it will be sent. The expanded editor is where a rich one is written, and
-// what was written there stays rich when the field folds, until it is gone.
 test('without Premium the folded field types a list as text, the expanded editor makes one', async({page}) => {
   const input = await mountFoldedComposer(page, false);
   const tooltip = page.locator('.markup-tooltip');
@@ -301,7 +282,6 @@ test('without Premium the folded field types a list as text, the expanded editor
   await page.keyboard.type('1. one');
   await expect(input).toHaveText('1. one');
   await expect(input.locator('ol')).toHaveCount(0);
-  // nor does the folded field offer formatting only a rich message carries
   await page.keyboard.press('ControlOrMeta+a');
   await expect(tooltip).toBeVisible();
   await expect(tooltip.getByRole('button', {name: 'Bold', exact: true})).toBeVisible();
@@ -321,7 +301,6 @@ test('without Premium the folded field types a list as text, the expanded editor
   await expect(input.locator('ol')).toHaveCount(1);
   await expect(input).toHaveAttribute('data-chat-input-editor-mode', 'rich');
 
-  // sent (the field let go of and folded): plain again
   await page.evaluate(() => {
     window.richMediaComposerHarness.setText('');
     window.richMediaComposerHarness.setExpanded(false);

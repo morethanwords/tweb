@@ -168,8 +168,6 @@ describe('RowTsx migration boundary', () => {
       'src/components/sidebarRight/tabs/chatType.tsx'
     ), 'utf8');
 
-    // the payment popup used to mount its rows into an imperative container of its own; it renders
-    // them inside the popup's Solid tree now, which is the direction the rest of these are heading
     expect(payment).not.toContain('renderComponent');
     expect(payment).toContain('<Dynamic component={Rows} />');
     expect(editContact.match(/element: rowsContainer/g)).toHaveLength(2);
@@ -187,8 +185,6 @@ describe('RowTsx migration boundary', () => {
       'src/components/popups/paymentShippingMethods.tsx'
     ), 'utf8');
 
-    // Either boundary is fine — JSX compiles to `createComponent` — but calling the component
-    // as a plain function is not: it would run outside a reactive owner.
     expect(mute).toContain('createComponent(RadioFormTsx<number | string>');
     expect(shippingMethods).toContain('<RadioFormTsx<string>');
     expect(mute).not.toContain('RadioFormTsx({');

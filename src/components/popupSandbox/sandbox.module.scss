@@ -1,8 +1,4 @@
-// Holds the panel and its toggle against the left edge and slides out with both. The toggle sits past
-// the panel's edge, so it belongs to this box: the panel's `overflow: hidden` (which `resize` needs)
-// would clip it, and did — it was neither visible nor clickable. The left edge in either direction: the
-// panel's border and the toggle's gap are on its right, physically, and a stage kept clear of it keeps
-// its room on the left (widgetSandbox/sandbox.module.scss).
+// Owns the toggle too: the panel's `overflow: hidden` (needed by `resize`) would clip it. Left edge in both directions.
 .Dock {
   position: fixed;
   top: 0;
@@ -19,8 +15,6 @@
 }
 
 .Panel {
-  // Narrow enough to leave the popup itself unobstructed, but it is the reviewer's window into a
-  // 99-entry list — let them widen it, and never let it eat a small viewport whole.
   width: 20rem;
   min-width: 14rem;
   max-width: 60vw;
@@ -116,7 +110,6 @@
   font-size: .9375rem;
 }
 
-// Three-way slice of the list by what has already been looked at: all / still to check / done.
 .Filter {
   display: flex;
   gap: .25rem;
@@ -182,8 +175,6 @@
   color: #fff;
 }
 
-// A sandbox's own switches and notes (the widget sandbox has a screenful): on a short screen they scroll in a box of
-// their own, and the list keeps room enough to pick from
 .Controls {
   min-height: 0;
   overflow-y: auto;
@@ -222,7 +213,6 @@
     }
   }
 
-  // checked off by the reviewer: still there, just out of the way
   &.Checked .ItemOpen {
     opacity: .45;
   }
@@ -286,7 +276,6 @@
   font-size: .875rem;
 }
 
-// * the wallet's chat cards over a plain wallpaper (story wallet/chatCards)
 .WalletChatCards {
   position: fixed;
   inset: 0;
@@ -307,7 +296,6 @@
   align-items: flex-start;
 }
 
-// * a message bubble with a TON address in it (mountWalletAddressMessage)
 .WalletAddressMessage {
   max-width: 22rem;
   padding: .5rem .75rem;

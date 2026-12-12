@@ -4,13 +4,6 @@ import {fileInMessage, loadWrapDocument} from '@/tests/helpers/wrapDocumentFixtu
 import I18n from '@lib/langPack';
 import type {MyDocument} from '@appManagers/appDocsManager';
 
-/*
- * A file's button is named by what a click on it does: "Open file" when the app opens it - a Markdown file in
- * Instant View, a medium the media viewer plays - and "Download file" when it is saved to the disk, which is the
- * case of most files (a PDF too large to read in the app among them). It was "Open file" for all of them (tweb#710).
- */
-
-// * the thumbnail of a medium is drawn by its own wrapper, and the worker proxy is not needed to build the file
 vi.mock('@components/wrappers/photo', () => ({default: async() => ({images: {}})}));
 vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
 // * whether the browser can show pages sized by CSS round(), which jsdom cannot tell: as each test says
@@ -30,7 +23,6 @@ beforeAll(async() => {
 });
 
 async function nameOf(doc: Omit<Partial<MyDocument>, 'mime_type'> & {mime_type: string}) {
-  // * as a file already in the cache: nothing to download before the click
   const element = await wrapDocument(fileInMessage(doc));
   document.body.append(element);
   return element.querySelector('.document-ico').getAttribute('aria-label');
@@ -58,7 +50,6 @@ describe('the button of a file in a message', () => {
     expect(await nameOf({_: 'document', id: '3', file_name: 'clip.mp4', mime_type: 'video/mp4', size: 1000, thumbs} as any)).toBe(
       I18n.format('AccDescr.OpenDocument', true, ['clip.mp4'])
     );
-    // * with no thumbnail it is a plain file in the message, and a click saves it
     expect(await nameOf({_: 'document', id: '4', file_name: 'clip.mp4', mime_type: 'video/mp4', size: 1000})).toBe(
       I18n.format('AccDescr.DownloadDocument', true, ['clip.mp4'])
     );
@@ -80,7 +71,6 @@ describe('the button of a file in a message', () => {
     );
   });
 
-  // * a PDF by its type is no Markdown text whatever its name: one too large to read downloads, as any other large PDF
   test('takes a PDF named as Markdown for a PDF', async() => {
     expect(await nameOf({_: 'document', id: '8', type: 'pdf', file_name: 'report.md', mime_type: 'application/pdf', size: 41 * 1024 * 1024})).toBe(
       I18n.format('AccDescr.DownloadDocument', true, ['report.md'])
@@ -99,7 +89,6 @@ describe('the button of a file in a message', () => {
     );
   });
 
-  // * sent as "some bytes", a file named .pdf is taken for what its name says; another name is not
   test.each([
     {file_name: 'report.pdf', label: 'AccDescr.OpenDocument' as const},
     {file_name: 'report.bin', label: 'AccDescr.DownloadDocument' as const}

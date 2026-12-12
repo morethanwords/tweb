@@ -69,10 +69,7 @@ export default async function renderToActualVideo({
 
   const owner = getOwner();
 
-  // Profile video avatars must stay within the server's spec — ≤30fps and ≤10s
-  // (official clients cap there). Without this a high-res 60fps source produces
-  // a 60fps file the server rejects, and a >10s source an over-long one. These
-  // back up the trim UI's reactive clamp so the produced clip is always valid.
+  // the server rejects a profile video over 30fps or 10s; backs up the trim UI's clamp
   const AVATAR_MAX_FPS = 30;
   const AVATAR_MAX_DURATION = 10;
   const minEncodeInterval = context.isVideoAvatarMode ? 1 / AVATAR_MAX_FPS : 0;
@@ -93,9 +90,7 @@ export default async function renderToActualVideo({
   const thumbnailCtx = thumbnailCanvas.getContext('2d');
 
   const thumbnailTime = videoThumbnailPosition * video.duration;
-  // The encode loop tracks clip-relative time (mediaTime - startTime), so the
-  // in-loop cover capture must compare against the clip-relative cover time;
-  // the out-of-loop fallback seeks the source video to `thumbnailTime` directly.
+  // The encode loop uses clip-relative time. The fallback seeks in source time.
   const thumbnailTimeInClip = thumbnailTime - startTime;
 
   let
@@ -110,7 +105,7 @@ export default async function renderToActualVideo({
   ;
 
   const canceledDeferred = deferredPromise<never>();
-  // swallow the rejection so it never becomes an unhandled rejection if nothing races it
+  // Cancellation can reject before anything races this promise, so attach a handler immediately.
   canceledDeferred.catch(noop);
 
   function throwIfCanceled() {
@@ -169,9 +164,7 @@ export default async function renderToActualVideo({
     });
 
     const codecAndBitrate = calcCodecAndBitrate(scaledWidth, scaledHeight, BITRATE_TARGET_FPS);
-    // Profile video avatars: clamp the bitrate so a ~10s clip stays under the
-    // server's profile-video size limit (~2MB). The generic editor bitrate
-    // (6-20 Mbps) would produce multi-MB files the server rejects/re-encodes.
+    // the server's profile-video limit is ~2MB; the generic 6-20 Mbps would exceed it
     if(context.isVideoAvatarMode) {
       const AVATAR_MAX_BITRATE = 1.5e6;
       codecAndBitrate.bitrate = Math.min(codecAndBitrate.bitrate, AVATAR_MAX_BITRATE);
@@ -245,7 +238,6 @@ export default async function renderToActualVideo({
     const currentTime = frameNo === 0 ? 0 : mediaTime - startTime;
     if(currentTime < lastTime) throw ThrowReason.TimeLoopback;
 
-    // Fill static frame with stickers frames
     if(hasAnimatedStickers) {
       const untilFrame = Math.round(currentTime * EXPECTED_FPS);
       for(let frame = Math.round(lastTime * EXPECTED_FPS) + 1; frame < untilFrame; frame++) {
@@ -260,8 +252,6 @@ export default async function renderToActualVideo({
 
     lastTime = currentTime;
 
-    // Avatar fps cap: skip encoding frames that fall within the same 1/30s slot
-    // as the previously encoded one (still advances the source frame-by-frame).
     if(frameNo !== 0 && currentTime - lastEncodedTime < minEncodeInterval - VIDEO_COMPARISON_ERROR) {
       return;
     }
@@ -274,7 +264,6 @@ export default async function renderToActualVideo({
       encoder
     });
 
-    // Save the thumbnail if it's more or less in the same frame as the current time
     if(!drewThumbnail && thumbnailTimeInClip - 0.5 / EXPECTED_FPS <= currentTime && currentTime <= thumbnailTimeInClip + 0.5 / EXPECTED_FPS) {
       drewThumbnail = true;
       thumbnailCtx.drawImage(resultCanvas, 0, 0, thumbnailCanvas.width, thumbnailCanvas.height);
@@ -323,7 +312,7 @@ export default async function renderToActualVideo({
 
     const delta = targetProgress - currentProgress;
 
-    if(delta < 0.0025) { // fourth of a percent
+    if(delta < 0.0025) {
       setProgress(targetProgress);
       return;
     }
@@ -337,7 +326,6 @@ export default async function renderToActualVideo({
 
   const preview = dontCreatePreview ? undefined : await runWithOwner(owner, () => generateVideoPreview({scaledWidth, scaledHeight}));
 
-  // * what the render made goes with it, whether it is done, cancelled or failed
   function release() {
     try {
       video.cancelVideoFrameCallback?.(frameCallbackId);
@@ -410,8 +398,6 @@ export default async function renderToActualVideo({
       video.pause();
       throwIfCanceled();
 
-      // const endrendering = performance.now();
-
       if(!drewThumbnail) {
         const deferred = deferredPromise<void>();
 
@@ -420,7 +406,7 @@ export default async function renderToActualVideo({
         }, {once: true});
         video.currentTime = thumbnailTime;
 
-        await raceCancel(Promise.race([deferred, delay(2_000)])); // just in case you know
+        await raceCancel(Promise.race([deferred, delay(2_000)]));
         throwIfCanceled();
 
         drawToTexture();
@@ -461,13 +447,6 @@ export default async function renderToActualVideo({
       release();
       reject(e === ThrowReason.Canceled || canceled ? ThrowReason.Canceled : e);
     }
-
-    // alert(JSON.stringify({
-    //   avg,
-    //   total: endrendering - startrendering,
-    //   frameNo,
-    //   duration: video.duration
-    // }, null, 2));
   });
 
   let result: MediaEditorFinalResultPayload;
@@ -484,28 +463,12 @@ export default async function renderToActualVideo({
     cancel: () => {
       if(canceled) return;
       canceled = true;
-      // unblock anything awaiting these so the pipeline aborts immediately
       canceledDeferred.reject(ThrowReason.Canceled);
       currentVideoFrameDeferred?.reject(ThrowReason.Canceled);
       encodingPausedDeferred?.resolve?.();
     },
     creationProgress
   };
-
-  // const div = document.createElement('div')
-  // div.style.position = 'fixed';
-  // div.style.zIndex = '1000';
-  // div.style.top = '50%';
-  // div.style.left = '50%';
-  // div.style.transform = 'translate(-50%, -50%)';
-  // const img = document.createElement('video')
-  // img.src = URL.createObjectURL(blob)
-  // img.controls = true
-  // img.autoplay = true
-  // img.loop = true
-  // img.style.maxWidth = '450px'
-  // div.append(img)
-  // document.body.append(div)
 }
 
 async function encodeAndMuxAudio(audioBuffer: AudioBuffer, onChunk: (chunk: EncodedAudioChunk, meta?: EncodedAudioChunkMetadata) => Promise<void>) {
@@ -514,7 +477,6 @@ async function encodeAndMuxAudio(audioBuffer: AudioBuffer, onChunk: (chunk: Enco
   const totalFrames = audioBuffer.length;
 
 
-  // Interleave audio for WebCodecs
   const interleaved = new Float32Array(totalFrames * numChannels);
   for(let ch = 0; ch < numChannels; ch++) {
     const channelData = audioBuffer.getChannelData(ch);
@@ -523,13 +485,13 @@ async function encodeAndMuxAudio(audioBuffer: AudioBuffer, onChunk: (chunk: Enco
     }
   }
 
-  // packets must be added sequentially (decode order + backpressure), but the encoder callback is sync
+  // The encoder's output callback is synchronous, so chain packet writes to preserve decode order and backpressure.
   let addChain: Promise<unknown> = Promise.resolve();
 
   const encoder = new AudioEncoder({
     output: (chunk, meta) => {
       addChain = addChain.then(() => onChunk(chunk, meta));
-      addChain.catch(noop); // the rejection still surfaces when the chain is awaited below
+      addChain.catch(noop);
     },
     error: (e) => console.error('AudioEncoder error:', e)
   });

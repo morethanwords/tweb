@@ -10,10 +10,6 @@ import makeSpyLogger from '@/tests/helpers/spyLogger';
 import {starsStatus} from '@/tests/helpers/starsBalance';
 import type {PaymentsStarsStatus, Photo, StarsTransaction} from '@layer';
 
-// The media a paid post unlocked is shown in the Stars history, and its file reference expires like any other. It is
-// renewed by asking for the transaction again (payments.getStarsTransactionsByID, tdlib's fileSourceStarTransaction):
-// with nothing to renew it, the media of an older purchase never loaded again.
-
 const MY_ID = (1 as UserId).toPeerId(false);
 const CHANNEL_ID = 77 as ChatId;
 const BOT_ID = (5 as UserId).toPeerId(false);
@@ -29,7 +25,6 @@ const transaction = (id: string, media: Photo.photo, options: Partial<StarsTrans
 
 const status = (...history: StarsTransaction[]): PaymentsStarsStatus => ({...starsStatus(100), history});
 
-// * what a download hands over when the server answers FILE_REFERENCE_EXPIRED: the bytes it used; the new ones, or why not
 const renew = (references: ReferencesStorage, bytes: number[]) => references.refreshReference(bytes).then(
   (renewed) => [...renewed],
   (err: ApiError) => err.type
@@ -42,7 +37,6 @@ function setup(answer: StarsTransaction) {
   const payments = new AppPaymentsManager();
   const log = makeSpyLogger();
 
-  // * what the server holds now: the transaction, its media with a fresh reference
   const asked: {method: string, params: any}[] = [];
   const invokeApiSingleProcess = vi.fn(async({method, params, processResult}: any) => {
     asked.push({method, params});
@@ -83,7 +77,6 @@ describe('the media of a Stars transaction', () => {
       method: 'payments.getStarsTransactionsByID',
       params: {peer: {_: 'inputPeerSelf'}, ton: undefined, id: [{_: 'inputStarsTransaction', pFlags: {refund: undefined}, id: 'tx1'}]}
     }]);
-    // * the very object a download reads its parts by
     expect(photos.getPhoto('bought')).toBe(stored);
     expect([...stored.file_reference]).toEqual([4, 5, 6]);
   });

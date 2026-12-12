@@ -35,12 +35,10 @@ const ResultSkeleton = (props: {height?: number}) => {
 
 export const Result = (props: {
   title: JSX.Element;
-  /** Reactive target language; refetches the translation when it changes */
   language: TranslatableLanguageISO;
   message?: Message.message;
   textWithEntities?: TextWithEntities;
   wireCaptionClick?: (div: HTMLElement) => void;
-  /** Protected text: no copy button */
   noCopy?: boolean;
 }) => {
   const {rootScope, wrapRichText} = useHotReloadGuard();
@@ -73,8 +71,6 @@ export const Result = (props: {
   let scrollableRef: HTMLDivElement, scrollableContextRef: ScrollableContextValue;
   const [skeletonHeight, setSkeletonHeight] = createSignal<number>();
 
-  // Remember the rendered height so the skeleton keeps the size of the previous result
-  // while re-translating (e.g. after switching the language)
   createEffect(() => {
     if(translation.state !== 'ready' && scrollableRef?.isConnected) {
       setSkeletonHeight(scrollableRef.clientHeight);

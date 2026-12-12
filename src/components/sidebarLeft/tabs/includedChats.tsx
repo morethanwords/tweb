@@ -31,7 +31,6 @@ const IncludedChats: Component = () => {
   let confirmBtn: HTMLElement;
   let selector: AppSelectPeers;
   let limit: number;
-  // * the chat types the picker offers, by their flags - a shared folder has none
   let details: {[flag: string]: {ico: Icon, icoFilled?: Icon, text: LangPackKey}};
   const dialogsByFilters: Map<MyDialogFilter, Set<PeerId>> = new Map();
 
@@ -55,7 +54,6 @@ const IncludedChats: Component = () => {
 
   const buildSelector = () => {
     confirmBtn.style.display = type === 'excluded' ? '' : 'none';
-    // title is set by the scaffold (function of payload.type)
 
     if(filter._ === 'dialogFilterChatlist') {
       details = {};
@@ -113,7 +111,6 @@ const IncludedChats: Component = () => {
     const _add = selector.add.bind(selector);
     selector.add = ({key, title, scroll}) => {
       const d = details[key];
-      // * the chat types chosen are not chats, and the limit is of chats
       const chatsCount = selector.getSelected().filter((key) => key.isPeerId()).length;
       if(chatsCount >= limit && addedInitial && !d) {
         showLimitPopup('folderPeers');

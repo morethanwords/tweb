@@ -1,24 +1,11 @@
 #!/bin/bash
 #
-# One queue for the heavy test runs of every checkout on this machine.
+# One queue for the heavy test runs of every checkout on this machine: a heavy run takes its workers out of one budget for the
+# whole machine (90% of the CPUs) and waits until they are free, instead of oversubscribing the CPU and failing on timeouts.
 #
-# A Playwright suite takes 75% of the CPUs and a full vitest run about as many
-# forks: sized for a machine that runs one of them at a time. When several
-# agents run suites at once, one per worktree, the CPU is oversubscribed a few
-# times over, every test runs that much slower, and the runs fail on their own
-# timeouts — a retry only adds to the load. So a heavy run first takes its
-# workers out of one budget for the whole machine (90% of the CPUs: a full run
-# and a narrowed one beside it) and waits until they are free: the runs go one
-# after another, each at full speed.
-#
-# A budget held is not a machine busy, though: a full run keeps its workers for
-# its whole life, and spends much of it waiting on animations and timers, or on
-# a few slow tests at its end, with most of the CPUs idle. (A full test:popups
-# here, 2026-12: 14 minutes, the first 4 with 1-4 of 32 CPUs idle and a load of
-# 70-110, the other 10 with 12-21 idle.) So a small run — of at most
-# TWEB_TEST_QUEUE_NARROWED workers, what a narrowed run gets — may start beside
-# the budget, out of turn, while the machine is measured idle: see "Beside the
-# budget" below.
+# A budget held is not a machine busy: a full run keeps its workers for its whole life with most CPUs idle (a full test:popups
+# here, 2026-12: 14 minutes, the first 4 with 1-4 of 32 CPUs idle and a load of 70-110, the other 10 with 12-21 idle), so a small
+# run of at most TWEB_TEST_QUEUE_NARROWED workers may start beside the budget, out of turn, while the machine is measured idle.
 #
 # The runs join on their own (scripts/testQueue.ts): a Playwright run waits in
 # its config's globalSetup for the workers it resolved to, a full vitest run
@@ -32,33 +19,10 @@
 # (macOS), and with TWEB_TEST_QUEUE=0.
 #
 # A Playwright run's servers are up before it asks for its turn: Playwright
-# starts its webServers before the globalSetup that waits. So the ~25 s the
+# starts its webServers before globalSetup, so the roughly 25 seconds the
 # sandbox suites' server takes to build its bundle are never spent holding
 # workers — but a waiting run keeps that server (6-7 GB) for as long as it waits.
 #
-# How the runs agree on the order, with no daemon:
-#   * The queue is a directory, tmp/test-queue/ of the main checkout, shared by
-#     every worktree (TWEB_TEST_QUEUE_DIR sets another, for trying the queue
-#     out; the tests also make up the machine's /proc and /sys under
-#     TWEB_TEST_QUEUE_ROOT). A run has one ticket file there: its number, how
-#     many workers it needs, what it is, and whether it waits or runs.
-#   * A small holder process keeps the ticket locked (flock) for exactly as long
-#     as the run lives. The kernel drops the lock when the holder dies, so a
-#     ticket nobody holds belongs to a run that is gone — finished, crashed,
-#     killed — and whoever looks next deletes it. A dead run never keeps its
-#     place.
-#   * Every read or change of the queue happens under one lock (.lock), and the
-#     numbers come from a counter under it: no two runs get the same number, and
-#     no two decide at once that it is their turn.
-#   * A run starts when it is the lowest-numbered waiting ticket and its workers
-#     fit in what the running ones leave. Strictly in order — but for the small
-#     runs beside the budget, below: quick runs never overtake a big one in the
-#     budget, so a full sweep is not starved.
-#   * A run started with TWEB_TEST_QUEUE_PRIORITY=1 — the full vitest run of a
-#     release build (build.js) — goes ahead of every waiting run, never ahead of
-#     a running one: it is next as soon as they leave its workers free. It takes
-#     a number below every ticket in the queue, so the script of every checkout,
-#     whatever its version, puts it first.
 #
 # Beside the budget (backfill). A waiting run of at most NARROWED workers starts
 # out of turn, its ticket marked BACKFILL=yes, when all of these hold:
@@ -125,11 +89,8 @@ else
   Q="$(dirname "$COMMON")/tmp/test-queue"
 fi
 mkdir -p "$Q" || die "cannot create $Q"
-# /proc and the cgroup mount — of a machine the tests make up, under TWEB_TEST_QUEUE_ROOT
 ROOT=${TWEB_TEST_QUEUE_ROOT:-} PROC=${TWEB_TEST_QUEUE_ROOT:-}/proc
-# whose CPUs and cgroup count: the run's, once wait_turn() knows its pid — it may be moved while it waits
 WHO=self
-# $1 = the count $2 from the environment, in decimal (08 is 8), or $3 when $2 is not one
 count() { if [[ ${2:-} =~ ^[0-9]+$ ]]; then printf -v "$1" '%d' $((10#$2)); else printf -v "$1" '%s' "$3"; fi; }
 # The budget counts nproc's CPUs, as it always has (OMP_NUM_THREADS sways it); what goes beside the budget counts
 # the machine's own, those /proc/stat lists.
@@ -141,14 +102,11 @@ count BUDGET "${TWEB_TEST_QUEUE_BUDGET:-}" $(( CPUS * 9 / 10 ))
 [ "$BUDGET" -ge 1 ] || BUDGET=1
 count NARROWED "${TWEB_TEST_QUEUE_NARROWED:-}" 4
 [ "$NARROWED" -ge 1 ] || NARROWED=4
-# runs beside the budget at once, and the workers they may take past it
 count BACKFILL_MAX "${TWEB_TEST_QUEUE_BACKFILL:-}" 2
-# the CPUs the budget leaves: TWEB_TEST_QUEUE_SLACK may take fewer, never more
 SLACK=$(( NCPU - BUDGET ))
 [ "$SLACK" -ge 0 ] || SLACK=0
 count SLACK_ASKED "${TWEB_TEST_QUEUE_SLACK:-}" "$SLACK"
 [ "$SLACK_ASKED" -gt "$SLACK" ] || SLACK=$SLACK_ASKED
-# what a worker of a run beside the budget is taken to need, see "Beside the budget" above
 CPU_PER_WORKER10=20 # tenths of a CPU
 MEM_PER_WORKER=1024 # MiB
 WINDOW=6            # seconds of CPU time the idle CPUs are averaged over
@@ -160,10 +118,8 @@ POLL=${TWEB_TEST_QUEUE_POLL:-2}
 lock() { exec 9>>"$Q/.lock" && flock -w 30 9; }
 unlock() { exec 9>&-; }
 tick() { printf -v NOW '%(%s)T' -1; }
-# AGE = how long ago $1 (epoch seconds) was
 age() { local s=$(( NOW - $1 )); printf -v AGE '%dm%02ds' $((s / 60)) $((s % 60)); }
 
-# a ticket's fields as a new one has them
 fresh() { NEED=1 LABEL='?' CHECKOUT='?' SINCE=$NOW STATE=waiting STARTED='' PRIORITY='' BACKFILL='' OWN_BUDGET=''; }
 
 # A ticket's fields into globals, and DESC = "#12 popups · rtl, 12 workers". Builtins only: every waiting
@@ -186,8 +142,6 @@ store() {
   printf '%s\n' "NEED=$NEED" "LABEL=$LABEL" "CHECKOUT=$CHECKOUT" "SINCE=$SINCE" "STATE=$STATE" ${STARTED:+"STARTED=$STARTED"} ${PRIORITY:+"PRIORITY=$PRIORITY"} ${BACKFILL:+"BACKFILL=$BACKFILL"} ${OWN_BUDGET:+"OWN_BUDGET=$OWN_BUDGET"} >"$1"
 }
 
-# The loaded ticket, a running one, counted: its workers into RESERVED (in the budget) or FILLED (beside it,
-# FILLED_RUNS runs), and AGE = how long it has run.
 count_running() {
   if [ "$BACKFILL" = yes ]; then
     FILLED=$(( FILLED + NEED )) FILLED_RUNS=$(( FILLED_RUNS + 1 ))
@@ -197,7 +151,6 @@ count_running() {
   age "${STARTED:-$NOW}"
 }
 
-# Delete the tickets whose holder is gone. Under the lock.
 reap() {
   local t
   for t in "$Q"/t-*; do
@@ -246,9 +199,6 @@ hold() {
   lock && rm -f "$t"
 }
 
-# IDLE10 = the idle CPUs, in tenths, over the last WINDOW seconds of /proc/stat; -1 until it has a sample that
-# old. Called once a poll: the samples are kept in SAMPLE_T (all the CPU time) and SAMPLE_I (the idle part),
-# oldest first, back to the newest one a window old. The time is the counters' own — 100 ticks a second a CPU.
 SAMPLE_T=() SAMPLE_I=() SAMPLE_W=0
 sample() {
   local k u n s i w q sq st total idle span
@@ -273,45 +223,32 @@ sample() {
   IDLE10=$(( (idle - SAMPLE_I[0]) * NCPU * 10 / (total - SAMPLE_T[0]) ))
 }
 
-# CG_DIR = this process's cgroup v2 directory, found through the mount table — a hybrid host mounts the hierarchy
-# at /sys/fs/cgroup/unified, a container's mount may start below the root /proc/self/cgroup counts from — and
-# CG_TOP, the mount's own directory; empty when there is none. Found again when the process has moved to another
-# cgroup (CG_REL, its path in /proc/self/cgroup), or its directory is gone.
 CG_REL=-
 cgroup_dir() {
   local line rel='' f root point best=''
   local -a m
   while IFS= read -r line; do [[ $line != 0::/* ]] || { rel=${line#0::}; break; }; done 2>/dev/null <"$PROC/$WHO/cgroup"
-  # A membership not to be read, or one outside what this process sees of the hierarchy (0::/..): a cgroup not
-  # found, whose limits are not taken for none — unlike no cgroup v2 at all (no 0:: line).
   [ -r "$PROC/$WHO/cgroup" ] || rel='?'
   case $rel/ in */../*) rel='?' ;; esac
-  # found already, and still there
   [ "$rel" != "$CG_REL" ] || [ -z "$CG_DIR" ] || [ ! -d "$CG_DIR" ] || return 0
   CG_REL=$rel CG_DIR='' CG_TOP=''
   [ -n "$rel" ] || return 0
-  # mountinfo: id, parent, device, the mount's root, its mount point, options, optional fields, -, type, …; the
-  # paths with their spaces and backslashes escaped (\040). Of the mounts that hold the cgroup, the one of the
-  # shallowest root shows the most of the limits above it.
   while read -ra m; do
     for (( f = 6; f < ${#m[@]}; ++f )); do [ "${m[f]}" != - ] || break; done
     [ "${m[f + 1]:-}" = cgroup2 ] || continue
     printf -v root '%b' "${m[3]%/}"; printf -v point '%b' "${m[4]%/}"
     [[ $rel/ == "$root"/* ]] && [ -d "$ROOT$point" ] || continue
+    # Prefer the mount with the shallowest root so the most ancestor limits are visible.
     [ -z "$CG_TOP" ] || [ ${#root} -lt ${#best} ] || continue
     best=$root CG_TOP=$ROOT$point
   done 2>/dev/null <"$PROC/$WHO/mountinfo"
   [ -z "$CG_TOP" ] || { CG_DIR=$CG_TOP${rel#"$best"}; CG_DIR=${CG_DIR%/}; }
-  # A mount of a subtree only (no cgroup namespace of its own) hides the limits above it: not found either.
+  # A subtree mount hides ancestor limits, so treat its cgroup limits as unknown.
   [ -z "$best" ] || CG_DIR=''
-  # a directory that is not there is a cgroup not found: its limits are not taken for none
   [ -d "$CG_DIR" ] || CG_DIR=''
   return 0
 }
 
-# The limits of this process's cgroup and of those above it, up to the mount's root (cgroup v2): CG_MEM = the
-# least memory they leave before a kill (memory.max) or throttling (memory.high), MiB, CG_CPUS = the fewest CPUs a
-# quota of theirs gives; -1 for none. CG_UNREAD = 1 when a limit is there but cannot be read: not taken for none.
 cgroup_limits() {
   local path max cur f
   CG_MEM=-1 CG_CPUS=-1 CG_UNREAD=0
@@ -319,7 +256,6 @@ cgroup_limits() {
   path=$CG_DIR
   [ -n "$path" ] || return
   while :; do
-    # a directory this process may not look into hides whatever limits it has
     [ -x "$path" ] || CG_UNREAD=1
     # memory.max kills past it, memory.high throttles: either is the end of the room
     for f in memory.max memory.high; do
@@ -342,10 +278,6 @@ cgroup_limits() {
   done
 }
 
-# Whether this process — and the run it stands for, whose processes it shares the CPUs and the cgroup with — may
-# use fewer CPUs than /proc/stat counts: an affinity or a cpuset (Cpus_allowed_list), a cgroup's quota. The idle
-# CPUs measured are then not its, so it never goes beside the budget. WHY says how. Asked at every poll: a waiting
-# run may be moved, or its quota lowered.
 confined() {
   local k v r list='' allowed=0
   local -a ranges
@@ -356,8 +288,6 @@ confined() {
   if [ "$allowed" -lt "$NCPU" ]; then
     WHY="it may run on $allowed of the $NCPU CPUs"
   elif [ -n "$CG_REL" ] && { [ -z "$CG_DIR" ] || [ "$CG_UNREAD" = 1 ]; }; then
-    # in a cgroup v2 whose directory no mount shows (a namespace of its own over its parent's mount), or one with a
-    # limit it cannot read: its limits are not taken for none
     WHY="its cgroup's limits cannot be read"
   elif [ "$CG_CPUS" -ge 0 ] && [ "$CG_CPUS" -lt "$NCPU" ]; then
     WHY="its cgroup's quota gives it $CG_CPUS of the $NCPU CPUs"
@@ -366,9 +296,6 @@ confined() {
   fi
 }
 
-# MEM_AVAIL and MEM_TOTAL, MiB, from /proc/meminfo; MEM_AVAIL no more than the memory limits of this process's
-# cgroups leave: a container's or a scope's limit comes long before the machine's. With `known`, the limits
-# cgroup_limits() read last: one decision weighs the CPUs and the memory of one reading.
 memory() {
   local k v
   MEM_AVAIL=0 MEM_TOTAL=0
@@ -383,20 +310,15 @@ memory() {
   [ "$CG_MEM" -lt 0 ] || [ "$CG_MEM" -ge "$MEM_AVAIL" ] || MEM_AVAIL=$CG_MEM
 }
 
-# Whether a run of the budget $1 may go beside the budget ahead of the run at the head of the queue: when the head
-# counts the same budget — or, its ticket made by an older copy, which names none, what such a copy counts: 3/4 of
-# the CPUs, the default before it was 9/10.
 head_admits() {
+  # A ticket without OWN_BUDGET comes from an older checkout whose default budget was 75%.
   if [ -n "$first_budget" ]; then [ "$1" = "$first_budget" ]; else [ "$1" = $(( NCPU * 3 / 4 )) ]; fi
 }
 
-# Whether the loaded ticket may start beside the budget, out of turn, with the queue as wait_turn() counted it;
-# if not, WHY says why. Under the lock.
 backfill_ok() {
   local cpus mem
   WHY=''
   if confined; then
-    # it waits in its turn from now on, and holds no one up
     BACKFILL=''
     store "$t"
   elif [ -n "$prio" ]; then
@@ -416,14 +338,11 @@ backfill_ok() {
     # never more than the slack, not even out of the budget's free workers: the head would wait for them
     WHY="the slack of $SLACK workers past the budget is taken"
   elif [ $((RESERVED + FILLED + NEED)) -gt "$NCPU" ]; then
-    # a checkout of a bigger budget may have taken more of the machine than this one's leaves
     WHY="all $NCPU CPUs are given out"
   elif [ "$IDLE10" -lt 0 ]; then
     WHY="the CPUs are being measured"
   else
-    # the workers of this run and of those that started too recently to show their load, plus a margin
     cpus=$(( (NEED + ramp) * CPU_PER_WORKER10 + NCPU * 10 / 8 ))
-    # the cgroup as confined() read it, at the start of this decision
     memory known
     mem=$(( MEM_TOTAL * 15 / 100 + (NEED + ramp) * MEM_PER_WORKER ))
     if [ "$IDLE10" -lt "$cpus" ]; then
@@ -442,7 +361,6 @@ wait_turn() {
   WHO=$pid
   while kill -0 "$pid" 2>/dev/null; do
     lock || die "the queue's lock has been held for 30 s"
-    # after the lock, which may have kept this run waiting: the idle CPUs as they are now
     sample
     reap
     tick
@@ -471,8 +389,6 @@ wait_turn() {
         fi
       fi
     done
-    # The first small run ahead that may go beside the budget: in what is left of the slack and of the machine's
-    # CPUs, and of the budget the head counts (unless it is the head) — one that cannot holds the others up no more.
     for x in "${!cand_num[@]}"; do
       [ $(( FILLED + cand_need[x] )) -le "$SLACK" ] && [ $(( RESERVED + FILLED + cand_need[x] )) -le "$NCPU" ] || continue
       [ "$first_num" = "${cand_num[x]}" ] || head_admits "${cand_budget[x]:-$BUDGET}" || continue
@@ -503,7 +419,6 @@ wait_turn() {
       return 0
     fi
     unlock
-    # said again when the queue ahead changes, or why this run cannot go beside the budget (its numbers aside)
     key="${keys[*]}"
     [ "$BACKFILL" != can ] || key+=" ${WHY//[0-9]/}"
     if [ "$key" != "$said" ] || [ $(( NOW - said_at )) -ge 60 ]; then

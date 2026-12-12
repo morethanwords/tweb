@@ -111,9 +111,8 @@ export function wrapFolderTitleInSpan(title: TextWithEntities.textWithEntities, 
   };
 }
 
-/** `rtl` - the title runs right to left, so a run of characters begins at its right end */
 export function highlightTextNodes(nodeGroups: HTMLElement[][], indicies: number[], rtl?: boolean) {
-  // * `styles.start` frames the left end of a run, `styles.end` the right one
+  // These CSS classes mark physical left and right edges, so glyph order reverses their use in an RTL title.
   const [firstCharClass, lastCharClass] = rtl ? [styles.end, styles.start] : [styles.start, styles.end];
   let acc = 0;
 

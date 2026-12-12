@@ -27,7 +27,6 @@ export default class TComposer {
 
   setDarkMode(enabled: boolean) {
     this.isDarkMode = enabled;
-    // full reset canvas due to clearing areas optimizations
     this.onResize();
   }
 
@@ -70,14 +69,13 @@ export default class TComposer {
 
       if(this.opts.graphStyle === 'line' || this.opts.graphStyle === 'step' || (this.opts.graphStyle === 'area' && zoomMorph > 0) || (this.opts.data.slave && state.slaveVisibility < 1) || (this.opts.data.master && state.masterVisibility < 1)) {
         if(pieChartAnimated) {
-          // for pie chart, need a little bit more region to clear, cause of outboard labels
+          // Pie chart labels extend beyond the graph's bounds and must be cleared with it.
           ctx.clearRect(dims.graph.l * dpi, (dims.graph.t - 18) * dpi, dims.graph.w * dpi, (dims.graph.h + 30) * dpi);
         } else {
           ctx.clearRect(dims.graph.l * dpi, dims.graph.t * dpi, dims.graph.w * dpi, dims.graph.h * dpi);
         }
       }
 
-      // hack, clear only edges
       if((this.opts.graphStyle === 'area' && zoomMorph === 0) || (this.opts.graphStyle === 'bar')) {
         ctx.clearRect(dims.graph.l * dpi, dims.graph.t * dpi, dims.graph.w * dpi, (settings.PADD[0] + 4) * dpi);
         ctx.clearRect(dims.graph.l * dpi, (dims.graph.t + padd[0]) * dpi, padd[3] * dpi, (dims.graph.h - padd[0] - padd[2]) * dpi);

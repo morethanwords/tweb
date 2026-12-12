@@ -200,14 +200,12 @@ function EditChatForm(props: {
     return isAdmin() && (isBroadcast() || !!linkedChatId());
   });
   const isMegagroup = () => !!channel()?.pFlags.megagroup;
-  // the server decides when a group is big enough to own a sticker set
   const showGroupStickers = createMemo(() => {
     return isMegagroup() && !!channelFull()?.pFlags?.can_set_stickers;
   });
   const showGroupEmojiPack = createMemo(() => {
     return isMegagroup() && canChangeInfo() && isAdmin();
   });
-  // the entry stays visible below the required level, badged and gated on apply
   const emojiPackRequiredLevel = () => props.data.appConfig.group_emoji_stickers_level_min ?? 0;
   const emojiPackLevelMissing = createMemo(() => {
     return (channel()?.level ?? 0) < emojiPackRequiredLevel();
@@ -367,9 +365,6 @@ function EditChatForm(props: {
     }
   });
 
-  // layer 229: the messages each new member is greeted with. A group's, or a channel's one is
-  // in (desktop's condition); the row says what a single one says, how many there are, or that
-  // there are none.
   const canManageWelcomeMessages = () => hasRights(chat(), 'manage_welcome_messages') &&
     (!isChannel() || !!channel()?.pFlags.megagroup || (isBroadcast() && !channel()?.pFlags.left));
   const [welcomePreview, setWelcomePreview] = createSignal<string | DocumentFragment | HTMLElement>();

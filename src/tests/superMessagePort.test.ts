@@ -75,7 +75,6 @@ class TestMessagePort extends SuperMessagePort<TestMethods, TestMethods, true> {
   }
 }
 
-// * the two ends of a channel
 function createPorts() {
   const ports = [new StructuredClonePort(), new StructuredClonePort()] as const;
   ports[0].peer = ports[1];
@@ -132,7 +131,6 @@ describe('SuperMessagePort structured-clone failures', () => {
   });
 
   test('answers a result nested deeper than cloning goes with a clone error, not with nothing', async() => {
-    // the clone of such a payload runs out of stack: a RangeError, not a DataCloneError, left the caller waiting
     const {client, worker} = createPair();
     worker.addEventListener('call', () => {
       let deep: object = {};
@@ -180,8 +178,6 @@ describe('SuperMessagePort structured-clone failures', () => {
   });
 });
 
-// * the origin's locks as the browser keeps them: a lock goes to its requests in turn, and a page that goes drops what
-// * it asked for, held or not. Here a page's request for a name is the first one, the other side's the next
 function stubLocks() {
   type Request = {name: string, isHeldBack: boolean, grant: () => void, drop: () => void};
   const held = new Map<string, Request>();
@@ -221,7 +217,6 @@ function stubLocks() {
   });
 
   return {
-    // * the page's requests wait, as they do while the page's thread is busy
     holdPagesGrants: () => grantsPages = false,
     grantPage: (name: string) => {
       const request = pending.find((request) => request.name === name);
@@ -239,8 +234,6 @@ class TabMessagePort extends TestMessagePort {
   }
 }
 
-// * a page as it connects: its port is the other side's at once, and the page asks for its lock then. `asWorker`: out of a
-// * page (no `window`), which asks for none of its own accord - before the locks are stubbed, which go with the globals
 function connectPage(asWorker?: boolean) {
   const [pagePort, otherPort] = createPorts();
 
@@ -286,7 +279,6 @@ describe('SuperMessagePort: a page that goes is detached', () => {
     const {other} = connectPage();
     locks.pageGone(locks.names()[0]);
 
-    // * a lock that has not shown among the origin's in 10 s is of a page gone, looked for once a second
     await vi.advanceTimersByTimeAsync(11_000);
     expect(other.sendPortsCount).toBe(0);
   });
@@ -324,8 +316,6 @@ describe('SuperMessagePort: a page that goes is detached', () => {
   });
 });
 
-// * A worker holds no lock for a port of its own accord, as a page does: the service worker's port, which leads to the
-// * MTProto worker it went to, is one it holds a lock for, so that the service worker knows when that worker has gone
 describe('SuperMessagePort: a worker that holds a lock for a port', () => {
   useFakeTimersAndStubs();
 
@@ -354,7 +344,6 @@ describe('SuperMessagePort: a worker that holds a lock for a port', () => {
     worker.holdLock(workerPort as any);
     await vi.advanceTimersByTimeAsync(0);
 
-    // * a newer port took its place
     worker.detachPort(workerPort as any);
     await vi.advanceTimersByTimeAsync(0);
     expect(locks.names()).toHaveLength(0);
@@ -365,7 +354,6 @@ describe('SuperMessagePort: a worker that holds a lock for a port', () => {
 describe('SuperMessagePort: a port one side closes', () => {
   test('is let go of by the other side too, and what waits on it there fails', async() => {
     const {client, worker, clientPort, workerPort} = createPair();
-    // * asked of the side that closes, through this port, and never answered
     client.addEventListener('call', () => new Promise(() => {}));
     let failedWith: string;
     worker.invoke('call', {kind: 'value', value: 'never answered'}, undefined, workerPort as any)
@@ -405,7 +393,6 @@ describe('SuperMessagePort: what is asked of whoever is there', () => {
     const answer = asking.invoke('call', {kind: 'value', value: 'asked'});
     await vi.waitFor(() => expect(askedFirst).toEqual(['asked']));
 
-    // * a port that came after it was asked, and the one it was asked of goes without answering
     asking.connect(toLater);
     asking.detachPort(toFirst as any);
 

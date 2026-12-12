@@ -1,8 +1,3 @@
-// * The server's clock in the tab (@stores/serverTime): the dates the server sends are compared with it, and it is
-// * this device's clock moved by the offset the worker found out - asked for once something reads it, and followed
-// * through every change the worker reports (`server_time_offset`), every account switch and every replacement of the
-// * tab's managers.
-
 import type * as Solid from 'solid-js';
 import type * as ServerTimeStore from '@stores/serverTime';
 import type {RootScope} from '@lib/rootScope';
@@ -14,7 +9,6 @@ import {SERVER_NOW as DEVICE_NOW, setDeviceClock} from '@/tests/helpers/deviceCl
 
 let rootScope: RootScope, store: typeof ServerTimeStore, solid: typeof Solid;
 
-/** A tab started anew, whose account's worker answers `getServerTimeOffset` with `answer` */
 async function startTab(answer?: () => Promise<number>) {
   vi.resetModules();
   // * the store's own instance of Solid: a fresh module graph has a reactive runtime of its own
@@ -24,7 +18,6 @@ async function startTab(answer?: () => Promise<number>) {
   store = await import('@stores/serverTime');
 }
 
-/** A tab started anew and read once, whose account's worker answers when the deferred returned is resolved */
 async function startTabAsking() {
   const answer = deferred<number>();
   await startTab(() => answer.promise);
@@ -32,7 +25,6 @@ async function startTabAsking() {
   return answer;
 }
 
-/** A tab started anew, read once, whose account's worker has answered with `offset` */
 async function startTabAnswered(offset: number) {
   await startTab(async() => offset);
   store.getServerTime();
@@ -103,13 +95,11 @@ describe('the server\'s clock in the tab', () => {
 
     rootScope.managers = {apiManager: {getServerTimeOffset: async() => 2 * HOUR}} as any;
     rootScope.dispatchEventSingle('account_switched', {from: 1, to: 2});
-    // * not the previous account's in the meantime
     expect(store.getServerTime()).toBe(DEVICE_NOW);
     await pause(0);
     expect(store.getServerTime()).toBe(DEVICE_NOW + 2 * HOUR);
   });
 
-  // * the popup sandbox puts its own managers in over a signed-in tab, and its fixtures are dated by the device's clock
   test('asks the managers put in instead of the account\'s, and the account\'s again once they are back', async() => {
     await startTabAnswered(HOUR);
     const account = rootScope.managers;

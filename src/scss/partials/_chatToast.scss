@@ -1,12 +1,7 @@
 @use "sass:string";
 @use "../shared" as *;
 
-// Toast docked just below the chat topbar — a .tooltip mounted on the .chat
-// element by showChatToast (@components/chat/chatToast).
 .chat-toast {
-  // --chat-padding-top = topbar header + page padding + floating pinned plates,
-  // so the toast lands at the top of the message area with a gap and never
-  // overlaps the header/pinned bars, tracking them dynamically.
   top: var(--chat-padding-top);
   left: 50%;
   display: flex;
@@ -24,14 +19,11 @@
   }
 
   &.tooltip {
-    // position:absolute (not the .tooltip default of fixed) anchors to
-    // #column-center — the same containing block as .topbar — so the gap above
-    // is consistent across breakpoints.
+    // absolute (not the .tooltip default of fixed): anchors to #column-center like .topbar, so the gap is the same at every breakpoint
     position: absolute;
     transform: translate(-50%, 0);
   }
 
-  // Rises into place while the tooltip parts fade in (only fades in, with reduced animations).
   &--fade.tooltip {
     &.mounted {
       transform: translate(-50%, -1rem);
@@ -46,9 +38,8 @@
     }
   }
 
-  // Slides down from behind the topbar: z-index 1 = same layer as .bubbles, so
-  // the toast paints above the messages (later sibling) but below the topbar
-  // (z-index:2), and the start position keeps it behind the topbar/plates.
+  // z-index 1 = the layer of .bubbles: the toast paints above the messages (later sibling) and below the topbar (z-index 2),
+  // and starts behind the topbar/plates
   &--slide.tooltip {
     z-index: 1;
 

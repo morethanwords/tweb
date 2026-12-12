@@ -1,11 +1,6 @@
 import pause from '@helpers/schedulers/pause';
 import deferred from '@/tests/helpers/deferred';
 
-/*
- * "Mark all as read" in the archive's menu stays out of the menu while the archive is being read, so that it is not
- * pressed twice: the second press would read every chat of the archive anew.
- */
-
 const mocks = vi.hoisted(() => ({
   markFolderAsRead: vi.fn(),
   unreadCount: 5

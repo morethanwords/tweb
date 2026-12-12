@@ -32,7 +32,6 @@ describe('Community profile routing', () => {
     expect(invokeApiSingleProcess).not.toHaveBeenCalled();
   });
 
-  // * a basic group's full chat asked anew after a change must not join the request sent before it
   it('asks a basic group\'s full chat anew, not by joining the request already in flight, when told to override', async() => {
     const chatId = 321 as ChatId;
     const invokeApiSingleProcess = vi.fn(async() => ({_: 'chatFull'}));

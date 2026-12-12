@@ -1,17 +1,9 @@
-// Without a service worker (none in the browser, ?noServiceWorker=1) the app runs on, only `apiManagerProxy` has no
-// `serviceMessagePort` - there is nothing there to tell. Turning the passcode on, changing it, off, or unlocking with
-// it tells the service worker too when there is one, and goes on without it when there is none: stopped half way,
-// turning it on left it on, with nothing encrypted and the plain copy of the auth keys left in localStorage - and
-// every unlock after it failed, the passcode taken for a wrong one. Nor is it waited for when its registration failed (the
-// script not loaded): the port is there, with nothing behind it to answer.
-
 const fakes = vi.hoisted(() => ({
   apiManagerProxy: {
     invoke: vi.fn(async(..._args: any[]): Promise<any> => undefined),
     invokeVoid: vi.fn(),
     changePasscodeInWorker: <T>(invoke: () => Promise<T>) => invoke(),
     serviceMessagePort: undefined as any,
-    // * whether a service worker is behind the port
     isServiceWorkerAttached: false,
     tellServiceWorker: (type: any, payload: any): Promise<unknown> => undefined
   },
@@ -54,7 +46,6 @@ import {storeBootSnapshot} from '@lib/bootSnapshot/lock';
 import {installWebLocks, removeWebLocks} from '@/tests/helpers/webLocks';
 
 const asked = () => fakes.apiManagerProxy.invoke.mock.calls.map(([type]) => type);
-/** Turning the passcode on, held at the worker's encryption of the accounts until `encrypted` is resolved. */
 async function enablePasscodeHeldAtWorker() {
   const encrypted = deferred();
   fakes.apiManagerProxy.invoke.mockImplementation(async(type: string) => type === 'toggleUsingPasscode' ? encrypted.promise : undefined);
@@ -64,7 +55,6 @@ async function enablePasscodeHeldAtWorker() {
   return {encrypted, enabling};
 }
 
-// * what turning the passcode on tells the worker, and the service worker when there is one
 const TURNING_ON = ['toggleCacheStorage', 'resetEncryptableCacheStorages', 'toggleUsingPasscode', 'toggleCacheStorage'];
 
 describe('the passcode without a service worker', () => {
@@ -145,8 +135,6 @@ describe('the passcode without a service worker', () => {
     expect(serviceMessagePort.invoke.mock.calls.map(([type]) => type)).toEqual(TURNING_ON);
   });
 
-  // * removed as the last step before, it stayed in localStorage when a step after the encryption did not finish (the
-  // * service worker failing, the tab closed), and nothing removed it with the passcode on
   test('the plain copy of the auth keys goes once the worker has the accounts encrypted, never before', async() => {
     fakes.apiManagerProxy.serviceMessagePort = {
       invoke: vi.fn(async(type: string) => {
@@ -172,7 +160,6 @@ describe('the passcode without a service worker', () => {
   });
 
   test('goes through when the service worker could not be registered: nothing waits for its answer', async() => {
-    // * the port as the registration leaves it then: made, with no service worker attached to it
     fakes.apiManagerProxy.serviceMessagePort = new ServiceMessagePort<true>();
     fakes.apiManagerProxy.isServiceWorkerAttached = false;
 
@@ -200,8 +187,6 @@ describe('the passcode without a service worker', () => {
     expect(told).toEqual(TURNING_ON);
   });
 
-  // * the chat lists kept in the clear for a quick start: deleted once the change was told to the tab, they stayed when
-  // * it never was (the tab closed, the service worker stalled), and one written meanwhile came back
   test('every account\'s boot snapshot goes before the worker is asked, and none is written until the change ends', async() => {
     installWebLocks();
     try {
@@ -212,7 +197,6 @@ describe('the passcode without a service worker', () => {
       const {encrypted, enabling} = await enablePasscodeHeldAtWorker();
       expect(storedBootSnapshots()).toEqual([null, null, null, null]);
       expect(getBootSnapshotEpoch()).not.toBe(madeBefore);
-      // * a tab writing one now, its record still in the clear
       expect(await storeBootSnapshot(1, '42', '{}', getBootSnapshotEpoch())).toBe(false);
 
       encrypted.resolve();

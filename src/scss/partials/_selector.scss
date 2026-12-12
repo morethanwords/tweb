@@ -37,7 +37,6 @@
 
     &-container {
       flex: 0 0 auto;
-      //flex: 1 1 auto;
       position: relative;
       max-height: 132px;
       overflow: hidden;
@@ -118,16 +117,6 @@
     &-alone {
       margin: 0;
     }
-
-    // &.hover-primary {
-    //   @include hover() {
-    //     background-color: var(--light-primary-color);
-    //   }
-
-    //   .selector-user-avatar-close {
-    //     display: none;
-    //   }
-    // }
 
     @include text-overflow();
 
@@ -241,9 +230,7 @@
     .sidebar-left-section {
       display: flex;
       flex-direction: column;
-      // height: 100%;
       min-height: 100%;
-      // overflow: hidden;
 
       &-content {
         position: relative;
@@ -280,7 +267,6 @@
     }
   }
 
-  // the round checkbox is painted over the row instead of being laid out in it
   $checkbox-inset: 1.125rem;
   $checkbox-size: 1.25rem;
 
@@ -293,9 +279,8 @@
     }
   }
 
-  // ...so the row has to keep its own content out of that lane, or a long subtitle runs
-  // under the checkbox. The lane stays reserved while the checkboxes are merely hidden,
-  // so nothing reflows when the selection brings them back.
+  // ...so the row keeps its content out of that lane, or a long subtitle runs under the checkbox; the lane stays reserved while
+  // the checkboxes are hidden, so nothing reflows when they come back
   .selector-row-with-checkbox {
     padding-inline-end: $checkbox-inset + $checkbox-size + .5rem;
   }
@@ -358,10 +343,6 @@
       color: var(--secondary-text-color);
       @include text-overflow(false);
     }
-
-    // .sidebar-left-section-name + & {
-    //   margin-top: 2rem;
-    // }
   }
 
   .dialogs-placeholder-canvas {
@@ -427,7 +408,6 @@
   }
 }
 
-// A picker — the search over a list that ends with its rows: the pick-user popup and what is built like it
 .selector-picker {
   .selector-search {
     &-section-container,

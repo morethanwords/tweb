@@ -17,7 +17,6 @@ import {createFullySelectedNodeDecorationPlugin} from '@components/chat/inputEdi
 function keepNodeSelectionInDOM(view: EditorView) {
   const {selection} = view.state;
   if(!(selection instanceof NodeSelection) || selection.$from.parent.inlineContent || !view.hasFocus()) return;
-  // where ProseMirror puts the ends of a node selection
   const anchor = view.domAtPos(selection.from, selection.from ? -1 : 1);
   const head = view.domAtPos(selection.to, -1);
   const domSelection = view.dom.ownerDocument.getSelection();

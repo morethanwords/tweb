@@ -1,34 +1,16 @@
-/*
- * Waves of soft radial blobs that swell with an audio level and keep wobbling gently while it is
- * quiet: the microphone button's (microphoneBlobs.ts) and a speaking participant's avatar's
- * (avatarBlobs.ts).
- *
- * tdesktop's model — Ui::Paint::RadialBlob / Blobs (lib_ui/ui/paint/blob.cpp, blobs.cpp) and the
- * BlobsWidget in ui/controls/call_mute_button.cpp — drawn with the curve math of telegram-react's
- * BlobDrawable.js, which is the blob Android draws too. Unlike those two, every step is scaled by
- * the frame time, so a 120 Hz screen does not run the waves twice as fast.
- */
-
 import {ColorRgb, mixColors} from '@helpers/color';
 import liteMode from '@helpers/liteMode';
 import {MAX_SPEED, MIN_SPEED, getBlobSpeed} from '@components/lineBlobDrawable';
 import easeOutBack from '@helpers/easing/easeOutBack';
 
 const FRAME_DURATION = 1000 / 60;
-// a level reaches what the analyser reported in this long (kLevelDuration)
 const LEVEL_DURATION = 100 + 500 * 0.33;
-// the blobs grow in and shrink away in this long (kBlobsScaleEnterDuration)
 const ENTER_DURATION = 400;
-// a state's colours cross-fade into the next one's (kSwitchStateDuration)
 const SWITCH_DURATION = 120;
-// how often the level is asked for; it eases between readings anyway
 const LEVEL_READ_INTERVAL = 50;
-// An audio level spans a quiet room (-50 dBFS) to someone close and loud (-10 dBFS); the waves
-// take that range, in decibels, as 0..1.
 const LEVEL_FLOOR_DB = -50;
 const LEVEL_RANGE_DB = 40;
 
-/** A linear level (a microphone's RMS, an RTP source's audioLevel) as the 0..1 the waves swell with. */
 export function getBlobsLevel(level: number) {
   if(!(level > 0)) {
     return 0;
@@ -69,7 +51,7 @@ export class RadialBlob {
 
     for(let i = 0; i < count; ++i) {
       this.generateSpeed(i);
-      this.generateNext(i); // the next values
+      this.generateNext(i);
       this.generateNext(i); // and, moved over, the current ones
     }
   }
@@ -97,7 +79,6 @@ export class RadialBlob {
     }
   }
 
-  /** Into a context already translated to the centre, with its fill style set. */
   public paint(context: CanvasRenderingContext2D, outerScale: number) {
     const scale = (this.minScale + (1 - this.minScale) * this.level) * outerScale;
     if(scale <= 0) {
@@ -117,7 +98,6 @@ export class RadialBlob {
       const l = segmentLength * (r1 + r2) / 2;
       const sin1 = Math.sin(a1), cos1 = Math.cos(a1);
       const sin2 = Math.sin(a2), cos2 = Math.cos(a2);
-      // (0, -r) rotated by the segment's angle, and its tangent handles
       if(!i) {
         context.moveTo(r1 * sin1, -r1 * cos1);
       }
@@ -135,11 +115,6 @@ export class RadialBlob {
   }
 }
 
-/**
- * One canvas of blobs: their level, their entrance and exit, their colours' cross-fade. A
- * subclass says what the blobs look like and paints them. The canvas animates only while the
- * waves are shown or on their way out.
- */
 export default abstract class GroupCallBlobs {
   public readonly canvas: HTMLCanvasElement;
   protected readonly context: CanvasRenderingContext2D;
@@ -164,11 +139,6 @@ export default abstract class GroupCallBlobs {
   private colorsStart = 0;
   private colorsKey: string;
 
-  /**
-   * @param options.size the canvas's side, in CSS pixels
-   * @param options.readLevel the level (linear, see getBlobsLevel) right now, read while the waves run
-   * @param options.onGone once the waves are hidden and their exit is over
-   */
   constructor(options: {
     blobs: RadialBlob[],
     size: number,
@@ -190,13 +160,10 @@ export default abstract class GroupCallBlobs {
     this.context = canvas.getContext('2d');
   }
 
-  /** The new fills for these colours (already mixed mid-fade). */
   protected abstract updateFills(colors: ColorRgb[]): void;
 
-  /** The blobs, into the context translated to the canvas's centre. */
   protected abstract paint(enter: number): void;
 
-  /** Every frame, with how far the waves are in (0 once they are gone). */
   protected onFrame(enter: number) {}
 
   protected switchColors(to: ColorRgb[]) {
@@ -204,14 +171,12 @@ export default abstract class GroupCallBlobs {
       return;
     }
 
-    // a switch caught mid-fade starts from where the fade got to
     this.colorsFrom = this.colorsTo ? this.getColors(performance.now()) : to;
     this.colorsTo = to;
     this.colorsStart = performance.now();
     this.schedule();
   }
 
-  /** The level to swell to, 0..1. */
   public setLevel(value: number) {
     const to = Math.min(1, Math.max(0, value));
     if(this.hidden || to === this.levelTo) {
@@ -229,7 +194,6 @@ export default abstract class GroupCallBlobs {
   }
 
   private applyHidden(hidden: boolean, now: number) {
-    // * the waves wobble and grow: decorative motion, which reduced animations go without
     hidden ||= !liteMode.isAvailable('motion');
     if(this.hidden === hidden) {
       return false;
@@ -273,7 +237,6 @@ export default abstract class GroupCallBlobs {
       return;
     }
 
-    // animations switched off while the waves run: they go, as hidden ones do
     this.applyHidden(this.hidden, now);
 
     let dt = now - this.lastTime;

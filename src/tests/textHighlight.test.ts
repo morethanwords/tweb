@@ -72,7 +72,6 @@ describe('findSearchSpans', () => {
   });
 
   it('falls back to a shorter prefix of a word, but not below half of it', () => {
-    // * "running" → "runnin" → "runni" → "runn" matches "runners"; "run" (3 < 4) is never tried
     expect(findSearchSpans('runners run', 'running')).toEqual([[0, 7]]);
     expect(findSearchSpans('runs and runes', 'running')).toEqual([]);
   });
@@ -116,7 +115,6 @@ describe('findQuoteSpan', () => {
   });
 
   it('takes the nearer of an exact quote and one that differs by a variation selector', () => {
-    // * a paragraph completes its emoji, a code block after it does not: the offset says which was quoted
     const text = '❤\ufe0f example\n❤ example';
     expect(findQuoteSpan(text, '❤\ufe0f example', 11)).toEqual([11, 20]);
     expect(findQuoteSpan(text, '❤\ufe0f example', 0)).toEqual([0, 10]);
@@ -184,7 +182,6 @@ describe('computeLineBoxes', () => {
   const origin = rect(100, 50, 400, 300);
 
   it('stretches glyph rects to the line height and unions the fragments of a line', () => {
-    // * two text nodes of one line (e.g. plain + <b>) 19px high in a 21px line, then a wrapped line
     const boxes = computeLineBoxes([rangeOf(rect(110, 51, 40, 19), rect(150, 51, 60, 19), rect(100, 72, 90, 19))], origin, 21);
     expect(boxes).toEqual([
       {left: 10, top: 0, width: 100, height: 21},
@@ -198,7 +195,6 @@ describe('computeLineBoxes', () => {
   });
 
   it('closes hairline gaps between consecutive lines and skips empty rects', () => {
-    // * a 21px line followed by a taller inline (24px) line: the half-leading estimate leaves 1.5px
     const boxes = computeLineBoxes([rangeOf(rect(100, 51, 50, 19), rect(100, 60, 0, 19), rect(100, 73, 50, 24))], origin, 21);
     expect(boxes).toHaveLength(2);
     expect(boxes[0].top + boxes[0].height).toBeCloseTo(boxes[1].top);
@@ -210,7 +206,6 @@ describe('computeLineBoxes', () => {
   });
 
   it('measures in the overlay\'s own pixels when an ancestor is scaled', () => {
-    // * the first test's text with the bubble at .8 of its size, as it zooms in when its chat opens
     const scaled = rect(100, 50, 320, 240);
     const at = (left: number, top: number, width: number, height: number) => rect(100 + left * .8, 50 + top * .8, width * .8, height * .8);
     const boxes = computeLineBoxes([rangeOf(at(10, 1, 40, 19), at(50, 1, 60, 19), at(0, 22, 90, 19))], scaled, 21, {x: .8, y: .8});
@@ -247,13 +242,12 @@ describe('computeNarrowing', () => {
     const t1 = line(1, 120, 180), t2 = line(2, 0, 90), t2b = line(2, 150, 40);
     const {ends, extra} = computeNarrowing(full, [t1, t2, t2b]);
     expect(ends).toEqual([
-      {left: 120, top: 21, width: 180, height: 0}, // * above → top edge of the first match
+      {left: 120, top: 21, width: 180, height: 0},
       t1,
       t2,
-      {left: 150, top: 63, width: 40, height: 0}, // * below → bottom edge of the last match above
+      {left: 150, top: 63, width: 40, height: 0},
       {left: 150, top: 63, width: 40, height: 0}
     ]);
-    // * the second match on line 2 has no line box to come from — it fades in on its own
     expect(extra).toEqual([t2b]);
   });
 });
@@ -264,7 +258,6 @@ describe('highlightText', () => {
     // * driven deterministically (the sweep timer is module-global, so this must come first)
     vi.useFakeTimers();
     vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => setTimeout(() => cb(0), 0));
-    // * jsdom has no layout, hence no client rects on ranges
     Range.prototype.getClientRects ??= () => [] as any as DOMRectList;
   });
 
@@ -410,9 +403,7 @@ describe('highlightText', () => {
     const overlay = element.firstElementChild as HTMLElement;
     expect(overlay.classList.contains('text-highlight-overlay')).toBe(true);
     expect(highlight.found).toBe(true);
-    // * the overlay never touches the highlight registry
     expect(registered('tg-search')).toEqual([]);
-    // * and is not part of the searchable text
     expect(extractText(element).text).toBe('boxed text');
 
     highlight.dispose();
@@ -421,7 +412,6 @@ describe('highlightText', () => {
   });
 
   it('paints the match straight away when the narrowing intro cannot animate', () => {
-    // * animations are off in this test (liteMode mock) — no intro, no transitions
     const element = html('<span>plain text</span>');
     const highlight = highlightText({container: element, match: {type: 'search', query: 'plain'}, lineBoxes: true, animateIn: true});
     const overlay = element.querySelector('.text-highlight-overlay');
@@ -432,7 +422,6 @@ describe('highlightText', () => {
   });
 
   it('finds its text again once a row moved to another list is reapplied', () => {
-    // * a row highlighted in a list built aside (a search group's draft), then put in the shown one
     const draft = document.createElement('div');
     const row = document.createElement('div');
     row.innerHTML = '<span>moved text</span>';
@@ -441,7 +430,6 @@ describe('highlightText', () => {
     const texts = () => registered('tg-search').map((range) => range.toString());
     expect(texts()).toEqual(['moved']);
 
-    // * the move collapses the live range, and the row's own observer sees nothing of it
     const list = html('');
     list.append(row);
     expect(texts()).toEqual(['']);
@@ -457,9 +445,9 @@ describe('highlightText', () => {
     expect(registered('tg-search').map((r) => r.toString())).toEqual(['gone']);
 
     element.remove();
-    vi.advanceTimersByTime(30e3); // * noticed as detached
+    vi.advanceTimersByTime(30e3);
     expect(registered('tg-search')).toHaveLength(1);
-    vi.advanceTimersByTime(30e3); // * still detached after the grace → released
+    vi.advanceTimersByTime(30e3);
     await Promise.resolve();
     expect(registered('tg-search')).toEqual([]);
     expect(CSS.highlights.size).toBe(0);

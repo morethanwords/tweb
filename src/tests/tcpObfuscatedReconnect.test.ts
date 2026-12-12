@@ -8,13 +8,6 @@ import TcpObfuscated from '@lib/mtproto/transports/tcpObfuscated';
 import FakeConnection from '@/tests/helpers/fakeConnection';
 import {registerInlineCrypto} from './api/inlineCrypto';
 
-// A socket is obfuscated with a stream cipher whose keys are made anew for
-// every connection, out of the 64 bytes that open it. Before a networker is
-// attached (the handshake of a permanent or a temporary key) the transport
-// keeps the requests it sent and sends them again once it has reconnected -
-// so what it sends there has to be encrypted for the new connection, or the
-// server reads noise and the handshake waits for an answer forever.
-
 registerInlineCrypto();
 
 // * a socket closing would otherwise send the controller pinging the real servers
@@ -22,7 +15,6 @@ vi.mock('@lib/mtproto/transports/controller', () => ({
   default: {setTransportOpened: () => {}, setTransportClosed: () => {}}
 }));
 
-// * the server's side of one connection: it takes its keys out of the opening 64 bytes
 function serverOf(connection: FakeConnection) {
   const [init, ...packets] = connection.sent;
   const reversed = init.slice().reverse();
@@ -49,7 +41,6 @@ async function open(connection: FakeConnection) {
   await waitFor(() => connection.sent.length >= 1);
 }
 
-// * the connection drops before the answer comes, and the transport opens another one
 async function dropAndReopen(connection: FakeConnection) {
   connection.dispatchEvent('close');
   await waitFor(() => FakeConnection.instances.length === 2);
@@ -61,7 +52,6 @@ async function dropAndReopen(connection: FakeConnection) {
 const request = new Uint8Array([...Array(40)].map((_, i) => i + 1));
 const response = new Uint8Array([...Array(24)].map((_, i) => 200 + i));
 
-// * the server reads the request on `connection`, and its answer is the one the request gets
 async function expectAnsweredOn(connection: FakeConnection, answered: Promise<Uint8Array>) {
   const server = serverOf(connection);
   expect(server.received).toEqual([request]);
@@ -72,7 +62,6 @@ async function expectAnsweredOn(connection: FakeConnection, answered: Promise<Ui
 
 function makeTransport() {
   FakeConnection.instances.length = 0;
-  // * no networker: a plain request waits for the answer the way the authorizer's do
   const transport = new TcpObfuscated(FakeConnection, 2, 'wss://test', '-test', 0);
   return {transport, first: FakeConnection.instances[0]};
 }
@@ -101,7 +90,6 @@ describe('a plain request over an obfuscated socket that reconnects', () => {
     const {transport, first} = makeTransport();
     await open(first);
 
-    // * the encryption of the request is answered only once the next connection is open
     const held = deferredPromise<void>();
     const invokeCryptoNew = cryptoMessagePort.invokeCryptoNew.bind(cryptoMessagePort);
     let holding = true;
@@ -123,7 +111,6 @@ describe('a plain request over an obfuscated socket that reconnects', () => {
 
     held.resolve();
     await waitFor(() => second.sent.length >= 2);
-    // * a little longer, for anything else that would follow it
     await pause(50);
 
     expect(first.sent.length).toBe(1);
@@ -133,9 +120,6 @@ describe('a plain request over an obfuscated socket that reconnects', () => {
   });
 });
 
-// The browser inflates a message before the transport sees it (permessage-deflate), so a few KB on the wire can be a
-// packet of tens of MB, deobfuscated, decrypted and parsed whole before it is known to be genuine. One longer than any
-// the server sends is not read, and the connection it came over is made anew.
 describe('a packet longer than any the server sends', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -150,7 +134,6 @@ describe('a packet longer than any the server sends', () => {
     answered.then(() => settled = true, () => settled = true);
     await waitFor(() => first.sent.length === 2);
 
-    // * an answer of the key exchange is under 1 KB
     first.dispatchEvent('message', new ArrayBuffer(64 * 1024));
     await pause(20);
     expect(settled).toBe(false);
@@ -170,14 +153,12 @@ describe('a packet longer than any the server sends', () => {
     transport.networker = {onTransportData, onTransportOpen: () => {}, setConnectionStatus: () => {}} as any;
     await open(first);
 
-    // * (a file part is 1 MB: decrypted here in JS, that would take long)
     const part = new Uint8Array(128 * 1024).fill(7);
     serverOf(first).answer(part);
     await waitFor(() => onTransportData.mock.calls.length === 1);
     expect(onTransportData.mock.calls[0][0]).toEqual(part);
     expect(FakeConnection.instances.length).toBe(1);
 
-    // * what would be deobfuscated of it is only noted
     const decoded: number[] = [];
     const invokeCryptoNew = cryptoMessagePort.invokeCryptoNew.bind(cryptoMessagePort);
     vi.spyOn(cryptoMessagePort, 'invokeCryptoNew').mockImplementation(((payload: any) => {
@@ -201,7 +182,6 @@ describe('a packet longer than any the server sends', () => {
 });
 
 describe('a socket that is still connecting when the transport lets go of it', () => {
-  // * it would open later with nobody to hear it, and stay open for good
   test.each([
     ['is destroyed', (transport: TcpObfuscated) => transport.destroy()],
     ['reconnects', (transport: TcpObfuscated) => transport.forceReconnect()],

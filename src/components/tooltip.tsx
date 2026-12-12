@@ -23,8 +23,7 @@ export default function showTooltip({
   onClose,
   icon,
   auto,
-  // Mount into the active window's body so a tooltip shown while the client is popped out renders in
-  // the Document PiP window. Falls back to the main body when not popped out — same as before.
+  // Mount into the active window's body: the tooltip must render in the Document PiP window when popped out.
   mountOn = getOverlayRoot(),
   relative,
   absolute,
@@ -47,11 +46,9 @@ export default function showTooltip({
   auto?: boolean,
   mountOn?: HTMLElement,
   relative?: boolean,
-  // Position absolutely within `mountOn` (a positioned ancestor) instead of `fixed` to the viewport, so
-  // the tooltip scrolls with its anchor and is clipped by the scroll container rather than floating over
-  // fixed chrome (topbar). `mountOn` must be the offset parent (e.g. the bubble the tooltip anchors to).
+  // Absolute within `mountOn` (the offset parent) instead of viewport-fixed, so the tooltip scrolls with its anchor.
   absolute?: boolean,
-  lighter?: boolean, // When opening a tooltip in dark mode on a surface
+  lighter?: boolean,
   useOverlay?: boolean
 }) {
   const containerRect = !relative && container.getBoundingClientRect();
@@ -65,7 +62,6 @@ export default function showTooltip({
 
     const verticalOffset = 12;
     const getTopAbove = (rect: DOMRect) => (centerVertically ? elementRect.top + elementRect.height / 2 : elementRect.top) - rect.height - verticalOffset + offsetY;
-    // * above, unless the window has no room for it there (an address of many lines over something at the top): below
     const placement = createMemo(() => {
       const rect = getRect();
       return vertical === 'top' && rect && !relative && getTopAbove(rect) < 0 ? 'bottom' : vertical;
@@ -76,7 +72,6 @@ export default function showTooltip({
         'max-width': Math.min(containerRect.width - paddingX * 2, 320) + 'px'
       };
 
-      // when anchored inside `mountOn`, switch to absolute so the tooltip travels with the scroll
       if(absolute) css.position = 'absolute';
 
       const rect = getRect();
@@ -84,7 +79,6 @@ export default function showTooltip({
         return css;
       }
 
-      // everything below is computed in viewport space, then shifted into `mountOn`'s frame for absolute mode
       const mountLeft = absolute ? mountRect.left : 0;
       const mountTop = absolute ? mountRect.top : 0;
 

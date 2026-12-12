@@ -4,13 +4,8 @@ import getDialogIndex from '@appManagers/utils/dialogs/getDialogIndex';
 import {inputPeerUser} from '@/tests/helpers/dialogFilter';
 import {makeMonoforumDialog, makeMonoforumDialogsStorage, makeSavedDialogsResult} from '@/tests/helpers/monoforumDialogs';
 
-// The threads of a channel's direct messages are paged by their index: the next page starts after the last thread of
-// the one before (`AutonomousDialogListBase`, the thread picker). Two threads whose last messages came in one second
-// are still two places in the list: a page that ends on one of them goes on with the other.
-
 const parentPeerId = (1000 as ChatId).toPeerId(true);
 const [first, second, third, fourth] = [1, 2, 3, 4].map((userId) => (userId as UserId).toPeerId(false));
-// * thread -> its top message; the second and the third were written in one second
 const topMessages = new Map([[first, 40], [second, 31], [third, 30], [fourth, 10]]);
 const dates = new Map([[40, 1000], [31, 900], [30, 900], [10, 800]]);
 
@@ -41,7 +36,6 @@ describe('monoforum dialogs: threads of one second', () => {
     const firstPage = await storage.getDialogs({parentPeerId, limit: 2});
     expect(firstPage.dialogs.map((dialog) => dialog.peerId)).toEqual([first, second]);
 
-    // * where the list goes on from: the lowest index of the page
     const offsetIndex = Math.min(...firstPage.dialogs.map((dialog) => getDialogIndex(dialog, 'index_0')));
     const secondPage = await storage.getDialogs({parentPeerId, limit: 2, offsetIndex});
     expect(secondPage.dialogs.map((dialog) => dialog.peerId)).toEqual([third, fourth]);
@@ -49,7 +43,6 @@ describe('monoforum dialogs: threads of one second', () => {
 
   test.each([
     ['', topMessages, dates],
-    // * the ids of the two stand across 65536
     [' across 65536', new Map([[first, 65540], [second, 65537], [third, 65535], [fourth, 10]]), new Map([[65540, 1000], [65537, 900], [65535, 900], [10, 800]])]
   ])('they stand in the order the server gives them, by their last message%s', async(_, topMessages, dates) => {
     const storage = setup(topMessages, dates);

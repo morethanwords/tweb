@@ -1,9 +1,3 @@
-/*
- * An incoming call request older than the ring window is over and is not rung for (tdesktop "Ignoring too old call",
- * calls_instance.cpp, by the server-synced `base::unixtime::now()`). The tab weighs the request's age by the device's
- * clock (CallsController.isIncomingCallRequestPlausible), so the request's date is the device's too, as a message's
- * is: by the server's, a device clock ahead by more than the window dropped every incoming call.
- */
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
 vi.mock('@appManagers/appTabsManager', () => ({default: {getTabs: vi.fn(() => [])}}));
@@ -23,7 +17,6 @@ const SERVER_NOW = 1_800_000_000;
 function makeManager(deviceAheadBy: number) {
   vi.useFakeTimers({now: (SERVER_NOW + deviceAheadBy) * 1000});
   const timeManager = new TimeManager();
-  // * as the server has told it
   timeManager.applyServerTime(SERVER_NOW);
   return makeCallsManager({timeManager}).manager;
 }

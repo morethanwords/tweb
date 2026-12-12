@@ -58,19 +58,6 @@ export class InputFieldCorrected extends InputField {
   }) {
     super(options);
 
-    // const handleIncomplete = (t?: any) => {
-    //   if(
-    //     (!lastTransformed.value && t) ||
-    //     lastTransformed.meta.autocorrectComplete ||
-    //     lastTransformed.meta.error ||
-    //     optional
-    //   ) {
-    //     return;
-    //   }
-
-
-    // };
-
     this.input.addEventListener('keydown', this.onKeyDown);
     this.input.addEventListener('input', this.onInput);
     this.input.addEventListener('blur', this.onBlur);
@@ -101,7 +88,7 @@ export class InputFieldCorrected extends InputField {
       }
     }
 
-    this.validateNew(transformedValue, {ignoreIncomplete: true/* !result.meta.autocorrectComplete */});
+    this.validateNew(transformedValue, {ignoreIncomplete: true});
 
     this.options.onChange?.(result);
   };
@@ -215,8 +202,8 @@ export type PaymentsNativeParams = {
   need_country?: boolean,
   need_zip?: boolean,
   need_cardholder_name?: boolean,
-  publishable_key?: string, // stripe
-  public_token?: string, // smartglocal
+  publishable_key?: string,
+  public_token?: string,
   gpay_params: string,
   tokenize_url?: string
 };
@@ -226,7 +213,6 @@ import {Component, createSignal, onCleanup, onMount, Show} from 'solid-js';
 import {Dynamic} from 'solid-js/web';
 import rootScope from '@lib/rootScope';
 
-// * longer than any payment method's name
 const PAGE_TITLE_MAX_LENGTH = 64;
 
 const NATIVE_SUPPORTED = (paymentForm: PaymentsPaymentForm.paymentsPaymentForm, method?: PaymentFormMethod) =>
@@ -244,11 +230,8 @@ export default function showPaymentCardPopup(options: {
   const [show, setShow] = createSignal(false);
   const [payDisabled, setPayDisabled] = createSignal(true);
   const isNative = NATIVE_SUPPORTED(paymentForm, method);
-  // only the native form has a pay button of its own; the webview submits on its own side
   let onPay: () => Promise<void>;
-  // Whichever branch below applies defines the body; the popup instantiates it under its own owner.
   let Content: Component;
-  // * the card number, unless the saved card fills it in
   let focusField: HTMLElement;
 
   // * an answer that comes to a closed popup — a card tokenized, a provider's page submitting — is not the user's
@@ -262,8 +245,6 @@ export default function showPaymentCardPopup(options: {
     });
 
     telegramWebView.addEventListener('payment_form_submit', (data) => {
-      // * the page's own JSON: the method is shown by its title on one line, so credentials with no title to
-      // * show for them do not become the method, and a title is never longer than a method's name
       const title = typeof(data?.title) === 'string' ? limitSymbols(data.title, PAGE_TITLE_MAX_LENGTH) : '';
       if(closed || !title || !isObject(data.credentials)) {
         return;
@@ -346,7 +327,7 @@ export default function showPaymentCardPopup(options: {
       },
       onChange: (transformed) => {
         setBrandIcon(detectUnifiedCardBrand(transformed.value));
-        cvcInputField.update(); // format cvc
+        cvcInputField.update();
       }
     });
 
@@ -373,7 +354,6 @@ export default function showPaymentCardPopup(options: {
       } : validateCardExpiry
     });
 
-    // handle autocomplete: 01/2345 -> 01/45
     expireInputField.input.addEventListener('input', () => {
       let value = expireInputField.value;
       if(value.length < 5) {
@@ -396,7 +376,6 @@ export default function showPaymentCardPopup(options: {
       autocomplete: 'cc-csc',
       name: 'cvc',
       formatMethod: () => cardFormattingPatterns.cardCvc(cardInputField.value)
-      // validateMethod: (...args) => _5AH3.a.cardCvc(cardInputField.value)(...args)
     });
 
     const passwordHelpers = new PasswordInputHelpers(cvcInputField.container, cvcInputField.input as HTMLInputElement);
@@ -414,7 +393,6 @@ export default function showPaymentCardPopup(options: {
         if(!inputField.value && e.key === 'Backspace') {
           const previousInputField = switchFocusOrder[switchFocusOrder.indexOf(inputField) - 1];
           if(previousInputField) {
-            // previousInputField.value = previousInputField.value.slice(0, -1);
             placeCaretAtEnd(previousInputField.input, true);
           }
         }
@@ -446,7 +424,6 @@ export default function showPaymentCardPopup(options: {
       }
     });
 
-    // let saveCheckboxField: CheckboxField;
     const {countryInputField, postcodeInputField} = createCountryZipFields(nativeParams.need_country, nativeParams.need_zip);
     const hasBilling = !!(nativeParams.need_country || nativeParams.need_zip);
 
@@ -502,7 +479,6 @@ export default function showPaymentCardPopup(options: {
         save: savePaymentInformation
       };
 
-      // The provider's answer, or nothing when it could not be reached: the popup stays open either way.
       const tokenize = async(url: string, init: RequestInit): Promise<any> => {
         try {
           const response = await fetch(url, init);
@@ -525,7 +501,6 @@ export default function showPaymentCardPopup(options: {
           ['exp_year', data.expiryYear],
           ['cvc', data.cvc],
           ['address_zip', data.zip],
-          // Stripe takes the country's code, the field shows its name
           ['address_country', countryInputField?.getSelected().country?.iso2 || data.country],
           ['name', data.cardholderName]
         ] as const) {
@@ -546,7 +521,6 @@ export default function showPaymentCardPopup(options: {
         });
 
         if(!json.id) {
-          // a card Stripe refused points at its field; the reason is Stripe's own words, meant for the payer
           const {type, code, message} = json.error || {} as typeof json.error;
           const field = ({
             invalid_number: cardInputField,

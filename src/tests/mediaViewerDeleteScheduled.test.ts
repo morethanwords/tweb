@@ -5,11 +5,6 @@ import {stubBrowserGlobals} from '@/tests/helpers/browserGlobals';
 const showDeleteMessagesPopup = vi.hoisted(() => vi.fn());
 vi.mock('@components/popups/deleteMessages', () => ({default: showDeleteMessagesPopup}));
 
-/**
- * A scheduled message and a published one are numbered apart, and the same number can be both. Deleted from the media
- * viewer opened on the scheduled ones, a message is taken from the queue - never the published message of its number.
- */
-
 const CHANNEL_ID = (5 as ChatId).toPeerId(true);
 
 let AppMediaViewer: typeof import('@components/mediaViewer').default;
@@ -29,7 +24,6 @@ async function deleteFromViewer(isScheduled: boolean) {
 
 beforeAll(async() => {
   stubBrowserGlobals();
-  // * what the viewer's imports load on their own (language data, emoji) is not this test's business
   vi.stubGlobal('fetch', vi.fn(async() => new Response('', {status: 404})));
   // * the viewer's module graph is large: transforming it the first time takes a while
   ({default: AppMediaViewer} = await import('@components/mediaViewer'));

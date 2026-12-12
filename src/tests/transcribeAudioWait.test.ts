@@ -3,9 +3,6 @@ import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {Message} from '@layer';
 import withTimeout from '@helpers/schedulers/withTimeout';
 
-// A round video's transcription waits for the update that brings the finished text. A request that
-// fails without one — a flood wait, the network — fails the wait as well: nothing else would end it.
-
 const peerId = (42 as UserId).toPeerId(false);
 
 function setup(fail: (processError: (error: ApiError) => any) => Promise<any>) {

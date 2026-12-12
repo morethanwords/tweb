@@ -1,7 +1,5 @@
 #!/bin/sh
-#
-# Runs every system over the test set, scores them and writes summary.md
-# (README.md next to this script). Steps whose output exists are skipped.
+# Steps whose output exists are skipped.
 #
 # usage: sh scripts/noise-suppression-eval/run.sh [work dir]
 #   RNNOISE_WASM     the RNNoise build to evaluate (default: src/vendor/rnnoise/rnnoise.wasm)
@@ -23,8 +21,6 @@ rnnoise() {
   node --no-warnings "$HERE/run_rnnoise.mjs" "$WASM" "$WEIGHTS" "$1" "$2"
 }
 
-# Clip by clip, each from a fresh state: RNNoise, and DeepFilterNet3 as the
-# reference for a stronger model.
 for subset in clean mix vb; do
   [ -d "out/rnnoise/$subset" ] || rnnoise "testset/$subset/noisy" "out/rnnoise/$subset"
   if [ ! -d "out/dfn3/$subset" ]; then
@@ -33,9 +29,6 @@ for subset in clean mix vb; do
   fi
 done
 
-# As a microphone delivers it, clips back to back: through Chromium's own
-# noise suppression (a fake capture device, in real time), RNNoise alone, and
-# RNNoise after Chromium's suppression.
 for subset in clean mix vb; do
   [ -f "stream/$subset.0.wav" ] || "$PYTHON" -I "$HERE/stream.py" "$WORK" build "$subset" 6
 done

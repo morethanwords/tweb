@@ -4,11 +4,7 @@ export default function attachGrabListeners(element: HTMLElement,
   onStart: (position: GrabEvent) => void,
   onMove: (position: GrabEvent) => void,
   onEnd?: (position: GrabEvent) => void) {
-  // The grab MOVE/END track on `element.ownerDocument`, not the global `document`: while the client is
-  // popped into a Document PiP window the element lives in THAT document, so a main-`document` move/up
-  // listener never fires there and the drag (RangeSelector sliders — volume, seek bar — colorPicker,
-  // etc.) sticks. ownerDocument is the element's current window and can't change mid-drag.
-  // * Mouse
+  // Move/end track `element.ownerDocument`, not the global `document`: in a Document PiP window a main-document listener never fires and the drag sticks.
   const onMouseMove = (event: MouseEvent) => {
     onMove({x: event.pageX, y: event.pageY, event});
   };
@@ -34,7 +30,6 @@ export default function attachGrabListeners(element: HTMLElement,
 
   element.addEventListener('mousedown', onMouseDown, {once: true});
 
-  // * Touch
   const onTouchMove = (event: TouchEvent) => {
     event.preventDefault();
     onMove({x: event.touches[0].clientX, y: event.touches[0].clientY, isTouch: true, event});

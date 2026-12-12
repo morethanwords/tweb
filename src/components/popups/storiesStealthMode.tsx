@@ -18,8 +18,6 @@ export default async function showStoriesStealthModePopup(props: {
   const isPremium = usePremium();
 
   const stealthMode = await rootScope.managers.appStoriesManager.getStealthMode();
-  // * its dates are the server's: now by the server's clock, set right while the popup is open too - and the button made
-  // * anew then, a cooldown it leaves behind gone with its timer
   const getLeftCooldown = () => (stealthMode.cooldown_until_date || 0) - getServerTime();
 
   const getButton = (): FeatureDetailsButton => {

@@ -4,10 +4,6 @@ import pause from '@helpers/schedulers/pause';
 import collectUnhandledRejections from '@/tests/helpers/collectUnhandledRejections';
 import {makeFileSendingManager, peerId} from '@/tests/helpers/messageSending';
 
-// A file whose upload stops - cancelled, or failed - takes its message away with it (the upload's own catch calls the
-// send off): nothing marks the message failed after that, which would write it back into the chat's storage, and the
-// tab's copy of it, as a message that is no longer there.
-
 function setup() {
   const upload = Object.assign(deferredPromise<any>(), {addNotifyListener: vi.fn()});
   const pendingByRandomId: {[randomId: string]: any} = {};
@@ -40,7 +36,6 @@ describe('a file whose upload stops', () => {
   ])('%s: its message is called off and nothing marks it failed after that', async(_name, type) => {
     const {manager, upload, cancelPendingMessage, onMessagesSendError} = setup();
 
-    // * the send's own chain on the stopped upload is left unhandled, as before: only its reason may show up
     const unhandled = await collectUnhandledRejections(async() => {
       await manager.sendFile({peerId, file: new File(['x'], 'a.txt')});
       upload.reject({type});

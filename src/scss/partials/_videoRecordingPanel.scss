@@ -2,11 +2,6 @@
 @use "../variables" as *;
 @use "chatVariables" as *;
 
-// Screen-centered, transparent stage mounted on <body>. No dim layer — the only
-// thing visible is the round preview, lifted off the chat with a drop shadow.
-// pointer-events:none so it never intercepts clicks (the recording controls
-// live in the chat input, exactly like voice). Shown only while a --recording /
-// --paused mode class is present.
 .video-recording-stage {
   position: fixed;
   inset: 0;
@@ -26,9 +21,8 @@
     transition: opacity .2s ease, visibility 0s linear 0s;
   }
 
-  // * for a reply to a story: as high as the stories viewer (z-index 4, stories/viewer.module.scss) and
-  // * popups — mounted after the viewer, it stands over it, and a popup opened later (discarding the
-  // * recording) stands over it in turn
+  // for a reply to a story: as high as the stories viewer (z-index 4) and popups; mounted after the viewer it stands over it, and a
+  // popup opened later (discarding the recording) stands over it in turn
   &--over-stories {
     z-index: 4;
   }
@@ -42,9 +36,8 @@
   box-shadow: 0 8px 40px rgba(0, 0, 0, .6), 0 0 0 1px rgba(255, 255, 255, .04);
   max-width: 90vw;
   max-height: 70vh;
-  // The stage is pointer-events:none (click-through); re-enable on the circle
-  // so clicking the preview is caught by the recording dismiss-guard and does
-  // NOT trigger the discard confirmation (the rest of the screen still does).
+  // The stage is click-through; re-enable the circle so a click on the preview is caught by the recording dismiss-guard and does
+  // not trigger the discard confirmation
   pointer-events: auto;
 }
 
@@ -59,7 +52,6 @@
 }
 
 .video-recording-stage--playing .video-recording-preview {
-  // Preview playback shows the clip as captured (un-mirrored).
   transform: none;
 }
 

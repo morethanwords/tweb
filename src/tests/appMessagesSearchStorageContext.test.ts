@@ -10,9 +10,6 @@ vi.mock('@lib/mainWorker/mainMessagePort', () => ({
 
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 
-// * a cached search (a chat's photos and videos) has to know the messages a request put into it: an edit
-// * re-checks the message against every search, and one it does not know about it inserts again. The
-// * storage is wrapped in the mirroring proxy, as in the app — that wrapper is what once lost the mark.
 const PEER_ID = 1000001 as PeerId;
 const FILTER = {_: 'inputMessagesFilterPhotoVideo'} as const;
 

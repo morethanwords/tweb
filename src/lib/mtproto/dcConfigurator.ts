@@ -37,10 +37,7 @@ export function getTelegramConnectionSuffix(connectionType: ConnectionType) {
   return connectionType === 'client' ? '' : '-1';
 }
 
-// A dcId can arrive from the service worker's `stream/` route, i.e. from a URL any page
-// can craft: interpolated unchecked it turns the endpoint into an attacker-chosen host
-// (`1.evil.com/` -> wss://kws1.evil.com/-1.web.telegram.org/apiws). Telegram has exactly
-// five DCs, so validate here, before the value can reach a URL or a storage key.
+// A dcId can arrive from the service worker's `stream/` route, i.e. from a URL any page can craft: interpolated unchecked it turns the endpoint into an attacker-chosen host (`1.evil.com/` -> wss://kws1.evil.com/-1.web.telegram.org/apiws). Telegram has exactly five DCs, so validate before the value reaches a URL or a storage key
 export function assertValidDcId(dcId: DcId): DcId {
   if(!isValidDcId(dcId)) {
     throw new Error('[MT] invalid dcId: ' + dcId);
@@ -95,7 +92,7 @@ export class DcConfigurator {
     if(import.meta.env.VITE_MTPROTO_SW || !import.meta.env.VITE_SAFARI_PROXY_WEBSOCKET) {
       oooohLetMeLive = Socket;
     } else {
-      oooohLetMeLive = (getEnvironment().IS_SAFARI && IS_WEB_WORKER && typeof(SocketProxied) !== 'undefined') /* || true */ ? SocketProxied : Socket;
+      oooohLetMeLive = (getEnvironment().IS_SAFARI && IS_WEB_WORKER && typeof(SocketProxied) !== 'undefined') ? SocketProxied : Socket;
     }
 
     return new TcpObfuscated(oooohLetMeLive, dcId, chosenServer, logSuffix, retryTimeout);
@@ -132,10 +129,6 @@ export class DcConfigurator {
     reuse = true,
     premium?: boolean
   ) {
-    /* if(transportType === 'websocket' && !Modes.multipleConnections) {
-      connectionType = 'client';
-    } */
-
     dcId = assertValidDcId(dcId);
 
     if(!this.chosenServers.hasOwnProperty(transportType)) {
@@ -154,7 +147,7 @@ export class DcConfigurator {
 
     const transports = servers[dcId];
 
-    if(!transports.length || !reuse/*  || (upload && transports.length < 1) */) {
+    if(!transports.length || !reuse) {
       let transport: MTTransport;
 
       if(import.meta.env.VITE_MTPROTO_HAS_WS && import.meta.env.VITE_MTPROTO_HAS_HTTP) {

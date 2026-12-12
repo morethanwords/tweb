@@ -12,7 +12,6 @@ const richMessage: RichMessage = {
 for(const action of ['onApply', 'onApplyRichMessage', 'onSend', 'onSendRichMessage'] as const) {
   test.each(['success', 'refused', 'error', 'closed'] as const)(`${action} preserves the result until %s completion`, async(outcome) => {
     const pending = deferredPromise<boolean>();
-    // The old callback discarded this promise; keep the rejection observable to this test.
     pending.catch(() => {});
     const callback = vi.fn(() => pending);
     const close = vi.fn();
@@ -27,7 +26,6 @@ for(const action of ['onApply', 'onApplyRichMessage', 'onSend', 'onSendRichMessa
     const task = (context[action] as (value: unknown) => unknown)(action.endsWith('RichMessage') ? richMessage : text);
     expect(close).not.toHaveBeenCalled();
     expect(context.actionPending()).toBe(true);
-    // Repeated activation while the first request is pending must not send twice.
     (context[action] as (value: unknown) => unknown)(text);
     expect(callback).toHaveBeenCalledTimes(1);
     if(outcome === 'closed') active = false;

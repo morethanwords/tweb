@@ -3,7 +3,6 @@
  * validator reads of a data: image (widget-sandbox's url-policy.ts). For the widget sandbox's unit tests and its e2e spec.
  */
 
-/** The signature and IHDR of a PNG of `width` × `height`, then `tag` when given: a byte that makes its URL another. */
 export function pngBytes(width: number, height: number, tag?: number): number[] {
   const be32 = (n: number) => [(n >>> 24) & 0xFF, (n >>> 16) & 0xFF, (n >>> 8) & 0xFF, n & 0xFF];
   return [
@@ -13,7 +12,6 @@ export function pngBytes(width: number, height: number, tag?: number): number[] 
   ];
 }
 
-/** That PNG as a data: URL. */
 export function pngHeader(width: number, height: number, tag?: number): string {
   return 'data:image/png;base64,' + btoa(String.fromCharCode(...pngBytes(width, height, tag)));
 }

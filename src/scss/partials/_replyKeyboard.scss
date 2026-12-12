@@ -1,15 +1,10 @@
 @use "../shared" as *;
 
-// * the bot keyboard under the message field (ReplyKeyboard): its rows and buttons are the ones under
-// * a bubble (`.reply-markup`, _chatBubble.scss), only the box is its own. Laid out under the field while
-// * it is shown, the gap above it included - the field and the history go up by as much
 $reply-keyboard-gap: .25rem;
 $reply-keyboard-button-radius: .625rem;
 $reply-keyboard-fade: 1.5rem;
-// * less on a short screen, by as much as the input above it grows and the plates under the topbar take
 $reply-keyboard-max-height: min(15rem, calc(var(--under-input-max-height) - var(--chat-input-height-surplus, 0px) - var(--pinned-floating-height, 0px)));
 
-// * how far its edges fade where there is more of it past them: typed, so that a fade comes and goes
 @property --reply-keyboard-fade-top {
   syntax: '<length>';
   inherits: false;
@@ -34,7 +29,7 @@ $reply-keyboard-max-height: min(15rem, calc(var(--under-input-max-height) - var(
     display: block;
   }
 
-  // * going down: a press of what is on its way out would send what was closed
+  // going down: a press of what is on its way out would send what was closed
   &:not(.active) {
     pointer-events: none;
   }
@@ -45,8 +40,6 @@ $reply-keyboard-max-height: min(15rem, calc(var(--under-input-max-height) - var(
     height: auto;
     max-height: $reply-keyboard-max-height;
 
-    // * once it scrolls, its edges fade out where it goes on past them (Scrollable2's `withBorders="manual"`): the
-    // * same stops either way, so that only how far they reach changes
     &.scrolled-only-start-manual,
     &.scrolled-only-end-manual,
     &.scrolled-none-manual {
@@ -78,9 +71,6 @@ $reply-keyboard-max-height: min(15rem, calc(var(--under-input-max-height) - var(
     margin-top: 0;
   }
 
-  // * one that does not ask to be as tall as its rows (`resize`) is as tall as it may be, its rows sharing that height
-  // * (desktop's `_maximizeSize`; iOS and Android make it the device keyboard's height) - scrolled still where they
-  // * need more
   &.is-stretched {
     .reply-keyboard-scrollable {
       height: $reply-keyboard-max-height;
@@ -97,7 +87,6 @@ $reply-keyboard-max-height: min(15rem, calc(var(--under-input-max-height) - var(
     }
   }
 
-  // * further apart than under a bubble
   .reply-markup-row {
     margin-top: $reply-keyboard-gap;
     gap: $reply-keyboard-gap;
@@ -107,8 +96,7 @@ $reply-keyboard-max-height: min(15rem, calc(var(--under-input-max-height) - var(
     margin-top: 0;
   }
 
-  // * every button rounded alike, the bottom row's too (a bubble's are rounded as it is there: `.is-first`,
-  // * `.is-last`, logical corners, which a shorthand would lose to in the build)
+  // every button rounded alike, the bottom row's too: logical corners, which a shorthand would lose to in the build
   .reply-markup-button {
     border-radius: $reply-keyboard-button-radius;
 

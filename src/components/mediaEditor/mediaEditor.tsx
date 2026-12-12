@@ -39,9 +39,6 @@ export type MediaEditorProps = {
   canImageResultInGIF?: boolean;
   dontCreatePreview?: boolean;
   initialTab?: string;
-  // Output encoding for a still-image result. Caller-controlled so the editor
-  // isn't locked to one format/quality (e.g. newMedia compresses heavy photos,
-  // avatars stay near-lossless). Defaults to JPEG at the browser's default quality.
   imageType?: 'image/jpeg' | 'image/png';
   imageQuality?: number;
 };
@@ -54,9 +51,7 @@ export function MediaEditor(props: MediaEditorProps) {
   let overlay: HTMLDivElement;
   let focusTrap: FocusTrap;
   let isClosing = false;
-  // * also closed from outside (an account switch: `closeAllMediaEditors`)
   let isDestroyed = false;
-  // * what was waited for is for nobody: the editor is going, or gone
   const isLeaving = () => isClosing || isDestroyed;
 
   let isOverlayCounterCleaned = false;
@@ -118,7 +113,6 @@ export function MediaEditor(props: MediaEditorProps) {
   });
 
   async function performClose(hasGif = false) {
-    // * the overlay only fades out and still takes presses meanwhile: a second one closes nothing again
     if(isClosing) return;
     isClosing = true;
     focusTrap?.deactivate();
@@ -163,7 +157,6 @@ export function MediaEditor(props: MediaEditorProps) {
           {(() => {
             // Need to be inside context
             const handleFinish = withCurrentOwner(async() => {
-              // * once the result is handed over, a press of Done while the editor fades out makes no second one
               if(isFinishing || isClosing) return;
               isFinishing = true;
 
@@ -172,10 +165,7 @@ export function MediaEditor(props: MediaEditorProps) {
                 isFinishing = false;
                 throw error;
               });
-              // * closed while it was being made - Discard, Close, or from outside: nobody is left to take it, and what
-              // * the user threw away is not handed over
               if(isLeaving()) {
-                // * what it made is let go: the preview flying over the screens, a video still encoding
                 result.animatedPreview?.remove();
                 result.cancel?.();
                 return;

@@ -1,7 +1,3 @@
-// A page that has just started counts as idle (it does not set the user online by itself) until it is used. Being
-// idle that way must still mean what it means later: what waits for the user's eyes waits once the window is not in
-// use, and the first key pressed in the window is using it.
-
 import {IdleController} from '@helpers/idleController';
 import settled from '@/tests/helpers/settled';
 
@@ -29,7 +25,6 @@ describe('idle controller: a page that has just started', () => {
     const waiting = idle.getFocusPromise();
     expect(await settled(waiting)).toBe(false);
 
-    // * a second blur keeps what already waits
     window.dispatchEvent(new Event('blur'));
     window.dispatchEvent(new Event('focus'));
     expect(idle.isIdle).toBe(false);
@@ -58,7 +53,6 @@ describe('idle controller: a page that has just started', () => {
     expect(idle.isIdle).toBe(true);
     expect(onChange).toHaveBeenLastCalledWith(true);
 
-    // * from here on the window's focus tells: a key pressed does not wake it a second time
     document.body.dispatchEvent(new KeyboardEvent('keydown', {key: '2', bubbles: true}));
     expect(idle.isIdle).toBe(true);
     window.dispatchEvent(new Event('focus'));

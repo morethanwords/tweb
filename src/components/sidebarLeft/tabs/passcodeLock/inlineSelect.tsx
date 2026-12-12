@@ -49,12 +49,9 @@ const InlineSelect: Component<{
     const selectOptionEl = selectEl.querySelector(`.${styles.selected}`);
 
     if(!selectOptionEl || !selectEl) {
-      // done();
       return;
     }
 
-    // Move focus to the currently-selected option so keyboard users can immediately
-    // arrow/activate within the listbox and Escape closes it.
     if(Modes.a11y) (selectOptionEl as HTMLElement).focus({preventScroll: true});
 
     const valueRect = valueEl.getBoundingClientRect();

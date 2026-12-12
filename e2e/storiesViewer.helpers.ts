@@ -1,13 +1,9 @@
 import {expect, FrameLocator, Locator, Page} from '@playwright/test';
 
 export type LocalStoriesOptions = {
-  /** whose stories: one's own, a channel's or a group's */
   peer: 'self' | 'channel' | 'megagroup',
-  /** each story, over the fixture's: its id, caption, flags, media areas, the story it reposts */
   stories: {id?: number, caption?: string, pFlags?: Record<string, true>, media_areas?: object[], fwd_from?: object}[],
-  /** the id of the photo drawn for them */
   photoId: string,
-  /** the photo's flags: `has_stickers` for one with stickers put on it */
   photoFlags?: Record<string, true>
 };
 
@@ -58,7 +54,6 @@ export async function seedLocalStories(page: Page, options: LocalStoriesOptions)
   }, options);
 }
 
-/** Opens the viewer of the stories `seedLocalStories` made, in the page or in the frame the client was moved to */
 export async function openLocalStories(root: Page | FrameLocator) {
   await root.getByRole('button', {name: 'Open local stories', exact: true}).press('Enter');
   const viewer = root.getByRole('dialog', {name: 'Stories', exact: true});
@@ -66,7 +61,6 @@ export async function openLocalStories(root: Page | FrameLocator) {
   return viewer;
 }
 
-/** Holds the story still, or it plays to its end and the viewer goes */
 export async function pauseStory(viewer: Locator) {
   await viewer.getByRole('button', {name: 'Pause', exact: true}).click();
   await expect(viewer.getByRole('button', {name: 'Play', exact: true})).toBeVisible();

@@ -17,15 +17,10 @@ import {walletNftName} from '@components/wallet/format';
 import styles from '@components/wallet/collectibles.module.scss';
 import giftStyles from '@components/stargifts/stargiftsGrid.module.scss';
 
-/**
- * A collectible's picture from its web document, or a placeholder when it has none the client may show: a
- * no-proxy document is none (lib/wallet/nftKind.ts).
- */
 export function WalletNftImage(props: {
   document?: WebDocument,
   size: number,
   class?: string,
-  /** what stands for a missing picture: a gift by default */
   placeholder?: JSX.Element
 }) {
   let container: HTMLDivElement;
@@ -35,7 +30,6 @@ export function WalletNftImage(props: {
     if(!photo) return;
     const middleware = getMiddleware();
     onCleanup(() => middleware.destroy());
-    // * a picture not in the cache yet fades in over the placeholder (iOS: the image node's first update)
     wrapPhoto({
       container,
       photo: photo as any,
@@ -56,13 +50,11 @@ export function WalletNftImage(props: {
   );
 }
 
-/** The picture to show: the big one or the small one first, whichever of them the client may fetch */
 export function walletNftPicture(item: Pick<WalletNftItem, 'image' | 'image_small'>, small?: boolean) {
   const documents = small ? [item.image_small, item.image] : [item.image, item.image_small];
   return documents.find((document) => document?._ === 'webDocument');
 }
 
-/** A collectible's name, its trailing `#N` in the secondary colour (iOS); it reads in its own direction */
 export function WalletNftName(props: {item: {name?: string, address: string}}) {
   const parts = () => splitWalletNftNumber(walletNftName(props.item));
   return (
@@ -75,11 +67,6 @@ export function WalletNftName(props: {item: {name?: string, address: string}}) {
   );
 }
 
-/**
- * What the collectible is, under its name (tdesktop's `CollectibleSubtitleText`): a username or a number by its
- * collection, a gift by its model and backdrop, anything else by the collection its metadata names (iOS), or as
- * a collectible.
- */
 export function walletNftKindText(item: WalletNftItem): JSX.Element {
   const {kind} = classifyWalletNft(item);
   if(kind === 'username') return i18n('WalletCollectibleUsername');

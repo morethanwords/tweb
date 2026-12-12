@@ -5,9 +5,6 @@ import getPeerId from '@appManagers/utils/peers/getPeerId';
 import {inputPeerUser} from '@/tests/helpers/dialogFilter';
 import {makeMonoforumDialog, makeMonoforumDialogsStorage, makeSavedDialogsResult} from '@/tests/helpers/monoforumDialogs';
 
-// The threads of a channel's direct messages are asked for by id in batches (a new thread, a deleted top
-// message, a reaction). A batch the server refuses loses only its own refresh: the batches after it still go out.
-
 const parentPeerId = (1000 as ChatId).toPeerId(true);
 const firstUserPeerId = (1 as UserId).toPeerId(false);
 const secondUserPeerId = (2 as UserId).toPeerId(false);

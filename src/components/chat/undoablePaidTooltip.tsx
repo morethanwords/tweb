@@ -83,7 +83,6 @@ export default function showUndoablePaidTooltip(props: {
       class: classNames('paid-reaction-tooltip', props.wider && 'paid-reaction-tooltip--a-little-wider'),
       title: title.element,
       textElement: subtitle.element,
-      // a native button only with the keyboard layer: it takes the focus on click and keeps its own line height
       rightElement: (
         <A11yButton
           as="span"

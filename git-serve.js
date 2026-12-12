@@ -185,7 +185,7 @@ exports.route = function() {
     return route;
   };
 
-  route.sha = // sha is deprecated; use revision instead
+  route.sha =
   route.revision = function(_) {
     if(!arguments.length) return revision;
     revision = functor(_);

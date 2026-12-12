@@ -7,11 +7,9 @@
 
 import {Database} from '@config/databases';
 import DEBUG, {MOUNT_CLASS_TO} from '@config/debug';
-// import DATABASE_SESSION from "@config/databases/session";
 import deferredPromise, {CancellablePromise} from '@helpers/cancellablePromise';
 import {IS_WORKER} from '@helpers/context';
 import throttleWith from '@helpers/schedulers/throttleWith';
-// import { WorkerTaskTemplate } from "@types";
 import IDBStorage from '@lib/files/idb';
 import {logger} from '@lib/logger';
 import DeferredIsUsingPasscode from '@lib/passcode/deferredIsUsingPasscode';
@@ -19,26 +17,8 @@ import EncryptedStorageLayer, {StorageLayer} from '@lib/encryptedStorageLayer';
 
 function noop() {}
 
-/* export interface LocalStorageProxySetTask extends WorkerTaskTemplate {
-  type: 'localStorageProxy',
-  payload: {
-    type: 'set',
-    keys: string[],
-    values: any[]
-  }
-};
-
-export interface LocalStorageProxyDeleteTask extends WorkerTaskTemplate {
-  type: 'localStorageProxy',
-  payload: {
-    type: 'delete',
-    keys: string[]
-  }
-}; */
-
 const THROTTLE_TIME = 16;
 
-/* Storage extends {[name: string]: any} *//* Storage extends Record<string, any> */
 export default class AppStorage<
   Storage extends Record<string, any>,
   T extends Database<any>
@@ -48,7 +28,6 @@ export default class AppStorage<
   private storage: StorageLayer;
   private storagePromise: Promise<StorageLayer>;
 
-  // private cache: Partial<{[key: string]: Storage[typeof key]}> = {};
   private cache: Partial<Storage>;
   private useStorage: boolean;
   private savingFreezed: boolean;
@@ -59,7 +38,6 @@ export default class AppStorage<
   private keysToSet: Set<keyof Storage>;
   private saveThrottled: () => void;
   private saveDeferred: CancellablePromise<void>;
-  // * the last writes handed to the database: done once they are on the disk (`whenSaved`)
   private saved: Promise<unknown>;
   private savedTo: StorageLayer;
 
@@ -96,9 +74,9 @@ export default class AppStorage<
 
     AppStorage.STORAGES.push(this);
 
-    this.saveThrottled = throttleWith(queueMicrotask, this._save, /* THROTTLE_TIME,  */false);
-    this.deleteThrottled = throttleWith(queueMicrotask, this._delete, /* THROTTLE_TIME,  */false);
-    this.getThrottled = throttleWith(queueMicrotask, this._get, /* THROTTLE_TIME,  */false);
+    this.saveThrottled = throttleWith(queueMicrotask, this._save, false);
+    this.deleteThrottled = throttleWith(queueMicrotask, this._delete, false);
+    this.getThrottled = throttleWith(queueMicrotask, this._get, false);
   }
 
 
@@ -134,10 +112,7 @@ export default class AppStorage<
     return storage;
   }
 
-  /**
-   * A store that was never opened while the passcode was being enabled had nothing to migrate back then
-   * (see `toggleEncrypted`), so its data was left lying in the unencrypted store - fold it in on the first open
-   */
+  /** A store never opened while the passcode was being enabled had nothing to migrate then (`toggleEncrypted`): its data is left in the unencrypted store, fold it in on the first open. */
   private async encryptLeftovers(encryptedStorage: EncryptedStorageLayer<T>) {
     const plainStorage = this.getPlainStorage();
 
@@ -166,27 +141,10 @@ export default class AppStorage<
 
       const values = keys.map((key) => this.cache[key]);
       try {
-        // console.log('setItem: will set', key/* , value */);
-        // await this.cacheStorage.delete(key); // * try to prevent memory leak in Chrome leading to 'Unexpected internal error.'
-        // await this.storage.save(key, new Response(value, {headers: {'Content-Type': 'application/json'}}));
-
-        /* if(db === DATABASE_SESSION && !('localStorage' in self)) { // * support legacy Webogram's localStorage
-          self.postMessage({
-            type: 'localStorageProxy',
-            payload: {
-              type: 'set',
-              keys,
-              values
-            }
-          } as LocalStorageProxySetTask);
-        } */
-
         const storage = await this.getStorage();
         this.saved = this.write(storage, keys, values);
         this.savedTo = storage;
-        // console.log('setItem: have set', key/* , value */);
       } catch(e) {
-        // this.useCS = false;
         this.log.error('set error', e, keys, values);
       }
     }
@@ -208,16 +166,6 @@ export default class AppStorage<
       set.clear();
 
       try {
-        /* if(db === DATABASE_SESSION && !('localStorage' in self)) { // * support legacy Webogram's localStorage
-          self.postMessage({
-            type: 'localStorageProxy',
-            payload: {
-              type: 'delete',
-              keys
-            }
-          } as LocalStorageProxyDeleteTask);
-        } */
-
         const storage = await this.getStorage();
         storage.delete(keys);
       } catch(e) {
@@ -246,8 +194,6 @@ export default class AppStorage<
           this.getPromises.delete(key);
         }
       }
-
-      // console.log('[AS]: get time', keys, performance.now() - perf);
     }, (error: ApiError) => {
       const ignoreErrors: Set<ErrorType> = new Set(['NO_ENTRY_FOUND', 'STORAGE_OFFLINE']);
       if(!ignoreErrors.has(error.type)) {
@@ -259,7 +205,6 @@ export default class AppStorage<
         const key = keys[i];
         const deferred = this.getPromises.get(key);
         if(deferred) {
-          // deferred.reject(error);
           deferred.resolve(undefined);
           this.getPromises.delete(key);
         }
@@ -300,9 +245,7 @@ export default class AppStorage<
       this.getThrottled();
 
       return p;
-    }/*  else {
-      throw 'something went wrong';
-    } */
+    }
   }
 
   public async getAll(): Promise<any[]> {
@@ -315,10 +258,7 @@ export default class AppStorage<
     return storage.getAllKeys().catch(() => [] as IDBValidKey[]);
   }
 
-  /**
-   * `fresh`: as the disk keeps them, past the copy the encrypted layer keeps (another thread writes the same store). A disk
-   * that cannot be read now is not taken for an empty one: the copy is, as without `fresh`
-   */
+  /** `fresh`: as the disk keeps them, past the copy the encrypted layer keeps (another thread writes the same store); a disk that cannot be read now is not taken for an empty one. */
   public async getAllEntries(fresh?: boolean) {
     const storage = await this.getStorage();
     if(fresh && storage instanceof EncryptedStorageLayer) {
@@ -333,22 +273,13 @@ export default class AppStorage<
 
   private warnAboutSaving() {
     // TODO: Save data only in worker
-    // if(DEBUG && typeof window !== 'undefined' && this.isEncryptable) {
-    //   const message = 'Encryptable storages should not be used in a window client, only in the shared worker. This avoids data mismatches when the lock screen feature is activated';
-    //   this.log.error(message);
-    //   throw new Error(message);
-    // }
   }
 
-  // * what is set, onto the disk
   protected write(storage: StorageLayer, keys: string[], values: any[]): Promise<unknown> {
     return storage.save(keys, values);
   }
 
-  /**
-   * Once what was set so far is written: `set` answers once it is handed to the database, and a thread that closes
-   * before the database has it on the disk loses it
-   */
+  /** `set` answers once the data is handed to the database; a thread that closes before the disk has it loses it. */
   public async whenSaved() {
     if(this.keysToSet.size) await this.saveDeferred;
     await this.saved;
@@ -356,14 +287,11 @@ export default class AppStorage<
     await this.savedTo?.whenSaved?.();
   }
 
-  // * whether `set` writes what it is given, or keeps it in the cache only (the storage is off, or saving is frozen)
   protected willWrite(onlyLocal?: boolean) {
     return this.useStorage && !onlyLocal && !this.savingFreezed;
   }
 
   public set(obj: Partial<Storage>, onlyLocal = false) {
-    // console.log('storageSetValue', obj, callback, arguments);
-
     const canUseStorage = this.willWrite(onlyLocal);
 
     this.warnAboutSaving();
@@ -373,20 +301,6 @@ export default class AppStorage<
       if(obj.hasOwnProperty(key)) {
         const value = obj[key];
         this.setToCache(key, value);
-
-        // let perf = /* DEBUG */false ? performance.now() : 0;
-        // value = JSON.stringify(value);
-
-        // if(perf) {
-        //   let elapsedTime = performance.now() - perf;
-        //   if(elapsedTime > 10) {
-        //     console.warn('LocalStorage set: stringify time by JSON.stringify:', elapsedTime, key);
-        //   }
-        // }
-
-        /* perf = performance.now();
-        value = stringify(value);
-        console.log('LocalStorage set: stringify time by own stringify:', performance.now() - perf); */
 
         if(canUseStorage) {
           this.keysToSet.add(key);
@@ -402,10 +316,6 @@ export default class AppStorage<
   }
 
   public delete(key: keyof Storage, saveLocal = false) {
-    /* if(!this.cache.hasOwnProperty(key)) {
-      return;
-    } */
-
     this.warnAboutSaving();
 
     // ! it is needed here
@@ -424,7 +334,6 @@ export default class AppStorage<
     return this.useStorage ? this.deleteDeferred : Promise.resolve();
   }
 
-  /** Forgets what this thread keeps of the storage in memory: what is read next comes from the disk */
   public forgetCache() {
     for(const key in this.cache) {
       delete this.cache[key];
@@ -446,15 +355,7 @@ export default class AppStorage<
     } catch{}
   }
 
-  /**
-   * All that `clear` takes but what is under `kept`: what this storage holds, and from the disk - also what this thread
-   * never read, and once a read failed, after which it writes nothing more. The layer in use in the clear keeps `kept`
-   * throughout, in one transaction. Encrypted, it is saved whole, from what this thread keeps of it: cleared, `kept` too,
-   * and nothing written after (what a save on its way would write goes with it) - written back, it would go over what
-   * another thread put there meanwhile. On the disk when this resolves. The other layer whole: the one in the clear with
-   * the passcode on (what a move into the encrypted one left there, folded in at the next open: `encryptLeftovers`), the
-   * encrypted one without it
-   */
+  /** All that `clear` takes but what is under `kept`, from the disk too (also what this thread never read, and once a read failed). The layer in the clear keeps `kept` in one transaction; the encrypted one is saved whole from this thread's copy, `kept` too, and nothing written after it (written back, it would go over what another thread put there meanwhile). */
   public async clearAllBut(kept: keyof Storage & string) {
     const cached = this.cache[kept];
     this.forgetCache();
@@ -469,6 +370,7 @@ export default class AppStorage<
     }
 
     if(!this.isEncryptable) return;
+    // Clear the inactive layer too so plaintext leftovers cannot be folded back in at the next encrypted open.
     await (storage instanceof EncryptedStorageLayer ? this.getPlainStorage() : this.getEncryptedStorage()).clear();
   }
 
@@ -482,10 +384,6 @@ export default class AppStorage<
     }
     this.savingFreezed = prevFreezed;
   }
-
-  // public close() { // This closes the whole database, not the store!
-  //   return this.getStorage().then(storage => storage.close());
-  // }
 
   public static toggleStorage(enabled: boolean, clearWrite: boolean) {
     return Promise.all(this.STORAGES.map((storage) => {
@@ -526,11 +424,7 @@ export default class AppStorage<
     this.STORAGES.forEach((storage) => storage.savingFreezed = false);
   }
 
-  /**
-   * The direction is taken from the argument, never from `this.storage`: the store might not have been
-   * opened yet, and by the time this runs `getStorage` would already answer with the layer the new flag
-   * dictates, so the data would be read from the empty destination and left in the source
-   */
+  /** The direction is taken from the argument, never from `this.storage`: by the time this runs `getStorage` would answer with the layer the new flag dictates, and the data would be read from the empty destination. */
   private async toggleEncrypted(shouldEncrypt: boolean) {
     if(!this.isEncryptable) return;
 
@@ -538,7 +432,7 @@ export default class AppStorage<
     const plainStorage = this.getPlainStorage();
 
     if(shouldEncrypt) {
-      // * an unreadable store is left alone rather than wiped, `encryptLeftovers` picks it up on the next open
+      // an unreadable store is left alone rather than wiped, `encryptLeftovers` picks it up on the next open
       const entries = await plainStorage.getAllEntries().catch((err) => {
         this.log.error('toggle encrypted read error', err);
         return undefined as IDBStorage.Entries;
@@ -550,8 +444,7 @@ export default class AppStorage<
       this.storage = encryptedStorage;
     } else {
       await encryptedStorage.ensureLoaded();
-      // * a store that cannot be read even now (`getAllEntries` refuses to pass it for an empty one) is left alone
-      // * rather than wiped, and the store goes on in the clear all the same: what is written from now on is kept
+      // a store that cannot be read even now is left alone rather than wiped, and goes on in the clear: what is written from now on is kept
       const entries = await encryptedStorage.getAllEntries().catch((err) => {
         this.log.error('toggle decrypted read error', err);
         return undefined as IDBStorage.Entries;
@@ -569,10 +462,7 @@ export default class AppStorage<
     this.storagePromise = undefined;
   }
 
-  /**
-   * Has to be awaited BEFORE the encryption key is replaced, otherwise a store nobody has opened yet
-   * would stay encrypted with the old key and become unreadable
-   */
+  /** Has to be awaited BEFORE the encryption key is replaced, or a store nobody opened yet stays encrypted with the old key and becomes unreadable. */
   private async loadEncrypted() {
     if(!this.isEncryptable) return;
     if(!(await DeferredIsUsingPasscode.isUsingPasscode())) return;
@@ -587,7 +477,6 @@ export default class AppStorage<
   }
 
   public static async toggleEncryptedForAll(shouldEncrypt: boolean) {
-    // this.freezeSaving()
     await this.freezeSavingAsync(async() => {
       await Promise.all(
         this.STORAGES.map((storage) => storage.toggleEncrypted(shouldEncrypt))
@@ -610,10 +499,6 @@ export default class AppStorage<
       );
     });
   }
-
-  /* public deleteDatabase() {
-    return IDBStorage.deleteDatabase().catch(noop);
-  } */
 }
 
 MOUNT_CLASS_TO && (MOUNT_CLASS_TO.AppStorage = AppStorage);

@@ -7,32 +7,21 @@
 import {Accessor, createSignal, getOwner, onCleanup} from 'solid-js';
 import {bindActiveWindowListener} from '@helpers/appWindow';
 
-/**
- * Something that comes up by itself — a window a link opened, a request that arrived, a button a closing page
- * uncovered — lands under whatever the person was pressing at that moment: a tap or a key meant for a Mini App, the
- * second click of a double click. Its acting controls take no press until it has been left alone for a moment: a
- * press that comes meanwhile, anywhere in the app's window, does nothing and starts the moment over, and so does
- * letting go of one that came meanwhile, however long it was held — a run of taps or keys begun elsewhere never
- * reaches them (as browsers guard their own prompts). How they look does not change.
- */
+/** A surface that comes up by itself lands under whatever the person was pressing (a tap or key meant for a Mini App, a double click's second click): its acting controls take no press until it has been left alone for a moment; a press meanwhile does nothing and starts the moment over, as does letting go of one that came meanwhile. */
 export const PRESS_HOLD_DURATION = 500;
 
 export type PressHold = {
-  /** presses are refused now */
   held: Accessor<boolean>,
-  /** the moment starts, or starts over: the surface shows, changes */
   start: () => void,
-  /** an acting control is pressed: whether it may act — while held it may not, and the moment starts over */
   take: () => boolean,
   dispose: () => void
 };
 
 type Press = PointerEvent | KeyboardEvent;
 
-/** Outside a Solid owner, `dispose` is the caller's. */
+// Call dispose when using this outside a Solid owner so its window listeners are removed.
 export default function createPressHold(): PressHold {
   const [held, setHeld] = createSignal(false);
-  // * the pointers and keys that went down while held: what they do when let go is no press of their own either
   const begunHeld: Set<string> = new Set();
   let timer: number, unbind: () => void;
 
@@ -57,7 +46,6 @@ export default function createPressHold(): PressHold {
     if(begunHeld.delete(pressId(e))) start();
   };
 
-  // * listening only while held, or while a press that came then is still down
   const watch = () => {
     if(held() || begunHeld.size) {
       if(unbind) return;

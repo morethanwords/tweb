@@ -72,12 +72,7 @@ export function filterExpiredUnconfirmedAuthorizations(
   });
 }
 
-/**
- * The server locks a session out of reviewing other ones for its first day:
- * both account.resetAuthorization and account.changeAuthorizationSettings answer
- * FRESH_*_FORBIDDEN until then. A prompt raised inside that window can only
- * dead-end, so it waits — Web A holds its own bar back for the same reason.
- */
+/** The server locks a session out of reviewing other ones for its first day (account.resetAuthorization and changeAuthorizationSettings answer FRESH_*_FORBIDDEN), so a prompt raised inside that window can only dead-end: it waits */
 export const FRESH_AUTHORIZATION_PERIOD = 24 * 60 * 60;
 
 export default class AppAccountManager extends AppManager {
@@ -92,10 +87,8 @@ export default class AppAccountManager extends AppManager {
   private authorizationAutoconfirmPeriod = DEFAULT_AUTHORIZATION_AUTOCONFIRM_PERIOD;
   private authorizationAutoconfirmPeriodVersion = 0;
   private authorizationExpirationTimeout: number;
-  // * who the account's slot says it is: the fields last written there, and the photo of its avatar
   private sessionUserFields: SessionUserFields;
   private sessionAvatarPhotoId: string;
-  // * the inactivity periods reach the server in the order they were picked, whichever screen picked them
   private accountTTLSaves = createSerializedQueue();
   private authorizationTTLSaves = createSerializedQueue();
 
@@ -119,9 +112,8 @@ export default class AppAccountManager extends AppManager {
       this.setAuthorizationAutoconfirmPeriod(appConfig.authorization_autoconfirm_period, loaded);
     });
 
-    // * Web A lists the accounts of the browser in its menu from their slots, K's accounts among them:
-    // * who the account is goes into its slot, and again whenever that changes (the sign-in itself
-    // * writes it once the slot holds the account, see ApiManager.setUserAuth)
+    // Web A lists the accounts of the browser in its menu from their slots, K's among them: who the account is goes into
+    // its slot, and again whenever that changes (the sign-in itself writes it, see ApiManager.setUserAuth)
     this.rootScope.addEventListener('managers_ready', () => this.saveSessionUser(), {once: true});
     this.rootScope.addEventListener('user_update', (userId) => {
       if(userId === this.appUsersManager.getSelf()?.id) {
@@ -129,10 +121,8 @@ export default class AppAccountManager extends AppManager {
       }
     });
 
-    // `user_auth` also fires on every start of an already signed-in account
-    // (createManagers -> setUserAuth), and the payload it carries then is
-    // stamped with the current time rather than the login's — so the session's
-    // own age is only ever taken from the server, below.
+    // `user_auth` also fires on every start of a signed-in account, with the current time rather than the login's: the
+    // session's own age is only ever taken from the server, below.
     this.rootScope.addEventListener('user_auth', () => {
       this.unconfirmedAuthorizationsLoaded.then(() => {
         this.getAuthorizations().catch(() => {});
@@ -159,7 +149,6 @@ export default class AppAccountManager extends AppManager {
       }
 
       loaded = true;
-      // a restored prompt is news to everyone who asked before the state was read
       this.publishUnconfirmedAuthorizations();
       pendingUpdates.forEach((update) => this.processNewAuthorizationUpdate(update));
       this.scheduleAuthorizationExpiration();
@@ -218,8 +207,6 @@ export default class AppAccountManager extends AppManager {
     this.scheduleAuthorizationExpiration();
   }
 
-  // Kept apart from the stored list: a session that is still too fresh to review
-  // anything holds every prompt back without forgetting it.
   private publishUnconfirmedAuthorizations() {
     const visible = this.getUnconfirmedAuthorizations();
     if(areSameAuthorizations(this.publishedUnconfirmedAuthorizations, visible)) return;
@@ -294,12 +281,9 @@ export default class AppAccountManager extends AppManager {
     }, authorizations);
   }
 
-  // `unconfirmed` sits on the session row itself — it is what makes the user's
-  // OTHER devices ask about a login, not a per-viewer flag — so the session we
-  // are running on can come back carrying it. Asking a device about itself is
-  // both pointless and unanswerable (the server refuses to let a session review
-  // itself), so `current` never becomes a prompt; tdesktop and Android sidestep
-  // this by never reading the flag from the session list at all.
+  // `unconfirmed` sits on the session row itself, so the session we run on can come back carrying it. Asking a device
+  // about itself is unanswerable (the server refuses), so `current` never becomes a prompt; tdesktop and Android never
+  // read the flag from the session list.
   private getUnconfirmedAuthorizationsFromSessions(authorizations: Authorization.authorization[]) {
     return authorizations
     .filter((authorization) => authorization.pFlags.unconfirmed && !authorization.pFlags.current)
@@ -313,9 +297,6 @@ export default class AppAccountManager extends AppManager {
     .sort((a, b) => b.date - a.date);
   }
 
-  /**
-   * Writes who the account is to its slot, the way Web A does it for its own accounts
-   */
   public saveSessionUser() {
     const user = this.appUsersManager.getSelf() as User.user;
     if(!user) {
@@ -325,13 +306,12 @@ export default class AppAccountManager extends AppManager {
     const accountNumber = this.getAccountNumber();
     const peerId = user.id.toPeerId(false);
     const fields = AccountController.getSessionUserFields(user);
-    // * at first what the slot says is taken for the current: what is known here at the start may be older
-    // * than what Web A has written there since
+    // at first what the slot says is taken for the current: what is known here at the start may be older
+    // than what Web A has written there since
     const onlyMissing = !this.sessionUserFields;
     if(onlyMissing || !AccountController.isSameSessionUserFields(fields, this.sessionUserFields)) {
       this.sessionUserFields = fields;
       AccountController.update(accountNumber, (data) => {
-        // * the slot is another account's by now, or nobody's
         return data.userId === peerId ? AccountController.getSessionUserFieldsChanges(fields, data, onlyMissing) : undefined;
       });
     }
@@ -358,7 +338,6 @@ export default class AppAccountManager extends AppManager {
         const blob = await this.appAvatarsManager.downloadAvatar(peerId, photo, 'photo_small');
         avatarUri = await readBlobAsDataURL(blob);
       } catch(err) {
-        // * tried again with the next change of the user
         if(this.sessionAvatarPhotoId === photoId) {
           this.sessionAvatarPhotoId = undefined;
         }
@@ -367,7 +346,6 @@ export default class AppAccountManager extends AppManager {
       }
     }
 
-    // * another photo came meanwhile, and its avatar is on its way
     if(this.sessionAvatarPhotoId !== photoId) {
       return;
     }
@@ -423,11 +401,7 @@ export default class AppAccountManager extends AppManager {
     });
   }
 
-  /**
-   * A `tgWebAuthToken` handed to us in the URL by a Telegram website. The
-   * account it belongs to lives on its own DC, so the base moves there before
-   * we ask — the same way a migrated login would.
-   */
+  /** The account lives on its own DC, so the base moves there before we ask, as a migrated login would */
   public async importWebTokenAuthorization(token: string, dcId: DcId) {
     this.apiManager.setBaseDcId(dcId);
 
@@ -444,12 +418,7 @@ export default class AppAccountManager extends AppManager {
     return authorization;
   }
 
-  /**
-   * A token we are not going to import stays a usable login on the server, and
-   * the URL it arrived in outlives the tab (history, a shared link) — so drop
-   * it. Fire-and-forget: nobody waits on the answer, and a token the server
-   * already forgot is not worth reporting either.
-   */
+  /** A token we are not going to import stays a usable login on the server, and the URL outlives the tab, so drop it. Fire-and-forget: a token the server already forgot is not worth reporting */
   public cancelWebTokenAuthorization(token: string, dcId: DcId) {
     this.apiManager.invokeApi('auth.cancelWebTokenAuthorization', {
       web_auth_token: token
@@ -457,9 +426,6 @@ export default class AppAccountManager extends AppManager {
       this.log.error('web token cancellation error:', err);
     });
   }
-
-  // * the phone sign-in: what the cards ask the server, without the answer's handling — which card
-  // * comes next stays theirs
 
   public sendCode(phoneNumber: string) {
     return this.apiManager.invokeApi('auth.sendCode', {
@@ -487,11 +453,7 @@ export default class AppAccountManager extends AppManager {
     });
   }
 
-  /**
-   * The code was sent to a number the user is leaving for another one, so the server may stop
-   * delivering it. Fire-and-forget like the other clients: the way back never waits on it, and a
-   * code the server already forgot is not worth reporting.
-   */
+  /** Fire-and-forget like the other clients: the way back never waits on it, and a code the server already forgot is not worth reporting */
   public cancelCode(phoneNumber: string, phoneCodeHash: string) {
     this.apiManager.invokeApi('auth.cancelCode', {
       phone_number: phoneNumber,
@@ -515,7 +477,6 @@ export default class AppAccountManager extends AppManager {
     }, {ignoreErrors: true});
   }
 
-  /** The token of a QR login whose account lives on another DC, asked on that DC */
   public importLoginToken(token: Uint8Array, dcId: DcId) {
     return this.apiManager.invokeApi('auth.importLoginToken', {token}, {dcId, ignoreErrors: true});
   }
@@ -556,10 +517,7 @@ export default class AppAccountManager extends AppManager {
     return promise;
   }
 
-  // tdesktop `Api::Authorizations::callsDisabledHere()`: whether this session
-  // has "accept calls on this device" switched off — the current authorization's
-  // `call_requests_disabled`. A failed fetch counts as enabled, so a network
-  // hiccup never silences a call.
+  // tdesktop `callsDisabledHere()`. A failed fetch counts as enabled, so a network hiccup never silences a call.
   public isCallRequestsDisabled(): Promise<boolean> {
     return this.getAuthorizations().then((result) => {
       const current = result.authorizations.find((authorization) => authorization.pFlags.current);
@@ -567,27 +525,20 @@ export default class AppAccountManager extends AppManager {
     }, () => false);
   }
 
-  // Wraps account.setAuthorizationTTL: the server drops any session that stays
-  // inactive for longer than `days`. The current value ships with
-  // account.getAuthorizations as `authorization_ttl_days`.
   public setAuthorizationTTL(days: number) {
     return this.authorizationTTLSaves.enqueue(() => {
       return this.apiManager.invokeApi('account.setAuthorizationTTL', {authorization_ttl_days: days});
     });
   }
 
-  /** The period the server holds, asked once every one on its way has been answered */
   public getAuthorizationTTL() {
     return this.authorizationTTLSaves.enqueue(async() => {
-      // * a list asked for before the last period was answered may still hold the one before it
+      // An authorization list requested before the TTL save completed may still contain the old value.
       await this.authorizationsPromise?.catch(noop);
       return (await this.getAuthorizations()).authorization_ttl_days;
     });
   }
 
-  // account.getAccountTTL / account.setAccountTTL: the server deletes the
-  // account once it stays offline for longer than `days`. Asked once every
-  // period on its way has been answered.
   public getAccountTTL() {
     return this.accountTTLSaves.enqueue(() => this.apiManager.invokeApiSingleProcess({
       method: 'account.getAccountTTL',
@@ -623,10 +574,7 @@ export default class AppAccountManager extends AppManager {
     });
   }
 
-  // Wraps account.changeAuthorizationSettings. Used by the Speakers-and-Camera
-  // settings tab to flip the "Accept calls on this device" switch — which the
-  // server stores as the inverted `call_requests_disabled` flag on the
-  // session's Authorization. `hash` is the session id from getAuthorizations().
+  // `hash` is the session id from getAuthorizations(). The server stores the "Accept calls" switch as the inverted `call_requests_disabled` flag.
   public changeAuthorizationSettings(hash: string | number, options: {
     callRequestsDisabled?: boolean,
     encryptedRequestsDisabled?: boolean,

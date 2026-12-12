@@ -105,7 +105,6 @@ function inspectAutolinkBlock(block: PageBlock, state: {auto: boolean, candidate
       inspectCaption(block.caption);
       block.items.forEach((item) => inspectAutolinkBlock(item, state));
       return;
-    // a button's label is its own; nothing in it links by itself
     case 'pageBlockButtonRow':
       block.buttons.forEach((button) => inspectAutolinkRichText(button.text, state, true));
       return;

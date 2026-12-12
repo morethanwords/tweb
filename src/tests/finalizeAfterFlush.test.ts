@@ -2,10 +2,6 @@ import '@helpers/peerIdPolyfill';
 import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {Message} from '@layer';
 
-// A chat's history flushed (cleared, deleted, reloaded) while a message is being sent takes the temporary
-// copy along. When the sent message comes, its send is finished all the same: nothing throws — which would cut
-// short the arrival of the message itself — and no bubble is told to become it.
-
 const peerId = (42 as UserId).toPeerId(false);
 
 function setup() {

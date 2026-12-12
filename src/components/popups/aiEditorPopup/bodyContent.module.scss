@@ -28,12 +28,9 @@
   overflow: hidden;
 
   --tone-height: 65px;
-  // * the narrowest a style gets: when they all fit, they stretch over the row; when not, the row scrolls, and the
-  // * style tab widens them to cut the last one in sight in half (`--tone-width` on the row)
   --tone-min-width: 70px;
-  // * a tab of the menu on top and a tone are rounded alike
   --item-border-radius: 1.25rem;
-  // * the emoji of a style is drawn at this size in pixels (`TONE_ICON_SIZE`)
+  // Keep this in sync with TONE_ICON_SIZE in parts.tsx so the emoji is rendered at its displayed size.
   --tone-icon-size: 1.875rem;
 }
 
@@ -128,7 +125,6 @@
   --content-padding-x: 0.5em;
 }
 
-// * under the styles, above the line that ends them
 .promptField {
   padding: .75rem var(--content-padding-x) 1rem;
 }
@@ -264,7 +260,6 @@
   }
 }
 
-// * a button of only an icon: a circle as tall as the one with words beside it
 .roundButton {
   flex: none;
   width: $button-height;
@@ -280,8 +275,6 @@
   }
 }
 
-// * "Always use in this chat": a section under the tab's, as wide as it (the scrollable keeps the popup's sides
-// * already) and as far from it as the tab's from the menu
 .alwaysUse {
   margin-top: .5rem;
   padding-inline: 0;
@@ -309,7 +302,6 @@
 
   opacity: 0;
 
-  // * at the row's inline start / end, pointing outward (the chevron points down unrotated)
   &Start {
     inset-inline-start: 2px;
     transform: translateY(-50%) rotate(calc(90deg * var(--reflect)));

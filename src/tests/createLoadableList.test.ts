@@ -20,7 +20,6 @@ describe('createLoadableList', () => {
 
     pages[0].resolve();
     await first;
-    // * the next page, once the previous one is in
     list().loadMore();
     expect(pages.length).toBe(2);
   });

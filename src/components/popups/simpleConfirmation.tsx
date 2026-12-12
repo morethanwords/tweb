@@ -3,9 +3,6 @@ import {FormatterArguments, LangPackKey, i18n} from '@lib/langPack';
 import {For} from 'solid-js';
 
 // ! cant use PopupPeer/confirmationPopup because of awkward recursive dependencies.
-// Originally lived in `src/pages/loginPage.ts` next to the `LoginPage` DOM helper;
-// extracted here so the legacy `pages/` module tree could be removed in the
-// SolidJS auth-flow refactor.
 export function showSimpleConfirmationPopup(options: {
   titleLangKey: LangPackKey;
   descriptionLangKey: LangPackKey;
@@ -38,7 +35,6 @@ export function showSimpleConfirmationPopup(options: {
   ));
 }
 
-/** Resolves when the user confirms, rejects on cancel or close. */
 export default function simpleConfirmation(options: {
   titleLangKey: LangPackKey;
   descriptionLangKey: LangPackKey;

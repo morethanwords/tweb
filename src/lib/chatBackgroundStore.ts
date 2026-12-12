@@ -21,7 +21,6 @@ import forgetFailedRequest from '@helpers/forgetFailedRequest';
 import {appSettings} from '@stores/appSettings';
 import {unwrap} from 'solid-js/store';
 
-
 namespace ChatBackgroundStore {
   export type BackgroundPromises = {
     [owner: string]: MaybePromise<string>
@@ -75,13 +74,7 @@ class ChatBackgroundStore extends StaticUtilityClass {
     });
   }
 
-  /**
-   * Last-known wallpaper list, kept synchronously readable so the Chat Wallpaper picker can build
-   * its grid (skeleton tiles) in the very first frame of the tab-open slide instead of waiting on
-   * the async `getWallPapers` round-trip. Warmed by `preloadWallPapers` (General Settings) and
-   * refreshed by the picker on every open. Read through `getCachedWallPapers`: the list is the account's
-   * own (its uploaded wallpapers among them), and the tab may have switched to another since.
-   */
+  /** Synchronously readable so the wallpaper picker builds its grid in the first frame of the tab-open slide. Read through `getCachedWallPapers`: the list is the account's own and the tab may have switched to another since. */
   private static cachedWallPapers: WallPaper[];
   private static cachedWallPapersAccount: ActiveAccountNumber;
 
@@ -116,10 +109,7 @@ class ChatBackgroundStore extends StaticUtilityClass {
     return this.getCacheStorage(slug).has(storageUrl);
   }
 
-  /**
-   * The cache of the themes' wallpapers used to keep every wallpaper drawn, those of chats among them, and it still
-   * keeps a theme's after another is picked for it. The passcode does not cover it: what is not of a theme now goes
-   */
+  /** A theme's wallpaper stays cached after another is picked for it, and the passcode does not cover that cache: what is not of a theme now goes. */
   public static deleteWallPapersNotOfAppThemes() {
     return this.cacheStorage.minimalBlockingIterateResponses(async({request, cache}) => {
       const slug = new URL(request.url).pathname.split('/').pop();
@@ -189,7 +179,6 @@ class ChatBackgroundStore extends StaticUtilityClass {
       setSharedObjectURL(owner, url);
       return this.backgroundPromises[owner] = url;
     } : undefined);
-    // * a transient failure must not stay cached — let the next call retry
     forgetFailedRequest(promise, () => this.backgroundPromises[owner], () => delete this.backgroundPromises[owner]);
     this.backgroundPromises[owner] = promise;
     return promise;
@@ -202,10 +191,7 @@ class ChatBackgroundStore extends StaticUtilityClass {
     });
   }
 
-  /**
-   * Into the cache of the app's themes unless another is given: called from outside for a wallpaper the user has just
-   * picked for the theme, before the settings hold it
-   */
+  /** Into the app themes' cache unless another is given; called for a wallpaper just picked, before the settings hold it. */
   public static async saveWallPaperToCache(slug: string, url: string, blur?: boolean, cacheStorage = this.cacheStorage) {
     if(!slug || slug === DEFAULT_BACKGROUND_SLUG) {
       return;
@@ -247,11 +233,6 @@ class ChatBackgroundStore extends StaticUtilityClass {
     }
   }
 
-  /**
-   * Warm the Chat Wallpaper picker ahead of time without materializing object URLs for every
-   * wallpaper. `downloadMediaVoid` fills the persistent media cache while keeping the full Blob
-   * out of this tab's resolved-download cache; a shared URL is created only when a tile is used.
-   */
   public static async preloadWallPapers(
     managers: ReadingManagers,
     appDownloadManager: typeof AppDownloadManagerInstance
@@ -260,10 +241,9 @@ class ChatBackgroundStore extends StaticUtilityClass {
     try {
       wallPapers = await managers.appThemesManager.getWallPapers();
     } catch(err) {
-      return; // best-effort prefetch — give up silently if the list can't be fetched
+      return;
     }
 
-    // Keep the synchronous list cache warm so the picker can render its grid without an async wait.
     this.setCachedWallPapers(wallPapers);
 
     for(const wallPaper of wallPapers) {
@@ -273,7 +253,7 @@ class ChatBackgroundStore extends StaticUtilityClass {
         continue;
       }
 
-      // fire-and-forget: warm all wallpapers in parallel
+      // `downloadMediaVoid` warms the persistent cache without retaining each Blob or creating object URLs in this tab.
       Promise.resolve(appDownloadManager.downloadMediaVoid({media: document as Document.document, wallPaper: true})).catch(() => {});
     }
   }

@@ -11,7 +11,6 @@ const TRANSITION_TIME = 200;
 
 export default class ProgressivePreloader {
   public preloader: HTMLDivElement;
-  // the old spinner's circle; a cancelable progress is a ring of dots instead
   public circle: SVGCircleElement;
   public ring: PreloaderRing;
 
@@ -147,16 +146,10 @@ export default class ProgressivePreloader {
     }
   };
 
-  /**
-   * Resolves once the indicator has caught up with the end of the transfer: the ring's line comes round
-   * to the end first. For a place that hides it as soon as the file is in (a file's icon, an audio's
-   * button) to wait for, as the media's own detach does.
-   */
   public whenCaughtUp() {
     return this.ring ? this.ring.finish() : Promise.resolve();
   }
 
-  /** Shown over a transfer already: another one is not attached to it */
   public isBusy() {
     return !this.detached && (!this.preloader || !this.preloader.classList.contains('manual'));
   }
@@ -193,24 +186,21 @@ export default class ProgressivePreloader {
 
       const elapsedTime = Date.now() - startTime;
 
-      // console.log('[PP]: end', this.detached, performance.now());
-
       if(!err && this.cancelable) {
         this.setProgress(100);
 
         const delay = TRANSITION_TIME * 0.75;
 
-        // * pressed, the arrow turning into the ring plays out even for a file that comes at once
         if(elapsedTime < delay && !this.ring?.isChanging()) {
           this.detach();
-        } else if(this.ring) { // * the line comes round to the end first
+        } else if(this.ring) {
           this.ring.finish().then(() => {
             if(tempId === this.tempId) {
               this.detach();
             }
           });
         } else {
-          setTimeout(() => { // * wait for transition complete
+          setTimeout(() => {
             if(tempId === this.tempId) {
               this.detach();
             }
@@ -235,13 +225,8 @@ export default class ProgressivePreloader {
     .catch((err) => onEnd(err));
 
     promise.addNotifyListener?.((details: {done: number, total: number}) => {
-      /* if(details.done >= details.total) {
-        onEnd();
-      } */
-
       if(tempId !== this.tempId) return;
 
-      // console.log('preloader download', promise, details);
       const percents = details.done / details.total * 100;
       this.setProgress(percents);
     });
@@ -259,8 +244,6 @@ export default class ProgressivePreloader {
 
     this.construct?.();
 
-    // * pressed: a new download makes the arrow the ring; shown again without one (a try that failed
-    // * puts the arrow back a frame later) the ring keeps its arrow
     if(this.preloader.parentElement && this.preloader.classList.contains('manual') && (!this.ring || promise)) {
       this.preloader.classList.remove('manual');
       this.ring?.setManual(false, this.isShown());
@@ -268,7 +251,7 @@ export default class ProgressivePreloader {
 
     this.detached = false;
 
-    if(promise/*  && false */) {
+    if(promise) {
       this.attachPromise(promise);
     }
 
@@ -298,24 +281,10 @@ export default class ProgressivePreloader {
     if(this.detached) {
       return;
     }
-    // return;
 
     this.detached = true;
 
-    // return;
-
     if(this.preloader?.parentElement) {
-      /* setTimeout(() =>  */// fastRaf(() => {
-      /* if(!this.detached) return;
-        this.detached = true; */
-
-      // fastRaf(() => {
-      // console.log('[PP]: detach after rAF', this.detached, performance.now());
-
-      // if(!this.detached || !this.preloader.parentElement) {
-      //   return;
-      // }
-
       SetTransition({
         element: this.preloader,
         className: 'is-visible',
@@ -327,8 +296,6 @@ export default class ProgressivePreloader {
         },
         useRafs: 1
       });
-      // });
-      // })/* , 5e3) */;
     }
   }
 
@@ -350,7 +317,6 @@ export default class ProgressivePreloader {
     try {
       this.totalLength ||= this.circle.getTotalLength();
 
-      // console.log('setProgress', (percents / 100 * totalLength));
       this.circle.style.strokeDasharray = '' + Math.max(5, percents / 100 * this.totalLength) + ', ' + this.totalLength;
     } catch(err) {}
   }

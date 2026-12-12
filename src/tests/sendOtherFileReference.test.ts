@@ -4,18 +4,12 @@ import {makeMessagesManager, peerId} from '@/tests/helpers/messageSending';
 import type {Document, InputMedia} from '@layer';
 import type {InvokeApiOptions} from '@types';
 
-// A track from the saved music, or one picked in the music search, goes out as the document the server has
-// (sendOther with inputMediaDocument), with its file reference - which expires. tdesktop renews it and sends the media
-// once more (api_sending.cpp, SendExistingMedia); the send failed instead. The request is handed what renews the
-// reference (InvokeApiOptions.renewFileReference), and goes once more within the same call (apiManagerInvokeAfter.test).
-
 const DOC_ID = '700';
 
 function setup() {
   const sending = makeMessagesManager();
   const {manager} = sending;
 
-  // * the document as the worker keeps it, and the server's fresh reference for it
   const kept = {_: 'document', id: DOC_ID, access_hash: '1', file_reference: [1, 2, 3]} as Document.document;
   const refreshReference = vi.fn(async() => {
     safeReplaceArrayInObject('file_reference', kept, {file_reference: [4, 5, 6]});
@@ -28,7 +22,6 @@ function setup() {
     appPhotosManager: {getPhoto: (): undefined => undefined}
   });
 
-  // * what the tab hands over: its copy of the document's input
   const inputMedia: InputMedia.inputMediaDocument = {
     _: 'inputMediaDocument',
     pFlags: {},
@@ -50,7 +43,6 @@ describe('an existing file sent as it is (sendOther)', () => {
 
     const {method, params, options} = sent();
     expect(method).toBe('messages.sendMedia');
-    // * the kept bytes, not the tab's copy of them: a renewal changes those in place
     expect(params.media.id.file_reference).toBe(kept.file_reference);
     expect(options.renewFileReference).toBeTypeOf('function');
 
@@ -61,7 +53,6 @@ describe('an existing file sent as it is (sendOther)', () => {
 
   it('goes again with the fresh bytes when the ones it went with are a copy, renewed where they are kept', async() => {
     const {manager, refreshReference, inputMedia, sent} = setup();
-    // * not kept here as a document: the tab's copy of its bytes goes, and the references storage renews its own array
     (manager as any).appDocsManager = {getDoc: (): undefined => undefined};
     const fresh = [4, 5, 6];
     refreshReference.mockResolvedValueOnce(fresh);

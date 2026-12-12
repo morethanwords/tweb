@@ -51,7 +51,7 @@ import {hotListen} from '@helpers/hotModule';
 import ListenerSetter from '@helpers/listenerSetter';
 import onCanvasRestored from '@helpers/canvas/onCanvasRestored';
 
-const MAX_VIDEO_AUTOPLAY_SIZE = 50 * 1024 * 1024; // 50 MB
+const MAX_VIDEO_AUTOPLAY_SIZE = 50 * 1024 * 1024;
 export const USE_VIDEO_OBSERVER = false;
 
 const roundVideoProgressRingResizers = new Set<() => void>();
@@ -60,8 +60,6 @@ hotListen(import.meta.hot, mediaSizes, 'changeScreen', (from: ScreenSize, to: Sc
     roundVideoProgressRingResizers.forEach((resize) => resize());
   }
 });
-
-// let onAnotherSingleMedia: () => void;
 
 let turnedObserverOn = false;
 
@@ -99,9 +97,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
   uploadingFileName?: string,
   onGlobalMedia?: (media: HTMLMediaElement) => void,
   onLoad?: () => void,
-  // * stream its quality ladder over HLS instead of the one file, as the media viewer does
   hlsStreaming?: boolean,
-  // * a stream shows the media viewer's loader (the ring with a square), not the chat's spinner
   streamablePreloader?: boolean
 }) {
   const supportsStreaming = doc.supportsStreaming && !ignoreStreaming;
@@ -119,10 +115,9 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
   let noAutoDownload = autoDownloadSize === 0;
   const isGroupedItem = !(boxWidth && boxHeight);
   uploadingFileName ??= message?.uploadingFileName?.[0];
-  // * a round video keeps looping its muted preview while it uploads, like the official clients do;
-  // * a regular video would just play under the progress spinner, so it waits for the upload instead
+  // Round notes loop their muted preview during upload, as in the official clients. Regular videos wait for the transfer.
   const suppressAutoplayWhileUploading = !!uploadingFileName && doc.type !== 'round';
-  canAutoplay ??= /* doc.sticker ||  */(
+  canAutoplay ??= (
     (
       doc.type !== 'video' || (
         doc.size <= MAX_VIDEO_AUTOPLAY_SIZE &&
@@ -146,7 +141,6 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
         if(canAutoplay && !noAutoDownload) {
           if(observer && USE_VIDEO_OBSERVER) {
             willObserveSound = true;
-            // noAutoplayAttribute = true;
             originalMiddleware = middleware;
             myMiddlewareHelper = getMiddleware();
             middleware = myMiddlewareHelper.get();
@@ -204,11 +198,6 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
     return res;
   }
 
-  /* const video = doc.type === 'round' ? appMediaPlaybackController.addMedia(doc, message.mid) as HTMLVideoElement : document.createElement('video');
-  if(video.parentElement) {
-    video.remove();
-  } */
-
   let preloader: ProgressivePreloader; // it must be here, otherwise will get error before initialization in round onPlay
 
   const video = createVideo({middleware, pip: willObserveSound});
@@ -225,9 +214,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
     const roundVideoSize = doc.w || mediaSizes.active.round.width;
     const getProgressRingSize = () => Math.min(roundVideoSize, mediaSizes.active.round.width);
 
-    // Shared round progress-ring component (also used by the video-note
-    // recorder). Older round videos can be smaller than the current UI default,
-    // so keep this ring bound to the video's own rendered diameter.
+    // Size the progress ring to the rendered video diameter because older round notes can be smaller than the current default.
     const progressRingSize = getProgressRingSize();
     const ring = createProgressRing({size: progressRingSize, strokeWidth, strokeOpacity: 0.3});
     let progress = 0;
@@ -256,16 +243,13 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
 
     const canvas = document.createElement('canvas');
     canvas.classList.add('video-round-canvas');
-    canvas.width = canvas.height = doc.w/*  * window.devicePixelRatio */;
+    canvas.width = canvas.height = doc.w;
 
     divRound.prepend(canvas, spanTime);
     divRound.append(video);
     container?.append(divRound);
 
     const ctx = canvas.getContext('2d');
-    /* ctx.beginPath();
-    ctx.arc(canvas.width / 2, canvas.height / 2, canvas.width / 2, 0, Math.PI * 2);
-    ctx.clip(); */
 
     const onLoad = () => {
       const message: Message.message = (divRound as any).message;
@@ -294,7 +278,6 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
         return !globalVideo.paused;
       };
 
-      // * a paused one stands on the frame drawn last; a playing one draws its every frame
       const drawIfPaused = () => {
         if(globalVideo.paused) {
           onFrame();
@@ -365,7 +348,6 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
       listenerSetter.add(globalVideo)('timeupdate', throttledTimeUpdate);
       listenerSetter.add(globalVideo)('pause', onPaused);
       listenerSetter.add(globalVideo)('ended', onEnded);
-      // * a lost GPU (a laptop put to sleep) empties the frame a paused video stands on
       middleware.onClean(onCanvasRestored([canvas], drawIfPaused));
       // * the video is the player's and outlives this row while it plays (the chat opened again, the bubble
       // * scrolled out and back), in the player's container all the while: `clear` never sees it out of the
@@ -375,15 +357,11 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
       attachClickEvent(canvas, (e) => {
         cancelEvent(e);
 
-        // ! костыль
         if(preloader && !preloader.detached) {
           preloader.onClick();
         }
 
         // ! can't use it here. on Safari iOS video won't start.
-        /* if(globalVideo.readyState < 2) {
-          return;
-        } */
 
         if(globalVideo.paused) {
           const hadSearchContext = !!searchContext;
@@ -392,7 +370,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
             inputFilter: {_: 'inputMessagesFilterEmpty'},
             useSearch: false
           })) {
-            const [prev, next] = !hadSearchContext ? [] : findMediaTargets(divRound, message.mid/* , searchContext.useSearch */);
+            const [prev, next] = !hadSearchContext ? [] : findMediaTargets(divRound, message.mid);
             appMediaPlaybackController.setTargets({peerId: message.peerId, mid: message.mid}, prev, next);
           }
 
@@ -423,7 +401,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
       onLoad();
     }
   } else if(!noAutoplayAttribute && !suppressAutoplayWhileUploading) {
-    video.autoplay = true; // для safari
+    video.autoplay = true;
   }
 
   let photoRes: Awaited<ReturnType<typeof wrapPhoto>>;
@@ -475,7 +453,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
       video.height = +foreignObject.getAttributeNS(null, 'height');
       foreignObject.append(video);
     }
-  } else if(!noPreview) { // * gifs masonry
+  } else if(!noPreview) {
     const gotThumb = getMediaThumbIfNeeded({
       photo: doc,
       cacheContext: {} as ThumbCache,
@@ -512,7 +490,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
     (photoRes?.aspecter || container).append(video);
   };
 
-  if(!video.parentElement && container && video.poster/*  && !altDoc */) {
+  if(!video.parentElement && container && video.poster) {
     appendVideo();
   }
 
@@ -524,7 +502,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
 
   getCacheContext();
 
-  if(uploadingFileName) { // means upload
+  if(uploadingFileName) {
     preloader = new ProgressivePreloader({
       attachMethod: 'prepend',
       isUpload: true
@@ -533,12 +511,11 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
     preloader.attach(container, false);
     noAutoDownload = undefined;
 
-    // * autoplay is suppressed while the upload is in progress, and the bubble
-    // * isn't re-rendered on send — resume playback once the upload completes
+    // The bubble survives send completion, so lift the temporary autoplay suppression when the upload finishes.
     if(!noAutoplayAttribute && suppressAutoplayWhileUploading) {
       appDownloadManager.getUpload(uploadingFileName).then(() => {
         if(middleware && !middleware()) return;
-        video.autoplay = true; // * so the intersector resumes it after it scrolls back into view
+        video.autoplay = true;
         safePlay(video);
       }, noop);
     }
@@ -599,7 +576,6 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
 
   video.muted = true;
   video.loop = true;
-  // video.play();
   if(!noAutoplayAttribute && !suppressAutoplayWhileUploading) {
     video.autoplay = true;
   }
@@ -637,7 +613,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
 
     const debouncedDestroy = debounce(destroyPlayer, 1000, false, true);
 
-    let videoPlayer: VideoPlayer, releasePromise: CancellablePromise<void>/* , changedVolume = false */;
+    let videoPlayer: VideoPlayer, releasePromise: CancellablePromise<void>;
     container.onMiniVideoMouseMove = (e: MouseEvent) => {
       if(videoPlayer) {
         return;
@@ -662,12 +638,10 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
       videoPlayer = new VideoPlayer({
         video,
         container,
-        // * the message's: the player takes the video's own once it is known (a stream's is Infinity till its metadata)
         duration: doc.duration,
         streamable: true,
         listenKeyboardEvents: 'fullscreen',
         useGlobalVolume: 'no-init',
-        // shouldEnableSoundOnClick: () => !changedVolume,
         onVolumeChange: (type) => {
           const noVolume = !video.volume || video.muted;
           let newValue: boolean;
@@ -680,8 +654,6 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
           if(newValue !== turnedObserverOn && newValue !== undefined) {
             appMediaPlaybackController.dispatchEvent('toggleVideoAutoplaySound', newValue);
           }
-
-          // changedVolume = true;
         },
         onFullScreen: (active) => {
           onLock(active);
@@ -690,12 +662,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
         onFullScreenToPip: () => {
           ignoreNextEvents = 2;
         },
-        onPip: onLock/* ,
-        onPipClose: () => {
-          if(!setShowControlsOn.classList.contains('show-controls')) {
-            debouncedDestroy();
-          }
-        } */
+        onPip: onLock
       });
 
       videoPlayer.volumeSelector.setVolume({muted: !turnedObserverOn, volume: video.volume});
@@ -710,7 +677,6 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
       });
     };
 
-    // * mute video when other media is playing
     const onAutoplaySound = (enabled: boolean) => {
       if(videoPlayer) {
         return;
@@ -754,7 +720,6 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
 
     getCacheContext();
     let loadPromise: Promise<any> = Promise.resolve();
-    // * no preloader and no upload: it was downloaded when wrapped, and its URL may have been let go since
     if(!uploadingFileName || withoutPreloader) {
       if(!cacheContext.downloaded && !supportsStreaming) {
         const promise = loadPromise = appDownloadManager.downloadMediaURL({
@@ -770,7 +735,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
       } else if(supportsStreaming) {
         if(noAutoDownload) {
           loadPromise = Promise.reject(makeError('NO_AUTO_DOWNLOAD'));
-        } else if(!cacheContext.downloaded && preloader) { // * check for uploading video
+        } else if(!cacheContext.downloaded && preloader) {
           preloader.attach(container, false, null);
           video.addEventListener(IS_SAFARI ? 'timeupdate' : 'canplay', () => {
             preloader.detach();
@@ -827,7 +792,7 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
           preloader.detach();
         }
 
-        if(!video.parentElement && container && !video.poster/*  && !altDoc */) {
+        if(!video.parentElement && container && !video.poster) {
           appendVideo();
         }
 
@@ -852,7 +817,6 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
         ].map(({context, type, width}) => {
           const source = document.createElement('source');
           source.src = context.url;
-          // source.type = type;
           source.width = width;
           return source;
         });
@@ -860,7 +824,6 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
         video.append(...sources);
         video.load();
       } else {
-        // * an `hls/` source is played by hls.js, see createVideo
         renderImageFromUrl(video, hlsStreaming && supportsStreaming ? getDocumentURL(doc, {supportsHlsStreaming: true}) : cacheContext.url);
       }
     }, noop);
@@ -876,12 +839,10 @@ export default async function wrapVideo({doc, altDoc, container, message, boxWid
 
   if(doc.type === 'gif' && !canAutoplay) {
     const detach = attachClickEvent(container, (e) => {
-      // * one under a spoiler is revealed first, by its owner's click
       if(hasMediaSpoiler(container)) return;
       detach();
       cancelEvent(e);
       spanPlay?.remove();
-      // * asked for by this click: it plays once loaded, the one that waited under a spoiler too
       video.autoplay = true;
       load();
     }, {capture: true});

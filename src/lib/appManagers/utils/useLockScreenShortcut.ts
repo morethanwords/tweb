@@ -72,7 +72,6 @@ const _useLockScreenShortcut = () => {
       PasscodeLockScreenController.lock(true, () => {
         apiManagerProxy.lock();
       });
-      // PasscodeLockScreenController.lockOtherTabs();
     }, false);
 
     onCleanup(() => {

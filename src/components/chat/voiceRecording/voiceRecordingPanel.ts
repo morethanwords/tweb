@@ -1,24 +1,4 @@
 import I18n from '@lib/langPack';
-// Self-contained recording UI overlay shown in the chat input while the user
-// is recording (or has paused) a voice message. The whole subtree lives inside
-// one absolutely-positioned container so the chat input can fade or slide it
-// in/out atomically.
-//
-// Layout while recording:
-//   [trash] [● red dot] [waveform .....................] [timer] [pause]
-// Layout while paused / playing back:
-//   [trash] [play/pause] [waveform .....................] [timer] [microphone]
-//
-// External wiring:
-//   * pushPeak()           — call for every live amplitude during recording.
-//   * setPeaks()           — replace buffer with the full recording (used for
-//                            the static playback view once paused).
-//   * setTimer()           — update the timer text (MM:SS,CS).
-//   * setMode()            — switch between recording / paused (+ playing).
-//   * setPlaybackProgress  — drives the playhead overlay during playback.
-//   * onCancel             — discard recording.
-//   * onPauseToggle        — pause while recording / resume recording while paused.
-//   * onPlayToggle         — playback / pause playback (paused mode only).
 
 import Icon from '@components/icon';
 import Button from '@components/button';
@@ -40,15 +20,12 @@ export default class VoiceRecordingPanel {
   public waveform: LiveWaveform;
 
   private btnCancel: HTMLButtonElement;
-  // Pill container that holds the lead + waveform on a tinted background.
   private pillEl: HTMLDivElement;
-  // Left-of-waveform slot — red dot while recording, play/pause while paused.
   private leadEl: HTMLDivElement;
   private dotEl: HTMLDivElement;
   private btnPlayToggle: HTMLButtonElement;
   private playPlayIcon: HTMLElement;
   private playPauseIcon: HTMLElement;
-  // Right-of-timer slot — pause while recording, microphone while paused.
   private btnPauseToggle: HTMLButtonElement;
   private pauseIconRecord: HTMLElement;
   private pauseIconMic: HTMLElement;

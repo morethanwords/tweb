@@ -1,26 +1,15 @@
 import {expect, Page, test} from '@playwright/test';
 
 /*
- * A jump in a chat — a search result, a reply, a link to a message — goes where it was asked, whatever
- * the chat is busy with when it is asked:
- * - a jump made while the last one still loads its history takes over from it (it used to be dropped:
- *   the next search result clicked went nowhere);
- * - a jump made while the chat is still opening is made once it has;
- * - the viewport slice the chat makes a few seconds after a scroll does not cut the jump short (it
- *   sliced the old list still on screen, forgot the new one's history load, and the jump went nowhere,
- *   leaving the old list up: a search result clicked a few seconds after a scroll needed a second click).
- *
- * It needs a signed-in account with a channel or a supergroup with some history, so like the other
- * signed-in specs it runs against an authorized preview and skips rather than reporting a pass it never
- * made:
+ * Needs a signed-in account with a channel or a supergroup with some history; skips without an authorized preview
+ * rather than reporting a pass it never made:
  *
  *   bash scripts/start-preview.sh --detach    # prints the URL, say http://localhost:9001
  *   PLAYWRIGHT_BASE_URL=http://localhost:9001 npx playwright test e2e/chatJumpApp.spec.ts
  */
 
-// * how far down the chat list to look for a chat with history
 const DIALOGS_LIMIT = 30;
-// * the messages a target is picked from: far enough up not to be in the list a chat opens with
+// Choose targets beyond the history loaded on open so the jump has a history request to interrupt.
 const HISTORY_DEPTH = 100;
 
 type Chat = {peerId: number, mids: number[], otherPeerId: number};
@@ -30,7 +19,6 @@ test.describe('a jump in a chat', () => {
 
   test.use({viewport: {width: 1280, height: 800}});
 
-  // * looked up once: `null` when the account has no chat with enough history
   let found: Chat | null;
 
   test.beforeEach(async({page}) => {
@@ -47,7 +35,6 @@ test.describe('a jump in a chat', () => {
     await page.evaluate(({first, second}) => {
       const chat = (window as any).appImManager.chat;
       chat.setMessageId({lastMsgId: first, lastMsgPeerId: chat.peerId});
-      // * the first one is on its way: the chat changes until its history is in
       if(!chat.setPeerPromise) throw new Error('the first jump was not in flight');
       chat.setMessageId({lastMsgId: second, lastMsgPeerId: chat.peerId});
     }, {first, second});
@@ -57,13 +44,11 @@ test.describe('a jump in a chat', () => {
 
   test('made after the last one rendered its target nearby, goes there and shows the list', async({page}) => {
     await open(page, found.peerId);
-    // * neighbours: the first jump's list holds the second target too
     const [first, second] = [found.mids[found.mids.length - 10], found.mids[found.mids.length - 11]];
     const detached = await page.evaluate(({first, second}) => new Promise<boolean>((resolve) => {
       const chat = (window as any).appImManager.chat;
       chat.setMessageId({lastMsgId: first, lastMsgPeerId: chat.peerId});
       const wait = () => {
-        // * the first one has rendered its list, and waits for its media before it shows it
         const bubble = chat.bubbles.getBubble(chat.peerId, second);
         if(bubble && !bubble.isConnected && chat.setPeerPromise) {
           chat.setMessageId({lastMsgId: second, lastMsgPeerId: chat.peerId});
@@ -107,11 +92,9 @@ test.describe('a jump in a chat', () => {
 
   test('is not cut short by the viewport slice due after a scroll', async({page}) => {
     await open(page, found.peerId);
-    // * a list long enough to have a part out of sight above, which the slice cuts
     const outOfSight = await page.evaluate(async() => {
       const {bubbles} = (window as any).appImManager.chat;
       for(let i = 0; i < 20 && !bubbles.getViewportSlice(true).invisibleTop.length; ++i) {
-        // * a load already on its way (the preload after opening) is waited for, else one is asked for
         if(!bubbles.getHistoryTopPromise) bubbles.loadMoreHistory(true);
         await bubbles.getHistoryTopPromise?.catch(() => {});
         await new Promise((resolve) => setTimeout(resolve, 100));
@@ -126,7 +109,6 @@ test.describe('a jump in a chat', () => {
       const {bubbles} = chat;
       const before = bubbles.getHistoryTopPromise;
       chat.setMessageId({lastMsgId: target, lastMsgPeerId: chat.peerId});
-      // * the slice the chat makes after a scroll comes due while the jump loads its history
       const wait = () => {
         if(!bubbles.getHistoryTopPromise || bubbles.getHistoryTopPromise === before) {
           requestAnimationFrame(wait);
@@ -143,7 +125,6 @@ test.describe('a jump in a chat', () => {
   });
 });
 
-// * a channel or a supergroup with at least `HISTORY_DEPTH` messages, and another chat to open first
 async function findChat(page: Page): Promise<Chat> {
   return page.evaluate(async({limit, depth}) => {
     const managers = (window as any).appImManager.managers;
@@ -168,7 +149,6 @@ async function findChat(page: Page): Promise<Chat> {
 async function open(page: Page, peerId: number) {
   await page.evaluate(async({peerId, limit}) => {
     const appImManager = (window as any).appImManager;
-    // * a fresh page knows only the chats its list has drawn: load as many as the search went through
     await appImManager.managers.dialogsStorage.getDialogs({filterId: 0, limit});
     await appImManager.setInnerPeer({peerId});
   }, {peerId, limit: DIALOGS_LIMIT});
@@ -178,7 +158,6 @@ async function open(page: Page, peerId: number) {
   }, peerId, {timeout: 30_000});
 }
 
-// * the chat has settled on a list of its own, with the target (or the album it is in) in view
 async function expectShown(page: Page, mid: number) {
   await page.waitForFunction(() => !(window as any).appImManager.chat.setPeerPromise, null, {timeout: 30_000});
   const shown = () => page.evaluate((mid) => {
@@ -192,6 +171,5 @@ async function expectShown(page: Page, mid: number) {
       inView: !!rect && rect.bottom > viewport.top && rect.top < viewport.bottom
     };
   }, mid);
-  // * the scroll to it may still be on its way
   await expect.poll(shown, {timeout: 10_000}).toEqual({mounted: true, inView: true});
 }

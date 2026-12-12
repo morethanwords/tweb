@@ -19,7 +19,6 @@ export function getEnabledMenuItems(menu: HTMLElement) {
   });
 }
 
-/** The same activation path for popup menus and inline ButtonMenu consumers. */
 export function handleMenuKeyDown(event: KeyboardEvent, menu = event.currentTarget as HTMLElement) {
   if(!Modes.a11y || event.defaultPrevented || event.isComposing) return;
   const items = getEnabledMenuItems(menu);

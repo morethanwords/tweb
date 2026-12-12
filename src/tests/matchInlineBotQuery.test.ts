@@ -1,7 +1,6 @@
 import {describe, expect, test} from 'vitest';
 import matchInlineBotQuery from '@components/chat/matchInlineBotQuery';
 
-// a username is letters, digits and underscores, so an inline query can go to any bot by its username
 describe('matchInlineBotQuery', () => {
   test('a username with digits starts an inline query', () => {
     const match = matchInlineBotQuery('@music2bot query');

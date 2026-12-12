@@ -49,10 +49,6 @@ const intersect = (el: HTMLElement, isIntersecting: boolean) => {
   }
 };
 
-// An auth card under <Transition mode="outin"> runs its onMount - and loads its stickers - while the
-// outgoing card is still leaving, so the player is registered against a DETACHED element. The
-// observer reports that element as "not intersecting" straight away; reclaiming there destroyed the
-// sticker before it was ever inserted (blank monkey on the code/password card until a reload).
 describe('animationIntersector out-of-DOM reclaim', () => {
   let el: HTMLElement;
   let animation: any;
@@ -68,12 +64,12 @@ describe('animationIntersector out-of-DOM reclaim', () => {
 
   it('keeps an animation that has not been inserted yet', () => {
     add(el, animation);
-    intersect(el, false); // observer's first report for the detached subtree
+    intersect(el, false);
 
     expect(animation.remove).not.toHaveBeenCalled();
     expect(isRegistered()).toBe(true);
 
-    document.body.append(el); // the transition finally swaps the card in
+    document.body.append(el);
     intersect(el, true);
 
     expect(animation.play).toHaveBeenCalled();
@@ -127,8 +123,6 @@ describe('animationIntersector out-of-DOM reclaim', () => {
   });
 });
 
-// The login monkey renders its idle and its tracking player into ONE container, so one observed
-// element carries two items.
 describe('animationIntersector observer fan-out', () => {
   let el: HTMLElement;
   let first: any;
@@ -174,7 +168,6 @@ describe('animationIntersector observer fan-out', () => {
   });
 });
 
-// Stickers are loaded during the bootstrap (auth cards), before the settings store is filled.
 describe('animationIntersector playback settings', () => {
   let el: HTMLElement;
 
@@ -207,8 +200,6 @@ describe('animationIntersector playback settings', () => {
   });
 });
 
-// The app under an account's sign-in stays in the viewport, out of sight: what plays in it is held until it
-// is back, whatever asks it to play meanwhile - the window coming back into focus, a popup closing.
 describe('animationIntersector held subtree', () => {
   const playing = () => {
     const animation = makeAnimation();
@@ -240,7 +231,6 @@ describe('animationIntersector held subtree', () => {
     expect(held.paused).toBe(true);
     expect(free.paused).toBe(false);
 
-    // * a sweep that lets everything play (the focus back, a popup gone) leaves the held one paused
     animationIntersector.checkAnimations2(false);
     intersect(under, true);
     expect(held.paused).toBe(true);
@@ -259,12 +249,10 @@ describe('animationIntersector held subtree', () => {
     intersect(under, true);
     expect(held.paused).toBe(false);
 
-    // * the sign-in holds the app, and a sandbox opened over it holds it too
     const releaseSignIn = animationIntersector.holdUnder(root);
     const releaseSandbox = animationIntersector.holdUnder(root);
     expect(held.paused).toBe(true);
 
-    // * the sandbox goes, twice over: the sign-in's hold stands
     releaseSandbox();
     releaseSandbox();
     animationIntersector.checkAnimations2(false);

@@ -21,8 +21,6 @@ it('does not mistake the scrollable message editor for a reading region', () => 
   editor.className = 'input-message-input scrollable';
   editor.tabIndex = 0;
   Object.defineProperty(editor, 'isContentEditable', {value: true});
-  // The chat shortcut handler must still receive ArrowUp to edit the previous
-  // message; that handler separately protects text inputs outside the composer.
   expect(shouldPreserveKeyboardFocus(keyOn(editor, 'ArrowUp'))).toBe(false);
   expect(shouldPreserveKeyboardFocus(keyOn(editor, 'Tab'))).toBe(true);
 });
@@ -34,10 +32,6 @@ it('continues to leave native control activation to the focused button', () => {
 });
 
 it('treats a stand-in link the way it treats a native one', () => {
-  // A custom element with no href has to carry the role instead. If the guard
-  // did not know that role, keys pressed on it would be redirected into the
-  // composer while the same keys on an `<a href>` are left alone — the archive
-  // row in the chat list is exactly that shape.
   const link = document.createElement('div');
   link.setAttribute('role', 'link');
   expect(shouldPreserveKeyboardFocus(keyOn(link, 'Enter'))).toBe(true);

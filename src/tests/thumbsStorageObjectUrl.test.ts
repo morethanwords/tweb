@@ -135,7 +135,6 @@ describe('ThumbsStorage object URL ownership', () => {
       value: {downloaded: 42, url, type: 'y'},
       accountNumber: 1
     });
-    // * the moved URL is still owned by the destination key — no previousUrl
     expect(mocks.mirror).toHaveBeenNthCalledWith(2, 'mirror', {
       name: 'thumbs',
       key: 'documenttemporary\x01',

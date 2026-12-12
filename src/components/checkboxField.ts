@@ -8,11 +8,6 @@ import {SVG_NS} from '@helpers/dom/namespaces';
 
 export type CheckboxFieldColor = 'white' | 'secondary';
 
-/**
- * A checkbox is only ever the control — it carries no label of its own. Anything the user reads
- * (caption, subtitle, icon) belongs to the `Row` that hosts it: `Row.Title` + `Row.CheckboxField`
- * in `rowTsx`, or the corresponding options in `rowTsxController` for imperative callers.
- */
 export type CheckboxFieldOptions = {
   name?: string,
   round?: boolean,
@@ -155,15 +150,10 @@ export default class CheckboxField {
   }
 
   set checked(checked: boolean) {
-    /* if(this.checked === checked) {
-      return;
-    } */
-
     this.setValueSilently(checked);
     simulateEvent(this.input, 'change');
   }
 
-  /** Puts a lock inside the toggle's circle, or clears it when no icon is given. Toggle-only. */
   public setToggleLockIcon(icon?: Icon) {
     const circle = this.toggleCircle;
     if(!circle) {

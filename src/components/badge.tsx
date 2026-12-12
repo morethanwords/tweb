@@ -4,18 +4,11 @@ import {rollBadgeCount} from '@helpers/setBadgeContent';
 
 export default function Badge(props: {
   tag: 'span' | 'div',
-  /** the pill's height; the rectangle variant sizes itself to its text instead */
   size?: number,
   color?: 'primary' | 'gray',
-  /** a compact tinted rectangle for badges that sit inline with a heading */
   rectangle?: boolean,
   children?: JSX.Element,
-  /**
-   * a count to show instead of `children`, which rolls to a new one as it changes
-   * (`rollBadgeCount`) - written by the badge itself, then, and hidden at zero
-   */
   count?: number,
-  /** how the count reads, when not as the number itself (`formatNumber`) */
   format?: (count: number) => string,
   class?: string
 }) {

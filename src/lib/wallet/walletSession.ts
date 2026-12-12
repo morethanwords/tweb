@@ -62,9 +62,6 @@ type EngineModule = typeof import('@ton/wallet-engine');
 
 let enginePromise: Promise<EngineModule>;
 
-/**
- * The engine is ~3 MB of WebAssembly: it is fetched the first time the wallet needs it, never with the app.
- */
 export function loadWalletEngine() {
   // * a failed download or init is not remembered: the next use tries again
   return enginePromise ??= import('@ton/wallet-engine').then(async(engine) => {
@@ -76,17 +73,10 @@ export function loadWalletEngine() {
   });
 }
 
-/** not sooner, ms: what asked for it (a window) opens first */
+// Give the opening window time to paint before starting the engine's WASM compilation.
 const ENGINE_WARM_DELAY = 600;
-/** then once the page is idle, or this much later, ms: a page that is never idle loads it anyway */
 const ENGINE_WARM_TIMEOUT = 3000;
 
-/**
- * `run` once what asked for it has opened and the page is idle, and the app's window is seen: a hidden tab loads
- * nothing it may never show. All of it on the window the app is in (Document PiP has timers of its own, and the tab
- * under it may be hidden and slowed); the app moving to another window looks again there. What it returns calls it
- * off before then
- */
 function whenWarmable(run: () => void): () => void {
   let waiting = true, unlistenSight: () => void;
   // * calls off what waits, on the window it waits on
@@ -98,6 +88,7 @@ function whenWarmable(run: () => void): () => void {
 
   const startWhenIdle = () => {
     unschedule();
+    // Use the app's window for idle scheduling. The opener can be hidden and throttled while Document PiP is visible.
     cancelScheduled = whenIdle(start, {timeout: ENGINE_WARM_TIMEOUT, fallback: false, win: getAppWindow()});
   };
 
@@ -151,17 +142,9 @@ function whenWarmable(run: () => void): () => void {
   };
 }
 
-/** the engine's warm-up while it waits, and how many of what asked for it are still open */
 let engineWarm: {holders: number, cancel: () => void};
 
-/**
- * Loads the engine ahead of a step near enough to need it — the wallet window open, a transfer's details, a private
- * comment this device can open — after what asked for it has opened and once the page is idle: the load holds the
- * page for a moment (the WebAssembly is compiled on it) and keeps some 30 MB, so it is never asked for on mere sight
- * of the wallet. What it returns lets go of it: the load is called off if all of what asked for it let go before it
- * started (closed). `load`: what loads it along with what is made of it (a client), warmed on its own, even with the
- * engine there already
- */
+/** The load holds the page while the WebAssembly compiles and keeps ~30 MB: never ask for it on mere sight of the wallet */
 export function warmWalletEngine(load?: () => Promise<unknown>): () => void {
   if(load) return whenWarmable(() => load().catch(noop));
   if(enginePromise) return noop;
@@ -184,39 +167,23 @@ export function warmWalletEngine(load?: () => Promise<unknown>): () => void {
   };
 }
 
-/**
- * - `full`: this device keeps the phrase and can sign;
- * - `restorable`: it can only view, but the phrase can be fetched from Telegram's backup (2FA password);
- * - `notRestorable`: it can only view, and the only way to sign is to type the phrase.
- */
 export type WalletDeviceMode = 'unknown' | 'full' | 'restorable' | 'notRestorable';
 
 export type WalletSecretReason = ProtectedSecretRead['reason'] | 'install';
 
 export interface WalletSessionUi {
-  /** asks for the wallet passcode; rejects when the user cancels */
   unlockVault(vault: WalletVault, reason: WalletSecretReason): Promise<void>;
-  /** lets the user pick how the key is protected on this device; rejects when cancelled */
   createVault(vault: WalletVault): Promise<void>;
-  /**
-   * shows the old wallets this device keeps a key of, until the user saved their phrases and dropped them all;
-   * rejects when the user leaves first
-   */
   resolveConflict?(): Promise<void>;
 }
 
-/**
- * The key of a wallet the account no longer uses, still on this device, and what that wallet holds
- */
 export type WalletParkedWallet = {
   record: WalletCustodyRecord,
-  /** nanograms; unknown when the chain did not answer */
   nanos?: string
 };
 
 export type WalletParkedState = {
   wallets: WalletParkedWallet[],
-  /** what they hold together; unknown while any of them is */
   nanos?: string
 };
 
@@ -228,32 +195,25 @@ export type WalletRestoreError =
   | 'WALLET_NOT_READY';
 
 export type WalletSendParams = {
-  /** user-friendly or raw address of the recipient */
   destination: string,
   bounce: boolean,
-  /** with `sendAll`, what is expected to arrive (the balance less the quoted fee): the chat's message shows it */
+  // With sendAll, this is the expected amount after fees. The local chat message shows it while the engine sends the whole balance.
   nanograms: string,
-  /** the whole balance goes, the network fee is taken out of it (the contract's "all" mode) */
   sendAll?: boolean,
   comment?: string,
-  /** encrypt the comment for the recipient (private) instead of writing it in the clear */
   encryptComment?: boolean,
-  /** a link's own message body (BOC, base64): it goes when no comment is written instead (iOS) */
   payload?: string,
-  /** the link's deadline (unix seconds): the transfer is not valid on the chain after it */
   expiresAt?: number,
   recipientPublicKey?: Uint8Array,
   userId?: UserId,
   gasless?: boolean,
-  /** every answer the server gives for this transfer, also one that comes after `send` returned */
+  // The server can deliver another verdict after send has returned.
   onAnswer?: (answer: WalletSubmissionAnswer) => void
 };
 
 export type WalletNftSendParams = {
-  /** the preview's and the send's: the transfer's query id comes from it */
   operationId: string,
   nftAddress: string,
-  /** the new owner */
   destination: string,
   bounce: boolean,
   comment?: string,
@@ -261,16 +221,11 @@ export type WalletNftSendParams = {
   onAnswer?: (answer: WalletSubmissionAnswer) => void
 };
 
-/** what goes to the collectible's contract with the transfer; what the transfer leaves comes back */
 export const NFT_TRANSFER_ATTACHED_NANOS = '50000000';
-/** what the new owner gets with the ownership notice */
 const NFT_TRANSFER_FORWARD_NANOS = '1';
 
-/** what an operation of a TON Connect session gets to sign with (`withTonConnectSigner`) */
 export type WalletTonConnectSigner = {
-  /** the ed25519 seed of the key that signs now: wiped when the operation ends */
   seed: Uint8Array,
-  /** its public key, hex */
   signingKey: string,
   account: () => Promise<{address: string, network: string, walletStateInit: string, publicKey: string}>,
   signProof: (domain: string, timestamp: number, payload: string) => Promise<Uint8Array>
@@ -279,13 +234,9 @@ export type WalletTonConnectSigner = {
 export type WalletSendOutcome = {
   result: SendResult,
   answer?: WalletSubmissionAnswer,
-  /** the chat's "sending" message this transfer made, by its random id: a later verdict fails it */
   draftRandomId?: string
 };
 
-/**
- * What the recipient's chat shows while a transfer to a Telegram user is out, in the form it went
- */
 function getTransferDraft(params: WalletSendParams): GramTransferDraftContent {
   const address = params.userId && toFriendlyTonAddress(params.destination, params.bounce);
   if(!address) {
@@ -317,7 +268,6 @@ export function walletError(type: string) {
 }
 
 const PREVIEW_RECORD_ID = 'public-key-only';
-/** the domain of the challenge a wallet's ownership is proven with (iOS: WalletOperations) */
 const OWNERSHIP_PROOF_DOMAIN = 'telegram.org';
 const SEND_VALIDITY_SECONDS = 300;
 /** a deadline from outside — a link's, an app's — holds on the chain, never longer than any transfer of the wallet */
@@ -327,21 +277,13 @@ const PREVIEW_SEQNO_LAG_REGEXP = /(?:not accepted|NotAccepted)[^]*\b133\b(?!\.\d
 const PREVIEW_SEQNO_RETRY_DELAY = 1e3;
 const RESOLUTION_MARGIN_SECONDS = 60;
 const REQUEST_TIMEOUT = 15e3;
-/** the fee quote's throwaway update is never sent: a short window is enough to emulate it */
 const ROTATION_QUOTE_VALIDITY_SECONDS = 120;
 const ROTATION_POLL_INTERVAL = 3e3;
-/** past the window and the engine's own margin, before a sent update is left to settle later */
 const ROTATION_WATCH_MARGIN = 60e3;
-/** how often a pending update from before a reload is looked at again */
 const ROTATION_RESUME_INTERVAL = 30e3;
-/** how long a backup change waits for the server to serve the key an update installed */
 const SERVED_KEY_WAIT = 30e3;
 
-/**
- * A key update signed and handed out to be written down, not sent yet. It lives in memory only.
- */
 type PreparedRotation = {
-  /** the record it was signed for */
   recordId: string,
   words: string[],
   newSigningKey: string,
@@ -374,7 +316,6 @@ async function recipientKeyHint(client: WalletClient, destination: string, publi
   }
 }
 
-/** a client goes, then what it still has out on the network: its own requests only */
 function closeClient(client: {promise: Promise<WalletClient>, host: WalletStatuslessHostImpl}) {
   client?.promise.then((client) => client.close()).catch(() => {}).finally(() => client.host.close());
 }
@@ -391,31 +332,24 @@ export default class WalletSession {
 
   public vault: WalletVault;
   public ui: WalletSessionUi;
-  /** its account's, for good */
   public readonly managers: AppManagers;
 
   private platformHost: BrowserPlatformHost;
   private lifecycle: Promise<WalletLifecycle>;
   /** its own host: a client numbers its requests from the start, and a closed one's late answers stay its own */
   private client: {key: string, promise: Promise<WalletClient>, host: WalletStatuslessHostImpl};
-  /** the transfer this account has in flight: its engine clients' hosts route their broadcast by it */
   private submission: WalletSubmission;
   private clientQueue = createSerializedQueue();
   private sending: boolean;
-  /** settles once the transfer `sending` stands for is done, either way */
   private sendSettled: Promise<void>;
   private unlocking: Promise<void>;
   private preparedRotation: PreparedRotation;
-  /** a quote or a prepare of a key update runs */
   private rotationBusy: boolean;
-  /** this tab sends an update and waits for the chain itself */
   private rotationSubmitting: boolean;
   private rotationResume: Promise<void>;
   private rotationResumedAt = 0;
   private rotationPromotion: Promise<WalletCustodyRecord>;
-  /** by address: what each old wallet holds, asked once a window unless refreshed */
   private parkedFunds: Map<string, Promise<WalletAddressFunds | undefined>> = new Map();
-  /** tdesktop's custodyBusy(): one change of the custody records at a time */
   private custodyQueue = createSerializedQueue();
 
   constructor(private userId: UserId) {
@@ -444,8 +378,6 @@ export default class WalletSession {
     return withTabsLock('tweb-wallet-rotation:' + this.userId, ifAvailable, task);
   }
 
-  // MARK: Engine
-
   public getEngine() {
     return loadWalletEngine();
   }
@@ -473,7 +405,6 @@ export default class WalletSession {
         },
         delete: (secretRef) => this.vault.deleteSecret(secretRef.value)
       },
-      // * the engine's own journal store, with what it keeps sealed under the passcode as the vault's records are
       journal: createWalletJournalStore()
     });
   }
@@ -491,13 +422,6 @@ export default class WalletSession {
     return promise;
   }
 
-  /**
-   * A client bound to this device's key when it has one, otherwise one that knows only the public key: it reads
-   * the chain and quotes fees with a placeholder signature, and cannot send.
-   */
-  /**
-   * One client at a time: calls are queued, so two concurrent ones never build two clients for the same key.
-   */
   public getClient(status: WalletStatus): Promise<WalletClient> {
     return this.clientQueue.enqueue(() => this.getClientUnqueued(status));
   }
@@ -512,7 +436,6 @@ export default class WalletSession {
     return this.clientQueue.enqueue(() => this.getClientUnqueued(status, wanted));
   }
 
-  /** `wanted`: made ahead of its step (prepareClient), and only while that still wants it */
   private async getClientUnqueued(status: WalletStatus, wanted?: () => boolean): Promise<WalletClient> {
     const ahead = !!wanted;
     const state = status.state;
@@ -593,8 +516,6 @@ export default class WalletSession {
     this.lifecycle = undefined;
   }
 
-  // MARK: Vault
-
   private async ensureVault() {
     if(this.vault.isUnlocked()) {
       return;
@@ -635,8 +556,6 @@ export default class WalletSession {
       throw new WalletVaultLockedError();
     }
   }
-
-  // MARK: Custody
 
   /**
    * The local key, if it is the key of the wallet the server serves now: same address, and the signing key
@@ -713,12 +632,10 @@ export default class WalletSession {
     } catch(err) {}
   }
 
-  /** known to be one wallet; an address that could not be read is not */
   public async isSameAddress(a: string, b: string) {
     return await this.compareAddresses(a, b) === true;
   }
 
-  /** known to be another wallet; an address that could not be read is never taken for one */
   public async isOtherAddress(a: string, b: string) {
     return await this.compareAddresses(a, b) === false;
   }
@@ -841,20 +758,11 @@ export default class WalletSession {
     });
   }
 
-  // MARK: Replace
-
-  /**
-   * A new wallet made by the server in place of the account's current one
-   */
   public async replaceWithNew(password?: InputCheckPasswordSRP) {
     await this.refuseWhileRotating();
     return this.managers.appWalletManager.replaceWallet({_: 'inputWalletNew'}, password);
   }
 
-  /**
-   * Brings a wallet in by its phrase: it is imported here, the server gets the proof that this device holds its
-   * current signing key, and only once the server serves that very address is the key kept as the account's.
-   */
   public async replaceWithImported(words: string[], askPassword: (replace: (password?: InputCheckPasswordSRP) => Promise<WalletStatus>) => Promise<WalletStatus>) {
     words = words.map((word) => word.trim().toLowerCase()).filter(Boolean);
     if(words.length !== 12 && words.length !== 24) {
@@ -934,11 +842,6 @@ export default class WalletSession {
     return bytesToHex(signature.publicKey);
   }
 
-  /**
-   * Reassembles the phrase from Telegram's backup: the export is started (with the 2FA check when the server
-   * wants it, through `askPassword`, which retries a wrong password itself), each holder DC returns its share
-   * sealed to a one-time key, and the shares XOR back into the seed.
-   */
   public async fetchPhraseFromBackup(
     askPassword: (exportWith: (password: InputCheckPasswordSRP) => Promise<WalletSecretPhraseParts>) => Promise<WalletSecretPhraseParts>
   ): Promise<string[]> {
@@ -992,8 +895,6 @@ export default class WalletSession {
     return phrase.phrase.trim().split(/\s+/);
   }
 
-  // MARK: Parked
-
   /**
    * Keys of other wallets this device still holds: one parked when the account's wallet was replaced or restored
    * to another address, or the device's key of a wallet the server no longer serves. The phrase is the only way
@@ -1013,7 +914,6 @@ export default class WalletSession {
       // * an older key of the served wallet is no other wallet, nor is one whose address could not be read: a
       // * wallet taken for another one could be dropped as an empty old one
       if(!(await this.isOtherAddress(record.address, state.address))) continue;
-      // * a record without its secret has no phrase to save
       if(!(await this.vault.hasSecret(record.secretRef))) continue;
       out.push(record);
     }
@@ -1033,10 +933,6 @@ export default class WalletSession {
     return promise;
   }
 
-  /**
-   * The old wallets with what they hold. One that is empty and was never used holds nothing worth its phrase:
-   * its key goes quietly, the way tdesktop drops it. `refresh` asks the chain again (a window opening).
-   */
   public async getParkedState(status: WalletStatus, refresh?: boolean): Promise<WalletParkedState> {
     const records = await this.getParkedRecords(status);
     const funds = await Promise.all(records.map((record) => this.getParkedFunds(record, refresh)));
@@ -1071,11 +967,6 @@ export default class WalletSession {
     return this.revealRecord(settled);
   }
 
-  /**
-   * An old wallet parked with a key update on its way: which phrase signs is settled by the key its contract holds
-   * now (`get_public_key`, as Android asks it). The record comes back with the phrase that signs — the update's,
-   * promoted, or the old one, the update dropped once it can no longer land — or nothing while that is not known.
-   */
   private async settleParkedRotation(record: WalletCustodyRecord): Promise<WalletCustodyRecord | undefined> {
     const pending = record.pendingRotation;
     if(!pending) {
@@ -1163,8 +1054,6 @@ export default class WalletSession {
     });
   }
 
-  // MARK: Backup
-
   private descriptorOf(record: WalletCustodyRecord): WalletDescriptor {
     return {
       recordId: record.recordId,
@@ -1175,10 +1064,6 @@ export default class WalletSession {
     };
   }
 
-  /**
-   * Proves to the server that this device holds the wallet's current signing key: the server's one-time challenge
-   * (300 s, one attempt — so it is asked for last) signed like a TON Connect proof.
-   */
   private async getOwnershipProof(record: WalletCustodyRecord): Promise<WalletOwnershipProof> {
     const lifecycle = await this.getLifecycle();
     const [challenge, timestamp] = await Promise.all([
@@ -1209,10 +1094,6 @@ export default class WalletSession {
     return {_: 'walletOwnershipProof', timestamp, signature: new Uint8Array(signed.signature)};
   }
 
-  /**
-   * Puts the phrase into Telegram's backup: split into XOR shares, one sealed to each holder DC's key, and
-   * handed over with the proof that this device holds the key.
-   */
   public async enableBackup(status: WalletStatus) {
     const record = await this.getBackupRecord(status);
     const holders = await this.managers.appWalletManager.getBackupHolderDcs();
@@ -1281,16 +1162,13 @@ export default class WalletSession {
     }
   }
 
-  /**
-   * The record a backup change is signed with. Not while a key update is on its way: the key it proves may be
-   * replaced the next moment.
-   */
   private async getBackupRecord(status: WalletStatus) {
     const record = await this.getMatchingRecord(status);
     if(!record) {
       throw walletError('WALLET_KEY_MISSING');
     }
 
+    // A pending rotation can replace the key before the server checks the backup proof.
     if(record.pendingRotation) {
       throw walletError('ROTATION_PENDING');
     }
@@ -1298,17 +1176,10 @@ export default class WalletSession {
     return record;
   }
 
-  /**
-   * The server's word on the wallet now, not the cached one; nothing when it does not answer. After a request whose
-   * answer was lost, it tells what the request did.
-   */
   private refetchStatus() {
     return this.managers.appWalletManager.getStatus(true).catch((): WalletStatus => undefined);
   }
 
-  /**
-   * Polls the server until it serves `key`, for a while; the last status either way
-   */
   private async waitForServedKey(key: string, status: WalletStatus) {
     const deadline = Date.now() + SERVED_KEY_WAIT;
     while(status.state && bytesToHex(status.state.public_key) !== key && Date.now() < deadline) {
@@ -1319,13 +1190,10 @@ export default class WalletSession {
     return status;
   }
 
-  /**
-   * Drops the device's key: the record `recordId` names, the one whose loss the user was told of — another one,
-   * installed meanwhile (another tab), stays, and the answer is false
-   */
   public async forgetKey(recordId: string) {
     const forgotten = await this.withCustody(async() => {
       const record = await this.vault.getCustody();
+      // Only forget the record the user confirmed. Another tab may already have installed a different key.
       if(record?.recordId !== recordId) {
         return false;
       }
@@ -1344,12 +1212,6 @@ export default class WalletSession {
     return forgotten;
   }
 
-  // MARK: Key rotation
-
-  /**
-   * Whether Disable Backup can offer a new phrase: this device signs for the wallet, no update is on its way, and
-   * the key has not been updated since the backup was last switched — a second update waits for that.
-   */
   public async isRotationOffered(status: WalletStatus) {
     if(this.sending || this.rotationBusy) {
       return false;
@@ -1385,10 +1247,6 @@ export default class WalletSession {
     });
   }
 
-  /**
-   * Signs the real update and hands its new phrase out to be written down. Nothing leaves the device: the update
-   * waits in memory for `submitRotation`, or `abandonRotation` drops it.
-   */
   public prepareRotation(status: WalletStatus, quote: WalletRotationQuote): Promise<string[]> {
     return this.runRotationStep(async() => {
       const record = await this.getRotatableRecord(status);
@@ -1415,9 +1273,6 @@ export default class WalletSession {
     });
   }
 
-  /**
-   * Drops a prepared update that was never sent; its signature expires with its window anyway
-   */
   public abandonRotation() {
     if(this.rotationSubmitting) {
       return;
@@ -1485,6 +1340,7 @@ export default class WalletSession {
     }
 
     const client = await this.getClient(status);
+    // Persist the new phrase before broadcast so a reload or lost reply cannot leave the wallet without the key that took effect.
     const pending = await this.storePendingRotation(record, prepared);
     let verdict: WalletRotationVerdict | 'pending' = 'wait';
     try {
@@ -1543,9 +1399,6 @@ export default class WalletSession {
     }
   }
 
-  /**
-   * Engine and wallet failures as one `ROTATION_*` reason; a passcode prompt the user left stays what it is
-   */
   private toRotationError(err: any) {
     if(err instanceof WalletVaultLockedError || (!(err instanceof Error) && typeof(err) !== 'string')) {
       return err;
@@ -1554,10 +1407,6 @@ export default class WalletSession {
     return walletError(rotationErrorType(err));
   }
 
-  /**
-   * Imports the new phrase beside the record's own and notes it as the record's pending update — before anything
-   * is broadcast, so the phrase survives whatever comes next. It must derive the same wallet and the new key.
-   */
   private async storePendingRotation(record: WalletCustodyRecord, prepared: PreparedRotation): Promise<WalletPendingRotation> {
     await this.ensureVault();
     const lifecycle = await this.getLifecycle();
@@ -1660,9 +1509,6 @@ export default class WalletSession {
     }
   }
 
-  /**
-   * Confirmed: the record takes the new phrase. Ended otherwise: the new phrase goes. Unknown: it stays pending.
-   */
   private async settleRotation(pending: WalletPendingRotation, verdict: WalletRotationVerdict | 'pending', servedKey: string) {
     if(verdict === 'confirmed') {
       await this.promotePendingRotation(servedKey);
@@ -1677,11 +1523,6 @@ export default class WalletSession {
     throw walletError(verdict);
   }
 
-  /**
-   * A pending update meets the served key: the server serving the new key means the chain confirmed it; otherwise
-   * an update this tab is not waiting for itself (one from before a reload) is looked at in the background. With
-   * no update pending, the wait for the server to catch up with a confirmed one ends once it does.
-   */
   private async reconcileRotation(record: WalletCustodyRecord, status: WalletStatus) {
     const servedKey = bytesToHex(status.state.public_key);
     if(record.pendingRotation) {
@@ -1704,11 +1545,6 @@ export default class WalletSession {
     return await this.patchCustody(record.recordId, {awaitingServerKey: undefined}) || settled;
   }
 
-  /**
-   * Settles an update sent before a reload, or by another tab. The client is the record's, whose journal holds the
-   * update; that journal becomes authoritative once the update's window closed (see `watchRotation`). Skipped while
-   * another tab holds the update: that one is submitting it.
-   */
   private resumeRotation(status: WalletStatus) {
     if(this.rotationResume || Date.now() - this.rotationResumedAt < ROTATION_RESUME_INTERVAL) {
       return this.rotationResume;
@@ -1737,10 +1573,6 @@ export default class WalletSession {
     })();
   }
 
-  /**
-   * The chain confirmed the pending update: the new phrase becomes the record's secret and the new key its signing
-   * key, in one write, and the replaced phrase is deleted. One promotion at a time.
-   */
   private promotePendingRotation(servedKey: string) {
     const promotion = this.rotationPromotion ??= this.withCustody(async() => {
       const record = await this.vault.getCustody();
@@ -1762,10 +1594,6 @@ export default class WalletSession {
     return promotion;
   }
 
-  /**
-   * The pending update `operationId` ended without taking effect: the record keeps its phrase, the new one is
-   * deleted. Another update pending by then is not this one's to drop.
-   */
   private discardPendingRotation(operationId: string) {
     return this.withCustody(async() => {
       const record = await this.vault.getCustody();
@@ -1782,9 +1610,6 @@ export default class WalletSession {
     });
   }
 
-  /**
-   * Rewrites the custody record, if it is still the one with `recordId`
-   */
   private patchCustody(recordId: string, patch: Partial<WalletCustodyRecord>) {
     return this.withCustody(() => this.patchCustodyLocked(recordId, patch));
   }
@@ -1799,8 +1624,6 @@ export default class WalletSession {
     await this.vault.saveCustody(next);
     return next;
   }
-
-  // MARK: Sending
 
   private async buildIntent(status: WalletStatus, params: WalletSendParams, forFee: boolean): Promise<SendIntent> {
     const engine = await this.getEngine();
@@ -1850,9 +1673,6 @@ export default class WalletSession {
     };
   }
 
-  /**
-   * Whether a private comment can reach this recipient, without asking for the key
-   */
   public async canEncryptCommentFor(status: WalletStatus, destination: string, recipientPublicKey?: Uint8Array) {
     const client = await this.getClient(status);
     try {
@@ -1895,10 +1715,6 @@ export default class WalletSession {
     return this.getClient(status).then((client) => client.cancelSendPreview()).catch(() => {});
   }
 
-  /**
-   * Signs and hands the transfer to the server. A gasless transfer is signed twice for the same seqno: the normal
-   * external message, and the internal one a relayer can pay for; the server picks one.
-   */
   public send(status: WalletStatus, params: WalletSendParams): Promise<WalletSendOutcome> {
     const operationId = crypto.randomUUID();
     return this.submit(status, operationId, {...params, draft: getTransferDraft(params)}, async(client, submission) => {
@@ -1907,6 +1723,7 @@ export default class WalletSession {
         return client.send({operationId, intent});
       }
 
+      // Sign the external and relayer messages for the same seqno so the server can choose which one to submit.
       const prepared = await client.prepareTransfer({operationId, intent});
       submission.gasless = base64ToBytes(prepared.internalBoc);
       return client.sendBoc({
@@ -1918,10 +1735,6 @@ export default class WalletSession {
     });
   }
 
-  /**
-   * One transfer at a time, Grams or a collectible: `sign` has the engine sign it, and the engine's broadcast goes
-   * to the server as `wallet.sendTransfer` (engineHost) with this transfer's recipient and answer.
-   */
   private async submit(
     status: WalletStatus,
     operationId: string,
@@ -2001,11 +1814,7 @@ export default class WalletSession {
     }
   }
 
-  /**
-   * What the chain says now of the last transfer this device signed, by the engine's journal: nothing is signed, and
-   * what it finds is written down, so a conclusion frees the engine for the next transfer. Nothing while this tab is
-   * sending, or when this device cannot sign for the served wallet.
-   */
+  // Resolving the journal writes back the outcome. A terminal verdict frees the client for the next transfer.
   public async resolvePendingSend(status: WalletStatus): Promise<SendSnapshot | undefined> {
     if(this.sending || !(await this.getMatchingRecord(status))) {
       return;
@@ -2014,8 +1823,6 @@ export default class WalletSession {
     const client = await this.getClient(status);
     return this.sending ? undefined : client.resolvePending();
   }
-
-  // MARK: Collectibles
 
   private async buildNftIntent(params: WalletNftSendParams): Promise<NftTransferIntent> {
     const engine = await this.getEngine();
@@ -2035,19 +1842,12 @@ export default class WalletSession {
     };
   }
 
-  /**
-   * Checks afresh that the wallet still owns the collectible and emulates the whole transfer; what the trace
-   * burns is its fee. No key is needed.
-   */
   public async previewNftTransfer(status: WalletStatus, params: WalletNftSendParams): Promise<SendPreview> {
     const client = await this.getClient(status);
     const intent = await this.buildNftIntent(params);
     return client.previewNftTransfer({operationId: params.operationId, intent});
   }
 
-  /**
-   * Signs a TEP-62 transfer of a collectible and hands it to the server like a Gram transfer, never fee-free.
-   */
   public sendNft(status: WalletStatus, params: WalletNftSendParams): Promise<WalletSendOutcome> {
     return this.submit(status, params.operationId, params, async(client) => {
       const intent = await this.buildNftIntent(params);
@@ -2055,11 +1855,6 @@ export default class WalletSession {
     });
   }
 
-  // MARK: Comments
-
-  /**
-   * Opens a comment the server returned encrypted. Needs the key, so it may ask for the passcode.
-   */
   public async decryptComment(status: WalletStatus, transaction: WalletTransaction, ownAddress: string) {
     if(!transaction.comment || !transaction.pFlags.comment_encrypted) {
       return transaction.comment;
@@ -2080,8 +1875,6 @@ export default class WalletSession {
     const client = await this.getClient(status);
     return client.decryptComment({sender, body});
   }
-
-  // MARK: TON Connect
 
   /**
    * Runs `task` with the key that signs for the served wallet now, derived from this device's phrase for this one
@@ -2131,7 +1924,7 @@ export default class WalletSession {
     }
   }
 
-  /** `ton_addr`: the address and state of the anchor key, advertised with the key that signs now */
+  // TON Connect pairs the anchor key's address and StateInit with the current signing key.
   private async tonConnectAccount(record: WalletCustodyRecord) {
     const lifecycle = await this.getLifecycle();
     const account = lifecycle.tonConnectAccount(this.descriptorOf(record));
@@ -2143,7 +1936,6 @@ export default class WalletSession {
     };
   }
 
-  /** a dApp's `ton_proof`, signed by the engine with the key that signs now; a proof under any other key is refused */
   private async signTonConnectProof(record: WalletCustodyRecord, domain: string, timestamp: number, payload: string) {
     const lifecycle = await this.getLifecycle();
     const signed = await lifecycle.signTonConnectProof({descriptor: this.descriptorOf(record), domain, timestamp, payload});
@@ -2154,16 +1946,12 @@ export default class WalletSession {
     return new Uint8Array(signed.signature);
   }
 
-  /** a dApp's transfer, emulated as it would go: its exact messages, expiration and StateInit. No key is needed */
   public async previewTonConnect(status: WalletStatus, operationId: string, intent: SendIntent): Promise<SendPreview> {
     const client = await this.getClient(status);
     return client.previewTonConnect({operationId, intent});
   }
 
-  /**
-   * Signs a dApp's transfer and hands it to the server like any other (`submit`), to nobody in particular. Its
-   * operation id names the request, so the engine's journal never signs it twice.
-   */
+  // Keep the same operation ID for a dApp request so the engine's journal deduplicates retries.
   public async sendTonConnect(status: WalletStatus, operationId: string, intent: SendIntent): Promise<WalletSendOutcome> {
     // * one approved while this tab sends another transfer waits for it, as long as the request lasts, rather than
     // * failing (iOS waitForPreviousWalletTransfer)

@@ -73,10 +73,6 @@ const getWebPageMedia = (media: MessageMedia | InputMedia | undefined): GetWebPa
   };
 };
 
-/**
- * Returns the various memos derived from the poll props plus helper
- * functions (`getOverridenMessage`, `getResultForOption`, ...).
- */
 export function usePollDerivedProps({props, pollOptions, chosenIndexes, newOptionText, activeVoteRestriction}: UsePollDerivedPropsArgs) {
   const {rootScope} = useHotReloadGuard();
   const {maxOptions} = useCreatePollLimits();
@@ -124,7 +120,6 @@ export function usePollDerivedProps({props, pollOptions, chosenIndexes, newOptio
     isShowingResult()
   );
 
-  // The footer will have the clickable classname added/removed only after the out animation has finished
   const willFooterBeClickable = createMemo(() =>
     canShowViewResults() ||
     (!activeVoteRestriction() && (hasSelectedSomething() || hasTypedNewOption()))

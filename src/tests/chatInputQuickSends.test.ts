@@ -6,14 +6,6 @@ import {mountChatInputEditor} from '@/tests/helpers/chatInputEditor';
 
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
 
-/**
- * Messages sent from the field in quick succession. The rule, written before the code, as Android has it: the
- * field is read as it is pressed and let go of whole as the message goes, once the checks before the send (slow
- * mode, payment) are through, with its reply and effect; one the checks stop stays in the field as it was. A
- * press while a message is on its way out of the field does nothing. Send Without Sound and Schedule Message act
- * on their press at once and are no mode.
- */
-
 let mounted: ReturnType<typeof mountChatInputEditor>;
 afterEach(() => {
   mounted?.editor.destroy();
@@ -27,15 +19,12 @@ function setup() {
   mounted = mountChatInputEditor();
   const {editor, input} = mounted;
   const sent: Sent[] = [];
-  /** the messages whose checks before the send have begun */
   const checking: string[] = [];
-  /** what the checks before a send come to: sent, or not (`false`), or thrown */
   let check: () => Promise<boolean> = async() => true;
-  /** what goes after the field was let go (a forwarded message looked up) */
   let afterSending: () => Promise<void> = async() => {};
   vi.spyOn(ChatInput, 'sendMessageWithForward').mockImplementation(async({sendingParams, forwarding, onSending}) => {
     const {replyToMsgId, silent, scheduleDate} = sendingParams;
-    const {value} = editor.getRichValue(false, false); // read off the field first, as the real one does
+    const {value} = editor.getRichValue(false, false);
     checking.push(value);
     if(!await check()) return false;
     const messageCount = (value ? 1 : 0) + (forwarding ? 1 : 0);
@@ -68,10 +57,8 @@ function setup() {
     managers: {
       appMessagesManager: {readAllHistory: vi.fn(), editMessage: vi.fn(async() => {})},
       appEmojiManager: {pushRecentEmoji: vi.fn()},
-      // * the limits an edit is held to before it goes
       apiManager: {getConfig: vi.fn(async() => ({message_length_max: 4096})), getLimit: vi.fn(async() => 1024)}
     },
-    // the chat's: one taken in the next chat is that chat's, and alive
     getMiddleware: () => {
       const generation = chatGeneration;
       return () => generation === chatGeneration;
@@ -104,18 +91,15 @@ function setup() {
     sent,
     checking,
     type,
-    /** the field is taken to another chat (`cleanup`) */
     leaveChat() {
       ++chatGeneration;
       host.cleanup();
     },
-    /** sends whose checks wait until released, to be sent or not */
     holdSends() {
       const held: Array<(sent: boolean) => void> = [];
       check = () => new Promise<boolean>((resolve) => held.push(resolve));
       return (sent = true) => held.splice(0).forEach((resolve) => resolve(sent));
     },
-    /** the rest of a send, after the field was let go, waits until released */
     holdAfterSending() {
       const held: Array<() => void> = [];
       afterSending = () => new Promise<void>((resolve) => held.push(resolve));
@@ -153,7 +137,7 @@ test('sends nothing a second time when Enter is pressed again while it is checke
   const release = holdSends();
   type('once');
   const first = host.sendMessage();
-  const second = host.sendMessage(); // while the first is on its way out of the field
+  const second = host.sendMessage();
   await vi.waitFor(() => expect(checking).toHaveLength(1));
   release();
   await Promise.all([first, second]);
@@ -256,7 +240,7 @@ test('sends a message whose chat is left while it is checked, and leaves the nex
   const release = holdSends();
   type('a');
   const first = host.sendMessage();
-  const second = host.sendMessage(); // pressed again in that chat
+  const second = host.sendMessage();
   await vi.waitFor(() => expect(checking).toEqual(['a']));
 
   leaveChat();
@@ -267,7 +251,7 @@ test('sends a message whose chat is left while it is checked, and leaves the nex
   expect(sent.map(({text}) => text)).toEqual(['a']);
   expect(checking).toEqual(['a']);
   expect(field()).toBe('in the next chat');
-  expect(host.verifyEphemeralCommand).toHaveBeenCalledOnce(); // the second press did nothing
+  expect(host.verifyEphemeralCommand).toHaveBeenCalledOnce();
 });
 
 test('saves an edit on its own, without waiting for a send under way', async() => {
@@ -296,9 +280,8 @@ test('takes Send Without Sound in a scheduled chat on to the time picked for it'
   await host.sendMessage();
 
   expect(host.scheduleSending).toHaveBeenCalledOnce();
-  expect(host.sendSilent).toBeUndefined(); // nothing left behind while the picker is open
+  expect(host.sendSilent).toBeUndefined();
 
-  // a time picked (`setScheduleTimestamp`)
   host.scheduleDate = 1e10;
   host.scheduleSending.mock.calls[0][0]();
   await vi.waitFor(() => expect(sent).toHaveLength(1));
@@ -322,7 +305,6 @@ describe('the draft of a chat while a message that left its field is on its way'
     return Object.assign(Object.create(ChatInput.prototype), {
       chat: {peerId: 42, ...chat},
       ownSends: [{clears, until: Date.now() + 1e4}],
-      // * the field the send emptied
       getCurrentInputAsDraft: (): undefined => undefined
     }) as any;
   }
@@ -338,7 +320,7 @@ describe('the draft of a chat while a message that left its field is on its way'
 
     expect(host.takeOwnDraftUpdate(42, undefined, undefined, false, true)).toBe(true);
     expect(host.takeOwnDraftUpdate(42, undefined, undefined, false, true)).toBe(true);
-    expect(host.takeOwnDraftUpdate(42, undefined, undefined, false, true)).toBe(false); // someone else's
+    expect(host.takeOwnDraftUpdate(42, undefined, undefined, false, true)).toBe(false);
   });
 
   test('saved before it went does not come back into the field, nor clear the next message', async() => {
@@ -347,16 +329,14 @@ describe('the draft of a chat while a message that left its field is on its way'
     type('sent');
     const sending = host.sendMessage();
     await vi.waitFor(() => expect(ChatInput.sendMessageWithForward).toHaveBeenCalledOnce());
-    // still in the field while it is checked: drafts go their usual way
     expect(host.takeOwnDraftUpdate(42, undefined, undefined, true, false)).toBe(false);
     release();
     await sending;
 
     expect(host.takeOwnDraftUpdate(42, undefined, undefined, true, false)).toBe(true);
     expect(host.takeOwnDraftUpdate(42, undefined, undefined, false, false)).toBe(true);
-    // one that fills the field on purpose (a link) still does
     expect(host.takeOwnDraftUpdate(42, undefined, undefined, true, true)).toBe(false);
-    expect(host.takeOwnDraftUpdate(42, undefined, undefined, false, true)).toBe(true); // its clear
+    expect(host.takeOwnDraftUpdate(42, undefined, undefined, false, true)).toBe(true);
     expect(host.takeOwnDraftUpdate(42, undefined, undefined, true, false)).toBe(false);
   });
 
@@ -375,7 +355,7 @@ describe('the draft of a chat while a message that left its field is on its way'
 
     expect(topic2.takeOwnDraftUpdate(42, 1, undefined, false, true)).toBe(false);
     expect(topic1.takeOwnDraftUpdate(42, 1, undefined, false, true)).toBe(true);
-    expect(topic1.takeOwnDraftUpdate(42, 1, undefined, false, true)).toBe(false); // one was waited for
+    expect(topic1.takeOwnDraftUpdate(42, 1, undefined, false, true)).toBe(false);
   });
 
   test('of a monoforum thread is that of the global monoforum chat that sent into it', () => {

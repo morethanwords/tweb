@@ -2,13 +2,7 @@ import {createRoot, createSignal} from 'solid-js';
 import type {CancellablePromise} from '@helpers/cancellablePromise';
 import type {InputFile} from '@layer';
 
-// Tracks in-flight profile-photo uploads per peer so the big collapsible
-// profile avatar (PeerProfileAvatars) can show a cancellable progress ring and
-// lock itself collapsed while the upload runs.
-
 export type AvatarUploadEntry = {
-  // A CancellablePromise suitable for ProgressivePreloader.attachPromise:
-  // exposes addNotifyListener({done,total}) for progress + cancel() for abort.
   promise: CancellablePromise<any>;
 };
 
@@ -29,9 +23,6 @@ function setEntry(peerId: PeerId, entry: AvatarUploadEntry | null) {
   });
 }
 
-// Register a profile-photo upload. `file` is the JPEG (always present); `video`
-// is the optional MP4. The bigger of the two (video, if any) drives the visible
-// progress; cancelling aborts BOTH.
 export function trackAvatarUpload(peerId: PeerId, promises: {
   file?: CancellablePromise<InputFile>,
   video?: CancellablePromise<InputFile>
@@ -39,11 +30,9 @@ export function trackAvatarUpload(peerId: PeerId, promises: {
   const progressSource = promises.video || promises.file;
   if(!progressSource) return;
 
-  // Capture the ORIGINAL cancels before overriding — progressSource is one of
-  // these promises, so reading its cancel after the override would recurse.
+  // capture the original cancels before overriding: progressSource is one of them, reading it after would recurse
   const fileCancel = promises.file?.cancel?.bind(promises.file);
   const videoCancel = promises.video?.cancel?.bind(promises.video);
-  // ProgressivePreloader.onClick calls promise.cancel() — make it abort both.
   progressSource.cancel = () => {
     fileCancel?.();
     videoCancel?.();

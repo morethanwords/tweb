@@ -18,7 +18,6 @@ beforeAll(async() => {
   WebApp = await importWebApp();
 }, 120_000);
 
-// * a browser refuses the full screen to an element that is not in the document
 const requestFullscreen = vi.fn(function(this: HTMLElement) {
   return this.isConnected ? Promise.resolve() : Promise.reject(new TypeError('Element not in the document'));
 });
@@ -55,7 +54,6 @@ describe('a mini app that opens in full screen', () => {
     await vi.waitFor(() => expect(webApp.telegramWebView).toBeTruthy());
     await pause(0);
 
-    // * the browser puts the page in the document once the app has been prepared
     document.body.append(body);
     mounted.resolve();
     await inited;

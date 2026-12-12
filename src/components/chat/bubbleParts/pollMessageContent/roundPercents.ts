@@ -31,12 +31,11 @@ export const getRoundedPercentsFromResults = (pollResults?: PollResults) => {
 
   const sumVotes = results.reduce((acc, r) => acc + (r.voters ?? 0), 0);
   const maxVotes = results.reduce((acc, r) => Math.max(acc, r.voters ?? 0), 0);
-  // a share of the people who voted (a multiple-choice poll's choices add up to more than that),
-  // the way tdesktop counts it; counts and total that disagree fall back to the sum of the counts
+  // Desktop divides by people who voted because multiple choices can count the same person more than once.
   const totalVotes = pollResults.total_voters >= maxVotes && pollResults.total_voters || sumVotes;
   if(!totalVotes) return new Array(results.length).fill(0);
 
-  // (the digits float arithmetic adds are cut off: equal shares stay equal and whole ones whole)
+  // Remove floating-point noise before comparing remainders so mathematically equal shares stay tied.
   const percents = results.map(r => Math.round((r.voters ?? 0) * 100 / totalVotes * 1e9) / 1e9);
   // only the shares of counts that make up the total are brought to 100 (single choice); overlapping ones (multiple
   // choice) and counts that have not reached the total are rounded down each on its own

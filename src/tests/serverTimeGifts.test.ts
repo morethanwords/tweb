@@ -1,7 +1,3 @@
-// * A gift's dates are the server's: an offer to buy it can be answered until the server's clock reaches its end,
-// * whatever this device's clock says (a gift received in a message is dated by the server's clock too:
-// * starGiftUniqueMessage.test.ts).
-
 import '@helpers/peerIdPolyfill';
 import type {MessageAction} from '@layer';
 import type * as StarGiftOffer from '@components/chat/bubbles/starGiftOffer';

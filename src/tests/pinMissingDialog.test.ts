@@ -2,11 +2,6 @@ import {AppMessagesManager} from '@appManagers/appMessagesManager';
 import {FOLDER_ID_ALL} from '@appManagers/constants';
 import {createDialogsStorage, makeDialog} from '@/tests/helpers/dialogsStorage';
 
-/**
- * A chat that is gone from the dialogs (left, deleted) while it is still in a selection is not pinned, and is not
- * pinned by a bulk pin: the rest of the selection goes on.
- */
-
 const storageWithChats = (...userIds: number[]) => {
   const storage = createDialogsStorage({filtersStorage: {getFilter: (): any => undefined}});
   userIds.forEach((userId) => {

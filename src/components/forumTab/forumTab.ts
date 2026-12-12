@@ -34,7 +34,6 @@ export class ForumTab extends SliderSuperTabEventable {
 
   public xd?: AutonomousDialogListBase;
 
-  /** What selecting the rows of this tab means, when the tab has rows that can be selected */
   protected selection?: DialogsSelectionBase;
 
   public async toggle(value: boolean) {
@@ -54,9 +53,7 @@ export class ForumTab extends SliderSuperTabEventable {
     });
   }
 
-  /** Opening as a tab of the left column: its first page is on the way, and it is not in the column yet */
   private isOpening: boolean;
-  /** A reason to close came while it was opening: it closes once it is open */
   private closeWhenOpen: boolean;
 
   public async open(...args: Parameters<typeof this['init']>) {
@@ -72,11 +69,7 @@ export class ForumTab extends SliderSuperTabEventable {
     }
   }
 
-  /**
-   * Closes the tab the way it was opened: a drawer over the chat list, or a tab of the left column (from the archive).
-   * The latter once: another reason to close (one more update) while the tab is going, or after Back took it, leaves
-   * the tab under it be
-   */
+  /** Closes once: another reason to close while it is going, or after Back took it, leaves the tab be. */
   protected _close = () => {
     if(!this.slider) {
       hotReloadGuard.appDialogsManager.toggleForumTab(undefined, this);
@@ -156,7 +149,6 @@ export class ForumTab extends SliderSuperTabEventable {
     }
   }
 
-  // an avatar slot in front of the header rows, for tabs that want one
   protected createHeaderAvatar() {
     const avatar = document.createElement('div');
     avatar.classList.add('sidebar-header__avatar');
@@ -194,7 +186,6 @@ export class ForumTab extends SliderSuperTabEventable {
 
   public onCloseAfterTimeout() {
     super.onCloseAfterTimeout();
-    // the bar lives in this tab's header, so whatever is selected goes out with the tab
     this.selection?.cleanup();
     this.xd?.destroy();
   }

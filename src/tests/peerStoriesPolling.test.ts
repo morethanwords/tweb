@@ -4,7 +4,6 @@ import canPollPeerStories, {PEER_STORIES_POLL_INTERVAL} from '@appManagers/utils
 import {User, Chat} from '@layer';
 import '@helpers/peerIdPolyfill';
 
-// * an IntersectionObserver the test moves: `see` and `lose` report what came into sight and what left it
 class FakeIntersectionObserver {
   public static instances: FakeIntersectionObserver[] = [];
   public observed: Set<Element> = new Set();
@@ -74,7 +73,6 @@ describe('the stories of the peers on screen the feed does not follow', () => {
     watchPeerStories(a, 1 as PeerId, managers);
     watchPeerStories(b, 2 as PeerId, managers);
     watchPeerStories(c, 3 as PeerId, managers);
-    // * a second call for the same peer changes nothing
     watchPeerStories(a, 1 as PeerId, managers);
     expect(observer().observed.size).toBe(3);
 
@@ -126,7 +124,6 @@ describe('the stories of the peers on screen the feed does not follow', () => {
   it('are asked for once an avatar reported before it was put in comes into sight', async() => {
     const {watchPeerStories} = await load();
     const {managers, pollPeersStories} = managersMock();
-    // * the topbar's and the profile's avatars are put in once their picture is ready
     const a = document.createElement('div');
     watchPeerStories(a, 1 as PeerId, managers);
     lose(a);
@@ -146,7 +143,6 @@ describe('the stories of the peers on screen the feed does not follow', () => {
     see(a);
     vi.advanceTimersByTime(500);
 
-    // * a list takes the row out and keeps it, avatar and all, to be put back
     a.remove();
     lose(a);
     expect(observer().observed.has(a)).toBe(true);
@@ -186,7 +182,6 @@ describe('canPollPeerStories', () => {
     expect(canPollPeerStories(user({bot: true}))).toBe(false);
     expect(canPollPeerStories(user({min: true}))).toBe(false);
     expect(canPollPeerStories(user({}, {_: 'userStatusEmpty'}))).toBe(false);
-    // * someone whose status is never shown
     expect(canPollPeerStories({...user({}), status: undefined})).toBe(false);
   });
 

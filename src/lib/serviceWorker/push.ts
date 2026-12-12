@@ -34,25 +34,24 @@ export type EncryptedPushNotificationObject = {
 export type PushNotificationObject = {
   loc_key: string,
   loc_args: string[],
-  // user_id: number, // should be number
   custom: {
-    channel_id?: string, // should be number
-    chat_id?: string, // should be number
-    from_id?: string, // should be number
+    channel_id?: string,
+    chat_id?: string,
+    from_id?: string,
     msg_id: string,
-    story_id?: string, // should be number; set for story notifications
-    peerId?: string, // should be number
-    silent?: string // can be '1'
+    story_id?: string,
+    peerId?: string,
+    silent?: string
   },
   sound?: string,
   random_id: number,
-  badge?: string, // should be number
+  badge?: string,
   description: string,
-  mute: string, // should be number
+  mute: string,
   title: string,
   message?: string,
-  user_id?: number // receiver user id
-} & { // will be set before postMessage to main thread
+  user_id?: number
+} & {
   action?: 'mute1d' | 'push_settings',
   accountNumber: ActiveAccountNumber,
   p?: string,
@@ -63,7 +62,6 @@ class SomethingGetter<T extends Database<any>, Storage extends Record<string, an
   private cache: Partial<Storage> = {};
   private storage: IDBStorage<T>;
   private latestWrite = new Map<keyof Storage, number>();
-  // * keys whose value the storage did not take (a failed write) or whose stored value is unknown (a failed read)
   private unstored = new Set<keyof Storage>();
   private writes = 0;
 
@@ -97,7 +95,7 @@ class SomethingGetter<T extends Database<any>, Storage extends Record<string, an
         return this.cache[key];
       }
 
-      // * a fallback of a failed read says nothing about what is stored: the next set writes
+      // A failed read can leave a default in memory. The next set must persist it even if the cached value matches.
       failed && this.unstored.add(key);
 
       value ??= this.getDefault(key);
@@ -107,8 +105,7 @@ class SomethingGetter<T extends Database<any>, Storage extends Record<string, an
   }
 
   public async set<T extends keyof Storage>(key: T, value: Storage[T]) {
-    // * what is stored is unknown until the first read answers: the default says nothing about it.
-    // * a value on its way to the storage is not written twice
+    // what is stored is unknown until the first read answers, so the default says nothing about it
     if(this.cache.hasOwnProperty(key) && !this.unstored.has(key) && deepEqual(this.cache[key], value)) {
       return;
     }
@@ -121,7 +118,6 @@ class SomethingGetter<T extends Database<any>, Storage extends Record<string, an
     try {
       await this.storage.save(key as string, value);
     } catch(err) {
-      // * stays in the cache for the worker, and the same value writes again (unless a newer write is on its way)
       this.latestWrite.get(key) === write && this.unstored.add(key);
     }
   }
@@ -150,7 +146,6 @@ const defaults: PushStorage = {
 
 const getter = new SomethingGetter<CommonDatabase, PushStorage>(getCommonDatabaseState(), 'session', defaults);
 
-// fill cache
 for(const i in defaults) {
   getter.get(i as keyof PushStorage);
 }
@@ -162,7 +157,6 @@ async function handlePushNotificationObject(obj: PushNotificationObject) {
   let fix = false,
     _lang: PushStorage['push_lang'];
   try {
-    // * this should never happen, but just in case
     if(obj.mute === '1') {
       throw `supress push notification because obj.mute is 1`;
     }
@@ -186,7 +180,6 @@ async function handlePushNotificationObject(obj: PushNotificationObject) {
 
     const hasActiveWindow = windowClients.length && localNotificationsAvailable;
     if(hasActiveWindow) {
-      // fix = !windowClients.some((windowClient) => windowClient.focused);
       fix = false;
       throw 'supress push notification because some instance is alive';
     }
@@ -256,7 +249,6 @@ function onPushEvent(event: PushEvent) {
 
   // * with no tab open it is the push that starts the worker, and the keys are still being read from the disk then
   event.waitUntil(Promise.resolve(getter.get('push_keys_ids_base64')).then((keysIdsBase64) => {
-    // * a slot nobody is signed in to has no key
     const keyIndex = keysIdsBase64?.findIndex((key) => !!key && p.startsWith(key)) ?? -1;
     if(keyIndex === -1) {
       log('no key');
@@ -316,7 +308,7 @@ function onNotificationClick(event: NotificationEvent) {
     isPasscodeLocked()
   ]).then(async([clientList, settings, accounts, isLocked]) => {
     data.action = action;
-    for(const _accountNumber in accounts) { // * find correct account number for this notification
+    for(const _accountNumber in accounts) {
       const accountNumber = +_accountNumber as ActiveAccountNumber;
       if(accounts[accountNumber] === data.user_id) {
         data.accountNumber = accountNumber;
@@ -324,8 +316,7 @@ function onNotificationClick(event: NotificationEvent) {
       }
     }
 
-    // * all at once: a tab that has not said its account yet is waited for, and the focus must come soon.
-    // * The click stays here meanwhile: a tab pinging in that time would take it as pending
+    // all at once: the click stays here meanwhile, as a tab pinging in that time would take it as pending
     const clientAccounts = await Promise.all(clientList.map((client) => getClientAccount(client)));
     for(let i = 0; i < clientList.length; ++i) {
       const client = clientList[i];
@@ -333,30 +324,27 @@ function onNotificationClick(event: NotificationEvent) {
         continue;
       }
 
-      // * verify account number
       if(clientAccounts[i] !== data.accountNumber) {
         continue;
       }
 
       client.focus();
-      if(isLocked) { // * wait until app is unlocked: the tab pings for it then
+      if(isLocked) {
         setPendingNotification(data, clickId);
         return;
       }
 
       serviceMessagePort.invokeVoid('pushClick', data, client);
-      // * and an earlier click still pending is superseded by this one - not a newer one
       if(pendingNotificationClickId < clickId) {
         pendingNotification = undefined;
       }
       return;
     }
 
-    // * for the tab opened now, or the next one to ping
     setPendingNotification(data, clickId);
     if(ctx.clients.openWindow) {
       const url = new URL(settings.baseUrl || defaultBaseUrl);
-      // * the address is the last tab's, which may have shown another account; one not known leaves it as it is
+      // The cached base URL may be from a tab showing another account. Use the notification's account when known.
       if(data.accountNumber) {
         setURLAccount(url, data.accountNumber);
       }
@@ -372,7 +360,6 @@ function onNotificationClick(event: NotificationEvent) {
 
 const notifications: Set<Notification> = new Set();
 let pendingNotification: PushNotificationObject, pendingNotificationClickId = 0, lastClickId = 0;
-// * a click left for a tab to ping for: an older one does not take the place of a newer
 function setPendingNotification(data: PushNotificationObject, clickId: number) {
   if(pendingNotification && pendingNotificationClickId > clickId) {
     return;
@@ -482,10 +469,7 @@ function fireNotification(
     userInvisibleIsSupported() && {
       action: 'mute1d',
       title: lang.push_action_mute1d
-    }/* , {
-    action: 'push_settings',
-    title: lang.push_action_settings || 'Settings'
-  } */];
+    }];
 
   const notificationOptions: NotificationOptions = {
     body,
@@ -507,12 +491,10 @@ function fireNotification(
 }
 
 export async function canSaveAccounts() {
-  const [isUsingPasscode/* , encryptionKey */] = await Promise.all([
-    DeferredIsUsingPasscode.isUsingPasscode()/* ,
-    EncryptionKeyStore.get() */
+  const [isUsingPasscode] = await Promise.all([
+    DeferredIsUsingPasscode.isUsingPasscode()
   ]);
-  // * if no passcode or app is unlocked
-  return !isUsingPasscode/*  || !!encryptionKey */;
+  return !isUsingPasscode;
 }
 
 export async function onPing(payload: ServicePushPingTaskPayload, source?: MessageEventSource) {

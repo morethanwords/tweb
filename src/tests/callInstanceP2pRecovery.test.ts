@@ -1,8 +1,3 @@
-/*
- * A 1-on-1 call's transport recovery as CallInstance drives it: which ICE
- * events restart, how the restart goes out (new InitialSetup + offer), how a
- * peer's restart and glare are applied, and that nothing outlives the call.
- */
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 const mocks = vi.hoisted(() => ({
@@ -280,7 +275,6 @@ describe('P2P recovery: the peer restarts', () => {
     expect(p2p.appliedRemoteUfrag).toBe('remote2');
     expect(sent.map((message) => message['@type'])).toContain('NegotiateChannels');
 
-    // The callee's own restart was superseded by the caller's.
     await vi.advanceTimersByTimeAsync(P2P_CALLEE_RESTART_DELAY_MS * 2);
     expect(connection.restartIce).not.toHaveBeenCalled();
   });
@@ -321,7 +315,6 @@ describe('P2P recovery: glare and superseded offers', () => {
     expect(connection.setRemoteDescription).toHaveBeenCalledTimes(1);
     expect(p2p.supersededLocalExchangeIds.has(ownExchangeId)).toBe(true);
 
-    // The caller gets to our rolled-back offer later and answers it.
     await (instance as any).processSignalingMessage(negotiation(ownExchangeId));
     expect(connection.setRemoteDescription).toHaveBeenCalledTimes(1);
   });

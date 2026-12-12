@@ -1,31 +1,12 @@
-/*
- * Where the video tiles of a video chat go. Pure geometry: the grid (videoGrid.ts) owns the tiles
- * and only asks this for rectangles.
- *
- * Three places hold tiles:
- * - the stage, the big area of a wide panel: every tile at once, filling it (tdesktop's
- *   `Viewport::countWide`), or the pinned one alone;
- * - the list, above the participants of a narrow panel (tdesktop's `updateTilesGeometryNarrow`);
- * - the column, above the participants beside the stage, for whatever the pinned tile pushed off it.
- */
-
 export type GroupCallTileSize = {width: number, height: number};
 export type GroupCallTileRect = {x: number, y: number, width: number, height: number};
 
-// tdesktop's groupCallVideoLargeSkip and groupCallVideoSmallSkip
 export const GROUP_CALL_STAGE_GAP = 6;
 export const GROUP_CALL_LIST_GAP = 4;
 
-/** What a tile is laid out as until its video tells its real size. */
 export const GROUP_CALL_DEFAULT_TILE_SIZE: GroupCallTileSize = {width: 16, height: 9};
 
-/**
- * The box a video of `aspect` takes in a `width`×`height` tile, centred in it: the whole tile as
- * long as filling it cuts no more than `maxCrop` of the frame away, and past that as close to it as
- * that much crop allows, the rest of the tile over the picture's blurred copy. So the picture
- * follows the tile's shape without a jump — a switch from filling to fitting shrank it by up to
- * `maxCrop` in one frame. `maxCrop` 0 fits the whole frame in.
- */
+/** The box follows the tile's shape without a jump: a switch from filling to fitting shrank it by up to `maxCrop` in one frame. */
 export function getVideoBox(aspect: number, width: number, height: number, maxCrop: number): GroupCallTileSize {
   const fitted = Math.min(width / aspect, height);
   const filled = Math.max(width / aspect, height);
@@ -38,12 +19,6 @@ function getLetterbox(size: GroupCallTileSize, width: number, height: number) {
   return width * height - size.width * scale * size.height * scale;
 }
 
-/**
- * Fills the whole stage: `ceil(sqrt(n))` slices, as columns or as rows, the tiles spread evenly over
- * them (5 tiles: 2 + 2 + 1, every one a little wider than in a ragged grid), and of the two
- * arrangements the one that leaves less of the frames letterboxed — so two cameras sit side by side
- * on a wide stage and on top of each other on a tall one.
- */
 export function layoutStage(
   sizes: GroupCallTileSize[],
   width: number,
@@ -87,13 +62,6 @@ export function layoutStage(
   return (columns.black < rows.black ? columns : rows).rects;
 }
 
-/**
- * Tiles above the list of a narrow panel, two to a row.
- *
- * `large`: the first tile spans the width at a height its video fits in (between 16:9 and 4:3) —
- * the pinned one, or a lone one. After it, an odd count gives its first tile a row of its own, the
- * same height as the pairs; the grid puts a landscape video there.
- */
 export function layoutList(
   sizes: GroupCallTileSize[],
   width: number,
@@ -129,7 +97,6 @@ export function layoutList(
   return {rects, height: Math.max(0, y)};
 }
 
-/** The column beside the stage: one tile under another, 16:9 each. */
 export function layoutColumn(
   count: number,
   width: number,

@@ -4,7 +4,6 @@
  * https://github.com/morethanwords/tweb/blob/master/LICENSE
  */
 
-// * a note on a plate inside an alert, under its text (iOS's "background" text style)
 .plate {
   margin: .5rem 1rem 0;
   padding: .625rem .875rem;
@@ -19,7 +18,6 @@
   text-align: center;
 }
 
-// * a failure the next press tries again, under the alert's text
 .error {
   margin: .5rem 1rem 0;
   color: var(--danger-color);

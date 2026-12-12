@@ -9,7 +9,6 @@ export function isRichMessageTarget(target: EventTarget) {
   return !!findUpClassName(target, styles.RichMessage);
 }
 
-/** A press inside a button of the page — on its label's custom emoji too — is the button's alone. */
 export function isRichMessageButtonTarget(target: EventTarget) {
   return !!findUpClassName(target, styles.PageButton);
 }
@@ -18,7 +17,6 @@ export function isRichMessageTableTarget(target: EventTarget) {
   return !!findUpClassName(target, styles.TableWrapper);
 }
 
-/** A press on what the page acts on by itself: a button, or media it opens in the viewer. */
 export function isRichMessageActionTarget(target: EventTarget) {
   return isRichMessageButtonTarget(target) || !!findUpClassName(target, styles.MediaViewable);
 }

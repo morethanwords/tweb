@@ -31,7 +31,6 @@ describe('blurred thumbnails', () => {
     expect(drawnFrom.get(first.canvas)).toBe(drawnFrom.get(second.canvas));
     expect(drawnFrom.get(first.canvas)).not.toBe(first.canvas);
 
-    // * from the cache, once it is ready
     const third = blur('data:image/png;base64,first');
     expect(drawnFrom.get(third.canvas)).toBe(drawnFrom.get(first.canvas));
   });
@@ -44,7 +43,6 @@ describe('blurred thumbnails', () => {
     await backdrop.promise;
 
     expect(drawnFrom.get(backdrop.canvas)).not.toBe(drawnFrom.get(thumbnail.canvas));
-    // * and the same radius again is the same blur
     expect(drawnFrom.get(blur(story, backdropRadius).canvas)).toBe(drawnFrom.get(backdrop.canvas));
   });
 

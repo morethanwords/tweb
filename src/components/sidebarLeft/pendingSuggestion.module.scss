@@ -1,8 +1,6 @@
-// @import "../scss/mixins";
 @use "../../scss/variables" as *;
 
 .suggestion {
-  // a plate with margins on every width: .row-clickable rounds only above handhelds
   border-radius: $border-radius-medium;
 
   &Subtitle {
@@ -78,16 +76,3 @@
     color: var(--danger-color);
   }
 }
-
-// .container {
-//   display: flex;
-//   flex-direction: column;
-// }
-
-// .title {
-
-// }
-
-// .subtitle {
-
-// }

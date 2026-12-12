@@ -11,7 +11,6 @@ import type {PageBlock, Photo} from '@layer';
 import I18n from '@lib/langPack';
 import {MESSAGES_ALBUM_MAX_SIZE} from '@appManagers/constants';
 
-// * the slideshow's strip moved to show item `index`, which lies toward the inline end (the left in RTL)
 const slideAt = (index: number) => `translate(calc(${-index * 100}% * var(--reflect)), 0)`;
 
 describe('Tiptap chat input editor: MediaIdentity', () => {

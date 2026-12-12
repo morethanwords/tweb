@@ -36,7 +36,6 @@ export default function showWebAppPreparedMessagePopup(options: {
 }) {
   const {message, botId} = options;
   const [show, setShow] = createSignal(true);
-  // closing without sharing reads as a decline, but the buttons answer for themselves
   let finished = false;
   const finish = (error?: string) => {
     if(finished) {
@@ -103,12 +102,10 @@ export default function showWebAppPreparedMessagePopup(options: {
         break;
     }
 
-    // * the card of a link preview is made by the server from its url, which the text need not hold: the card is
-    // * shown with that link where it will stand (the page itself is not known here)
+    // A prepared message can carry a link preview independently of its text. The server builds it from the supplied URL.
     let linkPreview: HTMLElement;
     if(sendMessage._ === 'botInlineMessageMediaWebPage' && sendMessage.url) {
       const {url} = sendMessage;
-      // * what the card will lead to, to read here - not a link to follow from a question
       const link = document.createElement('span');
       link.dir = 'ltr';
       link.textContent = url;

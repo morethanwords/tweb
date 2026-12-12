@@ -4,11 +4,6 @@ import '@helpers/peerIdPolyfill';
 // * the workers it would start: nothing here downloads
 vi.mock('@lib/apiManagerProxy', () => import('@/tests/mocks/stubModule'));
 
-/**
- * An unplayed voice or round message tells its sender it was listened to once it plays. A seek of a paused one (a link
- * to a moment of it, the progress bar) moves its clock, and the browser says so with a `timeupdate`, but nothing played.
- */
-
 let AppMediaPlaybackController: typeof import('@components/appMediaPlaybackController').AppMediaPlaybackController;
 let rootScope: typeof import('@lib/rootScope').default;
 

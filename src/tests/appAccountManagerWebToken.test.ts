@@ -4,10 +4,6 @@ import AppAccountManager from '@appManagers/appAccountManager';
 const TOKEN = 'web-auth-token';
 const DC_ID = 2;
 
-/**
- * Both methods only reach for `apiManager` and the logger, so the manager needs
- * none of its state/listener bootstrap here.
- */
 function makeManager() {
   const invokeApi = vi.fn();
   const setBaseDcId = vi.fn();

@@ -13,13 +13,11 @@ import {resolve} from 'node:path';
 
 vi.mock('@components/chat/input', () => ({default: class {constructor() {throw new Error('A field must not construct ChatInput');}}}));
 vi.mock('@lib/appImManager', () => ({AppImManager: class {}, APP_TABS: {}, default: {}}));
-// what a test holds the file's metadata back with, while a row is prepared
 const preparing = vi.hoisted(() => ({gate: undefined as Promise<void>}));
 vi.mock('@components/chat/inputEditor/prepareRichMediaUpload', () => ({default: async(file: File) => {
   await preparing.gate;
   return {file};
 }}));
-// a photo or video preview that fails to load, for the test that needs one
 const previewFailure = vi.hoisted(() => ({current: undefined as Error}));
 vi.mock('@components/richMessageInput/mediaPreview', async(importOriginal) => {
   const original = await importOriginal<typeof import('@components/richMessageInput/mediaPreview')>();
@@ -101,8 +99,6 @@ test('two fields keep independent content, history and lifecycle', () => {
   expect(second.field.editor.getRichValue().value).toBe('Second');
 });
 
-// A send can open a popup (the rich-message Premium confirmation) while the
-// field keeps the focus: Enter is then the popup's, not another send.
 test.each(['enter', 'ctrlEnter'] as const)('leaves Enter to a modal popup over the field with %s sending', async(sendShortcut) => {
   setAppSettingsSilent('sendShortcut', sendShortcut);
   const {default: PopupElement} = await import('@components/popups/indexTsx');
@@ -124,7 +120,6 @@ test.each(['enter', 'ctrlEnter'] as const)('leaves Enter to a modal popup over t
     expect(onSubmit).not.toHaveBeenCalled();
     expect(field.editor.getDocument()).toEqual(before);
 
-    // closed, it stays in the stack while it fades out, and holds the field no longer
     context.destroyed = true;
     field.input.dispatchEvent(new KeyboardEvent('keydown', {
       key: 'Enter', bubbles: true, cancelable: true, ctrlKey: sendShortcut === 'ctrlEnter'
@@ -151,7 +146,6 @@ test('engine reload preserves the mounted field, selection and toolbar commands'
   expect(field.editor.getMarkupState('bold').fully).toBe(true);
 });
 
-// the local document an audio's row is drawn from while it uploads
 const prepareRow = vi.fn(async() => ({document: {_: 'document', id: 'local', file_name: 'audio.mp3', attributes: []} as any}));
 
 test.each(['context', 'destroy'] as const)('pending media authorization cannot enter a different %s', async(interruption) => {
@@ -172,8 +166,6 @@ test.each(['context', 'destroy'] as const)('pending media authorization cannot e
   expect(field.media.pendingTasks).toBe(0);
 });
 
-// a broken preview gives the insertion up while a row of it is still being prepared: that row's
-// upload, prepared after the cleanup, is cancelled all the same
 test('an insertion given up for a broken preview cancels a row prepared after it', async() => {
   previewFailure.current = new Error('corrupt');
   const prepared = deferredPromise<{document: any}>();
@@ -192,8 +184,6 @@ test('an insertion given up for a broken preview cancels a row prepared after it
   expect(field.media.pendingTasks).toBe(0);
 });
 
-// a retry prepares the row's upload again; cleared before that is done, the composer had no upload
-// name to cancel yet, so the preparation lets its own upload go
 test('a row prepared again for a retry is let go when the composer is cleared meanwhile', async() => {
   let prepared = 0;
   const prepare = vi.fn(async(_details: unknown, _fileName: string) => ({document: {_: 'document', id: `local-${++prepared}`} as any}));

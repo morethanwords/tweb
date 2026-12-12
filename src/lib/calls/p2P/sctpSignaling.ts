@@ -202,7 +202,7 @@ export class SctpSignaling {
       } else if(chunk.type === SCTP_HEARTBEAT) {
         this.pendingPackets.push(Array.from(this.createPacket(SCTP_HEARTBEAT_ACK, 0, chunk.body)));
       } else if(chunk.type === SCTP_HEARTBEAT_ACK) {
-        // Nothing to do; accepting the chunk prevents Firefox/native peers from being logged as unsupported.
+      // Firefox and native peers send heartbeat acknowledgements. Accept them here to avoid logging them as unsupported.
       } else if(chunk.type === SCTP_ABORT) {
         logSctp('ABORT received; resetting association', {
           bodyLength: chunk.body.length
@@ -366,11 +366,8 @@ export class SctpSignaling {
     this.reassembly.push(userData);
     this.reassemblySize += userData.length;
 
-    // Bound the run. Inbound signaling is SCTP-framed BEFORE it can be
-    // authenticated (processDecryptQueue reassembles, then decrypts), so a peer
-    // — or the relay, which delivers updateNewCallSignalingData — can stream
-    // middle fragments that never set the E flag and grow this buffer until the
-    // tab dies. Same budget the pending-chunk map above already uses.
+    // Bound the run: inbound signaling is SCTP-framed before it is authenticated, so a peer can stream middle fragments that never set
+    // the E flag and grow this buffer until the tab dies.
     if(this.reassembly.length > SCTP_MAX_PENDING_PEER_DATA_CHUNKS ||
       this.reassemblySize > SCTP_MAX_PENDING_PEER_DATA_BYTES) {
       logSctp('DATA reassembly overflow, dropping run', {
