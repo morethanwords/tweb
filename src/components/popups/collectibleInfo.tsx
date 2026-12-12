@@ -1,6 +1,7 @@
 import {createSignal} from 'solid-js';
 import {FragmentCollectibleInfo} from '@layer';
 import PopupElement, {createPopup} from '@components/popups/indexTsx';
+import InfoSheet from '@components/popups/infoSheet';
 import MediaHeader from '@components/mediaHeader';
 import LottieAnimation from '@components/lottieAnimation';
 import SelectorSearch from '@components/selectorSearch';
@@ -99,44 +100,13 @@ export default async function showCollectibleInfoPopup(options: Collectible & {
     );
 
     return (
-      <PopupElement
+      <InfoSheet
         managers={managers}
         class={styles.popup}
+        bodyClass={styles.body}
         show={show()}
         onCloseAfterTimeout={() => middlewareHelper.destroy()}
-        old
-      >
-        <PopupElement.Header floating>
-          <PopupElement.CloseButton />
-        </PopupElement.Header>
-        <PopupElement.Body class={styles.body}>
-          <MediaHeader class={styles.header}>
-            <MediaHeader.Sticker size={72} element={icon} />
-            <MediaHeader.Title size={20}>
-              <I18nTsx
-                key={phone ? 'FragmentPhoneTitle' : 'FragmentUsernameTitle'}
-                args={[
-                  <A11yButton as="a" class={styles.entity} dir="ltr" onClick={() => copy(false)}>
-                    {formatted}
-                  </A11yButton>
-                ]}
-              />
-            </MediaHeader.Title>
-            {owner.element}
-            <MediaHeader.Subtitle>
-              <I18nTsx
-                key={phone ? 'FragmentPhoneMessage' : 'FragmentUsernameMessage'}
-                // one node per argument: the args are flattened, so a fragment would shift the rest
-                args={[
-                  <span>{formatFullSentTime(info.purchase_date, false, true)}</span>,
-                  wrapAmount(info.crypto_amount, info.crypto_currency),
-                  fiat ? <span>({fiat})</span> : ''
-                ]}
-              />
-            </MediaHeader.Subtitle>
-          </MediaHeader>
-        </PopupElement.Body>
-        <PopupElement.Footer>
+        footer={<>
           <PopupElement.FooterButton
             langKey="FragmentUsernameOpen"
             callback={() => {
@@ -152,8 +122,34 @@ export default async function showCollectibleInfoPopup(options: Collectible & {
               return false;
             }}
           />
-        </PopupElement.Footer>
-      </PopupElement>
+        </>}
+      >
+        <MediaHeader class={styles.header}>
+          <MediaHeader.Sticker size={72} element={icon} />
+          <MediaHeader.Title size={20}>
+            <I18nTsx
+              key={phone ? 'FragmentPhoneTitle' : 'FragmentUsernameTitle'}
+              args={[
+                <A11yButton as="a" class={styles.entity} dir="ltr" onClick={() => copy(false)}>
+                  {formatted}
+                </A11yButton>
+              ]}
+            />
+          </MediaHeader.Title>
+          {owner.element}
+          <MediaHeader.Subtitle>
+            <I18nTsx
+              key={phone ? 'FragmentPhoneMessage' : 'FragmentUsernameMessage'}
+              // I18nTsx flattens its arguments, so wrap each argument in one node to keep later placeholders aligned.
+              args={[
+                <span>{formatFullSentTime(info.purchase_date, false, true)}</span>,
+                wrapAmount(info.crypto_amount, info.crypto_currency),
+                fiat ? <span>({fiat})</span> : ''
+              ]}
+            />
+          </MediaHeader.Subtitle>
+        </MediaHeader>
+      </InfoSheet>
     );
   });
 }
