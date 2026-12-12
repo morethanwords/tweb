@@ -3970,6 +3970,10 @@ export class AppMessagesManager extends AppManager {
       };
 
       if(options.confirmedPaymentResult?.canUndo) {
+        if(options.clearDraft) {
+          this.appDraftsManager.clearDraft({peerId, threadId: options.threadId, monoforumThreadId: options.replyToMonoforumPeerId});
+        }
+
         upload();
 
         this.paidMessagesQueue.add(peerId, {
