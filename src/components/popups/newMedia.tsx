@@ -1,3 +1,4 @@
+import setAriaDisabled from '@helpers/dom/setAriaDisabled';
 import {Portal, render} from 'solid-js/web';
 import {bindActiveWindowListener, doubleNodeFrame, getOverlayRoot, nodeWindowTimeout, onBeforeAppWindowChange} from '@helpers/appWindow';
 import {createStore} from 'solid-js/store';
@@ -3122,10 +3123,7 @@ export default function showNewMediaPopup(
   }
 
   function setMovesUnavailable(unavailable: boolean) {
-    if(Modes.a11y) mediaContainer.querySelectorAll('.popup-item-document-more, .popup-item-media-moves').forEach((button) => {
-      if(unavailable) button.setAttribute('aria-disabled', 'true');
-      else button.removeAttribute('aria-disabled');
-    });
+    if(Modes.a11y) mediaContainer.querySelectorAll('.popup-item-document-more, .popup-item-media-moves').forEach((button) => setAriaDisabled(button, unavailable));
   }
 
   function createItemMenuButton(

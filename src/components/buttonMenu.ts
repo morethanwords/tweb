@@ -21,6 +21,7 @@ import {AvatarNew} from '@components/avatarNew';
 import {ActiveAccountNumber} from '@lib/accounts/types';
 import {putPreloader} from '@components/putPreloader';
 import createNewBadge from '@components/newBadge';
+import setAriaDisabled from '@helpers/dom/setAriaDisabled';
 
 type ButtonMenuItemInner = Omit<Parameters<typeof ButtonMenuSync>[0], 'listenerSetter'>;
 let nextButtonMenuLabelId = 0;
@@ -101,8 +102,7 @@ export function setButtonMenuItemDisabled(
 ) {
   if(!element) return;
   element.classList.toggle('is-disabled', disabled);
-  if(disabled) element.setAttribute('aria-disabled', 'true');
-  else element.removeAttribute('aria-disabled');
+  setAriaDisabled(element, disabled);
 }
 
 export function isButtonMenuItemDisabled(element: HTMLElement) {
