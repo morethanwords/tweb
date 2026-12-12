@@ -1,4 +1,5 @@
 import SidebarSlider from '@components/slider';
+import bringTabForward from '@components/bringTabForward';
 import {hotReloadGuard} from '@lib/solidjs/hotReloadGuardProvider';
 
 export default function openCommunityPendingRequests(options: {
@@ -6,16 +7,12 @@ export default function openCommunityPendingRequests(options: {
   communityId: ChatId
 }) {
   const {slider, communityId} = options;
-  const history = slider.getHistory();
-  for(let i = history.length - 1; i >= 0; --i) {
-    const existingTab = history[i];
-    if(
-      existingTab instanceof hotReloadGuard.tabs.AppCommunityPendingRequestsTab &&
-      existingTab.payload.communityId === communityId
-    ) {
-      return slider.closeTabsUntilTab(existingTab);
+  return bringTabForward(
+    slider,
+    (tab) => tab instanceof hotReloadGuard.tabs.AppCommunityPendingRequestsTab && tab.payload.communityId === communityId,
+    () => {
+      const tab = slider.createTab(hotReloadGuard.tabs.AppCommunityPendingRequestsTab);
+      return {tab, shown: tab.open({communityId})};
     }
-  }
-
-  return slider.createTab(hotReloadGuard.tabs.AppCommunityPendingRequestsTab).open({communityId});
+  ).shown;
 }
