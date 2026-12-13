@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+import{$c as e,Qu as t,Ua as n,Zc as r,qa as i,za as a}from"./index-BsnaXz3t.js";var o=i(`<span>`);function s(i,s){return(()=>{var c=o();return a(c,()=>r(i.filter(e=>typeof e==`string`?e:e?.ltr).map(e=>{let t=typeof e!=`string`,r=t?e.ltr:e;return(()=>{var e=o();return n(e,`dir`,t?`ltr`:`auto`),a(e,r),e})()}),s)),t(()=>n(c,`dir`,e.isRTL()?`rtl`:`ltr`)),c})()}export{s as t};
+//# sourceMappingURL=joinSessionParts-BIER03HX.js.map

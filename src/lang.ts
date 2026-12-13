@@ -1090,7 +1090,7 @@ const lang = {
     'other_value': '%d previews'
   },
   'Reactions.Tag.Description': 'Tag the message with an emoji for quick search',
-  'Reaction.Tag.From': 'This tag is from **%s pack**.',
+  'Reaction.Tag.From': 'This tag is from **%s set**.',
   'Reactions.Tag.PremiumHint': 'Organize your Saved Messages with tags\nfor quicker access. **[Learn more…]()**',
   'Profile.Info.Bot': 'Bot Info',
   'Profile.Info.User': 'User Info',
@@ -2985,14 +2985,14 @@ const lang = {
   'EmojiCount': {
     'other_value': '%1$d emoji'
   },
-  'AddEmojiNotFound': 'Emoji pack not found.',
-  'MessageContainsEmojiPack': 'This message contains emoji from %s pack.',
+  'AddEmojiNotFound': 'Emoji set not found.',
+  'MessageContainsEmojiPack': 'This message contains emoji from %s set.',
   'MessageContainsEmojiPacks': {
-    'other_value': 'This message contains emoji from **%d Packs**.'
+    'other_value': 'This message contains emoji from **%d Sets**.'
   },
   'EmojiPackCount': {
-    'one_value': '%1$d Emoji Pack',
-    'other_value': '%1$d Emoji Packs'
+    'one_value': '%1$d Emoji Set',
+    'other_value': '%1$d Emoji Sets'
   },
   'ReactionsAll': 'All',
   'EnableSomeReactionsInfo': 'Members of the group can use only certain approved emoji as reactions to messages.',
@@ -3903,7 +3903,7 @@ const lang = {
   'PremiumPreviewTagsDescription2': 'Organize your Saved Messages with tags for quicker access.',
   'PremiumPreviewFolderTags': 'Tag Your Chats',
   'PremiumPreviewFolderTagsDescription': 'Display folder names for each chat in the chat list.',
-  'MessageContainsReactionPack': 'This reaction is an emoji from %s pack.',
+  'MessageContainsReactionPack': 'This reaction is an emoji from %s set.',
   'ShowAllReactions': 'Show All Reactions',
   'DeleteReaction': 'Delete Reaction',
   'TapAndHoldToDeleteReaction': 'Tap and hold to delete reaction.',
@@ -4283,7 +4283,7 @@ const lang = {
   'NoStickersFound': 'No stickers found',
   'NoGIFsFound': 'No GIFs found',
   'NoEmojiFound': 'No emoji found',
-  'ViewPackPreview': 'View Pack',
+  'ViewPackPreview': 'View Set',
   'GifSavedHint': 'Added to Favorite GIFs.',
   // 'LimitReachedFavoriteGifs': 'Limit of %d GIFs Reached',
   'LimitReachedFavoriteGifsSubtitle': 'An older GIF was replaced with this one. You can [increase the limit]() to %d GIFs.',
@@ -5705,7 +5705,7 @@ const lang = {
   'GroupEmojiPack.Removed': 'Group emoji set removed',
   'GroupEmojiPack.LevelMin': 'Your group needs to reach Level %d to add a group emoji set. [Boost group]().',
   'GroupEmojiPack.BoostTitle': 'Enable emoji set',
-  'GroupEmojiPack.BoostDescription': 'Your group needs to reach **Level %d** to add emoji set.',
+  'GroupEmojiPack.BoostDescription': 'Your group needs to reach **Level %d** to add a group emoji set.',
   'Stickers.SuggestStickers': 'Suggest Stickers by Emoji',
   'Stickers.Trending': 'Trending Stickers',
   'ShareModal.Search.Placeholder': 'Share to...',
@@ -5964,7 +5964,7 @@ const lang = {
   'Premium.Boarding.Badge.Title': 'Profile Badge',
   'Premium.Boarding.Badge.Info': 'An exclusive badge next to your name showing that you subscribe to Telegram Premium.',
   'Premium.Boarding.Emoji.Title': 'Animated Emoji',
-  'Premium.Boarding.Emoji.Info': 'Include animated emoji from different packs in any message you send.',
+  'Premium.Boarding.Emoji.Info': 'Include animated emoji from different sets in any message you send.',
   'Premium.Boarding.Avatar.Title': 'Animated Profile Pictures',
   'Premium.Boarding.Avatar.Info': 'Video avatars animated in chat lists and chats to allow for additional self-expression.',
   'Premium.Boarding.Voice.Title': 'Voice-to-Text Conversion',
@@ -6017,7 +6017,7 @@ const lang = {
   'CopyRestricted.Group': 'Sorry, copying from this group is disabled by its admins.',
   'CopyRestricted.User': 'Copying is restricted in this chat.',
   'ForwardsRestrictedInfoChannel': 'Copying and forwarding is not allowed in this channel.',
-  'ForwardsRestrictedInfoGroup': 'Copying and forwarding is not allowed in this group.',
+  'ForwardsRestrictedInfoGroup': 'Copying and forwarding is not allowed from this group.',
   'ForwardsRestrictedInfoUser': 'Copying and forwarding is not allowed for this user.',
   'ForwardsRestrictedInfoUserBecauseYou': 'You disabled copying and forwarding in this chat.',
   'ForwardsRestrictedInfoUserBecauseUser': '**%s** disabled copying and forwarding in this chat.',
@@ -6190,7 +6190,7 @@ const lang = {
   'PaidMessages.RemoveFeeRefund': 'Refund the %d already paid',
   'PaidMessages.PriceChanged': 'Price changed to %s',
   'PaidMessages.FailedToPayForMessage': {
-    'one_value': 'You failed to pay **%2$s** to send a message',
+    'one_value': 'You failed to pay **%2$s** to send a message.',
     'other_value': 'You failed to pay **%2$s** to send %1$d messages.'
   },
 
@@ -6485,7 +6485,7 @@ const lang = {
   'AdminRecentActionMessage.ChangeProfilePeerColor': 'Changed profile color',
   'AdminRecentActionMessage.ChangeWallpaper': 'Changed wallpaper',
   'AdminRecentActionMessage.ChangeEmojiStatus': 'Changed emoji status',
-  'AdminRecentActionMessage.ChangeEmojiStickerSet': 'Changed emoji pack',
+  'AdminRecentActionMessage.ChangeEmojiStickerSet': 'Changed emoji set',
   'AdminRecentActionMessage.ToggleSignatureProfiles': 'Toggled signature profiles',
   'AdminRecentActionMessage.ParticipantSubscriptionExtended': 'Extended participant subscription',
   'AdminRecentActionMessage.ToggleAutoTranslation': 'Toggled auto‑translation',
@@ -6630,7 +6630,7 @@ const lang = {
   'AdminLog.ChangeProfilePeerColor': '%s changed the profile color',
   'AdminLog.ChangeWallpaper': '%s changed the wallpaper',
   'AdminLog.ChangeEmojiStatus': '%s changed the emoji status',
-  'AdminLog.ChangeEmojiStickerSet': '%s changed the emoji pack',
+  'AdminLog.ChangeEmojiStickerSet': '%s changed the emoji set',
   'AdminLog.ToggleSignatureProfilesEnabled': '%s enabled author profile visibility',
   'AdminLog.ToggleSignatureProfilesDisabled': '%s disabled author profile visibility',
   'AdminLog.ParticipantSubscriptionExtended': '%s extended subscription',
@@ -6739,7 +6739,7 @@ const lang = {
     'other_value': 'You can make up to %d search queries per day.'
   },
   'PostsSearch.FreeSearches': {
-    'one_value': '%d free search remaining today',
+    'one_value': '%d free search remaining today.',
     'other_value': '%d free searches remaining today.'
   },
   'PostsSearch.NeedPremium': 'Global search is a Premium feature.',

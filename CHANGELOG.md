@@ -1,6 +1,16 @@
 ### Unreleased
-<!-- animated emoji: 📞 5467539229468793355, 🚀 5445284980978621387, 📖 5226512880362332956, 🔄 5264727218734524899, 🎵 5188621441926438751, 👍 5469770542288478598, 💬 5465300082628763143, 🔐 5472308992514464048, 🧰 5449428597922079323 -->
-Calls come to Firefox, Web K opens sooner, PDFs open right in the app, and you can put your photos in order before sending them.
+<!-- animated emoji: 💬 5465300082628763143, 📣 5469903029144657419, 📞 5467539229468793355, 🚀 5445284980978621387, 📖 5226512880362332956, 🔄 5264727218734524899, 👥 5372926953978341366, 🔐 5472308992514464048, 🧰 5449428597922079323 -->
+You can now dictate messages and read posts from your channels in one place. Web K opens faster, and calls work in Firefox too.
+
+#### 💬 Dictation
+Speak and watch your words appear in the message field, ready to edit, translate or send.
+
+Even if you started recording a voice message, you can still send it as text.
+
+#### 📣 News
+Read posts from your channels under **Added** and discover new ones under **For you**.
+
+You can follow a channel in **News** without adding it to your chat list.
 
 #### 📞 Calls in Firefox
 Voice and video calls, voice chats and video chats now work in Firefox too.
@@ -22,20 +32,13 @@ Drag the photos, videos and files you are about to send to put them in the order
 
 Move a photo within its album or into another one. On a touch screen, hold it for a moment first.
 
-#### 🎵 Music with its cover
-A song you send now shows its title, artist and cover, taken from the file itself.
-
-No more "Unknown artist": you see the cover already in the window before sending.
-
-#### 👍 Reactions in channels
-Channel admins can now allow any emoji as a reaction, limit how many reactions a post can get and turn on paid reactions.
-
-Everything is in the channel's **Reactions** settings, just like in Telegram's other apps.
-
 #### More new things
 
-<details><summary>💬 Messages and chats</summary>
+<details><summary>👥 Messages and chats</summary>
 
+- Download a language in **Settings → Transcription** to turn voice and video messages into text right on your device.
+- You can see a song's title, artist and cover even before you send it.
+- In **Reactions**, channel admins can allow any emoji, limit the number of different reactions on a post and turn on paid reactions.
 - With a chat's translation on, your own messages are translated too, so the whole conversation reads in one language.
 - On a phone, a double tap on a message puts your quick reaction on it.
 - A long article shows the rest only when you press **Read More**, right where you are, so a chat no longer jumps as it opens.
@@ -59,6 +62,8 @@ Everything is in the channel's **Reactions** settings, just like in Telegram's o
 <details><summary>🧰 Fixes</summary>
 
 - switching chats quickly could save one chat's text as another chat's draft, or clear a draft;
+- if you switched chats while the browser was asking for microphone access, recording could start in the wrong chat;
+- opening the same settings screen twice could leave you with two copies of it;
 - after a laptop woke from sleep, the chat background could turn black and stickers go blank;
 - a photo in an album could hide under another one or shrink to a thin strip;
 - saving a bot's profile in Edit Bot could rename your own account;

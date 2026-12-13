@@ -1,0 +1,3 @@
+//# allFunctionsCalledOnLoad
+import{Ea as e,Ha as t,In as n,Ku as r,Yu as i,ld as a}from"./index-BsnaXz3t.js";function o(n,i,a){let o=n.ownerDocument;o.querySelectorAll(`.`+i).forEach(e=>{e.disposeMount?.(),e.remove()});let s=o.createElement(`div`);return s.classList.add(i),n.after(s),s.disposeMount=t(()=>r(e,{get children(){return a()}}),s),s}function s(e,t,r){i(()=>{if(t()){n.refreshGroup(e);return}let i=r();i&&a(n.holdUnder(i)),n.checkAnimations(!0,e)})}export{o as n,s as t};
+//# sourceMappingURL=useAnimationGroupActive-EAHxq2Gv.js.map

@@ -1,3 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{Ln as e,Pu as t,Yu as n,wa as r}from"./index-DUhIHjIr.js";import{a as i,i as a}from"./mediaHeader-C6wgXSD4.js";var o={Container:`_Container_xlod8_1`},s=s=>{let{lottieLoader:c}=r(),l=a();return t(i,n({lottieLoader:c,onPromise:e=>l.collect(e),restartOnClick:!0,get class(){return e(s.class,o.Container)}},s))};export{s as t};
-//# sourceMappingURL=settingsTabLottieAnimation-D8du3djJ.js.map

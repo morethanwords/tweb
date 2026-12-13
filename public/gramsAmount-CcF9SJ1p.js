@@ -1,3 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{Aa as e,Ba as t,Bu as n,In as r,Ma as i,Pu as a}from"./index-DUhIHjIr.js";import{nn as o}from"./confirmationPopup-DScUiDK7.js";import{a as s,s as c}from"./format-DFC7nKcr.js";var l=t(`<span class=ton-amount> `),u=t(`<span><span aria-hidden=true></span><span class=sr-only>`);function d(e){return(()=>{var t=l(),n=t.firstChild;return i(t,a(r,{icon:`gram_filled`,class:`ton-amount-icon`}),n),i(t,()=>e.text??(e.decimals?c(e.nanos,e.decimals):s(e.nanos)),null),t})()}function f(t,r={}){return(()=>{var c=u(),l=c.firstChild,f=l.nextSibling;return i(l,a(d,{nanos:t,get text(){return r.text}})),i(f,()=>o(t,r.text??s(t))),n(()=>e(c,r.class)),c})()}export{f as n,d as t};
-//# sourceMappingURL=gramsAmount-CcF9SJ1p.js.map
