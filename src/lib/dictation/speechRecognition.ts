@@ -41,11 +41,14 @@ type LocalSpeechRecognitionConstructor = {
 
 const EMBEDDER_WITHOUT_MODELS = /^(HeadlessChrome|Electron)$/;
 
-/** Chromium answers these questions from the browser process, and an embedder that registers nothing for them (headless shell, Electron) kills the renderer. The user agent alone does not tell, automation tools replace it; the brands of `navigator.userAgentData` stay the browser's own. */
+/** Asking for a model kills the renderer in Chromium embedders without a browser-side handler.
+ * Automation can replace the user agent; Ferdium also reports Google Chrome in the brands. */
 export function canAskBrowserModels() {
   const {userAgentData} = navigator as Navigator & {userAgentData?: {brands?: {brand: string}[]}};
+  const {ferdium} = globalThis as typeof globalThis & {ferdium?: {setBadge?: unknown}};
   return !/\b(HeadlessChrome|Electron)\//.test(navigator.userAgent) &&
     !userAgentData?.brands?.some(({brand}) => EMBEDDER_WITHOUT_MODELS.test(brand)) &&
+    typeof ferdium?.setBadge !== 'function' &&
     !getElectronHelpers();
 }
 

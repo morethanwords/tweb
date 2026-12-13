@@ -31,7 +31,15 @@ describe('dictation: the browser recognizer', () => {
       expect(await getSpeechAvailability('en-US')).toBe('unavailable');
     }
 
-    expect(FakeSpeechRecognition.available).not.toHaveBeenCalled();
+    browser.userAgent = chrome;
+    const scope = globalThis as typeof globalThis & {ferdium?: {setBadge: () => void}};
+    scope.ferdium = {setBadge: vi.fn()};
+    try {
+      expect(await getSpeechLanguagesAvailability(['en-US'])).toEqual({onDevice: [], server: []});
+      expect(FakeSpeechRecognition.available).not.toHaveBeenCalled();
+    } finally {
+      delete scope.ferdium;
+    }
   });
 
   test('is never asked in the headless shell dressed as desktop Chrome', async() => {
