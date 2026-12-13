@@ -1,3 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{ed as e,ju as t}from"./index-BsnaXz3t.js";import{Jo as n}from"./app0-BaEmJmME.js";function r(r){let i=t(),a;return e(e=>{r.middleware.onClean(()=>{e(),i.resolve()}),a=new n({...r,multiSelect:!1,headerSearch:!0,placeholder:`SearchPlaceholder`,meAsSaved:!1,onFirstRender:()=>{i.resolve()}})}),{selector:a,loadPromise:i}}function i(e){return r({...e,peerType:[`channelParticipants`]})}export{r as n,i as t};
-//# sourceMappingURL=participantsSelector-CAC7FNA9.js.map

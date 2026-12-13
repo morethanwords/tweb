@@ -1,3 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{Bn as e,Ku as t,La as n,Qu as r,Vu as i,qa as a,za as o}from"./index-BsnaXz3t.js";import{r as s}from"./mountAuthFlow-9D3V2cOU.js";var c=a(`<div class=input-wrapper>`),l=a(`<div>`);function u(a){let u=()=>a.inputWrapper!==!1;return(()=>{var d=l();return o(d,()=>a.header,null),o(d,t(i,{get when(){return u()},get fallback(){return a.children},get children(){var e=c();return o(e,()=>a.children),e}}),null),r(()=>n(d,e(s.card,a.class))),d})()}export{u as t};
-//# sourceMappingURL=AuthCard-D_O8R854.js.map

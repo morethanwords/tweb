@@ -1,3 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{Jc as e,Ku as t}from"./index-BsnaXz3t.js";import{wn as n}from"./confirmationPopup-D9T_E-UJ.js";import{at as r}from"./sticker-L_yHjEEY.js";import{C as i}from"./app6-9J3J2zwp.js";import{n as a}from"./buttonIconTsx-DJzyOtAI.js";import{kt as o}from"./app2-BB1gFwbO.js";var s={mapPreview:`_mapPreview_txjnm_1`},c=320,l=160,u=15;function d(d){return t(a,{get class(){return s.mapPreview},get"aria-label"(){return e(`Map`).textContent},onClick:()=>i(d.geo),ref:e=>{n({photo:o(d.geo,c,l,u),container:e,middleware:r().get(),boxWidth:c,boxHeight:l})}})}export{d as t};
-//# sourceMappingURL=mapPreview-Cvpw-9FH.js.map

@@ -1,3 +1,0 @@
-//# allFunctionsCalledOnLoad
-import{Yu as e,ld as t}from"./index-BsnaXz3t.js";import{X as n}from"./labelControl-DSGlm6-H.js";function r(r){e(()=>{let e=r.root(),i=r.end();if(!e||!i||!r.canLoad())return;let a=n(e=>{e[e.length-1].isIntersecting&&r.loadMore()},{root:e,rootMargin:`0px 0px ${r.margin}px`});a.observe(i),t(()=>a.disconnect())})}export{r as t};
-//# sourceMappingURL=watchListEnd-DtnMLZ2o.js.map
