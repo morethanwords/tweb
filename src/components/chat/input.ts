@@ -320,7 +320,7 @@ export default class ChatInput {
 
   public isAiEditorOffered() {return this.hasAiEditor() && this.inputState.store.messageCount === 1;}
 
-  private captureMessageInputContext() {
+  public captureMessageInputContext() {
     const {peerId, threadId} = this.chat;
     const editMsgId = this.editMsgId;
     const inputGeneration = this.inputValueGeneration;
@@ -757,6 +757,10 @@ export default class ChatInput {
 
   public get recording() {
     return this.recordingController?.active ?? false;
+  }
+
+  public get recordingOrDictating() {
+    return this.recordingController?.busy || this.dictation?.isActive;
   }
 
   public construct() {

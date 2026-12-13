@@ -21,6 +21,8 @@ import showNewMediaPopup, {canSendNewMedia, getCurrentNewMediaPopup} from '@comp
 import MarkupTooltip from '@components/chat/markupTooltip';
 import IS_TOUCH_SUPPORTED from '@environment/touchSupport';
 import SetTransition from '@components/singleTransition';
+import {showTextSpoiler} from '@components/messageSpoilerOverlay/reveal';
+import {SPOILER_VISIBLE} from '@helpers/dom/linkPress';
 import ChatDragAndDrop from '@components/chat/dragAndDrop';
 import {doubleRaf} from '@helpers/schedulers';
 import useHeavyAnimationCheck, {dispatchHeavyAnimationEvent} from '@hooks/useHeavyAnimationCheck';
@@ -640,8 +642,7 @@ export class AppImManager extends EventListenerBase<{
 
       if(parentElement.querySelector('.message-spoiler-overlay')) return;
 
-      const className = 'is-spoiler-visible';
-      const isVisible = parentElement.classList.contains(className);
+      const isVisible = parentElement.classList.contains(SPOILER_VISIBLE);
       if(!isVisible) {
         cancelEvent(e);
 
@@ -650,40 +651,7 @@ export class AppImManager extends EventListenerBase<{
         }
       }
 
-      const duration = 400 / 2;
-      const showDuration = 5000;
-      const useRafs = !isVisible ? 2 : 0;
-      if(useRafs) {
-        parentElement.classList.add('will-change');
-      }
-
-      const spoilerTimeout = parentElement.dataset.spoilerTimeout;
-      if(spoilerTimeout !== null) {
-        clearTimeout(+spoilerTimeout);
-        delete parentElement.dataset.spoilerTimeout;
-      }
-
-      SetTransition({
-        element: parentElement,
-        className,
-        forwards: true,
-        duration,
-        onTransitionEnd: () => {
-          parentElement.dataset.spoilerTimeout = '' + window.setTimeout(() => {
-            SetTransition({
-              element: parentElement,
-              className,
-              forwards: false,
-              duration,
-              onTransitionEnd: () => {
-                parentElement.classList.remove('will-change');
-                delete parentElement.dataset.spoilerTimeout;
-              }
-            });
-          }, showDuration);
-        },
-        useRafs
-      });
+      showTextSpoiler(parentElement, !isVisible);
     };
 
     setLinkHandler('onFormattedDateClick', async(element: HTMLAnchorElement, e: MouseEvent) => {
@@ -1762,7 +1730,7 @@ export class AppImManager extends EventListenerBase<{
     const onKeyDown = async(e: KeyboardEvent) => {
       const managers = bindManagersToSession(this.managers);
       const key = e.key;
-      const isSelectionCollapsed = document.getSelection().isCollapsed;
+      const isSelectionCollapsed = (e.target as HTMLElement).ownerDocument.getSelection().isCollapsed;
       if(
         keepsKeyFromComposer(e) ||
         (Modes.a11y && shouldPreserveKeyboardFocus(e)) ||
@@ -1785,9 +1753,11 @@ export class AppImManager extends EventListenerBase<{
       if(Modes.a11y && targetIsInput && target !== chat?.input?.messageInput) return;
       // the theme picker stands in for the composer while it is up: no key reaches the draft it hides. Nor while
       // something may stand over the chat: the in-app browser (a Mini App), or what is in full screen
-      const fullScreen = getFullScreenElement();
-      const composerTakesKeys = !chat?.themeChooser && !isInAppBrowserShown() &&
-        !(fullScreen && !fullScreen.contains(chat?.input?.messageInput));
+      const composerTakesKeys = () => {
+        const fullScreen = getFullScreenElement();
+        return !chat?.themeChooser && !isInAppBrowserShown() &&
+          !(fullScreen && !fullScreen.contains(chat?.input?.messageInput));
+      };
 
       // Hand keyboard focus to the bubbles scroll container so the browser scrolls it natively.
       // (overflow:auto + outline:none → focus is invisible.)
@@ -1822,21 +1792,20 @@ export class AppImManager extends EventListenerBase<{
           }
         });
         return;
-      } else if((key === 'ArrowUp' || key === 'ArrowDown') && composerTakesKeys && this.chat?.type !== ChatType.Scheduled && this.chat?.type !== ChatType.Welcome) {
+      } else if((key === 'ArrowUp' || key === 'ArrowDown') && composerTakesKeys() && this.chat?.type !== ChatType.Scheduled && this.chat?.type !== ChatType.Welcome) {
         if(chat?.input && !chat.input.canSendPlain()) {
           handoffScroll();
           return;
         }
 
-        if(
-          !appDialogsManager.contextMenu?.hasAddToFolderOpen() &&
-          !chat?.input?.editMsgId
-        ) {
-          const forReply = e.metaKey || e.ctrlKey;
-          if(!forReply && !chat?.input?.isInputEmpty()) {
-            return;
-          }
-
+        const forReply = e.metaKey || e.ctrlKey;
+        const acceptsShortcut = () => !appDialogsManager.contextMenu?.hasAddToFolderOpen() &&
+          chat?.input && !chat.input.editMsgId && (forReply || (!chat.selection?.isSelecting && !chat.input.recordingOrDictating && chat.input.isInputEmpty()));
+        if(acceptsShortcut()) {
+          const turn = chat.input.getDictationTurn();
+          const doc = chat.input.messageInput.ownerDocument;
+          const focused = doc.activeElement;
+          const sameInput = !forReply && chat.input.captureMessageInputContext();
           const up = key === 'ArrowUp';
           const {replyToMsgId} = this.chat.input;
           const {peerId, threadId, monoforumThreadId} = this.chat;
@@ -1886,7 +1855,12 @@ export class AppImManager extends EventListenerBase<{
                   lastMsgPeerId: message.peerId
                 });
               }
-            } else {
+            } else if(
+              sameInput() && acceptsShortcut() && composerTakesKeys() && chat.input.canSendPlain() &&
+              !overlayCounter.isOverlayActive && chat.input.messageInput.ownerDocument === doc &&
+              doc.hasFocus() && doc.activeElement === focused && doc.getSelection().isCollapsed &&
+              !chat.input.isDictationNewerThan(turn) && chat.input.replyToMsgId === replyToMsgId
+            ) {
               chat.input.initMessageEditing(message.mid);
             }
           });
@@ -1905,7 +1879,7 @@ export class AppImManager extends EventListenerBase<{
         this.isChatColumnShown() &&
         !chat.selection.isSelecting &&
         !chat.input.recording &&
-        composerTakesKeys &&
+        composerTakesKeys() &&
         chat.input.messageInput.isContentEditable
       ) {
         chat.input.passEventToInput(e);

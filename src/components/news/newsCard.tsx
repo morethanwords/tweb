@@ -1,4 +1,4 @@
-import {Accessor, createContext, createEffect, createMemo, createSignal, createUniqueId, For, JSX, on, onCleanup, onMount, Show, untrack, useContext} from 'solid-js';
+import {Accessor, batch, createContext, createEffect, createMemo, createSignal, createUniqueId, For, JSX, on, onCleanup, onMount, Show, untrack, useContext} from 'solid-js';
 import {canAutoplayDocument} from '@components/wrappers/video';
 import type {Message, MessageEntity, MessageMedia, Photo, PhotoSize, PeerColor, Document, SponsoredMessage} from '@layer';
 import type {IgnoredRestrictionReasons} from '@helpers/restrictions';
@@ -19,6 +19,7 @@ import wrapRichText from '@lib/richTextProcessor/wrapRichText';
 import wrapPlainText from '@lib/richTextProcessor/wrapPlainText';
 import onQuoteClick, {isCutByFoldedQuote} from '@helpers/dom/onQuoteClick';
 import {isUnderHiddenSpoiler} from '@helpers/dom/linkPress';
+import {carryMessageSpoilerReveal} from '@components/messageSpoilerOverlay';
 import {CLICK_EVENT_NAME} from '@helpers/dom/clickEvent';
 import {createAppWindowFrameScheduler, requestAppWindowFrame} from '@helpers/appWindow';
 import getNewsPostText, {getNewsShownText, getNewsSnippet} from '@components/news/postText';
@@ -284,6 +285,7 @@ function NewsTextBox(props: {
   ref?: (element: HTMLDivElement) => void,
   class: string,
   element: Accessor<HTMLElement>,
+  beforeReplace?: (from: Element, to: HTMLElement) => void,
   resizes?: boolean,
   grows?: () => number | undefined
 }) {
@@ -307,6 +309,7 @@ function NewsTextBox(props: {
       mutate: () => {
         if(swap !== swaps) return;
         const next = untrack(props.element);
+        if(next && box.firstElementChild) props.beforeReplace?.(box.firstElementChild, next);
         const active = box.ownerDocument.activeElement as HTMLElement;
         const inText = Modes.a11y && !!active && active !== box && box.contains(active);
         const kind = inText ? active.classList[0] : undefined;
@@ -758,8 +761,8 @@ function useNewsBubble(post: Accessor<NewsPost>, text: Accessor<NewsBubbleText>,
   onCleanup(() => shown?.destroy());
   createEffect(() => {
     const which = part();
-    setMissing(false);
     if(!which || !bubbles) {
+      setMissing(false);
       replace(undefined);
       return;
     }
@@ -771,8 +774,10 @@ function useNewsBubble(post: Accessor<NewsPost>, text: Accessor<NewsBubbleText>,
         return;
       }
 
-      replace(drawn);
-      setMissing(!drawn);
+      batch(() => {
+        replace(drawn);
+        setMissing(!drawn);
+      });
       if(drawn) Promise.all(drawn.promises).catch(noop);
     };
     const showReady = (drawn: NewsBubble) => {
@@ -834,7 +839,7 @@ export function NewsExpandedPost(props: NewsPostProps) {
     const fragment = wrapNewsText(isCut() ? cutNewsText(text.source()) : text.source(), createMiddleware().get(), {links: true});
     if(!fragment) return;
     const div = document.createElement('div');
-    div.classList.add(styles.postText);
+    div.classList.add(styles.postText, 'spoilers-container');
     div.append(fragment);
     return div;
   });
@@ -969,8 +974,9 @@ export function NewsExpandedPost(props: NewsPostProps) {
         </A11yButton>
         <NewsTextBox
           ref={(element) => headBox = element}
-          class={classNames(styles.postBubble, 'spoilers-container')}
+          class={styles.postBubble}
           element={headElement}
+          beforeReplace={carryMessageSpoilerReveal}
           resizes
           grows={grows}
         />
@@ -995,7 +1001,7 @@ export function NewsExpandedPost(props: NewsPostProps) {
         <Show when={parts()[1]}>
           <NewsTextBox
             ref={(element) => restBox = element}
-            class={classNames(styles.postBubble, 'spoilers-container')}
+            class={styles.postBubble}
             element={rest.element}
             resizes
           />

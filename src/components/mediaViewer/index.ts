@@ -1,4 +1,5 @@
 import type {MyDocument} from '@appManagers/appDocsManager';
+import {SPOILER_VISIBLE} from '@helpers/dom/linkPress';
 import MEDIA_MIME_TYPES_SUPPORTED from '@environment/mediaMimeTypesSupport';
 import cancelEvent from '@helpers/dom/cancelEvent';
 import {attachClickEvent} from '@helpers/dom/clickEvent';
@@ -61,7 +62,7 @@ export const onMediaCaptionClick = (caption: HTMLElement, e: MouseEvent) => {
   const a = findUpTag(e.target, 'A');
   const spoiler = findUpClassName(e.target, 'spoiler');
   const quoteDiv = findUpClassName(e.target, 'quote-like-collapsable');
-  const isSpoilerVisible = caption.classList.contains('is-spoiler-visible');
+  const isSpoilerVisible = caption.classList.contains(SPOILER_VISIBLE);
   if(quoteDiv && (!spoiler || isSpoilerVisible)) {
     if(onQuoteClick(e, quoteDiv)) {
       return;

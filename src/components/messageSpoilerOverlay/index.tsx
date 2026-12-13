@@ -20,6 +20,7 @@ import {observeResize} from '@components/resizeObserver';
 import getLayoutScale from '@helpers/dom/getLayoutScale';
 import {drawImageFromSource} from '@components/messageSpoilerOverlay/drawImageFromSource';
 import drawGlyphMasks, {type GlyphMaskTarget} from '@components/messageSpoilerOverlay/glyphMask';
+import {beginReveal, stopRevealTimer, showTextSpoiler, textSpoilerDeadline} from '@components/messageSpoilerOverlay/reveal';
 import {
   adjustSpaceBetweenCloseRects,
   computeMaxDistToMargin,
@@ -47,6 +48,7 @@ type InternalMessageSpoilerOverlayProps = MessageSpoilerOverlayProps & {
 
 type MessageSpoilerOverlayControls = {
   update: () => void;
+  revealUntil: (deadline: number) => void;
 };
 
 const UNWRAPPED_TIMEOUT_MS = 10e3;
@@ -98,6 +100,11 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
   const dpr = createMemo(() => rendererInitResult()?.dpr || window.devicePixelRatio);
 
   const controls: MessageSpoilerOverlayControls = {
+    revealUntil(deadline) {
+      setUnwrapProgress(1);
+      setTextShown(true);
+      beginReveal(props.messageElement, 0, UNWRAPPED_TIMEOUT_MS, returnToInitial, deadline)();
+    },
     update() {
       update();
       if(!useWorker) draw();
@@ -106,7 +113,6 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
 
   props.controlsRef(controls);
 
-  let unwrapTimeout: number;
   let cancelAnimation: () => void;
 
   onMount(() => {
@@ -130,7 +136,7 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
 
     onCleanup(() => {
       cancelAnimation?.();
-      window.clearTimeout(unwrapTimeout);
+      stopRevealTimer(props.messageElement);
       settleResize.clearTimeout();
       listenerSetter.removeAll();
       unobserve();
@@ -163,7 +169,7 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
   });
 
   createEffect(() => {
-    if((!spanRects().length || !covered() || resizing()) && unwrapProgress() === 0) {
+    if((!canShowSpoilers() || !covered() || resizing()) && unwrapProgress() === 0) {
       setTextShown(false);
     }
   });
@@ -472,11 +478,7 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
 
     cancelAnimation = animateValue(0, 1, duration, setUnwrapProgress, {
       easing: UnwrapEasing,
-      onEnd: () => {
-        unwrapTimeout = window.setTimeout(() => {
-          returnToInitial();
-        }, UNWRAPPED_TIMEOUT_MS);
-      }
+      onEnd: beginReveal(props.messageElement, duration, UNWRAPPED_TIMEOUT_MS, returnToInitial)
     });
   }
 
@@ -495,7 +497,6 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
 
   function returnToInitial() {
     cancelAnimation?.();
-    window.clearTimeout(unwrapTimeout);
 
     if(unwrapProgress() !== 1) {
       const startTime = Date.now(), duration = 200;
@@ -635,6 +636,18 @@ function MessageSpoilerOverlay(props: InternalMessageSpoilerOverlayProps) {
 }
 
 const overlayControls = new WeakMap<Element, MessageSpoilerOverlayControls>();
+
+export function carryMessageSpoilerReveal(from: Element, to: HTMLElement) {
+  const message = (root: Element) => root.classList.contains('spoilers-container') ?
+    root as HTMLElement : root.querySelector<HTMLElement>('.message.spoilers-container, .attachment.spoilers-container');
+  const deadline = textSpoilerDeadline(message(from));
+  if(!(deadline > Date.now())) return;
+  const next = message(to);
+  if(!next) return;
+  const controls = overlayControls.get(next.querySelector(':scope > .message-spoiler-overlay'));
+  if(controls) controls.revealUntil(deadline);
+  else showTextSpoiler(next, false, deadline);
+}
 
 // Call after the bubble transition restores the message background. Colours measured while the transition paints it belong to the overlay.
 export function updateMessageSpoilerOverlays(root: ParentNode) {

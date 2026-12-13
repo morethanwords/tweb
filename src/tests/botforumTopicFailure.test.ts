@@ -6,6 +6,7 @@ import deferredPromise from '@helpers/cancellablePromise';
 import {logger, LogTypes} from '@lib/logger';
 import {makeMessagesManager, peerId as sendPeerId} from '@/tests/helpers/messageSending';
 import {makeLocalTranscriptionsStorages} from '@/tests/helpers/localTranscriptionsStorage';
+import {makeHistoryStorage} from '@/tests/helpers/messagesHistory';
 
 const peerId = (99 as UserId).toPeerId(false);
 
@@ -59,6 +60,38 @@ function setup(createForumTopic: () => Promise<any>) {
 }
 
 describe('a topic of a bot\'s forum', () => {
+  test('a text still preparing when the topic is made takes its permanent thread id', async() => {
+    const {manager, create} = setup(async() => ({_: 'updates', updates: [{_: 'updateMessageID', id: 5}]}));
+    const created = create();
+    Object.assign((manager as any).appPeersManager, {isBotforum: () => true, canManageBotforumTopics: () => true});
+    const config = deferredPromise<void>();
+    (manager as any).getCommonThingsForSending = () => config;
+    const options = {peerId, threadId: 1.0001, text: 'hi', replyTo: {_: 'inputReplyToMessage' as const, reply_to_msg_id: 1.0001}};
+    const preparing = manager.checkSendOptions(options);
+    await created;
+    config.resolve();
+    await preparing;
+    expect(options.threadId).toBe(5);
+    expect(options.replyTo.reply_to_msg_id).toBe(5);
+  });
+
+  test('Up in a newly created topic waits for its first text', async() => {
+    const {manager, create, queued} = setup(async() => ({_: 'updates', updates: [{_: 'updateMessageID', id: 2}]}));
+    Object.assign(queued, {random_id: '12', pending: true, pFlags: {out: true, is_outgoing: true}});
+    const storage = manager.getHistoryMessagesStorage(peerId);
+    (manager as any).pendingByRandomId['12'] = {peerId, tempId: queued.mid, storage};
+    await create();
+    const topic = {_: 'messageService', mid: 2, pFlags: {}};
+    const history = makeHistoryStorage([topic]);
+    vi.spyOn(manager, 'getHistoryStorage').mockReturnValue(history as any);
+    vi.spyOn(manager, 'getMessageByPeer').mockImplementation((_, mid) => mid === queued.mid ? queued : topic as any);
+    vi.spyOn(manager, 'canEditMessage').mockImplementation(async(message) => !message.pending);
+    vi.spyOn(manager as any, 'deleteMessageFromStorage').mockImplementation(() => {});
+    const edit = manager.getFirstMessageToEdit({peerId, threadId: 2, up: true});
+    manager.finalizePendingMessageCallbacks(storage, queued.mid, {...queued, mid: 3, pending: false, pFlags: {out: true}});
+    expect((await edit)?.mid).toBe(3);
+  });
+
   test('that cannot be made fails what waited for it, and goes', async() => {
     const error = {type: 'USER_IS_BLOCKED'};
     const {manager, create, queued, dumpTemporaryTopic, cancelPendingMessage, onMessagesSendError} = setup(() => Promise.reject(error));

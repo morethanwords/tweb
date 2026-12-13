@@ -64,6 +64,7 @@ import noop from '@helpers/noop';
 import MTProtoMessagePort from '@lib/mainWorker/mainMessagePort';
 import getGroupedText from '@appManagers/utils/messages/getGroupedText';
 import pause from '@helpers/schedulers/pause';
+import withTimeout from '@helpers/schedulers/withTimeout';
 import makeError from '@helpers/makeError';
 import getStickerEffectThumb from '@appManagers/utils/stickers/getStickerEffectThumb';
 import getDocumentInput from '@appManagers/utils/docs/getDocumentInput';
@@ -100,6 +101,7 @@ import {ApiLimitType} from '@appManagers/apiManagerMethods';
 import getFwdFromName from '@appManagers/utils/messages/getFwdFromName';
 import getPeerChannelId from '@appManagers/utils/peers/getPeerChannelId';
 import filterUnique from '@helpers/array/filterUnique';
+import {mergeSortedArrays} from '@helpers/array/mergeSortedArrays';
 import getSearchType from '@appManagers/utils/messages/getSearchType';
 import getMainGroupedMessage from '@appManagers/utils/messages/getMainGroupedMessage';
 import getUnreadReactions from '@appManagers/utils/messages/getUnreadReactions';
@@ -308,7 +310,12 @@ export type PinnedStorage = Partial<{
   count: number,
   maxId: number
 }>;
-export type MessagesStorage = Map<number, Message.message | Message.messageService> & {peerId: PeerId, type: MessagesStorageType, key: MessagesStorageKey};
+export type MessagesStorage = Map<number, Message.message | Message.messageService> & {
+  peerId: PeerId,
+  type: MessagesStorageType,
+  key: MessagesStorageKey,
+  sentFromTempId?: Map<number, number>
+};
 export type MessagesStorageType = 'scheduled' | 'history' | 'grouped' | 'logs' | 'welcome';
 export type MessagesStorageKey = `${PeerId}_${MessagesStorageType}`;
 
@@ -323,6 +330,12 @@ export type BatchUpdates = {
   'messages_reactions': AppMessagesManager['batchUpdateReactions'],
   'messages_views': AppMessagesManager['batchUpdateViews']
 };
+
+type PendingSendKey = PeerId | `${PeerId}_${number}`;
+
+function pendingSendKey(peerId: PeerId, threadId?: number): PendingSendKey {
+  return threadId ? `${peerId}_${threadId}` : peerId;
+}
 
 type PendingMessageDetails = {
   peerId: PeerId,
@@ -728,13 +741,14 @@ export class AppMessagesManager extends AppManager {
   // * by the chat as well: a channel's mid is its bare id, the same in every channel
   private pendingByMessageId: {[fullMid: FullMid]: Long} = {};
   private pendingAfterMsgs: {[peerId: PeerId]: PendingAfterMsg} = {};
-  public pendingTopMsgs: {[peerId in PeerId | `${PeerId}_${number}`]: number} = {};
+  private preparingText = new Map<PendingSendKey, Promise<unknown>>();
+  public pendingTopMsgs: Partial<Record<PendingSendKey, number>> = {};
   private fillConversationsPromises: {[folderId: string]: Promise<void>} = {};
   // * by the chat too, not by the temporary id alone: two empty chats both start at 0.0001
   private tempFinalizeCallbacks: {
     [fullMid: FullMid]: {
       [callbackName: string]: Partial<{
-        deferred: CancellablePromise<void>,
+        deferred: CancellablePromise<any>,
         callback: (message: MyMessage) => Promise<any>
       }>
     }
@@ -2497,11 +2511,11 @@ export class AppMessagesManager extends AppManager {
     return validation;
   }
 
-  public invokeAfterMessageIsSent(peerId: PeerId, tempId: number, callbackName: string, callback: (message: MyMessage) => Promise<any>) {
+  public invokeAfterMessageIsSent<T>(peerId: PeerId, tempId: number, callbackName: string, callback: (message: MyMessage) => Promise<T>): CancellablePromise<T> {
     const finalize = this.tempFinalizeCallbacks[makeFullMid(peerId, tempId)] ??= {};
     let obj = finalize[callbackName];
     if(!obj) {
-      obj = finalize[callbackName] = {deferred: deferredPromise<void>()};
+      obj = finalize[callbackName] = {deferred: deferredPromise<T>()};
       void obj.deferred.catch(noop);
     }
 
@@ -3280,7 +3294,23 @@ export class AppMessagesManager extends AppManager {
     options.entities ??= [];
     options.webPageOptions ??= {};
 
-    const {config, appConfig} = await this.checkSendOptions(options);
+    const preparation = this.checkSendOptions(options);
+    if(!options.scheduleDate && !ephemeralContext) {
+      const keep = (key: PendingSendKey) => {
+        this.preparingText.set(key, preparation);
+        forgetSettledRequest(this.preparingText, key, preparation);
+      };
+      keep(peerId);
+      const thread = options.threadId || options.replyToMonoforumPeerId;
+      if(thread) keep(pendingSendKey(peerId, thread));
+      const topic = this.pendingNewBotforumTopics[peerId];
+      if(topic && options.replyToMsgId === topic.tempId) {
+        topic.beforeMessageSendCallbacks.push(() => {
+          if(this.preparingText.get(peerId) === preparation) keep(pendingSendKey(peerId, topic.newId));
+        });
+      }
+    }
+    const {config, appConfig} = await preparation;
 
     if(inputRichMessage?._ === 'inputRichMessage') {
       this.assertRichMessagePostingAllowed(appConfig);
@@ -5096,6 +5126,7 @@ export class AppMessagesManager extends AppManager {
       if(!options.replyToMsgId) {
         options.replyToMsgId = pendingTopic.tempId;
         pendingTopic.beforeMessageSendCallbacks.push(() => {
+          options.threadId = pendingTopic.newId;
           options.replyToMsgId = pendingTopic.newId;
           if(options.replyTo?._ === 'inputReplyToMessage') options.replyTo.reply_to_msg_id = pendingTopic.newId;
         });
@@ -5185,9 +5216,7 @@ export class AppMessagesManager extends AppManager {
       if(!options.isScheduled && !options.keepOutOfDialog) {
         this.pendingTopMsgs[peerId] = messageId;
 
-        if(options.threadId) {
-          this.pendingTopMsgs[`${peerId}_${options.threadId}`] = messageId;
-        }
+        if(options.threadId) this.pendingTopMsgs[pendingSendKey(peerId, options.threadId)] = messageId;
       }
     }
 
@@ -6918,6 +6947,7 @@ export class AppMessagesManager extends AppManager {
       });
     }
 
+    storage?.sentFromTempId?.delete(mid);
     return storage?.delete(mid);
   }
 
@@ -8531,6 +8561,12 @@ export class AppMessagesManager extends AppManager {
     mid?: number,
     up?: boolean
   }) {
+    const timeout = 2000;
+    const deadline = Date.now() + timeout;
+    // The composer clears before sendText has put the temporary message in history.
+    const key = pendingSendKey(peerId, threadId || monoforumThreadId);
+    const preparation = !forReply && this.preparingText.get(key);
+    if(preparation && !await withTimeout(preparation, timeout).catch(noop)) return;
     const historyStorage = this.getHistoryStorage(peerId, threadId || monoforumThreadId);
     const slice = historyStorage.history.slice;
     if(!slice.isEnd(SliceEnd.Bottom)) {
@@ -8538,6 +8574,34 @@ export class AppMessagesManager extends AppManager {
     }
 
     let mids = [...slice.slice()];
+    if(!forReply) {
+      const positions = new Map<number, number>();
+      for(const randomId in this.pendingByRandomId) {
+        const {peerId: peer, tempId, threadId: pendingThread, storage} = this.pendingByRandomId[randomId];
+        if(peer !== peerId || storage.type !== 'history') continue;
+        const message = this.getMessageByPeer(peerId, tempId);
+        if(!message?.pending) continue;
+        // Channel DMs and the first send in a new bot topic enter their thread only on confirmation.
+        if(monoforumThreadId && !threadId) {
+          if(this.getMonoforumThreadId(peerId, message.saved_peer_id) !== monoforumThreadId) continue;
+        } else if(threadId ? pendingThread !== threadId : !mids.includes(tempId)) continue;
+        // As in BubbleGroups.getLateSendPosition, rank after the newest earlier send in this history.
+        let position = tempId;
+        for(const id of mids) {
+          if(id <= tempId) break;
+          if(storage.sentFromTempId?.get(id) < tempId) {
+            position = id;
+            break;
+          }
+        }
+        positions.set(tempId, position);
+      }
+      if(positions.size) {
+        const compare = (a: number, b: number) => (positions.get(b) ?? b) - (positions.get(a) ?? a) ||
+          Number(positions.has(b)) - Number(positions.has(a)) || b - a;
+        mids = mergeSortedArrays(mids.filter((id) => !positions.has(id)), [...positions.keys()].sort(compare), compare);
+      }
+    }
     if(mid) {
       const index = mids.indexOf(mid);
       if(index === -1) {
@@ -8565,12 +8629,20 @@ export class AppMessagesManager extends AppManager {
     let goodMessage: Message.message | Message.messageService;
     const myPeerId = this.appPeersManager.peerId;
     for(const mid of mids) {
-      const message = this.getMessageByPeer(peerId, mid);
+      let message = this.getMessageByPeer(peerId, mid);
       const good = forReply ?
         canReplyToMessage(message) :
         (myPeerId === peerId ? message.fromId === myPeerId : message.pFlags.out);
 
       if(good) {
+        // A quick ↑ can beat the server id. Don't edit an older message or open an editor long after the keypress.
+        if(!forReply && message.pending && !message.error && this.pendingByRandomId[message.random_id] &&
+          this.canMessageBeEdited(message, 'text')) {
+          const confirmed = await withTimeout(this.invokeAfterMessageIsSent(peerId, mid, 'arrowEdit', async(sent) => sent), deadline - Date.now()).catch(noop);
+          if(!confirmed) return;
+          message = confirmed;
+        }
+
         if(forReply || await this.canEditMessage(message, 'text')) {
           goodMessage = this.getGroupsFirstMessage(message as Message.message);
           break;
@@ -9050,9 +9122,8 @@ export class AppMessagesManager extends AppManager {
   }
 
   private canMessageBeEdited(message: Message, kind: 'text' | 'poll') {
-    if((message as Message.message)?.pFlags?.is_outgoing) {
-      return false;
-    }
+    // An anchored message shows the bot's content, not its own.
+    if(this.isEphemeralMessage(message) || isAnchoredEphemeralMessage(message)) return false;
 
     const goodMedias = [
       'messageMediaPhoto',
@@ -9083,10 +9154,7 @@ export class AppMessagesManager extends AppManager {
   }
 
   public async canEditMessage(message: Message.message | Message.messageService, kind: 'text' | 'poll' = 'text') {
-    // an anchored one shows the bot's content, not its own — editing it would send that back
-    if(this.isEphemeralMessage(message) || isAnchoredEphemeralMessage(message)) {
-      return false;
-    }
+    if(message?.pFlags?.is_outgoing) return false;
 
     // a welcome message stays editable while it exists, a rich one too unless only part of it came (its id is no message's, so the rest cannot be fetched)
     if(message?._ === 'message' && message.pFlags.welcome_template) {
@@ -10871,7 +10939,11 @@ export class AppMessagesManager extends AppManager {
     finish();
 
     beforeMessageSendCallbacks.forEach((callback) => callback());
-    queuedMessages.forEach((message) => message.send());
+    queuedMessages.forEach((message) => {
+      const pending = this.pendingByRandomId[message.random_id];
+      if(pending) pending.threadId = pendingTopic.newId;
+      message.send();
+    });
   }
 
   private generateTemporaryTopic(message: ReturnType<AppMessagesManager['generateTopicCreatedServiceMessage']> & Pick<Message.messageService, 'peerId'>): MTForumTopic.forumTopic {
@@ -12907,6 +12979,7 @@ export class AppMessagesManager extends AppManager {
 
     delete this.pendingByRandomId[randomId];
     this.deletePendingTopMsg(peerId, tempId);
+    if(storage.type === 'history') (storage.sentFromTempId ??= new Map()).set(finalMessage.mid, tempId);
 
     // Move widget storage to the server ID even if the temporary message was flushed before the send completed.
     if((finalMessage as Message.message).media?._ === 'messageMediaWidget') {

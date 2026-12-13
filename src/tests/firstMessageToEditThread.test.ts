@@ -15,8 +15,9 @@ const MESSAGES = [
   {mid: 14, thread: BOB_ID, pFlags: {}}
 ];
 
-function createManager() {
-  const manager = makeHistoryManager(DIRECT_MESSAGES_ID, MESSAGES as any[]);
+function createManager(messages = MESSAGES) {
+  const manager = makeHistoryManager(DIRECT_MESSAGES_ID, messages as any[]);
+  manager.preparingText = new Map();
   manager.threadsStorage = {
     [DIRECT_MESSAGES_ID]: {
       [ALICE_ID]: makeHistoryStorage(MESSAGES.filter(({thread}) => thread === ALICE_ID)),
@@ -24,14 +25,52 @@ function createManager() {
     }
   };
   manager.canEditMessage = async() => true;
-  return manager as AppMessagesManager;
+  return manager;
 }
 
 describe('The message the composer\'s arrow shortcuts pick in a channel\'s direct messages', () => {
+  it('after two texts and a sticker, waits for the second text even when the first has a higher server id', async() => {
+    const pending = {_: 'message', mid: 14.0002, thread: ALICE_ID, pFlags: {out: true, is_outgoing: true}, pending: true, random_id: '42', saved_peer_id: ALICE_ID};
+    const sticker = {...pending, mid: 14.0003, random_id: '43', media: {_: 'messageMediaDocument', document: {sticker: true}}};
+    const confirmed = {...MESSAGES[1], mid: 15};
+    const manager = createManager([...MESSAGES, pending, sticker, confirmed]);
+    manager.threadsStorage[DIRECT_MESSAGES_ID][ALICE_ID].history.unshift(15);
+    manager.pendingTopMsgs = {[DIRECT_MESSAGES_ID]: sticker.mid};
+    manager.getMonoforumThreadId = (_: PeerId, id: PeerId) => id;
+    const storage = {peerId: DIRECT_MESSAGES_ID, type: 'history'};
+    const details = (tempId: number) => ({peerId: DIRECT_MESSAGES_ID, tempId, storage});
+    manager.pendingByRandomId = {41: details(14.0001), 42: details(pending.mid), 43: details(sticker.mid)};
+    manager.rootScope = {dispatchEvent() {}};
+    manager.getMessageFromStorage = (): undefined => undefined;
+    manager.deleteMessageFromStorage = () => {};
+    manager.tempFinalizeCallbacks = {};
+    manager.finalizePendingMessage('41', {...confirmed});
+    manager.canEditMessage = async(message: typeof pending) => !message.pending;
+    const press = (monoforumThreadId?: PeerId) => (manager as AppMessagesManager).getFirstMessageToEdit({peerId: DIRECT_MESSAGES_ID, up: true, monoforumThreadId});
+    const first = press();
+    const second = press(ALICE_ID);
+    manager.preparingText.set(DIRECT_MESSAGES_ID, Promise.resolve(undefined));
+    expect((await press(BOB_ID))?.mid).toBe(13);
+    const sent = {...pending, mid: 16, pending: false, pFlags: {out: true}};
+    manager.finalizePendingMessageCallbacks({peerId: DIRECT_MESSAGES_ID}, pending.mid, sent);
+    expect((await first)?.mid).toBe(16);
+    expect((await second)?.mid).toBe(16);
+  });
+
   it('to edit, is the last own message of the open thread', async() => {
     const manager = createManager();
     const message = await manager.getFirstMessageToEdit({peerId: DIRECT_MESSAGES_ID, monoforumThreadId: ALICE_ID, up: true});
     expect(message?.mid).toBe(11);
+  });
+
+  it('does not raise a pending upload past a newer text on confirmation in another thread', async() => {
+    const upload = {_: 'message', mid: 10.0002, thread: BOB_ID, pending: true, pFlags: {out: true}, saved_peer_id: BOB_ID};
+    const other = {...MESSAGES[1], mid: 15};
+    const manager = createManager([MESSAGES[0], upload, ...MESSAGES.slice(1), other]);
+    manager.getMonoforumThreadId = (_: PeerId, id: PeerId) => id;
+    const storage = {type: 'history', sentFromTempId: new Map([[other.mid, 10.0001]])};
+    manager.pendingByRandomId = {42: {peerId: DIRECT_MESSAGES_ID, tempId: upload.mid, storage}};
+    expect((await manager.getFirstMessageToEdit({peerId: DIRECT_MESSAGES_ID, monoforumThreadId: BOB_ID, up: true}))?.mid).toBe(13);
   });
 
   it('to reply to, is the previous message of the open thread, and none past its first one', async() => {

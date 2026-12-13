@@ -554,7 +554,7 @@
   justify-content: center;
   margin-block: calc(.5rem * var(--iv-scale));
   margin-inline: auto;
-  max-width: 100%;
+  max-width: calc(100% - 2 * var(--padding-horizontal));
   min-height: 38px;
   padding:
     calc(.5625rem * var(--iv-scale))

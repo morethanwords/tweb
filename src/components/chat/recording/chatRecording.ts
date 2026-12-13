@@ -100,6 +100,10 @@ export default class ChatRecording {
   // True from the moment a recording is requested until start() resolves —
   // blocks a duplicate start during the camera warm-up wait.
   private isStartingRecording = false;
+
+  public get busy() {
+    return this.active || this.isStartingRecording;
+  }
   // Set when a left-button long-press on the record button opens the mode-switch
   // menu, so the click that ends the press doesn't also start a recording.
   private recordModeLongPressed = false;
@@ -1134,8 +1138,7 @@ export default class ChatRecording {
   // or its microphone: it would take the composer from a dictation (or a mode) chosen meanwhile
   private isIdleRecordButton(): boolean {
     return this.input.isInputEmpty() &&
-      !this.active &&
-      !this.isStartingRecording &&
+      !this.busy &&
       !this.input.forwarding &&
       !this.input.editMsgId &&
       !this.input.suggestedPost?.hasMedia;
@@ -1215,7 +1218,7 @@ export default class ChatRecording {
 
   private startRecordingNow(type: 'voice' | 'video') {
     // `active` stays false until the recorder starts, so a second press during camera warm-up needs its own guard.
-    if(this.active || this.isStartingRecording) return;
+    if(this.busy) return;
     if(type === 'video' && !this.videoRecorder) return;
     if(!this.input.verifyEphemeralCommand()) return;
     const sendingParams = this.input.chat.getMessageSendingParams();

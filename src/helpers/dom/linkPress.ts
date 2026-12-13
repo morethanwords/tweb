@@ -14,6 +14,8 @@ import liteMode from '@helpers/liteMode';
 import {RICH_TEXT_BUTTON_SELECTOR} from '@lib/richTextProcessor/richTextButtons';
 import {startRippleWave} from '@components/ripple';
 
+export const SPOILER_VISIBLE = 'is-spoiler-visible';
+
 export const TEXT_LINK_ATTRIBUTE = 'data-text-link';
 
 const LINK_SELECTOR = `a, [${TEXT_LINK_ATTRIBUTE}]`;
@@ -124,7 +126,7 @@ export function isUnderHiddenSpoiler(link: HTMLElement) {
       !container.classList.contains('can-show-spoiler-text');
   }
 
-  return !link.closest('.is-spoiler-visible');
+  return !link.closest('.' + SPOILER_VISIBLE);
 }
 
 function mountPlate(link: HTMLElement, inline: boolean) {
